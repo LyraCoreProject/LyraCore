@@ -459,6 +459,7 @@ pub enum RelayInstruction {
     CreateItem(ScriptItem),
     SendScriptEvent(super::model::ScriptEventCondition),
     RemoveObject,
+    MeetingStone(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1468,6 +1469,10 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["custom-anim", id] => Ok(RelayInstruction::CustomAnimation(
             crate::gameobject::script::animation_id(id)?,
         )),
+        ["meeting-stone", area] => Ok(RelayInstruction::MeetingStone(super::loader::nonzero_u32(
+            area,
+            "meeting stone area",
+        )?)),
         ["create-item", entry, count] => Ok(RelayInstruction::CreateItem(ScriptItem::parse(
             entry, count,
         )?)),
@@ -2272,7 +2277,7 @@ fn apply_leaf_for_pair(
             event.execute(ctx, guid, target_guid);
             Ok(())
         }
-        RelayInstruction::CreateItem(item) => {
+        RelayInstruction::CreateItem(_) | RelayInstruction::MeetingStone(_) => {
             let player = [target_guid, guid]
                 .into_iter()
                 .find(|&id| {
@@ -2282,8 +2287,12 @@ fn apply_leaf_for_pair(
                         .find(id)
                         .is_some_and(|unit| unit.is_player())
                 })
-                .ok_or("relay create-item requires a player target or source")?;
-            item.store(ctx, player);
+                .ok_or("relay requires a player target or source")?;
+            if let RelayInstruction::CreateItem(item) = instruction {
+                item.store(ctx, player);
+            } else if let RelayInstruction::MeetingStone(area) = instruction {
+                crate::native::meeting_stone::script_join(ctx, player, *area);
+            }
             Ok(())
         }
         RelayInstruction::PlaySound(sound) => {

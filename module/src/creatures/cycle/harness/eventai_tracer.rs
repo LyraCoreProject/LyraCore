@@ -1225,6 +1225,29 @@ fn speech_plays_the_chosen_broadcast_sound_and_keeps_silent_defaults() {
 }
 
 #[test]
+fn meeting_stone_queues_the_provided_player_only() {
+    let definition = native_definition(
+        EventAiSubject::Entry(ENTRY),
+        vec![aggro_rule(
+            10,
+            vec![
+                CreatureInstruction::MeetingStone(MeetingStoneInstruction {
+                    area: 1581,
+                    target: InstructionTarget::ProvidedTarget,
+                }),
+                CreatureInstruction::MeetingStone(MeetingStoneInstruction {
+                    area: 719,
+                    target: InstructionTarget::SelfActor,
+                }),
+            ],
+        )],
+    );
+    let mut scenario = world(0).eventai_native_definition(definition);
+    EngageSink::engage(&mut scenario, CREATURE, TARGET, Pull::Noticed);
+    assert_eq!(scenario.script_stones, [(TARGET, 1581)]);
+}
+
+#[test]
 fn create_item_only_grants_to_a_player() {
     let item = relay::ScriptItem {
         entry: 7586,

@@ -124,12 +124,6 @@ pub(crate) fn admit(
         .entry()
         .find(template.entry)
         .ok_or(MeetingStoneRefusal::NotAMeetingStone)?;
-    let level = crate::helpers::live_entity(ctx, actor_guid)
-        .map_err(|_| MeetingStoneRefusal::ActorUnavailable)?
-        .level;
-    if !level_in_range(level, stone.min_level, stone.max_level) {
-        return Err(MeetingStoneRefusal::LevelOutOfRange);
-    }
     Ok(stone.area_id)
 }
 
@@ -141,10 +135,6 @@ fn gate_refusal(kind: crate::actor::ActionRefusalKind) -> MeetingStoneRefusal {
         ActionRefusalKind::OutOfRange => MeetingStoneRefusal::OutOfRange,
         _ => MeetingStoneRefusal::ActorUnavailable,
     }
-}
-
-fn level_in_range(level: u32, min_level: u32, max_level: u32) -> bool {
-    level >= min_level && (max_level == 0 || level <= max_level)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -458,7 +448,8 @@ fn read_bucket(
             seekers.character_guid().delete(seeker.character_guid);
         }
     }
-    let mut parties: Vec<MeetingStoneParty> = group_ids
+    // The ordered set visits groups by ID, just like LFGQueue::Update.
+    let parties: Vec<MeetingStoneParty> = group_ids
         .into_iter()
         .filter_map(|group_id| ctx.db.game_meeting_stone_party().group_id().find(group_id))
         .filter(|party| party.area_id == bucket.area_id && party.team == bucket.team)
@@ -480,7 +471,6 @@ fn read_bucket(
             queueable
         })
         .collect();
-    parties.sort_unstable_by_key(|party| (party.queued_at, party.group_id));
     (solos, parties)
 }
 

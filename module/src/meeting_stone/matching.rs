@@ -126,7 +126,7 @@ pub(super) fn formation(
         return None;
     }
     let mut waiting: Vec<&MeetingStoneSeeker> = solos.iter().collect();
-    waiting.sort_unstable_by_key(|seeker| wait_order(seeker));
+    waiting.sort_unstable_by_key(|seeker| seeker.character_guid);
     Some((waiting[0], waiting[1]))
 }
 
@@ -247,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn five_solo_seekers_form_a_party_led_by_the_longest_wait() {
+    fn five_solo_seekers_form_a_party_with_the_two_lowest_guids() {
         use class::*;
         let waiting = || {
             vec![
@@ -260,7 +260,8 @@ mod tests {
         assert!(formation(&waiting()).is_none());
         let mut five = waiting();
         five.push(seeker(5, MAGE, 5));
+        five.reverse();
         let (leader, member) = formation(&five).expect("five Seekers form a party");
-        assert_eq!((leader.character_guid, member.character_guid), (2, 3));
+        assert_eq!((leader.character_guid, member.character_guid), (1, 2));
     }
 }

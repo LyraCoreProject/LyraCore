@@ -88,6 +88,7 @@ pub(crate) trait EventAiWorld {
         language: u8,
         message: String,
     ) -> bool;
+    fn eventai_meeting_stone(&mut self, player: u64, area: u32) -> bool;
     fn eventai_create_item(&mut self, player: u64, item: super::relay::ScriptItem);
     fn eventai_play_sound(&mut self, source: u64, id: u32, playback: super::SoundPlayback) -> bool;
     fn eventai_deliver_sound(&mut self, source_guid: u64, sound_id: u32, chat_type: u8);
@@ -634,6 +635,17 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
         | CreatureInstruction::RandomPhaseRange(_) => {
             execute_phase(world, context, instruction, linked_choice)
         }
+        CreatureInstruction::MeetingStone(stone) => {
+            let joined =
+                super::combat::unit_target(world, context, stone.target, None, linked_choice)
+                    .filter(|&guid| world.eventai_unit(guid).is_some_and(|unit| unit.is_player))
+                    .is_some_and(|player| world.eventai_meeting_stone(player, stone.area));
+            if joined {
+                ActionResult::Applied
+            } else {
+                ActionResult::Refused
+            }
+        }
         CreatureInstruction::CreateItem(create) => {
             let Some(player) =
                 super::combat::unit_target(world, context, create.target, None, linked_choice)
@@ -1163,6 +1175,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         CreatureInstruction::Emote(emote) | CreatureInstruction::TargetedEmote(emote) => {
             random_target(emote.target)
         }
+        CreatureInstruction::MeetingStone(stone) => random_target(stone.target),
         CreatureInstruction::CreateItem(create) => random_target(create.target),
         CreatureInstruction::PlaySound(play) => random_target(play.target),
         CreatureInstruction::MapEvent(event) => random_target(event.target),
@@ -1821,6 +1834,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
             message,
         )
         .is_ok()
+    }
+
+    fn eventai_meeting_stone(&mut self, player: u64, area: u32) -> bool {
+        crate::native::meeting_stone::script_join(self.ctx, player, area)
     }
 
     fn eventai_create_item(&mut self, player: u64, item: super::relay::ScriptItem) {

@@ -672,6 +672,7 @@ impl Compiling<'_> {
                 ))
             }
             16 => Ok(format!("play-sound:{a}:{b}")),
+            36 => source.meeting_stone(c),
             17 => source.create_item(c),
             18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
             19 => source.equipment(c),
@@ -1377,6 +1378,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn meeting_stone_scripts_keep_the_dungeon_area() {
+        let source = source();
+        let command = step(36, [1581, 0, 0, 0]);
+        assert_eq!(
+            source
+                .compile_command(&command, &mut Default::default(), &HashSet::new())
+                .unwrap(),
+            "meeting-stone:1581:provided"
+        );
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Gossip, command).unwrap(),
+            "source>optional-selected,meeting-stone:1581"
+        );
+        assert!(compiled_for(&source, ScriptTable::Gossip, step(36, [0; 4])).is_err());
     }
 
     #[test]

@@ -73,8 +73,8 @@ pub(crate) use model::{
     TurnTo, WalkingMode,
 };
 pub(crate) use model::{
-    CreateItemInstruction, MapEventCommand, MapEventInstruction, NearbyEvent, ObjectCommand,
-    PlaySoundInstruction, ScriptSound, SoundPlayback,
+    CreateItemInstruction, MapEventCommand, MapEventInstruction, MeetingStoneInstruction,
+    NearbyEvent, ObjectCommand, PlaySoundInstruction, ScriptSound, SoundPlayback,
 };
 pub(crate) use model::{DefaultMovement, HomePose, HomePosition, MovementInform};
 #[cfg(test)]

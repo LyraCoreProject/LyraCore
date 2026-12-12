@@ -25,37 +25,7 @@ pub(super) fn receive(
             super::actor(ctx, guid)?;
             let area = meeting_stone::admit(ctx, guid, request.guid.guid())
                 .map_err(|refusal| Rollback::silent(refusal.as_tag()))?;
-            if Area::try_from(area).is_err() {
-                return Ok(());
-            }
-            if super::realm_party::submit_stone(
-                ctx,
-                connection,
-                guid,
-                super::realm_party::StoneRequest::Join(area),
-            )? {
-                return Ok(());
-            }
-            let party = crate::group::group_with_members(ctx, guid)
-                .map_err(|cause| format!("meeting stone group: {cause:?}"))?;
-            let members = match party {
-                Some((_, members)) if members.len() <= GROUP_MAX_MEMBERS => members
-                    .into_iter()
-                    .map(|member| member.character_guid)
-                    .collect(),
-                _ => vec![guid],
-            };
-            let facts = members
-                .into_iter()
-                .filter_map(|guid| {
-                    crate::helpers::character_by_guid(ctx, guid).map(|character| SeekerFacts {
-                        character_guid: guid,
-                        race: character.race,
-                        class: character.class,
-                    })
-                })
-                .collect::<Vec<_>>();
-            meeting_stone::join(ctx, guid, area, &facts).map_err(join_error)?;
+            join_area(ctx, connection, guid, area)?;
             return Ok(());
         }
         ClientOpcodeMessage::CMSG_MEETINGSTONE_LEAVE => {
@@ -84,14 +54,7 @@ pub(super) fn receive(
             )? {
                 return Ok(());
             }
-            let (area, status) = ctx
-                .db
-                .game_meeting_stone_seeker()
-                .character_guid()
-                .find(guid)
-                .map_or((0, queue_status::NONE), |seeker| {
-                    (seeker.area_id, queue_status::JOINED_QUEUE)
-                });
+            let (area, status) = queue_info(ctx, guid);
             let Some(packet) = codec::build_meetingstone_setqueue(area, status) else {
                 spacetimedb::log::warn!("meeting stone seeker {guid} has an unknown area {area}");
                 return Ok(());
@@ -166,14 +129,7 @@ pub(super) fn apply_realm(
                 StoneOpError::Invalid(cause) => Rollback::from(cause),
             }),
         codec::CMSG_MEETINGSTONE_INFO_OPCODE if body.is_empty() => {
-            let (area, status) = ctx
-                .db
-                .game_meeting_stone_seeker()
-                .character_guid()
-                .find(guid)
-                .map_or((0, queue_status::NONE), |seeker| {
-                    (seeker.area_id, queue_status::JOINED_QUEUE)
-                });
+            let (area, status) = queue_info(ctx, guid);
             crate::group::push_event(
                 ctx,
                 guid,
@@ -200,4 +156,75 @@ fn join_error(error: StoneOpError) -> Rollback {
         }
         StoneOpError::Invalid(cause) => Rollback::from(cause),
     }
+}
+
+// ScriptCommand_MeetingStone already supplies an area. Only the opcode needs a physical stone.
+pub(crate) fn script_join(ctx: &ReducerContext, guid: u64, area: u32) -> bool {
+    super::world_session(ctx, guid)
+        .is_some_and(|player| join_area(ctx, player.connection_id, guid, area).is_ok())
+}
+
+fn join_area(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    area: u32,
+) -> Result<(), Rollback> {
+    if Area::try_from(area).is_err() {
+        return Ok(());
+    }
+    if super::realm_party::submit_stone(
+        ctx,
+        connection,
+        guid,
+        super::realm_party::StoneRequest::Join(area),
+    )? {
+        return Ok(());
+    }
+    let party = crate::group::group_with_members(ctx, guid)
+        .map_err(|cause| format!("meeting stone group: {cause:?}"))?;
+    let members = match party {
+        Some((_, members)) if members.len() <= GROUP_MAX_MEMBERS => members
+            .into_iter()
+            .map(|member| member.character_guid)
+            .collect(),
+        _ => vec![guid],
+    };
+    let facts = members
+        .into_iter()
+        .filter_map(|guid| {
+            crate::helpers::character_by_guid(ctx, guid).map(|character| SeekerFacts {
+                character_guid: guid,
+                race: character.race,
+                class: character.class,
+            })
+        })
+        .collect::<Vec<_>>();
+    meeting_stone::join(ctx, guid, area, &facts).map_err(join_error)?;
+    Ok(())
+}
+
+// A solo INFO requests an offline restore, not a query of the active queue.
+// Only a party reports an already active entry (LFGHandler::HandleMeetingStoneInfoOpcode).
+fn queue_info(ctx: &ReducerContext, guid: u64) -> (u32, u8) {
+    let party_area = ctx
+        .db
+        .game_meeting_stone_seeker()
+        .character_guid()
+        .find(guid)
+        .filter(|seeker| seeker.group_id != 0)
+        .map(|seeker| seeker.area_id);
+    info_reply(party_area)
+}
+
+fn info_reply(party_area: Option<u32>) -> (u32, u8) {
+    party_area.map_or((0, queue_status::NONE), |area| {
+        (area, queue_status::JOINED_QUEUE)
+    })
+}
+
+#[test]
+fn only_a_queued_party_reports_an_active_area_on_info() {
+    assert_eq!(info_reply(None), (0, 5));
+    assert_eq!(info_reply(Some(719)), (719, 1));
 }
