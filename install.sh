@@ -2,6 +2,8 @@
 # POSIX sh is required before any toolchain is installed.
 set -eu
 
+# Two installs: the Official Release (the default) or a Source Checkout (--source).
+
 REPO_URL=https://github.com/LyraCoreProject/LyraCore.git
 REPO_URL_RAW=https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh
 TARGET_DIR=LyraCore
@@ -11,8 +13,13 @@ BIN_DIR=$HOME/.local/bin
 LAUNCHER=$BIN_DIR/lyracore
 PROFILE_MARKER='# added by the LyraCore installer'
 LAUNCHER_MARKER='# LyraCore launcher (installed by install.sh)'
+RELEASE_REPO=LyraCoreProject/LyraCore
+RELEASES_URL=https://github.com/$RELEASE_REPO/releases
+RELEASE_ROOT=${LYRACORE_HOME:-$HOME/.local/share/lyracore}
 
 assume_yes=0
+mode=release
+release_version=''
 # Retain the PATH inherited by this installer for the final shell instructions.
 original_path=${PATH:-}
 os=$(uname -s)
@@ -29,15 +36,110 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
 usage() {
     cat <<'USAGE'
-Usage: sh install.sh [--yes] [--help]
+Usage: sh install.sh [--version VERSION] [--help]
+       sh install.sh --source [--yes] [--help]
 
-Clones LyraCore into ./LyraCore, checks its prerequisites, and installs the `lyracore` launcher
-into $HOME/.local/bin. Never runs sudo; never overwrites an existing ./LyraCore.
+Without --source, downloads the LyraCore Official Release for this machine, checks its SHA-256,
+unpacks it into ~/.local/share/lyracore/ (or $LYRACORE_HOME) and links ~/.local/bin/lyracore to it.
+It installs no toolchain.
 
-  --yes, -y   assume yes to every prompt (required for a non-interactive `curl | sh` run that
-              has anything left to install)
-  --help, -h  print this and exit
+With --source, clones LyraCore into ./LyraCore to change core systems, checks its prerequisites,
+offers to install Rust and SpacetimeDB, and installs the `lyracore` launcher into
+$HOME/.local/bin. It never overwrites an existing ./LyraCore.
+
+Neither runs sudo.
+
+  --version VERSION  the Release to install, such as 0.1.0-alpha.1 (default: the newest)
+  --source           set up a Source Checkout instead of the Release
+  --yes, -y          with --source: assume yes to every prompt (required for a non-interactive
+                     `curl | sh` run that has anything left to install)
+  --help, -h         print this and exit
+
+LYRACORE_DOWNLOAD_URL names another folder to download the Release archive from, such as a
+file:// URL for a Release you built or took from a workflow run.
 USAGE
+}
+
+install_release() {
+    case $os-$arch in
+        Linux-x86_64 | Linux-amd64) platform=linux-x86_64 ;;
+        *)
+            fail "there is no Official Release for $os $arch yet. Set up a Source Checkout and run
+  \`lyracore build\` to make a Release for this machine:
+  curl -sSfL $REPO_URL_RAW | sh -s -- --source"
+            ;;
+    esac
+
+    for tool in curl tar; do
+        have "$tool" || fail "$tool is required"
+    done
+    if have sha256sum; then
+        sha256() { sha256sum "$1" | cut -d' ' -f1; }
+    elif have shasum; then
+        sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
+    else
+        fail "sha256sum or shasum is required to check the download"
+    fi
+
+    version=$release_version
+    if [ -z "$version" ]; then
+        # The newest Release, prereleases included: every 0.1 Release is an alpha.
+        version=$(curl -sSfL "https://api.github.com/repos/$RELEASE_REPO/releases?per_page=1" |
+            sed -n 's/^ *"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -n 1) ||
+            fail "cannot read the newest Release from $RELEASES_URL"
+        [ -n "$version" ] || fail "$RELEASES_URL lists no Release yet"
+    fi
+    case $version in
+        *[!0-9A-Za-z.+-]* | "") fail "'$version' is not a Release version" ;;
+    esac
+
+    name=lyracore-$version-$platform
+    release=$RELEASE_ROOT/releases/$name
+    [ -e "$release" ] && fail "$release already exists — nothing was changed.
+  Remove it to install it again."
+
+    if [ -e "$LAUNCHER" ] && [ ! -L "$LAUNCHER" ]; then
+        fail "$LAUNCHER exists and is not a link to a Release — nothing was changed.
+  It is the Source Checkout launcher from \`install.sh --source\`. Move it away to use a Release."
+    fi
+
+    mkdir -p "$RELEASE_ROOT/releases" "$BIN_DIR"
+    work=$(mktemp -d "$RELEASE_ROOT/.download.XXXXXX")
+    trap 'rm -rf "$work"' EXIT INT TERM
+
+    say "Downloading LyraCore $version for $platform..."
+    base=${LYRACORE_DOWNLOAD_URL:-$RELEASES_URL/download/v$version}
+    curl -sSfL -o "$work/$name.tar.gz" "$base/$name.tar.gz" ||
+        fail "cannot download $base/$name.tar.gz"
+    curl -sSfL -o "$work/$name.tar.gz.sha256" "$base/$name.tar.gz.sha256" ||
+        fail "cannot download $base/$name.tar.gz.sha256"
+    expected=$(cut -d' ' -f1 "$work/$name.tar.gz.sha256")
+    actual=$(sha256 "$work/$name.tar.gz")
+    [ "$expected" = "$actual" ] || fail "the download's SHA-256 is $actual, but the Release says $expected"
+
+    tar -xzf "$work/$name.tar.gz" -C "$work"
+    [ -x "$work/$name/bin/lyracore" ] || fail "the archive holds no $name/bin/lyracore"
+    mv "$work/$name" "$release"
+    ln -sfn "$release/bin/lyracore" "$LAUNCHER"
+    say "Installed $release"
+    say "Linked $LAUNCHER"
+
+    # The launcher checks the machine against the Release's manifest.
+    "$LAUNCHER" --help >/dev/null
+
+    have python3 || say "Note: \`lyracore import\` needs python3. Install Python 3 before you import the world."
+
+    case ":$original_path:" in
+        *":$BIN_DIR:"*) ;;
+        *) say "$BIN_DIR is not on your PATH. Add this line to your shell profile:
+  export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
+    esac
+
+    say "
+Next:
+  lyracore init my-realm
+  cd my-realm
+  lyracore start"
 }
 
 confirm() {
@@ -48,8 +150,8 @@ confirm() {
     # Opening /dev/tty detects a controlling terminal; a readable device node does not.
     if ! (exec </dev/tty) 2>/dev/null; then
         fail "no terminal to prompt on (a piped \`curl | sh\` run) and --yes was not given.
-  Re-run as: curl -sSfL $REPO_URL_RAW | sh -s -- --yes
-  ...or download it first and run \`sh install.sh\`, which can prompt."
+  Re-run as: curl -sSfL $REPO_URL_RAW | sh -s -- --source --yes
+  ...or download it first and run \`sh install.sh --source\`, which can prompt."
     fi
     printf '%s [y/N] ' "$1"
     read -r reply </dev/tty || reply=n
@@ -78,6 +180,12 @@ confirm_optional() {
 
 while [ $# -gt 0 ]; do
     case $1 in
+        --source) mode=source ;;
+        --version)
+            [ $# -ge 2 ] || fail "--version needs a value, such as 0.1.0-alpha.1"
+            release_version=${2#v}
+            shift
+            ;;
         -y | --yes) assume_yes=1 ;;
         -h | --help)
             usage
@@ -91,6 +199,12 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+if [ "$mode" = release ]; then
+    install_release
+    exit 0
+fi
+[ -z "$release_version" ] || fail "--version picks a Release; a Source Checkout clones main"
 
 # Refuse an existing checkout before installing prerequisites.
 if [ -e "$TARGET_DIR" ]; then
