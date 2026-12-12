@@ -1516,14 +1516,6 @@
       ]
     },
     {
-      "scenario": "skill_unlearning",
-      "behavior": "skill_unlearning",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
-      "scenario_sha256": "ac961fd572ec8025d85fd4dd2970a9b939e81645c629fabd3651da15c468decb",
-      "rule": [],
-      "data": []
-    },
-    {
       "scenario": "reputation_gain",
       "behavior": "reputation_gain",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
@@ -1603,6 +1595,14 @@
           ]
         }
       ]
+    },
+    {
+      "scenario": "skill_unlearning",
+      "behavior": "skill_unlearning",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "ac961fd572ec8025d85fd4dd2970a9b939e81645c629fabd3651da15c468decb",
+      "rule": [],
+      "data": []
     },
     {
       "scenario": "spell_cast_channel",
