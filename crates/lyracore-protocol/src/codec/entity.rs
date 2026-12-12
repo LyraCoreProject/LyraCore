@@ -46,6 +46,7 @@ pub struct EntityView {
     pub level: u32,
     pub faction_template: u32,
     pub target_guid: u64,
+    pub channel: Option<ChannelView>,
     pub unit_bytes_0: u32,
     pub display_id: u32,
     pub native_display_id: u32,
@@ -109,6 +110,12 @@ pub struct EntityView {
 pub struct ModelExtents {
     pub bounding_radius: f32,
     pub combat_reach: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChannelView {
+    pub object: Option<u64>,
+    pub spell_id: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -417,6 +424,9 @@ fn build_unit_create_object(
         fields
             .set_f32(idx::UNIT_BOUNDINGRADIUS, extents.bounding_radius)
             .set_f32(idx::UNIT_COMBATREACH, extents.combat_reach);
+    }
+    if let Some(channel) = entity.channel {
+        super::values::set_channel(&mut fields, channel.object, channel.spell_id);
     }
     if entity.charm_guid != 0 {
         fields.set_u64(idx::UNIT_CHARM, entity.charm_guid);

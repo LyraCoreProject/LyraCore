@@ -64,19 +64,20 @@ pub fn build_values_update_raw(guid: u64, mask: &UpdateMaskValues) -> (u16, Vec<
     (packet.opcode, packet.body)
 }
 
-/// The caster's channel target and spell: vmangos `Spell::SendChannelStart` writes the spell and,
-/// when the channel has one, its target; `ChannelResetEvent` zeroes both. `None` leaves the target.
+pub(super) fn set_channel(fields: &mut UpdateMaskValues, object: Option<u64>, spell_id: u32) {
+    if let Some(object) = object {
+        fields.set_u64(idx::UNIT_CHANNEL_OBJECT, object);
+    }
+    fields.set_u32(idx::UNIT_CHANNEL_SPELL, spell_id);
+}
+
+/// `None` leaves the target unchanged. `Some(0)` clears it when the channel ends.
 pub fn build_channel_values(
     guid: u64,
     channel_object: Option<u64>,
     spell_id: u32,
 ) -> (u16, Vec<u8>) {
-    values(guid, |fields| {
-        if let Some(object) = channel_object {
-            fields.set_u64(idx::UNIT_CHANNEL_OBJECT, object);
-        }
-        fields.set_u32(idx::UNIT_CHANNEL_SPELL, spell_id);
-    })
+    values(guid, |fields| set_channel(fields, channel_object, spell_id))
 }
 
 pub fn build_guild_values(guid: u64, guild_id: u32, rank_id: u32) -> (u16, Vec<u8>) {
