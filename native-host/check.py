@@ -1514,7 +1514,7 @@ def check_duels(host):
     assert not duel_packets(watcher.collect())
 
     flag = request()
-    # Both acceptances send a fresh countdown to both duelists.
+    # The sender identifies the Duel even when the packet names a different flag.
     accept(flag + 1)
     activate(flag)
     first.send(0x16d, struct.pack('<Q', flag))
