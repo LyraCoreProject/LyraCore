@@ -20,3 +20,15 @@ symbol = "WorldSession::HandleBankerActivateOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "CMSG_AUTOBANK_ITEM on a banked item moves it back to inventory. vmangos seeks a bank destination. Only CMSG_AUTOSTORE_BANK_ITEM withdraws the item."
+path = "module/src/items/inventory.rs"
+symbol = "apply_auto_bank_item"
+evidence = "Source comparison at 867dc2487, native/economy.rs routes both requests to auto_bank. vmangos d9173eca ItemHandler.cpp 911-986. bank_slot_purchase ends at buy_slot."
+
+[[known_gaps]]
+description = "A bank transfer out of range reports ItemCantBeEquipped with zero item GUIDs. vmangos reports TooFarAwayFromBank and names the item. An empty source slot gets an error here and no reply there."
+path = "module/src/native/economy.rs"
+symbol = "auto_bank"
+evidence = "Source comparison at 867dc2487, auto_bank and codec/item.rs build_inventory_change_failure. vmangos d9173eca ItemHandler.cpp 911-986."
