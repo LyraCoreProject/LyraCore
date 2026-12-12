@@ -338,6 +338,26 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/party_area_auras.rs"
+function = "only_the_caster_can_cancel_a_party_aura"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/party_area_auras.rs"
+function = "a_possessed_caster_cannot_cancel_a_buff"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/party_area_auras.rs"
+function = "a_missing_spell_definition_prevents_aura_cancellation"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/party_area_auras.rs"
+function = "a_recipient_can_cancel_an_ordinary_buff_but_only_the_caster_can_end_a_channel"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/party_area_auras.rs"
 function = "a_party_member_holds_the_aura_in_range_and_loses_it_out_of_range"
 rung = "durable_module"
 
@@ -1580,12 +1600,6 @@ description = "CMSG_CANCEL_CHANNELLING also interrupts an ordinary cast and clea
 path = "module/src/spell/scheduler.rs"
 symbol = "do_cancel_cast"
 evidence = "vmangos d9173eca src/game/Handlers/SpellHandler.cpp:446 HandleCancelChanneling. native/world.rs:582 routes both cancellations to the same three interrupts."
-
-[[known_gaps]]
-description = "A Character can cancel a displayed positive party area Aura supplied by another caster until the next propagation pass. vmangos refuses to remove the foreign area Aura."
-path = "module/src/spell/scheduler.rs"
-symbol = "do_cancel_aura"
-evidence = "vmangos d9173eca src/game/Handlers/SpellHandler.cpp:398 HandleCancelAuraOpcode checks HasAreaAuraEffect and caster GUID. The Module checks ownership only for channels."
 
 [[known_gaps]]
 description = "Mongoose Bite and Counterattack lack the cast check restricting the target to the Hunter’s reactive defense or reactive parry target respectively."
