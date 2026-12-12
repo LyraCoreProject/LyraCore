@@ -18,3 +18,21 @@ symbol = "WorldSession::HandleJoinChannelOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "The first Character in a custom Chat Channel gets a mode change from 0 to owner and moderator (3). vmangos announces owner only (1) and sets moderator without a notice."
+path = "module/src/channel.rs"
+symbol = "hand_ownership"
+evidence = "Scenario channel_membership, step host_joins. vmangos d9173eca src/game/Chat/Channel.cpp:143-148."
+
+[[known_gaps]]
+description = "A Character below level 10 can invite to a Chat Channel. vmangos ignores the request (ChannelInvite.MinLevel 10)."
+path = "module/src/channel.rs"
+symbol = "invite"
+evidence = "Not exercised: scenario channel_membership invites with a level 10 Character. vmangos d9173eca src/game/Handlers/ChannelHandler.cpp:175-177, src/game/World.cpp:1035."
+
+[[known_gaps]]
+description = "The member list is in join order. vmangos lists members in GUID order."
+path = "module/src/channel.rs"
+symbol = "members_in_join_order"
+evidence = "Scenario channel_membership, step list (join order and GUID order agree there). vmangos d9173eca src/game/Chat/Channel.h keeps m_players in a std::map keyed by GUID."
