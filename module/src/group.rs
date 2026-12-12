@@ -1278,6 +1278,18 @@ impl JoinPlan {
     }
 }
 
+fn clear_group_invites(ctx: &ReducerContext, group_id: u64) {
+    let invites = ctx.db.game_group_invite();
+    let pending: Vec<_> = invites
+        .iter()
+        .filter(|invite| invite.group_id == group_id)
+        .map(|invite| invite.id)
+        .collect();
+    for id in pending {
+        invites.id().delete(id);
+    }
+}
+
 fn decline_invite_on(ctx: &ReducerContext, decliner_guid: u64) -> Result<(), GroupOpError> {
     let invites = ctx.db.game_group_invite();
     let invite = invites
@@ -1600,6 +1612,7 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
             }
             crate::meeting_stone::party_disbanded(ctx, group_id, &all_guids);
             clear_target_icons(ctx, group_id);
+            clear_group_invites(ctx, group_id);
             ctx.db.game_group().group_id().delete(group_id);
             if let Some(survivor) = survivor {
                 crate::instance::hand_run_to_survivor(ctx, group_id, survivor);
