@@ -1900,6 +1900,10 @@ mod tests {
     fn relay_and_eventai_combat_controls_decode_to_the_same_instructions() {
         use crate::creatures::eventai::relay_control::RelayCreatureControl;
         for (native, relay) in [
+            (
+                "kill-credit:15664:eligible-group",
+                ["group-kill-credit", "15664"],
+            ),
             ("auto-attack:0", ["melee", "0"]),
             ("combat-movement:1", ["combat-movement", "1"]),
             ("zone-combat", ["zone-combat", "1"]),

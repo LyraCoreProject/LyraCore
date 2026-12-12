@@ -825,6 +825,55 @@ pub fn debug_verify_eventai_quest_credit_fixture(ctx: &ReducerContext) -> Result
         owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         raid_slot: 0,
     });
+    // The selected player and distant member are together 100 yards from the
+    // creature. The other member is still beside the creature.
+    let group_kill = EventAiQuestCredit::KillCredit(KillCredit {
+        creature_entry: EVENTAI_CREDIT_FIXTURE_CREATURE,
+        recipient_policy: QuestCreditRecipientPolicy::EligibleGroup,
+    });
+    for (released, expected) in [(true, 0), (false, 1)] {
+        let mut member = entities
+            .guid()
+            .find(EVENTAI_CREDIT_FIXTURE_DISTANT_MEMBER)
+            .ok_or("group credit member missing")?;
+        member.dead = true;
+        let ghost = lyracore_shared::constants::player_flags::GHOST;
+        if released {
+            member.player_flags |= ghost;
+        } else {
+            member.player_flags &= !ghost;
+        }
+        member.update(ctx);
+        // Prefer the player target over a player source, then exercise the
+        // source fallback when a non-player is selected.
+        let mut context = tap_context.clone();
+        if released {
+            context.source_creature_guid = EVENTAI_CREDIT_FIXTURE_MEMBER;
+        } else {
+            context.source_creature_guid = EVENTAI_CREDIT_FIXTURE_PLAYER;
+            context.selected_character = Some(EVENTAI_CREDIT_FIXTURE_SOURCE);
+        }
+        if apply_eventai_credit(ctx, group_kill, &context) != QuestCreditOutcome::Applied
+            || eventai_credit_fixture_count(
+                ctx,
+                EVENTAI_CREDIT_FIXTURE_DISTANT_MEMBER,
+                EVENTAI_CREDIT_FIXTURE_KILL_QUEST,
+            )? != expected
+            || eventai_credit_fixture_count(
+                ctx,
+                EVENTAI_CREDIT_FIXTURE_MEMBER,
+                EVENTAI_CREDIT_FIXTURE_KILL_QUEST,
+            )? != 0
+        {
+            return Err("group kill credit used the wrong center or release state".into());
+        }
+    }
+    let mut member = entities
+        .guid()
+        .find(EVENTAI_CREDIT_FIXTURE_DISTANT_MEMBER)
+        .ok_or("group credit member missing")?;
+    member.dead = false;
+    member.update(ctx);
     for (distance_yd, group, selected_x, selected_z) in [
         (20, true, 20.5, 0.0),
         (20, false, 21.0, 0.0),

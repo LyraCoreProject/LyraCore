@@ -991,8 +991,13 @@ impl Source {
                 compiled.quests.insert(a);
                 Ok(format!("script-quest-event:{a}:{b}:{d}"))
             }
-            8 if c.target == 0 && c.flags & 7 == 0 && b == 0 && no_extra => {
-                Ok(format!("kill-credit:{a}:selected-character"))
+            8 if a != 0 && c.target == 0 && c.flags & 7 == 0 && no_extra => {
+                let policy = if b == 0 {
+                    "selected-character"
+                } else {
+                    "eligible-group"
+                };
+                Ok(format!("kill-credit:{a}:{policy}"))
             }
             10 if actor
                 && a != 0
