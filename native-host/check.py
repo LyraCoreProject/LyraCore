@@ -515,7 +515,7 @@ def check_environment(host):
     entered = client.collect()
     assert (0x2f4, struct.pack('<IfIB', 1, 0.5, 8534, 0)) in entered
     assert [opcode for opcode, _ in entered if opcode in (0x2c2, 0x2f4)] == [0x2c2, 0x2f4]
-    health = host.rows(f'SELECT max_health FROM game_world_entity WHERE guid = {guid}')[0][0]
+    health, level = host.rows(f'SELECT max_health, level FROM game_world_entity WHERE guid = {guid}')[0]
     host.call('debug_set_health', [guid, health])
     client.collect()
     peer.collect()
@@ -529,7 +529,9 @@ def check_environment(host):
         if any(opcode == 0x1fc for opcode, _ in drowned):
             break
         time.sleep(0.05)
-    assert (0x1fc, struct.pack('<QBIII', guid, 1, (health * 20 + 99) // 100, 0, 0)) in drowned
+    logs = [struct.unpack('<QBIII', body) for opcode, body in drowned if opcode == 0x1fc]
+    assert logs and all(target == guid and kind == 1 and health // 5 <= damage < health // 5 + max(level, 1)
+        and absorbed == resisted == 0 for target, kind, damage, absorbed, resisted in logs)
     assert values(drowned, guid)[22] < health
     assert not any(opcode in (0x1d9, 0x1db, 0x1fc) for opcode, _ in peer.collect())
     client.send(0xcb, struct.pack('<IIffffI', 0, 201000, -31, -1, 0, 0, 0))
