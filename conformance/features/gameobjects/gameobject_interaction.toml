@@ -10,6 +10,7 @@ scenarios = ["gameobject_interaction"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/item_loot.rs", function = "picking_a_chest_opens_its_loot_window_without_a_second_use", rung = "durable_module" },
     { path = "module/src/gameobject.rs", function = "interaction_distance_follows_the_vmangos_type_table", rung = "unit" },
     { path = "module/src/gameobject.rs", function = "an_offset_turns_into_the_frame_of_an_object_facing_north", rung = "unit" },
     { path = "module/src/gameobject.rs", function = "a_door_switches_between_closed_and_open", rung = "unit" },
@@ -30,12 +31,6 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "Pick Lock on a locked chest only unlocks it: no Loot Window opens until the Character uses the chest, and that window carries loot type 1. vmangos opens it as the cast lands, with loot type 2 (pickpocketing)."
-path = "module/src/gameobject.rs"
-symbol = "apply_pick_lock"
-evidence = "vmangos Spell::SendLoot uses the chest and sends LOOT_SKINNING, which Player::SendLoot writes as LOOT_PICKPOCKETING."
 
 [[known_gaps]]
 description = "Uncovered: no scenario sends CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (0x00B2), which vmangos marks unhandled; it needs the silent scenario form. Chairs, goobers, chests, buttons with linked traps, quest gameobjects, display-bound reach and auto-close are not compared either."
