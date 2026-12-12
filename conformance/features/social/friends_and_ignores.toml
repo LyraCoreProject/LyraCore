@@ -9,7 +9,11 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["friends_and_ignores"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/src/native/social.rs", function = "lists_and_notifications_share_the_staff_and_faction_limits", rung = "unit" },
+    { path = "module/src/native/social.rs", function = "a_higher_ranked_friend_is_added_offline_for_staff", rung = "unit" },
+    { path = "module/src/native/social.rs", function = "an_ordinary_player_adds_unlisted_staff_online_with_zero_details", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -56,19 +60,13 @@ symbol = "insert_contact"
 evidence = "Static comparison at e5550d70a module/src/chat.rs:362 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:481-500."
 
 [[known_gaps]]
-description = "Adding a globally invisible same-faction player with an active session reports FRIEND_ADDED_ONLINE. vmangos adds that friend as FRIEND_ADDED_OFFLINE."
+description = "On a split Realm, friend lists, additions and notifications can expose remote staff presence when the receiving World Shard lacks a current Account GM level. PartyCharacter reports carry the Account ID alone for that lookup."
 path = "module/src/native/social.rs"
-symbol = "add"
-evidence = "Static comparison at e5550d70a module/src/native/social.rs:262 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:494-500."
+symbol = "remote_online"
+evidence = "module/src/native/realm_party.rs PartyCharacter, module/src/native/realm_shard.rs account updates and module/src/auth.rs gm_level (missing Accounts return zero). vmangos d9173eca src/game/Chat/MasterPlayer.cpp:446-461 and src/game/SocialMgr.cpp:211-233,280-303 use session ranks."
 
 [[known_gaps]]
-description = "The friend list shows online details for same-faction staff above the configured visibility limit. vmangos reports those friends as offline to ordinary players and omits their zone, level and class."
+description = "Friend visibility uses the Account GM level as the initial invisibility rank and the shipped who limit of 3. It cannot reflect a separately selected invisibility rank or a different configured who limit."
 path = "module/src/native/social.rs"
-symbol = "lists"
-evidence = "Static comparison at e5550d70a module/src/native/social.rs:180 with vmangos d9173eca src/game/SocialMgr.cpp:118-134, src/game/SocialMgr.cpp:211-233."
-
-[[known_gaps]]
-description = "Same-faction friend watchers receive presence updates without a visibility check. vmangos withholds broadcasts when the subject is globally invisible to the watcher or exceeds the ordinary watcher’s staff visibility limit."
-path = "module/src/native/social.rs"
-symbol = "notify_presence"
-evidence = "Static comparison at e5550d70a module/src/native/social.rs:356 with vmangos d9173eca src/game/SocialMgr.cpp:280-303."
+symbol = "shows_presence"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:275, src/game/Commands/MiscCommands.cpp:180, src/game/Chat/MasterPlayer.cpp:53,446-461, src/mangosd/mangosd.conf.dist.in:2533 and src/game/World.cpp:675."
