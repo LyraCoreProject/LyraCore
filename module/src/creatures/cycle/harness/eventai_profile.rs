@@ -314,6 +314,42 @@ fn an_empty_text_action_does_not_cancel_sibling_actions() {
 }
 
 #[test]
+fn a_spell_list_action_changes_only_the_acting_creature() {
+    // Necro Knight and Necro Knight Guardian share creature_ai_scripts 1616501.
+    let choices = [vec![161650; 33], vec![161651; 33], vec![161652; 34]].concat();
+    for (roll, list) in [
+        (0, 161650),
+        (32, 161650),
+        (33, 161651),
+        (65, 161651),
+        (66, 161652),
+        (99, 161652),
+    ] {
+        let mut rule = definition(
+            EventAiSubject::Entry(ENTRY),
+            701,
+            InstructionSelection::CommandLists(CommandLists {
+                ends: vec![1],
+                abort_on_failure: Vec::new(),
+                random: false,
+            }),
+            vec![CreatureInstruction::SetSpellList(choices.clone())],
+        );
+        rule.rules[0].execution = ExecutionPolicy::ScriptEvent(ScriptEventPolicy {
+            not_casting: false,
+            check_result: false,
+            predicate: EventPredicate::Always,
+        });
+        let mut scenario = world().rolls([roll]).eventai_native_definition(rule);
+        dispatch(&mut scenario, CREATURE);
+        assert_eq!(
+            scenario.eventai_spell_lists,
+            HashMap::from([(CREATURE, list)])
+        );
+    }
+}
+
+#[test]
 fn archer_actions_disable_melee_and_draw_the_ranged_weapon() {
     let mut scenario = world().eventai_native_definition(definition(
         EventAiSubject::Entry(ENTRY),

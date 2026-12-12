@@ -133,6 +133,7 @@ pub(crate) trait EventAiWorld {
         kind: super::AiEventKind,
         radius_yd: u32,
     ) -> bool;
+    fn eventai_set_spell_list(&mut self, creature_guid: u64, list: u32) -> bool;
     fn eventai_set_auto_attack(&mut self, creature_guid: u64, enabled: bool) -> bool;
     fn eventai_combat_candidates(&self, creature_guid: u64) -> Vec<EventAiUnit>;
     fn eventai_engage_without_threat(&mut self, creature_guid: u64, target_guid: u64);
@@ -411,7 +412,7 @@ fn evaluate_rule<W: EventAiWorld>(
             if selected.is_none_or(|selected| selected == group) {
                 for index in start..end as usize {
                     let instruction = &rule.instructions[index];
-                    let choice = if instruction_uses_random(instruction) {
+                    let choice = if instruction_uses_linked_choice(instruction) {
                         u64::from(world.eventai_roll())
                     } else {
                         linked_choice
@@ -633,6 +634,11 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
             } else {
                 ActionResult::Refused
             }
+        }
+        CreatureInstruction::SetSpellList(choices) => {
+            // Each command rolls independently, including two in the same action list.
+            let list = choices[(world.eventai_roll() % 100) as usize];
+            action_outcome(world.eventai_set_spell_list(context.creature_guid, list))
         }
         CreatureInstruction::SetAutoAttack(enabled) => {
             action_outcome(world.eventai_set_auto_attack(context.creature_guid, *enabled))
@@ -965,10 +971,10 @@ fn invocation_choice(seed: u64, branch: u32, lane: u64) -> u64 {
 
 fn rule_uses_linked_random(rule: &EventAiRule) -> bool {
     matches!(rule.event, EventCondition::SelectAttackingTarget(_))
-        || rule.instructions.iter().any(instruction_uses_random)
+        || rule.instructions.iter().any(instruction_uses_linked_choice)
 }
 
-fn instruction_uses_random(instruction: &CreatureInstruction) -> bool {
+fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
     match instruction {
         CreatureInstruction::Speak(speech) => speech.broadcast_ids.len() > 1,
         CreatureInstruction::Cast(cast) | CreatureInstruction::ForcedCast(cast) => {
@@ -1000,6 +1006,7 @@ fn instruction_uses_random(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::SetStandState(_)
         | CreatureInstruction::SetReactState(_)
         | CreatureInstruction::RemoveGuardians(_)
+        | CreatureInstruction::SetSpellList(_)
         | CreatureInstruction::SetAutoAttack(_)
         | CreatureInstruction::ZoneCombat
         | CreatureInstruction::SetSheath(_)
@@ -1832,6 +1839,9 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .is_ok()
     }
 
+    fn eventai_set_spell_list(&mut self, creature_guid: u64, list: u32) -> bool {
+        crate::creatures::spell_list::set_list(self.ctx, creature_guid, list)
+    }
     fn eventai_set_auto_attack(&mut self, creature_guid: u64, enabled: bool) -> bool {
         super::mobility::set_auto_attack(self.ctx, creature_guid, enabled)
     }

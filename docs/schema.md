@@ -2098,11 +2098,16 @@ milliseconds, script id and SpellRange.dbc index. Reimport `casts` to populate `
 older slots. `lyracore_shared::creature_spell_list` names the flags and reads the
 target. Only the `casts` Import Family writes both tables; Package Deltas and the Operator Content
 API cannot. The private `game_creature_spell_list_state` (`module/src/creatures/spell_list.rs`)
-holds one row per fighting creature: the list it runs, when its next pass is due, when each slot
+holds a creature's active list, when its next pass is due, when each slot
 may cast next, whether its main ranged spell holds it, and the cast-time spell it last started
 with the time that cast ends.
 
-A creature that no Character owns casts from its template's list while it has a victim, unless
+EventAI or a Relay can set this row before or during combat. Command 55 chooses a list for
+the source creature and resets its slot delays, even when it chooses the same list. A zero
+list id disables the list. The current cast continues. Combat stop drops the row, restoring
+the template default for the next Engagement.
+
+A creature that no Character owns casts from its active list while it has a victim, unless
 its entry has an authored Flat Cast: any `game_creature_cast` or `game_creature_spell` row. A
 creature with such a row casts from those rows and holds at their range as it did before Spell
 Lists, and runs no list. The `casts` Import Family writes neither Flat Cast table, so a row there

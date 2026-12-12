@@ -1238,6 +1238,59 @@ fn spell_list_slot(
     ))
 }
 
+fn list_slots(
+    list: u32,
+    spells: &Row,
+    ranges: &HashMap<u32, u32>,
+    owner: &str,
+    findings: &mut Findings,
+) -> Result<Vec<crate::load::Row>> {
+    let mut list_slots = Vec::new();
+    for slot in 1..=lyracore_shared::creature_spell_list::SLOTS_PER_LIST {
+        let spell: u32 = spells.number(&format!("spellId_{slot}"))?;
+        if spell == 0 {
+            continue;
+        }
+        let Some(&range_index) = ranges.get(&spell) else {
+            finding(
+                findings,
+                "creatures.missing-spell",
+                format!("{owner}:{spell}"),
+            );
+            continue;
+        };
+        list_slots.extend(spell_list_slot(
+            list,
+            slot,
+            spell,
+            range_index,
+            spells,
+            findings,
+        )?);
+    }
+    Ok(list_slots)
+}
+
+/// Command 55 can name a list that no selected template starts with.
+pub(crate) fn scripted_spell_lists(
+    rows: &[Row],
+    wanted: &BTreeSet<u32>,
+    ranges: &HashMap<u32, u32>,
+    findings: &mut Findings,
+) -> Result<BTreeMap<u32, Vec<crate::load::Row>>> {
+    let mut lists = BTreeMap::new();
+    for row in rows {
+        let list = row.number::<u32>("entry")?;
+        if list != 0 && wanted.contains(&list) {
+            let slots = list_slots(list, row, ranges, &format!("list-{list}"), findings)?;
+            if !slots.is_empty() {
+                lists.insert(list, slots);
+            }
+        }
+    }
+    Ok(lists)
+}
+
 // Both Flat Cast tables are cleared and left empty: a row there outranks the entry's Spell List.
 fn casts(
     dump: &impl TableRows,
@@ -1250,13 +1303,26 @@ fn casts(
         .iter()
         .map(|r| Ok((r.number::<u32>("entry")?, r.number::<u32>("rangeIndex")?)))
         .collect::<Result<HashMap<_, _>>>()?;
+    let mut wanted = BTreeSet::new();
+    let columns = ["command", "datalong", "datalong2", "datalong3", "datalong4"];
+    for table in std::iter::once("creature_ai_scripts")
+        .chain(ScriptTable::ALL.map(ScriptTable::source_table))
+    {
+        for row in dump.columns(table, &columns)?.iter() {
+            if row.number::<u32>("command")? == 55 {
+                for name in &columns[1..] {
+                    wanted.insert(row.number::<u32>(name)?);
+                }
+            }
+        }
+    }
     let lists = dump.rows("creature_spells")?;
+    let mut slots = scripted_spell_lists(&lists, &wanted, &ranges, findings)?;
     let lists = lists
         .iter()
         .map(|r| Ok((r.number::<u32>("entry")?, r)))
         .collect::<Result<BTreeMap<_, _>>>()?;
     let mut links = Vec::new();
-    let mut slots = BTreeMap::new();
     for row in dump
         .columns("creature_template", &["entry", "spell_list_id"])?
         .iter()
@@ -1269,29 +1335,7 @@ fn casts(
         let spells = lists
             .get(&list)
             .with_context(|| format!("creature {entry}: missing spell list {list}"))?;
-        let mut list_slots = Vec::new();
-        for slot in 1..=lyracore_shared::creature_spell_list::SLOTS_PER_LIST {
-            let spell: u32 = spells.number(&format!("spellId_{slot}"))?;
-            if spell == 0 {
-                continue;
-            }
-            let Some(&range_index) = ranges.get(&spell) else {
-                finding(
-                    findings,
-                    "creatures.missing-spell",
-                    format!("{entry}:{spell}"),
-                );
-                continue;
-            };
-            list_slots.extend(spell_list_slot(
-                list,
-                slot,
-                spell,
-                range_index,
-                spells,
-                findings,
-            )?);
-        }
+        let list_slots = list_slots(list, spells, &ranges, &entry.to_string(), findings)?;
         if !list_slots.is_empty() {
             links.push(
                 crate::load::Row::new()
@@ -2760,7 +2804,41 @@ pub(crate) mod tests {
                  UPDATE creature_spells SET {slots} WHERE entry = 1000;"
             ))
             .unwrap();
+        for table in std::iter::once("creature_ai_scripts").chain(
+            lyracore_shared::eventai::ScriptTable::ALL
+                .map(lyracore_shared::eventai::ScriptTable::source_table),
+        ) {
+            connection
+                .execute_batch(&format!(
+                    "CREATE TABLE {table} (command INTEGER, datalong INTEGER, datalong2 INTEGER,
+                 datalong3 INTEGER, datalong4 INTEGER);"
+                ))
+                .unwrap();
+        }
         WorldSource::fixture(connection)
+    }
+
+    #[test]
+    fn a_script_only_list_loads_slots_without_a_template_link() {
+        let source = spell_list_source("spellId_1 = 133");
+        source
+            .fixture_connection()
+            .execute_batch(
+                "INSERT INTO generic_scripts VALUES (55,0,0,0,1001);
+                 INSERT INTO creature_ai_scripts VALUES (55,1001,0,0,0);",
+            )
+            .unwrap();
+        let (plan, _) = planned_casts(&source);
+        assert_eq!(
+            loaded(&plan, "game_creature_spell_list_slot")
+                .iter()
+                .map(|row| int(row, "list_id"))
+                .collect::<Vec<_>>(),
+            [1000, 1001]
+        );
+        assert!(loaded(&plan, "game_creature_spell_list")
+            .iter()
+            .all(|row| int(row, "list_id") == 1000));
     }
 
     fn planned_casts(source: &WorldSource) -> (DumpPlan, Findings) {

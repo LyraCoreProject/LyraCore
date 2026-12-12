@@ -73,7 +73,9 @@ A template keeps the `UNKILLABLE` trait only when it names no `script_name` and 
 `creature_ai_events` rows, because the Module runs no script that ends it.
 
 The `casts` family imports each selected template's Spell List into `game_creature_spell_list`
-and `game_creature_spell_list_slot`, as `ObjectMgr::LoadCreatureSpells` loads it. The family writes
+and `game_creature_spell_list_slot`, as `ObjectMgr::LoadCreatureSpells` loads it. It also imports
+slots for lists named by command 55 in the EventAI and seven Relay source tables, even when
+no selected template uses them by default. The family writes
 no row to `game_creature_cast` or `game_creature_spell`: a row in one of them is an authored Flat
 Cast, which outranks the entry's Spell List. It clears both tables except the rows of creatures
 from the Operator Template Range up.
@@ -643,6 +645,11 @@ Delayed creature controls use the same phase, combat, aura and quest-credit oper
 The manifest counts commands in all seven delayed-script tables and names each unsupported script.
 `gameobject_scripts.id` is a spawn guid, as used by `GameObject::Use`, not a template entry.
 Quest-end mail uses quest reward columns.
+
+In EventAI and Relay scripts, command 55 selects the source creature's Spell List. The four `datalong`
+ids and their `dataint` percentages form a single roll from 1 through 100. Zero ids and the
+unassigned share clear the list. The importer refuses negative percentages, totals above 100,
+and nonzero ids with zero weight or no loadable slots.
 
 ## Script tables
 

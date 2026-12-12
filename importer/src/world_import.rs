@@ -21,6 +21,8 @@ mod vmangos_spell_threat;
 #[path = "world_import_spellmeta.rs"]
 mod vmangos_spellmeta;
 
+pub(crate) use vmangos_creatures::scripted_spell_lists;
+
 use std::collections::HashMap;
 
 use anyhow::{bail, ensure, Context, Result};
