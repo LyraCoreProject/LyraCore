@@ -1,6 +1,7 @@
 use crate::aoi::game_aoi_grant;
 use crate::game_item_instance;
 use crate::group::game_group_member;
+use crate::guild::petition::game_guild_petition;
 use crate::native::{self, game_native_player, game_native_world_connection};
 use crate::skill::game_player_skill;
 use crate::{game_aura, game_corpse, game_dynamic_object, game_gameobject, game_world_entity};
@@ -457,7 +458,14 @@ pub fn debug_native_project(
             if item.owner_guid != viewer {
                 return Err("item is not visible to conformance Character".into());
             }
-            let view = native::view::item(ctx, &item);
+            let mut view = native::view::item(ctx, &item);
+            // A charter gets its petition number in a separate VALUES packet after CREATE.
+            if item.entry == lyracore_shared::guild::GUILD_CHARTER_ENTRY {
+                if let Some(petition) = ctx.db.game_guild_petition().charter_item_guid().find(guid)
+                {
+                    view.enchantment = petition.petition_id;
+                }
+            }
             item_projection(ctx, connection_id, &view, full)?
         } else if let Some(view) = buyback.iter().find(|item| item.guid == guid) {
             item_projection(ctx, connection_id, view, full)?

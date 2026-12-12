@@ -1625,16 +1625,7 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
             if let Some(survivor) = survivor {
                 crate::instance::hand_run_to_survivor(ctx, group_id, survivor);
             }
-            match departure {
-                Departure::Left => {
-                    crate::native::health::group_changed(ctx, all_guids.iter().copied());
-                }
-                Departure::Kicked => {
-                    for r in &remaining {
-                        crate::native::health::leader_flag_changed(ctx, r.character_guid);
-                    }
-                }
-            }
+            crate::native::health::group_changed(ctx, all_guids.iter().copied());
             for guid in all_guids {
                 crate::instance::reconcile_instance_removal(ctx, guid);
             }
@@ -1664,12 +1655,12 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
         }
     };
     push_list_to_all(ctx, group_id);
-    // vmangos `BroadcastGroupUpdate` runs for a member that leaves, not for one removed.
-    if departure == Departure::Left {
-        crate::native::health::group_changed(
-            ctx,
-            std::iter::once(character_guid).chain(remaining.iter().map(|r| r.character_guid)),
-        );
+    let others = remaining.iter().map(|r| r.character_guid);
+    match departure {
+        Departure::Left => {
+            crate::native::health::group_changed(ctx, std::iter::once(character_guid).chain(others))
+        }
+        Departure::Kicked => crate::native::health::member_removed(ctx, character_guid, others),
     }
     crate::instance::reconcile_instance_removal(ctx, character_guid);
     if let Some(bucket) = rematch {
