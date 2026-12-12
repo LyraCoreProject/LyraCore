@@ -814,25 +814,25 @@ def check_guild(host):
     gm = host.rows("SELECT gm_level FROM game_account WHERE username = 'NATIVE'")[0][0]
     host.call('set_gm_level', ['Native', 1])
     client.send(0x81, b'Temporary Guild\0')
-    assert values(client.collect(), guid)[191] != 0
-    peer.collect()
-    client.send(0x8f)
-    assert event(8) in client.collect()
-    peer.collect()
+    assert 191 not in values(client.collect(), guid)
+    assert not host.rows(f'SELECT guild_id FROM game_guild_member WHERE character_guid = {guid}')
     client.send(0x95, struct.pack('<II', 0, 7) + b'.guild create Native "Native Guild"\0')
     created = client.collect()
     guild_id = host.rows(f'SELECT guild_id FROM game_guild_member WHERE character_guid = {guid}')[0][0]
     assert values(created, guid)[191] == guild_id
+    assert 192 not in values(created, guid)
     assert values(peer.collect(), guid)[191] == guild_id
     client.send(0x54, struct.pack('<I', guild_id))
     query = next(body for opcode, body in client.collect() if opcode == 0x55)
     assert query.startswith(struct.pack('<I', guild_id) + b'Native Guild\0Guild Master\0Officer\0')
+    client.send(0x82, b'mIsSiNg\0')
+    assert command(1, 'Missing', 11) in client.collect()
     client.send(0x82, b'Missingguildmember\0')
     assert command(1, 'Missingguildmember', 11) in client.collect()
     peer.send(0x6c, b'Native\0')
     peer.collect()
-    client.send(0x82, b'Peer\0')
-    client.collect()
+    client.send(0x82, b'pEeR\0')
+    assert command(1, 'Peer', 19) in client.collect()
     assert not any(opcode == 0x83 for opcode, _ in peer.collect())
     assert not host.rows(f'SELECT guild_id FROM game_guild_invite WHERE target_guid = {peer_guid}')
     peer.send(0x6d, struct.pack('<Q', guid))
@@ -843,10 +843,12 @@ def check_guild(host):
     peer.send(0x85)
     peer.collect()
     assert (0x86, b'Peer\0') in client.collect()
+    invite()
     host.rest_for_logout(peer_guid)
     peer.send(0x4b)
     peer.collect()
     client.collect()
+    assert not host.rows(f'SELECT guild_id FROM game_guild_invite WHERE target_guid = {peer_guid}')
     client.send(0x82, b'Peer\0')
     assert command(1, 'Peer', 11) in client.collect()
     host.sql(f'UPDATE game_character SET race = 2 WHERE guid = {peer_guid}')
@@ -854,7 +856,7 @@ def check_guild(host):
     peer.collect()
     client.collect()
     client.send(0x82, b'pEeR\0')
-    assert command(1, 'pEeR', 12) in client.collect()
+    assert command(1, 'Peer', 12) in client.collect()
     host.rest_for_logout(peer_guid)
     peer.send(0x4b)
     peer.collect()
@@ -912,6 +914,7 @@ def check_guild(host):
     promoted = client.collect()
     assert event(0, ['Native', 'Peer', 'Member']) in promoted
     assert values(promoted, peer_guid)[192] == 3
+    assert 191 not in values(promoted, peer_guid)
     assert values(peer.collect(), peer_guid)[192] == 3
     client.send(0x8c, b'Peer\0')
     assert event(1, ['Native', 'Peer', 'Initiate']) in client.collect()
@@ -1153,14 +1156,14 @@ def check_petitions(host):
     assert current() == [petition_id, charter]
     client.send(0x1c4, struct.pack('<Q', charter))
     founded = client.collect()
-    assert [packet for packet in founded if packet[0] in (0x93, 0x1c5)] == [command(0, 'Native Founders', 0), (0x1c5, bytes(4))]
+    assert [packet for packet in founded if packet[0] in (0x93, 0x1c5)] == [(0x1c5, bytes(4))]
     assert charter in destroys(founded)
     guild_id = host.rows(f'SELECT guild_id FROM game_guild_member WHERE character_guid = {guid}')[0][0]
     assert values(founded, guid)[191] == guild_id
-    assert command(14, 'Native Founders', 0) in peer.collect()
-    for world, signer in extras:
+    assert 192 not in values(founded, guid)
+    for world, signer in [(peer, peer_guid), *extras]:
         founded = world.collect()
-        assert command(14, 'Native Founders', 0) in founded
+        assert not any(opcode == 0x93 for opcode, _ in founded)
         assert values(founded, signer)[191] == guild_id
     assert len(host.rows(f'SELECT character_guid FROM game_guild_member WHERE guild_id = {guild_id}')) == 10
     assert not host.rows(f'SELECT petition_id FROM game_guild_petition WHERE owner_guid = {guid}')

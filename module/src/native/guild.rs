@@ -52,7 +52,6 @@ impl From<&Character> for Actor {
 
 pub(super) struct Invitee {
     pub guid: u64,
-    pub name: String,
     pub team: u32,
     pub ignores_actor: bool,
 }
@@ -63,9 +62,6 @@ pub(super) enum GuildRequest {
     },
     Roster,
     Info,
-    Create {
-        name: String,
-    },
     Invite {
         name: String,
     },
@@ -119,9 +115,6 @@ impl GuildRequest {
             },
             C::CMSG_GUILD_ROSTER => Self::Roster,
             C::CMSG_GUILD_INFO => Self::Info,
-            C::CMSG_GUILD_CREATE(request) => Self::Create {
-                name: request.guild_name.clone(),
-            },
             C::CMSG_GUILD_INVITE(request) => Self::Invite {
                 name: request.invited_player.clone(),
             },
@@ -175,6 +168,10 @@ pub(super) fn receive(
     guid: u64,
     message: ClientOpcodeMessage,
 ) -> Result<(), Unhandled> {
+    // STATUS_NEVER, including for GMs. The .guild create command is separate.
+    if matches!(message, ClientOpcodeMessage::CMSG_GUILD_CREATE(_)) {
+        return Ok(());
+    }
     let Some(guild_request) = GuildRequest::of(&message) else {
         return Err(Unhandled::Declined(message));
     };
@@ -183,13 +180,7 @@ pub(super) fn receive(
         return Ok(());
     }
     let actor = Actor::from(&character);
-    let reply = request(
-        ctx,
-        &actor,
-        crate::auth::gm_level(ctx, actor.account_id),
-        guild_request,
-        |name| invitee(ctx, guid, name),
-    )?;
+    let reply = request(ctx, &actor, guild_request, |name| invitee(ctx, guid, name))?;
     if let Some(packet) = reply {
         super::send(ctx, connection.connection_id, packet, false)?;
     }
@@ -207,7 +198,6 @@ pub(super) fn invitee(ctx: &ReducerContext, actor: u64, name: &str) -> Option<In
         .any(|contact| contact.is_ignore && contact.target_guid == actor);
     Some(Invitee {
         guid: target.guid,
-        name: target.name,
         team: team_for_race(target.race),
         ignores_actor,
     })
@@ -217,13 +207,11 @@ pub(super) fn invitee(ctx: &ReducerContext, actor: u64, name: &str) -> Option<In
 pub(super) fn request(
     ctx: &ReducerContext,
     actor: &Actor,
-    gm_level: u8,
     request: GuildRequest,
     resolve_invitee: impl FnOnce(&str) -> Option<Invitee>,
 ) -> Result<Option<ServerOpcodeMessage>, Rollback> {
     let guid = actor.guid;
     use GuildRequest as G;
-    let mut typed_name = String::new();
     let mut target_name = String::new();
     let mut success = None;
     let (op, reply) = match request {
@@ -264,17 +252,17 @@ pub(super) fn request(
             });
             return Ok(Some(packet));
         }
-        G::Create { name } => (create(actor, gm_level, name), Reply::Silent),
         G::Invite { name } => {
-            typed_name = name;
-            let Some(target) = resolve_invitee(&typed_name) else {
+            let normalized = player_name(&name);
+            let target = normalized.as_deref().and_then(resolve_invitee);
+            target_name = normalized.unwrap_or(name);
+            let Some(target) = target else {
                 return Ok(Some(command(
                     GuildCommand::Invite,
-                    typed_name,
+                    target_name,
                     GuildCommandResult::GuildPlayerNotFoundS,
                 )));
             };
-            target_name = target.name;
             (
                 GuildOp::Invite(GuildInviteRequest {
                     target_guid: target.guid,
@@ -312,6 +300,9 @@ pub(super) fn request(
             (GuildOp::Leave, Reply::Membership)
         }
         G::Remove { name } => {
+            let Some(name) = player_name(&name) else {
+                return Ok(None);
+            };
             target_name = name;
             (
                 GuildOp::Remove {
@@ -321,6 +312,9 @@ pub(super) fn request(
             )
         }
         G::Promote { name } => {
+            let Some(name) = player_name(&name) else {
+                return Ok(None);
+            };
             target_name = name;
             (
                 GuildOp::Promote {
@@ -330,6 +324,9 @@ pub(super) fn request(
             )
         }
         G::Demote { name } => {
+            let Some(name) = player_name(&name) else {
+                return Ok(None);
+            };
             target_name = name;
             (
                 GuildOp::Demote {
@@ -339,7 +336,7 @@ pub(super) fn request(
             )
         }
         G::Leader { name } => {
-            let Some(successor) = successor_name(&name) else {
+            let Some(successor) = player_name(&name) else {
                 return Ok(None);
             };
             target_name = successor;
@@ -389,7 +386,14 @@ pub(super) fn request(
         G::DeleteRank => (GuildOp::DeleteRank, Reply::Rank),
     };
     if let Err(refusal) = guild::apply_op(ctx, guid, actor.account_id, op.clone()) {
-        let packet = refused(reply, &op, refusal, &typed_name, &target_name);
+        if refusal == GuildRefusal::IgnoringYou {
+            let (opcode, body) = codec::build_guild_ignored_raw(&target_name);
+            return Err(Rollback::replies(
+                vec![super::Packet { opcode, body }],
+                refusal.as_tag(),
+            ));
+        }
+        let packet = refused(reply, &op, refusal, &target_name);
         let cause = refusal.as_tag().to_string();
         return Err(match packet {
             Some(packet) => Rollback::reply(packet, cause),
@@ -417,7 +421,6 @@ fn refused(
     reply: Reply,
     op: &GuildOp,
     refusal: GuildRefusal,
-    typed: &str,
     target: &str,
 ) -> Option<ServerOpcodeMessage> {
     use GuildCommandResult as R;
@@ -430,7 +433,7 @@ fn refused(
         (Reply::Membership, F::NoPermission | F::NotLeader) => R::GuildPermissionsOrLeader,
         (Reply::Membership, cause) => match (op, cause) {
             (GuildOp::Invite(_), F::NotAllied) => {
-                name = typed.into();
+                name = target.into();
                 R::GuildNotAllied
             }
             (GuildOp::Invite(_), F::AlreadyInGuild) => {
@@ -481,7 +484,7 @@ fn refused(
     Some(command(cmd, name, result))
 }
 
-fn successor_name(name: &str) -> Option<String> {
+fn player_name(name: &str) -> Option<String> {
     if name.is_empty() || name.chars().count() > 15 {
         return None;
     }
@@ -653,10 +656,26 @@ fn rosters(ctx: &ReducerContext, guild_id: u32, recipients: &[(ConnectionId, u32
     }
 }
 
-pub(crate) fn membership_changed(ctx: &ReducerContext, guid: u64) {
-    let (guild_id, rank_id) =
-        guild::member(ctx, guid).map_or((0, 0), |row| (row.guild_id, row.rank_id));
-    let (opcode, body) = codec::build_guild_values(guid, guild_id, rank_id);
+pub(crate) fn membership_changed(
+    ctx: &ReducerContext,
+    previous: Option<&guild::GuildMember>,
+    current: Option<&guild::GuildMember>,
+) {
+    let fields = |member: &guild::GuildMember| (member.guild_id, member.rank_id);
+    let old = previous.map(fields).unwrap_or_default();
+    let new = current.map(fields).unwrap_or_default();
+    if old == new {
+        return;
+    }
+    let guid = current
+        .or(previous)
+        .expect("membership changed")
+        .character_guid;
+    let (opcode, body) = codec::build_changed_guild_values(
+        guid,
+        (old.0 != new.0).then_some(new.0),
+        (old.1 != new.1).then_some(new.1),
+    );
     super::visibility::broadcast(ctx, guid, opcode, body, false);
 }
 
@@ -745,6 +764,8 @@ pub(super) fn presence(ctx: &ReducerContext, guid: u64, online: bool) {
     if crate::peer::realm_shard(ctx).is_some() {
         return;
     }
+    // A fresh login also discards invitations left by an interrupted session.
+    guild::membership::GuildInvite::delete(ctx, guid);
     if guild::member(ctx, guid).is_none() {
         return;
     }
@@ -855,15 +876,15 @@ pub(super) fn parse_create(text: &str) -> Option<(Option<&str>, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::successor_name;
+    use super::player_name;
 
     #[test]
-    fn leadership_requests_normalize_names_before_lookup_and_refusal() {
-        assert_eq!(successor_name("bOB").as_deref(), Some("Bob"));
-        assert_eq!(successor_name("ßÉTA").as_deref(), Some("ẞéta"));
-        assert_eq!(successor_name("ёЖ").as_deref(), Some("Ёж"));
-        assert_eq!(successor_name(""), None);
-        assert!(successor_name(&"é".repeat(15)).is_some());
-        assert_eq!(successor_name(&"é".repeat(16)), None);
+    fn guild_requests_normalize_names_before_lookup_and_refusal() {
+        assert_eq!(player_name("bOB").as_deref(), Some("Bob"));
+        assert_eq!(player_name("ßÉTA").as_deref(), Some("ẞéta"));
+        assert_eq!(player_name("ёЖ").as_deref(), Some("Ёж"));
+        assert_eq!(player_name(""), None);
+        assert!(player_name(&"é".repeat(15)).is_some());
+        assert_eq!(player_name(&"é".repeat(16)), None);
     }
 }

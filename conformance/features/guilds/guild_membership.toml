@@ -9,7 +9,15 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["guild_membership"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/tests/guild_membership.rs", function = "membership_moves_through_every_op_as_tokenless_actors", rung = "durable_module" },
+    { path = "module/tests/guild_membership.rs", function = "leave_disbands_a_lone_leader_and_refuses_a_leader_with_company", rung = "durable_module" },
+    { path = "module/tests/guild_petition.rs", function = "a_charter_with_nine_signatures_founds_the_guild", rung = "durable_module" },
+    { path = "module/src/guild/membership.rs", function = "decline_uses_the_first_matching_invite_until_it_leaves_the_log", rung = "unit" },
+    { path = "module/src/native/guild.rs", function = "guild_requests_normalize_names_before_lookup_and_refusal", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/guild.rs", function = "guild_ignored_result_names_the_target_between_two_words", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/guild.rs", function = "guild_updates_can_clear_one_field_without_resending_the_other", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -24,51 +32,3 @@ description = "Not yet compared field by field with guild_membership; the implem
 path = "module/src/native/guild.rs"
 symbol = "request"
 evidence = "guild_membership step nine_leaves; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:371 WorldSession::HandleGuildLeaveOpcode"
-
-[[known_gaps]]
-description = "The guild master and all nine signers each receive an extra SMSG_GUILD_COMMAND_RESULT when the founder turns in the charter."
-path = "module/src/guild/petition.rs"
-symbol = "turn_in"
-evidence = "guild_membership step turn_in, ten extra copies of packet 147 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:400-474 and src/game/Guild/Guild.cpp:103."
-
-[[known_gaps]]
-description = "The Module resends unchanged guild fields. The founder gets redundant rank updates at creation and disband, and members get redundant guild ID updates on rank changes."
-path = "module/src/native/guild.rs"
-symbol = "membership_changed"
-evidence = "guild_membership steps turn_in and disband, packet 169 field_192, and guild_authority steps promote_one, demote_one and hand_over, field_191 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/GuildHandler.cpp:267,315,408,427."
-
-[[known_gaps]]
-description = "When the invitee ignores the inviter, the Module silently drops the guild invitation. vmangos returns ERR_GUILD_IGNORING_YOU_S to the inviter."
-path = "module/src/guild/membership.rs"
-symbol = "invite"
-evidence = "vmangos d9173eca src/game/Handlers/GuildHandler.cpp:100-104 HandleGuildInviteOpcode"
-
-[[known_gaps]]
-description = "A GM can create a guild through CMSG_GUILD_CREATE in the Module. vmangos registers this opcode as STATUS_NEVER and discards it even for a GM."
-path = "module/src/native/guild.rs"
-symbol = "request"
-evidence = "vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:210 CMSG_GUILD_CREATE, Server/WorldSession.cpp:609-611 STATUS_NEVER. Module guild/mod.rs gm_create accepts a nonzero GM level."
-
-[[known_gaps]]
-description = "For a guild invitation to an unknown player the Module echoes the original mixed case and vmangos returns the normalized name."
-path = "module/src/native/guild.rs"
-symbol = "request"
-evidence = "vmangos d9173eca src/game/Handlers/GuildHandler.cpp:74-83 HandleGuildInviteOpcode"
-
-[[known_gaps]]
-description = "On a single shard an invitee can accept an unexpired guild invitation after logging out and back in. vmangos initializes the new Player with no invited guild, so acceptance does nothing."
-path = "module/src/guild/membership.rs"
-symbol = "accept"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:110,170 Player::Player and Handlers/GuildHandler.cpp:133,200-210 WorldSession::HandleGuildInviteOpcode and WorldSession::HandleGuildAcceptOpcode."
-
-[[known_gaps]]
-description = "The Module sweeps unanswered guild invitations older than two minutes. An online invitee who stays unguilded can still accept the same invitation in vmangos after that interval."
-path = "module/src/guild/membership.rs"
-symbol = "sweep_expired"
-evidence = "module/src/lib.rs:301 INVITE_TTL_MICROS and module/src/gc.rs:47 reap_movement_events. vmangos d9173eca src/game/Handlers/GuildHandler.cpp:133,200-218 WorldSession::HandleGuildInviteOpcode and WorldSession::HandleGuildAcceptOpcode, Objects/Player.h:2481-2490 Player::GetGuildIdInvited."
-
-[[known_gaps]]
-description = "After a player declines an invitation and a different officer of the same guild invites them, the second decline goes to the current inviter in the Module. With both inviters online and both entries still in the guild log, vmangos notifies the first inviter again."
-path = "module/src/guild/membership.rs"
-symbol = "decline"
-evidence = "Core c16fa4b8f uses invite.inviter_guid. vmangos d9173eca src/game/Handlers/GuildHandler.cpp:133-135,221-240 logs each invite and calls GetGuildInviter on decline. src/game/Guild/Guild.cpp:961-991 LogGuildEvent appends and GetGuildInviter returns the first matching invitation in forward order."

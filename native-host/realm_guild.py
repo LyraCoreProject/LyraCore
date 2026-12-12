@@ -70,7 +70,7 @@ def check(host, worlds, character, received):
     received(peer, 0x68)
     settled(western)
     client.send(0x82, b'Guildbeta\0')
-    client.collect()
+    assert command(1, 'Guildbeta', 19) in received(client, 0x93)
     settled(eastern)
     assert not host.rows(f'SELECT target_guid FROM game_guild_invite WHERE target_guid = {peer_guid}')
     assert not any(op == 0x83 for op, _ in peer.collect())

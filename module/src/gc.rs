@@ -44,7 +44,6 @@ pub fn reap_movement_events(ctx: &ReducerContext, _schedule: EventReaperSchedule
     crate::rest::sweep_expired(ctx);
     crate::breath_relay::sweep_expired(ctx);
     crate::guild::sweep_expired(ctx);
-    crate::guild::membership::sweep_expired(ctx);
     crate::mail_timer::sweep_expired(ctx);
     crate::spell::stacking::sweep_dr_state(ctx);
     crate::loot::sweep_loot_rolls(ctx);

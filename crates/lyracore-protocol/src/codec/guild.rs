@@ -169,6 +169,16 @@ pub fn build_guild_invite(player_name: String, guild_name: String) -> SMSG_GUILD
 /// SMSG_GUILD_DECLINE is 0x086 with one CString; gtker has no vanilla type.
 pub const SMSG_GUILD_DECLINE_OPCODE: u16 = 0x0086;
 
+// The generated vanilla GuildCommandResult enum ends at 0x0E. Both fields are uint32.
+pub fn build_guild_ignored_raw(name: &str) -> (u16, Vec<u8>) {
+    let mut body = u32::from(GuildCommand::Invite.as_int())
+        .to_le_bytes()
+        .to_vec();
+    super::push_cstr(&mut body, name);
+    body.extend_from_slice(&0x13_u32.to_le_bytes()); // ERR_GUILD_IGNORING_YOU_S
+    (0x0093, body)
+}
+
 pub fn build_guild_decline_raw(player_name: &str) -> (u16, Vec<u8>) {
     let mut body = player_name.as_bytes().to_vec();
     body.push(0);
@@ -318,6 +328,13 @@ mod tests {
     }
 
     #[test]
+    fn guild_ignored_result_names_the_target_between_two_words() {
+        let (opcode, body) = build_guild_ignored_raw("Bob");
+        assert_eq!(opcode, 0x0093);
+        assert_eq!(body.as_slice(), b"\x01\0\0\0Bob\0\x13\0\0\0");
+    }
+
+    #[test]
     fn guild_decline_encodes_raw_as_one_cstring_at_its_own_opcode() {
         let (opcode, body) = build_guild_decline_raw("Bob");
         assert_eq!(opcode, 0x0086);
@@ -432,6 +449,15 @@ mod tests {
         assert_eq!(updates.len(), 1);
         assert_eq!(updates[0].guid, 0x0102);
         assert_eq!(updates[0].fields, vec![(191, 7), (192, 3)]);
+    }
+
+    #[test]
+    fn guild_updates_can_clear_one_field_without_resending_the_other() {
+        for (guild, rank, field) in [(Some(0), None, 191), (None, Some(0), 192)] {
+            let (_, body) = crate::codec::build_changed_guild_values(42, guild, rank);
+            let updates = crate::codec::values_mask::parse_values_updates(&body);
+            assert_eq!(updates[0].fields, vec![(field, 0)]);
+        }
     }
 
     #[test]

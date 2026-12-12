@@ -309,16 +309,6 @@ fn turn_in(
         })
     })?;
     crate::ItemInstance::delete(ctx, charter);
-    super::send(
-        ctx,
-        connection,
-        command(
-            GuildCommand::Create,
-            &name,
-            GuildCommandResult::PlayerNoMoreInGuild,
-        ),
-        false,
-    )?;
     super::send(ctx, connection, turn_in_result(PetitionResult::Ok), false)?;
     Ok(())
 }
@@ -336,11 +326,7 @@ pub(super) fn refused(
     }
 }
 
-pub(super) fn command(
-    command: GuildCommand,
-    name: &str,
-    result: GuildCommandResult,
-) -> ServerOpcodeMessage {
+fn command(command: GuildCommand, name: &str, result: GuildCommandResult) -> ServerOpcodeMessage {
     ServerOpcodeMessage::SMSG_GUILD_COMMAND_RESULT(Box::new(codec::build_guild_command_result(
         command,
         name.into(),
@@ -499,11 +485,6 @@ pub(super) fn event_packet(
             MSG_PETITION_DECLINE {
                 petition: Guid::new(event.subject_guid),
             },
-        )),
-        event_kind::FOUNDER => Some(command(
-            GuildCommand::Founder,
-            event.strings.first().map_or("", String::as_str),
-            GuildCommandResult::PlayerNoMoreInGuild,
         )),
         _ => None,
     }

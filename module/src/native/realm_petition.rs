@@ -1,7 +1,7 @@
 use lyracore_protocol::messages::{
     vanilla::{
         opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
-        GuildCommand, GuildCommandResult, PetitionResult, MSG_PETITION_RENAME,
+        PetitionResult, MSG_PETITION_RENAME,
     },
     Guid,
 };
@@ -293,12 +293,6 @@ pub(super) fn apply(
                     _ => None,
                 })
             })?;
-            let packet = super::bounded(wire::command(
-                GuildCommand::Create,
-                &name,
-                GuildCommandResult::PlayerNoMoreInGuild,
-            ));
-            realm_guild::deliver(ctx, actor.guid, vec![(packet.opcode, packet.body)], None);
             Ok(Some(wire::turn_in_result(PetitionResult::Ok)))
         }
         // A charter whose Petition another Character owns closes nothing, as Verify finds nothing;

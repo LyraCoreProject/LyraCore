@@ -81,9 +81,21 @@ pub fn build_channel_values(
 }
 
 pub fn build_guild_values(guid: u64, guild_id: u32, rank_id: u32) -> (u16, Vec<u8>) {
+    build_changed_guild_values(guid, Some(guild_id), Some(rank_id))
+}
+
+pub fn build_changed_guild_values(
+    guid: u64,
+    guild_id: Option<u32>,
+    rank_id: Option<u32>,
+) -> (u16, Vec<u8>) {
     let mut mask = UpdateMaskValues::new();
-    mask.set_u32(idx::PLAYER_GUILDID, guild_id);
-    mask.set_u32(idx::PLAYER_GUILDRANK, rank_id);
+    if let Some(id) = guild_id {
+        mask.set_u32(idx::PLAYER_GUILDID, id);
+    }
+    if let Some(rank) = rank_id {
+        mask.set_u32(idx::PLAYER_GUILDRANK, rank);
+    }
     build_values_update_raw(guid, &mask)
 }
 

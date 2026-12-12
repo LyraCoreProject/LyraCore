@@ -1124,7 +1124,9 @@ founding, the MOTD, the info text and the emblem. `game_guild_rank` holds its fi
 Ranks with their Rank Rights. `game_guild_member` is keyed by Character guid, so a Character is in
 at most one Guild; each row keeps a name snapshot. `game_guild_event` is an event table where
 `recipient_guid == 0` goes to every online member and a nonzero value addresses one Character.
-`game_guild_invite` is one pending offer per target Character, reaped on `INVITE_TTL_MICROS`.
+`game_guild_invite` is one pending offer per target Character, cleared on a reply, joining a Guild,
+logout or disband. `game_guild_invite_history` keeps the invitation positions in each Guild’s last
+100 logged actions so a decline reaches the first matching inviter. Disband clears the history.
 `game_guild_petition` is one open Petition, at most one per owner, tied to its Guild Charter item
 guid. `game_guild_petition_signature` is keyed by `petition_signature_key(petition_id, slot)` for
 slots 0 to 8. Turn-in deletes both and founds the Guild in the same transaction. These rows are
