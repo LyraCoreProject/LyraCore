@@ -95,6 +95,14 @@
       "data": []
     },
     {
+      "scenario": "channel_membership",
+      "behavior": "channel_membership",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "7f8cebf17ba5fbbc9034ba4d37b1949fc5ec527c9145509c4a7232a162c78e37",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "character_management",
       "behavior": "character_management",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
