@@ -146,8 +146,10 @@ pub mod creature_traits {
     /// CREATURE_FLAG_EXTRA_GUARD also controls the death alert independently of AI selection.
     pub const GUARD: u32 = 1 << 24;
     pub const GUARD_AI: u32 = 1 << 25;
+    pub const NO_THREAT_LIST: u32 = 1 << 26;
     /// The template bits a creature copies onto its unit row.
     pub const ON_UNIT: u32 = UNKILLABLE
+        | NO_THREAT_LIST
         | SESSILE
         | NO_REGENERATION
         | DESPAWNS_INSTANTLY

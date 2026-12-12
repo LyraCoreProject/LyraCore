@@ -32,6 +32,8 @@ pub struct ThreatEntry {
     pub creature_guid: u64,
     pub source_guid: u64,
     pub threat: i64,
+    #[default(0i64)]
+    pub temporary_threat: i64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -168,6 +170,7 @@ fn credit_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amo
             creature_guid,
             source_guid,
             threat: amount,
+            temporary_threat: 0,
         });
     }
 }
@@ -423,24 +426,45 @@ pub(crate) fn party_threat_facts(
     })
 }
 
-/// The threat part of vmangos `Spell::EffectTaunt` (Spell.dbc effect 114): the taunter's threat
-/// rises above the creature's highest. The taunt Aura the spell also carries forces the victim.
-pub(crate) fn taunt(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) {
-    if returning_home(ctx, creature_guid) {
-        return;
-    }
-    let max = ctx
+fn victim_threat(ctx: &ReducerContext, creature: u64, taunter: u64) -> Option<i64> {
+    let victim = ctx
         .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(creature)?
+        .target_guid;
+    if victim == taunter {
+        return None;
+    }
+    ctx.db
         .game_threat()
         .by_creature()
-        .filter(&creature_guid)
-        .map(|r| r.threat)
-        .max()
-        .unwrap_or(0);
-    let target = max.saturating_add(1);
-    let current = threat_of(ctx, creature_guid, source_guid);
-    if current < target {
-        add_threat(ctx, creature_guid, source_guid, target - current);
+        .filter(&creature)
+        .find(|row| row.source_guid == victim)
+        .map(|row| row.threat)
+}
+
+/// Effect 114 copies the current victim's threat. A higher-ranked contender may still
+/// be below the switching threshold. The separate taunt Aura forces the victim.
+pub(crate) fn taunt(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) {
+    if !ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(creature_guid)
+        .is_some_and(|unit| can_have_threat_list(ctx, &unit))
+    {
+        return;
+    }
+    if let Some(target) = victim_threat(ctx, creature_guid, source_guid) {
+        let current = threat_of(ctx, creature_guid, source_guid);
+        add_effect_threat(
+            ctx,
+            creature_guid,
+            source_guid,
+            target.saturating_sub(current),
+            true,
+        );
     }
 }
 
@@ -481,14 +505,25 @@ fn taunt_lands(ctx: &ReducerContext, aura: &Aura) {
         return;
     }
     add_threat(ctx, aura.target_guid, aura.caster_guid, 0);
+    if let Some(target) = victim_threat(ctx, aura.target_guid, aura.caster_guid) {
+        let threats = ctx.db.game_threat();
+        if let Some(mut row) = threats.by_creature().filter(&aura.target_guid).find(|r| {
+            r.source_guid == aura.caster_guid && r.temporary_threat == 0 && r.threat < target
+        }) {
+            row.temporary_threat = target - row.threat;
+            row.threat = target;
+            threats.id().update(row);
+        }
+    }
     force_victim(ctx, aura.target_guid, aura.caster_guid, aura_end_ms(aura));
     crate::creatures::cycle::reselect_victim(ctx, aura.target_guid);
 }
 
 /// vmangos `Unit::CanHaveThreatList`: a living creature that is no totem and that no Character owns
-/// or charms. The import drops CREATURE_FLAG_EXTRA_NO_THREAT_LIST.
+/// or charms and whose template permits a threat list.
 fn can_have_threat_list(ctx: &ReducerContext, creature: &WorldEntity) -> bool {
     !creature.is_player()
+        && creature.traits & lyracore_shared::constants::creature_traits::NO_THREAT_LIST == 0
         && !creature.dead
         && !creature.has_character_owner()
         && !crate::combat::is_totem(ctx, creature)
@@ -497,6 +532,16 @@ fn can_have_threat_list(ctx: &ReducerContext, creature: &WorldEntity) -> bool {
 }
 
 fn taunt_ends(ctx: &ReducerContext, aura: &Aura) {
+    let threats = ctx.db.game_threat();
+    if let Some(mut row) = threats
+        .by_creature()
+        .filter(&aura.target_guid)
+        .find(|r| r.source_guid == aura.caster_guid && r.temporary_threat > 0)
+    {
+        row.threat = threat_after_reduction(row.threat, row.temporary_threat);
+        row.temporary_threat = 0;
+        threats.id().update(row);
+    }
     let forced_onto_caster = ctx
         .db
         .game_taunt_lock()
@@ -757,6 +802,7 @@ pub(crate) fn engage_without_threat(ctx: &ReducerContext, creature_guid: u64, so
             creature_guid,
             source_guid,
             threat: 0,
+            temporary_threat: 0,
         });
     }
     crate::combat::enter_combat(ctx, creature_guid);

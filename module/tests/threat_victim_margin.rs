@@ -5,7 +5,7 @@ use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{
     A_CONTROL, A_FLAG, A_IMMUNITY, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
-    M_FEAR, P_MECHANIC, P_SCHOOL_MASK, T_AREA_ENEMY, T_SELF, T_TARGET_ENEMY,
+    E_TAUNT, M_FEAR, P_MECHANIC, P_SCHOOL_MASK, T_AREA_ENEMY, T_SELF, T_TARGET_ENEMY,
 };
 use support::{
     drawn_at_virtual_now, event_rows, fence_subscription, number, subscribe_with_fence, Standalone,
@@ -359,6 +359,25 @@ impl Fight {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn direct_taunt_copies_the_victim_even_below_the_highest_contender() {
+    let fight = Fight::start("taunt-current-victim", 3.0);
+    fight.set_threat(CHALLENGER, 1099);
+    fight.settle();
+    assert_eq!(fight.victim(), VICTIM);
+    fight.insert_taunt_aura(MOCKING_BLOW, T_TARGET_ENEMY);
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET kind = {E_TAUNT}, p_1 = 0 WHERE spell_id = {MOCKING_BLOW}"
+    ));
+    fight.shard.assert_call(
+        "debug_cast_at",
+        &[CHALLENGER, &MOCKING_BLOW.to_string(), &fight.wolf],
+    );
+    fight.advance(ONE_SECOND);
+    assert_eq!(fight.row(&format!("SELECT threat FROM game_threat WHERE creature_guid = {} AND source_guid = {CHALLENGER}", fight.wolf))[0]["threat"], "1000");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_taunt_aura_forces_the_creature_onto_its_caster_until_it_fades() {
     let fight = Fight::start("taunt-aura-mocking-blow", 3.0);
     fight.set_threat(CHALLENGER, 100);
@@ -376,6 +395,13 @@ fn a_taunt_aura_forces_the_creature_onto_its_caster_until_it_fades() {
         CHALLENGER,
         "vmangos Unit::TauntApply turns the creature onto the taunter"
     );
+    let threat = || {
+        fight.row(&format!("SELECT threat FROM game_threat WHERE creature_guid = {} AND source_guid = {CHALLENGER}", fight.wolf))[0]["threat"].clone()
+    };
+    assert_eq!(threat(), "1000");
+    fight
+        .shard
+        .assert_call("debug_add_threat", &[&fight.wolf, CHALLENGER, "50"]);
     fight.advance(THREE_SECONDS);
     assert_eq!(
         fight.victim(),
@@ -384,6 +410,7 @@ fn a_taunt_aura_forces_the_creature_onto_its_caster_until_it_fades() {
     );
 
     fight.settle();
+    assert_eq!(threat(), "150", "only the temporary increase fades");
     assert_eq!(
         fight.victim(),
         VICTIM,
