@@ -157,6 +157,7 @@ async def run(host, count, seconds, frequency, group_size):
             client.task = asyncio.create_task(client.drain())
             client.send(0x3d, struct.pack('<Q', guid))
             await client.fence()
+            client.send(0x26a, struct.pack('<Q', guid))
         await asyncio.gather(*(client.fence() for client in clients))
         assert len(host.rows('SELECT character_guid FROM game_native_player')) == count
         cpu_start, rss = usage(pid)
