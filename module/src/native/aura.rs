@@ -550,11 +550,18 @@ fn durations(ctx: &ReducerContext, auras: &[Aura], timed: &[u64]) -> Vec<Packet>
 }
 
 /// The Aura packets a Character receives with its own CREATE.
-pub(super) fn replay(ctx: &ReducerContext, connection: ConnectionId, guid: u64) {
+pub(super) fn replay(ctx: &ReducerContext, connection: ConnectionId, guid: u64, world_port: bool) {
     let auras: Vec<_> = ctx.db.game_aura().by_target().filter(guid).collect();
     let mut packets = movement(ctx, guid, &auras, &auras.iter().collect::<Vec<_>>(), true);
     packets.extend(modifiers(&auras, &[]));
-    packets.extend(auras.iter().filter_map(|aura| duration(ctx, aura)));
+    // The client keeps running Aura timers across a world port. Only the fresh arrival
+    // cast starts a timer. In particular, Deserter already started before departure.
+    packets.extend(
+        auras
+            .iter()
+            .filter(|aura| !world_port || aura.spell_id == crate::honor::HONORLESS_TARGET_SPELL)
+            .filter_map(|aura| duration(ctx, aura)),
+    );
     packets.extend(armor(ctx, guid, &auras));
     if let Some(entity) = ctx.db.game_world_entity().guid().find(guid) {
         let ghost = entity.player_flags & lyracore_shared::constants::player_flags::GHOST != 0;

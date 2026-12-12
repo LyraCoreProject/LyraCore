@@ -330,7 +330,7 @@ pub(crate) fn grant_added(ctx: &ReducerContext, grant: &AoiGrant, newly_added: b
     if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
         return true;
     }
-    let Err(error) = create(ctx, player.connection_id, grant, newly_added) else {
+    let Err(error) = create(ctx, player.connection_id, grant, newly_added, false) else {
         return true;
     };
     spacetimedb::log::error!(
@@ -423,10 +423,11 @@ pub(super) fn create(
     connection: ConnectionId,
     grant: &AoiGrant,
     newly_added: bool,
+    world_port: bool,
 ) -> Result<(), String> {
     if grant.layer == WORLD_ENTITY && grant.viewer_guid == grant.entity_guid {
         recipient_packet(ctx, connection, grant, None, true);
-        super::aura::replay(ctx, connection, grant.entity_guid);
+        super::aura::replay(ctx, connection, grant.entity_guid, world_port);
         if let Some(packet) = super::creature::spline(ctx, grant.entity_guid) {
             super::send_raw(ctx, connection, packet.opcode, packet.body, false);
         }

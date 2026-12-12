@@ -183,7 +183,13 @@ pub(super) fn enter_character(
     });
     let movement = carrier.and_then(|_| super::transport::passenger_movement(ctx, &live));
     if let (Some(index), Some(movement)) = (carrier, movement) {
-        super::visibility::create(ctx, connection.connection_id, &grants.remove(index), false)?;
+        super::visibility::create(
+            ctx,
+            connection.connection_id,
+            &grants.remove(index),
+            false,
+            false,
+        )?;
         self_create
             .set_passenger_movement(&movement)
             .map_err(|error| error.to_string())?;
@@ -236,7 +242,13 @@ pub(super) fn enter_character(
 
     // Relays find the Character through its `game_native_player` row, so they follow its insert.
     for grant in grants {
-        super::visibility::create(ctx, connection.connection_id, &grant, false)?;
+        super::visibility::create(
+            ctx,
+            connection.connection_id,
+            &grant,
+            false,
+            entry == crate::character::WorldEntry::WorldPort,
+        )?;
     }
     if entry == crate::character::WorldEntry::Login {
         crate::taxi::resume_flight(ctx, guid)?;
