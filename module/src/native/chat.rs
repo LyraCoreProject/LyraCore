@@ -43,6 +43,31 @@ pub(super) fn kind(chat: &CMSG_MESSAGECHAT_ChatType) -> Option<u8> {
     })
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum CommandRoute {
+    Player,
+    // Only the original dot-in-SAY path may invoke privileged or alpha test tools.
+    DotSay,
+}
+
+fn command_route(chat: &CMSG_MESSAGECHAT_ChatType, lang: u32, text: &str) -> Option<CommandRoute> {
+    use CMSG_MESSAGECHAT_ChatType as Chat;
+    if lang == language::ADDON || matches!(chat, Chat::Afk | Chat::Dnd) {
+        return None;
+    }
+    let [prefix @ (b'.' | b'!'), second, ..] = text.as_bytes() else {
+        return None;
+    };
+    if prefix == second {
+        return None;
+    }
+    if *prefix == b'.' && matches!(chat, Chat::Say) {
+        Some(CommandRoute::DotSay)
+    } else {
+        Some(CommandRoute::Player)
+    }
+}
+
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: &NativeWorldConnection,
@@ -55,21 +80,37 @@ pub(super) fn receive(
             let Some((actor, speaker)) = admit(ctx, connection, guid, &message)? else {
                 return Ok(());
             };
-            if let Some(as_leader) = super::battleground::chat_kind(&chat.chat_type) {
-                super::battleground::team_chat(
-                    ctx,
-                    guid,
-                    as_leader,
+            if let Some(route) =
+                command_route(&chat.chat_type, chat.language.as_int(), &chat.message)
+            {
+                // Commands are local even when the Realm Shard owns the chat audience.
+                if chat.language.as_int() == language::UNIVERSAL {
+                    return Ok(());
+                }
+                if let Err(refusal) = lyracore_shared::chat::speakable_language(
+                    chat_kind::SAY,
+                    speaker.race,
                     chat.language.as_int(),
-                    &chat.message,
-                    speaker.chat_tag,
-                );
-                return Ok(());
-            }
-            let Some(kind) = kind(&chat.chat_type) else {
-                return Ok(());
-            };
-            if kind == chat_kind::SAY && chat.message.starts_with('.') {
+                ) {
+                    return Ok(refused(
+                        ctx,
+                        id,
+                        guid,
+                        chat_kind::SAY,
+                        String::new(),
+                        refusal,
+                    )?);
+                }
+                if route == CommandRoute::Player {
+                    return Ok(super::send(
+                        ctx,
+                        id,
+                        ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
+                            codec::build_gm_system_message("Unknown command.".into()),
+                        )),
+                        false,
+                    )?);
+                }
                 if super::guild::is_dot_command(&chat.message) {
                     return Ok(super::guild::dot_command(ctx, &actor, &chat.message)?);
                 }
@@ -84,6 +125,25 @@ pub(super) fn receive(
                     });
                 return Ok(applied?);
             }
+            if kind(&chat.chat_type).is_some_and(super::realm_party::is_realm_chat)
+                && super::realm_party::submit(ctx, id, guid, &message)?
+            {
+                return Ok(());
+            }
+            if let Some(as_leader) = super::battleground::chat_kind(&chat.chat_type) {
+                super::battleground::team_chat(
+                    ctx,
+                    guid,
+                    as_leader,
+                    chat.language.as_int(),
+                    &chat.message,
+                    speaker.chat_tag,
+                );
+                return Ok(());
+            }
+            let Some(kind) = kind(&chat.chat_type) else {
+                return Ok(());
+            };
             if matches!(kind, chat_kind::AFK | chat_kind::DND) {
                 return Ok(crate::away::apply_set_away(
                     ctx,
@@ -211,11 +271,6 @@ fn admit(
     let id = connection.connection_id;
     if let Some(notice) = super::chat_flood::judge(ctx, connection.clone(), &actor, message) {
         super::send(ctx, id, notice, false)?;
-        return Ok(None);
-    }
-    if matches!(message, ClientOpcodeMessage::CMSG_MESSAGECHAT(chat) if kind(&chat.chat_type).is_some_and(super::realm_party::is_realm_chat))
-        && super::realm_party::submit(ctx, id, guid, message)?
-    {
         return Ok(None);
     }
     let needs_ground_actor = match message {
@@ -723,6 +778,59 @@ pub(crate) fn creature_sound(ctx: &ReducerContext, source_guid: u64, sound_id: u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commands_are_private_across_chat_routes_without_extending_tool_access() {
+        use CMSG_MESSAGECHAT_ChatType as Chat;
+        for chat in [
+            Chat::Yell,
+            Chat::Emote,
+            Chat::Party,
+            Chat::Raid,
+            Chat::RaidLeader,
+            Chat::RaidWarning,
+            Chat::Guild,
+            Chat::Officer,
+            Chat::Channel {
+                channel: "General".into(),
+            },
+            Chat::Whisper {
+                target_player: "Peer".into(),
+            },
+            Chat::Battleground,
+            Chat::BattlegroundLeader,
+        ] {
+            for text in [".help", "!help", ".!mixed", "!.", ".god on"] {
+                assert_eq!(
+                    command_route(&chat, language::COMMON, text),
+                    Some(CommandRoute::Player)
+                );
+            }
+        }
+        assert_eq!(
+            command_route(&Chat::Say, language::COMMON, "!god on"),
+            Some(CommandRoute::Player)
+        );
+        assert_eq!(
+            command_route(&Chat::Say, language::COMMON, ".god on"),
+            Some(CommandRoute::DotSay)
+        );
+    }
+
+    #[test]
+    fn literal_prefixes_away_text_and_addon_payloads_are_not_commands() {
+        use CMSG_MESSAGECHAT_ChatType as Chat;
+        for text in [
+            "", ".", "!", "..", "!!", "..help", "!!help", " .help", "hi!",
+        ] {
+            assert_eq!(command_route(&Chat::Say, language::COMMON, text), None);
+        }
+        for text in [".help", "!help"] {
+            assert_eq!(command_route(&Chat::Afk, language::UNIVERSAL, text), None);
+            assert_eq!(command_route(&Chat::Dnd, language::COMMON, text), None);
+            assert_eq!(command_route(&Chat::Party, language::ADDON, text), None);
+        }
+    }
 
     #[test]
     fn text_emote_range_includes_both_radii_and_excludes_the_boundary() {

@@ -9,7 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/src/native/chat.rs", function = "commands_are_private_across_chat_routes_without_extending_tool_access", rung = "unit" },
+    { path = "module/src/native/chat.rs", function = "literal_prefixes_away_text_and_addon_payloads_are_not_commands", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -111,16 +114,10 @@ symbol = "speakable_language"
 evidence = "Static comparison at e5550d70a crates/lyracore-shared/src/chat.rs:78 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:174-179, src/game/Handlers/ChatHandler.cpp:398-405."
 
 [[known_gaps]]
-description = "Player command routing differs before chat delivery. For example, !help in SAY and .help in YELL can reach nearby players as speech. A lone dot or doubled leading dot in SAY goes to the command handler. With PlayerCommands enabled by default, vmangos consumes commands beginning with a dot or exclamation mark before delivery and leaves single-character or doubled prefixes as chat."
-path = "module/src/native/chat.rs"
-symbol = "receive"
-evidence = "Core receive:72 checks only SAY starting with a dot. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:66-75,239 processes commands before chat dispatch. src/game/Chat/Chat.cpp:2028-2052 checks prefixes and src/game/World.cpp:808 defaults PlayerCommands on."
-
-[[known_gaps]]
 description = "Ordinary players cannot list available commands, request help, see visible in-game GMs and their whisper status, or request server information and the current MOTD through chat."
 path = "module/src/gm.rs"
 symbol = "apply_gm_command"
-evidence = "Core module/src/native/chat.rs:72-84 routes these dot commands in SAY to apply_gm_command, which denies ordinary accounts before parsing (gm.rs:135-143,236-255). vmangos d9173eca src/game/Chat/Chat.cpp:388,991-993,1241,1252 registers player handlers in src/game/Commands/MiscCommands.cpp:37,53,228 and ServerCommands.cpp:302,318."
+evidence = "Core module/src/native/chat.rs receive keeps commands private. It sends an unknown-command reply on the player route and passes dot commands in SAY to apply_gm_command, which denies ordinary accounts before parsing. vmangos d9173eca src/game/Chat/Chat.cpp:388,991-993,1241,1252 registers player handlers in src/game/Commands/MiscCommands.cpp:37,53,228 and ServerCommands.cpp:302,318."
 
 [[known_gaps]]
 description = "An ordinary player cannot use .account to display their account level or .account cleardata to clear saved client settings for the account and its characters."
