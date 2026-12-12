@@ -537,11 +537,31 @@ fn an_out_pet_returns_at_world_entry_and_a_dismissed_pet_stays_away() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn battleground_death_keeps_happiness_but_still_marks_the_pet_dead() {
+    let shard = hunter("hunter-pet-battleground-death");
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    // Only the pet is in Warsong Gulch. The owner's map must not decide the penalty.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 489 WHERE guid = {HUNTER_PET}"
+    ));
+    let before = pet_happiness(&shard);
+    assert!(before > 0);
+    shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    assert_eq!(presence(&shard), DEAD);
+    assert!(live_pet(&shard).is_none());
+    assert_eq!(pet_happiness(&shard), before);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_dead_pet_answers_neither_call_pet_nor_world_entry() {
     let shard = hunter("hunter-pet-dead");
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    shard.assert_sql("UPDATE game_hunter_pet SET happiness = 700000 WHERE owner_guid = 1");
     shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    assert_eq!(pet_happiness(&shard), 367_000);
     assert!(live_pet(&shard).is_none());
     assert_eq!(presence(&shard), DEAD);
     bind_session(&shard);
