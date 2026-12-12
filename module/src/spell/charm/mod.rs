@@ -204,11 +204,6 @@ pub(crate) fn runs_pet_ai(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
     unit.owner_guid != 0 && !unit.is_player() && is_charmed(ctx, unit.guid)
 }
 
-/// Whether a charm may hold `unit`, read from its own row; docs/schema.md#charm.
-pub(crate) fn may_be_held(unit: &WorldEntity) -> bool {
-    unit.is_player() || unit.owner_guid != 0
-}
-
 /// The charm that holds `charmed_guid`.
 pub(crate) fn held(ctx: &ReducerContext, charmed_guid: u64) -> Option<Charm> {
     let charms = ctx.db.game_charm();

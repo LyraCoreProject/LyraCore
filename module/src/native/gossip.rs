@@ -403,18 +403,6 @@ fn wipe_replies(
     Ok(replies)
 }
 
-fn interaction_refusal(reason: String) -> Rollback {
-    Rollback::messages(
-        [
-            ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(codec::build_gm_system_message(
-                reason.clone(),
-            ))),
-            ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE,
-        ],
-        reason,
-    )
-}
-
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: ConnectionId,
