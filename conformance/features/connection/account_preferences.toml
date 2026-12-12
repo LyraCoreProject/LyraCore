@@ -43,3 +43,9 @@ description = "A split Realm keeps the tutorial words and the global account dat
 path = "module/src/tutorial.rs"
 symbol = "AccountTutorial"
 evidence = "Design: game_account_tutorial is a World Shard table keyed by the Realm's Account id; nothing replicates it over IDC."
+
+[[known_gaps]]
+description = "An account-data update arriving immediately after logout is ignored at Character selection. vmangos still saves or erases the global section or the last Character’s section while the session is recently logged out."
+path = "module/src/native/mod.rs"
+symbol = "select"
+evidence = "vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:614, Server/WorldSession.cpp:580-590,867,1019-1054. Module switches to selection in native/logout.rs and native/mod.rs:794-829 ignores CMSG_UPDATE_ACCOUNT_DATA there."

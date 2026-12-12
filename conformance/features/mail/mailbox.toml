@@ -36,3 +36,21 @@ description = "Mail can expire and return to its sender or be deleted while the 
 path = "module/src/mail_timer.rs"
 symbol = "fire"
 evidence = "vmangos d9173eca src/game/ObjectMgr.cpp:6987-7006 OldMailsReturner::Callback and :7029 ObjectMgr::ReturnOrDeleteOldMails."
+
+[[known_gaps]]
+description = "The mailbox lists at most 50 delivered letters. With 51 unexpired letters vmangos lists all 51 and stops only at 254."
+path = "crates/lyracore-protocol/src/codec/mail.rs"
+symbol = "build_mail_list"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L753-L766"
+
+[[known_gaps]]
+description = "The mailbox reports zero spell charges even for an unused attachment with a nonzero first spell charge. vmangos writes the attached item’s GetSpellCharges() value."
+path = "crates/lyracore-protocol/src/codec/mail.rs"
+symbol = "build_mail_list"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L790-L802"
+
+[[known_gaps]]
+description = "Deleting a missing letter at a valid mailbox returns MAIL_ERR_INTERNAL_ERROR. vmangos acknowledges the deletion with MAIL_OK even when the ID is absent."
+path = "module/src/mail.rs"
+symbol = "plan_delete"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L469-L490"

@@ -24,3 +24,75 @@ description = "An active listing or highest bid blocks Character deletion. vmang
 path = "module/src/character.rs"
 symbol = "character_deletion_gate"
 evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:324-368 HandleCharDeleteOpcode and Objects/Player.cpp:4314 Player::DeleteFromDB."
+
+[[known_gaps]]
+description = "Creation preserves the spelling sent by the client. vmangos capitalizes the first letter and lowercases the rest before saving the name."
+path = "module/src/character.rs"
+symbol = "insert_new_character"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:247-257,313-319 and ObjectMgr.cpp:64-82 normalizePlayerName. Module folds a copy for comparison and stores the original at character.rs:198-207,266."
+
+[[known_gaps]]
+description = "A free name containing three identical consecutive letters can be created. The Module also skips the length, language and reserved-name checks and lacks the corresponding name-specific replies."
+path = "module/src/character.rs"
+symbol = "check_new_character"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:247-269 HandleCharCreateOpcode and ObjectMgr.cpp:9580-9604 CheckPlayerName. See module/src/native/character.rs:8-51 for the request and reply mapping."
+
+[[known_gaps]]
+description = "Creation stores skin, face, hairstyle, color and facial hair without checking their combination against race and gender. vmangos rejects an unavailable combination with CHAR_CREATE_FAILED."
+path = "module/src/character.rs"
+symbol = "insert_new_character"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:239-245 and Objects/Player.cpp:326-357 ValidateAppearance. Module copies the appearance fields at character.rs:269-274."
+
+[[known_gaps]]
+description = "On a PvP Realm that disallows both factions on one Account, the Module permits an ordinary player to create an opposing-faction Character. vmangos returns CHAR_CREATE_PVP_TEAMS_VIOLATION."
+path = "module/src/character.rs"
+symbol = "insert_new_character"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:283-310 HandleCharCreateOpcode. Module checks the Account count and start map at character.rs:235-259 without comparing teams."
+
+[[known_gaps]]
+description = "The Module has no per-faction creation switch. vmangos can disable Alliance or Horde creation separately and returns CHAR_CREATE_DISABLED for the disabled faction."
+path = "module/src/native/character.rs"
+symbol = "create"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:189-216 HandleCharCreateOpcode checks the creation mask before validating the request. Module passes the request directly to character.rs:228-259."
+
+[[known_gaps]]
+description = "The Account limit is fixed at ten Characters per Realm. A Realm configured for fewer slots in vmangos refuses creation at its lower limit."
+path = "module/src/character.rs"
+symbol = "account_has_room"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:276-282 and World.cpp:630 CharactersPerRealm. Both character.rs:111,219-226 and native/character_names.rs:124-137 use the same constant."
+
+[[known_gaps]]
+description = "New Characters always start at level 1 with no money. vmangos uses the configured starting level and starting money."
+path = "module/src/character.rs"
+symbol = "insert_new_character"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:16216-16220 SaveNewPlayer and World.cpp:639-640. Module initializes both values in character.rs:275-288."
+
+[[known_gaps]]
+description = "When the race and class have no starting position, the Module can place the Character at the Human Warrior start. vmangos fails creation if the pair has no PlayerInfo."
+path = "module/src/character.rs"
+symbol = "insert_new_character"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:16170-16177 SaveNewPlayer and Handlers/CharacterHandler.cpp:311-322. Module falls back to race 1 and class 1 in character.rs:247-254."
+
+[[known_gaps]]
+description = "Character selection shows no current pet for a living Hunter or Warlock. vmangos includes the current pet display, level and family when its creature template exists."
+path = "crates/lyracore-protocol/src/codec/char.rs"
+symbol = "build_char_enum"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:168-182 HandleCharEnumOpcode and Objects/Player.cpp:1688-1710 BuildEnumData. The codec fixes all three pet fields to empty values at char.rs:144-146."
+
+[[known_gaps]]
+description = "The single-world Character list sorts by GUID alone. When GUID order differs from creation order, vmangos lists the older Character first and uses GUID only to break ties."
+path = "crates/lyracore-protocol/src/codec/char.rs"
+symbol = "build_char_enum"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:168-182 HandleCharEnumOpcode orders by create_time and guid. The codec sorts by guid at char.rs:115-117."
+
+[[known_gaps]]
+description = "Character selection always refuses a rename. vmangos accepts an available valid name for an owned Character marked for rename, saves it, clears the rename requirement and returns the GUID and new name."
+path = "module/src/native/mod.rs"
+symbol = "selection_reply"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:763-840 HandleCharRenameOpcode and HandleChangePlayerNameOpcodeCallBack. Module discards the request at native/mod.rs:868-870."
+
+[[known_gaps]]
+description = "On a single-world Realm, requesting deletion of a Character that no longer exists sends CHAR_DELETE_FAILED. vmangos silently returns when the Character is absent from its cache."
+path = "module/src/native/character.rs"
+symbol = "delete"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:345-351 HandleCharDeleteOpcode. Module maps NO_SUCH_CHAR from character.rs:355-360 to the failure reply at native/character.rs:54-65."

@@ -53,3 +53,15 @@ description = "Before the guild buys an emblem, a guild query reports zero for b
 path = "module/src/guild/mod.rs"
 symbol = "create_guild"
 evidence = "guild_roster step guild_query, packet 85, also guild_authority step edit_rank (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Guild/Guild.cpp:86-90."
+
+[[known_gaps]]
+description = "After a rank change the Module includes officer notes for recipients with VIEWOFFNOTE. vmangos omits them for everyone in a broadcast roster and checks the right only for an individual roster request."
+path = "module/src/native/guild.rs"
+symbol = "rosters"
+evidence = "vmangos d9173eca src/game/Guild/Guild.cpp:819-859 SendGuildRoster, Handlers/GuildHandler.cpp:595 HandleGuildRankOpcode calls it without a session."
+
+[[known_gaps]]
+description = "The Module reports an online guild member as online only. vmangos also sets the AFK or DND bit in the roster when the member has that status."
+path = "module/src/native/guild.rs"
+symbol = "roster_lines"
+evidence = "vmangos d9173eca src/game/Guild/Guild.cpp:770-777 GetGuildRosterFlagsForPlayer and 827 SendGuildRoster. crates/lyracore-protocol/src/codec/guild.rs:134-137 build_guild_roster selects Online for every live member."

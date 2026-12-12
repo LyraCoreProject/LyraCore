@@ -49,3 +49,15 @@ description = "Say and text emotes reach 25 yards. The Reference Realm's configu
 path = "module/src/native/chat.rs"
 symbol = "speech"
 evidence = "Not exercised: the two Characters of chat_messages stand 5 yards apart. vmangos d9173eca src/game/World.cpp:556."
+
+[[known_gaps]]
+description = "The Module drops say, yell and free-form emote messages during taxi flights. vmangos allows living riders to speak when they meet the usual chat requirements."
+path = "module/src/native/chat.rs"
+symbol = "admit"
+evidence = "vmangos d9173eca src/game/Handlers/ChatHandler.cpp:330-389 HandleChatMessageOpcode checks level and life state without a taxi restriction."
+
+[[known_gaps]]
+description = "Sending only spaces while already DND turns DND off in the Module. vmangos treats the nonempty text as a replacement reply and leaves DND active."
+path = "module/src/away.rs"
+symbol = "next_away"
+evidence = "vmangos d9173eca src/game/Handlers/ChatHandler.cpp:221-243 and 632-646 HandleChatMessageOpcode skips normal chat sanitization for DND. Module chat.rs normalized_message trims the text."

@@ -67,3 +67,9 @@ description = "Accepting a quest from an item leaves the starter in inventory. v
 path = "module/src/quest.rs"
 symbol = "accept_offered_quest"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12894-12916 Player::AddQuest destroys the unused item giver. quest.rs:1327-1382,1468-1528 checks the item giver and grants source items without consuming the starter."
+
+[[known_gaps]]
+description = "Quest queries use the same text for every session. vmangos substitutes localized titles, details, objectives, end text and individual objective strings where translations exist."
+path = "module/src/native/quest.rs"
+symbol = "quest_detail_view"
+evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:234 and src/game/Server/Packets/Quest.cpp:584-637 QuestQueryResponse::AppendBodyTo."

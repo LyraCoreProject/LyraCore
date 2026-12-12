@@ -32,3 +32,15 @@ description = "A bank transfer out of range reports ItemCantBeEquipped with zero
 path = "module/src/native/economy.rs"
 symbol = "auto_bank"
 evidence = "Source comparison at 867dc2487, auto_bank and codec/item.rs build_inventory_change_failure. vmangos d9173eca ItemHandler.cpp 911-986."
+
+[[known_gaps]]
+description = "A nearby banker allows a deposit or withdrawal before the Character opens the bank, or after the Character moves from the original banker to another one. vmangos checks the current banker GUID recorded when the bank opened."
+path = "module/src/items/inventory.rs"
+symbol = "bank_access"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/NPCHandler.cpp#L71-L89 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L2408-L2424 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L911-L921"
+
+[[known_gaps]]
+description = "A deposit into a full bank and a withdrawal into full bags both report ItemCantBeEquipped with zero item GUIDs. vmangos returns EQUIP_ERR_BANK_FULL or EQUIP_ERR_INVENTORY_FULL and identifies the source item."
+path = "module/src/native/economy.rs"
+symbol = "auto_bank"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L923-L930 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L956-L965 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L10023 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9413"
