@@ -1870,6 +1870,12 @@ generations](operations/vmap-rollout.md#superseded-generations)).
 indexes; readers use `by_cell`. The playerbots and dungeons Packages read `by_cell` from the same
 release, so apply them with this Module.
 
+### Talent reset price migration
+
+`game_character` gains `last_respec_secs` at the end with default 0. Existing Characters and older
+transfer rows keep their current reset price until the next paid reset supplies a date. After that,
+`respec_count` stores the price multiplier, capped at 10 and reduced when the price is requested.
+
 ### Level played time migration
 
 `game_character` gains `level_played_start_secs`, END-appended with default 0. `/played` reports an
