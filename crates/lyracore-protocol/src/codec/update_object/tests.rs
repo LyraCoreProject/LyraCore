@@ -738,7 +738,7 @@ fn values(cases: &mut Vec<(String, Packet)>) {
     );
     add(
         "item stack and durability",
-        raw(build_item_values(0x4000_0000_0000_0012, 0, 30)),
+        raw(build_item_values(0x4000_0000_0000_0012, Some(0), Some(30))),
     );
     add(
         "item enchantment",

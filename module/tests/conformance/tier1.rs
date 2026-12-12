@@ -945,6 +945,8 @@ golden_trace_tests! {
         run_scenario("taxi_single_hop", seed_taxi_single_hop_world, None);
     fn taxi_chains_matches_its_golden_trace() =
         run_scenario("taxi_chains", seed_taxi_chains_world, None);
+    fn bag_management_matches_its_golden_trace() =
+        run_scenario("bag_management", seed_inventory_world, None);
     fn bank_slot_purchase_matches_its_golden_trace() =
         run_scenario("bank_slot_purchase", seed_bank_world, Some(5099));
     fn two_character_visibility_matches_its_golden_trace() =
