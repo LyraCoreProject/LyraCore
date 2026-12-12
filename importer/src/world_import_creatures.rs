@@ -1501,8 +1501,10 @@ fn formations(
     findings: &mut Findings,
 ) -> Result<TableLoad> {
     const FORMATION_MOVE: u32 = 1;
+    const INFORM_LEADER: u32 = 0x40;
+    const INFORM_MEMBERS: u32 = 0x80;
     let retained: HashMap<_, _> = spawns.iter().map(|s| (s.0, (s.1, s.8))).collect();
-    let mut moving = HashSet::new();
+    let mut options = HashMap::<u64, u32>::new();
     let mut members = BTreeMap::new();
     for row in dump.rows("creature_groups")?.iter() {
         let member = row.number::<u64>("member_guid")?;
@@ -1538,9 +1540,8 @@ fn formations(
             continue;
         }
         // CreatureGroup::AddMember accumulates options across the whole group.
-        if row.number::<u32>("flags")? & FORMATION_MOVE != 0 {
-            moving.insert(leader_guid);
-        }
+        *options.entry(leader_guid).or_default() |=
+            row.number::<u32>("flags")? & (FORMATION_MOVE | INFORM_LEADER | INFORM_MEMBERS);
         register(world_guid(entry, member), distance, angle);
     }
     let rows = members
@@ -1551,7 +1552,7 @@ fn formations(
                 .with("leader_guid", leader)
                 .with("distance", distance)
                 .with("angle", angle)
-                .with("follows", source != leader && moving.contains(&leader))
+                .with("options", options.get(&leader).copied().unwrap_or_default())
         })
         .collect();
     Ok(TableLoad::new(
@@ -1755,9 +1756,9 @@ pub(crate) mod tests {
         let source = crate::world_source::fixture_sql(
             "CREATE TABLE creature_groups (leader_guid INTEGER, member_guid INTEGER, dist REAL, angle REAL, flags INTEGER);
              INSERT INTO creature_groups VALUES (1,2,3,-1.25,2),(1,3,5,0,11),(1,1,0,0,1),
-               (1,4,2,0,1),(1,99,2,0,1),(5,6,1,0,6),(6,5,1,0,1),(99,7,1,0,1);"
+               (1,4,2,0,1),(1,99,2,0,1),(5,6,1,0,64),(5,7,1,0,128),(99,7,1,0,1),(8,9,1,0,6);"
         );
-        let spawns: Vec<_> = (1..=7)
+        let spawns: Vec<_> = (1..=9)
             .map(|guid| {
                 (
                     guid,
@@ -1773,9 +1774,15 @@ pub(crate) mod tests {
             })
             .collect();
         let load = formations(&source, &spawns, &mut Findings::new()).unwrap();
-        assert_eq!(load.rows.len(), 5);
-        for (row, guid) in load.rows.iter().zip([1, 2, 3, 5, 6]) {
-            let leader = if guid < 5 { 1 } else { 5 };
+        assert_eq!(load.rows.len(), 8);
+        for (row, guid) in load.rows.iter().zip([1, 2, 3, 5, 6, 7, 8, 9]) {
+            let leader = if guid < 5 {
+                1
+            } else if guid < 8 {
+                5
+            } else {
+                8
+            };
             assert_eq!(
                 int(row, "source_guid"),
                 i128::from(world_guid(100 + guid, guid))
@@ -1785,8 +1792,12 @@ pub(crate) mod tests {
                 i128::from(world_guid(100 + leader, leader))
             );
             assert_eq!(
-                row.get("follows"),
-                Some(&crate::load::Value::Bool(matches!(guid, 2 | 3)))
+                int(row, "options"),
+                match leader {
+                    1 => 1,
+                    5 => 0xc0,
+                    _ => 0,
+                }
             );
         }
         assert_eq!(

@@ -4565,7 +4565,7 @@ evidence = "Core c16fa4b8f lines 1047-1077 only engage aggressive sensors. call_
 description = "A creature group cannot pull or evade together by its group options. vmangos asks living idle members and the original leader to assist on attack under flag 0x02 and sends the other living members and leader into evade on combat exit under 0x04."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "The formations importer only uses group option 0x01. vmangos d9173eca src/game/CreatureGroups.cpp:27-53,114-142,221-240 AddMember, OnMemberAttackStart, OnLeaveCombat and MemberAssist. The immutable dump includes 3204 rows with flags exactly 2 and 544 with flags exactly 6."
+evidence = "The formations importer retains movement and death notifications (0x01, 0x40, 0x80). vmangos d9173eca src/game/CreatureGroups.cpp:27-53,114-142,221-240 AddMember, OnMemberAttackStart, OnLeaveCombat and MemberAssist. The immutable dump includes 3204 rows with flags exactly 2 and 544 with flags exactly 6."
 
 [[known_gaps]]
 description = "A creature’s return cannot bring back the other members of its group early. vmangos can respawn eligible members together on respawn (0x08), on the original leader’s evade (0x10) or on any member’s evade (0x20)."

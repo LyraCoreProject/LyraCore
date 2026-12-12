@@ -57,6 +57,53 @@ fn dispatch(scenario: &mut Scenario, creature_guid: u64) {
 }
 
 #[test]
+fn nandos_counts_each_nonleader_death_and_filters_named_leaders() {
+    let mut ai = definition(
+        EventAiSubject::Entry(ENTRY),
+        392707,
+        InstructionSelection::All,
+        vec![CreatureInstruction::CheckedIncrementPhase(
+            IncrementPhaseInstruction { amount: 1 },
+        )],
+    );
+    ai.rules[0].event = EventCondition::OnGroupMemberDied(GroupDeathCondition {
+        creature_entry: 0,
+        is_leader: false,
+    });
+    ai.rules[0].recurrence = RecurrencePolicy::RepeatOnEvent;
+    let mut named = ai.rules[0].clone();
+    named.source_rule_id = 392708;
+    named.event = EventCondition::OnGroupMemberDied(GroupDeathCondition {
+        creature_entry: 3927,
+        is_leader: true,
+    });
+    ai.rules.push(named);
+    ai.revision = normalized_revision(ai.subject, &ai.rules);
+    let mut scenario = world().eventai_native_definition(ai);
+    for (index, (entry, leader, expected)) in [
+        (10, false, 1),
+        (11, false, 2),
+        (12, false, 3),
+        (13, false, 4),
+        (14, true, 4),
+        (3927, true, 5),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        evaluate(
+            &mut scenario,
+            EventAiRequest::Edge(EventContext {
+                invoker_guid: Some(9000 + index as u64),
+                creature_entry: Some(entry),
+                ..EventContext::empty(EventKind::OnGroupMemberDied(leader), CREATURE, 1_000)
+            }),
+        );
+        assert_eq!(scenario.eventai_creature_state(CREATURE).phase, expected);
+    }
+}
+
+#[test]
 fn interrupt_casts_filters_each_source_slot_and_continues_even_without_a_match() {
     for (spell, casting, channeling) in [
         (0, false, false),

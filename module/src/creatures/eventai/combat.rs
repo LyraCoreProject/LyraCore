@@ -264,6 +264,10 @@ pub(crate) fn condition<W: EventAiWorld>(
                 && (spell.school_mask == 0 || context.spell_school_mask & spell.school_mask != 0))
                 .then_some(*context)
         }
+        EventCondition::OnGroupMemberDied(death) => context
+            .creature_entry
+            .filter(|entry| death.creature_entry == 0 || death.creature_entry == *entry)
+            .map(|_| *context),
         EventCondition::OnSummoned(entry) | EventCondition::OnSummonedDeath(entry) => {
             (entry.creature_entry == 0 || context.creature_entry == Some(entry.creature_entry))
                 .then_some(*context)

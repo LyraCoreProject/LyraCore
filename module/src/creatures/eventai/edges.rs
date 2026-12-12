@@ -124,9 +124,83 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         (payload.current_target_guid != 0).then_some(payload.current_target_guid),
         false,
     );
+    notify_group_death(ctx, payload.creature_guid, payload.entry);
     super::cancel_relay_runs_for_source(ctx, payload.creature_guid);
     reset_creature_lifecycle(ctx, payload.creature_guid);
 });
+
+// CreatureGroup::OnMemberDied addresses the original leader before the other members.
+fn notify_group_death(ctx: &ReducerContext, victim: u64, entry: u32) {
+    use crate::creatures::patrol::{game_creature_formation, living_peer};
+
+    let Some(spawn) = ctx.db.game_creature_spawn().guid().find(victim) else {
+        return;
+    };
+    let source = crate::creatures::source_of(&spawn);
+    let groups = ctx.db.game_creature_formation();
+    let slot = groups.source_guid().find(source);
+    let leader = slot.as_ref().map_or(source, |row| row.leader_guid);
+    let members = groups
+        .by_leader()
+        .filter(leader)
+        .map(|row| (row.source_guid, row.options));
+    let options = slot.map(|row| row.options).unwrap_or_default();
+    let Some(dead) = ctx.db.game_world_entity().guid().find(victim) else {
+        return;
+    };
+    for recipient in death_recipients(source, leader, options, members) {
+        let Some(guid) = living_peer(ctx, &dead, recipient) else {
+            continue;
+        };
+        let target = ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(guid)
+            .map(|attack| attack.target_guid);
+        let mut context = edge_context(
+            ctx,
+            EventKind::OnGroupMemberDied(source == leader),
+            guid,
+            Some(victim),
+            None,
+            target,
+            false,
+        );
+        context.creature_entry = Some(entry);
+        context.engaged = crate::combat::is_engaged(ctx, guid);
+        super::evaluate_context(ctx, EventAiRequest::Edge(context));
+    }
+}
+
+fn death_recipients(
+    source: u64,
+    leader: u64,
+    options: u32,
+    members: impl Iterator<Item = (u64, u32)>,
+) -> impl Iterator<Item = u64> {
+    const INFORM_LEADER: u32 = 0x40;
+    const INFORM_MEMBERS: u32 = 0x80;
+    let original = (source != leader && options & INFORM_LEADER != 0).then_some(leader);
+    original
+        .into_iter()
+        .chain(members.filter_map(move |(member, flags)| {
+            (member != source && member != leader && flags & INFORM_MEMBERS != 0).then_some(member)
+        }))
+}
+
+#[test]
+fn group_death_informs_the_leader_and_surviving_peers_independently() {
+    let recipients = |victim, flags| {
+        let members = [(2, flags), (3, flags)].into_iter();
+        death_recipients(victim, 1, flags, members).collect::<Vec<_>>()
+    };
+    assert!(recipients(2, 1).is_empty());
+    assert_eq!(recipients(2, 0x40), [1]);
+    assert_eq!(recipients(2, 0x80), [3]);
+    assert_eq!(recipients(2, 0xc0), [1, 3]);
+    assert_eq!(recipients(1, 0xc0), [2, 3]);
+}
 
 crate::game_hook!(on_death, fn creature_ai_on_unit_death(ctx, payload) {
     if payload.killer_guid != 0 {

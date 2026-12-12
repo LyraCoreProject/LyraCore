@@ -173,6 +173,12 @@ pub struct ReceiveAiEventCondition {
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GroupDeathCondition {
+    pub creature_entry: u32,
+    pub is_leader: bool,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FacingCondition {
     pub behind: bool,
 }
@@ -217,6 +223,7 @@ pub enum EventCondition {
     // Append to preserve stored sight rules and their hostile/non-hostile boolean.
     OutOfCombatSightAny(u32),
     OnStealthAlert,
+    OnGroupMemberDied(GroupDeathCondition),
 }
 
 impl EventCondition {
@@ -242,6 +249,7 @@ impl EventCondition {
             Self::FriendlyHealthDeficit(_) => EventKind::FriendlyHpDeficit,
             Self::FriendlyCrowdControlled(_) => EventKind::FriendlyCrowdControlled,
             Self::FriendlyMissingAura(_) => EventKind::FriendlyMissingAura,
+            Self::OnGroupMemberDied(death) => EventKind::OnGroupMemberDied(death.is_leader),
             Self::OnSummoned(_) => EventKind::OnSummoned,
             Self::TargetPower(_) => EventKind::TargetPower,
             Self::OnReachedHome => EventKind::OnReachedHome,
@@ -939,6 +947,7 @@ pub(crate) enum EventKind {
     CreatureAura,
     TargetAura,
     OnSummonedDeath,
+    OnGroupMemberDied(bool),
     CreatureMissingAura,
     TargetMissingAura,
     TimedGeneric,
@@ -956,6 +965,8 @@ impl EventKind {
         !matches!(
             self,
             Self::OnAggro
+                | Self::OnGroupMemberDied(_)
+                | Self::OnScriptEvent
                 | Self::OnDeath
                 | Self::OnEvade
                 | Self::OnSpawn
