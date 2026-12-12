@@ -4137,6 +4137,8 @@ def check_queries(host):
     guid = client.guid
     original_position = host.rows(f'SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}')
     ignored_requests(client)
+    client.send(0x0274)  # CMSG_STABLE_REVIVE_PET has no body and no reply.
+    assert client.collect() == []
     assert host.rows(f'SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}') == original_position
     # vmangos HandleSetActiveMoverOpcode answers no mover guid; one the client does not control moves nothing.
     permit = host.rows('SELECT character_guid FROM game_native_motion_permit')
