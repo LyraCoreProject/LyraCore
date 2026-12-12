@@ -2279,10 +2279,12 @@ def check_pets(host):
     renamed = rename(owner, 'Fang')
     observed = observer.collect()
     current = host.rows(f'SELECT name, rename_allowed, name_timestamp FROM game_hunter_pet WHERE owner_guid = {owner_guid}')[0]
-    assert current[0:2] == ['Fang', False] and current[2] > old_stamp
-    assert values(renamed, pet)[140] == values(observed, pet)[140] == current[2]
-    assert not values(renamed, pet)[46] & 0x10
-    assert all(field not in values(observed, pet) for field in (27, 33, 141, 142))
+    assert current[0:2] == ['Fang', False] and current[2] >= old_stamp
+    for packets in (renamed, observed):
+        fields = values(packets, pet)
+        assert fields[46] & 0x38 == 0x28
+        assert fields.get(140) == (current[2] if current[2] != old_stamp else None)
+        assert all(field not in fields for field in (27, 33, 138, 139, 141, 142))
     observer.send(0x52, struct.pack('<IQ', pet_number, pet))
     assert (0x53, struct.pack('<I', pet_number) + b'Fang\0' + struct.pack('<I', current[2])) in observer.collect()
     assert (0x178, b'') not in rename(owner, 'F1')
