@@ -456,28 +456,34 @@ impl ConditionFacts for Check<'_> {
             .game_gameobject_template()
             .entry()
             .find(object.template_entry)?;
-        Some(
-            crate::native::object::activation_fields(
-                object.state,
-                template.type_id,
-                template.flags,
-                template.data1,
-                object.respawn_at_micros != 0,
-            )
-            .0,
-        )
+        Some(crate::native::object::visible_state(
+            object.state,
+            template.type_id,
+            template.data1,
+            object.respawn_at_micros != 0,
+        ))
     }
 
     fn object_loot_state(&mut self, who: Subject) -> Option<u8> {
+        use crate::gameobject::game_gameobject_template;
+        use lyracore_shared::constants::go_type;
+        let ctx = self.ctx;
         let object = self.object(who)?;
         if object.despawned {
             return None;
         }
-        Some(if object.state == 0 && object.respawn_at_micros == 0 {
-            1
-        } else {
-            2
-        })
+        let template = ctx
+            .db
+            .game_gameobject_template()
+            .entry()
+            .find(object.template_entry)?;
+        let activated = match template.type_id {
+            go_type::DOOR | go_type::BUTTON => {
+                crate::gameobject::door_or_button_active(ctx, object.guid)
+            }
+            _ => object.state != 0 || object.respawn_at_micros != 0,
+        };
+        Some(if activated { 2 } else { 1 })
     }
 
     fn saved_variable(&mut self, index: u32) -> Option<u32> {

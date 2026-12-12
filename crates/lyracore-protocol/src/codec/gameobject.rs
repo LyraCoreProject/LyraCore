@@ -67,7 +67,7 @@ pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
         .set_u32(idx::OBJECT_ENTRY, go.template_entry)
         .set_u64(idx::GAMEOBJECT_CREATED_BY, go.creator_guid)
         .set_f32(idx::OBJECT_SCALE_X, object_scale_x(go.size))
-        .set_u32(idx::GAMEOBJECT_FLAGS, object_flags(go))
+        .set_u32(idx::GAMEOBJECT_FLAGS, go.flags)
         .set_u32(idx::GAMEOBJECT_DISPLAYID, go.display_id)
         .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
         .set_u32(idx::GAMEOBJECT_TYPE_ID, u32::from(go.type_id))
@@ -137,21 +137,11 @@ pub fn build_transport_create_object(transport: &TransportView) -> ObjectCreate 
     )
 }
 
-fn object_flags(go: &GameObjectView) -> u32 {
-    use lyracore_shared::constants::go_type::{BUTTON, DOOR};
-    const GO_FLAG_IN_USE: u32 = 1;
-    if matches!(go.type_id, DOOR | BUTTON) && go.state == 0 {
-        go.flags | GO_FLAG_IN_USE
-    } else {
-        go.flags
-    }
-}
-
 /// A stationary door changes state without resending its pose or rotation.
 pub fn build_door_state_values(go: &GameObjectView) -> (u16, Vec<u8>) {
     let mut fields = UpdateMaskValues::new();
     fields
-        .set_u32(idx::GAMEOBJECT_FLAGS, object_flags(go))
+        .set_u32(idx::GAMEOBJECT_FLAGS, go.flags)
         .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
         .set_u32(idx::GAMEOBJECT_DYN_FLAGS, 0);
     gameobject_update(go, fields)
@@ -162,7 +152,7 @@ pub fn build_gameobject_values(go: &GameObjectView) -> (u16, Vec<u8>) {
     fields
         .set_u32(idx::OBJECT_ENTRY, go.template_entry)
         .set_f32(idx::OBJECT_SCALE_X, object_scale_x(go.size))
-        .set_u32(idx::GAMEOBJECT_FLAGS, object_flags(go))
+        .set_u32(idx::GAMEOBJECT_FLAGS, go.flags)
         .set_u32(idx::GAMEOBJECT_DISPLAYID, go.display_id)
         .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
         .set_u32(idx::GAMEOBJECT_TYPE_ID, u32::from(go.type_id));
@@ -287,8 +277,13 @@ mod tests {
             sent(&build_gameobject_create_object(&go).packet()).field(idx::GAMEOBJECT_FLAGS),
             Some(32)
         );
-        for (state, flags) in [(0, 33), (1, 32)] {
+        for (state, flags) in [(0, 32), (1, 33), (0, 33), (1, 32)] {
             go.state = state;
+            go.flags = flags;
+            let create = sent(&build_gameobject_create_object(&go).packet());
+            assert_eq!(create.field(idx::GAMEOBJECT_FLAGS), Some(flags));
+            let values = sent_raw(&build_gameobject_values(&go));
+            assert_eq!(values.field(idx::GAMEOBJECT_FLAGS), Some(flags));
             let update = sent_raw(&build_door_state_values(&go));
             assert_eq!(update.field(idx::GAMEOBJECT_FLAGS), Some(flags));
             assert_eq!(update.field(idx::GAMEOBJECT_STATE), Some(u32::from(state)));

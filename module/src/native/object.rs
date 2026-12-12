@@ -27,7 +27,12 @@ pub(super) fn view(
         template.type_id,
         template.flags,
         template.data1,
-        object.respawn_at_micros != 0,
+        match template.type_id {
+            go_type::DOOR | go_type::BUTTON => {
+                crate::gameobject::door_or_button_active(ctx, object.guid)
+            }
+            _ => object.respawn_at_micros != 0,
+        },
     );
     Ok(codec::GameObjectView {
         guid: object.guid,
@@ -50,24 +55,32 @@ pub(super) fn view(
     })
 }
 
-pub(crate) fn activation_fields(
-    state: u8,
-    kind: u8,
-    flags: u32,
-    settings: u32,
-    timed: bool,
-) -> (u8, u32) {
+fn activation_fields(state: u8, kind: u8, flags: u32, settings: u32, active: bool) -> (u8, u32) {
     const GO_FLAG_IN_USE: u32 = 1;
+    let in_use = active
+        && match kind {
+            go_type::DOOR | go_type::BUTTON => true,
+            go_type::GOOBER => state == 1,
+            _ => false,
+        };
+    let flags = if in_use {
+        flags | GO_FLAG_IN_USE
+    } else {
+        flags
+    };
+    (visible_state(state, kind, settings, active), flags)
+}
+
+pub(crate) fn visible_state(state: u8, kind: u8, settings: u32, timed: bool) -> u8 {
     // Module closed/open states are the inverse of client READY/ACTIVE states.
     match state {
-        0 => (1, flags),
+        0 => 1,
+        // A custom animation leaves the client in READY while the goober is in use.
         1 if kind == go_type::GOOBER && timed => {
-            // A custom animation leaves the client in READY while the object is in use.
-            let custom = settings & go_activation::CUSTOM_ANIM != 0;
-            (u8::from(custom), flags | GO_FLAG_IN_USE)
+            u8::from(settings & go_activation::CUSTOM_ANIM != 0)
         }
-        1 => (0, flags),
-        other => (other, flags),
+        1 => 0,
+        other => other,
     }
 }
 
@@ -168,6 +181,24 @@ fn animation(ctx: &ReducerContext, guid: u64, message: ServerOpcodeMessage) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn door_and_button_flags_follow_activation_independently_of_pose() {
+        for kind in [go_type::DOOR, go_type::BUTTON] {
+            for settings in [0, go_activation::START_OPEN] {
+                for (pose, wire) in [(0, 1), (1, 0), (2, 2)] {
+                    assert_eq!(
+                        activation_fields(pose, kind, 32, settings, false),
+                        (wire, 32)
+                    );
+                    assert_eq!(
+                        activation_fields(pose, kind, 32, settings, true),
+                        (wire, 33)
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn goober_custom_animation_keeps_ready_and_clears_in_use_on_reset() {

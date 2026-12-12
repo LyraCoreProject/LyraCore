@@ -297,7 +297,7 @@ evidence = "World Source 46417908, patch 10. 10 source rows. vmangos d9173eca Sc
 [[known_gaps]]
 description = "Both compilers translate command 12 for a named door. They cannot close a door supplied only as a participant. An already activated door stays in use until reset."
 path = "module/src/gameobject.rs"
-symbol = "close_door_from_relay"
+symbol = "switch_door_from_relay"
 evidence = "World Source 46417908, patch 10. The sole row, gameobject_scripts 15351, names initially open spawn 15576 with a 7200 second delay. Template 157923 has zero auto-close time, so GameObject::Update does not reopen it. See vmangos d9173eca Map::ScriptCommand_CloseDoor and GameObject::UseDoorOrButton."
 
 [[known_gaps]]
