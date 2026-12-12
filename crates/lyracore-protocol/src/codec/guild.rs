@@ -407,7 +407,7 @@ mod tests {
             ..EntityView::default()
         };
         sent(
-            &build_self_create_object(&entity, &DefenceView::default(), &[], &[], &[])
+            &build_self_create_object(&entity, &DefenceView::default(), 0, &[], &[], &[])
                 .unwrap()
                 .packet(),
         )
