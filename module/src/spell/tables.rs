@@ -969,26 +969,39 @@ impl AuraProjections {
 /// that no longer holds the unit, refreshes each touched unit's derived columns once and ends each
 /// single-target channel that lost an Aura other than an area Aura copy.
 pub(crate) fn shed_auras(ctx: &ReducerContext, auras: Vec<Aura>) {
-    shed(ctx, auras, true, true);
+    shed(ctx, auras, Shed::Removal);
 }
 
 /// As `shed_auras`, for a caller that projects the Form itself afterwards.
 pub(crate) fn shed_auras_before_projection(ctx: &ReducerContext, auras: Vec<Aura>) {
-    shed(ctx, auras, false, true);
+    shed(ctx, auras, Shed::BeforeProjection);
 }
 
 /// As `shed_auras`, for the channel-end functions, which end the channel themselves.
 pub(super) fn shed_auras_of_ending_channel(ctx: &ReducerContext, auras: Vec<Aura>) {
-    shed(ctx, auras, true, false);
+    shed(ctx, auras, Shed::EndingChannel);
 }
 
-fn shed(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end_channels: bool) {
+/// Only the expiry pass can finish a channel. A cancellation may also find overdue Auras.
+pub(super) fn expire_auras(ctx: &ReducerContext, auras: Vec<Aura>) {
+    shed(ctx, auras, Shed::Expiry);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shed {
+    Removal,
+    BeforeProjection,
+    EndingChannel,
+    Expiry,
+}
+
+fn shed(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
     crate::native::aura::relay_scope(ctx, || {
-        shed_in_scope(ctx, auras, project_form, end_channels);
+        shed_in_scope(ctx, auras, cause);
     });
 }
 
-fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end_channels: bool) {
+fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
     let now = crate::time::now(ctx);
     let now_micros = now.to_micros_since_unix_epoch();
     let mut touched = std::collections::BTreeMap::<u64, AuraProjections>::new();
@@ -1001,14 +1014,14 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end
         let Some(aura) = Aura::delete_row(ctx, aura.id) else {
             continue;
         };
-        if !copy && end_channels {
+        if !copy && cause != Shed::EndingChannel {
             let loss = shed_spells
                 .entry((aura.caster_guid, aura.spell_id))
                 .or_default();
             if aura.expires_at > now {
                 loss.removed = true;
-            } else if super::control::expired_before_its_channel(ctx, &aura) {
-                loss.cut_short = true;
+            } else {
+                loss.record_expiry(ctx, &aura, cause == Shed::Expiry);
             }
         }
         if let Some(category) = super::stacking::dr_category_for_effect(
@@ -1034,7 +1047,7 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end
         crate::form::exited(ctx, &aura);
     }
     for (unit_guid, mut projections) in touched {
-        projections.form &= project_form;
+        projections.form &= cause != Shed::BeforeProjection;
         projections.refresh(ctx, unit_guid);
     }
     for ((caster_guid, spell_id), loss) in shed_spells {
