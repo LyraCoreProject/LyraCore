@@ -898,6 +898,18 @@ impl Source {
         if c.flags & 3 != 0 {
             return Err(format!("command:{}:source-target-swap", c.kind));
         }
+        if c.kind == 35 && c.flags & 4 == 0 {
+            return match (c.longs, c.target, c.target_params) {
+                ([0, 0, 0, 0], 0, [0, 0]) => Ok("turn-to-target".into()),
+                ([0, 0, 0, 0], 25, [radius, 0]) if radius > 0 => {
+                    Ok(format!("turn-to-player:{radius}"))
+                }
+                ([1, 0, 0, 0], 0, [0, 0]) if c.position[3].is_finite() => {
+                    Ok(format!("face-orientation:{}", c.position[3]))
+                }
+                _ => Err(unsupported()),
+            };
+        }
         let target = c.target()?;
         let actor = c.target == 0 && c.flags & 3 == 0;
         let no_extra = d == 0 && e == 0;
@@ -1486,6 +1498,28 @@ mod tests {
             params: [0; 4],
             actions,
         }
+    }
+
+    #[test]
+    fn turns_keep_the_three_eventai_world_source_forms() {
+        let source = source();
+        let compile = |command: &Command| {
+            source.compile_command(command, &mut Compiled::default(), &HashSet::new())
+        };
+        let mut command = step(35, [0; 4]);
+        assert_eq!(compile(&command).unwrap(), "turn-to-target");
+        command.target = 25;
+        command.target_params = [20, 0];
+        command.flags = 16;
+        assert_eq!(compile(&command).unwrap(), "turn-to-player:20");
+        command.target_params = [20, 1];
+        assert!(compile(&command).is_err());
+
+        let mut command = step(35, [1, 0, 0, 0]);
+        command.position[3] = 4.12791;
+        assert_eq!(compile(&command).unwrap(), "face-orientation:4.12791");
+        command.longs[0] = 2;
+        assert!(compile(&command).is_err());
     }
 
     #[test]

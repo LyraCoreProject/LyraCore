@@ -740,6 +740,16 @@ pub enum CreatureInstruction {
     InterruptCasts(u32),
     PlaySound(PlaySoundInstruction),
     DistanceFromTarget(DistancingInstruction),
+    TurnTo(TurnTo),
+}
+
+/// One turn (command 35), independent of the persistent facing intent.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TurnTo {
+    ProvidedTarget,
+    NearestPlayer(u32),
+    /// Preserve the authored f32 exactly in the equatable rule definition.
+    OrientationBits(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

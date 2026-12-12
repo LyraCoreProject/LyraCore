@@ -33,6 +33,7 @@ pub enum RelaySubject {
     NearbyGameObject(RelayNearby),
     AllNearbyCreatures(RelayNearby),
     OptionalSelected,
+    NearestPlayer(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1151,6 +1152,7 @@ fn parse_subject(encoded: &str) -> Result<RelaySubject, String> {
         ["optional-selected"] => Ok(RelaySubject::OptionalSelected),
         ["creature-guid", guid] => Ok(RelaySubject::CreatureGuid(parse_u64(guid)?)),
         ["gameobject-guid", guid] => Ok(RelaySubject::GameObjectGuid(parse_u64(guid)?)),
+        ["nearest-player", radius] => Ok(RelaySubject::NearestPlayer(parse_u32(radius)?)),
         ["nearby-creature", entry, radius] => Ok(RelaySubject::NearbyCreature(RelayNearby {
             entry: parse_u32(entry)?,
             radius_yd: parse_u32(radius)?,
@@ -1964,7 +1966,7 @@ fn apply_leaf_for_pair(
                 super::movement::apply_relay_orientation(ctx, guid, orientation)
             }
             RelayMoveTo::FaceOrientation(RelayFaceOrientation { orientation }) => {
-                super::movement::apply_relay_orientation(ctx, guid, orientation)
+                super::movement::turn(ctx, guid, orientation, false)
             }
         },
         RelayInstruction::Move(movement) => {
@@ -2149,11 +2151,8 @@ fn apply_leaf_for_pair(
             let (target_x, target_y, _) = participant_position(ctx, target_guid)?;
             let source = live_unit_in_run(ctx, run, guid)?;
             let at = crate::world::position(ctx, &source);
-            super::movement::apply_relay_orientation(
-                ctx,
-                guid,
-                (target_y - at.y).atan2(target_x - at.x),
-            )
+            let angle = super::movement::bearing(target_x - at.x, target_y - at.y);
+            super::movement::turn(ctx, guid, angle, true)
         }
         RelayInstruction::MoveDynamic(dynamic) => {
             if crate::combat::is_engaged(ctx, guid) {
@@ -2580,6 +2579,11 @@ fn resolve_subject(
         RelaySubject::CreatureGuid(guid) => live_unit_in_run(ctx, run, guid).map(|_| vec![guid]),
         RelaySubject::GameObjectGuid(guid) => {
             live_gameobject_in_run(ctx, run, guid).map(|_| vec![guid])
+        }
+        RelaySubject::NearestPlayer(radius) => {
+            super::movement::nearest_player(ctx, run.source_guid, radius)
+                .map(|guid| vec![guid])
+                .ok_or_else(|| "relay nearest player is missing".to_owned())
         }
         RelaySubject::NearbyCreature(nearby) => nearby_creatures(ctx, run, nearby)
             .into_iter()
@@ -3667,6 +3671,10 @@ mod tests {
 
     #[test]
     fn parser_keeps_guid_and_all_nearby_subjects_typed() {
+        assert_eq!(
+            parse_subject("nearest-player:10").unwrap(),
+            RelaySubject::NearestPlayer(10)
+        );
         assert_eq!(
             parse_subject("creature-guid:44").unwrap(),
             RelaySubject::CreatureGuid(44)

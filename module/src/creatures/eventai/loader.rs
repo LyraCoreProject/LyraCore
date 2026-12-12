@@ -1063,6 +1063,20 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 recipient_policy: parse_quest_credit_recipient(recipient)?,
             }),
         )),
+        ["turn-to-target"] => Ok(CreatureInstruction::TurnTo(super::TurnTo::ProvidedTarget)),
+        ["turn-to-player", radius] => Ok(CreatureInstruction::TurnTo(
+            super::TurnTo::NearestPlayer(nonzero_u32(radius, "player search radius")?),
+        )),
+        ["face-orientation", angle] => {
+            let angle = angle
+                .parse::<f32>()
+                .ok()
+                .filter(|value| value.is_finite())
+                .ok_or_else(|| format!("invalid orientation: {angle}"))?;
+            Ok(CreatureInstruction::TurnTo(super::TurnTo::OrientationBits(
+                angle.to_bits(),
+            )))
+        }
         ["distance-from-target", yards, mana] => Ok(CreatureInstruction::DistanceFromTarget(
             super::DistancingInstruction {
                 distance_yd: nonzero_u32(yards, "distance")?,
@@ -1801,6 +1815,26 @@ mod tests {
         assert!(parse_instruction("quest-event:8353:nearest-character").is_err());
         assert!(parse_instruction("cast-credit:12297:456:invoker-beneficiary").is_err());
         assert!(parse_instruction("quest-event:8353:threat-list-characters").is_err());
+    }
+
+    #[test]
+    fn a_turn_preserves_the_angle_or_selector() {
+        use super::super::TurnTo;
+        for (encoded, turn) in [
+            ("turn-to-target", TurnTo::ProvidedTarget),
+            ("turn-to-player:20", TurnTo::NearestPlayer(20)),
+            (
+                "face-orientation:4.12791",
+                TurnTo::OrientationBits(4.12791_f32.to_bits()),
+            ),
+        ] {
+            assert_eq!(
+                parse_instruction(encoded),
+                Ok(CreatureInstruction::TurnTo(turn))
+            );
+        }
+        assert!(parse_instruction("turn-to-player:0").is_err());
+        assert!(parse_instruction("face-orientation:NaN").is_err());
     }
 
     #[test]

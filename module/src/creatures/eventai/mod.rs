@@ -71,7 +71,7 @@ pub(crate) use model::{
     SpawnZoneOrAreaCondition, SpeakInstruction, SpeechMode, SpellCastTarget, SpellCasterAdmission,
     SpellCasterRole, SpellEventCondition, SpellStartMode, SpellTargetRole, StartRelayInstruction,
     SummonInstruction, SummonLocation, TargetRangeCondition, ThrowAiEventInstruction, TimeWindow,
-    WalkingMode,
+    TurnTo, WalkingMode,
 };
 pub(crate) use model::{PlaySoundInstruction, ScriptSound, SoundPlayback};
 pub(crate) use presentation::{

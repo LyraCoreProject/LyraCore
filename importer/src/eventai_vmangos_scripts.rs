@@ -319,6 +319,15 @@ fn parties(
                 kind: Kind::GameObject,
             };
         }
+        // Tiev Mordune turns and casts at the nearest player in consecutive steps.
+        25 if first > 0 && matches!(command.kind, 15 | 35) => {
+            searches_from_source()?;
+            unused(second)?;
+            target = Party::Found {
+                subject: format!("nearest-player:{first}"),
+                kind: Kind::Character,
+            };
+        }
         other => return Err(format!("target:{other}")),
     }
     if command.flags & SWAP_FINAL != 0 {
@@ -622,9 +631,9 @@ impl Compiling<'_> {
         match c.kind {
             // TERMINATE_SCRIPT only searches; Respawn GameObject and Open Door name their object.
             9 | 11 | 16 | 31 => {}
-            // A creature or a Character can interrupt its spells or summon.
-            5 | 10 if self.actor.kind().is_unit() => {}
-            5 | 10 => return Err(self.refused("source-kind")),
+            // A creature or a Character can interrupt its spells, summon or turn.
+            5 | 10 | 35 if self.actor.kind().is_unit() => {}
+            5 | 10 | 35 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
         Ok(instruction)
@@ -1357,6 +1366,14 @@ mod tests {
             (
                 aimed(28, sit, (11, [900, 0]), 2 | 4),
                 format!("creature-guid:{creature}>creature-guid:{creature},set-stand-state:8"),
+            ),
+            (
+                aimed(35, [0; 4], (0, [0, 0]), 1),
+                "selected>source,turn-to-target".to_owned(),
+            ),
+            (
+                aimed(35, [0; 4], (25, [10, 0]), 0),
+                "source>nearest-player:10,turn-to-target".to_owned(),
             ),
             (
                 aimed(35, [0; 4], (13, [180, 15]), 0),

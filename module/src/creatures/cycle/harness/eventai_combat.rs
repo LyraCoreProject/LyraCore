@@ -123,6 +123,59 @@ fn dispatch_aggro(scenario: &mut Scenario, current_target_guid: Option<u64>) {
     );
 }
 
+fn turning_world(turn: TurnTo) -> Scenario {
+    world().eventai_native_definition(aggro_threat_definition(vec![CreatureInstruction::TurnTo(
+        turn,
+    )]))
+}
+
+#[test]
+fn a_turn_faces_the_invoker_once_or_finds_the_nearest_living_player() {
+    let mut scenario =
+        turning_world(TurnTo::ProvidedTarget).player(SECOND_TARGET, p(0.0, -5.0, 0.0));
+    evaluate(
+        &mut scenario,
+        EventAiRequest::Edge(EventContext {
+            invoker_guid: Some(SECOND_TARGET),
+            current_target_guid: Some(TARGET),
+            engaged: true,
+            ..EventContext::empty(EventKind::OnAggro, CREATURE, 0)
+        }),
+    );
+    assert_eq!(
+        scenario.at(CREATURE).orientation,
+        3.0 * std::f32::consts::FRAC_PI_2
+    );
+    assert!(scenario.effects()[0].facing);
+    assert!(scenario.movement_intent(CREATURE).is_none());
+
+    let mut scenario = turning_world(TurnTo::NearestPlayer(20))
+        .player(SECOND_TARGET, point(-2.0))
+        .player(FRIEND, point(1.0))
+        .corpse(FRIEND);
+    dispatch_aggro(&mut scenario, None);
+    assert_eq!(scenario.at(CREATURE).orientation, std::f32::consts::PI);
+
+    let mut scenario = turning_world(TurnTo::NearestPlayer(1));
+    dispatch_aggro(&mut scenario, None);
+    assert!(scenario.effects().is_empty());
+}
+
+#[test]
+fn only_an_explicit_orientation_interrupts_a_moving_creature() {
+    let moving = |turn| turning_world(turn).flying(CREATURE, point(0.0), point(6.0), 0, 1000);
+    let mut scenario = moving(TurnTo::ProvidedTarget);
+    dispatch_aggro(&mut scenario, Some(TARGET));
+    assert!(scenario.effects().is_empty());
+    assert_eq!(scenario.legs.borrow()[0].dur_ms, 1000);
+
+    let mut scenario = moving(TurnTo::OrientationBits(4.12791_f32.to_bits()));
+    dispatch_aggro(&mut scenario, None);
+    assert_eq!(scenario.at(CREATURE).orientation, 4.12791);
+    assert!(scenario.effects()[0].facing);
+    assert_eq!(scenario.legs.borrow()[0].dur_ms, 0);
+}
+
 #[test]
 fn percent_threat_instructions_apply_in_source_order_and_keep_zero_rows() {
     let definition = aggro_threat_definition(vec![
