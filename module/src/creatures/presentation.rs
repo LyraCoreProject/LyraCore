@@ -507,7 +507,7 @@ fn apply_display(
             entity.mount_display_id = model;
             state.default_mount_override = Some(model);
             if model != 0 {
-                // Home arrival only reloads rest state for creatures with this trait.
+                // A mounted creature returns home even when its fight simply lapses.
                 entity.traits |= lyracore_shared::constants::creature_traits::RESTS;
             }
         }

@@ -19,7 +19,6 @@ use crate::combat::reach::{combat_reach, in_melee_reach, leg_movement_flags, Mel
 use crate::creatures::cast_condition;
 use crate::creatures::distraction;
 use crate::creatures::eventai::edges::game_creature_ai_returning_home;
-use crate::creatures::eventai::mobility::game_creature_ai_summon_origin;
 use crate::creatures::eventai::movement::{AuthoredIdleMovement, AuthoredWalkingMode};
 use crate::creatures::eventai::{self, EventAiRequest};
 use crate::creatures::leg;
@@ -513,24 +512,7 @@ pub(crate) fn home_of(ctx: &ReducerContext, guid: u64) -> Option<Home> {
                 });
             }
             AuthoredIdleMovement::RandomAroundHomePosition => {
-                let home = spawn().or_else(|| {
-                    let home = ctx
-                        .db
-                        .game_creature_ai_summon_origin()
-                        .creature_guid()
-                        .find(guid)?
-                        .home?;
-                    Some(Home {
-                        at: Point {
-                            x: home.x,
-                            y: home.y,
-                            z: home.z,
-                        },
-                        wanders: true,
-                        // Creature::Creature initializes a summon without spawn data to five yards.
-                        wander_yd: 5.0,
-                    })
-                })?;
+                let home = spawn().or_else(|| crate::creatures::patrol::summon_home(ctx, guid))?;
                 return Some(home.scripted_wander(intent.random_radius_yd));
             }
             _ => {}

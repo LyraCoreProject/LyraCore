@@ -174,28 +174,16 @@ symbol = "spawn_rests"
 evidence = "Compatibility Manifest creatures.addon-display and creatures.addon-equipment; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_addon display_id and equipment_id at each retained spawn's highest patch up to 10, counted by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadCreatureAddon and Creature::ChooseDisplayId."
 
 [[known_gaps]]
-description = "A pet takes no mount, stand state or Aura of its template, as the Reference Server's pet takes none. There a totem loads its template's addon, and 5 totem templates carry an auras list (14662, 14663, 14664, 14666, 15112); a mini-pet casts its template's auras, and 8 templates a Summon Critter spell names carry a list (11325, 11326, 11327, 15186, 15361, 15429, 16069, 16445). The Module summons neither totems nor mini-pets yet."
+description = "The Module summons totems with their template addon. Mini-pets remain unsupported, including the eight Summon Critter templates with default Auras (11325, 11326, 11327, 15186, 15361, 15429, 16069, 16445)."
 path = "module/src/creatures/rest.rs"
 symbol = "forgo_rest"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Totem::Create calls LoadCreatureAddon, Pet::Create calls LoadDefaultAuras for a MINI_PET alone and Spell::EffectSummonGuardian calls LoadCreatureAddon; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template rows of type 11 with auras, and spell_template effect 97 (Summon Critter) entries joined to creature_template.auras, by query."
 
 [[known_gaps]]
-description = "The Reference Server evades a creature however its fight ends: it removes Auras, sends the creature home and on arrival restores its rest state and runs its reached-home event. Where the Module's threat pass or a script does not evade a creature, because its victims die or leave or its combat time runs out, only a creature with a rest state or a reached spawn waypoint returns and runs the arrival. No creature runs the rest of an evade there (the OnEvade script event, Aura removal), and other creatures get no reached-home event. A returning creature on a Route Path or under a script's movement goes to its spawn point, as after any Module evade, where the Reference Server returns it to the point that movement left."
+description = "The Reference Server evades a creature however its fight ends: it removes Auras, sends the creature home and on arrival restores its rest state and runs its reached-home event. Where the Module's threat pass or a script does not evade a creature, because its victims die or leave or its combat time runs out, only a creature with a rest state, a changed combat pose or a reached waypoint returns and runs the arrival. No creature runs the rest of an evade there (the OnEvade script event, Aura removal), and other creatures get no reached-home event. A returning creature on a Route Path or under a script's movement goes to its spawn point, as after any Module evade, where the Reference Server returns it to the point that movement left."
 path = "module/src/creatures/eventai/edges.rs"
 symbol = "eventai_on_left_combat"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::OnLeaveCombat calls CreatureAI::EnterEvadeMode, which calls RemoveAurasAtReset and MotionMaster::MoveTargetedHome; HomeMovementGenerator::_setTargetLocation takes the current movement's reset position, else the spawn point, and Finalize calls LoadCreatureAddon(true) and JustReachedHome. module/src/creatures/eventai/edges.rs eventai_on_left_combat handles resters and patrollers. module/src/creatures/patrol.rs return_point reads the last reached spawn waypoint or the spawn row."
-
-[[known_gaps]]
-description = "A creature with no spawn row, such as a script summon or a guardian, loses its mount, stand state and emote state in combat and never takes them back, and one that takes another template in place keeps the Auras of the one it left."
-path = "module/src/creatures/rest.rs"
-symbol = "take_back"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 HomeMovementGenerator::Finalize and Creature::UpdateEntry call LoadCreatureAddon(true) for any creature; module/src/creatures/rest.rs take_back and follow_template read the spawn row and stop without one."
-
-[[known_gaps]]
-description = "A creature with no rest state keeps a stand state or state emote that a script gave it during combat. The Reference Server stands it up, draws its melee weapon and clears its emote state when it arrives home."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "eventai_on_evade"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadCreatureAddon sets UNIT_STAND_STATE_STAND, SHEATH_STATE_MELEE and no emote for a creature with no addon row; the Module reads nothing at arrival for a creature without the RESTS trait."
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::OnLeaveCombat calls CreatureAI::EnterEvadeMode, which calls RemoveAurasAtReset and MotionMaster::MoveTargetedHome; HomeMovementGenerator::_setTargetLocation takes the current movement's reset position, else the spawn point, and Finalize calls LoadCreatureAddon(true) and JustReachedHome. module/src/creatures/eventai/edges.rs eventai_on_left_combat checks needs_rest_reset and left_its_path. module/src/creatures/patrol.rs return_point reads the last reached waypoint, scripted home, spawn or summon origin."
 
 [[known_gaps]]
 description = "A rest Aura restored when a creature arrives home sends no cast packet. The Reference Server's triggered cast sends SMSG_SPELL_GO there when the spell has a spell visual or a travel speed, or is channeled."
@@ -3217,6 +3205,26 @@ symbol = "wander_at_waypoint"
 evidence = "wire-harness 46d6173 creature_world_behavior step step_into_sight, bank_slot_purchase, instance_reset, eventai_range_corruption and evade_return. See the creature movement measure in conformance/movement_breadth.py."
 
 [[tests]]
+path = "module/tests/creature_assistance.rs"
+function = "group_assistance_is_immediate_and_only_helpers_that_join_share_the_leash"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_creature_without_an_addon_drops_its_scripted_pose_on_evade"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_script_summon_takes_back_its_mount_and_aura_on_evade"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_script_summon_changes_template_auras_but_keeps_its_original_mount"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/creature_rest.rs"
 function = "a_creature_spawns_in_the_rest_state_of_its_spawn_else_of_its_template"
 rung = "durable_module"
@@ -4158,12 +4166,6 @@ description = "Civilian calls for guards lack the shared area budget and the out
 path = "module/src/creatures/cycle/mod.rs"
 symbol = "aggro_with_targets"
 evidence = "Core c16fa4b8f lines 1047-1077 only engage aggressive sensors. call_for_help:1425-1441 handles existing pursuits. vmangos d9173eca src/game/AI/BasicAI.cpp:50-88, src/game/GuardMgr.h:26-33 and GuardMgr.cpp:29-30,233-255,421-459 GuardMgr::Update and SummonGuard."
-
-[[known_gaps]]
-description = "A creature group cannot pull or evade together by its group options. vmangos asks living idle members and the original leader to assist on attack under flag 0x02 and sends the other living members and leader into evade on combat exit under 0x04."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "The formations importer retains movement and death notifications (0x01, 0x40, 0x80). vmangos d9173eca src/game/CreatureGroups.cpp:27-53,114-142,221-240 AddMember, OnMemberAttackStart, OnLeaveCombat and MemberAssist. The immutable dump includes 3204 rows with flags exactly 2 and 544 with flags exactly 6."
 
 [[known_gaps]]
 description = "A creature’s return cannot bring back the other members of its group early. vmangos can respawn eligible members together on respawn (0x08), on the original leader’s evade (0x10) or on any member’s evade (0x20)."

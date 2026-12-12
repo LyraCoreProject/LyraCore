@@ -3,7 +3,9 @@ mod support;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use lyracore_package_delta::fixture_ids::{TEST_WOLF_ELDER_ENTRY, TEST_WOLF_ENTRY};
+use lyracore_package_delta::fixture_ids::{
+    FLIGHT_MASTER_ENTRY, TEST_WOLF_ELDER_ENTRY, TEST_WOLF_ENTRY,
+};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::creature_traits::{
     IGNORES_SIGHT, KEEPS_POSITIVE_AURAS, NO_REGENERATION, RESTS,
@@ -189,6 +191,115 @@ fn creates(viewer: &mut ReducerConnection, guids: &[u64]) -> Vec<BTreeMap<String
     }
 }
 
+fn leave_grid(shard: &Standalone) {
+    let character = entity(shard, 1);
+    shard.assert_call(
+        "debug_teleport",
+        &[
+            "1",
+            &character["map_id"],
+            &(number::<f32>(&character, "x") + 1_000.0).to_string(),
+            &character["y"],
+            &character["z"],
+            "0",
+        ],
+    );
+    shard.assert_call("debug_advance_roll_batch", &["700"]);
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_without_an_addon_drops_its_scripted_pose_on_evade() {
+    let shard = stage("creature-rest-no-addon");
+    let wolf = wolf_beside(&shard, 0);
+    assert_eq!(number::<u32>(&entity(&shard, wolf), "traits") & RESTS, 0);
+    shard.assert_call(
+        "debug_stage_virtual_spell_impact",
+        &["1", &wolf.to_string(), "10", "50000"],
+    );
+    shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+    assert_ne!(
+        number::<u32>(&entity(&shard, wolf), "unit_flags") & IN_COMBAT,
+        0
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_1 = {SLEEPING}, unit_bytes_2 = 2, emote_state = {WORKING} WHERE guid = {wolf}"
+    ));
+    leave_grid(&shard);
+    assert_eq!(pose(&shard, wolf), (0, SHEATH_MELEE, 0, 0));
+}
+
+fn summon_wolf(shard: &Standalone, instruction: &str) -> u64 {
+    let rule = |entry, action: &str| {
+        lyracore_shared::eventai::encode_definition(
+            &format!("entry:{entry}"),
+            &format!("1,spawn,100,4294967295,once,all,ordinary,{action}"),
+        )
+    };
+    let rules = [
+        rule(
+            FLIGHT_MASTER_ENTRY,
+            &format!("spawn-at-actor:{TEST_WOLF_ENTRY}:self:0:with-corpse"),
+        ),
+        rule(TEST_WOLF_ENTRY, instruction),
+    ]
+    .join("\n");
+    shard.assert_call(
+        "import_creature_ai_definitions",
+        &[&serde_json::to_string(&rules).unwrap()],
+    );
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &FLIGHT_MASTER_ENTRY.to_string(), "2"],
+    );
+    let summons = shard.query_rows("SELECT creature_guid FROM game_creature_ai_summon_origin");
+    assert_eq!(summons.len(), 1);
+    number(&summons[0], "creature_guid")
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_script_summon_takes_back_its_mount_and_aura_on_evade() {
+    let shard = stage("creature-rest-summon");
+    mounted_template_with_an_aura(&shard);
+    let wolf = summon_wolf(&shard, "set-react-state:passive");
+    let at_spawn = auras(&shard, wolf);
+    assert_eq!(spells(&at_spawn), [TEMPLATE_AURA]);
+    shard.assert_call(
+        "debug_stage_virtual_spell_impact",
+        &["1", &wolf.to_string(), "10", "50000"],
+    );
+    shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+    assert_eq!(pose(&shard, wolf).3, 0);
+    leave_grid(&shard);
+    assert_eq!(pose(&shard, wolf).3, MOUNT_DISPLAY);
+    let home = auras(&shard, wolf);
+    assert_eq!(spells(&home), [TEMPLATE_AURA]);
+    assert_ne!(home, at_spawn);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_script_summon_changes_template_auras_but_keeps_its_original_mount() {
+    let shard = stage("creature-rest-summon-template");
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    mounted_template_with_an_aura(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET mount_display_id = 239, aura_1 = {SPAWN_AURA} WHERE entry = {TEST_WOLF_ELDER_ENTRY}"
+    ));
+    let wolf = summon_wolf(
+        &shard,
+        &format!("update-creature-template:{TEST_WOLF_ELDER_ENTRY}"),
+    );
+    assert_eq!(
+        number::<u32>(&entity(&shard, wolf), "entry"),
+        TEST_WOLF_ELDER_ENTRY
+    );
+    assert_eq!(pose(&shard, wolf).3, MOUNT_DISPLAY);
+    assert_eq!(spells(&auras(&shard, wolf)), [SPAWN_AURA]);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_spawns_in_the_rest_state_of_its_spawn_else_of_its_template() {
@@ -305,20 +416,7 @@ fn combat_takes_a_creature_out_of_its_rest_state_and_home_gives_it_back() {
     );
 
     // Its only threat source leaves; the grid it fights in is checked every 30 s.
-    let character = entity(&shard, 1);
-    shard.assert_call(
-        "debug_teleport",
-        &[
-            "1",
-            &character["map_id"],
-            &(number::<f32>(&character, "x") + 1_000.0).to_string(),
-            &character["y"],
-            &character["z"],
-            "0",
-        ],
-    );
-    shard.assert_call("debug_advance_roll_batch", &["700"]);
-    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    leave_grid(&shard);
     assert_eq!(
         number::<u32>(&entity(&shard, wolf), "unit_flags") & IN_COMBAT,
         0,
@@ -354,20 +452,7 @@ fn a_template_that_keeps_its_positive_auras_holds_them_through_an_evade() {
         &["1", &wolf.to_string(), "10", "50000"],
     );
     shard.assert_call("debug_advance_virtual_clock", &["50000"]);
-    let character = entity(&shard, 1);
-    shard.assert_call(
-        "debug_teleport",
-        &[
-            "1",
-            &character["map_id"],
-            &(number::<f32>(&character, "x") + 1_000.0).to_string(),
-            &character["y"],
-            &character["z"],
-            "0",
-        ],
-    );
-    shard.assert_call("debug_advance_roll_batch", &["700"]);
-    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    leave_grid(&shard);
     assert!(
         shard
             .query_rows(&format!(
