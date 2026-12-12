@@ -2435,6 +2435,20 @@ fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectT
     crate::loot::stock_purse(ctx, chest_guid, 0, (template.money_min, template.money_max));
 }
 
+pub(crate) fn remove_from_script(ctx: &ReducerContext, object: &GameObject) -> Result<(), String> {
+    // GameObject::Delete suppresses the animation for an inactive ritual.
+    let ritual = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+        .is_some_and(|template| template.type_id == go_type::SUMMONING_RITUAL);
+    if !ritual || object.state == 1 {
+        crate::native::object::despawn_anim(ctx, object.guid);
+    }
+    despawn_from_relay(ctx, object.guid)
+}
+
 pub(crate) fn despawn_from_relay(ctx: &ReducerContext, go_guid: u64) -> Result<(), String> {
     if ctx.db.game_gameobject().guid().find(go_guid).is_none() {
         return Err(format!("relay gameobject {go_guid} is missing"));

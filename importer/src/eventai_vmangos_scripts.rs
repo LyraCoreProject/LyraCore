@@ -760,6 +760,7 @@ impl Compiling<'_> {
                 .into())
             }
             85 => Ok(format!("send-script-event:{a}:{b}")),
+            41 if self.actor.kind() != Kind::Character => Ok("remove-object".into()),
             73 => Ok("combat-stop".into()),
             74 => source.add_aura(c),
             76 => source.summon_object(c),
@@ -785,6 +786,7 @@ impl Compiling<'_> {
         match c.kind {
             // Object commands check their own participants. Termination accepts any source.
             9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 69 | 76 | 80..=82 | 87 | 89 => {}
+            41 => {}
             34 if self.target.kind() == Kind::Creature => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
             5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 if self.actor.kind().is_unit() => {}
@@ -1018,6 +1020,26 @@ mod tests {
                 .map(|step| step.splitn(4, ',').nth(3).unwrap().to_owned())
                 .collect()
         })
+    }
+
+    #[test]
+    fn object_removal_uses_the_final_source_and_rejects_a_player() {
+        let mut source = source();
+        source.world.gameobject_spawns.insert(700, 180);
+        let mut remove = step(41, [0; 4]);
+        assert!(compiled_for(&source, ScriptTable::GameObject, remove.clone()).is_err());
+        remove.flags = SWAP_INITIAL;
+        assert!(
+            compiled_for(&source, ScriptTable::GameObject, remove.clone())
+                .unwrap()
+                .ends_with("selected>source,remove-object")
+        );
+        remove.flags = SWAP_FINAL | TARGET_SELF;
+        remove.target = 14;
+        remove.target_params = [700, 0];
+        let named = compiled_for(&source, ScriptTable::QuestEnd, remove).unwrap();
+        assert!(named.ends_with(",remove-object"));
+        assert!(named.contains(&crate::world_import::go_guid(700).to_string()));
     }
 
     #[test]
