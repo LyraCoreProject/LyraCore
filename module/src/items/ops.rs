@@ -575,10 +575,9 @@ pub(crate) fn apply_item_use_on(
         };
         refuse(refusal, format!("item {} needs another user", inst.entry))
     })?;
-    // The level-specific packet needs a level payload, which ItemRefusal cannot carry.
     if !meets_required_level(player.level, tmpl.required_level) {
         return Err(refuse(
-            ItemRefusal::ItemNotUsable,
+            ItemRefusal::CantEquipLevel(tmpl.required_level),
             format!("requires level {}", tmpl.required_level),
         ));
     }
