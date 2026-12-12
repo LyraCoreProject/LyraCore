@@ -427,6 +427,11 @@ pub fn build_inventory_refusal(
             item2,
             bag_type_subclass,
         },
+        ItemRefusal::BankFull => SMSG_INVENTORY_CHANGE_FAILURE::BankFull {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
         ItemRefusal::BankUnavailable => SMSG_INVENTORY_CHANGE_FAILURE::TooFarAwayFromBank {
             item1,
             item2,

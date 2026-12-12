@@ -7,9 +7,11 @@ use lyracore_protocol::{
 };
 use spacetimedb::{ConnectionId, ReducerContext};
 
-use super::{Rollback, Unhandled};
+use super::{game_native_player, Rollback, Unhandled};
 use crate::game_item_instance;
-use crate::items::{BankSlotRefusal, BuyRefusal, BuybackItem, BuybackRefusal, SellRefusal};
+use crate::items::{
+    BankSlotRefusal, BankTransfer, BuyRefusal, BuybackItem, BuybackRefusal, SellRefusal,
+};
 use crate::npc_interaction::{NpcGate, NpcService};
 use crate::Refusal;
 
@@ -61,6 +63,9 @@ pub(super) fn bank(
     npc: u64,
 ) -> Result<(), Refusal> {
     interaction(ctx, guid, npc, NpcService::Banker)?;
+    let mut player = super::world_session(ctx, guid).ok_or("missing bank session")?;
+    player.current_banker_guid = npc;
+    ctx.db.game_native_player().connection_id().update(player);
     Ok(super::send(
         ctx,
         connection,
@@ -398,12 +403,22 @@ pub(super) fn receive(
                 .map_err(|refusal| Rollback::reply(reply(bank_slot_result(&refusal)), refusal))?;
             Ok(())
         }
-        ClientOpcodeMessage::CMSG_AUTOBANK_ITEM(c) => {
-            auto_bank(ctx, guid, c.bag_index, c.slot_index)
-        }
-        ClientOpcodeMessage::CMSG_AUTOSTORE_BANK_ITEM(c) => {
-            auto_bank(ctx, guid, c.bag_index, c.slot_index)
-        }
+        ClientOpcodeMessage::CMSG_AUTOBANK_ITEM(c) => auto_bank(
+            ctx,
+            connection,
+            guid,
+            c.bag_index,
+            c.slot_index,
+            BankTransfer::Deposit,
+        ),
+        ClientOpcodeMessage::CMSG_AUTOSTORE_BANK_ITEM(c) => auto_bank(
+            ctx,
+            connection,
+            guid,
+            c.bag_index,
+            c.slot_index,
+            BankTransfer::AutoStore,
+        ),
         other => return Err(Unhandled::Declined(other)),
     };
     Ok(handled?)
@@ -452,21 +467,35 @@ fn bank_slot_result(refusal: &BankSlotRefusal) -> BuyBankSlotResult {
     }
 }
 
-fn auto_bank(ctx: &ReducerContext, guid: u64, bag: u8, slot: u8) -> Result<(), Rollback> {
-    let result = super::actor(ctx, guid)
-        .map_err(String::from)
-        .and_then(|_| {
-            codec::inventory_slot(bag, slot).ok_or_else(|| "invalid inventory slot".into())
-        })
-        .and_then(|slot| crate::items::apply_auto_bank_item(ctx, guid, slot));
-    result.map_err(|reason| {
-        Rollback::reply(
-            ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(
-                codec::build_inventory_change_failure(),
-            )),
-            reason,
+fn auto_bank(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    bag: u8,
+    slot: u8,
+    transfer: BankTransfer,
+) -> Result<(), Rollback> {
+    let Some(item) = codec::inventory_slot(bag, slot)
+        .and_then(|slot| crate::items::item_in_slot(ctx, guid, slot))
+    else {
+        return Ok(());
+    };
+    super::actor(ctx, guid)?;
+    let reply = |failure| ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(failure));
+    let moved = transfer.apply(ctx, guid, item.slot).map_err(|reason| {
+        let failure = codec::build_inventory_refusal(reason, item.guid, 0);
+        Rollback::reply(reply(failure), reason.as_tag())
+    })?;
+    if !moved {
+        super::send(
+            ctx,
+            connection,
+            reply(codec::build_inventory_unchanged(item.guid)),
+            false,
         )
-    })
+        .map_err(Rollback::Failure)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

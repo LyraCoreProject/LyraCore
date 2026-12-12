@@ -408,6 +408,8 @@ pub struct NativePlayer {
     pub teleport_origin: Option<teleport::NativeTeleportOrigin>,
     #[default(None::<movement_orders::MovementOrders>)]
     pub movement_orders: Option<movement_orders::MovementOrders>,
+    #[default(0u64)]
+    pub current_banker_guid: u64,
 }
 
 pub(crate) fn group_event(
