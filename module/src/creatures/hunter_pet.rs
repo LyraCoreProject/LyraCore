@@ -886,6 +886,9 @@ fn materialize(
     let pet_guid = live.guid;
     super::spawn::insert_creature_entity(ctx, live);
     mark_live_pet_kind(ctx, pet_guid, pet.pet_id);
+    if revive_percent.is_some() {
+        crate::spell::warlock::clear_sacrifice(ctx, owner.guid);
+    }
     super::hunter_pet_aura::restore(ctx, pet.pet_id, pet_guid);
     if let Some(live) = ctx.db.game_world_entity().guid().find(pet_guid) {
         super::pet_spell::pet_built(ctx, &live);

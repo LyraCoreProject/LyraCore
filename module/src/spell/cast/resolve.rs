@@ -2353,7 +2353,16 @@ fn check_cast_gates(
         run,
         target: target.as_ref(),
     };
-    cast_gate_order(run).try_for_each(|gate| check.gate(gate))
+    cast_gate_order(run).try_for_each(|gate| check.gate(gate))?;
+    if crate::spell::warlock::conflagrate(request.spell_id) {
+        let unit = if request.target_guid == caster.guid {
+            Some(caster)
+        } else {
+            check.target
+        };
+        crate::spell::warlock::check_conflagrate(ctx, caster.guid, unit.map(|u| u.guid))?;
+    }
+    Ok(())
 }
 
 struct GateCheck<'a> {
