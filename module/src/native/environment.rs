@@ -16,6 +16,14 @@ fn weather_packet(
     )))
 }
 
+/// vmangos `Player::SendCinematicStart`.
+pub(crate) fn trigger_cinematic(ctx: &ReducerContext, guid: u64, sequence: u32) {
+    if let Some(player) = super::world_session(ctx, guid) {
+        let (opcode, body) = codec::build_trigger_cinematic(sequence);
+        super::send_raw(ctx, player.connection_id, opcode, body, false);
+    }
+}
+
 pub(super) fn enter_zone(ctx: &ReducerContext, connection: ConnectionId, entity: &WorldEntity) {
     let (map, zone) = (entity.map_id, entity.zone_id);
     let zone_states = crate::battleground::initial_world_states(ctx, map, entity.instance_id);
