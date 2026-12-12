@@ -2029,6 +2029,7 @@ fn apply_damage_effect(
     match e.kind {
         E_DAMAGE | E_FINISHER_DAMAGE => {
             super::execute::on_damage(ctx, caster_guid, e);
+            let points = super::druid::bite_points(ctx, caster_guid, e, points);
             let roll =
                 roll_spell_damage(ctx, e, hdr, caster_guid, target_guid, points, weapon_crit);
             let (dealt, absorbed) = if roll.deals_damage() {
@@ -2715,6 +2716,9 @@ fn apply_heal(
     points: i32,
     triggered: bool,
 ) -> EffectHit {
+    let Some(points) = super::druid::heal_points(ctx, target_guid, e, points) else {
+        return EffectHit::none();
+    };
     let fixed = hdr.custom_flags & custom::FIXED_DAMAGE != 0
         || hdr.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS != 0;
     let power = if fixed {

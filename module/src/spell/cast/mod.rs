@@ -1,4 +1,5 @@
 mod depth;
+mod druid;
 mod execute;
 mod friend_or_foe;
 mod impact;
