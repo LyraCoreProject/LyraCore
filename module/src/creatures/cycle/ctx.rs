@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use lyracore_shared::constants;
-use lyracore_shared::creature_spell_list::{cast_flag, SlotTarget, PASS_INTERVAL_MS};
+use lyracore_shared::creature_spell_list::{cast_flag, SlotTarget};
 use lyracore_shared::spell::taxonomy::E_SUMMON_GUARDIANS;
 use spacetimedb::{ReducerContext, Table};
 
@@ -1444,11 +1444,8 @@ impl CtxWorld<'_> {
         if state.as_ref().is_some_and(|state| state.holds_position) {
             return false;
         }
-        let found_no_path = state.is_some_and(|state| {
-            state.victim_unreachable_ms != 0
-                && crate::time::now_ms(self.ctx).saturating_sub(state.victim_unreachable_ms)
-                    <= PASS_INTERVAL_MS
-        });
+        let found_no_path =
+            state.is_some_and(|state| state.failed_path(crate::time::now_ms(self.ctx)));
         found_no_path || crate::spell::is_rooted(self.ctx, creature_guid)
     }
 }

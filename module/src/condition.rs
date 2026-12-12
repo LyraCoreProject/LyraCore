@@ -667,6 +667,16 @@ impl ConditionFacts for Check<'_> {
         Some((map, instance) == (other_map, other_instance))
     }
 
+    fn cant_path_to_victim(&mut self, source: Subject) -> Option<bool> {
+        let guid = self.unit(source)?.guid;
+        Some(crate::creatures::spell_list::cant_path_to_victim(
+            self.ctx, guid,
+        ))
+    }
+    fn last_waypoint(&mut self, source: Subject) -> Option<u32> {
+        let guid = self.unit(source)?.guid;
+        Some(patrol::last_waypoint(self.ctx, guid).map_or(0, |(point, _)| point))
+    }
     fn flag_field(&mut self, source: Subject, field: u32) -> Option<u32> {
         use lyracore_protocol::codec::update_mask::idx;
         let unit = self.unit(source)?;
