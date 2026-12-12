@@ -565,3 +565,37 @@ fn a_zone_border_crossing_keeps_every_new_zone_channel_membership() {
          was preceded by a LEAVE of the old zone's channel"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn silent_gm_joins_and_leaves_keep_personal_notices() {
+    let realm = start("chat-channels-silent-gm");
+    op(&realm, &actor("2"), JOIN, "Raiders", "", HUMAN);
+    let notices = |code| {
+        notices_of(&realm, || {
+            op(&realm, &actor("1"), code, "Raiders", "", HUMAN)
+        })
+    };
+
+    // Tester starts at GM level 3. Announcements are enabled by default.
+    let joined = [(JOINED, 1, vec![2]), (YOU_JOINED, 0, vec![1])];
+    let left = [(YOU_LEFT, 0, vec![1]), (LEFT, 1, vec![2])];
+    assert_eq!(notices(JOIN), joined);
+    assert_eq!(notices(LEAVE), left);
+
+    realm.assert_call(
+        "set_package_config",
+        &[
+            r#""channels""#,
+            r#""Channel.SilentlyGMJoin""#,
+            r#""1""#,
+            "true",
+        ],
+    );
+    assert_eq!(notices(JOIN), [(YOU_JOINED, 0, vec![1])]);
+    assert_eq!(notices(LEAVE), [(YOU_LEFT, 0, vec![1])]);
+
+    realm.assert_call("set_gm_level", &[r#""Tester""#, "2"]);
+    assert_eq!(notices(JOIN), joined);
+    assert_eq!(notices(LEAVE), left);
+}
