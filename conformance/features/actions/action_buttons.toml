@@ -24,3 +24,15 @@ description = "Not yet compared field by field with action_buttons; the implemen
 path = "module/src/native/trainer.rs"
 symbol = "receive"
 evidence = "action_buttons steps set_spell to out_of_range, relogin; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:377 HandleSetActionButtonOpcode; src/game/Chat/MasterPlayer.cpp:324 MasterPlayer::SendInitialActionButtons"
+
+[[known_gaps]]
+description = "After reconnect, the action bar retains an unknown spell on button 23 and an invalid action type on button 24. vmangos rejects both assignments."
+path = "module/src/action_bar.rs"
+symbol = "apply_set_action_button"
+evidence = "action_buttons steps unknown_spell, bad_type and relogin, SMSG_ACTION_BUTTONS (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/MiscHandler.cpp:885-912 and src/game/Objects/Player.cpp:5900."
+
+[[known_gaps]]
+description = "On reconnect the Character receives one SMSG_ACTION_BUTTONS packet. The Golden Trace has two."
+path = "crates/lyracore-protocol/src/codec/entity.rs"
+symbol = "login_sequence_messages"
+evidence = "action_buttons step relogin, missing second packet 297 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Chat/MasterPlayer.cpp:324 MasterPlayer::SendInitialActionButtons."

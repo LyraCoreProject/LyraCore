@@ -31,3 +31,9 @@ description = "A full member state for a member with no pet leaves the pet field
 path = "crates/lyracore-protocol/src/codec/member_stats.rs"
 symbol = "full_update_mask"
 evidence = "party_status step stats_of_a_member (mask 0x001fffff); vmangos d9173eca src/game/Handlers/GroupHandler.cpp:778 WorldSession::HandleRequestPartyMemberStatsOpcode"
+
+[[known_gaps]]
+description = "The full party member reply includes empty positive and negative Aura slots. vmangos sends only the occupied slots."
+path = "crates/lyracore-protocol/src/codec/member_stats.rs"
+symbol = "build_member_stats"
+evidence = "party_status step stats_of_a_member, packet 754, auras.slot_1 and negative_auras.slot_0 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/GroupHandler.cpp:638-658 BuildPartyMemberStatsPacket."

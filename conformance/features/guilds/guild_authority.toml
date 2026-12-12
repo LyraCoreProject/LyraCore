@@ -24,3 +24,9 @@ description = "Not yet compared field by field with guild_authority; the impleme
 path = "module/src/native/guild.rs"
 symbol = "request"
 evidence = "guild_authority step promote_one; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:267 WorldSession::HandleGuildPromoteOpcode"
+
+[[known_gaps]]
+description = "After a rank edit, addition or deletion, all nine other members receive an extra guild query response. vmangos sends that response only to the editor and sends the roster to the guild."
+path = "module/src/native/guild.rs"
+symbol = "event"
+evidence = "guild_authority steps edit_rank, add_rank and delete_rank, 27 unexpected copies of packet 85 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/GuildHandler.cpp:594-595,624-625,645-646."

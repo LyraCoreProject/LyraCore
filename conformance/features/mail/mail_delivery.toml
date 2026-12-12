@@ -63,3 +63,15 @@ description = "The mail_delivery scenario does not cover collecting money or an 
 path = "module/src/native/mail.rs"
 symbol = "receive"
 evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:553 HandleMailTakeItem and :679 HandleMailTakeMoney"
+
+[[known_gaps]]
+description = "Mail with money and no item arrives at once on another Account. vmangos delays it for one hour."
+path = "module/src/mail.rs"
+symbol = "delivery_delay_secs"
+evidence = "mail_delivery steps send_money and list_held, extra packet 645 and mail_count 1 instead of 0 on separate Accounts (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/MailHandler.cpp:404-406."
+
+[[known_gaps]]
+description = "A letter copied to the bags lacks the sender GUID in ITEM_FIELD_CREATOR and produces an extra SMSG_ITEM_PUSH_RESULT."
+path = "module/src/mail_text.rs"
+symbol = "apply_copy_letter"
+evidence = "mail_delivery step keep_text, packet 169 lacks fields 10 and 11 and extra packet 358 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/MailHandler.cpp:853-897 HandleMailCreateTextItem."

@@ -31,3 +31,9 @@ description = "Not yet compared field by field with guild_emblem; the implemente
 path = "module/src/native/petition.rs"
 symbol = "save_emblem"
 evidence = "guild_emblem step buy_emblem; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:684 WorldSession::HandleSaveGuildEmblemOpcode"
+
+[[known_gaps]]
+description = "Buying an emblem sends a guild event to all ten members and a guild query response to all nine other members. vmangos sends the purchase result and query response only to the leader."
+path = "module/src/native/guild.rs"
+symbol = "event"
+evidence = "guild_emblem step buy_emblem, ten extra copies of packet 146 and nine of packet 85 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/GuildHandler.cpp:684-727."
