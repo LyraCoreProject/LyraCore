@@ -212,6 +212,46 @@ impl Fixture {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn busy_and_ignore_cancel_pending_and_open_trades_for_both_characters() {
+    let f = fixture("trade-busy-ignore");
+    f.equip_bag();
+    f.grant_at(FIXTURE_JERKY, 5, BAG_SLOT, false);
+
+    for (request, kind) in [
+        ("gw_busy_trade", event_kind::BUSY),
+        ("gw_ignore_trade", event_kind::IGNORE_YOU),
+    ] {
+        for open in [false, true] {
+            let actor = if open {
+                f.open_trade();
+                f.shard
+                    .assert_call("gw_set_trade_item", &[ACTOR, "0", BAG_SLOT]);
+                assert_eq!(f.offered_rows().len(), 1);
+                ACTOR
+            } else {
+                f.shard.assert_call("gw_initiate_trade", &[ACTOR, &f.other]);
+                f.partner.as_str()
+            };
+
+            f.shard.assert_sql("DELETE FROM game_trade_event");
+            f.shard.assert_call(request, &[actor]);
+            assert!(f
+                .shard
+                .query_rows("SELECT * FROM game_trade_session")
+                .is_empty());
+            assert!(f.offered_rows().is_empty());
+            assert_eq!(
+                f.shard.query_rows("SELECT * FROM game_trade_event").len(),
+                2
+            );
+            assert_eq!(f.events("1", kind)[0]["other_guid"], f.other);
+            assert_eq!(f.events(&f.other, kind)[0]["other_guid"], "1");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_item_from_a_bag_is_offered_shown_to_both_and_moves_to_the_partner() {
     let f = fixture("trade-bag-item");
     f.equip_bag();
