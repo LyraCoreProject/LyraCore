@@ -1443,6 +1443,7 @@ pub(crate) fn place_aura(
     let refreshing = existing.is_some();
     if let Some(mut a) = existing {
         a.stacks = next_stacks(a.stacks, hdr.max_stacks);
+        let same_deadline = a.expires_at == expires;
         a.expires_at = expires;
         // Shared stacks retain their original caster and that caster's frozen magnitude.
         if !cross_caster_stack || a.caster_guid == caster_guid {
@@ -1465,6 +1466,9 @@ pub(crate) fn place_aura(
         a.proc_charges = proc.charges;
         a.proc_icd_ms = proc.icd_ms;
         let a = a.update(ctx);
+        if same_deadline {
+            crate::native::aura::recast_duration(ctx, &a);
+        }
         crate::spell::area_aura::record_source(ctx, &a);
     } else {
         // Evictions must free aura slots before this insert chooses one.
