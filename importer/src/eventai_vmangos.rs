@@ -1171,6 +1171,7 @@ impl Source {
             )),
             26 => Ok(format!("attack-start:{target}")),
             28 if actor && a <= 8 => Ok(format!("set-stand-state:{a}")),
+            29 if actor && c.flags & 4 == 0 => c.modify_threat(),
             33 if actor => Ok("evade:0".into()),
             42 if c.target <= 1 && a <= 1 => Ok(format!("auto-attack:{a}")),
             43 if c.target <= 1 && a <= 1 => Ok(format!("combat-movement:{a}")),
@@ -1303,6 +1304,21 @@ fn compile_summon(
 }
 
 impl Command {
+    // ScriptCommand_ModifyThreat selects again using datalong, independently of target_type.
+    fn modify_threat(&self) -> std::result::Result<String, String> {
+        let percent = self.position[0];
+        if !(-100.0..=100.0).contains(&percent) || percent.fract() != 0.0 {
+            return Err("command:29:percent".into());
+        }
+        let percent = percent as i32;
+        match self.longs {
+            [0, 0, 0, 0] => Ok(format!("threat-selected:{percent}:provided")),
+            [1, 0, 0, 0] => Ok(format!("threat-selected:{percent}:opponent")),
+            [8, 0, 0, 0] => Ok(format!("threat-all:{percent}")),
+            _ => Err("command:29:parameters".into()),
+        }
+    }
+
     // ScriptCommand_Morph and ScriptCommand_Mount treat zero as a reset in either mode.
     fn display_change(
         &self,

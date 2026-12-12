@@ -20,6 +20,8 @@ pub enum RelayCreatureControl {
     CommandState(crate::creatures::pet::ScriptPetCommand),
     FailQuest(u32),
     TalkCredit,
+    ScaleSelectedThreat(super::ScaleSelectedThreatInstruction),
+    ScaleAllThreat(super::ScaleAllThreatInstruction),
 }
 
 impl RelayCreatureControl {
@@ -39,6 +41,18 @@ impl RelayCreatureControl {
                 },
             }));
         }
+        if let ["threat-selected", percent, target] = fields {
+            return Ok(Self::ScaleSelectedThreat(
+                super::ScaleSelectedThreatInstruction {
+                    percent: super::loader::parse_threat_percent(percent)?,
+                    target: match *target {
+                        "provided" => super::InstructionTarget::ProvidedTarget,
+                        "opponent" => super::InstructionTarget::CurrentOpponent,
+                        _ => return Err("invalid threat target".into()),
+                    },
+                },
+            ));
+        }
         if let ["talk-credit"] = fields {
             return Ok(Self::TalkCredit);
         }
@@ -56,6 +70,9 @@ impl RelayCreatureControl {
             _ => Err(format!("invalid control switch: {value}")),
         };
         match *kind {
+            "threat-all" => Ok(Self::ScaleAllThreat(super::ScaleAllThreatInstruction {
+                percent: super::loader::parse_threat_percent(value)?,
+            })),
             "phase" if number()? < 32 => Ok(Self::Phase(number()? as u8)),
             "phase-inc" => Ok(Self::IncrementPhase(
                 value.parse().map_err(|_| "invalid phase increment")?,
@@ -87,6 +104,8 @@ impl RelayCreatureControl {
 
     pub(super) fn instruction(self) -> CreatureInstruction {
         match self {
+            Self::ScaleSelectedThreat(scale) => CreatureInstruction::ScaleSelectedThreat(scale),
+            Self::ScaleAllThreat(scale) => CreatureInstruction::ScaleAllThreat(scale),
             Self::FailQuest(quest) => {
                 CreatureInstruction::QuestCredit(crate::quest::EventAiQuestCredit::FailQuest(quest))
             }

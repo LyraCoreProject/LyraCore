@@ -1546,7 +1546,7 @@ pub(super) fn parse_i32(value: &str) -> Result<i32, String> {
     value.parse().map_err(|_| format!("invalid i32: {value}"))
 }
 
-fn parse_threat_percent(value: &str) -> Result<i32, String> {
+pub(super) fn parse_threat_percent(value: &str) -> Result<i32, String> {
     let percent = parse_i32(value)?;
     if !(-100..=100).contains(&percent) {
         return Err(format!("threat percent must be -100..=100: {percent}"));

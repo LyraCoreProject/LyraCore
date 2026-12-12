@@ -15,10 +15,20 @@ pub(super) fn execute<W: EventAiWorld>(
             percent,
             target,
         }) => {
-            let Some(source_guid) =
-                super::combat::unit_target(world, context, *target, None, choice)
-            else {
-                return ActionResult::Refused;
+            // A relay's supplied unit can differ from the victim at execution time.
+            let selected = match target {
+                super::InstructionTarget::CurrentOpponent => {
+                    world.eventai_victim(context.creature_guid)
+                }
+                _ => super::combat::unit_target(world, context, *target, None, choice),
+            };
+            let Some(source_guid) = selected else {
+                // ScriptCommand_ModifyThreat continues even when there is no target.
+                return match target {
+                    super::InstructionTarget::CurrentOpponent
+                    | super::InstructionTarget::ProvidedTarget => ActionResult::Applied,
+                    _ => ActionResult::Refused,
+                };
             };
             world.eventai_scale_selected_threat(crate::threat::ScaleSelectedThreat {
                 creature_guid: context.creature_guid,
