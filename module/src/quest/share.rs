@@ -209,6 +209,13 @@ fn within_share_distance(
     crate::world::distance_sq(ctx, a, b) < QUEST_SHARE_DISTANCE * QUEST_SHARE_DISTANCE
 }
 
+/// vmangos `Player::AddQuest` copies only whole seconds from a player giver.
+/// Less than a second means due now, since a zero deadline would disable expiry.
+pub(super) fn inherited_deadline(now: i64, sharer_deadline: i64) -> i64 {
+    let seconds = sharer_deadline.saturating_sub(now).max(0) / 1_000_000;
+    now + seconds * 1_000_000
+}
+
 /// vmangos `Player::CanShareQuest`: a shareable quest the sharer is on.
 pub(super) fn can_share(ctx: &ReducerContext, sharer_guid: u64, quest_entry: u32) -> bool {
     quest_shareable(ctx, quest_entry)
@@ -366,7 +373,16 @@ fn push_result(ctx: &ReducerContext, sharer_guid: u64, receiver_guid: u64, resul
 
 #[cfg(test)]
 mod tests {
-    use super::QuestShare;
+    use super::{inherited_deadline, QuestShare};
+
+    #[test]
+    fn a_shared_timer_with_less_than_a_second_left_is_due_now() {
+        let now = 10_250_000;
+        assert_eq!(inherited_deadline(now, now + 1_000_000), now + 1_000_000);
+        assert_eq!(inherited_deadline(now, now + 999_999), now);
+        assert_eq!(inherited_deadline(now, now), now);
+        assert_eq!(inherited_deadline(now, now - 1), now);
+    }
 
     #[test]
     fn a_quest_share_admits_only_its_sharer_and_quest() {

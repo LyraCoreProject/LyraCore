@@ -601,7 +601,7 @@ _Avoid_: presence, status (unqualified)
 
 **Auto-Reply**:
 The text a whisperer receives from a Character with an Away Status. It lives beside the live entity.
-With none stored, the whisperer gets "Away from Keyboard" or "Do not Disturb".
+An empty Auto-Reply sends an empty string. Spaces in the text are preserved.
 _Avoid_: away message, AFK message
 
 **Chat Channel**:
@@ -1141,9 +1141,9 @@ Who a Mail is from, as the client names it in the inbox: a Character, an Auction
 or a Gameobject.
 
 **Returned Mail**:
-A Character's Mail sent back to that Character once. It arrives unread, without its cash on delivery
-price, and cannot be returned again. A Mail from any other Mail Sender, or from guid 0, cannot be
-returned.
+A Character's Mail sent back to its sender. It arrives unread, without its cash on delivery
+price. The recipient can return it again manually. Mail from any other Mail Sender or from
+guid 0 cannot be returned.
 
 **Mail Template**:
 An imported letter body from `MailTemplate.dbc`. The client shows it for a mail that names the
@@ -1162,7 +1162,8 @@ _Avoid_: mail reaper, expiry sweep
 
 **Mail Expiry**:
 What happens to a Mail at the end of its life. A Character's Mail that still carries an item goes
-back to its sender as a Returned Mail. Every other Mail is deleted with its item and copper. See
+back to its sender unless it is Returned Mail or a COD payment. Every other Mail is deleted
+with its item and copper. See
 `crates/lyracore-shared/src/mail.rs` for the lifetimes.
 
 **Mail Arrival**:

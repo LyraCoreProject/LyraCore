@@ -256,6 +256,37 @@ fn session(guid: u64) -> String {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_direct_share_inherits_whole_seconds_left_at_acceptance() {
+    let realm = start("quest-share-timer");
+    let now = 1_800_000_000_000_000_i64;
+    realm.assert_call("debug_start_virtual_clock", &[&now.to_string()]);
+    realm.assert_sql(&format!(
+        "UPDATE game_quest_template SET limit_time = 60 WHERE entry = {SHARED}"
+    ));
+    let sharer_deadline = now + 8_000_000;
+    realm.assert_sql(&format!(
+        "UPDATE game_character_quest SET deadline_micros = {sharer_deadline} \
+         WHERE character_guid = {SHARER} AND quest_entry = {SHARED}"
+    ));
+
+    assert!(push(&realm, SHARED).status.success());
+    realm.assert_call("debug_advance_virtual_clock", &["50000"]);
+    assert!(accept_from_sharer(&realm, SHARED).status.success());
+
+    let deadline = |guid: u64| {
+        realm.query_rows(&format!(
+            "SELECT deadline_micros FROM game_character_quest \
+             WHERE character_guid = {guid} AND quest_entry = {SHARED}"
+        ))[0]["deadline_micros"]
+            .parse::<i64>()
+            .unwrap()
+    };
+    assert_eq!(deadline(SHARER), sharer_deadline);
+    assert_eq!(deadline(RECEIVER), now + 50_000 + 7_000_000);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_party_member_takes_only_the_quest_shared_with_them() {
     let realm = start("quest-share-accept");
     assert_refused(

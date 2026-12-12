@@ -8,7 +8,7 @@ pub const CHAT_YELL: u8 = lyracore_shared::chat::broadcast_chat::YELL;
 pub const CHAT_TEXT_EMOTE: u8 = lyracore_shared::chat::broadcast_chat::CREATURE_TEXT_EMOTE;
 pub const CHAT_EMOTE: u8 = lyracore_shared::chat::broadcast_chat::EMOTE;
 
-const MAX_CHAT_LEN: usize = 255;
+pub(crate) const MAX_CHAT_LEN: usize = 255;
 
 #[table(accessor = game_chat_event, public)]
 #[table(accessor = game_chat_event_live, public, event)]

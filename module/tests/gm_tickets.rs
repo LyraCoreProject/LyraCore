@@ -128,6 +128,16 @@ fn word(opcode: u16, value: u32) -> (u16, Vec<u8>) {
     (opcode, value.to_le_bytes().to_vec())
 }
 
+/// Last modification, oldest open ticket and last queue change, in days before the two flags.
+fn ages(packet: &(u16, Vec<u8>)) -> [f32; 3] {
+    let (opcode, body) = packet;
+    assert_eq!(*opcode, SMSG_GMTICKET_GETTICKET);
+    std::array::from_fn(|index| {
+        let offset = body.len() - 14 + 4 * index;
+        f32::from_le_bytes(body[offset..offset + 4].try_into().unwrap())
+    })
+}
+
 /// The text and category of an SMSG_GMTICKET_GETTICKET that holds a ticket.
 fn shown(packet: &(u16, Vec<u8>)) -> (String, u8) {
     let (opcode, body) = packet;
@@ -135,8 +145,7 @@ fn shown(packet: &(u16, Vec<u8>)) -> (String, u8) {
     assert_eq!(body[..4], 6u32.to_le_bytes(), "{body:?}");
     let end = 4 + body[4..].iter().position(|byte| *byte == 0).unwrap();
     assert_eq!(body.len(), end + 2 + 12 + 2, "{body:?}");
-    for age in body[end + 2..end + 14].chunks_exact(4) {
-        let days = f32::from_le_bytes(age.try_into().unwrap());
+    for days in ages(packet) {
         assert!((0.0..1.0).contains(&days), "{days}");
     }
     assert_eq!(body[end + 14..], [0, 0], "neither escalated nor opened");
@@ -269,6 +278,8 @@ fn a_closed_queue_a_low_level_and_an_unknown_category_take_no_ticket() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_operator_completes_or_closes_a_ticket_and_the_character_is_told() {
     let shard = realm("gm-ticket-operator", "0");
+    // Start 50 ms before a clock second so two short advances straddle its boundary.
+    shard.assert_call("debug_start_virtual_clock", &["1800000000950000"]);
     let account = account(&shard, "PLAYER");
     let guid = character(&shard, &account, "Asker");
     let mut connection = login(&shard, guid);
@@ -278,12 +289,22 @@ fn an_operator_completes_or_closes_a_ticket_and_the_character_is_told() {
         submission(1, "I am stuck"),
     );
 
+    shard.assert_call("debug_advance_virtual_clock", &["25000"]);
+    let open = request(&mut connection, CMSG_GMTICKET_GETTICKET, Vec::new());
+    assert_eq!(ages(&open[1]), [0.0; 3]);
+
+    shard.assert_call("debug_advance_virtual_clock", &["25000"]);
+    const SECOND: f32 = 1.0 / 86_400.0;
+    let open = request(&mut connection, CMSG_GMTICKET_GETTICKET, Vec::new());
+    assert_eq!(ages(&open[1]), [SECOND; 3]);
+
     connection
         .call("complete_gm_ticket", json!(["Asker", "Try /unstuck."]))
         .unwrap();
     let told = ticket_packets(&mut connection);
     assert_eq!(told.len(), 2, "{told:?}");
     let (answered, _) = shown(&told[0]);
+    assert_eq!(ages(&told[0]), [SECOND, 0.0, SECOND]);
     assert!(answered.starts_with("I am stuck\n\n"), "{answered}");
     assert!(
         answered.ends_with("completed.\n\n    GM answer:\nTry /unstuck."),
@@ -305,6 +326,7 @@ fn an_operator_completes_or_closes_a_ticket_and_the_character_is_told() {
         "This ticket has already been completed. Please open a new one.",
     );
     assert_eq!(shown(&refused[1]).0, answered);
+    assert_eq!(ages(&refused[1]), [SECOND, 0.0, 0.0]);
     assert_eq!(refused[2], word(SMSG_GMTICKET_UPDATETEXT, 5));
 
     let mut connection = login(&shard, guid);

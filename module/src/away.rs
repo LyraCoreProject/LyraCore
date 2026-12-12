@@ -13,18 +13,7 @@ pub struct CharacterAway {
     pub message: String,
 }
 
-pub(crate) const AFK_DEFAULT_REPLY: &str = "Away from Keyboard";
-pub(crate) const DND_DEFAULT_REPLY: &str = "Do not Disturb";
-
 const AWAY_BITS: u32 = player_flags::AFK | player_flags::DND;
-
-pub(crate) fn default_reply(kind: u8) -> &'static str {
-    if kind == chat_kind::DND {
-        DND_DEFAULT_REPLY
-    } else {
-        AFK_DEFAULT_REPLY
-    }
-}
 
 fn flag_of(kind: u8) -> u32 {
     if kind == chat_kind::DND {
@@ -42,23 +31,19 @@ pub(crate) struct AwayChange {
 
 pub(crate) fn next_away(player_flags: u32, kind: u8, message: &str) -> AwayChange {
     let flag = flag_of(kind);
-    let text = crate::chat::normalized_message(message);
-    if player_flags & flag != 0 {
-        return match text {
-            None => AwayChange {
-                player_flags: player_flags & !flag,
-                reply: None,
-            },
-            Some(text) => AwayChange {
-                player_flags,
-                reply: Some((kind, text)),
-            },
+    if player_flags & flag != 0 && message.is_empty() {
+        return AwayChange {
+            player_flags: player_flags & !flag,
+            reply: None,
         };
     }
-    let text = text.unwrap_or_else(|| default_reply(kind).to_string());
+    // AFK and DND preserve spaces. Only a truly empty repeat turns the status off.
     AwayChange {
         player_flags: (player_flags & !AWAY_BITS) | flag,
-        reply: Some((kind, text)),
+        reply: Some((
+            kind,
+            message.chars().take(crate::chat::MAX_CHAT_LEN).collect(),
+        )),
     }
 }
 
@@ -176,29 +161,26 @@ mod tests {
     }
 
     #[test]
-    fn afk_without_text_starts_with_the_default_reply() {
-        assert_eq!(
-            next_away(0, AFK, ""),
-            change(0x02, Some((AFK, "Away from Keyboard")))
-        );
-        assert_eq!(
-            next_away(0, DND, ""),
-            change(0x04, Some((DND, "Do not Disturb")))
-        );
+    fn empty_away_text_stays_empty() {
+        assert_eq!(next_away(0, AFK, ""), change(0x02, Some((AFK, ""))));
+        assert_eq!(next_away(0, DND, ""), change(0x04, Some((DND, ""))));
     }
 
     #[test]
-    fn afk_with_text_stores_the_trimmed_text() {
+    fn afk_preserves_spaces() {
         assert_eq!(
             next_away(0, AFK, "  brb food "),
-            change(0x02, Some((AFK, "brb food")))
+            change(0x02, Some((AFK, "  brb food ")))
         );
     }
 
     #[test]
     fn afk_again_without_text_ends_it() {
         assert_eq!(next_away(0x02, AFK, ""), change(0x00, None));
-        assert_eq!(next_away(0x04, DND, "   "), change(0x00, None));
+        assert_eq!(
+            next_away(0x04, DND, "   "),
+            change(0x04, Some((DND, "   ")))
+        );
     }
 
     #[test]
@@ -211,10 +193,7 @@ mod tests {
 
     #[test]
     fn dnd_while_afk_switches_and_the_reverse() {
-        assert_eq!(
-            next_away(0x02, DND, ""),
-            change(0x04, Some((DND, "Do not Disturb")))
-        );
+        assert_eq!(next_away(0x02, DND, ""), change(0x04, Some((DND, ""))));
         assert_eq!(
             next_away(0x04, AFK, "lunch"),
             change(0x02, Some((AFK, "lunch")))
@@ -223,10 +202,7 @@ mod tests {
 
     #[test]
     fn other_player_flags_survive_every_change() {
-        assert_eq!(
-            next_away(GHOST, AFK, ""),
-            change(0x12, Some((AFK, "Away from Keyboard")))
-        );
+        assert_eq!(next_away(GHOST, AFK, ""), change(0x12, Some((AFK, ""))));
         assert_eq!(next_away(0x12, AFK, ""), change(0x10, None));
     }
 

@@ -281,14 +281,14 @@ pub(super) fn request(
     guid: u64,
     target: u64,
 ) -> Result<(), Rollback> {
-    let packet = if mates(ctx, guid)?.contains(&target) {
+    let packet = if target == guid || mates(ctx, guid)?.contains(&target) {
         match presence(ctx, target) {
             Presence::Live(entity) => {
                 let stats = entity.stats();
                 codec::build_member_stats(
                     MemberStatsPacket::Full,
                     target,
-                    codec::full_update_mask(&stats),
+                    codec::GroupUpdateMask::FULL,
                     None,
                     &stats,
                 )

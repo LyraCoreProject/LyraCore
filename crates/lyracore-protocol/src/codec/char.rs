@@ -80,6 +80,7 @@ pub struct Appearance {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CharCreateOutcome {
+    ThreeConsecutive,
     Success,
     NameInUse,
     ServerLimit,
@@ -89,6 +90,7 @@ pub enum CharCreateOutcome {
 pub fn build_char_create_response(outcome: CharCreateOutcome) -> SMSG_CHAR_CREATE {
     SMSG_CHAR_CREATE {
         result: match outcome {
+            CharCreateOutcome::ThreeConsecutive => WorldResult::CharNameThreeConsecutive,
             CharCreateOutcome::Success => WorldResult::CharCreateSuccess,
             CharCreateOutcome::NameInUse => WorldResult::CharCreateNameInUse,
             CharCreateOutcome::ServerLimit => WorldResult::CharCreateServerLimit,
@@ -391,6 +393,17 @@ pub fn stand_state_changed(
         .map(build_stand_state_update)
 }
 
+/// An offshore bind can have area zero, outside the client's named areas.
+pub fn build_bind_point_update(position: [f32; 3], map_id: u32, area_id: u32) -> (u16, Vec<u8>) {
+    let mut body = Vec::with_capacity(20);
+    for coordinate in position {
+        body.extend_from_slice(&coordinate.to_le_bytes());
+    }
+    body.extend_from_slice(&map_id.to_le_bytes());
+    body.extend_from_slice(&area_id.to_le_bytes());
+    (0x0155, body)
+}
+
 pub fn build_player_bound(binder_guid: u64, area_id: u32) -> (u16, Vec<u8>) {
     let mut body = binder_guid.to_le_bytes().to_vec();
     body.extend_from_slice(&area_id.to_le_bytes());
@@ -519,6 +532,17 @@ mod tests {
             Some(build_stand_state_update(UnitStandState::Sleep))
         );
         assert_eq!(stand_state_changed(1, ghost | 1), None);
+    }
+
+    #[test]
+    fn bind_point_update_keeps_the_position_map_and_zero_area() {
+        assert_eq!(
+            raw_frame(build_bind_point_update([1.0, -2.0, 0.5], 1, 0)),
+            [
+                0, 22, 0x55, 1, 0, 0, 0x80, 0x3f, 0, 0, 0, 0xc0, 0, 0, 0, 0x3f, 1, 0, 0, 0, 0, 0,
+                0, 0,
+            ]
+        );
     }
 
     #[test]

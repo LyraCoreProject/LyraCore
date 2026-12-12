@@ -537,11 +537,31 @@ fn an_out_pet_returns_at_world_entry_and_a_dismissed_pet_stays_away() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn battleground_death_keeps_happiness_but_still_marks_the_pet_dead() {
+    let shard = hunter("hunter-pet-battleground-death");
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    // Only the pet is in Warsong Gulch. The owner's map must not decide the penalty.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 489 WHERE guid = {HUNTER_PET}"
+    ));
+    let before = pet_happiness(&shard);
+    assert!(before > 0);
+    shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    assert_eq!(presence(&shard), DEAD);
+    assert!(live_pet(&shard).is_none());
+    assert_eq!(pet_happiness(&shard), before);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_dead_pet_answers_neither_call_pet_nor_world_entry() {
     let shard = hunter("hunter-pet-dead");
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    shard.assert_sql("UPDATE game_hunter_pet SET happiness = 700000 WHERE owner_guid = 1");
     shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    assert_eq!(pet_happiness(&shard), 367_000);
     assert!(live_pet(&shard).is_none());
     assert_eq!(presence(&shard), DEAD);
     bind_session(&shard);
@@ -1183,6 +1203,7 @@ fn assert_refused(output: std::process::Output, reason: &str) {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout() {
     let shard = hunter("hunter-pet-rename");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
     let pet = HUNTER_PET;
@@ -1216,12 +1237,9 @@ fn a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout() {
     assert_eq!(renamed["name"], "Fang");
     assert_eq!(renamed["rename_allowed"], "false");
     let renamed_at: u32 = number(&renamed, "name_timestamp");
-    assert!(
-        renamed_at > tamed_at,
-        "the client asks again only for a new stamp"
-    );
+    assert_eq!(renamed_at, tamed_at, "both actions used the same second");
     assert_eq!(protocol_name(&shard), ("Fang".to_string(), renamed_at));
-    assert_eq!(live_pet_flags(&shard) & PET_RENAME_FLAG, 0);
+    assert_eq!(live_pet_flags(&shard) & 0x38, 0x28);
 
     assert_refused(rename(&shard, HUNTER, pet, "Claw"), "already renamed");
     assert_eq!(identity(&shard), renamed);
@@ -1293,7 +1311,7 @@ fn existing_live_pet_recovers_rename_eligibility_without_losing_other_flags() {
 
     assert!(rename(&shard, HUNTER, pet, "Fang").status.success());
     let renamed_name = protocol_name(&shard);
-    assert!(renamed_name.1 > original_name.1);
+    assert!(renamed_name.1 >= original_name.1);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, unit_flags = 528 WHERE guid = {pet}"
     ));

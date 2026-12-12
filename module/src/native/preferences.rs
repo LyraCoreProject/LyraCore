@@ -4,9 +4,79 @@
 use std::cell::Cell;
 
 use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
-use spacetimedb::ReducerContext;
+use spacetimedb::{table, ConnectionId, ReducerContext, Table};
 
 use super::Rollback;
+
+/// The client can finish writing preferences after its Character has left the world.
+#[table(accessor = game_native_recent_logout)]
+pub struct RecentLogout {
+    #[primary_key]
+    pub connection_id: ConnectionId,
+    pub last_guid: u64,
+}
+
+crate::outside_table_catalog!(game_native_recent_logout);
+
+pub(super) fn remember_logout(ctx: &ReducerContext, connection_id: ConnectionId, last_guid: u64) {
+    ctx.db.game_native_recent_logout().insert(RecentLogout {
+        connection_id,
+        last_guid,
+    });
+}
+
+pub(super) fn forget_logout(ctx: &ReducerContext, connection_id: ConnectionId) {
+    ctx.db
+        .game_native_recent_logout()
+        .connection_id()
+        .delete(connection_id);
+}
+
+/// vmangos WorldSession::Update clears recent logout on a STATUS_AUTHED request.
+/// Pings and other in-flight world requests leave it intact.
+pub(super) fn at_selection(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    account_id: u64,
+    opcode: u32,
+    body: &[u8],
+) {
+    const CMSG_GUILD_QUERY: u32 = 0x0054;
+    const CMSG_WARDEN_DATA: u32 = 0x02E7;
+    match opcode {
+        codec::CMSG_UPDATE_ACCOUNT_DATA_OPCODE => {
+            let Some(last) = ctx
+                .db
+                .game_native_recent_logout()
+                .connection_id()
+                .find(connection_id)
+            else {
+                return;
+            };
+            if crate::helpers::character_by_guid(ctx, last.last_guid)
+                .is_some_and(|character| character.account_id == account_id)
+            {
+                update_account_data(ctx, last.last_guid, body);
+            }
+        }
+        codec::CMSG_CHAR_CREATE_OPCODE
+        | codec::CMSG_CHAR_ENUM_OPCODE
+        | codec::CMSG_CHAR_DELETE_OPCODE
+        | codec::CMSG_CHAR_RENAME_OPCODE
+        | codec::CMSG_PLAYER_LOGIN_OPCODE
+        | codec::CMSG_SET_ACTIONBAR_TOGGLES_OPCODE
+        | CMSG_GUILD_QUERY
+        | CMSG_WARDEN_DATA => forget_logout(ctx, connection_id),
+        _ => {}
+    }
+}
+
+fn update_account_data(ctx: &ReducerContext, guid: u64, body: &[u8]) {
+    // vmangos drops a section it cannot read and keeps the World Session.
+    if let Some((data_type, data)) = codec::parse_update_account_data(body) {
+        crate::account_data::save(ctx, guid, data_type, data);
+    }
+}
 
 thread_local! {
     /// An ammunition choice waiting for the sheet update it causes: vmangos sends PLAYER_AMMO_ID
@@ -105,12 +175,7 @@ pub(super) fn receive(
                 super::send_raw_to_character(ctx, guid, opcode, body);
             }
         }
-        codec::CMSG_UPDATE_ACCOUNT_DATA_OPCODE => {
-            // vmangos drops a section it cannot read and keeps the World Session.
-            if let Some((data_type, data)) = codec::parse_update_account_data(body) {
-                crate::account_data::save(ctx, guid, data_type, data);
-            }
-        }
+        codec::CMSG_UPDATE_ACCOUNT_DATA_OPCODE => update_account_data(ctx, guid, body),
         _ => return Err("invalid preference opcode".into()),
     }
     Ok(())

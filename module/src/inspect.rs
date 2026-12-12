@@ -1,13 +1,12 @@
-use spacetimedb::{ReducerContext, Table};
+use spacetimedb::ReducerContext;
 
-use crate::faction::game_faction_template;
 use crate::npc_interaction::INTERACTION_RANGE_SQ;
 
 pub(crate) fn can_inspect(
     target_is_player: bool,
     same_map: bool,
     dist_sq: f32,
-    friendly: bool,
+    attackable: bool,
 ) -> Result<(), String> {
     if !target_is_player {
         return Err("inspect target is not a player".to_string());
@@ -18,8 +17,8 @@ pub(crate) fn can_inspect(
     if dist_sq > INTERACTION_RANGE_SQ {
         return Err("inspect target out of range".to_string());
     }
-    if !friendly {
-        return Err("inspect target is not friendly".to_string());
+    if attackable {
+        return Err("inspect target is attackable".to_string());
     }
     Ok(())
 }
@@ -32,13 +31,17 @@ pub(crate) fn apply_inspect(
     let target = crate::helpers::live_entity(ctx, target_guid)
         .map_err(|_| "no such inspect target".to_string())?;
     let dist_sq = crate::world::distance_sq(ctx, &inspector, &target);
-    let friendly = ctx.db.game_faction_template().count() == 0
-        || crate::faction::is_friendly(ctx, inspector.faction_template, target.faction_template);
+    let attackable = inspector.guid != target.guid
+        && !target.dead
+        && !target.godmode
+        && crate::combat::flags_allow_harm(ctx, &inspector, &target)
+        && crate::combat::may_harm(ctx, &inspector, &target)
+        && crate::combat::relation(ctx, &target, &inspector) != crate::combat::Relation::Friendly;
     Ok(can_inspect(
         target.is_player(),
         target.map_id == inspector.map_id && target.instance_id == inspector.instance_id,
         dist_sq,
-        friendly,
+        attackable,
     )?)
 }
 
@@ -47,25 +50,25 @@ mod tests {
     use super::{can_inspect, INTERACTION_RANGE_SQ};
 
     #[test]
-    fn inspect_gate_admits_only_an_in_range_friendly_player() {
-        assert!(can_inspect(true, true, 0.0, true).is_ok());
-        assert!(can_inspect(true, true, INTERACTION_RANGE_SQ, true).is_ok());
+    fn inspection_requires_an_in_range_player_the_inspector_cannot_attack() {
+        assert!(can_inspect(true, true, 0.0, false).is_ok());
+        assert!(can_inspect(true, true, INTERACTION_RANGE_SQ, false).is_ok());
 
         assert_eq!(
-            can_inspect(false, true, 0.0, true).unwrap_err(),
+            can_inspect(false, true, 0.0, false).unwrap_err(),
             "inspect target is not a player"
         );
         assert_eq!(
-            can_inspect(true, false, 0.0, true).unwrap_err(),
+            can_inspect(true, false, 0.0, false).unwrap_err(),
             "inspect target on another map"
         );
         assert_eq!(
-            can_inspect(true, true, INTERACTION_RANGE_SQ + 1.0, true).unwrap_err(),
+            can_inspect(true, true, INTERACTION_RANGE_SQ + 1.0, false).unwrap_err(),
             "inspect target out of range"
         );
         assert_eq!(
-            can_inspect(true, true, 0.0, false).unwrap_err(),
-            "inspect target is not friendly"
+            can_inspect(true, true, 0.0, true).unwrap_err(),
+            "inspect target is attackable"
         );
     }
 }

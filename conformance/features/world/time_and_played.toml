@@ -9,7 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["time_and_played"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/src/character.rs", function = "played_time_counts_crossed_second_boundaries", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -18,12 +20,6 @@ symbol = "WorldSession::HandlePlayedTime"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A short session spanning a wall-clock second boundary can add zero seconds to both played-time counters in LyraCore. vmangos counts one second if Player::Update runs after that boundary before logout."
-path = "module/src/character.rs"
-symbol = "accrue_played_on_persist"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:205-207,1126,1266-1275 Player::Update subtracts whole time_t readings and increments both counters. played_total_now and persist_entity use accrue_played_on_persist, which divides the elapsed microseconds by one million after subtraction."
 
 [[known_gaps]]
 description = "LyraCore lacks the optional consecutive-play warnings and flag transitions. With LimitPlayTime enabled, vmangos warns at 2 h 30 min, sets partial play at 3 h, warns again at 4 h 30 min and switches to no play time at 5 h."

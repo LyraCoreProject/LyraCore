@@ -75,19 +75,6 @@ pub(super) fn quest_detail_view(
     })
 }
 
-// The XP and signed money of the turn-in, read at the Character's level before it is granted.
-fn turn_in_payout_of(ctx: &ReducerContext, guid: u64, quest: u32) -> Option<(u32, i32)> {
-    use crate::game_world_entity;
-    let level = ctx.db.game_world_entity().guid().find(guid)?.level;
-    let tmpl = ctx.db.game_quest_template().entry().find(quest)?;
-    let payout = turn_in_payout(ctx, level, &tmpl);
-    let money = tmpl.reward_money.wrapping_add(payout.money);
-    Some((
-        payout.xp.unwrap_or(0),
-        lyracore_shared::quest::offered_money(money, tmpl.required_money),
-    ))
-}
-
 fn quest_emotes(ctx: &ReducerContext, quest_id: u32) -> codec::QuestEmotes {
     let Some(row) = ctx.db.game_quest_emote().quest_entry().find(quest_id) else {
         return codec::QuestEmotes::default();
@@ -533,7 +520,6 @@ fn choose_reward(
     quest: u32,
     reward: u32,
 ) -> Result<Vec<Packet>, Unhandled> {
-    let payout = turn_in_payout_of(ctx, guid, quest);
     let turned_in = super::actor(ctx, guid)
         .map_err(|refusal| TurnInRefusal::from(String::from(refusal)))
         .and_then(|_| turn_in_offered_quest(ctx, guid, giver, quest, reward))
@@ -549,7 +535,16 @@ fn choose_reward(
             return Err(Rollback::replies(packets, ActionRefusal::from(refusal)).into());
         }
     };
-    if let Some((detail, (xp, money))) = quest_detail_view(ctx, quest).zip(payout) {
+    if let Some(detail) = quest_detail_view(ctx, quest) {
+        let (xp, money) = match aftermath.completion_xp {
+            Some(xp) => (xp, detail.money_reward),
+            None => (
+                0,
+                detail
+                    .money_reward
+                    .wrapping_add_unsigned(detail.max_level_money_reward),
+            ),
+        };
         let complete = packet(ServerOpcodeMessage::SMSG_QUESTGIVER_QUEST_COMPLETE(
             Box::new(codec::build_quest_complete(&detail, xp, money)),
         ))?;
@@ -760,7 +755,7 @@ pub(super) fn receive(
             Vec::new()
         }
         ClientOpcodeMessage::CMSG_PUSHQUESTTOPARTY(q) => {
-            super::actor(ctx, guid)?;
+            super::settled_actor(ctx, guid)?;
             apply_push_quest_to_party(ctx, guid, q.quest_id)?;
             Vec::new()
         }
