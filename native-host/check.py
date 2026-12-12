@@ -908,6 +908,12 @@ def check_guild(host):
     assert command(1, '', 6) in client.collect()
     peer.send(0x90, b'Peer\0')
     assert command(1, '', 8) in peer.collect()
+    # The Kelvin sign lowercases to k in Unicode, but is outside the player alphabet.
+    host.sql(f"UPDATE game_guild_member SET name = 'Ken' WHERE character_guid = {guid}")
+    client.send(0x90, 'Ken\0'.encode())
+    assert command(1, 'Ken', 10) in client.collect()
+    assert host.rows(f'SELECT rank_id FROM game_guild_member WHERE character_guid = {guid}') == [[0]]
+    host.sql(f"UPDATE game_guild_member SET name = 'Native' WHERE character_guid = {guid}")
     client.send(0x90, b'pEeR\0')
     assert event(7, ['Native', 'Peer']) in client.collect()
     leadership = peer.collect()
