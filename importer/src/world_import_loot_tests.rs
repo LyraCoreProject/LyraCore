@@ -50,7 +50,42 @@ fn patched_loot_source() -> WorldSource {
     let direct_forbidden = drop(10, 101, 100.0, 1, 10);
     let drop_rows = [&referenced[..], &quest[..], &old[..], &direct_forbidden[..]];
     let ref_rows = [&leaf[..], &forbidden_leaf[..], &nested[..]];
+    let mut shard = drop(48, 14344, 100.0, 1, 10);
+    shard[3].1 = N(1);
+    let disenchant_rows = [&shard[..], &old[..]];
     let mut tables = vec![
+        FixtureTable {
+            name: "item_template",
+            columns: &[
+                ("entry", "INTEGER"),
+                ("patch", "INTEGER"),
+                ("disenchant_id", "INTEGER"),
+            ],
+            key: &["entry", "patch"],
+            rows: &[
+                &[
+                    ("entry", N(10829)),
+                    ("patch", N(0)),
+                    ("disenchant_id", N(48)),
+                ],
+                &[
+                    ("entry", N(10829)),
+                    ("patch", N(11)),
+                    ("disenchant_id", N(49)),
+                ],
+                &[
+                    ("entry", N(10830)),
+                    ("patch", N(0)),
+                    ("disenchant_id", N(0)),
+                ],
+            ],
+        },
+        FixtureTable {
+            name: "disenchant_loot_template",
+            columns,
+            key: &[],
+            rows: &disenchant_rows,
+        },
         FixtureTable {
             name: "forbidden_items",
             columns: &[
@@ -88,6 +123,19 @@ fn patched_loot_source() -> WorldSource {
         });
     }
     sqlite_fixture(&tables).unwrap()
+}
+
+#[test]
+fn dragons_eye_selects_the_patch_ten_disenchant_group() {
+    let source = patched_loot_source();
+    let loot = build_loot_family_rows(&source, &HashMap::new(), &HashMap::new(), &[]).unwrap();
+    assert_eq!(
+        crate::load::texts(&loot.item_disenchant),
+        ["entry=10829,disenchant_id=48"]
+    );
+    assert_eq!(crate::load::texts(&loot.disenchant_loot), [
+        "id=1,disenchant_id=48,item_entry=14344,chance_bp=10000,count=1,group_id=1000001,quest_only=false,min_count=1,condition_id=0,equal_chance=false",
+    ]);
 }
 
 #[test]

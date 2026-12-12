@@ -250,6 +250,21 @@ fn show_item_window(
     );
 }
 
+pub(crate) fn show_disenchant(ctx: &ReducerContext, guid: u64, item_guid: u64) -> bool {
+    let Some(player) = super::world_session(ctx, guid) else {
+        return false;
+    };
+    const LOOT_DISENCHANTING: u8 = 4;
+    show_item_window(
+        ctx,
+        player.connection_id,
+        guid,
+        item_guid,
+        LOOT_DISENCHANTING,
+    );
+    true
+}
+
 pub(crate) fn show_item(ctx: &ReducerContext, guid: u64, item_guid: u64) {
     if let Some(player) = super::world_session(ctx, guid) {
         let loot_type = codec::LOOT_TYPE_PICKPOCKETING;

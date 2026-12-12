@@ -122,9 +122,6 @@ pub(crate) fn apply_fish(ctx: &ReducerContext, guid: u64) -> Result<(), crate::R
     Ok(())
 }
 
-pub(crate) const DISENCHANT_MATS_ENTRY: u32 = 10940;
-pub(crate) const DISENCHANT_MATS_COUNT: u32 = 1;
-
 fn require_gear(ctx: &ReducerContext, entry: u32) -> Result<(), String> {
     const ITEM_CLASS_WEAPON: u8 = 2;
     const ITEM_CLASS_ARMOR: u8 = 4;
@@ -157,16 +154,13 @@ pub(crate) fn apply_disenchant(
     if crate::trade::item_is_offered(ctx, guid, inst.guid) {
         return Err(crate::items::refused(lyracore_shared::item::ItemRefusal::NotRightNow).into());
     }
-    require_gear(ctx, inst.entry)?;
+    crate::loot::disenchant(ctx, guid, inst)?;
     crate::skill::learn_profession(
         ctx,
         guid,
         crate::skill::skill_line::ENCHANTING,
         crate::skill::APPRENTICE_CAP,
     );
-    // Grant materials before consuming the item so a full bag destroys nothing.
-    crate::items::grant_item(ctx, guid, DISENCHANT_MATS_ENTRY, DISENCHANT_MATS_COUNT)?;
-    crate::ItemInstance::delete(ctx, inst.guid);
     crate::skill::gain_profession_skill(ctx, guid, crate::skill::skill_line::ENCHANTING, 1, 0);
     Ok(())
 }
@@ -191,7 +185,8 @@ pub(crate) fn apply_enchant_item(
         return Err(crate::items::refused(lyracore_shared::item::ItemRefusal::NotRightNow).into());
     }
     require_gear(ctx, inst.entry)?;
-    crate::items::remove_items(ctx, guid, DISENCHANT_MATS_ENTRY, DISENCHANT_MATS_COUNT)?;
+    const STRANGE_DUST: u32 = 10940;
+    crate::items::remove_items(ctx, guid, STRANGE_DUST, 1)?;
 
     inst.enchant_id = enchant_id;
     inst.update(ctx);

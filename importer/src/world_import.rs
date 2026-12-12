@@ -2283,6 +2283,8 @@ struct LootFamilyRows {
     gameobject_loot_rows: Vec<Row>,
     fishing_rows: Vec<Row>,
     item_loot_rows: Vec<Row>,
+    item_disenchant: Vec<Row>,
+    disenchant_loot: Vec<Row>,
 }
 
 fn build_loot_family_rows(
@@ -2351,6 +2353,35 @@ fn build_loot_family_rows(
         }
     }
 
+    // Keep the patch-selected item -> loot ID link with the loot family. Many items
+    // share each template, and opening a container uses a different ID namespace.
+    let mut item_disenchant = Vec::new();
+    for row in dump
+        .columns("item_template", &["entry", "disenchant_id"])?
+        .iter()
+    {
+        let disenchant_id = row.number::<u32>("disenchant_id")?;
+        if disenchant_id != 0 {
+            item_disenchant.push(
+                Row::new()
+                    .with("entry", row.number::<u32>("entry")?)
+                    .with("disenchant_id", disenchant_id),
+            );
+        }
+    }
+    let mut disenchant_loot = Vec::new();
+    let drops = vmangos_loot::parse(dump, "disenchant_loot_template")?;
+    let mut ids: Vec<_> = drops.keys().copied().collect();
+    ids.sort_unstable();
+    for id in ids {
+        for drop in &drops[&id] {
+            disenchant_loot.push(
+                drop.row(disenchant_loot.len() as u64 + 1, "disenchant_id", id)
+                    .with("equal_chance", drop.equal_chance),
+            );
+        }
+    }
+
     let drops_by_item = vmangos_loot::parse(dump, "item_loot_template")?;
     let mut item_loot_rows: Vec<Row> = Vec::new();
     let mut lootable_entries: Vec<&u64> = drops_by_item.keys().collect();
@@ -2390,6 +2421,8 @@ fn build_loot_family_rows(
         gameobject_loot_rows,
         fishing_rows,
         item_loot_rows,
+        item_disenchant,
+        disenchant_loot,
     })
 }
 
@@ -2461,6 +2494,8 @@ fn loot_loads(loot: LootFamilyRows) -> Vec<TableLoad> {
         load("game_gameobject_loot", loot.gameobject_loot_rows),
         load("game_fishing_loot", loot.fishing_rows),
         load("game_item_loot", loot.item_loot_rows),
+        load("game_item_disenchant", loot.item_disenchant),
+        load("game_disenchant_loot", loot.disenchant_loot),
     ]
 }
 
@@ -2782,9 +2817,6 @@ fn loot_findings(dump: &impl TableRows, tables: &[&str]) -> Result<Vec<serde_jso
             if occurrences != 0 {
                 findings.push(serde_json::json!({"code":code,"classification":"unsupported","table":table,"occurrences":occurrences}));
             }
-        }
-        if table == "disenchant_loot_template" && !rows.is_empty() {
-            findings.push(serde_json::json!({"code":"loot.unconsumed-table","classification":"unsupported","table":table,"occurrences":rows.len()}));
         }
     }
     Ok(findings)
