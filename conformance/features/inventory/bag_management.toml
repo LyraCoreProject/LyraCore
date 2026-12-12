@@ -383,3 +383,21 @@ description = "The starter food fixture omits the spell charge on item 117. Its 
 path = "conformance/support/transaction_world.rs"
 symbol = "STATEMENTS"
 evidence = "bag_management move, opcode 169 on modified fb8e9b7cf. The 867dc2487 fixture omits spellcharges_1. vmangos d9173eca Item.cpp 226 copies template charges."
+
+[[known_gaps]]
+description = "The Module does not track remaining item lifetime or destroy expired items. Of 160 timed item templates in patch 10, vmangos counts only online time for 128 and also counts offline time for the 32 with ITEM_FLAG_REAL_DURATION."
+path = "module/src/items/tables.rs"
+symbol = "ItemInstance"
+evidence = "vmangos d9173eca Item.cpp Item::UpdateDuration and Player.cpp Player::UpdateItemDuration, including the login call at line 14998. World Source 46417908 item_template duration and flag 0x10000."
+
+[[known_gaps]]
+description = "The Module does not remove items outside their allowed zone or map. For a living Character, vmangos checks the location on zone change and inventory load. Patch 10 binds 27 item templates to a zone and one to a map."
+path = "module/src/items/tables.rs"
+symbol = "ItemTemplate"
+evidence = "vmangos d9173eca Item.cpp Item::IsLimitedToAnotherMapOrZone and Player.cpp lines 6655 and 15525. World Source 46417908 item_template area_bound and map_bound."
+
+[[known_gaps]]
+description = "The Module keeps conjured items after logout. When a Character has been offline for more than 15 minutes, vmangos deletes conjured items on inventory load. Patch 10 has 66 conjured item templates."
+path = "module/src/items/rules.rs"
+symbol = "is_conjured"
+evidence = "vmangos d9173eca Player.cpp Player::_LoadInventory line 15534. World Source 46417908 item_template flag 0x2. LyraCore f6f0e48f0 checks this flag for auctions and mail."
