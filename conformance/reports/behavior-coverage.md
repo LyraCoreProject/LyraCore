@@ -1,6 +1,6 @@
 # Behavior evidence
 
-Wire harness `46d61732c87048182ae510e374e860f533d19620`. 137 Behaviors, 303 Ledger links, 0 excluded. Links include generated variants.
+Wire harness `46d61732c87048182ae510e374e860f533d19620`. 139 Behaviors, 303 Ledger links, 0 excluded. Links include generated variants.
 
 Numbers link to one Golden example per cell. **?** means unknown, including cases where the rule cannot classify a packet. It says nothing about implementation support. No cell establishes LyraCore parity or coverage of the full Behavior. The Ledger links lead to documented gaps and deviations.
 
@@ -45,6 +45,7 @@ Scenarios must match the Ledger, Golden header and scenario digest. When the Led
 | [`client_security`](../features/connection/client_security.toml) | 0 | ? | ? | ? | ? | ? | ? | ? |
 | [`connection_identity`](../features/connection/connection_identity.toml) | 1 | ? | ? | ? | ? | ? | ? | ? |
 | [`legacy_session_requests`](../features/connection/legacy_session_requests.toml) | 1 | ? | ? | ? | ? | ? | ? | ? |
+| [`realm_list`](../features/connection/realm_list.toml) | 0 | ? | ? | ? | ? | ? | ? | ? |
 | [`world_entry`](../features/connection/world_entry.toml) | 1 | ? | ? | ? | ? | [20](#e20) | ? | ? |
 | [`creature_script_behavior`](../features/creatures/creature_script_behavior.toml) | 32 | [21](#e21) | ? | [22](#e22) | ? | ? | ? | ? |
 | [`creature_world_behavior`](../features/creatures/creature_world_behavior.toml) | 1 | ? | ? | ? | ? | ? | ? | ? |
@@ -147,6 +148,7 @@ Scenarios must match the Ledger, Golden header and scenario digest. When the Led
 | [`map_and_trigger_rules`](../features/world/map_and_trigger_rules.toml) | 2 | ? | ? | ? | ? | ? | ? | ? |
 | [`minigame_requests`](../features/world/minigame_requests.toml) | 1 | ? | ? | ? | ? | ? | ? | ? |
 | [`restart_recovery`](../features/world/restart_recovery.toml) | 0 | ? | ? | ? | ? | ? | ? | ? |
+| [`server_notices`](../features/world/server_notices.toml) | 0 | ? | ? | ? | ? | ? | ? | ? |
 | [`time_and_played`](../features/world/time_and_played.toml) | 1 | ? | ? | ? | ? | ? | ? | ? |
 | [`time_controls`](../features/world/time_controls.toml) | 1 | ? | ? | ? | ? | ? | ? | ? |
 | [`world_state_controls`](../features/world/world_state_controls.toml) | 1 | ? | ? | ? | ? | ? | ? | ? |
