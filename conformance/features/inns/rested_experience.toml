@@ -9,7 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["inn_rest_kill"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/tests/kill_xp.rs", function = "a_kill_spends_capped_rest_and_advances_the_saved_inn_timer", rung = "durable_module" },
+    { path = "module/src/xp.rs", function = "a_kill_cannot_refill_spent_rest_from_hours_at_the_cap", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -36,9 +39,3 @@ description = "The Character receives the rested or normal state byte without th
 path = "module/src/rest.rs"
 symbol = "set_rest_state_byte"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:17808 Player::SetRestBonus writes both PLAYER_BYTES_2 and PLAYER_REST_STATE_EXPERIENCE. The Module keeps rested_xp on Character. module/src/world/character_entity.rs build_player_entity projects only the state byte and rested_accrue_pass updates the entity only on a state change."
-
-[[known_gaps]]
-description = "Time spent at the rested XP cap can refill points immediately after a kill spends them. vmangos advances the inn timer even while the pool is capped, so those earlier hours cannot replenish the bonus."
-path = "module/src/rest.rs"
-symbol = "rested_accrue_pass"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:1194 Player::Update calls UpdateInnerTime even when Player::SetRestBonus at :17808 clamps the pool. The Module advances rested_since_micros only if grown exceeds rested_xp. module/src/xp.rs award_xp reduces the pool without advancing that timestamp."
