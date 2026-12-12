@@ -553,8 +553,9 @@ loot drops whether its event runs or not.
 ### Creature formation migration
 
 Publish the Module before running the updated Importer. Reimport the `creatures` family on
-each Shard to populate the new private `game_creature_formation` table. Until then creatures
-move independently. Schedule downtime because this import despawns every live creature.
+each Shard to populate `game_creature_formation` with leaders and groups that do not move
+in formation. Existing followers keep moving by default, but conditions 57 and 58 need the
+complete membership. Schedule downtime because this import despawns every live creature.
 
 ### Linked creature spawn migration
 

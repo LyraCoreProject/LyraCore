@@ -24,13 +24,19 @@ pub(crate) fn waypoint(row: &CreatureWaypoint) -> Waypoint {
 }
 
 /// Authored spawn identities survive population changes and instance copies.
-#[table(accessor = game_creature_formation)]
+#[table(
+    accessor = game_creature_formation,
+    index(accessor = by_leader, btree(columns = [leader_guid]))
+)]
 pub struct CreatureFormation {
     #[primary_key]
     pub source_guid: u64,
     pub leader_guid: u64,
     pub distance: f32,
     pub angle: f32,
+    /// Older imports contained only moving followers.
+    #[default(true)]
+    pub follows: bool,
 }
 
 crate::outside_table_catalog!(game_creature_formation);
@@ -46,19 +52,41 @@ pub(crate) fn formation(
         .db
         .game_creature_formation()
         .source_guid()
-        .find(super::source_of(&spawn))?;
-    let leader = spawns
+        .find(super::source_of(&spawn))
+        .filter(|slot| slot.follows)?;
+    let leader = living_peer(ctx, member, slot.leader_guid);
+    Some((slot, leader))
+}
+
+/// A living copy of this authored spawn in the member's world, excluding the member itself.
+fn living_peer(ctx: &ReducerContext, member: &crate::WorldEntity, source: u64) -> Option<u64> {
+    let spawns = ctx.db.game_creature_spawn();
+    spawns
         .guid()
-        .find(slot.leader_guid)
+        .find(source)
         .into_iter()
-        .chain(spawns.by_source_guid().filter(slot.leader_guid))
-        .filter(|s| s.instance_id == member.instance_id && s.map_id == member.map_id)
+        .chain(spawns.by_source_guid().filter(source))
+        .filter(|s| {
+            s.guid != member.guid
+                && s.instance_id == member.instance_id
+                && s.map_id == member.map_id
+        })
         .filter_map(|s| crate::pass::unit(ctx, s.guid))
         .find(|unit| {
-            !unit.dead && unit.instance_id == member.instance_id && unit.map_id == member.map_id
+            !unit.dead
+                && unit.health > 0
+                && unit.instance_id == member.instance_id
+                && unit.map_id == member.map_id
         })
-        .map(|unit| unit.guid);
-    Some((slot, leader))
+        .map(|unit| unit.guid)
+}
+
+pub(crate) fn group_dead(ctx: &ReducerContext, member: &crate::WorldEntity, leader: u64) -> bool {
+    !ctx.db
+        .game_creature_formation()
+        .by_leader()
+        .filter(leader)
+        .any(|row| living_peer(ctx, member, row.source_guid).is_some())
 }
 
 /// What a patrolling creature remembers beyond its cursor. A creature that never arrived at a

@@ -1499,7 +1499,7 @@ fn formations(
 ) -> Result<TableLoad> {
     const FORMATION_MOVE: u32 = 1;
     let retained: HashMap<_, _> = spawns.iter().map(|s| (s.0, (s.1, s.8))).collect();
-    let mut leaders = HashSet::new();
+    let mut moving = HashSet::new();
     let mut members = BTreeMap::new();
     for row in dump.rows("creature_groups")?.iter() {
         let member = row.number::<u64>("member_guid")?;
@@ -1509,7 +1509,23 @@ fn formations(
         else {
             continue;
         };
-        if member == leader || map != leader_map {
+        if map != leader_map {
+            continue;
+        }
+        let leader_guid = world_guid(leader_entry, leader);
+        // A leader belongs to its group even without an explicit self row.
+        // LoadCreatureGroup takes the first group in leader GUID order. Spawns
+        // 88473 and 88474 name each other as leader in the World Source.
+        let mut register = |source, distance, angle| {
+            let slot = members
+                .entry(source)
+                .or_insert((leader_guid, distance, angle));
+            if leader_guid < slot.0 {
+                *slot = (leader_guid, distance, angle);
+            }
+        };
+        register(leader_guid, 0.0, 0.0);
+        if member == leader {
             continue;
         }
         let distance = row.number::<f32>("dist")?;
@@ -1519,21 +1535,20 @@ fn formations(
             continue;
         }
         // CreatureGroup::AddMember accumulates options across the whole group.
-        let leader_guid = world_guid(leader_entry, leader);
         if row.number::<u32>("flags")? & FORMATION_MOVE != 0 {
-            leaders.insert(leader_guid);
+            moving.insert(leader_guid);
         }
-        members.insert(world_guid(entry, member), (leader_guid, distance, angle));
+        register(world_guid(entry, member), distance, angle);
     }
     let rows = members
         .into_iter()
-        .filter(|(_, (leader, _, _))| leaders.contains(leader))
         .map(|(source, (leader, distance, angle))| {
             crate::load::Row::new()
                 .with("source_guid", source)
                 .with("leader_guid", leader)
                 .with("distance", distance)
                 .with("angle", angle)
+                .with("follows", source != leader && moving.contains(&leader))
         })
         .collect();
     Ok(TableLoad::new(
@@ -1737,7 +1752,7 @@ pub(crate) mod tests {
         let source = crate::world_source::fixture_sql(
             "CREATE TABLE creature_groups (leader_guid INTEGER, member_guid INTEGER, dist REAL, angle REAL, flags INTEGER);
              INSERT INTO creature_groups VALUES (1,2,3,-1.25,2),(1,3,5,0,11),(1,1,0,0,1),
-               (1,4,2,0,1),(1,99,2,0,1),(5,6,1,0,6),(99,7,1,0,1);"
+               (1,4,2,0,1),(1,99,2,0,1),(5,6,1,0,6),(6,5,1,0,1),(99,7,1,0,1);"
         );
         let spawns: Vec<_> = (1..=7)
             .map(|guid| {
@@ -1755,20 +1770,28 @@ pub(crate) mod tests {
             })
             .collect();
         let load = formations(&source, &spawns, &mut Findings::new()).unwrap();
-        assert_eq!(load.rows.len(), 2);
-        for (row, guid) in load.rows.iter().zip([2, 3]) {
+        assert_eq!(load.rows.len(), 5);
+        for (row, guid) in load.rows.iter().zip([1, 2, 3, 5, 6]) {
+            let leader = if guid < 5 { 1 } else { 5 };
             assert_eq!(
                 int(row, "source_guid"),
                 i128::from(world_guid(100 + guid, guid))
             );
-            assert_eq!(int(row, "leader_guid"), i128::from(world_guid(101, 1)));
+            assert_eq!(
+                int(row, "leader_guid"),
+                i128::from(world_guid(100 + leader, leader))
+            );
+            assert_eq!(
+                row.get("follows"),
+                Some(&crate::load::Value::Bool(matches!(guid, 2 | 3)))
+            );
         }
         assert_eq!(
-            load.rows[0].get("angle"),
+            load.rows[1].get("angle"),
             Some(&crate::load::Value::Float(-1.25))
         );
         assert_eq!(
-            load.rows[0].get("distance"),
+            load.rows[1].get("distance"),
             Some(&crate::load::Value::Float(3.0))
         );
     }

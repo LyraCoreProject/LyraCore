@@ -56,6 +56,8 @@ pub enum ConditionKind {
     LocalTime,
     DistanceToPosition,
     NearbyPlayer,
+    CreatureGroupMember,
+    CreatureGroupDead,
     AreaExplored,
     /// A vmangos type the Module has no state for, or a code vmangos does not define.
     Unsupported(i32),
@@ -112,6 +114,8 @@ const CODES: &[(i32, ConditionKind)] = &[
     (54, ConditionKind::DistanceToPosition),
     (55, ConditionKind::ObjectState),
     (56, ConditionKind::NearbyPlayer),
+    (57, ConditionKind::CreatureGroupMember),
+    (58, ConditionKind::CreatureGroupDead),
     (59, ConditionKind::AreaExplored),
 ];
 
@@ -188,6 +192,9 @@ impl ConditionKind {
             | Self::IsMoving
             | Self::DistanceToPosition => Needs::Target(Object),
             Self::SourceEntry | Self::SpawnGuid => Needs::Source(Object),
+            Self::CreatureGroupMember | Self::CreatureGroupDead => {
+                Needs::Source(ObjectClass::Creature)
+            }
             Self::LineOfSight | Self::DistanceToTarget => Needs::Both,
             Self::AreaId => Needs::Either,
             Self::MapId
@@ -204,6 +211,7 @@ impl ConditionKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ObjectClass {
+    Creature,
     GameObject,
     Object,
     Unit,
@@ -213,6 +221,7 @@ enum ObjectClass {
 impl ObjectClass {
     fn admits(self, kind: ObjectKind) -> bool {
         match self {
+            Self::Creature => kind == ObjectKind::Creature,
             Self::Object => true,
             Self::GameObject => kind == ObjectKind::GameObject,
             Self::Unit => kind != ObjectKind::GameObject,
@@ -352,6 +361,13 @@ pub trait ConditionFacts {
         Self: Sized,
     {
         Err(Unavailable::Fact(50))
+    }
+    /// Original leader's spawn id, or zero for an ungrouped creature.
+    fn creature_group_leader(&mut self, _who: Subject) -> Option<u32> {
+        None
+    }
+    fn creature_group_dead(&mut self, _who: Subject) -> Option<bool> {
+        None
     }
     fn bounding_radius(&mut self, _who: Subject) -> Option<f32> {
         None
@@ -826,6 +842,11 @@ fn leaf<F: ConditionFacts + ?Sized>(
             fact(kind, facts.facts.nearby(target, candidate, b))?
         }
         K::NearbyGameObject => fact(kind, facts.facts.nearby(target, Nearby::GameObject(a), b))?,
+        K::CreatureGroupMember => {
+            let leader = fact(kind, facts.facts.creature_group_leader(source))?;
+            leader != 0 && (a == 0 || a == leader)
+        }
+        K::CreatureGroupDead => fact(kind, facts.facts.creature_group_dead(source))?,
         K::NearbyPlayer => {
             let candidate = match a {
                 0 => Nearby::AlivePlayer,
@@ -896,6 +917,8 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
         | K::HasPet
         | K::InCombat
         | K::InGroup
+        | K::CreatureGroupMember
+        | K::CreatureGroupDead
         | K::Alive
         | K::Unsupported(_) => true,
         K::Aura => a != 0 && signed_b <= 2,
