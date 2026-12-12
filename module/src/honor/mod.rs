@@ -105,7 +105,7 @@ crate::character_owned!(transfer, fn sweep_transfer_game_character_honor(ctx, ch
     primary_key = character_guid,
 });
 crate::character_owned!(delete, fn sweep_delete_game_honor_damage(ctx, character_guid) {
-    ctx.db.game_honor_damage().character_guid().delete(character_guid);
+    clear_damage_history(ctx, character_guid);
 });
 // vmangos keeps the history across a far teleport; a Transfer starts the destination with none.
 crate::character_owned!(not_transported, fn sweep_transfer_game_honor_damage());
@@ -356,6 +356,14 @@ fn has_no_pvp_credit(ctx: &ReducerContext, unit_guid: u64) -> bool {
         .any(|aura| aura.eff_kind == crate::spell::A_FLAG && aura.eff_p1 == AURA_NO_PVP_CREDIT)
 }
 
+/// A full logout destroys the vmangos Player and its damage history.
+pub(crate) fn clear_damage_history(ctx: &ReducerContext, character_guid: u64) {
+    ctx.db
+        .game_honor_damage()
+        .character_guid()
+        .delete(character_guid);
+}
+
 /// vmangos `Unit::DealDamage`: damage on a Character counts for the Character its attacker serves.
 pub(crate) fn damaged(
     ctx: &ReducerContext,
@@ -454,18 +462,12 @@ pub(crate) fn character_died(ctx: &ReducerContext, victim: &WorldEntity) {
         return;
     }
     let entities = ctx.db.game_world_entity();
-    let victim_at = crate::world::position(ctx, victim);
+    let reach = crate::loot::LootRewardReach::of_corpse(ctx, victim);
     let shares_kill = |character: &WorldEntity| {
-        let at = crate::world::position(ctx, character);
-        let (dx, dy) = (at.x - victim_at.x, at.y - victim_at.y);
         character.is_player()
+            && !character.dead
             && team(character) != team(victim)
-            && crate::group::eligible_for_kill_reward(
-                character.dead,
-                character.map_id == victim.map_id,
-                character.instance_id == victim.instance_id,
-                dx * dx + dy * dy,
-            )
+            && reach.includes(ctx, character)
     };
     let mut by_party: BTreeMap<KillParty, u64> = BTreeMap::new();
     let mut alone: BTreeMap<u64, (WorldEntity, u32)> = BTreeMap::new();

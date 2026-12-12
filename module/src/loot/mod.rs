@@ -1224,7 +1224,7 @@ fn shares_loot_money(
 }
 
 /// vmangos `WorldObject::IsWithinLootXPDist` to one corpse, which it reads once for every member.
-struct LootRewardReach {
+pub(crate) struct LootRewardReach {
     map_id: u32,
     instance_id: u64,
     raid: bool,
@@ -1234,7 +1234,7 @@ struct LootRewardReach {
 }
 
 impl LootRewardReach {
-    fn of_corpse(ctx: &ReducerContext, corpse: &WorldEntity) -> Self {
+    pub(crate) fn of_corpse(ctx: &ReducerContext, corpse: &WorldEntity) -> Self {
         let at = crate::world::position(ctx, corpse);
         Self::of_creature_at(ctx, corpse, corpse.map_id, corpse.instance_id, at.x, at.y)
     }
@@ -1253,18 +1253,20 @@ impl LootRewardReach {
             (false, 0.0)
         } else {
             (
-                ctx.db
-                    .game_creature_template()
-                    .entry()
-                    .find(creature.entry)
-                    .is_some_and(|template| template.rank == CREATURE_ELITE_WORLDBOSS),
+                !creature.is_player()
+                    && ctx
+                        .db
+                        .game_creature_template()
+                        .entry()
+                        .find(creature.entry)
+                        .is_some_and(|template| template.rank == CREATURE_ELITE_WORLDBOSS),
                 crate::creatures::presentation::model_extents(ctx, creature).bounding_radius,
             )
         };
         let corpse_at = crate::world::Position {
             x,
             y,
-            ..crate::world::position(ctx, creature)
+            ..crate::world::Position::stored(creature)
         };
         Self {
             map_id,
@@ -1276,7 +1278,7 @@ impl LootRewardReach {
         }
     }
 
-    fn includes(&self, ctx: &ReducerContext, member: &WorldEntity) -> bool {
+    pub(crate) fn includes(&self, ctx: &ReducerContext, member: &WorldEntity) -> bool {
         self.includes_at(
             (member.map_id, member.instance_id),
             crate::creatures::presentation::model_extents(ctx, member).bounding_radius,

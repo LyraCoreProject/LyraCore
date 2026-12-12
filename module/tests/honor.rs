@@ -89,10 +89,10 @@ fn a_group_shares_a_kill_among_its_members_in_reward_range() {
     let straggler = character(&shard, &account, "Straggler", HUMAN);
     let victim = character(&shard, &account, "Victim", ORC);
     spawn(&shard, killer);
-    spawn_beside(&shard, ally, killer, 3.0);
-    // vmangos Player::IsAtGroupRewardDistance: 74 yards.
-    spawn_beside(&shard, straggler, killer, 500.0);
     spawn_beside(&shard, victim, killer, 2.0);
+    // IsWithinLootXPDist adds both default radii (0.389 each) to 74 yards.
+    spawn_beside(&shard, ally, victim, 74.5);
+    spawn_beside(&shard, straggler, victim, 74.8);
     rivals(&shard, &[killer, ally, straggler], &[victim]);
     group(&shard, &[killer, ally, straggler]);
 
@@ -108,6 +108,38 @@ fn a_group_shares_a_kill_among_its_members_in_reward_range() {
         honor(&shard, straggler).is_none(),
         "a member out of reward range earns nothing"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn logging_out_clears_only_the_victims_honor_damage_history() {
+    let (shard, account) = realm("honor-logout");
+    let attacker = character(&shard, &account, "Attacker", HUMAN);
+    let victim = character(&shard, &account, "Victim", ORC);
+    spawn(&shard, attacker);
+    spawn_beside(&shard, victim, attacker, 2.0);
+    rivals(&shard, &[attacker], &[victim]);
+    flag(&shard, attacker);
+
+    let has_damage = |guid: u64| {
+        !shard
+            .query_rows(&format!(
+                "SELECT character_guid FROM game_honor_damage WHERE character_guid = {guid}"
+            ))
+            .is_empty()
+    };
+    for (target, source) in [(victim, attacker), (attacker, victim)] {
+        shard.assert_call(
+            "debug_apply_damage",
+            &[&target.to_string(), "5", &source.to_string()],
+        );
+        assert!(has_damage(target));
+    }
+
+    shard.assert_call("debug_logout_character", &[&victim.to_string()]);
+
+    assert!(!has_damage(victim));
+    assert!(has_damage(attacker));
 }
 
 #[test]
