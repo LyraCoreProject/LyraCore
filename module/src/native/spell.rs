@@ -67,12 +67,14 @@ pub(crate) fn knock_back(
         ctx,
         guid,
         guid,
-        super::movement_orders::MovementChange::KnockBack {
-            cos: direction.0,
-            sin: direction.1,
-            horizontal: horizontal_speed,
-            vertical: vertical_speed,
-        },
+        super::movement_orders::MovementChange::KnockBack(
+            super::movement_orders::KnockBackMotion {
+                cos: direction.0,
+                sin: direction.1,
+                horizontal: horizontal_speed,
+                vertical: vertical_speed,
+            },
+        ),
     );
     let (opcode, body) = codec::build_move_knock_back_raw(
         guid,

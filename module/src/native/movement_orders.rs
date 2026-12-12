@@ -22,12 +22,15 @@ pub struct MovementOrder {
 pub enum MovementChange {
     Root(bool),
     WaterWalk(bool),
-    KnockBack {
-        cos: f32,
-        sin: f32,
-        horizontal: f32,
-        vertical: f32,
-    },
+    KnockBack(KnockBackMotion),
+}
+
+#[derive(SpacetimeType)]
+pub struct KnockBackMotion {
+    pub cos: f32,
+    pub sin: f32,
+    pub horizontal: f32,
+    pub vertical: f32,
 }
 
 impl MovementChange {
@@ -35,18 +38,18 @@ impl MovementChange {
         match (self, received) {
             (Self::Root(a), Self::Root(b)) | (Self::WaterWalk(a), Self::WaterWalk(b)) => a == b,
             (
-                Self::KnockBack {
+                Self::KnockBack(KnockBackMotion {
                     cos,
                     sin,
                     horizontal,
                     vertical,
-                },
-                Self::KnockBack {
+                }),
+                Self::KnockBack(KnockBackMotion {
                     cos: x,
                     sin: y,
                     horizontal: xy,
                     vertical: z,
-                },
+                }),
             ) => {
                 (cos - x).abs() <= 0.01
                     && (sin - y).abs() <= 0.01
@@ -140,12 +143,12 @@ pub(super) fn consume(
             };
             (
                 ack.counter,
-                MovementChange::KnockBack {
+                MovementChange::KnockBack(KnockBackMotion {
                     cos: jump.cos_angle,
                     sin: jump.sin_angle,
                     horizontal: jump.xy_speed,
                     vertical: jump.z_speed,
-                },
+                }),
             )
         }
         _ => return false,
@@ -162,7 +165,7 @@ pub(super) fn consume(
 
 #[cfg(test)]
 mod tests {
-    use super::{MovementChange::*, MovementOrders};
+    use super::{KnockBackMotion, MovementChange::*, MovementOrders};
 
     #[test]
     fn orders_match_the_mover_counter_and_state_once_in_any_order() {
@@ -184,11 +187,13 @@ mod tests {
     #[test]
     fn knockback_checks_every_launch_component_and_expires() {
         let mut orders = MovementOrders::default();
-        let launch = |[cos, sin, horizontal, vertical]: [f32; 4]| KnockBack {
-            cos,
-            sin,
-            horizontal,
-            vertical,
+        let launch = |[cos, sin, horizontal, vertical]: [f32; 4]| {
+            KnockBack(KnockBackMotion {
+                cos,
+                sin,
+                horizontal,
+                vertical,
+            })
         };
         let values = [1.0, 0.0, 25.0, -25.0];
         let counter = orders.issue(7, launch(values), 1);
