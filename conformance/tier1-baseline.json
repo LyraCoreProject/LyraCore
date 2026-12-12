@@ -1686,6 +1686,14 @@
       "data": []
     },
     {
+      "scenario": "stand_state",
+      "behavior": "stand_state",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "672d4901033bf6961ba178e5f7d0e4d7c78d432b98686eff84f939fbb1fa6eda",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "taxi_chains",
       "behavior": "taxi_chains",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
