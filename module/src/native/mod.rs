@@ -751,7 +751,7 @@ fn receive(
             select(ctx, connection, account_id, opcode, body)
         }
         NativeWorldState::Queued { .. } => {
-            if unavailable::intercept(ctx, connection_id, opcode, &body)? {
+            if unavailable::intercept(ctx, connection_id, opcode, &body) {
                 return Ok(());
             }
             let message = lyracore_protocol::world::decode(opcode, &body)
@@ -780,7 +780,7 @@ fn receive(
             if player.is_none() && transfer::pending(ctx, connection_id) {
                 return Ok(());
             }
-            if unavailable::intercept(ctx, connection_id, opcode, &body)? {
+            if unavailable::intercept(ctx, connection_id, opcode, &body) {
                 return Ok(());
             }
             let player = player.ok_or("native World Session is no longer current")?;
