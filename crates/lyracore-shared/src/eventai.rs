@@ -1,3 +1,6 @@
+/// vmangos SpellAuraDefines.h TOTAL_AURAS. Zero matches any incoming spell.
+pub const TOTAL_AURAS: u32 = 193;
+
 const DEFINITION_REVISION_DOMAIN: &[u8] = b"lyracore-eventai-definition-v1";
 
 /// The revision the Module checks on `{subject}@{revision}@{rules}` before it loads a definition.

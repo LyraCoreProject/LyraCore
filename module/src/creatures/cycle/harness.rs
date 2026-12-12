@@ -209,6 +209,7 @@ struct Scenario {
     not_ready: RefCell<HashSet<u32>>,
     unforced_refused: RefCell<HashSet<u32>>,
     eventai_spell_ranges: RefCell<HashMap<u32, u32>>,
+    eventai_spell_auras: HashMap<u32, [u32; 3]>,
     casts: RefCell<Vec<CastEffect>>,
     eventai_spell_starts:
         RefCell<Vec<(SpellStartMode, SpellCastTarget, bool, SpellCasterAdmission)>>,
@@ -1747,6 +1748,16 @@ impl EventAiWorld for Scenario {
                 .borrow()
                 .get(&guid)
                 .is_some_and(|creature| creature.cannot_act)
+    }
+
+    fn eventai_is_rooted(&self, guid: u64) -> bool {
+        self.frozen.borrow().contains(&guid)
+    }
+
+    fn eventai_spell_has_aura(&self, spell_id: u32, aura: u32) -> bool {
+        self.eventai_spell_auras
+            .get(&spell_id)
+            .is_some_and(|auras| auras.contains(&aura))
     }
 
     fn eventai_is_casting(&self, guid: u64) -> bool {

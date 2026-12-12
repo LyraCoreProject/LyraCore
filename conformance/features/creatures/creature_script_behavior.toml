@@ -143,18 +143,6 @@ symbol = "Event::compile"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
 
 [[known_gaps]]
-description = "EventAI trigger 33 (EVENT_T_VICTIM_ROOTED) has no importer translation."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "Event::compile"
-evidence = "World Source 46417908, patch 10. 36 source rows. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
-
-[[known_gaps]]
-description = "EventAI trigger 34 (EVENT_T_HIT_BY_AURA) has no importer translation."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "Event::compile"
-evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
-
-[[known_gaps]]
 description = "EventAI trigger 35 (EVENT_T_STEALTH_ALERT) has no importer translation."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "Event::compile"

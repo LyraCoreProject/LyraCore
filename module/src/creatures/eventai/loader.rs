@@ -425,6 +425,14 @@ fn parse_event(encoded: &str) -> Result<EventCondition, String> {
         )),
         ["target-health", min, max] => Ok(EventCondition::TargetHealth(percent(min, max)?)),
         ["target-casting"] => Ok(EventCondition::TargetCasting),
+        ["target-rooted"] => Ok(EventCondition::TargetRooted),
+        ["hit-by-aura", aura] => {
+            let aura = parse_u32(aura)?;
+            if aura >= lyracore_shared::eventai::TOTAL_AURAS {
+                return Err(format!("invalid hit aura type: {aura}"));
+            }
+            Ok(EventCondition::OnHitByAura(aura))
+        }
         ["friendly-health", missing, radius] => Ok(EventCondition::FriendlyHealthDeficit(
             FriendlyHealthDeficitCondition {
                 missing_health: parse_u32(missing)?,
@@ -1381,6 +1389,23 @@ mod tests {
             ))
             .is_err());
         }
+    }
+
+    #[test]
+    fn root_and_incoming_aura_triggers_decode_with_source_aura_bounds() {
+        assert_eq!(
+            parse_event("target-rooted"),
+            Ok(EventCondition::TargetRooted)
+        );
+        assert_eq!(
+            parse_event("hit-by-aura:0"),
+            Ok(EventCondition::OnHitByAura(0))
+        );
+        assert_eq!(
+            parse_event("hit-by-aura:192"),
+            Ok(EventCondition::OnHitByAura(192))
+        );
+        assert!(parse_event("hit-by-aura:193").is_err());
     }
 
     #[test]

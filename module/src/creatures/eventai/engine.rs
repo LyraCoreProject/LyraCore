@@ -37,6 +37,8 @@ pub(crate) trait EventAiWorld {
     fn eventai_aura_stacks(&self, guid: u64, spell_id: u32) -> u32;
     fn eventai_is_crowd_controlled(&self, guid: u64, dispel_type: u32) -> bool;
     fn eventai_is_casting(&self, guid: u64) -> bool;
+    fn eventai_is_rooted(&self, guid: u64) -> bool;
+    fn eventai_spell_has_aura(&self, spell_id: u32, aura: u32) -> bool;
     fn eventai_unforced_cast_refused(
         &self,
         caster_guid: u64,
@@ -1273,6 +1275,19 @@ impl EventAiWorld for DatabaseWorld<'_> {
                             .find(aura.spell_id)
                             .is_some_and(|spell| u32::from(spell.dispel_type) == dispel_type))
             })
+    }
+
+    fn eventai_is_rooted(&self, guid: u64) -> bool {
+        crate::spell::is_rooted(self.ctx, guid)
+    }
+
+    fn eventai_spell_has_aura(&self, spell_id: u32, aura: u32) -> bool {
+        self.ctx
+            .db
+            .game_creature_ai_spell_metadata()
+            .spell_id()
+            .find(spell_id)
+            .is_some_and(|row| [row.aura_1, row.aura_2, row.aura_3].contains(&aura))
     }
 
     fn eventai_is_casting(&self, guid: u64) -> bool {

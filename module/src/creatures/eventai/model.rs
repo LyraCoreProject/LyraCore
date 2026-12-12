@@ -211,6 +211,8 @@ pub enum EventCondition {
     FacingTarget(FacingCondition),
     OnSpellHitTarget(SpellEventCondition),
     TargetNotReachable,
+    TargetRooted,
+    OnHitByAura(u32),
 }
 
 impl EventCondition {
@@ -230,6 +232,8 @@ impl EventCondition {
             Self::OnSpawn(_) => EventKind::OnSpawn,
             Self::TargetHealth(_) => EventKind::TargetHp,
             Self::TargetCasting => EventKind::TargetCasting,
+            Self::TargetRooted => EventKind::TargetRooted,
+            Self::OnHitByAura(_) => EventKind::OnSpellHit,
             Self::FriendlyHealthDeficit(_) => EventKind::FriendlyHpDeficit,
             Self::FriendlyCrowdControlled(_) => EventKind::FriendlyCrowdControlled,
             Self::FriendlyMissingAura(_) => EventKind::FriendlyMissingAura,
@@ -801,6 +805,7 @@ pub(crate) enum EventKind {
     FacingTarget,
     OnSpellHitTarget,
     TargetNotReachable,
+    TargetRooted,
 }
 
 impl EventKind {
@@ -827,6 +832,7 @@ impl EventKind {
                 | Self::OutOfCombatSight
                 | Self::TargetHp
                 | Self::TargetCasting
+                | Self::TargetRooted
                 | Self::FriendlyHpDeficit
                 | Self::FriendlyCrowdControlled
                 | Self::FriendlyMissingAura

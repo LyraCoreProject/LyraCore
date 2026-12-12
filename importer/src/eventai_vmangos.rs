@@ -1147,6 +1147,8 @@ impl Event {
             25 => format!("summoned-death:{a}"),
             27 => format!("missing-aura:{a}:{b}"),
             28 => format!("target-missing-aura:{a}:{b}"),
+            33 => "target-rooted".into(),
+            34 if a < lyracore_shared::eventai::TOTAL_AURAS => format!("hit-by-aura:{a}"),
             36 if b != 0 => format!("spell-hit-target:{a}:{b}"),
             _ => return Err(unsupported()),
         };
@@ -1154,9 +1156,9 @@ impl Event {
             "once".into()
         } else {
             let window = match self.kind {
-                5 | 13 => Some((a, b)),
+                5 | 13 | 33 => Some((a, b)),
                 17 | 25 => Some((b, c)),
-                0..=3 | 8..=10 | 12 | 14..=16 | 18 | 23..=24 | 27..=28 | 36 => Some((c, d)),
+                0..=3 | 8..=10 | 12 | 14..=16 | 18 | 23..=24 | 27..=28 | 34 | 36 => Some((c, d)),
                 _ => None,
             };
             match window {
@@ -1552,6 +1554,25 @@ mod tests {
                 assert_eq!(read.unwrap().params[1], u32::MAX);
             }
         }
+    }
+
+    #[test]
+    fn root_and_aura_triggers_use_their_own_repeat_parameters() {
+        let mut event = event([10, 0, 0]);
+        event.flags = 1;
+        event.params = [12, 30, 40, 50];
+        event.kind = 33;
+        assert_eq!(
+            event.compile().unwrap(),
+            ("target-rooted".into(), "repeat:12:30".into())
+        );
+        event.kind = 34;
+        assert_eq!(
+            event.compile().unwrap(),
+            ("hit-by-aura:12".into(), "repeat:40:50".into())
+        );
+        event.params[0] = 193;
+        assert!(event.compile().is_err());
     }
 
     #[test]

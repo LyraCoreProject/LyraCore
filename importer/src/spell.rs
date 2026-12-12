@@ -893,10 +893,15 @@ fn push_spell_header_row(
     if let Some(follow_up) = s.follow_up_spell {
         follow_up_rows.push((spell_id, follow_up));
     }
-    if excludes_eventai_caster(s.attributes_ex1) {
+    let exclude_caster = excludes_eventai_caster(s.attributes_ex1);
+    if exclude_caster || s.effect_aura != [0; 3] {
+        let [aura_1, aura_2, aura_3] = s.effect_aura;
         eventai_metadata_rows.push(AiMetadataRow {
             spell_id,
-            exclude_caster: true,
+            exclude_caster,
+            aura_1,
+            aura_2,
+            aura_3,
         });
     }
     let mut cast_flags = overrides.map_or(0, |spell| spell.cast_flags);
@@ -1987,6 +1992,9 @@ pub(crate) mod tests {
             eventai_metadata: vec![AiMetadataRow {
                 spell_id: 133,
                 exclude_caster: true,
+                aura_1: 0,
+                aura_2: 0,
+                aura_3: 0,
             }],
             follow_ups: vec![(133, 116)],
             trainers: vec![TrainerRow {
@@ -5982,6 +5990,20 @@ pub(crate) mod tests {
         assert!(!is_reducing_modifier_aura(6, ModResistance, 2000));
         assert!(!is_reducing_modifier_aura(6, PeriodicDamage, -5));
         assert!(!is_reducing_modifier_aura(2, ModResistance, -90));
+    }
+
+    #[test]
+    fn eventai_keeps_all_source_aura_slots_even_without_exclude_caster() {
+        let mut dbc = fixture_tables();
+        dbc.spells[0].attributes_ex1 = 0;
+        dbc.spells[0].effect_aura = [12, 0, 26];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let metadata = &rows.eventai_metadata[0];
+        assert!(!metadata.exclude_caster);
+        assert_eq!(
+            [metadata.aura_1, metadata.aura_2, metadata.aura_3],
+            [12, 0, 26]
+        );
     }
 
     #[test]
