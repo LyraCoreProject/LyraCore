@@ -291,9 +291,12 @@ fn a_player_source_can_receive_talk_credit_and_fail_the_unfinished_quest() {
 
     accept(&shard, npc);
 
-    let attempts = shard.query_rows(&format!(
-        "SELECT counts, failed FROM game_character_quest WHERE character_guid = {CHARACTER} AND quest_entry = {QUEST}"
-    ));
+    let query=format!("SELECT counts, failed FROM game_character_quest WHERE character_guid = {CHARACTER} AND quest_entry = {QUEST}");
+    assert!(poll_until(POLL_TIMEOUT, || shard
+        .query_rows(&query)
+        .first()
+        .is_some_and(|row| row["failed"] == "true")));
+    let attempts = shard.query_rows(&query);
     assert_eq!(attempts[0]["counts"], "1");
     assert_eq!(attempts[0]["failed"], "true");
 }
