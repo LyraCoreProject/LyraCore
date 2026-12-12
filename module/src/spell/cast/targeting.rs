@@ -1615,10 +1615,14 @@ pub(crate) fn apply_effect(
     triggered: bool,
     weapon_crit: Option<bool>,
     item_target: Option<u64>,
+    cast_item: Option<u64>,
     secondary_target: bool,
 ) -> EffectHit {
     use lyracore_shared::spell::taxonomy::EffectKind;
 
+    if super::random_item::apply(ctx, e, caster_guid, target_guid, level, cast_item) {
+        return EffectHit::none();
+    }
     let kind = match EffectKind::try_from(e.kind) {
         Ok(kind) => kind,
         // Preserve authored high-bit codes as inert auras when no handler exists.

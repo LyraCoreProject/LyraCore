@@ -2,6 +2,7 @@ mod depth;
 mod friend_or_foe;
 mod impact;
 mod judgement;
+mod random_item;
 pub(crate) mod resolve;
 mod targeting;
 
