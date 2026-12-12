@@ -32,10 +32,12 @@ const INVENTORY_FULL: u8 = 0x32;
 const BANK_FULL: u8 = 0x33;
 const YOU_ARE_STUNNED: u8 = 0x25;
 const YOU_ARE_DEAD: u8 = 0x26;
+const INTERNAL_BAG_ERROR: u8 = 0x28;
 const ONLY_ONE_AMMO_POUCH: u8 = 0x2A;
 const UNCHANGED: u8 = 0x3B;
 const NOT_IN_COMBAT: u8 = 0x3C;
 const NOT_WHILE_DISARMED: u8 = 0x3D;
+const ANY_BAG: u8 = 0;
 const INVENTORY: u8 = 255;
 const QUIVER: u8 = 19;
 const SECOND_BAG: u8 = 20;
@@ -329,6 +331,69 @@ fn autostore_fills_the_named_bag_under_its_family_rules() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn autostore_distinguishes_any_bag_from_the_backpack_and_merges_before_moving() {
+    let (shard, mut wire) = stage("autostore-any-bag");
+    grant(&shard, FIXTURE_JERKY, 25);
+    shard.assert_sql("UPDATE game_item_instance SET slot = 23 WHERE owner_guid = 1 AND slot = 121");
+    let mut store =
+        |bag| inventory_replies(&mut wire, CMSG_AUTOSTORE_BAG_ITEM, vec![INVENTORY, 23, bag]);
+    let arrows = item_guid(&shard, 23);
+    assert_eq!(store(INVENTORY), [inventory_error(UNCHANGED, arrows)]);
+    assert!(store(ANY_BAG).is_empty());
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(120, 20), (121, 5)]);
+    assert_eq!(item_guid(&shard, 121), arrows);
+
+    // An existing partial stack takes precedence over a free slot in the quiver.
+    shard.assert_sql(
+        "UPDATE game_item_instance SET slot = 23, stack_count = 10 \
+         WHERE owner_guid = 1 AND slot = 120",
+    );
+    assert!(store(ANY_BAG).is_empty());
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(121, 15)]);
+    assert_eq!(item_guid(&shard, 121), arrows);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn autostore_validates_the_source_then_the_destination_before_unequipping() {
+    let (shard, mut wire) = stage("autostore-refusals");
+    grant(&shard, FIXTURE_BLADE, 1);
+    let blade = item_guid(&shard, 23);
+    let quiver = item_guid(&shard, QUIVER);
+    let mut store = |slot, bag| {
+        inventory_replies(
+            &mut wire,
+            CMSG_AUTOSTORE_BAG_ITEM,
+            vec![INVENTORY, slot, bag],
+        )
+    };
+    assert!(store(24, SECOND_BAG).is_empty());
+    assert!(store(254, QUIVER).is_empty());
+    for bag in [SECOND_BAG, 23] {
+        assert_eq!(store(23, bag), [inventory_error(DOESNT_GO_TO_SLOT, 0)]);
+    }
+    for (slot, code, item) in [
+        (23, DOESNT_GO_INTO_BAG, blade),
+        (QUIVER, INTERNAL_BAG_ERROR, quiver),
+    ] {
+        assert_eq!(store(slot, QUIVER), [bag_error(code, item, QUIVER)]);
+    }
+    grant(&shard, FIXTURE_JERKY, 1);
+    assert_eq!(
+        store(QUIVER, SECOND_BAG),
+        [inventory_error(DOESNT_GO_TO_SLOT, 0)]
+    );
+    assert_eq!(
+        store(QUIVER, ANY_BAG),
+        [inventory_error(ONLY_EMPTY_BAGS, quiver)]
+    );
+    assert_eq!(item_guid(&shard, QUIVER), quiver);
+    assert_eq!(item_guid(&shard, 23), blade);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(120, 1)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_granted_stack_never_tops_up_an_equipped_thrown_stack() {
     let (shard, _wire) = stage("bag-family-thrown");
     shard.assert_sql(&format!(
@@ -370,10 +435,15 @@ fn item_guid(shard: &Standalone, slot: u8) -> u64 {
     number(&rows[0], "guid")
 }
 
-fn bank_error(code: u8, item: u64) -> Vec<u8> {
+fn inventory_error(code: u8, item: u64) -> Vec<u8> {
+    bag_error(code, item, 0)
+}
+
+fn bag_error(code: u8, item: u64, bag: u8) -> Vec<u8> {
     let mut body = vec![code];
     body.extend(item.to_le_bytes());
-    body.extend([0; 9]); // No second item or bag subclass.
+    body.extend([0; 8]); // No second item.
+    body.push(bag);
     body
 }
 
@@ -388,7 +458,7 @@ fn bank_transfers_follow_the_open_banker_and_the_requested_direction() {
         assert!(inventory_replies(&mut wire, opcode, vec![INVENTORY, 24]).is_empty());
         assert_eq!(
             inventory_replies(&mut wire, opcode, vec![INVENTORY, 23]),
-            [bank_error(TOO_FAR_FROM_BANK, blade)]
+            [inventory_error(TOO_FAR_FROM_BANK, blade)]
         );
     }
     open_bank(&mut wire, banker);
@@ -396,7 +466,7 @@ fn bank_transfers_follow_the_open_banker_and_the_requested_direction() {
     assert_eq!(item_guid(&shard, BANK_SLOT), blade);
     assert_eq!(
         inventory_replies(&mut wire, CMSG_AUTOBANK_ITEM, vec![INVENTORY, BANK_SLOT]),
-        [bank_error(UNCHANGED, blade)]
+        [inventory_error(UNCHANGED, blade)]
     );
 
     move_by_sql(&shard, FIXTURE_BLADE, BANK_SLOT + 1);
@@ -421,7 +491,7 @@ fn bank_transfers_follow_the_open_banker_and_the_requested_direction() {
             CMSG_AUTOSTORE_BANK_ITEM,
             vec![INVENTORY, BANK_SLOT]
         ),
-        [bank_error(TOO_FAR_FROM_BANK, blade)]
+        [inventory_error(TOO_FAR_FROM_BANK, blade)]
     );
     open_bank(&mut wire, number(&other[0], "guid"));
     assert!(refusals(
@@ -453,7 +523,7 @@ fn full_bank_and_full_bags_identify_the_unmoved_item() {
         let blade = item_guid(&shard, slot);
         assert_eq!(
             inventory_replies(&mut wire, opcode, vec![INVENTORY, slot]),
-            [bank_error(code, blade)]
+            [inventory_error(code, blade)]
         );
         assert_eq!(item_guid(&shard, slot), blade);
     }

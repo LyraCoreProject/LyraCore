@@ -531,6 +531,11 @@ pub(super) fn receive(
         slot.and_then(|slot| item_in_slot(ctx, guid, slot))
             .map_or(0, |item| item.guid)
     });
+    let autostore_bag = match &message {
+        ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(_) if item_guids[0] == 0 => return Ok(()),
+        ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(c) => Some(c.destination_bag),
+        _ => None,
+    };
     let result = (|| {
         super::actor(ctx, guid).map_err(|_| ItemRefusal::NotRightNow)?;
         let source = slots[0].ok_or(ItemRefusal::WrongSlot)?;
@@ -608,10 +613,12 @@ pub(super) fn receive(
                 reason.as_tag(),
             );
         }
+        let failure = match autostore_bag {
+            Some(bag) => codec::build_autostore_refusal(reason, item_guids[0], bag),
+            None => codec::build_inventory_refusal(reason, item_guids[0], item_guids[1]),
+        };
         Rollback::reply(
-            ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(
-                codec::build_inventory_refusal(reason, item_guids[0], item_guids[1]),
-            )),
+            ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(failure)),
             reason.as_tag(),
         )
     });
