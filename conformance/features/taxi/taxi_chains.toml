@@ -87,3 +87,9 @@ rung = "unit"
 path = "module/src/taxi.rs"
 function = "a_recorded_departure_replaces_the_first_route_point"
 rung = "unit"
+
+[[known_gaps]]
+description = "Honorless Target is reapplied when the taxi landing teleport completes, but the express flight capture still lacks the second duration packet."
+path = "module/src/native/teleport.rs"
+symbol = "finish_near"
+evidence = "Argus taxi_chains at 0fbe6536c lacks one SMSG_UPDATE_AURA_DURATION at flight. vmangos d9173eca Player.cpp:21999 and MovementHandler.cpp:287."

@@ -44,6 +44,10 @@ pub enum ConditionKind {
     InCombat,
     InGroup,
     Alive,
+    ObjectSpawned,
+    ObjectLootState,
+    ObjectFits,
+    ObjectState,
     PvpRank,
     SpawnGuid,
     LocalTime,
@@ -93,10 +97,14 @@ const CODES: &[(i32, ConditionKind)] = &[
     (43, ConditionKind::InCombat),
     (45, ConditionKind::InGroup),
     (46, ConditionKind::Alive),
+    (48, ConditionKind::ObjectSpawned),
+    (49, ConditionKind::ObjectLootState),
+    (50, ConditionKind::ObjectFits),
     (51, ConditionKind::PvpRank),
     (52, ConditionKind::SpawnGuid),
     (53, ConditionKind::LocalTime),
     (54, ConditionKind::DistanceToPosition),
+    (55, ConditionKind::ObjectState),
     (56, ConditionKind::NearbyPlayer),
     (59, ConditionKind::AreaExplored),
 ];
@@ -176,13 +184,17 @@ impl ConditionKind {
             Self::SourceEntry | Self::SpawnGuid => Needs::Source(Object),
             Self::LineOfSight | Self::DistanceToTarget => Needs::Both,
             Self::AreaId => Needs::Either,
-            Self::MapId => Needs::Map,
+            Self::MapId | Self::ObjectFits => Needs::Map,
+            Self::ObjectSpawned | Self::ObjectState | Self::ObjectLootState => {
+                Needs::Target(ObjectClass::GameObject)
+            }
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ObjectClass {
+    GameObject,
     Object,
     Unit,
     Character,
@@ -192,6 +204,7 @@ impl ObjectClass {
     fn admits(self, kind: ObjectKind) -> bool {
         match self {
             Self::Object => true,
+            Self::GameObject => kind == ObjectKind::GameObject,
             Self::Unit => kind != ObjectKind::GameObject,
             Self::Character => kind == ObjectKind::Character,
         }
@@ -295,6 +308,26 @@ pub trait ConditionFacts {
     fn subject(&mut self, who: Subject) -> Option<SubjectFacts>;
     /// The map the check runs on, else the source's, else the target's.
     fn map_id(&mut self) -> Option<u32>;
+    fn object_spawned(&mut self, _who: Subject) -> Option<bool> {
+        None
+    }
+    fn object_state(&mut self, _who: Subject) -> Option<u8> {
+        None
+    }
+    fn object_loot_state(&mut self, _who: Subject) -> Option<u8> {
+        None
+    }
+    /// A fresh subject cache for the placed object, retaining the effective source.
+    fn with_object(
+        &mut self,
+        _source: Subject,
+        _spawn: u32,
+    ) -> Result<Option<Box<Self>>, Unavailable>
+    where
+        Self: Sized,
+    {
+        Err(Unavailable::Fact(50))
+    }
     fn bounding_radius(&mut self, _who: Subject) -> Option<f32> {
         None
     }
@@ -486,7 +519,7 @@ fn compare(value: i64, operand: i64, operator: u32) -> bool {
 
 impl<'a, F, C> Evaluation<'a, F, C>
 where
-    F: ConditionFacts + ?Sized,
+    F: ConditionFacts,
     C: Fn(u32) -> Option<Condition>,
 {
     fn new(facts: Option<&'a mut F>, condition: &'a C) -> Self {
@@ -548,6 +581,29 @@ where
                     };
                 }
                 return Ok(Some(result));
+            }
+            ConditionKind::ObjectFits => {
+                let Some(facts) = self.facts.as_deref_mut() else {
+                    return self.reference(b).map(Some);
+                };
+                let source = if self.swapped {
+                    Subject::Target
+                } else {
+                    Subject::Source
+                };
+                if facts.map_id().is_none() {
+                    return Ok(None);
+                }
+                let Some(mut nested) = facts.with_object(source, a)? else {
+                    return Ok(Some(false));
+                };
+                // Reuse the reference stack and visit budget, but apply the parent's swap only once.
+                std::mem::swap(facts, nested.as_mut());
+                let swapped = std::mem::take(&mut self.swapped);
+                let result = self.reference(b);
+                self.swapped = swapped;
+                std::mem::swap(self.facts.as_deref_mut().unwrap(), nested.as_mut());
+                return result.map(Some);
             }
             ConditionKind::Unsupported(kind) => return Err(Unavailable::Unsupported(kind)),
             _ => {}
@@ -735,6 +791,9 @@ fn leaf<F: ConditionFacts + ?Sized>(
             let (hour, minute) = fact(kind, facts.facts.clock())?;
             hour >= a && (hour > a || minute >= b) && hour <= c && (hour < c || minute <= d)
         }
+        K::ObjectSpawned => fact(kind, facts.facts.object_spawned(target))?,
+        K::ObjectState => u32::from(fact(kind, facts.facts.object_state(target))?) == a,
+        K::ObjectLootState => u32::from(fact(kind, facts.facts.object_loot_state(target))?) == a,
         K::LineOfSight => fact(kind, facts.facts.line_of_sight(source, target))?,
         K::IsMoving => fact(kind, facts.facts.moving(target))?,
         K::DistanceToTarget => {
@@ -754,7 +813,7 @@ fn leaf<F: ConditionFacts + ?Sized>(
             (dx * dx + dy * dy + dz * dz).sqrt() <= d as i32 as f32
         }
         K::AreaExplored => fact(kind, facts.facts.area_explored(target, a))?,
-        K::Not | K::Any | K::All | K::Unsupported(_) => {
+        K::Not | K::Any | K::All | K::ObjectFits | K::Unsupported(_) => {
             return Err(Unavailable::Operands(kind.code()))
         }
     })
@@ -767,8 +826,11 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
     let signed_b = b as i32;
     let valid = match row.kind {
         K::Not => a != 0,
-        K::Any | K::All => a != 0 && b != 0,
+        K::Any | K::All | K::ObjectFits => a != 0 && b != 0,
+        K::ObjectLootState => a <= 3,
+        K::ObjectState => a <= 2,
         K::Always
+        | K::ObjectSpawned
         | K::ArgentDawnCommission
         | K::IsPlayer
         | K::MapId

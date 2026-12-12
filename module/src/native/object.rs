@@ -49,7 +49,13 @@ pub(super) fn view(
     })
 }
 
-fn activation_fields(state: u8, kind: u8, flags: u32, settings: u32, timed: bool) -> (u8, u32) {
+pub(crate) fn activation_fields(
+    state: u8,
+    kind: u8,
+    flags: u32,
+    settings: u32,
+    timed: bool,
+) -> (u8, u32) {
     const GO_FLAG_IN_USE: u32 = 1;
     // Module closed/open states are the inverse of client READY/ACTIVE states.
     match state {
