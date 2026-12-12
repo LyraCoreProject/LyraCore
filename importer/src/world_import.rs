@@ -606,10 +606,20 @@ fn derived_spell_rank_rows(
     Ok(rows)
 }
 
-type NpcTextSlot = (String, String, f32);
+/// The `broadcast_text` columns an NPC text slot and a gossip option read.
+#[derive(Clone, Default)]
+struct BroadcastText {
+    male: String,
+    female: String,
+    language: u32,
+    /// Each talk emote after its delay in milliseconds.
+    emotes: [(u32, u32); 3],
+}
+
+type NpcTextSlot = (BroadcastText, f32);
 
 fn slots_first_nonempty(slots: &[NpcTextSlot; 8]) -> String {
-    for (male, female, _) in slots {
+    for (BroadcastText { male, female, .. }, _) in slots {
         if !male.is_empty() {
             return male.clone();
         }
