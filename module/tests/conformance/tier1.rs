@@ -899,6 +899,25 @@ fn seed_taxi_chains_world(shard: &Standalone, _: &wire_client::scenario::Scenari
     Ok(())
 }
 
+fn seed_social_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+    // The reference warriors enter the world in Battle Stance, which needs the stance Forms.
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    seed_transaction_world(shard, scenario)?;
+    for statements in [
+        super::social_world::FACTIONS,
+        super::social_world::ACTIONS,
+        super::social_world::GUILD,
+        super::social_world::MAIL,
+        super::social_world::MEETING_STONES,
+        super::social_world::PAGES,
+        super::social_world::QUERIES,
+        super::social_world::ZONELESS_START,
+    ] {
+        seed_statements(shard, statements)?;
+    }
+    Ok(())
+}
+
 #[test]
 #[ignore = "runs once on main with the merge commit seed"]
 fn white_melee_outcomes_merge_seed() -> Result<()> {
@@ -933,6 +952,8 @@ macro_rules! golden_trace_tests {
 golden_trace_tests! {
     fn reputation_gain_matches_its_golden_trace() =
         run_scenario("reputation_gain", seed_reputation_world, None);
+    fn stand_state_matches_its_golden_trace() =
+        run_scenario("stand_state", seed_social_world, None);
     fn area_updates_matches_its_golden_trace() =
         run_scenario("area_updates", seed_area_world, None);
     fn cinematics_matches_its_golden_trace() =
