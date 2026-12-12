@@ -65,3 +65,9 @@ description = "The Module reports an online guild member as online only. vmangos
 path = "module/src/native/guild.rs"
 symbol = "roster_lines"
 evidence = "vmangos d9173eca src/game/Guild/Guild.cpp:770-777 GetGuildRosterFlagsForPlayer and 827 SendGuildRoster. crates/lyracore-protocol/src/codec/guild.rs:134-137 build_guild_roster selects Online for every live member."
+
+[[known_gaps]]
+description = "An authenticated client at Character selection gets no answer to CMSG_GUILD_QUERY. vmangos returns guild information for a known guild and a guild command error for a missing one."
+path = "module/src/native/mod.rs"
+symbol = "select"
+evidence = "vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:165 registers STATUS_AUTHED and PacketProcessing.h:121 routes guild traffic to the world queue. Server/WorldSession.cpp:595-608 permits it past the login queue. Handlers/GuildHandler.cpp:36-45 looks up the guild by ID. Core c16fa4b8f native/mod.rs:794-830 falls through to Ok(()) at selection despite native/guild.rs:117 decoding the request in world."

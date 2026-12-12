@@ -641,3 +641,15 @@ description = "Outside enforced PvP, carrying a qualifying flag Aura alone does 
 path = "module/src/pvp.rs"
 symbol = "expire_pvp_flag"
 evidence = "LyraCore e5550d70a pvp.rs:516-551 checks combat, enforced territory and PVP_DESIRED only. vmangos d9173eca src/game/Spells/SpellAuras.cpp:4064-4081 Aura::HandleAuraModEffectImmunity sets isPvPFlagCarrier and Objects/Player.cpp:17199-17206 Player::UpdatePvPFlagTimer checks it."
+
+[[known_gaps]]
+description = "For equal weekly honor on one team, LyraCore always assigns the better standing to the lower Character GUID. vmangos compares contribution points alone, so tied Characters can receive different standings."
+path = "module/src/honor/standing.rs"
+symbol = "settle"
+evidence = "vmangos d9173eca src/game/HonorMgr.h:17-30,53 HonorStanding::operator< compares cp only. src/game/HonorMgr.cpp:104-168 LoadStandingLists sorts entries from an unordered map with std::sort and DistributeRankPoints assigns distinct consecutive places. LyraCore c16fa4b8f settle sorts by descending honor then ascending character_guid. No particular vmangos order is guaranteed for ties."
+
+[[known_gaps]]
+description = "Killing a guard or a PvP-enabling non-pet creature with a player tap gives no SMSG_ZONE_UNDER_ATTACK alert. vmangos sends the area ID to the team opposite the tapping player across the map, suppressing repeats until more than ten seconds have passed for that area."
+path = "module/src/combat/death.rs"
+symbol = "kill_creature_with_attribution"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:1219-1220 Unit::Kill calls Objects/Creature.cpp:2909-2923 SendZoneUnderAttackMessage. Its static cooldown is keyed by area alone. Maps/Map.cpp:1846-1853 filters by team. LyraCore c16fa4b8f combat/death.rs:65-256 processes death and tag rewards without the alert or area cooldown."

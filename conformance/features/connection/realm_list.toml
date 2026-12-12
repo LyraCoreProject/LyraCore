@@ -42,3 +42,21 @@ description = "Every Realm appears in the default category. For Classic clients,
 path = "module/src/native/logon.rs"
 symbol = "native_logon_receive"
 evidence = "vmangos d9173eca src/realmd/RealmList.cpp:70–88 GetRealmCategoryIdByBuildAndZone. The Module always sends RealmCategory::Default."
+
+[[known_gaps]]
+description = "A change to a Realm name or address appears on the next list request. In vmangos, after a refresh the previous details remain visible until a request reaches the configured refresh deadline (20 seconds by default). With refresh disabled, the startup list stays in use."
+path = "module/src/native/logon.rs"
+symbol = "native_logon_receive"
+evidence = "vmangos d9173eca src/realmd/Main.cpp:193 and realmd.conf.dist.in:108-111,178 set RealmsStateUpdateDelay. AuthSocket.cpp:1032 calls RealmList.cpp:151-163 UpdateIfNeed, which skips reload for zero or before the deadline. Core c16fa4b8f module/src/config.rs:180-234 updates game_realm directly and logon.rs:188-199 reads current rows on each request."
+
+[[known_gaps]]
+description = "Two Realms provisioned with different IDs and the same name can both appear in the list. The vmangos list holds one entry per name."
+path = "module/src/native/logon.rs"
+symbol = "native_logon_receive"
+evidence = "vmangos d9173eca src/realmd/RealmList.h:76 and RealmList.cpp:115 key the RealmMap by name. AuthSocket.cpp:1055-1057 emits its entries. Core c16fa4b8f module/src/config.rs:6-15,193-235 keys and replaces Realms by ID with no unique name constraint. logon.rs:188-204 emits every row."
+
+[[known_gaps]]
+description = "The Classic Realm list reply ends each entry with the configured Realm ID and ends the list with a zero footer. vmangos writes a zero byte for each entry and a 16-bit footer of 2. Client impact is unknown."
+path = "module/src/native/logon.rs"
+symbol = "native_logon_receive"
+evidence = "vmangos d9173eca src/realmd/AuthSocket.cpp:1101-1105 writes both constants. Core c16fa4b8f module/src/native/logon.rs:202-209,219-235 sets realm_id to realm.id and serializes CMD_REALM_LIST_Server. The pinned wow_login_messages 0.5.0 version_3 reexports version_2, whose realm.rs:64-65 writes realm_id and cmd_realm_list_server.rs:43-67 writes FOOTER_PADDING_VALUE = 0."

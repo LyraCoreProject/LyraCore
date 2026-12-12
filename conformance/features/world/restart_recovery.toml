@@ -48,3 +48,15 @@ description = "A mail timer firing at the exact expiry second on restart returns
 path = "module/src/mail_timer.rs"
 symbol = "firing"
 evidence = "vmangos d9173eca src/game/ObjectMgr.cpp:7029-7044 ObjectMgr::ReturnOrDeleteOldMails(false) uses expire_time < basetime for both the direct deletion and the remaining selection. firing expires a letter when now >= expires."
+
+[[known_gaps]]
+description = "A Character migrated with an item still awaiting restoration in character_deleted_items receives no recovery letter for it. With Progression.RestoreDeletedItems enabled, vmangos creates the item when its template is available, defaults a zero stack to one, mails it for 30 days and removes the pending row."
+path = "migrator/src/read.rs"
+symbol = "read_character"
+evidence = "vmangos d9173eca src/game/World.cpp:1103,1876-1880 World::SetInitialWorldSettings enables restoration by default and calls src/game/ObjectMgr.cpp:11840-11895 ObjectMgr::RestoreDeletedItems. At c16fa4b8f migrator/src/read.rs:859-995,1153-1267 imports existing mail and inventory but never reads character_deleted_items. This concerns migration before the source recovery pass."
+
+[[known_gaps]]
+description = "After a restart, a Character saved inside a battleground with a valid entry point away from home should return to that entry point. LyraCore leaves the Character on the battleground map if a participant row survives and sends it home if that row is absent."
+path = "module/src/battleground/battle.rs"
+symbol = "restore_at_login"
+evidence = "vmangos d9173eca src/mangosd/Master.cpp:495-511 clears instance IDs while keeping entry coordinates. src/game/Objects/Player.cpp:14503-14524,14763-14787 loads the valid join position, relocates there and clears battleground membership. module/src/character.rs:553-555 calls restore_at_login, which checks only for a player row via participates (module/src/battleground/mod.rs:91-93) and never reads return_map or return coordinates."

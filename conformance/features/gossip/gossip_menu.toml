@@ -325,3 +325,33 @@ description = "Moving out of interaction range before selecting a displayed crea
 path = "module/src/native/gossip.rs"
 symbol = "select"
 evidence = "vmangos d9173eca src/game/Handlers/NPCHandler.cpp:385-393 WorldSession::HandleGossipSelectOptionOpcode returns if interaction fails. At e5550d70a gossip.rs:260-270 uses the NPC gate in npc_interaction.rs:271-273 and native/gossip.rs:274-285,407-411 converts the error into a close packet."
+
+[[known_gaps]]
+description = "A gossip option gated by Active Holiday (26) stays unavailable even when an active event carries the requested nonzero holiday ID."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "vmangos d9173eca src/game/Conditions.cpp:348-351 ConditionEntry::Evaluate calls GameEventMgr::IsActiveHoliday (src/game/GameEventMgr.cpp:1109-1119). At c16fa4b8f importer/src/conditions.rs:28-44 only folds patch checks, and condition.rs:50-107,497 classifies 26 as unsupported. No type 26 rows in the supplied snapshot. This is a rule difference for configured content."
+
+[[known_gaps]]
+description = "Gossip options cannot depend on the source creature's last reached waypoint (32). vmangos compares value1 with that waypoint using equality, greater than or equal, or less than or equal according to value2."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "vmangos d9173eca src/game/Conditions.cpp:379-391,1087-1095 ConditionEntry::Evaluate and IsValid. At c16fa4b8f importer/src/conditions.rs:28-44 forwards type 32 to condition.rs:50-107,497 where it is unsupported. No type 32 rows in the supplied snapshot. This is a rule difference for configured content."
+
+[[known_gaps]]
+description = "Greeting a War Effort collector does not send the player the current resource count while the goal is unmet or switch to a cleared menu and a bow when complete. The greeting text depends on the resource, player faction and completion, with text 2 as fallback."
+path = "module/src/native/gossip.rs"
+symbol = "hello"
+evidence = "vmangos d9173eca src/scripts/world/world_event_wareffort.cpp:209-240,536-597,1564-1565 GetWarEffortGossipTextId, SendWorldStateUpdateToPlayer and GossipHello_npc_AQwar_collector. LyraCore c16fa4b8f hello resolves menu or entry greetings without the collector stock check or update."
+
+[[known_gaps]]
+description = "Amorous (26869) does not temporarily switch a city NPC’s greeting by creature entry and gender or grant gossip to an NPC that lacks it. For example, a male Stormwind City Guard should use 6957 and a female guard 6958 until the Aura ends, when the template menu and gossip flag return."
+path = "module/src/creatures/spawn.rs"
+symbol = "set_creature_gossip_menu"
+evidence = "vmangos d9173eca src/game/LoveIsInTheAir.h:28-41 GetLoveIsInTheAirGossipForCreature and src/game/Spells/SpellAuras.cpp:4255-4265,4279-4291 Aura::HandlePeriodicTriggerSpell set and restore the menu and NPC flag. LyraCore c16fa4b8f only calls set_creature_gossip_menu from creatures/eventai/relay.rs:2205 for a scripted menu change. No Amorous apply or removal handler controls this override or the flag."
+
+[[known_gaps]]
+description = "Map markers sent by gossip directions keep the base label in every locale. For example, menu 435 option 1 points to Stormwind Bank, which vmangos labels Bank von Stormwind for German clients."
+path = "module/src/native/gossip.rs"
+symbol = "mark_point_of_interest"
+evidence = "vmangos d9173eca src/game/GossipDef.cpp:253 PlayerMenu::SendPointOfInterest uses a nonempty session translation from locales_points_of_interest (entry 47, icon_name_loc3). importer/src/world_import_gossip.rs:230 points_of_interest imports only icon_name and module/src/native/gossip.rs:222 mark_point_of_interest sends point.name in SMSG_GOSSIP_POI."
