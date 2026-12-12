@@ -679,6 +679,15 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 distance_after_start: parse_bool(distance)?,
             }))
         }
+        ["play-sound", id, flags, target] => Ok(CreatureInstruction::PlaySound(
+            super::PlaySoundInstruction {
+                sound: super::ScriptSound {
+                    sound_id: parse_u32(id)?,
+                    flags: parse_u32(flags)?,
+                },
+                target: parse_target(target)?,
+            },
+        )),
         ["emote", emote, target] => Ok(CreatureInstruction::Emote(EmoteInstruction {
             emote_id: parse_u32(emote)?,
             target: parse_target(target)?,
@@ -1390,6 +1399,22 @@ mod tests {
             assert_eq!(sight.require_non_hostile, flag == "1");
         }
         assert!(parse_event("ooc-los:2:50:0:always").is_err());
+    }
+
+    #[test]
+    fn sound_keeps_the_player_selector_separate_from_the_source() {
+        assert_eq!(
+            parse_instruction("play-sound:5780:3:provided"),
+            Ok(CreatureInstruction::PlaySound(
+                super::super::PlaySoundInstruction {
+                    sound: super::super::ScriptSound {
+                        sound_id: 5780,
+                        flags: 3
+                    },
+                    target: InstructionTarget::ProvidedTarget,
+                }
+            ))
+        );
     }
 
     #[test]

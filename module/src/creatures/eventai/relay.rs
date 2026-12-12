@@ -409,6 +409,7 @@ pub enum RelayInstruction {
     SetSpellList(Vec<u32>),
     TargetedEmote(u32),
     InterruptCasts(u32),
+    PlaySound(super::ScriptSound),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -1202,6 +1203,10 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
             chat_type, ids,
         )?)),
         ["talk", ids] => Ok(RelayInstruction::Talk(RelayTalk::parse(ids)?)),
+        ["play-sound", id, flags] => Ok(RelayInstruction::PlaySound(super::ScriptSound {
+            sound_id: parse_u32(id)?,
+            flags: parse_u32(flags)?,
+        })),
         ["targeted-emote", id] => Ok(RelayInstruction::TargetedEmote(parse_u32(id)?)),
         ["emote", ids] => Ok(RelayInstruction::Emote(RelayEmote {
             emote_ids: ids.split('.').map(parse_u32).collect::<Result<_, _>>()?,
@@ -1902,6 +1907,23 @@ fn apply_leaf_for_pair(
                 line.language_id,
                 message,
             )
+        }
+        RelayInstruction::PlaySound(sound) => {
+            let playback = sound
+                .playback(|| {
+                    ctx.db
+                        .game_world_entity()
+                        .guid()
+                        .find(target_guid)
+                        .filter(|target| target.is_player())
+                        .map(|target| target.guid)
+                })
+                .ok_or_else(|| {
+                    format!("relay sound requires a player target, got {target_guid}")
+                })?;
+            crate::native::chat::script_sound(ctx, guid, sound.sound_id, playback)
+                .then_some(())
+                .ok_or_else(|| format!("relay could not play sound from source {guid}"))
         }
         RelayInstruction::TargetedEmote(id) => {
             super::targeted_emote::start(ctx, guid, *id, target_guid)
@@ -3062,6 +3084,36 @@ mod tests {
             );
         }
         assert!(parse_instruction("interrupt-casts:-1").is_err());
+    }
+
+    #[test]
+    fn sound_checks_the_player_before_distance_and_zone_precedence() {
+        use super::super::SoundPlayback::{Direct, Distance, Zone};
+        for (flags, expected) in [
+            Direct(None),
+            Direct(Some(42)),
+            Distance(None),
+            Distance(Some(42)),
+            Zone,
+            Zone,
+            Distance(None),
+            Distance(Some(42)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let RelayInstruction::PlaySound(sound) =
+                parse_instruction(&format!("play-sound:5780:{flags}")).unwrap()
+            else {
+                panic!("expected play-sound");
+            };
+            assert_eq!(sound.sound_id, 5780);
+            assert_eq!(sound.playback(|| Some(42)), Some(expected));
+            assert_eq!(
+                sound.playback(|| None),
+                (flags & 1 == 0).then_some(expected)
+            );
+        }
     }
 
     #[test]

@@ -70,6 +70,7 @@ pub(crate) use model::{
     SpellEventCondition, SpellStartMode, SpellTargetRole, StartRelayInstruction, SummonInstruction,
     SummonLocation, TargetRangeCondition, ThrowAiEventInstruction, TimeWindow, WalkingMode,
 };
+pub(crate) use model::{PlaySoundInstruction, ScriptSound, SoundPlayback};
 pub(crate) use presentation::{
     CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride,
 };

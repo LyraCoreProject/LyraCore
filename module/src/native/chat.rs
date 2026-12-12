@@ -10,6 +10,7 @@ use lyracore_shared::chat::{broadcast_chat, chat_kind, chat_tag_for, language, C
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::{bounded as packet, game_native_player, NativeWorldConnection, Rollback, Unhandled};
+use crate::creatures::eventai::SoundPlayback;
 use crate::{
     aoi::game_aoi_viewer,
     away::game_character_away,
@@ -728,13 +729,103 @@ pub(crate) fn text_emote(ctx: &ReducerContext, mut speaker: WorldEntity, event: 
     }
 }
 
+fn sound_packet(sound_id: u32, source: Option<u64>) -> super::Packet {
+    use lyracore_protocol::messages::{
+        vanilla::{SMSG_PLAY_OBJECT_SOUND, SMSG_PLAY_SOUND},
+        Guid,
+    };
+    packet(match source {
+        Some(guid) => {
+            ServerOpcodeMessage::SMSG_PLAY_OBJECT_SOUND(Box::new(SMSG_PLAY_OBJECT_SOUND {
+                sound_id,
+                guid: Guid::new(guid),
+            }))
+        }
+        None => ServerOpcodeMessage::SMSG_PLAY_SOUND(SMSG_PLAY_SOUND { sound_id }),
+    })
+}
+
+pub(crate) fn script_sound(
+    ctx: &ReducerContext,
+    source_guid: u64,
+    sound_id: u32,
+    playback: SoundPlayback,
+) -> bool {
+    let unit = ctx.db.game_world_entity().guid().find(source_guid);
+    let (layer, map, instance, x, y) = if let Some(source) = unit {
+        let at = crate::world::position(ctx, &source);
+        (
+            crate::aoi::WORLD_ENTITY,
+            source.map_id,
+            source.instance_id,
+            at.x,
+            at.y,
+        )
+    } else {
+        use crate::game_gameobject;
+        let Some(object) = ctx.db.game_gameobject().guid().find(source_guid) else {
+            return false;
+        };
+        (
+            crate::aoi::GAME_OBJECT,
+            object.map_id,
+            object.instance_id,
+            object.x,
+            object.y,
+        )
+    };
+    let (packet, target) = match playback {
+        SoundPlayback::Distance(target) => (sound_packet(sound_id, Some(source_guid)), target),
+        // Direct sound reaches nearby listeners even when the source is hidden.
+        SoundPlayback::Direct(None) => {
+            let packet = sound_packet(sound_id, None);
+            let cell = lyracore_shared::spatial::cell_id_at(x, y);
+            for listener in crate::aoi::nearby_viewers(ctx, map, instance, cell) {
+                super::send_raw_to_character(
+                    ctx,
+                    listener.guid,
+                    packet.opcode,
+                    packet.body.clone(),
+                );
+            }
+            return true;
+        }
+        SoundPlayback::Direct(target) => (sound_packet(sound_id, None), target),
+        SoundPlayback::Zone => {
+            let zone = if matches!(map, 0 | 1) {
+                let Some(zone) = crate::terrain::zone_id_at(ctx, map, x, y) else {
+                    return false;
+                };
+                (zone != 0).then_some(zone)
+            } else {
+                None
+            };
+            zone_sound(ctx, map, instance, zone, sound_packet(sound_id, None));
+            return true;
+        }
+    };
+    if let Some(guid) = target {
+        super::send_raw_to_character(ctx, guid, packet.opcode, packet.body);
+    } else if ctx.db.game_native_player().count() != 0 {
+        super::visibility::broadcast_aoi(
+            ctx,
+            super::NativeAoi {
+                layer,
+                entity_guid: source_guid,
+                exclude_connection: None,
+            },
+            packet.opcode,
+            packet.body,
+        );
+    }
+    true
+}
+
 pub(crate) fn creature_sound(ctx: &ReducerContext, source_guid: u64, sound_id: u32, chat_type: u8) {
     if sound_id == 0 {
         return;
     }
-    let packet = packet(ServerOpcodeMessage::SMSG_PLAY_SOUND(
-        lyracore_protocol::messages::vanilla::SMSG_PLAY_SOUND { sound_id },
-    ));
+    let packet = sound_packet(sound_id, None);
     if !broadcast_chat::is_zone_wide(chat_type) {
         return super::visibility::broadcast(ctx, source_guid, packet.opcode, packet.body, false);
     }
@@ -752,6 +843,16 @@ pub(crate) fn creature_sound(ctx: &ReducerContext, source_guid: u64, sound_id: u
     } else {
         None
     };
+    zone_sound(ctx, source.map_id, source.instance_id, zone, packet);
+}
+
+fn zone_sound(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    zone: Option<u32>,
+    packet: super::Packet,
+) {
     for owner in ctx.db.game_native_player().iter() {
         if zone.is_some_and(|zone| zone != owner.zone_id) {
             continue;
@@ -761,9 +862,7 @@ pub(crate) fn creature_sound(ctx: &ReducerContext, source_guid: u64, sound_id: u
             .game_world_entity()
             .guid()
             .find(owner.character_guid)
-            .is_some_and(|target| {
-                crate::helpers::in_same_partition(&target, source.map_id, source.instance_id)
-            })
+            .is_some_and(|target| crate::helpers::in_same_partition(&target, map, instance))
         {
             super::send_raw_to_character(
                 ctx,
@@ -778,6 +877,18 @@ pub(crate) fn creature_sound(ctx: &ReducerContext, source_guid: u64, sound_id: u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distance_sound_appends_the_unpacked_source_guid() {
+        let direct = sound_packet(5780, None);
+        assert_eq!(direct.opcode, 0x2d2);
+        assert_eq!(direct.body, 5780_u32.to_le_bytes());
+        let guid = 0xf130_0000_0000_1234_u64;
+        let distance = sound_packet(5780, Some(guid));
+        assert_eq!(distance.opcode, 632);
+        assert_eq!(&distance.body[..4], &direct.body);
+        assert_eq!(distance.body[4..], guid.to_le_bytes());
+    }
 
     #[test]
     fn commands_are_private_across_chat_routes_without_extending_tool_access() {
