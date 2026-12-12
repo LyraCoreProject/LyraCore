@@ -499,6 +499,7 @@ fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
         E_SEND_EVENT | E_KNOCK_BACK | E_QUEST_COMPLETE | E_REPUTATION => (misc as i32, P_RAW),
         // The LockType.dbc id of the locks it opens.
         E_OPEN_LOCK => (misc as i32, P_RAW),
+        E_SKILL => (misc as i32, P_SKILL_LINE),
         _ => (0, P_NONE),
     }
 }

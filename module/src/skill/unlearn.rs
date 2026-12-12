@@ -81,15 +81,17 @@ pub(crate) fn drop_skill(ctx: &ReducerContext, guid: u64, skill_line: u32) {
         return;
     };
     PlayerSkill::delete(ctx, row.id);
-    let abilities: Vec<u32> = ctx
+    // vmangos `UpdateSkillTrainedSpells` walks the skill's abilities in SkillLineAbility.dbc order.
+    let mut abilities: Vec<(u64, u32)> = ctx
         .db
         .game_skill_ability()
         .by_skill_line()
         .filter(skill_line)
-        .map(|ability| ability.spell_id)
+        .map(|ability| (ability.id, ability.spell_id))
         .collect();
+    abilities.sort_unstable();
     let (mut seen, mut order) = (Vec::new(), Vec::new());
-    for spell_id in abilities {
+    for (_, spell_id) in abilities {
         forgetting_order(ctx, guid, spell_id, &mut seen, &mut order);
     }
     for spell_id in order {
