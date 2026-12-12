@@ -221,6 +221,44 @@ fn dead(shard: &Standalone, guid: &str) -> Option<bool> {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn create_item_uses_either_player_and_continues_after_a_refused_grant() {
+    let (shard, npc) = stage("quest-script-item");
+    let entry = 5_117_300u32;
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &entry),
+            ("name", &"Scripted item"),
+            ("max_stack", &10u32),
+            ("max_count", &3u32),
+        ],
+    );
+    quest_scripts(&shard, ACCEPT_SCRIPT, 0);
+    load_scripts(
+        &shard,
+        &[(
+            ScriptTable::QuestStart,
+            ACCEPT_SCRIPT,
+            format!(
+                "0,0,0,source>source,failure-policy:abort\
+                 ~0,0,1,source>optional-selected,create-item:{entry}:2\
+                 ~0,0,3,source>optional-selected,create-item:{entry}:4\
+                 ~0,0,5,selected>source,create-item:{entry}:1"
+            ),
+        )],
+    );
+
+    accept(&shard, npc);
+
+    let stacks = shard.query_rows(&format!(
+        "SELECT stack_count FROM game_item_instance WHERE owner_guid = {CHARACTER} AND entry = {entry}"
+    ));
+    assert_eq!(stacks.len(), 1);
+    assert_eq!(stacks[0]["stack_count"], "3");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_player_source_can_receive_talk_credit_and_fail_the_unfinished_quest() {
     let (shard, npc) = stage("quest-script-failure");
     shard.insert_row(

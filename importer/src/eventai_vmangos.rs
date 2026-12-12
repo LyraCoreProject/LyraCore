@@ -907,6 +907,17 @@ impl Source {
         Ok(format!("spell-list:{}", joined(&choices)))
     }
 
+    fn create_item(&self, command: &Command) -> std::result::Result<String, String> {
+        let [entry, count, ..] = command.longs;
+        if entry == 0 || !self.items.contains(&entry) {
+            return Err("command:17:missing-item".into());
+        }
+        if count == 0 {
+            return Err("command:17:amount".into());
+        }
+        Ok(format!("create-item:{entry}:{count}"))
+    }
+
     // ScriptMgr checks all three item references even when the command resets the template.
     fn equipment(&self, command: &Command) -> std::result::Result<String, String> {
         let [main, off, ranged, _] = command.ints;
@@ -1135,6 +1146,7 @@ impl Source {
                 ))
             }
             16 => Ok(format!("play-sound:{a}:{b}:{target}")),
+            17 => Ok(format!("{}:{target}", self.create_item(c)?)),
             18 if actor && b == 0 && no_extra => Ok(format!("force-despawn:{a}")),
             // The target selection never changes the source without a swap.
             19 if c.flags & !(4 | 8) == 0 => self.equipment(c),

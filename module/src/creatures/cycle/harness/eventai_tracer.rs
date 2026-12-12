@@ -1225,6 +1225,28 @@ fn speech_plays_the_chosen_broadcast_sound_and_keeps_silent_defaults() {
 }
 
 #[test]
+fn create_item_only_grants_to_a_player() {
+    let item = relay::ScriptItem {
+        entry: 7586,
+        count: 2,
+    };
+    let create = |target| CreatureInstruction::CreateItem(CreateItemInstruction { item, target });
+    let definition = native_definition(
+        EventAiSubject::Entry(ENTRY),
+        vec![aggro_rule(
+            10,
+            vec![
+                create(InstructionTarget::ProvidedTarget),
+                create(InstructionTarget::SelfActor),
+            ],
+        )],
+    );
+    let mut scenario = world(0).eventai_native_definition(definition);
+    EngageSink::engage(&mut scenario, CREATURE, TARGET, Pull::Noticed);
+    assert_eq!(scenario.script_items, [(TARGET, item)]);
+}
+
+#[test]
 fn aggro_sound_uses_the_creature_as_source_and_only_targets_players() {
     let play = |flags, target| {
         CreatureInstruction::PlaySound(PlaySoundInstruction {

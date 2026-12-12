@@ -847,6 +847,13 @@ pub enum CreatureInstruction {
     SetVariable(crate::saved_variable::SavedVariable),
     /// Zero names the actor. A nonzero GUID names the authored spawn in its instance.
     RespawnCreature(RespawnInstruction),
+    CreateItem(CreateItemInstruction),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CreateItemInstruction {
+    pub item: super::relay::ScriptItem,
+    pub target: InstructionTarget,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
