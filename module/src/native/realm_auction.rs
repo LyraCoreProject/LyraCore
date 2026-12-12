@@ -1630,7 +1630,10 @@ mod tests {
             wrapped_unlocked: false,
             gift_creator_guid: 9,
         };
-        assert!(matches!(Request::list(listing(), None, 0), Request::List(_)));
+        assert!(matches!(
+            Request::list(listing(), None, 0),
+            Request::List(_)
+        ));
         assert!(matches!(
             Request::list(listing(), Some(flags), 0),
             Request::ListFlagged(_)
