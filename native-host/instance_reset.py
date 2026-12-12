@@ -28,6 +28,7 @@ def check_instance_resets(host):
     member.send(0x31d)
     assert not any(op in (0x31e, 0x31f) for op, _ in member.collect())
     assert host.rows(f'SELECT reset_requested FROM game_instance WHERE instance_id = {party_run}') == [[False]]
+    host.rest_for_logout(member.guid)
     member.send(0x4b)
     assert (0x4d, b'') in member.collect()
     leader.send(0x31d)
