@@ -7,6 +7,8 @@ use lyracore_shared::constants::creature_traits;
 use serde_json::json;
 use support::{group_op, number, refused, NativePacket, ReducerConnection, Standalone};
 
+const BLACKWING_LAIR: u32 = 469;
+const TO_BLACKWING_LAIR: u32 = 5_340_003;
 const MOLTEN_CORE: u32 = 409;
 const DEADMINES: u32 = 36;
 const TO_MOLTEN_CORE: u32 = 5_340_001;
@@ -31,7 +33,10 @@ const RAID_INSTANCE_WARNING_HOURS: u32 = 1;
 const TRANSFER_ABORT_MAX_PLAYERS: u8 = 1;
 
 fn realm(name: &str) -> Standalone {
-    let mut shard = Standalone::start(name);
+    setup(Standalone::start(name))
+}
+
+fn setup(mut shard: Standalone) -> Standalone {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
@@ -40,6 +45,7 @@ fn realm(name: &str) -> Standalone {
     for (map, map_type, player_limit, reset_delay, trigger) in [
         (MOLTEN_CORE, 2u32, 40u32, 7u32, TO_MOLTEN_CORE),
         (DEADMINES, 1, 2, 0, TO_DEADMINES),
+        (BLACKWING_LAIR, 2, 40, 7, TO_BLACKWING_LAIR),
     ] {
         shard.insert_row(
             "game_map",
@@ -534,4 +540,78 @@ fn a_full_run_refuses_entry_with_instance_is_full_except_to_a_gm() {
         run.to_string(),
         "a GM enters the full run"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn lashlayers_door_stays_open_across_restart_until_raid_reset() {
+    let mut shard = setup(Standalone::start_persistent("blackwing-progress"));
+    let raider = create_character(&shard, "1", "Raider");
+    join(&shard, 1, raider);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET entry = 12017 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            "179365", "0", "0", "0", "469", "10", "21", "30", "0", "0", "0", "0",
+        ],
+    );
+    shard.assert_call(
+        "debug_start_virtual_clock",
+        &[&(RESET - 61 * SECOND).to_string()],
+    );
+
+    let door = |shard: &Standalone, run: u64| -> u8 {
+        number(&shard.query_rows(&format!(
+            "SELECT state FROM game_gameobject WHERE template_entry = 179365 AND instance_id = {run}"
+        ))[0], "state")
+    };
+    let done = |shard: &Standalone, run: u64| -> u8 {
+        number(
+            &shard.query_rows(&format!(
+                "SELECT blackwing_done FROM game_instance WHERE instance_id = {run}"
+            ))[0],
+            "blackwing_done",
+        )
+    };
+    enter(&shard, 1, TO_BLACKWING_LAIR);
+    let (map, run) = standing(&shard, 1);
+    assert_eq!(map, BLACKWING_LAIR);
+    assert_eq!(door(&shard, run), 0);
+    let leader = create_character(&shard, "1", "Leader");
+    let ally = create_character(&shard, "1", "Ally");
+    join(&shard, leader, ally);
+    group_op(&shard, RAID_CONVERT, leader, 0, 0);
+    enter(&shard, leader, TO_BLACKWING_LAIR);
+    let (_, other) = standing(&shard, leader);
+    assert_ne!(other, run);
+
+    shard.assert_call("debug_spawn_corpse_at_feet", &["1", "12017", "2"]);
+    assert_eq!(door(&shard, run), 1);
+    assert_eq!(door(&shard, 0), 0);
+    assert_eq!(door(&shard, other), 0);
+    assert_eq!(done(&shard, other), 0);
+    assert_eq!(done(&shard, run), 4);
+    walk_out(&shard, 1);
+
+    shard.restart_persistent();
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    enter(&shard, 1, TO_BLACKWING_LAIR);
+    assert_eq!(standing(&shard, 1), (BLACKWING_LAIR, run));
+    assert_eq!(done(&shard, run), 4);
+    assert_eq!(door(&shard, run), 1);
+
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+    assert!(shard
+        .query_rows("SELECT blackwing_done FROM game_instance WHERE map_id = 469")
+        .iter()
+        .all(|row| row["blackwing_done"] == "0"));
+    enter(&shard, 1, TO_BLACKWING_LAIR);
+    let (map, fresh) = standing(&shard, 1);
+    assert_eq!(map, BLACKWING_LAIR);
+    assert_ne!(fresh, run);
+    assert_eq!(done(&shard, fresh), 0);
+    assert_eq!(door(&shard, fresh), 0);
 }

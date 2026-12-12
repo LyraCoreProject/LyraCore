@@ -249,6 +249,7 @@ pub(crate) fn pass_respawn(ctx: &ReducerContext) -> usize {
             && lyracore_shared::instance::has_instance_population(spawn.map_id))
             || entities.guid().find(guid).is_some()
             || !crate::game_events::spawn_shows(ctx, source_of(&spawn))
+            || crate::instance::blackwing_lair::blocks_respawn(ctx, &spawn)
         {
             spawn.respawn_at = crate::time::timer_never(ctx);
             spawns.guid().update(spawn);

@@ -1,5 +1,7 @@
 //! Before changing Instance leases, population or removal, read docs/instance-lifecycle.md.
 
+pub(crate) mod blackwing_lair;
+
 use std::collections::{HashMap, HashSet};
 
 use spacetimedb::{log, reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
@@ -170,6 +172,8 @@ pub struct GameInstance {
     pub reset_requested: bool,
     #[default(0u64)]
     pub holder_guid: u64,
+    #[default(0u8)]
+    pub blackwing_done: u8,
 }
 
 #[table(
@@ -880,6 +884,7 @@ pub(crate) fn create_instance(
         last_empty_at_micros: 0,
         reset_requested: false,
         holder_guid: 0,
+        blackwing_done: 0,
     });
     let instance_id = inst.instance_id;
 
@@ -1286,7 +1291,8 @@ pub(crate) fn reset_runs_of_map(ctx: &ReducerContext, map_id: u32) {
             bindings.id().delete(binding.id);
         }
         let inside = players_in(ctx, map_id, run.instance_id);
-        if !run.reset_requested {
+        if !run.reset_requested || run.blackwing_done != 0 {
+            run.blackwing_done = 0;
             run.reset_requested = true;
             ctx.db.game_instance().instance_id().update(run);
         }
@@ -1734,6 +1740,7 @@ mod tests {
             last_empty_at_micros: 0,
             reset_requested: false,
             holder_guid,
+            blackwing_done: 0,
         }
     }
 
