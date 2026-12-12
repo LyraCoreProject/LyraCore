@@ -453,6 +453,7 @@ pub enum RelayInstruction {
     CloseDoor(RelayObjectTimer),
     ResetDoorOrButton,
     GameObject(GameObjectCommand),
+    ScriptMovement(super::MovementOperation),
     AddAura(super::ScriptAura),
     TerminateCondition(super::model::TerminateCondition),
     CreateItem(ScriptItem),
@@ -1428,6 +1429,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
     }
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
+        ["set-home" | "default-movement", ..] => {
+            super::loader::parse_home_or_default(&fields).map(RelayInstruction::ScriptMovement)
+        }
         ["start-waypoints", rest @ ..] => Ok(RelayInstruction::StartWaypoints(
             super::loader::parse_waypoints(rest)?,
         )),
@@ -2496,6 +2500,28 @@ fn apply_leaf_for_pair(
         }
         RelayInstruction::DespawnSource(delay) => {
             super::mobility::force_despawn(ctx, guid, delay.delay_ms)
+        }
+        RelayInstruction::ScriptMovement(operation) => {
+            let actor = if matches!(operation, super::MovementOperation::SetHome(_))
+                && ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(guid)
+                    .is_none_or(|u| u.is_player())
+            {
+                target_guid
+            } else {
+                guid
+            };
+            super::movement::apply(
+                ctx,
+                actor,
+                super::current_definition_revision(ctx, actor),
+                *operation,
+            )
+            .then_some(())
+            .ok_or_else(|| format!("cannot change home or default movement for {actor}"))
         }
         RelayInstruction::StartWaypoints(start) => super::movement::apply(
             ctx,
@@ -3670,6 +3696,28 @@ mod tests {
         );
         assert!(parse_instruction("respawn-creature:2").is_err());
         assert!(parse_instruction("respawn-creature").is_err());
+    }
+
+    #[test]
+    fn delayed_home_and_movement_changes_use_the_same_operations_as_eventai() {
+        use super::super::{
+            DefaultMovement, HomePosition, IdleMovementIntent, MovementOperation,
+            RandomMovementIntent,
+        };
+        assert_eq!(
+            parse_instruction("set-home:reset").unwrap(),
+            RelayInstruction::ScriptMovement(MovementOperation::SetHome(HomePosition::Reset))
+        );
+        assert_eq!(
+            parse_instruction("default-movement:0:random:8").unwrap(),
+            RelayInstruction::ScriptMovement(MovementOperation::SetDefault(DefaultMovement {
+                idle: IdleMovementIntent::RandomAroundHomePosition(RandomMovementIntent {
+                    radius_yd: 8
+                }),
+                always_replace: false,
+            }))
+        );
+        assert!(parse_instruction("default-movement:0:patrol:8").is_err());
     }
 
     #[test]

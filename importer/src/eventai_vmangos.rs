@@ -1277,6 +1277,7 @@ impl Source {
                 compiled.relays.extend(callbacks);
                 Ok(format!("{instruction}:{target}"))
             }
+            34 | 67 if actor => c.home_or_default_movement(),
             60 if actor => c.start_waypoints(),
             76 if actor => self.summon_object(c),
             84 if c.target <= 1 => self.set_gossip_menu(a),
@@ -1390,6 +1391,27 @@ impl Command {
             format!("script-display:{action}:{mode}:{id}"),
             entry.map(u64::from),
         ))
+    }
+
+    fn home_or_default_movement(&self) -> std::result::Result<String, String> {
+        match (self.kind, self.longs) {
+            (34, [0, ..]) if self.position.iter().all(|v| v.is_finite()) => {
+                let [x, y, z, facing] = self.position;
+                Ok(format!("set-home:{x}:{y}:{z}:{facing}"))
+            }
+            (34, [1, ..]) => Ok("set-home:current".into()),
+            (34, [2, ..]) => Ok("set-home:reset".into()),
+            (67, [kind @ 0..=2, replace, radius, _]) => {
+                let replace = u8::from(replace != 0);
+                let motion = match kind {
+                    0 => "stationary".into(),
+                    1 => format!("random:{radius}"),
+                    _ => "patrol".into(),
+                };
+                Ok(format!("default-movement:{replace}:{motion}"))
+            }
+            _ => Err(format!("command:{}:parameters", self.kind)),
+        }
     }
 
     fn start_waypoints(&self) -> std::result::Result<String, String> {
