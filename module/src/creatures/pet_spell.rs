@@ -775,6 +775,9 @@ pub(super) fn pet_built(ctx: &ReducerContext, pet: &WorldEntity) {
     }
     super::pet_training::apply_passives(ctx, pet);
     crate::native::pet::sheet_changed(ctx, pet);
+    if super::pet_power::is_character_pet(pet) {
+        crate::native::pet::speeds_changed(ctx, pet, super::pet::PetSpeeds::INITIAL);
+    }
 }
 
 /// Stores the bar a Character Migration brings with a Hunter pet, before the pet is first built.

@@ -1,4 +1,4 @@
-use lyracore_shared::constants;
+use lyracore_shared::constants::{self, speeds};
 use lyracore_shared::guid;
 #[cfg(feature = "debug_reducers")]
 use spacetimedb::reducer;
@@ -55,6 +55,44 @@ pub(crate) fn pet_command_state(ctx: &ReducerContext, owner_guid: u64) -> (u8, u
         .find(owner_guid)
         .map(|r| (r.command, r.react, r.command_target))
         .unwrap_or((CMD_FOLLOW, REACT_DEFENSIVE, 0))
+}
+
+/// vmangos `Unit::UpdateSpeed` uses DEFAULT_NPC_RUN_SPEED_RATE for all three
+/// movement types when a Character's pet leaves Follow.
+pub(crate) const PET_RATE: f32 = 1.14286;
+
+#[derive(Clone, Copy)]
+pub(crate) struct PetSpeeds {
+    pub run: f32,
+    pub walk: f32,
+    pub swim: f32,
+}
+
+impl PetSpeeds {
+    pub const INITIAL: Self = Self {
+        run: speeds::RUN * PET_RATE,
+        walk: speeds::WALK,
+        swim: speeds::SWIM,
+    };
+
+    pub fn current(ctx: &ReducerContext, pet: &WorldEntity) -> Self {
+        let following = pet.target_guid == 0
+            && pet_command_state(ctx, pet.owner_guid).0 == CMD_FOLLOW
+            && !crate::combat::is_engaged(ctx, pet.guid);
+        let (source, rate) = if following {
+            (pet.owner_guid, 1.0)
+        } else {
+            (pet.guid, PET_RATE)
+        };
+        Self {
+            run: crate::modifiers::effective_move_speed(ctx, source, speeds::RUN) * rate,
+            walk: speeds::WALK * rate,
+            swim: crate::modifiers::swim_speed(
+                speeds::SWIM,
+                crate::modifiers::aura_amounts(ctx, source),
+            ) * rate,
+        }
+    }
 }
 
 fn set_pet_command(

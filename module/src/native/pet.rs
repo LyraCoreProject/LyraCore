@@ -1,3 +1,4 @@
+use crate::creatures::pet::PetSpeeds;
 use crate::creatures::pet_spell::{self, PetCastRefusal, PetCastRequest};
 use crate::creatures::pet_training::{self, UntrainRefusal};
 use crate::creatures::{pet_guid_for, PetSummonRefusal, PET_NAME_INVALID};
@@ -18,7 +19,9 @@ use crate::{
     creatures::PetRenameRefusal,
     game_world_entity,
 };
-use crate::{game_creature_template, game_hunter_pet_protocol, HunterPetProtocol};
+use crate::{
+    game_creature_template, game_hunter_pet_protocol, game_live_pet_kind, HunterPetProtocol,
+};
 
 pub(super) fn rename(
     ctx: &ReducerContext,
@@ -485,11 +488,27 @@ fn changed_values(
     }
 }
 
+pub(crate) fn speeds_changed(ctx: &ReducerContext, pet: &crate::WorldEntity, old: PetSpeeds) {
+    use codec::ObservedSpeed::{Run, Swim, Walk};
+    let new = PetSpeeds::current(ctx, pet);
+    for (kind, before, after) in [
+        (Run, old.run, new.run),
+        (Walk, old.walk, new.walk),
+        (Swim, old.swim, new.swim),
+    ] {
+        if before != after {
+            let packet = super::bounded(codec::build_spline_speed(pet.guid, kind, after));
+            super::visibility::broadcast(ctx, pet.guid, packet.opcode, packet.body, false);
+        }
+    }
+}
+
 /// What a Character's pet or charm sends after its CREATE, to every viewer and to its owner.
 pub(super) struct PetReplay {
     guid: u64,
     owner: u64,
     charmed: bool,
+    speeds: Option<PetSpeeds>,
     protocol: Option<HunterPetProtocol>,
     identity: Option<(u16, Vec<u8>)>,
 }
@@ -502,6 +521,7 @@ pub(super) fn replay_of(ctx: &ReducerContext, entity: &crate::WorldEntity) -> Op
             guid: entity.guid,
             owner: charm.charmer_guid,
             charmed: true,
+            speeds: None,
             protocol: None,
             identity: None,
         });
@@ -514,6 +534,7 @@ pub(super) fn replay_of(ctx: &ReducerContext, entity: &crate::WorldEntity) -> Op
             guid: entity.guid,
             owner: entity.owner_guid,
             charmed: true,
+            speeds: None,
             protocol: None,
             identity: None,
         });
@@ -531,12 +552,25 @@ pub(super) fn replay_of(ctx: &ReducerContext, entity: &crate::WorldEntity) -> Op
         guid: entity.guid,
         owner: entity.owner_guid,
         charmed: false,
+        speeds: ctx
+            .db
+            .game_live_pet_kind()
+            .pet_guid()
+            .find(entity.guid)
+            .map(|_| PetSpeeds::current(ctx, entity)),
         identity: protocol.as_ref().map(|pet| values(pet, false)),
         protocol,
     })
 }
 
 impl PetReplay {
+    pub(super) fn set_speeds(&self, create: &mut codec::ObjectCreate) {
+        if !self.charmed {
+            let speeds = self.speeds.unwrap_or(PetSpeeds::INITIAL);
+            create.set_pet_speeds(speeds.run, speeds.walk, speeds.swim);
+        }
+    }
+
     pub(super) fn send(
         &self,
         ctx: &ReducerContext,
@@ -547,8 +581,6 @@ impl PetReplay {
             if let Some((opcode, body)) = &self.identity {
                 super::send_raw(ctx, connection, *opcode, body.clone(), false);
             }
-        }
-        if viewer != self.owner {
             return Ok(());
         }
         if let Some(pet) = &self.protocol {
@@ -567,6 +599,10 @@ impl PetReplay {
         // A charmed creature has no Hunter pet sheet and no mounted-owner mode.
         if crate::spell::charm::is_character_charm(&pet) {
             send_bar(ctx, connection, pet_spells(ctx, &pet));
+            return Ok(());
+        }
+        // During insertion pet_built will send the completed sheet and bar.
+        if self.speeds.is_none() {
             return Ok(());
         }
         let (opcode, body) = sheet(ctx, &pet);
