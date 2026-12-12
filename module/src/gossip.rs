@@ -433,6 +433,22 @@ fn winning_greeting(
         .map_or(fallback, |(_, text_id, _)| text_id)
 }
 
+pub(crate) fn entry_greeting(
+    ctx: &ReducerContext,
+    actor: &crate::WorldEntity,
+    npc: &crate::WorldEntity,
+    fallback: u32,
+) -> u32 {
+    let rows = ctx.db.game_gossip_greeting().by_entry().filter(&npc.entry);
+    winning_greeting(
+        ctx,
+        actor,
+        npc,
+        fallback,
+        rows.map(|row| (row.row_id, row.text_id, row.condition_id)),
+    )
+}
+
 /// The greeting `npc` opens its entry menu with for `actor`; starts that greeting's script.
 pub(crate) fn open_entry_greeting(
     ctx: &ReducerContext,
@@ -440,14 +456,7 @@ pub(crate) fn open_entry_greeting(
     npc: &crate::WorldEntity,
     fallback: u32,
 ) -> u32 {
-    let rows = ctx.db.game_gossip_greeting().by_entry().filter(&npc.entry);
-    let text_id = winning_greeting(
-        ctx,
-        actor,
-        npc,
-        fallback,
-        rows.map(|row| (row.row_id, row.text_id, row.condition_id)),
-    );
+    let text_id = entry_greeting(ctx, actor, npc, fallback);
     start_script(
         ctx,
         (gossip_script_scope::ENTRY_GREETING, npc.entry, text_id),
@@ -457,8 +466,7 @@ pub(crate) fn open_entry_greeting(
     text_id
 }
 
-/// The greeting `npc` opens `menu` with for `actor`; starts that greeting's script.
-pub(crate) fn open_menu_greeting(
+pub(crate) fn menu_greeting(
     ctx: &ReducerContext,
     actor: &crate::WorldEntity,
     npc: &crate::WorldEntity,
@@ -469,13 +477,23 @@ pub(crate) fn open_menu_greeting(
         .game_gossip_menu_profile_greeting()
         .by_menu()
         .filter(&menu.menu_id);
-    let text_id = winning_greeting(
+    winning_greeting(
         ctx,
         actor,
         npc,
         menu.text_id,
         rows.map(|row| (row.row_id, row.text_id, row.condition_id)),
-    );
+    )
+}
+
+/// The greeting `npc` opens `menu` with for `actor`; starts that greeting's script.
+pub(crate) fn open_menu_greeting(
+    ctx: &ReducerContext,
+    actor: &crate::WorldEntity,
+    npc: &crate::WorldEntity,
+    menu: &GossipMenuProfile,
+) -> u32 {
+    let text_id = menu_greeting(ctx, actor, npc, menu);
     start_script(
         ctx,
         (gossip_script_scope::PROFILE_GREETING, menu.menu_id, text_id),
