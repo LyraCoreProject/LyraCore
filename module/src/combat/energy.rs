@@ -31,7 +31,7 @@ fn clock_step(credited_through_ms: u64, now_ms: u64) -> ClockStep {
     }
 }
 
-// Call on every catch-all firing; returns the energy users it credited.
+// Call on every catch-all firing; returns the non-player energy users it credited.
 pub(crate) fn regenerate_energy(ctx: &ReducerContext) -> usize {
     let now_ms = crate::time::now_ms(ctx);
     let clocks = ctx.db.game_energy_clock();
@@ -61,7 +61,7 @@ fn credit_energy(ctx: &ReducerContext, ticks: u64) -> usize {
         .game_world_entity()
         .by_regeneration_pending()
         .filter(true)
-        .filter(|e| e.power_type() == ENERGY && e.power < e.max_power)
+        .filter(|e| !e.is_player() && e.power_type() == ENERGY && e.power < e.max_power)
         .collect();
     let credited = regenerating.len();
     for mut e in regenerating {

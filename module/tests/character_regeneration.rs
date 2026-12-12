@@ -2,7 +2,7 @@ mod support;
 
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    A_MANA_REGEN_INTERRUPT, A_MOD_POWER_REGEN, A_MOD_POWER_REGEN_PCT, A_PERIODIC_ENERGIZE,
+    A_FLAG, A_MANA_REGEN_INTERRUPT, A_MOD_POWER_REGEN, A_MOD_POWER_REGEN_PCT, A_PERIODIC_ENERGIZE,
     P_PCT_MAX_POWER, P_POWER_TYPE, T_SELF,
 };
 use support::Standalone;
@@ -15,12 +15,16 @@ const EVOCATION_SHAPE: u32 = 5090303;
 const FIVE_SECOND_RULE_UNTIL_MS: &str = "1800001000000";
 
 fn stage(name: &str) -> Standalone {
+    login(name, MAGE, 0, 0)
+}
+
+fn login(name: &str, class: u8, health: u32, power: u32) -> Standalone {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_sql(&format!(
-        "UPDATE game_character SET class = {MAGE} WHERE guid = 1"
+        "UPDATE game_character SET class = {class}, health = {health}, power = {power} WHERE guid = 1"
     ));
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
@@ -64,7 +68,7 @@ fn cast(shard: &Standalone, spell_id: u32) {
     shard.assert_call("debug_force_cast", &["1", &spell_id.to_string()]);
 }
 
-fn mana(shard: &Standalone) -> u32 {
+fn power(shard: &Standalone) -> u32 {
     shard.query_rows("SELECT power FROM game_world_entity WHERE guid = 1")[0]["power"]
         .parse()
         .unwrap()
@@ -80,9 +84,9 @@ fn set_mana_pool(shard: &Standalone, five_second_rule_until_ms: &str) {
 // Any two-second window holds exactly one Character tick once the first has landed.
 fn one_tick_gain(shard: &Standalone) -> u32 {
     shard.assert_call("debug_advance_roll_batch", &["80"]);
-    let before = mana(shard);
+    let before = power(shard);
     shard.assert_call("debug_advance_roll_batch", &["40"]);
-    mana(shard) - before
+    power(shard) - before
 }
 
 fn aura(shard: &Standalone, spell_id: u32) -> (String, String, String) {
@@ -97,6 +101,33 @@ fn aura(shard: &Standalone, spell_id: u32) -> (String, String, String) {
         row["amount"].clone(),
         row["period_ms"].clone(),
     )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_rogue_regenerates_on_login_then_once_per_character_tick() {
+    let shard = login("character-regen-energy", 4, 100_000, 0);
+    shard.assert_call("debug_advance_roll_batch", &["10"]);
+    assert_eq!(power(&shard), 20);
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    assert_eq!(power(&shard), 40);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_warriors_rage_decay_pauses_under_interrupt_regen() {
+    let shard = login("character-regen-rage", 1, 100_000, 100);
+    shard.assert_call("debug_advance_roll_batch", &["50"]);
+    assert_eq!(power(&shard), 60);
+    shard.assert_call("debug_fill_aura_slots", &["1", "1", "false", "1"]);
+    shard.assert_sql(&format!(
+        "UPDATE game_aura SET eff_kind = {A_FLAG}, eff_p1 = 94 WHERE spell_id = 9000000"
+    ));
+    shard.assert_call("debug_advance_roll_batch", &["80"]);
+    assert_eq!(power(&shard), 60);
+    shard.assert_sql("DELETE FROM game_aura WHERE spell_id = 9000000");
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    assert_eq!(power(&shard), 40);
 }
 
 #[test]

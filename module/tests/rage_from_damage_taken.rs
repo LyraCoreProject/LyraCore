@@ -42,7 +42,7 @@ fn a_warrior_gains_rage_from_spell_and_periodic_damage_taken() {
     ));
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, health = {HEALTH}, \
-         max_health = {HEALTH}, power = 0, max_power = 1000 WHERE guid = {WARRIOR}"
+         max_health = {HEALTH}, level = 1, power = 0, max_power = 1000 WHERE guid = {WARRIOR}"
     ));
     assert_eq!(
         (number::<u32>(&warrior(&standalone), "unit_bytes_0") >> 24) & 0xFF,
@@ -104,7 +104,7 @@ fn a_warrior_gains_rage_from_spell_and_periodic_damage_taken() {
     let taken = HEALTH - number::<u32>(&after, "health");
     assert_eq!(
         number::<u32>(&after, "power"),
-        taken * 3,
+        (taken as f32 / 7.5 * 25.0) as u32,
         "a spell hit grants the rage for {taken} damage taken"
     );
 
@@ -113,6 +113,11 @@ fn a_warrior_gains_rage_from_spell_and_periodic_damage_taken() {
         "debug_fill_aura_slots",
         &[&WARRIOR.to_string(), &wolf.to_string(), "true", "1"],
     );
+    standalone.assert_call("debug_fill_aura_slots", &["1", "1", "false", "1"]);
+    standalone.assert_sql(&format!(
+        "UPDATE game_aura SET spell_id = 18499, effect_id = {} WHERE spell_id = 9000000",
+        packed_spell_effect_id(18499, 0)
+    ));
     let ticks = standalone.subscribe(&[&format!(
         "SELECT * FROM game_spell_cast_event_live WHERE spell_id = {DOT} AND kind = {PERIODIC_LOG}"
     )]);
@@ -131,8 +136,8 @@ fn a_warrior_gains_rage_from_spell_and_periodic_damage_taken() {
     );
     assert_eq!(
         number::<u32>(&warrior(&standalone), "power"),
-        7 * 3,
-        "a 7 damage physical tick grants 21 tenths of rage"
+        30,
+        "Berserker Rage raises a 7 damage tick from 23 to 30 tenths of rage"
     );
 
     let health_before = number::<u32>(&warrior(&standalone), "health");
