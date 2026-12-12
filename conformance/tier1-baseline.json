@@ -1527,6 +1527,14 @@
       ]
     },
     {
+      "scenario": "raid_management",
+      "behavior": "raid_management",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "a3af2343a477df0bfaf87b76e6900aa597c99d3b2b1ecc313496fde2159784e8",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "reputation_gain",
       "behavior": "reputation_gain",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

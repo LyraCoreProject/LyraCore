@@ -18,12 +18,6 @@ symbol = "WorldSession::HandleGroupRaidConvertOpcode"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "Not yet compared field by field with raid_management; the implementer measures it with tier 1."
-path = "module/src/native/party.rs"
-symbol = "receive"
-evidence = "raid_management step convert; vmangos d9173eca src/game/Handlers/GroupHandler.cpp:460 HandleGroupRaidConvertOpcode (Opcodes.cpp:750)"
-
 [[tests]]
 path = "module/tests/raid_lockout.rs"
 function = "a_boss_kill_locks_the_raid_inside_to_its_run_until_the_maps_reset"
