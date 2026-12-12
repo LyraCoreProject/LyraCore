@@ -177,6 +177,30 @@ fn only_an_explicit_orientation_interrupts_a_moving_creature() {
 }
 
 #[test]
+fn threat_scaling_distinguishes_the_supplied_unit_from_the_live_victim() {
+    let definition = aggro_threat_definition(vec![
+        CreatureInstruction::ScaleSelectedThreat(ScaleSelectedThreatInstruction {
+            percent: -100,
+            target: InstructionTarget::ProvidedTarget,
+        }),
+        CreatureInstruction::ScaleSelectedThreat(ScaleSelectedThreatInstruction {
+            percent: -30,
+            target: InstructionTarget::CurrentOpponent,
+        }),
+    ]);
+    let mut scenario = world()
+        .player(SECOND_TARGET, point(6.0))
+        .threat(CREATURE, TARGET, 100)
+        .threat(CREATURE, SECOND_TARGET, 200)
+        .eventai_native_definition(definition);
+
+    dispatch_aggro(&mut scenario, Some(SECOND_TARGET));
+
+    assert_eq!(scenario.threat_value(CREATURE, TARGET), Some(70));
+    assert_eq!(scenario.threat_value(CREATURE, SECOND_TARGET), Some(0));
+}
+
+#[test]
 fn percent_threat_instructions_apply_in_source_order_and_keep_zero_rows() {
     let definition = aggro_threat_definition(vec![
         CreatureInstruction::ScaleSelectedThreat(ScaleSelectedThreatInstruction {
@@ -201,11 +225,15 @@ fn percent_threat_instructions_apply_in_source_order_and_keep_zero_rows() {
     )]);
     let mut scenario = world()
         .threat(CREATURE, TARGET, 5)
+        .threat(CREATURE, SECOND_TARGET, 100)
+        .threat(FRIEND, TARGET, 20)
         .eventai_native_definition(definition);
 
     dispatch_aggro(&mut scenario, Some(TARGET));
 
     assert_eq!(scenario.threat_value(CREATURE, TARGET), Some(0));
+    assert_eq!(scenario.threat_value(CREATURE, SECOND_TARGET), Some(0));
+    assert_eq!(scenario.threat_value(FRIEND, TARGET), Some(20));
 }
 
 #[test]

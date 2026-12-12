@@ -43,6 +43,10 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_threat_selector_and_signed_x_percentage", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "threat_steps_keep_the_selector_and_validate_the_percentage", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "threat_scaling_distinguishes_the_supplied_unit_from_the_live_victim", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "percent_threat_instructions_apply_in_source_order_and_keep_zero_rows", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "instance_conditions_keep_unknown_fields_unavailable_under_negation", rung = "unit" },
     { path = "module/src/encounter/conditions.rs", function = "thekal_waits_past_both_ten_second_deadlines", rung = "unit" },
     { path = "module/src/creatures/presentation.rs", function = "spectral_stalker_loses_attack_protection_in_one_step", rung = "unit" },
@@ -317,10 +321,10 @@ symbol = "take_back"
 evidence = "World Source 46417908, patch 10. Of 17 mount rows, five set the permanent flag. All use display IDs or zero. vmangos d9173eca Map::ScriptCommand_Mount, Unit::Mount, Unit::Unmount and Creature::LoadCreatureAddon. See importer/src/eventai_vmangos.rs display_change and module/src/creatures/presentation.rs apply_display."
 
 [[known_gaps]]
-description = "Script command 29 (SCRIPT_COMMAND_MODIFY_THREAT) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 24 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+description = "Both compilers translate command 29 for a creature’s supplied target, current victim or all attackers. Selectors 2 through 7 and percentages outside whole numbers from -100 to 100 remain unsupported. Threat uses integer rounding. Spell List slots still cannot invoke creature_spells_scripts."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "modify_threat"
+evidence = "World Source 46417908, patch 10. Of 22 creature_ai_scripts rows, one uses the supplied target, eight the victim and thirteen all attackers. The two creature_spells_scripts rows use the supplied target and all attackers respectively for 12540 and 26381. vmangos d9173eca Map::ScriptCommand_ModifyThreat, GetTargetByType, ThreatContainer::modifyThreatPercent and HostileReference::addThreatPercent. At -100 the reference remains with zero threat."
 
 [[known_gaps]]
 description = "Script command 30 (SCRIPT_COMMAND_SEND_TAXI_PATH) is refused by both the EventAI and delayed script compilers."

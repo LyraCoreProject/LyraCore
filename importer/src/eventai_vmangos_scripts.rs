@@ -703,6 +703,12 @@ impl Compiling<'_> {
                 Ok(format!("update-creature-template:{a}"))
             }
             28 if a <= 8 => Ok(format!("set-stand-state:{a}")),
+            29 => {
+                if a == 0 {
+                    self.unit_target()?;
+                }
+                Ok(format!("creature-control:{}", c.modify_threat()?))
+            }
             // vmangos eTerminateScriptOptions: 0 ends the script when no such creature is near.
             31 if a != 0 && d <= 1 && matches!(self.actor, Party::Source(_)) => {
                 self.imported_template(a)?;
@@ -1358,6 +1364,45 @@ mod tests {
                     &HashSet::new()
                 )
                 .is_err());
+            assert!(compiled(&source, &[command]).is_err());
+        }
+    }
+
+    #[test]
+    fn both_compilers_keep_the_threat_selector_and_signed_x_percentage() {
+        let source = source();
+        let compile = |c: &Command| {
+            source.compile_command(c, &mut super::super::Compiled::default(), &HashSet::new())
+        };
+        for (selector, percent, instruction) in [
+            (0, -100.0, "threat-selected:-100:provided"),
+            (1, -100.0, "threat-selected:-100:opponent"),
+            (1, -95.0, "threat-selected:-95:opponent"),
+            (1, -30.0, "threat-selected:-30:opponent"),
+            (1, 50.0, "threat-selected:50:opponent"),
+            (1, 100.0, "threat-selected:100:opponent"),
+            (8, -100.0, "threat-all:-100"),
+        ] {
+            let mut command = step(29, [selector, 0, 0, 0]);
+            command.position[0] = percent;
+            assert_eq!(compile(&command).unwrap(), instruction);
+            assert_eq!(
+                compiled(&source, &[command]).unwrap(),
+                [format!(
+                    "source>optional-selected,creature-control:{instruction}"
+                )]
+            );
+        }
+        for (selector, percent) in [
+            (2, -100.0),
+            (8, -101.0),
+            (1, 101.0),
+            (0, 0.5),
+            (1, f32::NAN),
+        ] {
+            let mut command = step(29, [selector, 0, 0, 0]);
+            command.position[0] = percent;
+            assert!(compile(&command).is_err());
             assert!(compiled(&source, &[command]).is_err());
         }
     }

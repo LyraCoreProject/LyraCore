@@ -4138,6 +4138,46 @@ mod tests {
     }
 
     #[test]
+    fn threat_steps_keep_the_selector_and_validate_the_percentage() {
+        use crate::creatures::eventai::{
+            CreatureInstruction, InstructionTarget, ScaleAllThreatInstruction,
+            ScaleSelectedThreatInstruction,
+        };
+
+        for (encoded, expected) in [
+            (
+                "threat-selected:-100:provided",
+                CreatureInstruction::ScaleSelectedThreat(ScaleSelectedThreatInstruction {
+                    percent: -100,
+                    target: InstructionTarget::ProvidedTarget,
+                }),
+            ),
+            (
+                "threat-selected:50:opponent",
+                CreatureInstruction::ScaleSelectedThreat(ScaleSelectedThreatInstruction {
+                    percent: 50,
+                    target: InstructionTarget::CurrentOpponent,
+                }),
+            ),
+            (
+                "threat-all:-100",
+                CreatureInstruction::ScaleAllThreat(ScaleAllThreatInstruction { percent: -100 }),
+            ),
+        ] {
+            let step = parse_step(&format!(
+                "500,0,1,source>optional-selected,creature-control:{encoded}"
+            ))
+            .unwrap();
+            let RelayInstruction::CreatureControl(control) = step.instruction else {
+                panic!("expected creature control");
+            };
+            assert_eq!(control.instruction(), expected);
+        }
+        assert!(parse_instruction("creature-control:threat-all:-101").is_err());
+        assert!(parse_instruction("creature-control:threat-selected:50:self").is_err());
+    }
+
+    #[test]
     fn combat_steps_keep_the_assisted_unit_and_reversed_threat_source() {
         let assist = parse_step("0,0,1,source>map-event-target:5944,assist-unit").unwrap();
         assert_eq!(
