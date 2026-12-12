@@ -1433,6 +1433,16 @@ world masks.
 
 A trap and its owner are on the Shard that holds the map, so a split Realm needs no Peer Call.
 
+### GameObject use
+
+A Character reaches a gameobject as vmangos `GameObject::IsAtInteractDistance` decides: within the
+type's interaction distance (5 yards for most types) of the display's model box, rotated and scaled
+as the object is. `game_gameobject_display_bounds` holds that box per display from vmangos
+`gameobject_display_info_addon`; a display without a row is measured from the object's centre.
+`game_gameobject_use.flags` holds the vmangos template flags. A door or button opens or closes
+once and is in use until `auto_close_secs` pass, when it switches back; 0 keeps it switched. A row in
+`game_gameobject_in_use` marks it in use, which the client sees as flag 1 (`GO_FLAG_IN_USE`).
+
 ### GameObject pools
 
 `module/src/gameobject.rs` keeps vmangos pools of GameObject placements. `game_gameobject_pool`

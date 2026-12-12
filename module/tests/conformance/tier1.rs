@@ -196,11 +196,16 @@ fn probe_door(shard: &Standalone, transport: &mut OperatorTransport) -> Result<(
         .query_rows("SELECT guid FROM game_gameobject WHERE template_entry = 990001")[0]["guid"]
         .parse()?;
     transport.capture()?;
+    // A use opens the door and keeps it open, as vmangos UseDoorOrButton does; a reset closes it.
     for state in [0, 1] {
-        shard.assert_call(
-            "debug_use_gameobject",
-            &[&character.to_string(), &door.to_string()],
-        );
+        if state == 0 {
+            shard.assert_call(
+                "debug_use_gameobject",
+                &[&character.to_string(), &door.to_string()],
+            );
+        } else {
+            shard.assert_call("debug_force_gameobject_respawn", &["990001"]);
+        }
         transport.capture()?;
         let projection = transport
             .batches()
