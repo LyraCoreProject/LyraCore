@@ -9,7 +9,12 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["world_queries"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/tests/native_conformance.rs", function = "missing_template_queries_reply_with_only_the_flagged_entry", rung = "durable_module" },
+    { path = "crates/lyracore-protocol/src/world.rs", function = "missing_creature_query_contains_only_the_flagged_entry", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/world.rs", function = "missing_gameobject_query_contains_only_the_flagged_entry", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/world.rs", function = "missing_item_query_contains_only_the_flagged_entry", rung = "codec" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -31,12 +36,6 @@ description = "Not yet compared field by field with world_queries; the implement
 path = "module/src/native/world.rs"
 symbol = "receive"
 evidence = "world_queries all steps; vmangos d9173eca src/game/Handlers/ItemHandler.cpp:269 HandleItemQuerySingleOpcode, :1022 HandleItemNameQueryOpcode; src/game/Handlers/QueryHandler.cpp:113 HandleCreatureQueryOpcode, :134 HandleGameObjectQueryOpcode, :301 SendQueryTimeResponse"
-
-[[known_gaps]]
-description = "A query for unknown creature entry 999999 gets no reply. vmangos returns a creature query response that marks the entry as missing."
-path = "module/src/native/query.rs"
-symbol = "creature"
-evidence = "world_queries step creature_unknown, missing packet 97 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/QueryHandler.cpp:113-131."
 
 [[known_gaps]]
 description = "Item queries for entries 25 and 6948 report class and race masks 1503 and 255 instead of 0xffffffff, and a range modifier of 100 instead of 0. Entry 25 also reports language and material 0 instead of 1."

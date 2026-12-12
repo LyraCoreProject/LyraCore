@@ -591,10 +591,7 @@ pub(super) fn receive(
             return Ok(());
         }
         ClientOpcodeMessage::CMSG_CREATURE_QUERY(request) => {
-            let Some(response) = super::query::creature(ctx, request.creature) else {
-                return Ok(());
-            };
-            response
+            super::query::creature(ctx, request.creature)
         }
         ClientOpcodeMessage::CMSG_GAMEOBJECT_QUERY(request) => {
             super::query::gameobject(ctx, request.entry_id)

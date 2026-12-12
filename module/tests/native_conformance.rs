@@ -468,6 +468,29 @@ fn operator_connection_enters_world_and_receives_pong() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn missing_template_queries_reply_with_only_the_flagged_entry() {
+    let (shard, guid, _) = fixture("native-missing-templates");
+    let mut connection = enter(&shard, guid);
+    let mut body = 999_999u32.to_le_bytes().to_vec();
+    body.extend(0u64.to_le_bytes());
+    for (request, response) in [(0x0060u32, 0x0061), (0x005E, 0x005F), (0x0056, 0x0058)] {
+        let result = connection
+            .call("native_world_receive", json!([request, body]))
+            .unwrap();
+        let replies = result.packets();
+        assert_eq!(replies.len(), 1, "request {request:#06x}: {replies:?}");
+        let reply = &replies[0];
+        assert_eq!(
+            reply.audience,
+            NativeAudience::Connection(connection.connection_id())
+        );
+        assert_eq!(reply.opcode, Some(response));
+        assert_eq!(reply.body, 0x800F_423Fu32.to_le_bytes());
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_missing_near_teleport_ack_expires_and_world_requests_resume() {
     let (shard, guid, _) = fixture("native-teleport-expiry");
     let mut connection = enter(&shard, guid);
