@@ -973,6 +973,8 @@ golden_trace_tests! {
         run_scenario("quest_log", seed_quest_world, None);
     fn vendor_transactions_matches_its_golden_trace() =
         run_scenario("vendor_transactions", seed_transaction_world, None);
+    fn equipment_display_matches_its_golden_trace() =
+        run_scenario("equipment_display", seed_inventory_world, None);
     fn vendor_offers_matches_its_golden_trace() =
         run_scenario("vendor_offers", seed_transaction_world, None);
     fn quest_completion_matches_its_golden_trace() =
