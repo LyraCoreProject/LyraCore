@@ -410,25 +410,37 @@ pub(super) fn receive(
             })
         }
         ClientOpcodeMessage::CMSG_BINDER_ACTIVATE(c) => {
-            super::actor(ctx, guid)
-                .map_err(String::from)
-                .and_then(|_| {
-                    crate::npc_interaction::gate(
-                        ctx,
-                        guid,
-                        c.guid.guid(),
-                        crate::npc_interaction::NpcService::Innkeeper,
-                    )
-                    .map(drop)
-                    .map_err(String::from)
-                })
-                .map_err(interaction_refusal)?;
-            crate::spell::interrupt_on_npc_interaction(ctx, guid);
-            crate::character::set_home(ctx, guid);
-            if let Some(character) = crate::helpers::character_by_guid(ctx, guid) {
-                let (opcode, body) = codec::build_player_bound(c.guid.guid(), character.zone_id);
-                super::send_raw(ctx, connection, opcode, body, false);
+            let Ok(actor) = super::actor(ctx, guid) else {
+                return Ok(());
+            };
+            let binder = c.guid.guid();
+            if actor.dead
+                || actor.health == 0
+                || crate::npc_interaction::serving_npc(
+                    ctx,
+                    &actor,
+                    binder,
+                    crate::npc_interaction::NpcService::Innkeeper,
+                )
+                .is_err()
+            {
+                return Ok(());
             }
+            crate::spell::interrupt_on_npc_interaction(ctx, guid);
+            let Ok(home) = crate::character::set_home(ctx, guid) else {
+                return Ok(());
+            };
+            // EffectBind sends the local area. Recall still needs the enclosing zone.
+            let area = crate::terrain::area_id_at(ctx, home.home_map, home.home_x, home.home_y)
+                .unwrap_or_default();
+            let (opcode, body) = codec::build_bind_point_update(
+                [home.home_x, home.home_y, home.home_z],
+                home.home_map,
+                area,
+            );
+            super::send_raw(ctx, connection, opcode, body, false);
+            let (opcode, body) = codec::build_player_bound(binder, area);
+            super::send_raw(ctx, connection, opcode, body, false);
             Ok(complete(ctx, connection)?)
         }
         ClientOpcodeMessage::MSG_TALENT_WIPE_CONFIRM(c) => {

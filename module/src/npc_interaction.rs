@@ -110,7 +110,7 @@ pub(crate) struct NpcRefusal {
     pub(crate) service: NpcService,
 }
 
-// Innkeeper and trainer refusal text reaches the client as a system message.
+// Trainer refusal text reaches the client as a system message.
 impl std::fmt::Display for NpcRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let noun = self.service.noun();
