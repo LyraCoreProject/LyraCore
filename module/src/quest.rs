@@ -2066,9 +2066,31 @@ fn credit_objective(
     target_entry: u32,
     spell_id: u32,
 ) {
+    advance_objectives(ctx, character_guid, kind, target_entry, spell_id, false);
+}
+
+pub(crate) fn on_creature_talk(ctx: &ReducerContext, character_guid: u64, entry: u32) {
+    advance_objectives(
+        ctx,
+        character_guid,
+        objective_kind::KILL_CREATURE,
+        entry,
+        0,
+        true,
+    );
+}
+
+fn advance_objectives(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    kind: u8,
+    target_entry: u32,
+    spell_id: u32,
+    talk: bool,
+) {
     // Player::KilledMonsterCredit checks raid eligibility. CastedCreatureOrGO also
     // handles ordinary GameObject use (spell zero) and has no such check.
-    let is_kill = kind == objective_kind::KILL_CREATURE && spell_id == 0;
+    let is_kill = !talk && kind == objective_kind::KILL_CREATURE && spell_id == 0;
     let in_raid = is_kill && crate::group::in_raid(ctx, character_guid);
     let is_cast = spell_id != 0 || kind == objective_kind::USE_GAMEOBJECT;
     // vmangos credits only an incomplete quest, so a failed one in the log takes none.
@@ -2079,6 +2101,19 @@ fn credit_objective(
         .filter((character_guid, false, false))
         .collect();
     for mut cq in active {
+        // Player::TalkedToCreature skips event quests even when they also require this NPC.
+        if talk
+            && (ctx
+                .db
+                .game_quest_event_requirement()
+                .by_quest()
+                .filter(&cq.quest_entry)
+                .next()
+                .is_some()
+                || quest_is_complete(ctx, &cq))
+        {
+            continue;
+        }
         if in_raid
             && !allowed_in_raid(
                 quest_type_of(ctx, cq.quest_entry),

@@ -32,7 +32,9 @@ say: invariants, why a column exists and ordering rules.
   scan.
 
 `game_npc_text_slot` stores the broadcast language and three pairs of emote delays and IDs.
-Existing rows default to zero. Reimport `gossip` after publishing to populate them.
+Existing rows default to zero. Reimport `gossip` after publishing to populate them and to
+recover closing options. Both option tables store source menu -1 as `u32::MAX`. Zero keeps
+the current menu open.
 
 `game_native_player.gossip_root_menu_id` is the root of the open gossip menu, 0 for the creature
 entry menu. Submenu selections keep this root so a Runtime Script menu replacement invalidates the

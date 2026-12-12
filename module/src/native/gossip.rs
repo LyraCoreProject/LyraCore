@@ -301,7 +301,13 @@ fn select(
         mark_point_of_interest(ctx, connection, source, row_id)?;
     }
     match action {
-        gossip_option::GOSSIP if target_menu != 0 => {
+        gossip_option::GOSSIP if target_menu == 0 => Ok(()),
+        gossip_option::GOSSIP if target_menu == gossip_option::CLOSE_MENU => {
+            complete(ctx, connection)?;
+            crate::quest::on_creature_talk(ctx, guid, target.entry);
+            Ok(())
+        }
+        gossip_option::GOSSIP => {
             use crate::game_gossip_menu_profile;
             // Classic-db options can name a submenu it never imported; those close the window.
             let Some(menu) = ctx

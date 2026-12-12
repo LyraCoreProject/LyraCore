@@ -15,6 +15,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/gossip_options.rs", function = "only_a_closing_option_credits_non_event_talk_objectives", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/npc.rs", function = "npc_text_update_fills_missing_slots_and_copies_the_present_gender", rung = "unit" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "a_conditional_greeting_row_is_imported_and_a_missing_or_unavailable_condition_is_a_finding", rung = "unit" },
     { path = "module/tests/gossip_greeting.rs", function = "a_greeting_with_a_game_event_condition_shows_while_the_event_runs", rung = "durable_module" },
@@ -251,12 +252,6 @@ symbol = "options"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 GossipDef.cpp PlayerMenu::SendGossipMenu and NPCHandler.cpp WorldSession::HandleGossipSelectOptionOpcode."
 
 [[known_gaps]]
-description = "A plain gossip option with action_menu_id 0 keeps the window on the current menu in vmangos; only -1 closes it. The import stores both as 0 and the Module closes the window for both. 12 of 2654 source options have 0, 8 of them with a script."
-path = "module/src/native/gossip.rs"
-symbol = "select"
-evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Player.cpp Player::OnGossipSelect."
-
-[[known_gaps]]
 description = "gossip.option-script selected 241 of 526: The import keeps an option's script only when a creature opens its menu and every command translates. 155 are options of a menu no imported creature template names; the next gap says whose they are. 86 are refused, most often for the meeting stone queue (command 36, 19 options), a command condition (12), an item for the Character (17, 8), a sound (16, 7), a script event (85, 6) or a scripted map event (61, 6)."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "compile_script"
@@ -285,12 +280,6 @@ description = "The Lore Keeper recordings exercise option scripts, and quest_are
 path = "module/src/gossip.rs"
 symbol = "apply_gossip_select"
 evidence = "wire-harness 46d6173 gossip_dwarf_reset step reset_dwarf and quest_area_condition step hello. See also https://github.com/LyraCoreProject/wire-harness/pull/59"
-
-[[known_gaps]]
-description = "Selecting a plain option that closes gossip with action_menu_id -1 gives no automatic talk credit. vmangos increments matching creature objectives on incomplete, non-event quests when the objective requires no spell."
-path = "module/src/native/gossip.rs"
-symbol = "select"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12216-12220 Player::OnGossipSelect calls Player::TalkedToCreature at 14129-14175. At e5550d70a gossip.rs:526-548 runs the hook and option script, then native/gossip.rs:286-292,380-382 closes without credit."
 
 [[known_gaps]]
 description = "Selecting a vendor option ignores its action_menu_id inventory mask. vmangos can show just the creature’s own stock or just its vendor template stock."

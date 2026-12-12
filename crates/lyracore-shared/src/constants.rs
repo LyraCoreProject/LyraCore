@@ -317,6 +317,8 @@ pub mod taxi_fixture {
 }
 
 pub mod gossip_option {
+    /// Signed action_menu_id -1 in the source. Zero keeps the current menu open.
+    pub const CLOSE_MENU: u32 = u32::MAX;
     pub const GOSSIP: u32 = 1;
     pub const QUESTGIVER: u32 = 2;
     pub const VENDOR: u32 = 3;
