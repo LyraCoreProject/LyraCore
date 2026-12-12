@@ -54,7 +54,7 @@ symbol = "findings"
 evidence = "Compatibility Manifest dbc.trigger-script-id; conformance/vmangos-port-census/dbc.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "dbc.trigger-script-name selected 53: Source named trigger scripts are unsupported. Entering the Ring of Law does not start its arena event or summon Grimstone. The Orb of Command does not revive an attuned ghost with a corpse in Blackwing Lair and teleport it inside."
+description = "dbc.trigger-script-name selected 53: Named trigger scripts are not imported. Gameplay handles Huldar and Miran, Sentry Point and Ravenholdt quest credit by trigger id. Entering the Ring of Law does not start its arena event or summon Grimstone. The Orb of Command does not revive an attuned ghost with a corpse in Blackwing Lair and teleport it inside."
 path = "importer/src/dbc_source.rs"
 symbol = "findings"
 evidence = "Compatibility Manifest dbc.trigger-script-name; vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp AreaTrigger_at_ring_of_law and blackwing_lair/instance_blackwing_lair.cpp AreaTrigger_at_orb_of_command; module/src/areatrigger.rs apply_enter_areatrigger."
@@ -264,7 +264,7 @@ symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_naxxramas src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:1401–1403 and boss_kelthuzad.cpp:1109–1120."
 
 [[known_gaps]]
-description = "Trigger 171 does not complete Resupplying the Excavation (273) or send quest credit before checking whether the nearby NPCs can stage the ambush."
+description = "Trigger 171 grants Resupplying the Excavation (273) credit but does not stage the ambush with Huldar, Miran and Saean."
 path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_huldar_miran src/scripts/eastern_kingdoms/loch_modan/loch_modan.cpp:146–205."
@@ -294,7 +294,7 @@ symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_murloc_camp src/scripts/kalimdor/darkshore/darkshore.cpp:1211–1238."
 
 [[known_gaps]]
-description = "Reaching Sentry Point during The Missing Diplomat (1265) does not complete that stage and arrange Archmage Tervosh’s arrival."
+description = "Sentry Point trigger 1667 grants The Missing Diplomat (1265) credit but does not arrange Archmage Tervosh’s arrival or extend his wait."
 path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_sentry_point src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp:206–248."
@@ -340,12 +340,6 @@ description = "The sixteen scent triggers for quest 4291 do not summon a Lar’k
 path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_scent_larkorwi src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:345–361."
-
-[[known_gaps]]
-description = "Entering Ravenholdt Manor with quest 6681 incomplete does not grant kill credit for creature 13936."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_ravenholdt src/scripts/world/areatrigger_scripts.cpp:68–74."
 
 [[known_gaps]]
 description = "The six Children’s Week sightseeing triggers do not grant the matching quest credit when the required orphan companion (14305 or 14444) is present."
