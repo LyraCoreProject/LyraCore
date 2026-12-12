@@ -103,6 +103,14 @@
       "data": []
     },
     {
+      "scenario": "channel_settings",
+      "behavior": "channel_settings",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "82ac554c97c2460e8436e995fa114375c8bab7dd814cf5c53f0ec18d6987ba1d",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "character_management",
       "behavior": "character_management",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

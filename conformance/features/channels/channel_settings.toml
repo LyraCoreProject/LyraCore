@@ -25,27 +25,3 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "Handing a Chat Channel to another member announces a mode change for the previous owner. vmangos clears the previous owner without a notice."
-path = "module/src/channel.rs"
-symbol = "hand_ownership"
-evidence = "Scenario channel_settings, step set_owner. vmangos d9173eca src/game/Chat/Channel.cpp:751-757."
-
-[[known_gaps]]
-description = "The new owner's mode change reads 0 to 3. vmangos makes the member moderator first, so it reads 2 to 3."
-path = "module/src/channel.rs"
-symbol = "hand_ownership"
-evidence = "Scenario channel_settings, step set_owner. vmangos d9173eca src/game/Chat/Channel.cpp:477-478 and 759-767."
-
-[[known_gaps]]
-description = "When the owner leaves and one member remains, no OWNER_CHANGED notice is sent. vmangos always sends it on a leave."
-path = "module/src/channel.rs"
-symbol = "depart"
-evidence = "Scenario channel_settings, step owner_leaves. vmangos d9173eca src/game/Chat/Channel.cpp:188-192 (SetOwner with exclaim true)."
-
-[[known_gaps]]
-description = "The next owner is the first moderator, else the member who joined first, and also becomes moderator. vmangos takes the member with the lowest GUID and sets owner only."
-path = "module/src/channel.rs"
-symbol = "successor"
-evidence = "Scenario channel_settings, step owner_leaves (mode flags). vmangos d9173eca src/game/Chat/Channel.cpp:188-192."
