@@ -643,7 +643,7 @@ impl Compiling<'_> {
                 "creature-control:react-state:{}",
                 ["passive", "defensive", "aggressive"][a as usize]
             )),
-            61..=65 | 69 => {
+            61..=66 | 69 => {
                 let (instruction, callbacks) = source.map_event(c)?;
                 script.dependencies.extend(callbacks);
                 Ok(instruction)
@@ -665,7 +665,7 @@ impl Compiling<'_> {
         }?;
         match c.kind {
             // TERMINATE_SCRIPT only searches; Respawn GameObject and Open Door name their object.
-            9 | 11 | 16 | 31 | 61..=65 | 69 => {}
+            9 | 11 | 16 | 31 | 61..=66 | 69 => {}
             // A creature or a Character can interrupt its spells, grant credit, summon or turn.
             5 | 8 | 10 | 35 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 => return Err(self.refused("source-kind")),
@@ -857,6 +857,7 @@ mod tests {
             (63, [452, 0, 0, 0], [0, 7, 42, 8], "63:452:0:0:0:0:7:42:8"),
             (64, [452, 42, 2, 0], [0; 4], "64:452:42:2:0:0:0:0:0"),
             (65, [4021, 0, 1, 1], [0; 4], "65:4021:0:1:1:0:0:0:0"),
+            (66, [4400, 1, 1, 0], [0; 4], "66:4400:1:1:0:0:0:0:0"),
             (69, [590, 0, 0, 0], [0, -1, -1, 8], "69:590:0:0:0:0:-1:-1:8"),
         ] {
             let mut command = step(kind, data);
@@ -2002,7 +2003,7 @@ mod tests {
                 0 => child.condition = 7,
                 1 => child.target = 11,
                 2 => child = start,
-                _ => child = step(66, [0; 4]),
+                _ => child = step(999, [0; 4]),
             }
             source
                 .delayed

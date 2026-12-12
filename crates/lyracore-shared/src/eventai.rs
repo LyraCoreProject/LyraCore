@@ -114,6 +114,7 @@ pub fn map_event_callbacks(
             return Ok(Vec::new());
         }
         65 if data[3] <= 2 => return Ok(Vec::new()),
+        66 if data[2] <= 2 => return Ok(Vec::new()),
         _ => {}
     }
     Err(format!("command:{command}:parameters"))

@@ -181,6 +181,18 @@ impl ScriptedMapEvent {
         }
     }
 
+    fn recipients(&self, audience: u32) -> impl Iterator<Item = u64> + '_ {
+        [self.source, self.target]
+            .into_iter()
+            .filter(move |_| matches!(audience, 0 | 2))
+            .chain(
+                self.extras
+                    .iter()
+                    .filter(move |_| matches!(audience, 1 | 2))
+                    .map(|extra| extra.guid),
+            )
+    }
+
     fn end(&self, ctx: &ReducerContext, success: bool) {
         self.callbacks(
             success,
@@ -254,6 +266,25 @@ pub(crate) fn execute(
             });
         }
         65 => row.set(arg, value, mode),
+        66 => {
+            // A recipient can synchronously change the event. Never write our snapshot back.
+            thread_local! {
+                static SENDING: std::cell::RefCell<Vec<(u128,u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+            }
+            SENDING.with(|stack| {
+                if stack.borrow().len() >= 16 || stack.borrow().contains(&(key, arg)) {
+                    return;
+                }
+                stack.borrow_mut().push((key, arg));
+                for guid in row.recipients(value) {
+                    if matches!(row.party(ctx, guid), Some(Party::Unit(_))) {
+                        crate::creatures::eventai::eventai_on_script_event(ctx, guid, event, arg);
+                    }
+                }
+                stack.borrow_mut().pop();
+            });
+            return;
+        }
         69 => row.rules.edit(params),
         _ => return,
     }
@@ -339,6 +370,17 @@ mod tests {
             extras: Vec::new(),
             values: Vec::new(),
         }
+    }
+
+    #[test]
+    fn map_event_notifications_visit_main_and_extra_targets_in_source_order() {
+        let mut row = event();
+        row.add(30, row.rules);
+        row.add(10, row.rules);
+        assert_eq!(row.recipients(0).collect::<Vec<_>>(), [10, 20]);
+        assert_eq!(row.recipients(1).collect::<Vec<_>>(), [30, 10]);
+        assert_eq!(row.recipients(2).collect::<Vec<_>>(), [10, 20, 30, 10]);
+        assert_eq!(row.recipients(3).count(), 0);
     }
 
     #[test]
