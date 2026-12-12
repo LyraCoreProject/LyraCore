@@ -520,7 +520,7 @@ def check_environment(host):
     entered = client.collect()
     assert (0x2f4, struct.pack('<IfIB', 1, 0.5, 8534, 0)) in entered
     assert [opcode for opcode, _ in entered if opcode in (0x2c2, 0x2f4)] == [0x2c2, 0x2f4]
-    health = host.rows(f'SELECT max_health FROM game_world_entity WHERE guid = {guid}')[0][0]
+    health, level = host.rows(f'SELECT max_health, level FROM game_world_entity WHERE guid = {guid}')[0]
     host.call('debug_set_health', [guid, health])
     client.collect()
     peer.collect()
@@ -534,7 +534,9 @@ def check_environment(host):
         if any(opcode == 0x1fc for opcode, _ in drowned):
             break
         time.sleep(0.05)
-    assert (0x1fc, struct.pack('<QBIII', guid, 1, (health * 20 + 99) // 100, 0, 0)) in drowned
+    logs = [struct.unpack('<QBIII', body) for opcode, body in drowned if opcode == 0x1fc]
+    assert logs and all(target == guid and kind == 1 and health // 5 <= damage < health // 5 + max(level, 1)
+        and absorbed == resisted == 0 for target, kind, damage, absorbed, resisted in logs)
     assert values(drowned, guid)[22] < health
     assert not any(opcode in (0x1d9, 0x1db, 0x1fc) for opcode, _ in peer.collect())
     client.send(0xcb, struct.pack('<IIffffI', 0, 201000, -31, -1, 0, 0, 0))
@@ -925,6 +927,12 @@ def check_guild(host):
     assert command(1, '', 6) in client.collect()
     peer.send(0x90, b'Peer\0')
     assert command(1, '', 8) in peer.collect()
+    # The Kelvin sign lowercases to k in Unicode, but is outside the player alphabet.
+    host.sql(f"UPDATE game_guild_member SET name = 'Ken' WHERE character_guid = {guid}")
+    client.send(0x90, 'Ken\0'.encode())
+    assert command(1, 'Ken', 10) in client.collect()
+    assert host.rows(f'SELECT rank_id FROM game_guild_member WHERE character_guid = {guid}') == [[0]]
+    host.sql(f"UPDATE game_guild_member SET name = 'Native' WHERE character_guid = {guid}")
     client.send(0x90, b'pEeR\0')
     assert event(7, ['Native', 'Peer']) in client.collect()
     leadership = peer.collect()
@@ -1283,6 +1291,9 @@ def check_trade(host):
     # A_CONTROL with M_STUN.
     host.sql(f'UPDATE game_aura SET eff_kind = 176, eff_p0 = 1 WHERE {stun}')
     refused_both_ways(15, 16)
+    # Gouge imports as M_POLY with SPELL_AURA_MOD_STUN.
+    host.sql(f'UPDATE game_aura SET eff_p0 = 4, eff_p1 = 12 WHERE {stun}')
+    refused_both_ways(15, 16)
     host.sql(f'DELETE FROM game_aura WHERE {stun}')
 
     first.send(0x4b)
@@ -1590,7 +1601,7 @@ def check_duels(host):
     assert not duel_packets(watcher.collect())
 
     flag = request()
-    # Both acceptances send a fresh countdown to both duelists.
+    # The sender identifies the Duel even when the packet names a different flag.
     accept(flag + 1)
     activate(flag)
     first.send(0x16d, struct.pack('<Q', flag))
@@ -2371,7 +2382,7 @@ def check_pets(host):
         fields = values(packets, pet)
         assert fields[46] & 0x38 == 0x28
         assert fields.get(140) == (current[2] if current[2] != old_stamp else None)
-        assert all(field not in fields for field in (27, 33, 138, 139, 141, 142))
+        assert all(field not in fields for field in (27, 33, 34, 138, 139, 141, 142))
     observer.send(0x52, struct.pack('<IQ', pet_number, pet))
     assert (0x53, struct.pack('<I', pet_number) + b'Fang\0' + struct.pack('<I', current[2])) in observer.collect()
     assert (0x178, b'') not in rename(owner, 'F1')
@@ -2805,15 +2816,23 @@ def check_mail(host):
 
     result(send(subject='return me', money=10), 0, 0, 0)
     second.collect()
-    returned = host.rows("SELECT id FROM game_mail WHERE subject = 'return me'")[0][0]
-    result(request(second, 0x248, returned), returned, 3, 0)
+
+    def returned_letter():
+        return host.rows("SELECT id FROM game_mail WHERE subject = 'return me'")[0][0]
+
+    sent = returned_letter()
+    result(request(second, 0x248, sent), sent, 3, 0)
+    returned = returned_letter()
     assert host.rows(f'SELECT recipient_guid, sender_guid, money, check_flags FROM game_mail WHERE id = {returned}') == [[first_guid, second_guid, 10, 2]]
     assert (0x285, bytes(4)) in first.collect()
     result(request(first, 0x248, returned), returned, 3, 0)
-    assert host.rows(f'SELECT recipient_guid, sender_guid, money, check_flags FROM game_mail WHERE id = {returned}') == [[second_guid, first_guid, 10, 2]]
+    again = returned_letter()
+    assert len({sent, returned, again}) == 3
     assert (0x285, bytes(4)) in second.collect()
     result(request(first, 0x248, returned), returned, 3, 6)
-    result(request(second, 0x249, returned), returned, 4, 0)
+    result(request(second, 0x248, sent), sent, 3, 6)
+    assert host.rows(f'SELECT recipient_guid, sender_guid, money, check_flags FROM game_mail WHERE id = {again}') == [[second_guid, first_guid, 10, 2]]
+    result(request(second, 0x249, again), again, 4, 0)
     host.call('debug_grant_item', [first_guid, 5090050, 1])
     alt_item = host.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {first_guid} AND entry = 5090050')[0][0]
     first.collect()
@@ -3267,7 +3286,7 @@ def check_party(host):
     assert not any(op == 0x79 for op, _ in client.collect())
     peer.send(0x3d, struct.pack('<Q', peer_guid))
     returned = peer.collect()
-    assert roster(returned)[0] == 1 and icon_list in returned
+    assert roster(returned)[:2] == (1, 0x83) and icon_list in returned
     assert roster(client.collect())[2][peer_guid][1] == 1
 
     host.call('debug_spawn_player_entity', [1])
@@ -4278,6 +4297,18 @@ def check_queries(host):
     client.send(0x2bf, bytes([3]))
     assert client.collect() == []
     assert host.rows(f'SELECT action_bars FROM game_character_client_state WHERE character_guid = {guid}') == [[3]]
+    # Macro zero has a nonzero type byte. Only a fully zero assignment clears the button.
+    button = f'SELECT action, action_type FROM game_player_action WHERE character_guid = {guid} AND button = 119'
+    client.send(0x128, struct.pack('<BI', 119, 0x40000000))
+    assert client.collect() == []
+    assert host.rows(button) == [[0, 0x40]]
+    for invalid in (0x00ffffff, 0xff000001):
+        client.send(0x128, struct.pack('<BI', 119, invalid))
+        assert client.collect() == []
+        assert host.rows(button) == [[0, 0x40]]
+    client.send(0x128, struct.pack('<BI', 119, 0))
+    assert client.collect() == []
+    assert host.rows(button) == []
     client.send(0x2cd)
     assert client.collect() == [(0x2cc, bytes(4))]
     client.send(0x21a)
@@ -4295,7 +4326,7 @@ def check_queries(host):
     assert (0x5f, struct.pack('<I', 0xffff_ffff)) in client.collect()
     client.send(0x17f, struct.pack('<IQ', 0x7fff_ffff, 0))
     assert any(opcode == 0x180 and body[:4] == struct.pack('<I', 0x7fff_ffff) for opcode, body in client.collect())
-    # An unhandled LFG preference packet leaves the session ready for the next name query.
+    # vmangos discards LFG preferences before decoding, even with an empty body.
     client.send(0x200)
     client.send(0x200, bytes(13))
     client.send(0x50, struct.pack('<Q', guid))
@@ -4512,7 +4543,7 @@ def check_inventory(host):
     client.send(0x1b5, struct.pack('<Q', distant))
     assert not any(opcode in (0x96, 0x155, 0x158, 0x17e) for opcode, _ in client.collect())
     assert host.rows(home) == previous
-    terrain_chunk(host, 512, 512, 87)
+    terrain_chunk(host, 511, 512, 87)
     client.send(0x1b5, struct.pack('<Q', vendor))
     bound = client.collect()
     assert host.rows(home) == host.rows(f'SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}')
@@ -5549,6 +5580,8 @@ def check_progression(host):
 def check_taxi(host):
     client, peer = native_and_peer(host, at=(0, 0, 0, 0))
     guid, peer_guid = client.guid, peer.guid
+    host.restore('game_faction', 'faction_id = 5090306')
+    host.sql('INSERT INTO game_faction (faction_id,reputation_index,base_standing) VALUES (5090306,61,0)')
     host.call('debug_set_money', [guid, 1000])
     flight_master = spawn(host, guid, 51004, 2)
     host.sql(f'UPDATE game_world_entity SET npc_flags = 9 WHERE guid = {flight_master}')
@@ -5595,7 +5628,9 @@ def check_taxi(host):
     yell = b'Speech while flying\0'
     client.send(0x95, struct.pack('<II', 5, 7) + yell)
     client.send(0x318, struct.pack('<i', 19))
+    client.send(0x125, struct.pack('<IB', 61, 1))
     flight_speech = client.collect()
+    assert host.rows(f'SELECT at_war FROM game_player_reputation WHERE character_guid = {guid} AND faction_id = 5090306') == [[True]]
     assert values(flight_speech, guid)[1261] == 19
     expected = (0x96, struct.pack('<BIQQI', 5, 7, guid, guid, len(yell)) + yell + b'\0')
     assert expected in flight_speech

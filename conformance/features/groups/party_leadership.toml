@@ -30,3 +30,9 @@ description = "When the leader leaves, an offline member can inherit leadership 
 path = "module/src/group.rs"
 symbol = "leader_after_removal"
 evidence = "vmangos d9173eca src/game/Group/Group.cpp:1650-1698 Group::_chooseLeader."
+
+[[known_gaps]]
+description = "A battleground recomputes its raid leader from current party leadership. If the announced leader's party disbands, the leader flag and chat permissions can diverge from the last raid roster. vmangos promotes a party leader on arrival."
+path = "module/src/battleground/battle.rs"
+symbol = "roster"
+evidence = "vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:1082-1084 BattleGround::AddOrSetPlayerToCorrectBgGroup. Enter solo, then admit a party leader whose other member leaves the party outside the battleground."

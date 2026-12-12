@@ -1,5 +1,3 @@
-// Books, plaques and letters against vmangos d9173eca HandlePageTextQueryOpcode and
-// HandleReadItem: the whole next_page chain, the missing-page text, and the read refusals.
 mod support;
 
 use serde_json::json;
@@ -216,25 +214,22 @@ fn reading_a_book_opens_its_page_and_a_character_below_its_level_is_refused() {
         [(SMSG_READ_ITEM_OK, readable.to_le_bytes().repeat(2))]
     );
 
-    let refused = request(&mut connection, CMSG_READ_ITEM, vec![BACKPACK, locked_slot]);
-    let opcodes: Vec<u16> = refused.iter().map(|(opcode, _)| *opcode).collect();
-    assert_eq!(
-        opcodes,
-        [SMSG_READ_ITEM_FAILED, SMSG_INVENTORY_CHANGE_FAILURE]
-    );
+    let locked_position = vec![BACKPACK, locked_slot];
+    let refused = request(&mut connection, CMSG_READ_ITEM, locked_position.clone());
     let mut failure = locked.to_le_bytes().to_vec();
     failure.push(0);
     failure.extend(locked.to_le_bytes());
-    assert_eq!(refused[0].1, failure);
-
-    book(&shard, BOOK + 2, 0, 0);
-    let (_, blank_slot) = grant(&shard, guid, BOOK + 2);
-    let mut missing = vec![0; 18];
-    missing[0] = 23;
-    for position in [[BACKPACK, blank_slot], [0, 0]] {
-        let reply = request(&mut connection, CMSG_READ_ITEM, position.to_vec());
-        assert_eq!(reply, [(SMSG_INVENTORY_CHANGE_FAILURE, missing.clone())]);
-    }
+    let mut level_error = vec![1];
+    level_error.extend(60u32.to_le_bytes());
+    level_error.extend(locked.to_le_bytes());
+    level_error.extend([0; 9]);
+    assert_eq!(
+        refused,
+        [
+            (SMSG_READ_ITEM_FAILED, failure),
+            (SMSG_INVENTORY_CHANGE_FAILURE, level_error),
+        ]
+    );
 
     shard.insert_row(
         "game_active_taxi_flight",
@@ -256,4 +251,23 @@ fn reading_a_book_opens_its_page_and_a_character_below_its_level_is_refused() {
         ),
         opened
     );
+    assert_eq!(
+        request(&mut connection, CMSG_READ_ITEM, locked_position),
+        refused
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn missing_items_and_items_without_pages_return_only_an_inventory_error() {
+    let shard = realm("page-text-missing-item");
+    let (guid, mut connection) = enter(&shard, "Reader");
+    book(&shard, BOOK, 0, 0);
+    let (_, blank_slot) = grant(&shard, guid, BOOK);
+    let mut missing = vec![0; 18];
+    missing[0] = 23;
+    for position in [[BACKPACK, blank_slot], [0, 0]] {
+        let reply = request(&mut connection, CMSG_READ_ITEM, position.to_vec());
+        assert_eq!(reply, [(SMSG_INVENTORY_CHANGE_FAILURE, missing.clone())]);
+    }
 }

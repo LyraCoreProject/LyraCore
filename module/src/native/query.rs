@@ -254,10 +254,7 @@ pub(super) fn pet_name(
 // vmangos `HandlePageTextQueryOpcode` words the answer for a page the World Source lacks.
 const MISSING_PAGE_TEXT: &str = "Item page missing.";
 
-/// CMSG_PAGE_TEXT_QUERY: the page id, then an optional object GUID. Each page
-/// of the chain from that page gets its own response, as vmangos sends them, so the client reads
-/// the whole book at once. A page that repeats ends the chain, which vmangos never reaches because
-/// its loader cuts a loop.
+/// The object GUID after the page ID is optional. A repeated page ends the chain.
 pub(super) fn page_text(
     ctx: &ReducerContext,
     connection: ConnectionId,

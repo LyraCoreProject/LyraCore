@@ -69,26 +69,51 @@ fn xp_of(realm: &Standalone, guid: u64) -> u32 {
         .unwrap()
 }
 
+fn solo_kill(realm: &Standalone, killer: u64, level: u32) {
+    let wolf = spawn_wolf(realm, killer, level);
+    realm.insert_row(
+        "game_creature_quest_tap",
+        &[("creature_guid", &wolf), ("character_guid", &killer)],
+    );
+    realm.insert_row(
+        "game_creature_quest_tap_member",
+        &[("creature_guid", &wolf), ("character_guid", &killer)],
+    );
+
+    realm.assert_call(
+        "debug_kill_nearest",
+        &[&killer.to_string(), &TEST_WOLF_ENTRY.to_string()],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_kill_spends_capped_rest_and_advances_the_saved_inn_timer() {
+    let realm = start("kill-xp-rest");
+    const KILLER: u64 = 509_7031;
+    stage(&realm, KILLER, 1);
+    realm.assert_sql(&format!(
+        "UPDATE game_character SET resting = true, rested_xp = 300, rested_since_micros = 1000000 \
+         WHERE guid = {KILLER}"
+    ));
+
+    solo_kill(&realm, KILLER, 1);
+
+    assert_eq!(xp_of(&realm, KILLER), 100);
+    let saved = realm.query_rows(&format!(
+        "SELECT rested_xp, rested_since_micros FROM game_character WHERE guid = {KILLER}"
+    ));
+    assert_eq!(saved[0]["rested_xp"], "250");
+    assert!(saved[0]["rested_since_micros"].parse::<u64>().unwrap() > 1_000_000);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_solo_kill_pays_the_1_12_figure_for_the_level_difference() {
     let realm = start("kill-xp-solo");
     const KILLER: u64 = 509_7001;
     stage(&realm, KILLER, 30);
-    let wolf = spawn_wolf(&realm, KILLER, 27);
-    realm.insert_row(
-        "game_creature_quest_tap",
-        &[("creature_guid", &wolf), ("character_guid", &KILLER)],
-    );
-    realm.insert_row(
-        "game_creature_quest_tap_member",
-        &[("creature_guid", &wolf), ("character_guid", &KILLER)],
-    );
-
-    realm.assert_call(
-        "debug_kill_nearest",
-        &[&KILLER.to_string(), &TEST_WOLF_ENTRY.to_string()],
-    );
+    solo_kill(&realm, KILLER, 27);
 
     assert_eq!(xp_of(&realm, KILLER), 146);
 }
@@ -150,20 +175,7 @@ fn a_kill_of_a_creature_whose_template_is_flagged_no_xp_pays_nothing() {
     realm.assert_sql(&format!(
         "UPDATE game_creature_template SET traits = {NO_KILL_XP} WHERE entry = {TEST_WOLF_ENTRY}"
     ));
-    let wolf = spawn_wolf(&realm, KILLER, 27);
-    realm.insert_row(
-        "game_creature_quest_tap",
-        &[("creature_guid", &wolf), ("character_guid", &KILLER)],
-    );
-    realm.insert_row(
-        "game_creature_quest_tap_member",
-        &[("creature_guid", &wolf), ("character_guid", &KILLER)],
-    );
-
-    realm.assert_call(
-        "debug_kill_nearest",
-        &[&KILLER.to_string(), &TEST_WOLF_ENTRY.to_string()],
-    );
+    solo_kill(&realm, KILLER, 27);
 
     assert_eq!(
         xp_of(&realm, KILLER),

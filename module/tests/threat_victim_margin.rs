@@ -480,11 +480,11 @@ fn a_taunt_aura_leaves_a_characters_pet_on_its_own_target() {
     fight
         .shard
         .assert_call("debug_add_threat", &[&pet, &fight.wolf, "1000"]);
-    fight.shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET target_guid = {} WHERE guid = {VICTIM}",
-        fight.wolf
-    ));
-    fight.advance(ONE_SECOND);
+    fight
+        .shard
+        .assert_call("debug_engage", &[VICTIM, &fight.wolf]);
+    // Pet assistance and threat selection run on four-second Sense ticks.
+    fight.settle();
     assert_eq!(fight.victim_of(&pet), fight.wolf);
     fight.insert_taunt_aura(MOCKING_BLOW, T_TARGET_ENEMY);
 
@@ -492,7 +492,7 @@ fn a_taunt_aura_leaves_a_characters_pet_on_its_own_target() {
         "debug_cast_at",
         &[CHALLENGER, &MOCKING_BLOW.to_string(), &pet],
     );
-    fight.advance(ONE_SECOND);
+    fight.settle();
     assert!(
         !fight
             .row(&format!(

@@ -39,6 +39,7 @@ const SMSG_QUESTGIVER_REQUEST_ITEMS: u16 = 0x18B;
 const SMSG_QUESTGIVER_OFFER_REWARD: u16 = 0x18D;
 const SMSG_ITEM_PUSH_RESULT: u16 = 0x166;
 const SMSG_LOG_XPGAIN: u16 = 0x1D0;
+const SMSG_LEVELUP_INFO: u16 = 0x1D4;
 const SMSG_QUESTGIVER_QUEST_COMPLETE: u16 = 0x191;
 const SMSG_QUESTGIVER_QUEST_FAILED: u16 = 0x192;
 const SMSG_SET_FACTION_STANDING: u16 = 0x124;
@@ -1268,6 +1269,9 @@ fn the_turn_in_that_reaches_level_60_grants_xp_but_displays_the_money_bonus() {
 
     let replies = choose_reward(&mut connection, giver);
 
+    let mut progress = opcodes(&replies);
+    progress.retain(|opcode| [SMSG_LOG_XPGAIN, SMSG_LEVELUP_INFO].contains(opcode));
+    assert_eq!(progress, [SMSG_LOG_XPGAIN, SMSG_LEVELUP_INFO]);
     assert_eq!(logged_xp(&replies), QUEST_XP);
     assert_eq!(
         shard.query_rows(&format!(
@@ -1852,20 +1856,16 @@ fn the_living_neither_see_nor_talk_to_a_ghost_giver_and_hello_ends_feign_death()
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_timed_quest_that_expires_offline_reports_failure_once_on_return() {
     const SMSG_QUESTUPDATE_FAILEDTIMER: u16 = 0x197;
-    let (shard, guid, _) = fixture("quest-timer-return");
-    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
-    shard.insert_row(
-        "game_quest_template",
-        &[
-            ("entry", &QUEST),
-            ("quest_level", &2),
-            ("title", &"Timed quest"),
-            ("zone_or_sort", &12),
-            ("limit_time", &1u32),
-        ],
-    );
-    let connection = enter(&shard, guid);
+    let (shard, connection, guid, giver) = stage("quest-timer-return");
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET limit_time = 1 WHERE entry = {QUEST}"
+    ));
     grant_quest(&shard, guid, QUEST);
+    // The debug grant bypasses the timed acceptance path.
+    shard.assert_sql(&format!(
+        "UPDATE game_character_quest SET deadline_micros = 1800000001000000 \
+         WHERE character_guid = {guid} AND quest_entry = {QUEST}"
+    ));
     drop(connection);
     assert!(lyracore_test_support::poll_until(
         lyracore_test_support::POLL_TIMEOUT,
@@ -1890,6 +1890,9 @@ fn a_timed_quest_that_expires_offline_reports_failure_once_on_return() {
     assert_eq!(offline["deadline_micros"], "1800000001000000");
 
     let mut returning = enter(&shard, guid);
+    let replies = choose_reward(&mut returning, giver);
+    assert_eq!(opcodes(&replies), [SMSG_QUESTGIVER_OFFER_REWARD]);
+    assert_eq!(attempt()["deadline_micros"], "1800000001000000");
     returning
         .call("debug_advance_roll_batch", json!([40]))
         .unwrap();

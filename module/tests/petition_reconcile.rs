@@ -157,6 +157,14 @@ fn realm_and_world(name: &str) -> Realm {
         "provision_account",
         &["\"CONFORMANCE\"", &credentials, &credentials],
     );
+    // The two databases allocate IDs independently, but the session handoff uses one account ID.
+    shard.assert_sql_database(
+        &database,
+        &format!(
+            "UPDATE game_account SET id = {} WHERE username = 'CONFORMANCE'",
+            world.account
+        ),
+    );
     assert_eq!(
         shard.query_database_rows(
             &database,

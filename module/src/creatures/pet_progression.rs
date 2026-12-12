@@ -140,13 +140,15 @@ pub(super) fn hunter_pet_max_health(
     scaled_max_health(template.level, base_health, level)
 }
 
-fn refresh_live_level(ctx: &ReducerContext, pet: &HunterPet, level: u32) {
+fn refresh_live_level(ctx: &ReducerContext, pet: &HunterPet, owner_flags: u32) {
+    let level = pet.level;
     let Some(mut live) = super::pet_of(ctx, pet.owner_guid) else {
         return;
     };
     if !eligible_live_pet(pet.pet_id, super::live_pet_kind(ctx, live.guid), live.dead) {
         return;
     }
+    live.unit_flags = super::hunter_pet::inherit_control(live.unit_flags, owner_flags);
     let kind = super::PetKind::Hunter { pet_id: pet.pet_id };
     if !super::pet_stats::take_level(ctx, &mut live, kind, level) {
         // InitStatsForLevel fills health even when the Shard must use template stats.
@@ -221,7 +223,7 @@ pub(crate) fn award_hunter_pet_kill_progression(
     pet.loyalty_level = loyalty.0;
     pet.loyalty_progress = loyalty.1;
     if level_changed {
-        refresh_live_level(ctx, &pet, next.level);
+        refresh_live_level(ctx, &pet, owner.unit_flags);
         crate::spell::recompute_display(ctx, live.guid);
     }
     ctx.db.game_hunter_pet().pet_id().update(pet.clone());

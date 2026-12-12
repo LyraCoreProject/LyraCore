@@ -605,8 +605,7 @@ pub(crate) fn changed(
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
-    // The world entity sends the rename flag. Only a changed timestamp needs a
-    // separate VALUES block, identical for the owner and nearby players.
+    // The World Entity sends the rename flag separately from the name timestamp.
     if let Some(old) = previous.filter(|old| {
         old.live_pet_guid == row.live_pet_guid
             && old.pet_id == row.pet_id

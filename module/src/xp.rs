@@ -310,8 +310,7 @@ fn rest_cap(level_xp: u64) -> u64 {
     level_xp * REST_CAP_PERMILLE / 1000
 }
 
-// Player::Update advances the inn timer every ten seconds even at the cap. Skip those
-// intervals when spending a full pool, without writing a capped Character on every tick.
+// Account for capped ten-second inn ticks at spend time to avoid idle writes.
 fn rest_timer_after_kill(pool: u32, level: u32, since_micros: u64, now_secs: u64) -> u64 {
     if since_micros == 0 || u64::from(pool) < rest_cap(u64::from(xp_to_next_level(level))) {
         return since_micros;
@@ -882,6 +881,7 @@ mod tests {
         assert_eq!(rest_pool_after(300 - spent, elapsed, 1), 250);
         assert_eq!(super::rest_timer_after_kill(299, 1, since, now), since);
         assert_eq!(super::rest_timer_after_kill(300, 1, since, 10), since);
+        assert_eq!(super::rest_timer_after_kill(300, 1, since, 11), 11_000_000);
         assert_eq!(super::rest_timer_after_kill(300, 1, 0, now), 0);
     }
 

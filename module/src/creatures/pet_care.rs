@@ -1,5 +1,5 @@
 use lyracore_shared::instance::BATTLEGROUND_MAPS;
-use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
+use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp};
 
 use crate::spell::{CastGateRefusal, CastRefusalKind, CastRefusalReason};
 use crate::{
@@ -134,7 +134,7 @@ fn update_care(ctx: &ReducerContext, mut pet: HunterPet, guid: u64, now: Timesta
 }
 
 #[reducer]
-pub fn tick_pet_care(ctx: &ReducerContext, _schedule: PetCareSchedule) {
+pub fn tick_pet_care(ctx: &ReducerContext, schedule: PetCareSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
@@ -145,6 +145,17 @@ pub fn tick_pet_care(ctx: &ReducerContext, _schedule: PetCareSchedule) {
             update_care(ctx, pet, live.pet_guid, now);
         }
     }
+    // Interval callbacks keep their original phase. Restart from this firing so a late
+    // callback cannot leave the next one just short of a full care interval.
+    let schedules = ctx.db.game_pet_care_schedule();
+    schedules.scheduled_id().delete(schedule.scheduled_id);
+    schedules.insert(PetCareSchedule {
+        scheduled_id: 0,
+        scheduled_at: crate::time::schedule_interval(
+            ctx,
+            TimeDuration::from_micros(CARE_INTERVAL_MICROS),
+        ),
+    });
 }
 
 fn food_mask(food_type: u8) -> u32 {

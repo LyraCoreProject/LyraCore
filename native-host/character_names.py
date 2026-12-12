@@ -94,6 +94,7 @@ def check(host):
     two.send(0x37)
     opcode, body = two.read()
     assert opcode == 0x3b and b'Aftertimeout\0' in body
+    create(two, 'BaAa', 0x4e)
     create(two, 'Overcapacity', 0x34)
     assert len(host.rows(f'SELECT guid FROM game_character_directory WHERE account_id = {other.id}')) == 10
 

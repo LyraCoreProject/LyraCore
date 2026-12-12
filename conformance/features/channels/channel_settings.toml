@@ -59,3 +59,9 @@ description = "A GM member without the moderator flag gets NotModerator when tog
 path = "module/src/channel.rs"
 symbol = "toggle"
 evidence = "Static comparison at e5550d70a module/src/channel.rs:473 with vmangos d9173eca src/game/Chat/Channel.cpp:559-590, src/game/Chat/Channel.cpp:594-625."
+
+[[known_gaps]]
+description = "When the owner kicks or bans themselves, LyraCore keeps them out and prefers a remaining moderator. vmangos can reinsert the departing owner."
+path = "module/src/channel.rs"
+symbol = "depart"
+evidence = "At 06ecd78c7, Departure::Removal selects from remaining members. vmangos d9173eca Channel.cpp:257–264 passes the acting GUID to SetOwner if anyone remains. Channel.cpp:741–773 indexes the member map with that GUID."

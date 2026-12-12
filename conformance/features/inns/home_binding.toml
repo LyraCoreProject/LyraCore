@@ -31,6 +31,12 @@ path = "module/src/native/gossip.rs"
 symbol = "receive"
 evidence = "Scenario home_binding step bind; vmangos d9173eca src/game/Handlers/NPCHandler.cpp:496 SendBindPoint."
 
+[[known_gaps]]
+description = "After binding in a subarea, the next login can report the enclosing zone in SMSG_BINDPOINTUPDATE instead of the area sent at bind time."
+path = "module/src/native/view.rs"
+symbol = "entity"
+evidence = "At cfc05ca16, character.rs set_home stores the zone, native/view.rs:140 forwards it and codec/entity.rs:789 uses it for the login packet. vmangos d9173eca SpellEffects.cpp:5885 and Player.cpp:21038,19119 save and resend the bind area."
+
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/char.rs"
 function = "bind_point_update_keeps_the_position_map_and_zero_area"

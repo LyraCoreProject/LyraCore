@@ -1034,7 +1034,8 @@ its copper. `game_mail_arrival` is the Mail Arrival event, reaped by the event G
 `game_mail_read_deadline` holds the expiry limit set when a recipient reads Mail. The earlier
 of the original expiry and three days after reading applies. The deadline follows the Mail on
 Transfer and is removed on return or deletion. Older rows without a deadline retain their
-original expiry until the recipient marks them read.
+original expiry until the recipient marks them read. Update all destination World Shards before
+resuming Transfers. Older destinations reject payloads containing a read deadline.
 
 `game_mail_item_guid` reserves the original GUID of an Item sent by a Character until collection
 or removal. It follows the Mail on return, Transfer and peer delivery. Older attachments and

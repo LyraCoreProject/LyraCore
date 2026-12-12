@@ -82,11 +82,14 @@ def check(host, worlds, character, received):
     def buy(name, npc_guid=npc):
         owner.send(0x1bd, struct.pack('<QIQ', npc_guid, 0, 0) + name.encode() + b'\0' + bytes(51))
 
-    def emblem(client, npc_guid, result):
+    def send_emblem(client, npc_guid):
         client.send(0x1f1, struct.pack('<QIIIII', npc_guid, 11, 12, 3, 14, 15))
+
+    def emblem(client, npc_guid, result):
+        send_emblem(client, npc_guid)
         assert (0x1f1, struct.pack('<I', result)) in received(client, 0x1f1)
 
-    owner.send(0x1f1, struct.pack('<QIIIII', npc, 11, 12, 3, 14, 15))
+    send_emblem(owner, npc)
     owner.send(0x4b)
     received(owner, 0x4d)
     settled(host, eastern, guid)
@@ -151,13 +154,31 @@ def check(host, worlds, character, received):
     emblem(officer, npc_west, 3)
     settled(host, western, officer_guid)
     assert money(western, officer_guid) == 150000
+
+    def drain_deliveries():
+        host.wait_until(lambda: not host.rows('SELECT id FROM game_realm_delivery')
+            and not host.rows('SELECT id FROM game_realm_fan_out WHERE answered = false'),
+            'Realm guild replies stayed queued', timeout=12)
+
+    drain_deliveries()
     owner.collect()
-    emblem(owner, npc_west, 0)
+    for _, client, _ in signers:
+        client.collect()
+    send_emblem(owner, npc_west)
+    replies = owner.collect()
     settled(host, western, guid)
     assert money(western) == 49000
     for shard in (None, *worlds):
         host.wait_until(lambda shard=shard: host.rows(f'SELECT emblem_style, emblem_color FROM game_guild WHERE guild_id = {guild_id}', shard) == [[11, 12]],
             'emblem was not projected to every World')
+    drain_deliveries()
+    replies.extend(owner.collect())
+    result, query = [(op, body) for op, body in replies if op in (0x92, 0x55, 0x1f1)]
+    assert result == (0x1f1, bytes(4))
+    assert query[0] == 0x55 and query[1][:4] == struct.pack('<I', guild_id)
+    assert query[1][-20:] == struct.pack('<IIIII', 11, 12, 3, 14, 15)
+    for _, client, _ in signers:
+        assert not any(op in (0x92, 0x55, 0x1f1) for op, _ in client.collect())
     owner.send(0x8f)
     received(owner, 0x92)
     host.wait_until(lambda: not host.rows(f'SELECT guild_id FROM game_guild WHERE guild_id = {guild_id}'), 'guild was not disbanded')

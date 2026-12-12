@@ -75,7 +75,6 @@ pub(crate) fn send(ctx: &ReducerContext, unit: &WorldEntity) {
 }
 
 /// Refresh health, faction and player flags for group members and their controlled units.
-/// vmangos Group::BroadcastGroupUpdate does this for every member and controlled unit.
 pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<Item = u64>) {
     if ctx.db.game_native_player().count() == 0 {
         return;
@@ -88,6 +87,7 @@ pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<
         for unit in character
             .into_iter()
             .chain(entities.by_owner_guid().filter(guid))
+            .chain(crate::spell::charm::commanded_character(ctx, guid))
         {
             let mut fields = UpdateMaskValues::new();
             fields.set_u32(idx::UNIT_FACTIONTEMPLATE, unit.faction_template);
