@@ -165,3 +165,21 @@ description = "Aura generators (type 30) lose their radius, aura IDs and conditi
 path = "importer/src/world_import.rs"
 symbol = "go_template_row"
 evidence = "vmangos d9173eca GameObjectDefines.h defines auraGenerator data1 through data5. GameObjectQueryResponse::AppendBodyTo sends them, but the imported template supplies zeros."
+
+[[known_gaps]]
+description = "An eligible goober never enters its timed in-use state. vmangos sends its custom animation or switches it to active, then clears the in-use flag and deactivates it after the cooldown."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1591-1608 GameObject::Use and 581-589 GameObject::Update. LyraCore 9b976670f handles goober quest credit at lines 1803-1808 without changing the state or arming a restore timer."
+
+[[known_gaps]]
+description = "A Containment Coffer with the named object AI does not despawn 20 seconds after its AI is created."
+path = "importer/src/world_import.rs"
+symbol = "collect_gameobject_spawns"
+evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:428-450 go_containment_coffer::UpdateAI. LyraCore 9b976670f imports no named object AI timer for the coffer. The Module has no bundled go_containment_coffer handler."
+
+[[known_gaps]]
+description = "When the hourly bells event activates, world bells do not play the local hour in four-second intervals. The dwarf horn and lighthouse foghorn should sound only once."
+path = "importer/src/world_import.rs"
+symbol = "collect_gameobject_spawns"
+evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:138-255 go_bells constructor and UpdateAI. LyraCore 9b976670f has no named bell AI for the area-specific sound choice and scheduled rings."

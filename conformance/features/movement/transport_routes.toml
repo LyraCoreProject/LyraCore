@@ -18,3 +18,9 @@ symbol = "ShipTransport::Update"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A dead Passenger crossing continents receives no full resurrection. vmangos revives dead players at full health before the ship teleports."
+path = "module/src/transport/mod.rs"
+symbol = "carry_across"
+evidence = "Source reading at d9173eca. Transport.cpp ShipTransport::TeleportTransport calls ResurrectPlayer(1.0f). carry_across calls teleport_aboard and relocate, whose revive_ghost_bound_for_corpse_map requires an instanceable destination."

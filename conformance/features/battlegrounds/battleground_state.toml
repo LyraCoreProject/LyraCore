@@ -302,3 +302,15 @@ description = "The battleground fixture shows the returning orc warrior with fac
 path = "module/tests/conformance/tier1.rs"
 symbol = "seed_battleground_world"
 evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state back_h1, opcode 169 fields 35, 131, 132, 440 and missing fields 296, 332 and 344 against vmangos d9173eca."
+
+[[known_gaps]]
+description = "Arathi Basin ignores the side’s own exit during preparation. vmangos allows the Alliance to leave through 3948 and the Horde through 3949 before the battle starts."
+path = "module/src/battleground/arathi.rs"
+symbol = "area_trigger"
+evidence = "LyraCore 9b976670f arathi.rs:466-484 requires in_progress. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:690-695 dispatches to Battlegrounds/BattleGroundAB.cpp:184-202 without a match phase check."
+
+[[known_gaps]]
+description = "Arathi Basin grants resources at the exact tick interval and catches up several missed ticks in one update. vmangos waits until the interval is exceeded and grants at most one tick per side per update."
+path = "crates/lyracore-shared/src/battleground.rs"
+symbol = "advance"
+evidence = "LyraCore 9b976670f battleground.rs:628-650 loops on >= from module/src/battleground/arathi.rs:295-311. vmangos d9173eca src/game/Battlegrounds/BattleGroundAB.cpp:100-106 uses one strict > check."
