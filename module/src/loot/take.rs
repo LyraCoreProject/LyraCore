@@ -4,15 +4,15 @@ use super::{refuse, CorpseLoot, LootRefusal, LootSource};
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::game_corpse_loot;
 use crate::game_item_template;
+use crate::items::ItemPush;
 
-/// Stores one loot row with the looter. `taken` hears of the row before the item reaches the bags;
-/// a refused store rolls the caller's transaction back.
+/// `taken` runs before the item reaches the bags. A refusal must roll back the transaction.
 pub(crate) fn take_item(
     ctx: &ReducerContext,
     looter_guid: u64,
     source_guid: u64,
     loot_slot: u8,
-    taken: impl FnOnce(&CorpseLoot),
+    taken: impl FnOnce(&CorpseLoot) -> ItemPush,
 ) -> Result<(), LootRefusal> {
     let (_, source) = super::reach(ctx, looter_guid, source_guid)?;
     let source_is_corpse = matches!(source, LootSource::Corpse(_));
@@ -46,11 +46,9 @@ pub(crate) fn take_item(
             )
         })?;
     let count = row.count.max(1);
-    // Grant before deleting the loot row; failed storage leaves it available for retry.
-    taken(&row);
     let mut plan = crate::items::ItemStoragePlan::read(ctx, looter_guid);
     plan.grant(ctx, &tmpl, count, false, Some(row.random_property_id))
-        .and_then(|()| plan.commit(ctx))
+        .and_then(|()| plan.commit_with_source(ctx, taken(&row)))
         .map_err(|cause| {
             let refusal = match cause.kind {
                 ActionRefusalKind::InventoryFull => LootRefusal::InventoryFull,
@@ -82,7 +80,9 @@ pub(crate) fn request_take_loot(
     source_guid: u64,
     loot_slot: u8,
 ) -> Result<(), ActionRefusal> {
-    take_item(ctx, looter_guid, source_guid, loot_slot, |_| {})?;
+    take_item(ctx, looter_guid, source_guid, loot_slot, |_| {
+        ItemPush::LOOTED
+    })?;
     Ok(())
 }
 
@@ -92,6 +92,8 @@ pub(crate) fn apply_take_loot(
     source_guid: u64,
     loot_slot: u8,
 ) -> Result<(), String> {
-    take_item(ctx, looter_guid, source_guid, loot_slot, |_| {})?;
+    take_item(ctx, looter_guid, source_guid, loot_slot, |_| {
+        ItemPush::LOOTED
+    })?;
     Ok(())
 }

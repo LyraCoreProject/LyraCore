@@ -3991,6 +3991,14 @@
       "data": []
     },
     {
+      "scenario": "world_loot",
+      "behavior": "world_loot",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "7ff28475f3a9d817f1d21d0400c491c1982f89b12ff6dbd5b2b19a055ede975f",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "world_state_controls",
       "behavior": "world_state_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

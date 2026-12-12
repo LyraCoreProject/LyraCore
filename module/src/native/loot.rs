@@ -403,8 +403,14 @@ pub(super) fn receive(
             if current == 0 {
                 return Ok(());
             }
-            // vmangos HandleAutostoreLootItemOpcode sends the removal before the item push.
+            // vmangos sends the quest toast, the loot removal, then the item push.
             crate::loot::take_item(ctx, guid, current, c.item_slot, |taken| {
+                let count = taken.count.max(1);
+                if let Some(toast) =
+                    super::inventory::quest_gain(ctx, guid, taken.item_entry, count)
+                {
+                    super::send_raw(ctx, connection, toast.opcode, toast.body, false);
+                }
                 // A shared row leaves every open Loot Window; a reserved copy only its taker's.
                 if taken.reserved_for == 0 {
                     remove_from_windows(ctx, current, taken.slot);
@@ -412,6 +418,7 @@ pub(super) fn receive(
                     let packet = loot_removed(taken.slot);
                     super::send_raw(ctx, connection, packet.opcode, packet.body, false);
                 }
+                crate::items::ItemPush::TAKEN_FROM_LOOT
             })
             .map_err(|reason| take_refusal(current, reason))?;
             Ok(())

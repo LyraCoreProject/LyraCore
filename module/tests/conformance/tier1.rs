@@ -831,6 +831,22 @@ fn seed_barrens_quest_world(shard: &Standalone, _: &wire_client::scenario::Scena
     Ok(())
 }
 
+fn seed_world_loot_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_corpse_world(shard, scenario)?;
+    seed_statements(shard, super::world_loot_world::STATEMENTS)?;
+    // This looter stands on a corner of four GM Island cells.
+    let cells = [(43, 13), (43, 14), (44, 13), (44, 14)]
+        .map(|cell| super::taxi_route::terrain_cell(876, cell));
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &["1", &format!("[{}]", cells.join(","))],
+    );
+    Ok(())
+}
+
 fn seed_gameobject_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     seed_statements(shard, super::gameobject_world::STATEMENTS)
 }
@@ -990,6 +1006,8 @@ golden_trace_tests! {
         super::spell_rolls::public_seeds();
     fn channel_membership_matches_its_golden_trace() =
         run_multi_scenario("channel_membership", seed_social_world);
+    fn world_loot_matches_its_golden_trace() =
+        run_scenario("world_loot", seed_world_loot_world, None);
     fn corpse_loot_matches_its_golden_trace() =
         run_scenario("corpse_loot", seed_corpse_world, None);
     fn faction_debug_controls_matches_its_golden_trace() =

@@ -781,14 +781,23 @@ pub(super) fn receive(
     Ok(())
 }
 
-pub(super) fn refresh(ctx: &ReducerContext, guid: u64) {
-    if !super::has_world_session(ctx, guid) {
+/// Items, money and event credit change only the packed state word of each affected slot.
+fn refresh_states(ctx: &ReducerContext, guid: u64, quests: &[u32]) {
+    use codec::update_mask::{pack_quest_counts, quest_log_field, UpdateMaskValues};
+    if quests.is_empty() || !super::has_world_session(ctx, guid) {
         return;
     }
-    let slots = super::view::quests(ctx, guid);
-    let (opcode, body) =
-        codec::build_values_update_raw(guid, &codec::update_mask::full_quest_log_mask(&slots));
-    super::send_raw_to_character(ctx, guid, opcode, body);
+    let mut changes = UpdateMaskValues::new();
+    for slot in super::view::quests(ctx, guid) {
+        if quests.contains(&slot.quest_id) {
+            let field = quest_log_field(u16::from(slot.slot), 1);
+            changes.set_u32(field, pack_quest_counts(&slot.counts, slot.state));
+        }
+    }
+    if !changes.is_empty() {
+        let (opcode, body) = codec::build_values_update_raw(guid, &changes);
+        super::send_raw_to_character(ctx, guid, opcode, body);
+    }
 }
 
 pub(crate) fn changed(
@@ -986,7 +995,7 @@ pub(crate) fn event_credit(ctx: &ReducerContext, row: &CharacterQuestEventCredit
             super::EncodeFailure::Panic,
         );
     }
-    refresh(ctx, row.character_guid);
+    refresh_states(ctx, row.character_guid, &[row.quest_entry]);
 }
 
 pub(crate) fn group_event(
@@ -1041,34 +1050,42 @@ fn confirm_prompt(ctx: &ReducerContext, starter: u64, quest: u32) -> Vec<Packet>
 }
 
 pub(super) fn item_changed(ctx: &ReducerContext, guid: u64, entry: u32) {
-    if collects(ctx, guid, entry) {
-        refresh(ctx, guid);
-    }
+    let quests: Vec<_> = quests_collecting(ctx, guid, entry).collect();
+    refresh_states(ctx, guid, &quests);
 }
 
-/// Resends the quest log when the purse crosses the money an active quest costs.
+/// Resends the log slot of each active quest whose money cost the purse crosses.
 pub(super) fn money_changed(ctx: &ReducerContext, guid: u64, old_money: u32, new_money: u32) {
-    let crossed = ctx
+    let crossed: Vec<_> = ctx
         .db
         .game_character_quest()
         .by_character_active()
         .filter((guid, false, false))
-        .any(|quest| {
+        .filter(|quest| {
             let required = required_money(ctx, quest.quest_entry);
             required != 0 && (old_money >= required) != (new_money >= required)
-        });
-    if crossed {
-        refresh(ctx, guid);
-    }
+        })
+        .map(|quest| quest.quest_entry)
+        .collect();
+    refresh_states(ctx, guid, &crossed);
 }
 
-/// Whether an active quest of the character has an objective to collect the item.
-pub(super) fn collects(ctx: &ReducerContext, guid: u64, entry: u32) -> bool {
+/// vmangos `ItemAddedQuestCheck` announces no progress for a quest's own source item.
+pub(super) fn announces_item(ctx: &ReducerContext, guid: u64, entry: u32) -> bool {
+    quests_collecting(ctx, guid, entry)
+        .any(|quest_entry| crate::quest::source_item(ctx, quest_entry) != entry)
+}
+
+fn quests_collecting<'a>(
+    ctx: &'a ReducerContext,
+    guid: u64,
+    entry: u32,
+) -> impl Iterator<Item = u32> + 'a {
     ctx.db
         .game_character_quest()
         .by_character_active()
         .filter((guid, false, false))
-        .any(|quest| {
+        .filter(move |quest| {
             ctx.db
                 .game_quest_objective()
                 .by_quest()
@@ -1078,4 +1095,5 @@ pub(super) fn collects(ctx: &ReducerContext, guid: u64, entry: u32) -> bool {
                         && objective.target_entry == entry
                 })
         })
+        .map(|quest| quest.quest_entry)
 }

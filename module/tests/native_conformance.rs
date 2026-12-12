@@ -102,6 +102,8 @@ mod transport;
 mod weapon_strike_spec;
 #[path = "conformance/weapon_strikes.rs"]
 mod weapon_strikes;
+#[path = "../../conformance/support/world_loot_world.rs"]
+mod world_loot_world;
 
 fn fixture(name: &str) -> (Standalone, u64, String) {
     fixture_in(Standalone::start(name))
