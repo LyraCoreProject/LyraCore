@@ -606,6 +606,22 @@ impl IdleSink for CtxWorld<'_> {
         crate::combat::is_engaged(self.ctx, guid)
     }
     fn speed_of(&self, guid: u64, gait: Gait) -> f32 {
+        if lyracore_shared::guid::high(guid) == lyracore_shared::guid::PET {
+            if let Some(unit) = self
+                .ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(guid)
+                .filter(crate::creatures::pet_power::is_character_pet)
+            {
+                let speeds = pet::PetSpeeds::current(self.ctx, &unit);
+                return match gait {
+                    Gait::Walk => speeds.walk,
+                    Gait::Run => speeds.run,
+                };
+            }
+        }
         crate::modifiers::effective_move_speed(
             self.ctx,
             guid,

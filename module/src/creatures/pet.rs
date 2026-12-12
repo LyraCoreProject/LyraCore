@@ -231,6 +231,7 @@ pub(crate) fn apply_pet_command(
     let flag = ((data >> 24) & 0xFF) as u8;
     let id = (data & 0x00FF_FFFF) as u8;
     let (cmd, react, cmd_target) = pet_command_state(ctx, owner_guid);
+    let speeds = super::pet_power::is_character_pet(&pet).then(|| PetSpeeds::current(ctx, &pet));
     match flag {
         // vmangos `Unit::HandlePetCommand`: Follow calls off, Attack engages at once, Stay neither.
         ACT_COMMAND => match id {
@@ -240,11 +241,19 @@ pub(crate) fn apply_pet_command(
                 call_off(ctx, pet.guid);
             }
             CMD_ATTACK => {
+                if cmd == CMD_ATTACK && cmd_target == target_guid && pet.target_guid == target_guid
+                {
+                    return Ok(());
+                }
+                if !pet.is_player() && !may_attack(ctx, owner_guid, pet.guid, target_guid) {
+                    return Ok(());
+                }
                 set_pet_command(ctx, owner_guid, CMD_ATTACK, react, target_guid);
                 if pet.is_player() {
                     crate::spell::charm::command_attack(ctx, &pet, target_guid);
-                } else if may_attack(ctx, owner_guid, pet.guid, target_guid) {
+                } else {
                     take_victim(ctx, pet.guid, target_guid);
+                    crate::native::pet::reaction(ctx, &pet, true);
                 }
             }
             // vmangos `Unit::HandlePetCommand`: Dismiss frees a charm, as `Unit::Uncharm`.
@@ -273,7 +282,57 @@ pub(crate) fn apply_pet_command(
         }
         _ => {}
     }
+    if let Some(old) = speeds {
+        if let Some(mut current) = pet_of(ctx, owner_guid) {
+            crate::native::pet::speeds_changed(ctx, &current, old);
+            if flag == ACT_COMMAND && id == CMD_ATTACK && current.target_guid == target_guid {
+                start_chase(ctx, current);
+            } else if flag == ACT_COMMAND && matches!(id, CMD_FOLLOW | CMD_STAY) {
+                super::leg::stop(ctx, &mut current);
+                current.update(ctx);
+            }
+        }
+    }
     Ok(())
+}
+
+/// A command starts pursuit immediately, between creature cycle firings.
+fn start_chase(ctx: &ReducerContext, pet: WorldEntity) {
+    use crate::combat::reach::{combat_reach, standing_reach_yd};
+    if crate::spell::is_self_movement_suppressed(ctx, pet.guid)
+        || crate::spell::is_non_melee_spell_casting(ctx, pet.guid)
+        || pet.unit_flags & constants::unit_flags::POSSESSED != 0
+    {
+        return;
+    }
+    let Some(victim) = ctx.db.game_world_entity().guid().find(pet.target_guid) else {
+        return;
+    };
+    let from = crate::world::position(ctx, &pet);
+    let to = crate::world::position(ctx, &victim);
+    let reach = standing_reach_yd(combat_reach(ctx, &pet), combat_reach(ctx, &victim));
+    let gap = from.dist_sq(&to).sqrt();
+    let stop = (reach - 0.5).max(pet_chase_distance(&pet));
+    if gap <= reach.max(stop) {
+        return;
+    }
+    let start = (from.x, from.y);
+    let step = crate::nav::nav_step(
+        ctx,
+        pet.map_id,
+        pet.instance_id,
+        start,
+        (to.x, to.y),
+        gap,
+        stop,
+        from.z,
+    );
+    if let Some((x, y, duration)) =
+        super::ai::leg_toward(start, step, PetSpeeds::current(ctx, &pet).run)
+    {
+        let course = super::leg::Course::on_ground(ctx, &pet, (x, y), to.z, duration, true);
+        super::leg::start(ctx, pet, course);
+    }
 }
 
 /// A built pet takes the react state it left the world with.
