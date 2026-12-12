@@ -937,6 +937,9 @@ fn apply_movement(
     let info = movement.info();
     let (x, y, z) = (info.position.x, info.position.y, info.position.z);
     let (o, move_time_ms) = (info.orientation, info.timestamp);
+    if mover.instance_id != 0 && crate::battleground::match_ended(ctx, mover.guid) {
+        return Ok(());
+    }
     if crate::taxi::is_in_flight(ctx, mover.guid) {
         return Ok(());
     }

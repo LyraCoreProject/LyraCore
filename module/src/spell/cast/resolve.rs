@@ -2550,7 +2550,7 @@ impl GateCheck<'_> {
                 .try_for_each(|effect| crate::creatures::guardian::check(ctx, caster, effect)),
             CastGate::SummonTarget => self.check_summon_target(),
             CastGate::SomethingToDispel => self.check_something_to_dispel(),
-            CastGate::EffectData => check_effect_data(ctx, spell),
+            CastGate::EffectData => check_effect_data(ctx, caster, spell),
         }
     }
 
@@ -3157,16 +3157,28 @@ fn check_spell_focus(
     crate::spell::send_event::check_focus(ctx, caster, effects)
 }
 
-fn check_effect_data(ctx: &ReducerContext, spell: &LoadedSpell) -> Result<(), CastGateRefusal> {
+fn check_effect_data(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &LoadedSpell,
+) -> Result<(), CastGateRefusal> {
     let (spell_id, effects) = (spell.header.spell_id, spell.effects.as_slice());
-    if let Some(e) = effects
-        .iter()
-        .find(|e| e.kind == E_BLINK && e.radius_yd <= 0.0)
-    {
-        return Err(CastGateRefusal::other(CastRefusalReason::Unreported, format!(
-            "spell {spell_id} (Blink) effect {} has no radius — teleport distance is unauthored data",
-            e.effect_index
-        )));
+    for effect in effects.iter().filter(|effect| effect.kind == E_BLINK) {
+        if caster.is_player() && crate::battleground::blink_refused(ctx, caster.guid) {
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::TryAgain,
+                "Blink is unavailable until the battleground opens",
+            ));
+        }
+        if effect.radius_yd <= 0.0 {
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::Unreported,
+                format!(
+                    "spell {spell_id} (Blink) effect {} has no radius — teleport distance is unauthored data",
+                    effect.effect_index
+                ),
+            ));
+        }
     }
     if let Some(e) = effects.iter().find(|e| {
         e.kind == E_SCRIPTED

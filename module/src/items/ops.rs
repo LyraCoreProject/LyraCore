@@ -641,6 +641,12 @@ pub(crate) fn apply_item_use_on(
     {
         return Err(ItemRefusal::SpellCooldown(spell_id));
     }
+    if crate::battleground::match_ended(ctx, player_guid) {
+        return Err(ItemRefusal::CastRefused {
+            spell: spell_id,
+            reason: crate::spell::CastRefusalReason::Unreported.failure_code(),
+        });
+    }
     let (unit_guid, item_target) = match target {
         ItemUseTarget::Item(item_guid) if item_guid == inst.guid => {
             return Err(refuse(
@@ -681,7 +687,8 @@ pub(crate) fn apply_item_use_on(
             | R::LowCastLevel
             | R::MountIndoors
             | R::NoMountsAllowed
-            | R::NothingToDispel => cast_result,
+            | R::NothingToDispel
+            | R::TryAgain => cast_result,
             R::BadTargets if item_target.is_some() => cast_result,
             _ => detail.item_refusal.unwrap_or(ItemRefusal::NotRightNow),
         };

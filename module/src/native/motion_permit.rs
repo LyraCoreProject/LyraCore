@@ -144,6 +144,7 @@ fn free_mover(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) -> O
     let mover_guid = confirmed_mover(ctx, connection_id, guid)?;
     let mover = ctx.db.game_world_entity().guid().find(mover_guid)?;
     let free = (!mover.dead || mover.player_flags & GHOST != 0)
+        && (mover.instance_id == 0 || !crate::battleground::match_ended(ctx, mover_guid))
         && mover.movement_flags & ON_TRANSPORT == 0
         && !crate::taxi::is_in_flight(ctx, guid)
         && !crate::spell::is_movement_blocked(ctx, mover_guid)
