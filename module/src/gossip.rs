@@ -93,6 +93,21 @@ pub struct NpcTextSlot {
     pub text_male: String,
     pub text_female: String,
     pub probability: f32,
+    // The broadcast_text language and talk emotes, each emote after its delay in milliseconds.
+    #[default(0u32)]
+    pub language: u32,
+    #[default(0u32)]
+    pub emote_delay1: u32,
+    #[default(0u32)]
+    pub emote1: u32,
+    #[default(0u32)]
+    pub emote_delay2: u32,
+    #[default(0u32)]
+    pub emote2: u32,
+    #[default(0u32)]
+    pub emote_delay3: u32,
+    #[default(0u32)]
+    pub emote3: u32,
 }
 
 #[table(accessor = game_gossip_option, public, index(accessor = by_entry, btree(columns = [entry])))]

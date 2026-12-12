@@ -378,7 +378,14 @@
         {"column":"slot_index","type":"u8"},
         {"column":"text_male","type":"string"},
         {"column":"text_female","type":"string"},
-        {"column":"probability","type":"f32"}
+        {"column":"probability","type":"f32"},
+        {"column":"language","defaultValue":0,"type":"u32"},
+        {"column":"emote_delay1","defaultValue":0,"type":"u32"},
+        {"column":"emote1","defaultValue":0,"type":"u32"},
+        {"column":"emote_delay2","defaultValue":0,"type":"u32"},
+        {"column":"emote2","defaultValue":0,"type":"u32"},
+        {"column":"emote_delay3","defaultValue":0,"type":"u32"},
+        {"column":"emote3","defaultValue":0,"type":"u32"}
       ]
     },
     "game_class_level_stats": {
