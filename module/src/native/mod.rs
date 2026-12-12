@@ -40,6 +40,7 @@ pub(crate) mod mail;
 mod meeting_stone;
 pub(crate) mod member_stats;
 pub(crate) mod motion_permit;
+mod movement_orders;
 pub(crate) mod object;
 mod package_actor;
 pub(crate) mod package_creation;
@@ -405,6 +406,8 @@ pub struct NativePlayer {
     pub teleport_started_micros: i64,
     #[default(None::<teleport::NativeTeleportOrigin>)]
     pub teleport_origin: Option<teleport::NativeTeleportOrigin>,
+    #[default(None::<movement_orders::MovementOrders>)]
+    pub movement_orders: Option<movement_orders::MovementOrders>,
 }
 
 pub(crate) fn group_event(

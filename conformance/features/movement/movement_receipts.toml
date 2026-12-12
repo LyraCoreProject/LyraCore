@@ -66,31 +66,33 @@ symbol = "is_ignored"
 evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMovementFlagChangeToggleAck handles CMSG_MOVE_HOVER_ACK and CMSG_MOVE_FEATHER_FALL_ACK through SetHoverReal, SetFeatherFallReal and SendMovementFlagChangeToObservers."
 
 [[known_gaps]]
-description = "With the correct mover guid but a mismatched counter, a near teleport acknowledgement leaves LyraCore waiting for another acknowledgement or the timeout. vmangos logs the mismatch and completes the teleport immediately."
-path = "module/src/native/teleport.rs"
-symbol = "acknowledge"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L220-L245"
-
-[[known_gaps]]
 description = "LyraCore ignores acknowledgements for walk, backward run, swim, backward swim and turn rate changes. vmangos applies each confirmed rate, updates the mover position when allowed and sends the change to observers."
 path = "module/src/native/unavailable.rs"
 symbol = "is_ignored"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L415-L529"
 
 [[known_gaps]]
-description = "LyraCore can relay a root or unroot acknowledgement with a fresh movement timestamp even when no matching change is pending. vmangos requires both the pending counter and the requested root state."
-path = "module/src/native/world.rs"
-symbol = "movement_receipt"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L646-L679"
+description = "Root, water walking and knockback share a controller session counter. Speed and teleport still use separate counters. Unanswered orders expire lazily after four seconds without broadcasting the final flag state or extending the deadline during teleports."
+path = "module/src/native/movement_orders.rs"
+symbol = "MovementOrders"
+evidence = "vmangos d9173eca Unit.h GetMovementCounterAndInc counts per mover. Unit.cpp CheckPendingMovementChanges extends the wait during teleports and calls ResolvePendingMovementChange to broadcast overdue flag changes."
 
-[[known_gaps]]
-description = "LyraCore accepts knockback movement without matching the acknowledgement to a pending knockback. vmangos checks the counter and movement information against the pending change before relocating the mover."
-path = "module/src/native/world.rs"
-symbol = "movement_receipt"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L747-L780"
+[[tests]]
+path = "module/src/native/movement_orders.rs"
+function = "orders_match_the_mover_counter_and_state_once_in_any_order"
+rung = "unit"
 
-[[known_gaps]]
-description = "A water walking acknowledgement can move the Character and reach observers without a pending change in LyraCore. vmangos requires a matching flag change and counter."
-path = "module/src/native/world.rs"
-symbol = "movement_receipt"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L536-L582"
+[[tests]]
+path = "module/src/native/movement_orders.rs"
+function = "knockback_checks_every_launch_component_and_expires"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "a_possessors_root_ack_places_its_creature_and_observers_see_it_rooted_there"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/motion_relay.rs"
+function = "the_motion_permit_ends_with_root_stun_death_and_teleport_and_returns_after_them"
+rung = "durable_module"

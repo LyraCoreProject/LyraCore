@@ -63,8 +63,24 @@ pub(crate) fn knock_back(
     horizontal_speed: f32,
     vertical_speed: f32,
 ) {
-    let (opcode, body) =
-        codec::build_move_knock_back_raw(guid, direction, horizontal_speed, vertical_speed);
+    let counter = super::movement_orders::issue(
+        ctx,
+        guid,
+        guid,
+        super::movement_orders::MovementChange::KnockBack {
+            cos: direction.0,
+            sin: direction.1,
+            horizontal: horizontal_speed,
+            vertical: vertical_speed,
+        },
+    );
+    let (opcode, body) = codec::build_move_knock_back_raw(
+        guid,
+        counter,
+        direction,
+        horizontal_speed,
+        vertical_speed,
+    );
     super::send_raw_to_character(ctx, guid, opcode, body);
 }
 

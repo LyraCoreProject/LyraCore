@@ -221,6 +221,7 @@ pub(super) fn enter_character(
         zone_id: entity.zone_id,
         teleport_started_micros: 0,
         teleport_origin: None,
+        movement_orders: None,
     });
 
     // Relays find the Character through its `game_native_player` row, so they follow its insert.
@@ -459,7 +460,7 @@ pub(super) fn receive(
             | ClientOpcodeMessage::CMSG_MOVE_KNOCK_BACK_ACK(_)
             | ClientOpcodeMessage::CMSG_MOVE_WATER_WALK_ACK(_)
     ) {
-        return movement_receipt(ctx, guid, &message);
+        return movement_receipt(ctx, player, &message);
     }
     if super::unavailable::is_ignored(&message) || super::charm::ignores(ctx, guid, &message) {
         return Ok(());
@@ -748,14 +749,18 @@ fn select_target(
 
 fn movement_receipt(
     ctx: &ReducerContext,
-    guid: u64,
+    player: NativePlayer,
     message: &ClientOpcodeMessage,
 ) -> Result<(), Rollback> {
     let Some((mover, opcode, movement)) = codec::acknowledged_move(message) else {
         return Ok(());
     };
+    let guid = player.character_guid;
     // vmangos `GetMoverFromGuid`: a receipt moves the Character or the unit its client took.
     if mover != guid && !super::motion_permit::is_confirmed_mover(ctx, guid, mover) {
+        return Ok(());
+    }
+    if !super::movement_orders::consume(ctx, player, mover, message) {
         return Ok(());
     }
     let entity = crate::helpers::live_entity(ctx, mover)?;

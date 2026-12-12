@@ -154,11 +154,17 @@ fn the_motion_permit_ends_with_root_stun_death_and_teleport_and_returns_after_th
         !permitted(&shard),
         "movement before the acknowledgement grants no permit"
     );
-    session.acknowledge_teleport(&shard);
+    session.near_ack(PLAYER + 1, 0);
+    session.sample(&shard);
+    assert!(
+        !permitted(&shard),
+        "another mover cannot finish the teleport"
+    );
+    session.near_ack(PLAYER, u32::MAX);
     session.sample(&shard);
     assert!(
         permitted(&shard),
-        "the first movement after the teleport restores the permit"
+        "the mover completes the near teleport even with a mismatched counter"
     );
 }
 
@@ -184,6 +190,15 @@ impl Session {
         support::position(&rows[0])
     }
 
+    fn near_ack(&mut self, mover: u64, counter: u32) {
+        let mut ack = mover.to_le_bytes().to_vec();
+        ack.extend(counter.to_le_bytes());
+        ack.extend(self.time.to_le_bytes());
+        self.wire
+            .call("native_world_receive", json!([MSG_MOVE_TELEPORT_ACK, ack]))
+            .unwrap();
+    }
+
     /// Acknowledges whichever teleport is pending; the Module ignores the acknowledgement that does
     /// not match.
     fn acknowledge_teleport(&mut self, shard: &Standalone) {
@@ -191,12 +206,7 @@ impl Session {
             "SELECT teleport_counter FROM game_native_player WHERE character_guid = {PLAYER}"
         ));
         let counter: u32 = support::number(&rows[0], "teleport_counter");
-        let mut ack = PLAYER.to_le_bytes().to_vec();
-        ack.extend(counter.to_le_bytes());
-        ack.extend(self.time.to_le_bytes());
-        self.wire
-            .call("native_world_receive", json!([MSG_MOVE_TELEPORT_ACK, ack]))
-            .unwrap();
+        self.near_ack(PLAYER, counter);
         self.wire
             .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
             .unwrap();

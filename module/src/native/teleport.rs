@@ -186,7 +186,14 @@ pub(super) fn acknowledge(
         (
             ClientOpcodeMessage::MSG_MOVE_TELEPORT_ACK(ack),
             Some(NativeTeleport::Near { counter }),
-        ) if ack.guid.guid() == player.character_guid && ack.movement_counter == counter => {
+        ) if ack.guid.guid() == player.character_guid => {
+            if ack.movement_counter != counter {
+                spacetimedb::log::warn!(
+                    "near teleport for {} expected counter {counter}, received {}",
+                    player.character_guid,
+                    ack.movement_counter
+                );
+            }
             finish_near(ctx, player, counter, false).map(|_| ())
         }
         (ClientOpcodeMessage::MSG_MOVE_WORLDPORT_ACK, Some(NativeTeleport::WorldPort)) => {
