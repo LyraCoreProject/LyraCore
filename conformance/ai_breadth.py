@@ -280,6 +280,32 @@ def cast_hit(packet, caster, spell, target):
             and field(packet, 'hits') == [{'type': 'guid', 'value': target}])
 
 
+def _missing_aura_cast(trace, player, subject, recipient, spell):
+    hit = combat = False
+    for packet in trace['packets']:
+        checkpoint, opcode = packet['checkpoint'], packet['opcode']
+        if opcode == 169:
+            for obj in field(packet, 'objects') or ():
+                unit = obj['value']
+                if unit.get('guid', {}).get('value') == recipient:
+                    values = unit.get('values', {}).get('value', {})
+                    if any(unit_field(values, slot) == spell for slot in range(47, 95)):
+                        return False
+        if checkpoint == 'pull':
+            hit |= cast_hit(packet, player, 7295, subject)
+            combat |= (hit and opcode == 323 and field(packet, 'attacker') == subject
+                       and field(packet, 'victim') == player)
+            if not combat:
+                continue
+            if recipient == subject and cast_hit(packet, subject, spell, subject):
+                return True
+            if (recipient == player and opcode == 305 and field(packet, 'caster') == subject
+                    and field(packet, 'spell') == spell and (field(packet, 'duration') or 0) > 0
+                    and (field(packet, 'targets') or {}).get('unit', {}).get('value') == player):
+                return True
+    return False
+
+
 def event_commands(connection, trace):
     """Yield event type, command, event ID, script ID and row ID for both breadth measures."""
     if not golden(trace):
@@ -305,6 +331,10 @@ def event_commands(connection, trace):
     if not player or header.get('behavior') != 'creature_script_behavior':
         return
     entries = {
+        'eventai_reflection': 8923,
+        'eventai_soul_drain': 12475,
+        'eventai_totem_evade': 16385,
+        'eventai_los_dreamscythe': 5721,
         'eventai_death_pyron': 9026,
         'eventai_spawn_dorius': 8284,
         'eventai_emote_taruc': 14859,
@@ -325,19 +355,70 @@ def event_commands(connection, trace):
     if unit_field(initial, 3) != entry or unit_field(initial, 22) <= 0:
         return
 
-    def match(kind, command, first, second, arg, arg2=0, arg3=0):
+    def match(kind, command, first, second, arg, arg2=0, arg3=0, *, target=0, flags=0, text=0):
         rows = connection.execute('''
             SELECT e.id, s.id, s.rowid
             FROM creature_ai_events e JOIN creature_ai_scripts s ON s.id=e.action1_script
             WHERE e.creature_id=? AND e.event_type=? AND e.event_param1=? AND e.event_param2=?
               AND e.condition_id=0 AND e.event_inverse_phase_mask=0 AND e.event_chance=100
               AND e.action2_script=0 AND e.action3_script=0
-              AND s.command=? AND s.datalong=? AND s.datalong2=? AND s.datalong3=? AND s.target_type=0
-              AND s.delay=0 AND s.condition_id=0 AND s.data_flags=0
-              AND s.dataint=0 AND s.dataint2=0 AND s.dataint3=0 AND s.dataint4=0
-        ''', (entry, kind, first, second, command, arg, arg2, arg3)).fetchall()
+              AND s.command=? AND s.datalong=? AND s.datalong2=? AND s.datalong3=? AND s.target_type=?
+              AND s.delay=0 AND s.condition_id=0 AND s.data_flags=?
+              AND s.dataint=? AND s.dataint2=0 AND s.dataint3=0 AND s.dataint4=0
+        ''', (entry, kind, first, second, command, arg, arg2, arg3, target, flags, text)).fetchall()
         if len(rows) == 1:
             yield kind, command, *rows[0]
+
+    if entry == 5721:
+        if dist(position(units[player]), position(units[subject])) >= 80:
+            return
+        text = connection.execute('SELECT male_text FROM broadcast_text WHERE entry=6220').fetchone()
+        for packet in trace['packets']:
+            if packet['checkpoint'] != 'opening':
+                continue
+            if packet['opcode'] == 323 and field(packet, 'attacker') == subject:
+                return
+            if (text and packet['opcode'] == 150 and field(packet, 'kind') == 12
+                    and field(packet, 'guid') == subject and field(packet, 'target') == player
+                    and field(packet, 'text') == sha256(text[0].encode()).hexdigest()):
+                yield from match(10, 0, 1, 80, 0, text=6220)
+                return
+        return
+
+    if entry == 16385:
+        # The totem does not melee. Its target and combat flag establish combat.
+        hit = combat = vanished = stopped = False
+        for packet in trace['packets']:
+            opcode = packet['opcode']
+            if packet['checkpoint'] == 'pull':
+                hit |= cast_hit(packet, player, 7482, subject)
+                if hit and opcode == 169:
+                    for obj in field(packet, 'objects') or ():
+                        unit = obj['value']
+                        if unit.get('guid', {}).get('value') == subject:
+                            values = unit.get('values', {}).get('value', {})
+                            target = unit_field(values, 16) | (unit_field(values, 17) << 32)
+                            combat = (target == player and unit_field(values, 46) & 0x80000
+                                      and 0 < unit_field(values, 22) < unit_field(values, 28))
+            if packet['checkpoint'] != 'vanish' or not combat:
+                continue
+            vanished |= cast_hit(packet, player, 1856, player)
+            stopped |= (vanished and opcode == 324 and field(packet, 'attacker') == subject
+                        and field(packet, 'victim') == player and field(packet, 'dead') == 0)
+            if stopped and opcode == 170 and field(packet, 'guid') == subject:
+                yield from match(7, 18, 0, 0, 0)
+                return
+        return
+
+
+    if entry == 8923:
+        if _missing_aura_cast(trace, player, subject, subject, 9941):
+            yield from match(27, 15, 9941, 1, 9941, flags=4)
+        return
+    if entry == 12475:
+        if _missing_aura_cast(trace, player, subject, player, 20656):
+            yield from match(28, 15, 20656, 1, 20656, 1, target=1)
+        return
 
     if entry == 9026:
         # A death line must follow the kill of the same fixture by the pulling Character.
