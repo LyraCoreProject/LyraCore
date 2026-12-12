@@ -30,3 +30,15 @@ description = "A group change resends health only. vmangos also resends each mem
 path = "module/src/native/health.rs"
 symbol = "group_changed"
 evidence = "party_leadership step accept (field_35), party_status step leave; vmangos d9173eca src/game/Group/Group.cpp:2430 Group::BroadcastGroupUpdate"
+
+[[known_gaps]]
+description = "Going offline never triggers a leadership change. vmangos chooses an available online replacement after the offline delay (five minutes by default) unless the leader is loading."
+path = "module/src/group.rs"
+symbol = "set_leader_on"
+evidence = "vmangos d9173eca src/game/World.cpp:811,2063-2070 and Group/Group.cpp:1433-1474,1657-1698 Group::UpdateOfflineLeader and Group::_chooseLeader."
+
+[[known_gaps]]
+description = "When the leader leaves, an offline member can inherit leadership ahead of an online member. vmangos prefers online members, with online assistants first in a raid."
+path = "module/src/group.rs"
+symbol = "leader_after_removal"
+evidence = "vmangos d9173eca src/game/Group/Group.cpp:1650-1698 Group::_chooseLeader."

@@ -69,3 +69,9 @@ description = "A bid above the bidder's balance returns a not-enough-money error
 path = "module/src/auction/native.rs"
 symbol = "bid"
 evidence = "Source comparison at 867dc2487, bid and native/auction.rs bid_refusal. vmangos d9173eca AuctionHouseHandler.cpp 497-502."
+
+[[known_gaps]]
+description = "A Character can bid on an offline seller's Auction when both belong to the same Account. vmangos refuses the bid with AUCTION_ERR_BID_OWN."
+path = "module/src/auction.rs"
+symbol = "decide_bid"
+evidence = "vmangos d9173eca src/game/Handlers/AuctionHouseHandler.cpp:456-472 HandleAuctionPlaceBid."

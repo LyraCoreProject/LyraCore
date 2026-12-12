@@ -75,3 +75,9 @@ description = "A letter copied to the bags lacks the sender GUID in ITEM_FIELD_C
 path = "module/src/mail_text.rs"
 symbol = "apply_copy_letter"
 evidence = "mail_delivery step keep_text, packet 169 lacks fields 10 and 11 and extra packet 358 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/MailHandler.cpp:853-897 HandleMailCreateTextItem."
+
+[[known_gaps]]
+description = "An item sent to another Character on the same Account arrives immediately. vmangos delays the original send by one hour even on the same Account."
+path = "module/src/mail.rs"
+symbol = "send"
+evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:404-417 HandleSendMailCallback. Mail/Mail.cpp:267-290 SendReturnToSender applies the Account check on returns."

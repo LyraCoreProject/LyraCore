@@ -36,3 +36,9 @@ description = "A whisper from an ignored Character is withheld and the server se
 path = "module/src/realm_chat.rs"
 symbol = "whisper_lines"
 evidence = "Scenario friends_and_ignores, step ignored_whisper. vmangos d9173eca src/game/Chat/MasterPlayerChat.cpp:41-57 (no ignore check), src/game/Handlers/ChatHandler.cpp:754-763."
+
+[[known_gaps]]
+description = "Removing a friend or ignore twice reports the Character missing on the second request. vmangos acknowledges both removals with FRIEND_REMOVED or FRIEND_IGNORE_REMOVED."
+path = "module/src/native/social.rs"
+symbol = "refused"
+evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:511-518 HandleDelFriendOpcode and :557-564 HandleDelIgnoreOpcode."
