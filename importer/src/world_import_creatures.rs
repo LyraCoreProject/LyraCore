@@ -1534,6 +1534,7 @@ fn formations(
     findings: &mut Findings,
 ) -> Result<TableLoad> {
     const FORMATION_MOVE: u32 = 1;
+    const AGGRO_TOGETHER: u32 = 2;
     const EVADE_TOGETHER: u32 = 4;
     const INFORM_LEADER: u32 = 0x40;
     const INFORM_MEMBERS: u32 = 0x80;
@@ -1575,7 +1576,7 @@ fn formations(
         }
         // CreatureGroup::AddMember accumulates options across the whole group.
         *options.entry(leader_guid).or_default() |= row.number::<u32>("flags")?
-            & (FORMATION_MOVE | EVADE_TOGETHER | INFORM_LEADER | INFORM_MEMBERS);
+            & (FORMATION_MOVE | AGGRO_TOGETHER | EVADE_TOGETHER | INFORM_LEADER | INFORM_MEMBERS);
         register(world_guid(entry, member), distance, angle);
     }
     let rows = members
@@ -1828,9 +1829,9 @@ pub(crate) mod tests {
             assert_eq!(
                 int(row, "options"),
                 match leader {
-                    1 => 1,
+                    1 => 3,
                     5 => 0xc0,
-                    _ => 4,
+                    _ => 6,
                 }
             );
         }

@@ -19,11 +19,11 @@ A creature whose `script_name` gives it a C++ AI (a `GetAI` hook), or whose `ai_
 TotemAI, CritterAI or PetAI, is bucket 2 for every kind. Otherwise a kind is bucket 1 when an
 EventAI rule that does it is refused, or when a source LyraCore does not read does it:
 `spell_scripts`, `areatrigger_scripts`, `creature_spells_scripts`, `creature_linking`,
-`creature_linking_template`, group assistance or unretained groups, script commands 24 and 55, a spawn's own display
+`creature_linking_template`, unretained groups, script commands 24 and 55, a spawn's own display
 or equipment, static flag CALLS_GUARDS or extra flag CAN_ASSIST. It is bucket 0 when only a
 source LyraCore compiles does it: an EventAI rule the importer compiles, a script table LyraCore
 starts, the creature's Spell List (a main ranged spell for movement or combat controls, a summon
-spell for summons), formation movement, shared evade or its rest state. A compiled rule also does the side effects of its commands
+spell for summons), formation movement, group aggro, shared evade or its rest state. A compiled rule also does the side effects of its commands
 (a flee sends its flee text, a cast of a summon spell summons). A main ranged spell counts only
 when classic-db EventAI controlled nothing but combat movement and ranged mode, and the flee text
 only when classic-db said nothing else, by classic-db ACID at `cd0c426a`. The refusals come from
@@ -48,21 +48,21 @@ or say other text than classic-db did.
 
 | Bucket | Creature kinds | Creatures |
 | ---: | ---: | ---: |
-| 0 | 1775 | 1455 |
-| 1 | 298 | 220 |
+| 0 | 1778 | 1457 |
+| 1 | 295 | 218 |
 | 2 | 487 | 296 |
 | 3 | 593 | 450 |
 
 | Missing kind | Bucket 0 | Bucket 1 | Bucket 2 | Bucket 3 |
 | --- | ---: | ---: | ---: | ---: |
 | speech | 1044 | 72 | 77 | 120 |
-| movement or combat controls | 543 | 92 | 50 | 101 |
+| movement or combat controls | 544 | 91 | 50 | 101 |
 | casts | 77 | 30 | 189 | 128 |
 | phase or HP rules | 3 | 8 | 78 | 115 |
 | despawn or emote | 23 | 25 | 31 | 49 |
 | presentation or state | 12 | 49 | 29 | 26 |
 | summons | 73 | 5 | 6 | 7 |
-| flee or help | 0 | 6 | 14 | 30 |
+| flee or help | 2 | 4 | 14 | 30 |
 | encounter or AI notification | 0 | 8 | 7 | 17 |
 | threat | 0 | 2 | 4 | 0 |
 | quest credit | 0 | 1 | 2 | 0 |
@@ -74,7 +74,7 @@ Creature kinds per mechanism; a kind with several mechanisms counts under each.
 | 0 | EventAI flee or help command | 1026 |
 | 0 | creature_spells main ranged spell | 478 |
 | 0 | EventAI casts command | 69 |
-| 0 | creature_groups | 62 |
+| 0 | creature_groups | 65 |
 | 0 | EventAI rule LyraCore compiles | 49 |
 | 0 | creature_template auras or spawn spell | 43 |
 | 0 | quest_end_scripts | 20 |
@@ -94,7 +94,7 @@ Creature kinds per mechanism; a kind with several mechanisms counts under each.
 | 1 | quest_end_scripts the importer refuses | 18 |
 | 1 | creature_movement_scripts the importer refuses | 17 |
 | 1 | creatures.auras rest spell holds no Aura | 15 |
-| 1 | creature_groups | 8 |
+| 1 | creature_groups | 4 |
 | 1 | creature_spells_scripts | 4 |
 | 1 | gossip_scripts the importer refuses | 3 |
 | 1 | quest_start_scripts the importer refuses | 3 |
@@ -1500,7 +1500,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 5681 | Female Human Captive | casts | No vmangos EventAI | Outside current starter and Deadmines checks | generic_scripts 568001 command 15; generic_scripts 568001 command 15, rule 566101 |
 | 5686 | Captive Zombie | casts | No vmangos EventAI | Outside current starter and Deadmines checks | generic_scripts 568001 command 15; generic_scripts 568001 command 15, rule 566101 |
 | 5687 | Captive Abomination | casts | No vmangos EventAI | Outside current starter and Deadmines checks | generic_scripts 568001 command 15; generic_scripts 568001 command 15, rule 566101 |
-| 5710 | Jammal'an the Prophet | summons | Refused translation: `eventai.command:16:parameters`, `eventai.encounter-binding:5710:6`, `eventai.target:4:parameters` | Instance population 109, encounter support unverified | creature_spells 57100 slot 2 spell 8376 |
+| 5710 | Jammal'an the Prophet | flee or help, summons | Refused translation: `eventai.command:16:parameters`, `eventai.encounter-binding:5710:6`, `eventai.target:4:parameters` | Instance population 109, encounter support unverified | creature_groups leader 39737 flags 0xe; creature_spells 57100 slot 2 spell 8376 |
 | 5711 | Ogom the Wretched | movement or combat controls | No vmangos EventAI | Instance population 109, encounter support unverified | creature_groups leader 39737 flags 0xe |
 | 5715 | Hukku | summons | Refused translation: `eventai.encounter-binding:5715:5` | Instance population 109, encounter support unverified | creature_spells 57150 slot 2 spell 12790 |
 | 5749 | Kayla Smithe | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 574901 command 15, rule 574901 |
@@ -1745,6 +1745,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 8897 | Doomforge Craftsman | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | creature_ai_scripts 889701 command 47, rule 889701; creature_spells 88970 slot 2 |
 | 8899 | Doomforge Dragoon | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | creature_ai_scripts 889901 command 47, rule 889901; creature_spells 88990 slot 3 |
 | 8900 | Doomforge Arcanasmith | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | creature_ai_scripts 890001 command 47, rule 890001; creature_spells 89000 slot 2 |
+| 8901 | Anvilrage Reservist | movement or combat controls | No vmangos EventAI | Instance population 230, encounter support unverified | creature_groups leader 53361 flags 0x3; creature_groups leader 53431 flags 0x3; creature_groups leader 53521 flags 0x3 |
 | 8902 | Shadowforge Citizen | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | creature_ai_scripts 890201 command 47, rule 890201; creature_spells 89020 slot 7 |
 | 8904 | Shadowforge Senator | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | creature_spells 89040 slot 8 |
 | 8906 | Ragereaver Golem | casts, phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | creature_ai_events 890601; creature_ai_scripts 890601 command 15, rule 890601 |
@@ -1793,6 +1794,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 9583 | Bloodaxe Veteran | despawn or emote | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified | creature_addon 45776 stand_state 0 emote_state 12 |
 | 9676 | Tink Sprocketwhistle | speech | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified | creature_ai_scripts 967601 command 47, rule 967601 |
 | 9693 | Bloodaxe Evoker | speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified | creature_ai_scripts 969301 command 47, rule 969301 |
+| 9716 | Bloodaxe Warmonger | flee or help | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified | creature_groups leader 45492 flags 0x2; creature_groups leader 45734 flags 0x2; creature_groups leader 45753 flags 0x2; creature_groups leader 45777 flags 0x2 |
 | 9776 | Flamekin Spitter | movement or combat controls | No vmangos EventAI | Alliance starter profile | creature_spells 97760 slot 1 |
 | 9778 | Flamekin Torcher | movement or combat controls | No vmangos EventAI | Alliance starter profile | creature_spells 97780 slot 1 |
 | 9796 | Galgar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 979601 command 47, rule 979601 |

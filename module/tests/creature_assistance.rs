@@ -116,6 +116,64 @@ fn victim_of(shard: &Standalone, creature: &str) -> Option<String> {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn group_assistance_is_immediate_and_only_helpers_that_join_share_the_leash() {
+    let shard = stage("creature-group-assistance");
+    let mut clock = Clock::new(&shard);
+    faction(&shard, 9001, RESPONDS);
+    let leader = wolf(&shard, 60.0, 9001);
+    let caller = wolf(&shard, 30.0, 9001);
+    let helper = wolf(&shard, 50.0, 9001);
+    let passive = wolf(&shard, 70.0, 9001);
+    let neighbour = wolf(&shard, 52.0, 9001);
+    for guid in [&leader, &caller, &helper, &passive] {
+        shard.insert_row(
+            "game_creature_formation",
+            &[
+                ("source_guid", &guid.parse::<u64>().unwrap()),
+                ("leader_guid", &leader.parse::<u64>().unwrap()),
+                ("options", &2u32),
+            ],
+        );
+    }
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_ai_state WHERE creature_guid = {passive}"
+    ));
+    shard.insert_row(
+        "game_creature_ai_state",
+        &[
+            ("creature_guid", &passive.parse::<u64>().unwrap()),
+            ("react_state", &0u8),
+        ],
+    );
+    stage_hit(&shard, &caller);
+    clock.advance(IMPACT_MICROS);
+    for guid in [&caller, &leader, &helper] {
+        assert_eq!(victim_of(&shard, guid).as_deref(), Some("1"));
+    }
+    assert_eq!(victim_of(&shard, &passive), None);
+    let pursuits = shard.query_rows("SELECT pursuit_id FROM game_creature_group_pursuit");
+    assert_eq!(pursuits.len(), 3);
+    assert!(pursuits
+        .iter()
+        .all(|row| row["pursuit_id"] == pursuits[0]["pursuit_id"]));
+    clock.advance(ASSISTANCE_DELAY_MICROS);
+    assert_eq!(
+        victim_of(&shard, &neighbour),
+        None,
+        "helpers do not call neighbours"
+    );
+    stage_hit(&shard, &caller);
+    clock.advance(IMPACT_MICROS);
+    let leash = |guid: &str| {
+        shard.query_rows(&format!("SELECT pursuit_ends_ms, leash_x FROM game_melee_attack WHERE attacker_guid = {guid}")).remove(0)
+    };
+    let (a, b) = (leash(&caller), leash(&helper));
+    assert_eq!(a["pursuit_ends_ms"], b["pursuit_ends_ms"]);
+    assert_ne!(a["leash_x"], b["leash_x"]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_spell_pull_brings_a_same_template_neighbour_within_ten_yards_after_one_and_a_half_seconds() {
     let shard = stage("creature-assistance-delay");
     let mut clock = Clock::new(&shard);

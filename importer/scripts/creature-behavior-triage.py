@@ -596,7 +596,7 @@ def references_for(world, entry, kind):
             unread.append((table, f'{table} {key} flag {flag:#x}'))
     for leader, flags, retained in world.groups.get(entry, []):
         if flags & GROUP_KINDS.get(kind, 0):
-            bucket = read if retained and kind == 'movement or combat controls' else unread
+            bucket = read if retained else unread
             bucket.append(('creature_groups', f'creature_groups leader {leader} flags {flags:#x}'))
     if kind == 'flee or help':
         if template['static_flags1'] & STATIC_FLAG_CALLS_GUARDS:
@@ -744,11 +744,11 @@ def write_triage(rows):
         'TotemAI, CritterAI or PetAI, is bucket 2 for every kind. Otherwise a kind is bucket 1 when an',
         'EventAI rule that does it is refused, or when a source LyraCore does not read does it:',
         '`spell_scripts`, `creature_spells_scripts`, `creature_linking`,',
-        '`creature_linking_template`, group assistance or unretained groups, script commands 24 and 55, a spawn\'s own display',
+        '`creature_linking_template`, unretained groups, script commands 24 and 55, a spawn\'s own display',
         'or equipment, static flag CALLS_GUARDS or extra flag CAN_ASSIST. It is bucket 0 when only a',
         'source LyraCore compiles does it: an EventAI rule the importer compiles, a script table LyraCore',
         'starts, the creature\'s Spell List (a main ranged spell for movement or combat controls, a summon',
-        'spell for summons), formation movement, shared evade or its rest state. A compiled rule also does the side effects of its commands',
+        'spell for summons), formation movement, group aggro, shared evade or its rest state. A compiled rule also does the side effects of its commands',
         '(a flee sends its flee text, a cast of a summon spell summons). A main ranged spell counts only',
         'when classic-db EventAI controlled nothing but combat movement and ranged mode, and the flee text',
         'only when classic-db said nothing else, by classic-db ACID at `cd0c426a`. The refusals come from',
