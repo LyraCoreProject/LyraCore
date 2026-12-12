@@ -1050,6 +1050,8 @@ golden_trace_tests! {
         run_scenario("quest_offers", seed_quest_world, None);
     fn quest_debug_controls_matches_its_golden_trace() =
         run_scenario("quest_debug_controls", |_, _| Ok(()), None);
+    fn quest_progress_matches_its_golden_trace() =
+        run_scenario("quest_progress", seed_barrens_quest_world, None);
     fn quest_sharing_matches_its_golden_trace() =
         run_multi_scenario("quest_sharing", seed_barrens_quest_world);
     fn quest_log_matches_its_golden_trace() =
