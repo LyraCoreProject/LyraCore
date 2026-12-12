@@ -122,3 +122,33 @@ description = "An attack request naming a GameObject GUID gets SMSG_ATTACKSTOP w
 path = "module/src/native/combat.rs"
 symbol = "attack"
 evidence = "LyraCore 867dc2487 native/world.rs:621 passes the GUID to attack. combat/engage.rs:920-927 reports a missing unit and attack_rollback sends a stop. vmangos d9173eca CombatHandler.cpp:32-43 checks IsUnit before lookup."
+
+[[known_gaps]]
+description = "A glancing white swing always uses 70% of base damage before armor. vmangos rolls a multiplier after armor from the difference between defense and weapon skill, with lower bounds for wand users. At equal skill a non-wand user rolls 91% to 99%."
+path = "module/src/combat/folds.rs"
+symbol = "resolve_swing"
+evidence = "LyraCore 9b976670f combat/folds.rs:925-931 and combat/tables.rs:24 use GLANCING_DAMAGE_PCT. vmangos d9173eca Unit.cpp:1370-1375,1481-1495,1571-1602 calls GetGlancingBlowDamageMultiplier after reducing physical damage."
+
+[[known_gaps]]
+description = "Physical white swings truncate armor mitigation to whole percentage points and apply it after the critical or crushing multiplier. vmangos keeps the fractional rate and truncates the reduced damage before multiplying. With 100 armor against level 10, a normal 100 damage hit gives 93 here and 92 in vmangos."
+path = "module/src/combat/tables.rs"
+symbol = "armor_mitigation_pct"
+evidence = "LyraCore 9b976670f combat/tables.rs:249-263 and combat/folds.rs:858-863,925-931 use integer 10000 / 1350 for this example. vmangos d9173eca SpellCaster.cpp:1121-1145 uses floating point through the subtraction and Unit.cpp:1370-1375,1435,1496-1505 applies armor first."
+
+[[known_gaps]]
+description = "Parrying a white swing leaves the defender's next attack time unchanged. vmangos shortens the earlier eligible hand's remaining timer by up to 40% of its interval, leaving the last 20% untouched."
+path = "module/src/combat/swing.rs"
+symbol = "land_main_hand"
+evidence = "LyraCore 9b976670f combat/swing.rs:776-786,1125-1200 handles Revenge and unlanded procs without advancing the defender's swing clock. vmangos d9173eca Unit.cpp:1719-1753 selects the off hand if equipped and due sooner, otherwise the main hand, and adjusts its timer."
+
+[[known_gaps]]
+description = "A damaging rear swing from an uncontrolled creature never rolls the automatic Daze spell. vmangos uses the victim's level and defense and the attacker's melee skill, with a 40% cap."
+path = "module/src/combat/swing.rs"
+symbol = "fire_melee_swing"
+evidence = "LyraCore 9b976670f combat/swing.rs:836-970 passes facing to roll_swing but has no Daze roll or cast before reporting damage. vmangos d9173eca Unit.cpp:1655-1699,2265-2266 calls RollDazeOutcome before the swing packet and selects the race's Daze spell for a Character."
+
+[[known_gaps]]
+description = "A rage user gains no outgoing rage when a creature dodges or parries a white swing. vmangos awards rage using 75% of the prevented damage."
+path = "module/src/combat/damage.rs"
+symbol = "apply_hit"
+evidence = "LyraCore 9b976670f combat/folds.rs:920-924 discards the damage and combat/damage.rs:437-453 returns before the rage award at 471-477. vmangos d9173eca Unit.cpp:1439-1462,1756-1758 carries the prevented damage to DealDamage, which calls RewardRage at 725-730."
