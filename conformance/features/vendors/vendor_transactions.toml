@@ -168,3 +168,9 @@ description = "Listing vendor offers removes Feign Death, but a direct sale or b
 path = "module/src/native/economy.rs"
 symbol = "receive"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L447-L459 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L618-L630"
+
+[[known_gaps]]
+description = "The purchase reply uses the visible slot from before the sale. If buying an item reveals an earlier offer that requires carrying that item, vmangos counts the newly visible offer and reports the next slot."
+path = "module/src/items/economy.rs"
+symbol = "apply_buy_item_to"
+evidence = "At cf8b8cd7 the offer index is selected before the inventory plan commits. vmangos d9173eca src/game/Objects/Player.cpp:18466-18512 stores the item before recounting visible offers for SMSG_BUY_ITEM."
