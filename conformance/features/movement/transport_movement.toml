@@ -18,12 +18,6 @@ symbol = "WorldSession::HandleMovementOpcodes"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "Not yet compared field by field with transport_movement; the implementer measures it with tier 1."
-path = "module/src/transport/mod.rs"
-symbol = "claim"
-evidence = "transport_movement steps aboard, offset_too_far, still_aboard. vmangos d9173eca src/game/Handlers/MovementHandler.cpp:1042 VerifyMovementInfo"
-
 [[tests]]
 path = "crates/lyracore-protocol/tests/benilla_movement.rs"
 function = "benilla_transport_movement_survives_decode_and_relay"

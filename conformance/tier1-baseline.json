@@ -3898,6 +3898,14 @@
       ]
     },
     {
+      "scenario": "transport_movement",
+      "behavior": "transport_movement",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "a98fa092d0aab599248f247edb1303906e9581e7e70cd3b35530289dee9fa953",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "two_character_visibility",
       "behavior": "character_visibility",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
