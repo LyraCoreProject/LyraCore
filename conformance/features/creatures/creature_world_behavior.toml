@@ -4858,12 +4858,6 @@ symbol = "panicked"
 evidence = "Source reading at c16fa4b8f. module/src/spell/control.rs confuses recognizes confusion separately from fear. CtxWorld::panicked selects only M_FEAR, and module/src/creatures/cycle/mod.rs fear issues running legs. vmangos d9173eca src/game/Movement/ConfusedMovementGenerator.cpp Initialize saves the origin and Update chooses a random point, limits the path to four yards and calls SetWalk(true)."
 
 [[known_gaps]]
-description = "A feared creature keeps running away from its caster on every step. After the initial flight vmangos chooses a fresh direction around the creature, which can take it back toward the caster."
-path = "module/src/creatures/ai.rs"
-symbol = "feared_flee_step"
-evidence = "Source reading at c16fa4b8f. module/src/creatures/cycle/mod.rs fear calls feared_flee_step each cycle with the source position and jitter limited to 60 degrees. vmangos d9173eca src/game/Movement/FearMovementGenerator.cpp _getPoint draws an angle over the full circle once i_initialFleeTime has passed."
-
-[[known_gaps]]
 description = "A feared creature can run straight through an obstruction. vmangos clips the route at a dynamic obstacle and retries later when there is no path."
 path = "module/src/creatures/cycle/mod.rs"
 symbol = "fear"
