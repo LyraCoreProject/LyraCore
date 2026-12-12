@@ -18,3 +18,33 @@ symbol = "WorldSession::HandleJoinChannelOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "The first player to join World becomes owner and moderator and receives later join announcements. vmangos marks World as a general channel, leaves it ownerless and disables announcements."
+path = "module/src/channel.rs"
+symbol = "create"
+evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:64-68 Channel::Channel and 144-148 Channel::Join. Module channel.rs join assigns ownership to the first member of a custom channel."
+
+[[known_gaps]]
+description = "The Module announces joins and departures by default in China and 中国. vmangos creates these custom channels with announcements disabled."
+path = "module/src/channel.rs"
+symbol = "create"
+evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:69-73 Channel::Channel, 125-129 Channel::Join and 151-194 Channel::Leave"
+
+[[known_gaps]]
+description = "The Module lists every channel member. vmangos excludes members who are globally invisible to the requester and applies the configured staff visibility limit to ordinary players."
+path = "module/src/native/channel.rs"
+symbol = "roster"
+evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:520-552 Channel::List"
+
+[[known_gaps]]
+description = "The Module silently drops a join request with an empty channel name. vmangos sends CHAT_INVALID_NAME_NOTICE with the empty name."
+path = "module/src/native/channel.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/ChannelHandler.cpp:27-37 HandleJoinChannelOpcode, Server/Packets/Channel.cpp:3-7 JoinChannel::ReadFromWorldPacket"
+
+[[known_gaps]]
+description = "A custom channel created as nIgHt retains that spelling in the Module’s channel list. vmangos normalizes the display name to Night."
+path = "module/src/channel.rs"
+symbol = "create"
+evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:57-63 Channel::Channel and 513-515 Channel::List. crates/lyracore-shared/src/channel.rs:178-195 ChannelName::normalize preserves the display case."

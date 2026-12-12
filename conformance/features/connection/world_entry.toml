@@ -24,3 +24,27 @@ description = "A Character frozen by Aura 9454 can start logout. vmangos refuses
 path = "module/src/native/logout.rs"
 symbol = "request"
 evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:284-306 HandleLogoutRequestOpcode."
+
+[[known_gaps]]
+description = "Login accepts a stored name that has become invalid or reserved. vmangos refuses entry and marks the Character for rename, which is then reported in the Character list."
+path = "module/src/character.rs"
+symbol = "apply_player_login"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:14610-14626 and BuildEnumData at 1681-1686. Module checks ownership and transfer state at character.rs:516-541 and omits the rename flag in codec/char.rs:55-70."
+
+[[known_gaps]]
+description = "A Character returning with zero seconds played after its first login loses the first-login marker and opening cinematic. vmangos derives both from total played time and can also disable cinematics Realm-wide."
+path = "module/src/native/world.rs"
+symbol = "enter_character"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:577-582 and Objects/Player.cpp:1684-1687. Module reads first_login in native/world.rs:79-82 and native/view.rs:50 and clears it at character.rs:662."
+
+[[known_gaps]]
+description = "Login omits the Realm message of the day. vmangos sends each nonempty part separated by @ as a system chat message after the social lists."
+path = "module/src/native/world.rs"
+symbol = "enter_character"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:527-554 HandlePlayerLogin. The login sequence in native/world.rs:100-254 has no Realm message delivery."
+
+[[known_gaps]]
+description = "Away from rest areas and taxi flights the Module grants instant logout at any positive GM level. vmangos uses the configured InstantLogout threshold, so setting it to zero also gives ordinary players instant logout."
+path = "module/src/native/logout.rs"
+symbol = "request"
+evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:309-321 HandleLogoutRequestOpcode and World.cpp:809. Module hardcodes the threshold in native/logout.rs:70-77."

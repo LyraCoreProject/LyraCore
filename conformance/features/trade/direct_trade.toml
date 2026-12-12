@@ -123,3 +123,27 @@ description = "A trade invitation to a Character who ignores the initiator is re
 path = "module/src/trade.rs"
 symbol = "initiate_verdict"
 evidence = "vmangos d9173eca src/game/Handlers/TradeHandler.cpp:44-47 HandleIgnoreTradeOpcode and :567-664 HandleInitiateTradeOpcode."
+
+[[known_gaps]]
+description = "An invitation between otherwise eligible Characters 11 yards apart fails as too far away. LyraCore uses the 10-yard NPC interaction range and vmangos allows a center distance of 11.11 yards."
+path = "module/src/trade.rs"
+symbol = "player_interaction_gate"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L640-L644 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/ObjectDefines.h#L27"
+
+[[known_gaps]]
+description = "A Character already in a Trade Session who invites another eligible nearby Character receives BUSY. vmangos silently ignores another initiation by a Character who already has a trade."
+path = "module/src/trade.rs"
+symbol = "initiate_verdict"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L567-L571"
+
+[[known_gaps]]
+description = "Only the invited Character can open a pending trade, and repeating Begin after opening does nothing. vmangos sends OPEN_WINDOW to both Characters whenever either sends Begin with trade data."
+path = "module/src/trade.rs"
+symbol = "apply_begin_trade"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L542-L550"
+
+[[known_gaps]]
+description = "When the invited Character answers Busy or Ignore, only the initiator receives the status. vmangos sends it to both Characters. It also cancels an open trade on either request, which LyraCore ignores once the window opens."
+path = "module/src/trade.rs"
+symbol = "decline_proposal"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L44-L52 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L11582-L11599"

@@ -37,3 +37,9 @@ description = "Buying an emblem sends a guild event to all ten members and a gui
 path = "module/src/native/guild.rs"
 symbol = "event"
 evidence = "guild_emblem step buy_emblem, ten extra copies of packet 146 and nine of packet 85 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/GuildHandler.cpp:684-727."
+
+[[known_gaps]]
+description = "On a single shard, an unguilded character saving an emblem at an invalid vendor gets NoGuild and a nonleader gets NotGuildMaster. vmangos checks the vendor first and returns FAIL_NO_MESSAGE in both cases."
+path = "module/src/guild/fee.rs"
+symbol = "purchase"
+evidence = "vmangos d9173eca src/game/Handlers/GuildHandler.cpp:684-712 HandleSaveGuildEmblemOpcode. Module native/petition.rs save_emblem maps the refusal after emblem_gate runs before payment_gate."
