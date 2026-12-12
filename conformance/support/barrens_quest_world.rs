@@ -28,6 +28,7 @@ pub const STATEMENTS: &[&str] = &[
     "INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3,flags) VALUES (6,6,5,4,10,0,0,0,0,0,0,0,0,72)",
     "DELETE FROM game_faction_template WHERE id = 104",
     "INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3,flags) VALUES (104,81,4,4,2,0,0,0,0,0,0,0,0,0)",
+    "INSERT INTO game_race_info (race,male_display,female_display,faction_template) VALUES (6,59,60,6)",
     "DELETE FROM game_start_position WHERE race_class = 262",
     "INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES (262,6,1,1,215,-2917.58,-257.98,52.9968,0.0,59)",
     "DELETE FROM game_start_item WHERE race_class = 262",
