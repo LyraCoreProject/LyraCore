@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_sharing"]
 prerequisites = ["Quest templates and their QuestFlags are imported, or a Package claims `game_quest_flags` for a quest it adds."]
 tests = [
+    { path = "module/tests/native_conformance.rs", function = "a_taxi_passenger_can_share_a_quest_with_a_nearby_member", rung = "durable_module" },
     { path = "crates/lyracore-shared/src/quest.rs", function = "share_result_priority_order", rung = "unit" },
     { path = "crates/lyracore-shared/src/quest.rs", function = "only_the_sharable_flag_makes_a_quest_shareable", rung = "unit" },
     { path = "module/src/quest/share.rs", function = "a_quest_share_admits_only_its_sharer_and_quest", rung = "unit" },
@@ -93,9 +94,3 @@ description = "When a party forms, members in view do not get each other's healt
 path = "module/src/group.rs"
 symbol = "JoinPlan::apply"
 evidence = "quest_sharing step join: field_22, field_28, field_35 and field_190 on both members and the SMSG_GROUP_LIST order; vmangos d9173eca src/game/Group/Group.cpp AddMember, Player::ForceValuesUpdateAtIndex."
-
-[[known_gaps]]
-description = "A Character in taxi flight cannot push a shareable quest to a nearby eligible party member. vmangos sends the offer when the party member meets its distance and quest checks."
-path = "module/src/native/quest.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:403-459 WorldSession::HandlePushQuestToParty has no flight restriction. At e5550d70a native/quest.rs:762-765 calls native/mod.rs:1048-1051 actor before apply_push_quest_to_party, which blocks the request in taxi.rs:1325-1334."
