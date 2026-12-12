@@ -230,12 +230,7 @@ fn flurry_spends_a_charge_on_each_of_three_swings_hit_or_miss() {
     );
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_proc_refused_for_a_missing_reagent_still_spends_a_charge_and_starts_its_cooldown() {
-    let mut standalone = Standalone::start("aura-charges-proc-reagent");
-    let wolf = stage(&mut standalone);
-    bolt(&standalone, REAGENT_BOLT, FIRE, 0);
+fn require_proc_reagent(standalone: &Standalone, spell_id: u32) {
     standalone.insert_row(
         "game_item_template",
         &[
@@ -247,12 +242,21 @@ fn a_proc_refused_for_a_missing_reagent_still_spends_a_charge_and_starts_its_coo
     standalone.insert_row(
         "game_spell_reagent",
         &[
-            ("id", &(u64::from(REAGENT_BOLT) << 3)),
-            ("spell_id", &REAGENT_BOLT),
+            ("id", &(u64::from(spell_id) << 3)),
+            ("spell_id", &spell_id),
             ("item_entry", &PROC_REAGENT),
             ("count", &1u32),
         ],
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_proc_refused_for_a_missing_reagent_still_spends_a_charge_and_starts_its_cooldown() {
+    let mut standalone = Standalone::start("aura-charges-proc-reagent");
+    let wolf = stage(&mut standalone);
+    bolt(&standalone, REAGENT_BOLT, FIRE, 0);
+    require_proc_reagent(&standalone, REAGENT_BOLT);
     aura_spell(
         &standalone,
         Charged {
@@ -400,13 +404,10 @@ fn stormstrike_spends_a_charge_on_each_nature_hit_and_not_on_a_swing() {
     );
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn combustion_stacks_on_fire_hits_and_spends_its_charges_on_fire_crits() {
-    let mut standalone = Standalone::start("aura-charges-combustion");
-    let wolf = stage(&mut standalone);
+fn stage_combustion(standalone: &mut Standalone) -> u64 {
+    let wolf = stage(standalone);
     aura_spell(
-        &standalone,
+        standalone,
         Charged {
             spell_id: COMBUSTION,
             school_mask: FIRE,
@@ -421,7 +422,7 @@ fn combustion_stacks_on_fire_hits_and_spends_its_charges_on_fire_crits() {
         &[("spell_id", &COMBUSTION), ("school_mask", &FIRE)],
     );
     aura_spell(
-        &standalone,
+        standalone,
         Charged {
             spell_id: COMBUSTION_CRIT_BUFF,
             school_mask: FIRE,
@@ -435,7 +436,7 @@ fn combustion_stacks_on_fire_hits_and_spends_its_charges_on_fire_crits() {
         "UPDATE game_spell SET max_stacks = 10 WHERE spell_id = {COMBUSTION_CRIT_BUFF}"
     ));
     aura_spell(
-        &standalone,
+        standalone,
         Charged {
             spell_id: CERTAIN_SPELL_CRIT,
             school_mask: PHYSICAL,
@@ -450,13 +451,46 @@ fn combustion_stacks_on_fire_hits_and_spends_its_charges_on_fire_crits() {
             P_COMBAT_FIELD,
         )],
     );
-    bolt(&standalone, FIRE_BOLT, FIRE, 0);
-    bolt(&standalone, SCORCH, FIRE, CAST_FLAG_CANNOT_CRIT);
+    bolt(standalone, FIRE_BOLT, FIRE, 0);
+    bolt(standalone, SCORCH, FIRE, CAST_FLAG_CANNOT_CRIT);
     for spell in [CERTAIN_SPELL_CRIT, COMBUSTION, COMBUSTION_CRIT_BUFF] {
         standalone.assert_call("debug_force_cast", &["1", &spell.to_string()]);
     }
-    advance(&standalone);
+    advance(standalone);
+    wolf
+}
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn cancelling_combustion_removes_the_proc_before_the_next_hit() {
+    let mut standalone = Standalone::start("combustion-cancel");
+    stage_combustion(&mut standalone);
+    assert_eq!(charges(&standalone, PLAYER, COMBUSTION), Some(3));
+    standalone.assert_call(
+        "gw_cancel_aura",
+        &[&support::actor(PLAYER), &COMBUSTION_CRIT_BUFF.to_string()],
+    );
+    assert_eq!(stacks(&standalone, COMBUSTION_CRIT_BUFF), None);
+    assert_eq!(charges(&standalone, PLAYER, COMBUSTION), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn combustion_checks_the_buff_reagent_and_still_spends_a_crit_charge() {
+    let mut standalone = Standalone::start("combustion-reagent");
+    let wolf = stage_combustion(&mut standalone);
+    // Synthetic requirement on subsequent stacks only. Neither live spell costs an item.
+    require_proc_reagent(&standalone, COMBUSTION_CRIT_BUFF);
+    cast(&standalone, FIRE_BOLT, wolf);
+    assert_eq!(stacks(&standalone, COMBUSTION_CRIT_BUFF), Some(1));
+    assert_eq!(charges(&standalone, PLAYER, COMBUSTION), Some(2));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn combustion_stacks_on_fire_hits_and_spends_its_charges_on_fire_crits() {
+    let mut standalone = Standalone::start("aura-charges-combustion");
+    let wolf = stage_combustion(&mut standalone);
     cast(&standalone, SCORCH, wolf);
     assert_eq!(
         (

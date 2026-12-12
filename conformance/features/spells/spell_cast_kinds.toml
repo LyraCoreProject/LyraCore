@@ -351,10 +351,10 @@ symbol = "take_triggered_reagents"
 evidence = "Source reading, not measured. At d9173eca, Spell::CheckItems returns SPELL_FAILED_ITEM_NOT_READY and Spell::SendCastResult reports it to a player caster; cast_triggered_with_origin returns the refusal to its caller, which logs it."
 
 [[known_gaps]]
-description = "Furor's form-entry spell and Combustion's crit buff are Triggered Casts with no triggering spell, so they never carry reagents. vmangos gives each its Aura's spell as the triggering spell. No 1.12 spell data differs today."
-path = "module/src/spell/proc.rs"
-symbol = "dummy_proc"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp:2552 and :2558 cast 17099 and 17057 with the Furor Aura as triggeredByAura, and src/scripts/spells/spell_mage.cpp:167 casts the Combustion crit buff with triggeredByAura; form::cast_entry_chance_spell and dummy_proc use cast_triggered."
+description = "Furor's form-entry spell has no triggering spell, so it never carries reagents. No 1.12 spell data differs today."
+path = "module/src/form/mod.rs"
+symbol = "cast_entry_chance_spell"
+evidence = "At d9173eca, SpellAuras.cpp:2552 and :2558 cast 17099 and 17057 with the Furor Aura as triggeredByAura. cast_entry_chance_spell uses cast_triggered."
 
 [[tests]]
 path = "module/tests/spell_flight.rs"
@@ -389,6 +389,16 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/aura_charges.rs"
 function = "combustion_stacks_on_fire_hits_and_spends_its_charges_on_fire_crits"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges.rs"
+function = "cancelling_combustion_removes_the_proc_before_the_next_hit"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges.rs"
+function = "combustion_checks_the_buff_reagent_and_still_spends_a_crit_charge"
 rung = "durable_module"
 
 [[tests]]
@@ -2000,12 +2010,6 @@ description = "Ignite procs do not apply or refresh 12654. Each rank contributes
 path = "module/src/spell/proc.rs"
 symbol = "dummy_proc"
 evidence = "vmangos d9173eca src/scripts/spells/spell_mage.cpp:51 MageIgniteScript (spell_mage_ignite). The dummy proc path returns Fired for the Ignite ranks without creating or updating a periodic damage aura."
-
-[[known_gaps]]
-description = "Cancelling the visible Combustion buff (28682) leaves its hidden proc aura (11129) active until another proc checks for the buff."
-path = "module/src/spell/scheduler.rs"
-symbol = "do_cancel_aura"
-evidence = "vmangos d9173eca src/scripts/spells/spell_mage.cpp:178 MageCombustionBuffScript (spell_mage_combustion_buff). OnAfterApply removes 11129 immediately on cancellation. do_cancel_aura selects only the requested spell and dummy_proc checks the missing buff later."
 
 [[known_gaps]]
 description = "Hammer of Wrath (24239, 24274, 24275) skips the direct spell damage bonus pass that vmangos applies before resolving the attack."

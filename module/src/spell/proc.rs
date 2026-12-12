@@ -1013,6 +1013,14 @@ const SWEEPING_STRIKES: [u32; 2] = [12292, 18765];
 const COMBUSTION: u32 = 11129;
 const COMBUSTION_CRIT_BUFF: u32 = 28682;
 
+// MageCombustionBuffScript only links the two removals on explicit cancellation.
+pub(super) fn cancel_combustion(ctx: &ReducerContext, owner: u64, cancelled: &mut Vec<Aura>) {
+    let buff = lyracore_package_delta::packed_spell_effect_id(COMBUSTION_CRIT_BUFF, 0);
+    if cancelled.iter().any(|a| a.effect_id == buff) {
+        cancelled.extend(auras_on(ctx, owner).filter(|a| a.spell_id == COMBUSTION));
+    }
+}
+
 // vmangos HandleDummyAuraProc and the spell's AuraScript, where LyraCore has one.
 fn dummy_proc(ctx: &ReducerContext, row: &Aura, charges: u8, hit: &ProcHit) -> AuraProc {
     if SWEEPING_STRIKES.contains(&row.spell_id) {
@@ -1031,9 +1039,15 @@ fn dummy_proc(ctx: &ReducerContext, row: &Aura, charges: u8, hit: &ProcHit) -> A
         remove_carrier_buff(ctx, owner, COMBUSTION_CRIT_BUFF);
         return AuraProc::Fired;
     }
-    if let Err(err) =
-        crate::spell::cast_triggered(ctx, owner, COMBUSTION_CRIT_BUFF, row.level, owner)
-    {
+    if let Err(err) = crate::spell::cast_aura_triggered(
+        ctx,
+        row.spell_id,
+        owner,
+        COMBUSTION_CRIT_BUFF,
+        row.level,
+        owner,
+        0,
+    ) {
         log::info!("proc: Combustion on {owner} could not stack its crit buff: {err}");
     }
     if hit.crit() {
