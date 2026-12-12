@@ -15,6 +15,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-shared/src/condition/tests.rs", function = "saved_variables_compare_unsigned_values_to_signed_operands_without_subjects", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "creature_groups_require_a_creature_source_after_swapping", rung = "unit" },
     { path = "importer/src/world_import_creatures.rs", function = "formation_options_apply_to_retained_members_on_the_leaders_map", rung = "unit" },
     { path = "module/tests/conditions.rs", function = "creature_group_conditions_use_the_original_leader_and_only_living_peers_in_this_instance", rung = "durable_module" },
@@ -59,10 +60,10 @@ symbol = "plan"
 evidence = "Compatibility Manifest gossip.broadcast-metadata; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Condition type 11 (Saved variable) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+description = "Condition 11 reads saved variables, but the War Effort and Stranglethorn fishing tournament scripts that advance stage 30050 and winner flag 30056 are absent. Both values default to zero."
+path = "module/src/saved_variable.rs"
+symbol = "get"
+evidence = "World Source 46417908 has no variables rows. Its seven command 54 rows write keys 0, 1 and 30008 through 30011. Its seven type 11 conditions read 30050 or 30056. See vmangos d9173eca HardcodedEvents.cpp and scripts/world/npcs_special.cpp."
 
 [[known_gaps]]
 description = "Condition type 13 (Cannot path to victim) is unsupported by the shared evaluator."

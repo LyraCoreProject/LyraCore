@@ -259,6 +259,7 @@ mod retired;
 mod runtime_script;
 
 mod conformance_rolls;
+mod saved_variable;
 mod script_binding;
 mod seed;
 mod sessionless;

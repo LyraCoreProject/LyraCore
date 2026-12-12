@@ -203,6 +203,27 @@ fn random_relay_selection_keeps_the_invocations_linked_random_state() {
 }
 
 #[test]
+fn windreaver_death_sets_the_saved_variable_without_an_invoker() {
+    let variable = crate::saved_variable::SavedVariable {
+        variable_id: 30011,
+        value: 6,
+    };
+    let mut world = Scenario::new(1_000_000)
+        .creature(
+            CREATURE,
+            Point {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        )
+        .entry(CREATURE, ENTRY)
+        .eventai_native_definition(definition(CreatureInstruction::SetVariable(variable)));
+    fire(&mut world);
+    assert_eq!(world.eventai_variables, [variable]);
+}
+
+#[test]
 fn map_event_keeps_signed_edit_operands_and_an_absent_invoker() {
     let command = MapEventCommand {
         command: 69,

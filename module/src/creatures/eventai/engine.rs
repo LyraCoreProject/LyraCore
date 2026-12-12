@@ -175,6 +175,7 @@ pub(crate) trait EventAiWorld {
         source_guid: u64,
         notification: super::NotifyEncounterInstruction,
     ) -> bool;
+    fn eventai_set_variable(&mut self, variable: crate::saved_variable::SavedVariable);
     fn eventai_map_event(&mut self, source: u64, target: u64, command: super::MapEventCommand);
     fn eventai_start_relay(
         &mut self,
@@ -762,6 +763,10 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
         CreatureInstruction::QuestCredit(_) => {
             super::quest_credit::execute(world, context, instruction)
         }
+        CreatureInstruction::SetVariable(variable) => {
+            world.eventai_set_variable(*variable);
+            ActionResult::Applied
+        }
         CreatureInstruction::MapEvent(event) => {
             let Some(target) = script_target(event.target) else {
                 return ActionResult::Refused;
@@ -1104,6 +1109,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::InterruptCasts(_)
         | CreatureInstruction::RemoveGuardians(_)
         | CreatureInstruction::UpdateCreatureTemplate(_)
+        | CreatureInstruction::SetVariable(_)
         | CreatureInstruction::SetSpellList(_)
         | CreatureInstruction::SetAutoAttack(_)
         | CreatureInstruction::CombatStop(_)
@@ -2075,6 +2081,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
             notification.signal,
         )
         .is_ok()
+    }
+
+    fn eventai_set_variable(&mut self, variable: crate::saved_variable::SavedVariable) {
+        variable.save(self.ctx);
     }
 
     fn eventai_map_event(&mut self, source: u64, target: u64, command: super::MapEventCommand) {

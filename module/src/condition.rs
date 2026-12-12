@@ -480,6 +480,10 @@ impl ConditionFacts for Check<'_> {
         })
     }
 
+    fn saved_variable(&mut self, index: u32) -> Option<u32> {
+        Some(crate::saved_variable::get(self.ctx, index))
+    }
+
     fn map_event_active(&mut self, source: Subject, event: u32) -> Option<bool> {
         let (map, instance) = self.event_location(source)?;
         Some(crate::map_event::active(self.ctx, map, instance, event))

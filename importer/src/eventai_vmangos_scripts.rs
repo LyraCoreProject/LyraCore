@@ -629,6 +629,7 @@ impl Compiling<'_> {
             50 => Ok(format!("creature-control:help:{}", c.help_radius()?)),
             51 if a <= 2 => Ok(format!("creature-control:sheath:{a}")),
             52 if b == 0 && a <= 1 => Ok(format!("creature-control:lethal-floor:{a}")),
+            54 => Ok(format!("set-variable:{a}:{b}")),
             55 => source.creature_spells(c),
             56 => Ok(format!("creature-control:remove-guardians:{a}")),
             59 if a <= 2 => Ok(format!(
@@ -665,7 +666,7 @@ impl Compiling<'_> {
         }?;
         match c.kind {
             // TERMINATE_SCRIPT only searches; Respawn GameObject and Open Door name their object.
-            9 | 11 | 16 | 31 | 61..=66 | 69 => {}
+            9 | 11 | 16 | 31 | 54 | 61..=66 | 69 => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
             5 | 8 | 10 | 35 | 70 | 73 | 83 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 | 70 | 73 | 83 => return Err(self.refused("source-kind")),
@@ -847,6 +848,23 @@ mod tests {
                 .map(|step| step.splitn(4, ',').nth(3).unwrap().to_owned())
                 .collect()
         })
+    }
+
+    #[test]
+    fn both_compilers_keep_saved_variable_zeroes_and_unsigned_values() {
+        let source = source();
+        for (index, value) in [(0, 0), (30011, 6), (1, u32::MAX)] {
+            let mut command = step(54, [index, value, 0, 0]);
+            let direct = source
+                .compile_command(&command, &mut Default::default(), &HashSet::new())
+                .unwrap();
+            assert_eq!(direct, format!("set-variable:{index}:{value}"));
+            command.flags = SWAP_FINAL;
+            assert_eq!(
+                compiled(&source, &[command]).unwrap(),
+                [format!("selected>source,{direct}")]
+            );
+        }
     }
 
     #[test]

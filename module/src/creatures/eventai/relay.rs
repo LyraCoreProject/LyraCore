@@ -444,6 +444,7 @@ pub enum RelayInstruction {
     CombatStop,
     StartWaypoints(super::model::StartWaypoints),
     RespawnCreature(bool),
+    SetVariable(crate::saved_variable::SavedVariable),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -1225,6 +1226,12 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
             chat_type, ids,
         )?)),
         ["talk", ids] => Ok(RelayInstruction::Talk(RelayTalk::parse(ids)?)),
+        ["set-variable", index, value] => Ok(RelayInstruction::SetVariable(
+            crate::saved_variable::SavedVariable {
+                variable_id: parse_u32(index)?,
+                value: parse_u32(value)?,
+            },
+        )),
         ["map-event", fields @ ..] => Ok(RelayInstruction::MapEvent(
             super::loader::parse_map_event(fields)?,
         )),
@@ -1964,6 +1971,10 @@ fn apply_leaf_for_pair(
                 line.language_id,
                 message,
             )
+        }
+        RelayInstruction::SetVariable(variable) => {
+            variable.save(ctx);
+            Ok(())
         }
         RelayInstruction::MapEvent(event) => {
             event.execute(ctx, guid, target_guid);

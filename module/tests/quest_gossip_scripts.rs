@@ -261,6 +261,41 @@ fn a_player_source_can_receive_talk_credit_and_fail_the_unfinished_quest() {
 }
 
 #[test]
+fn script_guards_see_missing_inserted_and_replaced_saved_variables() {
+    let (shard, npc) = stage("quest-script-variable");
+    quest_scripts(&shard, ACCEPT_SCRIPT, 0);
+    for (id, value) in [(1630, 0), (1631, 1)] {
+        shard.insert_row(
+            "game_gossip_condition",
+            &[
+                ("condition_id", &id),
+                ("kind", &11),
+                ("value_1", &30050),
+                ("value_2", &value),
+                ("value_3", &value),
+            ],
+        );
+    }
+    let steps = "0,0,0,source>source,failure-policy:continue\
+                 ~0,0,1,source>source,skip-unless:1630\
+                 ~0,0,2,source>source,set-variable:30050:2\
+                 ~0,0,3,source>source,skip-unless:1631\
+                 ~0,0,4,source>source,set-variable:30050:0\
+                 ~0,0,5,source>source,skip-unless:1631\
+                 ~0,0,6,source>source,set-variable:30050:3\
+                 ~0,0,7,source>source,skip-unless:1630\
+                 ~0,0,8,source>source,set-stand-state:5";
+    load_scripts(
+        &shard,
+        &[(ScriptTable::QuestStart, ACCEPT_SCRIPT, steps.into())],
+    );
+    accept(&shard, npc);
+    assert_stands(&shard, npc, 5, "the final zero check failed");
+    let rows = shard.query_rows("SELECT value FROM game_saved_variable WHERE variable_id = 30050");
+    assert_eq!(rows[0]["value"], "0");
+}
+
+#[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_quest_accept_script_runs_its_commands_in_order_with_their_delays() {
     let (shard, npc) = stage("quest-script-accept");
