@@ -294,6 +294,7 @@ fn award_tag_rewards(
     in_party: bool,
     reward_source: Option<u64>,
 ) {
+    let target_guid = target.guid;
     let rank = template.map_or(0, |t| t.rank);
     let gives_xp = template.is_none_or(crate::CreatureTemplate::gives_kill_xp);
     crate::xp::award_kill_xp(ctx, target, rank, gives_xp, in_party, recipients);
