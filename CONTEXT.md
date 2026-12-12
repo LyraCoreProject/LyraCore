@@ -1255,7 +1255,8 @@ The five tabard design values of a Guild. Only the Guild Leader saves one, for a
 `crates/lyracore-shared/src/guild.rs`.
 
 **Guild Invite**:
-A pending offer for one Character to join one Guild. It expires after a fixed time. See
+A pending offer for one Character to join one Guild. It ends when the invitee answers, joins a
+Guild or logs out, or when the Guild disbands. See
 `module/src/guild/membership.rs`.
 
 **Public Note**:

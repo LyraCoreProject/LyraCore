@@ -304,7 +304,12 @@ pub(super) fn record_presence(ctx: &ReducerContext, facts: Facts) -> Result<bool
         character.account_id,
         character.name.clone(),
     );
+    // A Package consent change has no World Session to end.
+    let signed_off = !online && character.connection != 0;
     let changed = store_character(ctx, facts);
+    if changed && signed_off {
+        guild::membership::GuildInvite::delete(ctx, guid);
+    }
     let Some(member) = guild::member(ctx, guid) else {
         return Ok(changed);
     };
@@ -526,7 +531,6 @@ pub(super) fn invitee_by_guid(
     }
     Some(super::guild::Invitee {
         guid: target.guid,
-        name: target.facts.character.name,
         team: team_for_race(target.facts.character.race),
         ignores_actor: target.facts.ignores.contains(&actor),
     })
@@ -615,14 +619,8 @@ fn run(ctx: &ReducerContext, facts: Facts, work: Work) -> Result<(), String> {
             } else {
                 let request = super::guild::GuildRequest::of(&message)
                     .ok_or("opcode is not a guild request")?;
-                super::guild::request(
-                    ctx,
-                    &actor,
-                    crate::auth::gm_level(ctx, actor.account_id),
-                    request,
-                    |name| invitee(ctx, actor.guid, name),
-                )
-                .map_err(Rollback::into_reducer_error)?
+                super::guild::request(ctx, &actor, request, |name| invitee(ctx, actor.guid, name))
+                    .map_err(Rollback::into_reducer_error)?
             }
         }
     };
@@ -952,16 +950,7 @@ pub(super) fn event(ctx: &ReducerContext, event: &guild::GuildEvent) -> bool {
                 event.subject_guid,
             ));
         }
-        let ignore = if event.kind == event_kind::INVITE {
-            use crate::guild::membership::game_guild_invite;
-            ctx.db
-                .game_guild_invite()
-                .target_guid()
-                .find(guid)
-                .map(|invite| invite.inviter_guid)
-        } else {
-            None
-        };
+        let ignore = (event.kind == event_kind::INVITE).then_some(event.subject_guid);
         deliver(ctx, guid, packets, ignore);
     }
     true

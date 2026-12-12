@@ -103,12 +103,13 @@ fn invite_and_accept_phase(realm: &Standalone, guild_id: &str) {
         ))
         .is_empty());
 
-    realm.assert_call(
-        "realm_guild_op",
+    guild_op_refused(
+        realm,
         &[
             &actor(LEADER),
             &invite(DAVE, TEAM_ALLIANCE, TEAM_ALLIANCE, true),
         ],
+        "guild:ignoring_you",
     );
     assert!(realm
         .query_rows(&format!(
@@ -195,6 +196,25 @@ fn promote_and_demote_phase(realm: &Standalone) {
     realm.assert_call("realm_guild_op", &[&actor(LEADER), &promote(DAVE)]);
     realm.assert_call("realm_guild_op", &[&actor(LEADER), &promote(DAVE)]);
     guild_op_refused(realm, &[&actor(BOB), &promote(DAVE)], "guild:rank_too_high");
+
+    let declines = realm.subscribe(&["SELECT * FROM game_guild_event WHERE kind = 65"]);
+    for inviter in [LEADER, BOB] {
+        realm.assert_call(
+            "realm_guild_op",
+            &[
+                &actor(inviter),
+                &invite(EVE, TEAM_ALLIANCE, TEAM_ALLIANCE, false),
+            ],
+        );
+        realm.assert_call("realm_guild_op", &[&actor(EVE), &decline("Eve")]);
+    }
+    assert!(support::poll_until(
+        std::time::Duration::from_secs(20),
+        || declines.inserts("game_guild_event").len() >= 2
+    ));
+    for event in declines.inserts("game_guild_event") {
+        assert_eq!(event["recipient_guid"], LEADER);
+    }
 
     realm.assert_call("realm_guild_op", &[&actor(LEADER), &demote(BOB)]);
     realm.assert_call("realm_guild_op", &[&actor(LEADER), &demote(BOB)]);
@@ -297,6 +317,11 @@ fn disband_phase(realm: &Standalone, guild_id: &str) {
     assert!(realm
         .query_rows(&format!(
             "SELECT * FROM game_guild_invite WHERE target_guid = {GM}"
+        ))
+        .is_empty());
+    assert!(realm
+        .query_rows(&format!(
+            "SELECT guild_id FROM game_guild_invite_history WHERE guild_id = {guild_id}"
         ))
         .is_empty());
     for member in [LEADER, BOB] {

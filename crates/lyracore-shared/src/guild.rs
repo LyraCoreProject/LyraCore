@@ -148,7 +148,6 @@ pub mod event_kind {
     pub const PETITION_SIGNED: u8 = 0x71;
     pub const PETITION_ALREADY_SIGNED: u8 = 0x72;
     pub const PETITION_DECLINED: u8 = 0x73;
-    pub const FOUNDER: u8 = 0x74;
     pub const PETITION_CHANGED: u8 = 0x75;
 
     pub fn is_petition(kind: u8) -> bool {
@@ -187,6 +186,7 @@ pub enum GuildRefusal {
     NotLeader,
     NotEnoughMoney,
     NpcRefused,
+    IgnoringYou,
     NotAllied,
     AlreadyInvited,
     NoPendingInvite,
@@ -209,7 +209,7 @@ pub enum GuildRefusal {
 }
 
 impl GuildRefusal {
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::NotGameMaster,
         Self::NameInvalid,
         Self::NameExists,
@@ -221,6 +221,7 @@ impl GuildRefusal {
         Self::NotLeader,
         Self::NotEnoughMoney,
         Self::NpcRefused,
+        Self::IgnoringYou,
         Self::NotAllied,
         Self::AlreadyInvited,
         Self::NoPendingInvite,
@@ -255,6 +256,7 @@ impl GuildRefusal {
             Self::NotLeader => "guild:not_leader",
             Self::NotEnoughMoney => "guild:not_enough_money",
             Self::NpcRefused => "guild:npc_refused",
+            Self::IgnoringYou => "guild:ignoring_you",
             Self::NotAllied => "guild:not_allied",
             Self::AlreadyInvited => "guild:already_invited",
             Self::NoPendingInvite => "guild:no_pending_invite",

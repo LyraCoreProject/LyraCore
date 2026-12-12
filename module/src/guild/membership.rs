@@ -1,5 +1,5 @@
 use lyracore_shared::guild::{event_kind, has_right, rights, GuildRefusal, LEADER_RANK};
-use spacetimedb::{table, ReducerContext, Table, Timestamp};
+use spacetimedb::{table, ReducerContext, SpacetimeType, Table, Timestamp};
 
 use super::{
     add_member, game_guild, game_guild_member, game_guild_rank, lowest_rank, member, push_event,
@@ -38,7 +38,7 @@ pub(crate) fn invite(
 ) -> Result<(), GuildRefusal> {
     let actor = member(ctx, actor_guid).ok_or(GuildRefusal::NotInGuild)?;
     if request.target_ignores_actor {
-        return Ok(());
+        return Err(GuildRefusal::IgnoringYou);
     }
     if request.actor_team != request.target_team {
         return Err(GuildRefusal::NotAllied);
@@ -72,12 +72,20 @@ pub(crate) fn invite(
         created_at: crate::time::now(ctx),
     }
     .insert(ctx);
+    log_action(
+        ctx,
+        actor.guild_id,
+        Some(LoggedGuildInvite {
+            inviter: actor_guid,
+            target: request.target_guid,
+        }),
+    );
     push_event(
         ctx,
         actor.guild_id,
         request.target_guid,
         event_kind::INVITE,
-        0,
+        actor_guid,
         0,
         vec![actor.name, guild_name],
     );
@@ -117,7 +125,7 @@ pub(crate) fn accept(
         rank_id,
         actor_account,
     )?;
-    GuildInvite::delete(ctx, actor_guid);
+    log_action(ctx, guild.guild_id, None);
     push_event(
         ctx,
         guild.guild_id,
@@ -145,10 +153,22 @@ pub(crate) fn decline(
         .find(actor_guid)
         .ok_or(GuildRefusal::NoPendingInvite)?;
     GuildInvite::delete(ctx, actor_guid);
+    // Invitations that predate the log still carry their original inviter.
+    let Some(inviter) = ctx
+        .db
+        .game_guild_invite_history()
+        .guild_id()
+        .find(invite.guild_id)
+        .map_or(Some(invite.inviter_guid), |history| {
+            history.first_inviter(actor_guid)
+        })
+    else {
+        return Ok(());
+    };
     push_event(
         ctx,
         invite.guild_id,
-        invite.inviter_guid,
+        inviter,
         event_kind::DECLINE,
         0,
         0,
@@ -190,6 +210,7 @@ pub(crate) fn leave(ctx: &ReducerContext, actor_guid: u64) -> Result<(), GuildRe
         LeaveOutcome::Disband => disband_guild(ctx, actor.guild_id),
         LeaveOutcome::RemoveSelf => {
             GuildMember::delete(ctx, actor_guid);
+            log_action(ctx, actor.guild_id, None);
             push_event(
                 ctx,
                 actor.guild_id,
@@ -229,6 +250,7 @@ pub(crate) fn remove(
         .ok_or(GuildRefusal::TargetNotInGuild)?;
     remove_gate(actor.rank_id, target.rank_id)?;
     GuildMember::delete(ctx, target_guid);
+    log_action(ctx, actor.guild_id, None);
     push_event(
         ctx,
         actor.guild_id,
@@ -272,6 +294,7 @@ pub(crate) fn promote(
     target.rank_id = new_rank;
     let target = target.update(ctx);
     let rank_name = rank_name(ctx, actor.guild_id, new_rank);
+    log_action(ctx, actor.guild_id, None);
     push_event(
         ctx,
         actor.guild_id,
@@ -325,6 +348,7 @@ pub(crate) fn demote(
     target.rank_id = new_rank;
     let target = target.update(ctx);
     let rank_name = rank_name(ctx, actor.guild_id, new_rank);
+    log_action(ctx, actor.guild_id, None);
     push_event(
         ctx,
         actor.guild_id,
@@ -438,6 +462,10 @@ pub(super) fn disband_guild(ctx: &ReducerContext, guild_id: u32) {
     for target_guid in invite_targets {
         GuildInvite::delete(ctx, target_guid);
     }
+    ctx.db
+        .game_guild_invite_history()
+        .guild_id()
+        .delete(guild_id);
     ctx.db.game_guild().guild_id().delete(guild_id);
 }
 
@@ -450,23 +478,75 @@ fn rank_name(ctx: &ReducerContext, guild_id: u32, rank_id: u32) -> String {
         .map_or(String::new(), |rank| rank.name)
 }
 
-pub(crate) fn sweep_expired(ctx: &ReducerContext) {
-    let cutoff = crate::time::now(ctx).to_micros_since_unix_epoch() - crate::INVITE_TTL_MICROS;
-    let stale: Vec<u64> = ctx
-        .db
-        .game_guild_invite()
-        .iter()
-        .filter(|invite| invite.created_at.to_micros_since_unix_epoch() < cutoff)
-        .map(|invite| invite.target_guid)
-        .collect();
-    for target_guid in stale {
-        GuildInvite::delete(ctx, target_guid);
+// Guild::GetGuildInviter scans the oldest of the last 100 logged actions first.
+// The short-lived delivery events cannot serve as this log. Keep only the two
+// GUIDs needed for invitations and count other logged actions as empty slots.
+#[derive(SpacetimeType)]
+pub struct LoggedGuildInvite {
+    inviter: u64,
+    target: u64,
+}
+
+#[table(accessor = game_guild_invite_history)]
+pub struct GuildInviteHistory {
+    #[primary_key]
+    pub guild_id: u32,
+    pub entries: Vec<Option<LoggedGuildInvite>>,
+}
+
+impl GuildInviteHistory {
+    fn record(&mut self, entry: Option<LoggedGuildInvite>) {
+        if self.entries.len() == 100 {
+            self.entries.remove(0);
+        }
+        self.entries.push(entry);
+    }
+
+    fn first_inviter(&self, target: u64) -> Option<u64> {
+        self.entries
+            .iter()
+            .flatten()
+            .find(|invite| invite.target == target)
+            .map(|invite| invite.inviter)
+    }
+}
+
+fn log_action(ctx: &ReducerContext, guild_id: u32, entry: Option<LoggedGuildInvite>) {
+    let histories = ctx.db.game_guild_invite_history();
+    if let Some(mut history) = histories.guild_id().find(guild_id) {
+        history.record(entry);
+        histories.guild_id().update(history);
+    } else if entry.is_some() {
+        histories.insert(GuildInviteHistory {
+            guild_id,
+            entries: vec![entry],
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decline_uses_the_first_matching_invite_until_it_leaves_the_log() {
+        let mut history = GuildInviteHistory {
+            guild_id: 1,
+            entries: Vec::new(),
+        };
+        for (inviter, target) in [(9, 4), (1, 3), (2, 3)] {
+            history.record(Some(LoggedGuildInvite { inviter, target }));
+        }
+        for _ in 0..98 {
+            history.record(None);
+        }
+        assert_eq!(history.first_inviter(4), None);
+        assert_eq!(history.first_inviter(3), Some(1));
+        history.record(None);
+        assert_eq!(history.first_inviter(3), Some(2));
+        history.record(None);
+        assert_eq!(history.first_inviter(3), None);
+    }
 
     #[test]
     fn promote_lands_one_rank_above_and_refuses_past_the_actors_reach() {

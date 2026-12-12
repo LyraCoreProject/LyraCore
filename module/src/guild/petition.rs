@@ -418,15 +418,6 @@ pub(crate) fn turn_in(
             rank_id,
             signer.signer_realm_account,
         )?;
-        push_event(
-            ctx,
-            guild_id,
-            signer.signer_guid,
-            event_kind::FOUNDER,
-            0,
-            0,
-            vec![petition.name.clone()],
-        );
     }
     Ok(())
 }
