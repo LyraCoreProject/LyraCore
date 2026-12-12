@@ -395,11 +395,16 @@ pub(super) fn execute<W: EventAiWorld>(
                 ActionResult::Refused
             }
         }
-        CreatureInstruction::Emote(emote) => {
+        CreatureInstruction::Emote(emote) | CreatureInstruction::TargetedEmote(emote) => {
             let Some(target_guid) = unit_target(world, context, emote.target, None, choice) else {
                 return ActionResult::Refused;
             };
-            if world.eventai_deliver_emote(context.creature_guid, emote.emote_id, target_guid) {
+            let applied = if matches!(instruction, CreatureInstruction::TargetedEmote(_)) {
+                world.eventai_targeted_emote(context.creature_guid, emote.emote_id, target_guid)
+            } else {
+                world.eventai_deliver_emote(context.creature_guid, emote.emote_id, target_guid)
+            };
+            if applied {
                 ActionResult::Applied
             } else {
                 ActionResult::Refused

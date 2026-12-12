@@ -681,6 +681,7 @@ pub enum CreatureInstruction {
     SetSpellList(Vec<u32>),
     ZoneCombatRefresh,
     UpdateCreatureTemplate(u32),
+    TargetedEmote(EmoteInstruction),
 }
 
 impl CreatureInstruction {

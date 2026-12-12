@@ -847,7 +847,10 @@ impl Source {
                     joined(&ids)
                 ))
             }
-            // Emote 0 clears the emote state a creature holds.
+            // The targeted rows use one animation and turn to the unit after two seconds.
+            1 if c.ints[0] == 1 && b == 0 && matches!(c.target, 0 | 1) => {
+                Ok(format!("targeted-emote:{a}:{target}"))
+            }
             1 if actor && c.ints[0] == 0 => {
                 let count = 1 + c.longs[1..].iter().take_while(|id| **id != 0).count();
                 if c.longs[..count].iter().any(|id| *id > i32::MAX as u32) {
@@ -1775,6 +1778,17 @@ mod tests {
                     .compile_command(&step(1, choices), &mut Compiled::default(), &HashSet::new())
                     .unwrap(),
                 expected
+            );
+        }
+        let mut targeted = step(1, [66, 0, 0, 0]);
+        targeted.ints[0] = 1;
+        for (target, expected) in [(0, "provided"), (1, "opponent")] {
+            targeted.target = target;
+            assert_eq!(
+                source
+                    .compile_command(&targeted, &mut Compiled::default(), &HashSet::new())
+                    .unwrap(),
+                format!("targeted-emote:66:{expected}")
             );
         }
         let mut targeted = step(1, [4, 21, 0, 0]);

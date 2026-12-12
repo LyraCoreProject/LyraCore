@@ -683,6 +683,12 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
             emote_id: parse_u32(emote)?,
             target: parse_target(target)?,
         })),
+        ["targeted-emote", emote, target] => {
+            Ok(CreatureInstruction::TargetedEmote(EmoteInstruction {
+                emote_id: parse_u32(emote)?,
+                target: parse_target(target)?,
+            }))
+        }
         ["random-emote", emotes] => {
             let emote_ids = emotes
                 .split('.')
@@ -1376,6 +1382,17 @@ mod tests {
             assert_eq!(sight.require_non_hostile, flag == "1");
         }
         assert!(parse_event("ooc-los:2:50:0:always").is_err());
+    }
+
+    #[test]
+    fn a_targeted_emote_keeps_the_invoker_for_the_delayed_turn() {
+        assert_eq!(
+            parse_instruction("targeted-emote:66:provided"),
+            Ok(CreatureInstruction::TargetedEmote(EmoteInstruction {
+                emote_id: 66,
+                target: InstructionTarget::ProvidedTarget,
+            }))
+        );
     }
 
     #[test]

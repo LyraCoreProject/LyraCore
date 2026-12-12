@@ -14,6 +14,7 @@ pub(crate) mod edges;
 pub(crate) mod mobility;
 pub(crate) mod movement;
 mod quest_credit;
+pub(crate) mod targeted_emote;
 mod threat;
 
 pub use self::relay::{RelayFlagChange, RelayFlagOperation, RelayForcedMovement, RelayMovement};
