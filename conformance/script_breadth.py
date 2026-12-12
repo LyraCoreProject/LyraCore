@@ -357,6 +357,136 @@ def _projections(db, trace):
         yield 10, row_id('quest_start_scripts', script, row)
 
 
+def _lockbox(db, trace):
+    creator, _ = _opening_creature(trace, 7750, (-10632, -2989, 28.5))
+    if not creator or not _accepted(trace, 2701):
+        return
+    rows = db.execute('''
+        SELECT s.id, s.rowid, s.datalong, s.x, s.y, s.z, s.o
+        FROM quest_template q JOIN quest_start_scripts s ON s.id = q.StartScript
+        JOIN creature_questrelation r ON r.quest = q.entry
+        WHERE q.entry = 2701 AND r.id = 7750 AND 10 BETWEEN r.patch_min AND r.patch_max
+          AND q.patch = (SELECT max(patch) FROM quest_template WHERE entry = 2701 AND patch <= 10)
+          AND s.command = 76 AND s.delay = 0 AND s.target_type = 0 AND s.data_flags = 0
+          AND s.condition_id = 0 ORDER BY s.datalong
+    ''').fetchall()
+    if [r[2] for r in rows] != [141980, 141981]:
+        return
+    objects = [u for u in _updates(trace, 'accept')
+               if _field(u, 'kind') in (2, 3) and _field(u, 'object_type') == 5]
+    if len(objects) != 2:
+        return
+    for _, _, entry, *position in rows:
+        matches = [u for u in objects if _field(_field(u, 'values', {}), 'field_3') == entry]
+        if len(matches) != 1:
+            return
+        obj = matches[0]
+        guid = _field(obj, 'guid', 0)
+        values = _field(obj, 'values')
+        movement = _field(obj, 'movement', {})
+        actual = (*_point(_field(movement, 'position', {})), _field(movement, 'orientation'))
+        if actual != tuple(map(_wire_float, position)):
+            return
+        if (guid >> 24 != (0xf110 << 24) | entry
+                or _field(values, 'field_0') != guid & 0xffffffff
+                or _field(values, 'field_1') != guid >> 32
+                or _field(values, 'field_6') != creator & 0xffffffff
+                or _field(values, 'field_7') != creator >> 32):
+            return
+    for script, row, *_ in rows:
+        yield 76, row_id('quest_start_scripts', script, row)
+
+
+def _mekkatorque(db, trace):
+    from ai_breadth import cast_hit
+
+    source, _ = _opening_creature(trace, 7937, (16825, 14300, 500))
+    player = trace['header']['character_guid']
+    if not source:
+        return
+    rows = db.execute('''
+        SELECT s.id, s.rowid, s.datalong
+        FROM creature_ai_events e JOIN creature_ai_scripts s ON s.id = e.action1_script
+        WHERE e.creature_id = 7937 AND e.event_type = 4 AND e.event_chance = 100
+          AND e.condition_id = 0 AND e.event_inverse_phase_mask = 0
+          AND s.command = 16 AND s.datalong2 = 2 AND s.delay = 0
+          AND s.condition_id = 0 AND s.target_type = 0 AND s.data_flags = 0
+    ''').fetchall()
+    if len(rows) != 1:
+        return
+    script, row, sound = rows[0]
+    packets = [p for p in trace['packets'] if p['checkpoint'] == 'pull'
+               and p['opcode'] in (306, 323, 632)]
+    if len(packets) != 3:
+        return
+    hit, attack, play = packets
+    if (cast_hit(hit, player, 7482, source)
+            and attack['opcode'] == 323 and field(attack, 'attacker') == source
+            and field(attack, 'victim') == player and play['opcode'] == 632
+            and field(play, 'source') == source and field(play, 'sound') == sound):
+        yield 16, row_id('creature_ai_scripts', script, row)
+
+
+def _book(db, trace):
+    if not _opening_creature(trace, 10304, (3178, -4324, 100))[0]:
+        return
+    rows = db.execute('''
+        SELECT s.id, s.rowid, s.delay, s.datalong, g.id, g.guid
+        FROM quest_template q JOIN quest_end_scripts s ON q.CompleteScript = s.id
+        JOIN creature_involvedrelation r ON r.quest = q.entry
+        JOIN gameobject g ON g.guid = s.target_param1
+        WHERE q.entry = 5247 AND r.id = 10304 AND 10 BETWEEN r.patch_min AND r.patch_max
+          AND q.patch = (SELECT max(patch) FROM quest_template WHERE entry = 5247 AND patch <= 10)
+          AND s.command = 89 AND s.delay = 7 AND s.condition_id = 0
+          AND s.data_flags = 0 AND s.target_type = 14 AND g.guid = 88
+          AND 10 BETWEEN g.patch_min AND g.patch_max
+    ''').fetchall()
+    if len(rows) != 1:
+        return
+    packets = [p for p in trace['packets'] if p['checkpoint'] == 'reward'
+               and p['opcode'] in (401, 179)]
+    if len(packets) != 2 or packets[0]['opcode'] != 401 or field(packets[0], 'entry') != 5247:
+        return
+    script, row, delay, anim, entry, low = rows[0]
+    packet = packets[1]
+    guid = (0xf110 << 48) | (entry << 24) | low
+    if (packet['opcode'] == 179 and field(packet, 'guid') == guid
+            and field(packet, 'animation') == anim
+            and (delay - 1) * 1000 <= packet['received_after_ms'] <= delay * 1000
+            and any(_field(obj, 'guid') == guid and _field(obj, 'object_type') == 5
+                    and _field(obj, 'kind') in (2, 3) for obj in _updates(trace, 'reward'))):
+        yield 89, row_id('quest_end_scripts', script, row)
+
+
+def _sapling(db, trace):
+    giver, _ = _opening_creature(trace, 11864, (1079, 991, 107))
+    if not giver:
+        return
+    rows = db.execute('''
+        SELECT s.id, s.rowid, g.id, g.guid
+        FROM quest_template q JOIN quest_end_scripts s ON q.CompleteScript = s.id
+        JOIN creature_involvedrelation r ON r.quest = q.entry
+        JOIN gameobject g ON g.guid = s.target_param1
+        WHERE q.entry = 6301 AND r.id = 11864 AND 10 BETWEEN r.patch_min AND r.patch_max
+          AND q.patch = (SELECT max(patch) FROM quest_template WHERE entry = 6301 AND patch <= 10)
+          AND s.command = 41 AND s.delay = 10 AND s.condition_id = 0
+          AND s.data_flags = 6 AND s.target_type = 14 AND g.guid = 33531
+          AND 10 BETWEEN g.patch_min AND g.patch_max
+    ''').fetchall()
+    if len(rows) != 1:
+        return
+    script, row, entry, low = rows[0]
+    guid = (0xf110 << 48) | (entry << 24) | low
+    packets = [p for p in trace['packets'] if p['checkpoint'] == 'reward'
+               and (p['opcode'] == 401 or (p['opcode'] in (533, 170) and field(p, 'guid') == guid))]
+    if ([p['opcode'] for p in packets] == [401, 533, 170]
+            and field(packets[0], 'entry') == 6301
+            and 9000 <= packets[-1]['received_after_ms'] <= 10500
+            and any(_field(obj, 'guid') == guid and _field(obj, 'object_type') == 5
+                    for obj in _updates(trace, 'opening'))):
+        yield 41, row_id('quest_end_scripts', script, row)
+
+
 def _zamek(db, trace):
     guid, _ = _opening_creature(trace, 4709, (-6218, -3910, -60.5))
     if not guid or not any(p['checkpoint'] == 'reward' and p['opcode'] == 401
@@ -385,6 +515,10 @@ def quest_command_evidence(connection, trace):
     if not golden(trace):
         return
     witness = {
+        'quest_aurora_book': ('quest_reward', _book),
+        'quest_spectral_lockbox': ('quest_progress', _lockbox),
+        'quest_tammra_sapling': ('quest_reward', _sapling),
+        'eventai_mekkatorque_sound': ('creature_script_behavior', _mekkatorque),
         'quest_keeshan': ('quest_progress', _keeshan),
         'quest_dalin_projection': ('quest_progress', _projections),
         'quest_zamek': ('quest_reward', _zamek),
@@ -398,8 +532,8 @@ def quest_command_evidence(connection, trace):
         for command, row in observe(connection, trace):
             rows[command].append(row)
         for command, matches in rows.items():
-            # The projection creates two distinct creatures in script order.
-            if len(matches) == (2 if command == 10 else 1):
+            # The projection and lockbox each create two distinct objects.
+            if len(matches) == (2 if command in (10, 76) else 1):
                 for row in matches:
                     yield command, row
         return
