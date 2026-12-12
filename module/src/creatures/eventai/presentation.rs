@@ -71,4 +71,5 @@ pub enum CreaturePresentationInstruction {
     SetEquipment(super::relay::RelayEquipment),
     SetGossipMenu { menu_id: u32 },
     GameObject(super::relay::EventAiGameObject),
+    ModifyUnitFlags(super::RelayFlagChange),
 }

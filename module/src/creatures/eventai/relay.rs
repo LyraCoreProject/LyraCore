@@ -1228,7 +1228,8 @@ fn validate_step_capability(relay_id: u32, step: &RelayStep) -> Result<(), Strin
             ))
         }
         RelayInstruction::ModifyUnitFlags(change)
-            if change.flags == 0 || change.flags & !0x300 != 0 =>
+            if change.flags == 0
+                || change.flags & !crate::creatures::presentation::SCRIPT_UNIT_FLAGS != 0 =>
         {
             Err(format!(
                 "relay {relay_id} step {} has unsupported named unit flags {:#x}",
@@ -3382,7 +3383,7 @@ fn parse_forced_movement(value: &str) -> Result<RelayForcedMovement, String> {
         _ => Err(format!("unknown relay forced movement: {value}")),
     }
 }
-fn parse_flag_operation(value: &str) -> Result<RelayFlagOperation, String> {
+pub(super) fn parse_flag_operation(value: &str) -> Result<RelayFlagOperation, String> {
     match value {
         "add" => Ok(RelayFlagOperation::Add),
         "remove" => Ok(RelayFlagOperation::Remove),

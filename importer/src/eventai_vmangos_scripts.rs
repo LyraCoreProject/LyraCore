@@ -624,7 +624,7 @@ impl Compiling<'_> {
             3 => self.move_to(),
             4 if d <= 2 => {
                 let (field, named) = match a {
-                    46 => ("unit", 0x300),
+                    46 => ("unit", super::SCRIPT_UNIT_FLAGS),
                     147 => ("npc", 0x3),
                     _ => return Err(self.refused("field")),
                 };
@@ -2274,6 +2274,7 @@ mod tests {
             ),
             (step(4, [147, 3, 0, 0]), "modify-npc-flags:3:toggle"),
             (step(4, [46, 256, 2, 0]), "modify-unit-flags:256:remove"),
+            (step(4, [46, 770, 2, 0]), "modify-unit-flags:770:remove"),
         ] {
             assert_eq!(
                 compiled(&source, &[command]).unwrap(),
@@ -2284,7 +2285,7 @@ mod tests {
             (step(22, [36, 0, 0, 0]), "command:22:faction-template"),
             (step(22, [35, 4, 0, 0]), "command:22:parameters"),
             (step(4, [147, 16, 1, 0]), "command:4:flags"),
-            (step(4, [46, 2, 1, 0]), "command:4:flags"),
+            (step(4, [46, 4, 1, 0]), "command:4:flags"),
             (step(4, [9, 16, 1, 0]), "command:4:field"),
         ] {
             assert_eq!(compiled(&source, &[command]).unwrap_err(), reason);

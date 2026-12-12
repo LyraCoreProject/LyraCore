@@ -1136,6 +1136,18 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 },
             },
         )),
+        ["modify-unit-flags", mask, op] => {
+            let flags = parse_u32(mask)?;
+            if flags == 0 || flags & !crate::creatures::presentation::SCRIPT_UNIT_FLAGS != 0 {
+                return Err("invalid script unit flags".into());
+            }
+            Ok(CreatureInstruction::Presentation(
+                CreaturePresentationInstruction::ModifyUnitFlags(super::RelayFlagChange {
+                    flags,
+                    operation: super::relay::parse_flag_operation(op)?,
+                }),
+            ))
+        }
         ["npc-flags", flags, operation] => {
             let flags = parse_u32(flags)?;
             if flags == 0 || flags & !3 != 0 {
