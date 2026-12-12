@@ -17,6 +17,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_loot_tests.rs", function = "dragons_eye_selects_the_patch_ten_disenchant_group", rung = "unit" },
+    { path = "module/src/loot/item.rs", function = "only_uncommon_through_epic_gear_without_the_prohibition_can_be_disenchanted", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "dragons_eye_opens_one_disenchant_window_and_auto_stores_the_shard_on_release", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_chest_with_a_fixed_money_range_shows_that_money", rung = "durable_module" },
     { path = "module/tests/conditions.rs", function = "a_conditional_drop_is_reserved_for_the_one_party_member_it_holds_for", rung = "durable_module" },
     { path = "module/tests/conditions.rs", function = "a_conditional_drop_is_shared_when_it_holds_for_every_party_member_and_absent_when_for_none", rung = "durable_module" },
@@ -45,16 +48,10 @@ symbol = "parse"
 evidence = "Compatibility Manifest loot.quest-only; conformance/vmangos-port-census/loot.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "loot.unconsumed-table selected 79: The disenchant source table has no world import path."
-path = "importer/src/world_import_loot.rs"
-symbol = "parse"
-evidence = "Compatibility Manifest loot.unconsumed-table; conformance/vmangos-port-census/loot.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Disenchanting grants fixed materials and skips the World Source loot window. At patch 10, disenchant_loot_template has 81 rows across 36 loot IDs before static-condition selection."
-path = "module/src/professions.rs"
-symbol = "apply_disenchant"
-evidence = "Patch-10 World Source disenchant_loot_template; vmangos d9173eca Player::SendLoot selects LootTemplates_Disenchant by the item template DisenchantID. Argus recorded spell 13262 on item 10829 returning one item 14344 from template 48, group 1. LyraCore uses material 10940. Scenario loot_dragons_eye SHA-256 3bf097bcc0ecc5b8f35e1afa68c0b463ba1f66af528ae48877bd409ba9b7654c."
+description = "When an item has a disenchant ID with no imported loot rows, the Module refuses the cast and keeps the item. The reference can open an empty window and consume the item on release."
+path = "module/src/loot/item.rs"
+symbol = "disenchant"
+evidence = "vmangos d9173eca Spell::CheckItems checks DisenchantID, Player::SendLoot calls FillLoot and DoLootRelease destroys the item. All 36 IDs on eligible patch-10 items have source rows. The Dragon's Eye trace loot_dragons_eye shows item 10829 yielding one 14344 from template 48."
 
 [[known_gaps]]
 description = "Quest reward mail requires one unconditional, guaranteed attachment with a maximum count of one. Grouped drops and references are also rejected."

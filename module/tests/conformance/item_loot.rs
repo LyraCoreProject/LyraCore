@@ -711,6 +711,75 @@ fn inventory_failure(reason: u8, item: u64) -> (u16, Vec<u8>) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn dragons_eye_opens_one_disenchant_window_and_auto_stores_the_shard_on_release() {
+    const EYE: u32 = 10829;
+    const SHARD: u32 = 14344;
+    let mut stage = stage("item-loot-disenchant");
+    stage.shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &EYE),
+            ("class", &4),
+            ("quality", &3),
+            ("name", &"Dragon's Eye"),
+            ("max_stack", &1),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &SHARD),
+            ("class", &7),
+            ("name", &"Large Brilliant Shard"),
+            ("max_stack", &20),
+        ],
+    );
+    let (eye, slot) = stage.grant(EYE);
+    let character = stage.character.to_string();
+    let slot = slot.to_string();
+    let args = &[character.as_str(), slot.as_str()];
+    assert!(!stage.shard.call("debug_disenchant", args).status.success());
+    assert_eq!(stage.held(EYE), 1);
+    stage.shard.insert_row(
+        "game_item_disenchant",
+        &[("entry", &EYE), ("disenchant_id", &48)],
+    );
+    assert!(!stage.shard.call("debug_disenchant", args).status.success());
+    assert_eq!(stage.held(EYE), 1);
+    stage.shard.insert_row(
+        "game_disenchant_loot",
+        &[
+            ("id", &1),
+            ("disenchant_id", &48),
+            ("item_entry", &SHARD),
+            ("chance_bp", &10_000),
+            ("group_id", &1),
+            ("min_count", &1),
+            ("count", &1),
+        ],
+    );
+    stage.shard.assert_call("debug_disenchant", args);
+    let response = window(&stage.until_window(Vec::new(), eye), eye);
+    assert_eq!(response[8], 4);
+    assert_eq!(window_money(&response), 0);
+    assert_eq!(response[13], 1);
+    assert_eq!(
+        u32::from_le_bytes(response[15..19].try_into().unwrap()),
+        SHARD
+    );
+    assert_eq!(u32::from_le_bytes(response[19..23].try_into().unwrap()), 1);
+    assert_eq!(stage.held(SHARD), 0);
+    assert_eq!(stage.held(EYE), 1);
+    assert!(!stage.shard.call("debug_disenchant", args).status.success());
+    assert_eq!(stage.loot_rows(eye), 1);
+    stage.release(eye);
+    assert_eq!(stage.held(SHARD), 1);
+    assert_eq!(stage.held(EYE), 0);
+    assert_eq!(stage.loot_rows(eye), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn opening_a_clam_gives_its_item_and_money_and_destroys_the_emptied_clam() {
     let mut stage = stage("item-loot-clam");
     stage.lootable_template(CLAM, 0, CLAM_COPPER);

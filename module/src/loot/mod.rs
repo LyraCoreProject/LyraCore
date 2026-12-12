@@ -34,7 +34,7 @@ pub(crate) use wielded::{forget_wielded_loot, roll_wielded_loot};
 
 mod item;
 pub(crate) use item::{
-    forget_item_loot, has_generated_loot, open_item, open_picked_item, release_item,
+    disenchant, forget_item_loot, has_generated_loot, open_item, open_picked_item, release_item,
     OpenItemRefusal, OpenedItem,
 };
 
@@ -302,6 +302,21 @@ impl From<GameItemLoot> for LootRow {
             group_id: row.group_id,
             quest_only: row.quest_only,
             equal_chance: false,
+            condition_id: row.condition_id,
+        }
+    }
+}
+
+impl From<GameDisenchantLoot> for LootRow {
+    fn from(row: GameDisenchantLoot) -> Self {
+        Self {
+            item_entry: row.item_entry,
+            chance_bp: row.chance_bp,
+            min_count: row.min_count,
+            count: row.count,
+            group_id: row.group_id,
+            quest_only: row.quest_only,
+            equal_chance: row.equal_chance,
             condition_id: row.condition_id,
         }
     }
@@ -800,6 +815,28 @@ pub struct GameObjectLoot {
     pub condition_id: u32,
 }
 
+#[table(accessor = game_item_disenchant, public)]
+pub struct GameItemDisenchant {
+    #[primary_key]
+    pub entry: u32,
+    pub disenchant_id: u32,
+}
+
+#[table(accessor = game_disenchant_loot, public, index(accessor = by_disenchant, btree(columns = [disenchant_id])))]
+pub struct GameDisenchantLoot {
+    #[primary_key]
+    pub id: u64,
+    pub disenchant_id: u32,
+    pub item_entry: u32,
+    pub chance_bp: u32,
+    pub count: u32,
+    pub group_id: u32,
+    pub quest_only: bool,
+    pub min_count: u32,
+    pub condition_id: u32,
+    pub equal_chance: bool,
+}
+
 // vmangos item_loot_template: what opening a lootable item of `lootable_entry` can give.
 #[table(accessor = game_item_loot, public, index(accessor = by_lootable, btree(columns = [lootable_entry])))]
 pub struct GameItemLoot {
@@ -827,6 +864,8 @@ pub struct LootMoney {
     // The Character holding an opened item; zero for a chest.
     pub owner_guid: u64,
     pub money: u32,
+    #[default(false)]
+    pub disenchant: bool,
 }
 
 crate::outside_table_catalog!(game_loot_money);
@@ -1370,6 +1409,7 @@ pub(crate) fn stock_purse(
         source_guid,
         owner_guid,
         money,
+        disenchant: false,
     });
 }
 

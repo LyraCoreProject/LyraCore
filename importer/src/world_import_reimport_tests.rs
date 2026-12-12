@@ -221,6 +221,8 @@ fn a_loot_reimport_replaces_source_and_package_loot_and_keeps_pickpocket_rows_na
             over("game_gameobject_loot", "id", 9_000_001),
             over("game_fishing_loot", "id", 9_000_001),
             over("game_item_loot", "id", 9_000_001),
+            over("game_item_disenchant", "entry", 9_000_001),
+            over("game_disenchant_loot", "id", 9_000_001),
         ],
         none,
     );

@@ -22,6 +22,19 @@ pub(crate) fn take_item(
         .filter(&source_guid)
         .find(|l| l.slot == loot_slot)
         .ok_or_else(|| refuse(LootRefusal::NothingToLoot, "no loot in that slot"))?;
+    store_row(ctx, looter_guid, &row, source_is_corpse, taken)
+}
+
+// Disenchant release has already verified ownership and can also run on death,
+// when a fresh client loot request would fail the reach check.
+pub(super) fn store_row(
+    ctx: &ReducerContext,
+    looter_guid: u64,
+    row: &CorpseLoot,
+    source_is_corpse: bool,
+    taken: impl FnOnce(&CorpseLoot),
+) -> Result<(), LootRefusal> {
+    let source_guid = row.corpse_guid;
     if !row.takeable_by(ctx, looter_guid) {
         let detail = if row.reserved_for != 0 && row.reserved_for != looter_guid {
             "this item is reserved for another player"
@@ -47,7 +60,7 @@ pub(crate) fn take_item(
         })?;
     let count = row.count.max(1);
     // Grant before deleting the loot row; failed storage leaves it available for retry.
-    taken(&row);
+    taken(row);
     let mut plan = crate::items::ItemStoragePlan::read(ctx, looter_guid);
     plan.grant(ctx, &tmpl, count, false, Some(row.random_property_id))
         .and_then(|()| plan.commit(ctx))
@@ -59,7 +72,7 @@ pub(crate) fn take_item(
             };
             refuse(refusal, &cause.detail)
         })?;
-    loot.id().delete(row.id);
+    ctx.db.game_corpse_loot().id().delete(row.id);
     if source_is_corpse {
         super::refresh_lootable(ctx, source_guid);
     }

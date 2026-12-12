@@ -91,6 +91,7 @@ use crate::{
     game_spell_proc_event, game_trainer_spell,
 };
 use crate::{game_creature_template, game_creature_waypoint};
+use crate::{game_disenchant_loot, game_item_disenchant};
 /// One arm: `$table` keyed by `$key`, owning the stored rows `$owned` admits.
 macro_rules! keyed {
     ($db:ident, $mode:ident, $rows:ident, $table:ident . $key:ident, |$row:pat_param| $owned:expr) => {
@@ -358,6 +359,10 @@ fn loot_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<()
         "game_skinning_loot" => keyed!(db, mode, rows, game_skinning_loot.id, |row| row.id > 0),
         "game_gameobject_loot" => keyed!(db, mode, rows, game_gameobject_loot.id, |row| row.id > 0),
         "game_fishing_loot" => keyed!(db, mode, rows, game_fishing_loot.id, |row| row.id > 0),
+        "game_item_disenchant" => keyed!(db, mode, rows, game_item_disenchant.entry, |row| {
+            row.entry > 0
+        }),
+        "game_disenchant_loot" => keyed!(db, mode, rows, game_disenchant_loot.id, |row| row.id > 0),
         "game_item_loot" => keyed!(db, mode, rows, game_item_loot.id, |row| row.id > 0),
         _ => refused(LOOT_FAMILY, table),
     }
