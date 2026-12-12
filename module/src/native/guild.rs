@@ -660,6 +660,22 @@ pub(crate) fn membership_changed(ctx: &ReducerContext, guid: u64) {
     super::visibility::broadcast(ctx, guid, opcode, body, false);
 }
 
+pub(super) fn rank_query(
+    ctx: &ReducerContext,
+    event: &GuildEvent,
+    viewer: u64,
+) -> Option<super::Packet> {
+    if event.kind != event_kind::ROSTER_REFRESH || viewer != event.subject_guid {
+        return None;
+    }
+    let guild = view(ctx, event.guild_id)?;
+    Some(super::bounded(
+        ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(Box::new(
+            codec::build_guild_query_response(&guild),
+        )),
+    ))
+}
+
 pub(crate) fn event(ctx: &ReducerContext, event: &GuildEvent) {
     if super::realm_guild::event(ctx, event) {
         return;
@@ -690,25 +706,19 @@ pub(crate) fn event(ctx: &ReducerContext, event: &GuildEvent) {
         event.kind,
         event_kind::ROSTER_TO_ACTOR | event_kind::ROSTER_REFRESH
     ) {
-        let recipients: Vec<_> = recipients
-            .iter()
-            .filter_map(|player| {
-                guild::member(ctx, player.character_guid)
-                    .filter(|member| member.guild_id == event.guild_id)
-                    .map(|member| (player.connection_id, member.rank_id))
-            })
-            .collect();
-        if event.kind == event_kind::ROSTER_REFRESH {
-            if let Some(guild) = view(ctx, event.guild_id) {
-                let query = super::bounded(ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(
-                    Box::new(codec::build_guild_query_response(&guild)),
-                ));
-                for (connection, _) in &recipients {
-                    super::send_raw(ctx, *connection, query.opcode, query.body.clone(), false);
-                }
+        let mut viewers = Vec::with_capacity(recipients.len());
+        for player in recipients {
+            let Some(member) = guild::member(ctx, player.character_guid)
+                .filter(|member| member.guild_id == event.guild_id)
+            else {
+                continue;
+            };
+            if let Some(query) = rank_query(ctx, event, player.character_guid) {
+                super::send_raw(ctx, player.connection_id, query.opcode, query.body, false);
             }
+            viewers.push((player.connection_id, member.rank_id));
         }
-        rosters(ctx, event.guild_id, &recipients);
+        rosters(ctx, event.guild_id, &viewers);
         return;
     }
     let (opcode, body) = match event.kind {
