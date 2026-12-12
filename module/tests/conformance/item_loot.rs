@@ -930,7 +930,10 @@ fn a_stack_cannot_be_gift_wrapped() {
     let mut replies = stage.wrap(paper_slot, slot);
     // A nearby creature can move between the packet drain and the wrapping refusal.
     replies.retain(|(opcode, _)| *opcode != SMSG_MONSTER_MOVE);
-    assert_eq!(replies, [inventory_failure(STACKABLE_CANT_BE_WRAPPED, jerky)]);
+    assert_eq!(
+        replies,
+        [inventory_failure(STACKABLE_CANT_BE_WRAPPED, jerky)]
+    );
 
     assert_eq!(stage.entry_of(jerky), FIXTURE_JERKY.to_string());
     assert_eq!(stage.held(WRAPPING_PAPER), 1);
