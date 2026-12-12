@@ -24,3 +24,9 @@ description = "The Module returns an unavailable response for CMSG_MOUNTSPECIAL_
 path = "module/src/native/unavailable.rs"
 symbol = "responses"
 evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses; scenario mount_flourish steps unmounted and mounted: vmangos d9173eca src/game/Handlers/MovementHandler.cpp:974 HandleMountSpecialAnimOpcode sends SMSG_MOUNTSPECIAL_ANIM to the rider and nearby players, mounted or not"
+
+[[known_gaps]]
+description = "After Summon Felsteed (5784), the rider and watcher miss the second SMSG_SPELL_GO for Summon Nightmare (31725). The rider also misses the five-second Aura duration."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "run_spell_effects"
+evidence = "mount_flourish, mount. The vmangos d9173eca Golden Trace at harness 050b2854 has 0x0132 for 31725 and 0x0137 for 5000 ms. The comparison at 521c7f9e4 lacks both. This was a modified branch with a Felsteed fixture. Main has no Tier 1 result for this scenario."

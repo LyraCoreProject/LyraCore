@@ -84,3 +84,9 @@ rung = "durable_module"
 path = "module/tests/taxi_activation.rs"
 function = "the_taxi_menu_marks_every_known_node_including_one_without_a_direct_path"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "The express flight starts at x = -10515.4599609375 in LyraCore's SMSG_MONSTER_MOVE and at -10515.5 in the vmangos Golden Trace."
+path = "module/src/native/taxi.rs"
+symbol = "spline_packet"
+evidence = "taxi_chains, flight, 0x00DD position.x. Tier 1 at 43f6b7071 and 5dccd16f8 against vmangos d9173eca, harness 050b2854. The fixture specifies -10515.46. The source of the precision difference is unverified."
