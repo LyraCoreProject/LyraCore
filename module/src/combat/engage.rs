@@ -445,10 +445,6 @@ fn disengage_with_combat_check(
         if !keeps_tag && !entities.guid().find(g).is_some_and(|entity| entity.dead) {
             crate::loot::tag::clear(ctx, g);
         }
-        ctx.db
-            .game_creature_group_pursuit()
-            .creature_guid()
-            .delete(g);
         crate::creatures::spell_list::end_engagement(ctx, g);
         crate::creatures::eventai::edges::on_combat_stop(ctx, g);
         crate::creatures::reset_engagement(ctx, g);
@@ -878,6 +874,12 @@ impl MeleeAttack {
             return false;
         };
         table.attacker_guid().delete(guid);
+        // A vanished or invalid target can end the attack without a full disengage.
+        // A later pull must never extend the old group's pursuit.
+        ctx.db
+            .game_creature_group_pursuit()
+            .creature_guid()
+            .delete(guid);
         super::swing_clock::park(ctx, &old);
         crate::combat::drop_extra_attacks(ctx, guid);
         crate::native::combat::engagement_changed(ctx, Some(&old), None);

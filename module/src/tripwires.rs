@@ -2634,6 +2634,8 @@ mod creature_teardown_architecture_test {
             &[
                 ("module/src/combat/engage.rs", "disengage"),
                 ("module/src/combat/engage.rs", "disengage_with_combat_check"),
+                ("module/src/combat/engage.rs", "delete"),
+                ("module/src/combat/engage.rs", "end_auto_repeat"),
             ],
         ),
         ("game_creature_corpse_timer", &[]),

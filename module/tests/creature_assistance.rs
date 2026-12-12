@@ -170,6 +170,12 @@ fn group_assistance_is_immediate_and_only_helpers_that_join_share_the_leash() {
     let (a, b) = (leash(&caller), leash(&helper));
     assert_eq!(a["pursuit_ends_ms"], b["pursuit_ends_ms"]);
     assert_ne!(a["leash_x"], b["leash_x"]);
+    shard.assert_call("debug_kill_creature", &["1", &helper]);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT pursuit_id FROM game_creature_group_pursuit WHERE creature_guid = {helper}"
+        ))
+        .is_empty());
 }
 
 #[test]
