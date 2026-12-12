@@ -648,6 +648,7 @@ impl Compiling<'_> {
                 script.dependencies.extend(callbacks);
                 Ok(instruction)
             }
+            73 => Ok("combat-stop".into()),
             84 => source.set_gossip_menu(a),
             88 => Ok(format!("creature-control:{}", c.command_state()?)),
             39 => {
@@ -666,9 +667,9 @@ impl Compiling<'_> {
         match c.kind {
             // TERMINATE_SCRIPT only searches; Respawn GameObject and Open Door name their object.
             9 | 11 | 16 | 31 | 61..=66 | 69 => {}
-            // A creature or a Character can interrupt its spells, grant credit, summon or turn.
-            5 | 8 | 10 | 35 if self.actor.kind().is_unit() => {}
-            5 | 8 | 10 | 35 => return Err(self.refused("source-kind")),
+            // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
+            5 | 8 | 10 | 35 | 73 if self.actor.kind().is_unit() => {}
+            5 | 8 | 10 | 35 | 73 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
         Ok(instruction)
@@ -1622,6 +1623,10 @@ mod tests {
             (
                 aimed(15, [42, 7, 0, 0], (0, [0, 0]), 4),
                 "source>source,cast-options:42:1:1:0:0:1".to_owned(),
+            ),
+            (
+                aimed(73, [0; 4], (11, [900, 0]), SWAP_FINAL),
+                format!("creature-guid:{creature}>source,combat-stop"),
             ),
             (
                 aimed(26, [0; 4], (0, [0, 0]), 1 | 2),

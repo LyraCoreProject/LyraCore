@@ -472,6 +472,7 @@ fn parse_event(encoded: &str) -> Result<EventCondition, String> {
         ["death", predicate] => Ok(EventCondition::OnDeath(DeathCondition {
             predicate: parse_event_predicate(predicate)?,
         })),
+        ["leave-combat"] => Ok(EventCondition::OnLeaveCombat),
         ["evade"] => Ok(EventCondition::OnEvade),
         ["spell-hit", spell, school] => Ok(EventCondition::OnSpellHit(SpellEventCondition {
             spell_id: parse_u32(spell)?,
@@ -961,6 +962,9 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
         )),
         ["spell-list", ids] => Ok(CreatureInstruction::SetSpellList(parse_spell_lists(ids)?)),
         ["auto-attack", enabled] => Ok(CreatureInstruction::SetAutoAttack(parse_bool(enabled)?)),
+        ["combat-stop", target @ ("self" | "provided")] => {
+            Ok(CreatureInstruction::CombatStop(parse_target(target)?))
+        }
         ["zone-combat"] => Ok(CreatureInstruction::ZoneCombat),
         ["zone-combat-refresh"] => Ok(CreatureInstruction::ZoneCombatRefresh),
         ["sheath", state] => {
@@ -1964,6 +1968,24 @@ mod tests {
         assert!(parse_instruction("quest-event:8353:nearest-character").is_err());
         assert!(parse_instruction("cast-credit:12297:456:invoker-beneficiary").is_err());
         assert!(parse_instruction("quest-event:8353:threat-list-characters").is_err());
+    }
+
+    #[test]
+    fn leave_combat_and_combat_stop_are_distinct_from_evade() {
+        assert_eq!(
+            parse_event("leave-combat"),
+            Ok(EventCondition::OnLeaveCombat)
+        );
+        for (name, target) in [
+            ("self", InstructionTarget::SelfActor),
+            ("provided", InstructionTarget::ProvidedTarget),
+        ] {
+            assert_eq!(
+                parse_instruction(&format!("combat-stop:{name}")),
+                Ok(CreatureInstruction::CombatStop(target))
+            );
+        }
+        assert!(parse_instruction("combat-stop:opponent").is_err());
     }
 
     #[test]

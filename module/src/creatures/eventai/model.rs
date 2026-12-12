@@ -231,6 +231,7 @@ pub enum EventCondition {
     OnStealthAlert,
     OnGroupMemberDied(GroupDeathCondition),
     OnMovementInform(MovementInform),
+    OnLeaveCombat,
 }
 
 impl EventCondition {
@@ -245,6 +246,7 @@ impl EventCondition {
             Self::OnKill(_) => EventKind::OnKill,
             Self::OnDeath(_) => EventKind::OnDeath,
             Self::OnEvade => EventKind::OnEvade,
+            Self::OnLeaveCombat => EventKind::OnLeaveCombat,
             Self::OnSpellHit(_) => EventKind::OnSpellHit,
             Self::TargetRange(_) => EventKind::TargetRange,
             Self::OutOfCombatSight(_) | Self::OutOfCombatSightAny(_) => EventKind::OutOfCombatSight,
@@ -818,6 +820,7 @@ pub enum CreatureInstruction {
     TurnTo(TurnTo),
     SetCommandState(crate::creatures::pet::ScriptPetCommand),
     MapEvent(MapEventInstruction),
+    CombatStop(InstructionTarget),
 }
 
 /// One turn (command 35), independent of the persistent facing intent.
@@ -938,6 +941,7 @@ pub(crate) enum EventKind {
     OnKill,
     OnDeath,
     OnEvade,
+    OnLeaveCombat,
     OnSpellHit,
     TargetRange,
     OutOfCombatSight,
@@ -978,6 +982,7 @@ impl EventKind {
                 | Self::OnScriptEvent
                 | Self::OnDeath
                 | Self::OnEvade
+                | Self::OnLeaveCombat
                 | Self::OnSpawn
                 | Self::OnReachedHome
                 | Self::TargetNotReachable

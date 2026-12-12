@@ -352,8 +352,9 @@ fn disengage_with_combat_check(
         if !keeps_tag && !entities.guid().find(g).is_some_and(|entity| entity.dead) {
             crate::loot::tag::clear(ctx, g);
         }
-        crate::creatures::reset_engagement(ctx, g);
         crate::creatures::spell_list::end_engagement(ctx, g);
+        crate::creatures::eventai::edges::on_combat_stop(ctx, g);
+        crate::creatures::reset_engagement(ctx, g);
         if let Some(mut e) = entities.guid().find(g) {
             if e.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0 {
                 if defer_character_exit && g == guid && e.is_player() {
@@ -434,6 +435,20 @@ pub(crate) fn stop_combat_with_pets(ctx: &ReducerContext, unit_guid: u64) {
     }
 }
 
+/// Script command 73 deletes only the source's threat list. Other creatures may
+/// still hold threat against it, and the source keeps its loot recipient.
+pub(crate) fn script_combat_stop(ctx: &ReducerContext, unit: &WorldEntity) {
+    use crate::game_threat;
+    if !unit.in_combat() {
+        return;
+    }
+    let guid = unit.guid;
+    stop_combat(ctx, guid);
+    ctx.db.game_threat().by_creature().delete(guid);
+    crate::threat::clear_taunt_lock(ctx, guid);
+    crate::creatures::eventai::edges::end_scripted_combat(ctx, guid);
+}
+
 /// vmangos `Unit::CombatStop(true)`.
 fn stop_combat(ctx: &ReducerContext, guid: u64) {
     crate::spell::break_channel(ctx, guid);
@@ -448,6 +463,8 @@ fn stop_combat(ctx: &ReducerContext, guid: u64) {
         crate::MeleeAttack::delete(ctx, attacker_guid);
         clear_target(ctx, attacker_guid);
     }
+    crate::creatures::spell_list::end_engagement(ctx, guid);
+    crate::creatures::eventai::edges::on_combat_stop(ctx, guid);
     let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };

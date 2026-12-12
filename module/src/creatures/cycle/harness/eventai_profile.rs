@@ -104,6 +104,74 @@ fn nandos_counts_each_nonleader_death_and_filters_named_leaders() {
 }
 
 #[test]
+fn combat_stop_fires_leave_before_reset_and_only_clears_the_sources_threat() {
+    let mut rules = definition(
+        EventAiSubject::Entry(ENTRY),
+        1,
+        InstructionSelection::All,
+        vec![
+            CreatureInstruction::SetPhase(SetPhaseInstruction { phase: 1 }),
+            CreatureInstruction::CombatStop(InstructionTarget::SelfActor),
+            CreatureInstruction::CheckedIncrementPhase(IncrementPhaseInstruction { amount: 1 }),
+        ],
+    );
+    let mut leave = rules.rules[0].clone();
+    leave.source_rule_id = 2;
+    leave.event = EventCondition::OnLeaveCombat;
+    leave.allowed_phases.bits = 1 << 1;
+    leave.instructions = vec![CreatureInstruction::ForceDespawn(ForceDespawnInstruction {
+        delay_ms: 1,
+    })];
+    rules.rules.push(leave);
+    rules.revision = normalized_revision(rules.subject, &rules.rules);
+    let mut scenario = world()
+        .creature(ALLY, point(3.0))
+        .attacking(CREATURE, TARGET)
+        .attacking(ALLY, CREATURE)
+        .threat(CREATURE, TARGET, 10)
+        .threat(ALLY, CREATURE, 20)
+        .eventai_native_definition(rules);
+    scenario.casting.borrow_mut().insert(CREATURE, 20815);
+    scenario.channeling.borrow_mut().insert(CREATURE, 22313);
+    dispatch(&mut scenario, CREATURE);
+    assert_eq!(
+        scenario.eventai_forced_despawns.borrow().as_slice(),
+        [(CREATURE, 1)]
+    );
+    assert_eq!(scenario.eventai_creature_state(CREATURE).phase, 2);
+    assert!(scenario.fights.borrow().is_empty());
+    assert!(!scenario.eventai_is_casting(CREATURE));
+    assert!(!scenario.eventai_is_evading(CREATURE));
+    assert_eq!(scenario.threat_value(CREATURE, TARGET), None);
+    assert_eq!(scenario.threat_value(ALLY, CREATURE), Some(20));
+}
+
+#[test]
+fn combat_stop_uses_the_original_target_and_leaves_an_idle_source_alone() {
+    let mut scenario = world()
+        .attacking(CREATURE, TARGET)
+        .eventai_native_definition(definition(
+            EventAiSubject::Entry(ENTRY),
+            1,
+            InstructionSelection::All,
+            vec![
+                CreatureInstruction::CombatStop(InstructionTarget::SelfActor),
+                CreatureInstruction::CombatStop(InstructionTarget::ProvidedTarget),
+            ],
+        ));
+    scenario.enter_combat(TARGET);
+    scenario.casting.borrow_mut().insert(TARGET, 20815);
+    dispatch(&mut scenario, CREATURE);
+    assert!(!scenario.in_combat(TARGET));
+    assert!(!scenario.eventai_is_casting(TARGET));
+
+    scenario.casting.borrow_mut().insert(CREATURE, 20815);
+    dispatch(&mut scenario, CREATURE);
+    assert!(scenario.eventai_is_casting(CREATURE));
+    assert_eq!(scenario.unflagged(), [CREATURE, TARGET]);
+}
+
+#[test]
 fn interrupt_casts_filters_each_source_slot_and_continues_even_without_a_match() {
     for (spell, casting, channeling) in [
         (0, false, false),

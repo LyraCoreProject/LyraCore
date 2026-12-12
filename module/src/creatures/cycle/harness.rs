@@ -2490,6 +2490,26 @@ impl EventAiWorld for Scenario {
         true
     }
 
+    fn eventai_combat_stop(&mut self, guid: u64) {
+        if !self.in_combat(guid) && !self.eventai_is_engaged(guid) {
+            return;
+        }
+        self.eventai_interrupt_casts(guid, 0);
+        self.fights
+            .borrow_mut()
+            .retain(|fight| fight.attacker != guid && fight.victim != guid);
+        let edge = EventContext::empty(EventKind::OnLeaveCombat, guid, self.eventai_now_ms());
+        eventai::evaluate(self, EventAiRequest::Edge(edge));
+        self.threat
+            .borrow_mut()
+            .retain(|(owner, _), _| *owner != guid);
+        self.taunts.borrow_mut().remove(&guid);
+        self.engaged.borrow_mut().remove(&guid);
+        let phase = self.eventai_creature_state(guid).phase;
+        self.leave_combat(guid);
+        self.set_eventai_phase(guid, phase);
+    }
+
     fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32) {
         for slot in [&self.casting, &self.channeling] {
             let mut spells = slot.borrow_mut();

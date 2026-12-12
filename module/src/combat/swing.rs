@@ -93,8 +93,8 @@ fn leash_pass(ctx: &ReducerContext) {
 
 pub(crate) fn evade(ctx: &ReducerContext, creature: u64) {
     stop_casting_for_evade(ctx, creature);
-    let arrival = crate::creatures::eventai_on_evade(ctx, creature);
     disengage(ctx, creature);
+    let arrival = crate::creatures::eventai_on_evade(ctx, creature);
     if let Some(mut c) = ctx.db.game_world_entity().guid().find(creature) {
         let regenerates =
             !c.has_trait(lyracore_shared::constants::creature_traits::NO_REGENERATION);
