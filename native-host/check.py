@@ -1491,11 +1491,15 @@ def check_duels(host):
         assert not duel_packets(observed) and flag not in creates(observed)
         return flag
 
-    def activate(flag):
+    def accept(flag):
         second.send(0x16c, struct.pack('<Q', flag))
         assert (0x2b7, struct.pack('<I', 3000)) in second.collect()
         assert (0x2b7, struct.pack('<I', 3000)) in first.collect()
         assert host.rows('SELECT state FROM game_duel') == [[1]]
+        assert host.rows('SELECT countdown_deadline_micros FROM game_duel')[0][0] % 1_000_000 == 0
+
+    def activate(flag):
+        accept(flag)
         host.sql('UPDATE game_duel SET countdown_deadline_micros = 1')
         active = until(first, lambda packets: values(packets, first_guid).get(196) == 1)
         partner = second.collect()
@@ -1518,19 +1522,21 @@ def check_duels(host):
         assert not host.rows('SELECT id FROM game_duel')
 
     flag = request()
-    for world, offered_flag in [(first, flag), (second, flag + 1), (watcher, flag)]:
-        world.send(0x16c, struct.pack('<Q', offered_flag))
+    for world in (first, watcher):
+        world.send(0x16c, struct.pack('<Q', flag))
         assert not duel_packets(world.collect())
         assert host.rows('SELECT state FROM game_duel') == [[0]]
-    second.send(0x16d, struct.pack('<Q', flag + 1))
-    assert not duel_packets(second.collect())
+    watcher.send(0x16d, struct.pack('<Q', flag))
+    assert not duel_packets(watcher.collect())
     assert host.rows('SELECT state FROM game_duel') == [[0]]
-    second.send(0x16d, struct.pack('<Q', flag))
+    second.send(0x16d, struct.pack('<Q', flag + 1))
     completion(second.collect(), flag)
     completion(first.collect(), flag)
     assert not duel_packets(watcher.collect())
 
     flag = request()
+    # The sender identifies the Duel even when the packet names a different flag.
+    accept(flag + 1)
     activate(flag)
     first.send(0x16d, struct.pack('<Q', flag))
     completion(first.collect(), flag, 0)
