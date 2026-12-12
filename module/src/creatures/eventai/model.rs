@@ -385,6 +385,7 @@ pub enum InstructionTarget {
     FarthestHostile,
     ProvidedTarget,
     MapEventTarget(u32),
+    NearbyRelaySource { entry: u32, radius: u32 },
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

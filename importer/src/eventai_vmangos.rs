@@ -744,10 +744,7 @@ impl Source {
                     self.encounter_command(event.entry, command)?
                 } else if command.kind == 39 {
                     let choices = delayed::choices(command)?;
-                    if command.flags & !(4 | 8 | 16) != 0 {
-                        return Err("start-script-source-target-swap".into());
-                    }
-                    let target = command.target()?;
+                    let target = command.relay_target()?;
                     compiled.relays.extend(&choices);
                     format!(
                         "start-script:{}:{target}:{}",
@@ -1490,6 +1487,20 @@ impl Command {
         Ok(format!("custom-anim:{id}"))
     }
 
+    fn relay_target(&self) -> std::result::Result<String, String> {
+        // TARGET_T_RANDOM_CREATURE_WITH_ENTRY followed by SWAP_FINAL_TARGETS.
+        if self.target == 28 && self.flags & !(8 | 16) == 2 {
+            let [entry, radius] = self.target_params;
+            if entry != 0 && radius != 0 {
+                return Ok(format!("nearby-source.{entry}.{radius}"));
+            }
+        }
+        if self.flags & !(4 | 8 | 16) != 0 {
+            return Err("start-script-source-target-swap".into());
+        }
+        self.target().map(str::to_owned)
+    }
+
     fn target(&self) -> std::result::Result<&'static str, String> {
         if self.target_params != [0, 0] {
             return Err(format!("target:{}:parameters", self.target));
@@ -1941,6 +1952,20 @@ mod tests {
         let mut swapped = step(32, [3982, 0, 0, 0]);
         swapped.flags = 2;
         assert!(compile(&source, swapped).is_err());
+    }
+
+    #[test]
+    fn reveler_relay_selects_a_nearby_source_before_swapping() {
+        let mut relay = step(39, [1569406, 0, 0, 0]);
+        relay.target = 28;
+        relay.target_params = [15694, 30];
+        relay.flags = 2;
+        assert_eq!(relay.relay_target().unwrap(), "nearby-source.15694.30");
+        relay.flags = 1;
+        assert!(relay.relay_target().is_err());
+        relay.flags = 2;
+        relay.target_params[1] = 0;
+        assert!(relay.relay_target().is_err());
     }
 
     #[test]

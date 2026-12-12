@@ -2352,18 +2352,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/world_event_wareffort.cpp:1591 `npc_priestess` (GetAI_npc_priestess). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15694 Stormwind Reveler: missing presentation or state; Refused translation: `eventai.condition:15694`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 1569408 now translates commands 84 and 22. generic_scripts 1569406 command 35, rule 1569406, refused eventai.condition:15694. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15719 Thunder Bluff Reveler: missing presentation or state; Refused translation: `eventai.condition:15719`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 1571908 now translates commands 84 and 22. generic_scripts 1569406 command 35, rule 1571906, refused eventai.condition:15719. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15723 Booty Bay Reveler: missing casts; Refused translation: `eventai.condition:15723`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -2524,30 +2512,6 @@ description = "Creature 15890 Pat's Firework Guy - YELLOW BIG: missing casts; vm
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15905 Darnassus Reveler: missing presentation or state; Refused translation: `eventai.condition:15905`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 1590508 now translates commands 84 and 22. generic_scripts 1569406 command 35, rule 1590506, refused eventai.condition:15905. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15906 Ironforge Reveler: missing presentation or state; Refused translation: `eventai.condition:15906`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 1590608 now translates commands 84 and 22. generic_scripts 1569406 command 35, rule 1590606, refused eventai.condition:15906. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15907 Undercity Reveler: missing presentation or state; Refused translation: `eventai.condition:15907`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 1590708 now translates commands 84 and 22. generic_scripts 1569406 command 35, rule 1590706, refused eventai.condition:15907. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15908 Orgrimmar Reveler: missing presentation or state; Refused translation: `eventai.condition:15908`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 1590808 now translates commands 84 and 22. generic_scripts 1569406 command 35, rule 1590806, refused eventai.condition:15908. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 15911 Pat's Firework Cluster Guy (BLUE BIG): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
