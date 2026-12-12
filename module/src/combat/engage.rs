@@ -1019,8 +1019,7 @@ fn face_requested_melee_target(ctx: &ReducerContext, attacker_guid: u64, target_
     }
 
     if retained.as_ref().is_some_and(|spline| {
-        !spline.facing
-            && spline.dur_ms > 0
+        spline.dur_ms > 0
             && spline
                 .start_micros
                 .saturating_add(u64::from(spline.dur_ms) * 1_000)

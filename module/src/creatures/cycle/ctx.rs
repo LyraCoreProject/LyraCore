@@ -18,6 +18,7 @@ use super::{
 use crate::combat::reach::{combat_reach, in_melee_reach, leg_movement_flags, MeleeBody};
 use crate::creatures::cast_condition;
 use crate::creatures::distraction;
+use crate::creatures::eventai::edges::game_creature_ai_returning_home;
 use crate::creatures::eventai::mobility::game_creature_ai_summon_origin;
 use crate::creatures::eventai::movement::{AuthoredIdleMovement, AuthoredWalkingMode};
 use crate::creatures::eventai::{self, EventAiRequest};
@@ -371,6 +372,7 @@ fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
         mover_gone,
         back_off_from: s.back_off_from,
         inform_point: s.inform_point,
+        final_facing: s.facing.then_some(s.facing_angle),
         waypoints: s
             .path
             .map(|path| path.points)
@@ -556,7 +558,6 @@ impl IdleSink for CtxWorld<'_> {
         ))
     }
     fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64> {
-        use crate::creatures::eventai::edges::game_creature_ai_returning_home;
         let entities = self.ctx.db.game_world_entity();
         self.ctx
             .db
@@ -769,9 +770,13 @@ impl IdleSink for CtxWorld<'_> {
         }
         crate::creatures::patrol::take_step(self.ctx, guid, step);
     }
-    fn teleport(&mut self, guid: u64, at: Point) {
-        if let Some(e) = self.place(guid, at, None, None) {
-            leg::park(self.ctx, &e);
+    fn teleport_facing(&mut self, guid: u64, at: Point, facing: Option<f32>) {
+        if let Some(e) = self.place(guid, at, None, facing) {
+            if let Some(angle) = facing {
+                leg::park_facing(self.ctx, &e, angle);
+            } else {
+                leg::park(self.ctx, &e);
+            }
         }
     }
     // `advance_legs` drops a zero-length leg next firing, so one here was written this firing.
@@ -787,7 +792,21 @@ impl IdleSink for CtxWorld<'_> {
         self.combat_rows.forget();
         crate::creatures::eventai_on_reached_home(self.ctx, guid);
     }
-    fn commit_leg(&mut self, guid: u64, planned: Leg) {
+    fn formation_reset(&self, guid: u64) -> Option<Point> {
+        let at = self
+            .ctx
+            .db
+            .game_creature_ai_returning_home()
+            .creature_guid()
+            .find(guid)?
+            .formation_reset?;
+        Some(Point {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+        })
+    }
+    fn commit_oriented_leg(&mut self, guid: u64, planned: Leg, final_facing: Option<f32>) {
         if let Some(e) = self.ctx.db.game_world_entity().guid().find(guid) {
             let course = leg::Course::on_ground(
                 self.ctx,
@@ -797,7 +816,8 @@ impl IdleSink for CtxWorld<'_> {
                 planned.dur_ms,
                 planned.gait == Gait::Run,
             )
-            .held_until_landed(planned.hold_until_landed);
+            .held_until_landed(planned.hold_until_landed)
+            .final_facing(final_facing);
             leg::start(self.ctx, e, course);
         }
     }

@@ -51,6 +51,7 @@ pub(crate) struct LegInFlight {
     pub mover_gone: bool,
     pub back_off_from: u64,
     pub inform_point: Option<u32>,
+    pub final_facing: Option<f32>,
     pub waypoints: Vec<(f32, f32, f32)>,
 }
 
@@ -89,9 +90,15 @@ impl LegInFlight {
         (at, false)
     }
 
-    /// The heading the client draws at `now_micros`: along a straight leg; on a path toward the
-    /// next point, and along the last segment once the path has landed. `None` on a leg in place.
+    /// The client follows the direction of travel until a final facing takes effect at landing.
     fn drawn_heading(&self, at: Point, now_micros: u64) -> Option<f32> {
+        if let Some(angle) = self.final_facing.filter(|_| self.rendered_at(now_micros).1) {
+            return Some(angle);
+        }
+        self.travel_heading(at, now_micros)
+    }
+
+    fn travel_heading(&self, at: Point, now_micros: u64) -> Option<f32> {
         if self.waypoints.is_empty() {
             let (dx, dy) = (self.dest.x - self.start.x, self.dest.y - self.start.y);
             return (dx != 0.0 || dy != 0.0).then(|| dy.atan2(dx));
@@ -280,6 +287,14 @@ pub(crate) struct Home {
 }
 
 impl Home {
+    pub(crate) fn fixed(at: Point) -> Self {
+        Self {
+            at,
+            wanders: false,
+            wander_yd: 0.0,
+        }
+    }
+
     fn scripted_wander(self, radius: f32) -> Self {
         Self {
             at: self.at,
@@ -323,6 +338,15 @@ pub(crate) struct Formation {
     pub distance: f32,
     pub angle: f32,
     pub leader: Option<LegInFlight>,
+}
+
+pub(crate) fn formation_slot(leader: Point, heading: f32, distance: f32, angle: f32) -> Point {
+    let (sin, cos) = (heading + angle).sin_cos();
+    Point {
+        x: leader.x + cos * distance,
+        y: leader.y + sin * distance,
+        z: leader.z,
+    }
 }
 
 impl Formation {
@@ -388,9 +412,16 @@ pub(crate) trait IdleSink {
     fn patrol_progress(&self, guid: u64) -> PatrolProgress;
     fn patrol_step(&mut self, guid: u64, step: PatrolStep);
     fn reached_home(&mut self, guid: u64);
-    fn teleport(&mut self, guid: u64, at: Point);
+    fn teleport(&mut self, guid: u64, at: Point) {
+        self.teleport_facing(guid, at, None);
+    }
+    fn teleport_facing(&mut self, guid: u64, at: Point, facing: Option<f32>);
     fn leg_parked(&self, guid: u64) -> bool;
-    fn commit_leg(&mut self, guid: u64, leg: Leg);
+    fn commit_leg(&mut self, guid: u64, leg: Leg) {
+        self.commit_oriented_leg(guid, leg, None);
+    }
+    fn commit_oriented_leg(&mut self, guid: u64, leg: Leg, final_facing: Option<f32>);
+    fn formation_reset(&self, guid: u64) -> Option<Point>;
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1940,18 +1971,24 @@ fn follow_formation<W: IdleSink + MotionSink>(
     slot: Formation,
 ) {
     let Some(leader) = slot.leader else { return };
+    if w.leg_parked(c.guid) {
+        return;
+    }
     let end = leader.started_micros + u64::from(leader.dur_ms) * 1000;
     if end <= tick.now_micros || !moves_itself(w, leader.guid) || leader.back_off_from != 0 {
         return;
     }
-    let Some(heading) = leader.drawn_heading(leader.dest, end) else {
+    // DEFAULT_VISIBILITY_DISTANCE measures center to center, including height.
+    let (at, _) = leader.rendered_at(tick.now_micros);
+    if dist_sq(c.at, at) >= 100.0 * 100.0 {
+        w.teleport_facing(c.guid, at, leader.drawn_heading(at, tick.now_micros));
+        return;
+    }
+    let Some(heading) = leader.travel_heading(leader.dest, end) else {
         return;
     };
-    let (sin, cos) = (heading + slot.angle).sin_cos();
-    let target = (
-        leader.dest.x + cos * slot.distance,
-        leader.dest.y + sin * slot.distance,
-    );
+    let dest = formation_slot(leader.dest, heading, slot.distance, slot.angle);
+    let target = (dest.x, dest.y);
     let distance = (target.0 - c.at.x).hypot(target.1 - c.at.y);
     if distance < 0.2 {
         return;
@@ -1962,7 +1999,7 @@ fn follow_formation<W: IdleSink + MotionSink>(
     let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
         return;
     };
-    w.commit_leg(
+    w.commit_oriented_leg(
         c.guid,
         Leg {
             to: (x, y),
@@ -1971,6 +2008,7 @@ fn follow_formation<W: IdleSink + MotionSink>(
             gait: w.idle_gait(c.guid, if leader.run { Gait::Run } else { Gait::Walk }),
             hold_until_landed: true,
         },
+        Some(heading),
     );
 }
 
@@ -2006,7 +2044,11 @@ fn follow_authored<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature,
 
 // As vmangos `HomeMovementGenerator`: arrive when unable to move, teleport home with no path.
 fn return_home<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, c: &IdleCreature) {
-    let Some(home) = w.return_home_of(c.guid) else {
+    let home = w
+        .formation_reset(c.guid)
+        .map(Home::fixed)
+        .or_else(|| w.return_home_of(c.guid));
+    let Some(home) = home else {
         w.reached_home(c.guid);
         return;
     };
@@ -2219,6 +2261,7 @@ mod drawn_heading_tests {
             mover_gone: false,
             back_off_from: 0,
             inform_point: None,
+            final_facing: None,
             waypoints,
         }
     }
@@ -2346,6 +2389,7 @@ mod chase_leg_tests {
             instance_id: 0,
             back_off_from: 0,
             inform_point: None,
+            final_facing: None,
             mover_gone: false,
             waypoints: Vec::new(),
         }

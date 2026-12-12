@@ -176,6 +176,7 @@ struct Scenario {
     fears: RefCell<Vec<(u64, u64, u64)>>,
     engaged: RefCell<HashSet<u64>>,
     formations: HashMap<u64, (u64, f32, f32)>,
+    formation_resets: HashMap<u64, Point>,
     routes: RefCell<HashMap<u64, Vec<Waypoint>>>,
     patrols: RefCell<HashMap<u64, PatrolProgress>>,
     movement_scripts: RefCell<Vec<(u64, u32)>>,
@@ -1118,6 +1119,7 @@ impl Scenario {
             instance_id: partition.1,
             back_off_from: 0,
             inform_point: None,
+            final_facing: None,
             mover_gone: !self.creatures.borrow().contains_key(&guid),
             waypoints: Vec::new(),
         });
@@ -1234,7 +1236,13 @@ impl MotionSink for Scenario {
             .get(&leg.guid)
             .is_some_and(|c| spatial::grid_cell(at.x, at.y) != c.grid);
         if landed || enters_cell {
-            self.place(leg.guid, at, Some(moved_ms), None);
+            self.place(
+                leg.guid,
+                at,
+                Some(moved_ms),
+                leg.final_facing
+                    .and_then(|_| leg.drawn_heading(at, self.now_micros.get())),
+            );
         }
     }
     fn halt(&mut self, leg: &LegInFlight, at: Point) {
@@ -1296,7 +1304,23 @@ impl Scenario {
 
     // As production `eventai_on_evade`: select the reset point at the start of the return.
     fn begin_return(&mut self, guid: u64) {
-        let home = self.return_home_of(guid);
+        let reset = self.formation(guid).and_then(|slot| {
+            let leader = self.formations[&guid].0;
+            let unit = self.creatures.borrow().get(&leader).copied()?;
+            let member = self.at(guid);
+            if unit.health == 0
+                || (unit.map_id, unit.instance_id) != (member.map_id, member.instance_id)
+            {
+                return None;
+            }
+            let at = self.drawn(leader);
+            let heading = slot
+                .leader
+                .and_then(|leg| leg.drawn_heading(at, self.now_micros.get()))
+                .unwrap_or(unit.orientation);
+            Some(formation_slot(at, heading, slot.distance, slot.angle))
+        });
+        let home = reset.map(Home::fixed).or_else(|| self.return_home_of(guid));
         let at = self
             .creatures
             .borrow()
@@ -1306,6 +1330,9 @@ impl Scenario {
             return;
         };
         if !home.accepts(at, 0.389) {
+            if let Some(at) = reset {
+                self.formation_resets.insert(guid, at);
+            }
             self.eventai_returning_home.borrow_mut().insert(guid);
             return;
         }
@@ -1399,6 +1426,7 @@ impl Scenario {
             instance_id,
             back_off_from: 0,
             inform_point: None,
+            final_facing: None,
             mover_gone: false,
             waypoints: Vec::new(),
         });
@@ -2567,6 +2595,7 @@ impl EventAiWorld for Scenario {
     }
 
     fn eventai_start_attack(&mut self, creature_guid: u64, target_guid: u64) -> bool {
+        self.formation_resets.remove(&creature_guid);
         self.eventai_returning_home
             .borrow_mut()
             .remove(&creature_guid);
@@ -3178,8 +3207,8 @@ impl IdleSink for Scenario {
                 .push((guid, step.script_id));
         }
     }
-    fn teleport(&mut self, guid: u64, at: Point) {
-        let Some(c) = self.place(guid, at, None, None) else {
+    fn teleport_facing(&mut self, guid: u64, at: Point, facing: Option<f32>) {
+        let Some(c) = self.place(guid, at, None, facing) else {
             return;
         };
         self.record(MoveEffect {
@@ -3193,8 +3222,8 @@ impl IdleSink for Scenario {
             instance_id: c.instance_id,
             grid: c.grid,
             cell: c.cell,
-            facing: false,
-            facing_angle: 0.0,
+            facing: facing.is_some(),
+            facing_angle: facing.unwrap_or_default(),
         });
         self.park_leg(guid, at, c.map_id, c.instance_id);
     }
@@ -3204,7 +3233,11 @@ impl IdleSink for Scenario {
             .iter()
             .any(|leg| leg.guid == guid && leg.dur_ms == 0)
     }
+    fn formation_reset(&self, guid: u64) -> Option<Point> {
+        self.formation_resets.get(&guid).copied()
+    }
     fn reached_home(&mut self, guid: u64) {
+        self.formation_resets.remove(&guid);
         if !self.eventai_returning_home.borrow_mut().remove(&guid) {
             return;
         }
@@ -3218,7 +3251,7 @@ impl IdleSink for Scenario {
         );
     }
     // As production `leg::begin`: the leg starts where the client draws the creature.
-    fn commit_leg(&mut self, guid: u64, leg: Leg) {
+    fn commit_oriented_leg(&mut self, guid: u64, leg: Leg, final_facing: Option<f32>) {
         if !self.creatures.borrow().contains_key(&guid) {
             return;
         }
@@ -3246,8 +3279,8 @@ impl IdleSink for Scenario {
             instance_id: INSTANCE,
             grid: from.grid,
             cell: from.cell,
-            facing: false,
-            facing_angle: 0.0,
+            facing: final_facing.is_some(),
+            facing_angle: final_facing.unwrap_or_default(),
         });
         let mut legs = self.legs.borrow_mut();
         legs.retain(|l| l.guid != guid);
@@ -3262,6 +3295,7 @@ impl IdleSink for Scenario {
             instance_id: INSTANCE,
             back_off_from: 0,
             inform_point: None,
+            final_facing,
             mover_gone: false,
             waypoints: Vec::new(),
         });
@@ -4348,6 +4382,90 @@ fn a_formation_rotates_with_the_leader_and_arrives_on_its_clock() {
     assert_eq!(effects[1].dest, p(-3.0, 10.0, 10.0));
     assert_eq!(effects[1].dur_ms, effects[0].dur_ms);
     assert_eq!(w.at(PACK_MATE).wp_target, 0);
+}
+
+#[test]
+fn formation_catch_up_measures_three_dimensions_to_the_drawn_leader() {
+    for (height, teleport) in [(110.0, true), (109.99, false)] {
+        let mut w = wolf_mid_flight(HALF_WAY)
+            .creature(PACK_MATE, p(5.0, 0.0, height))
+            .facing(PACK_MATE, 1.0)
+            .awake([WOLF, PACK_MATE]);
+        w.formations.insert(PACK_MATE, (WOLF, 3.0, 0.0));
+        let tick = w.tick(false, catch_all());
+        run_cycle(&mut w, tick);
+        let effects = w.effects();
+        assert_eq!(effects.len(), 1);
+        let leg = effects[0];
+        assert_eq!(leg.dur_ms == 0, teleport);
+        if teleport {
+            assert_eq!(leg.dest, p(5.0, 0.0, 10.0));
+            assert_eq!(w.at(PACK_MATE).at, leg.dest);
+            assert_eq!(w.at(PACK_MATE).orientation, 0.0);
+        } else {
+            assert_eq!(leg.dest, p(13.0, 0.0, 10.0));
+        }
+    }
+}
+
+#[test]
+fn formation_member_turns_on_landing_even_after_the_leader_stops() {
+    let mut w = wolf_mid_flight(HALF_WAY)
+        .creature(PACK_MATE, p(0.0, -10.0, 10.0))
+        .awake([WOLF, PACK_MATE]);
+    w.formations.insert(PACK_MATE, (WOLF, 0.0, 0.0));
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+    let leg = w.effects()[0];
+    assert!(leg.facing && leg.facing_angle == 0.0);
+    assert!(w.at(PACK_MATE).orientation > 0.7);
+    w.advance_clock(u64::from(leg.dur_ms) * 1000);
+    let tick = w.tick(false, catch_all());
+    advance_legs(&mut w, &tick);
+    assert_eq!(w.at(PACK_MATE).orientation, 0.0);
+    assert!(!w.has_leg(WOLF));
+}
+
+#[test]
+fn formation_evade_samples_the_slot_once_even_when_already_at_spawn() {
+    let spawn = p(5.0, 0.0, 10.0);
+    let mut w = wolf_mid_flight(HALF_WAY)
+        .creature(PACK_MATE, spawn)
+        .home(PACK_MATE, spawn, true)
+        .awake([PACK_MATE]);
+    w.formations
+        .insert(PACK_MATE, (WOLF, 2.0, std::f32::consts::FRAC_PI_2));
+    w.evade(PACK_MATE);
+    w.advance_clock(HALF_WAY);
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+    assert!(near(w.effects()[0].dest, p(5.0, 2.0, 10.0), 1e-5));
+    w.advance_clock(HALF_WAY);
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+    assert!(!IdleSink::returning_home(&w, PACK_MATE));
+    assert_eq!(w.return_home_of(PACK_MATE).unwrap().at, spawn);
+}
+
+#[test]
+fn formation_evade_uses_a_stationary_leaders_facing_only_in_its_instance() {
+    for instance in [INSTANCE, INSTANCE + 1] {
+        let mut w = formation_patrol()
+            .facing(WOLF, std::f32::consts::FRAC_PI_2)
+            .in_instance(WOLF, instance)
+            .home(PACK_MATE, p(-3.0, 0.0, 10.0), false);
+        w.formations.insert(PACK_MATE, (WOLF, 2.0, 0.0));
+        w.evade(PACK_MATE);
+        if instance == INSTANCE {
+            assert!(near(
+                w.formation_reset(PACK_MATE).unwrap(),
+                p(0.0, 2.0, 10.0),
+                1e-5
+            ));
+        } else {
+            assert!(!IdleSink::returning_home(&w, PACK_MATE));
+        }
+    }
 }
 
 #[test]
