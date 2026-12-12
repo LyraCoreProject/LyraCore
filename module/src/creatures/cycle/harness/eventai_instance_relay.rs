@@ -52,8 +52,7 @@ fn named_encounter_notification_crosses_the_world_seam_only_on_its_bound_map() {
         .entry(CREATURE, ENTRY)
         .in_instance(CREATURE, 9)
         .tweak(CREATURE, |creature| creature.map_id = 48)
-            .eventai_native_definition(definition(instruction.clone()))
-            .rolls([4]);
+        .eventai_native_definition(definition(instruction.clone()));
 
     fire(&mut world);
 
@@ -278,8 +277,7 @@ fn object_commands_run_from_the_creature_without_an_invoker() {
                 },
             )
             .entry(CREATURE, ENTRY)
-            .eventai_native_definition(definition(instruction.clone()))
-            .rolls([4]);
+            .eventai_native_definition(definition(instruction.clone()));
         fire(&mut world);
         assert_eq!(world.eventai_objects, [(CREATURE, instruction)]);
     }
