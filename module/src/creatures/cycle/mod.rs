@@ -9,7 +9,7 @@ use super::ai::{
     CHASE_LEASH_SQ, CHASE_REPATH_COS, FLEE_LEG_YD, WANDER_CHANCE_PCT, WANDER_RADIUS,
 };
 use super::cast_condition;
-use super::eventai::EventAiRequest;
+use super::eventai::{EventAiRequest, MovementInform};
 use super::pet;
 use super::tick::cadence::{
     TickCadence, TickScope, MOVE_TICK_MICROS, MOVE_TICK_SECS, SENSE_EVERY_N_TICKS,
@@ -50,6 +50,7 @@ pub(crate) struct LegInFlight {
     pub instance_id: u64,
     pub mover_gone: bool,
     pub back_off_from: u64,
+    pub inform_point: Option<u32>,
     pub waypoints: Vec<(f32, f32, f32)>,
 }
 
@@ -206,6 +207,7 @@ pub(crate) trait MotionSink {
     fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32);
     fn halt(&mut self, leg: &LegInFlight, at: Point);
     fn drop_leg(&mut self, guid: u64);
+    fn movement_inform(&mut self, guid: u64, arrival: MovementInform) -> bool;
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -220,6 +222,7 @@ pub(crate) struct IdleCreature {
 /// A point of a patrol route, as a vmangos `WaypointNode`.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Waypoint {
+    pub source_point: u32,
     pub id: u64,
     pub at: Point,
     pub wait_ms: u32,
@@ -234,6 +237,7 @@ impl Waypoint {
     /// A point the patrol walks through.
     pub(crate) fn passing(id: u64, at: Point) -> Self {
         Waypoint {
+            source_point: u32::try_from(id).unwrap_or_default(),
             id,
             at,
             wait_ms: 0,
@@ -864,6 +868,7 @@ pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> Cycle
 
 fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
     let mut visited = 0usize;
+    let mut arrivals = Vec::new();
     for leg in w.legs_in_flight(&tick.scope) {
         if leg.mover_gone {
             w.drop_leg(leg.guid);
@@ -894,8 +899,15 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
         w.follow_leg(&leg, at, arrived, tick.now_ms);
         if arrived {
             w.drop_leg(leg.guid);
+            if let Some(point) = leg.inform_point {
+                arrivals.push((leg.guid, point));
+            }
         }
         visited += 1;
+    }
+    // A callback can move another creature. Finish the snapshot before starting new legs.
+    for (guid, point) in arrivals {
+        w.movement_inform(guid, MovementInform::Point(point));
     }
     visited
 }
@@ -965,7 +977,7 @@ const WANDER_ENDS_MS: u32 = 1000;
 
 /// Where the patroller walks this firing; `None` while it stays where it stands. Arriving at its
 /// cursor runs what the point asks, as vmangos `OnArrived`, and moves the cursor on.
-fn patrol_destination<W: IdleSink>(
+fn patrol_destination<W: IdleSink + MotionSink>(
     w: &mut W,
     tick: &TickContext,
     c: &IdleCreature,
@@ -1014,6 +1026,11 @@ fn patrol_destination<W: IdleSink>(
             script_id: here.script_id,
         },
     );
+    if here.source_point != 0
+        && w.movement_inform(c.guid, MovementInform::Waypoint(here.source_point))
+    {
+        return None;
+    }
     (here.wait_ms == 0).then_some(next.at)
 }
 
@@ -2167,6 +2184,7 @@ mod drawn_heading_tests {
             instance_id: 0,
             mover_gone: false,
             back_off_from: 0,
+            inform_point: None,
             waypoints,
         }
     }
@@ -2293,6 +2311,7 @@ mod chase_leg_tests {
             map_id: 0,
             instance_id: 0,
             back_off_from: 0,
+            inform_point: None,
             mover_gone: false,
             waypoints: Vec::new(),
         }

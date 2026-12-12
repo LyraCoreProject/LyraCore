@@ -446,6 +446,7 @@ fn set_waypoints(
             orientation: 0.0,
             wander_yd: 0.0,
             script_id: 0,
+            source_point: 0,
         });
     }
     let mut respawned = spawn;

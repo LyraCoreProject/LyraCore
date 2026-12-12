@@ -337,6 +337,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
             orientation: 0.0,
             wander_yd: 0.0,
             script_id: 0,
+            source_point: 0,
         });
     }
 

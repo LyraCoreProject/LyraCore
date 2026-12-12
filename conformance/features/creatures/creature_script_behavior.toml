@@ -149,10 +149,10 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.encounter; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "EventAI trigger 29 (EVENT_T_MOVEMENT_INFORM) has no importer translation."
+description = "EventAI trigger 29 handles waypoint arrivals and scripted MovePoint arrivals. Direct creature_ai_scripts command 3 and relative or random destinations remain unsupported, so some creatures cannot start the move that would fire their rule."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "Event::compile"
-evidence = "World Source 46417908, patch 10. 21 source rows. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
+evidence = "World Source 46417908 has 19 point rules and two waypoint rules. Deathstalker Vincent needs creature_ai_scripts 444402 command 3 to reach point 1. The Mindless Undead chain uses random destinations in 1103003 and 1103004. vmangos d9173eca CreatureEventAI::MovementInform matches motion type and point exactly. Map::ScriptCommand_MoveTo calls MovePoint only with SF_MOVETO_POINT_MOVEGEN. See module/src/creatures/cycle/harness/eventai_movement.rs."
 
 [[known_gaps]]
 description = "EventAI trigger 30 (EVENT_T_LEAVE_COMBAT) has no importer translation."

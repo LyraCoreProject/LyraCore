@@ -324,6 +324,12 @@ pub struct RelaySummon {
     pub attack_target: bool,
 }
 
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
+pub struct RelayMoveInform {
+    pub point: u32,
+    pub movement: RelayMove,
+}
+
 impl RelayMove {
     fn parse(fields: &[&str]) -> Result<Self, String> {
         let [movement, x, y, z, facing, travel_ms, route] = fields else {
@@ -434,6 +440,7 @@ pub enum RelayInstruction {
     ScriptDisplay(super::ScriptDisplay),
     BeginTombOfSeven,
     MapEvent(super::MapEventCommand),
+    MoveInform(RelayMoveInform),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -1241,6 +1248,10 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
             RelaySpawnCreature::parse(fields)?,
         )),
         ["summon", fields @ ..] => Ok(RelayInstruction::Summon(RelaySummon::parse(fields)?)),
+        ["move-inform", point, fields @ ..] => Ok(RelayInstruction::MoveInform(RelayMoveInform {
+            point: parse_u32(point)?,
+            movement: RelayMove::parse(fields)?,
+        })),
         ["move", fields @ ..] => Ok(RelayInstruction::Move(RelayMove::parse(fields)?)),
         ["activate-object", "use"] => Ok(RelayInstruction::ActivateObject(RelayActivateObject)),
         ["cast-spell", spells, start] => Ok(RelayInstruction::CastSpell(RelayCastSpell {
@@ -2000,12 +2011,17 @@ fn apply_leaf_for_pair(
                 super::movement::turn(ctx, guid, orientation, false)
             }
         },
-        RelayInstruction::Move(movement) => {
+        RelayInstruction::Move(movement)
+        | RelayInstruction::MoveInform(RelayMoveInform { movement, .. }) => {
             crate::creatures::leg::ScriptedMove {
                 to: (movement.x, movement.y, movement.z),
                 run: relay_runs(ctx, guid, movement.movement),
                 travel_ms: movement.travel_ms,
                 pathfinding: movement.pathfinding,
+                inform_point: match instruction {
+                    RelayInstruction::MoveInform(RelayMoveInform { point, .. }) => Some(*point),
+                    _ => None,
+                },
             }
             .start(ctx, guid)?;
             match movement.facing {
@@ -3541,6 +3557,13 @@ mod tests {
                 314
             )
         );
+        assert!(matches!(
+            parse_instruction("move-inform:7:run:1:2:3:none:1800:path"),
+            Ok(RelayInstruction::MoveInform(RelayMoveInform {
+                point: 7,
+                ..
+            }))
+        ));
         assert_eq!(
             parse_instruction("move:run:1:2:3:none:1800:path").unwrap(),
             RelayInstruction::Move(RelayMove {

@@ -101,6 +101,7 @@ pub(crate) fn emit_move_spline(
         facing_angle: 0.0,
         path: None,
         back_off_from: 0,
+        inform_point: None,
     }
     .replace(ctx);
 }

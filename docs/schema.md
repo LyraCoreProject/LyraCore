@@ -2234,7 +2234,10 @@ imports the `casts` family as it imports its other world data.
 `game_creature_waypoint` keeps each vmangos `creature_movement` point: `wait_ms`, the
 `orientation` it turns to while it waits (100 keeps its facing), `wander_yd` and the
 `creature_movement_scripts` `script_id` an arrival starts. The importer writes a special path's
-points as points the patrol walks through. `game_creature_patrol` holds the waypoint a patroller
+intermediate points with `source_point` zero. An authored waypoint keeps its original
+`source_point` across instance copies so EventAI trigger 29 sees the source number. A scripted
+MovePoint carries `inform_point` on `game_creature_spline` until it lands. Replacing or stopping
+the leg discards the callback. `game_creature_patrol` holds the waypoint a patroller
 last reached, which is where it returns after combat. While wandering there it also keeps the
 expiry time and the number of steps left before the next long rest.
 A wait is a hold on `leg_ends_ms`, so a waiting patrol reads nothing.
