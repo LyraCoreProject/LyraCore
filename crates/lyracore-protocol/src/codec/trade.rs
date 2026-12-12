@@ -3,9 +3,8 @@ use wow_world_messages::vanilla::{opcodes::ServerOpcodeMessage, SMSG_TRADE_STATU
 
 pub fn build_trade_event(kind: u8, other_guid: u64, payload: &str) -> Option<ServerOpcodeMessage> {
     use lyracore_shared::trade::event_kind as kind;
-    if kind == kind::OFFER_SELF || kind == kind::OFFER_PARTNER {
-        // The misnamed self_player byte is 1 for the partner's offer and 0 for one's own.
-        return trade_offer_extended(kind == kind::OFFER_PARTNER, payload)
+    if kind == kind::OFFER_PARTNER {
+        return trade_offer_extended(payload)
             .map(|offer| ServerOpcodeMessage::SMSG_TRADE_STATUS_EXTENDED(Box::new(offer)));
     }
     let status = match kind {
@@ -20,6 +19,8 @@ pub fn build_trade_event(kind: u8, other_guid: u64, payload: &str) -> Option<Ser
         kind::WRONG_FACTION => Some(SMSG_TRADE_STATUS::WrongFaction),
         kind::YOU_DEAD => Some(SMSG_TRADE_STATUS::YouDead),
         kind::TARGET_DEAD => Some(SMSG_TRADE_STATUS::TargetDead),
+        kind::YOU_STUNNED => Some(SMSG_TRADE_STATUS::YouStunned),
+        kind::TARGET_STUNNED => Some(SMSG_TRADE_STATUS::TargetStunned),
         kind::IGNORE_YOU => Some(SMSG_TRADE_STATUS::IgnoreYou),
         kind::TRADE_ACCEPT => Some(SMSG_TRADE_STATUS::TradeAccept),
         kind::BACK_TO_TRADE => Some(SMSG_TRADE_STATUS::BackToTrade),
@@ -50,12 +51,15 @@ pub fn build_trade_event(kind: u8, other_guid: u64, payload: &str) -> Option<Ser
 }
 
 fn trade_offer_extended(
-    describes_partner: bool,
     payload: &str,
 ) -> Option<wow_world_messages::vanilla::SMSG_TRADE_STATUS_EXTENDED> {
     use wow_world_messages::vanilla::{TradeSlot, SMSG_TRADE_STATUS_EXTENDED};
     let (gold, views) = lyracore_shared::trade::decode_offer(payload)?;
-    let mut trade_slots = [TradeSlot::default(); 7];
+    // vmangos SendUpdateTrade numbers every slot, empty ones too.
+    let mut trade_slots: [TradeSlot; 7] = std::array::from_fn(|slot| TradeSlot {
+        trade_slot_number: slot as u8,
+        ..TradeSlot::default()
+    });
     for v in views {
         let slot = trade_slots.get_mut(v.trade_slot as usize)?;
         *slot = TradeSlot {
@@ -68,12 +72,15 @@ fn trade_offer_extended(
             max_durability: v.max_durability,
             durability: v.durability,
             wrapped: v.wrapped,
+            spell_charges: v.spell_charges,
+            lock_id: v.lock_id,
             gift_wrapper: wow_world_messages::Guid::new(v.gift_creator_guid),
             ..TradeSlot::default()
         };
     }
     Some(SMSG_TRADE_STATUS_EXTENDED {
-        self_player: describes_partner,
+        // The misnamed self_player byte is 1 for the partner's offer.
+        self_player: true,
         trade_slot_count1: 7,
         trade_slot_count2: 7,
         money_in_trade: wow_world_messages::vanilla::Gold::new(gold),
@@ -100,6 +107,8 @@ mod tests {
             random_property_id: 0,
             wrapped: true,
             gift_creator_guid: 9,
+            spell_charges: u32::MAX,
+            lock_id: 42,
         };
         let payload = encode_offer(0, &[gift]);
 
@@ -110,6 +119,8 @@ mod tests {
         };
 
         assert!(offer.trade_slots[2].wrapped);
+        assert_eq!(offer.trade_slots[2].spell_charges, u32::MAX);
+        assert_eq!(offer.trade_slots[2].lock_id, 42);
         assert_eq!(offer.trade_slots[2].gift_wrapper.guid(), 9);
         assert!(!offer.trade_slots[0].wrapped);
         assert_eq!(offer.trade_slots[0].gift_wrapper.guid(), 0);

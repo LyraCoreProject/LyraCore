@@ -9,7 +9,6 @@ pub mod event_kind {
     pub const WRONG_FACTION: u8 = 6;
     pub const YOU_DEAD: u8 = 7;
     pub const TARGET_DEAD: u8 = 8;
-    pub const OFFER_SELF: u8 = 9;
     pub const OFFER_PARTNER: u8 = 10;
     pub const IGNORE_YOU: u8 = 11;
     pub const TRADE_ACCEPT: u8 = 12;
@@ -19,6 +18,8 @@ pub mod event_kind {
     pub const INV_FULL_PARTNER: u8 = 16;
     pub const GOLD_FAIL_SELF: u8 = 17;
     pub const GOLD_FAIL_PARTNER: u8 = 18;
+    pub const YOU_STUNNED: u8 = 19;
+    pub const TARGET_STUNNED: u8 = 20;
 }
 
 // Resolve item and template fields in the offer transaction to avoid relay read races.
@@ -35,6 +36,8 @@ pub struct OfferSlot {
     pub random_property_id: u32,
     pub wrapped: bool,
     pub gift_creator_guid: u64,
+    pub spell_charges: u32,
+    pub lock_id: u32,
 }
 
 pub fn encode_offer(gold: u32, slots: &[OfferSlot]) -> String {
@@ -42,7 +45,7 @@ pub fn encode_offer(gold: u32, slots: &[OfferSlot]) -> String {
         .iter()
         .map(|s| {
             format!(
-                "{},{},{},{},{},{},{},{},{},{}",
+                "{},{},{},{},{},{},{},{},{},{},{},{}",
                 s.trade_slot,
                 s.entry,
                 s.display_id,
@@ -52,7 +55,9 @@ pub fn encode_offer(gold: u32, slots: &[OfferSlot]) -> String {
                 s.max_durability,
                 s.random_property_id,
                 u8::from(s.wrapped),
-                s.gift_creator_guid
+                s.gift_creator_guid,
+                s.spell_charges,
+                s.lock_id
             )
         })
         .collect();
@@ -65,8 +70,8 @@ pub fn decode_offer(payload: &str) -> Option<(u32, Vec<OfferSlot>)> {
     let mut slots = Vec::new();
     for part in body.split(';').filter(|p| !p.is_empty()) {
         let f: Vec<&str> = part.split(',').collect();
-        // A trade event queued by an older Module has 7 or 8 fields.
-        if !matches!(f.len(), 7 | 8 | 10) {
+        // A trade event queued by an older Module has 7, 8 or 10 fields.
+        if !matches!(f.len(), 7 | 8 | 10 | 12) {
             return None;
         }
         slots.push(OfferSlot {
@@ -83,6 +88,8 @@ pub fn decode_offer(payload: &str) -> Option<(u32, Vec<OfferSlot>)> {
                 Some(&"1") => true,
                 Some(_) => return None,
             },
+            spell_charges: f.get(10).map(|v| v.parse()).transpose().ok()?.unwrap_or(0),
+            lock_id: f.get(11).map(|v| v.parse()).transpose().ok()?.unwrap_or(0),
             gift_creator_guid: f.get(9).map(|v| v.parse()).transpose().ok()?.unwrap_or(0),
         });
     }
@@ -107,6 +114,8 @@ mod tests {
                 random_property_id: 117,
                 wrapped: false,
                 gift_creator_guid: 0,
+                spell_charges: 0,
+                lock_id: 0,
             },
             OfferSlot {
                 trade_slot: 6,
@@ -119,6 +128,8 @@ mod tests {
                 random_property_id: 0,
                 wrapped: true,
                 gift_creator_guid: 4_294_967_297,
+                spell_charges: u32::MAX,
+                lock_id: 42,
             },
         ];
         let payload = encode_offer(1_2345, &slots);

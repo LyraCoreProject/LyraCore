@@ -18,7 +18,7 @@ use super::rules::{
     resolve_equip_slot, template_stat, EquipStat,
 };
 use super::tables::{
-    game_item_instance, game_item_template, item_in_slot, ItemInstance, ItemTemplate,
+    game_item_instance, game_item_template, item_in_slot, ItemInstance, ItemPush, ItemTemplate,
 };
 
 pub(crate) fn grant_starter_item(ctx: &ReducerContext, owner_guid: u64) -> Result<(), String> {
@@ -294,9 +294,39 @@ pub(crate) fn store_instance_state(
     guid: u64,
     snapshot: &ItemSnapshot,
 ) -> Result<(), StoreRefusal> {
+    place_instance_state(
+        ctx,
+        player_guid,
+        tmpl,
+        guid,
+        snapshot,
+        Some(ItemPush::LOOTED),
+    )
+}
+
+/// [`store_instance_state`] for an Item moved from another Character: vmangos
+/// `Player::MoveItemToInventory` sends no item push.
+pub(crate) fn move_instance_state(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    tmpl: &ItemTemplate,
+    guid: u64,
+    snapshot: &ItemSnapshot,
+) -> Result<(), StoreRefusal> {
+    place_instance_state(ctx, player_guid, tmpl, guid, snapshot, None)
+}
+
+fn place_instance_state(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    tmpl: &ItemTemplate,
+    guid: u64,
+    snapshot: &ItemSnapshot,
+    push: Option<ItemPush>,
+) -> Result<(), StoreRefusal> {
     let slot = free_slot_for(ctx, player_guid, tmpl).ok_or(StoreRefusal::InventoryFull)?;
     super::dynflags::restore(ctx, guid, player_guid, snapshot.dynflags);
-    crate::ItemInstance::insert(
+    crate::ItemInstance::insert_as(
         ctx,
         ItemInstance {
             guid,
@@ -313,6 +343,7 @@ pub(crate) fn store_instance_state(
             random_property_id: snapshot.random_property_id,
             item_text_id: snapshot.item_text_id,
         },
+        push,
     );
     Ok(())
 }

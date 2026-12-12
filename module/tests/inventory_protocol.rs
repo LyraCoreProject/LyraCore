@@ -154,22 +154,20 @@ fn inventory_changes_preserve_accepted_trade_items() {
     assert_eq!(changed[0]["target_accepted"], "false");
     assert_eq!(changed[0]["initiator_accepted"], "false");
     let events = shard.query_rows("SELECT * FROM game_trade_event");
-    for kind in [event_kind::OFFER_SELF, event_kind::OFFER_PARTNER] {
-        let last_offer = events
+    let last_offer = events
+        .iter()
+        .filter(|event| number::<u8>(event, "kind") == event_kind::OFFER_PARTNER)
+        .max_by_key(|event| number::<u64>(event, "id"))
+        .unwrap();
+    let (_, offer) = decode_offer(&last_offer["payload"]).unwrap();
+    assert_eq!(
+        offer
             .iter()
-            .filter(|event| number::<u8>(event, "kind") == kind)
-            .max_by_key(|event| number::<u64>(event, "id"))
-            .unwrap();
-        let (_, offer) = decode_offer(&last_offer["payload"]).unwrap();
-        assert_eq!(
-            offer
-                .iter()
-                .find(|slot| slot.trade_slot == 0)
-                .unwrap()
-                .stack_count,
-            11
-        );
-    }
+            .find(|slot| slot.trade_slot == 0)
+            .unwrap()
+            .stack_count,
+        11
+    );
     shard.assert_call("debug_grant_item", &["1", &FIXTURE_REINS.to_string(), "1"]);
     shard.assert_call("gw_accept_trade", &[&buyer]);
     insert_craft_effect(&shard, 20360685, 1, 5090999);
@@ -325,4 +323,47 @@ fn a_two_handed_weapon_moves_the_off_hand_item_to_a_free_slot() {
             [0]["entry"],
         ONE_HANDER.to_string()
     );
+}
+
+// vmangos Player::CanStoreItems and WorldSession::MoveItems count and fill partial stacks.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_trade_tops_up_a_partial_stack_when_every_slot_is_taken() {
+    let shard = fixture("inventory-trade-merge");
+    shard.assert_call(
+        "create_character",
+        &["1", "\"Other\"", "1", "1", "0", "0", "0", "0", "0", "0"],
+    );
+    let other =
+        shard.query_rows("SELECT guid FROM game_character WHERE name = 'Other'")[0]["guid"].clone();
+    shard.assert_call("debug_spawn_player_entity", &[&other]);
+    for guid in ["1", &other] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET x = 100, y = 100, z = 100 WHERE guid = {guid}"
+        ));
+    }
+    // The fixture's new Character may start with items.
+    shard.assert_sql("DELETE FROM game_item_instance");
+    shard.assert_call("debug_grant_item", &["1", &FIXTURE_JERKY.to_string(), "5"]);
+    shard.assert_call(
+        "debug_grant_item",
+        &[&other, &FIXTURE_JERKY.to_string(), "2"],
+    );
+    shard.assert_call(
+        "debug_grant_item",
+        &[&other, &FIXTURE_BLADE.to_string(), "15"],
+    );
+    let buyer = format!(r#"{{"guid":{other},"ownership":null}}"#);
+    shard.assert_call("gw_initiate_trade", &[ACTOR, &other]);
+    shard.assert_call("gw_begin_trade", &[&buyer]);
+    shard.assert_call("gw_set_trade_item", &[ACTOR, "0", "23"]);
+    shard.assert_call("gw_accept_trade", &[&buyer]);
+    shard.assert_call("gw_accept_trade", &[ACTOR]);
+
+    assert!(slot_of(&shard, FIXTURE_JERKY).is_empty());
+    let stacks = shard.query_rows(&format!(
+        "SELECT stack_count FROM game_item_instance WHERE owner_guid = {other} AND entry = {FIXTURE_JERKY}"
+    ));
+    assert_eq!(stacks.len(), 1);
+    assert_eq!(stacks[0]["stack_count"], "7");
 }

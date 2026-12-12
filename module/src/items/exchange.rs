@@ -633,7 +633,7 @@ impl ItemStoragePlan {
             .iter()
             .find(|item| item.slot == last_slot)
             .expect("the purchase plan has a final destination");
-        crate::native::inventory::item_purchase_started(ctx, purchased, count);
+        crate::native::inventory::quest_item_gained(ctx, character_guid, purchased.entry, count);
         self.commit_planned(ctx, None, false)?;
         let item = super::item_in_slot(ctx, character_guid, last_slot)
             .expect("the purchase plan committed its final destination");
