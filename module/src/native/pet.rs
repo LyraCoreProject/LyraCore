@@ -167,12 +167,12 @@ pub(crate) fn attack_failed(ctx: &ReducerContext, owner: u64, reason: AttackRefu
     );
 }
 
-fn attack_reaction(pet: u64, summon_roll: Option<u32>) -> ServerOpcodeMessage {
-    // Unit::HandlePetCommand rolls urand(0, 100) only for a summoned pet.
+fn pet_reaction(pet: u64, summon_roll: Option<u32>, reason: PetTalkReason) -> ServerOpcodeMessage {
+    // Attack orders and direct casts roll urand(0, 100) only for a summoned pet.
     if summon_roll.is_some_and(|draw| draw % 101 < 10) {
         ServerOpcodeMessage::SMSG_PET_ACTION_SOUND(Box::new(SMSG_PET_ACTION_SOUND {
             guid: lyracore_protocol::messages::Guid::new(pet),
-            reason: PetTalkReason::Attack,
+            reason,
         }))
     } else {
         ServerOpcodeMessage::SMSG_AI_REACTION(Box::new(codec::build_ai_reaction_hostile(pet)))
@@ -180,7 +180,21 @@ fn attack_reaction(pet: u64, summon_roll: Option<u32>) -> ServerOpcodeMessage {
 }
 
 pub(crate) fn attack_started(ctx: &ReducerContext, owner: u64, pet: u64, summoned: bool) {
-    let reaction = attack_reaction(pet, summoned.then(|| ctx.random::<u32>()));
+    action_started(ctx, owner, pet, summoned, PetTalkReason::Attack);
+}
+
+pub(crate) fn spell_started(ctx: &ReducerContext, owner: u64, pet: u64, summoned: bool) {
+    action_started(ctx, owner, pet, summoned, PetTalkReason::SpecialSpell);
+}
+
+fn action_started(
+    ctx: &ReducerContext,
+    owner: u64,
+    pet: u64,
+    summoned: bool,
+    reason: PetTalkReason,
+) {
+    let reaction = pet_reaction(pet, summoned.then(|| ctx.random::<u32>()), reason);
     super::send_to_character(ctx, owner, reaction, super::EncodeFailure::Panic);
 }
 
@@ -190,11 +204,9 @@ pub(super) fn cast_spell(
     owner: u64,
     request: &CMSG_PET_CAST_SPELL,
 ) -> Result<(), Rollback> {
-    // vmangos `HandlePetCastSpell` drops the request while the bar is disabled.
+    // HandlePetCastSpellOpcode checks even a disabled pet. Only bar buttons are blocked.
+    super::actor(ctx, owner)?;
     let (pet, spell) = (request.guid.guid(), request.id);
-    if crate::creatures::pet::disabled_by_mount(ctx, &super::actor(ctx, owner)?, pet) {
-        return Ok(());
-    }
     let flags = &request.targets.target_flags;
     let target = if flags.is_empty() {
         pet
@@ -211,7 +223,10 @@ pub(super) fn set_action(
     owner: u64,
     request: &CMSG_PET_SET_ACTION,
 ) -> Result<(), Rollback> {
-    super::actor(ctx, owner)?;
+    let actor = super::actor(ctx, owner)?;
+    if crate::creatures::pet::disabled_by_mount(ctx, &actor, request.guid.guid()) {
+        return Ok(());
+    }
     let mut changes = vec![(request.position1, request.data1)];
     if let Some(extra) = &request.extra {
         changes.push((extra.position2, extra.data2));
@@ -279,9 +294,6 @@ pub(super) fn info(
     super::actor(ctx, owner)?;
     if let Some(pet) = crate::creatures::pet::controlled(ctx, owner) {
         send_bar(ctx, connection, pet_spells(ctx, &pet));
-        if let Some(mode) = disabled_mode(ctx, &pet) {
-            super::send(ctx, connection, mode, false)?;
-        }
         return Ok(());
     }
     if let Some(body) = crate::spell::charm::commanded_character(ctx, owner) {
@@ -310,9 +322,6 @@ pub(crate) fn bar_changed(ctx: &ReducerContext, pet: &crate::WorldEntity) {
     }
     let bar = pet_spells(ctx, pet);
     super::send_raw_to_character(ctx, pet.owner_guid, bar.opcode, bar.body);
-    if let Some(mode) = disabled_mode(ctx, pet) {
-        super::send_to_character(ctx, pet.owner_guid, mode, super::EncodeFailure::Log);
-    }
 }
 
 fn pet_mode(ctx: &ReducerContext, pet: &crate::WorldEntity, enabled: bool) -> ServerOpcodeMessage {
@@ -320,11 +329,6 @@ fn pet_mode(ctx: &ReducerContext, pet: &crate::WorldEntity, enabled: bool) -> Se
     ServerOpcodeMessage::SMSG_PET_MODE(Box::new(codec::build_pet_mode(
         pet.guid, react, command, enabled,
     )))
-}
-
-/// SMSG_PET_MODE for a bar its owner's mount disables; SMSG_PET_SPELLS always shows it enabled.
-fn disabled_mode(ctx: &ReducerContext, pet: &crate::WorldEntity) -> Option<ServerOpcodeMessage> {
-    (!crate::creatures::pet::bar_enabled(ctx, pet)).then(|| pet_mode(ctx, pet, false))
 }
 
 /// vmangos `Pet::SetEnabled`: tells the owner its pet's bar was disabled or enabled again.
@@ -411,16 +415,19 @@ fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> Packet {
     let lists_spells = charm
         .as_ref()
         .is_none_or(|charm| charm_lists_spells(ctx, charm, pet));
-    let (opcode, body) = codec::build_pet_spells(&codec::PetSpellsView {
-        pet_guid: pet.guid,
-        duration_ms: charm.map_or(0, |charm| charm.time_left_ms(ctx)),
-        react,
-        // vmangos keeps an attack order out of the command state: the pet still follows or stays.
-        command,
-        buttons: bar.buttons,
-        spells: if lists_spells { bar.spells } else { Vec::new() },
-        cooldowns: pet_spell::cooldowns_left(ctx, pet.guid),
-    });
+    let (opcode, body) = codec::build_pet_spells_with_mode(
+        &codec::PetSpellsView {
+            pet_guid: pet.guid,
+            duration_ms: charm.map_or(0, |charm| charm.time_left_ms(ctx)),
+            react,
+            // vmangos keeps an attack order out of the command state: the pet still follows or stays.
+            command,
+            buttons: bar.buttons,
+            spells: if lists_spells { bar.spells } else { Vec::new() },
+            cooldowns: pet_spell::cooldowns_left(ctx, pet.guid),
+        },
+        crate::creatures::pet::bar_enabled(ctx, pet),
+    );
     Packet { opcode, body }
 }
 
@@ -597,10 +604,7 @@ impl PetReplay {
         let (opcode, body) = sheet(ctx, &pet);
         super::send_raw(ctx, connection, opcode, body, false);
         send_bar(ctx, connection, pet_spells(ctx, &pet));
-        match disabled_mode(ctx, &pet) {
-            Some(mode) => super::send(ctx, connection, mode, false),
-            None => Ok(()),
-        }
+        Ok(())
     }
 }
 
@@ -740,18 +744,23 @@ mod tests {
     }
 
     #[test]
-    fn only_a_summoned_pet_plays_attack_talk_on_ten_draws_of_101() {
+    fn only_a_summoned_pet_plays_attack_or_spell_talk_on_ten_draws_of_101() {
         let pet = 0xf130_0000_0000_0031_u64;
         for draw in std::iter::once(None).chain((0..101).map(Some)) {
-            let packet = super::super::bounded(attack_reaction(pet, draw));
-            let (opcode, code) = if matches!(draw, Some(0..=9)) {
-                (0x0324, 1_u32)
-            } else {
-                (0x013C, 2_u32)
-            };
-            let mut body = pet.to_le_bytes().to_vec();
-            body.extend_from_slice(&code.to_le_bytes());
-            assert_eq!((packet.opcode, packet.body), (opcode, body));
+            for (reason, sound) in [
+                (PetTalkReason::Attack, 1_u32),
+                (PetTalkReason::SpecialSpell, 0),
+            ] {
+                let packet = super::super::bounded(pet_reaction(pet, draw, reason));
+                let (opcode, code) = if matches!(draw, Some(0..=9)) {
+                    (0x0324, sound)
+                } else {
+                    (0x013C, 2_u32)
+                };
+                let mut body = pet.to_le_bytes().to_vec();
+                body.extend_from_slice(&code.to_le_bytes());
+                assert_eq!((packet.opcode, packet.body), (opcode, body));
+            }
         }
     }
 

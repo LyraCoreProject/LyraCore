@@ -1,7 +1,7 @@
 schema_version = 1
 id = "unavailable_pet_controls"
 system = "pets"
-scope = "A Character edits the action bar of its own pet with CMSG_PET_SET_ACTION: one button change, or two that swap. A position past the ten buttons, a lone change that carries a command or reaction button, and a command or reaction that is not the one now at the other position leave the bar unchanged. A button for a spell the pet does not know is skipped. A spell button's state sets the spell's autocast on or off; removing the button keeps it. The server sends no reply. The bar and the known spells are kept with the pet: a Hunter pet's across dismissal, Call Pet, stabling, logout and a Transfer, and a summoned pet's for its owner and creature entry across summons. Abandoning a Hunter pet, and replacing it with a summon, deletes its bar. At each build a known spell that no longer exists is dropped and a button for a spell the pet does not know is emptied. A Hunter pet that arrives by Character Migration brings the spells its source saved that this Realm has, with their autocast state, and its saved bar, emptied the same way; a saved bar that is not ten buttons in known states arrives as a new bar. It also brings its react state and the cost and time of its last untraining, so the next untraining continues the source's cost ladder. SMSG_PET_SPELLS shows the pet's react and command state, its ten buttons, its known spells and its running cooldowns after the pet's CREATE and again after a build changes them."
+scope = "A Character edits the action bar of its own pet with CMSG_PET_SET_ACTION: one button change, or two that swap. A position past the ten buttons, a lone change that carries a command or reaction button, and a command or reaction that is not the one now at the other position leave the bar unchanged. A button for a spell the pet does not know is skipped. A spell button's state sets the spell's autocast on or off; removing the button keeps it. The server sends no reply. A mounted owner cannot edit a disabled pet bar. A disabled bar carries flag 8 in SMSG_PET_SPELLS, including on replay and CMSG_REQUEST_PET_INFO. Family passives appear among known spells without buttons. The bar and the known spells are kept with the pet: a Hunter pet's across dismissal, Call Pet, stabling, logout and a Transfer, and a summoned pet's for its owner and creature entry across summons. Abandoning a Hunter pet, and replacing it with a summon, deletes its bar. At each build a known spell that no longer exists is dropped and a button for a spell the pet does not know is emptied. A Hunter pet that arrives by Character Migration brings the spells its source saved that this Realm has, with their autocast state, and its saved bar, emptied the same way; a saved bar that is not ten buttons in known states arrives as a new bar. It also brings its react state and the cost and time of its last untraining, so the next untraining continues the source's cost ladder. SMSG_PET_SPELLS shows the pet's react and command state, its ten buttons, its known spells and its running cooldowns after the pet's CREATE and again after a build changes them."
 requests = ["0x0174"]
 replies = ["0x0179"]
 dependencies = []
@@ -29,24 +29,6 @@ description = "Not yet compared field by field with unavailable_pet_controls; th
 path = "module/src/native/pet.rs"
 symbol = "set_action"
 evidence = "Scenario unavailable_pet_controls step swap_buttons. vmangos d9173eca src/game/Handlers/PetHandler.cpp:203 WorldSession::HandlePetSetAction."
-
-[[known_gaps]]
-description = "The pet bar omits family passives from the known spells. vmangos lists them even when they have no button."
-path = "module/src/native/pet.rs"
-symbol = "pet_spells"
-evidence = "At 867dc2487 pet_spells lists the stored bar spells only. pet_training::apply_passives applies family passives separately. The unavailable_pet_controls Golden Trace lists nine spells for the Young Wolf at swapped_bar and unchanged_bar. vmangos d9173eca src/game/Objects/Pet.cpp:2284 Pet::LearnPetPassives and src/game/Objects/Player.cpp:17354 Player::PetSpellInitialize."
-
-[[known_gaps]]
-description = "A mounted owner can swap buttons on a disabled pet bar. vmangos ignores CMSG_PET_SET_ACTION while the bar is disabled."
-path = "module/src/native/pet.rs"
-symbol = "set_action"
-evidence = "Source comparison at 867dc2487. set_action calls edit_bar for an owned pet without checking bar_enabled. vmangos d9173eca src/game/Objects/Player.cpp:18207-18214 disables a pet that stays out on mounting and src/game/Handlers/PetHandler.cpp:214-215 rejects the edit. The scenario swaps buttons while unmounted."
-
-[[known_gaps]]
-description = "When the pet is out and disabled, CMSG_REQUEST_PET_INFO returns an enabled bar followed by SMSG_PET_MODE to disable it. vmangos sends the disabled flag in the bar itself."
-path = "module/src/native/pet.rs"
-symbol = "info"
-evidence = "Source comparison at 867dc2487. build_pet_spells always writes bar flags 0 and info then sends disabled_mode. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:1168 and src/game/Objects/Player.cpp:17354 Player::PetSpellInitialize write 8 for a disabled bar."
 
 [[tests]]
 path = "module/tests/pet_spells.rs"
@@ -96,4 +78,19 @@ rung = "unit"
 [[tests]]
 path = "module/tests/pet_training.rs"
 function = "a_built_pet_takes_its_familys_passives_and_the_aura_of_an_owner_aura_and_drops_a_removed_spell"
+rung = "durable_module"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/pet.rs"
+function = "a_disabled_bar_sets_only_the_mode_byte"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/pet_spell.rs"
+function = "family_passives_follow_the_known_spells_once_and_take_no_button"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/pet_training.rs"
+function = "a_mounted_owners_pet_bar_is_disabled_and_its_orders_are_dropped_until_the_owner_dismounts"
 rung = "durable_module"

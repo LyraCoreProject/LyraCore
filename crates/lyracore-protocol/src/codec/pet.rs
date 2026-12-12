@@ -109,16 +109,20 @@ pub const SMSG_PET_SPELLS_OPCODE: u16 = 0x0179;
 /// (`Unit::WritePetSpellsCooldown`) takes a u16 count and a u32 spell id, where the 1.12 message
 /// definition has a u8 count and a u16 spell id.
 pub fn build_pet_spells(view: &PetSpellsView) -> (u16, Vec<u8>) {
-    let react = PetReactState::try_from(view.react)
-        .unwrap_or(PetReactState::Defensive)
-        .as_int();
-    let command = PetCommandState::try_from(view.command)
-        .unwrap_or(PetCommandState::Follow)
-        .as_int();
+    build_pet_spells_with_mode(view, true)
+}
+
+/// A disabled pet carries the same flags in its initial bar and subsequent mode changes.
+pub fn build_pet_spells_with_mode(view: &PetSpellsView, enabled: bool) -> (u16, Vec<u8>) {
+    let mode = build_pet_mode(view.pet_guid, view.react, view.command, enabled);
     let mut body = view.pet_guid.to_le_bytes().to_vec();
     body.extend_from_slice(&view.duration_ms.to_le_bytes());
-    // vmangos sends 0 for an enabled bar and 8 for a disabled one; the bar is always enabled here.
-    body.extend_from_slice(&[react, command, 0, 0]);
+    body.extend_from_slice(&[
+        mode.react_state.as_int(),
+        mode.command_state.as_int(),
+        mode.unknown1,
+        mode.pet_enabled.as_int(),
+    ]);
     for button in view.buttons {
         body.extend_from_slice(&button.to_le_bytes());
     }
@@ -422,6 +426,23 @@ mod tests {
         expected.extend_from_slice(&9_500u32.to_le_bytes());
         expected.extend_from_slice(&0u32.to_le_bytes());
         assert_eq!(body, expected);
+    }
+
+    #[test]
+    fn a_disabled_bar_sets_only_the_mode_byte() {
+        let view = PetSpellsView {
+            pet_guid: 7,
+            duration_ms: 0,
+            react: 2,
+            command: 1,
+            buttons: [0; 10],
+            spells: vec![0xC100_4365],
+            cooldowns: vec![(0x4365, 9_500)],
+        };
+        let mut expected = build_pet_spells(&view);
+        assert_eq!(expected.1[15], 0);
+        expected.1[15] = 8;
+        assert_eq!(build_pet_spells_with_mode(&view, false), expected);
     }
 
     fn bar(react: u8, command: u8, duration_ms: u32, cooldowns: Vec<(u32, u32)>) -> Vec<u8> {

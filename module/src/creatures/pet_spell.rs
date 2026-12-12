@@ -1087,6 +1087,9 @@ pub(crate) fn cast_by_command(
         Some(unit) if hdr.custom_flags & FACE_TARGET != 0 => face(ctx, pet, unit),
         _ => pet,
     };
+    // An instant spell can consume the caster (Sacrifice). Capture its kind before the cast.
+    let reaction = (!by_button && super::pet_power::is_character_pet(&pet))
+        .then(|| super::live_pet_kind(ctx, pet.guid) == PetKind::Summoned);
     let cast = CastRequest::new(
         pet.guid,
         spell_id,
@@ -1097,6 +1100,9 @@ pub(crate) fn cast_by_command(
         .map(|_| {
             super::pet_training::pet_cast(ctx, &pet, spell_id);
             start_charm_cooldown(ctx, &pet, spell_id);
+            if let Some(summoned) = reaction {
+                crate::native::pet::spell_started(ctx, owner_guid, pet.guid, summoned);
+            }
         })
         .map_err(PetCastRefusal::Gate)
 }
@@ -1167,15 +1173,13 @@ fn damage_breaks_its_control(ctx: &ReducerContext, unit_guid: u64) -> bool {
 }
 
 /// vmangos `PetAI::CanAttack`, in part; pet_commands.toml records the rules left out.
-fn can_attack(
+pub(super) fn can_attack(
     ctx: &ReducerContext,
     pet: &WorldEntity,
     owner: &WorldEntity,
     target: &WorldEntity,
 ) -> bool {
-    if super::pet::disabled_by_mount(ctx, owner, pet.guid)
-        || !super::pet::may_attack(ctx, owner.guid, pet.guid, target.guid)
-    {
+    if !super::pet::is_valid_pet_target(ctx, owner, pet.guid, target) {
         return false;
     }
     let (command, react, _) = super::pet::pet_command_state(ctx, owner.guid);

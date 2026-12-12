@@ -377,7 +377,10 @@ pub(crate) fn teach(ctx: &ReducerContext, pet_guid: u64, spell_id: u32) {
         spacetimedb::log::info!("pet {pet_guid} cannot learn spell {spell_id}: not its skill");
         return;
     }
-    if pet_spell::learn_spell(ctx, &pet, &spell) {
+    let learned = pet_spell::learn_spell(ctx, &pet, &spell);
+    // EffectLearnPetSpell sends the saved bar even when Pet::LearnSpell already sent it.
+    crate::native::pet::bar_changed(ctx, &pet);
+    if learned {
         crate::native::pet::sheet_changed(ctx, &pet);
     }
 }

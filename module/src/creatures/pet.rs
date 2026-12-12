@@ -57,7 +57,7 @@ const CMD_DISMISS: u8 = 3;
 pub(crate) const REACT_PASSIVE: u8 = 0;
 pub(crate) const REACT_DEFENSIVE: u8 = 1;
 pub(crate) const REACT_AGGRESSIVE: u8 = 2;
-const PET_AGGRO_SEEK_YD: f32 = 10.0;
+const GUARDIAN_AGGRO_SEEK_YD: f32 = 10.0;
 
 pub(crate) fn pet_command_state(ctx: &ReducerContext, owner_guid: u64) -> (u8, u8, u64) {
     let (command, react, target) = orders(ctx, owner_guid);
@@ -122,18 +122,12 @@ pub(crate) fn forget_orders(ctx: &ReducerContext, owner_guid: u64) {
     ctx.db.game_pet_command().owner_guid().delete(owner_guid);
 }
 
-fn is_valid_pet_target(
+pub(super) fn is_valid_pet_target(
     ctx: &ReducerContext,
     owner: &WorldEntity,
     pet_guid: u64,
-    target_guid: u64,
+    target: &WorldEntity,
 ) -> bool {
-    if target_guid == 0 {
-        return false;
-    }
-    let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
-        return false;
-    };
     if super::guardian::is_guardian(ctx, pet_guid) {
         return target.guid != pet_guid
             && target.guid != owner.guid
@@ -141,10 +135,10 @@ fn is_valid_pet_target(
             && target.map_id == owner.map_id
             && target.instance_id == owner.instance_id
             && target.unit_flags & 0x0000_0202 == 0
-            && crate::combat::is_hostile_target(ctx, owner, &target);
+            && crate::combat::is_hostile_target(ctx, owner, target);
     }
     !disabled_by_mount(ctx, owner, pet_guid)
-        && attack_refusal(ctx, owner, pet_guid, &target).is_none()
+        && attack_refusal(ctx, owner, pet_guid, target, false).is_none()
 }
 
 #[derive(Clone, Copy)]
@@ -159,6 +153,7 @@ fn attack_refusal(
     owner: &WorldEntity,
     pet_guid: u64,
     target: &WorldEntity,
+    explicit_order: bool,
 ) -> Option<AttackRefusal> {
     if target.map_id != owner.map_id || target.instance_id != owner.instance_id {
         return Some(AttackRefusal::Missing);
@@ -177,7 +172,11 @@ fn attack_refusal(
     } else {
         crate::combat::may_harm(ctx, owner, target)
     };
-    if !allowed {
+    if !allowed
+        || (explicit_order
+            && crate::spell::auras_on(ctx, owner.guid)
+                .any(|aura| pacifies_owner(aura.eff_kind, aura.eff_p1)))
+    {
         return Some(AttackRefusal::Invalid);
     }
     let transport = |guid| crate::transport::passenger(ctx, guid).map(|p| p.transport_entry);
@@ -212,39 +211,103 @@ pub(crate) fn owner_mount_changed(ctx: &ReducerContext, owner: &WorldEntity) {
     crate::native::pet::mode_changed(ctx, &pet);
 }
 
+/// PetAI::MoveInLineOfSight measures center distance but allows both model radii vertically.
+fn in_sight_range(distance_sq: f32, height: f32, radii: f32, range: f32) -> bool {
+    height.abs() <= 3.0 + radii && distance_sq < range * range
+}
+
 fn nearest_hostile_near(
     ctx: &ReducerContext,
     owner: &WorldEntity,
     pet: &WorldEntity,
 ) -> Option<u64> {
-    let mut best: Option<(u64, f32)> = None;
+    use super::ai::{aggro_radius, stealth_response, StealthResponse};
+    use crate::combat::reach::bounding_radius;
+    use crate::modifiers::{aura_amounts, concealment, detection};
+
     let guardian = super::guardian::is_guardian(ctx, pet.guid);
     if !guardian && disabled_by_mount(ctx, owner, pet.guid) {
         return None;
     }
-    let pet_at = crate::world::position(ctx, pet);
-    for e in crate::helpers::entities_near(
-        ctx,
-        pet.map_id,
-        pet.instance_id,
-        pet_at.x,
-        pet_at.y,
-        PET_AGGRO_SEEK_YD,
-    ) {
-        if e.guid == pet.guid || (!guardian && (e.owner_guid != 0 || e.is_player())) || e.dead {
-            continue;
-        }
-        if !is_valid_pet_target(ctx, owner, pet.guid, e.guid) {
-            continue;
-        }
-        let d2 = crate::world::position(ctx, &e).dist_sq(&pet_at);
-        if d2 <= PET_AGGRO_SEEK_YD * PET_AGGRO_SEEK_YD
-            && best.map(|(_, bd)| d2 < bd).unwrap_or(true)
+    let at = crate::world::position(ctx, pet);
+    let templates = ctx.db.game_creature_template();
+    let (tuned, range_mod, detect, search) = if guardian {
+        (0, 0.0, 0, GUARDIAN_AGGRO_SEEK_YD)
+    } else {
+        let tuned = templates
+            .entry()
+            .find(pet.entry)
+            .map_or(0, |t| t.aggro_range);
+        let (range_mod, detect) = detection(aura_amounts(ctx, pet.guid), pet.level);
+        // Creature::SelectNearestHostileUnitInAggroRange includes the full 25-yard level bonus.
+        let search = aggro_radius(25, 0, tuned, 0.0);
+        (tuned, range_mod, detect, search)
+    };
+    let mut best = None;
+    let mut nearest = f32::INFINITY;
+    for target in
+        crate::helpers::area_candidates(ctx, pet.map_id, pet.instance_id, at.x, at.y, search)
+    {
+        if target.guid == pet.guid
+            || target.dead
+            || (!guardian && (target.owner_guid != 0 || target.is_player()))
         {
-            best = Some((e.guid, d2));
+            continue;
         }
+        let there = crate::world::position(ctx, &target);
+        let distance_sq = there.dist_sq(&at);
+        if distance_sq > search * search || distance_sq >= nearest {
+            continue;
+        }
+        if guardian {
+            if !is_valid_pet_target(ctx, owner, pet.guid, &target) {
+                continue;
+            }
+        } else {
+            if !crate::combat::is_hostile_target(ctx, owner, &target)
+                || templates
+                    .entry()
+                    .find(target.entry)
+                    .is_some_and(|t| t.civilian)
+            {
+                continue;
+            }
+            let (detected, stealth) = concealment(aura_amounts(ctx, target.guid));
+            let range = aggro_radius(pet.level, target.level, tuned, range_mod + detected);
+            let dz = (at.z - there.z).abs();
+            let radii = if dz > 3.0 {
+                bounding_radius(ctx, pet) + bounding_radius(ctx, &target)
+            } else {
+                0.0
+            };
+            if !in_sight_range(distance_sq, dz, radii, range) {
+                continue;
+            }
+            if let Some(skill) = stealth {
+                let front =
+                    crate::geometry::is_facing(at.x, at.y, at.orientation, there.x, there.y);
+                if stealth_response(
+                    pet.level,
+                    target.level,
+                    detect,
+                    skill,
+                    front,
+                    distance_sq.sqrt(),
+                ) != StealthResponse::Detect
+                {
+                    continue;
+                }
+            }
+            if !super::pet_spell::can_attack(ctx, pet, owner, &target)
+                || !crate::nav::has_los(ctx, pet.map_id, pet.instance_id, at.point(), there.point())
+            {
+                continue;
+            }
+        }
+        nearest = distance_sq;
+        best = Some(target.guid);
     }
-    best.map(|(g, _)| g)
+    best
 }
 
 pub(crate) fn apply_pet_command(
@@ -339,6 +402,13 @@ fn movement_order(ctx: &ReducerContext, mut pet: WorldEntity, id: u8, orders: Op
     }
 }
 
+// HandlePetCommand checks SPELL_AURA_MOD_PACIFY specifically. The importer keeps
+// the source Aura in the low byte even though several controls share M_POLY.
+fn pacifies_owner(kind: u8, source: i32) -> bool {
+    const MOD_PACIFY: i32 = 25;
+    kind == crate::spell::A_CONTROL && source & 0xff == MOD_PACIFY
+}
+
 pub(crate) fn command(
     ctx: &ReducerContext,
     owner: &WorldEntity,
@@ -373,7 +443,7 @@ pub(crate) fn command(
                     .guid()
                     .find(target_guid)
                     .map_or(Some(AttackRefusal::Missing), |target| {
-                        attack_refusal(ctx, owner, pet.guid, &target)
+                        attack_refusal(ctx, owner, pet.guid, &target, true)
                     });
                 if let Some(reason) = refusal {
                     crate::native::pet::attack_failed(ctx, owner_guid, reason);
@@ -676,11 +746,17 @@ pub(crate) fn may_attack(
     pet_guid: u64,
     target_guid: u64,
 ) -> bool {
-    ctx.db
-        .game_world_entity()
+    if target_guid == 0 {
+        return false;
+    }
+    let entities = ctx.db.game_world_entity();
+    let Some(owner) = entities.guid().find(owner_guid) else {
+        return false;
+    };
+    entities
         .guid()
-        .find(owner_guid)
-        .is_some_and(|owner| is_valid_pet_target(ctx, &owner, pet_guid, target_guid))
+        .find(target_guid)
+        .is_some_and(|target| is_valid_pet_target(ctx, &owner, pet_guid, &target))
 }
 
 pub(crate) fn nearest_hostile_for(
@@ -778,6 +854,24 @@ pub(crate) fn despawn_pet(ctx: &ReducerContext, pet_guid: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aggressive_sight_uses_strict_level_range_and_both_radii_for_height() {
+        let range = super::super::ai::aggro_radius(15, 10, 0, 0.0);
+        assert!(in_sight_range(624.99, -4.0, 1.0, range));
+        assert!(!in_sight_range(625.0, 0.0, 1.0, range));
+        assert!(!in_sight_range(100.0, 4.01, 1.0, range));
+    }
+
+    #[test]
+    fn only_pacify_blocks_an_owners_attack_order() {
+        use crate::spell::A_CONTROL;
+        assert!(pacifies_owner(A_CONTROL, 25));
+        assert!(pacifies_owner(A_CONTROL, 25 | 0x100));
+        assert!(!pacifies_owner(A_CONTROL, 5)); // Confuse
+        assert!(!pacifies_owner(A_CONTROL, 60)); // Pacify and Silence
+        assert!(!pacifies_owner(0, 25));
+    }
 
     #[test]
     fn a_player_owners_pet_uses_the_pet_namespace() {
