@@ -144,12 +144,13 @@ pub(crate) struct KillXpRules {
 }
 
 impl KillXpRules {
-    fn new(ctx: &ReducerContext, mob_level: u32, rank: u8, map_id: u32) -> Self {
+    fn new(ctx: &ReducerContext, target: &WorldEntity, rank: u8, gives_xp: bool) -> Self {
         Self {
-            mob_level,
+            mob_level: target.level,
             rank,
-            non_raid_dungeon: crate::instance::is_non_raid_dungeon_map(map_id),
-            xp_rate: xp_rate(ctx),
+            non_raid_dungeon: crate::instance::is_non_raid_dungeon_map(target.map_id),
+            // Group::RewardGroupAtKill_helper adds one to mixed-grey shares even at zero gain.
+            xp_rate: if gives_xp { xp_rate(ctx) } else { 0.0 },
         }
     }
 }
@@ -301,7 +302,7 @@ const REST_EIGHT_HOURS_MICROS: u64 = 8 * 3600 * 1_000_000;
 const REST_CAP_PERMILLE: u64 = 750;
 
 fn rest_bonus(base_xp: u32, pool: u32) -> (u32, u32) {
-    let bonus = base_xp.min(pool);
+    let bonus = base_xp.min(pool).min(u32::MAX - base_xp);
     (base_xp + bonus, bonus)
 }
 
@@ -359,10 +360,9 @@ pub(crate) fn accrue_rested_on_login(
 
 pub(crate) fn award_kill_xp(
     ctx: &ReducerContext,
-    killed_guid: u64,
-    mob_level: u32,
+    target: &WorldEntity,
     rank: u8,
-    map_id: u32,
+    gives_xp: bool,
     in_party: bool,
     recipients: &[u64],
 ) {
@@ -375,7 +375,7 @@ pub(crate) fn award_kill_xp(
         .map(|character| (character.guid, character.level))
         .collect();
     let levels: Vec<u32> = members.iter().map(|(_, level)| *level).collect();
-    let rules = KillXpRules::new(ctx, mob_level, rank, map_id);
+    let rules = KillXpRules::new(ctx, target, rank, gives_xp);
     let Some(kill) = party_kill(&levels, &rules) else {
         return;
     };
@@ -385,7 +385,7 @@ pub(crate) fn award_kill_xp(
         } else {
             0
         };
-        award_xp(ctx, *recipient, killed_guid, paid);
+        award_xp(ctx, *recipient, target.guid, paid);
         let pet_xp = if in_party {
             PetKillXp::Party {
                 xp: share,
@@ -405,7 +405,11 @@ fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u3
     let Some(mut p) = entities.guid().find(attacker_guid) else {
         return;
     };
-    if p.level >= LEVEL_CAP || base == 0 {
+    if p.dead || p.level >= LEVEL_CAP || base == 0 {
+        return;
+    }
+    let base = u32::try_from(adjusted_xp(ctx, base)).unwrap_or(u32::MAX);
+    if base == 0 {
         return;
     }
     let chars = ctx.db.game_character();
@@ -448,7 +452,7 @@ fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u3
             rested_bonus: award - base,
         },
     );
-    grant_xp(ctx, &mut p, award);
+    apply_xp(ctx, &mut p, u64::from(award));
     p.update(ctx);
 }
 
@@ -466,11 +470,19 @@ pub(crate) fn grant_xp_with_notice(
     if p.dead || p.level >= LEVEL_CAP || amount == 0 {
         return;
     }
-    let amount = (amount as u64 * crate::gm::xprate_bp(ctx) as u64) / 10_000;
+    let amount = adjusted_xp(ctx, amount);
     if amount == 0 {
         return;
     }
     announce(u32::try_from(amount).unwrap_or(u32::MAX));
+    apply_xp(ctx, p, amount);
+}
+
+fn adjusted_xp(ctx: &ReducerContext, amount: u32) -> u64 {
+    u64::from(amount) * u64::from(crate::gm::xprate_bp(ctx)) / 10_000
+}
+
+fn apply_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u64) {
     let progression = progression_after_award(p.level, p.xp, p.next_level_xp, amount);
     p.xp = progression.xp;
     if p.level == progression.level {
@@ -856,6 +868,7 @@ mod tests {
         assert_eq!(rest_bonus(50, 20), (70, 20));
         assert_eq!(rest_bonus(50, 0), (50, 0));
         assert_eq!(rest_bonus(50, 50), (100, 50));
+        assert_eq!(rest_bonus(u32::MAX - 1, 50), (u32::MAX, 1));
     }
 
     #[test]
