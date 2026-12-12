@@ -436,6 +436,14 @@ fn an_area_taunt_aura_turns_every_enemy_around_its_caster() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_taunt_aura_leaves_a_characters_pet_on_its_own_target() {
     let fight = Fight::start("taunt-aura-pet", 3.0);
+    // The pet inherits its owner's PvP eligibility. Make the two Characters arena rivals
+    // so the cast reaches the pet's taunt handling.
+    for guid in [VICTIM, CHALLENGER] {
+        fight.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET player_flags = {} WHERE guid = {guid}",
+            lyracore_shared::constants::player_flags::FFA_PVP
+        ));
+    }
     let pet = spawn_defensive_wolf(&fight.shard);
     fight.shard.assert_sql(&format!(
         "UPDATE game_world_entity SET owner_guid = {VICTIM} WHERE guid = {pet}"
