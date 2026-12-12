@@ -351,6 +351,10 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
         if spell.follow_up_spell.is_none()
             && spell.data_script.is_none()
             && !script_name.is_empty()
+            && !(script_name == "spell_rogue_vanish"
+                && matches!(spell.id, 1856 | 1857 | 27617)
+                && spell.effect[1] == 64
+                && spell.effect_trigger_spell[1] == 18461)
             && !lyracore_importer::spell_overrides::is_friend_or_foe_script(script_name)
         {
             scripts.push(spell.id);
@@ -439,6 +443,28 @@ mod tests {
                 .unwrap()["source_ids"],
             serde_json::json!([])
         );
+    }
+
+    #[test]
+    fn vanish_is_supported_only_with_its_second_purge_trigger() {
+        for (trigger, expected) in [(18461, vec![]), (11327, vec![1856])] {
+            let source = fixture();
+            source
+                .fixture_connection()
+                .execute_batch(&format!(
+                    "UPDATE spell_template SET entry=1856, script_name='spell_rogue_vanish',
+                 effect2=64, effectApplyAuraName2=0, effectTriggerSpell2={trigger}"
+                ))
+                .unwrap();
+            let (_, manifest) = read(&source).unwrap();
+            let scripts = manifest["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|finding| finding["code"] == "spells.script")
+                .unwrap();
+            assert_eq!(scripts["source_ids"], serde_json::json!(expected));
+        }
     }
 
     #[test]

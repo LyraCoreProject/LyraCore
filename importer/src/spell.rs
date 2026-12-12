@@ -1231,8 +1231,11 @@ fn push_spell_effect_rows(
         let mut modifier_mask_high = 0;
         let p1 = if skill_effect {
             effect_id
-        } else if kind == A_FLAG || kind == A_CONTROL {
-            // docs/schema.md#flag-auras, #mechanic-numbering: the Module reads this source aura id.
+        } else if matches!(kind, A_FLAG | A_CONTROL)
+            || (kind == A_MOD_SPEED && s.effect_aura[i] == AuraMod::ModDecreaseSpeed as u32)
+        {
+            // Vanish needs the source type too. A negative ModIncreaseSpeed (Tendon Slice)
+            // and ModDecreaseSpeed both import as movement speed penalties.
             s.effect_aura[i] as i32
         } else if kind == A_IMMUNITY {
             // docs/schema.md#damage-shields gives this A_IMMUNITY p1 encoding.
@@ -2816,8 +2819,8 @@ pub(crate) mod tests {
         assert_eq!((stealth[0].kind, stealth[0].p0), (A_SHAPESHIFT, 30));
         assert_eq!(stealth.iter().filter(|e| e.kind == A_STEALTH).count(), 1);
         assert_eq!(
-            (stealth[2].kind, stealth[2].base_points),
-            (A_MOD_SPEED, -50)
+            (stealth[2].kind, stealth[2].base_points, stealth[2].p1),
+            (A_MOD_SPEED, -50, 33)
         );
         assert_eq!(
             (
