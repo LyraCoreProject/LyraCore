@@ -1,5 +1,6 @@
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
+use crate::game_item_template;
 use crate::spell::spellbook::createinfo_row_matches;
 
 #[table(accessor = game_createinfo_action, public)]
@@ -14,8 +15,14 @@ pub struct CreateinfoAction {
     pub action_type: u8,
 }
 
-// vmangos ACTION_BUTTON_SPELL.
-pub(crate) const ACTION_BUTTON_SPELL: u8 = 0;
+// vmangos `ActionButtonType`. 0x40 and 0x41 are the two kinds of macro.
+pub(crate) const ACTION_BUTTON_SPELL: u8 = 0x00;
+const ACTION_BUTTON_MACRO: u8 = 0x40;
+const ACTION_BUTTON_CMACRO: u8 = 0x41;
+const ACTION_BUTTON_ITEM: u8 = 0x80;
+
+// vmangos MAX_ACTION_BUTTONS.
+pub(crate) const ACTION_BUTTONS: u8 = 120;
 
 #[table(accessor = game_player_action, public, index(accessor = by_character, btree(columns = [character_guid])))]
 pub struct PlayerAction {
@@ -82,12 +89,17 @@ pub(crate) fn apply_set_action_button(
     action: u32,
     action_type: u8,
 ) -> Result<(), crate::Refusal> {
+    // The client clears a button with a packed value of 0.
+    let clears = action == 0 && action_type == ACTION_BUTTON_SPELL;
+    if !clears {
+        validate_button(ctx, character.guid, button, action, action_type)?;
+    }
     let actions = ctx.db.game_player_action();
     let existing = actions
         .by_character()
         .filter(&character.guid)
         .find(|r| r.button == button);
-    if action == 0 {
+    if clears {
         if let Some(r) = existing {
             actions.id().delete(r.id);
         }
@@ -109,6 +121,32 @@ pub(crate) fn apply_set_action_button(
                 action_type,
             });
         }
+    }
+    Ok(())
+}
+
+/// vmangos `HandleSetActionButtonOpcode` and `Player::IsActionButtonDataValid`.
+fn validate_button(
+    ctx: &ReducerContext,
+    guid: u64,
+    button: u8,
+    action: u32,
+    action_type: u8,
+) -> Result<(), crate::Refusal> {
+    if button >= ACTION_BUTTONS {
+        return Err(format!("there is no action button {button}").into());
+    }
+    let valid = match action_type {
+        ACTION_BUTTON_SPELL => {
+            crate::spell::spellbook::knows_spell(ctx, guid, action)
+                && !crate::spell::is_passive(ctx, action)
+        }
+        ACTION_BUTTON_ITEM => ctx.db.game_item_template().entry().find(action).is_some(),
+        ACTION_BUTTON_MACRO | ACTION_BUTTON_CMACRO => true,
+        _ => false,
+    };
+    if !valid {
+        return Err(format!("action {action} of type {action_type} cannot go on a button").into());
     }
     Ok(())
 }

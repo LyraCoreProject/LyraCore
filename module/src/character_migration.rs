@@ -235,7 +235,6 @@ pub struct CharacterMigration {
 }
 
 const SOURCE_LABEL_MAX_LEN: usize = 64;
-const ACTION_BUTTONS: u8 = 120;
 const MAX_WATCHED_FACTION_INDEX: i32 = 63;
 const CONTINENT_MAP_TYPE: u32 = 0;
 const HUNTER_CLASS: u8 = 3;
@@ -1118,7 +1117,7 @@ impl Arrival<'_> {
     fn actions(&self, actions: &[MigratedAction]) -> Result<(), String> {
         let mut seen = HashSet::new();
         for action in actions {
-            if action.button >= ACTION_BUTTONS || !seen.insert(action.button) {
+            if action.button >= crate::action_bar::ACTION_BUTTONS || !seen.insert(action.button) {
                 return Err(format!(
                     "action button {} is invalid or repeated",
                     action.button

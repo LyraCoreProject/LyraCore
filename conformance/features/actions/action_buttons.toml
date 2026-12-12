@@ -18,9 +18,3 @@ symbol = "WorldSession::HandleSetActionButtonOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Not yet compared field by field with action_buttons; the implementer measures it with tier 1. The Golden Trace holds SMSG_ACTION_BUTTONS twice on the re-login."
-path = "module/src/native/trainer.rs"
-symbol = "receive"
-evidence = "action_buttons steps set_spell to out_of_range, relogin; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:377 HandleSetActionButtonOpcode; src/game/Chat/MasterPlayer.cpp:324 MasterPlayer::SendInitialActionButtons"
