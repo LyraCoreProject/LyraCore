@@ -163,7 +163,7 @@ fn a_partly_resisted_wand_shot_reports_the_resisted_amount() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_fully_resisted_wand_shot_fires_the_victims_default_proc() {
+fn a_fully_resisted_wand_shot_keeps_the_victims_default_proc_charge() {
     let mut standalone = Standalone::start("ranged-impact-wand-full-resist");
     let wolf = stage(&mut standalone);
     insert_shot_spell(&standalone, SHOOT, ARCANE, DAMAGE_CLASS_MAGIC);
@@ -194,8 +194,8 @@ fn a_fully_resisted_wand_shot_fires_the_victims_default_proc() {
     assert_eq!(health(&standalone, wolf), WOLF_HEALTH);
     assert_eq!(
         watch_charges(&standalone, wolf),
-        Some(WATCH_CHARGES - 1),
-        "vmangos raises PROC_EX_NORMAL_HIT for a ranged hit a resist takes whole"
+        Some(WATCH_CHARGES),
+        "a fully resisted spell is inactive despite its normal hit result"
     );
 }
 
@@ -380,16 +380,16 @@ fn assert_shot_flight(
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_fully_blocked_cast_ranged_strike_fires_the_victims_block_proc() {
-    assert_full_block_spends_a_watch_charge("ranged-impact-strike-full-block", Some(PROC_EX_BLOCK));
+    assert_full_block_charges("ranged-impact-strike-full-block", Some(PROC_EX_BLOCK));
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_fully_blocked_cast_ranged_strike_also_raises_a_normal_hit_for_a_default_proc() {
-    assert_full_block_spends_a_watch_charge("ranged-impact-strike-default-proc", None);
+fn a_fully_blocked_cast_ranged_strike_keeps_the_default_proc_charge() {
+    assert_full_block_charges("ranged-impact-strike-default-proc", None);
 }
 
-fn assert_full_block_spends_a_watch_charge(name: &str, proc_ex: Option<u32>) {
+fn assert_full_block_charges(name: &str, proc_ex: Option<u32>) {
     let mut standalone = Standalone::start(name);
     let wolf = stage(&mut standalone);
     stage_strike(&standalone, 5);
@@ -409,8 +409,8 @@ fn assert_full_block_spends_a_watch_charge(name: &str, proc_ex: Option<u32>) {
     assert_eq!(health(&standalone, wolf), WOLF_HEALTH);
     assert_eq!(
         watch_charges(&standalone, wolf),
-        Some(WATCH_CHARGES - 1),
-        "vmangos raises PROC_EX_BLOCK with the hit's quality on the victim for a full block"
+        Some(WATCH_CHARGES - u8::from(proc_ex == Some(PROC_EX_BLOCK))),
+        "only the explicit block proc spends a charge without damage"
     );
 }
 
