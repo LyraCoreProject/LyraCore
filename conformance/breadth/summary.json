@@ -1,94 +1,94 @@
 {
   "threshold_percent": 95,
-  "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+  "harness_revision": "6aca9e34627e75204307dfd1b081d59e27f9b897",
   "dimensions": [
     {
       "name": "Spell effects",
       "kinds": 44,
-      "covered": 7,
+      "covered": 31,
       "weight": 1590,
-      "covered_weight": 839,
+      "covered_weight": 1540,
       "unhandled": 10,
       "blocked": 0
     },
     {
       "name": "Aura types",
       "kinds": 82,
-      "covered": 12,
+      "covered": 65,
       "weight": 971,
-      "covered_weight": 490,
+      "covered_weight": 939,
       "unhandled": 7,
       "blocked": 0
     },
     {
       "name": "Implicit targets",
       "kinds": 27,
-      "covered": 5,
+      "covered": 20,
       "weight": 1381,
-      "covered_weight": 931,
+      "covered_weight": 1351,
       "unhandled": 1,
       "blocked": 0
     },
     {
       "name": "Quest objectives",
       "kinds": 11,
-      "covered": 2,
+      "covered": 6,
       "weight": 4749,
-      "covered_weight": 1032,
+      "covered_weight": 4542,
       "unhandled": 2,
       "blocked": 0
     },
     {
       "name": "Equipment inventory types",
       "kinds": 27,
-      "covered": 2,
+      "covered": 25,
       "weight": 10775,
-      "covered_weight": 161,
+      "covered_weight": 10722,
       "unhandled": 1,
       "blocked": 0
     },
     {
       "name": "GameObject types",
       "kinds": 28,
-      "covered": 3,
+      "covered": 11,
       "weight": 9368,
-      "covered_weight": 641,
+      "covered_weight": 9045,
       "unhandled": 12,
       "blocked": 0
     },
     {
       "name": "Gossip option kinds",
       "kinds": 17,
-      "covered": 3,
+      "covered": 6,
       "weight": 2654,
-      "covered_weight": 2327,
+      "covered_weight": 2542,
       "unhandled": 6,
       "blocked": 0
     },
     {
       "name": "Creature AI event types",
       "kinds": 34,
-      "covered": 1,
+      "covered": 6,
       "weight": 6179,
-      "covered_weight": 150,
+      "covered_weight": 4803,
       "unhandled": 7,
       "blocked": 0
     },
     {
       "name": "Database script command kinds",
       "kinds": 87,
-      "covered": 2,
+      "covered": 5,
       "weight": 15638,
-      "covered_weight": 5870,
+      "covered_weight": 7055,
       "unhandled": 52,
       "blocked": 0
     },
     {
       "name": "Condition types",
       "kinds": 58,
-      "covered": 5,
+      "covered": 18,
       "weight": 1882,
-      "covered_weight": 517,
+      "covered_weight": 1555,
       "unhandled": 23,
       "blocked": 0
     },
@@ -104,18 +104,18 @@
     {
       "name": "World event mechanisms",
       "kinds": 19,
-      "covered": 1,
+      "covered": 5,
       "weight": 194,
-      "covered_weight": 10,
+      "covered_weight": 34,
       "unhandled": 2,
       "blocked": 0
     },
     {
       "name": "Loot sources",
       "kinds": 8,
-      "covered": 1,
+      "covered": 3,
       "weight": 256242,
-      "covered_weight": 227235,
+      "covered_weight": 247975,
       "unhandled": 1,
       "blocked": 0
     },
@@ -131,45 +131,45 @@
     {
       "name": "Item use charge policies",
       "kinds": 3,
-      "covered": 1,
+      "covered": 2,
       "weight": 3609,
-      "covered_weight": 2887,
+      "covered_weight": 3587,
       "unhandled": 0,
       "blocked": 0
     },
     {
       "name": "Spell-applied item enchantments",
       "kinds": 2,
-      "covered": 0,
+      "covered": 2,
       "weight": 360,
-      "covered_weight": 0,
+      "covered_weight": 360,
       "unhandled": 1,
       "blocked": 0
     },
     {
       "name": "Profession skill lines",
       "kinds": 12,
-      "covered": 1,
+      "covered": 8,
       "weight": 1342,
-      "covered_weight": 22,
+      "covered_weight": 1307,
       "unhandled": 0,
       "blocked": 0
     },
     {
       "name": "Spell proc triggers",
       "kinds": 15,
-      "covered": 0,
+      "covered": 5,
       "weight": 441,
-      "covered_weight": 0,
+      "covered_weight": 295,
       "unhandled": 4,
       "blocked": 0
     },
     {
       "name": "Combat outcomes",
       "kinds": 21,
-      "covered": 1,
+      "covered": 10,
       "weight": 21,
-      "covered_weight": 1,
+      "covered_weight": 10,
       "unhandled": 1,
       "blocked": 0
     }

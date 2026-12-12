@@ -18,3 +18,9 @@ symbol = "Player::ComputeRest"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "LyraCore discards fractional rested XP when it adds whole points to the pool or saves rest on logout. vmangos retains the fraction across updates and logins, so repeated short rests can earn more XP."
+path = "module/src/xp.rs"
+symbol = "rest_pool_after"
+evidence = "vmangos d9173eca Player.cpp ComputeRest, SetRestBonus and lines 14957 and 16450 load and save a float. LyraCore 9b976670f stores rested_xp as u32 and rest.rs rested_accrue_pass resets elapsed time when the balance grows."

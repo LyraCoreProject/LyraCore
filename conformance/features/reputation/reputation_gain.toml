@@ -151,3 +151,9 @@ description = "LyraCore never sends SMSG_SET_FACTION_VISIBLE (0x0123). vmangos s
 path = "module/src/reputation.rs"
 symbol = "write_standing"
 evidence = "At d9173eca, ReputationMgr.cpp ReputationMgr::SetVisible and ReputationMgr::SendVisible, reached from ReputationMgr::SetOneFactionReputation, MiscHandler.cpp WorldSession::HandleSetSelectionOpcode and Player.cpp Player::AddQuest. Client DBC Faction.dbc; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 quest_template at patch 10."
+
+[[known_gaps]]
+description = "The Module ignores configured faction rates for quests, kills and spells. A zero quest rate still permits reputation gains. The patch-10 reputation_reward_rate table is empty, so this difference requires custom data."
+path = "module/src/reputation.rs"
+symbol = "GainModifiers"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:6325-6351 Player::CalculateReputationGain applies the source rate loaded in ObjectMgr.cpp:8832. reputation.rs:492-539 reads only level and Aura modifiers."

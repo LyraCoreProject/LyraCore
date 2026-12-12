@@ -611,3 +611,21 @@ description = "The pvp_flags_and_honor scenario does not cover the honorable kil
 path = "module/src/native/pvp.rs"
 symbol = "receive"
 evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:962 HandleInspectHonorStatsOpcode"
+
+[[known_gaps]]
+description = "Attacking a PvP-flagged rival never sets PLAYER_FLAGS_CONTESTED_PVP. vmangos sets it for contested guard reactions and counts down 30 seconds outside PvP combat."
+path = "module/src/pvp.rs"
+symbol = "harmed"
+evidence = "LyraCore 9b976670f pvp.rs:421-440,554-576 only refreshes ordinary PvP. vmangos d9173eca src/game/Objects/Unit.cpp:6040-6055, Objects/Player.cpp:17209-17216,18592-18620 and Objects/Object.cpp:3715."
+
+[[known_gaps]]
+description = "Assisting a contested Character in combat refreshes ordinary PvP alone. vmangos also marks the helper contested when helping another flagged, contested player."
+path = "module/src/pvp.rs"
+symbol = "helped"
+evidence = "LyraCore 9b976670f pvp.rs:443-460 only calls pulse. vmangos d9173eca src/game/Objects/Unit.cpp:6000-6023 SetInCombatWithAssisted calls UpdatePvPContested on the helper."
+
+[[known_gaps]]
+description = "A living attacker just beyond 74 yards from the victim’s centre gets no share of kill honor. vmangos adds both bounding radii to the horizontal reward distance."
+path = "module/src/honor/mod.rs"
+symbol = "character_died"
+evidence = "LyraCore 9b976670f honor/mod.rs:457-469 uses group.rs:15-16,2044-2050. vmangos d9173eca src/game/Objects/Player.cpp:21861-21888,20033-20039 routes through Objects/Object.cpp:1478-1498,1621-1632,1738-1751 and Object.h:598 (BoundingRadius)."

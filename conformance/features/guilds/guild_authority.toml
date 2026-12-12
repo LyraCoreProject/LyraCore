@@ -36,3 +36,15 @@ description = "Deleting an occupied lowest rank moves its members to the new low
 path = "module/src/guild/settings.rs"
 symbol = "delete_rank"
 evidence = "vmangos d9173eca src/game/Guild/Guild.cpp:696-708 Guild::DelRank and :430-460 Guild::LoadMembersFromDB."
+
+[[known_gaps]]
+description = "At the five-rank minimum the Module silently refuses a deletion. vmangos keeps all five ranks and still sends a query response to the leader and a roster to the guild."
+path = "module/src/guild/settings.rs"
+symbol = "delete_rank"
+evidence = "vmangos d9173eca src/game/Handlers/GuildHandler.cpp:643-646 HandleGuildDelRankOpcode, Guild/Guild.cpp:696-700 DelRank. Module native/guild.rs refused drops RanksAtLimit."
+
+[[known_gaps]]
+description = "Editing a nonexistent rank with a valid name produces no refresh in the Module. vmangos leaves the ranks unchanged but sends a query response to the editor and a roster to the guild."
+path = "module/src/guild/settings.rs"
+symbol = "edit_rank"
+evidence = "vmangos d9173eca src/game/Handlers/GuildHandler.cpp:585-595 HandleGuildRankOpcode, Guild/Guild.cpp:725-742 SetRankName and SetRankRights"

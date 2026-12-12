@@ -23,3 +23,15 @@ symbol = "Player::RemoveQuestAtSlot"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Abandoning a quest removes its source item even when that item starts the same quest. vmangos leaves it in place unless the separate quest-bonded objective cleanup removes it."
+path = "module/src/quest.rs"
+symbol = "take_source_item"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13052-13070,13717-13722 Player::RemoveQuestAtSlot passes true to TakeOrReplaceQuestStartItems. quest.rs:2372-2385 never checks StartQuest."
+
+[[known_gaps]]
+description = "When fewer than the required source items remain across bags and bank, abandoning takes the remaining carried copies. vmangos skips source removal unless the full count is present."
+path = "module/src/quest.rs"
+symbol = "take_source_item"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13735-13742 Player::TakeOrReplaceQuestStartItems checks HasItemCount before destruction. quest.rs:2379-2382 takes the smaller of available and required counts."

@@ -36,3 +36,27 @@ description = "On reconnect the Character receives one SMSG_ACTION_BUTTONS packe
 path = "crates/lyracore-protocol/src/codec/entity.rs"
 symbol = "login_sequence_messages"
 evidence = "action_buttons step relogin, missing second packet 297 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Chat/MasterPlayer.cpp:324 MasterPlayer::SendInitialActionButtons."
+
+[[known_gaps]]
+description = "After a Character clears every assignment, the next login fills the empty bar with known spells. vmangos sends zeros for every unassigned slot."
+path = "crates/lyracore-protocol/src/codec/entity.rs"
+symbol = "login_sequence_messages"
+evidence = "vmangos d9173eca src/game/Chat/MasterPlayer.cpp:324-337 SendInitialActionButtons. Module passes the saved rows at native/world.rs:110-121 and falls back to known spells at codec/entity.rs:714-725."
+
+[[known_gaps]]
+description = "Assigning a learned passive spell or an item with no template overwrites the previous button. vmangos rejects each assignment and keeps the previous button."
+path = "module/src/action_bar.rs"
+symbol = "apply_set_action_button"
+evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:885-912 and Objects/Player.cpp:5900-5932 IsActionButtonDataValid. Module writes nonzero actions at action_bar.rs:88-113 without either check."
+
+[[known_gaps]]
+description = "A macro with index zero clears the button. vmangos keeps the macro because its type makes the packed value nonzero and only an entirely zero value clears a button."
+path = "module/src/action_bar.rs"
+symbol = "apply_set_action_button"
+evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:885-912, Objects/Player.h:137 and Chat/MasterPlayer.cpp:339-350. Module separates the type at native/trainer.rs:136-145 and checks only action == 0 at action_bar.rs:91."
+
+[[known_gaps]]
+description = "Assignments beyond the 120 action slots are stored in the Module even though the login packet omits them. vmangos rejects those assignments before saving."
+path = "module/src/action_bar.rs"
+symbol = "apply_set_action_button"
+evidence = "vmangos d9173eca src/game/Objects/Player.h:166 and Objects/Player.cpp:5900-5904. Module writes the button at action_bar.rs:85-113 and filters by array length only at codec/entity.rs:714-719."

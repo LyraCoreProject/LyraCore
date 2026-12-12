@@ -63,3 +63,15 @@ rung = "durable_module"
 path = "module/tests/battlegrounds.rs"
 function = "an_unanswered_invitation_expires_and_the_empty_battleground_goes"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Reconnecting with an outstanding invitation immediately shows WAIT_JOIN and the remaining response time. vmangos first sends WAIT_QUEUE with elapsed and average wait while restoring the invitation internally."
+path = "module/src/battleground/queue.rs"
+symbol = "session_began"
+evidence = "LyraCore 9b976670f queue.rs:749-767 calls queued_status at 168-203. vmangos d9173eca src/game/Battlegrounds/BattleGroundMgr.cpp:1731-1754 PlayerLoggedIn sends STATUS_WAIT_QUEUE before restoring the invite."
+
+[[known_gaps]]
+description = "A zero-millisecond queue wait is recorded as 1 ms. When the tenth sample is zero and earlier waits were positive, LyraCore can report an average while vmangos reports it unavailable."
+path = "crates/lyracore-shared/src/battleground.rs"
+symbol = "record_wait"
+evidence = "LyraCore 9b976670f battleground.rs:267-285 clamps each sample to at least 1. vmangos d9173eca src/game/Battlegrounds/BattleGroundMgr.cpp:261-292 stores the elapsed time and tests the last slot for zero, BattleGroundMgr.h:44 sets ten slots."

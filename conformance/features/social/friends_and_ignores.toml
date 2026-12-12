@@ -42,3 +42,9 @@ description = "Removing a friend or ignore twice reports the Character missing o
 path = "module/src/native/social.rs"
 symbol = "refused"
 evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:511-518 HandleDelFriendOpcode and :557-564 HandleDelIgnoreOpcode."
+
+[[known_gaps]]
+description = "During a taxi flight the Module refuses to add or remove friends and ignored Characters. vmangos applies the usual contact rules during flight."
+path = "module/src/native/social.rs"
+symbol = "add"
+evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:464–565 handles all four requests through MasterPlayer. Both add and remove in module/src/native/social.rs call reject_action_while_in_flight."

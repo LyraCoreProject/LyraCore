@@ -6,7 +6,14 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["creature_script_behavior"]
+scenarios = [
+  "creature_script_behavior",
+  "eventai_aggro_talk",
+  "eventai_hp_rejuvenation",
+  "eventai_ooc_talk",
+  "eventai_range_corruption",
+  "eventai_timer_cat",
+]
 deliberate_deviations = []
 prerequisites = []
 tests = [

@@ -49,3 +49,15 @@ description = "The next owner is the first moderator, else the member who joined
 path = "module/src/channel.rs"
 symbol = "successor"
 evidence = "Scenario channel_settings, step owner_leaves (mode flags). vmangos d9173eca src/game/Chat/Channel.cpp:188-192."
+
+[[known_gaps]]
+description = "A GM who belongs to a custom channel but does not own it gets NotOwner when assigning ownership. vmangos allows the GM to transfer ownership to another member."
+path = "module/src/channel.rs"
+symbol = "set_owner"
+evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:423-479 Channel::SetOwner"
+
+[[known_gaps]]
+description = "A GM without the channel moderator flag cannot kick or ban a member in the Module. vmangos allows a GM in the channel to remove even the owner."
+path = "module/src/channel.rs"
+symbol = "kick_or_ban"
+evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:195-246 Channel::KickOrBan"
