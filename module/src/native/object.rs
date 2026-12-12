@@ -32,14 +32,16 @@ pub(super) fn view(
         rotation_1: object.rotation_1,
         rotation_2: object.rotation_2,
         rotation_3: object.rotation_3,
+        animation_progress: Some(object.animation_progress),
         size: template.size,
     })
 }
 
-fn projected(object: &GameObject) -> (u32, u8, [f32; 8]) {
+fn projected(object: &GameObject) -> (u32, u8, u32, [f32; 8]) {
     (
         object.template_entry,
         object.state,
+        object.animation_progress,
         [
             object.x,
             object.y,

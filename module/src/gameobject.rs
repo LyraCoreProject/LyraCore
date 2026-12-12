@@ -159,6 +159,8 @@ pub struct GameObject {
     // A looted chest or gathered node is hidden from every client until it respawns.
     #[default(false)]
     pub despawned: bool,
+    #[default(100u32)]
+    pub animation_progress: u32,
 }
 
 impl GameObject {
@@ -300,6 +302,8 @@ pub struct GameObjectPoolMember {
     pub respawn_min_secs: u32,
     #[default(0u32)]
     pub respawn_max_secs: u32,
+    #[default(100u32)]
+    pub animation_progress: u32,
 }
 
 /// A pool's parent, as vmangos `pool_pool`, and its map; docs/schema.md#gameobject-pools.
@@ -442,6 +446,7 @@ pub(crate) fn spawn_standalone(
         rotation_1: 0.0,
         rotation_2: 0.0,
         rotation_3: 0.0,
+        animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
         despawned: false,
@@ -767,6 +772,7 @@ fn activate_point(
         rotation_1: member.rotation_1,
         rotation_2: member.rotation_2,
         rotation_3: member.rotation_3,
+        animation_progress: member.animation_progress,
         respawn_min_secs: member.respawn_min_secs,
         respawn_max_secs: member.respawn_max_secs,
         despawned: hidden_until.is_some(),
@@ -2273,6 +2279,7 @@ mod tests {
             rotation_1: 0.0,
             rotation_2: 0.0,
             rotation_3: 0.0,
+            animation_progress: 100,
             respawn_min_secs: 0,
             respawn_max_secs: 0,
             despawned: false,
@@ -2493,6 +2500,7 @@ mod tests {
                 rotation_1: 0.0,
                 rotation_2: 0.0,
                 rotation_3: 0.0,
+                animation_progress: 100,
                 respawn_min_secs: 0,
                 respawn_max_secs: 0,
             }

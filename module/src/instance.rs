@@ -1032,6 +1032,7 @@ pub(crate) fn create_instance(
             rotation_1: src.rotation_1,
             rotation_2: src.rotation_2,
             rotation_3: src.rotation_3,
+            animation_progress: src.animation_progress,
             respawn_min_secs: src.respawn_min_secs,
             respawn_max_secs: src.respawn_max_secs,
             despawned: crate::gameobject::summoned_only_spawn(ctx, src.guid),

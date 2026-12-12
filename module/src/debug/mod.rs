@@ -329,6 +329,7 @@ pub fn debug_spawn_gameobject_at_feet(
         rotation_1: 0.0,
         rotation_2: (orientation / 2.0).sin(),
         rotation_3: (orientation / 2.0).cos(),
+        animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
         despawned: false,
@@ -850,6 +851,7 @@ pub fn debug_setup_gather_pool(
             rotation_1: 0.0,
             rotation_2: 0.0,
             rotation_3: 0.0,
+            animation_progress: 100,
             respawn_min_secs: 0,
             respawn_max_secs: 0,
         });

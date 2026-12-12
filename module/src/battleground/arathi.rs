@@ -357,6 +357,7 @@ fn make_buffs(ctx: &ReducerContext, battleground: &Battleground) {
                 rotation_1: 0.0,
                 rotation_2: (facing / 2.0).sin(),
                 rotation_3: (facing / 2.0).cos(),
+                animation_progress: 100,
                 respawn_min_secs: ab::BUFF_RESPAWN_SECS,
                 respawn_max_secs: ab::BUFF_RESPAWN_SECS,
                 despawned: true,
