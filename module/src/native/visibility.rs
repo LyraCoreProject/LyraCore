@@ -354,6 +354,21 @@ pub(crate) fn grant_removed(ctx: &ReducerContext, grant: &AoiGrant) {
             Ok(packet) => {
                 recipient_packet(ctx, player.connection_id, grant, Some(packet), false);
                 if grant.layer == WORLD_ENTITY {
+                    // Player::DestroyForPlayer also removes each worn Item and equipped bag.
+                    if super::is_world_porting(ctx, grant.entity_guid) {
+                        for item in crate::items::items_in_slots(ctx, grant.entity_guid, 0..=22) {
+                            let packet = super::bounded(ServerOpcodeMessage::SMSG_DESTROY_OBJECT(
+                                codec::build_destroy_object(item.guid),
+                            ));
+                            super::send_raw(
+                                ctx,
+                                player.connection_id,
+                                packet.opcode,
+                                packet.body,
+                                false,
+                            );
+                        }
+                    }
                     super::pet::removed(
                         ctx,
                         player.connection_id,

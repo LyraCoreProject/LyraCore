@@ -332,6 +332,12 @@ pub fn debug_native_project(
             _ => Err("conformance Character is not in world".into()),
         };
     };
+    // NEW_WORLD has unloaded the old map, including the owner's items. The world port
+    // acknowledgement creates the Character and its inventory again on the new map.
+    if player.teleport == Some(native::teleport::NativeTeleport::WorldPort) {
+        close(ctx, connection_id);
+        return Ok(());
+    }
     let viewer = player.character_guid;
     let buyback = native::economy::buyback(ctx, viewer)
         .iter()

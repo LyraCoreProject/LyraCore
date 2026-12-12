@@ -196,7 +196,9 @@ pub(super) fn enter_character(
         packet.body,
         false,
     );
-    super::environment::enter_zone(ctx, connection.connection_id, &live);
+    if entry == crate::character::WorldEntry::Login {
+        super::environment::enter_zone(ctx, connection.connection_id, &live);
+    }
     replay_item_details(ctx, connection.connection_id, &items)?;
     ctx.db
         .game_native_world_connection()
@@ -223,6 +225,15 @@ pub(super) fn enter_character(
         teleport_origin: None,
     });
 
+    if entry == crate::character::WorldEntry::WorldPort {
+        // HandleMoveWorldportAckOpcode adds the Character to the Battleground Raid before
+        // UpdateZone sends world states and weather. An unknown zone sends neither.
+        super::battleground::enter(ctx, guid, entry);
+        if crate::terrain::zone_id_at(ctx, live.map_id, entity.x, entity.y).is_some() {
+            super::environment::enter_zone(ctx, connection.connection_id, &live);
+        }
+    }
+
     // Relays find the Character through its `game_native_player` row, so they follow its insert.
     for grant in grants {
         super::visibility::create(ctx, connection.connection_id, &grant, false)?;
@@ -238,12 +249,10 @@ pub(super) fn enter_character(
         let (opcode, body) = codec::build_trigger_cinematic(sequence);
         super::send_raw(ctx, connection.connection_id, opcode, body, false);
     }
-    if entry == crate::character::WorldEntry::Login {
-        let go = super::bounded(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(
-            codec::build_login_effect_go(guid),
-        )));
-        super::visibility::broadcast(ctx, guid, go.opcode, go.body, false);
-    }
+    let go = super::bounded(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(
+        codec::build_login_effect_go(guid),
+    )));
+    super::visibility::broadcast(ctx, guid, go.opcode, go.body, false);
     if reaped == super::instance_shard::ReapedReturn::Refuge {
         super::teleport::too_large_to_travel(ctx, guid);
     }
@@ -268,7 +277,9 @@ fn replay_features(
     super::chat::replay_system_messages(ctx, guid);
     super::social::enter(ctx, account_id, guid, entry);
     // A Character that arrives in its battleground sees its Battleground Raid, not its Group.
-    super::battleground::enter(ctx, guid, entry);
+    if entry == crate::character::WorldEntry::Login {
+        super::battleground::enter(ctx, guid, entry);
+    }
     super::party::enter(ctx, guid, entry);
     if entry == crate::character::WorldEntry::Login {
         super::guild::presence(ctx, guid, true);

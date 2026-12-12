@@ -164,8 +164,19 @@ pub(crate) fn changed(
     let result = messages
         .map_err(|error| error.to_string())
         .and_then(|messages| {
+            if event.cross_map {
+                super::send(
+                    ctx,
+                    player.connection_id,
+                    ServerOpcodeMessage::SMSG_CANCEL_COMBAT,
+                    false,
+                )?;
+            }
             for message in messages {
                 super::send(ctx, player.connection_id, message, false)?;
+            }
+            if event.cross_map {
+                super::instance::saved_instances(ctx, player.connection_id, event.mover_guid)?;
             }
             Ok(())
         });

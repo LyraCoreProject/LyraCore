@@ -811,17 +811,19 @@ fn login_sequence_sends_verify_world_at_fresh_login_only() {
         1_781_524_800,
     )
     .unwrap();
-    assert!(
-        !port
-            .iter()
-            .any(|m| matches!(m, ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(_))),
-        "a world-port re-entry must never resend SMSG_LOGIN_VERIFY_WORLD"
-    );
-    assert_eq!(
-        port.len(),
-        fresh.len() - 1,
-        "the ONLY difference between the two sequences is the dropped verify-world"
-    );
+    use ServerOpcodeMessage::*;
+    assert!(matches!(
+        port.as_slice(),
+        [
+            SMSG_SET_REST_START(_),
+            SMSG_BINDPOINTUPDATE(_),
+            SMSG_TUTORIAL_FLAGS(_),
+            SMSG_INITIAL_SPELLS(_),
+            SMSG_ACTION_BUTTONS(_),
+            SMSG_INITIALIZE_FACTIONS(_),
+            SMSG_LOGIN_SETTIMESPEED(_),
+        ]
+    ));
 }
 
 #[test]
