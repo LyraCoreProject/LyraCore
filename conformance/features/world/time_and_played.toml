@@ -18,3 +18,9 @@ symbol = "WorldSession::HandlePlayedTime"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A short session spanning a wall-clock second boundary can add zero seconds to both played-time counters in LyraCore. vmangos counts one second if Player::Update runs after that boundary before logout."
+path = "module/src/character.rs"
+symbol = "accrue_played_on_persist"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:205-207,1126,1266-1275 Player::Update subtracts whole time_t readings and increments both counters. played_total_now and persist_entity use accrue_played_on_persist, which divides the elapsed microseconds by one million after subtraction."

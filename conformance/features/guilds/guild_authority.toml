@@ -48,3 +48,9 @@ description = "Editing a nonexistent rank with a valid name produces no refresh 
 path = "module/src/guild/settings.rs"
 symbol = "edit_rank"
 evidence = "vmangos d9173eca src/game/Handlers/GuildHandler.cpp:585-595 HandleGuildRankOpcode, Guild/Guild.cpp:725-742 SetRankName and SetRankRights"
+
+[[known_gaps]]
+description = "When the guild master names themselves as successor, the Module does nothing. vmangos keeps the same leader GUID, sets that member’s rank to officer and broadcasts a leader change."
+path = "module/src/guild/membership.rs"
+symbol = "set_leader"
+evidence = "vmangos d9173eca src/game/Handlers/GuildHandler.cpp:448-465 WorldSession::HandleGuildLeaderOpcode and Guild/Guild.cpp:513-523 Guild::SetLeader."

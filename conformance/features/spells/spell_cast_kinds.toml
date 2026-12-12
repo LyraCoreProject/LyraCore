@@ -2197,3 +2197,15 @@ description = "Heigan’s Mana Burn (29310) imports a 25-yard radius instead of 
 path = "importer/src/spell.rs"
 symbol = "push_spell_effect_rows"
 evidence = "vmangos d9173eca spell_heigan_mana_burn in src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_heigan.cpp:489–496 sets the radius to 28. Spell 29310 uses radius index 20, which SpellRadius.dbc resolves to 25. The importer reads that value and module/src/spell/cast/targeting.rs area_radius uses it unchanged."
+
+[[known_gaps]]
+description = "The Stuck effect (84) has no built-in return to the last safe position. When unstuck is enabled, vmangos teleports a player with a valid saved position who is not on a taxi."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_delegating_effect"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:4763 Spell::EffectStuck uses m_lastSafePosition. importer/src/spell_kind.rs instant_effect_to_kind falls through to E_SCRIPTED and the Module has no built-in teleport for that effect."
+
+[[known_gaps]]
+description = "Dispel Mechanic (108) lacks generic removal of all Auras matching the specified mechanic. The Module has a dedicated dismount case for mechanic 21."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_delegating_effect"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:5507 Spell::EffectDispelMechanic removes matching holders until none remain. importer/src/spell_kind.rs effect_kind_by_misc_value handles (108, 21) only and the E_SCRIPTED branch performs no generic removal."

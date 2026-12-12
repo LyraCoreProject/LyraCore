@@ -24,3 +24,9 @@ description = "A dead Passenger crossing continents receives no full resurrectio
 path = "module/src/transport/mod.rs"
 symbol = "carry_across"
 evidence = "Source reading at d9173eca. Transport.cpp ShipTransport::TeleportTransport calls ResurrectPlayer(1.0f). carry_across calls teleport_aboard and relocate, whose revive_ghost_bound_for_corpse_map requires an instanceable destination."
+
+[[known_gaps]]
+description = "After a map crossing aboard a Transport, LyraCore omits the heartbeat that vmangos sends to a Mac client so it follows the moving Transport after loading."
+path = "module/src/native/world.rs"
+symbol = "enter_character"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L205-L217"

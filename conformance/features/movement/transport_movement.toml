@@ -46,3 +46,9 @@ description = "A following creature does not become a Passenger when its target 
 path = "module/src/transport/mod.rs"
 symbol = "passenger_moved"
 evidence = "Source reading at d9173eca. TargetedMovementGenerator.cpp FollowMovementGenerator<T>::_setTargetLocation calls GenericTransport::AddFollowerToTransport and RemoveFollowerFromTransport. passenger_moved returns Ashore for every non-player."
+
+[[known_gaps]]
+description = "A Passenger already aboard who reports an unknown Transport guid while keeping ON_TRANSPORT loses the Passenger row in LyraCore. vmangos keeps the existing Transport and recalculates the position from the reported offsets."
+path = "module/src/transport/mod.rs"
+symbol = "passenger_moved"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L1075-L1102"

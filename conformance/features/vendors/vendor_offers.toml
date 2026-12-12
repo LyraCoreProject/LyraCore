@@ -27,3 +27,9 @@ description = "A vendor lists offers hidden by vmangos for the wrong race, the w
 path = "module/src/items/economy.rs"
 symbol = "vendor_offers"
 evidence = "Source comparison at 867dc2487, vendor_offers filters conditions and missing templates. vmangos d9173eca Player.cpp 18316 IsVendorItemVisible. vendor_offers condition_list does not exercise these filters."
+
+[[known_gaps]]
+description = "For a vendor with 129 visible offers, LyraCore can send all 129. vmangos stops at 128."
+path = "module/src/native/economy.rs"
+symbol = "vendor"
+evidence = "Static comparison at e5550d70a against vmangos d9173eca. vendor collects the full vendor_offers result and crates/lyracore-protocol/src/codec/npc.rs 182-184 build_list_inventory_raw caps it at 255. ItemHandler.cpp 747-777 WorldSession::SendListInventory stops at MAX_VENDOR_ITEMS, defined in CreatureDefines.h 624. This is a constructed boundary, not a measured vendor population."

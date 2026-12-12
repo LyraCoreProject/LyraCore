@@ -407,3 +407,21 @@ description = "Crafted items omit the creator GUID. vmangos records the crafter 
 path = "module/src/items/exchange.rs"
 symbol = "new_stack"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:1960 Spell::DoCreateItem and Objects/ItemPrototype.h:535 HasSignature. Build-5875 profession CREATE_ITEM spells reference 766 distinct signature-eligible products in patch 10 (World Source 46417908)."
+
+[[known_gaps]]
+description = "Splitting into a compatible partial stack fails with WrongSlot even when the whole split fits. vmangos merges the split into that stack."
+path = "module/src/items/inventory.rs"
+symbol = "apply_item_split"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:11018-11038 Player::SplitItem, :9088 Player::_CanStoreItem and :8864-8884 Player::_CanStoreItem_InSpecificSlot."
+
+[[known_gaps]]
+description = "A dead Character can move worn gear to an empty backpack slot. vmangos allows a dead Character to swap only between inventory positions and returns EQUIP_ERR_YOU_ARE_DEAD for a swap involving equipment."
+path = "module/src/items/inventory.rs"
+symbol = "apply_item_move"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:11083-11103 Player::SwapItem."
+
+[[known_gaps]]
+description = "CMSG_DESTROYITEM can destroy worn armor during combat or the main-hand item while disarmed. vmangos checks CanUnequipItem before destroying even part of an equipped stack."
+path = "module/src/items/inventory.rs"
+symbol = "apply_item_destroy"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:230-244 WorldSession::HandleDestroyItemOpcode and src/game/Objects/Player.cpp:9791-9825 Player::CanUnequipItem."

@@ -30,3 +30,9 @@ description = "The stand state handler omits the channel and Aura interruptions 
 path = "module/src/world.rs"
 symbol = "apply_set_stand_state"
 evidence = "CMSG_STANDSTATECHANGE in module/src/native/world.rs:707 and module/src/world.rs:1126 (LyraCore 867dc2487). vmangos d9173eca src/game/Handlers/MiscHandler.cpp:437-456."
+
+[[known_gaps]]
+description = "Standing up from a seated position leaves Auras with AURA_INTERRUPT_STANDING_CANCELS active. vmangos removes them when the new posture counts as standing."
+path = "module/src/world.rs"
+symbol = "apply_set_stand_state"
+evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:437-456 HandleStandStateChangeOpcode calls Objects/Unit.cpp:9301-9316 Unit::SetStandState, which checks the distinct standing flag in Spells/SpellDefines.h:595. LyraCore e5550d70a module/src/world.rs:1126-1140 changes only the packed state and updates the entity."

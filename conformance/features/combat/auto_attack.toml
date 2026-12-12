@@ -152,3 +152,21 @@ description = "A rage user gains no outgoing rage when a creature dodges or parr
 path = "module/src/combat/damage.rs"
 symbol = "apply_hit"
 evidence = "LyraCore 9b976670f combat/folds.rs:920-924 discards the damage and combat/damage.rs:437-453 returns before the rage award at 471-477. vmangos d9173eca Unit.cpp:1439-1462,1756-1758 carries the prevented damage to DealDamage, which calls RewardRage at 725-730."
+
+[[known_gaps]]
+description = "With no current victim, an attack request against an otherwise valid evading creature sends SMSG_ATTACKSTOP. vmangos silently refuses the attack."
+path = "module/src/native/combat.rs"
+symbol = "attack_rollback"
+evidence = "vmangos d9173eca src/game/Handlers/CombatHandler.cpp:32 WorldSession::HandleAttackSwingOpcode ends with Unit::Attack and ignores its return value. Objects/Unit.cpp:4473 Unit::Attack returns false for an evading creature. The Module maps Evading to a stop unless has_victim."
+
+[[known_gaps]]
+description = "A living hostile creature marked SPAWNING or NOT_SELECTABLE can be selected for a melee attack by GUID. vmangos sends SMSG_ATTACKSTOP naming that creature."
+path = "module/src/combat/engage.rs"
+symbol = "attack_target"
+evidence = "vmangos d9173eca src/game/Handlers/CombatHandler.cpp:46 WorldSession::HandleAttackSwingOpcode checks both flags. module/src/native/combat.rs attack calls start_melee_attack. The Module checks partition, death, may_harm and evade without testing either flag."
+
+[[known_gaps]]
+description = "An attack request against the Character itself gets no reply. vmangos sends SMSG_ATTACKSTOP naming the Character."
+path = "module/src/combat/engage.rs"
+symbol = "start_attack"
+evidence = "vmangos d9173eca src/game/Objects/Object.cpp:3608 WorldObject::GetReactionTo treats self as friendly. Handlers/CombatHandler.cpp:46 WorldSession::HandleAttackSwingOpcode stops a friendly attack. The Module refuses self before the friendly check and module/src/native/combat.rs attack_rollback silently handles that refusal."

@@ -30,3 +30,9 @@ description = "Ferocious Bite omits the bonus damage from remaining energy multi
 path = "module/src/combo.rs"
 symbol = "effect_points"
 evidence = "vmangos d9173eca spell_druid_ferocious_bite src/scripts/spells/spell_druid.cpp:20. Build 5875 adds this separately from the 3% attack power per combo point already included by the Module."
+
+[[known_gaps]]
+description = "Temporary combo points remain when the retain-combo-points Aura expires on an unchanged target. vmangos subtracts the Aura amount on natural expiry and cancels the Aura without that subtraction when points change first."
+path = "module/src/combo.rs"
+symbol = "add_combo_point"
+evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:5671 Aura::HandleAuraRetainComboPoints and Objects/Player.cpp:19048 Player::AddComboPoints and :19076 Player::ClearComboPoints. importer/src/spell_kind.rs aura_mod_to_kind maps RetainComboPoints to A_FLAG. Neither the Module combo rows nor module/src/spell/scheduler.rs tick_auras_in_scope implement this expiry debit."

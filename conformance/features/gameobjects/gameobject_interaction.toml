@@ -375,3 +375,21 @@ description = "Using Harpy Foodstuffs (20447) for Test of Endurance does not sta
 path = "module/src/gameobject.rs"
 symbol = "use_script"
 evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:387–448,488–513 event_test_of_endurance. Event 747 has no event_scripts rows at patch 10."
+
+[[known_gaps]]
+description = "An ordinary Character can use a spawn despite its gameobject_requirement when the required creature is still alive or the required object is present but inactive. vmangos checks both kinds of prerequisite before use."
+path = "module/src/gameobject.rs"
+symbol = "request_use_gameobject"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/ObjectMgr.cpp:8402 and src/game/Objects/GameObject.cpp:2168-2187 GameObject::IsUseRequirementMet, :2241 GameObject::PlayerCanUse."
+
+[[known_gaps]]
+description = "A Character can open an otherwise accessible chest more than ten levels above their own level. vmangos releases the chest without generating loot when chest.level exceeds the opener’s level by more than ten."
+path = "module/src/gameobject.rs"
+symbol = "use_chest"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:7656-7666 Player::SendLoot."
+
+[[known_gaps]]
+description = "A grouped opener always rolls chest loot without a team or Group. For a chest with groupLootRules, vmangos sets the Group team, fills non-personal loot and advances the Group’s round-robin turn."
+path = "module/src/gameobject.rs"
+symbol = "roll_chest_loot"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:7679-7700 Player::SendLoot."

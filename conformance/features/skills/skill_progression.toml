@@ -42,3 +42,15 @@ description = "Skinning always grants a point below the cap. vmangos adjusts the
 path = "module/src/professions.rs"
 symbol = "skin_corpse"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:5384–5389 Spell::EffectSkinning, Objects/Player.cpp:5269–5273 Player::UpdateGatherSkill. The Module passes 1 and 0 to gain_profession_skill."
+
+[[known_gaps]]
+description = "A feral Druid’s damaging white swings can advance the equipped weapon skill or Unarmed. vmangos suppresses weapon practice while shapeshifted."
+path = "module/src/skill.rs"
+symbol = "gain_weapon_skill"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:5341 Player::UpdateCombatSkills returns for !defence and IsShapeShifted(). module/src/combat/damage.rs apply_hit passes main-hand hits to gain_weapon_skill, which picks the equipped line without testing Form."
+
+[[known_gaps]]
+description = "A miss, dodge or parry gives no weapon or defense practice. vmangos lets these outcomes roll for skill gains against eligible opponents."
+path = "module/src/combat/damage.rs"
+symbol = "apply_hit"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:8834 Unit::ProcSkillsAndReactives includes PROC_EX_MISS, PROC_EX_DODGE and PROC_EX_PARRY in the UpdateCombatSkills mask. Both Module gain calls are in apply_hit after the zero-damage return."
