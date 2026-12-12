@@ -45,6 +45,17 @@ impl ConditionFacts for Facts {
         }
     }
 
+    fn position(&mut self, who: Subject) -> Option<[f32; 3]> {
+        Some(match who {
+            Subject::Target => [0.0, 0.0, 9.75],
+            Subject::Source => [0.0; 3],
+        })
+    }
+
+    fn bounding_radius(&mut self, _: Subject) -> Option<f32> {
+        Some(0.5)
+    }
+
     fn map_id(&mut self) -> Option<u32> {
         Some(0)
     }
@@ -376,4 +387,13 @@ fn only_conditions_that_read_no_character_are_usable_without_one() {
     );
     assert_eq!(team(1, |id| rows.get(&id).copied()), Some(469));
     assert_eq!(team(2, |id| rows.get(&id).copied()), None);
+}
+
+#[test]
+fn target_distance_subtracts_both_radii_before_truncating_yards() {
+    let mut facts = Facts::default();
+    for (value, op, expected) in [(8, 2, true), (8, 0, true), (9, 1, false), (7, 2, false)] {
+        let rows = HashMap::from([(2428, row(ConditionKind::from_code(38), value, op))]);
+        assert_eq!(eval(2428, &mut facts, &rows), Ok(expected));
+    }
 }

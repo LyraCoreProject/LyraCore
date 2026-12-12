@@ -279,6 +279,15 @@ impl ConditionFacts for Check<'_> {
         self.map_id
     }
 
+    fn bounding_radius(&mut self, who: Subject) -> Option<f32> {
+        let ctx = self.ctx;
+        match self.body(who)? {
+            Body::Unit(unit) => Some(crate::combat::reach::bounding_radius(ctx, unit)),
+            Body::Object(_) => Some(0.389),
+            Body::Gone => None,
+        }
+    }
+
     fn position(&mut self, who: Subject) -> Option<[f32; 3]> {
         self.place(who).map(|(_, at)| at)
     }
