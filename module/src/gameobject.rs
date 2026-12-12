@@ -1449,6 +1449,18 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
         }
         return;
     }
+    // A visible, inactive door may have a script-selected pose. Expiring a
+    // stale timer must not turn that pose into an activation or a respawn.
+    if !object.despawned
+        && template
+            .as_ref()
+            .is_some_and(|t| matches!(t.type_id, go_type::DOOR | go_type::BUTTON))
+    {
+        let mut resting = object;
+        resting.respawn_at_micros = 0;
+        resting.update(ctx);
+        return;
+    }
     if let Some(template) = template.filter(|template| template.type_id == go_type::CHEST) {
         if chest_phase(object.state, object.respawn_at_micros, object.despawned)
             == ChestPhase::Opened
@@ -1547,18 +1559,24 @@ fn hide(ctx: &ReducerContext, mut object: GameObject) {
     object.update(ctx);
 }
 
-/// Shows the object again closed and unused.
+/// Shows the object again, preserving the resting pose of doors and buttons.
 pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
     crate::loot::reap_corpse_loot_family(ctx, object.guid);
     ctx.db
         .game_gameobject_unlocked()
         .go_guid()
         .delete(object.guid);
-    ctx.db
-        .game_active_door_or_button()
-        .guid()
-        .delete(object.guid);
-    object.state = 0;
+    let kind = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+        .map(|t| t.type_id);
+    if let Some(kind @ (go_type::DOOR | go_type::BUTTON)) = kind {
+        clear_activation(ctx, &mut object, kind);
+    } else {
+        object.state = 0;
+    }
     object.despawned = false;
     object.respawn_at_micros = 0;
     object.update(ctx);
