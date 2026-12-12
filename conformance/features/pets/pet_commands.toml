@@ -365,7 +365,7 @@ rung = "unit"
 
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/pet.rs"
-function = "a_cooldown_whose_spell_id_does_not_fit_sixteen_bits_is_left_out"
+function = "a_cooldown_of_a_spell_id_above_sixteen_bits_is_sent_whole"
 rung = "codec"
 
 [[tests]]
