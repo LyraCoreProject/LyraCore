@@ -396,10 +396,12 @@ fn a_pet_learn_wrapper_is_refused_without_charging_or_teaching_the_character() {
             ("trigger_spell", &TRIGGER),
         ],
     );
+    let mut wire = open_world(&shard);
     let spells_before =
         shard.query_rows("SELECT spell_id FROM game_player_spell WHERE character_guid = 1");
 
     refused_buy(&shard, &npc, WRAPPER, TrainerRefusal::Unavailable.as_tag());
+    assert_failed_learning_cast(&shard, &mut wire, &npc, WRAPPER);
 
     assert_eq!(
         shard.query_rows("SELECT spell_id FROM game_player_spell WHERE character_guid = 1"),
@@ -795,6 +797,81 @@ fn the_publish_repair_teaches_a_holder_the_learn_target_its_purchase_missed() {
     assert!(knows(&shard, SECOND));
 }
 
+fn assert_failed_learning_cast(
+    shard: &Standalone,
+    wire: &mut support::ReducerConnection,
+    npc: &str,
+    spell: u32,
+) {
+    shard.assert_call("debug_force_cast", &["1", &FIXTURE_MOUNT_SPELL.to_string()]);
+    assert_eq!(mount_auras(shard), 2);
+    let money_before = money(shard);
+    let mut request = npc.parse::<u64>().unwrap().to_le_bytes().to_vec();
+    request.extend(spell.to_le_bytes());
+    let result = wire
+        .call(
+            "native_world_receive",
+            json!([CMSG_TRAINER_BUY_SPELL, request.clone()]),
+        )
+        .expect("the interaction commits even though the learning cast fails");
+    request.extend(TRAIN_FAIL_UNAVAILABLE.to_le_bytes());
+    assert!(result
+        .packets()
+        .iter()
+        .any(|packet| packet.opcode == Some(SMSG_TRAINER_BUY_FAILED) && packet.body == request));
+    assert_eq!(money(shard), money_before);
+    assert_eq!(mount_auras(shard), 0);
+    assert_eq!(mount_display(shard), "0");
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_failed_learning_cast_dismounts_without_charging_or_teaching() {
+    const OFFER: u32 = 5_092_101;
+    const TAUGHT: u32 = 5_092_102;
+    let (shard, npc) = fixture("trainer-cast-failed");
+    taught_offer(&shard, OFFER, TAUGHT);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &OFFER),
+            ("name", &"Trainer learning spell"),
+            ("min_target_level", &61),
+        ],
+    );
+    let mut wire = open_world(&shard);
+    assert_failed_learning_cast(&shard, &mut wire, &npc, OFFER);
+    assert!(!knows(&shard, TAUGHT));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET min_target_level = 1 WHERE spell_id = {OFFER}"
+    ));
+    buy(&shard, &npc, OFFER);
+    assert!(knows(&shard, TAUGHT));
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_wall_blocks_purchase_but_not_the_list_and_leaves_the_buyer_mounted() {
+    const OFFER: u32 = 5_092_103;
+    let (shard, npc) = fixture("trainer-wall");
+    offer(&shard, OFFER, OFFER, 0, 75);
+    let mut wire = open_world(&shard);
+    let player = &shard.query_rows("SELECT x, y FROM game_world_entity WHERE guid = 1")[0];
+    let x = player["x"].parse::<f32>().unwrap() + 4.0;
+    let y = &player["y"];
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {x}, y = {y} WHERE guid = {npc}"
+    ));
+    shard.assert_call("debug_raise_wall", &["1", "2.0"]);
+    assert_eq!(listed_entry(&mut wire, &npc, OFFER).1, 0);
+    shard.assert_call("debug_force_cast", &["1", &FIXTURE_MOUNT_SPELL.to_string()]);
+    assert_eq!(mount_auras(&shard), 2);
+    refused_purchase(&shard, &mut wire, &npc, OFFER, TRAIN_FAIL_UNAVAILABLE);
+    assert_eq!(mount_auras(&shard), 2);
+    assert!(!knows(&shard, OFFER));
+}
+
+const TRAIN_FAIL_UNAVAILABLE: u32 = 0;
 const CMSG_TRAINER_BUY_SPELL: u32 = 0x1b2;
 const SMSG_TRAINER_BUY_FAILED: u16 = 0x1b4;
 const TRAIN_FAIL_NOT_ENOUGH_SKILL: u32 = 2;
@@ -853,6 +930,16 @@ fn refused_crafted_buy(
     npc: &str,
     spell: u32,
 ) {
+    refused_purchase(shard, wire, npc, spell, TRAIN_FAIL_NOT_ENOUGH_SKILL);
+}
+
+fn refused_purchase(
+    shard: &Standalone,
+    wire: &mut support::ReducerConnection,
+    npc: &str,
+    spell: u32,
+    reason: u32,
+) {
     let money_before = money(shard);
     let mut request = npc.parse::<u64>().unwrap().to_le_bytes().to_vec();
     request.extend(spell.to_le_bytes());
@@ -864,7 +951,7 @@ fn refused_crafted_buy(
         .expect_err("the purchase is refused");
     let replies: Vec<(u16, Vec<u8>)> =
         serde_json::from_str(error.strip_prefix("native_reply:").expect(&error)).unwrap();
-    request.extend(TRAIN_FAIL_NOT_ENOUGH_SKILL.to_le_bytes());
+    request.extend(reason.to_le_bytes());
     assert_eq!(replies, [(SMSG_TRAINER_BUY_FAILED, request)]);
     assert_eq!(money(shard), money_before);
 }

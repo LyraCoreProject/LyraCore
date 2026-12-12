@@ -258,14 +258,6 @@ fn teaches_the_pet(effect: &crate::SpellEffect) -> bool {
     lyracore_shared::trainer::teaches_pet(effect.kind, effect.target) && effect.trigger_spell != 0
 }
 
-fn is_pet_learn_wrapper(ctx: &ReducerContext, spell_id: u32) -> bool {
-    ctx.db
-        .game_spell_effect()
-        .by_spell()
-        .filter(&spell_id)
-        .any(|effect| teaches_the_pet(&effect))
-}
-
 fn learn_target_trigger(effect: &crate::SpellEffect) -> Option<u32> {
     lyracore_shared::trainer::learn_target_trigger(
         learn_kind(effect.kind, effect.target),
@@ -657,16 +649,46 @@ pub(crate) fn trainer_price_modifier(
 
 /// vmangos `HandleTrainerBuySpellOpcode`: the trainer casts the offered spell at the buyer, or the
 /// buyer casts it for the offers with this SpellVisual.
-fn cast_offer(ctx: &ReducerContext, trainer: u64, buyer: u64, spell: u32) {
+fn cast_offer(
+    ctx: &ReducerContext,
+    trainer: &WorldEntity,
+    buyer: &WorldEntity,
+    spell: u32,
+    effects: Vec<crate::SpellEffect>,
+) -> bool {
     const SELF_CAST_VISUAL: u32 = 222;
-    let self_cast = ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(spell)
-        .is_some_and(|spell| spell.visual_id == SELF_CAST_VISUAL);
-    let caster = if self_cast { buyer } else { trainer };
-    crate::native::spell::instant_cast(ctx, caster, spell, buyer);
+    if effects.iter().any(teaches_the_pet) {
+        return false;
+    }
+    let header = ctx.db.game_spell().spell_id().find(spell);
+    let caster = if header
+        .as_ref()
+        .is_some_and(|h| h.visual_id == SELF_CAST_VISUAL)
+    {
+        buyer
+    } else {
+        trainer
+    };
+    // Curated direct grants teach the offered ability itself. Only a learning wrapper
+    // is cast here, so never check the taught ability's combat or reagent requirements.
+    if let Some(header) =
+        header.filter(|_| effects.iter().any(|e| learn_target_trigger(e).is_some()))
+    {
+        let learning = crate::spell::LoadedSpell { header, effects };
+        if crate::spell::check_cast_start_gates(
+            ctx,
+            caster,
+            &learning,
+            buyer.guid,
+            crate::spell::CreatureSpellCasterAdmission::Living,
+        )
+        .is_err()
+        {
+            return false;
+        }
+    }
+    crate::native::spell::instant_cast(ctx, caster.guid, spell, buyer.guid);
+    true
 }
 
 /// The npc_text a class or pet trainer shows, instead of serving, a Character it does not teach.
@@ -694,19 +716,50 @@ pub(crate) fn turn_away_text(
     )
 }
 
+#[cfg_attr(not(feature = "debug_reducers"), allow(dead_code))]
 pub(crate) fn apply_trainer_buy(
     ctx: &ReducerContext,
     caster_guid: u64,
     trainer_guid: u64,
     spell_id: u32,
 ) -> Result<(), TrainerRefusal> {
+    match buy(ctx, caster_guid, trainer_guid, spell_id)? {
+        Training::Learned => Ok(()),
+        Training::CastFailed => Err(TrainerRefusal::Unavailable),
+    }
+}
+
+/// A failed cast commits the interaction interrupts and dismount. Earlier refusals roll back.
+pub(crate) enum Training {
+    Learned,
+    CastFailed,
+}
+
+pub(crate) fn buy(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    trainer_guid: u64,
+    spell_id: u32,
+) -> Result<Training, TrainerRefusal> {
     let entities = ctx.db.game_world_entity();
-    let mut caster = entities
+    let caster = entities
         .guid()
         .find(caster_guid)
         .ok_or_else(|| refused(TrainerRefusal::Unavailable, "buyer not in world"))?;
     let trainer = validate_trainer_interaction(ctx, &caster, trainer_guid)
         .map_err(|detail| refused(TrainerRefusal::Unavailable, &detail))?;
+    if !crate::nav::has_los(
+        ctx,
+        trainer.map_id,
+        trainer.instance_id,
+        crate::world::position(ctx, &trainer).point(),
+        crate::world::position(ctx, &caster).point(),
+    ) {
+        return Err(refused(
+            TrainerRefusal::Unavailable,
+            "buyer outside trainer's line of sight",
+        ));
+    }
     let offered = ctx
         .db
         .game_trainer_spell()
@@ -720,7 +773,14 @@ pub(crate) fn apply_trainer_buy(
             )
         })?;
 
-    let learn_targets = learn_targets(ctx, spell_id);
+    let effects: Vec<_> = ctx
+        .db
+        .game_spell_effect()
+        .by_spell()
+        .filter(&spell_id)
+        .collect();
+    let learn_targets =
+        lyracore_shared::trainer::learn_targets(spell_id, effects.iter().map(shared_learn_effect));
     if !open_to_learner(ctx, &caster, learn_targets[0]) {
         return Err(refused(
             TrainerRefusal::ClosedToCharacter,
@@ -785,19 +845,18 @@ pub(crate) fn apply_trainer_buy(
         };
         return Err(refused(refusal, &detail));
     }
-    // vmangos casts a pet-learn wrapper from the trainer NPC, which has no pet, so the cast fails
-    // with SPELL_FAILED_NO_PET and the buy takes no money. Only an old-format row escapes this.
-    if is_pet_learn_wrapper(ctx, spell_id) {
-        return Err(refused(
-            TrainerRefusal::Unavailable,
-            "a trainer cannot teach a pet skill",
-        ));
-    }
-    caster.money = caster.money.saturating_sub(cost);
-    caster.update(ctx);
-    // vmangos dismounts a buyer; after the money write, whose row snapshot is still mounted.
+    crate::spell::interrupt_on_npc_interaction(ctx, caster_guid);
     crate::mount::dismount(ctx, caster_guid);
-    cast_offer(ctx, trainer.guid, caster_guid, spell_id);
+    // Re-read after removing auras so the money write cannot restore the mount.
+    let mut buyer = entities
+        .guid()
+        .find(caster_guid)
+        .ok_or_else(|| refused(TrainerRefusal::Unavailable, "buyer left world"))?;
+    if !cast_offer(ctx, &trainer, &buyer, spell_id, effects) {
+        return Ok(Training::CastFailed);
+    }
+    buyer.money = buyer.money.saturating_sub(cost);
+    buyer.update(ctx);
     match grant {
         BuyGrant::Profession(line, cap) => {
             crate::skill::learn_profession(ctx, caster_guid, line, cap as u16);
@@ -808,7 +867,7 @@ pub(crate) fn apply_trainer_buy(
     for spell in learn_targets {
         crate::spell::learn_from_effect(ctx, caster_guid, spell);
     }
-    Ok(())
+    Ok(Training::Learned)
 }
 
 #[cfg(test)]
