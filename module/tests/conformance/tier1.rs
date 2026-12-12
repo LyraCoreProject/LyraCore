@@ -1123,4 +1123,8 @@ golden_trace_tests! {
         run_scenario("ammunition", seed_inventory_world, None);
     fn battleground_state_matches_its_golden_trace() =
         run_multi_scenario("battleground_state", seed_battleground_port);
+    fn battleground_entry_matches_its_golden_trace() =
+        run_multi_scenario("battleground_entry", seed_battleground_port);
+    fn pvp_flags_and_honor_matches_its_golden_trace() =
+        run_multi_scenario("pvp_flags_and_honor", seed_warrior_world);
 }
