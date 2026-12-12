@@ -25,6 +25,39 @@ def trace(scenario, *packets, origin='golden'):
                        'origin': {'kind': origin}}, 'packets': packets}
 
 
+class QuestCommandTests(unittest.TestCase):
+    def test_inspection_credit_requires_the_same_creature_and_unique_source(self):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript('''
+            CREATE TABLE gossip_menu_option (menu_id, id, action_menu_id, action_script_id, condition_id);
+            CREATE TABLE gossip_menu (entry, text_id);
+            CREATE TABLE gossip_scripts (id, command, condition_id);
+            CREATE TABLE conditions (condition_entry, type, value1);
+            INSERT INTO gossip_menu_option VALUES (2881, 0, 2882, 2881, 7);
+            INSERT INTO gossip_menu VALUES (2881, 3557), (2882, 3558);
+            INSERT INTO gossip_scripts VALUES (2881, 83, 0);
+            INSERT INTO conditions VALUES (7, 9, 4921);
+        ''')
+        guid = (0xF130 << 48) | (10668 << 24) | 77
+        point = {axis: {'value': v} for axis, v in zip('xyz', (15702, 16600, 200))}
+        unit = {'guid': {'value': guid}, 'object_type': {'value': 3}, 'values': {'value': {}},
+                'movement': {'value': {'position': {'value': point}}}}
+        credit = packet('inspect', 409, guid=guid, entry=4921, target=10668, count=1)
+        sample = trace('quest_creature_credit',
+                       packet('opening', 169, objects=[{'value': unit}]),
+                       packet('hello', 381, guid=guid, text_id=3557),
+                       packet('inspect', 381, guid=guid, text_id=3558), credit)
+        sample['header']['behavior'] = 'quest_progress'
+        self.assertEqual(list(script_breadth.quest_command_evidence(db, sample)),
+                         [(83, 'gossip_scripts:2881@1')])
+        credit['fields']['guid']['value'] = guid + 1
+        self.assertEqual(list(script_breadth.quest_command_evidence(db, sample)), [])
+        credit['fields']['guid']['value'] = guid
+        db.execute('INSERT INTO gossip_scripts VALUES (2881, 83, 0)')
+        self.assertEqual(list(script_breadth.quest_command_evidence(db, sample)), [])
+
+
 class CreatureScriptBreadthTests(unittest.TestCase):
     def setUp(self):
         self.connection = sqlite3.connect(':memory:')
