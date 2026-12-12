@@ -2067,3 +2067,9 @@ another sustained bot run.
 The four scale and level endpoints appended to `game_creature_family` default to zero. Publishing
 the schema disconnects clients. Reimport `dbc` to enable growth by level. Until then Hunter pets
 retain their native model scale. No repair of saved pets is required.
+
+### GameObject template flags
+
+Publishing appends `flags` to `game_gameobject_template` and disconnects clients. Existing
+templates start with zero flags. Reimport `gameobjects` before reopening the Realm so objects
+marked noninteractive in the World Source reject use and doors preserve their authored flags.

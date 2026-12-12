@@ -48,6 +48,8 @@ pub struct GameObjectTemplate {
     pub money_min: u32,
     #[default(0u32)]
     pub money_max: u32,
+    #[default(0u32)]
+    pub flags: u32,
 }
 
 #[table(accessor = game_gameobject_trap)]
@@ -1841,7 +1843,11 @@ fn use_resolved_gameobject(
     mut go: GameObject,
     tmpl: GameObjectTemplate,
 ) -> Result<(), String> {
-    // HandleGameObjectUseOpcode ignores generic objects before scripts or hooks.
+    // HandleGameObjectUseOpcode checks the template flags before scripts and hooks.
+    const GO_FLAG_NO_INTERACT: u32 = 0x10;
+    if tmpl.flags & GO_FLAG_NO_INTERACT != 0 {
+        return Err("gameobject is not interactive".to_string());
+    }
     if tmpl.type_id == go_type::GENERIC {
         return Err("generic gameobjects cannot be used".to_string());
     }

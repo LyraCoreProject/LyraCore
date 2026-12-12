@@ -142,6 +142,7 @@ fn go_template_row(entry: u64, meta: &GoMeta, chest_respawn_secs: u32) -> Row {
         .with("size", size)
         .with("money_min", money_min)
         .with("money_max", money_max)
+        .with("flags", meta.flags)
 }
 
 // -1 means every playable class or race.
@@ -1747,6 +1748,7 @@ impl DumpPlan {
 pub(crate) type CreatureSpawnRow = (u64, u64, f64, f64, f64, f64, u8, u32, i64);
 
 struct GoMeta {
+    flags: u32,
     stored_type: u8,
     disp: u32,
     name: String,
@@ -1967,6 +1969,7 @@ fn collect_gameobject_spawns(
             Ok(Some((
                 entry,
                 GoMeta {
+                    flags: row.number(got::FLAGS)?,
                     stored_type,
                     disp,
                     name,

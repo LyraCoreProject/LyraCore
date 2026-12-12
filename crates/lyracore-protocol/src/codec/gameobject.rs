@@ -22,6 +22,7 @@ pub struct GameObjectView {
     pub rotation_3: f32,
     /// Objects without placement data use 100 on creation.
     pub animation_progress: Option<u32>,
+    pub flags: u32,
     pub size: f32,
 }
 
@@ -64,6 +65,7 @@ pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
     fields
         .set_u32(idx::OBJECT_ENTRY, go.template_entry)
         .set_f32(idx::OBJECT_SCALE_X, object_scale_x(go.size))
+        .set_u32(idx::GAMEOBJECT_FLAGS, object_flags(go))
         .set_u32(idx::GAMEOBJECT_DISPLAYID, go.display_id)
         .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
         .set_u32(idx::GAMEOBJECT_TYPE_ID, u32::from(go.type_id))
@@ -133,11 +135,32 @@ pub fn build_transport_create_object(transport: &TransportView) -> ObjectCreate 
     )
 }
 
+fn object_flags(go: &GameObjectView) -> u32 {
+    use lyracore_shared::constants::go_type::{BUTTON, DOOR};
+    const GO_FLAG_IN_USE: u32 = 1;
+    if matches!(go.type_id, DOOR | BUTTON) && go.state == 0 {
+        go.flags | GO_FLAG_IN_USE
+    } else {
+        go.flags
+    }
+}
+
+/// A stationary door changes state without resending its pose or rotation.
+pub fn build_door_state_values(go: &GameObjectView) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_u32(idx::GAMEOBJECT_FLAGS, object_flags(go))
+        .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
+        .set_u32(idx::GAMEOBJECT_DYN_FLAGS, 0);
+    gameobject_update(go, fields)
+}
+
 pub fn build_gameobject_values(go: &GameObjectView) -> (u16, Vec<u8>) {
     let mut fields = UpdateMaskValues::new();
     fields
         .set_u32(idx::OBJECT_ENTRY, go.template_entry)
         .set_f32(idx::OBJECT_SCALE_X, object_scale_x(go.size))
+        .set_u32(idx::GAMEOBJECT_FLAGS, object_flags(go))
         .set_u32(idx::GAMEOBJECT_DISPLAYID, go.display_id)
         .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
         .set_u32(idx::GAMEOBJECT_TYPE_ID, u32::from(go.type_id));
@@ -249,6 +272,32 @@ mod tests {
     use std::f32::consts::FRAC_1_SQRT_2;
 
     #[test]
+    fn gate_changes_preserve_template_flags_and_send_only_the_activation_fields() {
+        let mut go = GameObjectView {
+            guid: 7,
+            type_id: lyracore_shared::constants::go_type::DOOR,
+            flags: 32,
+            state: 1,
+            animation_progress: Some(100),
+            ..Default::default()
+        };
+        assert_eq!(
+            sent(&build_gameobject_create_object(&go).packet()).field(idx::GAMEOBJECT_FLAGS),
+            Some(32)
+        );
+        for (state, flags) in [(0, 33), (1, 32)] {
+            go.state = state;
+            let update = sent_raw(&build_door_state_values(&go));
+            assert_eq!(update.field(idx::GAMEOBJECT_FLAGS), Some(flags));
+            assert_eq!(update.field(idx::GAMEOBJECT_STATE), Some(u32::from(state)));
+            assert_eq!(update.field(idx::GAMEOBJECT_DYN_FLAGS), Some(0));
+            assert_eq!(update.field(idx::GAMEOBJECT_ANIMPROGRESS), Some(100));
+            assert_eq!(update.field(idx::OBJECT_ENTRY), None);
+            assert_eq!(update.field(idx::GAMEOBJECT_POS_X), None);
+        }
+    }
+
+    #[test]
     fn gameobject_animation_progress_omits_zero_only_on_create() {
         for progress in [0, 37, 100, u32::MAX] {
             let go = GameObjectView {
@@ -329,6 +378,7 @@ mod tests {
             rotation_2: 0.0,
             rotation_3: 0.0,
             animation_progress: None,
+            flags: 0,
             size: 0.7,
         };
         let create = sent(&build_gameobject_create_object(&go).packet());
@@ -445,6 +495,7 @@ mod tests {
             rotation_2: FRAC_1_SQRT_2,
             rotation_3: FRAC_1_SQRT_2,
             animation_progress: None,
+            flags: 0,
             size: 0.0,
         };
         let (opcode, body) = build_gameobject_rotation_values(&go);
@@ -470,6 +521,7 @@ mod tests {
             rotation_2: 0.0,
             rotation_3: 0.0,
             animation_progress: None,
+            flags: 0,
             size: 0.0,
         };
         let (_, body) = build_gameobject_rotation_values(&go);

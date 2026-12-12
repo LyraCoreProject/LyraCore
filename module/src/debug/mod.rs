@@ -751,6 +751,7 @@ pub fn debug_spawn_gameobject(
             size: 0.0,
             money_min: 0,
             money_max: 0,
+            flags: 0,
         },
         map_id,
         [x, y, z],
@@ -835,6 +836,7 @@ pub fn debug_setup_gather_pool(
                 size: 0.0,
                 money_min: 0,
                 money_max: 0,
+                flags: 0,
             });
         }
         member_tbl.insert(crate::gameobject::GameObjectPoolMember {
