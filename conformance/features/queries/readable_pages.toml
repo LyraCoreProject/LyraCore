@@ -13,9 +13,11 @@ tests = [
     { path = "module/tests/page_text.rs", function = "a_page_query_answers_every_page_of_the_chain_in_order", rung = "durable_module" },
     { path = "module/tests/page_text.rs", function = "a_missing_page_reads_as_item_page_missing_and_ends_the_chain", rung = "durable_module" },
     { path = "module/tests/page_text.rs", function = "reading_a_book_opens_its_page_and_a_character_below_its_level_is_refused", rung = "durable_module" },
+    { path = "module/tests/page_text.rs", function = "missing_items_and_items_without_pages_return_only_an_inventory_error", rung = "durable_module" },
     { path = "importer/src/world_import_items_tests.rs", function = "page_text_keeps_every_page_and_cuts_the_link_that_closes_a_loop", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "a_page_text_response_is_the_page_id_the_c_string_text_and_the_next_page", rung = "codec" },
-    { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "a_read_item_ok_is_the_item_guid", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "read_item_failure_repeats_the_guid_after_the_reason", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "a_read_item_ok_repeats_the_item_guid", rung = "codec" },
 ]
 
 [vmangos]
@@ -39,43 +41,7 @@ symbol = "page_text"
 evidence = "Census on the pinned World Source: locales_page_text holds 1,238 rows, 579 of them with a loc1 text."
 
 [[known_gaps]]
-description = "SMSG_READ_ITEM_FAILED is built as item guid and reason byte (9 bytes); vmangos sends guid, reason byte, guid. Seen by reading, not yet run."
-path = "crates/lyracore-protocol/src/codec/item.rs"
-symbol = "build_read_item_failed_raw"
-evidence = "readable_pages step too_low; vmangos d9173eca src/game/Handlers/ItemHandler.cpp:417 HandleReadItemOpcode"
-
-[[known_gaps]]
 description = "Not yet compared field by field with readable_pages; the implementer measures it with tier 1."
 path = "module/src/native/query.rs"
 symbol = "page_text"
 evidence = "readable_pages steps read, pages, missing_page, no_text; vmangos d9173eca src/game/Handlers/QueryHandler.cpp:263 HandlePageTextQueryOpcode; src/game/Handlers/ItemHandler.cpp:417 HandleReadItemOpcode"
-
-[[known_gaps]]
-description = "SMSG_READ_ITEM_OK contains the item GUID once. vmangos writes it twice. The harness cannot decode the shorter reply."
-path = "crates/lyracore-protocol/src/codec/item.rs"
-symbol = "build_read_item_ok_raw"
-evidence = "readable_pages step read, packet_decode for packet 174 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Server/Packets/Item.cpp:159-168 ReadItemOk::AppendBodyTo."
-
-[[known_gaps]]
-description = "A page query with only the page ID gets no page responses. The Module requires an object GUID, which vmangos accepts as optional."
-path = "module/src/native/query.rs"
-symbol = "page_text"
-evidence = "readable_pages steps pages and missing_page, four chain replies and one missing-page reply absent, packet 91 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Server/Packets/Query.cpp:21-28 and src/game/Handlers/QueryHandler.cpp:263."
-
-[[known_gaps]]
-description = "Reading an item without a page returns an item-not-found inventory error containing that item’s GUID. vmangos sends the error with both item GUIDs zero."
-path = "module/src/native/inventory.rs"
-symbol = "receive"
-evidence = "Static comparison at e5550d70a module/src/native/inventory.rs:436 with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:419-439, src/game/Objects/Player.cpp:11533-11549."
-
-[[known_gaps]]
-description = "Reading an invalid bag and slot such as 0 and 0 sends SMSG_READ_ITEM_FAILED and an inventory error. vmangos sends only the item-not-found inventory error for that missing position."
-path = "module/src/native/inventory.rs"
-symbol = "receive"
-evidence = "Static comparison at e5550d70a module/src/native/inventory.rs:436 with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:419-439, src/game/Objects/Player.cpp:8473-8484."
-
-[[known_gaps]]
-description = "The Module refuses to read an otherwise usable book during a taxi flight. vmangos checks item usability and returns SMSG_READ_ITEM_OK for an eligible living rider."
-path = "module/src/native/inventory.rs"
-symbol = "receive"
-evidence = "Static comparison at e5550d70a module/src/native/inventory.rs:436 with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:419-435, src/game/Objects/Player.cpp:10026-10097."
