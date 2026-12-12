@@ -15,6 +15,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-shared/src/condition/tests.rs", function = "creature_groups_require_a_creature_source_after_swapping", rung = "unit" },
+    { path = "importer/src/world_import_creatures.rs", function = "formation_options_apply_to_retained_members_on_the_leaders_map", rung = "unit" },
+    { path = "module/tests/conditions.rs", function = "creature_group_conditions_use_the_original_leader_and_only_living_peers_in_this_instance", rung = "durable_module" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "object_checks_require_a_gameobject_and_restore_the_parent_target", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "sight_requires_both_objects_and_movement_follows_the_swapped_target", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "target_distance_subtracts_both_radii_before_truncating_yards", rung = "unit" },
@@ -122,16 +125,10 @@ symbol = "nearby"
 evidence = "vmangos d9173eca src/game/Conditions.cpp:109,619-632 permits a WorldObject target and calls FindNearestHostilePlayer or FindNearestFriendlyPlayer. src/game/Objects/Object.cpp:3173-3192 uses the target's reaction. module/src/gameobject.rs GameObjectTemplate has no faction."
 
 [[known_gaps]]
-description = "Condition type 57 (Creature group member) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 5 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition type 58 (Creature group dead) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+description = "Creature group conditions 57 and 58 use imported groups. Script commands 78 and 79 cannot yet change membership at runtime."
+path = "module/src/condition.rs"
+symbol = "group_leader"
+evidence = "World Source 46417908 has five type 57 rows naming groups with flags 2 and one type 58 row. Compare vmangos d9173eca Conditions.cpp:632-657 and CreatureGroups.cpp LoadCreatureGroup. module/tests/conditions.rs covers membership, ungrouped creatures, death and instance isolation."
 
 [[known_gaps]]
 description = "gossip.conditional-greeting: A greeting row with an unavailable condition graph (an unsupported source condition kind or flag, a missing reference, a cycle or a bad operand) is imported but never shown, and a row naming a condition id the source lacks is read as unconditional, as vmangos does. The Module shows the satisfied greeting with the highest condition id, else the last unconditional greeting, else source default 0xffffff. The Compatibility Manifest counts these rows after a gossip reimport."

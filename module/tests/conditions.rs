@@ -632,3 +632,83 @@ fn a_quest_requires_a_nearby_creature_object_and_other_living_player() {
     ));
     accept().expect("all three searches now match");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn creature_group_conditions_use_the_original_leader_and_only_living_peers_in_this_instance() {
+    use lyracore_shared::guid::creature;
+
+    const MEMBER: u32 = 54054;
+    const DEAD: u32 = 302;
+    let shard = realm("condition-creature-group");
+    let vendor = spawn_beside(&shard, SCENARIO_VENDOR_ENTRY);
+    let leader = spawn_beside(&shard, SCENARIO_QUESTGIVER_ENTRY);
+    let other_copy = spawn_beside(&shard, SCENARIO_QUESTGIVER_ENTRY);
+    let leader_source = creature(SCENARIO_QUESTGIVER_ENTRY, 54054);
+    let vendor_source = creature(SCENARIO_VENDOR_ENTRY, 54055);
+    for (guid, source) in [
+        (vendor, vendor_source),
+        (leader, leader_source),
+        (other_copy, leader_source),
+    ] {
+        shard.assert_sql(&format!(
+            "UPDATE game_creature_spawn SET source_guid = {source} WHERE guid = {guid}"
+        ));
+    }
+    for table in ["game_creature_spawn", "game_world_entity"] {
+        shard.assert_sql(&format!(
+            "UPDATE {table} SET instance_id = 2 WHERE guid = {other_copy}"
+        ));
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET money = 50000 WHERE guid = {CHARACTER}"
+    ));
+    insert_condition(
+        &shard,
+        MEMBER,
+        ConditionKind::CreatureGroupMember,
+        [54054, 0],
+    );
+    insert_condition(&shard, DEAD, ConditionKind::CreatureGroupDead, [0, 0]);
+    let check = |condition: u32, expected: bool| {
+        shard.assert_sql(&format!(
+            "UPDATE game_npc_vendor SET condition_id = {condition} \
+             WHERE creature_entry = {SCENARIO_VENDOR_ENTRY} AND item_entry = {FIXTURE_JERKY}"
+        ));
+        let purchase = outcome(
+            &shard,
+            "debug_buy_item",
+            &[
+                &CHARACTER.to_string(),
+                &vendor.to_string(),
+                &FIXTURE_JERKY.to_string(),
+                "1",
+            ],
+        );
+        if expected {
+            purchase.expect("the offer is visible");
+        } else {
+            let error = purchase.expect_err("the offer is hidden");
+            assert!(error.contains("vendor does not sell that item"), "{error}");
+        }
+    };
+    check(MEMBER, false);
+    check(DEAD, true);
+    for source in [leader_source, vendor_source] {
+        shard.insert_row(
+            "game_creature_formation",
+            &[
+                ("source_guid", &source),
+                ("leader_guid", &leader_source),
+                ("follows", &false),
+            ],
+        );
+    }
+    check(MEMBER, true);
+    check(DEAD, false);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = true WHERE guid = {leader}"
+    ));
+    check(DEAD, true);
+    check(MEMBER, true);
+}

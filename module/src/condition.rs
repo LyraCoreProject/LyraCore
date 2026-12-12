@@ -9,6 +9,7 @@ use lyracore_shared::condition::{
 };
 use spacetimedb::ReducerContext;
 
+use crate::creatures::patrol::{self, game_creature_formation};
 use crate::creatures::spawn::game_creature_spawn;
 use crate::exploration::game_character_explored;
 use crate::gameobject::{game_gameobject_template, GameObject};
@@ -70,6 +71,8 @@ pub(crate) struct Check<'a> {
     bodies: [Option<Body>; 2],
     map_id: Option<u32>,
     subjects: [Option<Option<SubjectFacts>>; 2],
+    group_leaders: [Option<u64>; 2],
+    groups_dead: [Option<bool>; 2],
     items: [Option<Vec<(u8, u32, u32)>>; 2],
     auras: [Option<Vec<(u32, u8)>>; 2],
     skills: [Option<Vec<(u32, u16)>>; 2],
@@ -95,6 +98,8 @@ impl<'a> Check<'a> {
             bodies: [None, None],
             map_id: None,
             subjects: [None, None],
+            group_leaders: [None, None],
+            groups_dead: [None, None],
             items: [None, None],
             auras: [None, None],
             skills: [None, None],
@@ -166,6 +171,30 @@ impl<'a> Check<'a> {
             Body::Unit(unit) => Some(unit.as_ref()),
             Body::Object(_) | Body::Gone => None,
         }
+    }
+
+    fn group_leader(&mut self, who: Subject) -> Option<u64> {
+        let index = slot(who);
+        if let Some(leader) = self.group_leaders[index] {
+            return Some(leader);
+        }
+        let guid = self.unit(who)?.guid;
+        let leader = self
+            .ctx
+            .db
+            .game_creature_spawn()
+            .guid()
+            .find(guid)
+            .and_then(|spawn| {
+                self.ctx
+                    .db
+                    .game_creature_formation()
+                    .source_guid()
+                    .find(crate::creatures::source_of(&spawn))
+            })
+            .map_or(0, |row| row.leader_guid);
+        self.group_leaders[index] = Some(leader);
+        Some(leader)
     }
 
     fn object(&mut self, who: Subject) -> Option<&GameObject> {
@@ -359,12 +388,7 @@ fn creature_spawn_guid(ctx: &ReducerContext, guid: u64) -> u32 {
     let Some(spawn) = ctx.db.game_creature_spawn().guid().find(guid) else {
         return 0;
     };
-    let placed = if spawn.source_guid != 0 {
-        spawn.source_guid
-    } else {
-        spawn.guid
-    };
-    lyracore_shared::guid::creature_spawn_id(placed)
+    lyracore_shared::guid::creature_spawn_id(crate::creatures::source_of(&spawn))
 }
 
 /// The World Source guid of a placed object; 0 for an Instance copy, a pool point or a Shard-local
@@ -531,6 +555,23 @@ impl ConditionFacts for Check<'_> {
                     ),
             ),
         }
+    }
+
+    fn creature_group_leader(&mut self, who: Subject) -> Option<u32> {
+        self.group_leader(who)
+            .map(lyracore_shared::guid::creature_spawn_id)
+    }
+
+    fn creature_group_dead(&mut self, who: Subject) -> Option<bool> {
+        let index = slot(who);
+        if let Some(dead) = self.groups_dead[index] {
+            return Some(dead);
+        }
+        let ctx = self.ctx;
+        let leader = self.group_leader(who)?;
+        let dead = leader == 0 || patrol::group_dead(ctx, self.unit(who)?, leader);
+        self.groups_dead[index] = Some(dead);
+        Some(dead)
     }
 
     fn line_of_sight(&mut self, source: Subject, target: Subject) -> Option<bool> {

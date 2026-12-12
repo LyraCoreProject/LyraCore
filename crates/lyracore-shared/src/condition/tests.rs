@@ -47,6 +47,18 @@ impl ConditionFacts for Facts {
         }
     }
 
+    fn creature_group_leader(&mut self, who: Subject) -> Option<u32> {
+        Some(if self.subject(who)?.spawn_guid == 9001 {
+            54054
+        } else {
+            0
+        })
+    }
+
+    fn creature_group_dead(&mut self, who: Subject) -> Option<bool> {
+        Some(self.subject(who)?.spawn_guid == 9001)
+    }
+
     fn object_spawned(&mut self, who: Subject) -> Option<bool> {
         Some(self.subject(who)?.spawn_guid == 40135)
     }
@@ -615,4 +627,24 @@ fn map_event_data_requires_an_active_event_and_all_live_targets_must_pass() {
         validate(7, |id| rows.get(&id).copied()),
         Err(Unavailable::Cycle(7))
     );
+}
+
+#[test]
+fn creature_groups_require_a_creature_source_after_swapping() {
+    let mut facts = Facts::default();
+    for (kind, leader, expected) in [
+        (57, 0, true),
+        (57, 54054, true),
+        (57, 54055, false),
+        (58, 0, true),
+    ] {
+        let mut condition = row(ConditionKind::from_code(kind), leader, 0);
+        assert!(usable_without_character(1, |_| Some(condition)));
+        assert_eq!(evaluate(1, &mut facts, |_| Some(condition)), Ok(expected));
+        condition.flags = flag::SWAP_TARGETS | flag::REVERSE_RESULT;
+        assert_eq!(evaluate(1, &mut facts, |_| Some(condition)), Ok(false));
+        std::mem::swap(&mut facts.source, &mut facts.target);
+        assert_eq!(evaluate(1, &mut facts, |_| Some(condition)), Ok(!expected));
+        std::mem::swap(&mut facts.source, &mut facts.target);
+    }
 }

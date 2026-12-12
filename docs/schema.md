@@ -2240,9 +2240,12 @@ expiry time and the number of steps left before the next long rest.
 A wait is a hold on `leg_ends_ms`, so a waiting patrol reads nothing.
 
 The private `game_creature_formation` table maps each member's source spawn GUID to the
-leader's source spawn GUID, distance in yards and angle in radians. The `creatures` import
-combines movement flags across retained members of each `creature_groups` group. Each copy
-resolves its own live leader on the same map and in the same Instance.
+original leader's source spawn GUID, including a row for the leader itself. The `creatures`
+import sets `follows` on nonleaders only when a retained member has the formation movement
+flag. Followers use distance in yards and angle in radians. Condition 57 reads membership
+even for stationary groups and optionally matches the original leader's spawn id. Condition
+58 passes when no other member is alive on the source's map in its Instance, including when
+the source is ungrouped.
 
 ### Pet autocast
 
