@@ -120,7 +120,9 @@ fn run_scenario(
     shard.assert_call("debug_start_virtual_clock", &[&virtual_start.to_string()]);
     let mut transport = OperatorTransport::prepare(&shard, golden.scenario())?;
     let now = virtual_start / 1_000;
-    let observations = runner::run_on(golden.scenario(), &mut transport)?;
+    let observations = runner::run_on(golden.scenario(), &mut transport);
+    eprintln!("{}",String::from_utf8_lossy(&shard.module_logs(25).stdout));
+    let observations = observations?;
     ensure!(
         observations
             .iter()
@@ -267,7 +269,9 @@ fn run_multi_scenario(
     shard.assert_call("debug_start_virtual_clock", &[&virtual_start.to_string()]);
     let mut transport = MultiOperatorTransport::prepare(&shard, golden.scenario())?;
     let now = virtual_start / 1_000;
-    let observations = runner::run_multi_on(golden.scenario(), &mut transport)?;
+    let observations = runner::run_multi_on(golden.scenario(), &mut transport);
+    eprintln!("{}",String::from_utf8_lossy(&shard.module_logs(25).stdout));
+    let observations = observations?;
     let comparison = compare::compare_multi_observations(
         &golden,
         &observations,
@@ -1017,4 +1021,8 @@ golden_trace_tests! {
         run_scenario("battleground_queue", seed_battleground_world, None);
     fn ammunition_matches_its_golden_trace() =
         run_scenario("ammunition", seed_inventory_world, None);
+    fn item_use_matches_its_golden_trace() =
+        run_scenario("item_use", seed_inventory_world, None);
+    fn auction_house_matches_its_golden_trace() =
+        run_multi_scenario("auction_house", seed_inventory_world);
 }

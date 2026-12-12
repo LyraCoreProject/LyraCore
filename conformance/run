@@ -70,6 +70,7 @@ def main():
             )
         except OSError as error:
             return setup_failure(args.scenario, args.json, f"could not start cargo: {error}")
+        print(test.stdout, test.stderr)
         if not has_completed_comparison(result, args.scenario):
             diagnostic = (test.stdout + test.stderr).strip()
             diagnostic = f"{diagnostic}\nno completed tier 1 comparison for {args.scenario}".strip()
