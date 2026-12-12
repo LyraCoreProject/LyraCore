@@ -271,6 +271,7 @@ struct Scenario {
     eventai_sounds: RefCell<Vec<(u64, u32, u8)>>,
     eventai_speech_targets: RefCell<Vec<(u64, u64)>>,
     eventai_emotes: RefCell<Vec<(u64, u32, u32, u64)>>,
+    targeted_emotes: Vec<(u64, u32, u64)>,
     eventai_quest_credit_outcomes: RefCell<VecDeque<QuestCreditOutcome>>,
     eventai_quest_credit_results: RefCell<Vec<QuestCreditOutcome>>,
     eventai_diagnostics: RefCell<Vec<Diagnostic>>,
@@ -2061,6 +2062,17 @@ impl EventAiWorld for Scenario {
         self.eventai_sounds
             .borrow_mut()
             .push((source_guid, sound_id, chat_type));
+    }
+
+    fn eventai_targeted_emote(
+        &mut self,
+        source_guid: u64,
+        emote_id: u32,
+        target_guid: u64,
+    ) -> bool {
+        self.targeted_emotes
+            .push((source_guid, emote_id, target_guid));
+        true
     }
 
     fn eventai_deliver_emote(&mut self, source_guid: u64, emote_id: u32, target_guid: u64) -> bool {

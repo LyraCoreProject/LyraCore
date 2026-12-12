@@ -194,6 +194,7 @@ pub(crate) mod character_owned_tripwire {
                 "game_creature_ai_relay_arrival",
                 "game_creature_ai_relay_run",
                 "game_creature_ai_summon_origin",
+                "game_creature_targeted_emote",
                 "game_creature_corpse_timer",
                 "game_creature_quest_tap",
                 "game_creature_quest_tap_member",
@@ -2572,6 +2573,16 @@ mod creature_teardown_architecture_test {
                     "module/src/creatures/presentation.rs",
                     "clear_eventai_presentation",
                 ),
+            ],
+        ),
+        (
+            "game_creature_targeted_emote",
+            &[
+                (
+                    "module/src/creatures/eventai/edges.rs",
+                    "reset_creature_lifecycle",
+                ),
+                ("module/src/creatures/eventai/targeted_emote.rs", "cancel"),
             ],
         ),
         (

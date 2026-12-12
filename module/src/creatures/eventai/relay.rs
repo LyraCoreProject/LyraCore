@@ -407,6 +407,7 @@ pub enum RelayInstruction {
     /// A cast that skips the checks vmangos `Creature::TryToCast` makes without `CF_FORCE_CAST`.
     ForcedCastWithOptions(super::CastInstruction),
     SetSpellList(Vec<u32>),
+    TargetedEmote(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -926,6 +927,9 @@ fn validate_definition_graph(
             validate_step_capability(relay_id, step)?;
             *step_count += 1;
             *scheduled_count += usize::from(step.offset_ms != 0);
+            if matches!(step.instruction, RelayInstruction::TargetedEmote(_)) {
+                *scheduled_count += 2;
+            }
             *scheduled_count += usize::from(matches!(
                 &step.instruction,
                 RelayInstruction::MoveDynamic(RelayDynamicMove {
@@ -1196,6 +1200,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
             chat_type, ids,
         )?)),
         ["talk", ids] => Ok(RelayInstruction::Talk(RelayTalk::parse(ids)?)),
+        ["targeted-emote", id] => Ok(RelayInstruction::TargetedEmote(parse_u32(id)?)),
         ["emote", ids] => Ok(RelayInstruction::Emote(RelayEmote {
             emote_ids: ids.split('.').map(parse_u32).collect::<Result<_, _>>()?,
         })),
@@ -1895,6 +1900,11 @@ fn apply_leaf_for_pair(
                 line.language_id,
                 message,
             )
+        }
+        RelayInstruction::TargetedEmote(id) => {
+            super::targeted_emote::start(ctx, guid, *id, target_guid)
+                .then_some(())
+                .ok_or_else(|| format!("relay creature {guid} refused targeted emote {id}"))
         }
         RelayInstruction::Emote(emote) => {
             let emote_id = choose(&emote.emote_ids, &mut run.saved_random_state);
@@ -3034,6 +3044,19 @@ mod tests {
             lifetime: RelayLifetime::MapOrInstance,
             steps: vec![emote(0)],
         }
+    }
+
+    #[test]
+    fn targeted_emotes_reserve_both_the_turn_and_cleanup() {
+        let instruction = parse_instruction("targeted-emote:11").unwrap();
+        assert_eq!(instruction, RelayInstruction::TargetedEmote(11));
+        let mut steps = vec![step(0, instruction); 1024];
+        let graph = |steps| std::collections::BTreeMap::from([(1, steps)]);
+        assert!(validate_definition_graph(&graph(steps.clone())).is_ok());
+        steps.push(emote(1));
+        assert!(validate_definition_graph(&graph(steps))
+            .unwrap_err()
+            .contains("scheduled-work budget"));
     }
 
     #[test]

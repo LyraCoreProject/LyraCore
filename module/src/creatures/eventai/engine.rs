@@ -90,6 +90,8 @@ pub(crate) trait EventAiWorld {
     ) -> bool;
     fn eventai_deliver_sound(&mut self, source_guid: u64, sound_id: u32, chat_type: u8);
     fn eventai_deliver_emote(&mut self, source_guid: u64, emote_id: u32, target_guid: u64) -> bool;
+    fn eventai_targeted_emote(&mut self, source_guid: u64, emote_id: u32, target_guid: u64)
+        -> bool;
     fn eventai_start_spell(
         &mut self,
         caster: &EventAiUnit,
@@ -579,6 +581,7 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
         }
         CreatureInstruction::AttackStart(_)
         | CreatureInstruction::Emote(_)
+        | CreatureInstruction::TargetedEmote(_)
         | CreatureInstruction::RandomEmote(_)
         | CreatureInstruction::FleeForAssist
         | CreatureInstruction::CallForHelp(_) => {
@@ -1007,7 +1010,9 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
             random_target(cast.target)
         }
         CreatureInstruction::AttackStart(target) => random_target(*target),
-        CreatureInstruction::Emote(emote) => random_target(emote.target),
+        CreatureInstruction::Emote(emote) | CreatureInstruction::TargetedEmote(emote) => {
+            random_target(emote.target)
+        }
         CreatureInstruction::RandomEmote(_) => true,
         CreatureInstruction::Summon(summon) => random_target(summon.target),
         CreatureInstruction::SpawnAtActor(spawn) => random_target(spawn.target),
@@ -1684,6 +1689,15 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_deliver_sound(&mut self, source_guid: u64, sound_id: u32, chat_type: u8) {
         crate::native::chat::creature_sound(self.ctx, source_guid, sound_id, chat_type);
+    }
+
+    fn eventai_targeted_emote(
+        &mut self,
+        source_guid: u64,
+        emote_id: u32,
+        target_guid: u64,
+    ) -> bool {
+        super::targeted_emote::start(self.ctx, source_guid, emote_id, target_guid)
     }
 
     fn eventai_deliver_emote(&mut self, source_guid: u64, emote_id: u32, target_guid: u64) -> bool {

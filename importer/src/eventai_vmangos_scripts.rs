@@ -490,7 +490,13 @@ impl Compiling<'_> {
                     format!("talk-as:{chat}:{}", joined(&ids))
                 })
             }
-            // Emote 0 clears the emote state a creature holds.
+            // The targeted rows use one animation and turn to the unit after two seconds.
+            1 if c.ints[0] == 1 && b == 0 => {
+                self.creature_acts()?;
+                self.unit_target()?;
+                script.scheduled += 2;
+                Ok(format!("targeted-emote:{a}"))
+            }
             1 if c.ints[0] == 0 => {
                 let count = 1 + c.longs[1..].iter().take_while(|id| **id != 0).count();
                 Ok(format!("emote:{}", joined(&c.longs[..count])))
@@ -908,6 +914,26 @@ mod tests {
                 [format!("source>optional-selected,{expected}")]
             );
         }
+    }
+
+    #[test]
+    fn a_targeted_response_keeps_its_script_delay_before_the_creature_turns() {
+        let mut response = step(1, [11, 0, 0, 0]);
+        response.ints[0] = 1;
+        response.delay = 2;
+        let script = compile_script(
+            &source(),
+            &HashSet::new(),
+            ScriptTable::Generic,
+            132801,
+            &[response],
+        )
+        .unwrap();
+        assert_eq!(
+            script.steps[1],
+            "2000,0,1,source>optional-selected,targeted-emote:11"
+        );
+        assert_eq!(script.scheduled, 4);
     }
 
     #[test]

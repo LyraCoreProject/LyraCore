@@ -663,6 +663,36 @@ fn script_event_waits_for_cast_to_finish_before_spending_the_opportunity() {
 }
 
 #[test]
+fn a_salute_schedules_a_response_to_the_invoker_without_playing_it_immediately() {
+    let mut response = definition(
+        EventAiSubject::Entry(ENTRY),
+        46602,
+        InstructionSelection::All,
+        vec![CreatureInstruction::TargetedEmote(EmoteInstruction {
+            emote_id: 66,
+            target: InstructionTarget::ProvidedTarget,
+        })],
+    );
+    response.rules[0].event = EventCondition::OnReceiveEmote(ReceiveEmoteCondition {
+        emote_id: 78,
+        predicate: EventPredicate::Always,
+    });
+    response.revision = normalized_revision(response.subject, &response.rules);
+    let mut scenario = world().eventai_native_definition(response);
+    evaluate(
+        &mut scenario,
+        EventAiRequest::Edge(EventContext {
+            invoker_guid: Some(TARGET),
+            beneficiary_guid: Some(TARGET),
+            emote_id: Some(78),
+            ..EventContext::empty(EventKind::OnReceiveEmote, CREATURE, 1_000)
+        }),
+    );
+    assert_eq!(scenario.targeted_emotes, [(CREATURE, 66, TARGET)]);
+    assert!(scenario.eventai_emotes().is_empty());
+}
+
+#[test]
 fn provided_target_prefers_event_invoker_to_current_opponent() {
     let mut definition = command_list_definition(false, vec![]);
     definition.rules[0].instructions[0] = CreatureInstruction::Emote(EmoteInstruction {
