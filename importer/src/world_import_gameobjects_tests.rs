@@ -264,6 +264,19 @@ fn activation_keeps_fixed_point_time_separate_from_locks_and_goober_scripts() {
     assert!(sql.contains("(5090043,77,0)"));
 }
 
+#[test]
+fn chairs_keep_slots_and_size_and_default_invalid_heights_to_low() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET type=7,data0=5,data1=2,size=1.5 WHERE entry=7;
+         UPDATE gameobject_template SET type=7,data0=1,data1=3 WHERE entry=5090042",
+    );
+    let sql = loaded_tuples(&gameobject_plan(&source));
+    assert!(sql.contains("(7,7,1,'Door',5,2,0,0,0,0,1.5,"));
+    assert!(sql.contains("(5090042,7,1,'Fixture mug',1,0,0,0,0,0,1,"));
+}
+
 fn chest_template_row(source: &WorldSource) -> String {
     let scope =
         WorldImportScope::canonical(WorldImportProfile::parse("full-world").unwrap()).unwrap();

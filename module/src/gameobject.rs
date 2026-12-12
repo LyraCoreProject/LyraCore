@@ -1992,9 +1992,9 @@ impl From<ReachRefusal> for crate::actor::ActionRefusal {
 fn interaction_radius(kind: u8) -> f32 {
     match kind {
         go_type::QUESTGIVER | 9 | go_type::FLAG_STAND | go_type::FLAG_DROP | 27 => 5.55556,
-        4 => 10.0,       // binder
-        7 | 17 => 100.0, // chair and fishing node
-        12 => 0.0,       // area damage
+        4 => 10.0,                    // binder
+        go_type::CHAIR | 17 => 100.0, // chair and fishing node
+        12 => 0.0,                    // area damage
         _ => 5.0,
     }
 }
@@ -2087,8 +2087,8 @@ fn reachable_go(
     ) {
         return Err(ReachRefusal::OutOfRange);
     }
-    if tmpl.type_id == go_type::BUTTON
-        && tmpl.display_id == 295
+    if (tmpl.type_id == go_type::CHAIR
+        || (tmpl.type_id == go_type::BUTTON && tmpl.display_id == 295))
         && !crate::vmap::static_los_clear(
             ctx,
             go.map_id,
@@ -2197,6 +2197,27 @@ pub(crate) fn use_picked_chest(
     Ok(true)
 }
 
+// Project onto the row of slots perpendicular to the chair's facing. Numbering
+// from zero makes round() choose the later slot on a tie, as in GetClosestChairSlotPosition.
+fn closest_chair_slot(
+    mut center: crate::world::Position,
+    slots: u32,
+    size: f32,
+    user: crate::world::Position,
+) -> crate::world::Position {
+    if slots <= 1 || size <= 0.0 {
+        return center;
+    }
+    let (sin, cos) = center.orientation.sin_cos();
+    let along = (user.y - center.y) * cos - (user.x - center.x) * sin;
+    let last = (slots - 1) as f32;
+    let slot = (along / size + last * 0.5).round().clamp(0.0, last);
+    let offset = size * (slot - last * 0.5);
+    center.x -= offset * sin;
+    center.y += offset * cos;
+    center
+}
+
 fn use_resolved_gameobject(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -2221,6 +2242,30 @@ fn use_resolved_gameobject(
         (go.guid, go.template_entry, go.instance_id);
     let mut script = use_script(ctx, &go, &tmpl);
     match tmpl.type_id {
+        go_type::CHAIR => {
+            let user = crate::helpers::live_entity(ctx, caster_guid)?;
+            if !user.is_player() {
+                return Err("only a player can sit in a chair".into());
+            }
+            let at = crate::world::position(ctx, &user);
+            let center = crate::world::Position {
+                x: go.x,
+                y: go.y,
+                z: go.z,
+                orientation: go.orientation,
+            };
+            let seat = closest_chair_slot(center, tmpl.data0, tmpl.size, at);
+            if at.dist_sq(&seat) > 3.0 * 3.0 {
+                return Err("chair out of range".into());
+            }
+            crate::mount::dismount(ctx, caster_guid);
+            crate::world::leap(ctx, caster_guid, go.map_id, go.instance_id, seat.pose())?;
+            crate::world::sit_in_chair(
+                ctx,
+                crate::helpers::live_entity(ctx, caster_guid)?,
+                tmpl.data1,
+            );
+        }
         go_type::CHEST => use_chest(ctx, caster_guid, go, &tmpl)?,
         go_type::GOOBER => {
             if !scripted && locked_shut(ctx, go.guid, tmpl.lock_id) {
@@ -2692,6 +2737,31 @@ mod tests {
         assert_eq!(trap_cooldown_secs(0), 4);
         assert_eq!(trap_cooldown_secs(1), 1);
         assert_eq!(trap_cooldown_secs(30), 30);
+    }
+
+    #[test]
+    fn chair_slots_follow_facing_and_ties_choose_the_later_slot() {
+        use crate::world::Position;
+        let center = Position {
+            x: 10.0,
+            y: 20.0,
+            z: 4.0,
+            orientation: 0.0,
+        };
+        let user = Position { y: 14.0, ..center };
+        assert_eq!(closest_chair_slot(center, 0, 2.0, user), center);
+        assert_eq!(closest_chair_slot(center, 1, 2.0, user), center);
+        assert_eq!(closest_chair_slot(center, 4, 2.0, user).y, 17.0);
+        assert_eq!(closest_chair_slot(center, 4, 2.0, center).y, 21.0);
+        let rotated = Position {
+            orientation: std::f32::consts::FRAC_PI_2,
+            ..center
+        };
+        let user = Position { x: 11.6, ..center };
+        assert_eq!(
+            closest_chair_slot(rotated, 5, 1.5, user),
+            Position { x: 11.5, ..rotated }
+        );
     }
 
     #[test]
