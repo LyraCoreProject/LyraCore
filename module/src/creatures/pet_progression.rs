@@ -254,6 +254,7 @@ pub(crate) fn award_hunter_pet_kill_progression(
     pet.loyalty_progress = loyalty.1;
     if level_changed {
         refresh_live_level(ctx, &pet, next.level);
+        crate::spell::recompute_display(ctx, live.guid);
     }
     ctx.db.game_hunter_pet().pet_id().update(pet.clone());
     super::publish_hunter_pet_protocol(ctx, &pet, live.guid);

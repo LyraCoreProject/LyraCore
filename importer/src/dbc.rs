@@ -1026,6 +1026,10 @@ fn creature_families(table: &DbcCreatureFamily) -> (TableLoad, usize) {
                 .with("pet_talent_type", r.pet_talent_type)
                 .with("category", r.category)
                 .with("skill_line", r.pet_food_mask.max(0))
+                .with("min_scale", r.min_scale)
+                .with("min_scale_level", r.min_scale_level.max(0))
+                .with("max_scale", r.max_scale)
+                .with("max_scale_level", r.max_scale_level.max(0))
         })
         .collect();
     let n = rows.len();
@@ -1900,7 +1904,13 @@ pub(crate) mod tests {
     fn creature_family_rows_take_the_diet_and_skill_line_from_the_1_12_columns() {
         let table = DbcCreatureFamily {
             rows: vec![
-                creature_family_row(1, "Wolf", 208, 270, 1),
+                CreatureFamilyRow {
+                    min_scale: 0.7,
+                    min_scale_level: 1,
+                    max_scale: 1.0,
+                    max_scale_level: 60,
+                    ..creature_family_row(1, "Wolf", 208, 270, 1)
+                },
                 creature_family_row(3, "O'Ryan's Beast", 0, 0, 0),
             ],
         };
@@ -1910,8 +1920,8 @@ pub(crate) mod tests {
         assert_eq!(
             load.text(),
             [
-                "family_id=1,name='Wolf',pet_food_mask=1,pet_talent_type=270,category=1,skill_line=208",
-                "family_id=3,name='O''Ryan''s Beast',pet_food_mask=0,pet_talent_type=0,category=0,skill_line=0",
+                "family_id=1,name='Wolf',pet_food_mask=1,pet_talent_type=270,category=1,skill_line=208,min_scale=0.7,min_scale_level=1,max_scale=1,max_scale_level=60",
+                "family_id=3,name='O''Ryan''s Beast',pet_food_mask=0,pet_talent_type=0,category=0,skill_line=0,min_scale=0,min_scale_level=0,max_scale=0,max_scale_level=0",
             ]
         );
         let with_a_diet = table.rows().iter().filter(|r| r.category != 0).count();

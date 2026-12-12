@@ -115,6 +115,10 @@ pub(crate) fn seed_boar_family(ctx: &ReducerContext) {
             pet_talent_type: 0,
             category: 0,
             skill_line: TEST_TAME_BOAR_SKILL_LINE,
+            min_scale: 0.0,
+            min_scale_level: 0,
+            max_scale: 0.0,
+            max_scale_level: 0,
         });
     }
 }

@@ -10,6 +10,7 @@ scenarios = ["hunter_pet_happiness"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/hunter_pet.rs", function = "family_scale_uses_the_maximum_level_as_divisor_and_clamps_both_ends", rung = "unit" },
     { path = "module/src/creatures/pet_progression.rs", function = "rebellious_pet_leaves_only_below_zero_and_rates_scale_only_gains", rung = "unit" },
     { path = "module/src/creatures/pet_progression.rs", function = "loyalty_exact_threshold_waits_and_excess_best_friend_gains_are_discarded", rung = "unit" },
     { path = "module/src/creatures/pet_progression.rs", function = "kill_loyalty_uses_the_level_before_the_award", rung = "unit" },
@@ -33,9 +34,3 @@ description = "Feed Pet adds the food benefit to happiness once, immediately. vm
 path = "module/src/creatures/pet_care.rs"
 symbol = "feed_item"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectFeedPet calls CastCustomSpell with EffectTriggerSpell. feed_item writes happiness directly after consuming one item."
-
-[[known_gaps]]
-description = "A Hunter pet keeps its native model scale as it levels. vmangos adjusts its size by family and level, then updates model data. Family 1 grows from scale 0.7 at level 1 to 1.0 at level 60."
-path = "module/src/creatures/pet_progression.rs"
-symbol = "refresh_live_level"
-evidence = "Static comparison at c16fa4b8f, importer/src/dbc.rs:1017-1033 omits scale endpoints, module/src/creatures/hunter_pet.rs:821-848 uses native scale and pet_progression.rs:156-189 does not update it. vmangos d9173eca src/game/Objects/Pet.cpp:1198-1209,1329-1343 GivePetLevel calls InitStatsForLevel. CreatureFamily.dbc row 1 columns 1-4 supply the endpoints."
