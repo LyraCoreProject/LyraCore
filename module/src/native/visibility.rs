@@ -563,7 +563,9 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
             super::send_raw_to_character(ctx, new.guid, opcode, body);
         }
     }
-    if old.dynamic_flags != new.dynamic_flags || old.dead != new.dead {
+    // A creature's death changes who may loot it. A Character's leaves its dynamic flags as they
+    // were, as vmangos `Player::KillPlayer` writes UNIT_DYNFLAG_NONE over none.
+    if old.dynamic_flags != new.dynamic_flags || (old.dead != new.dead && !new.is_player()) {
         loot_flags(ctx, new);
     }
     for update in updates(old, new) {

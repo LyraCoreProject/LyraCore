@@ -179,6 +179,7 @@ fn player_field_bytes(
 ) -> codec::PlayerFieldBytes {
     codec::PlayerFieldBytes {
         logging_out,
+        release_timer: super::world_session(ctx, guid).is_some_and(|player| player.release_timer),
         combo_points: crate::combo::held_points(ctx, guid).min(crate::combo::MAX_COMBO) as u8,
         action_bars: crate::client_state::action_bars(ctx, guid),
         highest_honor_rank: crate::honor::highest_rank(ctx, guid),

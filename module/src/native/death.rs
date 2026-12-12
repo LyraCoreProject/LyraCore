@@ -12,6 +12,19 @@ use super::Unhandled;
 use crate::{game_corpse, Corpse};
 use crate::{game_resurrect_request, game_self_resurrect_option, ResurrectRequest};
 
+/// vmangos updates this bit on death and at ghost login. Resurrection leaves it in place.
+pub(super) fn set_release_timer(ctx: &ReducerContext, guid: u64, enabled: bool) {
+    use super::game_native_player;
+    let Some(mut player) = super::world_session(ctx, guid) else {
+        return;
+    };
+    if player.release_timer != enabled {
+        player.release_timer = enabled;
+        ctx.db.game_native_player().connection_id().update(player);
+        super::logout::show_player_field_bytes(ctx, guid);
+    }
+}
+
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: ConnectionId,

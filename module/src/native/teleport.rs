@@ -113,6 +113,17 @@ pub(crate) fn begin(ctx: &ReducerContext, guid: u64, cross_map: bool) -> Option<
     Some(counter)
 }
 
+/// The movement flags a teleport carries: vmangos keeps a ghost's MOVEFLAG_WATERWALKING in its
+/// movement info, which the teleport writes.
+pub(super) fn movement_flags(entity: &crate::WorldEntity) -> u32 {
+    const MOVEFLAG_WATERWALKING: u32 = 0x1000_0000;
+    if entity.player_flags & lyracore_shared::constants::player_flags::GHOST != 0 {
+        MOVEFLAG_WATERWALKING
+    } else {
+        0
+    }
+}
+
 pub(crate) fn changed(
     ctx: &ReducerContext,
     event: &TeleportEvent,
@@ -150,10 +161,17 @@ pub(crate) fn changed(
         )
         .map(Vec::from)
     } else {
+        let flags = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(event.mover_guid)
+            .map_or(0, |entity| movement_flags(&entity));
         Ok(vec![ServerOpcodeMessage::MSG_MOVE_TELEPORT_ACK(Box::new(
             codec::build_teleport_ack(
                 event.mover_guid,
                 player.teleport_counter,
+                flags,
                 event.x,
                 event.y,
                 event.z,
@@ -292,6 +310,7 @@ fn finish_near(
     let mut destination = codec::build_teleport_ack(
         entity.guid,
         counter,
+        movement_flags(&entity),
         landed.x,
         landed.y,
         landed.z,

@@ -300,20 +300,39 @@ pub(super) fn life_changed(
     if !super::has_world_session(ctx, new.guid) || super::is_world_porting(ctx, new.guid) {
         return;
     }
-    let held = crate::spell::auras_on(ctx, new.guid)
-        .any(|aura| crate::modifiers::holds_in_place(aura.eff_kind, aura.eff_p0));
-    let rooted = (new.dead && !ghost) || held;
-    if old.dead != new.dead || ((old.dead && !was_ghost) || held) != rooted {
-        let (opcode, body) = codec::build_force_move_root_raw(new.guid, rooted);
-        super::send_raw_to_character(ctx, new.guid, opcode, body);
-    }
-    if was_ghost != ghost {
-        super::send_to_character(
+    if !old.dead && new.dead {
+        super::death::set_release_timer(
             ctx,
             new.guid,
-            codec::build_move_water_walk(new.guid, ghost),
-            super::EncodeFailure::Panic,
+            !crate::instance::is_instanceable(ctx, new.map_id),
         );
+    }
+    if !was_ghost && !ghost {
+        send_root(ctx, new.guid, new.dead);
+    }
+}
+
+fn send_root(ctx: &ReducerContext, guid: u64, dead: bool) {
+    let rooted = dead
+        || crate::spell::auras_on(ctx, guid)
+            .any(|aura| crate::modifiers::holds_in_place(aura.eff_kind, aura.eff_p0));
+    let (opcode, body) = codec::build_force_move_root_raw(guid, rooted);
+    super::send_raw_to_character(ctx, guid, opcode, body);
+}
+
+/// Ghost speed changes must reach the client before the change to water walking.
+pub(crate) fn ghost_movement(ctx: &ReducerContext, guid: u64, ghost: bool) {
+    if !super::has_world_session(ctx, guid) || super::is_world_porting(ctx, guid) {
+        return;
+    }
+    super::send_to_character(
+        ctx,
+        guid,
+        codec::build_move_water_walk(guid, ghost),
+        super::EncodeFailure::Panic,
+    );
+    if ghost {
+        send_root(ctx, guid, false);
     }
 }
 

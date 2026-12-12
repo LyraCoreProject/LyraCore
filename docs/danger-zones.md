@@ -485,6 +485,11 @@ connected. `game_character_account_data` goes into `TRANSFER_TABLES_OLD_BLOBS_MA
 destination refuses a blob that names it, so update every World Shard before you move active World
 Sessions.
 
+### Death and resurrection migration
+
+`game_native_player` gains a final `release_timer` column with default false. The next death or
+ghost login sets it from the map where the Character died. Reimport spells for Ghost polarity.
+
 ### Client request migration
 
 `game_page_text` (Row Loader table of the `items` family), the Character-owned
