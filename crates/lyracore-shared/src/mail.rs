@@ -1,7 +1,8 @@
 const HAS_UNREAD_MAIL: f32 = 0.0;
 const NO_UNREAD_MAIL: f32 = -86400.0;
 pub const MAILBOX_GO_TYPE: u8 = 19;
-pub const INBOX_CAPACITY: usize = 50;
+// HandleGetMailList stops at 254 entries in the one-byte count.
+pub const INBOX_CAPACITY: usize = 254;
 // vmangos refuses a send to a recipient that already holds more Mail than this.
 pub const RECIPIENT_MAIL_LIMIT: usize = 100;
 pub const CHECK_MASK_READ: u32 = 0x01;

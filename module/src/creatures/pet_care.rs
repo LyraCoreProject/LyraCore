@@ -1,13 +1,14 @@
 use lyracore_shared::instance::BATTLEGROUND_MAPS;
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
+use crate::spell::{CastGateRefusal, CastRefusalKind, CastRefusalReason};
 use crate::{
-    game_creature_family, game_hunter_pet, game_item_template, game_live_pet_kind,
+    game_creature_family, game_hunter_pet, game_item_template, game_live_pet_kind, game_spell,
     game_spell_effect, game_world_entity, HunterPet, WorldEntity,
 };
 
 pub const HAPPINESS_BAND: u32 = 333_000;
-pub const MAX_HAPPINESS: u32 = 1_000_000;
+pub use lyracore_shared::constants::MAX_HUNTER_PET_HAPPINESS as MAX_HAPPINESS;
 pub const CARE_INTERVAL_MICROS: i64 = 7_500_000;
 
 #[table(accessor = game_pet_care_schedule, scheduled(tick_pet_care))]
@@ -163,6 +164,7 @@ fn food_benefit(pet_level: u32, item_level: u8) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct FeedEligibility {
     actor_is_player: bool,
+    caster_in_combat: bool,
     item_owned: bool,
     item_offered: bool,
     pet_exists: bool,
@@ -175,33 +177,72 @@ struct FeedEligibility {
 }
 
 impl FeedEligibility {
-    fn validate(self) -> Result<u32, &'static str> {
+    fn validate(self) -> Result<u32, CastGateRefusal> {
+        use CastRefusalReason as R;
+        let refuse = CastGateRefusal::other;
+        if self.caster_in_combat {
+            return Err(refuse(
+                R::AffectingCombat,
+                "the player cannot feed a pet in combat",
+            ));
+        }
         if !self.actor_is_player || !self.item_owned {
-            return Err("food is not owned by the acting player");
+            return Err(refuse(
+                R::BadTargets,
+                "food is not owned by the acting player",
+            ));
         }
         if self.item_offered {
-            return Err("food offered in a trade cannot be fed");
+            return Err(refuse(
+                R::Unreported,
+                "food offered in a trade cannot be fed",
+            ));
         }
-        if !self.pet_exists {
-            return Err("the player has no live pet");
+        // Spell::CheckCast tests the food before the pet's combat state.
+        if !self.pet_exists || !self.pet_owned {
+            return Err(refuse(R::NoPet, "the player has no live pet"));
         }
-        if !self.pet_owned || !self.pet_is_hunter {
-            return Err("only the owner's Hunter pet can be fed");
-        }
-        if !self.pet_alive {
-            return Err("a dead pet cannot be fed");
-        }
-        if self.pet_in_combat {
-            return Err("a pet in combat cannot be fed");
-        }
-        if !self.diet_accepts {
-            return Err("the pet will not eat that food");
+        if !self.pet_is_hunter || !self.diet_accepts {
+            return Err(refuse(R::WrongPetFood, "the pet will not eat that food"));
         }
         if self.benefit == 0 {
-            return Err("the food is too low level for the pet");
+            return Err(refuse(
+                R::FoodLowLevel,
+                "the food is too low level for the pet",
+            ));
+        }
+        if self.pet_in_combat {
+            return Err(refuse(R::AffectingCombat, "a pet in combat cannot be fed"));
+        }
+        if !self.pet_alive {
+            return Err(refuse(R::Unreported, "a dead pet cannot be fed"));
         }
         Ok(self.benefit)
     }
+}
+
+// Spell::EffectFeedPet uses IsTargetInRange without the ordinary cast's leeway.
+fn check_feed_reach(
+    distance: f32,
+    combined_reach: f32,
+    range_yd: u32,
+    has_los: impl FnOnce() -> bool,
+) -> Result<(), CastGateRefusal> {
+    if (distance - combined_reach).max(0.0) >= range_yd as f32 {
+        return Err(CastGateRefusal::new(
+            CastRefusalKind::OutOfRange,
+            CastRefusalReason::OutOfRange,
+            "the pet is out of range",
+        ));
+    }
+    if !has_los() {
+        return Err(CastGateRefusal::new(
+            CastRefusalKind::NoLineOfSight,
+            CastRefusalReason::NoLineOfSight,
+            "the pet is not in line of sight",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn apply_item_target_spell(
@@ -209,7 +250,7 @@ pub(crate) fn apply_item_target_spell(
     actor_guid: u64,
     spell_id: u32,
     slot: u8,
-) -> Result<(), crate::Refusal> {
+) -> Result<(), CastGateRefusal> {
     if !ctx
         .db
         .game_spell_effect()
@@ -217,12 +258,28 @@ pub(crate) fn apply_item_target_spell(
         .filter(&spell_id)
         .any(|effect| effect.kind == crate::spell::E_FEED_PET)
     {
-        return Err("spell does not support an item target".into());
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::Unreported,
+            "spell does not support an item target",
+        ));
     }
-    Ok(feed_item(ctx, actor_guid, slot)?)
+    feed_item(ctx, actor_guid, spell_id, slot)
 }
 
-fn feed_item(ctx: &ReducerContext, actor_guid: u64, slot: u8) -> Result<(), String> {
+fn feed_item(
+    ctx: &ReducerContext,
+    actor_guid: u64,
+    spell_id: u32,
+    slot: u8,
+) -> Result<(), CastGateRefusal> {
+    let spell = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(spell_id)
+        .ok_or_else(|| {
+            CastGateRefusal::other(CastRefusalReason::Unreported, "missing Feed Pet spell")
+        })?;
     let actor = ctx.db.game_world_entity().guid().find(actor_guid);
     let item = crate::items::item_in_slot(ctx, actor_guid, slot);
     let template = item
@@ -248,6 +305,10 @@ fn feed_item(ctx: &ReducerContext, actor_guid: u64, slot: u8) -> Result<(), Stri
         .zip(template.as_ref())
         .map_or(0, |(pet, item)| food_benefit(pet.level, item.item_level));
     let eligibility = FeedEligibility {
+        caster_in_combat: spell.non_combat()
+            && actor.as_ref().is_some_and(|player| {
+                player.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
+            }),
         actor_is_player: actor.as_ref().is_some_and(WorldEntity::is_player),
         item_owned: item.as_ref().is_some_and(|item| {
             item.owner_guid == actor_guid && crate::items::is_carried_slot(item.slot)
@@ -274,7 +335,27 @@ fn feed_item(ctx: &ReducerContext, actor_guid: u64, slot: u8) -> Result<(), Stri
             }),
         benefit,
     };
-    let benefit = eligibility.validate().map_err(str::to_string)?;
+    let benefit = eligibility.validate()?;
+    let actor = actor.expect("validated player exists");
+    let live = live.expect("validated live pet exists");
+    let owner_pos = crate::world::position(ctx, &actor);
+    let pet_pos = crate::world::position(ctx, &live);
+    let reach = crate::combat::reach::combat_reach;
+    check_feed_reach(
+        owner_pos.dist_sq(&pet_pos).sqrt(),
+        reach(ctx, &actor) + reach(ctx, &live),
+        spell.range_yd,
+        || {
+            (actor.map_id, actor.instance_id) == (live.map_id, live.instance_id)
+                && crate::nav::has_los(
+                    ctx,
+                    actor.map_id,
+                    actor.instance_id,
+                    pet_pos.point(),
+                    owner_pos.point(),
+                )
+        },
+    )?;
 
     let mut item = item.expect("validated item exists");
     if item.stack_count > 1 {
@@ -286,7 +367,7 @@ fn feed_item(ctx: &ReducerContext, actor_guid: u64, slot: u8) -> Result<(), Stri
     let mut pet = durable.expect("validated durable pet exists");
     pet.happiness = pet.happiness.saturating_add(benefit).min(MAX_HAPPINESS);
     ctx.db.game_hunter_pet().pet_id().update(pet.clone());
-    super::publish_hunter_pet_protocol(ctx, &pet, live.expect("validated live pet exists").guid);
+    super::publish_hunter_pet_protocol(ctx, &pet, live.guid);
     Ok(())
 }
 
@@ -352,6 +433,7 @@ mod tests {
     fn eligible() -> FeedEligibility {
         FeedEligibility {
             actor_is_player: true,
+            caster_in_combat: false,
             item_owned: true,
             item_offered: false,
             pet_exists: true,
@@ -364,27 +446,50 @@ mod tests {
         }
     }
 
-    type BreakGate = Box<dyn Fn(&mut FeedEligibility)>;
-
     #[test]
     fn every_feed_gate_refuses_before_consumption() {
-        let cases: Vec<BreakGate> = vec![
-            Box::new(|v| v.actor_is_player = false),
-            Box::new(|v| v.item_owned = false),
-            Box::new(|v| v.item_offered = true),
-            Box::new(|v| v.pet_exists = false),
-            Box::new(|v| v.pet_owned = false),
-            Box::new(|v| v.pet_is_hunter = false),
-            Box::new(|v| v.pet_alive = false),
-            Box::new(|v| v.pet_in_combat = true),
-            Box::new(|v| v.diet_accepts = false),
-            Box::new(|v| v.benefit = 0),
-        ];
-        for change in cases {
-            let mut value = eligible();
-            change(&mut value);
-            assert!(value.validate().is_err(), "invalid feed passed: {value:?}");
-        }
+        use CastRefusalReason as R;
+        let mut feed = eligible();
+        assert_eq!(feed.validate(), Ok(35_000));
+        let check = |change: fn(&mut FeedEligibility), reason| {
+            let mut invalid = eligible();
+            change(&mut invalid);
+            assert_eq!(invalid.validate().unwrap_err().reason, reason);
+        };
+        check(|v| v.actor_is_player = false, R::BadTargets);
+        check(|v| v.item_owned = false, R::BadTargets);
+        check(|v| v.item_offered = true, R::Unreported);
+        check(|v| v.pet_owned = false, R::NoPet);
+        check(|v| v.pet_is_hunter = false, R::WrongPetFood);
+        check(|v| v.pet_alive = false, R::Unreported);
+
+        feed.pet_in_combat = true;
+        assert_eq!(feed.validate().unwrap_err().reason, R::AffectingCombat);
+        feed.benefit = 0;
+        assert_eq!(feed.validate().unwrap_err().reason, R::FoodLowLevel);
+        feed.diet_accepts = false;
+        assert_eq!(feed.validate().unwrap_err().reason, R::WrongPetFood);
+        feed.pet_exists = false;
+        assert_eq!(feed.validate().unwrap_err().reason, R::NoPet);
+        feed.caster_in_combat = true;
+        assert_eq!(feed.validate().unwrap_err().reason, R::AffectingCombat);
+    }
+
+    #[test]
+    fn feed_pet_checks_strict_combat_distance_before_sight() {
+        assert_eq!(check_feed_reach(12.99, 3.0, 10, || true), Ok(()));
+        assert_eq!(
+            check_feed_reach(13.0, 3.0, 10, || panic!("out of range"))
+                .unwrap_err()
+                .reason,
+            CastRefusalReason::OutOfRange
+        );
+        assert_eq!(
+            check_feed_reach(12.99, 3.0, 10, || false)
+                .unwrap_err()
+                .reason,
+            CastRefusalReason::NoLineOfSight
+        );
     }
 
     #[test]

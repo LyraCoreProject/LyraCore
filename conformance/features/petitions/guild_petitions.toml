@@ -51,43 +51,13 @@ symbol = "item_projection"
 evidence = "guild_petitions and guild_membership, guild_roster, guild_authority and guild_emblem, recipient 2, item 4611826755915743314 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:125-130 ITEM_FIELD_ENCHANTMENT."
 
 [[known_gaps]]
-description = "When a signer signs twice, the charter owner receives SMSG_PETITION_SIGN_RESULTS. vmangos sends the owner SMSG_GUILD_COMMAND_RESULT and sends the sign result to the signer."
-path = "module/src/native/petition.rs"
-symbol = "event_packet"
-evidence = "guild_petitions step one_signs_again, lead received 449 instead of 147 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:273-289."
-
-[[known_gaps]]
-description = "An unguilded character can request the signatures of another character’s charter by item GUID. vmangos requires the requester to have the item in inventory for CMSG_PETITION_SHOW_SIGNATURES."
-path = "module/src/native/petition.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:137-148 HandlePetitionShowSignOpcode. Module native/realm_petition.rs:653-659 also looks up the charter without checking possession."
-
-[[known_gaps]]
 description = "CMSG_PETITION_QUERY resolves the trailing charter item GUID in the Module. vmangos looks up the leading petition ID, so a valid ID with a missing item GUID still gets a response there."
 path = "module/src/native/petition.rs"
 symbol = "receive"
 evidence = "vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:171-185 HandlePetitionQueryOpcode, Server/Packets/Petition.cpp:13-17 QueryPetition::ReadFromWorldPacket. Module native/petition.rs view indexes charter_item_guid."
 
 [[known_gaps]]
-description = "On a single shard, offering a charter to a guild member or a pending guild invitee returns the target’s name in the guild error. vmangos puts the offering character’s name in both errors."
-path = "module/src/native/petition.rs"
+description = "With separate World and Realm shards, World silently drops an offer for a missing charter before Realm can report that the online target is already in a guild or invited."
+path = "module/src/native/realm_petition.rs"
 symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:352-361 HandleOfferPetitionOpcode. The Module passes target.name to standing_refusal."
-
-[[known_gaps]]
-description = "When the owner tries to sign a completed nine-signature charter, the Module returns CANT_SIGN_OWN. vmangos silently stops at the completion check before testing ownership."
-path = "module/src/guild/petition.rs"
-symbol = "sign_verdict"
-evidence = "vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:229-240 HandlePetitionSignOpcode, Guild/GuildMgr.h:124 IsComplete at nine required signatures."
-
-[[known_gaps]]
-description = "On a single shard, attempting to buy a charter with an existing guild name at an invalid NPC returns GuildNameExistsS. vmangos silently rejects the NPC before checking the name."
-path = "module/src/guild/fee.rs"
-symbol = "purchase"
-evidence = "vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:41-79 HandlePetitionBuyOpcode. Module native/petition.rs purchase_refusal forwards the name error from charter_gate."
-
-[[known_gaps]]
-description = "On a single shard, offering a missing charter to an online same-faction guild member silently fails. vmangos reports ERR_ALREADY_IN_GUILD_S before checking for the charter item."
-path = "module/src/native/petition.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:340-372 WorldSession::HandleOfferPetitionOpcode."
+evidence = "vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:340-372 HandleOfferPetitionOpcode checks target standing before possession. World checks holds_charter before realm_guild::submit."

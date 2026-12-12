@@ -64,8 +64,9 @@ pub(crate) fn prepare(
                 Ok((GuildPayment::Emblem(request.emblem), EMBLEM_COST_COPPER))
             }
             GuildFeeRequest::Charter(request) => {
+                purse.require_vendor(payer, request.npc_guid, fee_kind::CHARTER)?;
                 validate_guild_name(&request.name).map_err(FeeError::Refused)?;
-                charter_payment_gate(&purse, payer, request.npc_guid)?;
+                charter_payment_gate(&purse, payer)?;
                 let character = crate::helpers::character_by_guid(ctx, payer)
                     .ok_or(FeeError::Refused(GuildRefusal::NoSuchCharacter))?;
                 debit(ctx, payer, CHARTER_COST_COPPER)?;
@@ -119,8 +120,7 @@ impl FeeError {
     }
 }
 
-fn charter_payment_gate(purse: &CtxPurse, payer_guid: u64, npc_guid: u64) -> Result<(), FeeError> {
-    purse.require_vendor(payer_guid, npc_guid, fee_kind::CHARTER)?;
+fn charter_payment_gate(purse: &CtxPurse, payer_guid: u64) -> Result<(), FeeError> {
     if !purse.charter_known() {
         return Err(FeeError::Refused(GuildRefusal::CharterUnavailable));
     }
@@ -153,6 +153,7 @@ pub(crate) fn purchase(
                 ledger.apply_emblem(guild_id, &request.emblem);
             }
             GuildFeeRequest::Charter(request) => {
+                purse.require_vendor(payer_guid, request.npc_guid, fee_kind::CHARTER)?;
                 if let Some(petition) = ctx.db.game_guild_petition().owner_guid().find(payer_guid) {
                     if !petition::holds_charter(ctx, payer_guid, petition.charter_item_guid) {
                         petition::close(ctx, payer_guid, petition.petition_id)
@@ -168,7 +169,7 @@ pub(crate) fn purchase(
                     payer_team: lyracore_shared::faction::team_for_race(character.race),
                 };
                 charter_gate(&ledger, payer_guid, &charter).map_err(FeeError::Refused)?;
-                charter_payment_gate(&purse, payer_guid, request.npc_guid)?;
+                charter_payment_gate(&purse, payer_guid)?;
                 debit(ctx, payer_guid, CHARTER_COST_COPPER)?;
                 charter.charter_item_guid = purse.create_charter(payer_guid)?;
                 ledger

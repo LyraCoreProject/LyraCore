@@ -501,7 +501,7 @@ impl Rules for Warsong {
     fn tick(&self, ctx: &ReducerContext, battleground: &Battleground, now_micros: i64) {
         for owner in Side::BOTH {
             let Some(flag) = flag(ctx, battleground.instance_id, owner)
-                .filter(|flag| flag.due_micros != 0 && now_micros >= flag.due_micros)
+                .filter(|flag| flag.due_micros != 0 && now_micros > flag.due_micros)
             else {
                 continue;
             };

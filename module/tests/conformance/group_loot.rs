@@ -5,8 +5,8 @@ use serde_json::json;
 
 use super::buy_in_slot::request;
 use super::loot_refusals::{
-    assert_loot_error, carried_by, open_corpse_on, stage, Stage, LOOT_ERROR_DIDNT_KILL,
-    SKINNING_SKILL_LINE,
+    assert_loot_error, carried_by, open_corpse_on, stage, teach_skinning, Stage,
+    LOOT_ERROR_DIDNT_KILL,
 };
 
 const CMSG_GROUP_UNINVITE_GUID: u32 = 0x076;
@@ -32,7 +32,7 @@ const JERKY_ROW: u64 = 900_001;
 const FREE_ROW: u64 = 900_005;
 const ROLL: u64 = 917_100;
 
-fn group_with(stage: &Stage, members: &[u64]) -> String {
+pub(super) fn group_with(stage: &Stage, members: &[u64]) -> String {
     stage.shard.assert_call(
         "debug_stage_meeting_stone_group",
         &[
@@ -546,26 +546,8 @@ fn a_character_who_left_the_kill_group_cannot_loot_the_corpse_but_skins_it_once_
         "UPDATE game_world_entity SET money = 0 WHERE guid = {}",
         stage.corpse
     ));
-    stage.shard.insert_row(
-        "game_player_skill",
-        &[
-            ("id", &9_164_003),
-            ("character_guid", &second),
-            ("owner_identity", &format!("0x{}", "00".repeat(32))),
-            ("skill_line", &SKINNING_SKILL_LINE),
-            ("current", &300),
-            ("max_rank", &300),
-        ],
-    );
-    // The fixture wolf's skinning loot drops Light Leather.
-    stage.shard.insert_row(
-        "game_item_template",
-        &[
-            ("entry", &2318),
-            ("name", &"Light Leather"),
-            ("max_stack", &20),
-        ],
-    );
+    teach_skinning(&stage.shard, second);
+    super::skinning::give_wolf_skinning_loot(&stage.shard, 10_000);
     request(
         &mut second_connection,
         CMSG_LOOT,

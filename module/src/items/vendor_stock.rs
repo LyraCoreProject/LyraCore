@@ -24,6 +24,9 @@ pub fn native_vendor_stock_runtime(ctx: &ReducerContext, runtime_id: u128) -> Re
     }
     runtime.id().delete(0);
     runtime.insert(VendorStockRuntime { id: 0, runtime_id });
+    // Native Host supplies the same runtime token on every Shard attachment. Only a new
+    // process starts a fresh queue clock, as in the reference TicketMgr constructor.
+    crate::native::ticket::record_change(ctx);
     Ok(())
 }
 

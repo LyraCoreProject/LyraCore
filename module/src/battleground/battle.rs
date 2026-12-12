@@ -1341,7 +1341,7 @@ fn check_short_handed(
         return false;
     }
     let waited = elapsed_ms(battleground.short_handed_micros, now);
-    if waited >= shared::PREMATURE_FINISH_MS {
+    if waited > shared::PREMATURE_FINISH_MS {
         let winner = Side::BOTH.into_iter().find(|side| holds(*side));
         end(ctx, battleground, winner);
         return true;
@@ -1430,6 +1430,17 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
     let Some(template) = super::template(ctx, battleground.kind) else {
         return;
     };
+    // Both maps update objectives before BattleGround::Update checks for too few players.
+    // A flag return or a resource tick can change the score or end the match.
+    if u32::from(battleground.status) == status::IN_PROGRESS {
+        if let Some(rules) = rules::of(battleground.kind) {
+            rules.tick(ctx, &battleground, now);
+            let Some(current) = ctx.db.game_battleground().instance_id().find(instance_id) else {
+                return;
+            };
+            battleground = current;
+        }
+    }
     let before = battleground.clone();
     match u32::from(battleground.status) {
         status::WAIT_JOIN if battleground.prepared_micros != 0 => {
@@ -1478,16 +1489,10 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
         before.short_handed_micros,
         before.next_resurrection_micros,
     ) {
-        battleground = ctx
-            .db
+        ctx.db
             .game_battleground()
             .instance_id()
             .update(battleground);
-    }
-    if u32::from(battleground.status) == status::IN_PROGRESS {
-        if let Some(rules) = rules::of(battleground.kind) {
-            rules.tick(ctx, &battleground, now);
-        }
     }
     for player in entered(ctx, instance_id) {
         if let Some(unit) = ctx

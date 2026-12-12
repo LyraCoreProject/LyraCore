@@ -10,6 +10,7 @@ scenarios = ["gm_tickets"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/gm_tickets.rs", function = "only_a_new_host_runtime_resets_the_ticket_queue_age", rung = "durable_module" },
     { path = "module/tests/gm_tickets.rs", function = "a_character_submits_reads_edits_and_deletes_its_ticket", rung = "durable_module" },
     { path = "module/tests/gm_tickets.rs", function = "a_closed_queue_a_low_level_and_an_unknown_category_take_no_ticket", rung = "durable_module" },
     { path = "module/tests/gm_tickets.rs", function = "an_operator_completes_or_closes_a_ticket_and_the_character_is_told", rung = "durable_module" },
@@ -87,9 +88,3 @@ description = "The answered-ticket notification and the refusal to edit a comple
 path = "module/src/native/ticket.rs"
 symbol = "update_text"
 evidence = "vmangos d9173eca src/game/Handlers/GMTicketHandler.cpp:54 and src/game/GMTicketMgr.cpp:153 use session-localized messages through ChatHandler::SendSysMessage and WorldSession::GetMangosString. World Source 46417908 mangos_string rows 2047 and 2048 include French and German translations. The Module uses fixed READ_ONLY and ANSWERED text."
-
-[[known_gaps]]
-description = "After a server restart with open tickets, the reported queue-change age can include time before the restart. vmangos initializes that clock at startup."
-path = "module/src/native/ticket.rs"
-symbol = "system"
-evidence = "vmangos d9173eca src/game/GMTicketMgr.cpp initializes _lastChange with time(nullptr) and GmTicket::FillPacket reads that clock. The Module reads last_change_micros from the stored game_gm_ticket_system row when building the reply."

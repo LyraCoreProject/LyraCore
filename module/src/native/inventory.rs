@@ -593,7 +593,7 @@ pub(super) fn receive(
                     }
                     _ => ItemUseTarget::User,
                 };
-                crate::items::apply_item_use_on(ctx, guid, source, target)
+                crate::items::apply_item_use_on(ctx, guid, source, Some(c.spell_index), target)
             }
             _ => Err(ItemRefusal::Internal),
         }

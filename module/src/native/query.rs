@@ -12,7 +12,15 @@ use crate::{
     game_world_entity,
 };
 
-pub(super) fn creature(ctx: &ReducerContext, entry: u32) -> Option<ServerOpcodeMessage> {
+pub(super) fn creature(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
+    known_creature(ctx, entry).unwrap_or_else(|| {
+        ServerOpcodeMessage::SMSG_CREATURE_QUERY_RESPONSE(Box::new(
+            codec::build_missing_creature_query_response(entry),
+        ))
+    })
+}
+
+fn known_creature(ctx: &ReducerContext, entry: u32) -> Option<ServerOpcodeMessage> {
     let row = ctx.db.game_creature_template().entry().find(entry)?;
     let view = codec::CreatureView {
         entry: row.entry,
@@ -126,7 +134,7 @@ pub(crate) fn broadcast_item_query(ctx: &ReducerContext, entry: u32) -> Result<(
 
 pub(crate) fn broadcast_creature_query(ctx: &ReducerContext, entry: u32) -> Result<(), String> {
     let response =
-        creature(ctx, entry).ok_or_else(|| format!("creature {entry} does not exist"))?;
+        known_creature(ctx, entry).ok_or_else(|| format!("creature {entry} does not exist"))?;
     let packet = lyracore_protocol::world::encode(&response)
         .map_err(|reason| format!("creature {entry} query response: {reason}"))?;
     for connection in ctx.db.game_native_world_connection().iter() {

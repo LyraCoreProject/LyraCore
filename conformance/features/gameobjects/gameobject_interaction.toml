@@ -53,12 +53,6 @@ symbol = "build_gameobject_create_object"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/gameobject_interaction.toml"
 
 [[known_gaps]]
-description = "A second use of an open door closes it here; vmangos leaves it open."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/gameobject_interaction.toml"
-
-[[known_gaps]]
 description = "The recordings show a seated Character, a goober activation, a quest offer and a spell that despawns a chest. Opening a chest for loot, buttons with linked traps, automatic closing and the silent response to CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE remain unverified."
 path = "module/src/native/mod.rs"
 symbol = "receive"
@@ -75,12 +69,6 @@ description = "A Character can pull a lever with display 295 through an obstruct
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
 evidence = "LyraCore 867dc2487 reachable_go and the BUTTON arm at gameobject.rs:1838-1847 check distance, locks and battleground ownership without checking sight. vmangos d9173eca GameObject.cpp:1441-1449 checks IsWithinLOSInMap."
-
-[[known_gaps]]
-description = "Using a door with its required key in the Character's bags still fails until the door has been unlocked separately."
-path = "module/src/gameobject.rs"
-symbol = "locked_shut"
-evidence = "LyraCore 867dc2487 gameobject.rs:1613-1630,1838-1847 requires a game_gameobject_unlocked row for an item lock. vmangos d9173eca GameObject.cpp:2189-2230 checks HasItemCount in PlayerCanUse."
 
 [[known_gaps]]
 description = "Using a chair with CMSG_GAMEOBJ_USE leaves the Character standing in place. vmangos moves the Character to the nearest chair slot and sets the sitting pose for its height."
@@ -107,10 +95,10 @@ symbol = "request_use_gameobject"
 evidence = "LyraCore 867dc2487 native/loot.rs:362-381 and gameobject.rs:1773-1780 go straight from validation to use. vmangos d9173eca SpellHandler.cpp:255-259 removes Auras with AURA_INTERRUPT_LOOTING_CANCELS before use."
 
 [[known_gaps]]
-description = "A nearby generic object reaches the GameObject use hook, and an object flagged NO_INTERACT can still be used. vmangos ignores both requests."
+description = "An object flagged NO_INTERACT can still be used. vmangos ignores the request."
 path = "module/src/gameobject.rs"
 symbol = "request_use_gameobject"
-evidence = "LyraCore 867dc2487 usable_go checks reach only, GameObjectTemplate has no flags and use_resolved_gameobject fires the hook after the default arm. vmangos d9173eca SpellHandler.cpp:244-252 rejects both before use."
+evidence = "GameObjectTemplate has no flags column. vmangos d9173eca SpellHandler.cpp:248-250 checks GO_FLAG_NO_INTERACT before use."
 
 [[known_gaps]]
 description = "Using a questgiver GameObject does not open its gossip menu."

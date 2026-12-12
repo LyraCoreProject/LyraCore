@@ -10,6 +10,9 @@ scenarios = ["corpse_loot", "loot_dig_rat"]
 deliberate_deviations = []
 prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
+    { path = "module/src/professions.rs", function = "skinning_switches_level_curves_at_skill_100", rung = "unit" },
+    { path = "module/tests/conformance/loot_refusals.rs", function = "a_corpse_whose_only_drop_is_an_unneeded_quest_item_is_not_lootable_and_can_be_skinned", rung = "durable_module" },
+    { path = "module/tests/conformance/loot_refusals.rs", function = "a_beast_needs_a_populated_skinning_table_and_an_empty_roll_grants_nothing", rung = "durable_module" },
     { path = "module/src/loot/mod.rs", function = "loot_money_reaches_a_member_74_yards_beyond_both_bounding_radii", rung = "unit" },
     { path = "module/src/loot/mod.rs", function = "split_money_drops_what_does_not_divide", rung = "unit" },
     { path = "module/src/loot/mod.rs", function = "loot_money_reaches_the_looters_map_instance_only", rung = "unit" },
@@ -51,18 +54,6 @@ description = "Uncovered: the scenario never shows the LOOTABLE dynamic flag. vm
 path = "module/src/loot/mod.rs"
 symbol = "refresh_lootable"
 evidence = "https://github.com/LyraCoreProject/wire-harness/pull/58"
-
-[[known_gaps]]
-description = "Only beasts can be skinned. vmangos marks eligible corpses skinnable from the skinning loot table regardless of creature type."
-path = "module/src/professions.rs"
-symbol = "skin_corpse"
-evidence = "vmangos d9173eca src/game/Objects/Creature.cpp:2274–2277 and Spells/Spell.cpp:5940–5950. Of 896 patch-10 templates with a positive skinning loot ID, 270 are not beasts, including 130 dragonkin (World Source 46417908)."
-
-[[known_gaps]]
-description = "The Module requires 10 × (target level − 1) Skinning skill. vmangos requires 10 × (target level − 10) below skill 100 and 5 × target level from skill 100 onward. A level 20 target requires 190 here and 100 in vmangos."
-path = "module/src/professions.rs"
-symbol = "required_skinning"
-evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:5952–5956 Spell::CheckCast, SPELL_EFFECT_SKINNING."
 
 [[known_gaps]]
 description = "A seated or stunned Character can open an otherwise eligible corpse. vmangos refuses CMSG_LOOT with LOOT_ERROR_NOTSTANDING or LOOT_ERROR_STUNNED before opening the window."

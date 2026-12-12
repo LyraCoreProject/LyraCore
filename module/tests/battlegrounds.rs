@@ -474,13 +474,13 @@ fn three_flag_captures_win_warsong_gulch() {
         if captures < 3 {
             assert_eq!(status(&shard), IN_PROGRESS);
             assert_eq!(warsong_flag(&shard, instance_id, 1)["state"], "1");
-            advance(&shard, 22);
+            advance(&shard, 23);
             assert_eq!(
                 copy_of(&shard, instance_id, WARSONG_FLAG)["despawned"],
                 "true",
-                "a captured flag stays away 23 s"
+                "a captured flag is still away at exactly 23 seconds"
             );
-            advance(&shard, 3);
+            advance(&shard, 1);
             assert_eq!(warsong_flag(&shard, instance_id, 1)["state"], "0");
         }
     }
@@ -512,9 +512,9 @@ fn a_killed_carrier_drops_the_flag_and_it_returns_to_its_base_after_ten_seconds(
     );
     assert_eq!(player(&shard, FILLED).unwrap()["deaths"], "1");
 
-    advance(&shard, 9);
+    advance(&shard, 10);
     assert_eq!(warsong_flag(&shard, instance_id, 1)["state"], "3");
-    advance(&shard, 3);
+    advance(&shard, 1);
     let returned = warsong_flag(&shard, instance_id, 1);
     assert_eq!(
         (&returned["state"][..], &returned["dropped"][..]),

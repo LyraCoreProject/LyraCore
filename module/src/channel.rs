@@ -7,6 +7,7 @@ use lyracore_shared::channel::{
 use lyracore_shared::chat::ChatRefusal;
 use lyracore_shared::faction::team_for_race;
 
+use crate::package_config::game_package_config;
 use crate::realm_chat::{ChatAudience, RealmChatRequest, SpeakerFacts};
 
 #[table(
@@ -178,6 +179,18 @@ pub(crate) fn apply_op(
     })
 }
 
+fn silent_gm(ctx: &ReducerContext, guid: u64) -> bool {
+    // Channel.SilentlyGMJoin defaults to false. SEC_GAMEMASTER starts at 3.
+    ctx.db
+        .game_package_config()
+        .by_package_key()
+        .filter(("channels", "Channel.SilentlyGMJoin"))
+        .next()
+        .is_some_and(|row| row.value == "1" || row.value.eq_ignore_ascii_case("true"))
+        && crate::helpers::character_by_guid(ctx, guid)
+            .is_some_and(|character| crate::auth::gm_level(ctx, character.account_id) >= 3)
+}
+
 fn join(
     ctx: &ReducerContext,
     team: u32,
@@ -206,7 +219,7 @@ fn join(
         return Err(ChannelRefusal::WrongPassword);
     }
     let takes_ownership = channel.builtin_id == 0 && channel.owner_guid == 0;
-    if channel.announcements {
+    if channel.announcements && !silent_gm(ctx, joiner) {
         notify(
             ctx,
             &channel,
@@ -552,6 +565,7 @@ fn depart(
         return;
     }
     let hands_over = channel.owner_guid == member.character_guid && channel.builtin_id == 0;
+    let notify_left = notify_left && !silent_gm(ctx, member.character_guid);
     if !notify_left && !hands_over {
         return;
     }

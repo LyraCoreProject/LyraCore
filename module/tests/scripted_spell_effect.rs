@@ -302,6 +302,47 @@ fn a_failing_scripted_effect_discards_only_its_own_staged_effects() {
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn cooldown_resets_clear_only_eligible_spells_and_start_their_own_timers() {
+    let mut shard = Standalone::start("spell-cooldown-resets");
+    shard.publish_module();
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let cast = |id: u32, family: u8, school: u8| {
+        insert_spell(&shard, id, "Cooldown fixture", 0);
+        insert_effect(&shard, id, 0, E_SCRIPTED.into(), 0, T_SELF.into(), 0);
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET family_name = {family}, school_mask = {school}, \
+             cooldown_ms = 600000 WHERE spell_id = {id}"
+        ));
+        shard.assert_call("debug_cast_at", &["1", &id.to_string(), "1"]);
+    };
+    let remaining = || {
+        let mut ids: Vec<u32> = shard
+            .query_rows("SELECT spell_id FROM game_spell_cd WHERE caster_guid = 1")
+            .into_iter()
+            .map(|row| row["spell_id"].parse().unwrap())
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    cast(50910, 8, 1); // Rogue
+    cast(50911, 3, 0x14); // Mage, including Frost
+    cast(50912, 3, 4); // Mage, Fire only
+    cast(50913, 9, 0x10); // Hunter, Frost
+    cast(50914, 8, 1);
+    // A timer from another source on a spell with no recovery must survive Preparation.
+    shard.assert_sql("UPDATE game_spell SET cooldown_ms = 0 WHERE spell_id = 50914");
+    assert_eq!(remaining(), [50910, 50911, 50912, 50913, 50914]);
+
+    cast(14185, 0, 1);
+    assert_eq!(remaining(), [14185, 50911, 50912, 50913, 50914]);
+    cast(12472, 3, 0x10);
+    assert_eq!(remaining(), [12472, 14185, 50912, 50913, 50914]);
+    cast(23989, 9, 1);
+    assert_eq!(remaining(), [12472, 14185, 23989, 50912, 50914]);
+}
+
 fn insert_spell(standalone: &Standalone, spell_id: u32, name: &str, cost: u32) {
     standalone.insert_row(
         "game_spell",

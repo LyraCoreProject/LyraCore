@@ -90,7 +90,12 @@ fn inventory_changes_preserve_accepted_trade_items() {
             String::from_utf8_lossy(&result.stdout),
             String::from_utf8_lossy(&result.stderr)
         );
-        assert!(output.contains("item:not_right_now"), "{output}");
+        let expected = if verb == "gw_use_item" {
+            "item:item_not_found"
+        } else {
+            "item:not_right_now"
+        };
+        assert!(output.contains(expected), "{output}");
         assert_eq!(shard.query_rows("SELECT * FROM game_item_instance"), items);
         assert_eq!(
             shard.query_rows("SELECT * FROM game_trade_session"),

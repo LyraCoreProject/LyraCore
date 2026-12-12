@@ -151,6 +151,53 @@ impl Mailroom {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn mail_delete_requires_a_mailbox_and_accepts_pending_and_missing_letters() {
+    const MAIL_DELETE: u32 = 0x249;
+    let mut room = mailroom("mail-delete");
+    room.shard.assert_call(
+        "debug_seed_mail",
+        &["1", &room.recipient, "\"Pending\"", "\"\"", "0"],
+    );
+    let id: u32 = number(
+        &room
+            .shard
+            .query_rows("SELECT id FROM game_mail WHERE subject = 'Pending'")[0],
+        "id",
+    );
+    room.shard.assert_sql(&format!(
+        "UPDATE game_mail SET deliver_micros = 9999999999999999 WHERE id = {id}"
+    ));
+    let exists = || {
+        !room
+            .shard
+            .query_rows(&format!("SELECT id FROM game_mail WHERE id = {id}"))
+            .is_empty()
+    };
+    let mut delete = |mailbox: u64| {
+        let mut request = mailbox.to_le_bytes().to_vec();
+        request.extend(id.to_le_bytes());
+        room.wire
+            .call("native_world_receive", json!([MAIL_DELETE, request]))
+            .map(|rows| {
+                rows.packets()
+                    .iter()
+                    .filter(|packet| packet.opcode == Some(SEND_MAIL_RESULT))
+                    .map(|packet| packet.body.clone())
+                    .collect::<Vec<_>>()
+            })
+    };
+    assert_eq!(delete(0), Err("native_reply:[]".into()));
+    assert!(exists());
+    // SMSG_SEND_MAIL_RESULT carries the letter ID, MAIL_DELETED and MAIL_OK.
+    let replies = [[id.to_le_bytes(), 4u32.to_le_bytes(), 0u32.to_le_bytes()].concat()];
+    for _ in 0..2 {
+        assert_eq!(delete(room.mailbox).unwrap(), replies);
+        assert!(!exists());
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_letter_of_257_bytes_carries_the_money_its_sender_attached() {
     let mut room = mailroom("client-strings-money");
     let gold_10 = 10 * 10_000;

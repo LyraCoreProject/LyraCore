@@ -82,6 +82,8 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::MissingReagent => code::ITEM_NOT_READY,
         R::AlreadyHaveSummon => code::ALREADY_HAVE_SUMMON,
         R::NoPet => code::NO_PET,
+        R::WrongPetFood => code::WRONG_PET_FOOD,
+        R::FoodLowLevel => code::FOOD_LOWLEVEL,
         R::Fizzle => code::FIZZLE,
         R::NotHere => code::NOT_HERE,
         R::TryAgain => code::TRY_AGAIN,
@@ -251,6 +253,9 @@ pub(super) fn receive(
         .iter()
         .any(|row| row.kind == E_ENCHANT_ITEM_TEMPORARY || (names_item && row.kind == E_OPEN_LOCK));
     let targets_item = !casts_on_item && names_item;
+    let feeds_pet = effects
+        .iter()
+        .any(|row| row.kind == crate::spell::E_FEED_PET);
     let mut timed_opening = false;
     if matches!(route, Route::Ordinary)
         && header.as_ref().is_none_or(|row| row.cast_time_ms == 0)
@@ -312,13 +317,18 @@ pub(super) fn receive(
                         crate::spell::CreatureSpellCasterAdmission::Living,
                     )
                     .map(|_| ())
-                } else if targets_item {
-                    Ok(crate::creatures::apply_item_target_spell(
-                        ctx,
-                        guid,
-                        spell,
-                        item_slot(ctx, guid, request)?,
-                    )?)
+                } else if targets_item || feeds_pet {
+                    let slot = item_slot(ctx, guid, request).map_err(|refusal| {
+                        if feeds_pet {
+                            CastGateRefusal::other(
+                                CastRefusalReason::BadTargets,
+                                String::from(refusal),
+                            )
+                        } else {
+                            refusal.into()
+                        }
+                    })?;
+                    crate::creatures::apply_item_target_spell(ctx, guid, spell, slot)
                 } else if let Some((x, y, z)) = dest {
                     crate::spell::apply_cast_spell_at(ctx, &caster, spell, target, x, y, z)
                 } else if effects.iter().any(|row| row.kind == E_DUEL) {
@@ -458,6 +468,8 @@ mod tests {
             (R::MissingReagent, 0x28),
             (R::AlreadyHaveSummon, 0x05),
             (R::NoPet, 0x4C),
+            (R::WrongPetFood, 0x7D),
+            (R::FoodLowLevel, 0x1F),
             (R::Fizzle, 0x1D),
             (R::NotHere, 0x35),
             (R::TryAgain, 0x7A),

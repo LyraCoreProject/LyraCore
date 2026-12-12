@@ -43,6 +43,10 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "phase_denial_pauses_an_authored_timer", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "an_excluded_phase_allows_the_last_update_to_expire_a_repeat_timer", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "a_spell_hit_cooldown_pauses_on_cycles_without_a_hit", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "a_friendly_script_checks_immediately_then_waits_for_its_repeat_delay", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "flags_and_target_types_choose_who_acts_and_on_whom", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_target_the_relay_cannot_resolve_refuses_the_script", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_script_runs_only_when_every_script_it_starts_runs", rung = "unit" },
@@ -1347,12 +1351,6 @@ description = "An out-of-combat sight event picks the nearest qualifying unit on
 path = "module/src/creatures/eventai/combat.rs"
 symbol = "condition"
 evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::MoveInLineOfSight and CreatureEventAI::UpdateEventsOn_MoveInLineOfSight pass pWho to ProcessEvent. Module OutOfCombatSight uses min_by."
-
-[[known_gaps]]
-description = "An EventAI timer paused in an excluded phase keeps even its last fraction of an update. In vmangos a timer with no more than the accumulated update time remaining expires even in an excluded phase, so it can fire as soon as the phase permits."
-path = "module/src/creatures/eventai/engine.rs"
-symbol = "evaluate_rule"
-evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::UpdateEventsOn_UpdateAI checks the inverse phase mask only when i.Time exceeds m_EventDiff. Module evaluate_rule shifts the deadline by the full pause."
 
 [[known_gaps]]
 description = "EventAI chooses the lowest GUID among qualifying friends for crowd control and missing-buff events. vmangos takes the first match in grid traversal order, so the chosen friend can differ."

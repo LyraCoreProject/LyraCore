@@ -216,6 +216,11 @@ pub(super) fn receive(
         }
         message => {
             match &message {
+                C::CMSG_PETITION_SHOW_SIGNATURES(request)
+                    if !petition::holds_charter(ctx, guid, request.item.guid()) =>
+                {
+                    return Ok(())
+                }
                 C::MSG_PETITION_RENAME(request)
                     if !petition::holds_charter(ctx, guid, request.petition.guid()) =>
                 {
@@ -688,7 +693,7 @@ pub(super) fn request(
                     target_guid: target.guid,
                     target_team: team_for_race(target.facts.character.race),
                 }),
-                &|refusal| wire::standing_refusal(refusal, &target.facts.character.name),
+                &|refusal| wire::standing_refusal(refusal, &actor.name),
             )?;
             Ok(None)
         }

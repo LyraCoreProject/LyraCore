@@ -50,6 +50,11 @@ rung = "unit"
 
 [[tests]]
 path = "crates/lyracore-shared/src/battleground.rs"
+function = "a_delayed_update_pays_one_resource_tick_and_keeps_the_rest"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
 function = "resources_stop_at_two_thousand"
 rung = "unit"
 
@@ -111,6 +116,11 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/arathi_basin.rs"
 function = "a_defender_takes_back_its_assaulted_node_at_once"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "the_deciding_resource_tick_precedes_a_short_handed_finish"
 rung = "durable_module"
 
 [[tests]]
@@ -310,12 +320,6 @@ symbol = "area_trigger"
 evidence = "LyraCore 9b976670f arathi.rs:466-484 requires in_progress. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:690-695 dispatches to Battlegrounds/BattleGroundAB.cpp:184-202 without a match phase check."
 
 [[known_gaps]]
-description = "Arathi Basin grants resources at the exact tick interval and catches up several missed ticks in one update. vmangos waits until the interval is exceeded and grants at most one tick per side per update."
-path = "crates/lyracore-shared/src/battleground.rs"
-symbol = "advance"
-evidence = "LyraCore 9b976670f battleground.rs:628-650 loops on >= from module/src/battleground/arathi.rs:295-311. vmangos d9173eca src/game/Battlegrounds/BattleGroundAB.cpp:100-106 uses one strict > check."
-
-[[known_gaps]]
 description = "Alterac Valley mine layers and explosives experts do not lay mines with 22498 in combat, throw bombs at their victim or target players in weaponless shapeshift forms or pets within 35 yards with Flash Bomb."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -382,28 +386,10 @@ symbol = "capture"
 evidence = "LyraCore e5550d70a warsong.rs:423-430 always uses crates/lyracore-shared/src/battleground.rs:298. vmangos d9173eca src/game/Battlegrounds/BattleGroundWS.cpp:589-614 BattleGroundWS::Reset selects 45 or 35 and 212-227 EventPlayerCapturedFlag pays the selected amount."
 
 [[known_gaps]]
-description = "At exactly ten seconds on the ground or 23 seconds after capture, Warsong flags can already respawn. vmangos keeps the flag unavailable at the exact boundary until a later update takes the timer below zero."
-path = "module/src/battleground/warsong.rs"
-symbol = "tick"
-evidence = "LyraCore e5550d70a warsong.rs:501-513 uses >= for both deadlines, crates/lyracore-shared/src/battleground.rs:292-293 defines the intervals. vmangos d9173eca src/game/Battlegrounds/BattleGroundWS.cpp:49-95 BattleGroundWS::Update tests each timer for < 0, Battlegrounds/BattleGroundWS.h:28-29 defines the intervals."
-
-[[known_gaps]]
 description = "A ghost far from a battleground kill misses the scoreboard honorable kill even when its corpse lies beside the victim. vmangos credits the teammate through the corpse as well."
 path = "module/src/battleground/battle.rs"
 symbol = "character_killed"
 evidence = "LyraCore e5550d70a battle.rs:991-1007 checks only the teammate entity against the victim. vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:1772-1780 BattleGround::HandleKillPlayer calls Objects/Player.cpp:20033-20049 Player::IsAtGroupRewardDistance, which retries with the corpse."
-
-[[known_gaps]]
-description = "A premature finish can suppress the deciding Arathi Basin resource tick. When both are due in one update, vmangos awards resources and checks for 2000 before deciding whether to end for too few players."
-path = "module/src/battleground/battle.rs"
-symbol = "tick"
-evidence = "LyraCore e5550d70a battle.rs:1438-1441 returns before 1487-1490 dispatches arathi.rs:423-435 and 295-329. vmangos d9173eca src/game/Battlegrounds/BattleGroundAB.cpp:97-148 BattleGroundAB::Update processes resources and victory before Battlegrounds/BattleGround.cpp:318-335 checks for a premature finish."
-
-[[known_gaps]]
-description = "At exactly five minutes short of players the Module ends the match. With the default timer vmangos still allows the sides to refill until an update exceeds the remaining time."
-path = "module/src/battleground/battle.rs"
-symbol = "check_short_handed"
-evidence = "LyraCore e5550d70a battle.rs:1343-1347 uses >= against crates/lyracore-shared/src/battleground.rs:155. vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:318-352 BattleGround::Update requires remaining time < diff, World.cpp:788 sets five minutes."
 
 [[known_gaps]]
 description = "A living participant can finish a non-melee spell begun before the battleground ends. vmangos interrupts ongoing non-melee casts on the player and controlled pets, guardians and charms at match end."

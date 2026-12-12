@@ -49,7 +49,7 @@ pub struct GmTicketSystem {
     pub id: u8,
     pub enabled: bool,
     pub min_level: u32,
-    /// When a ticket was last submitted, closed or completed; 0 before the first.
+    /// Time of the latest queue change or Native Host startup.
     pub last_change_micros: u64,
 }
 
@@ -333,7 +333,7 @@ fn save_system(ctx: &ReducerContext, row: GmTicketSystem) {
     }
 }
 
-fn record_change(ctx: &ReducerContext) {
+pub(crate) fn record_change(ctx: &ReducerContext) {
     save_system(
         ctx,
         GmTicketSystem {

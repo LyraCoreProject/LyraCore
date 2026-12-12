@@ -9,7 +9,7 @@ use wow_world_messages::vanilla::{
 };
 use wow_world_messages::Guid;
 
-const MAX_HAPPINESS: u32 = 1_000_000;
+use lyracore_shared::constants::MAX_HUNTER_PET_HAPPINESS;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HunterPetProtocolView {
@@ -39,7 +39,7 @@ pub fn build_hunter_pet_values(pet: &HunterPetProtocolView) -> (u16, Vec<u8>) {
     fields
         .set_u32(idx::UNIT_LEVEL, pet.level)
         .set_u32(idx::UNIT_POWER1 + 4, pet.happiness)
-        .set_u32(idx::UNIT_MAXPOWER1 + 4, MAX_HAPPINESS)
+        .set_u32(idx::UNIT_MAXPOWER1 + 4, MAX_HUNTER_PET_HAPPINESS)
         .set_u32(idx::UNIT_BYTES_1, u32::from(pet.loyalty_level) << 8)
         .set_u32(idx::UNIT_PETEXPERIENCE, pet.pet_xp)
         .set_u32(idx::UNIT_PETNEXTLEVELEXP, pet.next_level_xp);
@@ -230,7 +230,7 @@ mod tests {
         for (index, value) in [
             (34, 8),
             (27, 166_500),
-            (33, 1_000_000),
+            (33, 1_050_000),
             (138, 0x0000_0200),
             (139, 0x1234),
             (140, 1_700_000_000),
@@ -246,7 +246,7 @@ mod tests {
         ];
         for value in [
             166_500u32,
-            1_000_000,
+            1_050_000,
             8,
             0x0000_0200,
             0x1234,

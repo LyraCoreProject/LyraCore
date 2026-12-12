@@ -1,8 +1,9 @@
 use std::collections::HashSet;
 
+use lyracore_shared::talent::respec_cost_copper;
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
-use crate::{game_character, game_spell, game_spell_effect, game_world_entity, Spell, SpellEffect};
+use crate::{game_character, game_spell, game_spell_effect, Spell, SpellEffect};
 
 #[table(
     accessor = game_talent,
@@ -479,35 +480,104 @@ pub(crate) fn apply_learned_talents(ctx: &ReducerContext, guid: u64, level: u32)
     }
 }
 
-pub(crate) use lyracore_shared::talent::respec_cost_copper;
+const RESPEC_MONTH_SECS: u64 = 30 * 24 * 60 * 60;
+
+// Player::GetResetTalentsCost applies decay on every quote, even when the previous
+// quote was for the same reset. Only payment advances the date.
+fn quote_reset(multiplier: &mut u32, last: u64, now: u64) -> u32 {
+    let months = if last == 0 {
+        0
+    } else {
+        now.saturating_sub(last) / RESPEC_MONTH_SECS
+    };
+    let floor = if *multiplier >= 2 { 2 } else { 0 };
+    *multiplier = (*multiplier)
+        .min(10)
+        .saturating_sub(months.min(10) as u32)
+        .max(floor);
+    respec_cost_copper(*multiplier)
+}
+
+pub(crate) fn reset_offer(ctx: &ReducerContext, guid: u64) -> Result<u32, String> {
+    let mut character =
+        crate::helpers::character_by_guid(ctx, guid).ok_or("Character is unavailable")?;
+    let previous = character.respec_count;
+    let cost = quote_reset(
+        &mut character.respec_count,
+        character.last_respec_secs,
+        crate::time::now_secs(ctx),
+    );
+    if previous != character.respec_count {
+        ctx.db.game_character().guid().update(character);
+    }
+    Ok(cost)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ResetOutcome {
+    NothingSpent,
+    NotEnoughMoney(u32),
+    Paid(u32),
+}
+
+fn reset_price(
+    multiplier: &mut u32,
+    last: &mut u64,
+    now: u64,
+    spent: bool,
+    money: u32,
+) -> ResetOutcome {
+    if !spent {
+        return ResetOutcome::NothingSpent;
+    }
+    let cost = quote_reset(multiplier, *last, now);
+    if money < cost {
+        return ResetOutcome::NotEnoughMoney(cost);
+    }
+    *multiplier = (*multiplier + 1).min(10);
+    *last = now;
+    ResetOutcome::Paid(cost)
+}
 
 pub(crate) fn do_reset_talents(
     ctx: &ReducerContext,
     character_guid: u64,
     trainer_guid: u64,
-) -> Result<u32, String> {
-    let entities = ctx.db.game_world_entity();
-    let entity = entities
-        .guid()
-        .find(character_guid)
-        .ok_or_else(|| format!("no live entity for guid {character_guid}"))?;
-    crate::trainer::validate_trainer_interaction(ctx, &entity, trainer_guid)?;
+) -> Result<ResetOutcome, String> {
+    let (entity, _) = crate::npc_interaction::gate(
+        ctx,
+        character_guid,
+        trainer_guid,
+        crate::npc_interaction::NpcService::Trainer,
+    )?;
+    crate::spell::remove_feign_death(ctx, character_guid);
 
+    let learned = ctx.db.game_character_talent();
+    let rows: Vec<_> = learned.by_character().filter(&character_guid).collect();
     let chars = ctx.db.game_character();
     let mut character = chars
         .guid()
         .find(character_guid)
         .ok_or_else(|| format!("no character {character_guid}"))?;
-    let cost = respec_cost_copper(character.respec_count);
-    if entity.money < cost {
-        return Err(format!("not enough money (need {cost})"));
+    let previous = character.respec_count;
+    let outcome = reset_price(
+        &mut character.respec_count,
+        &mut character.last_respec_secs,
+        crate::time::now_secs(ctx),
+        rows.iter().any(|row| row.rank > 0),
+        entity.money,
+    );
+    if previous != character.respec_count || matches!(outcome, ResetOutcome::Paid(_)) {
+        chars.guid().update(character);
     }
+    let ResetOutcome::Paid(cost) = outcome else {
+        return Ok(outcome);
+    };
 
     let talents = ctx.db.game_talent();
-    let learned = ctx.db.game_character_talent();
     let mut passives: Vec<u32> = Vec::new();
     let mut granted: Vec<u32> = Vec::new();
-    for t in learned.by_character().filter(&character_guid) {
+    for t in &rows {
         let Some(def) = talents.talent_id().find(t.talent_id) else {
             continue;
         };
@@ -522,11 +592,7 @@ pub(crate) fn do_reset_talents(
         }
     }
 
-    for row in learned
-        .by_character()
-        .filter(&character_guid)
-        .collect::<Vec<_>>()
-    {
+    for row in rows {
         learned.id().delete(row.id);
     }
 
@@ -538,14 +604,11 @@ pub(crate) fn do_reset_talents(
         crate::spell::forget_spell(ctx, character_guid, *spell_id);
     }
 
-    if let Some(mut entity) = entities.guid().find(character_guid) {
-        entity.money = entity.money.saturating_sub(cost);
-        crate::native::book::talent_points(ctx, character_guid, entity.level);
-        entity.update(ctx);
-    }
-    character.respec_count = character.respec_count.saturating_add(1);
-    chars.guid().update(character);
-    Ok(cost)
+    let mut entity = crate::helpers::live_entity(ctx, character_guid)?;
+    entity.money -= cost;
+    crate::native::book::talent_points(ctx, character_guid, entity.level);
+    entity.update(ctx);
+    Ok(outcome)
 }
 
 pub(crate) fn seed_talents(ctx: &ReducerContext) {
@@ -731,6 +794,53 @@ mod tests {
 
         assert_eq!(validate_learn(0, 5, 10, 10, 10, true), Ok(1));
         assert_eq!(validate_learn(4, 5, 1, 0, 0, true), Ok(5));
+    }
+
+    #[test]
+    fn reset_quotes_decay_each_time_by_whole_months_with_a_conditional_floor() {
+        let last = 100;
+        let mut multiplier = 6;
+        assert_eq!(quote_reset(&mut multiplier, last, last - 1), 300_000);
+        assert_eq!(quote_reset(&mut multiplier, 0, u64::MAX), 300_000);
+        assert_eq!(
+            quote_reset(&mut multiplier, last, last + RESPEC_MONTH_SECS - 1),
+            300_000
+        );
+        let now = last + 2 * RESPEC_MONTH_SECS;
+        assert_eq!(quote_reset(&mut multiplier, last, now), 200_000);
+        assert_eq!(quote_reset(&mut multiplier, last, now), 100_000);
+        assert_eq!(quote_reset(&mut multiplier, last, u64::MAX), 100_000);
+        multiplier = 1;
+        assert_eq!(quote_reset(&mut multiplier, last, now), 10_000);
+        assert_eq!(multiplier, 0);
+    }
+
+    #[test]
+    fn reset_checks_spending_before_money_and_only_payment_advances_the_date() {
+        let mut multiplier = 5;
+        let mut last = 1;
+        let now = last + RESPEC_MONTH_SECS;
+        assert_eq!(
+            reset_price(&mut multiplier, &mut last, now, false, 0),
+            ResetOutcome::NothingSpent
+        );
+        assert_eq!((multiplier, last), (5, 1));
+        assert_eq!(
+            reset_price(&mut multiplier, &mut last, now, true, 199_999),
+            ResetOutcome::NotEnoughMoney(200_000)
+        );
+        assert_eq!((multiplier, last), (4, 1));
+        assert_eq!(
+            reset_price(&mut multiplier, &mut last, now, true, 150_000),
+            ResetOutcome::Paid(150_000)
+        );
+        assert_eq!((multiplier, last), (4, now));
+        multiplier = u32::MAX;
+        assert_eq!(
+            reset_price(&mut multiplier, &mut last, now + 1, true, 500_000),
+            ResetOutcome::Paid(500_000)
+        );
+        assert_eq!((multiplier, last), (10, now + 1));
     }
 
     #[test]

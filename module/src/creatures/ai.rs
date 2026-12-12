@@ -1,5 +1,3 @@
-use super::tick::cadence::MOVE_TICK_SECS;
-
 const FLEE_HEALTH_PCT: u32 = 15;
 
 // vmangos World.cpp CreatureFamilyAssistanceRadius default.
@@ -108,28 +106,31 @@ pub(crate) fn flee_step(cx: f32, cy: f32, tx: f32, ty: f32, dist: f32) -> (f32, 
     (cx + dx / len * dist, cy + dy / len * dist)
 }
 
-pub(crate) const FEAR_STEP: f32 = 15.0;
-
-// Keep jitter below 90 degrees so every fear step moves away from the source.
-const FEAR_JITTER: f32 = std::f32::consts::FRAC_PI_3;
-
+// vmangos FearMovementGenerator::_getPoint takes its first bearing from the caster.
+// Once the initial timer passes, the next destination can lie in any direction.
 pub(crate) fn feared_flee_step(
-    cx: f32,
-    cy: f32,
-    sx: f32,
-    sy: f32,
-    dist: f32,
-    rand: u32,
+    (x, y): (f32, f32),
+    source: Option<(f32, f32)>,
+    elapsed_micros: u64,
+    direction_roll: u32,
+    distance_roll: u32,
 ) -> (f32, f32) {
-    let (dx, dy) = (cx - sx, cy - sy);
-    let base = if dx == 0.0 && dy == 0.0 {
-        0.0
+    use std::f32::consts::{PI, TAU};
+
+    let direction = direction_roll as f32 / u32::MAX as f32;
+    let distance = distance_roll as f32 / u32::MAX as f32;
+    let (angle, radius) = if elapsed_micros < 2_000_000 {
+        let bearing = source
+            .map(|(sx, sy)| (x - sx, y - sy))
+            .filter(|(dx, dy)| dx * dx + dy * dy > 0.25)
+            .map_or(direction * TAU, |(dx, dy)| {
+                dy.atan2(dx) + (2.0 * direction - 1.0) * 0.95 * PI
+            });
+        (bearing, (0.8 + 0.5 * distance) * FLEE_LEG_YD)
     } else {
-        dy.atan2(dx)
+        (direction * TAU, (0.6 + 0.6 * distance) * 20.0)
     };
-    let jitter = ((rand as f32 / u32::MAX as f32) * 2.0 - 1.0) * FEAR_JITTER;
-    let a = base + jitter;
-    (cx + a.cos() * dist, cy + a.sin() * dist)
+    (x + angle.cos() * radius, y + angle.sin() * radius)
 }
 
 pub(crate) const CHASE_LEASH_SQ: f32 = combat_active_radius(0.0) * combat_active_radius(0.0);
@@ -162,10 +163,6 @@ pub(crate) fn wander_point(
     let angle = (rand_a as f32 / u32::MAX as f32) * std::f32::consts::TAU;
     let r = (rand_b as f32 / u32::MAX as f32) * radius;
     (home_x + r * angle.cos(), home_y + r * angle.sin())
-}
-
-pub(crate) fn fear_step_for_tick(tick_secs: f32) -> f32 {
-    FEAR_STEP * (tick_secs / MOVE_TICK_SECS)
 }
 
 pub(crate) fn leg_in_flight(now_ms: u32, leg_ends_ms: u32) -> bool {
@@ -207,6 +204,7 @@ pub(crate) fn nearest_waypoint_idx(cx: f32, cy: f32, pts: &[(f32, f32)]) -> usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::creatures::tick::cadence::MOVE_TICK_SECS;
     use lyracore_shared::constants;
     use lyracore_shared::movement_path::chase_step;
 
@@ -352,48 +350,22 @@ mod tests {
     }
 
     #[test]
-    fn feared_flee_step_moves_away_from_source() {
-        let (x, y) = feared_flee_step(10.0, 0.0, 0.0, 0.0, 12.0, u32::MAX / 2);
-        assert!(
-            (x - 22.0).abs() < 0.05,
-            "zero-jitter leg goes straight away on +x, got x={x}"
-        );
-        assert!(
-            y.abs() < 0.05,
-            "zero-jitter leg stays on the away axis, got y={y}"
-        );
+    fn fear_changes_radius_and_drops_the_caster_bearing_at_two_seconds() {
+        let step =
+            |age, roll| feared_flee_step((0.0, 0.0), Some((-5.0, 0.0)), age, u32::MAX / 2, roll);
+        assert!((step(1_999_999, 0).0 - 22.4).abs() < 0.001);
+        assert!((step(1_999_999, u32::MAX).0 - 36.4).abs() < 0.001);
+        assert!((step(2_000_000, 0).0 + 12.0).abs() < 0.001);
+        assert!((step(2_000_000, u32::MAX).0 + 24.0).abs() < 0.001);
     }
 
     #[test]
-    fn feared_flee_step_always_nets_away() {
-        let (cx, sx) = (10.0_f32, 0.0_f32);
-        for r in [
-            0u32,
-            u32::MAX / 4,
-            u32::MAX / 2,
-            (u32::MAX / 4) * 3,
-            u32::MAX,
-        ] {
-            let (x, _y) = feared_flee_step(cx, 0.0, sx, 0.0, 12.0, r);
-            assert!(
-                x > cx,
-                "jitter roll {r}: must still net away from the source, got x={x}"
-            );
-        }
-    }
-
-    #[test]
-    fn feared_flee_step_coincident_is_finite() {
-        let (x, y) = feared_flee_step(5.0, 5.0, 5.0, 5.0, 12.0, 0);
-        assert!(
-            x.is_finite() && y.is_finite(),
-            "coincident fallback must be finite, got ({x},{y})"
-        );
-        let d = ((x - 5.0).powi(2) + (y - 5.0).powi(2)).sqrt();
-        assert!(
-            (d - 12.0).abs() < 0.05,
-            "coincident leg distance {d} expected ~12.0 (still moves)"
-        );
+    fn initial_fear_has_a_wide_arc_and_no_preferred_axis_without_a_bearing() {
+        let step = |source| feared_flee_step((0.0, 0.0), source, 0, 0, 0);
+        let (x, y) = step(Some((-5.0, 0.0)));
+        assert!(x < -22.0 && y < -3.0);
+        assert_eq!(step(None), step(Some((0.5, 0.0))));
+        assert_eq!(step(None), step(Some((0.0, 0.0))));
     }
 
     #[test]

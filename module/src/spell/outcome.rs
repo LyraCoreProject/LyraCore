@@ -118,6 +118,8 @@ cast_refusal_reasons! {
     NothingToDispel = 50,
     NoMountsAllowed = 51,
     NeedExoticAmmo = 52,
+    WrongPetFood = 53,
+    FoodLowLevel = 54,
 }
 
 impl CastRefusalReason {
