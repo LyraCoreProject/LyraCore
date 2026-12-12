@@ -86,7 +86,10 @@ def check(host, worlds, character, received):
     request(second, 0x248, back, 3)
     returned = letter(east, 'return across Shards')
     assert host.rows(f'SELECT recipient_guid, sender_guid, money, check_flags FROM game_mail WHERE id = {returned}', east) == [[sender, recipient, 10, 2]]
-    request(first, 0x248, returned, 3, 6)
+    request(first, 0x248, returned, 3)
+    again = letter(west, 'return across Shards')
+    assert host.rows(f'SELECT recipient_guid, sender_guid, money, check_flags FROM game_mail WHERE id = {again}', west) == [[recipient, sender, 10, 2]]
+    assert not host.rows("SELECT id FROM game_mail WHERE subject = 'return across Shards'", east)
 
     host.call('debug_grant_item', [sender, 5090050, 1], database=east)
     delayed_item = host.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {sender} AND entry = 5090050', east)[0][0]
