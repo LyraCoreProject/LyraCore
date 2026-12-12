@@ -217,11 +217,25 @@ path = "module/tests/conformance/quest_turn_in.rs"
 function = "the_gm_xp_rate_changes_the_grant_and_log_but_not_the_quest_popup"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Moving out of interaction range after opening a GameObject reward offer prevents turn-in. vmangos still pays an eligible living Character while the quest ender is on the same map and resolves by GUID."
-path = "module/src/quest.rs"
-symbol = "turn_in_offered_quest"
-evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:239-276 HandleQuestgiverChooseRewardOpcode uses Objects/Player.cpp:21094-21113 GetObjectByTypeMask without a distance check. quest.rs:1776,843-858 calls validate_giver and checks range."
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "an_auto_complete_offer_checks_acceptance_before_delivery_and_payment"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "a_creature_can_pay_at_a_distance_only_in_the_same_instance"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "a_gameobject_can_pay_at_a_distance_only_on_the_same_map"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "a_max_level_bonus_hits_the_money_cap_before_the_quest_cost"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "Turning in quest 553 at Helcular’s Grave does not summon Helcular’s Remains when the grave has no active summon."
@@ -246,12 +260,6 @@ description = "Turning in A Broken Trap does not mark the repair complete and re
 path = "module/src/quest.rs"
 symbol = "start_giver_script"
 evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:798-816 go_broken_trap. LyraCore daa2fe6e9 Quest 1193 has no completion script ID. Object rewards lack the exchange of 179485 for 179512."
-
-[[known_gaps]]
-description = "Walking out of a creature quest giver’s interaction range before choosing a reward prevents turn-in. vmangos still pays an eligible living Character if the creature remains on the same map and ends the quest."
-path = "module/src/quest.rs"
-symbol = "turn_in_offered_quest"
-evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:239-275 WorldSession::HandleQuestgiverChooseRewardOpcode resolves the creature via Objects/Player.cpp:21094-21116 Player::GetObjectByTypeMask. At e5550d70a quest.rs:1777,826-832 calls serving_npc and npc_interaction.rs:271-273 rejects the distance."
 
 [[known_gaps]]
 description = "Login leaves an eligible missing quest reward spell unlearned. vmangos checks rewarded quests for a RewSpellCast that teaches a missing spell and casts it again subject to profession rank and specialization checks."
