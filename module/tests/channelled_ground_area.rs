@@ -7,9 +7,9 @@ use lyracore_shared::spatial::{grid_cell, grid_cell_id};
 use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_FLAG, A_IMMUNITY, A_INERT, A_MOD_SPEED, A_MOD_STAT, A_PERIODIC_DAMAGE,
     A_PERIODIC_SELF_TRIGGER, A_PROC_TRIGGER, A_STEALTH, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED,
-    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, P_FLAG, P_SCHOOL_MASK, P_SPEED_KIND, P_STAT_ID,
-    SPEED_MOVE, SPEED_SWING, STAT_STA, T_AREA_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
-    T_GROUND_AREA_AT_TARGET_POSITION, T_SELF, T_TARGET_ENEMY,
+    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_TELEPORT_UNITS, P_FLAG, P_SCHOOL_MASK, P_SPEED_KIND,
+    P_STAT_ID, SPEED_MOVE, SPEED_SWING, STAT_STA, T_AREA_ENEMY, T_GROUND_AREA,
+    T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION, T_SELF, T_TARGET_ENEMY,
 };
 use support::{
     actor, event_rows, fence_subscription, number, refused, subscribe_with_fence, Field, Row,
@@ -71,6 +71,7 @@ const EXPLOSIVE_TRAP_EFFECT_LIKE: u32 = 5_123_425;
 const TRAP_ACTIVATION_PROC: u32 = 5_123_426;
 const TRAP_ACTIVATED: u32 = 5_123_427;
 const BANISH_LIKE: u32 = 5_123_428;
+const TELEPORT_LIKE: u32 = 5_123_429;
 // The Module names Frost Trap Aura by its id, as vmangos's AuraScript does.
 const FROST_TRAP_AURA: u32 = 13_810;
 // vmangos PROC_FLAG_ON_TRAP_ACTIVATION.
@@ -973,6 +974,23 @@ fn one_casters_overlapping_areas_keep_the_higher_rank_on_a_unit() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn one_casters_overlapping_areas_share_an_aura_that_takes_the_later_end() {
+    let (shard, wolf) = stage("ground-area-shared-aura-end");
+    cast_area(&shard, PLAIN_AREA);
+    let first_end = aura_end(&shard, wolf, PLAIN_AREA);
+    shard.assert_call("debug_advance_roll_batch", &[ONE_PERIOD_TICKS]);
+
+    cast_area(&shard, PLAIN_AREA);
+
+    assert_eq!(areas(&shard).len(), 2);
+    assert!(
+        aura_end(&shard, wolf, PLAIN_AREA) > first_end,
+        "vmangos DynamicObjectUpdater::VisitHelper gives the shared Aura the later area's end"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_unit_inside_an_areas_periodic_trigger_casts_it_at_itself_each_period_until_it_leaves() {
     let (shard, wolf) = stage("ground-area-periodic-trigger");
     let outside = spawn_wolf(&shard, OUTSIDE_YD);
@@ -1234,6 +1252,57 @@ fn an_area_at_its_target_position_lands_there_on_the_casters_map_only() {
         (area_x(&shard) - x).abs() < 0.01,
         "a position on another map is not used"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_teleport_spell_moves_its_target_to_the_spells_position_and_keeps_its_facing() {
+    let (shard, _) = stage("teleport-units");
+    let (x, y, z) = position(&shard, CHARACTER);
+    let pose = |shard: &Standalone| {
+        shard
+            .query_rows(&format!(
+                "SELECT map_id, x, orientation FROM game_world_entity WHERE guid = {CHARACTER}"
+            ))
+            .remove(0)
+    };
+    let before = pose(&shard);
+    let map_id: u32 = number(&before, "map_id");
+    insert_spell(
+        &shard,
+        TELEPORT_LIKE,
+        &[("is_negative", &false)],
+        &[("kind", &E_TELEPORT_UNITS), ("target", &T_SELF)],
+    );
+    let place = |map_id: u32| {
+        shard.assert_sql(&format!(
+            "DELETE FROM game_spell_target_position WHERE spell_id = {TELEPORT_LIKE}"
+        ));
+        shard.insert_row(
+            "game_spell_target_position",
+            &[
+                ("spell_id", &TELEPORT_LIKE),
+                ("map_id", &map_id),
+                ("x", &(x + 30.0)),
+                ("y", &y),
+                ("z", &z),
+            ],
+        );
+    };
+
+    place(map_id);
+    cast_area(&shard, TELEPORT_LIKE);
+    let after = pose(&shard);
+    assert!(
+        (number::<f32>(&after, "x") - (x + 30.0)).abs() < 0.01,
+        "vmangos EffectTeleportUnits moves the unit to spell_target_position: {after:?}"
+    );
+    assert_eq!(after["orientation"], before["orientation"]);
+
+    let other_map: u32 = OTHER_MAP.parse().unwrap();
+    place(other_map);
+    cast_area(&shard, TELEPORT_LIKE);
+    assert_eq!(number::<u32>(&pose(&shard), "map_id"), other_map);
 }
 
 #[test]
@@ -1695,6 +1764,17 @@ fn auras(shard: &Standalone, unit: u64, spell_id: u32) -> Vec<Row> {
     shard.query_rows(&format!(
         "SELECT id FROM game_aura WHERE target_guid = {unit} AND spell_id = {spell_id}"
     ))
+}
+
+/// The end of the unit's one Aura of the spell, in microseconds.
+fn aura_end(shard: &Standalone, unit: u64, spell_id: u32) -> i64 {
+    let rows = shard.query_rows(&format!(
+        "SELECT expires_at FROM game_aura WHERE target_guid = {unit} AND spell_id = {spell_id}"
+    ));
+    assert_eq!(rows.len(), 1, "one Aura of {spell_id} on {unit}: {rows:?}");
+    spacetimedb::Timestamp::parse_from_rfc3339(&rows[0]["expires_at"])
+        .expect("an RFC 3339 expiry")
+        .to_micros_since_unix_epoch()
 }
 
 fn slows(shard: &Standalone, unit: u64, spell_id: u32) -> usize {

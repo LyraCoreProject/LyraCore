@@ -299,6 +299,16 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
         });
     let mut units: Vec<WorldEntity> = match area.reach {
         Reach::Pet => owner.into_iter().collect(),
+        Reach::Party if !owner_is_player => {
+            let mut units = same_faction_units(ctx, area);
+            let extra: Vec<WorldEntity> = owner
+                .into_iter()
+                .chain(crate::creatures::pet_of(ctx, caster.guid))
+                .filter(|unit| units.iter().all(|held| held.guid != unit.guid))
+                .collect();
+            units.extend(extra);
+            units
+        }
         Reach::Party => match owner_is_player
             .then(|| party_members(ctx, owner_guid))
             .flatten()
@@ -319,6 +329,31 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
     };
     units.retain(|unit| !unit.dead && area.within(ctx, unit));
     units
+}
+
+/// vmangos `AREA_AURA_CREATURE_GROUP` for a creature without a creature group (the Module has
+/// none): `AnySameFactionUnitInObjectRangeCheck`, the units of the caster's faction template.
+fn same_faction_units(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
+    let caster = &area.caster;
+    crate::helpers::area_candidates(
+        ctx,
+        caster.map_id,
+        caster.instance_id,
+        area.caster_at.x,
+        area.caster_at.y,
+        area.radius_yd,
+    )
+    .into_iter()
+    .filter(|unit| unit.guid != caster.guid && unit.faction_template == caster.faction_template)
+    .collect()
+}
+
+/// vmangos `AREA_AURA_CREATURE_GROUP`: a party area Aura whose caster no Character owns.
+fn reaches_creature_group(ctx: &ReducerContext, caster: &WorldEntity) -> bool {
+    Some(caster.owner_guid)
+        .filter(|&guid| guid != 0)
+        .and_then(|guid| ctx.db.game_world_entity().guid().find(guid))
+        .map_or(!caster.is_player(), |owner| !owner.is_player())
 }
 
 /// The grouped Character's Subgroup on this Shard.
@@ -344,7 +379,8 @@ fn member_gains(ctx: &ReducerContext, area: &Area, owner_guid: u64, member: &Wor
         && (caster_flagged || !crate::pvp::is_flagged(member))
 }
 
-/// vmangos checks a copy only for range, friendliness and Subgroup, not for Duels or PvP flags.
+/// vmangos checks a copy only for range, friendliness and Subgroup, not for Duels or PvP flags, and
+/// a creature's copy for no Subgroup.
 fn keeps_copy(ctx: &ReducerContext, area: &Area, target_guid: u64) -> bool {
     let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
         return false;
@@ -357,7 +393,7 @@ fn keeps_copy(ctx: &ReducerContext, area: &Area, target_guid: u64) -> bool {
         || target.owner_guid == caster.guid;
     match area.reach {
         Reach::Pet => caster.owner_guid != 0 && target.guid == caster.owner_guid,
-        Reach::Party if owner_or_pet => true,
+        Reach::Party if owner_or_pet || reaches_creature_group(ctx, caster) => true,
         Reach::Party => {
             let caster_subgroup = character_of(ctx, caster).and_then(|guid| subgroup_of(ctx, guid));
             caster_subgroup.is_some()

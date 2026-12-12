@@ -52,28 +52,28 @@ use lyracore_shared::spell::taxonomy::{
     CAST_FLAG_AREA_AURA, CAST_FLAG_CHANNELED, CAST_FLAG_COMBO_FINISHER, CAST_FLAG_ITEM_TARGET,
     CAST_FLAG_JUDGEMENT_OF_COMMAND, CAST_FLAG_LEVEL_SKILL, CAST_FLAG_LOCKS_FORM,
     CAST_FLAG_NO_AURA_CANCEL, CAST_FLAG_PET_AREA_AURA, CAST_FLAG_RANGED_AUTO_REPEAT,
-    CAST_FLAG_REFUSES_SELF_CAST, CAST_FLAG_RIGHTEOUSNESS, CAST_FLAG_WEAPON_PROCS,
-    COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT, COMBAT_CRIT, COMBAT_DODGE, COMBAT_HIT,
-    COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT, COMBAT_SPELL_CRIT, COMBAT_THREAT,
-    E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_BLINK, E_CAST_FRIEND_OR_FOE, E_CHARGE, E_CONVERT_RESOURCE,
+    CAST_FLAG_RIGHTEOUSNESS, CAST_FLAG_WEAPON_PROCS, COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT,
+    COMBAT_CRIT, COMBAT_DODGE, COMBAT_HIT, COMBAT_RANGED_ATTACK_POWER,
+    COMBAT_RANGED_ATTACK_POWER_PCT, COMBAT_SPELL_CRIT, COMBAT_THREAT, E_ADD_COMBO,
+    E_ADD_EXTRA_ATTACKS, E_BLINK, E_CAST_FRIEND_OR_FOE, E_CHARGE, E_CONVERT_RESOURCE,
     E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET, E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DUEL,
     E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL,
     E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL,
     E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_PLACE_TRAP, E_POWER_BURN,
     E_QUEST_COMPLETE, E_RECALL_HOME, E_REPUTATION, E_RESURRECT, E_REVIVE_PET, E_SCRIPTED,
     E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
-    E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_THREAT, E_TRIGGER,
-    E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT,
-    P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY,
-    P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK,
-    P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_AMMO_SWING,
-    SPEED_EVERY_SWING, SPEED_MOUNTED, SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK,
-    SPEED_RANGED_SWING, SPEED_SWIM, SPEED_SWING, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT,
-    SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY,
-    T_AREA_ENEMY_AT_CASTER, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY,
-    T_CONE_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION,
-    T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
-    T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_TELEPORT_UNITS,
+    E_THREAT, E_TRIGGER, E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN,
+    PERIODIC_PERCENT_OF_MAX, P_COMBAT_FIELD, P_COMBAT_PERCENT, P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY,
+    P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC,
+    P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK, P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP,
+    P_SPELL_ID, P_STAT_ID, SPEED_AMMO_SWING, SPEED_EVERY_SWING, SPEED_MOUNTED, SPEED_MOVE,
+    SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING, SPEED_SWIM, SPEED_SWING,
+    SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE,
+    STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_ENEMY_AT_CASTER, T_AREA_NOT_HOSTILE, T_CASTER_PET,
+    T_CHAIN_ALLY, T_CHAIN_ENEMY, T_CONE_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
+    T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED, T_SELF, T_TARGET_ALLY,
+    T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
@@ -265,8 +265,8 @@ fn proc_header_fields(flags: u32, chance: u32, charges: u32) -> (u32, u8, u8) {
 }
 
 // In `game_spell.aura_interrupt` bit order; read docs/schema.md#aura-interrupt-bits before a change.
-const AURA_INTERRUPT_FLAGS: [u32; 8] = [
-    0x2, 0x8, 0x8000, 0x2_0000, 0x8_0000, 0x10_0000, 0x20_0000, 0x400,
+const AURA_INTERRUPT_FLAGS: [u32; 12] = [
+    0x2, 0x8, 0x8000, 0x2_0000, 0x8_0000, 0x10_0000, 0x20_0000, 0x400, 0x4, 0x1, 0x1000, 0x1_0000,
 ];
 
 fn aura_interrupt_bits(raw: u32) -> u16 {
@@ -923,9 +923,7 @@ fn push_spell_header_row(
     if s.targets & 0x10 != 0 {
         cast_flags |= CAST_FLAG_ITEM_TARGET;
     }
-    if crate::spell_polarity::refuses_self_cast(s, &dbc.spells) {
-        cast_flags |= CAST_FLAG_REFUSES_SELF_CAST;
-    }
+    cast_flags |= crate::spell_polarity::target_cast_flags(s, &dbc.spells);
     if s.effect
         .iter()
         .zip(s.effect_aura.iter())
@@ -1218,8 +1216,16 @@ fn push_spell_effect_rows(
         } else if kind == E_POWER_BURN || (kind == A_ABSORB && s.effect_aura[i] == MANA_SHIELD_AURA)
         {
             power_burn_ratio_bp(s.effect_multiple_values[i])
-        } else if kind == A_PERIODIC_DAMAGE && s.effect_aura[i] == AuraMod::PeriodicLeech as u32 {
+        } else if kind == A_PERIODIC_DAMAGE
+            && (s.effect_aura[i] == AuraMod::PeriodicLeech as u32
+                || s.effect_aura[i] == AuraMod::PeriodicHealthFunnel as u32)
+        {
             leech_multiple_hundredths(s.effect_multiple_values[i])
+        } else if matches!(kind, A_PERIODIC_HEAL | A_PERIODIC_ENERGIZE)
+            && (s.effect_aura[i] == AuraMod::ObsModHealth as u32
+                || s.effect_aura[i] == AuraMod::ObsModMana as u32)
+        {
+            PERIODIC_PERCENT_OF_MAX
         } else if kind == A_SPELLMOD_FLAT || kind == A_SPELLMOD_PCT {
             // The Module's p1 mask holds 32 bits; wider source masks have a manifest finding.
             spell_overrides::modifier_mask(spell_id, i).unwrap_or(s.effect_item_type[i]) as i32
@@ -1437,6 +1443,8 @@ fn resolve_effect_kind(
             E_SUMMON_GUARDIANS
         } else if effect_id == 5 && (s.implicit_target_a[i] == 9 || s.implicit_target_b[i] == 9) {
             E_RECALL_HOME
+        } else if effect_id == 5 && s.implicit_target_b[i] == 17 {
+            E_TELEPORT_UNITS
         } else if teaches_caster_pet(effect_id, s.implicit_target_a[i]) {
             // `creatures::pet_training::teach` gives a grimoire's spell to the caster's pet.
             E_SCRIPTED
@@ -1522,6 +1530,9 @@ fn resolve_effect_kind(
         0
     } else if rage_regen && period_ms == 0 {
         3000
+    } else if aura == AuraMod::ObsModMana && period_ms == 0 {
+        // vmangos `Aura::HandleAuraModTotalManaPercentRegen` ticks an unset period each second.
+        1000
     } else {
         period_ms
     };
@@ -1769,6 +1780,7 @@ fn kind_name(kind: u8) -> &'static str {
         E_CHARGE => "E_CHARGE",
         E_BLINK => "E_BLINK",
         E_RECALL_HOME => "E_RECALL_HOME",
+        E_TELEPORT_UNITS => "E_TELEPORT_UNITS",
         E_PERSISTENT_AREA => "E_PERSISTENT_AREA",
         E_OPEN_LOCK => "E_OPEN_LOCK",
         E_CONVERT_RESOURCE => "E_CONVERT_RESOURCE",
@@ -1929,6 +1941,9 @@ fn save_snapshot(rows: &SpellRows, cov: &Coverage, path: &str) -> Result<()> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use lyracore_shared::spell::taxonomy::{
+        CAST_FLAG_AIMS_AT_ENEMIES, CAST_FLAG_REFUSES_SELF_CAST,
+    };
 
     /// One load of every table the spell family builds, each with rows but the cleared
     /// Operator spell sources: Fireball with a Form Set, a reagent, EventAI metadata, a follow-up
@@ -3366,7 +3381,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             header.cast_flags,
-            CAST_FLAG_RANGED_AUTO_REPEAT | CAST_FLAG_REFUSES_SELF_CAST
+            CAST_FLAG_RANGED_AUTO_REPEAT | CAST_FLAG_REFUSES_SELF_CAST | CAST_FLAG_AIMS_AT_ENEMIES
         );
         assert_eq!(
             rows.eventai_metadata
@@ -5128,6 +5143,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_teleport_to_a_database_location_imports_as_teleport_units() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 3561,
+            name: "Teleport: Stormwind".into(),
+            effect: [5, 0, 0],
+            implicit_target_a: [1, 0, 0],
+            implicit_target_b: [17, 0, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        assert_eq!(rows.effects[0].kind, E_TELEPORT_UNITS);
+        assert_eq!(rows.effects[0].target, T_SELF);
+    }
+
+    #[test]
     fn global_cooldown_is_the_spells_start_recovery_time() {
         let mut dbc = fixture_tables();
         let spell = |id, attributes, start_recovery_time| Spell {
@@ -5416,6 +5447,7 @@ pub(crate) mod tests {
         dbc.spells = vec![
             spell(900_001, AuraMod::PeriodicLeech, 1.5),
             spell(900_002, AuraMod::PeriodicDamage, 1.5),
+            spell(900_003, AuraMod::PeriodicHealthFunnel, 0.0),
         ];
 
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
@@ -5427,6 +5459,44 @@ pub(crate) mod tests {
         };
         assert_eq!(p1(900_001), Some((A_PERIODIC_DAMAGE, 150)));
         assert_eq!(p1(900_002), Some((A_PERIODIC_DAMAGE, 0)));
+        assert_eq!(p1(900_003), Some((A_PERIODIC_DAMAGE, 100)));
+    }
+
+    #[test]
+    fn food_and_drink_auras_tick_a_percent_of_the_maximum() {
+        let spell = |id, aura: AuraMod, amplitude| Spell {
+            id,
+            name: "Food fixture".into(),
+            effect: [EFFECT_APPLY_AURA, 0, 0],
+            effect_aura: [aura as u32, 0, 0],
+            effect_amplitude: [amplitude, 0, 0],
+            implicit_target_a: [1, 0, 0],
+            ..Default::default()
+        };
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![
+            spell(900_001, AuraMod::ObsModHealth, 3000),
+            spell(900_002, AuraMod::ObsModMana, 0),
+            spell(900_003, AuraMod::PeriodicHeal, 3000),
+        ];
+
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effect = |spell_id| {
+            rows.effects
+                .iter()
+                .find(|effect| effect.spell_id == spell_id)
+                .map(|effect| (effect.kind, effect.p1, effect.period_ms, effect.p0))
+        };
+        assert_eq!(
+            effect(900_001),
+            Some((A_PERIODIC_HEAL, PERIODIC_PERCENT_OF_MAX, 3000, 0))
+        );
+        // vmangos `Aura::HandleAuraModTotalManaPercentRegen` gives an unset period one second.
+        assert_eq!(
+            effect(900_002),
+            Some((A_PERIODIC_ENERGIZE, PERIODIC_PERCENT_OF_MAX, 1000, 0))
+        );
+        assert_eq!(effect(900_003), Some((A_PERIODIC_HEAL, 0, 3000, 0)));
     }
 
     #[test]
@@ -5443,6 +5513,9 @@ pub(crate) mod tests {
         use AuraMod::*;
         assert_eq!(aura_mod_to_kind(PeriodicDamage), A_PERIODIC_DAMAGE);
         assert_eq!(aura_mod_to_kind(PeriodicHeal), A_PERIODIC_HEAL);
+        assert_eq!(aura_mod_to_kind(ObsModHealth), A_PERIODIC_HEAL);
+        assert_eq!(aura_mod_to_kind(ObsModMana), A_PERIODIC_ENERGIZE);
+        assert_eq!(aura_mod_to_kind(PeriodicHealthFunnel), A_PERIODIC_DAMAGE);
         assert_eq!(aura_mod_to_kind(ModRegen), A_MOD_REGEN);
         assert_eq!(aura_mod_to_kind(ModPowerRegen), A_MOD_POWER_REGEN);
         assert_eq!(aura_mod_to_kind(PeriodicEnergize), A_PERIODIC_ENERGIZE);
@@ -5869,15 +5942,18 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn aura_interrupt_keeps_the_eight_flags_the_module_acts_on() {
+    fn aura_interrupt_keeps_the_twelve_flags_the_module_acts_on() {
         assert_eq!(aura_interrupt_bits(0x2), 1);
         assert_eq!(aura_interrupt_bits(0x8), 2);
         assert_eq!(aura_interrupt_bits(0xa), 3);
         assert_eq!(aura_interrupt_bits(0x8000), 4);
         assert_eq!(aura_interrupt_bits(0x400), 0x80);
+        assert_eq!(aura_interrupt_bits(0x4), 0x100);
+        assert_eq!(aura_interrupt_bits(0x1), 0x200);
+        assert_eq!(aura_interrupt_bits(0x1000), 0x400);
+        assert_eq!(aura_interrupt_bits(0x1_0000), 0x800);
         assert_eq!(aura_interrupt_bits(0x2_8002), 0b1101);
         assert_eq!(aura_interrupt_bits(0x80), 0);
-        assert_eq!(aura_interrupt_bits(0x1), 0);
         assert_eq!(aura_interrupt_bits(0x40_0000), 0);
     }
 

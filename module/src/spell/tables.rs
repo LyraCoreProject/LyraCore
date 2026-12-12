@@ -788,7 +788,7 @@ impl Aura {
             crate::threat::taunt_aura_changed(ctx, Some(aura), None);
             crate::creatures::owner_aura_changed(ctx, aura, false);
             super::area_aura::deleted(ctx, aura);
-            super::ground_area::aura_deleted(ctx, aura.id);
+            super::ground_area::aura_deleted(ctx, aura);
             crate::battleground::aura_removed(ctx, aura.target_guid, aura.spell_id);
             // vmangos Aura::HandlePreventFleeing gives a held fear back, which releases loot.
             if super::prevents_fleeing_aura(aura)
@@ -1007,6 +1007,8 @@ pub(crate) enum SpellCastEventKind {
     PeriodicLog = 6,
     LeechLog = 7,
     LeechHealLog = 8,
+    // A PeriodicLog of a tick that restores a percent of the maximum: Spell.dbc aura 20 or 21.
+    PercentPeriodicLog = 9,
 }
 
 #[table(
