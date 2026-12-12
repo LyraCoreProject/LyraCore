@@ -95,6 +95,7 @@ pub struct OnlineCharacter {
     class: u8,
     level: u8,
     zone: u32,
+    /// Unread: this Peer Call kind's payload layout is fixed.
     ignores_speaker: bool,
     away_kind: u8,
     away_message: String,
@@ -458,8 +459,6 @@ fn answer_query(ctx: &ReducerContext, query_id: u64, request: Request) -> Result
                         zone_id: character.zone_id,
                     },
                 )?;
-                target.ignores_speaker =
-                    super::chat::ignores(ctx, character.guid, request.actor.guid);
                 if let Some(away) = ctx
                     .db
                     .game_character_away()
@@ -622,7 +621,6 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
                         guid: target.participant.guid,
                         race: target.race,
                         name: target.name,
-                        ignores_speaker: target.ignores_speaker,
                         away_kind: target.away_kind,
                         away_message: target.away_message,
                     },
@@ -650,12 +648,7 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
                             let packet =
                                 packet(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(message)));
                             if line.kind == chat_kind::WHISPER {
-                                deliver(
-                                    ctx,
-                                    target.participant.clone(),
-                                    vec![packet],
-                                    Some(actor.guid),
-                                );
+                                deliver(ctx, target.participant.clone(), vec![packet], None);
                             } else {
                                 replies.push(packet);
                             }
