@@ -207,11 +207,15 @@ path = "module/tests/bag_families.rs"
 function = "a_granted_item_takes_the_keyring_or_its_own_bag_and_no_other_family_bag"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "When a turn-in raises the Character from level 59 to 60, the completion packet shows XP and omits the max-level money bonus. vmangos awards XP but builds the packet at the new level, showing zero XP and the bonus."
-path = "module/src/native/quest.rs"
-symbol = "choose_reward"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::RewardQuest and Player::SendQuestReward. choose_reward captures the payout before turn_in_offered_quest."
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "the_turn_in_that_reaches_level_60_grants_xp_but_displays_the_money_bonus"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "the_gm_xp_rate_changes_the_grant_and_log_but_not_the_quest_popup"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "Moving out of interaction range after opening a GameObject reward offer prevents turn-in. vmangos still pays an eligible living Character while the quest ender is on the same map and resolves by GUID."
@@ -248,12 +252,6 @@ description = "Walking out of a creature quest giver’s interaction range befor
 path = "module/src/quest.rs"
 symbol = "turn_in_offered_quest"
 evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:239-275 WorldSession::HandleQuestgiverChooseRewardOpcode resolves the creature via Objects/Player.cpp:21094-21116 Player::GetObjectByTypeMask. At e5550d70a quest.rs:1777,826-832 calls serving_npc and npc_interaction.rs:271-273 rejects the distance."
-
-[[known_gaps]]
-description = "With a double GM XP rate and a quest worth 100 XP before that rate, a living Character below the cap gains 200 XP but sees 100 in SMSG_LOG_XPGAIN. vmangos logs 200 with a double personal rate."
-path = "module/src/quest.rs"
-symbol = "turn_in_offered_quest"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13136-13139 Player::RewardQuest calls GiveXP, which applies GetPersonalXpRate before SendLogXPGain at 3008-3041. Core c16fa4b8f sends XpEvent with payout.xp before module/src/xp.rs grant_xp multiplies by gm::xprate_bp."
 
 [[known_gaps]]
 description = "Login leaves an eligible missing quest reward spell unlearned. vmangos checks rewarded quests for a RewSpellCast that teaches a missing spell and casts it again subject to profession rank and specialization checks."
