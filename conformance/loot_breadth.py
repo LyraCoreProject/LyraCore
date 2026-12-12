@@ -26,8 +26,7 @@ NAMES = {
     'disenchant': 'Disenchanting',
     'mail': 'Templated mail',
 }
-# The Module grants fixed disenchant materials via professions::apply_disenchant.
-HANDLED = NAMES.keys() - {'disenchant'}
+HANDLED = NAMES.keys()
 
 SMSG_LOOT_RESPONSE = 0x160
 SMSG_MAIL_LIST_RESULT = 0x23B
