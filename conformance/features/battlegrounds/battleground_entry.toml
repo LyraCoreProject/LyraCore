@@ -243,3 +243,9 @@ description = "The client_view_consistency Property reports visible objects with
 path = "conformance/support/properties/mod.rs"
 symbol = "run"
 evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), properties in battleground_entry.json (10 for recipient 10) and battleground_state.json (8 each for recipients 2 and 34). This is a Core projection check independent of the vmangos d9173eca packet comparison."
+
+[[known_gaps]]
+description = "A Character queued for both battlegrounds cannot accept the second invitation while playing the first. vmangos removes the Character from the first match without a return trip or Deserter and ports it directly to the second."
+path = "module/src/battleground/battle.rs"
+symbol = "admit"
+evidence = "LyraCore e5550d70a battleground/queue.rs:562-577 calls battle.rs:451-460, which rejects an existing participant. vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:446-481 WorldSession::HandleBattleFieldPortOpcode calls RemovePlayerAtLeave(false, true) before setting the new battleground."
