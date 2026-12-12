@@ -3,7 +3,7 @@ id = "loot_collection"
 system = "loot"
 scope = "Eligible Characters can collect, assign and roll for loot from an open source."
 requests = ["0x015F", "0x02A3", "0x02A0", "0x0109"]
-replies = ["0x0162", "0x02A4"]
+replies = ["0x0112", "0x0162", "0x029F", "0x02A2", "0x02A4"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["loot_collection"]
@@ -13,6 +13,9 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/loot.rs", function = "loot_roll_separates_choice_markers_from_dice", rung = "codec" },
+    { path = "module/tests/conformance/group_loot.rs", function = "a_need_vote_closes_the_roll_without_drawing_a_greed_die", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "a_need_winner_already_holding_the_unique_item_hears_the_storage_error", rung = "durable_module" },
     { path = "module/tests/loot_tag.rs", function = "need_before_greed_awards_only_the_member_who_meets_the_level_requirement", rung = "durable_module" },
     { path = "module/tests/loot_tag.rs", function = "master_loot_holds_the_item_even_with_one_eligible_member", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_master_give_checks_corpse_eligibility_even_when_the_row_is_hidden_from_the_target", rung = "durable_module" },
@@ -52,12 +55,6 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "A roll winner who cannot store the item hears nothing. vmangos Group::CountTheRoll and Group::CountSingleLooterRoll send that winner SMSG_INVENTORY_CHANGE_FAILURE with the storage error."
-path = "module/src/loot/rolls.rs"
-symbol = "settle_roll_grant"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
 description = "A refused master give answers nothing, and the give needs neither an open Loot Window nor range. vmangos HandleLootMasterGiveOpcode answers SMSG_LOOT_RESPONSE with LOOT_ERROR_DIDNT_KILL, PLAYER_NOT_FOUND, MASTER_OTHER, TOO_FAR, MASTER_INV_FULL or MASTER_UNIQUE_ITEM, sends the target SMSG_INVENTORY_CHANGE_FAILURE when it cannot store the item, and refuses a master whose Loot Window is not open on the source or who is beyond group reward distance of it. It also answers MASTER_OTHER for a target flagged PLAYER_FLAGS_NO_PLAY_TIME."
@@ -101,12 +98,6 @@ description = "On a split Realm, a dead Group member whose ghost has moved to an
 path = "module/src/loot/tag.rs"
 symbol = "death_entitlement"
 evidence = "At d9173eca, LootMgr.cpp Loot::FillPlayerDependentLoot admits each in-world member that Player.cpp Player::IsAtGroupRewardDistance accepts, which reads the Corpse of a dead Character. Creature.cpp Creature::GetOriginalLootRecipient finds the tagger with ObjectAccessor::FindPlayer, and Group::RewardGroupAtKill pays when it is at that distance. death_entitlement takes each candidate from this Shard's game_world_entity, a Transfer moves no game_corpse row, and DeathEntitlement::pays needs the tagger in DeathEntitlement::fallen when no member is alive in reach. vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature (by id, patch_min and patch_max), creature_template loot_id and gold_max, and map_template map_type 1 or 2, each at patch 10."
-
-[[known_gaps]]
-description = "Need and Greed votes immediately reveal a die roll. vmangos sends a vote marker first and rolls only for the winning tier after voting closes."
-path = "module/src/loot/rolls.rs"
-symbol = "cast_vote_on"
-evidence = "vmangos d9173eca src/game/Group/Group.cpp:957–976 CountRollVote and 1151–1153, 1204–1207 CountTheRoll. In loot_collection, member_needs sends each observer SMSG_LOOT_ROLL with marker 0 and type 0, then a die roll of 30 and type 1 before SMSG_LOOT_ROLL_WON."
 
 [[known_gaps]]
 description = "Reopening the same corpse skips the release of its current Loot Window. vmangos calls DoLootRelease even for the same GUID and sends a release response before reopening."

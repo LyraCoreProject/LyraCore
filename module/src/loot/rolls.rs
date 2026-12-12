@@ -51,7 +51,7 @@ pub struct LootRollVote {
     pub voter_guid: u64,
     pub voted: bool,
     pub vote: u8,   // Meaningful only when voted is true.
-    pub rolled: u8, // 1..=100 for Need or Greed; zero otherwise.
+    pub rolled: u8, // Legacy field. Dice are drawn only at resolution.
 }
 
 pub(crate) const ROLL_WINDOW_MICROS: i64 = 60_000_000;
@@ -287,7 +287,7 @@ fn award_single_roller(ctx: &ReducerContext, mut row: CorpseLoot, winner: u64) {
     );
     crate::group::push_event(ctx, winner, roll_event_kind::ROLL_WON, winner, payload);
     let loot = ctx.db.game_corpse_loot();
-    if grant_row(ctx, winner, &row).is_ok() {
+    if grant_roll_item(ctx, winner, &row) {
         loot.id().delete(row.id);
     } else {
         row.reserved_for = winner;
@@ -295,14 +295,20 @@ fn award_single_roller(ctx: &ReducerContext, mut row: CorpseLoot, winner: u64) {
     }
 }
 
-fn grant_row(ctx: &ReducerContext, winner: u64, row: &CorpseLoot) -> Result<(), String> {
-    crate::items::grant_item_property(
+fn grant_roll_item(ctx: &ReducerContext, winner: u64, row: &CorpseLoot) -> bool {
+    match crate::items::request_grant_item(
         ctx,
         winner,
         row.item_entry,
         row.count.max(1),
         Some(row.random_property_id),
-    )
+    ) {
+        Ok(()) => true,
+        Err(cause) => {
+            crate::native::loot::roll_storage_failure(ctx, winner, cause.kind);
+            false
+        }
+    }
 }
 
 fn insert_roll_rows(
@@ -424,26 +430,36 @@ pub(crate) fn cast_vote_on(
     }
     my_vote.voted = true;
     my_vote.vote = vote;
-    my_vote.rolled = if vote == vote_kind::PASS {
-        0
-    } else {
-        (ctx.random::<u32>() % 100 + 1) as u8
-    };
-    let my_rolled = my_vote.rolled;
     votes.id().update(my_vote);
 
     let all: Vec<LootRollVote> = votes.by_roll().filter(&roll.id).collect();
     let recipients: Vec<u64> = all.iter().map(|v| v.voter_guid).collect();
+    announce_vote(ctx, &roll, &recipients, voter_guid, vote, 0);
+    if all.iter().all(|v| v.voted) {
+        resolve_roll(ctx, &roll, &all, &recipients);
+    }
+    Ok(())
+}
+
+// A zero die announces the choice. Only contenders get a second event with a real die.
+fn announce_vote(
+    ctx: &ReducerContext,
+    roll: &LootRoll,
+    recipients: &[u64],
+    voter_guid: u64,
+    vote: u8,
+    die: u8,
+) {
     let payload = lyracore_shared::loot_roll::encode_vote(
-        corpse_guid,
-        slot,
+        roll.corpse_guid,
+        roll.slot,
         roll.item_entry,
-        my_rolled,
+        die,
         vote,
         false,
         roll.random_property_id,
     );
-    for &guid in &recipients {
+    for &guid in recipients {
         crate::group::push_event(
             ctx,
             guid,
@@ -452,10 +468,6 @@ pub(crate) fn cast_vote_on(
             payload.clone(),
         );
     }
-    if all.iter().all(|v| v.voted) {
-        resolve_roll(ctx, &roll, &all, &recipients);
-    }
-    Ok(())
 }
 
 /// Gives a Loot Roll's item to its winner. vmangos `Group::CountTheRoll`: a winner who cannot store
@@ -492,7 +504,7 @@ pub(crate) fn settle_roll_grant(
         .guid()
         .find(winner_guid)
         .is_some();
-    if in_world && grant_row(ctx, winner_guid, &row).is_ok() {
+    if in_world && grant_roll_item(ctx, winner_guid, &row) {
         loot.id().delete(row.id);
         super::refresh_lootable(ctx, corpse_guid);
         crate::native::loot::remove_from_windows(ctx, corpse_guid, slot);
@@ -539,13 +551,18 @@ fn resolve_roll(ctx: &ReducerContext, roll: &LootRoll, votes: &[LootRollVote], r
         cleanup_roll(ctx, roll.id);
         return;
     }
-    let rolls: Vec<u8> = tier.iter().map(|&i| votes[i].rolled).collect();
+    let mut rolls = Vec::with_capacity(tier.len());
+    for &i in &tier {
+        let voter = &votes[i];
+        let die = (ctx.random::<u32>() % 100 + 1) as u8;
+        announce_vote(ctx, roll, recipients, voter.voter_guid, voter.vote, die);
+        rolls.push(die);
+    }
     let w = pick_roll_winner(&rolls).expect("the contending tier is nonempty");
     let winning_roll = rolls[w];
     let winner_guid = votes[tier[w]].voter_guid;
     let winning_vote = votes[tier[w]].vote;
 
-    settle_roll_grant(ctx, roll.corpse_guid, roll.slot, winner_guid, winning_vote);
     let payload = lyracore_shared::loot_roll::encode_won(
         roll.corpse_guid,
         roll.slot,
@@ -563,6 +580,7 @@ fn resolve_roll(ctx: &ReducerContext, roll: &LootRoll, votes: &[LootRollVote], r
             payload.clone(),
         );
     }
+    settle_roll_grant(ctx, roll.corpse_guid, roll.slot, winner_guid, winning_vote);
     cleanup_roll(ctx, roll.id);
 }
 
@@ -653,13 +671,6 @@ pub(crate) fn force_resolve_rolls_for_disband(
         });
         match survivor.filter(|s| all.iter().any(|v| v.voter_guid == *s)) {
             Some(winner_guid) => {
-                settle_roll_grant(
-                    ctx,
-                    roll.corpse_guid,
-                    roll.slot,
-                    winner_guid,
-                    vote_kind::NEED,
-                );
                 // Forced disband has no contest; Need is the label sent for the sole survivor.
                 let payload = lyracore_shared::loot_roll::encode_won(
                     roll.corpse_guid,
@@ -675,6 +686,13 @@ pub(crate) fn force_resolve_rolls_for_disband(
                     roll_event_kind::ROLL_WON,
                     winner_guid,
                     payload,
+                );
+                settle_roll_grant(
+                    ctx,
+                    roll.corpse_guid,
+                    roll.slot,
+                    winner_guid,
+                    vote_kind::NEED,
                 );
             }
             None => unlock_row_ffa(ctx, roll.corpse_guid, roll.slot),
@@ -830,7 +848,14 @@ pub(crate) fn apply_master_give(
         )
         .into());
     }
-    grant_row(ctx, target_guid, &row).map_err(master_delivery_error)?;
+    crate::items::grant_item_property(
+        ctx,
+        target_guid,
+        row.item_entry,
+        row.count.max(1),
+        Some(row.random_property_id),
+    )
+    .map_err(master_delivery_error)?;
     loot.id().delete(row.id);
     super::refresh_lootable(ctx, corpse_guid);
     crate::native::loot::remove_from_windows(ctx, corpse_guid, loot_slot);
