@@ -164,14 +164,7 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
     .filter(|entity| crate::world::position(ctx, entity).dist_sq(&at) <= radius * radius)
     .map(|entity| entity.guid)
     .collect();
-    let mut world = CtxWorld {
-        ctx,
-        regen_window: crate::combat::RegenWindow::new(crate::time::now_ms(ctx), 0),
-        profile: false,
-        chase_expansions: std::cell::Cell::new(0),
-        combat_rows: CombatRows::default(),
-        legs: RefCell::new(None),
-    };
+    let mut world = CtxWorld::between_ticks(ctx);
     crate::vmap::with_query_cache(|| {
         super::aggro_with_targets(&mut world, &active, &[target]);
     });
@@ -188,20 +181,40 @@ pub(crate) fn reselect_victim(ctx: &ReducerContext, guid: u64) {
     let Some(creature) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
-    let mut world = CtxWorld {
-        ctx,
-        regen_window: crate::combat::RegenWindow::new(crate::time::now_ms(ctx), 0),
-        profile: false,
-        chase_expansions: std::cell::Cell::new(0),
-        combat_rows: CombatRows::default(),
-        legs: RefCell::new(None),
-    };
+    let mut world = CtxWorld::between_ticks(ctx);
     if let Some(fighter) = world.fighter(guid, &TickScope::Only(creature.instance_id)) {
         super::retarget_one(&mut world, &fighter);
     }
 }
 
-impl CtxWorld<'_> {
+/// Start Follow when the command arrives, without waiting for another sense tick.
+pub(crate) fn start_follow(ctx: &ReducerContext, guid: u64, instance_id: u64) {
+    let mut world = CtxWorld::between_ticks(ctx);
+    let Some(pet) = world.pets(&TickScope::Only(instance_id), &[guid]).pop() else {
+        return;
+    };
+    let Some(owner) = pet.owner else { return };
+    if pet.dead || pet.suppressed || pet.casting {
+        return;
+    }
+    let seconds = super::MOVE_TICK_SECS * super::SENSE_EVERY_N_TICKS as f32;
+    if let Some(super::PetAction::Follow(leg)) = super::follow(&world, seconds, &pet, &owner) {
+        world.commit_leg(guid, leg);
+    }
+}
+
+impl<'a> CtxWorld<'a> {
+    fn between_ticks(ctx: &'a ReducerContext) -> Self {
+        Self {
+            ctx,
+            regen_window: crate::combat::RegenWindow::new(crate::time::now_ms(ctx), 0),
+            profile: false,
+            chase_expansions: std::cell::Cell::new(0),
+            combat_rows: CombatRows::default(),
+            legs: RefCell::new(None),
+        }
+    }
+
     /// A creature the threat pass picks a victim for: one that moves by itself and is not passive.
     fn fighter(&self, guid: u64, scope: &TickScope) -> Option<Fighter> {
         let c = tick::movable_creature(self.ctx, guid, scope)?;
@@ -272,6 +285,23 @@ impl CtxWorld<'_> {
         )
     }
 
+    fn follow_pose(&self, unit: &WorldEntity) -> (Point, f32, bool) {
+        let leg = self.leg_of(unit);
+        let now = crate::time::now_micros(self.ctx);
+        let pos = crate::world::position_on_leg(unit, leg.as_ref(), now);
+        let moving = unit.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
+            || crate::world::leg_in_flight(unit, leg.as_ref(), now);
+        (
+            Point {
+                x: pos.x,
+                y: pos.y,
+                z: pos.z,
+            },
+            pos.orientation,
+            moving,
+        )
+    }
+
     fn point_of(&self, unit: &WorldEntity) -> Point {
         let at = self.position_of(unit);
         Point {
@@ -309,14 +339,7 @@ impl CtxWorld<'_> {
 
 pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: CreatureSpline) -> Option<Stop> {
     let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch() as u64;
-    let world = CtxWorld {
-        ctx,
-        regen_window: crate::combat::RegenWindow::new(now_micros / 1_000, 0),
-        profile: false,
-        chase_expansions: std::cell::Cell::new(0),
-        combat_rows: CombatRows::default(),
-        legs: RefCell::new(None),
-    };
+    let world = CtxWorld::between_ticks(ctx);
     super::stop_on_leg(&world, &as_leg(leg, false), now_micros)
 }
 
@@ -1923,7 +1946,7 @@ impl PetSink for CtxWorld<'_> {
                     && crate::native::is_world_porting(self.ctx, p.owner_guid))
             })
             .map(|p| {
-                let pet_at = self.point_of(&p);
+                let (pet_at, _, pet_moving) = self.follow_pose(&p);
                 let guardian = crate::creatures::guardian::is_guardian(self.ctx, p.guid);
                 let own_victim = guardian
                     .then(|| crate::threat::top_threat_target(self.ctx, p.guid))
@@ -1935,18 +1958,27 @@ impl PetSink for CtxWorld<'_> {
                             .map(|row| row.target_guid)
                     })
                     .filter(|target| pet::may_attack(self.ctx, p.owner_guid, p.guid, *target));
-                let (command, react, command_target) = if guardian {
+                let (command, react, attack_target) = if guardian {
                     (
-                        if own_victim.is_some() {
-                            pet::CMD_ATTACK
-                        } else {
-                            pet::CMD_FOLLOW
-                        },
-                        pet::REACT_AGGRESSIVE,
+                        PetOrder::Follow,
+                        PetReact::Aggressive,
                         own_victim.unwrap_or(0),
                     )
                 } else {
-                    pet::pet_command_state(self.ctx, p.owner_guid)
+                    let row = pet::current_orders(self.ctx, p.owner_guid);
+                    let movement = if row.command == pet::CMD_STAY {
+                        let stay = row
+                            .stay
+                            .filter(|at| at.map_id == p.map_id && at.instance_id == p.instance_id);
+                        PetOrder::Stay(stay.map_or(pet_at, |at| Point {
+                            x: at.x,
+                            y: at.y,
+                            z: at.z,
+                        }))
+                    } else {
+                        PetOrder::Follow
+                    };
+                    (movement, PetReact::of(row.react), row.command_target)
                 };
                 Pet {
                     guid: p.guid,
@@ -1957,19 +1989,26 @@ impl PetSink for CtxWorld<'_> {
                         .guid()
                         .find(p.owner_guid)
                         .filter(|o| !o.dead || (guardian && own_victim.is_some()))
-                        .map(|o| (self.point_of(&o), o))
-                        .filter(|(owner_at, o)| {
-                            !guardian
-                                || (o.map_id == p.map_id
-                                    && o.instance_id == p.instance_id
-                                    && super::dist_sq(*owner_at, pet_at) <= 120.0 * 120.0)
-                        })
-                        .map(|(owner_at, o)| PetOwner {
-                            guid: o.guid,
-                            at: owner_at,
-                            map_id: o.map_id,
-                            instance_id: o.instance_id,
-                            combat_target: pet::owner_combat_target(self.ctx, &o),
+                        .and_then(|o| {
+                            let (at, orientation, moving) = self.follow_pose(&o);
+                            if guardian
+                                && (o.map_id != p.map_id
+                                    || o.instance_id != p.instance_id
+                                    || super::dist_sq(at, pet_at) > 120.0 * 120.0)
+                            {
+                                return None;
+                            }
+                            Some(PetOwner {
+                                guid: o.guid,
+                                at,
+                                orientation,
+                                combined_radii: crate::combat::reach::bounding_radius(self.ctx, &o)
+                                    + crate::combat::reach::bounding_radius(self.ctx, &p),
+                                either_moving: moving || pet_moving,
+                                map_id: o.map_id,
+                                instance_id: o.instance_id,
+                                combat_target: pet::owner_combat_target(self.ctx, &o),
+                            })
                         }),
                     dead: p.dead,
                     suppressed: p.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED
@@ -1977,8 +2016,9 @@ impl PetSink for CtxWorld<'_> {
                         || crate::spell::is_self_movement_suppressed(self.ctx, p.guid),
                     casting: pet_spell::has_bar(&p)
                         && crate::spell::is_non_melee_spell_casting(self.ctx, p.guid),
-                    command: PetOrder::of(command, command_target),
-                    react: PetReact::of(react),
+                    command,
+                    attack_target,
+                    react,
                     fighting: melee.attacker_guid().find(p.guid).is_some(),
                 }
             })

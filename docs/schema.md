@@ -2293,7 +2293,10 @@ Pet orders act at the request (`creatures::pet::apply_pet_command`), as vmangos
 `Unit::HandlePetCommand` and `HandlePetAction` do. Follow and the Passive reaction end the pet's
 attack and interrupt its cast or channel (`call_off`); Passive also ends an attack order. An
 Attack order on a unit the pet may attack gives the pet that victim at once and leaves a cast in
-progress. Stay, Defensive and Aggressive only store the state.
+progress. Stay stops an unpossessed pet and saves its point, map and Instance in
+`game_pet_command.stay`. Attack and reaction changes leave the point intact. Follow clears it
+and starts the pet back to the owner. A pet on Stay returns to the saved point after combat or
+displacement on the same map and Instance. Older Stay rows without a point hold in place.
 
 The sense tick still chooses a pet's victim, stands it down, moves it and despawns it. A cast holds
 back only the follow leg: a casting pet still takes a victim, stands down, which also interrupts its

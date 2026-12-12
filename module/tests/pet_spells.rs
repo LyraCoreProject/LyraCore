@@ -986,8 +986,8 @@ fn a_chain_casting_pet_told_to_follow_drops_its_cast_and_its_victim_and_walks_ba
         hunter.stored_position(hunter.guid),
     );
     assert!(
-        from_owner < 9.0,
-        "the pet comes back from the boar 20 yd away into its follow band: {from_owner} yd"
+        from_owner < 4.0,
+        "the pet comes back to its owner's side: {from_owner} yd"
     );
 }
 
@@ -1150,6 +1150,45 @@ fn stay_stops_a_moving_pet_and_stop_attack_keeps_it_at_stay() {
         hunter.guid
     ));
     assert_eq!(orders[0]["command"], "0");
+
+    // Displace the pet after the attack order has been cleared. It must return to
+    // the point where Stay stopped the first leg.
+    hunter.shard.assert_call(
+        "debug_encounter_move",
+        &[
+            &hunter.pet().to_string(),
+            &(stopped.0 + 6.0).to_string(),
+            &stopped.1.to_string(),
+            &stopped.2.to_string(),
+            "true",
+        ],
+    );
+    assert!(distance(stopped, hunter.pet_destination()) > 5.0);
+    for _ in 0..8 {
+        hunter.advance_seconds(1);
+    }
+    assert!(distance(stopped, hunter.stored_position(hunter.pet())) < 0.1);
+    assert!(distance(stopped, hunter.pet_destination()) < 0.1);
+
+    hunter.shard.assert_call(
+        "debug_encounter_move",
+        &[
+            &hunter.pet().to_string(),
+            &(stopped.0 + 20.0).to_string(),
+            &stopped.1.to_string(),
+            &stopped.2.to_string(),
+            "true",
+        ],
+    );
+    assert!(distance(stopped, hunter.pet_destination()) > 10.0);
+    hunter
+        .press(button(COMMAND_FOLLOW, ACT_COMMAND), 0)
+        .unwrap();
+    let owner = hunter.stored_position(hunter.guid);
+    assert!(
+        distance(owner, hunter.pet_destination()) < 4.0,
+        "Follow replaces the outgoing leg at the command"
+    );
 }
 
 #[test]

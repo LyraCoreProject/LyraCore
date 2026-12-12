@@ -140,7 +140,7 @@ pub(crate) fn command_attack(ctx: &ReducerContext, body: &WorldEntity, target_gu
     }
 }
 
-/// The pet follow (`creatures::cycle::follow_aim`): the body trails its charmer.
+/// The body follows at the same offset as a pet.
 fn follow(ctx: &ReducerContext, body: &WorldEntity, charmer: &WorldEntity) {
     if body.map_id != charmer.map_id || body.instance_id != charmer.instance_id {
         return;
@@ -151,7 +151,10 @@ fn follow(ctx: &ReducerContext, body: &WorldEntity, charmer: &WorldEntity) {
         y: at.y,
         z: at.z,
     };
-    if let Some(aim) = follow_aim(point(from), point(to)) {
+    let radii = crate::combat::reach::bounding_radius(ctx, body)
+        + crate::combat::reach::bounding_radius(ctx, charmer);
+    let moving = charmer.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0;
+    if let Some(aim) = follow_aim(point(from), point(to), to.orientation, radii, moving) {
         run_leg(ctx, body, from, aim, to.z);
     }
 }

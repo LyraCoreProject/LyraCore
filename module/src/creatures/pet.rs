@@ -31,6 +31,17 @@ pub struct PetCommand {
     pub react: u8,
 
     pub command_target: u64,
+    #[default(None::<PetStayPosition>)]
+    pub stay: Option<PetStayPosition>,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy)]
+pub struct PetStayPosition {
+    pub map_id: u32,
+    pub instance_id: u64,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_pet_command(ctx, character_guid) {
@@ -59,36 +70,33 @@ pub(crate) fn pet_command_state(ctx: &ReducerContext, owner_guid: u64) -> (u8, u
 
 /// CharmInfo keeps Stay or Follow while a separate attack order overrides it for the AI.
 pub(crate) fn orders(ctx: &ReducerContext, owner_guid: u64) -> (u8, u8, u64) {
-    ctx.db
+    let row = current_orders(ctx, owner_guid);
+    (row.command, row.react, row.command_target)
+}
+
+pub(crate) fn current_orders(ctx: &ReducerContext, owner_guid: u64) -> PetCommand {
+    let mut row = ctx
+        .db
         .game_pet_command()
         .owner_guid()
         .find(owner_guid)
-        .map(|r| {
-            // Older rows stored Attack in place of the movement command.
-            let movement = if r.command == CMD_STAY {
-                CMD_STAY
-            } else {
-                CMD_FOLLOW
-            };
-            (movement, r.react, r.command_target)
-        })
-        .unwrap_or((CMD_FOLLOW, REACT_DEFENSIVE, 0))
+        .unwrap_or(PetCommand {
+            owner_guid,
+            command: CMD_FOLLOW,
+            react: REACT_DEFENSIVE,
+            command_target: 0,
+            stay: None,
+        });
+    // Older rows stored Attack in place of the movement command.
+    if row.command != CMD_STAY {
+        row.command = CMD_FOLLOW;
+    }
+    row
 }
 
-fn set_pet_command(
-    ctx: &ReducerContext,
-    owner_guid: u64,
-    command: u8,
-    react: u8,
-    command_target: u64,
-) {
+fn set_pet_command(ctx: &ReducerContext, row: PetCommand) {
+    let owner_guid = row.owner_guid;
     let t = ctx.db.game_pet_command();
-    let row = PetCommand {
-        owner_guid,
-        command,
-        react,
-        command_target,
-    };
     if t.owner_guid().find(owner_guid).is_some() {
         t.owner_guid().update(row);
     } else {
@@ -98,7 +106,16 @@ fn set_pet_command(
 
 /// Gives the Character's pet or charm its command and reaction with no attack order.
 pub(crate) fn give_orders(ctx: &ReducerContext, owner_guid: u64, command: u8, react: u8) {
-    set_pet_command(ctx, owner_guid, command, react, 0);
+    set_pet_command(
+        ctx,
+        PetCommand {
+            owner_guid,
+            command,
+            react,
+            command_target: 0,
+            stay: None,
+        },
+    );
 }
 
 pub(crate) fn forget_orders(ctx: &ReducerContext, owner_guid: u64) {
@@ -269,21 +286,33 @@ pub(crate) fn command(
     let Ok(id) = u8::try_from(data & 0x00FF_FFFF) else {
         return;
     };
-    let (cmd, react, cmd_target) = orders(ctx, owner_guid);
+    let mut row = current_orders(ctx, owner_guid);
     match flag {
         ACT_COMMAND => match id {
             CMD_STAY => {
-                set_pet_command(ctx, owner_guid, CMD_STAY, react, 0);
                 if !possessed && super::leg::place_where_rendered(ctx, &mut pet) {
                     pet.leg_ends_ms = 0;
                     super::leg::halt(ctx, &pet);
-                    pet.update(ctx);
+                    pet = pet.update(ctx);
                 }
+                row.command = CMD_STAY;
+                row.command_target = 0;
+                row.stay = Some(PetStayPosition {
+                    map_id: pet.map_id,
+                    instance_id: pet.instance_id,
+                    x: pet.x,
+                    y: pet.y,
+                    z: pet.z,
+                });
+                set_pet_command(ctx, row);
             }
             CMD_FOLLOW => {
-                set_pet_command(ctx, owner_guid, CMD_FOLLOW, react, 0);
+                give_orders(ctx, owner_guid, CMD_FOLLOW, row.react);
                 if !possessed {
                     call_off(ctx, pet.guid);
+                    if !pet.is_player() {
+                        super::cycle::start_follow(ctx, pet.guid, pet.instance_id);
+                    }
                 }
             }
             CMD_ATTACK => {
@@ -301,7 +330,7 @@ pub(crate) fn command(
                     return;
                 }
                 if !possessed
-                    && cmd_target == target_guid
+                    && row.command_target == target_guid
                     && ctx
                         .db
                         .game_melee_attack()
@@ -311,7 +340,8 @@ pub(crate) fn command(
                 {
                     return;
                 }
-                set_pet_command(ctx, owner_guid, cmd, react, target_guid);
+                row.command_target = target_guid;
+                set_pet_command(ctx, row);
                 if pet.is_player() {
                     crate::spell::charm::command_attack(ctx, &pet, target_guid);
                 } else {
@@ -335,10 +365,12 @@ pub(crate) fn command(
         ACT_REACTION if id <= REACT_AGGRESSIVE => {
             // vmangos `HandlePetAction`: Passive calls the pet off, and its attack order ends.
             if id == REACT_PASSIVE {
-                set_pet_command(ctx, owner_guid, cmd, id, 0);
+                row.command_target = 0;
+            }
+            row.react = id;
+            set_pet_command(ctx, row);
+            if id == REACT_PASSIVE {
                 call_off(ctx, pet.guid);
-            } else {
-                set_pet_command(ctx, owner_guid, cmd, id, cmd_target);
             }
             super::pet_training::remember_react(ctx, &pet, id);
         }
@@ -348,9 +380,10 @@ pub(crate) fn command(
 
 /// A built pet takes the react state it left the world with.
 pub(super) fn restore_react(ctx: &ReducerContext, owner_guid: u64, react: u8) {
-    let (command, held, target) = orders(ctx, owner_guid);
-    if held != react {
-        set_pet_command(ctx, owner_guid, command, react, target);
+    let mut row = current_orders(ctx, owner_guid);
+    if row.react != react {
+        row.react = react;
+        set_pet_command(ctx, row);
     }
 }
 
@@ -633,9 +666,10 @@ pub(crate) fn take_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
 }
 
 pub(crate) fn cancel_attack_order(ctx: &ReducerContext, owner_guid: u64) {
-    let (command, react, target) = orders(ctx, owner_guid);
-    if target != 0 {
-        set_pet_command(ctx, owner_guid, command, react, 0);
+    let mut row = current_orders(ctx, owner_guid);
+    if row.command_target != 0 {
+        row.command_target = 0;
+        set_pet_command(ctx, row);
     }
 }
 

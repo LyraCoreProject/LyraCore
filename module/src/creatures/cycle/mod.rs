@@ -25,8 +25,8 @@ mod pet_autocast;
 mod spell_list;
 
 pub(crate) use ctx::{
-    character_arrived, home_of, leg_position, reselect_victim, run, stop_on_stored_leg,
-    unforced_cast_refused,
+    character_arrived, home_of, leg_position, reselect_victim, run, start_follow,
+    stop_on_stored_leg, unforced_cast_refused,
 };
 pub(crate) use pet_autocast::PetAutocastSink;
 pub(crate) use spell_list::{ListCaster, ListSlot, ListTimers, ListUnit, SpellListSink, Stance};
@@ -647,12 +647,16 @@ pub(crate) struct Pet {
     /// In a cast or channel: the pet decides and does not start a follow leg.
     pub casting: bool,
     pub command: PetOrder,
+    pub attack_target: u64,
     pub react: PetReact,
     pub fighting: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct PetOwner {
+    pub orientation: f32,
+    pub combined_radii: f32,
+    pub either_moving: bool,
     pub guid: u64,
     pub at: Point,
     pub map_id: u32,
@@ -662,9 +666,8 @@ pub(crate) struct PetOwner {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum PetOrder {
-    Stay,
+    Stay(Point),
     Follow,
-    Attack(u64),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -672,16 +675,6 @@ pub(crate) enum PetReact {
     Passive,
     Defensive,
     Aggressive,
-}
-
-impl PetOrder {
-    fn of(command: u8, command_target: u64) -> PetOrder {
-        match command {
-            pet::CMD_STAY => PetOrder::Stay,
-            pet::CMD_ATTACK => PetOrder::Attack(command_target),
-            _ => PetOrder::Follow,
-        }
-    }
 }
 
 impl PetReact {
@@ -1270,15 +1263,6 @@ fn dist_sq(a: Point, b: Point) -> f32 {
     dx * dx + dy * dy + dz * dz
 }
 
-const PET_FOLLOW_BAND_SQ: f32 = 64.0;
-
-const PET_TRAIL_YD: f32 = 4.0;
-
-const _: () = assert!(
-    PET_FOLLOW_BAND_SQ > MELEE_REACH_FLOOR_YD * MELEE_REACH_FLOOR_YD,
-    "the follow band must sit outside Melee Reach, or a trailing pet jitters at the boundary"
-);
-
 enum PetAction {
     Despawn,
     Engage(u64),
@@ -1313,16 +1297,9 @@ fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates
         }
         if pet.fighting {
             actions.push((pet.guid, PetAction::StandDown));
-            continue;
         }
-        let together = pet.map_id == owner.map_id && pet.instance_id == owner.instance_id;
-        if pet.command == PetOrder::Stay && together {
-            continue;
-        }
-        match follow(w, tick, pet, &owner) {
-            Some(PetAction::Follow(_)) if pet.casting => {}
-            Some(action) => actions.push((pet.guid, action)),
-            None => {}
+        if let Some(action) = follow(w, tick.sense_secs, pet, &owner) {
+            actions.push((pet.guid, action));
         }
     }
     for (guid, action) in actions {
@@ -1345,7 +1322,8 @@ fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates
 }
 
 fn pet_victim<W: PetSink>(w: &mut W, pet: &Pet, owner: &PetOwner) -> Option<u64> {
-    if let PetOrder::Attack(target) = pet.command {
+    let target = pet.attack_target;
+    if target != 0 {
         if w.pet_may_attack(pet, target) {
             return Some(target);
         }
@@ -1363,27 +1341,25 @@ fn pet_victim<W: PetSink>(w: &mut W, pet: &Pet, owner: &PetOwner) -> Option<u64>
     }
 }
 
-/// Where a pet following its owner heads: `PET_TRAIL_YD` short of the owner, or nowhere while it
-/// stays within the follow band.
-pub(crate) fn follow_aim(pet_at: Point, owner_at: Point) -> Option<(f32, f32)> {
-    if dist_sq(pet_at, owner_at) <= PET_FOLLOW_BAND_SQ {
+/// vmangos FollowMovementGenerator measures the offset from the edges of both models.
+/// PET_FOLLOW_ANGLE is a quarter turn to the owner's left.
+pub(crate) fn follow_aim(
+    pet_at: Point,
+    owner_at: Point,
+    orientation: f32,
+    combined_radii: f32,
+    moving: bool,
+) -> Option<(f32, f32)> {
+    const OFFSET: f32 = 2.0;
+    if !moving && dist_sq(pet_at, owner_at) < (1.4 * OFFSET + combined_radii).powi(2) {
         return None;
     }
-    let (dx, dy) = (owner_at.x - pet_at.x, owner_at.y - pet_at.y);
-    let gap = (dx * dx + dy * dy).sqrt();
-    if gap <= PET_TRAIL_YD {
-        return None;
-    }
-    let leg_len = gap - PET_TRAIL_YD;
-    Some((pet_at.x + dx / gap * leg_len, pet_at.y + dy / gap * leg_len))
+    let distance = OFFSET + combined_radii;
+    let (sin, cos) = orientation.sin_cos();
+    Some((owner_at.x - distance * sin, owner_at.y + distance * cos))
 }
 
-fn follow<W: IdleSink>(
-    w: &W,
-    tick: &TickContext,
-    pet: &Pet,
-    owner: &PetOwner,
-) -> Option<PetAction> {
+fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> Option<PetAction> {
     if pet.map_id != owner.map_id || pet.instance_id != owner.instance_id {
         return Some(PetAction::Restage {
             at: owner.at,
@@ -1391,13 +1367,32 @@ fn follow<W: IdleSink>(
             instance_id: owner.instance_id,
         });
     }
-    let aim = follow_aim(pet.at, owner.at)?;
+    // Standing down interrupts the cast before the leg starts.
+    if pet.casting && !pet.fighting {
+        return None;
+    }
+    let (aim, z_fallback) = match pet.command {
+        PetOrder::Stay(at) => ((at.x, at.y), at.z),
+        PetOrder::Follow => (
+            follow_aim(
+                pet.at,
+                owner.at,
+                owner.orientation,
+                owner.combined_radii,
+                owner.either_moving,
+            )?,
+            owner.at.z,
+        ),
+    };
+    if aim == (pet.at.x, pet.at.y) {
+        return None;
+    }
     let run = w.speed_of(pet.guid, Gait::Run);
-    let step = w.navigate(pet.guid, aim, run * tick.sense_secs, 0.0);
+    let step = w.navigate(pet.guid, aim, run * sense_secs, 0.0);
     let (x, y, dur_ms) = leg_toward((pet.at.x, pet.at.y), step, run)?;
     Some(PetAction::Follow(Leg {
         to: (x, y),
-        z_fallback: owner.at.z,
+        z_fallback,
         dur_ms,
         gait: Gait::Run,
         hold_until_landed: false,
