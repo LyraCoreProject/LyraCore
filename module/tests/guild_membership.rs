@@ -233,6 +233,32 @@ fn remove_and_set_leader_phase(realm: &Standalone, guild_id: &str) {
     );
 }
 
+fn self_transfer_phase(realm: &Standalone, guild_id: &str) {
+    guild_op_refused(
+        realm,
+        &[&actor(LEADER), &set_leader(LEADER)],
+        "guild:not_leader",
+    );
+    let updates = realm.capture_updates(
+        &format!("SELECT * FROM game_guild_event WHERE guild_id = {guild_id} AND kind = 7"),
+        1,
+        || realm.assert_call("realm_guild_op", &[&actor(BOB), &set_leader(BOB)]),
+    );
+    let events = updates[0]["game_guild_event"]["inserts"]
+        .as_array()
+        .unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["recipient_guid"], 0);
+    assert_eq!(events[0]["strings"], serde_json::json!(["Bob", "Bob"]));
+    assert_eq!(member_row(realm, BOB).unwrap()["rank_id"], "1");
+    assert_eq!(
+        realm.query_rows(&format!(
+            "SELECT * FROM game_guild WHERE guild_id = {guild_id}"
+        ))[0]["leader_guid"],
+        BOB.to_string()
+    );
+}
+
 fn disband_phase(realm: &Standalone, guild_id: &str) {
     guild_op_refused(realm, &[&actor(LEADER), DISBAND], "guild:not_leader");
 
@@ -302,6 +328,7 @@ fn membership_moves_through_every_op_as_tokenless_actors() {
     decline_then_join_phase(&realm);
     promote_and_demote_phase(&realm);
     remove_and_set_leader_phase(&realm, &guild_id);
+    self_transfer_phase(&realm, &guild_id);
     disband_phase(&realm, &guild_id);
 }
 
