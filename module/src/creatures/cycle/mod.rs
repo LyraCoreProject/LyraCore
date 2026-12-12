@@ -266,11 +266,26 @@ pub(crate) struct PatrolStep {
 pub(crate) struct Home {
     pub at: Point,
     pub wanders: bool,
-    /// The spawn's own wander distance in yards; 0 leaves the radius to `wander_radius`.
+    /// The effective wander distance in yards. A scripted zero targets the center itself.
     pub wander_yd: f32,
 }
 
 impl Home {
+    fn scripted_wander(self, radius: f32) -> Self {
+        Self {
+            at: self.at,
+            wanders: true,
+            wander_yd: if radius > 0.0 { radius } else { self.wander_yd },
+        }
+    }
+
+    fn spawn_idle(mut self) -> Self {
+        if self.wanders && self.wander_yd == 0.0 {
+            self.wander_yd = WANDER_RADIUS;
+        }
+        self
+    }
+
     /// RandomMovementGenerator::GetResetPosition uses IsWithinDist2d with the model radius.
     pub(crate) fn accepts(self, at: Point, bounding_radius: f32) -> bool {
         self.at == at
@@ -340,9 +355,6 @@ pub(crate) trait IdleSink {
     fn clear_pending_facing(&mut self, _guid: u64) {}
     fn idle_gait(&self, _guid: u64, default: Gait) -> Gait {
         default
-    }
-    fn wander_radius(&self, _guid: u64) -> f32 {
-        WANDER_RADIUS
     }
     fn home_of(&self, guid: u64) -> Option<Home>;
     fn return_home_of(&self, guid: u64) -> Option<Home> {
@@ -1992,12 +2004,7 @@ fn loiter<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, home: Ho
     if w.roll() % 100 >= WANDER_CHANCE_PCT {
         return;
     }
-    let radius = if home.wander_yd > 0.0 {
-        home.wander_yd
-    } else {
-        w.wander_radius(c.guid)
-    };
-    let (hx, hy) = wander_point(home.at.x, home.at.y, w.roll(), w.roll(), radius);
+    let (hx, hy) = wander_point(home.at.x, home.at.y, w.roll(), w.roll(), home.wander_yd);
     let gait = w.idle_gait(c.guid, Gait::Walk);
     let speed = w.speed_of(c.guid, gait);
     let step = w.navigate(c.guid, (hx, hy), speed * WANDER_HOP_SECS, 0.0);

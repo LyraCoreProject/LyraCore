@@ -92,6 +92,9 @@ pub(crate) fn apply(
 
     match operation {
         MovementOperation::ReplaceIdle(idle) => {
+            if creature.dead {
+                return false;
+            }
             let path_id = match idle {
                 IdleMovementIntent::Patrol(patrol) => patrol.path_id,
                 _ => 0,
@@ -100,6 +103,11 @@ pub(crate) fn apply(
                 && !path_exists(ctx, creature_guid, path_id)
             {
                 return false;
+            }
+            // A waypoint script can run after the patrol already launched its next leg.
+            // Stop at the rendered position and release any hold from the old movement.
+            if !matches!(idle, IdleMovementIntent::Patrol(_)) {
+                crate::creatures::patrol::resume(ctx, creature_guid);
             }
             intent.idle_active = true;
             intent.patrol_paused = false;

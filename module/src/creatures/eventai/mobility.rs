@@ -1,3 +1,4 @@
+use crate::creatures::tick::CreaturePathPoint;
 use crate::CreatureAiState;
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
@@ -148,6 +149,9 @@ pub struct CreatureAiSummonOrigin {
     #[unique]
     pub creature_guid: u64,
     pub summoner_guid: u64,
+    /// Temporary summons have no spawn row for home-centered random movement.
+    #[default(None::<CreaturePathPoint>)]
+    pub home: Option<CreaturePathPoint>,
 }
 
 #[table(
@@ -449,6 +453,7 @@ pub(crate) fn mark_summon_origin_for_debug(
         .insert(CreatureAiSummonOrigin {
             creature_guid,
             summoner_guid,
+            home: None,
         });
 }
 
@@ -600,6 +605,11 @@ fn place_summon_entity(
         .insert(CreatureAiSummonOrigin {
             creature_guid: guid,
             summoner_guid: summoner.guid,
+            home: Some(CreaturePathPoint {
+                x: location.x,
+                y: location.y,
+                z: location.z,
+            }),
         });
     let Some(template) = ctx.db.game_creature_template().entry().find(entry) else {
         return;

@@ -438,16 +438,16 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 177301 command 10, rule 177301, refused eventai.command:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 1831 Scarlet Hunter: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_groups; creature_movement_scripts the importer refuses. Outside current starter and Deadmines checks."
+description = "Creature 1831 Scarlet Hunter: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_groups. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, creature_groups, creature_movement_scripts the importer refuses: creature_groups leader 46760 flags 0xb; creature_movement_scripts 46760 command 20, refused command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, creature_groups: creature_groups leader 46760 flags 0xb. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 1835 Scarlet Invoker: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_groups; creature_movement_scripts the importer refuses. Outside current starter and Deadmines checks."
+description = "Creature 1835 Scarlet Invoker: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_groups. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, creature_groups, creature_movement_scripts the importer refuses: creature_groups leader 46760 flags 0xb; creature_movement_scripts 46760 command 20, refused command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, creature_groups: creature_groups leader 46760 flags 0xb. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 1836 Scarlet Cavalier: missing speech; Refused translation: `eventai.event:31:parameters`. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
@@ -690,10 +690,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/the_barrens/wailing_caverns/instance_wailing_caverns.cpp:71 `case 3673`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 3695 Grimclaw: missing speech; Refused translation: `eventai.command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses; quest_end_scripts the importer refuses. Alliance starter profile."
+description = "Creature 3695 Grimclaw: missing speech; Refused translation: `eventai.command:35:parameters`. Bucket 1: EventAI rule LyraCore refuses; quest_end_scripts the importer refuses. Alliance starter profile."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, quest_end_scripts the importer refuses: creature_ai_scripts 369501 command 0, rule 369501, refused eventai.command:20:parameters; quest_end_scripts 985 command 0, refused command:16:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses, quest_end_scripts the importer refuses: creature_ai_scripts 369501 command 0, rule 369501, refused eventai.command:35:parameters; quest_end_scripts 985 command 0, refused command:16:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 3715 Wrathtail Sea Witch: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_groups. Alliance starter profile."
@@ -804,16 +804,16 @@ symbol = "plan"
 evidence = "Bucket 1, creature_groups: creature_groups leader 40046 flags 0xe; creature_groups leader 40085 flags 0xe; creature_groups leader 40092 flags 0xe; creature_groups leader 40094 flags 0xe; creature_groups leader 40099 flags 0xe; creature_groups leader 40102 flags 0xe; 3 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4294 Scarlet Sorcerer: missing despawn or emote, movement or combat controls, presentation or state, speech; Refused translation: `eventai.command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
+description = "Creature 4294 Scarlet Sorcerer: missing despawn or emote, movement or combat controls, presentation or state, speech; Refused translation: `eventai.command:35:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 429402, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 20, rule 429402, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 22, rule 429402, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 35, rule 429402, refused eventai.command:20:parameters; generic_scripts 429400 command 51, rule 429402, refused eventai.command:20:parameters; generic_scripts 429401 command 0, rule 429402, refused eventai.command:20:parameters; 1 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 429402, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 20, rule 429402, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 22, rule 429402, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 35, rule 429402, refused eventai.command:35:parameters; generic_scripts 429400 command 51, rule 429402, refused eventai.command:35:parameters; generic_scripts 429401 command 0, rule 429402, refused eventai.command:35:parameters; 1 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4295 Scarlet Myrmidon: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
+description = "Creature 4295 Scarlet Myrmidon: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:35:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 429503, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 20, rule 429503, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 22, rule 429503, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 35, rule 429503, refused eventai.command:20:parameters; generic_scripts 429400 command 51, rule 429503, refused eventai.command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 429503, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 20, rule 429503, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 22, rule 429503, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 35, rule 429503, refused eventai.command:35:parameters; generic_scripts 429400 command 51, rule 429503, refused eventai.command:35:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 4296 Scarlet Adept: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_groups. Instance population 189, encounter support unverified."
@@ -822,43 +822,43 @@ symbol = "plan"
 evidence = "Bucket 1, creature_groups: creature_groups leader 40048 flags 0xe; creature_groups leader 40057 flags 0xe; creature_groups leader 40062 flags 0xe. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4298 Scarlet Defender: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
+description = "Creature 4298 Scarlet Defender: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:35:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 429803, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 20, rule 429803, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 22, rule 429803, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 35, rule 429803, refused eventai.command:20:parameters; generic_scripts 429400 command 51, rule 429803, refused eventai.command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 429803, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 20, rule 429803, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 22, rule 429803, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 35, rule 429803, refused eventai.command:35:parameters; generic_scripts 429400 command 51, rule 429803, refused eventai.command:35:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4299 Scarlet Chaplain: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses; creature_groups. Instance population 189, encounter support unverified."
+description = "Creature 4299 Scarlet Chaplain: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:35:parameters`. Bucket 1: EventAI rule LyraCore refuses; creature_groups. Instance population 189, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, creature_groups: generic_scripts 429400 command 28, rule 429906, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 20, rule 429906, refused eventai.command:20:parameters; creature_groups leader 40045 flags 0xe; creature_groups leader 40085 flags 0xe; creature_groups leader 40096 flags 0xe; creature_groups leader 40099 flags 0xe; 4 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses, creature_groups: generic_scripts 429400 command 28, rule 429906, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 20, rule 429906, refused eventai.command:35:parameters; creature_groups leader 40045 flags 0xe; creature_groups leader 40085 flags 0xe; creature_groups leader 40096 flags 0xe; creature_groups leader 40099 flags 0xe; 4 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4300 Scarlet Wizard: missing despawn or emote, movement or combat controls, presentation or state, speech; Refused translation: `eventai.command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
+description = "Creature 4300 Scarlet Wizard: missing despawn or emote, movement or combat controls, presentation or state, speech; Refused translation: `eventai.command:35:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 430003, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 20, rule 430003, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 22, rule 430003, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 35, rule 430003, refused eventai.command:20:parameters; generic_scripts 429400 command 51, rule 430003, refused eventai.command:20:parameters; generic_scripts 429401 command 0, rule 430003, refused eventai.command:20:parameters; 1 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 430003, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 20, rule 430003, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 22, rule 430003, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 35, rule 430003, refused eventai.command:35:parameters; generic_scripts 429400 command 51, rule 430003, refused eventai.command:35:parameters; generic_scripts 429401 command 0, rule 430003, refused eventai.command:35:parameters; 1 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4301 Scarlet Centurion: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
+description = "Creature 4301 Scarlet Centurion: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:35:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 430103, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 20, rule 430103, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 22, rule 430103, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 35, rule 430103, refused eventai.command:20:parameters; generic_scripts 429400 command 51, rule 430103, refused eventai.command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 430103, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 20, rule 430103, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 22, rule 430103, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 35, rule 430103, refused eventai.command:35:parameters; generic_scripts 429400 command 51, rule 430103, refused eventai.command:35:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4302 Scarlet Champion: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
+description = "Creature 4302 Scarlet Champion: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:35:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 430203, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 20, rule 430203, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 22, rule 430203, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 35, rule 430203, refused eventai.command:20:parameters; generic_scripts 429400 command 51, rule 430203, refused eventai.command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 430203, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 20, rule 430203, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 22, rule 430203, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 35, rule 430203, refused eventai.command:35:parameters; generic_scripts 429400 command 51, rule 430203, refused eventai.command:35:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4303 Scarlet Abbot: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
+description = "Creature 4303 Scarlet Abbot: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:35:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 189, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 430306, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 20, rule 430306, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 22, rule 430306, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 35, rule 430306, refused eventai.command:20:parameters; generic_scripts 429400 command 51, rule 430306, refused eventai.command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 429400 command 28, rule 430306, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 20, rule 430306, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 22, rule 430306, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 35, rule 430306, refused eventai.command:35:parameters; generic_scripts 429400 command 51, rule 430306, refused eventai.command:35:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4303 Scarlet Abbot: missing flee or help; Refused translation: `eventai.command:20:parameters`. Bucket 2: C++ names the entry. Instance population 189, encounter support unverified."
+description = "Creature 4303 Scarlet Abbot: missing flee or help; Refused translation: `eventai.command:35:parameters`. Bucket 2: C++ names the entry. Instance population 189, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/instance_scarlet_monastery.cpp:37 `NPC_SCARLET_ABBOT`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -912,10 +912,10 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 449402 command 20, rule 449402, refused eventai.event:33:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4540 Scarlet Monk: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses; creature_groups. Instance population 189, encounter support unverified."
+description = "Creature 4540 Scarlet Monk: missing despawn or emote, movement or combat controls, presentation or state; Refused translation: `eventai.command:35:parameters`. Bucket 1: EventAI rule LyraCore refuses; creature_groups. Instance population 189, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, creature_groups: generic_scripts 429400 command 28, rule 454004, refused eventai.command:20:parameters; creature_ai_scripts 429400 command 20, rule 454004, refused eventai.command:20:parameters; creature_groups leader 40045 flags 0xe; creature_groups leader 40046 flags 0xe; creature_groups leader 40094 flags 0xe; creature_groups leader 40096 flags 0xe; 7 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses, creature_groups: generic_scripts 429400 command 28, rule 454004, refused eventai.command:35:parameters; creature_ai_scripts 429400 command 20, rule 454004, refused eventai.command:35:parameters; creature_groups leader 40045 flags 0xe; creature_groups leader 40046 flags 0xe; creature_groups leader 40094 flags 0xe; creature_groups leader 40096 flags 0xe; 7 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 4542 High Inquisitor Fairbanks: missing casts, despawn or emote, phase or HP rules, presentation or state; vmangos C++ AI `boss_high_inquisitor_fairbanks`. Bucket 2: C++ script_name. Instance population 189, encounter support unverified."
@@ -1228,12 +1228,6 @@ description = "Creature 6268 Summoned Felhunter: missing presentation or state; 
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 17952 command 22, refused command:63:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 6550 Mana Surge: missing movement or combat controls; No vmangos EventAI. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 6550 command 20, refused command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 6557 Primal Ooze: missing despawn or emote, presentation or state, speech; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
@@ -1644,16 +1638,16 @@ symbol = "plan"
 evidence = "Bucket 1, creature_addon display or equipment, creature_groups: creature_groups leader 43462 flags 0xe; creature_addon 300451 display_id 0 equipment_id 918; creature_addon 300452 display_id 0 equipment_id 918. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9119 Muigin: missing speech, summons; Refused translation: `eventai.command:10:parameters`. Bucket 1: EventAI rule LyraCore refuses; quest_end_scripts the importer refuses. Outside current starter and Deadmines checks."
+description = "Creature 9119 Muigin: missing summons; Refused translation: `eventai.command:10:parameters`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, quest_end_scripts the importer refuses: quest_end_scripts 4144 command 0, refused command:20:parameters; creature_ai_scripts 911901 command 10, rule 911901, refused eventai.command:10:parameters; quest_end_scripts 4144 command 10, refused command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 911901 command 10, rule 911901, refused eventai.command:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9157 Bloodpetal Pest: missing movement or combat controls; No vmangos EventAI. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
+description = "Creature 9157 Bloodpetal Pest: missing movement or combat controls; No vmangos EventAI. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, generic_scripts the importer refuses: generic_scripts 915701 command 20, rule 911901, refused eventai.command:10:parameters; generic_scripts 915701 command 3, rule 911901, refused eventai.command:10:parameters; generic_scripts 915701 command 59, rule 911901, refused eventai.command:10:parameters; generic_scripts 915702 command 20, refused command:20:parameters; generic_scripts 915702 command 3, refused command:20:parameters; generic_scripts 915703 command 20, refused command:20:parameters; 23 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 915701 command 20, rule 911901, refused eventai.command:10:parameters; generic_scripts 915701 command 3, rule 911901, refused eventai.command:10:parameters; generic_scripts 915701 command 59, rule 911901, refused eventai.command:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 9196 Highlord Omokk: missing casts, phase or HP rules, speech; vmangos C++ AI `boss_highlord_omokk`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
@@ -1992,10 +1986,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_lorekeeper_polkelt.cpp:103 `boss_lorekeeper_polkelt` (GetAI_boss_lorekeeperpolkelt). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 10917 Aurius: missing phase or HP rules; Refused translation: `eventai.command:20:parameters`, `eventai.condition:3758`. Bucket 1: EventAI rule LyraCore refuses. Instance population 329, encounter support unverified."
+description = "Creature 10917 Aurius: missing phase or HP rules; Refused translation: `eventai.command:73:parameters`, `eventai.condition:3758`. Bucket 1: EventAI rule LyraCore refuses. Instance population 329, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_events 1091703, refused eventai.command:20:parameters; creature_ai_events 1091704, refused eventai.command:20:parameters; creature_ai_events 1091705, refused eventai.condition:3758; creature_ai_scripts 1091703 command 44, rule 1091703, refused eventai.command:20:parameters; creature_ai_scripts 1091703 command 44, rule 1091704, refused eventai.command:20:parameters; generic_scripts 10917 command 44, rule 1044001, refused eventai.command-condition:3756. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_events 1091703, refused eventai.command:73:parameters; creature_ai_events 1091704, refused eventai.command:73:parameters; creature_ai_events 1091705, refused eventai.condition:3758; creature_ai_scripts 1091703 command 44, rule 1091703, refused eventai.command:73:parameters; creature_ai_scripts 1091703 command 44, rule 1091704, refused eventai.command:73:parameters; generic_scripts 10917 command 44, rule 1044001, refused eventai.command-condition:3756. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 11018 Arko'narin: missing casts; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
@@ -2232,10 +2226,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/molten_core/molten_core.cpp:561 `mob_ancient_core_hound` (GetAI_mob_ancient_core_hound). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 11711 Sentinel Aynasha: missing flee or help, movement or combat controls, speech; Refused translation: `eventai.command:16:parameters`. Bucket 1: EventAI rule LyraCore refuses; creature_movement_scripts the importer refuses; extra flag CAN_ASSIST; quest_start_scripts the importer refuses. Alliance starter profile."
+description = "Creature 11711 Sentinel Aynasha: missing flee or help, movement or combat controls, speech; Refused translation: `eventai.command:16:parameters`. Bucket 1: EventAI rule LyraCore refuses; the spawn does not start its template path; extra flag CAN_ASSIST; quest_start_scripts the importer refuses. Alliance starter profile."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, creature_movement_scripts the importer refuses, extra flag CAN_ASSIST, quest_start_scripts the importer refuses: creature_template 11711 flags_extra; creature_ai_scripts 1171102 command 42, rule 1171102, refused eventai.command:16:parameters; creature_movement_scripts 11711 command 20, refused command:20:parameters; quest_start_scripts 5713 command 0, refused command:61:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses, the spawn does not start its template path, extra flag CAN_ASSIST, quest_start_scripts the importer refuses: creature_template 11711 flags_extra; creature_ai_scripts 1171102 command 42, rule 1171102, refused eventai.command:16:parameters; spawn 38663 movement_type 0, creature_movement_template 11711 point 7 names script 11711; quest_start_scripts 5713 command 0, refused command:61:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 11793 Celebrian Dryad: missing movement or combat controls; No vmangos EventAI. Bucket 1: creature_groups. Instance population 349, encounter support unverified."
@@ -2604,10 +2598,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/elemental_invasions.cpp:364 `npc_thundering_invader` (GetAI_npc_thundering_invader). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 14469 Niby the Almighty: missing casts, despawn or emote, movement or combat controls, presentation or state, speech; Refused translation: `eventai.script:14469:command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses; quest_end_scripts the importer refuses. Alliance starter profile."
+description = "Creature 14469 Niby the Almighty: missing casts, despawn or emote, movement or combat controls, presentation or state, speech; Refused translation: `eventai.script:14469:command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, quest_end_scripts the importer refuses: generic_scripts 14469 command 15, rule 1446901, refused eventai.script:14469:command:20:parameters; quest_end_scripts 7603 command 15, refused command:20:parameters; generic_scripts 14469 command 1, rule 1446901, refused eventai.script:14469:command:20:parameters; generic_scripts 14469 command 20, rule 1446901, refused eventai.script:14469:command:20:parameters; generic_scripts 14469 command 3, rule 1446901, refused eventai.script:14469:command:20:parameters; quest_end_scripts 7603 command 20, refused command:20:parameters; 6 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 14469 command 15, rule 1446901, refused eventai.script:14469:command:20:parameters; generic_scripts 14469 command 1, rule 1446901, refused eventai.script:14469:command:20:parameters; generic_scripts 14469 command 20 (waypoint at 25 seconds and follow at 26 seconds), rule 1446901, refused eventai.script:14469:command:20:parameters; generic_scripts 14469 command 3, rule 1446901, refused eventai.script:14469:command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 14484 Injured Peasant: missing movement or combat controls, speech; vmangos C++ AI `npc_eris_havenfire_peasant`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."

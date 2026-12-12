@@ -285,6 +285,53 @@ fn ranged_mode_requires_a_main_spell_before_it_changes_posture() {
 }
 
 #[test]
+fn stationary_movement_prevents_the_next_patrol_leg() {
+    let mut world =
+        patroller_at_its_first_point(Waypoint::passing(1, p(0.0, 0.0, 10.0))).walking_to(WOLF, 2);
+    assert!(apply(
+        &mut world,
+        WOLF,
+        MovementOperation::ReplaceIdle(IdleMovementIntent::Stationary),
+    ));
+    fire(&mut world, 5_000_000);
+    assert!(world.effects().is_empty());
+}
+
+#[test]
+fn a_zero_script_radius_uses_the_spawn_distance_even_when_it_is_zero() {
+    for radius in [0.0, 12.0] {
+        let mut world = idle_wolf(p(0.0, 0.0, 10.0), true).wander_distance(WOLF, radius);
+        assert!(apply(
+            &mut world,
+            WOLF,
+            MovementOperation::ReplaceIdle(IdleMovementIntent::RandomAroundHomePosition(
+                RandomMovementIntent { radius_yd: 0 },
+            )),
+        ));
+        assert_eq!(IdleSink::home_of(&world, WOLF).unwrap().wander_yd, radius);
+    }
+}
+
+#[test]
+fn scripted_random_movement_overrides_the_spawn_radius_and_widens_the_leash() {
+    let mut world = idle_wolf(p(0.0, 20.0, 10.0), true)
+        .wander_distance(WOLF, 3.0)
+        .rolls([99]);
+    assert!(apply(
+        &mut world,
+        WOLF,
+        MovementOperation::ReplaceIdle(IdleMovementIntent::RandomAroundHomePosition(
+            RandomMovementIntent { radius_yd: 45 },
+        )),
+    ));
+    fire(&mut world, 0);
+    assert!(
+        world.effects().is_empty(),
+        "still inside the scripted radius"
+    );
+}
+
+#[test]
 fn higher_priority_movers_suspend_and_preserve_random_idle() {
     let random = MovementOperation::ReplaceIdle(IdleMovementIntent::RandomAroundCurrentPosition(
         RandomMovementIntent { radius_yd: 15 },
