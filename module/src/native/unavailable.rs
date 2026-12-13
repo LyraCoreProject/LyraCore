@@ -72,7 +72,6 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_PLAYER_MACRO_OBSOLETE_OPCODE
             | CMSG_GM_REQUEST_PLAYER_INFO_OPCODE
             | MSG_MOVE_TOGGLE_GRAVITY_CHEAT_OPCODE
-            | CMSG_MOVE_FALL_RESET_OPCODE
             | CMSG_IGNORE_KNOCKBACK_CHEAT_OPCODE
             | MSG_MOVE_SET_ALL_SPEED_CHEAT_OPCODE
             | MSG_MOVE_SET_RUN_BACK_SPEED_CHEAT_OPCODE
@@ -202,16 +201,7 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
     matches!(
         msg,
         ClientOpcodeMessage::MSG_MOVE_TELEPORT_ACK(_)
-            | ClientOpcodeMessage::CMSG_FORCE_RUN_SPEED_CHANGE_ACK(_)
-            | ClientOpcodeMessage::CMSG_FORCE_RUN_BACK_SPEED_CHANGE_ACK(_)
-            | ClientOpcodeMessage::CMSG_FORCE_SWIM_SPEED_CHANGE_ACK(_)
-            | ClientOpcodeMessage::CMSG_MOVE_HOVER_ACK(_)
-            | ClientOpcodeMessage::CMSG_MOVE_FEATHER_FALL_ACK(_)
-            | ClientOpcodeMessage::CMSG_FORCE_WALK_SPEED_CHANGE_ACK(_)
-            | ClientOpcodeMessage::CMSG_FORCE_SWIM_BACK_SPEED_CHANGE_ACK(_)
-            | ClientOpcodeMessage::CMSG_FORCE_TURN_RATE_CHANGE_ACK(_)
             | ClientOpcodeMessage::CMSG_MOVE_SPLINE_DONE(_)
-            | ClientOpcodeMessage::CMSG_MOVE_TIME_SKIPPED(_)
             // The far sight view follows PLAYER_FARSIGHT; remote_camera.toml has what is left.
             | ClientOpcodeMessage::CMSG_FAR_SIGHT(_)
             | ClientOpcodeMessage::CMSG_NEXT_CINEMATIC_CAMERA

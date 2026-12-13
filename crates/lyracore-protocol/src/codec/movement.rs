@@ -29,12 +29,46 @@ pub fn acknowledged_move(msg: &ClientOpcodeMessage) -> Option<(u64, u32, ClientM
         ClientOpcodeMessage::CMSG_MOVE_KNOCK_BACK_ACK(ack) => {
             (ack.guid, m::MSG_MOVE_KNOCK_BACK, &ack.info)
         }
+        ClientOpcodeMessage::CMSG_FORCE_RUN_SPEED_CHANGE_ACK(ack) => {
+            (ack.guid, m::MSG_MOVE_SET_RUN_SPEED, &ack.info)
+        }
+        ClientOpcodeMessage::CMSG_FORCE_RUN_BACK_SPEED_CHANGE_ACK(ack) => {
+            (ack.guid, m::MSG_MOVE_SET_RUN_BACK_SPEED, &ack.info)
+        }
+        ClientOpcodeMessage::CMSG_FORCE_WALK_SPEED_CHANGE_ACK(ack) => {
+            (ack.guid, m::MSG_MOVE_SET_WALK_SPEED, &ack.info)
+        }
+        ClientOpcodeMessage::CMSG_FORCE_SWIM_SPEED_CHANGE_ACK(ack) => {
+            (ack.guid, m::MSG_MOVE_SET_SWIM_SPEED, &ack.info)
+        }
+        ClientOpcodeMessage::CMSG_FORCE_SWIM_BACK_SPEED_CHANGE_ACK(ack) => {
+            (ack.guid, m::MSG_MOVE_SET_SWIM_BACK_SPEED, &ack.info)
+        }
+        ClientOpcodeMessage::CMSG_FORCE_TURN_RATE_CHANGE_ACK(ack) => {
+            (ack.guid, m::MSG_MOVE_SET_TURN_RATE, &ack.info)
+        }
+        ClientOpcodeMessage::CMSG_MOVE_HOVER_ACK(ack) => (ack.guid, m::MSG_MOVE_HOVER, &ack.info),
+        ClientOpcodeMessage::CMSG_MOVE_FEATHER_FALL_ACK(ack) => {
+            (ack.guid, m::MSG_MOVE_FEATHER_FALL, &ack.info)
+        }
         _ => return None,
     };
     // The library clears flags with reverse_bits, so clear steering in the encoded bytes.
     let mut bytes = movement_info_to_bytes(info).ok()?;
     if opcode == m::MSG_MOVE_ROOT {
         let flags = u32::from_le_bytes(bytes[..4].try_into().ok()?) & !STEERING;
+        bytes[..4].copy_from_slice(&flags.to_le_bytes());
+    }
+    use lyracore_shared::movement_flags::{HOVER, SAFE_FALL, WATER_WALK};
+    let toggle = match msg {
+        ClientOpcodeMessage::CMSG_MOVE_HOVER_ACK(ack) => Some((HOVER, ack.is_applied != 0)),
+        ClientOpcodeMessage::CMSG_MOVE_FEATHER_FALL_ACK(ack) => Some((SAFE_FALL, ack.apply != 0)),
+        ClientOpcodeMessage::CMSG_MOVE_WATER_WALK_ACK(ack) => Some((WATER_WALK, ack.apply != 0)),
+        _ => None,
+    };
+    if let Some((mask, apply)) = toggle {
+        let flags = u32::from_le_bytes(bytes[..4].try_into().ok()?);
+        let flags = if apply { flags | mask } else { flags & !mask };
         bytes[..4].copy_from_slice(&flags.to_le_bytes());
     }
     Some((guid.guid(), opcode, ClientMovement::decode(&bytes).ok()?))
@@ -170,7 +204,7 @@ pub enum ObservedSpeed {
     Swim,
 }
 
-/// Observers get this form for players too; see docs/benilla-compatibility.md#movement-controls.
+/// For server-controlled units and replay when a viewer first sees a player.
 pub fn build_spline_speed(guid: u64, kind: ObservedSpeed, speed: f32) -> ServerOpcodeMessage {
     let guid = Guid::new(guid);
     match kind {
@@ -508,6 +542,51 @@ mod control_tests {
         pose.extend_from_slice(&[0; 16]);
         pose.extend_from_slice(&0u32.to_le_bytes());
         pose
+    }
+
+    #[test]
+    fn speed_acknowledgements_preserve_passenger_poses_and_select_the_observer_opcode() {
+        let mut body = 9u64.to_le_bytes().to_vec();
+        body.extend(3u32.to_le_bytes());
+        body.extend(transport_pose());
+        body.extend(2.25f32.to_le_bytes());
+        for (request, expected) in [
+            (0xe3, 0xcd),
+            (0xe5, 0xcf),
+            (0xe7, 0xd3),
+            (0x2db, 0xd1),
+            (0x2dd, 0xd5),
+            (0x2df, 0xd8),
+        ] {
+            let message = read_movement_client(request, &body).unwrap().unwrap();
+            let (guid, opcode, movement) = acknowledged_move(&message).unwrap();
+            assert_eq!((guid, opcode), (9, expected));
+            assert_eq!(
+                movement_info_to_bytes(movement.info()).unwrap(),
+                transport_pose()
+            );
+        }
+    }
+
+    #[test]
+    fn acknowledged_toggles_override_the_pose_flag() {
+        for (request, expected, mask) in [
+            (0xf6, 0xf7, 0x4000_0000u32),
+            (0x2cf, 0x2b0, 0x2000_0000),
+            (0x2d0, 0x2b1, 0x1000_0000),
+        ] {
+            for apply in [0u32, 1] {
+                let mut body = 9u64.to_le_bytes().to_vec();
+                body.extend(3u32.to_le_bytes());
+                body.extend((if apply == 0 { mask } else { 0 }).to_le_bytes());
+                body.extend([0; 24]);
+                body.extend(apply.to_le_bytes());
+                let message = read_movement_client(request, &body).unwrap().unwrap();
+                let (_, opcode, movement) = acknowledged_move(&message).unwrap();
+                assert_eq!(opcode, expected);
+                assert_eq!(movement.carries(mask), apply != 0);
+            }
+        }
     }
 
     #[test]

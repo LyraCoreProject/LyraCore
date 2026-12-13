@@ -22,7 +22,9 @@ mod simulation;
 
 pub(crate) use character_entity::{build_player_entity, restore_vitals};
 pub(crate) use placement::MoveClock;
-pub(crate) use plausibility::{score_and_log_movement, MovementDelta};
+pub(crate) use plausibility::{
+    score_and_log_movement, MovementDelta, AURA_FEATHER_FALL, AURA_HOVER,
+};
 pub(crate) use position::{
     distance_sq, leg_in_flight, moving_leg, position, position_on_leg, Position,
 };
@@ -914,10 +916,26 @@ pub(crate) fn movement_is_accepted(
     o: f32,
 ) -> bool {
     (move_time_ms == 0 || last_move_ms == 0 || (move_time_ms.wrapping_sub(last_move_ms) as i32) > 0)
-        && x.is_finite()
-        && y.is_finite()
-        && z.is_finite()
-        && o.is_finite()
+        && movement_flags::valid_position(x, y, z, o)
+}
+
+pub(crate) fn valid_movement(last_move_ms: u32, movement: &ClientMovement) -> bool {
+    let info = movement.info();
+    let (x, y, z) = (info.position.x, info.position.y, info.position.z);
+    let (o, move_time_ms) = (info.orientation, info.timestamp);
+    movement_is_accepted(last_move_ms, move_time_ms, x, y, z, o)
+        && movement.transport().is_none_or(|transport| {
+            let offset = &transport.position;
+            offset.x.abs() <= 250.0
+                && offset.y.abs() <= 250.0
+                && offset.z.abs() <= 100.0
+                && movement_flags::valid_position(
+                    x + offset.x,
+                    y + offset.y,
+                    z + offset.z,
+                    o + transport.orientation,
+                )
+        })
 }
 
 /// What the motion Relay sends observers; None when the Native Host already relayed it.
@@ -972,7 +990,7 @@ fn apply_movement(
         return Ok(());
     }
 
-    if !movement_is_accepted(mover.last_move_ms, move_time_ms, x, y, z, o) {
+    if !valid_movement(mover.last_move_ms, movement) {
         return Ok(());
     }
 
@@ -1321,6 +1339,16 @@ mod tests {
         assert!(!accepted(20, 20));
         assert!(!accepted(20, 19));
         assert!(accepted(20, 21));
+    }
+
+    #[test]
+    fn movement_must_stay_within_the_map_even_at_finite_coordinates() {
+        let accepted = |x, y, z, o| super::movement_is_accepted(10, 11, x, y, z, o);
+        assert!(accepted(17_066.0, -17_066.0, 400_000.0, 12.56));
+        assert!(!accepted(17_067.0, 0.0, 0.0, 0.0));
+        assert!(!accepted(0.0, -17_067.0, 0.0, 0.0));
+        assert!(!accepted(0.0, 0.0, -400_001.0, 0.0));
+        assert!(!accepted(0.0, 0.0, 0.0, -12.57));
     }
 
     #[test]

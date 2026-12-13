@@ -20,6 +20,7 @@ pub const SWIMMING: u32 = 0x0020_0000;
 pub const SPLINE_ELEVATION: u32 = 0x0400_0000;
 pub const FLYING: u32 = 0x0100_0000;
 pub const ON_TRANSPORT: u32 = 0x0200_0000;
+pub const WATER_WALK: u32 = 0x1000_0000;
 // The flag `SMSG_MOVE_FEATHER_FALL` sets.
 pub const SAFE_FALL: u32 = 0x2000_0000;
 pub const HOVER: u32 = 0x4000_0000;
@@ -34,6 +35,15 @@ pub const MASK_MOVING: u32 = MOVING | PITCH_UP | PITCH_DOWN | SPLINE_ELEVATION;
 pub const MASK_MOVING_OR_TURN: u32 = MASK_MOVING | TURN_LEFT | TURN_RIGHT;
 /// Jumping or falling far: the client is in the air under gravity.
 pub const AIRBORNE: u32 = JUMPING | FALLING_FAR;
+
+/// vmangos GridDefines.h bounds for a world pose, shared with the Native Host.
+pub fn valid_position(x: f32, y: f32, z: f32, orientation: f32) -> bool {
+    const LIMIT: f32 = 533.333_3 * 32.0 - 0.5;
+    x.abs() <= LIMIT
+        && y.abs() <= LIMIT
+        && z.abs() <= 400_000.0
+        && f64::from(orientation).abs() <= 4.0 * std::f64::consts::PI
+}
 
 /// vmangos MovementInfo::CorrectData checks ROOT before cancelling opposing directions.
 /// None of the flags removed here carry optional MovementInfo fields.

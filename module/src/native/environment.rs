@@ -136,10 +136,8 @@ pub(crate) fn fall_damage(ctx: &ReducerContext, guid: u64, damage: u32) {
     if damage == 0 {
         return;
     }
-    super::send_to_character(
-        ctx,
-        guid,
-        ServerOpcodeMessage::SMSG_ENVIRONMENTAL_DAMAGE_LOG(Box::new(
+    let packet = super::bounded(ServerOpcodeMessage::SMSG_ENVIRONMENTAL_DAMAGE_LOG(
+        Box::new(
             lyracore_protocol::messages::vanilla::SMSG_ENVIRONMENTAL_DAMAGE_LOG {
                 guid: lyracore_protocol::messages::Guid::new(guid),
                 damage_type: lyracore_protocol::messages::vanilla::EnvironmentalDamageType::Fall,
@@ -147,7 +145,7 @@ pub(crate) fn fall_damage(ctx: &ReducerContext, guid: u64, damage: u32) {
                 absorb: 0,
                 resist: 0,
             },
-        )),
-        super::EncodeFailure::Log,
-    );
+        ),
+    ));
+    super::visibility::broadcast(ctx, guid, packet.opcode, packet.body, false);
 }

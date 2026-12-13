@@ -64,9 +64,10 @@ also uses. The importer gives confuse and pacify the polymorph mechanic, so they
 too. Telling them apart needs a distinct mechanic in the imported spell data. Charm and possession
 have their own class and do not root.
 
-Observers receive another unit's run, backward run and swim speeds as `SMSG_SPLINE_SET_*_SPEED`,
-players included. cmangos relays a player's `MSG_MOVE_SET_*_SPEED` after the owner's acknowledgement
-instead. The motion row holds only a MovementInfo body, so it cannot carry that relay's speed.
+For run, backward run and swim changes, the Module sends the player a counted force order.
+A matching acknowledgement sends observers `MSG_MOVE_SET_*_SPEED` with the packed guid,
+MovementInfo and speed. Server-controlled units and initial speed replay after CREATE use
+`SMSG_SPLINE_SET_*_SPEED`.
 
 ### Root receipts
 
@@ -76,7 +77,7 @@ guid itself. The Module drops steering samples while held, but accepts root rece
 and landings so fall damage still applies.
 
 `crates/lyracore-protocol/src/codec/movement.rs::acknowledged_move` turns the current Character's
-root, unroot, knock back and water-walk receipts into relays for peers, as cmangos does. A knock
+root, unroot, knock back, hover, feather fall and water-walk receipts into relays for peers. A knock
 back relay carries the jump's direction and speeds after the MovementInfo, as vmangos
 `SendKnockBackToObservers` writes them. A root receipt clears
 steering flags so the Module accepts the reported position. The pinned library's `clear_*` methods

@@ -396,7 +396,8 @@ pub(super) fn receive(
             }
         }
     }
-    if lyracore_shared::opcodes::movement::is_slice_move(opcode) {
+    let fall_reset = opcode == codec::CMSG_MOVE_FALL_RESET_OPCODE;
+    if fall_reset || lyracore_shared::opcodes::movement::is_slice_move(opcode) {
         let movement = codec::ClientMovement::decode(body).map_err(|error| error.to_string())?;
         let Some((mover_guid, permitted)) = super::motion_permit::mover(ctx, &player) else {
             return Ok(());
@@ -409,11 +410,12 @@ pub(super) fn receive(
             .ok_or("Character is not in the world")?;
         let boarding_may_change = movement.carries(lyracore_shared::movement_flags::ON_TRANSPORT)
             != (entity.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0);
-        let relay_body =
-            (relay == super::MotionRelay::Module).then_some(crate::world::RelayedMotion {
+        let relay_body = (!fall_reset && relay == super::MotionRelay::Module).then_some(
+            crate::world::RelayedMotion {
                 body,
                 sender_guid: guid,
-            });
+            },
+        );
         crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, relay_body)?;
         super::motion_permit::moved(ctx, guid, permitted, boarding_may_change);
         return Ok(());
@@ -458,14 +460,36 @@ pub(super) fn receive(
     }
     let message =
         lyracore_protocol::world::decode(opcode, body).map_err(|error| error.to_string())?;
-    if matches!(
-        &message,
-        ClientOpcodeMessage::CMSG_FORCE_MOVE_ROOT_ACK(_)
-            | ClientOpcodeMessage::CMSG_FORCE_MOVE_UNROOT_ACK(_)
-            | ClientOpcodeMessage::CMSG_MOVE_KNOCK_BACK_ACK(_)
-            | ClientOpcodeMessage::CMSG_MOVE_WATER_WALK_ACK(_)
-    ) {
-        return movement_receipt(ctx, player, &message);
+    if let Some(receipt) = codec::acknowledged_move(&message) {
+        return movement_receipt(ctx, player, &message, receipt);
+    }
+    if let ClientOpcodeMessage::CMSG_MOVE_TIME_SKIPPED(skip) = &message {
+        let mover = skip.guid.guid();
+        if mover != guid && !super::motion_permit::is_confirmed_mover(ctx, guid, mover) {
+            return Ok(());
+        }
+        let mut entity = crate::helpers::live_entity(ctx, mover)?;
+        if entity.last_move_ms != 0 {
+            entity.last_move_ms = entity.last_move_ms.wrapping_add(skip.lag);
+            entity.update(ctx);
+        }
+        let packet = super::bounded(ServerOpcodeMessage::MSG_MOVE_TIME_SKIPPED(Box::new(
+            lyracore_protocol::messages::vanilla::MSG_MOVE_TIME_SKIPPED_Server {
+                player: skip.guid,
+                time_skipped: skip.lag,
+            },
+        )));
+        super::visibility::broadcast_aoi(
+            ctx,
+            super::NativeAoi {
+                layer: crate::aoi::WORLD_ENTITY,
+                entity_guid: mover,
+                exclude_connection: Some(player.connection_id),
+            },
+            packet.opcode,
+            packet.body,
+        );
+        return Ok(());
     }
     if super::unavailable::is_ignored(&message) || super::charm::ignores(ctx, guid, &message) {
         return Ok(());
@@ -760,33 +784,48 @@ fn movement_receipt(
     ctx: &ReducerContext,
     player: NativePlayer,
     message: &ClientOpcodeMessage,
+    (mover, opcode, movement): (u64, u32, codec::ClientMovement),
 ) -> Result<(), Rollback> {
-    let Some((mover, opcode, movement)) = codec::acknowledged_move(message) else {
-        return Ok(());
-    };
     let guid = player.character_guid;
     // vmangos `GetMoverFromGuid`: a receipt moves the Character or the unit its client took.
     if mover != guid && !super::motion_permit::is_confirmed_mover(ctx, guid, mover) {
         return Ok(());
     }
-    if !super::movement_orders::consume(ctx, player, mover, message) {
+    let Some(change) = super::movement_orders::consume(ctx, player, mover, opcode, message) else {
         return Ok(());
-    }
+    };
     let entity = crate::helpers::live_entity(ctx, mover)?;
-    if entity.dead && entity.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
-        let mut info = movement.info().clone();
+    // A valid order still changes speed when its accompanying pose is stale or off-map.
+    // Several rates can be acknowledged in one client tick.
+    let rejected_speed = matches!(change, super::movement_orders::MovementChange::Speed(_))
+        && !crate::world::valid_movement(entity.last_move_ms, &movement);
+    if rejected_speed
+        || (entity.dead
+            && entity.player_flags & lyracore_shared::constants::player_flags::GHOST == 0)
+    {
+        let mut info = if rejected_speed {
+            let flags = entity.movement_flags
+                & (lyracore_shared::movement_flags::STEERING
+                    | lyracore_shared::movement_flags::ROOT
+                    | lyracore_shared::movement_flags::WALK_MODE);
+            let mut stored = codec::ClientMovement::from_flags(flags).info().clone();
+            stored.timestamp = entity.last_move_ms;
+            stored
+        } else {
+            movement.info().clone()
+        };
         let stored = crate::world::Position::stored(&entity);
         info.position.x = stored.x;
         info.position.y = stored.y;
         info.position.z = stored.z;
         info.orientation = stored.orientation;
-        let bytes = receipt_relay_body(opcode, &info)?;
+        let bytes = receipt_relay_body(&change, &info)?;
         if let Some((opcode, body)) = codec::build_movement_relay_raw(opcode, mover, &bytes) {
             super::visibility::broadcast(ctx, mover, opcode, body, true);
         }
         return Ok(());
     }
-    let bytes = receipt_relay_body(opcode, movement.info())?;
+    let bytes = receipt_relay_body(&change, movement.info())?;
     let relayed = crate::world::RelayedMotion {
         body: &bytes,
         sender_guid: guid,
@@ -796,14 +835,17 @@ fn movement_receipt(
     Ok(())
 }
 
-/// The MovementInfo observers get for a receipt; a knock back relay also carries its jump.
+/// Speed and knockback relays append their values after the complete MovementInfo.
 fn receipt_relay_body(
-    opcode: u32,
+    change: &super::movement_orders::MovementChange,
     info: &lyracore_protocol::messages::vanilla::MovementInfo,
 ) -> Result<Vec<u8>, String> {
     let mut bytes = codec::movement_info_to_bytes(info).map_err(|error| error.to_string())?;
-    if opcode == lyracore_shared::opcodes::movement::MSG_MOVE_KNOCK_BACK {
-        bytes.extend(codec::knock_back_relay_tail(info));
+    use super::movement_orders::MovementChange;
+    match change {
+        MovementChange::KnockBack(_) => bytes.extend(codec::knock_back_relay_tail(info)),
+        MovementChange::Speed(change) => bytes.extend(change.speed.to_le_bytes()),
+        _ => {}
     }
     Ok(bytes)
 }
