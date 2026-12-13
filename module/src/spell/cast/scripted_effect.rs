@@ -1,5 +1,6 @@
 //! vmangos Spell::EffectDummy, Spell::EffectScriptEffect and per-hit SpellScript hooks.
 mod holiday;
+mod summon;
 mod threat;
 
 use lyracore_shared::packing::power_type;
@@ -24,6 +25,11 @@ enum Outcome {
     Despawn(u32),
     Transform(u32),
     Snowball,
+    Wondervolt,
+    Summon(summon::Summon),
+    DrainMana,
+    Polly,
+    MergeOozes,
     DragonMarks,
     Valentine,
     ValentineTimer(u32),
@@ -74,6 +80,8 @@ fn outcome(
         (26879, E_SCRIPTED, _) => Clear(&[26869]),
         (26899, E_SCRIPTED, _) => Bracelet,
         (21343, E_SCRIPTED, _) => Snowball,
+        (26275, E_SCRIPTED, 0) => Wondervolt,
+        (25671 | 25755, E_SCRIPTED, 0) => DrainMana,
         (23185 | 25044, E_SCRIPTED, _) => DragonMarks,
         (26923 | 26663 | 27541 | 27547..=27550, E_SCRIPTED, _) => Valentine,
         (27654, E_SCRIPTED, _) => ValentineTimer(27741),
@@ -244,6 +252,7 @@ fn outcome(
             _ if roll(99) < 50 => SelfCast(23446),
             _ => Kalimdor,
         },
+        (_, E_SCRIPTED, 0) => summon::child(spell).map_or(Continue, Summon),
         _ => Continue,
     }
 }
@@ -259,11 +268,13 @@ fn conditional(
 ) -> Outcome {
     use Outcome::*;
     match (spell, index) {
-        (11885..=11889 | 12699 | 15998 | 18954 | 7671, _) => {
+        (9976 | 16032 | 11885..=11889 | 12699 | 15998 | 18954 | 7671, _) => {
             let Some(target) = unit().filter(|u| !u.is_player()) else {
                 return Nothing;
             };
             match spell {
+                9976 => Polly,
+                16032 => MergeOozes,
                 15998 | 18954 => Despawn(0),
                 7671 => match target.entry {
                     1891 | 1893 | 1895 | 3528 | 3530 | 3532 => Transform(target.entry + 1),
@@ -490,6 +501,42 @@ fn clear(ctx: &ReducerContext, target: u64, ids: &[u32]) {
     crate::spell::shed_auras(ctx, removed);
 }
 
+// The two raid drains have fixed base points, one die side, and a 2.0 multiplier.
+// Their second effect sends the visual back even if the drain found no mana.
+fn drain_mana(ctx: &ReducerContext, effect: &SpellEffect, caster: u64, target: u64) {
+    use crate::game_spell;
+    use crate::spell::bonuses;
+
+    let units = ctx.db.game_world_entity();
+    let Some(mut victim) = units.guid().find(target) else {
+        return;
+    };
+    if victim.dead || victim.power_type() != power_type::MANA || effect.base_points < 0 {
+        return;
+    }
+    let Some(header) = ctx.db.game_spell().spell_id().find(effect.spell_id) else {
+        return;
+    };
+    let done = bonuses::spell_damage_done_float(
+        ctx,
+        &header,
+        effect,
+        caster,
+        effect.base_points as f32,
+        false,
+    );
+    let taken = bonuses::spell_damage_taken(ctx, &header, effect, caster, target, done, 1);
+    let drained = victim.power.min(taken as u32);
+    victim.spend_power(power_type::MANA, drained);
+    victim.update(ctx);
+    if caster != target {
+        if let Some(mut source) = units.guid().find(caster) {
+            source.gain_power(power_type::MANA, drained.saturating_mul(2));
+            source.update(ctx);
+        }
+    }
+}
+
 fn start_self(ctx: &ReducerContext, unit: &WorldEntity, id: u32) {
     let request = CastRequest::new(unit.guid, id, unit.level as u8, unit.guid);
     if let Err(err) = super::begin_cast(ctx, &request, super::CreatureSpellCasterAdmission::Living)
@@ -555,7 +602,13 @@ pub(super) fn apply(
     let (from, to, spell, cast_item) = match result {
         Continue => return false,
         Nothing => return !screecher,
-        Despawn(delay) => {
+        Despawn(_) | Polly => {
+            let delay = if let Despawn(delay) = result {
+                delay
+            } else {
+                trigger_self(ctx, target, 9998);
+                100
+            };
             if let Err(err) = crate::creatures::eventai::mobility::force_despawn(ctx, target, delay)
             {
                 log::info!("spell {} could not despawn {target}: {err}", e.spell_id);
@@ -570,6 +623,22 @@ pub(super) fn apply(
         }
         DragonMarks => {
             dragon_marks(ctx, target);
+            return true;
+        }
+        Wondervolt => {
+            holiday::wondervolt(ctx, caster, target);
+            return true;
+        }
+        Summon(child) => {
+            summon::place(ctx, caster, e, child);
+            return true;
+        }
+        MergeOozes => {
+            summon::merge_oozes(ctx, caster, target);
+            return true;
+        }
+        DrainMana => {
+            drain_mana(ctx, e, caster, target);
             return true;
         }
         Snowball => {
@@ -819,6 +888,10 @@ mod tests {
             assert_eq!(hit(spell, false, false), Nothing);
             assert_eq!(hit(spell, true, true), Nothing);
         }
+        for (spell, action) in [(9976, Polly), (16032, MergeOozes)] {
+            assert_eq!(hit(spell, false, false), action);
+            assert_eq!(hit(spell, true, false), Nothing);
+        }
         for spell in [15998, 18954] {
             assert_eq!(hit(spell, false, false), Despawn(0));
             assert_eq!(hit(spell, true, false), Nothing);
@@ -1061,7 +1134,7 @@ mod tests {
             (26457, 25755),
         ] {
             assert_eq!(hit(parent, 0, None), Cast(child));
-            assert_eq!(hit(child, 0, None), Continue);
+            assert_eq!(hit(child, 0, None), DrainMana);
             assert_eq!(hit(child, 1, None), Reverse(26639));
         }
         assert_eq!(
