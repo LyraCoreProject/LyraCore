@@ -42,6 +42,11 @@ reason = "The Module has no unloaded areas, so a replacement has one timing: the
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
 [[tests]]
+path = "importer/src/eventai_vmangos.rs"
+function = "deadwood_avenger_death_signals_a_nearby_avenger_to_enrage_and_speak"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "nightmare_dragons_filter_random_players_and_keep_both_fog_casts"
 rung = "unit"
@@ -956,12 +961,6 @@ description = "Creature 7092 Tainted Ooze: missing despawn or emote; vmangos C++
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/felwood/felwood.cpp:674 `npc_tainted_ooze` (GetAI_npc_tainted_ooze). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 7157 Deadwood Avenger: missing speech; Refused translation: `eventai.command:85:source-target-swap`, `eventai.event:31:parameters`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 715702 command 0, rule 715702, refused eventai.event:31:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 7168  Polly: missing speech; vmangos C++ AI `npc_polly`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."

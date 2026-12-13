@@ -2441,6 +2441,54 @@ mod tests {
     }
 
     #[test]
+    fn deadwood_avenger_death_signals_a_nearby_avenger_to_enrage_and_speak() {
+        let mut source = source();
+        source.spells.insert(8599);
+        source.broadcasts.insert(
+            1151,
+            Broadcast {
+                row: crate::load::Row::new()
+                    .with("id", 1151u32)
+                    .with("male_text", "rage"),
+                supported: true,
+            },
+        );
+        let mut send = step(85, [7157, 7157, 0, 0]);
+        send.id = 715701;
+        send.target = 10;
+        send.target_params = [7157, 10];
+        send.flags = 18;
+        source.scripts.insert(send.id, vec![send]);
+        let mut enrage = step(15, [8599, 1, 0, 0]);
+        enrage.id = 715702;
+        enrage.flags = 4;
+        let mut speak = step(0, [0; 4]);
+        speak.id = 715702;
+        speak.ints[0] = 1151;
+        source.scripts.insert(enrage.id, vec![enrage, speak]);
+
+        let templates = HashSet::from([7157]);
+        let scripts = delayed::Scripts::compile(&source, &templates);
+        let mut death = event([715701, 0, 0]);
+        death.id = 715701;
+        death.entry = 7157;
+        death.kind = 6;
+        let (_, sender) = source.compile_event(&death, &templates, &scripts).unwrap();
+        assert_eq!(sender.instructions, ["send-nearby-event:7157:10:7157:7157"]);
+
+        let mut signal = event([715702, 0, 0]);
+        signal.id = 715702;
+        signal.entry = 7157;
+        signal.kind = 31;
+        signal.params = [7157, 7157, 0, 0];
+        let (rule, recipient) = source.compile_event(&signal, &templates, &scripts).unwrap();
+        assert!(rule.starts_with("715702,script-event:7157:7157,"));
+        assert!(recipient.instructions[0].starts_with("cast:8599:self:"));
+        assert!(recipient.instructions[1].starts_with("speak:say:"));
+        assert_eq!(recipient.texts, BTreeSet::from([1151]));
+    }
+
+    #[test]
     fn marauding_owlbeast_roams_about_the_point_it_reached() {
         let mut source = source();
         let mut roam = step(20, [1, 1, 0, 0]);
