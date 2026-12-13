@@ -1006,7 +1006,11 @@ fn templates(
         let civilian = row.number::<u32>("civilian")? != 0;
         let list_id: u32 = row.number("pet_spell_list_id")?;
         if list_id != 0 {
-            pet_spell_lists.push(Row::new().with("entry", entry).with("list_id", list_id));
+            pet_spell_lists.push(
+                crate::load::Row::new()
+                    .with("entry", entry)
+                    .with("list_id", list_id),
+            );
         }
         let racial_leader = row.number::<u32>("racial_leader")? != 0;
         let [faction, npc_flags, creature_type, creature_family, rank, base_attack_time, gold_min, gold_max, pickpocket, skin, trainer_type, trainer_class, mechanic_immune, school_immune] =
