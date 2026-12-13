@@ -328,7 +328,7 @@ fn resolve_in_pass(
     if caster_is_player
         && cast_hits_enemy
         && !charms
-        && spell_starts_combat(hdr, target_miss, CastOrigin::Direct(phase))
+        && spell_starts_combat(hdr, target_miss, false)
     {
         crate::spell::effects::arm_spell_retaliation(ctx, caster_guid, target_guid);
     }
@@ -854,7 +854,7 @@ fn raise_trap_activation_on_landing(
 
 // vmangos checks NO_INITIAL_THREAT and THREAT_ONLY_ON_MISS on hit only (DoSpellHitOnUnit).
 // A refusal of every effect (IMMUNE2) and an evade never provoke a counterattack.
-fn spell_starts_combat(hdr: &Spell, miss: u8, origin: CastOrigin) -> bool {
+fn spell_starts_combat(hdr: &Spell, miss: u8, aura_triggered: bool) -> bool {
     match miss {
         crate::spell::CAST_MISS_NONE => hdr.allows_initial_threat(),
         crate::spell::CAST_MISS_MISS
@@ -865,7 +865,7 @@ fn spell_starts_combat(hdr: &Spell, miss: u8, origin: CastOrigin) -> bool {
         | crate::spell::CAST_MISS_IMMUNE => {
             hdr.attributes_ex & SPELL_ATTR_EX_FAILURE_BREAKS_STEALTH != 0
                 || (hdr.attributes_ex & SPELL_ATTR_EX_NO_THREAT == 0
-                    && (!matches!(origin, CastOrigin::AuraTriggered { .. }) || hdr.speed_yps > 0.0))
+                    && (!aura_triggered || hdr.speed_yps > 0.0))
         }
         _ => false,
     }
@@ -902,14 +902,16 @@ fn answer_whole_refusals(
         }
     };
     let answer = |t| {
-        let miss = targets.miss_info(t);
-        if !harmful || t == caster_guid || !spell_starts_combat(hdr, miss, origin) {
-            return;
+        if harmful {
+            engage_refusing_unit(
+                ctx,
+                caster_guid,
+                t,
+                hdr,
+                targets.miss_info(t),
+                matches!(origin, CastOrigin::AuraTriggered { .. }),
+            );
         }
-        if hdr.attributes_ex & SPELL_ATTR_EX_FAILURE_BREAKS_STEALTH != 0 {
-            crate::spell::break_stealth(ctx, caster_guid);
-        }
-        engage_refusing_unit(ctx, caster_guid, t);
     };
     for t in targets.immunity.whole_refusals() {
         raise(t, proc::PROC_EX_IMMUNE);
@@ -930,7 +932,20 @@ fn answer_whole_refusals(
     }
 }
 
-pub(super) fn engage_refusing_unit(ctx: &ReducerContext, caster_guid: u64, unit_guid: u64) {
+pub(super) fn engage_refusing_unit(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    unit_guid: u64,
+    hdr: &Spell,
+    miss: u8,
+    aura_triggered: bool,
+) {
+    if unit_guid == caster_guid || !spell_starts_combat(hdr, miss, aura_triggered) {
+        return;
+    }
+    if hdr.attributes_ex & SPELL_ATTR_EX_FAILURE_BREAKS_STEALTH != 0 {
+        crate::spell::break_stealth(ctx, caster_guid);
+    }
     let entities = ctx.db.game_world_entity();
     let (Some(caster), Some(unit)) = (
         entities.guid().find(caster_guid),
@@ -5113,18 +5128,20 @@ mod cast_miss_tests {
     #[test]
     fn initial_threat_flags_apply_only_on_hit_and_aura_refusals_need_speed() {
         use crate::spell::{CAST_MISS_IMMUNE, CAST_MISS_NONE};
-        let direct = CastOrigin::Direct(CastPhase::Start);
-        let aura = CastOrigin::AuraTriggered {
-            source_spell: 1,
-            raising_spell: 0,
-            added_points: 0,
-        };
+        let direct = false;
+        let aura = true;
         let mut spell = Spell::blank(10797, "Starshards");
         spell.attributes_ex_2 = 0x0048_0000;
         assert!(!spell_starts_combat(&spell, CAST_MISS_NONE, direct));
         assert!(spell_starts_combat(&spell, CAST_MISS_IMMUNE, direct));
         assert!(!spell_starts_combat(&spell, CAST_MISS_IMMUNE, aura));
         spell.speed_yps = 5.0;
+        assert!(spell_starts_combat(&spell, CAST_MISS_IMMUNE, aura));
+
+        spell.attributes_ex = SPELL_ATTR_EX_NO_THREAT;
+        assert!(!spell_starts_combat(&spell, CAST_MISS_IMMUNE, aura));
+        assert!(!spell_starts_combat(&spell, CAST_MISS_IMMUNE, direct));
+        spell.attributes_ex |= SPELL_ATTR_EX_FAILURE_BREAKS_STEALTH;
         assert!(spell_starts_combat(&spell, CAST_MISS_IMMUNE, aura));
 
         let mut pick = Spell::blank(921, "Pick Pocket");

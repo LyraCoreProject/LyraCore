@@ -207,7 +207,7 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         if crate::spell::is_immune_to_spell(ctx, impact.caster_guid, target.guid, header, effects)
             || crate::spell::school_refuses_spell(ctx, impact.caster_guid, &target, header, harmful)
         {
-            answer_immune_impact(ctx, &impact, &target, harmful);
+            answer_immune_impact(ctx, &impact, &target, header, harmful);
             return;
         }
     }
@@ -377,6 +377,7 @@ fn answer_immune_impact(
     ctx: &ReducerContext,
     impact: &PendingSpellImpact,
     target: &WorldEntity,
+    header: &Spell,
     harmful: bool,
 ) {
     if impact.carries_damage && !target.dead {
@@ -396,9 +397,14 @@ fn answer_immune_impact(
             false,
         );
     }
-    if impact.caster_guid != impact.target_guid {
-        engage_refusing_unit(ctx, impact.caster_guid, impact.target_guid);
-    }
+    engage_refusing_unit(
+        ctx,
+        impact.caster_guid,
+        impact.target_guid,
+        header,
+        crate::spell::CAST_MISS_IMMUNE,
+        impact.aura_triggered,
+    );
 }
 
 fn deal_impact_damage(ctx: &ReducerContext, impact: &PendingSpellImpact) {
