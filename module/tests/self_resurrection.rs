@@ -1,7 +1,8 @@
 mod support;
 
 use lyracore_shared::spell::taxonomy::{
-    A_SELF_RESURRECT, E_SELF_RESURRECT, P_FLAT_MANA, P_SPELL_ID, T_SELF, T_TARGET_ALLY,
+    A_FLAG, A_SELF_RESURRECT, E_SELF_RESURRECT, P_FLAG, P_FLAT_MANA, P_SPELL_ID, T_SELF,
+    T_TARGET_ALLY,
 };
 
 use std::collections::BTreeMap;
@@ -28,6 +29,55 @@ const WARLOCK: u32 = 9;
 const MANA: u32 = 0;
 const RAGE: u32 = 1;
 const ENERGY: u32 = 3;
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn twisting_nether_rolls_at_death_and_a_miss_keeps_the_soulstone() {
+    for (draw, expected) in [(9u32, 23700), (10, SOULSTONE_SELF_RES)] {
+        let shard = start(&format!("self-res-nether-{draw}"));
+        set_class(&shard, WARLOCK, MANA, 2000);
+        soulstone(&shard);
+        insert_spell(&shard, 23701, "Twisting Nether", 1_800_000);
+        insert_effect(
+            &shard,
+            23701,
+            A_FLAG.into(),
+            0,
+            T_SELF.into(),
+            0,
+            P_FLAG.into(),
+        );
+        insert_spell(&shard, 23700, "Twisting Nether", 0);
+        insert_effect(
+            &shard,
+            23700,
+            E_SELF_RESURRECT.into(),
+            20,
+            T_SELF.into(),
+            0,
+            P_FLAT_MANA.into(),
+        );
+        shard.assert_call("debug_cast_at", &["1", "23701", "1"]);
+        assert!(has_aura(&shard, 23701));
+        shard.insert_row(
+            "game_conformance_held_spell_draw",
+            &[
+                ("caster_guid", &PLAYER),
+                ("target_guid", &PLAYER),
+                ("draw", &draw),
+            ],
+        );
+        shard.assert_call("debug_set_health", &["1", "0"]);
+        assert_eq!(option_spell(&shard), Some(expected));
+        hold_vitals(&shard);
+        shard.assert_call("debug_self_resurrect", &["1"]);
+        assert_eq!(
+            number(&entity(&shard), "health"),
+            if draw == 9 { 200 } else { SOULSTONE_HEALTH }
+        );
+        assert_eq!(option_spell(&shard), None);
+    }
+}
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]

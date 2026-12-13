@@ -508,6 +508,9 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
     }
     if new.is_player() {
         super::aura::life_changed(ctx, old, new);
+        if !old.dead && new.dead {
+            super::death::died(ctx, new);
+        }
         if let Some(update) = codec::stand_state_changed(old.unit_bytes_1, new.unit_bytes_1) {
             if !super::is_world_porting(ctx, new.guid) {
                 super::send_to_character(

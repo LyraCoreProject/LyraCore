@@ -801,7 +801,16 @@ fn values(cases: &mut Vec<(String, Packet)>) {
     );
     add(
         "combo points",
-        raw(build_combo_points_values(g, CREATURE, 3, 0, 0)),
+        raw(build_combo_points_values(
+            g,
+            CREATURE,
+            PlayerFieldBytes {
+                combo_points: 3,
+                action_bars: 0,
+                highest_honor_rank: 0,
+                ..Default::default()
+            },
+        )),
     );
     add(
         "virtual items",

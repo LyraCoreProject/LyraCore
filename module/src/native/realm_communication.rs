@@ -1937,6 +1937,7 @@ pub(super) mod fixture_parts {
                 teleport_origin: None,
                 movement_orders: None,
                 current_banker_guid: 0,
+                release_timer: false,
             });
             ctx.db
                 .game_native_conformance_connection()

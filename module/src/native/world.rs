@@ -241,7 +241,18 @@ pub(super) fn enter_character(
         &mut self_create,
         &crate::spell::power_cost_fields(ctx, guid),
     );
-    codec::set_create_honor(&mut self_create, &crate::honor::view(ctx, guid));
+    // A ghost may have crossed maps on release. Use the corpse's map on login.
+    let release_timer = live.dead
+        && crate::corpse::resurrectable_corpse_map(ctx, guid)
+            .is_some_and(|map| !crate::instance::is_instanceable(ctx, map));
+    codec::set_create_honor(
+        &mut self_create,
+        &crate::honor::view(ctx, guid),
+        codec::PlayerFieldBytes {
+            release_timer,
+            ..Default::default()
+        },
+    );
     let ammo = crate::client_state::ammo(ctx, guid);
     if ammo != 0 {
         codec::set_create_ammo(&mut self_create, ammo);
@@ -298,6 +309,7 @@ pub(super) fn enter_character(
         teleport_origin: None,
         movement_orders: None,
         current_banker_guid: 0,
+        release_timer,
     });
 
     if entry == crate::character::WorldEntry::Login {

@@ -337,6 +337,38 @@ fn a_passenger_releases_alive_at_full_health_at_the_linked_graveyard() {
 const CMSG_LOGOUT_REQUEST: u32 = 0x4b;
 const SMSG_CORPSE_RECLAIM_DELAY: u16 = 0x0269;
 
+fn release_timer(packets: &[NativePacket], connection: u128, guid: u64) -> Option<bool> {
+    support::object_updates(packets, connection, guid)
+        .into_iter()
+        .rev()
+        .find_map(|(_, values)| values.get("field_1222").map(|word| word & 0x08 != 0))
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_outdoor_death_sends_the_release_timer_and_a_dungeon_death_clears_it() {
+    let shard = fixture("ghost-release-flag", 1);
+    let (guid, mut wire) = enter_viewer(&shard, "Walker");
+    let died = wire.call("debug_set_health", json!([guid, 0])).unwrap();
+    assert_eq!(
+        release_timer(died.packets(), wire.connection_id(), guid),
+        Some(true)
+    );
+    wire.call("debug_set_health", json!([guid, 1])).unwrap();
+    shard.insert_row(
+        "game_map",
+        &[("id", &5100123), ("map_type", &1), ("name", &"Dungeon")],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 5100123 WHERE guid = {guid}"
+    ));
+    let died = wire.call("debug_set_health", json!([guid, 0])).unwrap();
+    assert_eq!(
+        release_timer(died.packets(), wire.connection_id(), guid),
+        Some(false)
+    );
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_elapsed_reclaim_delay_is_not_replayed_on_login() {
@@ -409,6 +441,10 @@ fn a_character_that_logs_out_dead_logs_in_as_a_ghost_at_the_graveyard() {
         .call("debug_native_enter_world", json!([sleeper]))
         .unwrap();
 
+    assert_eq!(
+        release_timer(entered.packets(), wire.connection_id(), sleeper),
+        Some(true)
+    );
     let ghost = row("game_world_entity", "guid");
     assert_eq!((&ghost["dead"][..], &ghost["health"][..]), ("true", "1"));
     assert_ne!(

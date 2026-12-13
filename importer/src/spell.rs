@@ -1349,7 +1349,9 @@ fn push_spell_effect_rows(
             equip_supported: effect_id == 6
                 && s.implicit_target_a[i] == 1
                 && s.implicit_target_b[i] == 0
-                && equip_aura_supported(s.effect_aura[i], s.effect_misc_value[i], s.equipment),
+                && (equip_aura_supported(s.effect_aura[i], s.effect_misc_value[i], s.equipment)
+                    // Twisting Nether is an item passive checked at death.
+                    || (s.id == 23701 && s.effect_aura[i] == AuraMod::Dummy as u32)),
         });
 
         cov.effects += 1;
@@ -5329,6 +5331,15 @@ pub(crate) mod tests {
         let (rows, coverage, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         assert_eq!(first_effect(&rows, 20474).kind, E_SCRIPTED);
         assert_eq!(coverage.unmapped_effect.get(&3), Some(&1));
+    }
+
+    #[test]
+    fn twisting_nether_grants_its_dummy_aura_on_equip() {
+        let dummy = AuraMod::Dummy as u32;
+        let effect = equip_review_effect(23701, dummy, 0, 0, (6, 1, 0));
+        assert_eq!(effect.kind, A_FLAG);
+        assert!(effect.equip_supported);
+        assert!(!equip_review_effect(999998, dummy, 0, 0, (6, 1, 0)).equip_supported);
     }
 
     #[test]

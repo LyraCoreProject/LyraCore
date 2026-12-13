@@ -13,6 +13,20 @@ use crate::corpse::reclaim_time;
 use crate::{game_corpse, game_world_entity, Corpse};
 use crate::{game_resurrect_request, game_self_resurrect_option, ResurrectRequest};
 
+/// Player::KillPlayer replaces this flag on each death, even after a prior resurrection.
+pub(super) fn died(ctx: &ReducerContext, player: &crate::WorldEntity) {
+    use super::game_native_player;
+    let Some(mut owner) = super::world_session(ctx, player.guid) else {
+        return;
+    };
+    let release_timer = !crate::instance::is_instanceable(ctx, player.map_id);
+    if owner.release_timer != release_timer {
+        owner.release_timer = release_timer;
+        ctx.db.game_native_player().connection_id().update(owner);
+        super::logout::show_player_field_bytes(ctx, player.guid);
+    }
+}
+
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: ConnectionId,
