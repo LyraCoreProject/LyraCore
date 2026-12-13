@@ -171,7 +171,7 @@ pub(crate) fn start_path(
         return;
     }
     let speed = if run {
-        crate::modifiers::creature_run_speed(ctx, mover.entry)
+        crate::modifiers::creature_run_speed(ctx, &mover)
     } else {
         speeds::WALK
     };
@@ -221,7 +221,7 @@ fn point_mover(
         return Err("mover is dead".to_string());
     }
     let base = if run {
-        crate::modifiers::creature_run_speed(ctx, mover.entry)
+        crate::modifiers::creature_run_speed(ctx, &mover)
     } else {
         speeds::WALK
     };
@@ -351,7 +351,7 @@ pub(super) fn distance_from(ctx: &ReducerContext, guid: u64, target: u64, yards:
     let speed = crate::modifiers::effective_move_speed(
         ctx,
         guid,
-        crate::modifiers::creature_run_speed(ctx, mover.entry),
+        crate::modifiers::creature_run_speed(ctx, &mover),
     );
     if speed <= 0.0 {
         return false;

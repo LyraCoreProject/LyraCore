@@ -2170,8 +2170,6 @@ impl RoutSink for CtxWorld<'_> {
                         .guid()
                         .find(row.target_guid)
                         .map(|t| self.point_of(&t)),
-                    health: c.health,
-                    max_health: c.max_health,
                     rout_ends_ms: row.rout_ends_ms,
                     routing: tick::creature_is_routing(self.ctx, &c),
                     committed: splines.guid().find(c.guid).is_some(),
@@ -2194,8 +2192,6 @@ impl RoutSink for CtxWorld<'_> {
                             at: self.point_of(&c),
                             victim: None,
                             victim_at: Some(self.point_of(&source)),
-                            health: c.health,
-                            max_health: c.max_health,
                             rout_ends_ms: row.flee_until_ms as u32,
                             routing: !crate::spell::prevents_fleeing(self.ctx, c.guid),
                             committed: splines.guid().find(c.guid).is_some(),

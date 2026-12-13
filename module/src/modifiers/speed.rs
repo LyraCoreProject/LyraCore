@@ -47,21 +47,29 @@ pub(crate) fn base_run_speed(ctx: &ReducerContext, guid: u64) -> f32 {
     use crate::game_world_entity;
     if lyracore_shared::guid::is_unit(guid) {
         if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
-            return creature_run_speed(ctx, unit.entry);
+            return creature_run_speed(ctx, &unit);
         }
     }
     lyracore_shared::constants::speeds::RUN
 }
 
-pub(crate) fn creature_run_speed(ctx: &ReducerContext, entry: u32) -> f32 {
+pub(crate) fn creature_run_speed(ctx: &ReducerContext, unit: &crate::WorldEntity) -> f32 {
     use crate::game_creature_template;
-    let rate = ctx
-        .db
-        .game_creature_template()
-        .entry()
-        .find(entry)
-        .map_or(1.0, |t| t.run_speed_rate);
-    lyracore_shared::constants::speeds::RUN * rate
+    use lyracore_shared::constants::{creature_traits::NO_WOUNDED_SLOWDOWN, speeds};
+
+    const WORLD_BOSS: u8 = 3;
+    let template = ctx.db.game_creature_template().entry().find(unit.entry);
+    let speed = speeds::RUN * template.as_ref().map_or(1.0, |t| t.run_speed_rate);
+    let factor = crate::creatures::wounded_slow_factor(unit.health, unit.max_health);
+    if factor == 1.0
+        || template.is_some_and(|t| t.rank == WORLD_BOSS || t.traits & NO_WOUNDED_SLOWDOWN != 0)
+        || crate::creatures::pet_power::is_character_pet(unit)
+        || crate::creatures::guardian::is_guardian(ctx, unit.guid)
+    {
+        speed
+    } else {
+        speed * factor
+    }
 }
 
 pub(crate) fn effective_move_speed(ctx: &ReducerContext, guid: u64, base: f32) -> f32 {

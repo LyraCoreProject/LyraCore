@@ -153,6 +153,7 @@ pub mod creature_traits {
     pub const TOTEM_AI: u32 = 1 << 27;
     pub const NO_BACKING: u32 = 1 << 28;
     pub const NO_ASSIST: u32 = 1 << 29;
+    pub const NO_WOUNDED_SLOWDOWN: u32 = 1 << 30;
     /// The template bits a creature copies onto its unit row.
     pub const ON_UNIT: u32 = UNKILLABLE
         | NO_ASSIST

@@ -3190,11 +3190,20 @@ impl IdleSink for Scenario {
     fn speed_of(&self, guid: u64, gait: Gait) -> f32 {
         match gait {
             Gait::Walk => lyracore_shared::constants::speeds::WALK,
-            Gait::Run => self
-                .run_speeds
-                .get(&guid)
-                .copied()
-                .unwrap_or(lyracore_shared::constants::speeds::RUN),
+            Gait::Run => {
+                self.run_speeds
+                    .get(&guid)
+                    .copied()
+                    .unwrap_or(lyracore_shared::constants::speeds::RUN)
+                    * self
+                        .creatures
+                        .borrow()
+                        .get(&guid)
+                        .filter(|_| !self.pet_owners.borrow().contains_key(&guid))
+                        .map_or(1.0, |c| {
+                            crate::creatures::wounded_slow_factor(c.health, c.max_health)
+                        })
+            }
         }
     }
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32) {
@@ -4051,8 +4060,6 @@ impl RoutSink for Scenario {
                     at: self.drawn_of(f.attacker, c),
                     victim: Some(f.victim),
                     victim_at: self.unit(f.victim).map(|(at, _)| at),
-                    health: c.health,
-                    max_health: c.max_health,
                     rout_ends_ms: self.rout_ends_ms(f.attacker),
                     routing: self.is_routing(f.attacker),
                     committed: legs.iter().any(|l| l.guid == f.attacker),
@@ -6696,6 +6703,20 @@ fn watcher_jan_chases_at_the_template_run_rate() {
 }
 
 #[test]
+fn a_wounded_chaser_slows_only_its_run() {
+    let mut w = wolf_fighting(p(14.0 + CONTACT_YD, 0.0, 10.0))
+        .attacking(WOLF, HUNTER)
+        .hurt(WOLF, 5);
+    let tick = w.tick(false, catch_all());
+    chase(&mut w, &tick);
+    assert!(w.effects()[0].dur_ms.abs_diff(4000) <= 1);
+    assert_eq!(
+        w.speed_of(WOLF, Gait::Walk),
+        lyracore_shared::constants::speeds::WALK
+    );
+}
+
+#[test]
 fn every_chase_leg_travels_at_the_configured_run_speed() {
     let run = lyracore_shared::constants::speeds::RUN;
     for (case, twist) in [
@@ -7626,7 +7647,7 @@ fn a_router_rides_its_committed_leg_and_re_rolls_only_once_it_ends() {
         "a router must stay ENGAGED while it runs, or it can be neither chased down nor killed"
     );
 
-    w.advance_clock(dur_ms as u64 * 1000);
+    w.advance_clock(u64::from(dur_ms - 500) * 1000);
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
     assert_eq!(

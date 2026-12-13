@@ -21,13 +21,18 @@ pub(crate) fn rout_close_ms(now_ms: u32, duration_ms: u32) -> u32 {
     now_ms.wrapping_add(duration_ms).max(ROUT_SPENT_MS + 1)
 }
 
+// Creature::Update sets health aura states using strict 6/11/16 percent
+// thresholds. Unit::UpdateSpeed takes only the strongest active reduction.
 pub(crate) fn wounded_slow_factor(health: u32, max_health: u32) -> f32 {
-    if max_health == 0 {
-        return 1.0;
+    if hp_pct_below(health, max_health, 6) {
+        0.5
+    } else if hp_pct_below(health, max_health, 11) {
+        0.6
+    } else if hp_pct_below(health, max_health, 16) {
+        0.7
+    } else {
+        1.0
     }
-    let hp_pct = (health as f32 / max_health as f32) * 100.0;
-    let capped = hp_pct.min(30.0);
-    (1.0 - ((30.0 - capped) * 1.67) / 100.0).max(0.499)
 }
 
 const BASE_AGGRO_RADIUS: f32 = 20.0;
@@ -395,16 +400,18 @@ mod tests {
     }
 
     #[test]
-    fn wounded_slow_factor_curve() {
-        let approx = |a: f32, b: f32| (a - b).abs() < 1e-3;
-        assert!(approx(wounded_slow_factor(30, 100), 1.0));
-        assert!(approx(wounded_slow_factor(100, 100), 1.0));
-        assert!(approx(wounded_slow_factor(15, 100), 0.7495));
-        assert!(approx(wounded_slow_factor(10, 100), 0.666));
-        assert!(approx(wounded_slow_factor(1, 100), 0.5157));
-        assert!(wounded_slow_factor(14, 100) < 1.0);
-        assert!(wounded_slow_factor(1, 100) >= 0.499);
-        assert!(approx(wounded_slow_factor(0, 0), 1.0));
+    fn wounded_slow_factor_steps_at_the_health_aura_boundaries() {
+        for (health, factor) in [
+            (59, 0.5),
+            (60, 0.6),
+            (109, 0.6),
+            (110, 0.7),
+            (159, 0.7),
+            (160, 1.0),
+        ] {
+            assert_eq!(wounded_slow_factor(health, 1000), factor);
+        }
+        assert_eq!(wounded_slow_factor(0, 0), 1.0);
     }
 
     #[test]

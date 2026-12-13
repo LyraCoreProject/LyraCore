@@ -129,7 +129,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
             crate::modifiers::effective_move_speed(
                 ctx,
                 e.guid,
-                crate::modifiers::creature_run_speed(ctx, e.entry),
+                crate::modifiers::creature_run_speed(ctx, e),
             )
         },
         type_mask: e.type_mask,
