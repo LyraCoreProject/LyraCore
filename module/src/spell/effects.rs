@@ -6,7 +6,7 @@ use crate::game_melee_attack;
 
 use super::formulas::{drain_mana_shields, ManaShield};
 use super::{
-    add_flat_pool_bonus, apply_spell_mod, bonuses, drain_shields, rederive_pool, shed_auras,
+    add_flat_pool_bonus, bonuses, drain_shields, rederive_pool, shed_auras,
     should_arm_spell_retaliation, A_ABSORB, COMBAT_ATTACK_POWER,
 };
 use crate::{game_aura, game_spell, Aura};
@@ -219,14 +219,18 @@ fn recompute_creature_swing_times(
     e.update(ctx)
 }
 
-/// Mana per point a Mana Shield absorbs, in hundredths, after the target's multiple-value mods.
-fn mana_shield_cost_hundredths(ctx: &ReducerContext, shield: &Aura) -> u32 {
-    let base = shield.eff_p1.max(0) as u32;
+/// Keep the modified multiplier as a float until each Mana Shield roll.
+fn mana_shield_multiplier(ctx: &ReducerContext, shield: &Aura) -> f32 {
+    if shield.eff_p1 <= 0 {
+        return 0.0;
+    }
+    let base = shield.eff_p1 as f32 / 100.0;
     let Some(hdr) = ctx.db.game_spell().spell_id().find(shield.spell_id) else {
         return base;
     };
     let (flat, pct) = super::spell_mod(ctx, shield.target_guid, SPELLMOD_OP_MULTIPLE_VALUE, &hdr);
-    apply_spell_mod(base, flat.saturating_mul(100), pct)
+    let flat = flat as f32;
+    base + ((base + flat) * pct as f32 / 100.0 + flat)
 }
 
 /// vmangos Unit::CalculateDamageAbsorbAndResist applies school and mana shields before
@@ -361,7 +365,7 @@ fn absorb_with_shields(
     let mana_shields = mana_shields
         .into_iter()
         .map(|aura| ManaShield {
-            cost_hundredths: mana_shield_cost_hundredths(ctx, &aura),
+            multiplier: mana_shield_multiplier(ctx, &aura),
             aura,
         })
         .collect();
@@ -369,7 +373,9 @@ fn absorb_with_shields(
     let mana = target
         .as_ref()
         .map_or(0, |target| target.spendable_power(power_type::MANA));
-    let drain = drain_mana_shields(mana_shields, remaining_damage, mana);
+    let drain = drain_mana_shields(mana_shields, remaining_damage, mana, |value| {
+        bonuses::round_damage(ctx, target_guid, value) as u32
+    });
     if let Some(mut target) = target.filter(|_| drain.mana_spent > 0) {
         target.spend_power(power_type::MANA, drain.mana_spent);
         target.update(ctx);

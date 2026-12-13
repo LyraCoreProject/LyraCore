@@ -552,12 +552,6 @@ symbol = "fire_melee_swing"
 evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::CalculateDamageAbsorbAndResist runs per damage instance with that instance's school; the Module adds the Seal portion to the swing's rolled damage before resolve_damage."
 
 [[known_gaps]]
-description = "A Mana Shield rounds its absorbable points and its mana cost down. vmangos rounds both with rand_dither, so with an odd mana pool it sometimes absorbs one point more."
-path = "module/src/spell/formulas.rs"
-symbol = "drain_mana_shields"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp HandleManaShield computes maxAbsorb = rand_dither(mana / multiplier) and manaReduction = rand_dither(currentAbsorb * multiplier)."
-
-[[known_gaps]]
 description = "A Triggered Cast refused for missing reagents sends its caster no cast-failed message. vmangos sends SPELL_FAILED_ITEM_NOT_READY."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "take_triggered_reagents"
@@ -1201,7 +1195,12 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/spell/formulas.rs"
-function = "a_mana_shield_absorbs_no_more_than_the_mana_can_pay"
+function = "a_mana_shield_rounds_the_last_point_without_overspending"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/formulas.rs"
+function = "a_mana_shield_rounds_the_cost_after_limiting_the_absorb"
 rung = "unit"
 
 [[tests]]

@@ -540,12 +540,29 @@ fn a_mana_shield_absorbs_no_more_than_the_mana_can_pay() {
     let standalone =
         stage_absorbing_character("absorb-mana-shield-low", 10_000, &[mana_shield()], 30, 1);
     set_mana(&standalone, 31);
+    standalone.insert_row(
+        "game_conformance_held_spell_draw",
+        &[
+            ("caster_guid", &WOLF),
+            ("target_guid", &CHARACTER),
+            ("draw", &u32::MAX),
+        ],
+    );
 
+    // Round 15.5 down, leaving a single mana.
     physical_hit(&standalone, 100);
-
     assert_eq!(health(&standalone, CHARACTER), 9_915);
     assert_eq!(mana(&standalone), 1);
     assert_eq!(absorb_left(&standalone, SHIELD), Some(485));
+
+    // Round the last half point up. Its two-mana charge stops at zero.
+    standalone.assert_sql(&format!(
+        "UPDATE game_conformance_held_spell_draw SET draw = 0 WHERE target_guid = {CHARACTER}"
+    ));
+    physical_hit(&standalone, 1);
+    assert_eq!(health(&standalone, CHARACTER), 9_915);
+    assert_eq!(mana(&standalone), 0);
+    assert_eq!(absorb_left(&standalone, SHIELD), Some(484));
 }
 
 #[test]
