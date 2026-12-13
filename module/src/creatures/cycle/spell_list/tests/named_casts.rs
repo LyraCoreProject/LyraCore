@@ -180,3 +180,221 @@ fn ferra_and_nightmare_summons_retry_and_filter_their_targets() {
         ]
     );
 }
+
+#[test]
+fn alterac_commanders_share_cooldowns_only_after_success() {
+    let mut f = fight(11948, 100, 4.0);
+    f.refused.borrow_mut().insert(19135);
+    f.passes([T0, T0 + 12000]);
+    assert_eq!(f.casts, [(CREATURE, 19136, VICTIM)]);
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 12999, T0 + 13000, T0 + 13999, T0 + 14000]);
+    assert_eq!(f.cast_spells(), [19136, 19135, 15588]);
+
+    let mut f = fight(11946, 31, 4.0);
+    f.passes([T0, T0 + 1000]);
+    assert!(f.casts.is_empty());
+    actor(&mut f, 11946, 30, 4.0);
+    f.passes([T0 + 1001, T0 + 8000, T0 + 18000]);
+    assert_eq!(f.cast_spells(), [28747, 13736, 19128]);
+
+    let mut f = fight(11947, 100, 4.0);
+    f.passes([T0, T0 + 4000, T0 + 7000, T0 + 9000]);
+    assert_eq!(f.cast_spells(), [15284, 16856, 19134]);
+
+    let mut f = fight(11949, 100, 16.0);
+    f.threat.insert(0, unit(VICTIM));
+    f.passes([T0, T0 + 1750, T0 + 2750]);
+    assert_eq!(
+        f.casts,
+        [
+            (CREATURE, 5530, VICTIM),
+            (CREATURE, 15534, HEALER),
+            (CREATURE, 20420, VICTIM)
+        ]
+    );
+}
+
+#[test]
+fn warmasters_pair_whirlwinds_and_retry_a_missed_window() {
+    for entry in [14762, 14763, 14764, 14765, 14772, 14773, 14776, 14777] {
+        let mut f = fight(entry, 30, 4.0);
+        f.passes([T0, T0 + 4000, T0 + 8000, T0 + 12000, T0 + 13999, T0 + 14000]);
+        assert_eq!(f.cast_spells(), [8599, 23511, 20684, 13736, 13736]);
+        assert!(f.casts.iter().all(|cast| cast.2 == CREATURE));
+        assert_eq!(f.timers().ready_ms[0], T0 + 25000);
+        f.pass(T0 + 25000);
+        f.refused.borrow_mut().insert(13736);
+        f.pass(T0 + 27000);
+        f.refused.borrow_mut().clear();
+        f.pass(T0 + 29000);
+        assert_eq!(f.timers().ready_ms[0], T0 + 31000);
+    }
+}
+
+#[test]
+fn alterac_riders_pause_all_timers_outside_thirty_yards() {
+    for entry in 14943..=14948 {
+        let mut f = fight(entry, 100, 30.0);
+        f.passes([T0, T0 + 20000]);
+        assert!(f.casts.is_empty());
+        actor(&mut f, entry, 100, 29.9);
+        f.passes([T0 + 20001, T0 + 27999, T0 + 28000, T0 + 33000]);
+        assert_eq!(f.cast_spells(), [22088, 22088, 15285, 22088, 21188]);
+        assert!(f.casts.iter().all(|cast| cast.2 == VICTIM));
+    }
+}
+
+#[test]
+fn alterac_escorts_keep_healing_cooldowns_and_world_boss_cast_order() {
+    for (entry, attack) in [(13236, 15616), (13284, 21401)] {
+        let mut f = fight(entry, 69, 4.0);
+        f.pass(T0);
+        actor(&mut f, entry, 70, 4.0);
+        f.passes([T0 + 5000, T0 + 7000]);
+        actor(&mut f, entry, 69, 4.0);
+        f.pass(T0 + 7001);
+        assert_eq!(
+            f.casts,
+            [
+                (CREATURE, 12492, CREATURE),
+                (CREATURE, attack, VICTIM),
+                (CREATURE, 12492, CREATURE)
+            ]
+        );
+    }
+    for entry in [13442, 13443] {
+        let mut f = fight(entry, 100, 4.0);
+        f.passes([T0, T0 + 3000, T0 + 7000]);
+        assert_eq!(f.cast_spells(), [21668, 22127, 21668]);
+    }
+    let mut f = fight(13256, 100, 4.0);
+    f.passes([T0, T0 + 10000]);
+    assert_eq!(f.cast_spells(), [21367, 21369, 14907, 19133, 15878, 16869]);
+    let mut f = fight(13419, 100, 4.0);
+    f.passes([T0, T0 + 10000]);
+    assert_eq!(f.cast_spells(), [20654, 21670, 21669, 21668, 21667]);
+    assert_eq!(f.casts[0].2, CREATURE);
+}
+
+#[test]
+fn nightmare_dragons_require_more_than_six_continuous_seconds_without_sight() {
+    for entry in 14887..=14890 {
+        let mut f = fight(entry, 100, 4.0);
+        f.blind.insert(VICTIM);
+        f.passes([T0, T0 + 6000]);
+        f.blind.clear();
+        f.pass(T0 + 6001);
+        f.blind.insert(VICTIM);
+        f.pass(T0 + 12001);
+        assert!(!f.cast_spells().contains(&24776));
+        f.refused.borrow_mut().insert(24776);
+        f.pass(T0 + 12002);
+        f.refused.borrow_mut().clear();
+        f.passes([T0 + 12003, T0 + 18003, T0 + 18004]);
+        assert_eq!(
+            f.casts
+                .iter()
+                .filter(|&&cast| cast == (CREATURE, 24776, VICTIM))
+                .count(),
+            2
+        );
+    }
+}
+
+#[test]
+fn nightmare_dragons_spend_one_threshold_per_successful_update() {
+    for (entry, spell) in [(14888, 24811), (14889, 24910)] {
+        let mut f = fight(entry, 75, 4.0);
+        f.pass(T0);
+        assert!(!f.cast_spells().contains(&spell));
+        actor(&mut f, entry, 24, 4.0);
+        f.refused.borrow_mut().insert(spell);
+        f.pass(T0 + 1);
+        assert_eq!(
+            f.steps
+                .borrow()
+                .iter()
+                .filter(|&&step| step == Step::Gates(spell))
+                .count(),
+            1
+        );
+        f.refused.borrow_mut().clear();
+        for i in 1..=4 {
+            f.pass(T0 + 1 + i);
+            assert_eq!(
+                f.cast_spells().iter().filter(|&&id| id == spell).count() as u64,
+                i.min(3)
+            );
+        }
+    }
+}
+
+#[test]
+fn claw_tentacles_and_abominations_retry_their_victim_casts_independently() {
+    for (entry, spell, first) in [
+        (15725, 26141, 2000),
+        (15728, 26141, 2000),
+        (16428, 28467, 7500),
+    ] {
+        let mut f = fight(entry, 100, 4.0);
+        f.refused.borrow_mut().insert(spell);
+        f.passes([T0, T0 + first]);
+        assert!(f.casts.is_empty());
+        f.refused.borrow_mut().clear();
+        f.pass(T0 + first + 1);
+        assert_eq!(f.casts, [(CREATURE, spell, VICTIM)]);
+    }
+    let mut f = fight(15728, 100, 4.0).rolling([0, 1000]);
+    f.passes([T0, T0 + 2000, T0 + 6000, T0 + 7000]);
+    assert_eq!(f.cast_spells(), [26141, 6524, 26141, 3391]);
+}
+
+#[test]
+fn huhuran_replaces_sting_permanently_on_health_or_timeout() {
+    for (health, delay) in [(30, 33000), (31, 300000)] {
+        let mut f = fight(15509, 31, 4.0);
+        f.passes([T0, T0 + 18000]);
+        assert!(f.casts.contains(&(CREATURE, 26180, VICTIM)));
+        actor(&mut f, 15509, health, 4.0);
+        let transition = T0 + delay;
+        f.pass(transition);
+        assert!(!f.cast_spells().contains(&26068));
+        actor(&mut f, 15509, 100, 4.0);
+        f.pass(transition + 1);
+        assert_eq!(f.casts.last(), Some(&(CREATURE, 26068, CREATURE)));
+        f.auras.insert((CREATURE, 26068));
+        f.pass(transition + 40000);
+        f.auras.clear();
+        f.pass(transition + 40001);
+        let spells = f.cast_spells();
+        assert_eq!(spells.iter().filter(|&&id| id == 26180).count(), 2);
+        assert_eq!(spells.iter().filter(|&&id| id == 26068).count(), 2);
+    }
+}
+
+#[test]
+fn nightmare_dragons_filter_random_players_and_keep_both_fog_casts() {
+    for (entry, spell) in [(14887, 24819), (14889, 24928), (14890, 24857)] {
+        let mut f = fight(entry, 100, 4.0);
+        f.threat = vec![
+            ListUnit {
+                is_game_master: true,
+                ..unit(VICTIM)
+            },
+            ListUnit {
+                is_character: false,
+                ..unit(FRIEND)
+            },
+            unit(HEALER),
+        ];
+        f.passes([T0, T0 + 11000, T0 + 20000]);
+        assert!(f.casts.contains(&(CREATURE, spell, HEALER)));
+        assert!(f.casts.contains(&(CREATURE, 24818, VICTIM)));
+        assert!(f.casts.contains(&(CREATURE, 15847, CREATURE)));
+        assert!(f
+            .cast_spells()
+            .windows(2)
+            .any(|pair| pair == [24813, 24814]));
+    }
+}

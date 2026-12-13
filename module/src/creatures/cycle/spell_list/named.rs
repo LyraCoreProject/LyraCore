@@ -1,7 +1,9 @@
 //! ScriptedAI combat casts reuse the engagement's slot timers and spell gates.
 //! UpdateAI runs on each creature update, without the Spell List's 1200 ms head start.
+mod alterac;
 mod eastern;
 mod kalimdor;
+mod nightmare;
 mod rotations;
 mod uldaman;
 
@@ -16,7 +18,19 @@ enum Reset {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+enum Condition {
+    Always,
+    HealthBelow(u32),
+    PauseOutsideRange,
+    Melee,
+    Unreachable,
+    Threshold,
+    ReplaceAtHealthOrTimeout { pct: u32, slot: usize },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Action {
+    condition: Condition,
     slot: ListSlot,
     reset: Reset,
     below_pct: Option<u32>,
@@ -30,6 +44,7 @@ const fn retry(
     repeat_ms: (u32, u32),
 ) -> Action {
     Action {
+        condition: Condition::Always,
         slot: ListSlot {
             spell_id,
             target,
@@ -52,6 +67,11 @@ const fn fixed(spell_id: u32, target: SlotTarget, first: u32, repeat: u32) -> Ac
 }
 
 impl Action {
+    const fn when(mut self, condition: Condition) -> Self {
+        self.condition = condition;
+        self
+    }
+
     const fn flags(mut self, flags: u16) -> Self {
         self.slot.cast_flags = flags;
         self
@@ -80,6 +100,7 @@ impl Action {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Named {
+    entry: u32,
     actions: &'static [Action],
     health: u32,
     max_health: u32,
@@ -96,6 +117,8 @@ impl Named {
         let actions = rotations::actions(entry)
             .or_else(|| eastern::actions(entry))
             .or_else(|| kalimdor::actions(entry))
+            .or_else(|| alterac::actions(entry))
+            .or_else(|| nightmare::actions(entry))
             .or_else(|| uldaman::actions(entry))?;
         let victim_distance = if actions.iter().any(|a| a.within_yd.is_some()) {
             distance()
@@ -103,6 +126,7 @@ impl Named {
             0.0
         };
         Some(Self {
+            entry,
             actions,
             health,
             max_health,
@@ -115,6 +139,23 @@ impl Named {
             .timers
             .clone()
             .unwrap_or_else(|| super::armed(w, &[], now));
+        if alterac::commander(self.entry) {
+            alterac::update_commander(self, w, caster, &mut timers, now);
+        } else {
+            self.update_actions(w, caster, &mut timers, now);
+        }
+        if caster.timers.as_ref() != Some(&timers) {
+            w.store_list_timers(caster, timers);
+        }
+    }
+
+    fn update_actions<W: SpellListSink>(
+        self,
+        w: &mut W,
+        caster: &ListCaster,
+        timers: &mut super::ListTimers,
+        now: u64,
+    ) {
         if timers.ready_ms.len() != self.actions.len() {
             timers.ready_ms = self
                 .actions
@@ -122,23 +163,74 @@ impl Named {
                 .map(|a| now + rolled(w, a.slot.initial_ms))
                 .collect();
         }
-        // A health-gated countdown stops while the creature is above the threshold.
+        // Paused countdowns move their deadlines forward by the elapsed update.
         let elapsed = now.saturating_sub(timers.next_pass_ms);
         timers.next_pass_ms = now;
+        let mut threshold_attempted = false;
         for (index, action) in self.actions.iter().enumerate() {
             let ready = timers.ready_ms[index];
+            let in_melee = || {
+                // Probe only reach. The actual attempt still checks the original slot.
+                let probe = ListSlot {
+                    cast_flags: cast_flag::ONLY_IN_MELEE | cast_flag::FORCE_CAST,
+                    ..action.slot
+                };
+                w.list_slot_allows(caster, &probe, caster.victim)
+            };
+            let outside = action
+                .within_yd
+                .is_some_and(|yd| self.victim_distance >= f32::from(yd));
+            match action.condition {
+                Condition::ReplaceAtHealthOrTimeout { pct, slot }
+                    if timers.ready_ms[slot] != u64::MAX =>
+                {
+                    // The transition runs after the old spell on this update. Its replacement
+                    // starts on the next update and stays active even after healing.
+                    if now >= ready
+                        || crate::creatures::ai::hp_pct_below(self.health, self.max_health, pct)
+                    {
+                        timers.ready_ms[slot] = u64::MAX;
+                        timers.ready_ms[index] = now;
+                    }
+                    continue;
+                }
+                Condition::HealthBelow(pct)
+                    if !crate::creatures::ai::hp_pct_below(self.health, self.max_health, pct) =>
+                {
+                    continue
+                }
+                Condition::Unreachable
+                    if in_melee() && w.list_line_of_sight(caster.guid, caster.victim) =>
+                {
+                    timers.ready_ms[index] = now + u64::from(action.slot.initial_ms.0);
+                    continue;
+                }
+                Condition::Melee if !in_melee() => {
+                    timers.ready_ms[index] = ready.saturating_add(elapsed);
+                    continue;
+                }
+                Condition::PauseOutsideRange if outside => {
+                    timers.ready_ms[index] = ready.saturating_add(elapsed);
+                    continue;
+                }
+                _ => {}
+            }
             if action.below_pct.is_some_and(|pct| {
                 !crate::creatures::ai::hp_pct_below(self.health, self.max_health, pct)
             }) {
                 timers.ready_ms[index] = ready.saturating_add(elapsed);
                 continue;
             }
-            if now < ready
-                || action
-                    .within_yd
-                    .is_some_and(|yd| self.victim_distance >= f32::from(yd))
-            {
+            if now < ready || outside {
                 continue;
+            }
+            if action.condition == Condition::Threshold {
+                // A large hit can cross several thresholds. UpdateAI tries only the first
+                // unspent one, even if its cast fails.
+                if threshold_attempted {
+                    continue;
+                }
+                threshold_attempted = true;
             }
             let slot = &action.slot;
             let result = if caster.fleeing
@@ -146,7 +238,7 @@ impl Named {
             {
                 Attempt::Refused
             } else {
-                attempt(w, caster, slot, &mut timers, now)
+                attempt(w, caster, slot, timers, now)
             };
             match result {
                 Attempt::Started { busy_ms: 0 } => {}
@@ -164,12 +256,17 @@ impl Named {
                 now + rolled(w, slot.repeat_ms)
             };
         }
-        // Only health-gated timers need a checkpoint on every update.
-        if !self.actions.iter().any(|action| action.below_pct.is_some()) {
+        if !self.actions.iter().any(|action| {
+            action.below_pct.is_some()
+                || matches!(
+                    action.condition,
+                    Condition::Melee
+                        | Condition::PauseOutsideRange
+                        | Condition::Unreachable
+                        | Condition::ReplaceAtHealthOrTimeout { .. }
+                )
+        }) {
             timers.next_pass_ms = timers.ready_ms.iter().copied().min().unwrap_or(now);
-        }
-        if caster.timers.as_ref() != Some(&timers) {
-            w.store_list_timers(caster, timers);
         }
     }
 }

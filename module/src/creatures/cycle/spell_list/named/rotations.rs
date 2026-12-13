@@ -1,7 +1,7 @@
 //! Spell order and delays in milliseconds from the corresponding vmangos Reset and UpdateAI.
-use super::{fixed, retry, Action};
+use super::{fixed, retry, Action, Condition};
 use lyracore_shared::creature_spell_list::{
-    cast_flag::{AURA_NOT_PRESENT, INTERRUPT_PREVIOUS, TRIGGERED},
+    cast_flag::{self, AURA_NOT_PRESENT, INTERRUPT_PREVIOUS, TRIGGERED},
     select_flag::{PLAYER_NOT_GM, POWER_MANA},
     SlotTarget::{Caster, RandomThreat, Victim},
 };
@@ -116,6 +116,18 @@ const SOLDIER: &[Action] = &[
 const STINGER: &[Action] = &[retry(25190, RANDOM, (3000, 3000), (5000, 5000))];
 const SWARMGUARD: &[Action] = &[retry(25174, Victim, (2000, 2000), (8000, 12000))];
 
+// boss_cthun.cpp. Only Hamstring counts time in melee.
+const HAMSTRING: Action = retry(26141, Victim, (2000, 2000), (5000, 5000)).when(Condition::Melee);
+const CLAW: &[Action] = &[HAMSTRING];
+const GIANT_CLAW: &[Action] = &[
+    HAMSTRING,
+    retry(6524, Victim, (6000, 12000), (6000, 12000)).flags(TRIGGERED),
+    retry(3391, Victim, (6000, 12000), (6000, 12000)),
+];
+// boss_kelthuzad.cpp. Mortal Wound stays ready until melee resumes.
+const ABOMINATION: &[Action] =
+    &[retry(28467, Victim, (7500, 7500), (7500, 7500)).flags(cast_flag::ONLY_IN_MELEE)];
+
 pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
     Some(match entry {
         9027 => GOROSH,
@@ -136,6 +148,9 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         15320 => SOLDIER,
         15327 => STINGER,
         15343 => SWARMGUARD,
+        15725 => CLAW,
+        15728 => GIANT_CLAW,
+        16428 => ABOMINATION,
         _ => return None,
     })
 }

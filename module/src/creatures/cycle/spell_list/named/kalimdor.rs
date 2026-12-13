@@ -1,5 +1,5 @@
 //! Independent combat timers from vmangos src/scripts/kalimdor, in UpdateAI order.
-use super::{fixed, retry, Action, Reset};
+use super::{fixed, retry, Action, Condition, Reset};
 use lyracore_shared::creature_spell_list::{
     cast_flag::{AURA_NOT_PRESENT, INTERRUPT_PREVIOUS, TRIGGERED},
     select_flag::{IN_LOS, PLAYER},
@@ -181,8 +181,12 @@ const TUUBID: &[Action] = &[
 // Wyvern Sting stops when the health or time limit activates Berserk.
 const HUHURAN: &[Action] = &[
     retry(26051, Caster, (25000, 35000), (25000, 35000)).flags(AURA_NOT_PRESENT),
+    retry(26180, Victim, (18000, 28000), (15000, 32000)),
     retry(26050, Victim, (8000, 8000), (5000, 10000)),
     retry(26053, RANDOM, (10000, 20000), (12000, 24000)),
+    retry(26068, Caster, (300000, 300000), (1, 1))
+        .flags(AURA_NOT_PRESENT)
+        .when(Condition::ReplaceAtHealthOrTimeout { pct: 31, slot: 1 }),
 ];
 // Web and worm waves use coordinated timers.
 const FANKRISS: &[Action] = &[retry(25646, Victim, (4000, 8000), (4000, 8000))];
@@ -301,7 +305,7 @@ mod tests {
             (15369, &[25725, 25749]),
             (15387, &[15588, 10966]),
             (15392, &[26350, 24317]),
-            (15509, &[26051, 26050, 26053]),
+            (15509, &[26051, 26180, 26050, 26053, 26068]),
             (15510, &[25646]),
             (15511, &[19983, 25812, 3391]),
             (15516, &[26083]),
@@ -376,7 +380,7 @@ mod tests {
         assert_eq!(paralyze.slot.repeat_ms, (15000, 15000));
         let huhuran = actions(15509).unwrap();
         assert_eq!(huhuran[0].slot.cast_flags, AURA_NOT_PRESENT);
-        assert_eq!(huhuran[2].slot.target, RandomThreat { select_flags: 0 });
+        assert_eq!(huhuran[3].slot.target, RandomThreat { select_flags: 0 });
         let celebras = actions(12225).unwrap();
         assert_eq!(celebras[0].slot.target, RandomThreat { select_flags: 0 });
         assert_eq!(celebras[1].slot.target, Victim);
