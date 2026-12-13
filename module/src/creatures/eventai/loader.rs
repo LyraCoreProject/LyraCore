@@ -185,7 +185,13 @@ fn validate_definition_dependencies(
                             aura.spell_id
                         ));
                     }
-                    CreatureInstruction::SetSpellList(choices) => {
+                    CreatureInstruction::SetSpellList(choices)
+                    | CreatureInstruction::AsExtraCreature(
+                        super::model::ExtraCreatureInstruction {
+                            action: super::model::ExtraCreatureAction::SpellList(choices),
+                            ..
+                        },
+                    ) => {
                         crate::creatures::spell_list::validate_choices(ctx, choices)?;
                         continue;
                     }
@@ -774,8 +780,40 @@ pub(super) fn parse_script_aura(spell: &str, permanent: &str) -> Result<super::S
     })
 }
 
-#[allow(clippy::too_many_lines)]
 fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
+    use super::model::{ExtraCreatureAction, ExtraCreatureInstruction};
+    let Some(rest) = encoded.strip_prefix("as:") else {
+        return parse_action(encoded);
+    };
+    let (selector, action) = rest
+        .split_once(':')
+        .ok_or("missing extra creature action")?;
+    let InstructionTarget::CreatureSource(super::relay::RelaySubject::MapEventExtraCreature(
+        source,
+    )) = parse_script_target(selector, true)?
+    else {
+        return Err("expected a map event extra creature source".into());
+    };
+    let action = match parse_action(action)? {
+        CreatureInstruction::SetPhase(phase) => ExtraCreatureAction::Phase(phase),
+        CreatureInstruction::Movement(MovementOperation::ReplaceIdle(
+            IdleMovementIntent::Stationary,
+        )) => ExtraCreatureAction::Idle,
+        CreatureInstruction::SetAutoAttack(enabled) => ExtraCreatureAction::AutoAttack(enabled),
+        CreatureInstruction::SetSpellList(choices) => ExtraCreatureAction::SpellList(choices),
+        CreatureInstruction::InterruptCasts(spell) => ExtraCreatureAction::Interrupt(spell),
+        CreatureInstruction::CombatStop(InstructionTarget::SelfActor) => {
+            ExtraCreatureAction::CombatStop
+        }
+        _ => return Err("unsupported extra creature action".into()),
+    };
+    Ok(CreatureInstruction::AsExtraCreature(
+        ExtraCreatureInstruction { source, action },
+    ))
+}
+
+#[allow(clippy::too_many_lines)]
+fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
     if let Some(action) = encoded.strip_prefix("gameobject:") {
         return Ok(CreatureInstruction::Presentation(
             CreaturePresentationInstruction::GameObject(super::relay::EventAiGameObject::parse(
@@ -848,7 +886,7 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
             };
             Ok(cast(CastInstruction {
                 spell_id,
-                target: parse_target(target)?,
+                target: parse_script_target(target, false)?,
                 interrupt_previous: parse_bool(interrupt)?,
                 start_mode: match *start {
                     "direct" => SpellStartMode::Direct,
@@ -903,7 +941,7 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
         ["map-event", fields @ .., target] => {
             Ok(CreatureInstruction::MapEvent(super::MapEventInstruction {
                 command: parse_map_event(fields)?,
-                target: parse_target(target)?,
+                target: parse_script_target(target, true)?,
             }))
         }
         ["summon-object", fields @ ..] => Ok(CreatureInstruction::SummonObject(
@@ -1910,6 +1948,39 @@ mod tests {
         }
         assert!(parse_instruction("activate-object:use:source").is_err());
         assert!(parse_instruction("reset-door-or-button:creature-guid:55").is_err());
+    }
+
+    #[test]
+    fn extra_creature_actions_require_a_valid_source_and_preserve_cast_roles() {
+        for action in [
+            "phase:1",
+            "auto-attack:0",
+            "idle:stationary",
+            "combat-stop:self",
+            "interrupt-casts:0",
+        ] {
+            let wire = format!("as:source.map-event-extra-creature.5944.1840:{action}");
+            assert!(matches!(
+                parse_instruction(&wire),
+                Ok(CreatureInstruction::AsExtraCreature(_))
+            ));
+        }
+        for wire in [
+            "as:target.map-event-extra-creature.5944.1840:phase:1",
+            "as:source.map-event-extra-creature.5944.0:phase:1",
+            "as:source.map-event-extra-creature.5944.1840:phase:32",
+            "as:source.map-event-extra-creature.5944.1840:force-death",
+            "as:source.map-event-extra-creature.5944.1840:spell-list:0",
+        ] {
+            assert!(parse_instruction(wire).is_err());
+        }
+        let wire = "cast:18969:target.map-event-extra-creature.5944.1840:1:triggered:selected:actor:0:0:0:0:0:1";
+        let CreatureInstruction::ForcedCast(cast) = parse_instruction(wire).unwrap() else {
+            panic!("expected a forced cast");
+        };
+        assert_eq!(cast.caster_role, SpellCasterRole::Selected);
+        assert_eq!(cast.target_role, SpellTargetRole::Actor);
+        assert!(matches!(cast.target, InstructionTarget::CreatureTarget(_)));
     }
 
     #[test]

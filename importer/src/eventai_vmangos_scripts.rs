@@ -525,6 +525,17 @@ fn compile_script(
             ));
             script.scheduled += usize::from(offset != 0);
         }
+        // QuestExplored accepts the player on either side. Keep the authored pair for
+        // the guard, then use the creature as the distance origin for native credit.
+        let (actor, target, pair) = if command.kind == 7
+            && matches!(actor.kind(), Kind::Character | Kind::Unit)
+            && target.kind() == Kind::Creature
+        {
+            let credit = format!("{}>{}", target.acts(), actor.acts());
+            (target, actor, credit)
+        } else {
+            (actor, target, pair)
+        };
         let compiling = Compiling {
             source,
             imported,
@@ -1222,6 +1233,120 @@ mod tests {
                 [format!("selected>source,map-event:{expected}")]
             );
         }
+    }
+
+    #[test]
+    fn direct_map_commands_keep_the_final_extra_creature_and_guard() {
+        let mut source = source();
+        source.evaluable.insert(42);
+        let mut add = aimed(63, [5944, 0, 0, 0], (24, [5944, 1840]), SWAP_FINAL);
+        add.condition = 42;
+        source.scripts.insert(10, vec![add]);
+        let imported = HashSet::from([100, 1840]);
+        let scripts = Scripts::compile(&source, &imported);
+        let (_, compiled) = source
+            .compile_event(&event([10, 0, 0]), &imported, &scripts)
+            .unwrap();
+        assert_eq!(compiled.guards, [42]);
+        assert_eq!(
+            compiled.instructions,
+            ["map-event:63:5944:0:0:0:0:0:0:0:source.map-event-extra-creature.5944.1840"]
+        );
+    }
+
+    #[test]
+    fn guard_duels_end_the_fight_before_starting_the_winners_event() {
+        // creature_ai_scripts 492202, 492302, 509101, 509202, 509302 and 509402.
+        for (id, fight, success, winner, opponent) in [
+            (492202, 4400, 1, 4404, 0),
+            (492302, 4400, 0, 4403, 1),
+            (509101, 4401, 1, 4406, 0),
+            (509202, 4401, 0, 4405, 1),
+            (509302, 4402, 1, 4408, 1),
+            (509402, 4402, 0, 4407, 1),
+        ] {
+            let mut source = source();
+            let end = aimed(62, [fight, success, 0, 0], (opponent, [0; 2]), 0);
+            let start = aimed(61, [winner, 30, 0, 0], (u32::from(id == 509302), [0; 2]), 0);
+            source.scripts.insert(id, vec![end, start]);
+            let imported = HashSet::from([100]);
+            let scripts = Scripts::compile(&source, &imported);
+            let (_, compiled) = source
+                .compile_event(&event([id, 0, 0]), &imported, &scripts)
+                .unwrap();
+            let end_target = if opponent == 1 {
+                "opponent"
+            } else {
+                "provided"
+            };
+            let start_target = if id == 509302 { "opponent" } else { "provided" };
+            assert_eq!(
+                compiled.instructions,
+                [
+                    format!("map-event:62:{fight}:{success}:0:0:0:0:0:0:{end_target}"),
+                    format!("map-event:61:{winner}:30:0:0:0:0:0:0:{start_target}"),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn the_attack_credits_the_map_target_from_the_creatures_position_after_the_guard() {
+        let mut source = source();
+        source.quests.insert(434);
+        source.evaluable.insert(42);
+        let mut credit = aimed(7, [434, 80, 1, 0], (23, [434, 0]), SWAP_FINAL);
+        credit.condition = 42;
+        assert_eq!(
+            compiled_for(&source, ScriptTable::CreatureMovement, credit).unwrap(),
+            "map-event-target:434>source,skip-unless:42~source>map-event-target:434,creature-control:script-quest-event:434:80:1"
+        );
+    }
+
+    #[test]
+    fn in_dreams_keeps_the_extra_actor_for_every_action_at_half_health() {
+        let mut source = source();
+        spoken(&mut source, 7381);
+        source.spells.insert(18969);
+        let extra = |kind, longs| aimed(kind, longs, (24, [5944, 1840]), SWAP_FINAL);
+        let mut talk = extra(0, [0; 4]);
+        talk.ints[0] = 7381;
+        let mut clear = extra(55, [0; 4]);
+        clear.ints[0] = 100;
+        source.scripts.insert(
+            184204,
+            vec![
+                talk,
+                extra(44, [1, 0, 0, 0]),
+                extra(20, [0, 0, 0, 1]),
+                extra(42, [0; 4]),
+                extra(15, [18969, 7, 0, 0]),
+                clear,
+                extra(5, [0; 4]),
+            ],
+        );
+        let mut trigger = event([184204, 0, 0]);
+        trigger.id = 184204;
+        trigger.entry = 1842;
+        trigger.kind = 2;
+        trigger.inverse_phases = 23;
+        trigger.params = [50, 1, 0, 0];
+        let imported = HashSet::from([1840, 1842]);
+        let scripts = Scripts::compile(&source, &imported);
+        let (_, compiled) = source.compile_event(&trigger, &imported, &scripts).unwrap();
+        let actor = "source.map-event-extra-creature.5944.1840";
+        assert_eq!(compiled.instructions, [
+            format!("speak:say:{actor}:7381"),
+            format!("as:{actor}:phase:1"),
+            format!("as:{actor}:idle:stationary"),
+            format!("as:{actor}:auto-attack:0"),
+            "cast:18969:target.map-event-extra-creature.5944.1840:1:triggered:selected:actor:0:0:0:0:0:1".into(),
+            format!("as:{actor}:spell-list:{}", joined(&[0; 100])),
+            format!("as:{actor}:interrupt-casts:0"),
+        ]);
+        assert!(source
+            .compile_event(&trigger, &HashSet::from([1842]), &scripts)
+            .is_err());
     }
 
     #[test]

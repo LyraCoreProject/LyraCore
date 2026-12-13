@@ -760,7 +760,8 @@ impl Source {
                         != Some("always")
                 {
                     // These instructions evaluate guards after resolving their participants.
-                    let resolves_pair = matches!(command.kind, 0 | 39)
+                    let resolves_pair = matches!(command.kind, 0 | 39 | 61..=66 | 69)
+                        || command.extra_creature_action()
                         || (command.kind == 15 && command.flags & !(4 | 8) == 0);
                     if (!resolves_pair && (command.target != 0 || command.flags & !8 != 0))
                         || !self.evaluable.contains(&command.condition)
@@ -1095,8 +1096,26 @@ impl Source {
                 crate::world_import::go_guid(spawn)
             ));
         }
-        let selects_creature = matches!(c.kind, 0 | 26) && matches!(c.target, 10 | 11 | 24);
-        if c.flags & 3 != 0 && !(selects_creature && c.kind == 0) {
+        // In Dreams swaps a scripted event participant into the source slot.
+        // Keep the lookup on each step, since an earlier action can change the event.
+        if c.extra_creature_action() {
+            let source = delayed::creature_selection(self, templates, c)?;
+            let local = Command {
+                target: 0,
+                target_params: [0; 2],
+                flags: c.flags & 8,
+                ..c.clone()
+            };
+            let action = self.compile_command(&local, compiled, templates)?;
+            return Ok(format!("as:{source}:{action}"));
+        }
+        let swapped_cast = c.kind == 15 && matches!(c.target, 22 | 24) && c.flags & 7 == 2;
+        let selects_creature = matches!(
+            (c.kind, c.target),
+            (0 | 26, 10 | 11 | 24) | (61..=66 | 69, 24)
+        );
+        let swaps_creature = selects_creature && c.kind != 26;
+        if c.flags & 3 != 0 && !swaps_creature && !swapped_cast {
             return Err(format!("command:{}:source-target-swap", c.kind));
         }
         if matches!(c.kind, 72 | 75) {
@@ -1125,9 +1144,19 @@ impl Source {
                 _ => Err(unsupported()),
             };
         }
-        let target = if selects_creature {
+        let target = if swapped_cast {
+            let selector = Command {
+                flags: c.flags & !2,
+                ..c.clone()
+            };
+            if c.target == 24 {
+                delayed::creature_selection(self, templates, &selector)?
+            } else {
+                selector.map_event_unit()?
+            }
+        } else if selects_creature {
             delayed::creature_selection(self, templates, c)?
-        } else if matches!(c.kind, 0 | 26) && matches!(c.target, 22 | 23) {
+        } else if matches!(c.kind, 0 | 15 | 26 | 61..=66 | 69) && matches!(c.target, 22 | 23) {
             c.map_event_unit()?
         } else if c.kind == 15
             && c.target == 7
@@ -1237,8 +1266,13 @@ impl Source {
                     }
                     compiled.templates.insert(u64::from(*entry));
                 }
+                let roles = if swapped_cast {
+                    "selected:actor"
+                } else {
+                    "actor:selected"
+                };
                 Ok(format!(
-                    "cast:{a}:{target}:{}:{}:actor:selected:{}:0:{}:0:0:{}",
+                    "cast:{a}:{target}:{}:{}:{roles}:{}:0:{}:0:0:{}",
                     u8::from(b & 1 != 0),
                     if b & 2 != 0 { "triggered" } else { "direct" },
                     u8::from(b & 32 != 0),
@@ -1533,6 +1567,14 @@ impl Command {
             return Err(format!("command:89:animation:{id}"));
         }
         Ok(format!("custom-anim:{id}"))
+    }
+
+    fn extra_creature_action(&self) -> bool {
+        self.target == 24
+            && self.flags & 7 == 2
+            && (matches!(self.kind, 5 | 42 | 55 | 73)
+                || (self.kind == 20 && matches!(self.longs, [0, 0, 0, 0 | 1]))
+                || (self.kind == 44 && self.longs[1] == 0))
     }
 
     fn map_event_unit(&self) -> std::result::Result<String, String> {

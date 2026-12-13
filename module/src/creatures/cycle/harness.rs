@@ -2565,20 +2565,30 @@ impl EventAiWorld for Scenario {
         event: u32,
         role: crate::map_event::Participant,
     ) -> Option<u64> {
+        use crate::map_event::Participant;
+        let same_map = |guid| {
+            self.eventai_unit(guid)
+                .filter(|unit| unit.map_id == actor.map_id && unit.instance_id == actor.instance_id)
+        };
         self.eventai_map_events
             .iter()
-            .rev()
             .find_map(|&(source, target, command)| {
-                (command.command == 61
-                    && command.event_id == event
-                    && self.eventai_unit(source).is_some_and(|u| {
-                        u.map_id == actor.map_id && u.instance_id == actor.instance_id
-                    }))
-                .then_some(match role {
-                    crate::map_event::Participant::Source => source,
-                    crate::map_event::Participant::Target => target,
-                    crate::map_event::Participant::ExtraCreature(_) => return None,
-                })
+                if command.event_id != event {
+                    return None;
+                }
+                let unit = same_map(source)?;
+                match role {
+                    Participant::Source if command.command == 61 => Some(source),
+                    Participant::Target if command.command == 61 => {
+                        same_map(target).map(|_| target)
+                    }
+                    Participant::ExtraCreature(entry)
+                        if command.command == 63 && unit.entry == entry =>
+                    {
+                        Some(source)
+                    }
+                    _ => None,
+                }
             })
     }
 
@@ -2975,7 +2985,7 @@ impl EventAiWorld for Scenario {
             )
             .is_some()
         });
-        if command.command == 61 && exists {
+        if (command.command == 61 && exists) || (command.command == 63 && !exists) {
             return false;
         }
         self.eventai_map_events.push((source, target, command));

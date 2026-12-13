@@ -487,6 +487,8 @@ fn evaluate_rule<W: EventAiWorld>(
                             instruction,
                             CreatureInstruction::Cast(_)
                                 | CreatureInstruction::ForcedCast(_)
+                                | CreatureInstruction::MapEvent(_)
+                                | CreatureInstruction::AsExtraCreature(_)
                                 | CreatureInstruction::Speak(_)
                                 | CreatureInstruction::StartRelay(_)
                         )
@@ -823,9 +825,7 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             action_outcome(world.eventai_update_entry(context.creature_guid, *entry))
         }
         CreatureInstruction::SetSpellList(choices) => {
-            // Each command rolls independently, including two in the same action list.
-            let list = choices[(world.eventai_roll() % 100) as usize];
-            action_outcome(world.eventai_set_spell_list(context.creature_guid, list))
+            set_spell_list(world, context.creature_guid, choices)
         }
         CreatureInstruction::SetAutoAttack(enabled) => {
             action_outcome(world.eventai_set_auto_attack(context.creature_guid, *enabled))
@@ -915,10 +915,43 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             }
         }
         CreatureInstruction::MapEvent(event) => {
-            let Some(target) = script_target(event.target) else {
+            let Some((source, target)) = script_pair(event.target) else {
                 return ActionResult::Refused;
             };
-            action_outcome(world.eventai_map_event(context.creature_guid, target, event.command))
+            action_outcome(world.eventai_map_event(source, target, event.command))
+        }
+        CreatureInstruction::AsExtraCreature(step) => {
+            use super::model::ExtraCreatureAction;
+            let selector = super::relay::RelaySubject::MapEventExtraCreature(step.source);
+            let Some((source, target)) =
+                script_pair(super::InstructionTarget::CreatureSource(selector))
+            else {
+                return ActionResult::Refused;
+            };
+            let action = match &step.action {
+                ExtraCreatureAction::Phase(phase) => CreatureInstruction::SetPhase(*phase),
+                ExtraCreatureAction::Idle => CreatureInstruction::Movement(
+                    super::MovementOperation::ReplaceIdle(super::IdleMovementIntent::Stationary),
+                ),
+                ExtraCreatureAction::AutoAttack(enabled) => {
+                    CreatureInstruction::SetAutoAttack(*enabled)
+                }
+                ExtraCreatureAction::SpellList(choices) => {
+                    return set_spell_list(world, source, choices);
+                }
+                ExtraCreatureAction::Interrupt(spell) => {
+                    CreatureInstruction::InterruptCasts(*spell)
+                }
+                ExtraCreatureAction::CombatStop => {
+                    CreatureInstruction::CombatStop(super::InstructionTarget::SelfActor)
+                }
+            };
+            let swapped = EventContext {
+                creature_guid: source,
+                event_target_guid: Some(target),
+                ..*context
+            };
+            execute_instruction(world, &swapped, &action, linked_choice)
         }
         CreatureInstruction::StartRelay(start) => {
             let Some((source, target)) = script_pair(start.target) else {
@@ -946,6 +979,12 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             }
         }
     }
+}
+
+fn set_spell_list<W: EventAiWorld>(world: &mut W, source: u64, choices: &[u32]) -> ActionResult {
+    // Each command rolls independently, including two in the same action list.
+    let list = choices[(world.eventai_roll() % 100) as usize];
+    action_outcome(world.eventai_set_spell_list(source, list))
 }
 
 fn execute_phase<W: EventAiWorld>(
@@ -1254,6 +1293,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::RemoveGuardians(_)
         | CreatureInstruction::UpdateCreatureTemplate(_)
         | CreatureInstruction::SetVariable(_)
+        | CreatureInstruction::AsExtraCreature(_)
         | CreatureInstruction::SetSpellList(_)
         | CreatureInstruction::SetAutoAttack(_)
         | CreatureInstruction::SummonObject(_)

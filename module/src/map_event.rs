@@ -248,9 +248,11 @@ pub(crate) fn execute(
     };
     match command {
         62 => {
-            row.end(ctx, arg != 0);
-            // Map::UpdateScriptedEvents erases an explicitly ended event on its next pass.
+            // EndEvent marks the event before callbacks. A callback can modify the row
+            // before the next update erases it, so never write this snapshot back afterward.
             row.ended = true;
+            events.key().update(row).end(ctx, arg != 0);
+            return true;
         }
         63 if row.party(ctx, source).is_some() => row.add(source, MapEventRules::new(params)),
         64 if (value == 0 && source == 0) || (matches!(value, 1 | 2) && arg == 0) => return false,
