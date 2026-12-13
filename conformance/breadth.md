@@ -47,19 +47,19 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 
 | Dimension | Kinds covered | Weighted covered | Unhandled kinds | Blocked kinds | At 95% |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Spell effects | 34 / 44 | 97.6% (1553 / 1590) | 10 | 0 | yes |
-| Aura types | 66 / 82 | 96.9% (941 / 971) | 7 | 0 | yes |
+| Spell effects | 34 / 44 | 97.6% (1553 / 1590) | 5 | 0 | yes |
+| Aura types | 66 / 82 | 96.9% (941 / 971) | 5 | 0 | yes |
 | Implicit targets | 20 / 27 | 97.8% (1351 / 1381) | 1 | 0 | yes |
-| Quest objectives | 6 / 11 | 95.6% (4542 / 4749) | 2 | 0 | yes |
+| Quest objectives | 6 / 11 | 95.6% (4542 / 4749) | 1 | 0 | yes |
 | Equipment inventory types | 25 / 27 | 99.5% (10722 / 10775) | 1 | 0 | yes |
 | GameObject types | 12 / 28 | 96.6% (9057 / 9368) | 12 | 0 | yes |
 | Gossip option kinds | 6 / 17 | 95.7% (2542 / 2654) | 6 | 0 | yes |
 | Creature AI event types | 13 / 34 | 95.1% (5880 / 6179) | 7 | 0 | yes |
-| Database script command kinds | 42 / 87 | 95.0% (14861 / 15638) | 52 | 0 | yes |
-| Condition types | 35 / 58 | 95.0% (1788 / 1882) | 23 | 0 | yes |
+| Database script command kinds | 42 / 87 | 95.0% (14861 / 15638) | 48 | 0 | yes |
+| Condition types | 35 / 58 | 95.0% (1788 / 1882) | 0 | 0 | yes |
 | Creature movement | 3 / 4 | 99.9% (45372 / 45382) | 1 | 0 | yes |
 | World event mechanisms | 14 / 19 | 84.5% (164 / 194) | 2 | 0 | no |
-| Loot sources | 4 / 8 | 96.8% (248056 / 256242) | 1 | 0 | yes |
+| Loot sources | 4 / 8 | 96.8% (248056 / 256242) | 0 | 0 | yes |
 | Loot generation rules | 6 / 7 | 99.4% (329434 / 331279) | 0 | 0 | yes |
 | Item use charge policies | 2 / 3 | 99.3% (3587 / 3609) | 0 | 0 | yes |
 | Spell-applied item enchantments | 2 / 2 | 100.0% (360 / 360) | 1 | 0 | yes |
@@ -79,7 +79,7 @@ Ranked by weight. Examples are the lowest trainable spell ids that use the kind.
 | 4 | 33 | SPELL_EFFECT_OPEN_LOCK | 2 | yes | 1804 Pick Lock, 1842 Disarm Trap |
 | 5 | 60 | SPELL_EFFECT_PROFICIENCY | 2 | yes | 750 Plate Mail, 8737 Mail |
 | 6 | 72 | SPELL_EFFECT_ADD_FARSIGHT | 2 | no | 6196 Far Sight, 6197 Eagle Eye |
-| 7 | 22 | SPELL_EFFECT_PARRY | 1 | no | 3127 Parry |
+| 7 | 22 | SPELL_EFFECT_PARRY | 1 | yes | 3127 Parry |
 | 8 | 29 | SPELL_EFFECT_LEAP | 1 | yes | 1953 Blink |
 | 9 | 69 | SPELL_EFFECT_DISTRACT | 1 | yes | 1725 Distract |
 | 10 | 73 | SPELL_EFFECT_SUMMON_POSSESSED | 1 | no | 126 Eye of Kilrogg |
@@ -101,15 +101,15 @@ Ranked by weight. Examples are the lowest trainable spell ids that use the kind.
 | 77 | SPELL_EFFECT_SCRIPT_EFFECT | 26 | yes | `eventai_nullifier` spell 25671 |
 | 31 | SPELL_EFFECT_WEAPON_PERCENT_DAMAGE | 23 | yes | `backstab_slice_and_dice` spell 53 |
 | 54 | SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY | 22 | yes | `item_sharpening_stone` spell 2828 |
-| 87 | SPELL_EFFECT_SUMMON_TOTEM_SLOT1 | 21 | no | `spell_totem_elements` spell 8181 |
+| 87 | SPELL_EFFECT_SUMMON_TOTEM_SLOT1 | 21 | yes | `spell_totem_elements` spell 8181 |
 | 17 | SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL | 19 | yes | `spell_whirlwind` spell 9633 |
 | 64 | SPELL_EFFECT_TRIGGER_SPELL | 18 | yes | `evade_return` spell 1856 |
 | 68 | SPELL_EFFECT_INTERRUPT_CAST | 17 | yes | `energy_recovery` spell 1766 |
-| 88 | SPELL_EFFECT_SUMMON_TOTEM_SLOT2 | 17 | no | `spell_totem_elements` spell 8071 |
+| 88 | SPELL_EFFECT_SUMMON_TOTEM_SLOT2 | 17 | yes | `spell_totem_elements` spell 8071 |
 | 38 | SPELL_EFFECT_DISPEL | 16 | yes | `spell_healing_circle` spell 8913 |
 | 63 | SPELL_EFFECT_THREAT | 16 | yes | `hunter_pet_lifecycle` spell 1515 |
-| 89 | SPELL_EFFECT_SUMMON_TOTEM_SLOT3 | 15 | no | `spell_totem_elements` spell 8184 |
-| 90 | SPELL_EFFECT_SUMMON_TOTEM_SLOT4 | 14 | no | `spell_totem_elements` spell 10595 |
+| 89 | SPELL_EFFECT_SUMMON_TOTEM_SLOT3 | 15 | yes | `spell_totem_elements` spell 8184 |
+| 90 | SPELL_EFFECT_SUMMON_TOTEM_SLOT4 | 14 | yes | `spell_totem_elements` spell 10595 |
 | 104 | SPELL_EFFECT_SUMMON_OBJECT_SLOT1 | 12 | yes | `spell_hunter_trap` spell 1499 |
 | 50 | SPELL_EFFECT_TRANS_DOOR | 9 | yes | `summon_ritual_accept` spell 698 |
 | 5 | SPELL_EFFECT_TELEPORT_UNITS | 7 | yes | `item_hearthstone` spell 8690 |
@@ -131,11 +131,11 @@ Ranked by weight. Examples are the lowest trainable spell ids that use the kind.
 | ---: | ---: | --- | ---: | --- | --- |
 | 1 | 11 | SPELL_AURA_MOD_TAUNT | 7 | yes | 694 Mocking Blow, 1161 Challenging Shout, 5209 Challenging Roar |
 | 2 | 6 | SPELL_AURA_MOD_CHARM | 3 | yes | 1098 Enslave Demon, 11725 Enslave Demon, 11726 Enslave Demon |
-| 3 | 51 | SPELL_AURA_MOD_BLOCK_PERCENT | 3 | no | 2565 Shield Block, 20927 Holy Shield, 20928 Holy Shield |
+| 3 | 51 | SPELL_AURA_MOD_BLOCK_PERCENT | 3 | yes | 2565 Shield Block, 20927 Holy Shield, 20928 Holy Shield |
 | 4 | 104 | SPELL_AURA_WATER_WALK | 2 | yes | 546 Water Walking, 1706 Levitate |
 | 5 | 105 | SPELL_AURA_FEATHER_FALL | 2 | yes | 130 Slow Fall, 1706 Levitate |
 | 6 | 144 | SPELL_AURA_SAFE_FALL | 2 | yes | 1860 Safe Fall, 20719 Feline Grace |
-| 7 | 153 | SPELL_AURA_SPLIT_DAMAGE_FLAT | 2 | no | 6940 Blessing of Sacrifice, 20729 Blessing of Sacrifice |
+| 7 | 153 | SPELL_AURA_SPLIT_DAMAGE_FLAT | 2 | yes | 6940 Blessing of Sacrifice, 20729 Blessing of Sacrifice |
 | 8 | 66 | SPELL_AURA_FEIGN_DEATH | 1 | yes | 5384 Feign Death |
 | 9 | 67 | SPELL_AURA_MOD_DISARM | 1 | yes | 676 Disarm |
 | 10 | 100 | SPELL_AURA_AURAS_VISIBLE | 1 | yes | 2855 Detect Magic |
@@ -262,7 +262,7 @@ Ranked by weight. Examples show quest IDs.
 
 | Rank | Kind | Name | Weight | Handled | Examples |
 | ---: | ---: | --- | ---: | --- | --- |
-| 1 | 7 | Reputation objective | 139 | no | 1036, 1367, 1368 |
+| 1 | 7 | Reputation objective | 139 | yes | 1036, 1367, 1368 |
 | 2 | 9 | Time limit | 29 | yes | 28, 29, 212 |
 | 3 | 2 | Use GameObject | 26 | yes | 633, 786, 900 |
 | 4 | 6 | Cast on GameObject | 10 | no | 498, 532, 553 |
@@ -482,7 +482,7 @@ Ranked by weight. Examples show command row IDs.
 | 41 | 67 | SCRIPT_COMMAND_SET_DEFAULT_MOVEMENT | 4 | no | creature_ai_scripts:1763503@4161, creature_ai_scripts:1799503@4130, creature_movement_scripts:56851@169 |
 | 42 | 72 | SCRIPT_COMMAND_ASSIST_UNIT | 4 | no | creature_ai_scripts:184203@258, creature_ai_scripts:778403@5992, creature_ai_scripts:780603@482 |
 | 43 | 30 | SCRIPT_COMMAND_SEND_TAXI_PATH | 2 | no | gossip_scripts:4041@322, gossip_scripts:4042@321 |
-| 44 | 12 | SCRIPT_COMMAND_CLOSE_DOOR | 1 | no | gameobject_scripts:15351@17 |
+| 44 | 12 | SCRIPT_COMMAND_CLOSE_DOOR | 1 | yes | gameobject_scripts:15351@17 |
 | 45 | 86 | SCRIPT_COMMAND_SET_PVP | 1 | no | event_scripts:8608@238 |
 
 ### Database script command kinds: covered kinds
@@ -502,7 +502,7 @@ Ranked by weight. Examples show command row IDs.
 | 9 | SCRIPT_COMMAND_RESPAWN_GAMEOBJECT | 240 | yes | `quest_pamela_doll` command row quest_end_scripts:5149@733 |
 | 20 | SCRIPT_COMMAND_MOVEMENT | 218 | no | `quest_keeshan` command row quest_start_scripts:219@661 |
 | 28 | SCRIPT_COMMAND_STAND_STATE | 201 | yes | `eventai_spawn_dorius` command row creature_ai_scripts:828402@2709 |
-| 13 | SCRIPT_COMMAND_ACTIVATE_OBJECT | 200 | no | `gossip_holograms` command row gossip_scripts:569@418 |
+| 13 | SCRIPT_COMMAND_ACTIVATE_OBJECT | 200 | yes | `gossip_holograms` command row gossip_scripts:569@418 |
 | 18 | SCRIPT_COMMAND_DESPAWN_CREATURE | 181 | yes | `eventai_totem_evade` command row creature_ai_scripts:1638502@5802 |
 | 22 | SCRIPT_COMMAND_SET_FACTION | 131 | yes | `quest_keeshan` command row quest_start_scripts:219@660 |
 | 25 | SCRIPT_COMMAND_SET_RUN | 131 | yes | `quest_zamek` command row quest_end_scripts:1191@18 |
@@ -512,7 +512,7 @@ Ranked by weight. Examples show command row IDs.
 | 34 | SCRIPT_COMMAND_SET_HOME_POSITION | 86 | no | `eventai_jarad_salute` command row generic_scripts:492402@703 |
 | 89 | SCRIPT_COMMAND_PLAY_CUSTOM_ANIM | 83 | no | `quest_aurora_book` command row quest_end_scripts:5247@1184 |
 | 7 | SCRIPT_COMMAND_QUEST_EXPLORED | 76 | yes | `quest_lore_event` command row gossip_scripts:72@28 |
-| 16 | SCRIPT_COMMAND_PLAY_SOUND | 74 | no | `eventai_mekkatorque_sound` command row creature_ai_scripts:793701@6227 |
+| 16 | SCRIPT_COMMAND_PLAY_SOUND | 74 | yes | `eventai_mekkatorque_sound` command row creature_ai_scripts:793701@6227 |
 | 63 | SCRIPT_COMMAND_ADD_MAP_EVENT_TARGET | 72 | no | `eventai_jarad_salute` command row generic_scripts:492402@698 |
 | 76 | SCRIPT_COMMAND_SUMMON_OBJECT | 68 | no | `quest_spectral_lockbox` command row quest_start_scripts:2701@24 |
 | 26 | SCRIPT_COMMAND_ATTACK_START | 65 | yes | `eventai_bowman` command row creature_ai_scripts:1335804@4950 |
@@ -530,7 +530,7 @@ Ranked by weight. Examples show command row IDs.
 | 70 | SCRIPT_COMMAND_FAIL_QUEST | 22 | no | `quest_pyrewood` command row generic_scripts:45207@1799 |
 | 33 | SCRIPT_COMMAND_ENTER_EVADE_MODE | 15 | yes | `eventai_jarad_salute` command row generic_scripts:44402@802 |
 | 83 | SCRIPT_COMMAND_QUEST_CREDIT | 11 | no | `quest_creature_credit` command row gossip_scripts:2881@361 |
-| 87 | SCRIPT_COMMAND_RESET_DOOR_OR_BUTTON | 9 | no | `gossip_dwarf_reset` command row gossip_scripts:575@422 |
+| 87 | SCRIPT_COMMAND_RESET_DOOR_OR_BUTTON | 9 | yes | `gossip_dwarf_reset` command row gossip_scripts:575@422 |
 
 ## Condition types: uncovered kinds
 
@@ -538,28 +538,28 @@ Ranked by weight. Examples show condition IDs.
 
 | Rank | Kind | Name | Weight | Handled | Examples |
 | ---: | ---: | --- | ---: | --- | --- |
-| 1 | 47 | Map event targets | 34 | no | 561, 562, 563 |
-| 2 | 25 | Escort | 8 | no | 249, 1013, 1014 |
-| 3 | 35 | Map event data | 6 | no | 484, 485, 8509 |
+| 1 | 47 | Map event targets | 34 | yes | 561, 562, 563 |
+| 2 | 25 | Escort | 8 | yes | 249, 1013, 1014 |
+| 3 | 35 | Map event data | 6 | yes | 484, 485, 8509 |
 | 4 | 33 | Map ID | 5 | yes | 509, 990, 991 |
-| 5 | 57 | Creature group member | 5 | no | 52144, 54054, 54089 |
+| 5 | 57 | Creature group member | 5 | yes | 52144, 54054, 54089 |
 | 6 | 41 | Health percent | 4 | yes | 6492, 15720, 16053 |
 | 7 | 53 | Local time | 4 | yes | 3711, 3713, 3715 |
 | 8 | 27 | Gender | 3 | yes | 83, 443, 444 |
-| 9 | 38 | Distance to target | 3 | no | 500, 2428, 13358 |
+| 9 | 38 | Distance to target | 3 | yes | 500, 2428, 13358 |
 | 10 | 43 | Is in combat | 3 | yes | 117, 119, 999 |
-| 11 | 56 | Nearby player | 3 | no | 237, 238, 239 |
-| 12 | 39 | Is moving | 2 | no | 268, 981 |
+| 11 | 56 | Nearby player | 3 | yes | 237, 238, 239 |
+| 12 | 39 | Is moving | 2 | yes | 268, 981 |
 | 13 | 45 | Is in group | 2 | yes | 3312, 3314 |
-| 14 | 48 | Object is spawned | 2 | no | 61, 122 |
-| 15 | 55 | GameObject state | 2 | no | 191, 192 |
+| 14 | 48 | Object is spawned | 2 | yes | 61, 122 |
+| 15 | 55 | GameObject state | 2 | yes | 191, 192 |
 | 16 | 10 | Argent Dawn commission aura | 1 | yes | 17 |
-| 17 | 13 | Cannot path to victim | 1 | no | 84 |
-| 18 | 37 | Line of sight | 1 | no | 2319 |
+| 17 | 13 | Cannot path to victim | 1 | yes | 84 |
+| 18 | 37 | Line of sight | 1 | yes | 2319 |
 | 19 | 40 | Has pet | 1 | yes | 1564 |
-| 20 | 44 | Reaction | 1 | no | 72 |
-| 21 | 49 | Object loot state | 1 | no | 123 |
-| 22 | 58 | Creature group dead | 1 | no | 302 |
+| 20 | 44 | Reaction | 1 | yes | 72 |
+| 21 | 49 | Object loot state | 1 | yes | 123 |
+| 22 | 58 | Creature group dead | 1 | yes | 302 |
 | 23 | 59 | Area explored | 1 | yes | 2557 |
 
 ### Condition types: covered kinds
@@ -579,20 +579,20 @@ Ranked by weight. Examples show condition IDs.
 | 5 | Reputation rank min | 41 | yes | `gossip_event_conditions` condition 1003 |
 | 14 | Race class | 36 | yes | `gossip_conditions` condition 98 |
 | 15 | Level | 31 | yes | `gossip_conditions` condition 107 |
-| 34 | Instance data | 31 | no | `gossip_world_conditions` condition 3756 |
+| 34 | Instance data | 31 | yes | `gossip_world_conditions` condition 3756 |
 | 17 | Spell | 30 | yes | `gossip_greeting_conditions` condition 1368 |
-| 20 | Nearby creature | 28 | no | `gossip_nearby_condition` condition 217 |
+| 20 | Nearby creature | 28 | yes | `gossip_nearby_condition` condition 217 |
 | 12 | Active game event | 23 | yes | `gossip_event_conditions` condition 113 |
-| 36 | Map event active | 21 | no | `gossip_world_conditions` condition 2394 |
+| 36 | Map event active | 21 | yes | `gossip_world_conditions` condition 2394 |
 | 16 | Source entry | 17 | yes | `gossip_greeting_conditions` condition 7202 |
 | 24 | WoW patch | 16 | yes | `vendor_offers` condition 4000 |
 | 4 | Area ID | 14 | yes | `quest_area_condition` condition 215 |
 | -3 | Not | 12 | yes | `gossip_option_conditions` condition 5676 |
-| 21 | Nearby GameObject | 11 | no | `eventai_nearby_object` condition 152620 |
-| 11 | Saved variable | 7 | no | `gossip_state_conditions` condition 1631 |
-| 18 | Instance script | 7 | no | `gossip_world_conditions` condition 15727 |
-| 19 | Quest available | 7 | no | `gossip_state_conditions` condition 315 |
-| 50 | GameObject meets condition | 7 | no | `gossip_world_conditions` condition 397 |
+| 21 | Nearby GameObject | 11 | yes | `eventai_nearby_object` condition 152620 |
+| 11 | Saved variable | 7 | yes | `gossip_state_conditions` condition 1631 |
+| 18 | Instance script | 7 | yes | `gossip_world_conditions` condition 15727 |
+| 19 | Quest available | 7 | yes | `gossip_state_conditions` condition 315 |
+| 50 | GameObject meets condition | 7 | yes | `gossip_world_conditions` condition 397 |
 | 6 | Team | 4 | yes | `creature_script_behavior` condition 3 |
 | 29 | Skill below | 4 | yes | `gossip_skill_condition` condition 1274 |
 | 46 | Is alive | 4 | yes | `quest_alive_condition` condition 116 |
@@ -600,7 +600,7 @@ Ranked by weight. Examples show condition IDs.
 | 54 | Distance to position | 4 | yes | `eventai_distance_condition` condition 8149 |
 | 28 | Is player | 3 | yes | `eventai_player_condition` condition 85 |
 | 30 | Reputation rank max | 2 | yes | `gossip_event_conditions` condition 1002 |
-| 31 | Has flag | 1 | no | `gossip_state_conditions` condition 14871 |
+| 31 | Has flag | 1 | yes | `gossip_state_conditions` condition 14871 |
 
 ## Creature movement: uncovered kinds
 
@@ -667,7 +667,7 @@ Ranked by weight. Examples show loot row (template, item, group, patch min, patc
 | creature | Creature corpse | 227235 | yes | `corpse_loot` loot row (template, item, group, patch min, patch max) (3569, 5206, 0, 0, 10) |
 | gameobject | GameObject | 13839 | yes | `loot_muddy_churning_waters` loot row (template, item, group, patch min, patch max) (17321, 19975, 0, 0, 10) |
 | pickpocketing | Creature pickpocketing | 6901 | yes | `loot_plugger_spazzring` loot row (template, item, group, patch min, patch max) (9499, 11602, 0, 0, 10) |
-| disenchant | Disenchanting | 81 | no | `loot_dragons_eye` loot row (template, item, group, patch min, patch max) (48, 14344, 1, 0, 10) |
+| disenchant | Disenchanting | 81 | yes | `loot_dragons_eye` loot row (template, item, group, patch min, patch max) (48, 14344, 1, 0, 10) |
 
 ## Loot generation rules: uncovered kinds
 
