@@ -158,6 +158,7 @@ pub(crate) fn corpse_remaining_ms(ctx: &ReducerContext, guid: u64) -> u32 {
 pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::instance::stratholme::residents::forget(ctx, guid);
     crate::creatures::demetria::forget(ctx, guid);
+    crate::creatures::kernobee::forget(ctx, guid);
     crate::creatures::piznik::forget(ctx, guid);
     super::critter::forget(ctx, guid);
     crate::creatures::onyxia::forget(ctx, guid);

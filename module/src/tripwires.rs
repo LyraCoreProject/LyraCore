@@ -2725,6 +2725,10 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/blackwing.rs", "forget")],
         ),
         (
+            "game_kernobee",
+            &[("module/src/creatures/kernobee.rs", "forget")],
+        ),
+        (
             "game_piznik_defense",
             &[("module/src/creatures/piznik.rs", "forget")],
         ),

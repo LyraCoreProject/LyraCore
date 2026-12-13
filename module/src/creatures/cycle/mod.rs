@@ -2221,6 +2221,7 @@ fn follow_formation<W: IdleSink + MotionSink>(
 pub(crate) enum FollowTarget {
     Summoner(Point),
     MoundPlayer(Point),
+    Escort(Point),
 }
 
 fn follow_authored<W: IdleSink>(
@@ -2235,6 +2236,15 @@ fn follow_authored<W: IdleSink>(
     let (target, gap, gait) = match target {
         FollowTarget::Summoner(at) => (at, 3.0, w.idle_gait(c.guid, Gait::Walk)),
         FollowTarget::MoundPlayer(at) => (at, 0.0, Gait::Run),
+        // FollowMovementGenerator walks only the final short adjustment to the offset.
+        FollowTarget::Escort(at) => {
+            let gait = if dist_sq(c.at, at) < 4.0 {
+                Gait::Walk
+            } else {
+                Gait::Run
+            };
+            (at, 0.0, gait)
+        }
     };
     let distance_sq = dist_sq(c.at, target);
     if distance_sq <= gap * gap {

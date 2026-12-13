@@ -1712,6 +1712,9 @@ pub(crate) fn accept_offered_quest(
     if let GiverKind::Creature(crate::creatures::remulos::ENTRY) = giver {
         crate::creatures::remulos::accept(ctx, giver_guid, player_guid, quest_entry);
     }
+    if let GiverKind::Creature(crate::creatures::kernobee::ENTRY) = giver {
+        crate::creatures::kernobee::accept(ctx, giver_guid, player_guid, quest_entry);
+    }
     if let GiverKind::Creature(crate::creatures::piznik::PIZNIK) = giver {
         crate::creatures::piznik::accept(ctx, giver_guid, player_guid, quest_entry);
     }

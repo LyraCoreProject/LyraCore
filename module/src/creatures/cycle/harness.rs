@@ -5720,6 +5720,24 @@ fn ouro_spawner_ignores_gms_and_other_runs_and_fires_once_without_attacking() {
 }
 
 #[test]
+fn kernobee_runs_to_the_follow_offset_and_walks_short_adjustments() {
+    for (distance, run) in [(1.5, false), (2., true), (5., true)] {
+        let at = p(distance, 0., 10.);
+        let mut w = wolf_and_player(at);
+        let mut tick = w.tick(false, catch_all());
+        tick.tick_secs = 1.;
+        let escort = w.idle_creatures(&HashSet::from([WOLF])).pop().unwrap();
+        follow_authored(&mut w, &tick, &escort, FollowTarget::Escort(escort.at));
+        assert!(w.effects().is_empty());
+        follow_authored(&mut w, &tick, &escort, FollowTarget::Escort(at));
+        let legs = w.effects();
+        assert_eq!(legs.len(), 1);
+        assert_eq!(legs[0].run, run);
+        assert_eq!(legs[0].dest, at);
+    }
+}
+
+#[test]
 fn ouro_mound_queues_only_visible_players_in_its_run_and_follows_to_zero_gap() {
     let at = p(1., 0., 10.);
     let mut w = wolf_and_player(at)
