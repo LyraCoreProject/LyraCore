@@ -207,6 +207,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::ruins::update(ctx, &tick.scope);
     super::ouro::update(ctx, &tick.scope);
     super::blackwing::update(ctx, &tick.scope);
+    super::brood_afflictions::update(ctx, &tick.scope);
     super::nefarian::update(ctx, &tick.scope);
     super::doan::update(ctx, &tick.scope);
     super::scarlet_trainees::update(ctx, &tick.scope);
@@ -215,10 +216,13 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::spirit_shade::update(ctx, &tick.scope);
     super::shahram::update(ctx, &tick.scope);
     super::triage::update(ctx, &tick.scope);
+    super::wing_buffet::update(ctx, &tick.scope);
     super::renataki::update(ctx, &tick.scope);
     super::mandokir::update(ctx, &tick.scope);
     super::arlokk::update(ctx, &tick.scope);
     super::venoxis::update(ctx, &tick.scope);
+    super::unbagwa::update(ctx, &tick.scope);
+    super::quest_releases::update(ctx, &tick.scope);
     super::faulk::update(ctx, &tick.scope);
     super::vaelastrasz::update(ctx, &tick.scope);
     critter::update(ctx, &tick.scope);

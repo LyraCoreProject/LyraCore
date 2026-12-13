@@ -584,7 +584,9 @@ pub(crate) fn apply_hit(
     twins::mirror(ctx, &target, twins::Change::Damage(dmg), None);
     crate::creatures::anubisath::damage_taken(ctx, &mut target);
     crate::creatures::ruins::damage_taken(ctx, &target);
-    if crate::creatures::tapoke::prevent_damage(ctx, &target, dmg) {
+    if crate::creatures::tapoke::prevent_damage(ctx, &target, dmg)
+        || crate::creatures::stormwind_duels::prevent_damage(ctx, &target, attacker.as_ref(), dmg)
+    {
         return miss;
     }
     if crate::instance::molten_core::reactions::prevent_damage(ctx, &mut target, dmg) {

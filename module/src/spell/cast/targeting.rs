@@ -359,6 +359,7 @@ pub(crate) fn select_targets(
         let entries: &[u32] = match e.spell_id {
             8283 => &[4781],
             8593 => &[6172, 6177],
+            9439 => &[2164],
             9712 => &[2726],
             10259 => &[7077, 7309],
             12709 => &[6218, 6219, 6220], // Collecting Fallout
@@ -441,7 +442,7 @@ pub(crate) fn select_targets(
             let radius = if e.target == T_CHAIN_ENEMY {
                 enemy_chain_reach(e, hdr)
             } else {
-                area_radius(e)
+                crate::spell::grobbulus::poison_radius(ctx, caster_guid, e.spell_id, area_radius(e))
             };
             let r2 = radius * radius;
             let want_enemy = matches!(e.target, T_AREA_ENEMY | T_CHAIN_ENEMY);

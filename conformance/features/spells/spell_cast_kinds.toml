@@ -72,6 +72,21 @@ symbol = "Spell::cast"
 status = "unverified"
 
 [[tests]]
+path = "module/src/spell/grobbulus.rs"
+function = "mutagen_scales_only_the_first_damage_effect_before_mitigation"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/grobbulus.rs"
+function = "injection_removal_explodes_then_summons_even_when_dispelled"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/grobbulus.rs"
+function = "poison_grows_with_the_cloud_aura_only"
+rung = "unit"
+
+[[tests]]
 path = "module/src/native/reputation.rs"
 function = "ashbringer_sends_the_scarlet_rank_then_clears_the_list"
 rung = "unit"
@@ -2161,24 +2176,6 @@ description = "Wild Magic (23410) lacks the tick that interrupts a living, unpol
 path = "importer/src/spell.rs"
 symbol = "resolve_effect_kind"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:673 spell_nefarian_class_call_mage (registration 813). The importer maps the Aura without this callback."
-
-[[known_gaps]]
-description = "Removing Mutating Injection (28169) does not make its caster cast Mutagen Explosion (28206) on the target and the target summon Poison Cloud (28240) on itself. A dispel omits the triggering Aura from the explosion."
-path = "importer/src/spell.rs"
-symbol = "resolve_effect_kind"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_grobbulus.cpp:233 spell_grobbulus_mutating_injection (registration 325). The importer maps the Aura without this callback."
-
-[[known_gaps]]
-description = "Grobbulus’s Poison (28241) uses a fixed radius. While the caster holds Aura 28158, the radius should grow linearly from 2 to 20 yards over that Aura’s duration."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "select_targets"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_grobbulus.cpp:265 spell_grobbulus_cloud_poison (registration 330). The Module selects from the imported target and radius without this encounter rule."
-
-[[known_gaps]]
-description = "Mutagen Explosion (28206) lacks the damage adjustment that multiplies its first effect by 1.5 with a triggering spell and divides it by 1.5 otherwise."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "roll_spell_damage"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_grobbulus.cpp:291 spell_grobbulus_mutagen_explosion (registration 335). The Module scales the supplied points without this damage rule."
 
 [[known_gaps]]
 description = "Spider Web (28434) lacks Maexxna’s pull toward the caster. Horizontal speed is horizontal distance divided by 1.5 and vertical speed is 12 plus half the caster’s height above the target."

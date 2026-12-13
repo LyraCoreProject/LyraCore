@@ -1459,6 +1459,12 @@ fn run_spell_effects(
                 }
                 continue;
             }
+            let points = crate::spell::grobbulus::explosion_points(
+                e.spell_id,
+                e.effect_index,
+                points,
+                aura_triggered,
+            );
             let points = super::encounter::split_meteor(
                 e.spell_id,
                 e.effect_index,

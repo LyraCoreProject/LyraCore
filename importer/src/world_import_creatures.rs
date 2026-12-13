@@ -453,6 +453,12 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (4484, "npc_feero_ironhand")
             | (15362, "npc_malfurion_stormrage")
             | (10902..=10905, "npc_andorhal_tower")
+            | (1449, "npc_witch_doctor_unbagwa")
+            | (2530, "mob_yenniku")
+            | (2164, "npc_rabid_thistle_bear")
+            | (11836, "npc_rabid_thistle_bear")
+            | (6090, "npc_bartleby")
+            | (4961, "npc_dashel_stonefist")
             | (9033, "boss_general_angerforge")
             | (9520, "npc_grark_lorkrub")
             | (7850, "npc_kernobee")
@@ -1833,6 +1839,18 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&4484) {
         entries.extend([3879, 3893, 3898, 3899, 3900]);
     }
+    if entries.contains(&1449) {
+        entries.extend([1511, 1514, 1516]);
+    }
+    if entries.contains(&2164) {
+        entries.extend([11836]);
+    }
+    if entries.contains(&4961) {
+        entries.extend([4969]);
+    }
+    if entries.contains(&15931) {
+        entries.extend([16363]);
+    }
     if entries.contains(&12858) {
         entries.extend([12860, 12896, 12897]);
     }
@@ -2234,6 +2252,10 @@ pub(crate) mod tests {
             (6182, HashSet::from([6182, 6180])),
             (12818, HashSet::from([12818, 3921, 3922, 3926])),
             (4484, HashSet::from([4484, 3879, 3893, 3898, 3899, 3900])),
+            (1449, HashSet::from([1449, 1511, 1514, 1516])),
+            (2164, HashSet::from([2164, 11836])),
+            (4961, HashSet::from([4961, 4969])),
+            (15931, HashSet::from([15931, 16363])),
             (12858, HashSet::from([12858, 12860, 12896, 12897])),
             (11152, HashSet::from([11152, 11075, 11076, 11077, 11078])),
             (14507, HashSet::from([14507, 14877, 14884])),
@@ -2592,6 +2614,12 @@ pub(crate) mod tests {
             (10902, "npc_andorhal_tower", false),
             (10905, "npc_andorhal_tower", false),
             (10906, "npc_andorhal_tower", true),
+            (1449, "npc_witch_doctor_unbagwa", false),
+            (2530, "mob_yenniku", false),
+            (2164, "npc_rabid_thistle_bear", false),
+            (11836, "npc_rabid_thistle_bear", false),
+            (6090, "npc_bartleby", false),
+            (4961, "npc_dashel_stonefist", false),
             (9033, "boss_general_angerforge", false),
             (9034, "boss_general_angerforge", true),
             (9520, "npc_grark_lorkrub", false),

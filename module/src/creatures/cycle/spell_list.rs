@@ -345,7 +345,9 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
         SlotTarget::SecondThreat { select_flags } => threat(select_flags, 1).first().map(guid_of),
         SlotTarget::LastThreat { select_flags } => threat(select_flags, 0).last().map(guid_of),
         SlotTarget::RandomThreat { select_flags }
-            if caster.named.is_some_and(|ai| ai.mindslayer()) =>
+            if caster
+                .named
+                .is_some_and(|ai| ai.mindslayer() || (ai.plugger() && slot.spell_id == 13338)) =>
         {
             let mut players = threat(select_flags, 0);
             players.retain(|player| player.in_spell_range);

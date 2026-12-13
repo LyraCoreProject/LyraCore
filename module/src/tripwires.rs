@@ -2772,6 +2772,22 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/mandokir.rs", "forget")],
         ),
         (
+            "game_wing_buffet",
+            &[("module/src/creatures/wing_buffet.rs", "forget")],
+        ),
+        (
+            "game_brood_afflictions",
+            &[("module/src/creatures/brood_afflictions.rs", "forget")],
+        ),
+        (
+            "game_unbagwa_event",
+            &[("module/src/creatures/unbagwa.rs", "forget")],
+        ),
+        (
+            "game_quest_release",
+            &[("module/src/creatures/quest_releases.rs", "forget")],
+        ),
+        (
             "game_vaelastrasz",
             &[("module/src/creatures/vaelastrasz.rs", "forget")],
         ),
