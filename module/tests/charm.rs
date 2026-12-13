@@ -10,8 +10,9 @@ use lyracore_shared::constants::unit_flags::{PLAYER_CONTROLLED, POSSESSED, PVP};
 use lyracore_shared::movement_flags::{FORWARD, ROOT};
 use lyracore_shared::opcodes::movement as m;
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, A_INERT, CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, M_CHARM,
-    M_FEAR, M_STUN, P_MECHANIC, SPELL_ATTR_PASSIVE, T_CASTER_PET, T_SELF, T_TARGET_ENEMY,
+    A_CONTROL, A_INERT, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES,
+    E_DAMAGE, M_CHARM, M_FEAR, M_STUN, P_MECHANIC, SPELL_ATTR_PASSIVE, T_CASTER_PET, T_SELF,
+    T_TARGET_ENEMY,
 };
 use lyracore_test_support::{NativeAudience, NativePacket, ReducerConnection};
 use serde_json::json;
@@ -111,22 +112,22 @@ fn seed_spell(
 }
 
 fn seed_charm_fixtures(shard: &Standalone) {
-    let ignores_resistances = CAST_FLAG_IGNORE_RESISTANCES;
-    let channelled = CAST_FLAG_IGNORE_RESISTANCES | CAST_FLAG_CHANNELED;
+    let always_hits = CAST_FLAG_IGNORE_RESISTANCES | CAST_FLAG_ALWAYS_HIT;
+    let channelled = always_hits | CAST_FLAG_CHANNELED;
     for (spell_id, name, source_aura, duration_ms, cast_flags) in [
         (
             CHARM,
             "Charm fixture",
             AURA_MOD_CHARM,
             300_000,
-            &ignores_resistances,
+            &always_hits,
         ),
         (
             POSSESS,
             "Possess fixture",
             AURA_MOD_POSSESS,
             60_000,
-            &ignores_resistances,
+            &always_hits,
         ),
         (
             MIND_CONTROL,
@@ -191,7 +192,7 @@ fn seed_charm_fixtures(shard: &Standalone) {
                 ("duration_ms", &60_000),
                 ("range_yd", &30),
                 ("is_negative", &is_negative),
-                ("cast_flags", &ignores_resistances),
+                ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
             ],
             &[
                 ("kind", &A_CONTROL),
@@ -806,27 +807,85 @@ fn a_heartbeat_breaks_a_charm_its_creature_resists_and_spares_one_it_cannot_resi
     let boar = warlock.boar(5, CHARM_LEVEL_CAP);
     warlock.cast(CHARM, boar);
 
-    // The fixture spell ignores resistances, so no heartbeat can break it.
-    warlock.advance_seconds(60);
-    assert_eq!(warlock.charms().len(), 1, "a charm that cannot miss holds");
-
-    // Thirteen levels above the level the Aura was cast at, the spell misses 78 times in 100.
+    // ALWAYS_HIT exempts this cast even if the spell definition and the target change later.
     warlock.shard.assert_sql(&format!(
-        "UPDATE game_spell SET cast_flags = 0 WHERE spell_id = {CHARM}"
+        "UPDATE game_spell SET cast_flags = {CAST_FLAG_IGNORE_RESISTANCES} WHERE spell_id = {CHARM}"
     ));
     warlock.shard.assert_sql(&format!(
         "UPDATE game_world_entity SET level = 73 WHERE guid = {boar}"
     ));
-    warlock.advance_seconds(40);
+    warlock.shard.insert_row(
+        "game_conformance_held_spell_draw",
+        &[
+            ("caster_guid", &warlock.guid),
+            ("target_guid", &boar),
+            ("draw", &0u32),
+        ],
+    );
+    warlock.advance_seconds(5);
+    assert!(warlock.holds(boar, CHARM));
+    warlock.shard.assert_call(
+        "debug_kill_creature",
+        &[&warlock.guid.to_string(), &boar.to_string()],
+    );
+
+    // A second cast skips initial resistance but still has a 1% heartbeat. A level
+    // change after landing would raise that to 78% if the chance were recomputed.
+    let boar = warlock.boar(6, CHARM_LEVEL_CAP);
+    warlock.cast(CHARM, boar);
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 73 WHERE guid = {boar}"
+    ));
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_conformance_held_spell_draw SET target_guid = {boar}, draw = 100 WHERE caster_guid = {}",
+        warlock.guid
+    ));
+    warlock.advance_seconds(5);
+    assert!(
+        warlock.holds(boar, CHARM),
+        "a draw equal to the chance holds"
+    );
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_conformance_held_spell_draw SET draw = 99 WHERE caster_guid = {}",
+        warlock.guid
+    ));
+    warlock.advance_seconds(4);
+    assert!(warlock.holds(boar, CHARM));
+    warlock.advance_seconds(1);
     assert!(
         warlock.charms().is_empty(),
-        "vmangos rolls the spell's miss chance again every 5 s of a charm with a heartbeat"
+        "a draw below the chance breaks at five seconds"
     );
     assert!(!warlock.holds(boar, CHARM));
     assert_eq!(
         number::<u32>(&warlock.unit(boar), "faction_template"),
         ENEMY_FACTION
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn mind_control_checks_range_without_rolling_resistance_before_five_seconds() {
+    let priest = charmer("possession-heartbeat");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    let flags = CAST_FLAG_CHANNELED | CAST_FLAG_IGNORE_RESISTANCES;
+    priest.shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_flags = {flags} WHERE spell_id = {MIND_CONTROL}"
+    ));
+    priest.cast(MIND_CONTROL, boar);
+    priest.shard.insert_row(
+        "game_conformance_held_spell_draw",
+        &[
+            ("caster_guid", &priest.guid),
+            ("target_guid", &boar),
+            ("draw", &0u32),
+        ],
+    );
+    priest.advance_seconds(4);
+    assert!(priest.holds(boar, MIND_CONTROL));
+    priest.advance_seconds(1);
+    assert!(!priest.holds(boar, MIND_CONTROL));
+    assert!(priest.charms().is_empty());
 }
 
 #[test]
@@ -1487,6 +1546,20 @@ fn a_possessors_root_ack_places_its_creature_and_observers_see_it_rooted_there()
         .settled()
         .iter()
         .any(|packet| packet.opcode == Some(m::MSG_MOVE_ROOT as u16)));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn eyes_of_the_beast_can_be_cast_again_on_the_same_pet() {
+    let hunter = charmer("eyes-of-the-beast-refresh");
+    let pet = hunter.tame();
+    hunter.cast(EYES, pet);
+    hunter.cast(EYES, pet);
+    let charms = hunter.charms();
+    assert_eq!(charms.len(), 1);
+    assert_eq!(number::<u64>(&charms[0], "charmed_guid"), pet);
+    assert_eq!(number::<u64>(&charms[0], "charmer_guid"), hunter.guid);
+    assert_ne!(flags(&hunter.unit(pet)) & POSSESSED, 0);
 }
 
 #[test]
