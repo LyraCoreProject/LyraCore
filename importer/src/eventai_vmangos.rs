@@ -2578,6 +2578,34 @@ mod tests {
     }
 
     #[test]
+    fn isillien_removes_pacification_before_attacking_the_player_at_home() {
+        let mut source = source();
+        let mut home = event([184004, 0, 0]);
+        home.id = 184004;
+        home.entry = 1840;
+        home.kind = 21;
+        home.inverse_phases = 5;
+        let mut remove = step(4, [46, 131970, 2, 0]);
+        remove.id = 184004;
+        let mut attack = step(26, [0; 4]);
+        attack.id = 184004;
+        attack.target = 23;
+        attack.target_params = [5944, 0];
+        source.scripts.insert(184004, vec![remove, attack]);
+        let templates = HashSet::from([1840]);
+        let scripts = delayed::Scripts::compile(&source, &templates);
+        let (rule, compiled) = source.compile_event(&home, &templates, &scripts).unwrap();
+        assert!(rule.starts_with("184004,home,100,4294967290,once,"));
+        assert_eq!(
+            compiled.instructions,
+            [
+                "modify-unit-flags:131970:remove",
+                "attack-start:map-event-target.5944",
+            ]
+        );
+    }
+
+    #[test]
     fn scarlet_cavalier_attacks_the_event_source_and_receives_its_knockdown() {
         let mut attack = step(26, [0; 4]);
         attack.target = 22;

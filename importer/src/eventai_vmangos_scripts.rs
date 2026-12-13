@@ -3403,6 +3403,11 @@ mod tests {
             (step(4, [46, 770, 2, 0]), "modify-unit-flags:770:remove"),
             (step(4, [46, 898, 1, 0]), "modify-unit-flags:898:add"),
             (step(4, [46, 642, 2, 0]), "modify-unit-flags:642:remove"),
+            (step(4, [46, 131584, 1, 0]), "modify-unit-flags:131584:add"),
+            (
+                step(4, [46, 131970, 2, 0]),
+                "modify-unit-flags:131970:remove",
+            ),
         ] {
             assert_eq!(
                 compiled(&source, &[command]).unwrap(),
@@ -3414,7 +3419,7 @@ mod tests {
             (step(22, [35, 4, 0, 0]), "command:22:parameters"),
             (step(4, [147, 16, 1, 0]), "command:4:flags"),
             (step(4, [46, 4, 1, 0]), "command:4:flags"),
-            (step(4, [46, 131970, 2, 0]), "command:4:flags"),
+            (step(4, [46, 131974, 2, 0]), "command:4:flags"),
             (step(4, [9, 16, 1, 0]), "command:4:field"),
         ] {
             assert_eq!(compiled(&source, &[command]).unwrap_err(), reason);
