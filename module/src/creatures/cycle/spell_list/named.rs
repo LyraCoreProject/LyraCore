@@ -8,6 +8,7 @@ mod kalimdor;
 mod molten_core;
 mod nightmare;
 mod rotations;
+mod thermaplugg;
 mod uldaman;
 
 use super::{
@@ -156,6 +157,7 @@ impl Named {
             .or_else(|| alterac::actions(entry))
             .or_else(|| molten_core::actions(entry))
             .or_else(|| nightmare::actions(entry))
+            .or_else(|| (entry == 7800).then_some(thermaplugg::ACTIONS))
             .or_else(|| uldaman::actions(entry))?;
         let victim_distance = if actions.iter().any(|a| a.within_yd.is_some()) {
             distance()
@@ -178,7 +180,9 @@ impl Named {
             .timers
             .clone()
             .unwrap_or_else(|| super::armed(w, &[], now));
-        if alterac::commander(self.entry) {
+        if self.entry == 7800 {
+            thermaplugg::update(self, w, caster, &mut timers, now);
+        } else if alterac::commander(self.entry) {
             alterac::update_commander(self, w, caster, &mut timers, now);
         } else if matches!(self.entry, 9568 | 9819 | 10430) {
             blackrock_spire::update(self, w, caster, &mut timers, now);

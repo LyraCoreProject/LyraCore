@@ -284,6 +284,9 @@ fn group_death_informs_the_leader_and_surviving_peers_independently() {
 }
 
 crate::game_hook!(on_death, fn creature_ai_on_unit_death(ctx, payload) {
+    if lyracore_shared::guid::is_creature(payload.killer_guid) {
+        dungeons::thermaplugg::slay(ctx, payload.killer_guid);
+    }
     if !payload.victim_is_player || payload.killer_guid == 0 {
         return;
     }
@@ -343,6 +346,7 @@ pub(crate) fn movement_inform(
         return false;
     };
     if let super::MovementInform::Point(point) = arrival {
+        dungeons::thermaplugg::landed(ctx, &creature, point);
         crate::creatures::festival::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
     }

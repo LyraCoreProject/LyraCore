@@ -1015,3 +1015,23 @@ fn veteran_checks_the_chosen_attackers_cast_before_rolling_for_bash() {
     assert_eq!(f.casts.last(), Some(&(CREATURE, 11972, HEALER)));
     assert_eq!(f.timers().ready_ms[1], T0 + 12002);
 }
+
+#[test]
+fn thermaplugg_retries_activation_and_keeps_phase_two_after_healing() {
+    let mut f = fight(7800, 50, 4.0);
+    f.passes([T0, T0 + 10000]);
+    assert!(f.casts.is_empty());
+    f.refused.borrow_mut().insert(11511);
+    f.pass(T0 + 10001);
+    assert!(f.casts.is_empty());
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 10002);
+    assert_eq!(f.casts, [(CREATURE, 11511, CREATURE)]);
+    assert_eq!(f.timers().ready_ms[1], T0 + 22002);
+    actor(&mut f, 7800, 49, 4.0);
+    f.pass(T0 + 16000);
+    actor(&mut f, 7800, 90, 4.0);
+    f.passes([T0 + 17000, T0 + 17001, T0 + 22002, T0 + 22003]);
+    assert_eq!(f.cast_spells(), [11511, 11130, 11795]);
+    assert_eq!(f.timers().ready_ms[..2], [T0 + 29001, T0 + 28003]);
+}

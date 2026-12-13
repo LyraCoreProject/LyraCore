@@ -8,6 +8,7 @@ pub(crate) mod naxxramas;
 mod razorfen_kraul;
 pub(crate) mod scholomance;
 mod sunken_temple;
+pub(crate) mod thermaplugg;
 pub(crate) mod uldaman;
 mod wailing_caverns;
 pub(crate) mod zulgurub;
@@ -124,7 +125,7 @@ fn fight_objects(id: u32, state: u8, mut set: impl FnMut(u32, bool)) {
             set(142207, !fighting);
             if fighting {
                 // DoActivateBombFace(2), indexed in script order.
-                set(142209, true);
+                set(thermaplugg::FACES[2], true);
             } else {
                 for face in 142208..=142213 {
                     set(face, false);
@@ -153,6 +154,9 @@ fn fight(ctx: &ReducerContext, boss: &WorldEntity, id: u32, state: u8) {
     fight_objects(id, state, |entry, active| {
         set_object(ctx, boss, entry, active)
     });
+    if id == THERMAPLUGG {
+        thermaplugg::transition(ctx, boss, state);
+    }
     if id == ARCHAEDAS && state != ENCOUNTER_IN_PROGRESS {
         uldaman::finish(ctx, boss, state);
     }

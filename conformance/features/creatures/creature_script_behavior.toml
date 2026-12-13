@@ -43,6 +43,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/encounter/dungeons/thermaplugg.rs", function = "thermaplugg_simultaneous_faces_share_the_cap_and_rearm_even_when_full", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "thermaplugg_retries_activation_and_keeps_phase_two_after_healing", rung = "unit" },
+    { path = "module/src/spell/cast/scripted_effect.rs", function = "thermaplugg_activates_a_face_only_on_the_first_dummy_effect", rung = "unit" },
     { path = "module/tests/raid_lockout.rs", function = "blackwing_progress_survives_restart_until_raid_reset", rung = "durable_module" },
     { path = "module/src/instance/stratholme/residents.rs", function = "crystal_scans_take_two_seconds_and_blaster_tags_take_five", rung = "unit" },
     { path = "module/src/instance/stratholme/residents.rs", function = "only_the_first_eligible_blaster_hit_claims_a_soul", rung = "unit" },
@@ -692,12 +695,6 @@ description = "Narm Faulk does not rise from apparent death on the first hit fro
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_narm_faulk src/scripts/eastern_kingdoms/dun_morogh/dun_morogh.cpp:23-54. Patch 10 creature_template 6177. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Thermaplugg does not spawn Walking Bombs on individual activated face timers while the nearby bomb count is below the face limit."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_thermaplugg src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/boss_thermaplugg.cpp:182-215. Patch 10 creature_template 7800. The six EventAI rows have no per-face state. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
 
 [[known_gaps]]
 description = "Blastmaster Emi Shortfuse's gossip does not start or restart the Grubbis encounter with waves of enemies and explosive charges."

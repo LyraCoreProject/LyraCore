@@ -134,7 +134,7 @@ pub(super) fn supply_crate(ctx: &ReducerContext, user: &WorldEntity) -> Result<(
 
 // gnomeregan.h numbers the buttons clockwise, but the face entries wrap at face five.
 fn bomb_face(button: u32) -> Option<u32> {
-    [142211, 142210, 142209, 142208, 142213, 142212]
+    crate::encounter::dungeons::thermaplugg::FACES
         .get(button.checked_sub(142214)? as usize)
         .copied()
 }
@@ -143,7 +143,7 @@ pub(super) fn gnomeface_button(ctx: &ReducerContext, button: &GameObject) {
     let Some(entry) = bomb_face(button.template_entry) else {
         return;
     };
-    if button.instance_id == 0 {
+    if !crate::encounter::dungeons::thermaplugg::cancel(ctx, button, entry) {
         return;
     }
     let face = ctx
