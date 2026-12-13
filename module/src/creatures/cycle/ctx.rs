@@ -24,7 +24,7 @@ use crate::creatures::eventai::edges::game_creature_ai_returning_home;
 use crate::creatures::eventai::movement::{AuthoredIdleMovement, AuthoredWalkingMode};
 use crate::creatures::eventai::{self, EventAiRequest};
 use crate::creatures::leg;
-use crate::creatures::pet;
+use crate::creatures::pet::{self, is_pet};
 use crate::creatures::pet_spell::{self, AutocastState, Autocasts};
 use crate::creatures::spell_list::{self, game_creature_spell_list_state, CreatureSpellListState};
 use crate::creatures::tick::critter::game_critter_escape;
@@ -1488,12 +1488,6 @@ impl SpellReach {
 fn frozen_root(kind: u8, mechanic: i32, school: impl FnOnce() -> u8) -> bool {
     const FROST: u8 = 1 << 4;
     kind == crate::spell::A_CONTROL && mechanic == crate::spell::M_ROOT && school() & FROST != 0
-}
-
-// DoSummonGuardian creates a Pet(GUARDIAN_PET). A totem or a charmed creature
-// also has an owner but lacks both the owner's pet guid and a guardian record.
-fn is_pet(guid: u64, owner: u64, guardian: impl FnOnce() -> bool) -> bool {
-    owner != 0 && (guid == pet::pet_guid_for(owner) || guardian())
 }
 
 fn selectable_for_attack(flags: u32) -> bool {

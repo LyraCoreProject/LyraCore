@@ -18,15 +18,38 @@ pub(crate) const CRIT_MULT: u32 = 2;
 
 pub(super) const PARRY_BP: u32 = 500;
 pub(super) const BLOCK_BP: u32 = 500;
-const BASE_DODGE_BP: u32 = 500;
-const DODGE_BP_PER_AGILITY: u32 = 5;
-const MAX_DODGE_BP: u32 = 3000;
 const UNARMED_BASE_MIN: u32 = 1;
 const UNARMED_BASE_MAX: u32 = 3;
 const AP_PER_DPS: u32 = 14;
 
-pub(crate) fn dodge_chance_bp(agility: u32) -> u32 {
-    (BASE_DODGE_BP + agility * DODGE_BP_PER_AGILITY).min(MAX_DODGE_BP)
+fn agility_offset_bp(class: u8) -> i32 {
+    match class {
+        2 => 70,
+        5 => 300,
+        7 => 170,
+        8 => 320,
+        9 => 200,
+        11 => 90,
+        _ => 0,
+    }
+}
+
+// Player::UpdateDodgePercentage adds defense and aura modifiers before truncating to basis points.
+pub(super) fn dodge_chance_bp(
+    agility: u32,
+    class: u8,
+    rate: Option<f32>,
+    defense_delta: i64,
+    bonus: i32,
+) -> u32 {
+    let Some(rate) = rate else {
+        // Preserve the old base on shards without imported globals.
+        let base = (500 + i64::from(agility) * 5).min(3000);
+        return (base + defense_delta * 4 + i64::from(bonus)).clamp(0, 10_000) as u32;
+    };
+    let base = agility_offset_bp(class) as f32 / 100.0 + agility as f32 / rate;
+    let percent = base + defense_delta as f32 * 0.04 + bonus as f32 / 100.0;
+    (percent * 100.0).clamp(0.0, 10_000.0) as u32
 }
 
 pub(super) fn crushing_chance_bp(maximum: i32, defense: i32, defense_maximum: i32) -> u32 {
@@ -63,15 +86,7 @@ pub(super) fn sheet_crit_bp(
         let agility_bp = i64::from(agility) * 100 / (i64::from(level) + 4);
         return (1000 + agility_bp + i64::from(bonus)).clamp(0, 10_000) as u32;
     };
-    let offset = match class {
-        2 => 70,
-        5 => 300,
-        7 => 170,
-        8 => 320,
-        9 => 200,
-        11 => 90,
-        _ => 0,
-    };
+    let offset = agility_offset_bp(class);
     let agility = agility as f32 / rate * 100.0;
     (agility + (offset + bonus + (weapon - maximum) * 4) as f32).clamp(0.0, 10_000.0) as u32
 }
@@ -838,10 +853,12 @@ mod tests {
     }
 
     #[test]
-    fn dodge_scales_with_agility_and_caps() {
-        assert_eq!(dodge_chance_bp(0), 500);
-        assert_eq!(dodge_chance_bp(20), 600);
-        assert_eq!(dodge_chance_bp(1_000_000), 3000);
+    fn dodge_uses_class_rate_and_defense_before_truncation() {
+        assert_eq!(dodge_chance_bp(100, 1, Some(20.0), 0, 0), 500);
+        assert_eq!(dodge_chance_bp(100, 8, Some(10.0), -5, 100), 1400);
+        assert_eq!(dodge_chance_bp(160, 1, Some(4.0), 0, 0), 4000);
+        assert_eq!(dodge_chance_bp(1, 1, Some(3.0), -10, 0), 0);
+        assert_eq!(dodge_chance_bp(20, 1, None, 0, 0), 600);
     }
 
     #[test]

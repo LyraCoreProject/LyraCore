@@ -1944,6 +1944,8 @@ fn kind_name(kind: u8) -> &'static str {
         E_REPUTATION => "E_REPUTATION",
         E_ADD_HONOR => "E_ADD_HONOR",
         E_SKILL => "E_SKILL",
+        lyracore_shared::spell::taxonomy::E_PARRY => "E_PARRY",
+        lyracore_shared::spell::taxonomy::E_BLOCK => "E_BLOCK",
         E_NEXT_SWING => "E_NEXT_SWING",
         E_WEAPON_STRIKE => "E_WEAPON_STRIKE",
         E_SET_STANCE => "E_SET_STANCE",
@@ -2401,6 +2403,7 @@ pub(crate) mod tests {
                 "game_createinfo_spell"
                     | "game_level_stats"
                     | "game_crit_per_agility"
+                    | "game_dodge_per_agility"
                     | "game_skill_ability"
                     | "game_skill_availability"
             ) {

@@ -444,6 +444,7 @@ pub(crate) fn backfill_dbc_form_sets(ctx: &ReducerContext) -> u64 {
     accessor = game_spell_effect,
     public,
     index(accessor = by_spell, btree(columns = [spell_id])),
+    index(accessor = by_kind, btree(columns = [kind])),
     index(accessor = by_trigger_spell, btree(columns = [trigger_spell]))
 )]
 pub struct SpellEffect {

@@ -69,7 +69,7 @@ use crate::spell::tables::{
 use crate::spell::tables::{
     game_spell_book_successor, game_spell_cone, game_spell_target_position, game_spell_threat,
 };
-use crate::stats::game_crit_per_agility;
+use crate::stats::{game_crit_per_agility, game_dodge_per_agility};
 use crate::trainer::{game_trainer_greeting, game_trainer_prerequisite, game_trainer_race};
 use crate::transport::game_transport;
 use crate::{
@@ -637,6 +637,9 @@ fn whole_globals_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> 
         ),
         "game_crit_per_agility" => {
             keyed!(db, mode, rows, game_crit_per_agility.class_level, |_| true)
+        }
+        "game_dodge_per_agility" => {
+            keyed!(db, mode, rows, game_dodge_per_agility.class_level, |_| true)
         }
         "game_graveyard_zone" => keyed!(db, mode, rows, game_graveyard_zone.row_id, |_| true),
         "game_level_stats" => keyed!(db, mode, rows, game_level_stats.race_class_level, |_| true),

@@ -451,7 +451,7 @@ symbol = "template_findings"
 evidence = "Compatibility Manifest creatures.static-behavior; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.static_flags1 and static_flags2 at each entry's highest patch up to 10, counted per bit by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureDefines.h CreatureStaticFlags and CreatureStaticFlags2, Creature::Update and Unit::UpdateSpeed."
 
 [[known_gaps]]
-description = "Remaining creatures.template-behavior flags_extra gaps by source bit include NO_LEASH_EVADE 2, NO_UNREACHABLE_EVADE 2, NO_MOVEMENT_PAUSE 6, ALWAYS_RUN 9, INVISIBLE 32 (the creature is shown to Characters), GIGANTIC_AOI 8, INFINITE_AOI 2, NO_THREAT_LIST 18, ALWAYS_CRUSH 3, NO_TARGET 19 (read in part), ONLY_VISIBLE_TO_FRIENDLY 2, CAN_ASSIST 58."
+description = "Remaining creatures.template-behavior flags_extra gaps by source bit include NO_LEASH_EVADE 2, NO_UNREACHABLE_EVADE 2, NO_MOVEMENT_PAUSE 6, ALWAYS_RUN 9, INVISIBLE 32 (the creature is shown to Characters), GIGANTIC_AOI 8, INFINITE_AOI 2, NO_THREAT_LIST 18, NO_TARGET 19 (read in part), ONLY_VISIBLE_TO_FRIENDLY 2, CAN_ASSIST 58."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "Compatibility Manifest creatures.template-behavior; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template flags_extra at each entry's highest patch up to 10, counted per bit by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureDefines.h CreatureFlagsExtra, Totem.cpp Totem::Update."

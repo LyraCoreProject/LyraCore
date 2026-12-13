@@ -244,6 +244,19 @@ fn crit_catalogue_interpolates_missing_levels_and_refuses_invalid_rates() {
     assert!(build_crit_per_agility(&source).is_err());
 }
 
+#[test]
+fn dodge_rates_interpolate_by_class_and_reject_duplicate_levels() {
+    let source = globals_source();
+    let load = build_dodge_per_agility(&source).unwrap();
+    assert_eq!(load.table, "game_dodge_per_agility");
+    assert_eq!(load.text()[2], "class_level=259,class=1,level=3,rate=8");
+    source
+        .fixture_connection()
+        .execute("INSERT INTO player_dodge_per_agility VALUES (1,4,11)", [])
+        .unwrap();
+    assert!(build_dodge_per_agility(&source).is_err());
+}
+
 fn globals_source() -> WorldSource {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     connection
@@ -254,6 +267,8 @@ fn globals_source() -> WorldSource {
              INSERT INTO player_levelstats VALUES (2,1,3,24,20,23,21,22);
              CREATE TABLE player_crit_per_agility (class INTEGER, level INTEGER, rate REAL);
              INSERT INTO player_crit_per_agility VALUES (1,1,4.5),(1,60,20);
+             CREATE TABLE player_dodge_per_agility (class INTEGER, level INTEGER, rate REAL);
+             INSERT INTO player_dodge_per_agility VALUES (1,1,4),(1,4,10),(1,60,20);
              CREATE TABLE playercreateinfo (race INTEGER, class INTEGER, map INTEGER, zone INTEGER, position_x REAL, position_y REAL, position_z REAL, orientation REAL);
              INSERT INTO playercreateinfo VALUES (2,1,1,14,-618.5,-4251.75,38.5,0.25);
              CREATE TABLE game_graveyard_zone (id INTEGER, ghost_zone INTEGER, faction INTEGER, patch_min INTEGER, patch_max INTEGER, PRIMARY KEY (id, ghost_zone, patch_min));

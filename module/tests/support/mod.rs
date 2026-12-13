@@ -723,6 +723,37 @@ pub fn assert_sheets_fresh(shard: &Standalone) {
     }
 }
 
+pub fn learn_defense(shard: &Standalone, guid: u64, kind: u8) {
+    use lyracore_shared::spell::taxonomy::{E_BLOCK, E_PARRY, SPELL_ATTR_PASSIVE};
+
+    let (spell, name) = match kind {
+        E_PARRY => (3127u32, "Parry"),
+        E_BLOCK => (107, "Block"),
+        _ => panic!("unknown defense {kind}"),
+    };
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &name),
+            ("attributes", &SPELL_ATTR_PASSIVE),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(spell, 0)),
+            ("spell_id", &spell),
+            ("kind", &kind),
+            ("target", &T_SELF),
+        ],
+    );
+    shard.assert_call(
+        "debug_learn_spell",
+        &[&guid.to_string(), &spell.to_string()],
+    );
+}
+
 pub const HONORLESS_TARGET: u32 = 2479;
 
 /// Honorless Target as the spell import shapes it: a 30 s Aura whose p1 names NO_PVP_CREDIT.

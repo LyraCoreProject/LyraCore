@@ -171,6 +171,9 @@ effect_kinds! {
     // Spell.dbc effect 118: p0 is the skill line a Character who learns the spell gets, and the
     // points are the step, so the skill's maximum is 75 per step. A cast does nothing.
     E_SKILL => Skill = 0x41,
+    // Passive defenses granted while their spell is learned.
+    E_PARRY => Parry = 0x42,
+    E_BLOCK => Block = 0x43,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -401,6 +404,8 @@ mod tests {
         assert_eq!(E_ADD_HONOR, 0x39);
         assert_eq!(E_SUMMON_TOTEM, 0x40);
         assert_eq!(E_SKILL, 0x41);
+        assert_eq!(E_PARRY, 0x42);
+        assert_eq!(E_BLOCK, 0x43);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_PERIODIC_SELF_TRIGGER, 0x94);

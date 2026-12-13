@@ -1,7 +1,7 @@
 schema_version = 1
 id = "auto_attack"
 system = "combat"
-scope = "A Character can choose a target and start, stop or sheath auto attacks. An attack request ignores empty and non-unit GUIDs, stops on self or a spawning or unselectable target, and silently refuses an evading victim or a mounted attacker. The rider stays mounted. Disarm leaves swing timers alone in Cat, Bear, Dire Bear, Travel and Aquatic Form. Normal melee waits through casts and channels. Disarm leaves the off hand swinging. If both hands are ready, the main hand swings first. Either swing leaves the other hand at least 200 ms to wait. Parrying a white swing shortens the earlier melee timer, main hand on a tie, by up to 40% of that hand's unhasted delay without cutting into the last 20%. A dodge or parry of either white swing gives the attacker rage based on 75% of pre-armor damage. Physical white swings apply armor before critical, glancing and crushing damage. Each hand rolls its own weapon skill. Glancing damage depends on defense, weapon skill and the attacker's class. A creature can crush when its maximum skill exceeds the victim's capped defense by at least 15. Shield Block and Holy Shield add percentage points to a shield bearer's block chance in melee and ranged sheath states. A dodge opens Overpower, and a dodge, parry or block opens Revenge."
+scope = "A Character can choose a target and start, stop or sheath auto attacks. An attack request ignores empty and non-unit GUIDs, stops on self or a spawning or unselectable target, and silently refuses an evading victim or a mounted attacker. The rider stays mounted. Disarm leaves swing timers alone in Cat, Bear, Dire Bear, Travel and Aquatic Form. Normal melee waits through casts and channels. Disarm leaves the off hand swinging. If both hands are ready, the main hand swings first. Either swing leaves the other hand at least 200 ms to wait. Parrying a white swing shortens the earlier melee timer, main hand on a tie, by up to 40% of that hand's unhasted delay without cutting into the last 20%. A dodge or parry of either white swing gives the attacker rage based on 75% of pre-armor damage. Physical white swings apply armor before critical, glancing and crushing damage. Each hand rolls its own weapon skill. Glancing damage depends on defense, weapon skill and the attacker's class. Character dodge uses the class offset and the agility rate for its class and level. Parry requires the learned effect and a usable weapon in either hand. Block requires the learned effect and a usable shield. A creature eligible to crush normally needs a skill advantage of at least 15 over capped defense. ALWAYS_CRUSH takes every remaining eligible swing after crit. Shield Block and Holy Shield add percentage points to a shield bearer's block chance in melee and ranged sheath states. A dodge opens Overpower, and a dodge, parry or block opens Revenge."
 requests = ["0x0141", "0x0142", "0x01E0", "0x013D", "0x013E", "0x0152"]
 replies = ["0x0143", "0x0144", "0x014A"]
 dependencies = []
@@ -19,6 +19,13 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_source_tests.rs", function = "dodge_rates_interpolate_by_class_and_reject_duplicate_levels", rung = "unit" },
+    { path = "importer/src/world_import_creatures.rs", function = "a_template_carries_its_rest_and_behaviour_columns", rung = "unit" },
+    { path = "importer/src/spell_kind.rs", function = "learned_defenses_have_distinct_effects", rung = "unit" },
+    { path = "module/src/combat/tables.rs", function = "dodge_uses_class_rate_and_defense_before_truncation", rung = "unit" },
+    { path = "module/src/combat/attack_table.rs", function = "always_crush_takes_only_the_remaining_eligible_swing_rolls", rung = "unit" },
+    { path = "module/tests/white_melee.rs", function = "white_melee_chances_follow_catalogue_skills_and_defender_eligibility", rung = "durable_module" },
+    { path = "module/tests/white_melee.rs", function = "learned_parry_needs_a_usable_weapon_in_either_hand", rung = "durable_module" },
     { path = "module/src/combat/tables.rs", function = "crushing_uses_defense_capped_at_the_victims_level", rung = "unit" },
     { path = "module/src/combat/tables.rs", function = "glancing_damage_bounds_follow_skill_and_wand_class", rung = "unit" },
     { path = "module/src/combat/folds.rs", function = "white_outcomes_multiply_the_truncated_armor_result", rung = "unit" },
@@ -104,16 +111,10 @@ symbol = "spell_go"
 evidence = "Source reading at d9173eca: Spell.cpp:4625-4653 Spell::WriteSpellGoTargets writes m_UniqueTargetInfo. LyraCore: spell_go builds GoTargets::GroundPoint through codec::build_spell_go_dest, which writes no hit or miss."
 
 [[known_gaps]]
-description = "Character dodge still uses a fixed agility conversion. The Module lacks the class and level rates from player_dodge_per_agility. Learned parry and block eligibility, weapon skill bonuses, the creature ALWAYS_CRUSH flag, controlled units and target-side hit and crit auras still need coverage. Bow and crossbow skill selection has no measured roll context."
+description = "Weapon skill bonuses, controlled units and target-side hit and crit auras still need coverage. Bow and crossbow skill selection has no measured roll context."
 path = "module/src/combat/attack_table.rs"
 symbol = "attack_table_for"
-evidence = "vmangos d9173eca ObjectMgr.cpp:5165 loads player_dodge_per_agility, StatSystem.cpp:607 applies class offsets, Unit.cpp:2489-2550 checks defense eligibility, and SpellCaster.cpp:695-722 handles ALWAYS_CRUSH. LyraCore combat/tables.rs dodge_chance_bp uses one conversion and combat/attack_table.rs checks NO_CRUSHING_BLOWS only."
-
-[[known_gaps]]
-description = "Spell effect 22 (SPELL_EFFECT_PARRY) has no Module kind and nothing reads the Parry spell, so a Character parries before it learns Parry. vmangos lets a Character parry only after the effect runs."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:82 maps it to Spell::EffectParry (:5280), which calls Player::SetCanParry(true). LyraCore: module/src/combat/attack_table.rs folds PARRY_BP for every Character."
+evidence = "vmangos d9173eca SpellCaster.cpp RollMeleeOutcomeAgainst and Unit.cpp GetUnitCriticalChance. LyraCore attack_table_for reads attacker hit and school crit bonuses and character_controls checks the direct owner. The measured roll contexts are listed in docs/adr/0007-statistical-roll-conformance.md."
 
 [[known_gaps]]
 description = "Aura type 127 (SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS) imports as A_INERT, so Hunter's Mark gives ranged attackers no attack power against its target."

@@ -183,14 +183,26 @@ fn global(table: &'static str, rows: Vec<Row>) -> TableLoad {
 }
 
 fn build_crit_per_agility(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
+    build_agility_rates(dump, "player_crit_per_agility", "game_crit_per_agility")
+}
+
+fn build_dodge_per_agility(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
+    build_agility_rates(dump, "player_dodge_per_agility", "game_dodge_per_agility")
+}
+
+fn build_agility_rates(
+    dump: &(impl crate::dump::TableRows + ?Sized),
+    source: &str,
+    table: &'static str,
+) -> Result<TableLoad> {
     let mut classes = std::collections::BTreeMap::<u8, std::collections::BTreeMap<u32, f32>>::new();
-    for row in parse_table(dump, "player_crit_per_agility")?.iter() {
+    for row in parse_table(dump, source)?.iter() {
         let class = row.number::<u8>("class")?;
         let level = row.number::<u32>("level")?;
         let rate = row.number::<f32>("rate")?;
         anyhow::ensure!(
             level > 0 && level <= 60 && rate.is_finite() && rate > 0.0,
-            "invalid player_crit_per_agility row for class {class}, level {level}"
+            "invalid {source} row for class {class}, level {level}"
         );
         anyhow::ensure!(
             classes
@@ -198,14 +210,14 @@ fn build_crit_per_agility(dump: &(impl crate::dump::TableRows + ?Sized)) -> Resu
                 .or_default()
                 .insert(level, rate)
                 .is_none(),
-            "duplicate player_crit_per_agility row for class {class}, level {level}"
+            "duplicate {source} row for class {class}, level {level}"
         );
     }
     let mut rows = Vec::new();
     for (class, mut rates) in classes {
         anyhow::ensure!(
             rates.contains_key(&1) && rates.contains_key(&60),
-            "player_crit_per_agility class {class}: levels 1 and 60 are required"
+            "{source} class {class}: levels 1 and 60 are required"
         );
         for level in 1..=60 {
             if !rates.contains_key(&level) {
@@ -225,7 +237,7 @@ fn build_crit_per_agility(dump: &(impl crate::dump::TableRows + ?Sized)) -> Resu
             );
         }
     }
-    Ok(global("game_crit_per_agility", rows))
+    Ok(global(table, rows))
 }
 
 fn build_stats(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<[TableLoad; 2]> {
@@ -2810,6 +2822,7 @@ pub(crate) fn globals_loads(
     let mut loads = Vec::from(build_stats(dump)?);
     loads.extend([
         build_crit_per_agility(dump)?,
+        build_dodge_per_agility(dump)?,
         build_start_position(dump)?,
         build_graveyard_zone(dump)?,
         build_createinfo_spell(dump)?,

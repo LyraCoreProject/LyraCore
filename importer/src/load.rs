@@ -1141,6 +1141,7 @@ mod tests {
         ("globals", "game_createinfo_spell"),
         ("globals", "game_creature_onkill_reputation"),
         ("globals", "game_crit_per_agility"),
+        ("globals", "game_dodge_per_agility"),
         ("globals", "game_graveyard_zone"),
         ("globals", "game_level_stats"),
         ("globals", "game_reputation_reward_rate"),

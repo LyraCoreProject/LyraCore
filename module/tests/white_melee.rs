@@ -100,12 +100,23 @@ fn white_melee_chances_follow_catalogue_skills_and_defender_eligibility() {
     );
     shard.assert_sql("UPDATE game_world_entity SET unit_bytes_0 = 2049 WHERE guid = 1");
     shard.assert_call("debug_set_skill", &["1", "162", "300"]);
+    shard.insert_row(
+        "game_dodge_per_agility",
+        &[
+            ("class_level", &2108),
+            ("class", &8),
+            ("level", &60),
+            ("rate", &10.0),
+        ],
+    );
+    // Mage base 3.2 + 100 / 10 agility, minus 15 skill points at 0.04% each.
+    assert_eq!(chances(&shard, &target, "1")[1], 1260);
     assert_eq!(sheet_crit(&shard), "833");
     assert_eq!(chances(&shard, "1", &target)[4], 533);
     shard.assert_sql("UPDATE game_world_entity SET unit_bytes_0 = 16777473 WHERE guid = 1");
     shard.assert_call("debug_set_skill", &["1", "162", "300"]);
     let incoming = chances(&shard, &target, "1");
-    assert_eq!([incoming[0], incoming[4]], [440, 560]);
+    assert_eq!([incoming[0], incoming[1], incoming[4]], [440, 440, 560]);
     let pvp = chances(&shard, "1", "1");
     assert_eq!([pvp[0], pvp[4]], [500, 500]);
 }
@@ -550,6 +561,39 @@ fn a_casters_flat_attack_power_offsets_a_negative_base() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn learned_parry_needs_a_usable_weapon_in_either_hand() {
+    use lyracore_package_delta::fixture_ids::FIXTURE_BLADE;
+
+    let mut shard = Standalone::start("white-melee-parry");
+    let wolf = beside_a_wolf(&mut shard, "");
+    stage_disarm(&shard);
+    shard.assert_sql(
+        "UPDATE game_world_entity SET level = 1, x = 0, y = 0, orientation = 0 WHERE guid = 1",
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 1, x = 2, y = 0 WHERE guid = {wolf}"
+    ));
+    shard.assert_call("debug_set_skill", &["1", "95", "5"]);
+    let parry = || chances(&shard, &wolf, "1")[2];
+    shard.assert_call("debug_equip_weapon", &["1", &FIXTURE_BLADE.to_string()]);
+    assert_eq!(parry(), 0);
+    support::learn_defense(&shard, 1, lyracore_shared::spell::taxonomy::E_PARRY);
+    assert_eq!(parry(), 500);
+    shard.assert_sql("DELETE FROM game_player_spell WHERE character_guid = 1 AND spell_id = 3127");
+    assert_eq!(parry(), 0, "the effect alone does not grant Parry");
+    shard.assert_call("debug_learn_spell", &["1", "3127"]);
+    shard.assert_call("debug_force_cast", &["1", &DISARM.to_string()]);
+    assert_eq!(parry(), 0);
+    shard.assert_call("debug_equip_offhand", &["1", &FIXTURE_BLADE.to_string()]);
+    assert_eq!(parry(), 500);
+    shard.assert_sql(
+        "UPDATE game_item_instance SET durability = 0 WHERE owner_guid = 1 AND slot = 16",
+    );
+    assert_eq!(parry(), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn shield_block_and_holy_shield_raise_block_only_with_a_usable_shield() {
     use lyracore_package_delta::fixture_ids::FIXTURE_BLADE;
     use lyracore_shared::spell::taxonomy::COMBAT_BLOCK;
@@ -571,6 +615,12 @@ fn shield_block_and_holy_shield_raise_block_only_with_a_usable_shield() {
          block_value = 20, max_durability = 50 WHERE entry = {FIXTURE_BLADE}"
     ));
     let block = || chances(&shard, &wolf, "1")[3];
+    shard.assert_call("debug_equip_offhand", &["1", &FIXTURE_BLADE.to_string()]);
+    shard.assert_sql("UPDATE game_world_entity SET unit_bytes_2 = 1 WHERE guid = 1");
+    assert_eq!(block(), 0, "the shield alone does not teach Block");
+    support::learn_defense(&shard, 1, lyracore_shared::spell::taxonomy::E_BLOCK);
+    assert_eq!(block(), 500);
+    shard.assert_call("debug_unequip_item", &["1", "16"]);
     for (spell, percent) in [(2565, 75), (20925, 30)] {
         combat_field_aura(&shard, spell, COMBAT_BLOCK, percent);
         shard.assert_call("debug_force_cast", &["1", &spell.to_string()]);

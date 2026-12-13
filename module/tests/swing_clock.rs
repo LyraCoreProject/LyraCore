@@ -840,6 +840,7 @@ impl Fight {
         for wolf in &wolves {
             let mut draws = [0_u32; 24];
             if parry && *wolf == wolves[0] {
+                support::learn_defense(&shard, warrior, lyracore_shared::spell::taxonomy::E_PARRY);
                 shard.assert_call(
                     "debug_compute_swing",
                     &[&wolf.to_string(), &warrior.to_string()],
