@@ -8,6 +8,9 @@ impl WorldEntity {
         // Before the row goes, so an interrupted ritual cast is addressed at its caster.
         crate::summoning_ritual::character_left(ctx, guid);
         crate::gameobject::script::remove_owned(ctx, guid);
+        if lyracore_shared::guid::high(guid) == 0 {
+            crate::pvp::forget_contested(ctx, guid);
+        }
         let removed = ctx.db.game_world_entity().guid().delete(guid);
         crate::pass::forget_unit(guid);
         crate::items::equip::clear(ctx, guid);
@@ -87,6 +90,9 @@ impl WorldEntity {
     fn write(mut self, ctx: &ReducerContext, show: bool) -> Self {
         self.stamp_simulation();
         let old = ctx.db.game_world_entity().guid().find(self.guid);
+        if let Some(previous) = old.as_ref().filter(|_| self.is_player()) {
+            crate::pvp::update_contested(ctx, previous, &mut self);
+        }
         let entity = ctx.db.game_world_entity().guid().update(self);
         crate::pass::forget_unit(entity.guid);
         crate::aoi::entity_changed(ctx, old.as_ref(), &entity);

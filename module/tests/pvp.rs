@@ -169,10 +169,62 @@ fn two_characters_of_one_faction_harm_each_other_only_inside_an_arena_area() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ghost_crossing_the_arena_boundary_updates_ffa_in_both_directions() {
+    let (shard, ghost, _) = arena_pair("pvp-ghost-arena");
+    shard.assert_call("debug_set_health", &[&ghost.to_string(), "0"]);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 0, player_flags = {} WHERE guid = {ghost}",
+        flags(&shard, ghost).1 | player_flags::GHOST
+    ));
+    let heartbeat = lyracore_shared::opcodes::movement::MSG_MOVE_HEARTBEAT.to_string();
+    for (x, time, expected) in [("0", "1000", true), ("40", "2000", false)] {
+        shard.assert_call(
+            "gw_movement_update",
+            &[&actor(ghost), &heartbeat, "[]", x, "0", "0", "0", time],
+        );
+        assert_eq!(
+            flags(&shard, ghost).1 & player_flags::FFA_PVP != 0,
+            expected
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_ffa_realm_keeps_a_flagged_player_ffa_outside_the_arena_until_rest() {
+    let (shard, fighter, rival) = arena_pair("pvp-ffa-rest");
+    shard.assert_sql("UPDATE game_realm SET realm_type = 16 WHERE id = 1");
+    set_flagged(&shard, fighter);
+    enter_arena(&shard, &[fighter, rival]);
+    for guid in [fighter, rival] {
+        shard.assert_call("debug_check_rest_at", &[&guid.to_string(), "0", "40", "0"]);
+        assert_eq!(
+            flags(&shard, guid).1 & player_flags::FFA_PVP != 0,
+            guid == fighter
+        );
+    }
+    stormwind(&shard, 100.0, 100.0, 256);
+    shard.assert_call(
+        "debug_check_rest_at",
+        &[&fighter.to_string(), "0", "100", "100"],
+    );
+    let (unit, player) = flags(&shard, fighter);
+    assert_ne!(unit & unit_flags::PVP, 0);
+    assert_ne!(player & player_flags::RESTING, 0);
+    assert_eq!(player & player_flags::FFA_PVP, 0);
+    shard.assert_call(
+        "debug_check_rest_at",
+        &[&fighter.to_string(), "0", "40", "0"],
+    );
+    assert_ne!(flags(&shard, fighter).1 & player_flags::FFA_PVP, 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_character_resurrected_in_an_arena_area_is_ffa_pvp_at_once() {
     let (shard, fighter, _) = arena_pair("pvp-arena-resurrection");
     shard.assert_call("debug_set_health", &[&fighter.to_string(), "0"]);
-    // A ghost's movement runs no area check, so a ghost that ran into the arena is not FFA PvP.
+    // Place the corpse without a movement update so only resurrection can set the bit.
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET map_id = 0, x = 0.0, y = 0.0 WHERE guid = {fighter}"
     ));
@@ -253,6 +305,12 @@ fn a_spell_with_a_cost_on_a_flagged_enemy_flags_its_caster() {
     hostile_factions(&shard, warrior, rival);
     damage_spell(&shard, RAGE_BURST, 100, T_TARGET_ENEMY);
     set_flagged(&shard, rival);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    // Keep the attacker in combat past the thirty-second contested duration.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {}, combat_until_ms = 1800000040000 WHERE guid = {warrior}",
+        flags(&shard, warrior).0 | unit_flags::IN_COMBAT
+    ));
     shard.assert_call("debug_set_power", &[&warrior.to_string(), "1000"]);
 
     shard.assert_call(
@@ -263,12 +321,19 @@ fn a_spell_with_a_cost_on_a_flagged_enemy_flags_its_caster() {
             &rival.to_string(),
         ],
     );
+    assert_ne!(flags(&shard, warrior).1 & player_flags::CONTESTED_PVP, 0);
+    assert_eq!(flags(&shard, rival).1 & player_flags::CONTESTED_PVP, 0);
     assert!(power(&shard, warrior) <= 900, "the cast spends its rage");
     assert_ne!(
         flags(&shard, warrior).0 & unit_flags::PVP,
         0,
         "vmangos DoAllEffectOnTarget flags the caster after it takes the cost"
     );
+    advance(&shard, 610);
+    assert_ne!(flags(&shard, warrior).1 & player_flags::CONTESTED_PVP, 0);
+    advance(&shard, 900);
+    assert_eq!(flags(&shard, warrior).1 & player_flags::CONTESTED_PVP, 0);
+    assert_ne!(flags(&shard, warrior).0 & unit_flags::PVP, 0);
 }
 
 #[test]
@@ -593,6 +658,29 @@ fn a_transfer_carries_the_paused_countdown_to_the_destination() {
     assert_ne!(flags(&destination, 1).0 & unit_flags::PVP, 0);
     advance(&destination, 1);
     assert_eq!(flags(&destination, 1).0 & unit_flags::PVP, 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_combat_assist_inherits_contested_for_thirty_seconds_without_pvp_combat() {
+    let (shard, helper, ally) = flagged_ally_in_combat("pvp-contested-help");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = {} WHERE guid = {ally}",
+        flags(&shard, ally).1 | player_flags::CONTESTED_PVP
+    ));
+    help_spell(&shard, QUIET_TOUCH, NO_THREAT, T_TARGET_ANY);
+    help_spell(&shard, LOUD_TOUCH, PLAIN, T_TARGET_ANY);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let contested = || flags(&shard, helper).1 & player_flags::CONTESTED_PVP != 0;
+    help(&shard, helper, ally, QUIET_TOUCH);
+    assert!(!contested());
+    help(&shard, helper, ally, LOUD_TOUCH);
+    assert!(contested());
+    advance(&shard, 599);
+    assert!(contested());
+    advance(&shard, 1);
+    assert!(!contested());
+    assert!(helper_flagged(&shard, helper));
 }
 
 #[test]

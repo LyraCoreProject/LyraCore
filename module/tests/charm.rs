@@ -393,7 +393,7 @@ impl Charmer {
 
     fn unit(&self, guid: u64) -> Row {
         let mut rows = self.shard.query_rows(&format!(
-            "SELECT owner_guid, faction_template, unit_flags, dead, x, y, z \
+            "SELECT owner_guid, faction_template, unit_flags, player_flags, dead, x, y, z \
              FROM game_world_entity WHERE guid = {guid}"
         ));
         assert_eq!(rows.len(), 1, "unit {guid} is in the world");
@@ -1611,4 +1611,33 @@ fn requesting_a_charmed_characters_bar_reports_its_current_orders() {
     assert_eq!(bars.len(), 1);
     assert_eq!(bars[0][..8], rival.to_le_bytes());
     assert_eq!(bars[0][12..14], [REACT_PASSIVE as u8, COMMAND_STAY as u8]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn ffa_hostility_uses_the_charmers_flag_instead_of_the_charmed_players() {
+    use lyracore_shared::constants::player_flags::FFA_PVP;
+
+    let priest = charmer("charm-ffa");
+    let rival = priest.rival();
+    let (fighter, _connection) = enter_viewer_beside(&priest.shard, "Fighter", priest.guid);
+    let flagged = flags(&priest.unit(rival)) | PVP;
+    priest.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {ENEMY_FACTION}, unit_flags = {flagged}, godmode = false WHERE guid = {rival}"
+    ));
+    priest.force_cast(priest.guid, CHARM, rival);
+    for guid in [fighter, priest.guid] {
+        priest.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET faction_template = {OWN_FACTION}, player_flags = {FFA_PVP}, godmode = false WHERE guid = {guid}"
+        ));
+    }
+    assert_eq!(
+        number::<u32>(&priest.unit(rival), "player_flags") & FFA_PVP,
+        0
+    );
+    assert_eq!(
+        number::<u32>(&priest.unit(rival), "faction_template"),
+        OWN_FACTION
+    );
+    priest.force_cast(fighter, CLAW, rival);
 }

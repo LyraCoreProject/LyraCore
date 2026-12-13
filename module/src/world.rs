@@ -1019,9 +1019,13 @@ fn apply_movement(
         fall_dmg = landing_damage(ctx, mover.guid, falling_ms, mover.max_health);
     }
     crossing.explore(ctx, &mut mover);
-    if mover.is_player() && !mover.dead && (move_time_ms / 1000 != old_move_ms / 1000) {
+    if mover.is_player() && (move_time_ms / 1000 != old_move_ms / 1000) {
         let area = crate::terrain::area_at(ctx, mover.map_id, mover.x, mover.y);
-        crate::rest::check_rest_state(ctx, &mut mover, area.as_ref());
+        if mover.dead {
+            crate::pvp::update_area(ctx, &mut mover, area.as_ref());
+        } else {
+            crate::rest::check_rest_state(ctx, &mut mover, area.as_ref());
+        }
     }
     if (x, y, z) != (old_x, old_y, old_z)
         || old_flags != mover.movement_flags

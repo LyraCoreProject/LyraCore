@@ -685,15 +685,16 @@ pub(crate) fn apply_player_login(
         let resolved_zone = resolved_area.as_ref().map(crate::terrain::zone_of);
         let previous_zone = entity.zone_id;
         let was_resting = entity.resting;
-        let previous_flags = entity.player_flags;
+        let previous_flags = (entity.unit_flags, entity.player_flags);
         if resolved_zone.is_some() {
             crate::world::apply_zone_transition(ctx, &mut entity, resolved_zone);
             crate::rest::check_rest_state(ctx, &mut entity, resolved_area.as_ref());
+        } else {
+            crate::pvp::update_area(ctx, &mut entity, None);
         }
-        crate::pvp::update_area(&mut entity, resolved_area.as_ref());
         if previous_zone != entity.zone_id
             || was_resting != entity.resting
-            || previous_flags != entity.player_flags
+            || previous_flags != (entity.unit_flags, entity.player_flags)
             || previous_bytes != entity.player_bytes_2
         {
             entity.update(ctx);
