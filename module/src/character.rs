@@ -232,7 +232,8 @@ pub(crate) fn name_in_use(ctx: &ReducerContext, name: &str) -> bool {
             index_character_name(ctx, character.guid, &character.name);
         }
     }
-    names.by_name().filter(name.to_lowercase()).next().is_some()
+    let folded = name.to_lowercase();
+    names.by_name().filter(folded.as_str()).next().is_some()
 }
 
 pub(crate) fn check_new_character(

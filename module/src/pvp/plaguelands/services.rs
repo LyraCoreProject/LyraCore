@@ -356,6 +356,7 @@ fn formation_slot(squad: &[u64], guid: u64) -> Option<creatures::patrol::Creatur
         distance: 5.0,
         angle: bearing - orientation,
         options: FORMATION_MOVE | AGGRO_TOGETHER | EVADE_TOGETHER,
+        respawn_in_formation: false,
     })
 }
 

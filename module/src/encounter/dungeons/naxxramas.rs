@@ -335,7 +335,7 @@ pub(super) fn combat(ctx: &ReducerContext, boss: &WorldEntity, engaged: bool) {
     )
     .schedule(ctx);
     eventai::start_zone_combat(ctx, boss.guid);
-    dialogue::say(ctx, boss.clone(), 13041 + ctx.random::<u32>() % 3);
+    dialogue::say_by_guid(ctx, boss.guid, 13041 + ctx.random::<u32>() % 3);
 }
 
 pub(super) fn died(ctx: &ReducerContext, boss: &WorldEntity, id: u32) {
@@ -404,7 +404,7 @@ fn start_dance(ctx: &ReducerContext, boss: &mut WorldEntity) -> bool {
         return false;
     }
     // The generic teleport effect moves players only. Park the creature on the same DB point.
-    let Some(current) = ctx
+    let Some(mut current) = ctx
         .db
         .game_world_entity()
         .guid()
@@ -413,14 +413,14 @@ fn start_dance(ctx: &ReducerContext, boss: &mut WorldEntity) -> bool {
     else {
         return false;
     };
-    *boss = current;
     posture(ctx, boss.guid, true);
     crate::combat::stop_attack_for(ctx, boss.guid);
-    boss.target_guid = 0;
-    boss.leg_ends_ms = 0;
-    boss.place(to.x, to.y, to.z, crate::world::MoveClock::Unchanged)
+    current.target_guid = 0;
+    current.leg_ends_ms = 0;
+    current
+        .place(to.x, to.y, to.z, crate::world::MoveClock::Unchanged)
         .unexplored();
-    *boss = boss.clone().update(ctx);
+    *boss = current.update(ctx);
     leg::park(ctx, boss);
     cast(ctx, boss, CLOUD);
     for [x, y, angle] in STALKS {
@@ -428,7 +428,7 @@ fn start_dance(ctx: &ReducerContext, boss: &mut WorldEntity) -> bool {
             let _ = spell::cast_triggered(ctx, wave.guid, 30243, wave.level as u8, wave.guid);
         }
     }
-    dialogue::say(ctx, boss.clone(), 13049);
+    dialogue::say_by_guid(ctx, boss.guid, 13049);
     true
 }
 
@@ -543,7 +543,7 @@ pub fn advance_heigan(ctx: &ReducerContext, timer: HeiganTimer) {
     }
     if now >= timer.taunt {
         let line = [13046, 13047, 13048, 13050][ctx.random::<u32>() as usize % 4];
-        dialogue::say(ctx, boss.clone(), line);
+        dialogue::say_by_guid(ctx, boss.guid, line);
         timer.taunt = now + 20000 + ctx.random::<u64>() % 50001;
     }
     if get_encounter_state(ctx, timer.instance_id, HEIGAN) == ENCOUNTER_IN_PROGRESS {
