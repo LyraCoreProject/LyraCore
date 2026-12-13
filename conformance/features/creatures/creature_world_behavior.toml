@@ -3623,11 +3623,10 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:447-465 (npc_creeping_doom)."
 
-[[known_gaps]]
-description = "The Eye of C’Thun does not interrupt its current cast, face a random attacker and trigger rotation (26137) for Dark Glare."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:1253-1272 (boss_eye_of_cthun)."
+[[tests]]
+path = "module/src/encounter/dungeons/temple.rs"
+function = "dark_glare_retries_until_cast_then_rotates_and_cools"
+rung = "unit"
 
 [[known_gaps]]
 description = "Keeper Remulos does not lead the quest 8447 escort, summon Malfurion and grant group credit for Waking Legends."
@@ -3683,11 +3682,10 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp:560-582 `npc_ouro_scarab` (binding at 642), src/game/AI/CreatureAISelector.cpp:43-46 selects scripted AI first. LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
-[[known_gaps]]
-description = "Skeram (15263) does not summon two images below each of 75%, 50% and 25% health and blink with them to separate platforms."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_skeram.cpp:94,266-330 `boss_skeram` (binding at 378). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+[[tests]]
+path = "module/src/encounter/dungeons/temple.rs"
+function = "skeram_splits_strictly_and_blinks_to_three_distinct_platforms"
+rung = "unit"
 
 [[known_gaps]]
 description = "Accepting quest 1090 does not start Piznik’s three-wave defense, with group credit after three minutes of out-of-combat event time and failure on his death."

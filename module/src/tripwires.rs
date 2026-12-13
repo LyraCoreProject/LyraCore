@@ -2725,6 +2725,10 @@ mod creature_teardown_architecture_test {
         ),
         ("game_creature_corpse_timer", &[]),
         (
+            "game_temple_fight",
+            &[("module/src/encounter/dungeons/temple.rs", "forget")],
+        ),
+        (
             "game_scholomance_phase",
             &[("module/src/encounter/dungeons/scholomance.rs", "forget")],
         ),

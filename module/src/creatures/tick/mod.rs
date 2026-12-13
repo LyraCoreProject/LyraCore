@@ -197,6 +197,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::blackwing::update(ctx, &tick.scope);
     critter::update(ctx, &tick.scope);
     super::totem::update(ctx, &tick.scope);
+    crate::encounter::dungeons::temple::update(ctx, &tick.scope);
     crate::encounter::dungeons::zulgurub::creatures::update(ctx, &tick.scope);
     let outcome = crate::creatures::cycle::run(ctx, tick);
 
