@@ -3,6 +3,7 @@
 mod eastern;
 mod kalimdor;
 mod rotations;
+mod uldaman;
 
 use super::{
     attempt, rolled, Attempt, ListCaster, ListSlot, ListTimers, SpellListSink, INTERRUPTING,
@@ -96,7 +97,8 @@ impl Named {
     ) -> Option<Self> {
         let actions = rotations::actions(entry)
             .or_else(|| eastern::actions(entry))
-            .or_else(|| kalimdor::actions(entry))?;
+            .or_else(|| kalimdor::actions(entry))
+            .or_else(|| uldaman::actions(entry))?;
         let victim_distance = if actions.iter().any(|a| a.within_yd.is_some()) {
             distance()
         } else {
