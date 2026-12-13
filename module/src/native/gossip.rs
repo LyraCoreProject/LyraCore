@@ -20,6 +20,8 @@ use crate::gossip::OptionSource;
 use crate::talent::ResetOutcome;
 use crate::{game_gossip_menu_profile_option, game_gossip_option, Refusal};
 
+mod emissary;
+
 #[derive(SpacetimeType)]
 pub struct NativeGossipMenu {
     npc_guid: u64,
@@ -134,34 +136,13 @@ pub(super) fn prepare(
             &[],
         );
     }
+    if npc.entry == emissary::ENTRY {
+        return emissary::hello(ctx, connection, npc.guid);
+    }
     if let Some((text, line)) =
         zulfarrak::greeting(ctx, npc).or_else(|| plucky::greeting(ctx, npc, guid))
     {
-        let options: Vec<_> = line
-            .into_iter()
-            .map(|text| codec::GossipOptionView {
-                row_id: codec::SYNTHESIZED_ROW_ID,
-                icon: 0,
-                text: text.into(),
-                action: gossip_option::GOSSIP,
-                action_menu_id: gossip_option::CLOSE_MENU,
-                cond_type: 0,
-                cond_value1: 0,
-                cond_value2: 0,
-            })
-            .collect();
-        let message = codec::build_gossip_message(npc.guid, text, Vec::new(), &options);
-        return display(
-            ctx,
-            connection,
-            Menu {
-                guid: npc.guid,
-                root: 0,
-                source: 0,
-            },
-            &options,
-            message,
-        );
+        return scripted_menu(ctx, connection, npc.guid, 0, text, line);
     }
     let menu = crate::gossip::active_menu(ctx, npc);
     let source = menu.as_ref().map_or(0, |menu| menu.menu_id);
@@ -170,6 +151,41 @@ pub(super) fn prepare(
         None => crate::gossip::open_entry_greeting(ctx, actor, npc),
     };
     send_menu(ctx, connection, guid, npc, source, source, greeting)
+}
+
+fn scripted_menu(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    source: u32,
+    text: u32,
+    lines: impl IntoIterator<Item = &'static str>,
+) -> Result<(), Refusal> {
+    let options: Vec<_> = lines
+        .into_iter()
+        .map(|text| codec::GossipOptionView {
+            row_id: codec::SYNTHESIZED_ROW_ID,
+            icon: 0,
+            text: text.into(),
+            action: gossip_option::GOSSIP,
+            action_menu_id: gossip_option::CLOSE_MENU,
+            cond_type: 0,
+            cond_value1: 0,
+            cond_value2: 0,
+        })
+        .collect();
+    let message = codec::build_gossip_message(guid, text, Vec::new(), &options);
+    display(
+        ctx,
+        connection,
+        Menu {
+            guid,
+            root: 0,
+            source,
+        },
+        &options,
+        message,
+    )
 }
 
 fn profile_options(ctx: &ReducerContext, source: u32) -> Vec<(u32, codec::GossipOptionView)> {
@@ -644,6 +660,10 @@ fn select(
     let Ok((actor, target)) = crate::gossip::interaction(ctx, guid, npc, action) else {
         return Ok(());
     };
+    if target.entry == emissary::ENTRY && row_id == codec::SYNTHESIZED_ROW_ID {
+        return emissary::select(ctx, connection, npc, source, index)
+            .map_err(|reason| reason.to_string());
+    }
     if row_id == codec::SYNTHESIZED_ROW_ID
         && action == gossip_option::GOSSIP
         && zulfarrak::greeting(ctx, &target).is_some()

@@ -227,6 +227,8 @@ tests = [
     { path = "module/src/creatures/eventai/spell_hit.rs", function = "grounding_exempts_both_of_its_own_spells_and_only_the_yeti_unsummons", rung = "unit" },
     { path = "module/src/creatures/eventai/spell_hit.rs", function = "necropolis_messages_return_through_the_proxy_without_consuming_the_links", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "outdoor_mouth_imports_all_nine_yells_without_local_speaker_spawns", rung = "unit" },
+    { path = "module/src/native/gossip/emissary.rs", function = "zone_reports_read_only_the_selected_counter_and_return_to_the_zone_list", rung = "unit" },
+    { path = "importer/src/world_import_gossip_tests.rs", function = "emissary_reports_are_imported_only_with_the_emissary", rung = "unit" },
     { path = "module/src/creatures/eventai/scourge.rs", function = "three_camps_destroy_one_necropolis_and_only_bound_minions_cast_on_death", rung = "unit" },
     { path = "module/src/creatures/eventai/scourge/camp_events.rs", function = "each_spawner_draws_only_its_two_families_in_both_rarity_bands", rung = "unit" },
     { path = "module/src/creatures/eventai/spell_hit.rs", function = "camp_death_moves_from_relay_to_proxy_to_health_and_consumes_only_the_senders", rung = "unit" },
@@ -1104,12 +1106,6 @@ description = "Camp finders summon the trap helpers directly and check nearby mi
 path = "module/src/creatures/eventai/scourge/camp_events.rs"
 symbol = "disrupt"
 evidence = "vmangos d9173eca scourge_invasion.cpp:610-641, 703-781, 805-827, 863-920, 958-969. World Source 46417908 binds 16306, 16336 and 16338 to scourge_invasion_minion_spawner and 16230 to scourge_invasion_cultist_engineer."
-
-[[known_gaps]]
-description = "Argent Emissaries lack zone reports that use each zone’s remaining invasion count to distinguish an active attack from a cleared zone."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_argent_emissary at src/scripts/world/scourge_invasion.cpp:1140-1191. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
 description = "An Orgrimmar rifleman’s death within 30 yards of Saurfang does not trigger Vengeance when Saurfang is fighting without that aura."

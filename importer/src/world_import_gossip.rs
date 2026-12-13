@@ -691,6 +691,12 @@ fn plan_with_scripts(
     if entries.contains(&6626) {
         needed.extend([720, 738]); // Plucky’s greeting and answer bypass gossip_menu.
     }
+    if entries.contains(&16285) {
+        // Argent Emissary greeting, replies, victory variants and zone reports.
+        needed.extend([
+            8434, 8471, 8486, 8573, 8551, 8554, 8555, 8481, 8593, 8483, 8484, 8482, 8594, 8480,
+        ]);
+    }
     // Collector greetings are chosen by the event script, outside gossip_menu.
     for &entry in &entries {
         if let Some((_, ids)) = lyracore_shared::gossip::collector(u32::try_from(entry)?) {
