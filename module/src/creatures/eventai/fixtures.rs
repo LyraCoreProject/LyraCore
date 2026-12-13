@@ -162,3 +162,15 @@ mod tests {
         assert!(reserved.contains(&u64::from(FIRST_TEXT_ID)));
     }
 }
+
+/// Stage the return leg without a formation slot. SQL cannot express the optional point.
+#[cfg(feature = "debug_reducers")]
+#[spacetimedb::reducer]
+pub fn debug_stage_creature_return(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let creature = crate::helpers::acting_entity_by_guid(ctx, guid)
+        .filter(|unit| !unit.is_player())
+        .ok_or_else(|| "expected a creature".to_string())?;
+    super::edges::await_arrival(ctx, creature.guid, None);
+    Ok(())
+}
