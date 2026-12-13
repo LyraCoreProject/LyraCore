@@ -1966,12 +1966,6 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_events 1091703, refused eventai.command:73:parameters; creature_ai_events 1091704, refused eventai.command:73:parameters; creature_ai_events 1091705, refused eventai.condition:3758; creature_ai_scripts 1091703 command 44, rule 1091703, refused eventai.command:73:parameters; creature_ai_scripts 1091703 command 44, rule 1091704, refused eventai.command:73:parameters; generic_scripts 10917 command 44, rule 1044001, refused eventai.command-condition:3756. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 11018 Arko'narin: missing casts; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/felwood/felwood.cpp:148 `NPC_ARKO_NARIN`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 11141 Spirit of Trey Lightforge: missing movement or combat controls, phase or HP rules; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -3589,18 +3583,6 @@ rung = "unit"
 path = "module/src/creatures/ignatz.rs"
 function = "ignatz_spots_the_plant_before_departing_and_finishes_picking_before_walking"
 rung = "unit"
-
-[[known_gaps]]
-description = "The quest 5203 escort does not change Captured Arko’narin into her armed form, summon three legionnaires and Trey’s spirit, then grant group credit."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/felwood/felwood.cpp:214-260,299-306 (npc_captured_arkonarin)."
-
-[[known_gaps]]
-description = "Arei does not lead the quest 4261 escort through the Irontree ambush and grant group credit at the end."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/felwood/felwood.cpp:410-421,458-463,499-506 (npc_arei)."
 
 [[known_gaps]]
 description = "Turning in quest 5525 or 7429 does not remove Knot Thimblejack’s nearby ball and chain, disable his gossip and quest offers and start his escape."

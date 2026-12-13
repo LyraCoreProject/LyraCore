@@ -9,6 +9,7 @@ mod demetria;
 pub(crate) mod distraction;
 pub(crate) mod event_data;
 pub(crate) mod eventai;
+pub(crate) mod felwood;
 pub(crate) mod festival;
 pub(crate) mod guardian;
 mod hostile_summon;
