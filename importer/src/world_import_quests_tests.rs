@@ -592,8 +592,8 @@ fn a_quest_complete_spell_a_rod_or_an_item_casts_and_arathi_basin_are_event_sour
     assert_eq!(
         with_module_credit_quests(&source, &BTreeSet::from([41])).unwrap(),
         BTreeSet::from([
-            28, 29, 41, 1090, 1144, 1222, 1270, 2936, 3525, 4261, 5203, 6085, 7046, 8114, 8115,
-            8121, 8122
+            28, 29, 41, 863, 898, 1090, 1144, 1222, 1270, 2936, 3525, 4261, 5203, 6085, 7046, 8114,
+            8115, 8121, 8122
         ])
     );
 }
