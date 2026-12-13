@@ -1,3 +1,4 @@
+mod ahnqiraj;
 mod ai;
 pub(crate) mod assistance;
 pub(crate) mod catalogue;

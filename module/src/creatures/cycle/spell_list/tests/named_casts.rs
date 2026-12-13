@@ -785,3 +785,100 @@ fn jindo_retries_the_totem_until_allowed_then_rearms_it() {
     f.pass(T0 + 20500);
     assert_eq!(f.cast_spells(), [24262, 24262]);
 }
+
+#[test]
+fn mind_blast_uses_the_highest_visible_player_in_range_and_retries() {
+    let mut f = fight(15246, 100, 4.);
+    let mut pet = unit(30);
+    pet.is_character = false;
+    let mut distant = unit(31);
+    distant.in_spell_range = false;
+    f.blind.insert(VICTIM);
+    f.threat = vec![pet, distant, unit(VICTIM), unit(HEALER), unit(32)];
+    f.refused.borrow_mut().insert(26048);
+    f.passes([T0, T0 + 5000]);
+    assert!(f.casts.is_empty());
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 5001);
+    assert_eq!(f.casts, [(CREATURE, 26048, HEALER)]);
+    assert_eq!(f.timers().ready_ms[1], T0 + 14001);
+}
+
+#[test]
+fn ayamiss_summons_one_larva_only_when_paralyze_starts() {
+    let mut f = fight(15369, 100, 4.);
+    f.refused.borrow_mut().insert(25725);
+    f.passes([T0, T0 + 10000]);
+    assert!(f.larvae.is_empty());
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 10001, T0 + 25000]);
+    assert_eq!(f.larvae, [CREATURE]);
+    f.pass(T0 + 25001);
+    assert_eq!(f.larvae, [CREATURE, CREATURE]);
+}
+
+#[test]
+fn moam_checks_mana_every_update_outside_stone_form() {
+    let mut f = fight(15340, 100, 4.);
+    f.casters[0].named.as_mut().unwrap().mana = 24999;
+    f.pass(T0);
+    f.casters[0].named.as_mut().unwrap().mana = 25000;
+    f.auras.insert((CREATURE, 25685));
+    f.pass(T0 + 500);
+    f.auras.clear();
+    f.refused.borrow_mut().insert(25672);
+    f.pass(T0 + 1000);
+    assert!(f.casts.is_empty() && f.texts.is_empty());
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 1500);
+    assert_eq!(f.casts, [(CREATURE, 25672, VICTIM)]);
+    assert_eq!(f.texts, [(CREATURE, 11473)]);
+}
+
+#[test]
+fn ossirian_rearms_strength_from_the_last_weakness_only() {
+    let mut f = fight(15339, 100, 4.);
+    f.pass(T0);
+    assert_eq!(f.timers().ready_ms[1], u64::MAX);
+    let mut timers = f.timers();
+    for delay in [1000, 20000] {
+        crate::creatures::ahnqiraj::weaken(&mut timers.ready_ms, T0 + delay);
+    }
+    assert_eq!(
+        timers.ready_ms,
+        [T0 + 30000, T0 + 65000, T0 + 25000, T0 + 20000]
+    );
+    f.timers.borrow_mut().insert(CREATURE, timers);
+    f.pass(T0 + 64999);
+    assert!(!f.cast_spells().contains(&25176));
+    f.refused.borrow_mut().insert(25176);
+    f.pass(T0 + 65000);
+    assert!(!f.cast_spells().contains(&25176));
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 65001);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 25176, CREATURE)));
+    assert_eq!(f.timers().ready_ms[1], u64::MAX);
+}
+
+#[test]
+fn huhuran_emotes_on_transition_even_when_frenzy_fails() {
+    let mut f = fight(15509, 100, 4.);
+    f.pass(T0);
+    actor(&mut f, 15509, 30, 4.);
+    f.refused.borrow_mut().insert(26051);
+    f.pass(T0 + 25000);
+    assert_eq!(f.texts, [(CREATURE, 4428)]);
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 25001, T0 + 25002]);
+    assert_eq!(f.texts, [(CREATURE, 4428), (CREATURE, 7797)]);
+}
+
+#[test]
+fn spawn_of_fankriss_enrages_once_without_speech() {
+    let mut f = fight(15630, 100, 4.);
+    f.passes([T0, T0 + 9999]);
+    assert!(f.casts.is_empty());
+    f.passes([T0 + 10000, T0 + 20000]);
+    assert_eq!(f.casts, [(CREATURE, 26662, CREATURE)]);
+    assert!(f.texts.is_empty());
+}

@@ -25,13 +25,15 @@ enum Reset {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Condition {
     Always,
+    InitiallyDormant,
+    ManaAtLeast(u32),
     HealthBelow(u32),
     HealthAtMost(u32),
     PauseOutsideRange,
     Melee,
     Unreachable,
     Threshold,
-    ReplaceAtHealthOrTimeout { pct: u32, slot: usize },
+    ReplaceAtHealthOrTimeout { pct: u32, slot: usize, text: u32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,6 +113,7 @@ pub(crate) struct Named {
     health: u32,
     max_health: u32,
     victim_distance: f32,
+    pub(crate) mana: u32,
     pub(crate) stunned: bool,
 }
 
@@ -163,6 +166,7 @@ impl Named {
             health,
             max_health,
             victim_distance,
+            mana: 0,
             stunned: false,
         })
     }
@@ -199,12 +203,21 @@ impl Named {
             timers.ready_ms = self
                 .actions
                 .iter()
-                .map(|a| now + rolled(w, a.slot.initial_ms))
+                .map(|a| match a.condition {
+                    Condition::InitiallyDormant => u64::MAX,
+                    _ => now + rolled(w, a.slot.initial_ms),
+                })
                 .collect();
         }
         // Paused countdowns move their deadlines forward by the elapsed update.
         let elapsed = now.saturating_sub(timers.next_pass_ms);
         timers.next_pass_ms = now;
+        if self.rotation_paused(w, caster.guid) {
+            for due in &mut timers.ready_ms {
+                *due = due.saturating_add(elapsed);
+            }
+            return;
+        }
         let mut threshold_attempted = false;
         for (index, action) in self.actions.iter().enumerate() {
             let ready = timers.ready_ms[index];
@@ -220,7 +233,7 @@ impl Named {
                 .within_yd
                 .is_some_and(|yd| self.victim_distance >= f32::from(yd));
             match action.condition {
-                Condition::ReplaceAtHealthOrTimeout { pct, slot }
+                Condition::ReplaceAtHealthOrTimeout { pct, slot, text }
                     if timers.ready_ms[slot] != u64::MAX =>
                 {
                     // The transition runs after the old spell on this update. Its replacement
@@ -228,6 +241,7 @@ impl Named {
                     if now >= ready
                         || crate::creatures::ai::hp_pct_below(self.health, self.max_health, pct)
                     {
+                        w.list_text(caster.guid, text);
                         timers.ready_ms[slot] = u64::MAX;
                         timers.ready_ms[index] = now;
                     }
@@ -240,6 +254,7 @@ impl Named {
                 {
                     continue
                 }
+                Condition::ManaAtLeast(min) if self.mana < min => continue,
                 Condition::HealthBelow(pct)
                     if !crate::creatures::ai::hp_pct_below(self.health, self.max_health, pct) =>
                 {
@@ -287,10 +302,12 @@ impl Named {
                 attempt(w, caster, slot, timers, now)
             };
             match result {
-                Attempt::Started { busy_ms: 0 } => {}
                 Attempt::Started { busy_ms } => {
-                    timers.cast_spell_id = slot.spell_id;
-                    timers.cast_ends_ms = now + u64::from(busy_ms);
+                    if busy_ms != 0 {
+                        timers.cast_spell_id = slot.spell_id;
+                        timers.cast_ends_ms = now + u64::from(busy_ms);
+                    }
+                    self.cast_started(w, caster.guid, slot.spell_id);
                 }
                 Attempt::NoTarget if action.reset == Reset::WithTarget => continue,
                 _ if action.reset == Reset::OnSuccess => continue,
@@ -311,7 +328,8 @@ impl Named {
             action.below_pct.is_some()
                 || matches!(
                     action.condition,
-                    Condition::Melee
+                    Condition::ManaAtLeast(_)
+                        | Condition::Melee
                         | Condition::PauseOutsideRange
                         | Condition::Unreachable
                         | Condition::ReplaceAtHealthOrTimeout { .. }

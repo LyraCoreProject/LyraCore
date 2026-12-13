@@ -120,9 +120,10 @@ const KROMCRUSH: &[Action] = &[
 const ROMANKHAN: &[Action] = &[retry(23772, Caster, (3000, 5000), (3000, 5000))];
 // Impale depends on nearby guardians answering the call for help.
 const VEKNISS_GUARDIAN: &[Action] = &[retry(8599, Caster, (0, 0), (0, 0)).below(30)];
-// Mind Blast needs the highest-threat visible player. The death cast uses proximity.
+// Mind Blast takes the first eligible player in threat order.
 const MINDSLAYER: &[Action] = &[
     retry(26044, VISIBLE_PLAYER, (12000, 15000), (12000, 15000)),
+    retry(26048, VISIBLE_PLAYER, (5000, 5000), (9000, 12000)),
     retry(26079, VISIBLE_PLAYER, (10000, 10000), (10000, 10000)),
 ];
 // The twins also coordinate teleports, mutation and combat pauses. Uppercut
@@ -146,8 +147,15 @@ const FLESH_HUNTER: &[Action] = &[
 // Weakness hits control Strength of Ossirian. The random delays use rand() % 10000.
 const OSSIRIAN: &[Action] = &[
     retry(25195, Victim, (30000, 30000), (10000, 19999)),
+    retry(25176, Caster, (0, 0), (0, 0)).when(Condition::InitiallyDormant),
     retry(25188, Caster, (25000, 25000), (25000, 34999)),
     retry(25189, Victim, (20000, 20000), (15000, 15000)),
+];
+const MOAM: &[Action] = &[
+    retry(25672, Victim, (0, 0), (1, 1)).when(Condition::ManaAtLeast(25000)),
+    retry(15550, Victim, (11000, 13000), (11000, 13000)),
+    retry(18941, Caster, (8000, 13000), (8000, 13000)),
+    fixed(25754, Caster, 6000, 6000),
 ];
 // Trap placement and cleanup need the encounter object. Enrage uses inclusive <= 30%.
 const KURINNAXX: &[Action] = &[
@@ -180,7 +188,11 @@ const HUHURAN: &[Action] = &[
     retry(26053, RANDOM, (10000, 20000), (12000, 24000)),
     retry(26068, Caster, (300000, 300000), (1, 1))
         .flags(AURA_NOT_PRESENT)
-        .when(Condition::ReplaceAtHealthOrTimeout { pct: 31, slot: 1 }),
+        .when(Condition::ReplaceAtHealthOrTimeout {
+            pct: 31,
+            slot: 1,
+            text: 4428,
+        }),
 ];
 // Web and worm waves use coordinated timers.
 const FANKRISS: &[Action] = &[retry(25646, Victim, (4000, 8000), (4000, 8000))];
@@ -238,6 +250,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         15324 => GLADIATOR,
         15335 => FLESH_HUNTER,
         15339 => OSSIRIAN,
+        15340 => MOAM,
         15344 => NEEDLER,
         15348 => KURINNAXX,
         15369 => AYAMISS,
@@ -253,6 +266,26 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         15984 => ROYAL_GUARD,
         _ => return None,
     })
+}
+
+impl super::Named {
+    pub(in crate::creatures::cycle::spell_list) fn mindslayer(self) -> bool {
+        self.entry == 15246
+    }
+
+    pub(super) fn rotation_paused<W: super::SpellListSink>(self, w: &W, guid: u64) -> bool {
+        self.entry == 15340 && w.list_unit_has_aura(guid, 25685)
+    }
+
+    pub(super) fn cast_started<W: super::SpellListSink>(self, w: &mut W, guid: u64, spell: u32) {
+        match (self.entry, spell) {
+            (15233, 8599) => w.list_text(guid, 10645),
+            (15509, 26051) => w.list_text(guid, 7797),
+            (15340, 25672) => w.list_text(guid, 11473),
+            (15369, 25725) => w.paralyzed(guid),
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]
@@ -285,13 +318,14 @@ mod tests {
             (14325, &[22859, 19134, 22857]),
             (14862, &[23772]),
             (15233, &[8599]),
-            (15246, &[26044, 26079]),
+            (15246, &[26044, 26048, 26079]),
             (15275, &[26613]),
             (15316, &[6016, 26050]),
             (15317, &[6016, 26050]),
             (15324, &[5568, 10966]),
             (15335, &[25424, 3391]),
-            (15339, &[25195, 25188, 25189]),
+            (15339, &[25195, 25176, 25188, 25189]),
+            (15340, &[25672, 15550, 18941, 25754]),
             (15344, &[20684]),
             (15348, &[25646, 26524, 25814, 3391]),
             (15369, &[25725, 25749]),
@@ -365,7 +399,7 @@ mod tests {
     fn kalimdor_casts_distinguish_threat_filters_and_self_targets() {
         assert_eq!(actions(11483).unwrap()[0].slot.target, Victim);
         assert_eq!(actions(11490).unwrap()[0].slot.target, Caster);
-        assert_eq!(actions(15339).unwrap()[1].slot.repeat_ms, (25000, 34999));
+        assert_eq!(actions(15339).unwrap()[2].slot.repeat_ms, (25000, 34999));
         let paralyze = actions(15369).unwrap()[0];
         assert_eq!(paralyze.slot.target, RandomThreat { select_flags: 0 });
         assert_eq!(paralyze.reset, Reset::OnSuccess);

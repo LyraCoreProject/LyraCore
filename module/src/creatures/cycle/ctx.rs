@@ -1717,6 +1717,9 @@ impl SpellListSink for CtxWorld<'_> {
                             - crate::combat::reach::bounding_radius(self.ctx, &victim)
                     },
                 );
+                if let Some(moam) = named.as_mut().filter(|_| c.entry == 15340) {
+                    moam.mana = c.power;
+                }
                 if let Some(surger) = named.as_mut().filter(|_| c.entry == 12101) {
                     surger.stunned = crate::spell::holds_stun_aura(self.ctx, c.guid);
                 }
@@ -1859,6 +1862,16 @@ impl SpellListSink for CtxWorld<'_> {
             .map(|aura| aura.stacks)
             .max()
             .unwrap_or(0)
+    }
+    fn list_text(&mut self, guid: u64, text: u32) {
+        if let Some(unit) = self.ctx.db.game_world_entity().guid().find(guid) {
+            crate::encounter::dungeons::dialogue::say(self.ctx, unit, text);
+        }
+    }
+    fn paralyzed(&mut self, guid: u64) {
+        if let Some(unit) = self.ctx.db.game_world_entity().guid().find(guid) {
+            crate::creatures::ahnqiraj::paralyzed(self.ctx, &unit);
+        }
     }
     fn guard_enraged(&mut self, caster: &ListCaster) {
         crate::encounter::dungeons::dire_maul::enrage(self.ctx, caster.guid, caster.victim);
