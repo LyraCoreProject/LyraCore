@@ -10,6 +10,7 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/chat_channel_moderation.rs", function = "gm_moderation_preserves_membership_flags_and_protects_the_owner", rung = "durable_module" },
     { path = "module/src/native/chat.rs", function = "player_abbreviations_stop_at_the_first_command_in_table_order", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "player_yell_scales_twice_before_the_floor_and_caps_only_player_say", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "invalid_listen_ranges_do_not_replace_the_reference_defaults", rung = "unit" },
@@ -81,12 +82,6 @@ description = "A trial-restricted sender can whisper a same-faction player witho
 path = "module/src/native/chat.rs"
 symbol = "whisper"
 evidence = "Static comparison at e5550d70a module/src/native/chat.rs:290 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:444-458."
-
-[[known_gaps]]
-description = "An unmuted GM member without the moderator flag cannot speak in a moderated custom channel. vmangos permits the GM to speak."
-path = "module/src/channel.rs"
-symbol = "chat_audience"
-evidence = "Static comparison at e5550d70a module/src/channel.rs:644 with vmangos d9173eca src/game/Chat/Channel.cpp:648-662."
 
 [[known_gaps]]
 description = "The Module delivers public channel messages without checking trial restrictions or staff access. vmangos sends LANG_CANT_USE_PUBLIC_CHANNELS to restricted trial accounts and to staff when staff use of public channels is disabled."

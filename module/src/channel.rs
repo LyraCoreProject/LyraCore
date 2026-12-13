@@ -179,6 +179,16 @@ pub(crate) fn apply_op(
     })
 }
 
+// Channel privileges use SEC_GAMEMASTER, not the lower moderator account rank.
+fn channel_gm(ctx: &ReducerContext, guid: u64) -> bool {
+    crate::helpers::character_by_guid(ctx, guid)
+        .is_some_and(|character| crate::auth::gm_level(ctx, character.account_id) >= 3)
+}
+
+fn can_moderate(ctx: &ReducerContext, member: &ChatChannelMember) -> bool {
+    member.member_flags & member_flag::MODERATOR != 0 || channel_gm(ctx, member.character_guid)
+}
+
 fn silent_gm(ctx: &ReducerContext, guid: u64) -> bool {
     // Channel.SilentlyGMJoin defaults to false. SEC_GAMEMASTER starts at 3.
     ctx.db
@@ -187,8 +197,7 @@ fn silent_gm(ctx: &ReducerContext, guid: u64) -> bool {
         .filter(("channels", "Channel.SilentlyGMJoin"))
         .next()
         .is_some_and(|row| row.value == "1" || row.value.eq_ignore_ascii_case("true"))
-        && crate::helpers::character_by_guid(ctx, guid)
-            .is_some_and(|character| crate::auth::gm_level(ctx, character.account_id) >= 3)
+        && channel_gm(ctx, guid)
 }
 
 fn join(
@@ -275,7 +284,7 @@ fn set_password(
     request: &ChannelRequest,
 ) -> Result<(), ChannelRefusal> {
     let (mut channel, member) = membership(ctx, team, &request.channel_name, actor)?;
-    if member.member_flags & member_flag::MODERATOR == 0 {
+    if !can_moderate(ctx, &member) {
         return Err(ChannelRefusal::NotModerator);
     }
     check_password(&request.password)?;
@@ -300,15 +309,20 @@ fn set_owner(
     actor: u64,
     request: &ChannelRequest,
 ) -> Result<(), ChannelRefusal> {
-    let (channel, mut owner) = membership(ctx, team, &request.channel_name, actor)?;
-    if actor != channel.owner_guid {
+    let (channel, _) = membership(ctx, team, &request.channel_name, actor)?;
+    if actor != channel.owner_guid && !channel_gm(ctx, actor) {
         return Err(ChannelRefusal::NotOwner);
     }
     let target = member_of(ctx, channel.channel_id, request.target_guid)
         .ok_or(ChannelRefusal::PlayerNotFound)?;
-    if owner.character_guid != target.character_guid {
-        owner.member_flags &= !member_flag::OWNER;
-        ctx.db.game_chat_channel_member().id().update(owner);
+    if channel.flags & channel_flag::GENERAL != 0 && !channel_gm(ctx, target.character_guid) {
+        return Ok(());
+    }
+    if channel.owner_guid != target.character_guid {
+        if let Some(mut owner) = member_of(ctx, channel.channel_id, channel.owner_guid) {
+            owner.member_flags &= !member_flag::OWNER;
+            ctx.db.game_chat_channel_member().id().update(owner);
+        }
     }
     hand_ownership(ctx, channel, target, Ownership::Assignment);
     Ok(())
@@ -323,7 +337,7 @@ fn set_mode_flag(
     set: bool,
 ) -> Result<(), ChannelRefusal> {
     let (channel, actor_member) = membership(ctx, team, &request.channel_name, actor)?;
-    if actor_member.member_flags & member_flag::MODERATOR == 0 {
+    if !can_moderate(ctx, &actor_member) {
         return Err(ChannelRefusal::NotModerator);
     }
     let target = request.target_guid;
@@ -337,6 +351,12 @@ fn set_mode_flag(
         if flag == member_flag::MODERATOR {
             return Ok(());
         }
+    }
+    if flag == member_flag::MODERATOR
+        && channel.flags & channel_flag::GENERAL != 0
+        && !channel_gm(ctx, target)
+    {
+        return Ok(());
     }
     change_member_flags(ctx, &channel, target, |flags| {
         if set {
@@ -356,14 +376,14 @@ fn kick_or_ban(
     ban: bool,
 ) -> Result<(), ChannelRefusal> {
     let (channel, actor_member) = membership(ctx, team, &request.channel_name, actor)?;
-    if actor_member.member_flags & member_flag::MODERATOR == 0 {
+    if !can_moderate(ctx, &actor_member) {
         return Err(ChannelRefusal::NotModerator);
     }
     let target = request.target_guid;
     let Some(target_member) = member_of(ctx, channel.channel_id, target) else {
         return Err(ChannelRefusal::PlayerNotFound);
     };
-    if channel.owner_guid == target && actor != channel.owner_guid {
+    if channel.owner_guid == target && actor != channel.owner_guid && !channel_gm(ctx, actor) {
         return Err(ChannelRefusal::NotOwner);
     }
     let fresh_ban = ban && !is_banned(ctx, channel.channel_id, target);
@@ -389,7 +409,7 @@ fn kick_or_ban(
         },
         guids(&members_in_join_order(ctx, channel.channel_id)),
     );
-    depart(ctx, channel, target_member, Departure::Removal);
+    depart(ctx, channel, target_member, Departure::Removal(actor));
     Ok(())
 }
 
@@ -400,7 +420,7 @@ fn unban(
     request: &ChannelRequest,
 ) -> Result<(), ChannelRefusal> {
     let (channel, actor_member) = membership(ctx, team, &request.channel_name, actor)?;
-    if actor_member.member_flags & member_flag::MODERATOR == 0 {
+    if !can_moderate(ctx, &actor_member) {
         return Err(ChannelRefusal::NotModerator);
     }
     let target = request.target_guid;
@@ -486,7 +506,7 @@ fn toggle(
     which: Toggle,
 ) -> Result<(), ChannelRefusal> {
     let (mut channel, member) = membership(ctx, team, &request.channel_name, actor)?;
-    if member.member_flags & member_flag::MODERATOR == 0 {
+    if !can_moderate(ctx, &member) {
         return Err(ChannelRefusal::NotModerator);
     }
     let (on, notice_on, notice_off) = match which {
@@ -542,7 +562,7 @@ pub(crate) fn leave_all(ctx: &ReducerContext, character_guid: u64) {
 
 enum Departure {
     Leave,
-    Removal,
+    Removal(u64),
 }
 
 fn depart(
@@ -585,7 +605,12 @@ fn depart(
                     hand_ownership(ctx, channel, next, Ownership::Succession);
                 }
             }
-            Departure::Removal => {
+            Departure::Removal(actor) if actor != member.character_guid => {
+                if let Some(next) = rest.into_iter().find(|m| m.character_guid == actor) {
+                    hand_ownership(ctx, channel, next, Ownership::Succession);
+                }
+            }
+            Departure::Removal(_) => {
                 // A self-kick or self-ban leaves no acting moderator to take ownership.
                 let next = rest.into_iter().min_by_key(|member| {
                     (member.member_flags & member_flag::MODERATOR == 0, member.id)
@@ -692,7 +717,7 @@ pub(crate) fn chat_audience(
         return Err(ChatRefusal::Channel(ChannelRefusal::Muted));
     }
     let moderator = speaker.member_flags & member_flag::MODERATOR != 0;
-    if channel.moderated && !moderator {
+    if channel.moderated && !can_moderate(ctx, &speaker) {
         return Err(ChatRefusal::Channel(ChannelRefusal::NotModerator));
     }
     Ok(ChatAudience {

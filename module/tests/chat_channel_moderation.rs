@@ -749,3 +749,52 @@ fn an_unresolved_target_refuses_after_membership_and_rights_checks() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
+fn gm_moderation_preserves_membership_flags_and_protects_the_owner() {
+    let realm = start("chat-channel-gm");
+    let channel = "Officers";
+    let gm = actor("1");
+    let owner = target(2, "Owner", HUMAN);
+    let other = target(3, "Other", HUMAN);
+    for id in ["2", "3", "1"] {
+        join(&realm, &actor(id), channel, HUMAN);
+    }
+    realm.assert_call("set_gm_level", &[r#""Tester""#, "2"]);
+    refused(
+        &realm,
+        "realm_channel_op",
+        &[
+            &gm,
+            OP_MODERATE,
+            &request(channel, Target::NONE, false, HUMAN),
+        ],
+        "chat:channel:not_moderator",
+    );
+    realm.assert_call("set_gm_level", &[r#""Tester""#, "3"]);
+    let operate = |code, target| op(&realm, &gm, code, channel, target, HUMAN);
+    operate(OP_MODERATE, Target::NONE);
+    operate(OP_ANNOUNCEMENTS, Target::NONE);
+    realm.assert_call(
+        "realm_channel_op",
+        &[&gm, "2", &join_request(channel, "secret", HUMAN)],
+    );
+    realm.assert_call("realm_chat", &[&gm, &line(channel, HUMAN, 0, "hello")]);
+    assert_eq!(member_flags(&realm, channel, 1), "0");
+    refused(
+        &realm,
+        "realm_channel_op",
+        &[&gm, OP_MUTE, &request(channel, owner, false, HUMAN)],
+        "chat:channel:not_owner",
+    );
+    operate(OP_MODERATOR, other);
+    assert_eq!(member_flags(&realm, channel, 3), "2");
+    operate(OP_SET_OWNER, other);
+    assert_eq!(member_flags(&realm, channel, 2), "2");
+    assert_eq!(member_flags(&realm, channel, 3), "3");
+    operate(OP_BAN, owner);
+    operate(OP_UNBAN, owner);
+    operate(OP_KICK, other);
+    assert_eq!(owner_guid(&realm, channel), "1");
+}
