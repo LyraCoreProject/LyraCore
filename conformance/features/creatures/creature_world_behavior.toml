@@ -53,6 +53,11 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/cycle/spell_list/named/eastern.rs"
+function = "eastern_one_shots_distinguish_attempts_from_successful_casts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/named/eastern.rs"
 function = "eastern_target_filters_separate_the_victim_from_other_attackers"
 rung = "unit"
 
@@ -464,7 +469,7 @@ symbol = "plan"
 evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 48188 command 0, refused command:63:parameters; generic_scripts 48190 command 0, refused command:63:parameters; generic_scripts 49594 command 0, refused command:63:parameters; generic_scripts 52005 command 0, refused command:63:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 1846 High Protector Lorik: missing casts, flee or help, phase or HP rules, speech; vmangos C++ AI `npc_highprotectorlorik`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
+description = "Creature 1846 High Protector Lorik: missing out-of-combat aura upkeep, shared cooldown, Divine Shield, Holy Light and Shield Slam, flee or help, phase or HP rules, speech; vmangos C++ AI `npc_highprotectorlorik`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/western_plaguelands/western_plaguelands.cpp:272 `npc_highprotectorlorik` (GetAI_npc_highprotectorlorik). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -686,7 +691,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:544 `npc_grenka_bloodscreech` (GetAI_npc_grenka_bloodscreech). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4542 High Inquisitor Fairbanks: missing casts, despawn or emote, phase or HP rules, presentation or state; vmangos C++ AI `boss_high_inquisitor_fairbanks`. Bucket 2: C++ script_name. Instance population 189, encounter support unverified."
+description = "Creature 4542 High Inquisitor Fairbanks: missing Heal, top-threat Sleep, exact 25% shield threshold, Ashbringer transformation, despawn or emote, phase or HP rules, presentation or state; vmangos C++ AI `boss_high_inquisitor_fairbanks`. Bucket 2: C++ script_name. Instance population 189, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_high_inquisitor_fairbanks.cpp:148 `boss_high_inquisitor_fairbanks` (GetAI_boss_high_inquisitor_fairbanks). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -1118,7 +1123,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:78 `NPC_SEETHREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9039 Doom'rel: missing timed dwarf activation, wipe checks, combat spells and voidwalker summons from vmangos C++ AI `boss_doomrel`. Bucket 2: C++ script_name. Instance population 230, encounter support unverified."
+description = "Creature 9039 Doom'rel: missing timed dwarf activation, wipe checks, exact 50% threshold and voidwalker attack targeting from vmangos C++ AI `boss_doomrel`. Bucket 2: C++ script_name. Instance population 230, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_tomb_of_seven.cpp:250 `boss_doomrel` (GetAI_boss_doomrel). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -1160,7 +1165,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_highlord_omokk.cpp:133 `boss_highlord_omokk` (GetAI_boss_highlordomokk). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9237 War Master Voone: missing casts; vmangos C++ AI `boss_warmaster_voone`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
+description = "Creature 9237 War Master Voone: missing extra throws after misses, hit-driven weapon changes and Unarmed Passive; vmangos C++ AI `boss_warmaster_voone`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_warmaster_voone.cpp:154 `boss_warmaster_voone` (GetAI_boss_warmastervoone). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -1208,7 +1213,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:93 `NPC_CREST`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9819 Blackhand Veteran: missing casts, flee or help, phase or HP rules, speech; vmangos C++ AI `npc_blackhand_veteran`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
+description = "Creature 9819 Blackhand Veteran: missing repeat Shield Charge and conditional Shield Bash, flee or help, phase or HP rules, speech; vmangos C++ AI `npc_blackhand_veteran`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/ubrs_trash.cpp:107 `npc_blackhand_veteran` (GetAI_npc_blackhand_veteran). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -1322,7 +1327,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/western_plaguelands/scholomance/scholo_trash.cpp:183 `npc_reanimated_corpse` (GetAI_npc_reanimated_corpse). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 10505 Instructor Malicia: missing casts, phase or HP rules; vmangos C++ AI `boss_instructor_malicia`. Bucket 2: C++ script_name. Instance population 289, encounter support unverified."
+description = "Creature 10505 Instructor Malicia: missing Healing Touch repeats based on the remaining timer, phase or HP rules; vmangos C++ AI `boss_instructor_malicia`. Bucket 2: C++ script_name. Instance population 289, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_instructor_malicia.cpp:147 `boss_instructor_malicia` (GetAI_boss_instructormalicia). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -1568,7 +1573,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/molten_core/molten_core.cpp:566 `mob_core_hound` (GetAI_mob_core_hound). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 11673 Ancient Core Hound: missing casts, phase or HP rules; vmangos C++ AI `mob_ancient_core_hound`. Bucket 2: C++ script_name. Instance population 409, encounter support unverified."
+description = "Creature 11673 Ancient Core Hound: missing per-reset debuff choice, melee Bite and swing-triggered Vicious Bite, phase or HP rules; vmangos C++ AI `mob_ancient_core_hound`. Bucket 2: C++ script_name. Instance population 409, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/molten_core/molten_core.cpp:561 `mob_ancient_core_hound` (GetAI_mob_ancient_core_hound). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -2168,7 +2173,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/silithus.cpp:2917 `mob_HiveRegal_HunterKiller` (GetAI_mob_HiveRegal_HunterKiller). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15625 Twilight Corrupter: missing casts, speech; vmangos C++ AI `npc_twilight_corrupter`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
+description = "Creature 15625 Twilight Corrupter: missing non-player roll retries, threat restoration and death-triggered Swell of Souls, speech; vmangos C++ AI `npc_twilight_corrupter`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:789 `npc_twilight_corrupter` (GetAI_npc_twilight_corrupter). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -2396,7 +2401,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:2143 `spirit_of_naxxramas_ai` (GetAI_mob_spiritOfNaxxramas). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 16573 Crypt Guard: missing casts, phase or HP rules; vmangos C++ AI `mob_cryptguards`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
+description = "Creature 16573 Crypt Guard: missing Anub'Rekhan pull, enrage emote, exact 50% threshold and Web threat reset; vmangos C++ AI `mob_cryptguards`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_anubrekhan.cpp:615 `mob_cryptguards` (GetAI_mob_cryptguards). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
