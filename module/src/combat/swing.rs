@@ -865,9 +865,20 @@ fn fire_melee_swing(
     let attacker_guid = attacker.guid;
     let target_guid = target.guid;
     let melee = ctx.db.game_melee_attack();
-    if attacker.has_trait(lyracore_shared::constants::creature_traits::NO_MELEE)
+    // An Ancient Core Hound spends its ready main-hand swing on Vicious Bite.
+    let bite = !extra && attacker.map_id == 409 && attacker.entry == 11673;
+    if (bite || attacker.has_trait(lyracore_shared::constants::creature_traits::NO_MELEE))
         && !crate::spell::charm::runs_pet_ai(ctx, attacker)
     {
+        if bite {
+            let _ = crate::spell::cast_triggered(
+                ctx,
+                attacker_guid,
+                19319,
+                attacker.level as u8,
+                target_guid,
+            );
+        }
         // It keeps the clock and the fight of a swing it never makes.
         if let Some(mut fresh) = melee.attacker_guid().find(attacker_guid) {
             fresh.stamp_swing(HandStamp {

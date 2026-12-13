@@ -398,3 +398,182 @@ fn nightmare_dragons_filter_random_players_and_keep_both_fog_casts() {
             .any(|pair| pair == [24813, 24814]));
     }
 }
+
+#[test]
+fn lucifron_retries_doom_after_100_ms_then_repeats_from_success() {
+    let mut f = fight(12118, 100, 0.);
+    f.refused.borrow_mut().insert(19702);
+    f.passes([T0, T0 + 6000, T0 + 10000]);
+    assert_eq!(f.timers().ready_ms[0], T0 + 10100);
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 10099);
+    assert_eq!(f.cast_spells(), [19460]);
+    f.pass(T0 + 10100);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 19702, CREATURE)));
+    assert_eq!(f.timers().ready_ms[0], T0 + 30100);
+}
+
+#[test]
+fn gehennas_retries_only_the_refused_shadow_bolt() {
+    let mut f = fight(12259, 100, 0.);
+    f.refused.borrow_mut().insert(19728);
+    f.passes([T0, T0 + 3000]);
+    assert_eq!(f.casts, [(CREATURE, 19729, VICTIM)]);
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 3100);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 19728, HEALER)));
+    assert_eq!(&f.timers().ready_ms[2..], &[T0 + 6100, T0 + 6000]);
+}
+
+#[test]
+fn geddon_interrupts_and_holds_position_once_strictly_below_five_percent() {
+    let mut f = fight(12056, 5, 0.);
+    f.casting.borrow_mut().insert(CREATURE);
+    f.pass(T0);
+    assert!(!f.timers().holds_position);
+    actor(&mut f, 12056, 4, 0.);
+    f.passes([T0 + 1, T0 + 2]);
+    assert_eq!(f.cast_spells(), [20478]);
+    assert_eq!(f.steps.borrow().first(), Some(&Step::Interrupt));
+    assert!(f.timers().holds_position);
+}
+
+#[test]
+fn sulfuron_inspires_an_unbuffed_fighting_creature_before_himself() {
+    let mut f = fight(12098, 100, 0.);
+    f.near = vec![friend(12), friend(FRIEND), unit(HEALER)];
+    f.auras.insert((12, 19779));
+    f.passes([T0, T0 + 13000]);
+    assert_eq!(f.searched_radius.get(), 45);
+    assert_eq!(
+        &f.casts[..2],
+        &[(CREATURE, 19779, FRIEND), (CREATURE, 19779, CREATURE)]
+    );
+    assert_eq!(f.timers().ready_ms[1], T0 + 33000);
+}
+
+#[test]
+fn firewalker_opens_at_six_seconds_then_fires_six_blossoms_and_repeats() {
+    let mut f = fight(11666, 100, 0.);
+    f.passes([T0, T0 + 5999]);
+    assert!(f.casts.is_empty());
+    f.pass(T0 + 6000);
+    for second in 7..=13 {
+        f.pass(T0 + second * 1000);
+    }
+    assert_eq!(
+        f.cast_spells(),
+        [19636, 19637, 19637, 19637, 19637, 19637, 19637]
+    );
+    f.pass(T0 + 18000);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 19636, CREATURE)));
+}
+
+#[test]
+fn golemagg_keeps_earthquake_dormant_until_damage_arms_it_and_retries_on_failure() {
+    let mut f = fight(11988, 9, 0.);
+    f.pass(T0);
+    assert_eq!(f.timers().ready_ms[2], u64::MAX);
+    {
+        let mut timers = f.timers.borrow_mut();
+        let state = timers.get_mut(&CREATURE).unwrap();
+        crate::instance::molten_core::reactions::arm_earthquake(
+            &mut state.ready_ms,
+            &mut state.next_pass_ms,
+            T0,
+        );
+        crate::instance::molten_core::reactions::arm_earthquake(
+            &mut state.ready_ms,
+            &mut state.next_pass_ms,
+            T0 + 1,
+        );
+        assert_eq!(state.next_pass_ms, T0 + 5000);
+        assert_eq!(state.ready_ms[2], T0 + 5000);
+    }
+    f.refused.borrow_mut().insert(19798);
+    f.pass(T0 + 5000);
+    assert_eq!(f.timers().next_pass_ms, T0 + 6000);
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 6000);
+    assert_eq!(f.casts, [(CREATURE, 19798, VICTIM)]);
+    assert_eq!(f.timers().ready_ms[2], T0 + 11000);
+}
+
+#[test]
+fn garr_and_firesworn_retry_one_second_after_a_refusal() {
+    for (entry, spell, target) in [(12057, 19496, CREATURE), (12099, 15732, VICTIM)] {
+        let mut f = fight(entry, 100, 0.);
+        f.refused.borrow_mut().insert(spell);
+        f.passes([T0, T0 + 10000]);
+        assert_eq!(f.timers().next_pass_ms, T0 + 11000);
+        f.refused.borrow_mut().clear();
+        f.pass(T0 + 11000);
+        assert_eq!(f.casts, [(CREATURE, spell, target)]);
+    }
+}
+
+#[test]
+fn shazzrah_gate_is_triggered_and_repeats_only_after_success() {
+    let mut f = fight(12264, 100, 0.);
+    f.casting.borrow_mut().insert(CREATURE);
+    f.refused.borrow_mut().insert(23138);
+    f.passes([T0, T0 + 25000]);
+    assert!(f.casts.is_empty());
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 25100);
+    assert_eq!(f.casts, [(CREATURE, 23138, CREATURE)]);
+    assert_eq!(f.timers().ready_ms[4], T0 + 50100);
+}
+
+#[test]
+fn lava_surger_pauses_during_banish_then_picks_the_farthest_visible_player_in_range() {
+    let mut f = fight(12101, 100, 0.);
+    f.threat = vec![
+        ListUnit {
+            distance_yd: 10.,
+            ..unit(VICTIM)
+        },
+        ListUnit {
+            distance_yd: 20.,
+            ..unit(HEALER)
+        },
+        ListUnit {
+            distance_yd: 25.,
+            ..unit(22)
+        },
+        ListUnit {
+            distance_yd: 30.,
+            in_spell_range: false,
+            ..unit(23)
+        },
+        ListUnit {
+            distance_yd: 35.,
+            is_character: false,
+            ..unit(24)
+        },
+    ];
+    f.blind.insert(22);
+    f.pass(T0);
+    f.casters[0].named.as_mut().unwrap().stunned = true;
+    f.pass(T0 + 3000);
+    f.casters[0].named.as_mut().unwrap().stunned = false;
+    f.pass(T0 + 3999);
+    assert!(f.casts.is_empty());
+    f.pass(T0 + 4000);
+    assert_eq!(f.casts, [(CREATURE, 19196, HEALER)]);
+    assert_eq!(f.timers().ready_ms, [T0 + 9000]);
+}
+
+#[test]
+fn ancient_core_hound_keeps_one_debuff_per_engagement_and_resets_cone_on_attempt() {
+    let mut f = fight(11673, 100, 0.).rolling([0, 0, 5]);
+    f.refused.borrow_mut().insert(19630);
+    f.passes([T0, T0 + 4000]);
+    assert_eq!(f.casts, [(CREATURE, 19771, VICTIM)]);
+    assert_eq!(f.timers().ready_ms[0], T0 + 10000);
+    f.passes([T0 + 12000, T0 + 26000]);
+    assert_eq!(f.cast_spells().iter().filter(|&&id| id == 19372).count(), 2);
+    f.timers.borrow_mut().clear();
+    f.pass(T0 + 27000);
+    assert_eq!(f.timers().ready_ms[3], 19364);
+}

@@ -43,6 +43,17 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "lucifron_retries_doom_after_100_ms_then_repeats_from_success", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "gehennas_retries_only_the_refused_shadow_bolt", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "geddon_interrupts_and_holds_position_once_strictly_below_five_percent", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "sulfuron_inspires_an_unbuffed_fighting_creature_before_himself", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "firewalker_opens_at_six_seconds_then_fires_six_blossoms_and_repeats", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "golemagg_keeps_earthquake_dormant_until_damage_arms_it_and_retries_on_failure", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "garr_and_firesworn_retry_one_second_after_a_refusal", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "shazzrah_gate_is_triggered_and_repeats_only_after_success", rung = "unit" },
+    { path = "module/src/instance/molten_core/reactions.rs", function = "majordomo_encourages_all_then_grants_missing_immunity_at_four", rung = "unit" },
+    { path = "module/src/instance/molten_core/reactions.rs", function = "only_the_trigger_landing_on_living_garr_grants_a_stack", rung = "unit" },
+    { path = "module/src/instance/molten_core/reactions.rs", function = "rager_checks_post_hit_health_strictly_including_overkill", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "direct_swaps_keep_whitemane_and_the_mirage_racers_as_actors", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "lethal_damage_requires_the_same_creature_on_both_sides", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "direct_point_moves_keep_the_force_bit_and_arrival_id", rung = "unit" },
@@ -662,70 +673,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_grark_lorkrub src/scripts/eastern_kingdoms/burning_steppes/burning_steppes.cpp:142-153,376-388. Patch 10 creature_template 9520. The two EventAI rows change hostility and evade state. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
 
 [[known_gaps]]
-description = "Baron Geddon does not interrupt his casts, stop combat movement and cast Armageddon once below 5% health."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_baron_geddon src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_baron_geddon.cpp:91-104. Patch 10 creature_template 12056. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "A dying Firesworn does not trigger Enrage on a living Garr through spell 19515."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_garr src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_garr.cpp:88-94,225-242, mob_firesworn src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_garr.cpp:88-94,225-242. Patch 10 creature_template 12057,12099. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Gehennas does not run separate Shadow Bolt timers for a random attacker and his current victim."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_gehennas src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_gehennas.cpp:82-110. Patch 10 creature_template 12259. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Golemagg does not schedule Earthquake five seconds after successfully casting Attract Rager below 10% health."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_golemagg src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_golemagg.cpp:137-147,195. Patch 10 creature_template 11988. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Until Golemagg is defeated, a Core Rager does not cancel damage that would drop it below half health and attempt Full Heal, restoring maximum health directly if the cast fails."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca mob_core_rager src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_golemagg.cpp:263-285. Patch 10 creature_template 11672. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Lucifron does not repeat Impending Doom every 20 seconds after a successful cast or retry a failed cast after 100 milliseconds."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_lucifron src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_lucifron.cpp:73-80. Patch 10 creature_template 12118. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Majordomo Executus does not grant Immunity to surviving guards when a guard dies and four or fewer remain."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_majordomo src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_majordomo_executus.cpp:148-181. Patch 10 creature_template 12018. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
 description = "Ragnaros does not submerge after three minutes of combat and summon Sons of Flame."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca boss_ragnaros src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_ragnaros.cpp:146,200-207,402-416. Patch 10 creature_template 11502. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "After a successful Gate cast, Shazzrah does not clear threat, teleport to a random attacking player and attack that player."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_shazzrah src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_shazzrah.cpp:114-129. Patch 10 creature_template 12264. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Sulfuron Harbinger does not choose a random friendly creature missing Inspire within 45 yards to buff before casting Inspire on himself."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_sulfuron src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_sulfuron_harbinger.cpp:92-110. Patch 10 creature_template 12098. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "The Firewalker lacks its six-second opening Fire Blossom cast and twelve-second repeat after success."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca mob_firewalker src/scripts/eastern_kingdoms/burning_steppes/molten_core/molten_core.cpp:57-63,76-84. Patch 10 creature_template 11666. Spell list 116660 schedules 19636 at 14–18 then 11–19 seconds. EventAI 1166602 reacts to that aura. CreatureAISelector.cpp:43-46 prioritizes the named AI. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
 
 [[known_gaps]]
 description = "Narm Faulk does not rise from apparent death on the first hit from spell 8593 and reset after two minutes standing."

@@ -3,6 +3,7 @@
 mod alterac;
 mod eastern;
 mod kalimdor;
+mod molten_core;
 mod nightmare;
 mod rotations;
 mod uldaman;
@@ -105,6 +106,7 @@ pub(crate) struct Named {
     health: u32,
     max_health: u32,
     victim_distance: f32,
+    pub(crate) stunned: bool,
 }
 
 impl Named {
@@ -118,6 +120,7 @@ impl Named {
             .or_else(|| eastern::actions(entry))
             .or_else(|| kalimdor::actions(entry))
             .or_else(|| alterac::actions(entry))
+            .or_else(|| molten_core::actions(entry))
             .or_else(|| nightmare::actions(entry))
             .or_else(|| uldaman::actions(entry))?;
         let victim_distance = if actions.iter().any(|a| a.within_yd.is_some()) {
@@ -131,6 +134,7 @@ impl Named {
             health,
             max_health,
             victim_distance,
+            stunned: false,
         })
     }
 
@@ -141,6 +145,8 @@ impl Named {
             .unwrap_or_else(|| super::armed(w, &[], now));
         if alterac::commander(self.entry) {
             alterac::update_commander(self, w, caster, &mut timers, now);
+        } else if molten_core::actions(self.entry).is_some() {
+            molten_core::update(self, w, caster, &mut timers, now);
         } else {
             self.update_actions(w, caster, &mut timers, now);
         }

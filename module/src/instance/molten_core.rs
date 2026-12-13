@@ -1,6 +1,8 @@
 //! vmangos d9173eca molten_core.h and instance_molten_core.cpp. Bits follow
 //! TYPE_* and DATA_* so a boss kill and its rune are distinct, per-run facts.
 
+pub(crate) mod reactions;
+
 use spacetimedb::{log, ReducerContext};
 
 use super::{game_gameobject, game_instance, live_instance_for};
