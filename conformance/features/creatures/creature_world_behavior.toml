@@ -370,10 +370,10 @@ symbol = "check_spell_ready"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Spell::CheckCast tests IsSpellReady only under m_caster->IsPlayer(), and Spell::CheckPetCast tests it for a pet; module/src/spell/cast/resolve.rs check_spell_ready runs for every caster and paced_by_spell_list exempts a Spell List cast alone."
 
 [[known_gaps]]
-description = "creatures.spell-slot-target full-world 0: a Spell List slot aimed at an instance-data creature (target type 12) picks no target. The Module has no map-specific GetData64 creature guid lookup. No slot uses this type at the pin."
-path = "module/src/creatures/cycle/spell_list.rs"
-symbol = "slot_target"
-evidence = "Compatibility Manifest creatures.spell-slot-target; lyracore_shared::creature_spell_list::SlotTarget::of; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 GetTargetByType."
+description = "A Spell List slot with target type 12 resolves a fixed creature key when exactly one creature of that entry is present in the caster’s map and Instance. The Module has no stored creation order or encounter-selected guid. It misses Uldaman’s ordered guardians and warders, Thekal’s resurrection target, Yeggeth’s shield target and explicitly assigned Shade and Avatar guids in Sunken Temple. It also cannot distinguish copies or follow a stored guid through an entry change. No slot uses type 12 at the pin."
+path = "module/src/creatures/cycle/ctx/instance_target.rs"
+symbol = "resolve"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 GetTargetByType reads GetData64(targetParam1) through the caster’s map. Compare GetData64 in instance_uldaman, instance_zulgurub, instance_ruins_of_ahnqiraj and instance_sunken_temple with the Module’s game_world_entity.by_entry lookup. World Source creature_spells has zero rows with 12 in castTarget_1 through castTarget_8."
 
 [[known_gaps]]
 description = "Creature::TryToCast checks a non-area spell against the target’s power type unless a Spell List slot or EventAI or Relay cast carries CF_FORCE_CAST. The Module still omits this check. It checks school immunity, duplicate guardians, charm with only one threat target, dismounting an unmounted target and casting during MoveDistance. A forced slot keeps the routing skip, the feared refusal and the behind-target Gate, as in the Reference Server: its timed-fleeing check stands before the forced block, and Spell::CheckCast refuses a feared caster and a caster not behind its target for every cast."
@@ -2754,7 +2754,17 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/cycle/spell_list.rs"
-function = "spawn_and_event_slots_require_the_requested_unit"
+function = "spawn_instance_and_event_slots_require_the_requested_unit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx/instance_target.rs"
+function = "instance_keys_are_local_to_the_map_and_can_be_zero"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx/instance_target.rs"
+function = "an_instance_slot_requires_one_matching_creature_in_the_casters_partition"
 rung = "unit"
 
 [[tests]]

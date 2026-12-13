@@ -98,6 +98,9 @@ pub(crate) trait SpellListSink {
     fn list_spawn(&self, _caster: u64, _source: u64) -> Option<u64> {
         None
     }
+    fn list_instance_creature(&self, _caster: u64, _key: u32) -> Option<u64> {
+        None
+    }
     fn list_event_unit(&self, _caster: u64, _event: u32, _role: Participant) -> Option<u64> {
         None
     }
@@ -344,6 +347,7 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
             caster.guid,
             lyracore_shared::guid::creature(entry, spawn_id),
         ),
+        SlotTarget::InstanceCreature(key) => w.list_instance_creature(caster.guid, key),
         SlotTarget::MapEventSource(event) => {
             w.list_event_unit(caster.guid, event, Participant::Source)
         }
@@ -629,6 +633,9 @@ mod tests {
         fn list_spawn(&self, caster: u64, source: u64) -> Option<u64> {
             (caster == CREATURE && source == lyracore_shared::guid::creature(101, 77))
                 .then_some(FRIEND)
+        }
+        fn list_instance_creature(&self, caster: u64, key: u32) -> Option<u64> {
+            (caster == CREATURE && key == 6).then_some(FRIEND)
         }
         fn list_event_unit(&self, caster: u64, event: u32, role: Participant) -> Option<u64> {
             if caster != CREATURE || event != 42 {
@@ -1151,11 +1158,12 @@ mod tests {
     }
 
     #[test]
-    fn spawn_and_event_slots_require_the_requested_unit() {
+    fn spawn_instance_and_event_slots_require_the_requested_unit() {
         let fight = Fight::of(Vec::new());
         for (kind, first, second, expected) in [
             (11, 77, 101, Some(FRIEND)),
             (11, 78, 101, None),
+            (12, 6, 101, Some(FRIEND)),
             (12, 77, 101, None),
             (22, 42, 0, Some(CREATURE)),
             (23, 42, 0, Some(VICTIM)),

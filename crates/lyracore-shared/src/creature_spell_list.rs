@@ -81,6 +81,7 @@ pub enum SlotTarget {
         spawn_id: u32,
         entry: u32,
     },
+    InstanceCreature(u32),
     MapEventSource(u32),
     MapEventTarget(u32),
     MapEventExtra {
@@ -152,6 +153,7 @@ impl SlotTarget {
                 spawn_id: param_1,
                 entry: param_2,
             },
+            12 => Self::InstanceCreature(param_1),
             22 => Self::MapEventSource(param_1),
             23 => Self::MapEventTarget(param_1),
             24 => Self::MapEventExtra {
@@ -244,7 +246,8 @@ mod tests {
             }
         );
         assert_eq!(SlotTarget::of(15, 0, 0), SlotTarget::NotAUnit);
-        assert_eq!(SlotTarget::of(12, 2000, 30), SlotTarget::Unsupported);
+        assert_eq!(SlotTarget::of(12, 0, 30), SlotTarget::InstanceCreature(0));
+        assert_eq!(SlotTarget::of(30, 0, 0), SlotTarget::Unsupported);
         assert_eq!(SlotTarget::of(29, 1, 0), SlotTarget::NotAUnit);
     }
 }
