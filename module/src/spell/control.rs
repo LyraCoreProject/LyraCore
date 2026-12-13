@@ -1876,6 +1876,29 @@ pub(crate) fn interrupt_cast_and_lock(ctx: &ReducerContext, target_guid: u64, lo
     }
 }
 
+// Player::LockOutSpells checks the spell's own expiry, independently of
+// category recovery and of the prevention type used by IsSpellReady.
+fn school_cooldown_ids(
+    known: impl Iterator<Item = crate::Spell>,
+    cooldowns: impl Iterator<Item = (u32, Timestamp)>,
+    mask: u8,
+    until: Timestamp,
+) -> Vec<u32> {
+    let longer: std::collections::HashSet<_> = cooldowns
+        .filter_map(|(id, ready)| (ready >= until).then_some(id))
+        .collect();
+    let mut ids: Vec<_> = known
+        .filter(|spell| {
+            spell.school_mask & mask != 0
+                && spell.attributes & super::cast::cooldown::COOLDOWN_ON_EVENT == 0
+                && !longer.contains(&spell.spell_id)
+        })
+        .map(|spell| spell.spell_id)
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
 // SpellCaster::LockOutSpells uses map::emplace per school. A second interrupt
 // leaves each active deadline alone, even if the new duration is longer.
 fn lock_schools(ctx: &ReducerContext, caster_guid: u64, mask: u8, duration_ms: u32) {
@@ -1883,6 +1906,26 @@ fn lock_schools(ctx: &ReducerContext, caster_guid: u64, mask: u8, duration_ms: u
     let until = now
         .checked_add(TimeDuration::from_micros(i64::from(duration_ms) * 1000))
         .unwrap_or(now);
+    if crate::native::has_world_session(ctx, caster_guid) {
+        use crate::game_spell_cd;
+        use crate::spell::spellbook::game_player_spell;
+
+        let spells = ctx.db.game_spell();
+        let known = ctx
+            .db
+            .game_player_spell()
+            .by_character()
+            .filter(caster_guid)
+            .filter_map(|row| spells.spell_id().find(row.spell_id));
+        let cooldowns = ctx
+            .db
+            .game_spell_cd()
+            .by_caster()
+            .filter(caster_guid)
+            .map(|cd| (cd.spell_id, cd.ready_at));
+        let ids = school_cooldown_ids(known, cooldowns, mask, until);
+        crate::native::spell::school_cooldown(ctx, caster_guid, ids, duration_ms);
+    }
     let locks = ctx.db.game_school_lockout();
     for school in (0..7).map(|i| 1u8 << i).filter(|bit| mask & bit != 0) {
         if let Some(mut row) = locks
@@ -1931,6 +1974,27 @@ mod tests {
         immunity_flag_of_dispel_type, immunity_names_mechanic, realigned_next_tick,
         SPELL_ATTR_PASSIVE,
     };
+
+    #[test]
+    fn school_cooldowns_skip_other_schools_event_cooldowns_and_equal_or_later_deadlines() {
+        use spacetimedb::Timestamp;
+        let known = (1..=6).map(|id| crate::Spell {
+            school_mask: match id {
+                1 => 0x14,
+                2 => 0x10,
+                _ => 0x04,
+            },
+            attributes: if id == 3 { 0x0200_0000 } else { 0 },
+            prevention_type: 0,
+            ..crate::Spell::blank(id, "Lockout")
+        });
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let cooldowns = [(4, at(99)), (5, at(100)), (6, at(101))];
+        assert_eq!(
+            super::school_cooldown_ids(known, cooldowns.into_iter(), 0x04, at(100)),
+            [1, 4]
+        );
+    }
 
     #[test]
     fn improved_sap_rolls_once_per_phase_for_the_first_active_rank() {

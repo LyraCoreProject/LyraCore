@@ -3,7 +3,7 @@ id = "cast_and_interrupt"
 system = "spells"
 scope = "At cast start the stealth-only attribute requires stealth even for a self-cast, and a player-only spell refuses a creature selected as its single target unless the creature is the caster. A mounted unit refuses a single-target Aura that mounting cancels, including on completion and triggered casts. Mongoose Bite and Counterattack require the attacker that opened the Hunter’s four-second defense or parry window respectively. Feral shapeshifting preserves icon-15 slows with dispel type zero and no snare mechanic. A Character can cast and interrupt spells and cancel active auras. At cast start and completion a different unit below the spell's minimum combat distance is too close. A destination alone with three nonzero coordinates checks the minimum from the caster's bounding radius. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura. A spell that lands on a unit its caster is not friendly to, a Hunter Trap's spell as its owner's, ends the unit's stealth and non-passive invisibility unless the spell is allowed while stealthed, allowed while invisible or not an action. A cast spares stealth by attribute or icon. At cast start and completion, a Character casting a spell with the Sap icon rolls separately for Improved Sap at 30, 60 or 90 percent by rank."
 requests = ["0x012E", "0x012F", "0x0136", "0x013B", "0x026D", "0x029B"]
-replies = ["0x0131", "0x02A6", "0x0130", "0x0132", "0x0166", "0x024C", "0x0250"]
+replies = ["0x0131", "0x0134", "0x02A6", "0x0130", "0x0132", "0x0166", "0x024C", "0x0250"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["cast_and_interrupt", "spell_direct_damage_outcomes"]
@@ -15,6 +15,26 @@ deliberate_deviations = [
   { id = "a_ground_area_keeps_its_last_tick", result = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end: Consecration 8 of 8 and the burn of Flamestrike 4 of 4. vmangos gives a Character, or a creature in the grid cell of the DynamicObject, one tick less: 7 of 8 and 3 of 4.", reason = "vmangos DynamicObject::Update takes the time of each update from m_aliveDuration (DynamicObject.cpp 190) and deletes an object that is not channelled when none is left (194). The Aura of a unit starts at the first update of the object, and a Character or a creature of the cell updates before the DynamicObject (GridDefines.h 64), so the object is gone one update before the last tick is due and PersistentAreaAura::Update removes the Aura without that tick (SpellAuras.cpp 900-916). The vmangos comment at DynamicObject.cpp 185-187 names this lost tick and keeps the object only for a channelled spell. A burn that deals one tick less than its duration holds makes no sense, so the Module keeps every tick for both.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/DynamicObject.cpp#L185-L195" },
 ]
 prerequisites = []
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "school_cooldowns_skip_other_schools_event_cooldowns_and_equal_or_later_deadlines"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/periodic_ticks.rs"
+function = "a_channel_checks_range_on_the_next_map_update_before_its_first_tick"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "school_lockout_sends_one_duration_per_spell_after_the_full_guid"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/source_behavior.rs"
+function = "range_keeps_fractional_yards_and_scales_flat_bonuses"
+rung = "unit"
 
 [[tests]]
 path = "module/src/spell/cast/resolve.rs"
@@ -1610,18 +1630,6 @@ description = "An Aura goes at the first Aura pass at or after its end, up to a 
 path = "module/src/spell/scheduler.rs"
 symbol = "tick_auras"
 evidence = "Source reading, not measured. module/src/seed.rs arms game_aura_schedule every 1,000,000 microseconds, and tick_auras_in_scope sheds the Auras whose expires_at has passed. At d9173eca, Unit.cpp Unit::_UpdateSpells removes a holder whose GetAuraDuration() is 0 after updating it. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, with effect 6 or 35 and a SpellDuration.dbc base above 0."
-
-[[known_gaps]]
-description = "A channel checks its target's range only when its Aura ticks: a periodic channel such as Drain Life once a period, and a channel without a periodic effect at each Aura pass, once a second. A channel whose target leaves its range ends up to that long later. vmangos SpellAuraHolder::Update measures the distance on every update of the channel and interrupts it then. In the World Source 325 spells are channels, 142 of them without a periodic effect."
-path = "module/src/spell/scheduler.rs"
-symbol = "tick_due"
-evidence = "Source reading, not measured. module/src/spell/cast/targeting.rs place_aura gives a channel Aura without a period a 100 ms period that only the Aura pass advances, and tick_due calls channel_target_in_range for each due Aura. At d9173eca, SpellAuras.cpp SpellAuraHolder::Update calls InterruptSpell(CURRENT_CHANNELED_SPELL) past the range on each update. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, a channel being attributesEx & 0x44 and a periodic effect an Aura type 3, 8, 20, 21, 23, 24, 53, 62, 64 or 89 with a positive amplitude under effect 6 or 35."
-
-[[known_gaps]]
-description = "An interrupted Character cannot cast silenceable spells of a locked school, but the client receives no school-wide cooldown packet for its spellbook."
-path = "module/src/spell/control.rs"
-symbol = "lock_schools"
-evidence = "At d9173eca, Objects/Player.cpp:22313-22351 Player::LockOutSpells sends SMSG_SPELL_COOLDOWN for known spells sharing the school, skipping removed spells, cooldown-on-event spells and spells whose cooldown already lasts at least that long. lock_schools writes game_school_lockout without sending that packet."
 
 [[known_gaps]]
 description = "Only a create-item effect sends the SMSG_SPELLLOGEXECUTE execute log; vmangos also logs power drain (including Dismiss Pet's happiness drain, EffectPowerDrain), heal, energize, extra attacks, interrupt, dispel, resurrect, summon and other effects."

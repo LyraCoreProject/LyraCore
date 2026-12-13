@@ -213,19 +213,19 @@ pub(crate) fn channel_target_in_range(
     if hdr.cast_flags & CAST_FLAG_CHANNELED == 0 {
         return true;
     }
-    // Periodic trigger holders live on the caster and carry the channel target separately.
-    if aura.channel_target != 0
-        && aura.target_guid != aura.channel_target
-        && aura.eff_kind != A_PERIODIC_TRIGGER
-    {
-        return true;
-    }
-    let target = if aura.channel_target != 0 {
-        aura.channel_target
+    channel_range_target(aura)
+        .is_none_or(|target| channel_in_range(ctx, hdr, aura.caster_guid, target))
+}
+
+// Only the channel target counts. A periodic trigger can carry it on the caster.
+pub(super) fn channel_range_target(aura: &Aura) -> Option<u64> {
+    if aura.channel_target == 0 {
+        Some(aura.target_guid)
+    } else if aura.target_guid == aura.channel_target || aura.eff_kind == A_PERIODIC_TRIGGER {
+        Some(aura.channel_target)
     } else {
-        aura.target_guid
-    };
-    channel_in_range(ctx, hdr, aura.caster_guid, target)
+        None
+    }
 }
 
 fn channel_in_range(ctx: &ReducerContext, hdr: &Spell, caster: u64, target: u64) -> bool {
@@ -244,12 +244,45 @@ fn channel_in_range(ctx: &ReducerContext, hdr: &Spell, caster: u64, target: u64)
     if hdr.custom_flags & custom::CHAN_NO_DIST_LIMIT != 0 || caster.guid == target.guid {
         return true;
     }
-    let limit = if crate::combat::may_harm(ctx, &caster, &target) {
-        hdr.range_yd as f32 * 1.33
+    let limit =
+        if crate::combat::relation(ctx, &target, &caster) == crate::combat::Relation::Hostile {
+            hdr.range_yd as f32 * 1.33
+        } else {
+            hdr.range_yd as f32 + 1.25
+        };
+    let limit = modified_range(ctx, &caster, hdr, limit);
+    let reach = crate::combat::reach::combat_reach(ctx, &caster)
+        + crate::combat::reach::combat_reach(ctx, &target);
+    (crate::world::distance_sq(ctx, &caster, &target).sqrt() - reach).max(0.0) <= limit
+}
+
+/// Spell::CheckRange modifies the base range. SpellAuraHolder::Update modifies
+/// the channel limit including its leeway. Both keep fractional yards.
+pub(super) fn modified_range(
+    ctx: &ReducerContext,
+    caster: &crate::WorldEntity,
+    hdr: &Spell,
+    base: f32,
+) -> f32 {
+    const SPELLMOD_RANGE: i32 = 5;
+    let owner = if caster.is_player() {
+        caster.guid
+    } else if caster.has_character_owner()
+        && (caster.guid == crate::creatures::pet_guid_for(caster.owner_guid)
+            || crate::combat::is_totem(ctx, caster))
+    {
+        caster.owner_guid
     } else {
-        hdr.range_yd as f32 + 1.25
+        return base;
     };
-    crate::world::distance_sq(ctx, &caster, &target).sqrt() <= limit
+    let (flat, pct) = super::spell_mod(ctx, owner, SPELLMOD_RANGE, hdr);
+    range_with_modifiers(base, flat, pct)
+}
+
+fn range_with_modifiers(base: f32, flat: i32, pct: i32) -> f32 {
+    let flat = flat as f32;
+    let diff = (base + flat) * pct as f32 / 100.0 + flat;
+    base + diff
 }
 
 pub(crate) fn check_target_level(minimum: u32, actual: u32) -> Result<(), CastGateRefusal> {
@@ -268,6 +301,13 @@ pub(crate) fn check_target_level(minimum: u32, actual: u32) -> Result<(), CastGa
 mod tests {
     use super::*;
     use crate::spell::A_MOD_STAT;
+
+    #[test]
+    fn range_keeps_fractional_yards_and_scales_flat_bonuses() {
+        assert_eq!(range_with_modifiers(30.0, 5, 15), 40.25);
+        assert_eq!(range_with_modifiers(21.25, 0, 20), 25.5);
+        assert_eq!(range_with_modifiers(30.0, -5, -10), 22.5);
+    }
 
     #[test]
     fn explicit_coefficients_scale_the_bonus_and_zero_or_negative_add_none() {

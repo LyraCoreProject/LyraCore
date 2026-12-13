@@ -424,8 +424,16 @@ fn health_funnel_heals_the_pet_and_ends_when_the_pet_leaves_its_range() {
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET x = {away} WHERE guid = {PET}"
     ));
-    advance_ms(&shard, 1_000);
-    assert!(!channelling(&shard), "a pet out of range ends the channel");
+    advance_ms(&shard, 100);
+    assert!(
+        !channelling(&shard),
+        "a pet out of range ends the channel between heals"
+    );
+    assert_eq!(
+        health(&shard),
+        995,
+        "the range check charges no second payment"
+    );
 }
 
 #[test]
