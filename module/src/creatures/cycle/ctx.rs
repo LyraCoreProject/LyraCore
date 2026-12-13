@@ -119,6 +119,7 @@ fn aggro_target(ctx: &ReducerContext, entity: &WorldEntity, at: Position) -> Agg
     let (detected_range_mod, stealth) =
         crate::modifiers::concealment(crate::modifiers::aura_amounts(ctx, entity.guid));
     AggroTarget {
+        is_player: entity.is_player(),
         guid: entity.guid,
         at: Point {
             x: at.x,
@@ -806,36 +807,102 @@ impl IdleSink for CtxWorld<'_> {
 }
 
 impl EngageSink for CtxWorld<'_> {
-    fn players(&self, scope: &TickScope) -> Vec<AggroTarget> {
-        self.ctx
-            .db
-            .game_world_entity()
+    fn proximity_targets(&self, scope: &TickScope) -> Vec<AggroTarget> {
+        let entities = self.ctx.db.game_world_entity();
+        let mut targets: Vec<_> = entities
             .by_entry()
             .filter(0u32)
             .filter(|e| e.is_player() && scope.covers(e.instance_id))
             .map(|entity| aggro_target(self.ctx, &entity, self.position_of(&entity)))
-            .collect()
+            .collect();
+        for controlled in entities
+            .by_owner_guid()
+            .filter(1u64..)
+            .filter(|unit| scope.covers(unit.instance_id) && tick::is_proximity_companion(unit))
+        {
+            let Some(owner) = crate::pass::unit(self.ctx, controlled.owner_guid) else {
+                continue;
+            };
+            if !tick::companion_enabled(&controlled, &owner) {
+                continue;
+            }
+            let mut target = aggro_target(self.ctx, &controlled, self.position_of(&controlled));
+            // Creature::GetAttackDistance uses the owner's level, but the pet's concealment and body.
+            target.level = owner.level;
+            targets.push(target);
+        }
+        targets
+    }
+    fn engage_additional(&mut self, creature: u64, targets: &[u64]) {
+        // Opening aggro callbacks may already have ended the fight or switched the victim.
+        let Some(attack) = self
+            .ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(creature)
+        else {
+            return;
+        };
+        let Some(actor) = crate::pass::unit(self.ctx, creature).filter(|c| !c.dead) else {
+            return;
+        };
+        let listed: HashSet<_> = self
+            .ctx
+            .db
+            .game_threat()
+            .by_creature()
+            .filter(&creature)
+            .map(|row| row.source_guid)
+            .collect();
+        // The first pull may have only a melee row. Preserve the victim in a zero-threat tie.
+        for guid in std::iter::once(attack.target_guid).chain(targets.iter().copied()) {
+            if listed.contains(&guid)
+                || !crate::pass::unit(self.ctx, guid).is_some_and(|unit| {
+                    !unit.dead
+                        && crate::helpers::in_same_partition(&unit, actor.map_id, actor.instance_id)
+                })
+            {
+                continue;
+            }
+            self.combat_rows.forget();
+            crate::threat::engage_without_threat(self.ctx, creature, guid);
+        }
     }
     fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor> {
         let melee = self.ctx.db.game_melee_attack();
         let templates = self.ctx.db.game_creature_template();
+        let mut dungeons = HashMap::new();
         active
             .iter()
             .filter_map(|guid| crate::pass::unit(self.ctx, *guid))
-            .filter(|c| {
-                !c.is_player()
-                    && !c.dead
-                    && c.owner_guid == 0
-                    && melee.attacker_guid().find(c.guid).is_none()
-            })
-            .map(|c| {
-                let at = self.position_of(&c);
+            .filter(|c| !c.is_player() && !c.dead && c.owner_guid == 0)
+            .filter_map(|c| {
+                let victim = melee
+                    .attacker_guid()
+                    .find(c.guid)
+                    .map(|row| row.target_guid);
+                let dungeon = *dungeons
+                    .entry(c.map_id)
+                    .or_insert_with(|| crate::instance::dungeon_row(self.ctx, c.map_id).is_some());
+                if victim.is_some() && !dungeon {
+                    return None;
+                }
                 let template = templates.entry().find(c.entry);
+                let guard = template
+                    .as_ref()
+                    .is_some_and(|t| t.traits & constants::creature_traits::GUARD_AI != 0);
+                if guard && victim.is_some() {
+                    return None;
+                }
+                let at = self.position_of(&c);
                 let (detect_range_mod, detect_bonus) = crate::modifiers::detection(
                     crate::modifiers::aura_amounts(self.ctx, c.guid),
                     c.level,
                 );
-                Sensor {
+                Some(Sensor {
+                    victim,
+                    dungeon: dungeon && !guard,
                     guid: c.guid,
                     at: Point {
                         x: at.x,
@@ -848,9 +915,7 @@ impl EngageSink for CtxWorld<'_> {
                     map_id: c.map_id,
                     instance_id: c.instance_id,
                     unit_flags: c.unit_flags,
-                    guard: template
-                        .as_ref()
-                        .is_some_and(|t| t.traits & constants::creature_traits::GUARD_AI != 0),
+                    guard,
                     can_alert: template
                         .as_ref()
                         .is_some_and(|t| !t.civilian && t.attacks_on_sight()),
@@ -868,7 +933,7 @@ impl EngageSink for CtxWorld<'_> {
                     would_rout: tick::rout_eligible(self.ctx, &c),
                     cannot_act: crate::spell::is_action_blocked(self.ctx, c.guid),
                     react_state: crate::creatures::react_state(self.ctx, c.guid),
-                }
+                })
             })
             .collect()
     }

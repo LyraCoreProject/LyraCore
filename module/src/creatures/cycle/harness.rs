@@ -188,6 +188,7 @@ struct Scenario {
     effects: RefCell<Vec<MoveEffect>>,
     last_carrier: RefCell<HashMap<u64, (u64, MoveEffect)>>,
     players: RefCell<Vec<AggroTarget>>,
+    dungeon: bool,
     alerts: Vec<(u64, Point)>,
     eventai_player_health: RefCell<HashMap<u64, (u32, u32)>>,
     fights: RefCell<Vec<Engagement>>,
@@ -630,6 +631,7 @@ impl Scenario {
 
     fn player(self, guid: u64, at: Point) -> Self {
         self.players.borrow_mut().push(AggroTarget {
+            is_player: true,
             guid,
             at,
             level: 10,
@@ -3344,13 +3346,56 @@ impl IdleSink for Scenario {
 }
 
 impl EngageSink for Scenario {
-    fn players(&self, scope: &TickScope) -> Vec<AggroTarget> {
-        self.players
-            .borrow()
+    fn proximity_targets(&self, scope: &TickScope) -> Vec<AggroTarget> {
+        let players = self.players.borrow();
+        let creatures = self.creatures.borrow();
+        let mut targets: Vec<_> = players
             .iter()
             .filter(|p| scope.covers(p.instance_id))
             .copied()
-            .collect()
+            .collect();
+        for (&guid, &owner) in self.pet_owners.borrow().iter() {
+            let Some(c) = creatures.get(&guid) else {
+                continue;
+            };
+            let Some(player) = players.iter().find(|p| {
+                p.guid == owner
+                    && p.map_id == c.map_id
+                    && p.instance_id == c.instance_id
+                    && scope.covers(c.instance_id)
+            }) else {
+                continue;
+            };
+            targets.push(AggroTarget {
+                is_player: false,
+                guid,
+                at: self.drawn_of(guid, c),
+                dead: c.health == 0,
+                stealth: None,
+                contested: false,
+                moving: false,
+                detected_range_mod: 0.0,
+                ..*player
+            });
+        }
+        targets
+    }
+    fn engage_additional(&mut self, creature: u64, targets: &[u64]) {
+        let Some(current) = self
+            .fights
+            .borrow()
+            .iter()
+            .find(|f| f.attacker == creature)
+            .map(|f| f.victim)
+        else {
+            return;
+        };
+        for target in std::iter::once(current).chain(targets.iter().copied()) {
+            self.threat
+                .borrow_mut()
+                .entry((creature, target))
+                .or_insert(0);
+        }
     }
     fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor> {
         let creatures = self.creatures.borrow();
@@ -3358,30 +3403,38 @@ impl EngageSink for Scenario {
         active
             .iter()
             .filter_map(|guid| creatures.get(guid).map(|c| (*guid, c)))
-            .filter(|(guid, _)| !fights.iter().any(|f| f.attacker == *guid))
-            .map(|(guid, c)| Sensor {
-                guid,
-                at: self.drawn_of(guid, c),
-                level: c.level,
-                faction_template: c.faction_template,
-                map_id: c.map_id,
-                instance_id: c.instance_id,
-                aggro_range: c.aggro_range,
-                detect_range_mod: c.detect_range_mod,
-                orientation: c.orientation,
-                unit_flags: 0,
-                detect_bonus: 0,
-                flying: false,
-                guard: c.guard,
-                can_alert: true,
-                would_rout: c.would_rout,
-                cannot_act: c.cannot_act || self.cc(guid).0,
-                react_state: self
-                    .eventai_react_states
-                    .borrow()
-                    .get(&guid)
-                    .copied()
-                    .unwrap_or(CreatureReactState::Aggressive),
+            .filter_map(|(guid, c)| {
+                let victim = fights.iter().find(|f| f.attacker == guid).map(|f| f.victim);
+                let dungeon = self.dungeon && !c.guard;
+                if victim.is_some() && !dungeon || self.pet_owners.borrow().contains_key(&guid) {
+                    return None;
+                }
+                Some(Sensor {
+                    victim,
+                    dungeon,
+                    guid,
+                    at: self.drawn_of(guid, c),
+                    level: c.level,
+                    faction_template: c.faction_template,
+                    map_id: c.map_id,
+                    instance_id: c.instance_id,
+                    aggro_range: c.aggro_range,
+                    detect_range_mod: c.detect_range_mod,
+                    orientation: c.orientation,
+                    unit_flags: 0,
+                    detect_bonus: 0,
+                    flying: false,
+                    guard: c.guard,
+                    can_alert: true,
+                    would_rout: c.would_rout,
+                    cannot_act: c.cannot_act || self.cc(guid).0,
+                    react_state: self
+                        .eventai_react_states
+                        .borrow()
+                        .get(&guid)
+                        .copied()
+                        .unwrap_or(CreatureReactState::Aggressive),
+                })
             })
             .collect()
     }
@@ -5359,6 +5412,56 @@ fn a_guard_defends_friends_and_flight_masters_against_neutral_attackers() {
         ),
         expected
     );
+}
+
+#[test]
+fn a_pet_sent_ahead_draws_aggro_at_its_owners_level() {
+    for (owner_level, pet_level, expected) in [(10, 40, true), (40, 10, false)] {
+        let mut w = wolf_and_player(p(50.0, 0.0, 10.0))
+            .pet(IMP, HUNTER, p(15.0, 0.0, 10.0))
+            .level(IMP, pet_level)
+            .player_level(HUNTER, owner_level);
+        aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+        assert_eq!(w.pulls() == [(WOLF, IMP, Pull::Noticed)], expected);
+    }
+}
+
+#[test]
+fn dungeon_proximity_lists_additional_enemies_without_restarting_the_attack() {
+    let mut w = wolf_and_player(p(8.0, 0.0, 10.0))
+        .player(RANGER, p(10.0, 0.0, 10.0))
+        .player(99, p(12.0, 0.0, 10.0))
+        .player(100, p(14.0, 0.0, 10.0))
+        .wall_between(WOLF, 99)
+        .tweak_player(100, |player| player.instance_id = 9);
+    w.dungeon = true;
+    let active = HashSet::from([WOLF]);
+    aggro(&mut w, &catch_all(), &active);
+    assert_eq!(w.threat_value(WOLF, HUNTER), Some(0));
+    assert_eq!(w.threat_value(WOLF, RANGER), Some(0));
+    assert_eq!(w.threat_value(WOLF, 99), None);
+    assert_eq!(w.threat_value(WOLF, 100), None);
+    w.blind.borrow_mut().clear();
+    let mut w = w.threat(WOLF, RANGER, 25);
+    aggro(&mut w, &catch_all(), &active);
+    assert_eq!(w.threat_value(WOLF, 99), Some(0));
+    assert_eq!(w.threat_value(WOLF, RANGER), Some(25));
+    assert_eq!(w.pulls(), [(WOLF, HUNTER, Pull::Noticed)]);
+    assert_eq!(w.fights.borrow()[0].victim, HUNTER);
+}
+
+#[test]
+fn outdoor_creatures_and_guards_remain_on_their_first_victim() {
+    for (dungeon, guard) in [(false, false), (true, true)] {
+        let mut w = wolf_and_player(p(8.0, 0.0, 10.0))
+            .tweak(WOLF, |c| c.guard = guard)
+            .attacking(WOLF, HUNTER)
+            .player(RANGER, p(5.0, 0.0, 10.0));
+        w.dungeon = dungeon;
+        aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+        assert_eq!(w.threat_value(WOLF, RANGER), None);
+        assert!(w.pulls().is_empty());
+    }
 }
 
 #[test]

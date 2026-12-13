@@ -288,6 +288,10 @@ fn distract_turns_only_the_idle_creatures_near_the_point_and_keeps_the_rogue_hid
     let fighting = spawn_wolf(&shard, 18.0);
     let homing = spawn_wolf(&shard, 16.0);
     let outside = spawn_wolf(&shard, 32.0);
+    // The low byte is the stand state. Keep the other bytes across the turn.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_1 = 65537 WHERE guid = {inside}"
+    ));
     hold_in_combat(&shard, fighting);
     shard.insert_row(
         "game_creature_ai_returning_home",
@@ -361,6 +365,10 @@ fn distract_turns_only_the_idle_creatures_near_the_point_and_keeps_the_rogue_hid
         "the Distraction lasts the effect amount, 10 s: ends {ends_ms}, cast at {cast_ms}"
     );
     assert_faces(&shard, inside, line.o + FRAC_PI_4, "after the cast");
+    assert_eq!(
+        number::<u32>(&entity(&shard, inside), "unit_bytes_1"),
+        65536
+    );
     for (guid, before) in [fighting, homing, outside].into_iter().zip(orientations) {
         assert_eq!(
             distraction(&shard, guid),
