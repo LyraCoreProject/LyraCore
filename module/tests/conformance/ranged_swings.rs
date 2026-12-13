@@ -67,7 +67,7 @@ const WAND_SHOT: Shooter = Shooter {
     ticks_per_shot: 8,
 };
 
-// A 550 ms batch outlasts Throw's 500 ms flight over 10 yd at 20 yd/s.
+// Allow the fixture knife’s 2 s recovery and one scheduler tick between throws.
 const THROW: Shooter = Shooter {
     swing: &spec::THROW,
     firing: Firing::EachShot,
@@ -78,7 +78,7 @@ const THROW: Shooter = Shooter {
     items: &[(2947, 17)],
     skill: 176,
     distance: 10.0,
-    ticks_per_shot: 11,
+    ticks_per_shot: 41,
 };
 
 struct Character {
