@@ -9,6 +9,12 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/item_loot.rs", function = "a_vein_guarantees_its_minimum_and_never_exceeds_its_maximum", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_restocking_chest_stays_visible_and_refuses_use_until_ready", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_reopened_chest_expires_even_with_its_second_window_open", rung = "durable_module" },
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "text_and_aura_generator_queries_keep_their_source_words", rung = "unit" },
+    { path = "module/src/gameobject/chest.rs", function = "mining_skill_adds_percentage_points_to_the_remaining_vein_chance", rung = "unit" },
+    { path = "module/src/gameobject/chest.rs", function = "consumable_overrides_restock_without_changing_vein_limits", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "rockets_and_coffers_wait_for_respawn_but_a_putrid_mushroom_is_deleted", rung = "durable_module" },
     { path = "module/src/gameobject/lifecycle.rs", function = "named_lifetimes_distinguish_deletion_from_despawn_and_strict_expiry", rung = "unit" },
     { path = "module/src/gameobject/lifecycle.rs", function = "only_two_firecrackers_despawn_without_use", rung = "unit" },
@@ -125,18 +131,6 @@ symbol = "collect_gameobject_spawns"
 evidence = "LyraCore 867dc2487 world_import.rs:1887-1977 omits serverOnly and module/src/aoi.rs:304-306 only checks despawn and Hunter Trap visibility. vmangos d9173eca GameObjectDefines.h:725-736 and GameObject.cpp:1142-1155 hide server-only objects from non-GMs."
 
 [[known_gaps]]
-description = "Text objects (type 9) lose their page ID, language and page material on import."
-path = "importer/src/world_import.rs"
-symbol = "go_template_row"
-evidence = "vmangos d9173eca GameObjectDefines.h defines text data0 through data2. GameObjectQueryResponse::AppendBodyTo sends them, but the imported template supplies zeros."
-
-[[known_gaps]]
-description = "Aura generators (type 30) lose their radius, aura IDs and conditions on import."
-path = "importer/src/world_import.rs"
-symbol = "go_template_row"
-evidence = "vmangos d9173eca GameObjectDefines.h defines auraGenerator data1 through data5. GameObjectQueryResponse::AppendBodyTo sends them, but the imported template supplies zeros."
-
-[[known_gaps]]
 description = "When the hourly bells event activates, world bells do not play the local hour in four-second intervals. The dwarf horn and lighthouse foghorn should sound only once."
 path = "importer/src/world_import.rs"
 symbol = "collect_gameobject_spawns"
@@ -197,28 +191,10 @@ symbol = "collect_gameobject_spawns"
 evidence = "vmangos d9173eca src/scripts/world/scourge_invasion.cpp:278-286 scourge_invasion_go_necropolis. LyraCore daa2fe6e9 imports no constructor override for the five necropolis templates including 181154."
 
 [[known_gaps]]
-description = "An emptied mineral vein represented as a chest always despawns. For minSuccessOpens above zero and maxSuccessOpens greater than the minimum, vmangos counts uses, guarantees reopening below the scaled minimum and rolls for another use below the maximum with a Mining skill bonus."
-path = "module/src/gameobject.rs"
-symbol = "chest_emptied"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:438-486 WorldSession::DoLootRelease."
-
-[[known_gaps]]
-description = "A non-consumable chest with chestRestockTime follows the ordinary despawn path when emptied. vmangos keeps it in place, marks it unavailable and restores it to ready after the configured restock interval."
-path = "module/src/gameobject.rs"
-symbol = "chest_emptied"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/GameObject.cpp:381-395 and :629-639 GameObject::Update."
-
-[[known_gaps]]
 description = "A temporarily spawned chest can disappear after the first looter takes its only party-wide quest item. vmangos returns such a chest to ready on release so another quester can use it."
 path = "module/src/gameobject.rs"
 symbol = "chest_loot_released"
 evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:421-426 WorldSession::DoLootRelease and src/game/LootMgr.cpp:465-466 Loot::AddItem. The Module rolls with no recipients in module/src/gameobject.rs:1992-1999 and hides the emptied summon at :1204-1208."
-
-[[known_gaps]]
-description = "Reopening a partially looted world chest and keeping its Loot Window open prevents expiry at the five-minute deadline. vmangos deactivates the chest when the cooldown set on partial release expires, even if a window is open."
-path = "module/src/gameobject.rs"
-symbol = "respawn_timer_elapsed"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:505-513 WorldSession::DoLootRelease and src/game/Objects/GameObject.cpp:590-596 GameObject::Update."
 
 [[known_gaps]]
 description = "An ordinary environmental trap such as Campfire (2061) does not cast its spell when a player comes within its trigger radius. vmangos searches for a nearby player while the trap is ready and starts a cooldown after triggering."

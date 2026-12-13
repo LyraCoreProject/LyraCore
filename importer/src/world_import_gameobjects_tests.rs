@@ -274,6 +274,33 @@ fn gameobject_queries_keep_icons_and_signed_words_before_gameplay_packing() {
 }
 
 #[test]
+fn text_and_aura_generator_queries_keep_their_source_words() {
+    let source = gameobject_source();
+    edit_gameobject_source(&source,
+        "UPDATE gameobject_template SET type=9,data0=21,data1=7,data2=3 WHERE entry=7;
+         UPDATE gameobject_template SET type=30,data1=25,data2=42,data3=12,data4=43,data5=13,data6=1 WHERE entry=5090043");
+    let plan = gameobject_plan(&source);
+    let queries = plan
+        .loads
+        .iter()
+        .find(|load| load.table == "game_gameobject_query")
+        .unwrap();
+    for (entry, expected) in [
+        (7, &[21, 7, 3][..]),
+        (5090043, &[0, 25, 42, 12, 43, 13, 1][..]),
+    ] {
+        let row = queries
+            .rows
+            .iter()
+            .find(|row| row.get("entry") == Some(&Value::Int(entry)))
+            .unwrap();
+        let mut words = vec![0; 24];
+        words[..expected.len()].copy_from_slice(expected);
+        assert_eq!(row.get("data"), Some(&Value::I32s(words)));
+    }
+}
+
+#[test]
 fn silithyst_dust_bags_wait_for_the_collector_to_reveal_them() {
     let source = gameobject_source();
     edit_gameobject_source(
