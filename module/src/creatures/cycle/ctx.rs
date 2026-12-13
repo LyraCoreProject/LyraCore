@@ -1531,13 +1531,10 @@ impl CtxWorld<'_> {
         caster: &WorldEntity,
         victim: u64,
         unit: &WorldEntity,
+        distance_yd: f32,
         reach: Option<&SpellReach>,
     ) -> ListUnit {
         let ctx = self.ctx;
-        let distance_yd = self
-            .position_of(caster)
-            .dist_sq(&self.position_of(unit))
-            .sqrt();
         let (caster_body, unit_body) = (self.melee_body(caster), self.melee_body(unit));
         let in_melee_reach = in_melee_reach(&caster_body, &unit_body);
         // vmangos `WorldObject::GetCombatDistance`.
@@ -1567,6 +1564,9 @@ impl CtxWorld<'_> {
         };
         ListUnit {
             guid: unit.guid,
+            entry: unit.entry,
+            dead: unit.dead,
+            combat_distance_yd,
             stance,
             is_character: unit.is_player(),
             is_game_master: unit.godmode,
@@ -1755,10 +1755,14 @@ impl SpellListSink for CtxWorld<'_> {
             return Vec::new();
         };
         let reach = self.spell_reach(slot);
+        let at = self.position_of(&caster);
         crate::threat::ranked(self.ctx, caster.guid)
             .into_iter()
             .filter_map(|(source, _)| entities.guid().find(source))
-            .map(|source| self.list_unit(&caster, 0, &source, Some(&reach)))
+            .map(|source| {
+                let distance = at.dist_sq(&self.position_of(&source)).sqrt();
+                self.list_unit(&caster, 0, &source, distance, Some(&reach))
+            })
             .collect()
     }
     fn list_units_near(&self, caster: &ListCaster, radius_yd: u32) -> Vec<ListUnit> {
@@ -1766,19 +1770,59 @@ impl SpellListSink for CtxWorld<'_> {
             return Vec::new();
         };
         let at = self.position_of(&unit);
-        crate::helpers::entities_near(
+        let caster_radius = crate::combat::reach::bounding_radius(self.ctx, &unit);
+        crate::helpers::area_candidates(
             self.ctx,
             unit.map_id,
             unit.instance_id,
             at.x,
             at.y,
-            radius_yd as f32,
+            radius_yd as f32 + caster_radius,
         )
         .iter()
-        .filter(|other| !other.dead)
-        .map(|other| self.list_unit(&unit, caster.victim, other, None))
-        .filter(|other| other.distance_yd <= radius_yd as f32)
+        .filter_map(|other| {
+            let center = at.dist_sq(&self.position_of(other)).sqrt();
+            let distance =
+                center - caster_radius - crate::combat::reach::bounding_radius(self.ctx, other);
+            if distance >= radius_yd as f32 {
+                return None;
+            }
+            let mut candidate = self.list_unit(&unit, caster.victim, other, center, None);
+            candidate.distance_yd = distance.max(0.0);
+            if candidate.is_character && candidate.stance == Stance::Hostile {
+                candidate.attackable &= crate::combat::valid_attack_target(self.ctx, &unit, other);
+            }
+            Some(candidate)
+        })
         .collect()
+    }
+    fn list_spawn(&self, caster: u64, source: u64) -> Option<u64> {
+        use crate::game_creature_spawn;
+        let entities = self.ctx.db.game_world_entity();
+        let caster = entities.guid().find(caster)?;
+        let spawns = self.ctx.db.game_creature_spawn();
+        let same_map = |unit: &WorldEntity| {
+            crate::helpers::in_same_partition(unit, caster.map_id, caster.instance_id)
+        };
+        spawns
+            .guid()
+            .find(source)
+            .into_iter()
+            .chain(spawns.by_source_guid().filter(source))
+            .filter(|spawn| {
+                spawn.instance_id == caster.instance_id && spawn.map_id == caster.map_id
+            })
+            .find_map(|spawn| entities.guid().find(spawn.guid).filter(same_map))
+            .map(|unit| unit.guid)
+    }
+    fn list_event_unit(
+        &self,
+        caster: u64,
+        event: u32,
+        role: crate::map_event::Participant,
+    ) -> Option<u64> {
+        let unit = self.ctx.db.game_world_entity().guid().find(caster)?;
+        crate::map_event::unit(self.ctx, unit.map_id, unit.instance_id, event, role)
     }
     fn list_line_of_sight(&self, caster: u64, target: u64) -> bool {
         self.ctx

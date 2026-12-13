@@ -502,6 +502,7 @@ impl Source {
                 .map(|r| r.number("entry"))
                 .collect::<Result<_>>()?,
             spell_lists: crate::world_import::scripted_spell_lists(
+                source,
                 &source.rows("creature_spells")?,
                 &wanted,
                 &ranges,

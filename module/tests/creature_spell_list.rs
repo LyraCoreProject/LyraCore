@@ -22,6 +22,7 @@ struct Slot {
     spell: u32,
     probability: u8,
     cast_target: u8,
+    target_params: (u32, u32),
     cast_flags: u16,
     initial_ms: (u32, u32),
     repeat_ms: (u32, u32),
@@ -34,6 +35,7 @@ impl Slot {
             spell,
             probability: 100,
             cast_target,
+            target_params: (0, 0),
             cast_flags: 0,
             initial_ms: (0, 0),
             repeat_ms: (NEVER_AGAIN_MS, NEVER_AGAIN_MS),
@@ -71,6 +73,8 @@ fn insert_slots(shard: &Standalone, list: u32, slots: &[Slot]) {
                 ("spell_id", &slot.spell),
                 ("probability", &slot.probability),
                 ("cast_target", &slot.cast_target),
+                ("target_param_1", &slot.target_params.0),
+                ("target_param_2", &slot.target_params.1),
                 ("cast_flags", &slot.cast_flags),
                 ("initial_min_ms", &slot.initial_ms.0),
                 ("initial_max_ms", &slot.initial_ms.1),
@@ -251,6 +255,27 @@ fn a_slot_stored_with_probability_zero_casts_on_its_first_pass() {
         has_aura(&shard, &creature, FIRST_SPELL),
         "vmangos rolls only a non-zero chance, and loads a stored 0 as 100"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spawn_slot_casts_on_the_named_spawn_among_creatures_of_the_same_entry() {
+    let shard = stage("spell-list-spawn");
+    aura_spell(&shard, FIRST_SPELL, T_TARGET_ANY, 30);
+    let caster = wolf(&shard, 2.0);
+    let target = wolf(&shard, 6.0);
+    let spawn = lyracore_shared::guid::creature_spawn_id(target.parse().unwrap());
+    give_wolves_the_list(
+        &shard,
+        &[Slot {
+            target_params: (spawn, TEST_WOLF_ENTRY),
+            ..Slot::at_once(1, FIRST_SPELL, 11)
+        }],
+    );
+    pull(&shard, &caster);
+    advance_ms(&shard, 1_500);
+    assert!(aura_casters(&shard, &target, FIRST_SPELL).contains(&caster));
+    assert!(!has_aura(&shard, &caster, FIRST_SPELL));
 }
 
 #[test]

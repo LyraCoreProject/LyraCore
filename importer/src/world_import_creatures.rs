@@ -1249,6 +1249,49 @@ fn waypoints(
     Ok(())
 }
 
+// Read only the target catalogues the selected lists use. Type 11 names only a database
+// guid. Store its primary entry in the unused second parameter for indexed spawn lookups.
+fn slot_target_param(
+    dump: &(impl TableRows + ?Sized),
+) -> impl FnMut(u8, u32, u32) -> Result<Option<u32>> + '_ {
+    let mut spawns = None;
+    let mut templates = None;
+    move |kind, first, second| match kind {
+        10 | 28 => {
+            if templates.is_none() {
+                templates = Some(
+                    dump.columns("creature_template", &["entry"])?
+                        .iter()
+                        .map(|row| row.number::<u32>("entry"))
+                        .collect::<Result<HashSet<_>>>()?,
+                );
+            }
+            Ok(
+                (second != 0 && templates.as_ref().is_some_and(|set| set.contains(&first)))
+                    .then_some(second),
+            )
+        }
+        11 => {
+            if spawns.is_none() {
+                spawns = Some(
+                    dump.columns("creature", &["guid", "id"])?
+                        .iter()
+                        .map(|row| Ok((row.number::<u32>("guid")?, row.number::<u32>("id")?)))
+                        .collect::<Result<HashMap<_, _>>>()?,
+                );
+            }
+            let valid = 1..=lyracore_shared::guid::CREATURE_COMPONENT_MASK;
+            Ok(spawns
+                .as_ref()
+                .and_then(|map| map.get(&first).copied())
+                .filter(|entry| valid.contains(entry) && valid.contains(&first)))
+        }
+        22..=24 if first == 0 => Ok(None),
+        24 if second == 0 => Ok(None),
+        _ => Ok(Some(second)),
+    }
+}
+
 /// The slot's `game_creature_spell_list_slot` row; `None` for a slot vmangos skips at load.
 fn spell_list_slot(
     list: u32,
@@ -1256,6 +1299,7 @@ fn spell_list_slot(
     spell: u32,
     range_index: u32,
     source: &Row,
+    target_param: &mut impl FnMut(u8, u32, u32) -> Result<Option<u32>>,
     findings: &mut Findings,
 ) -> Result<Option<crate::load::Row>> {
     use lyracore_shared::creature_spell_list::{loaded_probability, select_flag, SlotTarget};
@@ -1278,6 +1322,9 @@ fn spell_list_slot(
     if unknown_select_flags || initial.0 > initial.1 || repeat.0 > repeat.1 {
         return Ok(None);
     }
+    let Some(param_2) = target_param(cast_target, param_1, param_2)? else {
+        return Ok(None);
+    };
     if SlotTarget::of(cast_target, param_1, param_2) == SlotTarget::Unsupported {
         finding(
             findings,
@@ -1318,6 +1365,7 @@ fn list_slots(
     spells: &Row,
     ranges: &HashMap<u32, u32>,
     owner: &str,
+    target_param: &mut impl FnMut(u8, u32, u32) -> Result<Option<u32>>,
     findings: &mut Findings,
 ) -> Result<Vec<crate::load::Row>> {
     let mut list_slots = Vec::new();
@@ -1340,6 +1388,7 @@ fn list_slots(
             spell,
             range_index,
             spells,
+            target_param,
             findings,
         )?);
     }
@@ -1348,16 +1397,25 @@ fn list_slots(
 
 /// Command 55 can name a list that no selected template starts with.
 pub(crate) fn scripted_spell_lists(
+    dump: &(impl TableRows + ?Sized),
     rows: &[Row],
     wanted: &BTreeSet<u32>,
     ranges: &HashMap<u32, u32>,
     findings: &mut Findings,
 ) -> Result<BTreeMap<u32, Vec<crate::load::Row>>> {
     let mut lists = BTreeMap::new();
+    let mut target_param = slot_target_param(dump);
     for row in rows {
         let list = row.number::<u32>("entry")?;
         if list != 0 && wanted.contains(&list) {
-            let slots = list_slots(list, row, ranges, &format!("list-{list}"), findings)?;
+            let slots = list_slots(
+                list,
+                row,
+                ranges,
+                &format!("list-{list}"),
+                &mut target_param,
+                findings,
+            )?;
             if !slots.is_empty() {
                 lists.insert(list, slots);
             }
@@ -1392,7 +1450,8 @@ fn casts(
         }
     }
     let lists = dump.rows("creature_spells")?;
-    let mut slots = scripted_spell_lists(&lists, &wanted, &ranges, findings)?;
+    let mut slots = scripted_spell_lists(dump, &lists, &wanted, &ranges, findings)?;
+    let mut target_param = slot_target_param(dump);
     let lists = lists
         .iter()
         .map(|r| Ok((r.number::<u32>("entry")?, r)))
@@ -1410,7 +1469,14 @@ fn casts(
         let spells = lists
             .get(&list)
             .with_context(|| format!("creature {entry}: missing spell list {list}"))?;
-        let list_slots = list_slots(list, spells, &ranges, &entry.to_string(), findings)?;
+        let list_slots = list_slots(
+            list,
+            spells,
+            &ranges,
+            &entry.to_string(),
+            &mut target_param,
+            findings,
+        )?;
         if !list_slots.is_empty() {
             links.push(
                 crate::load::Row::new()
@@ -3110,6 +3176,8 @@ pub(crate) mod tests {
                  INSERT INTO spell_template (entry) VALUES (116),(133),(2136);
                  CREATE TABLE creature_template (entry INTEGER, patch INTEGER DEFAULT 0, spell_list_id INTEGER DEFAULT 0, PRIMARY KEY(entry,patch));
                  INSERT INTO creature_template (entry,spell_list_id) VALUES (100,1000),(101,1000),(102,0),(103,1001);
+                 CREATE TABLE creature (guid INTEGER PRIMARY KEY, id INTEGER, patch_min INTEGER, patch_max INTEGER);
+                 INSERT INTO creature VALUES (77, 101, 0, 10);
                  CREATE TABLE creature_spells (entry INTEGER PRIMARY KEY, {columns});
                  INSERT INTO creature_spells (entry) VALUES (1000),(1001);
                  UPDATE creature_spells SET spellId_1 = 133 WHERE entry = 1001;
@@ -3252,6 +3320,36 @@ pub(crate) mod tests {
             .map(|slot| int(slot, "probability"))
             .collect();
         assert_eq!(probabilities, [100, 100]);
+    }
+
+    #[test]
+    fn spell_slots_resolve_spawn_entries_and_skip_invalid_search_parameters() {
+        let source = spell_list_source(
+            "spellId_1 = 116, castTarget_1 = 11, targetParam1_1 = 77, targetParam2_1 = 999,
+             spellId_2 = 116, castTarget_2 = 11, targetParam1_2 = 78,
+             spellId_3 = 116, castTarget_3 = 10, targetParam1_3 = 101,
+             spellId_4 = 116, castTarget_4 = 28, targetParam1_4 = 101, targetParam2_4 = 10,
+             spellId_5 = 116, castTarget_5 = 22,
+             spellId_6 = 116, castTarget_6 = 24, targetParam1_6 = 42,
+             spellId_7 = 116, castTarget_7 = 24, targetParam1_7 = 42, targetParam2_7 = 101,
+             spellId_8 = 116, castTarget_8 = 26",
+        );
+        let (plan, findings) = planned_casts(&source);
+        let slots: Vec<_> = loaded(&plan, "game_creature_spell_list_slot")
+            .iter()
+            .map(|slot| {
+                (
+                    int(slot, "cast_target"),
+                    int(slot, "target_param_1"),
+                    int(slot, "target_param_2"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            slots,
+            [(11, 77, 101), (28, 101, 10), (24, 42, 101), (26, 0, 0)]
+        );
+        assert!(!findings.contains_key("creatures.spell-slot-target"));
     }
 
     #[test]
