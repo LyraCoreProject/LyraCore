@@ -289,7 +289,7 @@ pub(super) fn prepare_character(
         &[&guid.to_string()],
     );
     // The reference GM levels a logged-in Character with its starting passives active.
-    // Saving a Tauren at base health before Endurance would make it enter injured.
+    // Creation already taught Endurance. Apply it before login saves the staged entity's health.
     if race == "6" {
         let endurance = super::barrens_quest_world::ENDURANCE;
         let spells = shard.query_database_rows(
@@ -301,8 +301,8 @@ pub(super) fn prepare_character(
         if !spells.is_empty() {
             shard.assert_call_database(
                 shard_name,
-                "debug_learn_spell",
-                &[&guid.to_string(), &endurance.to_string()],
+                "debug_apply_known_passives",
+                &[&guid.to_string()],
             );
         }
     }
