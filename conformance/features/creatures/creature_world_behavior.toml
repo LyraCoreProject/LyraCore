@@ -315,6 +315,16 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "moam_stone_pauses_attacks_and_restores_the_saved_victim_on_full_mana_or_timeout"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "moam_retries_refused_energize_and_rearms_once_on_last_fiend_death"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "ossirian_rearms_strength_from_the_last_weakness_only"
 rung = "unit"
 
@@ -3542,12 +3552,6 @@ description = "Kurinnaxx lacks random attacker placement for Summon Sand Trap (2
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_kurinnaxx.cpp:81-95,120-130,155-174 (boss_kurinnaxx)."
-
-[[known_gaps]]
-description = "Moam does not summon Mana Fiends and stop attacking in Stone Form until mana fills or 90 seconds elapse."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_moam.cpp:154-190 (boss_moam)."
 
 [[known_gaps]]
 description = "Flesh Hunter does not track the consumed victim and, on each successful Consume damage cast, clear that victim’s threat and subtract 10% of maximum health."

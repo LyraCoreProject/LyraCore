@@ -1753,8 +1753,12 @@ impl SpellListSink for CtxWorld<'_> {
                 {
                     named = None;
                 }
-                if let Some(moam) = named.as_mut().filter(|_| c.entry == 15340) {
-                    moam.mana = c.power;
+                if c.entry == crate::creatures::ahnqiraj::MOAM {
+                    named = named.filter(|_| crate::creatures::ahnqiraj::moam(&c));
+                    if let Some(moam) = &mut named {
+                        moam.mana = c.power;
+                        moam.max_mana = c.max_power;
+                    }
                 }
                 if let Some(surger) = named.as_mut().filter(|_| c.entry == 12101) {
                     surger.stunned = crate::spell::holds_stun_aura(self.ctx, c.guid);
@@ -1918,7 +1922,15 @@ impl SpellListSink for CtxWorld<'_> {
         self.combat_rows.forget();
         eventai::flee_with_emote(self.ctx, guid);
     }
+    fn resume_moam(&mut self, guid: u64, victim: u64) {
+        self.combat_rows.forget();
+        crate::creatures::ahnqiraj::resume_moam(self.ctx, guid, victim);
+    }
     fn list_text(&mut self, guid: u64, text: u32) {
+        if matches!(text, 11473 | 11474) {
+            crate::encounter::dungeons::dialogue::zone_emote(self.ctx, guid, text, 0);
+            return;
+        }
         if let Some(unit) = self.ctx.db.game_world_entity().guid().find(guid) {
             crate::encounter::dungeons::dialogue::say(self.ctx, unit, text);
         }

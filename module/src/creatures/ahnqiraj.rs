@@ -13,7 +13,10 @@ use spacetimedb::{log, ReducerContext};
 const RUINS: u32 = 509;
 const TEMPLE: u32 = 531;
 const OSSIRIAN: u32 = 15339;
-const MOAM: u32 = 15340;
+pub(super) const MOAM: u32 = 15340;
+pub(super) const MANA_FIEND: u32 = 15527;
+pub(super) const ENERGIZE: u32 = 25685;
+pub(super) const STONE_MS: u64 = 90000;
 const STRENGTH: u32 = 25176;
 const MINDSLAYER: u32 = 15246;
 const YAUJ: u32 = 15543;
@@ -53,17 +56,99 @@ pub(super) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
             cast(ctx, unit, id, unit.guid, Direct);
         }
     } else {
-        reset_boss_aura(ctx, unit);
+        reset_boss_aura(ctx, unit, None);
     }
 }
 
-pub(super) fn reset_boss_aura(ctx: &ReducerContext, unit: &WorldEntity) {
-    if unit.map_id == RUINS {
-        match unit.entry {
-            OSSIRIAN => cast(ctx, unit, STRENGTH, unit.guid, Direct),
-            MOAM => cast(ctx, unit, 23777, unit.guid, Triggered),
-            _ => {}
+pub(super) fn moam(unit: &WorldEntity) -> bool {
+    unit.entry == MOAM && unit.map_id == RUINS && unit.instance_id != 0 && !unit.dead
+}
+
+pub(super) fn reset_moam(ctx: &ReducerContext, unit: &WorldEntity) {
+    if unit.entry == MOAM {
+        reset_boss_aura(ctx, unit, None);
+    }
+}
+
+pub(super) fn reset_boss_aura(ctx: &ReducerContext, unit: &WorldEntity, aggro: Option<u64>) {
+    if unit.map_id != RUINS {
+        return;
+    }
+    match unit.entry {
+        OSSIRIAN => cast(ctx, unit, STRENGTH, unit.guid, Direct),
+        MOAM if moam(unit) => {
+            if aggro.is_some() {
+                super::eventai::start_zone_combat(ctx, unit.guid);
+            }
+            cast(ctx, unit, 23777, unit.guid, Triggered);
+            if let Some(target) = aggro {
+                crate::encounter::dungeons::dialogue::zone_emote(ctx, unit.guid, 11441, target);
+            } else {
+                let _ = super::eventai::mobility::remove_guardians(ctx, unit.guid, MANA_FIEND);
+            }
         }
+        _ => {}
+    }
+}
+
+pub(super) fn fiend_summoned(ctx: &ReducerContext, owner: u64, guid: u64) {
+    let units = ctx.db.game_world_entity();
+    let Some(boss) = units.guid().find(owner).filter(moam) else {
+        return;
+    };
+    if let Some(fiend) = units.guid().find(guid).filter(|f| {
+        f.owner_guid == owner
+            && f.entry == MANA_FIEND
+            && !f.dead
+            && f.map_id == RUINS
+            && f.instance_id == boss.instance_id
+    }) {
+        cast(ctx, &fiend, 25680, guid, Triggered);
+    }
+}
+
+// The engagement stores one deadline for the current phase, the pre-stun
+// victim, then Trample, Double Attack and Drain Mana. Only those three pause.
+pub(super) fn leave_stone(slots: &mut [u64], entered: u64, now: u64) -> Option<u64> {
+    let [deadline, victim, attacks @ ..] = slots else {
+        return None;
+    };
+    if *victim == 0 || attacks.len() != 3 {
+        return None;
+    }
+    for due in attacks {
+        *due += now.saturating_sub(entered);
+    }
+    *deadline = now + STONE_MS;
+    Some(std::mem::take(victim))
+}
+
+pub(super) fn resume_moam(ctx: &ReducerContext, guid: u64, victim: u64) {
+    spell::strip_spell_auras(ctx, guid, &[ENERGIZE]);
+    // If the saved victim has gone, normal threat selection keeps its replacement.
+    let _ = crate::combat::apply_start_attack(ctx, guid, victim);
+}
+
+pub(super) fn fiend_died(ctx: &ReducerContext, owner: &WorldEntity) {
+    if !moam(owner)
+        || !spell::has_aura(ctx, owner.guid, ENERGIZE)
+        || super::guardian::has_guardian(ctx, owner.guid, MANA_FIEND)
+    {
+        return;
+    }
+    let states = ctx.db.game_creature_spell_list_state();
+    let Some(mut state) = states
+        .creature_guid()
+        .find(owner.guid)
+        .filter(|s| s.list_id == 0)
+    else {
+        return;
+    };
+    let now = crate::time::now_ms(ctx);
+    if let Some(victim) = leave_stone(&mut state.slot_ready_ms, state.next_pass_ms, now) {
+        state.next_pass_ms = now;
+        states.creature_guid().update(state);
+        resume_moam(ctx, owner.guid, victim);
     }
 }
 

@@ -30,7 +30,6 @@ enum Reset {
 enum Condition {
     Always,
     InitiallyDormant,
-    ManaAtLeast(u32),
     HealthBelow(u32),
     HealthAtMost(u32),
     PauseOutsideRange,
@@ -117,6 +116,7 @@ pub(crate) struct Named {
     max_health: u32,
     victim_distance: f32,
     pub(crate) mana: u32,
+    pub(crate) max_mana: u32,
     pub(crate) stunned: bool,
 }
 
@@ -173,6 +173,7 @@ impl Named {
             max_health,
             victim_distance,
             mana: 0,
+            max_mana: 0,
             stunned: false,
         })
     }
@@ -188,6 +189,8 @@ impl Named {
             noxxion::update(w, caster, &mut timers, now);
         } else if self.entry == 7800 {
             thermaplugg::update(self, w, caster, &mut timers, now);
+        } else if self.entry == crate::creatures::ahnqiraj::MOAM {
+            self.update_moam(w, caster, &mut timers, now);
         } else if self.entry == 10323 {
             self.update_murkdeep(w, caster, &mut timers, now);
         } else if alterac::commander(self.entry) {
@@ -265,7 +268,7 @@ impl Named {
         let previous = timers.next_pass_ms;
         let elapsed = now.saturating_sub(previous);
         timers.next_pass_ms = now;
-        if self.rotation_paused(w, caster.guid) {
+        if self.entry == 11489 && w.list_caster_is_casting(caster.guid) {
             for due in &mut timers.ready_ms {
                 *due = due.saturating_add(elapsed);
             }
@@ -310,7 +313,6 @@ impl Named {
                 {
                     continue
                 }
-                Condition::ManaAtLeast(min) if self.mana < min => continue,
                 Condition::HealthBelow(pct)
                     if !crate::creatures::ai::hp_pct_below(self.health, self.max_health, pct) =>
                 {
@@ -408,8 +410,7 @@ impl Named {
             action.below_pct.is_some()
                 || matches!(
                     action.condition,
-                    Condition::ManaAtLeast(_)
-                        | Condition::Melee
+                    Condition::Melee
                         | Condition::HealingTouch
                         | Condition::PauseOutsideRange
                         | Condition::ReplaceAtHealthOrTimeout { .. }

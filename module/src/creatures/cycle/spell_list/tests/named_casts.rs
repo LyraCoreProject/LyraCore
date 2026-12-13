@@ -959,6 +959,71 @@ fn moam_checks_mana_every_update_outside_stone_form() {
 }
 
 #[test]
+fn moam_stone_pauses_attacks_and_restores_the_saved_victim_on_full_mana_or_timeout() {
+    for (duration, mana) in [(10000, 30000), (90000, 29999)] {
+        let mut f = fight(15340, 100, 4.);
+        f.casters[0].named.as_mut().unwrap().max_mana = 30000;
+        f.passes([T0, T0 + 89999]);
+        assert_eq!(f.cast_spells(), [15550, 18941, 25754]);
+        f.casts.clear();
+        let start = T0 + 90000;
+        f.pass(start);
+        assert_eq!(
+            f.casts,
+            [(CREATURE, 25684, CREATURE), (CREATURE, 25685, CREATURE)]
+        );
+        assert_eq!(f.texts, [(CREATURE, 11474)]);
+        f.auras.insert((CREATURE, 25685));
+        f.casters[0].victim = HEALER;
+        f.casters[0].named.as_mut().unwrap().mana = 29999;
+        f.casts.clear();
+        let end = start + duration;
+        f.pass(end - 1);
+        assert!(f.auras.contains(&(CREATURE, 25685)));
+        assert_eq!(f.casters[0].victim, HEALER);
+        f.casters[0].named.as_mut().unwrap().mana = mana;
+        f.pass(end);
+        assert!(f.casts.is_empty());
+        assert!(f.auras.is_empty());
+        assert_eq!(f.casters[0].victim, VICTIM);
+        f.pass(end + 1);
+        assert_eq!(f.casts, [(CREATURE, 25672, VICTIM)]);
+        f.casters[0].named.as_mut().unwrap().mana = 0;
+        f.pass(end + 5999);
+        assert_eq!(f.casts.len(), 1);
+        f.pass(end + 6000);
+        assert_eq!(f.cast_spells(), [25672, 25754]);
+        f.pass(end + 89999);
+        f.casts.clear();
+        f.pass(end + 90000);
+        assert_eq!(f.cast_spells(), [25684, 25685]);
+    }
+}
+
+#[test]
+fn moam_retries_refused_energize_and_rearms_once_on_last_fiend_death() {
+    let mut f = fight(15340, 100, 4.);
+    f.refused.borrow_mut().insert(25685);
+    f.passes([T0, T0 + 90000]);
+    assert_eq!(f.cast_spells(), [25684, 15550, 18941, 25754]);
+    assert!(f.texts.is_empty());
+    f.refused.borrow_mut().clear();
+    f.casts.clear();
+    let start = T0 + 90500;
+    f.pass(start);
+    assert_eq!(f.cast_spells(), [25684, 25685]);
+    let mut slots = f.timers().ready_ms;
+    let death = start + 1250;
+    use crate::creatures::ahnqiraj::leave_stone;
+    assert_eq!(leave_stone(&mut slots, start, death), Some(VICTIM));
+    assert_eq!(
+        slots,
+        [death + 90000, 0, death + 10500, death + 7500, death + 5500]
+    );
+    assert_eq!(leave_stone(&mut slots, death, death + 500), None);
+}
+
+#[test]
 fn ossirian_rearms_strength_from_the_last_weakness_only() {
     let mut f = fight(15339, 100, 4.);
     f.pass(T0);
