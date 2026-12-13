@@ -89,7 +89,7 @@ pub struct CreatureFormation {
 
 crate::outside_table_catalog!(game_creature_formation);
 
-const FORMATION_MOVE: u32 = 1;
+pub(crate) const FORMATION_MOVE: u32 = 1;
 pub(crate) const AGGRO_TOGETHER: u32 = 2;
 pub(crate) const EVADE_TOGETHER: u32 = 4;
 
@@ -182,7 +182,11 @@ fn a_shared_evade_counts_as_the_leaders_only_when_the_leader_can_evade() {
 
 pub(crate) fn group_peers(ctx: &ReducerContext, guid: u64, option: u32) -> Vec<u64> {
     let Some(spawn) = ctx.db.game_creature_spawn().guid().find(guid) else {
-        return Vec::new();
+        return crate::pvp::plaguelands::eastwall_squad(ctx, guid)
+            .map(|(slot, members)| {
+                slot.recipients(option, members.into_iter().filter(|&id| id != 0))
+            })
+            .unwrap_or_default();
     };
     let groups = ctx.db.game_creature_formation();
     let Some(slot) = groups.source_guid().find(super::source_of(&spawn)) else {
@@ -201,6 +205,12 @@ pub(crate) fn formation(
     member: &crate::WorldEntity,
 ) -> Option<(CreatureFormation, Option<u64>)> {
     let spawns = ctx.db.game_creature_spawn();
+    if matches!(member.entry, 17647 | 17996) {
+        if let Some((slot, _)) = crate::pvp::plaguelands::eastwall_squad(ctx, member.guid) {
+            let leader = living_peer(ctx, member, slot.leader_guid);
+            return Some((slot, leader));
+        }
+    }
     let spawn = spawns.guid().find(member.guid)?;
     let slot = ctx
         .db
@@ -218,6 +228,20 @@ pub(crate) fn living_peer(
     member: &crate::WorldEntity,
     source: u64,
 ) -> Option<u64> {
+    if matches!(member.entry, 17635 | 17647 | 17995 | 17996)
+        && source != member.guid
+        && crate::pvp::plaguelands::eastwall_squad(ctx, member.guid)
+            .is_some_and(|(_, members)| members.contains(&source))
+    {
+        return crate::pass::unit(ctx, source)
+            .filter(|unit| {
+                !unit.dead
+                    && unit.health > 0
+                    && unit.instance_id == member.instance_id
+                    && unit.map_id == member.map_id
+            })
+            .map(|unit| unit.guid);
+    }
     let spawns = ctx.db.game_creature_spawn();
     spawns
         .guid()

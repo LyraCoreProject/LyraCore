@@ -143,6 +143,18 @@ fn to_gy(g: GraveyardLoc) -> Graveyard {
     }
 }
 
+// Crown Guard is a runtime link. It must not leak through static links or
+// the unlinked safe-location fallback while the opposing faction holds it.
+const CROWN_GUARD: u32 = 927;
+
+fn crown_guard(ctx: &ReducerContext, zone_id: u32, team: u32) -> Option<GraveyardLoc> {
+    if crate::pvp::plaguelands::crown_guard_access(ctx, zone_id, team) {
+        ctx.db.game_graveyard().id().find(CROWN_GUARD)
+    } else {
+        None
+    }
+}
+
 fn team_links(
     ctx: &ReducerContext,
     zone_id: u32,
@@ -152,8 +164,9 @@ fn team_links(
         .game_graveyard_zone()
         .by_zone()
         .filter(zone_id)
-        .filter(move |gz| gz.faction == 0 || gz.faction == team)
+        .filter(move |gz| gz.safe_loc_id != CROWN_GUARD && (gz.faction == 0 || gz.faction == team))
         .filter_map(move |gz| ctx.db.game_graveyard().id().find(gz.safe_loc_id))
+        .chain(crown_guard(ctx, zone_id, team))
 }
 
 fn linked_to(
@@ -197,7 +210,7 @@ fn all_on_map(ctx: &ReducerContext, map_id: u32) -> Vec<Graveyard> {
     ctx.db
         .game_graveyard()
         .iter()
-        .filter(|g| g.map_id == map_id)
+        .filter(|g| g.map_id == map_id && g.id != CROWN_GUARD)
         .map(to_gy)
         .collect()
 }
@@ -350,8 +363,9 @@ pub(crate) fn team_graveyard_held(
         .db
         .game_graveyard_zone()
         .iter()
-        .filter(|gz| gz.faction == 0 || gz.faction == team)
+        .filter(|gz| gz.safe_loc_id != CROWN_GUARD && (gz.faction == 0 || gz.faction == team))
         .filter_map(|gz| ctx.db.game_graveyard().id().find(gz.safe_loc_id))
+        .chain(crown_guard(ctx, 139, team))
         .filter(|g| holds(g.map_id))
         .map(|g| (g.id, to_gy(g)))
         .collect();

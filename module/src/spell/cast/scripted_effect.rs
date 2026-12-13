@@ -47,6 +47,7 @@ enum Outcome {
     ValentineEnd,
     Bracelet,
     SilithusFlagClick,
+    TowerCapture,
     ResetThreat(Option<u32>),
     ArcaneVacuum,
     DreamFog,
@@ -109,6 +110,14 @@ fn outcome(
         (26879, E_SCRIPTED, _) => Clear(&[26869]),
         (26899, E_SCRIPTED, _) => Bracelet,
         (29518, E_SCRIPTED, _) => SilithusFlagClick,
+        (30882, E_SCRIPTED, _) => TowerCapture,
+        (31929, E_SCRIPTED, _) => {
+            if player_gender(Participant::Target).is_some() {
+                TargetSelfCast(32061)
+            } else {
+                Nothing
+            }
+        }
         (25860, E_SCRIPTED, _) => Reindeer,
         (26656, E_SCRIPTED, _) => BattleTank,
         (21343, E_SCRIPTED, _) => Snowball,
@@ -814,6 +823,10 @@ pub(super) fn apply(
             }
             return true;
         }
+        TowerCapture => {
+            crate::pvp::plaguelands::capture_credit(ctx, caster);
+            return true;
+        }
         SilithusFlagClick => {
             trigger_self(ctx, target, crate::pvp::silithyst::CARRY);
             crate::pvp::mark_contested(ctx, target);
@@ -1029,6 +1042,16 @@ mod tests {
             );
             assert_eq!(actual, action, "spell {spell}, roll {roll}");
         }
+    }
+
+    #[test]
+    fn tower_capture_chains_credit_only_through_players() {
+        distribution(30882, E_SCRIPTED, &[(1, TowerCapture)]);
+        distribution(31929, E_SCRIPTED, &[(1, TargetSelfCast(32061))]);
+        assert_eq!(
+            outcome(31929, E_SCRIPTED, 0, false, || false, |_| None, |_| 0),
+            Nothing
+        );
     }
 
     #[test]

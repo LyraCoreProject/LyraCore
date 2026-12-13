@@ -77,11 +77,11 @@ pub(crate) use model::{
     CreateItemInstruction, MapEventCommand, MapEventInstruction, MeetingStoneInstruction,
     NearbyEvent, ObjectCommand, PlaySoundInstruction, ScriptSound, SoundPlayback,
 };
-pub(crate) use model::{DefaultMovement, HomePose, HomePosition, MovementInform};
+pub(crate) use model::{DefaultMovement, HomePose, HomePosition, MovementInform, StartWaypoints};
 #[cfg(test)]
 pub(crate) use model::{
     DirectStartForAll, ExtraCreatureAction, ExtraCreatureInstruction, GuardedLists, PointMove,
-    RespawnInstruction, SelectedCreatureInstruction, StartWaypoints, TerminateCondition,
+    RespawnInstruction, SelectedCreatureInstruction, TerminateCondition,
 };
 pub(crate) use presentation::{
     CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride, ScriptDisplay,

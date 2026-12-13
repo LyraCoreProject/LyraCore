@@ -10,6 +10,12 @@ scenarios = ["plaguelands_towers"]
 deliberate_deviations = []
 prerequisites = ["The matching OutdoorPvP zone script is enabled at patch 1.12."]
 tests = [
+    { path = "module/src/spell/cast/scripted_effect.rs", function = "tower_capture_chains_credit_only_through_players", rung = "unit" },
+    { path = "module/src/pvp/plaguelands/services.rs", function = "eastwall_formation_requires_its_commander_and_keeps_missing_slots", rung = "unit" },
+    { path = "module/src/pvp/plaguelands.rs", function = "imported_timing_caps_both_directions_and_keeps_partial_seconds", rung = "unit" },
+    { path = "module/src/pvp/plaguelands/services.rs", function = "faction_services_remain_during_warnings_and_end_in_grey", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "banners_include_the_current_art_kit_for_late_viewers", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart", rung = "durable_module" },
     { path = "module/src/pvp/plaguelands.rs", function = "initial_states_include_counts_hidden_slider_and_one_icon_per_tower", rung = "unit" },
     { path = "module/src/pvp/plaguelands.rs", function = "echoes_rank_uses_only_the_entering_factions_towers", rung = "unit" },
     { path = "module/src/pvp/plaguelands.rs", function = "eastwall_awards_control_from_grey_and_clears_it_on_warning", rung = "unit" },
@@ -27,25 +33,13 @@ symbol = "OutdoorPvPEP::BuffTeams"
 status = "unverified"
 
 [[known_gaps]]
-description = "Tower control changes counts and Echoes of Lordaeron, but the towers still lack banner art and flares, capture NPCs, Eastwall troops, the Northpass shrine, Crown Guard graveyard access and the Plaguewood flight master."
-path = "module/src/pvp/plaguelands.rs"
-symbol = "update_point"
-evidence = "vmangos d9173eca OutdoorPvPEP.cpp ChangeState handlers spawn and remove tower objects, link graveyard 927 and summon faction services. The Module sends icons and plays sounds within 100 yards of each banner coordinate without spawning the objects or routing sounds through their visibility lists."
-
-[[known_gaps]]
 description = "Players across the map miss the localized SMSG_DEFENSE_MESSAGE for each takeover and the extra announcement for controlling all four towers."
 path = "module/src/pvp/plaguelands.rs"
 symbol = "update_plaguelands"
 evidence = "vmangos d9173eca OutdoorPvPEP.cpp ChangeState and Update call Maps/Map.cpp SendDefenseMessage. The Module updates zone participants without broadcasting those texts to the map."
 
 [[known_gaps]]
-description = "Capture timing and intermediate updates can differ. The Module uses one-second steps, fixed slider limits of 1200 and a 20 percent neutral band, and publishes the final counts and buffs once per changed pass."
-path = "module/src/pvp/plaguelands.rs"
-symbol = "update_plaguelands"
-evidence = "vmangos d9173eca Maps/ZoneScript.cpp SetCapturePointData and Update read template timing and neutral width, scale by elapsed time and cap speed. OutdoorPvPEP.cpp Update sends counts and refreshes buffs inside the four-entry loop. The Module imports the radius and uses the slider ranges documented in ZoneScript.cpp."
-
-[[known_gaps]]
-description = "The Module assumes the event is enabled on map 0. It has no separate script toggle and keeps tower progress in database rows across restarts."
+description = "The Module assumes the event is enabled on map 0 and sets up the banners on first zone entry."
 path = "module/src/pvp/plaguelands.rs"
 symbol = "enter"
-evidence = "vmangos d9173eca OutdoorPvP/Register.cpp selects the script when enabled at patch 1.12. OutdoorPvPEP.cpp initializes control counts to zero on script creation. Module zone entry starts the schedule and reads persisted game_plaguelands_tower rows."
+evidence = "vmangos d9173eca OutdoorPvP/Register.cpp selects the script when enabled at patch 1.12 and OutdoorPvPEP.cpp SetupZoneScript creates the capture points at map setup. Module zone entry starts the schedule and summons the banners."

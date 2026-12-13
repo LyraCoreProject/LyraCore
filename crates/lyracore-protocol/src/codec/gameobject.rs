@@ -23,6 +23,7 @@ pub struct GameObjectView {
     pub rotation_3: f32,
     /// Objects without placement data use 100 on creation.
     pub animation_progress: Option<u32>,
+    pub art_kit: u32,
     pub flags: u32,
     pub size: f32,
 }
@@ -70,6 +71,7 @@ pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
         .set_u32(idx::GAMEOBJECT_DISPLAYID, go.display_id)
         .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
         .set_u32(idx::GAMEOBJECT_TYPE_ID, u32::from(go.type_id))
+        .set_u32(idx::GAMEOBJECT_ARTKIT, go.art_kit)
         .set_u32(
             idx::GAMEOBJECT_ANIMPROGRESS,
             go.animation_progress.unwrap_or(100),
@@ -294,6 +296,18 @@ mod tests {
     }
 
     #[test]
+    fn banners_include_the_current_art_kit_for_late_viewers() {
+        let go = GameObjectView {
+            guid: 5,
+            template_entry: 182106,
+            art_kit: 21,
+            ..Default::default()
+        };
+        let create = sent(&build_gameobject_create_object(&go).packet());
+        assert_eq!(create.field(idx::GAMEOBJECT_ARTKIT), Some(21));
+    }
+
+    #[test]
     fn gameobject_animation_progress_omits_zero_only_on_create() {
         for progress in [0, 37, 100, u32::MAX] {
             let go = GameObjectView {
@@ -375,6 +389,7 @@ mod tests {
             rotation_2: 0.0,
             rotation_3: 0.0,
             animation_progress: None,
+            art_kit: 0,
             flags: 0,
             size: 0.7,
         };
@@ -498,6 +513,7 @@ mod tests {
             rotation_2: FRAC_1_SQRT_2,
             rotation_3: FRAC_1_SQRT_2,
             animation_progress: None,
+            art_kit: 0,
             flags: 0,
             size: 0.0,
         };
@@ -525,6 +541,7 @@ mod tests {
             rotation_2: 0.0,
             rotation_3: 0.0,
             animation_progress: None,
+            art_kit: 0,
             flags: 0,
             size: 0.0,
         };

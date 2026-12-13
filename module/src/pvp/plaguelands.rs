@@ -1,4 +1,8 @@
 //! Eastern Plaguelands, OutdoorPvPEP and OPvPCapturePoint::Update.
+mod services;
+
+pub(crate) use services::{art as banner_art, eastwall_squad};
+
 use lyracore_shared::{
     faction::{team_for_race, TEAM_HORDE},
     spell::taxonomy::{A_FLAG, A_STEALTH},
@@ -8,11 +12,8 @@ use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuratio
 use super::{player_flags, unit_flags};
 use crate::{
     game_world_entity,
-    gameobject::game_gameobject_template,
-    native::{
-        battleground::{sound, world_state},
-        game_native_player,
-    },
+    gameobject::game_gameobject_query,
+    native::{battleground::world_state, game_native_player},
     spell,
     world::Position,
     WorldEntity,
@@ -59,9 +60,46 @@ const TOWERS: [Tower; 4] = [
 const PROGRESS: u8 = 2;
 const CONTESTED: u8 = 4;
 const NEUTRAL: u8 = 6;
-// ZoneScript.cpp's slider ranges for the four 1.12 banners.
-const LIMIT: i32 = 1200;
-const GREY: i32 = 240;
+const CREATION_ORDER: [usize; 4] = [0, 2, 3, 1];
+
+// GameObjectInfo::capturePoint, retained verbatim by the native query importer.
+#[derive(Clone, Copy)]
+struct Capture {
+    radius: u32,
+    neutral: i32,
+    limit: f32,
+    speed: f32,
+}
+
+impl Capture {
+    fn from_words(words: &[i32]) -> Option<Self> {
+        let limit = *words.get(17)? as f32;
+        let minimum = if words[16] == 0 { 60 } else { words[16] };
+        (limit > 0.0 && minimum > 0 && (0..=100).contains(&words[12])).then(|| Self {
+            radius: words[0].max(0) as u32,
+            neutral: words[12],
+            limit,
+            speed: limit / minimum as f32,
+        })
+    }
+
+    fn step(self, difference: i32, elapsed_ms: u64) -> f32 {
+        let elapsed = elapsed_ms as f32;
+        let cap = self.speed * elapsed;
+        (difference as f32 * elapsed / 1000.0).clamp(-cap, cap)
+    }
+}
+
+#[table(accessor = game_plaguelands_runtime)]
+pub struct PlaguelandsRuntime {
+    #[primary_key]
+    pub map_id: u32,
+    pub schedule_id: u64,
+    pub last_ms: u64,
+    pub changed: bool,
+    pub alliance: i32,
+    pub horde: i32,
+}
 
 #[table(accessor = game_plaguelands_tower)]
 pub struct PlaguelandsTower {
@@ -72,6 +110,9 @@ pub struct PlaguelandsTower {
     pub owner: Option<u8>,
     pub difference: i32,
     pub participants: Vec<u64>,
+    // Preserve the original integer column across module upgrades.
+    #[default(0f32)]
+    pub fraction: f32,
 }
 
 #[table(accessor = game_plaguelands_schedule, scheduled(update_plaguelands))]
@@ -82,13 +123,18 @@ pub struct PlaguelandsSchedule {
     pub scheduled_at: ScheduleAt,
 }
 
-crate::outside_table_catalog!(game_plaguelands_tower, game_plaguelands_schedule);
+crate::outside_table_catalog!(
+    game_plaguelands_tower,
+    game_plaguelands_schedule,
+    game_plaguelands_runtime
+);
 
 impl PlaguelandsTower {
     fn neutral(entry: u32) -> Self {
         Self {
             entry,
             value: 0,
+            fraction: 0.0,
             icon: NEUTRAL,
             owner: None,
             difference: 0,
@@ -96,22 +142,33 @@ impl PlaguelandsTower {
         }
     }
 
-    fn percent(&self) -> i32 {
-        (((self.value + LIMIT) as u32 * 100).div_ceil(2 * LIMIT as u32)) as i32
+    fn progress(&self) -> f32 {
+        self.value as f32 + self.fraction
     }
 
-    /// A transition replaces the ordinary slider update. EP_Controls is a
-    /// separate latch. Only leaving full control clears it in ChangeState.
-    fn advance(&mut self, difference: i32) -> Option<u32> {
+    fn percent(&self, capture: Capture) -> i32 {
+        ((self.progress() + capture.limit) / (2.0 * capture.limit) * 100.0).ceil() as i32
+    }
+
+    /// EP_Controls is a separate latch. Only leaving full control clears it.
+    fn advance(&mut self, capture: Capture, difference: i32, elapsed_ms: u64) -> Option<u32> {
         let old = self.icon;
+        let delta = capture.step(difference, elapsed_ms);
+        let limit = capture.limit;
+        let grey = limit * capture.neutral as f32 / 100.0;
+        let value = (self.progress() + delta).clamp(-limit, limit);
         self.difference = difference;
-        self.value = (self.value + difference).clamp(-LIMIT, LIMIT);
-        let side = u8::from(self.value < 0);
-        self.icon = match self.value.abs() {
-            LIMIT => side,
-            GREY.. => PROGRESS + side,
-            _ if difference != 0 => CONTESTED + u8::from(difference < 0),
-            _ => NEUTRAL,
+        self.value = value as i32;
+        self.fraction = value - self.value as f32;
+        let side = u8::from(value <= -grey);
+        self.icon = if value.abs() >= limit {
+            side
+        } else if value.abs() >= grey {
+            PROGRESS + side
+        } else if delta != 0.0 {
+            CONTESTED + u8::from(delta < 0.0)
+        } else {
+            NEUTRAL
         };
         if old == self.icon {
             return None;
@@ -150,20 +207,33 @@ fn load(ctx: &ReducerContext) -> [PlaguelandsTower; 4] {
     })
 }
 
-fn counts(points: &[PlaguelandsTower; 4]) -> [i32; 2] {
-    let mut totals = [0; 2];
-    for team in points.iter().filter_map(|point| point.owner) {
-        totals[usize::from(team)] += 1;
-    }
-    totals
+fn running_counts(points: &[PlaguelandsTower; 4]) -> impl Iterator<Item = [i32; 2]> + '_ {
+    points.iter().scan([0, 0], |totals, point| {
+        if let Some(team) = point.owner {
+            totals[usize::from(team)] += 1;
+        }
+        Some(*totals)
+    })
 }
 
-fn states(points: &[PlaguelandsTower; 4], reset: bool) -> impl Iterator<Item = (u32, i32)> + '_ {
+fn published(ctx: &ReducerContext) -> [i32; 2] {
+    ctx.db
+        .game_plaguelands_runtime()
+        .map_id()
+        .find(0)
+        .map_or([0, 0], |row| [row.alliance, row.horde])
+}
+
+fn states(
+    points: &[PlaguelandsTower; 4],
+    totals: [i32; 2],
+    reset: bool,
+) -> impl Iterator<Item = (u32, i32)> + '_ {
     // SetupZoneScript creates the low GUIDs in a different order from SendRemoveWorldStates.
-    let order: [usize; 4] = if reset { [0, 1, 2, 3] } else { [0, 2, 3, 1] };
+    let order: [usize; 4] = if reset { [0, 1, 2, 3] } else { CREATION_ORDER };
     COUNTS
         .into_iter()
-        .zip(counts(points))
+        .zip(totals)
         .chain([(DISPLAY, 0), (POSITION, 50), (NEUTRAL_WIDTH, 100)])
         .chain(
             order
@@ -173,13 +243,25 @@ fn states(points: &[PlaguelandsTower; 4], reset: bool) -> impl Iterator<Item = (
         .map(move |(id, value)| (id, if reset { 0 } else { value }))
 }
 
+pub(crate) fn crown_guard_access(ctx: &ReducerContext, zone: u32, team: u32) -> bool {
+    use lyracore_shared::faction::TEAM_ALLIANCE;
+    matches!(zone, 139 | 2258)
+        && ctx
+            .db
+            .game_plaguelands_tower()
+            .entry()
+            .find(182096)
+            .and_then(|point| services::service_side(point.icon))
+            .is_some_and(|side| [TEAM_ALLIANCE, TEAM_HORDE][side] == team)
+}
+
 fn in_zone(player: &WorldEntity) -> bool {
     player.map_id == 0 && ZONES.contains(&player.zone_id)
 }
 
 pub(crate) fn initial(ctx: &ReducerContext, player: &WorldEntity, out: &mut Vec<(u32, i32)>) {
     if in_zone(player) {
-        out.extend(states(&load(ctx), false));
+        out.extend(states(&load(ctx), published(ctx), false));
     }
 }
 
@@ -207,13 +289,35 @@ pub(crate) fn enter(ctx: &ReducerContext, player: &WorldEntity) {
         return;
     }
     let schedules = ctx.db.game_plaguelands_schedule();
-    if schedules.count() == 0 {
-        schedules.insert(PlaguelandsSchedule {
-            scheduled_id: 0,
-            scheduled_at: crate::time::schedule_interval(ctx, TimeDuration::from_micros(1_000_000)),
+    let runtime = ctx.db.game_plaguelands_runtime();
+    let previous = runtime.map_id().find(0);
+    if previous
+        .as_ref()
+        .is_none_or(|row| schedules.scheduled_id().find(row.schedule_id).is_none())
+    {
+        let mut row = previous.unwrap_or(PlaguelandsRuntime {
+            map_id: 0,
+            schedule_id: 0,
+            last_ms: 0,
+            changed: false,
+            alliance: 0,
+            horde: 0,
         });
+        row.last_ms = crate::time::now_ms(ctx);
+        services::setup(ctx);
+        row.schedule_id = schedules
+            .insert(PlaguelandsSchedule {
+                scheduled_id: 0,
+                scheduled_at: crate::time::schedule_interval(
+                    ctx,
+                    TimeDuration::from_micros(1_000_000),
+                ),
+            })
+            .scheduled_id;
+        runtime.map_id().delete(0);
+        runtime.insert(row);
     }
-    buff(ctx, player, counts(&load(ctx)));
+    buff(ctx, player, published(ctx));
 }
 
 pub(crate) fn leave(ctx: &ReducerContext, player: &WorldEntity, zone: u32, logout: bool) {
@@ -222,7 +326,7 @@ pub(crate) fn leave(ctx: &ReducerContext, player: &WorldEntity, zone: u32, logou
     }
     let points = load(ctx);
     if !logout {
-        for (id, value) in states(&points, true) {
+        for (id, value) in states(&points, [0, 0], true) {
             world_state(ctx, player.guid, id, value);
         }
     }
@@ -244,12 +348,34 @@ fn active(ctx: &ReducerContext, player: &WorldEntity, pvp_realm: bool) -> bool {
             .any(|a| a.eff_kind == A_STEALTH || (a.eff_kind == A_FLAG && a.eff_p1 & 0xff == 18))
 }
 
-fn slider(percent: i32) -> [(u32, i32); 3] {
-    [
-        (DISPLAY, 1),
-        (NEUTRAL_WIDTH, GREY * 100 / LIMIT),
-        (POSITION, percent),
-    ]
+/// Spell::EffectScriptEffect 30882 uses visibility range, independent of the slider radius.
+pub(crate) fn capture_credit(ctx: &ReducerContext, caster: u64) {
+    let Some(buffer) = ctx.db.game_world_entity().guid().find(caster) else {
+        return;
+    };
+    let pvp_realm = super::is_pvp_realm(ctx);
+    let center = crate::world::position(ctx, &buffer);
+    let radius = 100.0 + crate::combat::reach::bounding_radius(ctx, &buffer);
+    for viewer in crate::aoi::nearby_viewers(ctx, buffer.map_id, buffer.instance_id, buffer.cell) {
+        let Some(player) = ctx.db.game_world_entity().guid().find(viewer.guid) else {
+            continue;
+        };
+        let range = radius + crate::combat::reach::bounding_radius(ctx, &player);
+        if center.dist_sq(&crate::world::position(ctx, &player)) < range * range
+            && crate::faction::is_friendly(ctx, player.faction_template, buffer.faction_template)
+            && active(ctx, &player, pvp_realm)
+        {
+            if let Err(error) =
+                spell::cast_triggered(ctx, player.guid, 31929, player.level as u8, player.guid)
+            {
+                spacetimedb::log::warn!("Tower capture credit failed for {}: {error}", player.guid);
+            }
+        }
+    }
+}
+
+fn slider(percent: i32, neutral: i32) -> [(u32, i32); 3] {
+    [(DISPLAY, 1), (NEUTRAL_WIDTH, neutral), (POSITION, percent)]
 }
 
 struct Observer {
@@ -291,6 +417,7 @@ fn update_point(
     tower: &Tower,
     point: &mut PlaguelandsTower,
     players: &[Observer],
+    elapsed_ms: u64,
 ) -> bool {
     let [x, y, z] = tower.center;
     let center = Position {
@@ -299,27 +426,32 @@ fn update_point(
         z,
         orientation: 0.0,
     };
-    let radius = ctx
+    let Some(capture) = ctx
         .db
-        .game_gameobject_template()
+        .game_gameobject_query()
         .entry()
         .find(tower.entry)
-        .map_or(0, |template| template.data0);
+        .and_then(|row| Capture::from_words(&row.data))
+    else {
+        return false;
+    };
     let mut participants = Vec::new();
+    point.participants.sort_unstable();
     let mut difference = 0;
     for player in players {
-        if player.participates(&center, radius) {
+        if player.participates(&center, capture.radius) {
             participants.push(player.guid);
             difference += player.weight;
-            if !point.participants.contains(&player.guid) {
-                for (id, value) in slider(point.percent()) {
+            if point.participants.binary_search(&player.guid).is_err() {
+                for (id, value) in slider(point.percent(capture), capture.neutral) {
                     world_state(ctx, player.guid, id, value);
                 }
             }
         }
     }
+    participants.sort_unstable();
     for &guid in &point.participants {
-        if !participants.contains(&guid) {
+        if participants.binary_search(&guid).is_err() {
             world_state(ctx, guid, DISPLAY, 0);
         }
     }
@@ -327,17 +459,12 @@ fn update_point(
         return false;
     }
     let old_icon = point.icon;
-    let old_percent = point.percent();
+    let old_percent = point.percent(capture);
     let old_difference = point.difference;
     point.participants = participants;
-    if let Some(id) = point.advance(difference) {
-        for player in players {
-            if center.dist_sq(&player.at) < 100.0 * 100.0 {
-                sound(ctx, player.guid, id);
-            }
-        }
-    }
+    let sound = point.advance(capture, difference, elapsed_ms);
     if old_icon != point.icon {
+        services::change(ctx, point, old_icon, sound);
         for player in players {
             for (id, value) in icons(tower, point.icon) {
                 world_state(ctx, player.guid, id, value);
@@ -345,9 +472,9 @@ fn update_point(
         }
         true
     } else {
-        if point.percent() != old_percent || (old_difference != 0 && difference == 0) {
+        if point.percent(capture) != old_percent || (old_difference != 0 && difference == 0) {
             for &guid in &point.participants {
-                world_state(ctx, guid, POSITION, point.percent());
+                world_state(ctx, guid, POSITION, point.percent(capture));
             }
         }
         false
@@ -359,6 +486,19 @@ pub fn update_plaguelands(ctx: &ReducerContext, schedule: PlaguelandsSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
+    let runtime = ctx.db.game_plaguelands_runtime();
+    let now = crate::time::now_ms(ctx);
+    let Some(mut row) = runtime
+        .map_id()
+        .find(0)
+        .filter(|row| row.schedule_id == schedule.scheduled_id)
+    else {
+        ctx.db
+            .game_plaguelands_schedule()
+            .scheduled_id()
+            .delete(schedule.scheduled_id);
+        return;
+    };
     let mut players = Vec::new();
     for zone in ZONES {
         for session in ctx.db.game_native_player().by_zone().filter(zone) {
@@ -373,16 +513,39 @@ pub fn update_plaguelands(ctx: &ReducerContext, schedule: PlaguelandsSchedule) {
             }
         }
     }
-    let audience = observers(ctx, &players);
+
     let mut points = load(ctx);
-    let mut changed = false;
+    // OutdoorPvPEP::Update publishes the previous objective pass, then calls
+    // OutdoorPvP::Update in capture point creation order.
+    if row.changed {
+        for totals in running_counts(&points) {
+            [row.alliance, row.horde] = totals;
+            for (id, value) in COUNTS.into_iter().zip(totals) {
+                for player in &players {
+                    world_state(ctx, player.guid, id, value);
+                }
+            }
+            crate::native::aura::relay_scope(ctx, || {
+                for player in &players {
+                    spell::strip_spell_auras(ctx, player.guid, &BUFFS[team(player)]);
+                    buff(ctx, player, totals);
+                }
+            });
+        }
+    }
+    let audience = observers(ctx, &players);
+    let elapsed_ms = now.saturating_sub(row.last_ms);
+    row.last_ms = now;
+    row.changed = false;
     let mut dirty = [false; 4];
-    for (i, (tower, point)) in TOWERS.iter().zip(&mut points).enumerate() {
+    for i in CREATION_ORDER {
+        let point = &mut points[i];
         let occupied = !point.participants.is_empty() || point.difference != 0;
-        changed |= update_point(ctx, tower, point, &audience);
+        row.changed |= update_point(ctx, &TOWERS[i], point, &audience, elapsed_ms);
         dirty[i] = occupied || !point.participants.is_empty();
     }
-    let totals = counts(&points);
+    let idle = players.is_empty() && !row.changed;
+    runtime.map_id().update(row);
     let table = ctx.db.game_plaguelands_tower();
     for (point, write) in points.into_iter().zip(dirty) {
         if !write {
@@ -394,18 +557,7 @@ pub fn update_plaguelands(ctx: &ReducerContext, schedule: PlaguelandsSchedule) {
             table.insert(point);
         }
     }
-    if changed {
-        crate::native::aura::relay_scope(ctx, || {
-            for player in &players {
-                for (id, value) in COUNTS.into_iter().zip(totals) {
-                    world_state(ctx, player.guid, id, value);
-                }
-                spell::strip_spell_auras(ctx, player.guid, &BUFFS[team(player)]);
-                buff(ctx, player, totals);
-            }
-        });
-    }
-    if players.is_empty() {
+    if idle {
         ctx.db
             .game_plaguelands_schedule()
             .scheduled_id()
@@ -413,17 +565,65 @@ pub fn update_plaguelands(ctx: &ReducerContext, schedule: PlaguelandsSchedule) {
     }
 }
 
+pub(crate) fn reset(ctx: &ReducerContext) {
+    let runtime = ctx.db.game_plaguelands_runtime();
+    if let Some(row) = runtime.map_id().find(0) {
+        ctx.db
+            .game_plaguelands_schedule()
+            .scheduled_id()
+            .delete(row.schedule_id);
+        runtime.map_id().delete(0);
+    }
+    for tower in TOWERS {
+        services::remove(ctx, tower.entry);
+        ctx.db.game_plaguelands_tower().entry().delete(tower.entry);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const BANNER: Capture = Capture {
+        radius: 47,
+        neutral: 20,
+        limit: 1200.0,
+        speed: 20.0,
+    };
+
+    #[test]
+    fn imported_timing_caps_both_directions_and_keeps_partial_seconds() {
+        let mut data = [0; 24];
+        data[0] = 47;
+        data[12] = 25;
+        data[17] = 120;
+        let capture = Capture::from_words(&data).unwrap();
+        assert_eq!(capture.step(5000, 1500), 3000.0);
+        data[16] = 12000;
+        let capture = Capture::from_words(&data).unwrap();
+        assert_eq!(capture.step(-50, 1500), -15.0);
+        let mut point = PlaguelandsTower::neutral(182098);
+        point.advance(capture, 1, 500);
+        assert_eq!(point.progress(), 0.5);
+        point.advance(capture, 10, 2950);
+        assert_eq!(point.owner, Some(0));
+        assert_eq!(
+            slider(point.percent(capture), capture.neutral)[1],
+            (2428, 25)
+        );
+    }
+
     #[test]
     fn initial_states_include_counts_hidden_slider_and_one_icon_per_tower() {
         let mut points = TOWERS.map(|tower| PlaguelandsTower::neutral(tower.entry));
-        points[0].advance(240);
-        points[2].advance(-240);
-        points[3].advance(-240);
-        let packet: Vec<_> = states(&points, false).collect();
+        points[0].advance(BANNER, 240, 1000);
+        points[2].advance(BANNER, -240, 1000);
+        points[3].advance(BANNER, -240, 1000);
+        assert_eq!(
+            running_counts(&points).collect::<Vec<_>>(),
+            [[1, 0], [1, 0], [1, 1], [1, 2]]
+        );
+        let packet: Vec<_> = states(&points, [1, 2], false).collect();
         assert_eq!(packet.len(), 33);
         assert_eq!(
             &packet[..5],
@@ -434,7 +634,7 @@ mod tests {
             .filter_map(|&(id, value)| (value != 0).then_some(id))
             .collect();
         assert_eq!(shown, [2357, 2369, 2377, 2352]);
-        let cleared: Vec<_> = states(&points, true).collect();
+        let cleared: Vec<_> = states(&points, [0, 0], true).collect();
         assert_eq!(cleared.len(), 33);
         assert!(cleared.iter().all(|&(_, value)| value == 0));
         assert_eq!(cleared[12], (2372, 0));
@@ -456,16 +656,16 @@ mod tests {
         for (direction, captured, victory, warning) in
             [(1, 8173, 8455, 8332), (-1, 8213, 8454, 8333)]
         {
-            assert_eq!(point.advance(direction * 239), None);
+            assert_eq!(point.advance(BANNER, direction * 239, 1000), None);
             assert_eq!(point.owner, None);
-            assert_eq!(point.advance(direction), Some(captured));
+            assert_eq!(point.advance(BANNER, direction, 1000), Some(captured));
             assert_eq!(point.owner, Some(u8::from(direction < 0)));
-            assert_eq!(point.advance(direction * 960), Some(victory));
-            assert_eq!(point.advance(direction), None);
-            assert_eq!(point.advance(-direction), Some(warning));
+            assert_eq!(point.advance(BANNER, direction * 960, 1000), Some(victory));
+            assert_eq!(point.advance(BANNER, direction, 1000), None);
+            assert_eq!(point.advance(BANNER, -direction, 1000), Some(warning));
             assert_eq!(point.owner, None);
-            point.advance(-direction * 1199);
-            point.advance(0);
+            point.advance(BANNER, -direction * 1199, 1000);
+            point.advance(BANNER, 0, 1000);
             assert_eq!(point.icon, NEUTRAL);
         }
     }
@@ -496,15 +696,18 @@ mod tests {
     #[test]
     fn plaguewood_slider_rounds_up_and_sends_position_last() {
         let mut point = PlaguelandsTower::neutral(182098);
-        assert_eq!(slider(point.percent()), [(2426, 1), (2428, 20), (2427, 50)]);
-        point.advance(1);
-        assert_eq!(point.percent(), 51);
-        point.advance(-2);
-        assert_eq!(point.percent(), 50);
+        assert_eq!(
+            slider(point.percent(BANNER), BANNER.neutral),
+            [(2426, 1), (2428, 20), (2427, 50)]
+        );
+        point.advance(BANNER, 1, 1000);
+        assert_eq!(point.percent(BANNER), 51);
+        point.advance(BANNER, -2, 1000);
+        assert_eq!(point.percent(BANNER), 50);
         assert_eq!(point.icon, CONTESTED + 1);
-        point.advance(0);
+        point.advance(BANNER, 0, 1000);
         assert_eq!(point.icon, NEUTRAL);
-        point.advance(-1200);
-        assert_eq!(point.percent(), 0);
+        point.advance(BANNER, -1200, 1000);
+        assert_eq!(point.percent(BANNER), 0);
     }
 }
