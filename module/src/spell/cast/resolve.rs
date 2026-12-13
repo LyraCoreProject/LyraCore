@@ -62,6 +62,8 @@ pub(crate) struct CastRequest {
     pub cooldown_category: Option<u32>,
     /// A creature's Spell List cast: its pass's due time in Unix milliseconds, the cast's clock.
     pub list_pass_ms: Option<u64>,
+    /// An instant custom cast can launch from the Aura holder but credit its damage to the Aura caster.
+    pub original_caster: Option<u64>,
 }
 
 impl CastRequest {
@@ -77,6 +79,7 @@ impl CastRequest {
             cast_item: None,
             cooldown_category: None,
             list_pass_ms: None,
+            original_caster: None,
         }
     }
 
@@ -1358,6 +1361,7 @@ fn run_spell_effects(
         row: launch,
     } = launched;
     let (caster_guid, target_guid) = (request.caster_guid, request.target_guid);
+    let effect_caster = request.original_caster.unwrap_or(caster_guid);
     let (level, dest) = (request.level, request.dest);
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     super::execute::on_cast(ctx, spell, request);
@@ -1496,7 +1500,7 @@ fn run_spell_effects(
                             ctx,
                             e,
                             hdr,
-                            caster_guid,
+                            effect_caster,
                             t,
                             target_guid,
                             level,
@@ -1515,7 +1519,7 @@ fn run_spell_effects(
                     slain.insert(t);
                 }
                 if hit.dealt > 0 || hit.absorbed > 0 || hit.blocked > 0 || hit.resisted > 0 {
-                    crate::spell::control::break_auras_on_direct_damage(ctx, caster_guid, t);
+                    crate::spell::control::break_auras_on_direct_damage(ctx, effect_caster, t);
                 }
                 match hit.item {
                     ItemGrantOutcome::None => {}
@@ -1570,7 +1574,7 @@ fn run_spell_effects(
         cast_follow_up(ctx, request, &landed);
         return;
     }
-    let selected = unit_logs.take(target_guid);
+    let selected = unit_logs.take_for_launch(caster_guid, effect_caster, target_guid);
     crate::SpellCastEvent::insert_at(
         ctx,
         SpellCastEvent {
@@ -1587,7 +1591,7 @@ fn run_spell_effects(
         },
         crate::native::spell::GoDelivery::Sent,
     );
-    unit_logs.log_each(ctx, caster_guid, hdr);
+    unit_logs.log_each(ctx, effect_caster, hdr);
     finish_items(craft);
     finish_weapon_hits(ctx, caster_guid, targets.weapon_targets, shield_targets);
     cast_follow_up(ctx, request, &landed);
@@ -1632,8 +1636,11 @@ impl UnitLogs {
         log.crit |= hit.crit;
     }
 
-    /// Removes the unit's log; the GO row reports the selected unit's.
-    fn take(&mut self, unit: u64) -> UnitLog {
+    // Keep the holder on the GO. Leave a different damage source's hit for log_each.
+    fn take_for_launch(&mut self, caster: u64, source: u64, unit: u64) -> UnitLog {
+        if caster != source {
+            return UnitLog::default();
+        }
         self.0
             .iter()
             .position(|&(logged, _)| logged == unit)
@@ -5336,6 +5343,21 @@ mod hit_table_tests {
 #[cfg(test)]
 mod launch_packet_tests {
     use super::*;
+
+    #[test]
+    fn consume_reports_damage_once_under_the_original_caster() {
+        let mut logs = UnitLogs::default();
+        logs.add(
+            7,
+            &EffectHit {
+                dealt: 10,
+                ..Default::default()
+            },
+        );
+        assert_eq!(logs.take_for_launch(7, 42, 7).damage, 0);
+        assert_eq!(logs.take_for_launch(42, 42, 7).damage, 10);
+        assert_eq!(logs.take_for_launch(42, 42, 7).damage, 0);
+    }
 
     #[test]
     fn a_triggered_cast_with_no_visual_channel_or_speed_sends_no_launch() {

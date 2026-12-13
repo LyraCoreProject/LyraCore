@@ -2,7 +2,7 @@
 use lyracore_shared::packing::power_type::{MANA, RAGE};
 use spacetimedb::{log, ReducerContext};
 
-use super::cast::resolve::{custom_cast, CastOrigin, CastRequest};
+use super::cast::resolve::{cast_triggered_with_origin, custom_cast, CastOrigin, CastRequest};
 use super::{auras_on, bonuses, cast_triggered, shed_auras};
 use crate::{Aura, WorldEntity};
 
@@ -29,6 +29,43 @@ fn rotated(angle: f32, clockwise: bool) -> f32 {
     (angle + if clockwise { -step } else { step }).rem_euclid(std::f32::consts::TAU)
 }
 
+// Only the Aura supplies damage. The Flesh Hunter also casts plain 25373 before
+// its independent SetHealth in ruins_of_ahnqiraj.cpp. Never change that template.
+fn consume_request(
+    holder: u64,
+    level: u8,
+    caster: u64,
+    maximum: u32,
+    effect: &mut crate::SpellEffect,
+) -> CastRequest {
+    effect.kind = super::E_DAMAGE;
+    effect.base_points = (maximum / 10) as i32;
+    CastRequest {
+        original_caster: Some(caster),
+        ..CastRequest::new(holder, 25373, level, holder)
+    }
+}
+
+fn consume(ctx: &ReducerContext, aura: &Aura, unit: &WorldEntity) -> Result<(), String> {
+    let mut child = super::LoadedSpell::load(ctx, 25373)?;
+    let [effect] = child.effects.as_mut_slice() else {
+        return Err("Consume needs one leech effect".into());
+    };
+    let request = consume_request(
+        unit.guid,
+        unit.level as u8,
+        aura.caster_guid,
+        unit.max_health,
+        effect,
+    );
+    let origin = CastOrigin::AuraTriggered {
+        source_spell: aura.spell_id,
+        raising_spell: 0,
+        added_points: 0,
+    };
+    cast_triggered_with_origin(ctx, &request, &child, origin).map_err(String::from)
+}
+
 pub(super) fn missing_child(ctx: &ReducerContext, aura: &Aura, mut unit: WorldEntity) {
     let guid = unit.guid;
     let level = unit.level as u8;
@@ -52,6 +89,14 @@ pub(super) fn missing_child(ctx: &ReducerContext, aura: &Aura, mut unit: WorldEn
                 unit.gain_power(MANA, mana.max / 10);
             }
             unit.update(ctx);
+            return;
+        }
+        25371 => {
+            if aura.caster_guid != 0 {
+                if let Err(err) = consume(ctx, aura, &unit) {
+                    log::info!("Consume failed for {guid}: {err}");
+                }
+            }
             return;
         }
         26009 | 26136 => {
@@ -101,6 +146,23 @@ pub(super) fn missing_child(ctx: &ReducerContext, aura: &Aura, mut unit: WorldEn
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn consume_holder_casts_on_itself_with_the_aura_casters_damage_credit() {
+        let mut effect = crate::SpellEffect::blank(25373, 0);
+        for (maximum, points) in [(109, 10), (200, 20), (9, 0)] {
+            let cast = consume_request(7, 60, 42, maximum, &mut effect);
+            assert_eq!(
+                (cast.caster_guid, cast.target_guid, cast.spell_id),
+                (7, 7, 25373)
+            );
+            assert_eq!(cast.original_caster, Some(42));
+            assert_eq!(
+                (effect.kind, effect.base_points),
+                (crate::spell::E_DAMAGE, points)
+            );
+        }
+    }
 
     #[test]
     fn steam_tank_never_drains_or_refills_past_one_hundred() {

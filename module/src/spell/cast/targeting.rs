@@ -2265,6 +2265,9 @@ fn apply_damage_effect(
 ) -> EffectHit {
     match e.kind {
         E_DAMAGE | E_FINISHER_DAMAGE => {
+            if e.spell_id == 25373 {
+                consume_leech(ctx, hdr, e, target_guid, points);
+            }
             super::execute::on_damage(ctx, caster_guid, e);
             let points = super::druid::bite_points(ctx, caster_guid, e, points);
             let roll =
@@ -3086,6 +3089,49 @@ fn apply_heal(
     }
 }
 
+// SpellEffects.cpp EffectHealthLeech heals the casting holder before the
+// original caster deals damage. Build 5875 gives 25373 a multiple of two.
+fn consume_heal(damage: f32, health: u32) -> f32 {
+    damage.clamp(0.0, health as f32) * 2.0
+}
+
+fn consume_leech(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    effect: &SpellEffect,
+    holder: u64,
+    points: i32,
+) {
+    let Some(unit) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(holder)
+        .filter(|u| !u.dead)
+    else {
+        return;
+    };
+    let damage = bonuses::spell_damage_done_float(ctx, hdr, effect, holder, points as f32, false);
+    let damage = bonuses::spell_damage_taken(ctx, hdr, effect, holder, holder, damage, 1);
+    let heal = bonuses::round_damage(ctx, holder, consume_heal(damage, unit.health));
+    heal_unit(ctx, holder, heal);
+    if unit.is_player() {
+        SpellCastEvent::insert(
+            ctx,
+            SpellCastEvent {
+                healed: heal as u32,
+                ..SpellCastEvent::tick_log(
+                    ctx,
+                    holder,
+                    hdr.spell_id,
+                    &unit,
+                    SpellCastEventKind::LeechHealLog,
+                )
+            },
+        );
+    }
+}
+
 pub(crate) fn apply_direct_heal(
     ctx: &ReducerContext,
     healer_guid: u64,
@@ -3316,6 +3362,13 @@ fn pickpocket_copper(level: u32) -> u32 {
 
 #[cfg(test)]
 mod effect_handler_tests {
+    #[test]
+    fn consume_leech_caps_overkill_before_doubling_the_holders_heal() {
+        assert_eq!(super::consume_heal(10.0, 90), 20.0);
+        assert_eq!(super::consume_heal(10.0, 4), 8.0);
+        assert_eq!(super::consume_heal(0.0, 10), 0.0);
+    }
+
     #[test]
     fn class_zero_fire_damage_skips_spell_crit_and_its_modifiers() {
         let mut hdr = super::Spell::blank(4050, "Explosive Sheep");
