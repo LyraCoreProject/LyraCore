@@ -213,6 +213,20 @@ fn active_cell_radius(ctx: &ReducerContext) -> f32 {
     combat_active_radius(template_aggro_max).max(visible)
 }
 
+pub(super) fn is_proximity_companion(unit: &WorldEntity) -> bool {
+    !unit.dead
+        && (super::pet_power::is_character_pet(unit)
+            || crate::spell::charm::is_character_charm(unit))
+}
+
+/// Mounting disables a real pet, but not a charmed creature.
+pub(super) fn companion_enabled(unit: &WorldEntity, owner: &WorldEntity) -> bool {
+    owner.is_player()
+        && owner.guid == unit.owner_guid
+        && crate::helpers::in_same_partition(owner, unit.map_id, unit.instance_id)
+        && (owner.mount_display_id == 0 || !super::pet_power::is_character_pet(unit))
+}
+
 pub(crate) fn active_cell_creatures(
     ctx: &ReducerContext,
     scope: &TickScope,
@@ -227,22 +241,28 @@ pub(crate) fn active_cell_creatures(
     let mut pets: Vec<u64> = Vec::new();
     let mut in_combat: Vec<u64> = Vec::new();
 
-    if sense {
-        pets.extend(
+    // A pet sent ahead of its owner wakes the cells around itself, across tick slices.
+    let mut companions = Vec::new();
+    for unit in entities.by_owner_guid().filter(1u64..) {
+        if sense && scope.owns(unit.guid, unit.instance_id) {
+            pets.push(unit.guid);
+        }
+        if scope.covers(unit.instance_id)
+            && is_proximity_companion(&unit)
+            && crate::pass::unit(ctx, unit.owner_guid)
+                .is_some_and(|owner| companion_enabled(&unit, &owner))
+        {
+            let at = crate::world::position(ctx, &unit);
+            companions.push((unit.map_id, unit.instance_id, at.x, at.y, radius));
+        }
+    }
+    if sense && scope.runs_global_passes() {
+        in_combat.extend(
             entities
-                .by_owner_guid()
-                .filter(1u64..)
-                .filter(|entity| scope.owns(entity.guid, entity.instance_id))
+                .by_combat_active()
+                .filter(true)
                 .map(|entity| entity.guid),
         );
-        if scope.runs_global_passes() {
-            in_combat.extend(
-                entities
-                    .by_combat_active()
-                    .filter(true)
-                    .map(|entity| entity.guid),
-            );
-        }
     }
 
     let players = entities
@@ -262,7 +282,7 @@ pub(crate) fn active_cell_creatures(
         .filter(&true)
         .filter_map(|state| entities.guid().find(state.creature_guid))
         .filter_map(|e| active_object_center(scope, &e, || crate::world::position(ctx, &e)));
-    let cells = active_cells(players.chain(objects));
+    let cells = active_cells(players.chain(companions).chain(objects));
     let slice = scope.slice();
     // A formation can activate many empty cells. Read adjacent cell ids
     // together through the same (map, instance, cell) index.
@@ -474,6 +494,23 @@ fn active_cells(
 #[cfg(test)]
 mod relay_tripwire {
     use lyracore_shared::spatial;
+
+    #[test]
+    fn only_a_live_enabled_pet_in_its_owners_partition_draws_proximity_aggro() {
+        let mut owner = crate::helpers::tests::entity(7, 36, 1, 0, 0);
+        owner.type_mask |= lyracore_shared::constants::type_mask::PLAYER_BIT;
+        let mut pet = crate::helpers::tests::entity(super::pet_guid_for(7), 36, 1, 0, 0);
+        pet.owner_guid = owner.guid;
+        assert!(super::is_proximity_companion(&pet));
+        assert!(super::companion_enabled(&pet, &owner));
+        owner.mount_display_id = 1;
+        assert!(!super::companion_enabled(&pet, &owner));
+        owner.mount_display_id = 0;
+        owner.instance_id = 2;
+        assert!(!super::companion_enabled(&pet, &owner));
+        pet.dead = true;
+        assert!(!super::is_proximity_companion(&pet));
+    }
 
     #[test]
     fn active_creatures_wake_neighbours_across_slices_only_in_their_instance() {

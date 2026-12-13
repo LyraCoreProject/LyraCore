@@ -99,6 +99,8 @@ pub(crate) fn distract(
     {
         return false;
     }
+    // DistractMovementGenerator::Initialize stands the creature before it turns.
+    creature.unit_bytes_1 &= !0xff;
     super::leg::stop_facing(ctx, &mut creature, (dest.0, dest.1));
     creature.update(ctx);
     let row = CreatureDistraction {

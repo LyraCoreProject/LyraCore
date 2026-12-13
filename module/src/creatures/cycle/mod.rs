@@ -426,6 +426,7 @@ pub(crate) trait IdleSink {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct AggroTarget {
+    pub is_player: bool,
     pub guid: u64,
     pub at: Point,
     pub level: u32,
@@ -445,6 +446,8 @@ pub(crate) struct AggroTarget {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Sensor {
+    pub victim: Option<u64>,
+    pub dungeon: bool,
     pub guid: u64,
     pub at: Point,
     pub level: u32,
@@ -485,7 +488,8 @@ pub(crate) struct Combatant {
 }
 
 pub(crate) trait EngageSink {
-    fn players(&self, scope: &TickScope) -> Vec<AggroTarget>;
+    fn proximity_targets(&self, scope: &TickScope) -> Vec<AggroTarget>;
+    fn engage_additional(&mut self, creature: u64, targets: &[u64]);
     fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor>;
     fn hostile(&self, faction_template: u32, other: u32) -> bool;
     fn friendly(&self, faction_template: u32, other: u32) -> bool;
@@ -1197,7 +1201,7 @@ fn aggro<W: EngageSink + IdleSink>(
     active: &HashSet<u64>,
 ) -> (usize, Vec<u64>) {
     let targets: Vec<AggroTarget> = w
-        .players(scope)
+        .proximity_targets(scope)
         .into_iter()
         .filter(|p| is_aggro_candidate(p.dead, p.godmode, p.taxi_flying))
         .collect();
@@ -1214,6 +1218,7 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
     }
     let sensors = sensing_order(w, active);
     let mut pulls = Vec::new();
+    let mut additional = Vec::new();
     for s in &sensors {
         if s.would_rout
             || w.returning_home(s.guid)
@@ -1222,14 +1227,25 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
         {
             continue;
         }
-        match nearest_noticed(w, s, targets) {
-            Some(Notice::Attack(victim)) => pulls.push((s.guid, victim)),
-            Some(Notice::Alert(invoker, at)) => w.alert(s.guid, invoker, at),
-            None => {}
+        let mut noticed = Vec::new();
+        match nearest_noticed(w, s, targets, &mut noticed) {
+            Some(Notice::Attack(victim)) if s.victim.is_none() => {
+                pulls.push((s.guid, victim));
+                noticed.retain(|&guid| guid != victim);
+            }
+            Some(Notice::Alert(invoker, at)) if s.victim.is_none() => w.alert(s.guid, invoker, at),
+            _ => {}
+        }
+        if !noticed.is_empty() {
+            additional.push((s.guid, noticed));
         }
     }
     for &(creature, victim) in &pulls {
         w.engage(creature, victim, Pull::Noticed);
+    }
+    // Creature::EnterCombatWithTarget adds later enemies without replaying AttackStart.
+    for (creature, targets) in additional {
+        w.engage_additional(creature, &targets);
     }
     (
         sensors.len(),
@@ -1242,12 +1258,19 @@ enum Notice {
     Alert(u64, Point),
 }
 
-fn nearest_noticed<W: EngageSink>(w: &W, s: &Sensor, targets: &[AggroTarget]) -> Option<Notice> {
+fn nearest_noticed<W: EngageSink>(
+    w: &W,
+    s: &Sensor,
+    targets: &[AggroTarget],
+    noticed: &mut Vec<u64>,
+) -> Option<Notice> {
     // Read the creature model only for a candidate beyond the basic vertical tolerance.
     let mut sensor_radius = None;
     targets
         .iter()
-        .filter(|p| p.map_id == s.map_id && p.instance_id == s.instance_id)
+        .filter(|p| {
+            p.map_id == s.map_id && p.instance_id == s.instance_id && Some(p.guid) != s.victim
+        })
         .filter_map(|p| {
             let d2 = dist_sq(s.at, p.at);
             let response = p.stealth.map_or(StealthResponse::Detect, |skill| {
@@ -1268,6 +1291,7 @@ fn nearest_noticed<W: EngageSink>(w: &W, s: &Sensor, targets: &[AggroTarget]) ->
                     // GuardAI and GuardEventAI extend the radius only for a non-friendly
                     // aggressor. Their vertical check applies only to creature targets.
                     if s.guard
+                        && p.is_player
                         && d2 < radius.max(30.0).powi(2)
                         && !w.friendly(s.faction_template, p.faction_template)
                     {
@@ -1284,8 +1308,7 @@ fn nearest_noticed<W: EngageSink>(w: &W, s: &Sensor, targets: &[AggroTarget]) ->
                     let excess_z = (s.at.z - p.at.z).abs() - 3.0 - p.bounding_radius;
                     if s.react_state != crate::creatures::CreatureReactState::Aggressive
                         || d2 >= radius * radius
-                        || (!s.guard
-                            && !s.flying
+                        || (!(s.flying || s.guard && p.is_player)
                             && excess_z > 0.0
                             && excess_z
                                 > *sensor_radius.get_or_insert_with(|| w.sensor_radius(s.guid)))
@@ -1294,7 +1317,9 @@ fn nearest_noticed<W: EngageSink>(w: &W, s: &Sensor, targets: &[AggroTarget]) ->
                     }
                     Notice::Attack(p.guid)
                 }
-                StealthResponse::Alert if p.moving && s.can_alert => Notice::Alert(p.guid, p.at),
+                StealthResponse::Alert if p.is_player && p.moving && s.can_alert => {
+                    Notice::Alert(p.guid, p.at)
+                }
                 _ => return None,
             };
             if !crate::combat::targetable_by((s.unit_flags, false), (p.unit_flags, true))
@@ -1302,6 +1327,9 @@ fn nearest_noticed<W: EngageSink>(w: &W, s: &Sensor, targets: &[AggroTarget]) ->
                 || !w.line_of_sight(s.guid, Some(s.at), p.at)
             {
                 return None;
+            }
+            if s.dungeon && matches!(notice, Notice::Attack(_)) {
+                noticed.push(p.guid);
             }
             // A visible attacker takes precedence over a warning, even if farther away.
             Some((matches!(notice, Notice::Alert(..)), d2, notice))

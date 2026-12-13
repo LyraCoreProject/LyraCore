@@ -3923,17 +3923,25 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:184-218,295-329 `npc_ringo` (binding at 946). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
-[[known_gaps]]
-description = "The ordinary proximity scan considers only Characters. An enabled pet sent ahead of its owner cannot draw a creature by proximity alone. vmangos evaluates the pet using its owner’s level."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "players"
-evidence = "vmangos d9173eca src/game/AI/BasicAI.cpp BasicAI::MoveInLineOfSight and src/game/Objects/Creature.cpp Creature::GetAttackDistance distinguish disabled pets and use GetCharmerOrOwnerPlayer. The Module’s character_arrived also supplies only the arriving Character."
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_pet_sent_ahead_draws_aggro_at_its_owners_level"
+rung = "unit"
 
-[[known_gaps]]
-description = "A creature with a melee attack row drops out of the proximity scan even in a dungeon. vmangos BasicAI allows it to engage additional nearby hostile units there while it already has a victim."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "sensing_creatures"
-evidence = "vmangos d9173eca src/game/AI/BasicAI.cpp BasicAI::IsProximityAggroAllowedFor and BasicAI::MoveInLineOfSight admit another target on a dungeon map."
+[[tests]]
+path = "module/src/creatures/tick/mod.rs"
+function = "only_a_live_enabled_pet_in_its_owners_partition_draws_proximity_aggro"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "dungeon_proximity_lists_additional_enemies_without_restarting_the_attack"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "outdoor_creatures_and_guards_remain_on_their_first_victim"
+rung = "unit"
 
 [[known_gaps]]
 description = "A mobile humanoid with no authored flee action can flee once below 15 percent health for a ten-second window. vmangos BasicAI has no automatic low-health flight rule for humanoids."
@@ -4025,11 +4033,10 @@ path = "module/src/creatures/cycle/mod.rs"
 symbol = "fear"
 evidence = "Source reading at c16fa4b8f. fear passes the chosen point directly to leg_toward. module/src/creatures/cycle/ctx.rs commit_leg uses module/src/creatures/leg.rs Course::on_ground, which snaps the destination height and makes a straight leg. vmangos d9173eca src/game/Movement/FearMovementGenerator.cpp _setTargetLocation calculates a path, calls src/game/Maps/PathFinder.cpp PathInfo::CutPathWithDynamicLoS and delays a PATHFIND_NOPATH retry by 1000 to 1500 ms."
 
-[[known_gaps]]
-description = "Distract turns a seated creature toward the destination without making it stand up."
-path = "module/src/creatures/distraction.rs"
-symbol = "distract"
-evidence = "Source reading at c16fa4b8f. distract calls module/src/creatures/leg.rs stop_facing and stores an expiry. Neither changes the stand state. vmangos d9173eca src/game/Movement/IdleMovementGenerator.cpp DistractMovementGenerator::Initialize calls SetStandState(UNIT_STAND_STATE_STAND) before setting the distracted state."
+[[tests]]
+path = "module/tests/distract.rs"
+function = "distract_turns_only_the_idle_creatures_near_the_point_and_keeps_the_rogue_hidden"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "Overlapping melee attackers can remain stacked beside a stationary victim. Eligible vmangos creatures try walking around the victim to separate from another stationary attacker while staying in melee reach."
@@ -4080,10 +4087,10 @@ symbol = "threat_share"
 evidence = "Core c16fa4b8f threat_share:108-112 and add_assist_threat:641-644. vmangos d9173eca src/game/Spells/Spell.cpp:1360-1366, src/game/Threat/HostileRefManager.cpp threatAssist and src/game/Threat/ThreatManager.h HostileReference::getThreat preserve float values."
 
 [[known_gaps]]
-description = "Ratchet, Booty Bay, Gadgetzan and Everlook Bruisers (3502, 4624, 9460, 11190) can now defend friends and flight masters against Characters. Proximity sensing still omits hostile creatures and the separate accessibility check. The importer conservatively skips guard AI when a script name is present, even if the script supplies no AI."
+description = "Ratchet, Booty Bay, Gadgetzan and Everlook Bruisers (3502, 4624, 9460, 11190) can now defend friends and flight masters against Characters. Proximity sensing still omits hostile creatures without a Character controlling them and the separate accessibility check. The importer conservatively skips guard AI when a script name is present, even if the script supplies no AI."
 path = "module/src/creatures/cycle/mod.rs"
 symbol = "nearest_noticed"
-evidence = "vmangos d9173eca src/game/AI/GuardAI.cpp:38-81, GuardEventAI.cpp:34-82, CreatureAISelector.cpp:43-75 and Objects/Unit.h:553. IsTaxi tests UNIT_NPC_FLAG_FLIGHTMASTER. The Module senses Characters and reads their active attack and contested flag. World Source creature_template at the highest patch through 10 gives all four Bruisers GuardAI, flags_extra 1024 and detection_range 18. Scout Tharr (14377) has GuardAI without that flag."
+evidence = "vmangos d9173eca src/game/AI/GuardAI.cpp:38-81, GuardEventAI.cpp:34-82, CreatureAISelector.cpp:43-75 and Objects/Unit.h:553. IsTaxi tests UNIT_NPC_FLAG_FLIGHTMASTER. The Module senses Characters and their pets and charmed creatures. Only Characters get the extended defensive radius based on an active attack or contested flag. World Source creature_template at the highest patch through 10 gives all four Bruisers GuardAI, flags_extra 1024 and detection_range 18. Scout Tharr (14377) has GuardAI without that flag."
 
 [[tests]]
 path = "module/src/creatures/cycle/harness.rs"
