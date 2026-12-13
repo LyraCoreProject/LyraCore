@@ -8,7 +8,7 @@ use super::{EventAiRequest, EventCondition, EventContext, EventKind};
 use crate::creatures::cycle::{formation_slot, Home, Point};
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
-use crate::encounter::{blackrock_depths, EncounterSignal};
+use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
 use crate::{
     game_creature_ai_rule_state, game_creature_ai_state, game_creature_spawn, game_melee_attack,
     game_world_entity, WorldEntity,
@@ -100,6 +100,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::gameobject::named_use::boss_reset(ctx, &unit, true);
     }
     crate::instance::blackwing_lair::combat(ctx, &unit, engaged);
+    dungeons::combat(ctx, &unit, engaged);
     blackrock_depths::boss_event(
         ctx,
         &unit,
@@ -136,6 +137,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         return;
     }
     reset_creature_lifecycle(ctx, payload.guid);
+    dungeons::created(ctx, &creature);
     // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
     if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {
         if spawn.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0
@@ -159,6 +161,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
 });
 
 crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, payload) {
+    dungeons::died(ctx, payload);
     if matches!(payload.entry, blackrock_depths::DOOMREL | blackrock_depths::MAGMUS | blackrock_depths::DOOMGRIP) {
         if let Some(unit) = ctx.db.game_world_entity().guid().find(payload.creature_guid) {
             blackrock_depths::boss_event(ctx, &unit, EncounterSignal::Complete);

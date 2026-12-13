@@ -21,7 +21,7 @@ fn field(binding: EncounterBinding) -> Option<u32> {
     })
 }
 
-fn key(map: u32, field: u32) -> u32 {
+pub(super) const fn key(map: u32, field: u32) -> u32 {
     RESERVED_ENCOUNTER_ID_BIT | (1 << 24) | (map << 8) | field
 }
 

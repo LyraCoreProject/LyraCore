@@ -151,7 +151,18 @@ impl ObjectSummon {
                     0,
                 )
             };
-        let position = self.placement(position);
+        self.place_at(ctx, (map_id, instance_id), position, owner_guid, rotation)
+    }
+
+    pub(crate) fn place_at(
+        self,
+        ctx: &ReducerContext,
+        (map_id, instance_id): (u32, u64),
+        source: Position,
+        owner_guid: u64,
+        rotation: [f32; 4],
+    ) -> Result<GameObject, String> {
+        let position = self.placement(source);
         let objects = ctx.db.game_script_object();
         let mut row = objects.insert(ScriptObject {
             id: 0,

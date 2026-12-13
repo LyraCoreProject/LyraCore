@@ -252,6 +252,7 @@ pub(crate) fn pass_respawn(ctx: &ReducerContext) -> usize {
             || !crate::game_events::spawn_shows(ctx, source_of(&spawn))
             || crate::instance::blackwing_lair::blocks_respawn(ctx, &spawn)
             || crate::instance::molten_core::blocks_respawn(ctx, &spawn)
+            || crate::encounter::dungeons::hidden(ctx, &spawn)
         {
             spawn.respawn_at = crate::time::timer_never(ctx);
             spawns.guid().update(spawn);

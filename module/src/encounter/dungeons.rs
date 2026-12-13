@@ -1,0 +1,391 @@
+//! Instance death and home transitions from vMaNGOS d9173eca. Field numbers
+//! are local to each map, as in the corresponding instance script headers.
+use spacetimedb::{ReducerContext, Table};
+
+use super::{
+    conditions::key, get_encounter_state, upsert_state_row, ENCOUNTER_DONE, ENCOUNTER_FAILED,
+    ENCOUNTER_IN_PROGRESS,
+};
+use crate::creatures::{
+    eventai::RelayFlagOperation,
+    presentation::{apply_relay_faction, apply_relay_unit_flags},
+};
+use crate::gameobject::{game_active_door_or_button, script::ObjectSummon, ActiveDoorOrButton};
+use crate::{
+    game_creature_ai_broadcast_text, game_creature_spawn, game_gameobject, game_world_entity,
+    CreatureSpawn, GameObject, WorldEntity,
+};
+
+const GNOMEREGAN: u32 = 90;
+const ULDAMAN: u32 = 70;
+const TEMPLE: u32 = 109;
+const MARAUDON: u32 = 349;
+const DIRE_MAUL: u32 = 429;
+const AQ: u32 = 531;
+
+const THERMAPLUGG: u32 = key(GNOMEREGAN, 1);
+const ARCHAEDAS: u32 = key(ULDAMAN, 2);
+const PROTECTORS: u32 = key(TEMPLE, 5);
+const IMMOL_THAR: u32 = key(DIRE_MAUL, 2);
+const CELEBRAS: u32 = key(MARAUDON, 1);
+const SKERAM: u32 = key(AQ, 0);
+const HUHURAN: u32 = key(AQ, 3);
+
+fn entrance(map: u32, entry: u32) -> Option<u32> {
+    match (map, entry) {
+        (GNOMEREGAN, 142207) => Some(THERMAPLUGG),
+        (ULDAMAN, 141869) => Some(ARCHAEDAS),
+        _ => None,
+    }
+}
+
+pub(crate) fn locked(ctx: &ReducerContext, go: &GameObject) -> bool {
+    go.instance_id != 0
+        && entrance(go.map_id, go.template_entry)
+            .is_some_and(|id| get_encounter_state(ctx, go.instance_id, id) == ENCOUNTER_IN_PROGRESS)
+}
+
+fn gate(map: u32, entry: u32) -> Option<u32> {
+    match (map, entry) {
+        (TEMPLE, 149431) => Some(PROTECTORS),
+        (ULDAMAN, 124369) => Some(ARCHAEDAS),
+        (AQ, 180636) => Some(SKERAM),
+        (AQ, 180634) => Some(HUHURAN),
+        _ => None,
+    }
+}
+
+pub(crate) fn reopen(ctx: &ReducerContext, go: &GameObject) -> bool {
+    go.instance_id != 0
+        && gate(go.map_id, go.template_entry)
+            .or_else(|| entrance(go.map_id, go.template_entry))
+            .is_some_and(|id| get_encounter_state(ctx, go.instance_id, id) == ENCOUNTER_DONE)
+}
+
+fn set_object(ctx: &ReducerContext, boss: &WorldEntity, entry: u32, active: bool) {
+    let activations = ctx.db.game_active_door_or_button();
+    for mut go in
+        ctx.db
+            .game_gameobject()
+            .by_template_scope()
+            .filter((entry, boss.map_id, boss.instance_id))
+    {
+        if !active {
+            activations.guid().delete(go.guid);
+        } else if activations.guid().find(go.guid).is_none() {
+            activations.insert(ActiveDoorOrButton { guid: go.guid });
+        }
+        go.state = u8::from(active);
+        go.respawn_at_micros = 0;
+        go.update(ctx);
+    }
+}
+
+fn fight_objects(id: u32, state: u8, mut set: impl FnMut(u32, bool)) {
+    let fighting = state == ENCOUNTER_IN_PROGRESS;
+    match id {
+        THERMAPLUGG => {
+            set(142207, !fighting);
+            if fighting {
+                // DoActivateBombFace(2), indexed in script order.
+                set(142209, true);
+            } else {
+                for face in 142208..=142213 {
+                    set(face, false);
+                }
+            }
+        }
+        ARCHAEDAS => {
+            set(141869, !fighting);
+            if state == ENCOUNTER_DONE {
+                set(124369, true);
+            }
+        }
+        _ => unreachable!(),
+    }
+}
+
+fn fight(ctx: &ReducerContext, boss: &WorldEntity, id: u32, state: u8) {
+    let prior = get_encounter_state(ctx, boss.instance_id, id);
+    if prior == ENCOUNTER_DONE
+        || prior == state
+        || (state == ENCOUNTER_FAILED && prior != ENCOUNTER_IN_PROGRESS)
+    {
+        return;
+    }
+    upsert_state_row(ctx, boss.instance_id, id, state, 0);
+    fight_objects(id, state, |entry, active| {
+        set_object(ctx, boss, entry, active)
+    });
+    if id == ARCHAEDAS && state == ENCOUNTER_DONE {
+        // Map summon with no owner, so corpse cleanup cannot remove it.
+        let treasure = ObjectSummon {
+            entry: 141979,
+            seconds: 0,
+            x_bits: 153.39f32.to_bits(),
+            y_bits: 289.091f32.to_bits(),
+            z_bits: (-52.2262f32).to_bits(),
+            orientation_bits: 2.68781f32.to_bits(),
+        };
+        if let Err(error) = treasure.place_at(
+            ctx,
+            (ULDAMAN, boss.instance_id),
+            crate::world::Position::stored(boss),
+            0,
+            [0.0, 0.0, 0.97437, 0.224951],
+        ) {
+            spacetimedb::log::warn!("Ancient Treasure in instance {}: {error}", boss.instance_id);
+        }
+    }
+}
+
+pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
+    let id = match (unit.map_id, unit.entry) {
+        (GNOMEREGAN, 7800) => THERMAPLUGG,
+        (ULDAMAN, 2748) => ARCHAEDAS,
+        _ => return,
+    };
+    if unit.instance_id != 0 && crate::instance::run_is_live(ctx, unit.instance_id, unit.map_id) {
+        fight(
+            ctx,
+            unit,
+            id,
+            if engaged {
+                ENCOUNTER_IN_PROGRESS
+            } else {
+                ENCOUNTER_FAILED
+            },
+        );
+    }
+}
+
+fn hidden_by(map: u32, entry: u32, done: impl FnOnce(u32) -> bool) -> bool {
+    match (map, entry) {
+        (MARAUDON, 13716) => !done(CELEBRAS),
+        (AQ, 15262 | 15264) => done(SKERAM),
+        _ => false,
+    }
+}
+
+pub(crate) fn hidden(ctx: &ReducerContext, spawn: &CreatureSpawn) -> bool {
+    spawn.instance_id != 0
+        && hidden_by(spawn.map_id, spawn.entry, |id| {
+            get_encounter_state(ctx, spawn.instance_id, id) == ENCOUNTER_DONE
+        })
+}
+
+fn remove_immunity(ctx: &ReducerContext, guid: u64) {
+    const IMMUNE_TO_PLAYER: u32 = 0x100;
+    if let Err(error) =
+        apply_relay_unit_flags(ctx, guid, IMMUNE_TO_PLAYER, RelayFlagOperation::Remove)
+    {
+        spacetimedb::log::warn!("Removing player immunity from {guid}: {error}");
+    }
+}
+
+pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
+    if unit.map_id == TEMPLE
+        && matches!(unit.entry, 5710 | 5711)
+        && unit.instance_id != 0
+        && get_encounter_state(ctx, unit.instance_id, PROTECTORS) == ENCOUNTER_DONE
+    {
+        remove_immunity(ctx, unit.guid);
+    }
+}
+
+fn living(ctx: &ReducerContext, boss: &WorldEntity, entry: u32) -> Option<WorldEntity> {
+    ctx.db
+        .game_world_entity()
+        .by_entry()
+        .filter(entry)
+        .find(|unit| {
+            unit.map_id == boss.map_id
+                && unit.instance_id == boss.instance_id
+                && !unit.dead
+                && !unit.is_player()
+        })
+}
+
+fn last_protector(alive: impl FnMut(u32) -> bool) -> bool {
+    !(5712..=5717).any(alive)
+}
+
+fn release_priests(ctx: &ReducerContext, boss: &WorldEntity) {
+    if get_encounter_state(ctx, boss.instance_id, PROTECTORS) == ENCOUNTER_DONE
+        || !last_protector(|entry| living(ctx, boss, entry).is_some())
+    {
+        return;
+    }
+    upsert_state_row(ctx, boss.instance_id, PROTECTORS, ENCOUNTER_DONE, 0);
+    set_object(ctx, boss, 149431, true);
+    if let Some(ogom) = living(ctx, boss, 5711) {
+        remove_immunity(ctx, ogom.guid);
+    }
+    if let Some(jammalan) = living(ctx, boss, 5710) {
+        remove_immunity(ctx, jammalan.guid);
+        if let Some(line) = ctx.db.game_creature_ai_broadcast_text().id().find(4490) {
+            let _ = crate::chat::apply_send_chat_to(
+                ctx,
+                jammalan,
+                0,
+                crate::chat::CHAT_YELL,
+                line.language_id,
+                line.male_text,
+            );
+        }
+    }
+}
+
+fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)> {
+    match entry {
+        7800 => Some((GNOMEREGAN, THERMAPLUGG)),
+        2748 => Some((ULDAMAN, ARCHAEDAS)),
+        5712..=5717 => Some((TEMPLE, PROTECTORS)),
+        11496 => Some((DIRE_MAUL, IMMOL_THAR)),
+        12225 => Some((MARAUDON, CELEBRAS)),
+        // Skeram's images share his entry but have no authored spawn.
+        15263 => authored().then_some((AQ, SKERAM)),
+        15509 => Some((AQ, HUHURAN)),
+        _ => None,
+    }
+}
+
+pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
+    let instance = death.instance_id;
+    if instance == 0 {
+        return;
+    }
+    let Some((map, id)) = death_event(death.entry, || {
+        ctx.db
+            .game_creature_spawn()
+            .guid()
+            .find(death.creature_guid)
+            .is_some_and(|s| s.source_guid != 0)
+    }) else {
+        return;
+    };
+    if !crate::instance::run_is_live(ctx, instance, map) {
+        return;
+    }
+    let Some(boss) = ctx.db.game_world_entity().guid().find(death.creature_guid) else {
+        return;
+    };
+    match id {
+        THERMAPLUGG | ARCHAEDAS => fight(ctx, &boss, id, ENCOUNTER_DONE),
+        PROTECTORS => release_priests(ctx, &boss),
+        IMMOL_THAR => {
+            upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0);
+            if let Some(prince) = living(ctx, &boss, 11486) {
+                remove_immunity(ctx, prince.guid);
+                if let Err(error) = apply_relay_faction(ctx, prince.guid, 14, false) {
+                    spacetimedb::log::warn!("Tortheldrin in instance {instance}: {error}");
+                }
+            }
+        }
+        CELEBRAS => {
+            upsert_state_row(ctx, instance, CELEBRAS, ENCOUNTER_DONE, 0);
+            // Wake the dormant copy through the normal population path.
+            let spawns = ctx.db.game_creature_spawn();
+            for mut spawn in spawns.by_entry_map().filter((13716u32, MARAUDON)) {
+                if spawn.instance_id == instance
+                    && ctx.db.game_world_entity().guid().find(spawn.guid).is_none()
+                {
+                    spawn.respawn_at = crate::time::now(ctx);
+                    spawns.guid().update(spawn);
+                }
+            }
+        }
+        SKERAM | HUHURAN => {
+            upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0);
+            set_object(ctx, &boss, if id == SKERAM { 180636 } else { 180634 }, true);
+        }
+        _ => unreachable!(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn changes(id: u32, state: u8) -> Vec<(u32, bool)> {
+        let mut result = Vec::new();
+        fight_objects(id, state, |entry, active| result.push((entry, active)));
+        result
+    }
+
+    #[test]
+    fn thermaplugg_resets_all_six_faces_on_both_exits() {
+        assert_eq!(
+            changes(THERMAPLUGG, ENCOUNTER_IN_PROGRESS),
+            [(142207, false), (142209, true)]
+        );
+        for state in [ENCOUNTER_FAILED, ENCOUNTER_DONE] {
+            let objects = changes(THERMAPLUGG, state);
+            assert_eq!(objects.len(), 7);
+            assert!(objects.contains(&(142207, true)));
+            for face in 142208..=142213 {
+                assert!(objects.contains(&(face, false)));
+            }
+        }
+    }
+
+    #[test]
+    fn archaedas_wipe_reopens_only_the_entrance() {
+        assert_eq!(changes(ARCHAEDAS, ENCOUNTER_IN_PROGRESS), [(141869, false)]);
+        assert_eq!(changes(ARCHAEDAS, ENCOUNTER_FAILED), [(141869, true)]);
+        assert_eq!(
+            changes(ARCHAEDAS, ENCOUNTER_DONE),
+            [(141869, true), (124369, true)]
+        );
+        assert_eq!(gate(ULDAMAN, 124369), Some(ARCHAEDAS));
+        assert_eq!(entrance(ULDAMAN, 124369), None);
+    }
+
+    #[test]
+    fn any_living_protector_keeps_the_priests_immune() {
+        for survivor in 5712..=5717 {
+            assert!(!last_protector(|entry| entry == survivor));
+        }
+        assert!(last_protector(|entry| matches!(entry, 5710 | 5711)));
+        assert_eq!(gate(TEMPLE, 149431), Some(PROTECTORS));
+    }
+
+    #[test]
+    fn only_immol_thar_releases_the_prince_in_dire_maul() {
+        assert_eq!(death_event(11496, || true), Some((DIRE_MAUL, IMMOL_THAR)));
+        for entry in [11486, 11466, 11492] {
+            assert_eq!(death_event(entry, || true), None);
+        }
+        // The prince's temporary faction and immunity overrides expire on respawn.
+        assert!(!hidden_by(DIRE_MAUL, 11486, |_| true));
+    }
+
+    #[test]
+    fn redeemed_celebras_waits_for_the_cursed_form() {
+        assert!(hidden_by(MARAUDON, 13716, |_| false));
+        assert!(!hidden_by(MARAUDON, 13716, |id| id == CELEBRAS));
+        assert!(!hidden_by(MARAUDON, 12225, |_| false));
+        assert!(!hidden_by(DIRE_MAUL, 13716, |_| false));
+    }
+
+    #[test]
+    fn only_the_true_prophet_suppresses_sentinel_and_eradicator_respawns() {
+        assert_eq!(death_event(15263, || false), None);
+        assert_eq!(death_event(15263, || true), Some((AQ, SKERAM)));
+        assert_eq!(gate(AQ, 180636), Some(SKERAM));
+        for entry in [15262, 15264] {
+            assert!(!hidden_by(AQ, entry, |_| false));
+            assert!(hidden_by(AQ, entry, |id| id == SKERAM));
+            assert!(!hidden_by(AQ, entry, |id| id == HUHURAN));
+        }
+        assert!(!hidden_by(AQ, 15263, |_| true));
+    }
+
+    #[test]
+    fn huhuran_opens_only_the_twin_entrance() {
+        assert_eq!(death_event(15509, || false), Some((AQ, HUHURAN)));
+        assert_eq!(gate(AQ, 180634), Some(HUHURAN));
+        assert_eq!(gate(AQ, 180635), None);
+        assert_eq!(gate(TEMPLE, 180634), None);
+    }
+}
