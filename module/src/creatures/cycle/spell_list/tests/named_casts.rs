@@ -798,6 +798,60 @@ fn hakkar_retries_refused_aspects_and_casts_thekal_and_arlokk_on_himself() {
 }
 
 #[test]
+fn wyrmthalak_summons_once_below_51_percent_even_while_casting() {
+    use crate::creatures::eventai::mobility::SummonDespawn;
+    let mut f = fight(9568, 51, 4.0).rolling([1, 0]);
+    f.threat = vec![unit(VICTIM), unit(HEALER)];
+    f.pass(T0);
+    assert!(f.reinforcements.is_empty());
+    f.casting.borrow_mut().insert(CREATURE);
+    f.casters[0].named = named::Named::for_entry(9568, 509, 1000, || 4.0);
+    f.pass(T0 + 1);
+    assert_eq!(f.reinforcements.len(), 2);
+    for ((source, entry, at, target), (expected, point, attacker)) in f.reinforcements.iter().zip([
+        (9216, (-39.35538, -513.4565, 88.472046, 4.679872), HEALER),
+        (9268, (-49.87588, -511.89694, 88.19516, 4.613114), VICTIM),
+    ]) {
+        assert_eq!((*source, *entry, *target), (CREATURE, expected, attacker));
+        assert_eq!((at.x, at.y, at.z, at.orientation), point);
+        assert_eq!(
+            (at.lifetime_ms, at.despawn),
+            (10000, SummonDespawn::TimedOutOfCombat)
+        );
+    }
+    actor(&mut f, 9568, 100, 4.0);
+    f.pass(T0 + 2000);
+    actor(&mut f, 9568, 20, 4.0);
+    f.pass(T0 + 6000);
+    assert_eq!(f.reinforcements.len(), 2);
+    f.timers.borrow_mut().clear();
+    f.threat.clear();
+    f.pass(T0 + 6001);
+    assert_eq!(f.reinforcements.len(), 4);
+    assert!(f.reinforcements[2..].iter().all(|s| s.3 == VICTIM));
+}
+
+#[test]
+fn wyrmthalak_resets_on_attempt_and_only_cleaves_the_victim() {
+    let mut f = fight(9568, 100, 4.0);
+    f.refused.borrow_mut().insert(23511);
+    f.passes([T0, T0 + 2000]);
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 2001, T0 + 6000, T0 + 12000, T0 + 13000, T0 + 20000]);
+    assert_eq!(
+        f.casts,
+        [
+            (CREATURE, 20691, VICTIM),
+            (CREATURE, 23511, CREATURE),
+            (CREATURE, 20686, CREATURE),
+            (CREATURE, 20691, VICTIM),
+            (CREATURE, 11130, CREATURE),
+            (CREATURE, 20691, VICTIM),
+        ]
+    );
+}
+
+#[test]
 fn core_hound_retries_serrated_bite_until_success_then_rolls_again() {
     let mut f = fight(11671, 100, 0.).rolling([0, 3000]);
     f.passes([T0, T0 + 3999]);
@@ -919,4 +973,45 @@ fn spawn_of_fankriss_enrages_once_without_speech() {
     f.passes([T0 + 10000, T0 + 20000]);
     assert_eq!(f.casts, [(CREATURE, 26662, CREATURE)]);
     assert!(f.texts.is_empty());
+}
+
+#[test]
+fn spire_charge_openers_switch_targets_on_different_conditions() {
+    for (entry, spell, first_retry, delay) in
+        [(9819, 15749, HEALER, 8000), (10430, 16636, VICTIM, 15000)]
+    {
+        let mut f = fight(entry, 100, 4.0);
+        f.auras.insert((CREATURE, 15506));
+        f.refused.borrow_mut().insert(spell);
+        f.pass(T0);
+        f.refused.borrow_mut().clear();
+        f.pass(T0 + 1);
+        assert_eq!(f.casts, [(CREATURE, spell, first_retry)]);
+        f.threat = vec![unit(VICTIM), unit(HEALER)];
+        f.pass(T0 + delay);
+        f.rolls.borrow_mut().push_back(1);
+        f.pass(T0 + delay + 1);
+        assert_eq!(
+            f.casts
+                .iter()
+                .filter(|c| c.1 == spell)
+                .copied()
+                .collect::<Vec<_>>(),
+            [(CREATURE, spell, first_retry), (CREATURE, spell, HEALER)]
+        );
+    }
+}
+
+#[test]
+fn veteran_checks_the_chosen_attackers_cast_before_rolling_for_bash() {
+    let mut f = fight(9819, 100, 4.0);
+    f.threat = vec![unit(VICTIM), unit(HEALER)];
+    f.casting.borrow_mut().insert(HEALER);
+    f.pass(T0);
+    f.rolls.borrow_mut().extend([0, 1, 3, 1, 0]);
+    f.passes([T0 + 2000, T0 + 2001]);
+    assert_eq!(f.casts, [(CREATURE, 15749, VICTIM)]);
+    f.pass(T0 + 2002);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 11972, HEALER)));
+    assert_eq!(f.timers().ready_ms[1], T0 + 12002);
 }

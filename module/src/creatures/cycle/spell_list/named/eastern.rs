@@ -84,9 +84,15 @@ const DOOMGRIP: &[Action] = &[
     fixed(15504, Victim, 0, 15000).below(51),
     fixed(11971, Victim, 1000, 10000),
 ];
+const WYRMTHALAK: &[Action] = &[
+    fixed(11130, Caster, 20000, 20000),
+    fixed(23511, Caster, 2000, 10000),
+    fixed(20691, Victim, 6000, 7000),
+    fixed(20686, Caster, 12000, 14000),
+];
 const VETERAN: &[Action] = &[
-    // The target changes after the first attempt, even on failure.
-    fixed(15749, Victim, 0, 0),
+    retry(15749, RANDOM, (0, 0), (8000, 14000)),
+    retry(11972, RANDOM, (2000, 2000), (10000, 10000)),
     retry(14516, RANDOM, (5000, 5000), (6000, 6000)),
 ];
 const MOIRA: &[Action] = &[
@@ -102,8 +108,7 @@ const BEAST: &[Action] = &[
     retry(15506, Caster, (0, 0), NEXT_UPDATE).flags(TRIGGERED | AURA_NOT_PRESENT),
     retry(16785, Caster, (8000, 12000), (14000, 20000)),
     retry(14100, Caster, (13000, 13000), (16000, 18000)),
-    // Only the opening charge goes to the victim.
-    retry(16636, Victim, (0, 0), (0, 0)),
+    retry(16636, OTHER, (0, 0), (15000, 20000)),
     retry(16788, OTHER, (10000, 10000), (10000, 12000)),
     retry(14144, Victim, (8000, 11000), (14000, 20000)),
 ];
@@ -269,6 +274,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         9196 => OMOKK,
         9237 => VOONE,
         9476 => DOOMGRIP,
+        9568 => WYRMTHALAK,
         9819 => VETERAN,
         10076 => MOIRA,
         10220 => HALYCON,
@@ -329,7 +335,8 @@ mod tests {
             (9196, &[24375, 18368, 18106, 24317, 20686, 22356]),
             (9237, &[15618, 15284, 10966, 15708, 15615, 16075, 16075]),
             (9476, &[15504, 11971]),
-            (9819, &[15749, 14516]),
+            (9568, &[11130, 23511, 20691, 20686]),
+            (9819, &[15749, 11972, 14516]),
             (10076, &[15587, 15654, 10934]),
             (10220, &[10887, 14099]),
             (10418, &[6713, 11972, 15749]),
@@ -410,11 +417,7 @@ mod tests {
         assert_eq!(summon.slot.cast_flags, TRIGGERED);
         assert_eq!(summon.reset, Reset::OnAttempt);
         assert_eq!(summon.slot.repeat_ms, (0, 0));
-        for (action, delay) in [
-            (rotation(9237)[5], 1000),
-            (rotation(9237)[6], 9000),
-            (rotation(9819)[0], 0),
-        ] {
+        for (action, delay) in [(rotation(9237)[5], 1000), (rotation(9237)[6], 9000)] {
             assert_eq!(action.slot.initial_ms, (delay, delay));
             assert_eq!(action.slot.repeat_ms, (0, 0));
             assert_eq!(action.reset, Reset::OnAttempt);

@@ -1,6 +1,7 @@
 //! ScriptedAI combat casts reuse the engagement's slot timers and spell gates.
 //! UpdateAI runs on each creature update, without the Spell List's 1200 ms head start.
 mod alterac;
+mod blackrock_spire;
 mod dire_maul;
 mod eastern;
 mod kalimdor;
@@ -179,6 +180,8 @@ impl Named {
             .unwrap_or_else(|| super::armed(w, &[], now));
         if alterac::commander(self.entry) {
             alterac::update_commander(self, w, caster, &mut timers, now);
+        } else if matches!(self.entry, 9568 | 9819 | 10430) {
+            blackrock_spire::update(self, w, caster, &mut timers, now);
         } else if dire_maul::actions(self.entry).is_some() {
             if !dire_maul::update(self, w, caster, &mut timers, now) {
                 return;
