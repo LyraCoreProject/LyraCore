@@ -9,7 +9,7 @@ use lyracore_shared::{
     faction::team_for_race,
     guild::{event_kind, has_right, rights, GuildRefusal},
 };
-use spacetimedb::{ConnectionId, ReducerContext};
+use spacetimedb::ReducerContext;
 
 use super::{character::player_name, NativeWorldConnection, Rollback, Unhandled};
 use crate::{
@@ -182,7 +182,13 @@ pub(super) fn receive(
     let actor = Actor::from(&character);
     let reply = request(ctx, &actor, guild_request, |name| invitee(ctx, guid, name))?;
     if let Some(packet) = reply {
-        super::send(ctx, connection.connection_id, packet, false)?;
+        super::send_raw(
+            ctx,
+            connection.connection_id,
+            packet.opcode,
+            packet.body,
+            false,
+        );
     }
     Ok(())
 }
@@ -209,23 +215,20 @@ pub(super) fn request(
     actor: &Actor,
     request: GuildRequest,
     resolve_invitee: impl FnOnce(&str) -> Option<Invitee>,
-) -> Result<Option<ServerOpcodeMessage>, Rollback> {
+) -> Result<Option<super::Packet>, Rollback> {
     let guid = actor.guid;
     use GuildRequest as G;
     let mut target_name = String::new();
     let mut success = None;
+    let encode = |message: ServerOpcodeMessage| {
+        lyracore_protocol::world::encode(&message)
+            .map_err(|error| Rollback::from(error.to_string()))
+    };
     let (op, reply) = match request {
-        G::Query { guild_id } => {
-            let packet = view(ctx, guild_id).map_or_else(not_in_guild, |guild| {
-                ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(Box::new(
-                    codec::build_guild_query_response(&guild),
-                ))
-            });
-            return Ok(Some(packet));
-        }
+        G::Query { guild_id } => return encode(query(ctx, guild_id)).map(Some),
         G::Roster => {
             return Ok(guild::member(ctx, guid)
-                .and_then(|member| roster(ctx, member.guild_id, member.rank_id)));
+                .and_then(|member| roster(ctx, member.guild_id, Some(member.rank_id))));
         }
         G::Info => {
             let packet = own_guild(ctx, guid).map_or_else(not_in_guild, |guild| {
@@ -250,18 +253,19 @@ pub(super) fn request(
                     (accounts.len() + unknown) as u32,
                 )))
             });
-            return Ok(Some(packet));
+            return encode(packet).map(Some);
         }
         G::Invite { name } => {
             let normalized = player_name(&name);
             let target = normalized.as_deref().and_then(resolve_invitee);
             target_name = normalized.unwrap_or(name);
             let Some(target) = target else {
-                return Ok(Some(command(
+                return encode(command(
                     GuildCommand::Invite,
                     target_name,
                     GuildCommandResult::GuildPlayerNotFoundS,
-                )));
+                ))
+                .map(Some);
             };
             (
                 GuildOp::Invite(GuildInviteRequest {
@@ -288,7 +292,7 @@ pub(super) fn request(
         ),
         G::Leave => {
             let Some(guild) = own_guild(ctx, guid) else {
-                return Ok(Some(not_in_guild()));
+                return encode(not_in_guild()).map(Some);
             };
             if guild.leader_guid != guid {
                 success = Some(command(
@@ -400,7 +404,7 @@ pub(super) fn request(
             None => Rollback::silent(cause),
         });
     }
-    Ok(success)
+    success.map(encode).transpose()
 }
 
 fn command(command: GuildCommand, name: String, result: GuildCommandResult) -> ServerOpcodeMessage {
@@ -505,6 +509,14 @@ fn find_member(ctx: &ReducerContext, actor: u64, matches: impl Fn(&str) -> bool)
     }
 }
 
+pub(super) fn query(ctx: &ReducerContext, guild_id: u32) -> ServerOpcodeMessage {
+    view(ctx, guild_id).map_or_else(not_in_guild, |guild| {
+        ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(Box::new(codec::build_guild_query_response(
+            &guild,
+        )))
+    })
+}
+
 fn own_guild(ctx: &ReducerContext, guid: u64) -> Option<codec::GuildView> {
     view(ctx, guild::member(ctx, guid)?.guild_id)
 }
@@ -535,12 +547,20 @@ pub(super) fn view(ctx: &ReducerContext, id: u32) -> Option<codec::GuildView> {
     })
 }
 
+fn order_roster(members: &mut [guild::GuildMember]) {
+    // The reference's unordered_map visits the founding cohort newest first.
+    // Charter members share a timestamp, so break ties by character GUID.
+    members.sort_unstable_by_key(|member| {
+        std::cmp::Reverse((member.joined_micros, member.character_guid))
+    });
+}
+
 fn roster_lines(ctx: &ReducerContext, id: u32) -> Vec<codec::GuildRosterLine> {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64;
-    ctx.db
-        .game_guild_member()
-        .by_guild()
-        .filter(id)
+    let mut members: Vec<_> = ctx.db.game_guild_member().by_guild().filter(id).collect();
+    order_roster(&mut members);
+    members
+        .into_iter()
         .map(|member| {
             let mut line = codec::GuildRosterLine {
                 guid: member.character_guid,
@@ -558,6 +578,9 @@ fn roster_lines(ctx: &ReducerContext, id: u32) -> Vec<codec::GuildRosterLine> {
                     .guid()
                     .find(member.character_guid);
                 line.name = character.name;
+                line.chat_tag = entity.as_ref().map_or(0, |entity| {
+                    lyracore_shared::chat::chat_tag_for(entity.player_flags)
+                });
                 line.level = entity
                     .as_ref()
                     .map_or(character.level, |entity| entity.level.min(255) as u8);
@@ -585,57 +608,42 @@ fn roster_lines(ctx: &ReducerContext, id: u32) -> Vec<codec::GuildRosterLine> {
         .collect()
 }
 
-pub(super) fn roster(
-    ctx: &ReducerContext,
-    guild_id: u32,
-    rank_id: u32,
-) -> Option<ServerOpcodeMessage> {
+fn roster(ctx: &ReducerContext, guild_id: u32, viewer_rank: Option<u32>) -> Option<super::Packet> {
     let guild = view(ctx, guild_id)?;
-    let show_notes = has_right(guild.rank_rights(rank_id), rights::VIEWOFFNOTE);
     Some(roster_message(
         &guild,
-        &roster_lines(ctx, guild_id),
-        show_notes,
+        roster_lines(ctx, guild_id),
+        viewer_rank,
     ))
 }
 
 fn roster_message(
     guild: &codec::GuildView,
-    lines: &[codec::GuildRosterLine],
-    show_notes: bool,
-) -> ServerOpcodeMessage {
-    let lines = lines.iter().cloned().map(|mut line| {
-        if !show_notes {
+    mut lines: Vec<codec::GuildRosterLine>,
+    viewer_rank: Option<u32>,
+) -> super::Packet {
+    // SendGuildRoster has no viewing session for a rank broadcast.
+    if !viewer_rank.is_some_and(|rank| has_right(guild.rank_rights(rank), rights::VIEWOFFNOTE)) {
+        for line in &mut lines {
             line.officer_note.clear();
         }
-        line
-    });
-    ServerOpcodeMessage::SMSG_GUILD_ROSTER(Box::new(codec::build_guild_roster(guild, lines)))
+    }
+    codec::build_guild_roster(guild, lines)
 }
 
-fn rosters(ctx: &ReducerContext, guild_id: u32, recipients: &[(ConnectionId, u32)]) {
-    if recipients.is_empty() {
-        return;
-    }
-    let Some(guild) = view(ctx, guild_id) else {
-        return;
+pub(super) fn event_roster(ctx: &ReducerContext, event: &GuildEvent) -> Option<super::Packet> {
+    let viewer_rank = match event.kind {
+        event_kind::ROSTER_REFRESH => None,
+        event_kind::ROSTER_TO_ACTOR => {
+            let member = guild::member(ctx, event.recipient_guid)?;
+            if member.guild_id != event.guild_id {
+                return None;
+            }
+            Some(member.rank_id)
+        }
+        _ => return None,
     };
-    let lines = roster_lines(ctx, guild_id);
-    for show_notes in [false, true] {
-        let recipients: Vec<_> = recipients
-            .iter()
-            .filter(|(_, rank)| {
-                has_right(guild.rank_rights(*rank), rights::VIEWOFFNOTE) == show_notes
-            })
-            .collect();
-        if recipients.is_empty() {
-            continue;
-        }
-        let packet = super::bounded(roster_message(&guild, &lines, show_notes));
-        for (connection, _) in recipients {
-            super::send_raw(ctx, *connection, packet.opcode, packet.body.clone(), false);
-        }
-    }
+    roster(ctx, event.guild_id, viewer_rank)
 }
 
 pub(crate) fn membership_changed(
@@ -707,19 +715,21 @@ pub(crate) fn event(ctx: &ReducerContext, event: &GuildEvent) {
         event.kind,
         event_kind::ROSTER_TO_ACTOR | event_kind::ROSTER_REFRESH
     ) {
-        let mut viewers = Vec::with_capacity(recipients.len());
+        let Some(packet) = event_roster(ctx, event) else {
+            return;
+        };
         for player in recipients {
-            let Some(member) = guild::member(ctx, player.character_guid)
-                .filter(|member| member.guild_id == event.guild_id)
-            else {
-                continue;
-            };
             if let Some(query) = rank_query(ctx, event, player.character_guid) {
                 super::send_raw(ctx, player.connection_id, query.opcode, query.body, false);
             }
-            viewers.push((player.connection_id, member.rank_id));
+            super::send_raw(
+                ctx,
+                player.connection_id,
+                packet.opcode,
+                packet.body.clone(),
+                false,
+            );
         }
-        rosters(ctx, event.guild_id, &viewers);
         return;
     }
     let (opcode, body) = match event.kind {
@@ -858,7 +868,50 @@ pub(super) fn parse_create(text: &str) -> Option<(Option<&str>, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::player_name;
+    use super::{codec, guild, order_roster, player_name, rights, roster_message};
+
+    #[test]
+    fn founding_roster_matches_the_ten_member_trace() {
+        let mut members =
+            [104, 105, 103, 108, 110, 109, 111, 102, 106, 107].map(|guid| guild::GuildMember {
+                character_guid: guid,
+                guild_id: 1,
+                rank_id: if guid == 102 { 0 } else { 4 },
+                name: guid.to_string(),
+                public_note: String::new(),
+                officer_note: String::new(),
+                realm_account_id: guid,
+                joined_micros: 1,
+            });
+        order_roster(&mut members);
+        assert_eq!(
+            members.map(|member| member.character_guid),
+            [111, 110, 109, 108, 107, 106, 105, 104, 103, 102]
+        );
+    }
+
+    #[test]
+    fn only_a_direct_roster_with_permission_includes_officer_notes() {
+        let guild = codec::GuildView {
+            ranks: vec![codec::GuildRankView {
+                rank_id: 1,
+                rights: rights::VIEWOFFNOTE,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let body = |rank| {
+            let line = codec::GuildRosterLine {
+                public_note: "public".into(),
+                officer_note: "private".into(),
+                ..Default::default()
+            };
+            roster_message(&guild, vec![line], rank).body
+        };
+        assert!(body(Some(1)).ends_with(b"public\0private\0"));
+        assert!(body(Some(4)).ends_with(b"public\0\0"));
+        assert!(body(None).ends_with(b"public\0\0"));
+    }
 
     #[test]
     fn guild_requests_normalize_names_before_lookup_and_refusal() {

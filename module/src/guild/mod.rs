@@ -377,11 +377,11 @@ pub(crate) fn create_guild(
         team,
         motd: DEFAULT_MOTD.to_string(),
         info: String::new(),
-        emblem_style: 0,
-        emblem_color: 0,
-        border_style: 0,
-        border_color: 0,
-        background_color: 0,
+        emblem_style: u32::MAX,
+        emblem_color: u32::MAX,
+        border_style: u32::MAX,
+        border_color: u32::MAX,
+        background_color: u32::MAX,
         created_micros: crate::time::now(ctx).to_micros_since_unix_epoch(),
     });
     for (rank_id, (rank_name, rights)) in (0u32..).zip(DEFAULT_RANKS) {

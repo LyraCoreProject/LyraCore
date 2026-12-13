@@ -824,6 +824,7 @@ fn select(
         | CMSG_CHAR_ENUM_OPCODE
         | CMSG_CHAR_DELETE_OPCODE
         | CMSG_CHAR_RENAME_OPCODE
+        | codec::CMSG_GUILD_QUERY_OPCODE
         | CMSG_PING_OPCODE => {
             let Some(reply) = selection_reply(ctx, account_id, opcode, &body)? else {
                 return Ok(());
@@ -847,6 +848,7 @@ fn selection_reply(
         ClientOpcodeMessage::CMSG_PING(ping) => ServerOpcodeMessage::SMSG_PONG(SMSG_PONG {
             sequence_id: ping.sequence_id,
         }),
+        ClientOpcodeMessage::CMSG_GUILD_QUERY(request) => guild::query(ctx, request.guild_id),
         ClientOpcodeMessage::CMSG_CHAR_ENUM => {
             let characters = ctx
                 .db
