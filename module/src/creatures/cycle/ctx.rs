@@ -751,7 +751,9 @@ impl IdleSink for CtxWorld<'_> {
         if creature.entry == crate::creatures::spirit_shade::ENTRY {
             return crate::creatures::spirit_shade::following(self.ctx, &creature);
         }
-        if let Some(target) = crate::creatures::kernobee::following(self.ctx, &creature) {
+        if let Some(target) = crate::creatures::kernobee::following(self.ctx, &creature)
+            .or_else(|| crate::creatures::quest_releases::following(self.ctx, &creature))
+        {
             use crate::combat::reach::bounding_radius;
             let from = self.point_of(&creature);
             let aim =

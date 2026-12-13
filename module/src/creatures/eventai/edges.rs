@@ -149,9 +149,11 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         }
         dungeons::razorfen::aggro(ctx, &unit, target);
         crate::creatures::onyxia::aggro(ctx, &unit);
+        crate::creatures::brood_afflictions::aggro(ctx, &unit);
         crate::creatures::nefarian::aggro(ctx, &unit);
         crate::creatures::doan::aggro(ctx, &unit);
         crate::creatures::dathrohan::aggro(ctx, &unit);
+        crate::creatures::wing_buffet::aggro(ctx, &unit);
         crate::creatures::renataki::aggro(ctx, &unit);
         crate::creatures::mandokir::aggro(ctx, &unit, target);
         crate::creatures::arlokk::aggro(ctx, &unit);
@@ -248,6 +250,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
             ctx.db.game_creature_ai_state().insert(state);
         }
     }
+    if creature.entry == crate::creatures::unbagwa::ENTRY {
+        crate::creatures::unbagwa::reset(ctx, creature.guid);
+    }
     if creature.entry == 268 {
         crate::creatures::stitches::reset(ctx, creature.guid);
     }
@@ -299,6 +304,10 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         crate::creatures::torek::ENTRY => crate::creatures::torek::died(ctx, payload.creature_guid),
         _ => {}
     }
+    crate::creatures::stormwind_duels::died(ctx, payload.entry, payload.creature_guid);
+    if payload.entry == crate::creatures::unbagwa::ENTRY {
+        crate::creatures::unbagwa::forget(ctx, payload.creature_guid);
+    }
     if payload.entry == demetria::DEMETRIA {
         demetria::forget(ctx, payload.creature_guid);
     }
@@ -340,6 +349,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     crate::creatures::doan::died(ctx, payload);
     crate::creatures::scarlet_trainees::died(ctx, payload);
 crate::creatures::dathrohan::died(ctx, payload);
+    crate::creatures::wing_buffet::died(ctx, payload);
     crate::creatures::renataki::died(ctx, payload);
     crate::creatures::mandokir::died(ctx, payload);
     crate::creatures::arlokk::died(ctx, payload);
@@ -511,6 +521,19 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
     {
         ashenvale_escorts::summon_died(ctx, summoner, unit.entry);
     }
+    if owner.entry == crate::creatures::unbagwa::ENTRY
+        && matches!(
+            kind,
+            EventKind::OnSummonedDeath | EventKind::OnSummonedDespawn
+        )
+    {
+        crate::creatures::unbagwa::removed(
+            ctx,
+            summoner,
+            summon,
+            kind == EventKind::OnSummonedDespawn && !unit.dead,
+        );
+    }
     if owner.entry == grark::ENTRY && kind == EventKind::OnSummonedDeath {
         grark::summon_died(ctx, summoner, summon);
     }
@@ -635,6 +658,8 @@ pub(crate) fn eventai_on_spell_hit(
     crate::creatures::spirit_shade::hit(ctx, caster_guid, spell_id);
     crate::creatures::ouro::hit(ctx, caster_guid, target_guid, spell_id);
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
+        crate::creatures::wing_buffet::hit(ctx, caster_guid, &target, spell_id);
+        crate::creatures::quest_releases::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::faulk::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::triage::spell_hit(ctx, &target, caster_guid, spell_id);
         // Owned totems also receive their named SpellHit callback.
@@ -860,6 +885,8 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     if creature.entry == rinji::ENTRY {
         rinji::evade(ctx, creature_guid);
     }
+    crate::creatures::quest_releases::evade(ctx, &creature);
+    crate::creatures::stormwind_duels::reset(ctx, &creature);
     if crate::creatures::faulk::reset(ctx, &creature) {
         return None;
     }
@@ -876,9 +903,11 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
         crate::creatures::plucky::reset(ctx, creature_guid);
     }
     crate::creatures::anubisath::reset(ctx, &creature);
+    crate::creatures::brood_afflictions::reset(ctx, &creature);
     crate::creatures::nefarian::reset(ctx, &creature);
     crate::creatures::doan::reset(ctx, &creature);
     crate::creatures::dathrohan::reset(ctx, &creature);
+    crate::creatures::wing_buffet::reset(ctx, &creature);
     crate::creatures::renataki::reset(ctx, &creature);
     crate::creatures::mandokir::reset(ctx, &creature);
     crate::creatures::arlokk::reset(ctx, &creature);
@@ -941,10 +970,13 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
 pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntity) {
     crate::instance::molten_core::ragnaros::reset(ctx, creature);
     crate::creatures::anubisath::reset(ctx, creature);
+    crate::creatures::brood_afflictions::reset(ctx, creature);
+    crate::creatures::stormwind_duels::reset(ctx, creature);
     crate::creatures::nefarian::reset(ctx, creature);
     crate::creatures::doan::reset(ctx, creature);
     crate::creatures::dathrohan::reset(ctx, creature);
     crate::creatures::chicken::reset(ctx, creature);
+    crate::creatures::wing_buffet::reset(ctx, creature);
     crate::creatures::renataki::reset(ctx, creature);
     crate::creatures::mandokir::reset(ctx, creature);
     crate::creatures::arlokk::reset(ctx, creature);
@@ -997,6 +1029,7 @@ pub(crate) fn eventai_arrived_home(
     crate::creatures::patrol::resume(ctx, creature_guid);
     // vmangos `HomeMovementGenerator::Finalize` restores the rest state before `JustReachedHome`.
     crate::creatures::rest::take_back(ctx, creature_guid);
+    crate::creatures::stormwind_duels::reached_home(ctx, creature_guid);
     crate::creatures::stitches::blomberg::reached_home(ctx, creature_guid);
     encounter_combat(ctx, creature_guid, None);
     fire_reached_home(ctx, creature_guid);
@@ -1303,6 +1336,7 @@ pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64)
     crate::creatures::scarlet_trainees::forget(ctx, creature_guid);
     crate::creatures::anubisath::forget(ctx, creature_guid);
     crate::creatures::viscidus::forget(ctx, creature_guid);
+    crate::creatures::wing_buffet::forget(ctx, creature_guid);
     crate::creatures::renataki::forget(ctx, creature_guid);
     crate::creatures::mandokir::forget(ctx, creature_guid);
     crate::creatures::arlokk::forget(ctx, creature_guid);

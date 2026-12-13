@@ -121,6 +121,25 @@ tests = [
     { path = "module/src/creatures/tapoke.rs", function = "surrender_credits_once_after_both_lines_even_on_a_late_tick", rung = "unit" },
     { path = "module/src/creatures/volcor.rs", function = "force_walks_fifteen_waypoints_and_credits_before_the_reunion", rung = "unit" },
     { path = "module/src/creatures/volcor.rs", function = "stealth_runs_six_points_without_waits_and_credits_at_five", rung = "unit" },
+    { path = "module/src/creatures/wing_buffet.rs", function = "broodlord_can_knock_away_a_pet_and_uses_a_shorter_repeat_minimum", rung = "unit" },
+    { path = "module/src/creatures/wing_buffet.rs", function = "only_the_three_drakes_reduce_player_threat_with_wing_buffet", rung = "unit" },
+    { path = "module/src/creatures/brood_afflictions.rs", function = "every_colour_is_required_even_with_duplicate_effects", rung = "unit" },
+    { path = "module/src/creatures/brood_afflictions.rs", function = "a_complete_set_mutates_only_players", rung = "unit" },
+    { path = "module/src/creatures/brood_afflictions.rs", function = "corrupted_totems_share_one_inclusive_roll_across_both_pools", rung = "unit" },
+    { path = "module/src/creatures/stormwind_duels.rs", function = "bartleby_yields_below_fifteen_percent_after_the_hit", rung = "unit" },
+    { path = "module/src/creatures/stormwind_duels.rs", function = "dashel_checks_health_before_the_hit_or_strict_overkill", rung = "unit" },
+    { path = "module/src/creatures/stormwind_duels.rs", function = "only_a_fight_without_survivors_skips_the_conversation", rung = "unit" },
+    { path = "module/src/creatures/unbagwa.rs", function = "waits_ten_seconds_after_reward_and_each_clear_then_resets_on_final_death", rung = "unit" },
+    { path = "module/src/creatures/unbagwa.rs", function = "living_timeout_aborts_only_after_the_rest_leave_and_ignores_stale_callbacks", rung = "unit" },
+    { path = "module/src/creatures/unbagwa.rs", function = "apes_spawn_in_a_six_yard_square_for_three_minutes", rung = "unit" },
+    { path = "module/src/creatures/quest_releases.rs", function = "only_a_player_with_saving_yenniku_incomplete_can_release_him", rung = "unit" },
+    { path = "module/src/creatures/quest_releases.rs", function = "capture_requires_the_wild_target_and_no_quest_check_and_expires_even_in_combat", rung = "unit" },
+    { path = "module/src/creatures/quest_releases.rs", function = "follower_checks_pause_then_transfer_or_abort_on_strict_overrun", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/named/arena.rs", function = "arena_casts_retry_failures_even_on_fixed_cooldowns", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/named/arena.rs", function = "arena_attackers_keep_script_order_and_target_selection", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/named/depths.rs", function = "gerstahn_resets_even_when_a_random_target_is_missing", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/named/depths.rs", function = "magmus_pauses_only_war_stomp_at_51_percent", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/named/depths.rs", function = "plugger_retries_until_success_and_filters_only_the_random_casts", rung = "unit" },
     { path = "module/src/creatures/dathrohan.rs", function = "requires_living_health_strictly_below_forty_percent", rung = "unit" },
     { path = "module/src/creatures/dathrohan.rs", function = "only_updates_with_a_victim_count_toward_the_yell", rung = "unit" },
     { path = "module/src/creatures/nefarian.rs", function = "missing_classes_stay_out_until_reset_and_matches_can_repeat", rung = "unit" },
@@ -724,40 +743,16 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_etendard, src/scripts/battlegrounds/battleground.cpp:151-175."
 
 [[known_gaps]]
-description = "Theldren lacks his arena rotation of Charge against a player at least eight yards away, Mortal Strike and Intimidating Shout."
+description = "Theldren lacks Charge against the first eligible player outside eight yards in the horizontal plane. Mortal Strike and Intimidating Shout use the native rotation."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_theldren, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:73-99."
 
 [[known_gaps]]
-description = "Va’jashni does not select the lowest-health friendly unit within 40 yards for Flash Heal, Shield and Renew in the arena."
+description = "Va’jashni lacks Flash Heal, Shield and Renew. With a victim, she selects the first eligible friendly sharing that victim within 40 yards and missing more than one health point."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
-evidence = "vmangos d9173eca npc_va_jashni, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:131-160."
-
-[[known_gaps]]
-description = "Korv does not Frost Shock a random attacker or deploy Earthbind and Fire Nova Totems in the arena."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_korv, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:198-221."
-
-[[known_gaps]]
-description = "Lefty does not cast Five Fat Fingers (27673) on his current arena victim."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_lefty, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:248-260."
-
-[[known_gaps]]
-description = "Snokh Blackspine lacks Pyroblast and Scorch on his victim and Flamestrike and Polymorph on random arena attackers."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_snokh_blackspine, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:293-327."
-
-[[known_gaps]]
-description = "Volida does not cast Blizzard on a random attacker and Cone of Cold on her current arena victim."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_volida, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:359-376."
+evidence = "vmangos d9173eca npc_va_jashni, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:131-160 and src/game/Objects/Unit.cpp:9570-9607."
 
 [[known_gaps]]
 description = "Pick Pocket (921) on Plugger Spazzring does not trigger his delayed switch to the Dark Iron faction after five seconds out of combat."
@@ -766,52 +761,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca boss_plugger_spazzring, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1576-1582, 1662-1675."
 
 [[known_gaps]]
-description = "Plugger Spazzring lacks his combat rotation of Banish outside the top threat slot, Immolate and Shadow Bolt on his victim, and Curse of Tongues on a random mana user."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_plugger_spazzring, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1604-1644."
-
-[[known_gaps]]
-description = "High Interrogator Gerstahn does not cast Shadow Word: Pain and Mana Burn on random attackers, Psychic Scream on her victim and Shadow Shield on herself."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_high_interrogator_gerstahn, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_high_interrogator_gerstahn.cpp:59-96."
-
-[[known_gaps]]
-description = "Magmus does not start casting War Stomp every eight seconds below 51% health."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_magmus src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_magmus.cpp:78-96. Patch 10 creature_template 9938. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
 description = "Overlord Wyrmthalak lacks the periodic evade check for a pull by a pet whose owner was out of sight or for moving above Z 100."
 path = "module/src/creatures/cycle/spell_list/named/blackrock_spire.rs"
 symbol = "update"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_overlord_wyrmthalak.cpp:83-115. Entry 9568 now casts all four spells and summons 9216 and 9268 once below 51% health."
-
-[[known_gaps]]
-description = "Broodlord Lashlayer does not cast Knock Away and halve the threat of each target it hits."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_broodlord src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_broodlord_lashlayer.cpp:103-106,190. Patch 10 creature_template 12017. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Chromaggus does not consume all five Brood Afflictions to mutate a player or kill an afflicted pet."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_chromaggus src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_chromaggus.cpp:318-341. Patch 10 creature_template 14020. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Ebonroc, Firemaw and Flamegor do not cast Wing Buffet and halve each affected player's threat."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_ebonroc src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_ebonroc.cpp:69-78,97-99, boss_firemaw src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_firemaw.cpp:69-78,97-99, boss_flamegor src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_flamegor.cpp:69-78,97-99. Patch 10 creature_template 14601,11983,11981. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Nefarian's corrupted totems do not roll their maximum and starting health together between 200 and 2,000 on creation."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_corrupted_totem src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:398-408. Patch 10 creature_template 14662,14663,14664,14666. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
 
 [[known_gaps]]
 description = "When the eggs are gone, the Orb of Command trigger does not reset Razorgore's threat and give the recorded controller one million threat if present."
@@ -874,30 +827,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stormwind_city/quest_stormwind_rendezvous.cpp:83-100,595-655,733-741,801-846 npc_reginald_windsor (12580). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
-description = "Bartleby does not start the quest 1640 duel and yield to a hit that would leave him below 15% health, sparing him and crediting the attacking player."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stormwind_city/stormwind_city.cpp:66-95 npc_bartleby (6090). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Quest 1447 lacks Dashel’s fight with two Old Town Thugs, his surrender and the subsequent group credit."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stormwind_city/stormwind_city.cpp:213-247,339-350,425-464 npc_dashel_stonefist (4961). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Yenniku’s Release (3607) during quest 592 does not stop combat, clear threat and switch Yenniku to faction 83 for one minute."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/stranglethorn_vale.cpp:51-81 mob_yenniku (2530). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Turning in quest 349 does not start Unbagwa’s three gorilla waves with Konda in the second and Mokk the Savage in the third."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/stranglethorn_vale.cpp:277-328,342-351 npc_witch_doctor_unbagwa (1449). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
 description = "Gurubashi Bat Riders lack the one-time fear immunity and explosion sequence below 40% health."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -944,12 +873,6 @@ description = "For quest 2078, inserting the key through gossip does not start t
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_threshwackonator src/scripts/kalimdor/darkshore/darkshore.cpp:368-420."
-
-[[known_gaps]]
-description = "Trapped Bear (9439) effect zero does not convert a Rabid Thistle Bear (2164) to entry 11836, grant capture credit and start it following the caster."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_rabid_thistle_bear src/scripts/kalimdor/darkshore/darkshore.cpp:878-899."
 
 [[known_gaps]]
 description = "Terenthis summons Selarin or suppresses the duplicate reward script. Script 994 still lacks its waypoint movement and follow-up dialogue."

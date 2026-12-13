@@ -5,7 +5,13 @@ use spacetimedb::{log, ReducerContext};
 use super::{auras_on, cast_aura_triggered, cast_triggered, shed_auras, tables::Shed, A_FLAG};
 use crate::{game_spell_effect, game_world_entity, Aura, WorldEntity};
 
-fn cast(ctx: &ReducerContext, caster: u64, target: u64, child: u32, source: Option<u32>) {
+pub(super) fn cast(
+    ctx: &ReducerContext,
+    caster: u64,
+    target: u64,
+    child: u32,
+    source: Option<u32>,
+) {
     let Some(unit) = ctx.db.game_world_entity().guid().find(caster) else {
         return;
     };
@@ -155,6 +161,7 @@ fn removal(spell: u32, cause: Shed) -> Option<Removal> {
 }
 
 pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
+    super::grobbulus::removed(ctx, aura, cause);
     let Some(action) = removal(aura.spell_id, cause) else {
         return;
     };

@@ -20,6 +20,7 @@ pub(super) enum Summon {
 pub(super) fn child(spell: u32) -> Option<Summon> {
     use Summon::*;
     Some(match spell {
+        28240 => Wild(16363, None),
         9998 => Wild(7168, None),
         11088 => Guardian(7786),
         11894 => Guardian(8156),
@@ -393,6 +394,7 @@ mod tests {
 
     #[test]
     fn finkle_appears_at_the_skinners_front_left_as_a_wild_summon() {
+        assert_eq!(child(28240), Some(Wild(16363, None)));
         assert_eq!(child(16710), Some(Wild(10776, Some(1))));
     }
 

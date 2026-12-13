@@ -617,6 +617,7 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
     super::spirit_shade::prepare(ctx, &entity);
     super::malfurion::prepare(ctx, &mut entity);
     super::shahram::prepare(ctx, &mut entity);
+    super::brood_afflictions::prepare(ctx, &mut entity);
     super::target_dummy::prepare(&mut entity);
     crate::game_events::war_effort::prepare_collector(ctx, &mut entity);
     let entity = entity.insert(ctx);

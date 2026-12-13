@@ -3,7 +3,9 @@
 mod alterac;
 pub(in crate::creatures) mod angerforge;
 pub(crate) mod aq_trash;
+mod arena;
 mod blackrock_spire;
+mod depths;
 mod dire_maul;
 mod eastern;
 pub(in crate::creatures) mod gargoyle;
@@ -147,6 +149,10 @@ fn cast<W: SpellListSink>(
 }
 
 impl Named {
+    pub(super) fn plugger(self) -> bool {
+        self.entry == 9499
+    }
+
     pub(crate) fn for_entry(
         entry: u32,
         health: u32,
@@ -154,6 +160,8 @@ impl Named {
         distance: impl FnOnce() -> f32,
     ) -> Option<Self> {
         let actions = rotations::actions(entry)
+            .or_else(|| arena::actions(entry))
+            .or_else(|| depths::actions(entry))
             .or_else(|| dire_maul::actions(entry))
             .or_else(|| eastern::actions(entry))
             .or_else(|| gargoyle::actions(entry))
@@ -345,7 +353,10 @@ impl Named {
             }
             // Scripts using timer < diff leave zero for the next update on equality.
             let strict = match self.entry {
-                phalanx::ENTRY => phalanx::strict(action, caster.timers.is_none()),
+                16049 | 16051 | 16053 | 16058 | 16059 => true,
+                phalanx::ENTRY | 9018 | 9499 | 9938 => {
+                    phalanx::strict(action, caster.timers.is_none())
+                }
                 4863 | 8400 | 11439 | 12225 => true,
                 // Dispel starts ready. Shadowform and Psychic Scream have no countdown.
                 12339 => {
@@ -420,6 +431,8 @@ impl Named {
                 && ready.saturating_sub(previous) < 2
             {
                 now + 5500
+            } else if self.entry == 9499 {
+                now + depths::plugger_repeat(w, &slot)
             } else if slot.repeat_ms == (0, 0) {
                 u64::MAX
             } else {

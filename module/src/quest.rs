@@ -1070,6 +1070,7 @@ fn reward_ender(
         if npc.is_player()
             || npc.type_mask & type_mask::CREATURE != type_mask::CREATURE
             || !crate::helpers::in_same_partition(&npc, player.map_id, player.instance_id)
+            || crate::creatures::unbagwa::blocked(ctx, &npc, quest)
             || (npc.entry == crate::creatures::riggle::ENTRY
                 && quest == crate::creatures::riggle::QUEST
                 && !crate::creatures::riggle::open(ctx))
@@ -1710,6 +1711,7 @@ pub(crate) fn accept_offered_quest(
         ScriptTable::QuestStart,
     );
     if let GiverKind::Creature(entry) = giver {
+        crate::creatures::stormwind_duels::accept(ctx, giver_guid, player_guid, entry, quest_entry);
         crate::creatures::ignatz::accept(ctx, giver_guid, player_guid, entry, quest_entry);
     }
     if let GiverKind::Creature(crate::creatures::tapoke::MIKHAIL) = giver {
@@ -2041,6 +2043,11 @@ impl RewardAftermath {
                     self.character_guid,
                     self.tmpl.entry,
                 ) || crate::creatures::terenthis::suppress_end_script(
+                    ctx,
+                    *entry,
+                    self.giver_guid,
+                    self.tmpl.entry,
+                ) || crate::creatures::unbagwa::reward(
                     ctx,
                     *entry,
                     self.giver_guid,
