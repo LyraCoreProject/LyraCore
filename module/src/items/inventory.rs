@@ -663,12 +663,7 @@ pub(super) fn validate_equipment(
     if !meets_required_level(character.level, template.required_level) {
         return Err(InventoryResult::CantEquipLevelI);
     }
-    let proficiency = Proficiency::from_spellbook(character.class(), |spell_id| {
-        crate::spell::knows_spell(ctx, character_guid, spell_id)
-    });
-    if template.inventory_type != invtype::RELIC
-        && !proficiency.can_equip(template.class, template.subclass)
-    {
+    if !has_proficiency(ctx, &character, template) {
         return Err(InventoryResult::NoRequiredProficiency);
     }
     if template.class == QUIVER_CLASS {
@@ -699,6 +694,21 @@ fn check_one_quiver(
         Some(_) => Err(InventoryResult::CanEquipOnly1Quiver),
         None => Ok(()),
     }
+}
+
+pub(super) fn has_proficiency(
+    ctx: &ReducerContext,
+    character: &crate::WorldEntity,
+    template: &ItemTemplate,
+) -> bool {
+    use lyracore_shared::item::item_class::{ARMOR, WEAPON};
+    if template.inventory_type == invtype::RELIC || !matches!(template.class, ARMOR | WEAPON) {
+        return true;
+    }
+    Proficiency::from_spellbook(character.class(), |spell_id| {
+        crate::spell::knows_spell(ctx, character.guid, spell_id)
+    })
+    .can_equip(template.class, template.subclass)
 }
 
 /// vmangos `Player::CanUseItem`: the class and race masks, the required skill and its rank, the

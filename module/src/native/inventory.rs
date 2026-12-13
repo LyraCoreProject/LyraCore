@@ -12,7 +12,7 @@ use lyracore_shared::item::ItemRefusal;
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::{bounded as packet, game_native_player, Rollback, Unhandled};
-use crate::items::{item_in_slot, ItemPush, ItemUseTarget};
+use crate::items::{item_in_slot, ItemPush, ItemUseOutcome, ItemUseTarget};
 use crate::{game_item_instance, game_item_template, game_spell, ItemInstance};
 
 const SPELL_ATTR_COOLDOWN_ON_EVENT: u32 = 0x02000000;
@@ -642,10 +642,27 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(c) => Some(c.destination_bag),
         _ => None,
     };
+    let refusal_packet = |reason| {
+        if let Some((spell, failure)) = cast_result_refusal(ctx, reason) {
+            return Packet {
+                opcode: codec::SMSG_CAST_RESULT_OPCODE,
+                body: codec::build_cast_result_failed(spell, failure),
+            };
+        }
+        let failure = match refusal_bag {
+            Some(bag) => codec::build_autostore_refusal(reason, item_guids[0], bag),
+            None => codec::build_inventory_refusal(reason, item_guids[0], item_guids[1]),
+        };
+        packet(ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(
+            Box::new(failure),
+        ))
+    };
     let result = (|| {
         super::actor(ctx, guid).map_err(|_| ItemRefusal::NotRightNow)?;
         let source = slots[0].ok_or(match &message {
-            ClientOpcodeMessage::CMSG_SPLIT_ITEM(_) => ItemRefusal::ItemNotFound,
+            ClientOpcodeMessage::CMSG_SPLIT_ITEM(_) | ClientOpcodeMessage::CMSG_USE_ITEM(_) => {
+                ItemRefusal::ItemNotFound
+            }
             _ => ItemRefusal::WrongSlot,
         })?;
         match message {
@@ -747,19 +764,26 @@ pub(super) fn receive(
                     Some(c.spell_index),
                     target,
                 )?;
-                if let crate::items::ItemUseOutcome::Shapeshifted(spell) = outcome {
-                    send_unchanged();
-                    if ctx.db.game_spell().spell_id().find(spell).is_some() {
-                        super::send_raw(
-                            ctx,
-                            connection,
-                            codec::SMSG_CAST_RESULT_OPCODE,
-                            codec::build_cast_result_failed(
-                                spell,
-                                codec::cast_failure::NO_ITEMS_WHILE_SHAPESHIFTED,
-                            ),
-                            false,
-                        );
+                match outcome {
+                    ItemUseOutcome::Cast => {}
+                    ItemUseOutcome::BoundRefusal(reason) => {
+                        let reply = refusal_packet(reason);
+                        super::send_raw(ctx, connection, reply.opcode, reply.body, false);
+                    }
+                    ItemUseOutcome::Shapeshifted(spell) => {
+                        send_unchanged();
+                        if ctx.db.game_spell().spell_id().find(spell).is_some() {
+                            super::send_raw(
+                                ctx,
+                                connection,
+                                codec::SMSG_CAST_RESULT_OPCODE,
+                                codec::build_cast_result_failed(
+                                    spell,
+                                    codec::cast_failure::NO_ITEMS_WHILE_SHAPESHIFTED,
+                                ),
+                                false,
+                            );
+                        }
                     }
                 }
                 Ok(())
@@ -767,24 +791,7 @@ pub(super) fn receive(
             _ => Err(ItemRefusal::Internal),
         }
     })();
-    let handled = result.map_err(|reason| {
-        if let Some((spell, failure)) = cast_result_refusal(ctx, reason) {
-            return Rollback::replies(
-                vec![Packet {
-                    opcode: codec::SMSG_CAST_RESULT_OPCODE,
-                    body: codec::build_cast_result_failed(spell, failure),
-                }],
-                reason.as_tag(),
-            );
-        }
-        let failure = match refusal_bag {
-            Some(bag) => codec::build_autostore_refusal(reason, item_guids[0], bag),
-            None => codec::build_inventory_refusal(reason, item_guids[0], item_guids[1]),
-        };
-        Rollback::reply(
-            ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(failure)),
-            reason.as_tag(),
-        )
-    });
+    let handled =
+        result.map_err(|reason| Rollback::replies(vec![refusal_packet(reason)], reason.as_tag()));
     Ok(handled?)
 }

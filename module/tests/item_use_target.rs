@@ -170,15 +170,39 @@ fn a_helpful_item_spell_on_an_ally_immune_to_its_mechanic_is_refused_and_keeps_t
 
     let before = held(&shard);
     let refused = use_on_ally(&mut connection).expect_err("the cast is refused");
-    assert!(
-        refused.contains("274"),
-        "the Character gets a cast result: {refused}"
-    );
+    let replies: Vec<(u16, Vec<u8>)> =
+        serde_json::from_str(refused.strip_prefix("native_reply:").unwrap()).unwrap();
+    assert!(matches!(replies.as_slice(), [(0x112, _)]), "{refused}");
     assert_eq!(
         held(&shard),
         before,
         "vmangos Spell::CheckCast refuses the helpful spell, so the item is kept"
     );
+    assert!(!has_aura(&shard, ally));
+
+    // The same refusal must reach the client when binding commits the request.
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET bonding = 3 WHERE entry = {HEARTHSTONE}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET soulbound = false WHERE owner_guid = {warlock} AND slot = {slot}"
+    ));
+    connection.drain_packets();
+    use_on_ally(&mut connection).unwrap();
+    let delivered = connection
+        .drain_packets()
+        .into_iter()
+        .filter(|packet| packet.opcode == Some(0x112))
+        .map(|packet| (0x112, packet.body))
+        .collect::<Vec<_>>();
+    assert_eq!(delivered, replies);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT soulbound FROM game_item_instance WHERE owner_guid = {warlock} AND slot = {slot}"
+        ))[0]["soulbound"],
+        "true"
+    );
+    assert_eq!(held(&shard), before);
     assert!(!has_aura(&shard, ally));
 
     shard.assert_sql(&format!(

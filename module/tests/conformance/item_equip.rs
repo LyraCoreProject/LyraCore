@@ -1423,7 +1423,86 @@ fn item_use_checks_equipment_and_spell_slot_before_reporting_the_required_level(
         request(&mut connection, 0xab, use_item_frame(10, 4)),
         vec![(0x112, level)]
     );
+    // The warrior has not learned plate. Proficiency precedes binding and cooldown.
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET required_level = 1, subclass = 4, bonding = 3 WHERE entry = {ITEM}"
+    ));
+    let mut proficiency = vec![8]; // EQUIP_ERR_NO_REQUIRED_PROFICIENCY
+    proficiency.extend(ring.to_le_bytes());
+    proficiency.extend([0; 9]);
+    assert_eq!(
+        request(&mut connection, 0xab, use_item_frame(10, 4)),
+        vec![(0x112, proficiency)]
+    );
     assert_eq!(inventory(&shard, guid), before);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_refused_cast_binds_the_item_without_spending_another_charge() {
+    let (shard, mut connection, guid, _) = fixture("item-use-bind-refused");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET bonding = 3, max_stack = 1, spellid_1 = {USE}, spelltrigger_1 = 0, spellcharges_1 = 1 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    let item = grant(&shard, guid, FIXTURE_JERKY, 1, 23);
+    shard.insert_row(
+        "game_item_spell_charges",
+        &[("item_guid", &item), ("owner_guid", &guid), ("spent", &1)],
+    );
+    let state = || {
+        shard.query_rows(&format!(
+            "SELECT soulbound, stack_count FROM game_item_instance WHERE guid = {item}"
+        ))
+    };
+    assert_eq!(state()[0]["soulbound"], "false");
+    let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
+    assert!(
+        packets.contains(&(
+            0x130,
+            lyracore_protocol::codec::build_cast_result_failed(USE, 0x44)
+        )),
+        "{packets:?}"
+    );
+    assert!(!packets.iter().any(|(opcode, _)| *opcode == 0x132));
+    assert_eq!(state()[0]["soulbound"], "true");
+    assert_eq!(state()[0]["stack_count"], "1");
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT spent FROM game_item_spell_charges WHERE item_guid = {item}"
+        ))[0]["spent"],
+        "1"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn two_on_use_spells_apply_both_auras_and_spend_one_item() {
+    let (shard, mut connection, guid, _) = fixture("item-use-multiple");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = 0 WHERE spell_id = {EQUIP}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 5, spellid_1 = {USE}, spelltrigger_1 = 0, spellcharges_1 = -1, spellid_2 = {FORM}, spelltrigger_2 = 1, spellid_5 = {EQUIP}, spelltrigger_5 = 0 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    let item = grant(&shard, guid, FIXTURE_JERKY, 2, 23);
+    let packets = request(&mut connection, 0xab, use_item_frame(23, 4));
+    for (spell, count) in [(USE, 1), (FORM, 0), (EQUIP, 1)] {
+        assert_eq!(
+            shard
+                .query_rows(&format!(
+                    "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = {spell}"
+                ))
+                .len(),
+            count,
+            "spell {spell}: {packets:?}"
+        );
+    }
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE guid = {item}"
+        ))[0]["stack_count"],
+        "1"
+    );
 }
 
 #[test]
