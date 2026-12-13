@@ -355,8 +355,21 @@ path = "module/tests/conformance/tier1.rs"
 function = "the_barrens_warrior_enters_at_full_health_with_the_pools_discovered"
 rung = "durable_module"
 
+# ObjectMgr::LoadQuests (ObjectMgr.cpp 5807–5831) checks item prototypes.
+# All 4,241 nonzero ReqItemId slots in patch 10 have an item_template.
+[[tests]]
+path = "importer/src/world_import_quests_tests.rs"
+function = "delivery_keeps_items_without_local_drops_but_skips_missing_templates"
+rung = "unit"
+
+# Player::AddQuest and Player::RewardQuest pass the giver as script source.
+[[tests]]
+path = "importer/src/world_import_quests_tests.rs"
+function = "gameobject_quest_scripts_keep_summons_and_refuse_unsupported_steps"
+rung = "unit"
+
 [[known_gaps]]
-description = "Before command 19 support, quests.complete-script kept 126 of 252 full-world scripts. Alliance-single was not measured. The import keeps a completion script only when a placed creature rewards the quest and every command translates. 23 are rewarded only by a GameObject. The compiler then refused 103, most often for a scripted map event (command 61, 21 scripts), a GameObject respawn (9, 18), a command condition (13), a movement type (20, 10), a kept equipment slot (19, 7) or waypoints (60, 6)."
+description = "Completion scripts still require a placed giver and successful translation of every command and dependency. The earlier quests.complete-script census kept 126 of 252 full-world scripts before equipment and GameObject giver support. Current profile totals await a new import."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "compile_script"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.complete-script confirms it. conformance/vmangos-port-census/quests.md holds the 252 before the change."
@@ -380,22 +393,16 @@ symbol = "plan"
 evidence = "Compatibility Manifest quests.flags, conformance/vmangos-port-census/quests.md. importer/src/world_import.rs writes qt::QUEST_FLAGS to game_quest_flags. Player::CastedCreatureOrGO checks QUEST_FLAGS_SHARABLE for other group members."
 
 [[known_gaps]]
-description = "quests.start-script full-world 55 of 103, alliance-single not measured: The import keeps an acceptance script only when a placed creature starts the quest and every command translates. 8 are started only by a GameObject and 2 by no placed creature. 45 are refused, most often for a scripted map event (command 61, 22 scripts), an emote that clears an emote state or is targeted (1, 6), a GameObject respawn (9, 4) or a script with no rows (3)."
+description = "Acceptance scripts still require a placed giver and successful translation of every command and dependency. The earlier quests.start-script census reported 55 of 103 missing before GameObject giver support. Current profile totals await a new import."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "compile_script"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.start-script confirms it. conformance/vmangos-port-census/quests.md holds the 103 before the change."
 
 [[known_gaps]]
-description = "quests.start-script-gameobject-giver full-world 8, quests.complete-script-gameobject-giver full-world 23, alliance-single not measured: A quest a GameObject gives or rewards starts no script, because a Relay Run needs a creature as its source. vmangos starts the script with the GameObject as source."
-path = "module/src/quest.rs"
-symbol = "start_giver_script"
-evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.start-script-gameobject-giver and quests.complete-script-gameobject-giver confirms it. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Player.cpp Player::AddQuest and Player::RewardQuest."
-
-[[known_gaps]]
-description = "quests.unavailable-collect-objective full-world 937, alliance-single 415: Objectives for items absent from the current catalogue availability set are omitted."
+description = "GameObject givers can start summon, respawn and selected nearby creature scripts. The source check still excludes starts 100 and 4265, rewards 584 and the four cauldron speeches 5218, 5221, 5224 and 5227. Other scripts can fail command or dependency checks."
 path = "importer/src/world_import_quests.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest quests.unavailable-collect-objective; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+symbol = "object_scripts"
+evidence = "Patch 10 quest_template joined to gameobject_questrelation, gameobject_involvedrelation and quest start/end script rows in 464179081673cfd240f7ffe7f0daf96bca0b5a70. Six of eight starts and 18 of 23 rewards pass the source check before compilation. vmangos d9173eca Player.cpp 12891 and 13193 and Maps/ScriptCommands.cpp 404–467."
 
 [[known_gaps]]
 description = "A taming rod, like every item with item_required_target rows, casts at any unit its spell accepts, so a rod tames for credit any tameable beast at or below the Hunter's level. vmangos refuses SPELL_FAILED_BAD_TARGETS unless the target is the row's creature entry, alive or dead as the row's type says. The table is not imported: 37 rows for 23 items, 20 naming a living creature and 17 a dead one, among them the 12 rods."

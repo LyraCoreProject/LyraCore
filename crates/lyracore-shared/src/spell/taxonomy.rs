@@ -365,6 +365,8 @@ pub const CAST_FLAG_PET_COMBAT_BUFF: u32 = 0x1000_0000;
 pub const CAST_FLAG_SAP_ICON: u32 = 0x2000_0000;
 // Shapeshift Form Effect 9033 recognizes undispellable icon-15 slows without a snare mechanic.
 pub const CAST_FLAG_DAZE_SLOW: u32 = 0x4000_0000;
+/// An area target or a script effect in slot zero prevents Talisman of Ascendance.
+pub const CAST_FLAG_EXCLUDES_ASCENDANCE: u32 = 0x8000_0000;
 
 #[cfg(test)]
 mod tests {

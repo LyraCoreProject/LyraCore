@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use anyhow::Result;
 use lyracore_shared::battleground::arathi;
@@ -9,8 +9,7 @@ use crate::load::{Row, TableLoad};
 use crate::world_import_scope::{WorldImportProfile, WorldImportScope};
 
 use super::{
-    build_mail_loot, build_quests, collect_gameobject_spawns, creature_drop_item_set,
-    gameobject_loot_item_set, loot_findings, quest_loads, vendor_stock_item_set, DumpPlan,
+    build_mail_loot, build_quests, collect_gameobject_spawns, loot_findings, quest_loads, DumpPlan,
     QuestEtl, WorldImportArgs,
 };
 
@@ -323,7 +322,7 @@ fn event_requirements(
 
 struct Catalogue {
     quests: QuestEtl,
-    obtainable: HashSet<u64>,
+    item_templates: HashSet<u64>,
     goober_entries: HashSet<u64>,
 }
 
@@ -356,21 +355,19 @@ fn catalogue_creatures(
     Ok(entries)
 }
 
+// ObjectMgr::LoadQuests only clears a delivery count when the item prototype is
+// missing. The items family imports every selected template. Local loot and
+// vendor lists omit e.g. crafted items and rewards from previous quests.
+fn delivery_item_templates(dump: &impl TableRows) -> Result<HashSet<u64>> {
+    dump.columns("item_template", &["entry"])?
+        .iter()
+        .map(|row| row.number("entry"))
+        .collect()
+}
+
 fn catalogue(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Catalogue> {
     let scope = catalogue_scope(args)?;
     let entries = catalogue_creatures(dump, args, &scope)?;
-    let templates = dump.columns("creature_template", &["entry", "loot_id"])?;
-    let loot = templates
-        .iter()
-        .filter_map(|row| {
-            let result = (|| -> Result<_> {
-                let entry = row.number("entry")?;
-                let loot = row.number::<u64>("loot_id")?;
-                Ok((entries.contains(&entry) && loot != 0).then_some((entry, loot)))
-            })();
-            result.transpose()
-        })
-        .collect::<Result<HashMap<_, _>>>()?;
     let mut catalogue_go = collect_gameobject_spawns(dump, &scope)?;
     let mut local_go = collect_gameobject_spawns(dump, &args.scope)?;
     let local_creatures = placed_creatures(dump, &args.scope)?;
@@ -381,20 +378,18 @@ fn catalogue(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Catalogue>
     if local_creatures.contains(&8516) {
         local_go.used_go.insert(152097);
     }
-    let mut obtainable = creature_drop_item_set(dump, &loot)?;
-    obtainable.extend(gameobject_loot_item_set(dump, &catalogue_go.used_go)?);
-    obtainable.extend(vendor_stock_item_set(dump, &entries)?);
+    let item_templates = delivery_item_templates(dump)?;
     let quests = build_quests(
         dump,
         &entries,
         &catalogue_go.used_go,
         &catalogue_go.goober_entries,
-        &obtainable,
+        &item_templates,
         Some((&local_creatures, &local_go.used_go)),
     )?;
     Ok(Catalogue {
         quests,
-        obtainable,
+        item_templates,
         goober_entries: catalogue_go.goober_entries,
     })
 }
@@ -428,9 +423,53 @@ pub(super) fn event_requirement_rows(
 struct Givers {
     creature: [HashSet<u64>; 2],
     gameobject: [HashSet<u64>; 2],
+    object_scripts: HashSet<(ScriptTable, u32)>,
+}
+
+// The delayed compiler assumes a creature source. A GameObject may summon,
+// respawn a named object or check for a creature. A final swap makes a
+// nearby creature act, e.g. attack the player in The Legend of Stalvan. Reject the
+// entire script if another step needs an acting unit, e.g. a cauldron TALK.
+fn object_scripts(dump: &impl TableRows) -> Result<HashSet<(ScriptTable, u32)>> {
+    let mut scripts = HashSet::new();
+    let mut refused = HashSet::new();
+    for (_, table, ..) in SCRIPT_EDGES {
+        for row in dump
+            .columns(
+                table.source_table(),
+                &["id", "command", "target_type", "data_flags"],
+            )?
+            .iter()
+        {
+            let key = (table, row.number("id")?);
+            let command = row.number::<u32>("command")?;
+            let target = row.number::<u32>("target_type")?;
+            let flags = row.number::<u32>("data_flags")?;
+            if matches!(
+                (command, target, flags),
+                (9 | 10 | 31, 0, 0) | (26, 10, 3) | (0 | 1 | 3 | 28, 10, 2)
+            ) {
+                scripts.insert(key);
+            } else {
+                refused.insert(key);
+            }
+        }
+    }
+    scripts.retain(|key| !refused.contains(key));
+    Ok(scripts)
 }
 
 impl Givers {
+    fn supports(&self, edge: usize, entry: u64, script: u32) -> bool {
+        if self.gameobject[edge].contains(&entry) {
+            // The same script row is used for both kinds of giver.
+            self.object_scripts
+                .contains(&(SCRIPT_EDGES[edge].1, script))
+        } else {
+            self.creature[edge].contains(&entry)
+        }
+    }
+
     fn read(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Self> {
         let creatures = placed_creatures(dump, &args.scope)?;
         let gameobjects = collect_gameobject_spawns(dump, &args.scope)?.used_go;
@@ -441,6 +480,7 @@ impl Givers {
                 .collect())
         };
         Ok(Self {
+            object_scripts: object_scripts(dump)?,
             creature: [
                 quests("creature_questrelation", &creatures)?,
                 quests("creature_involvedrelation", &creatures)?,
@@ -469,7 +509,7 @@ const SCRIPT_EDGES: [(&str, ScriptTable, &str, &str); 2] = [
     ),
 ];
 
-/// The scripts a creature giver starts, as vmangos `Player::AddQuest` and `Player::RewardQuest` do.
+/// The scripts a creature or GameObject giver starts, as vmangos `Player::AddQuest` and `Player::RewardQuest` do.
 pub(super) fn script_roots(
     dump: &impl TableRows,
     args: &WorldImportArgs,
@@ -483,7 +523,7 @@ fn script_roots_of(dump: &impl TableRows, givers: &Givers) -> Result<BTreeSet<(S
         let entry = row.number::<u64>("entry")?;
         for (edge, (column, table, ..)) in SCRIPT_EDGES.into_iter().enumerate() {
             let script = row.number::<u32>(column)?;
-            if script != 0 && givers.creature[edge].contains(&entry) {
+            if script != 0 && givers.supports(edge, entry, script) {
                 roots.insert((table, script));
             }
         }
@@ -514,15 +554,15 @@ fn script_rows(
             if script == 0 {
                 continue;
             }
-            if givers.gameobject[edge].contains(&entry) {
-                *findings.entry(gameobject_giver).or_default() += 1;
-            }
-            if givers.creature[edge].contains(&entry)
+            if givers.supports(edge, entry, script)
                 && creature_ai.scripts.contains(&(table, script))
             {
                 kept[edge] = script;
             } else {
                 *findings.entry(not_kept).or_default() += 1;
+                if givers.gameobject[edge].contains(&entry) {
+                    *findings.entry(gameobject_giver).or_default() += 1;
+                }
             }
         }
         if kept != [0, 0] {
@@ -548,7 +588,7 @@ fn script_rows(
 pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let Catalogue {
         quests,
-        obtainable,
+        item_templates,
         goober_entries,
     } = catalogue(dump, args)?;
     let (mail, _) = build_mail_loot(dump, &quests.reward_mail_template_ids)?;
@@ -565,7 +605,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let manifest = serde_json::to_string_pretty(&findings(
         dump,
         &quests,
-        &obtainable,
+        &item_templates,
         &goober_entries,
         &without_source,
         script_findings,
@@ -587,7 +627,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
 fn findings(
     dump: &impl TableRows,
     quests: &QuestEtl,
-    obtainable: &HashSet<u64>,
+    item_templates: &HashSet<u64>,
     goobers: &HashSet<u64>,
     without_source: &[u32],
     mut counts: BTreeMap<&'static str, usize>,
@@ -623,10 +663,7 @@ fn findings(
             let count = row.number::<u32>(&format!("ReqItemCount{slot}"))?;
             add(
                 "quests.unavailable-collect-objective",
-                item != 0
-                    && count != 0
-                    && !obtainable.contains(&item)
-                    && item != row.number::<u64>("SrcItemId")?,
+                item != 0 && count != 0 && !item_templates.contains(&item),
             );
             let target = row.number::<i64>(&format!("ReqCreatureOrGOId{slot}"))?;
             let count = row.number::<u32>(&format!("ReqCreatureOrGOCount{slot}"))?;

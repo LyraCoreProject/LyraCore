@@ -250,30 +250,101 @@ fn player_command(body: &str) -> Option<PlayerCommand> {
     }
 }
 
+// WorldSession::SanitizeChatMessage and ChatHandler::isValidChatMessage.
+// Severity two checks pipe commands in order, without requiring a final reset.
+fn sanitize(text: &mut String, collapse_spaces: bool, severity: u32) -> bool {
+    if text.is_empty() {
+        return false;
+    }
+    if collapse_spaces {
+        let mut space = false;
+        text.retain(|c| {
+            let previous = space;
+            space = matches!(c, ' ' | '\t' | '\x07' | '\n');
+            !space || !previous
+        });
+        if text.contains(['\t', '\x07', '\n']) {
+            *text = text.replace(['\t', '\x07', '\n'], " ");
+        }
+    }
+    if severity == 0 {
+        return true;
+    }
+    if text.len() > 255 {
+        return false;
+    }
+    let mut bytes = text.bytes();
+    let mut sequence = b"cHhhr".iter().copied().cycle();
+    while bytes.any(|b| b == b'|') {
+        match bytes.next() {
+            Some(b'|') => (),
+            Some(c @ (b'c' | b'H' | b'h' | b'r'))
+                if severity == 1 || sequence.next() == Some(c) =>
+            {
+                ()
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn enabled_by_default(ctx: &ReducerContext, key: &str) -> bool {
+    use crate::package_config::game_package_config;
+    ctx.db
+        .game_package_config()
+        .by_package_key()
+        .filter(("chat", key))
+        .next()
+        .is_none_or(|row| row.value != "0" && !row.value.eq_ignore_ascii_case("false"))
+}
+
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: &NativeWorldConnection,
     guid: u64,
-    message: ClientOpcodeMessage,
+    mut message: ClientOpcodeMessage,
 ) -> Result<(), Unhandled> {
     let id = connection.connection_id;
+    use CMSG_MESSAGECHAT_ChatType as Chat;
     match &message {
-        ClientOpcodeMessage::CMSG_MESSAGECHAT(chat) => {
-            use CMSG_MESSAGECHAT_ChatType as Chat;
-            // HandleChatMessageOpcode allows client-supplied Universal only for away status.
+        ClientOpcodeMessage::CMSG_MESSAGECHAT(chat)
             if chat.language.as_int() == language::UNIVERSAL
                 && !matches!(chat.chat_type, Chat::Afk | Chat::Dnd)
-            {
-                return Ok(());
-            }
-            let Some(Admission {
-                actor,
-                speaker,
-                mute_seconds,
-            }) = admit(ctx, connection, guid, &message)?
-            else {
-                return Ok(());
-            };
+                || chat.language.as_int() == language::ADDON
+                    && !enabled_by_default(ctx, "AddonChannel") =>
+        {
+            return Ok(())
+        }
+        ClientOpcodeMessage::CMSG_MESSAGECHAT(_)
+        | ClientOpcodeMessage::CMSG_TEXT_EMOTE(_)
+        | ClientOpcodeMessage::CMSG_CHAT_IGNORED(_)
+        | ClientOpcodeMessage::CMSG_EMOTE(_) => (),
+        _ => return Err(Unhandled::Declined(message)),
+    }
+    let Some(Admission {
+        actor,
+        speaker,
+        mute_seconds,
+    }) = admit(ctx, connection, guid, &message)?
+    else {
+        return Ok(());
+    };
+    // Sanitize after flood accounting, before commands or forwarding to the Realm Shard.
+    if let ClientOpcodeMessage::CMSG_MESSAGECHAT(chat) = &mut message {
+        if chat.language.as_int() != language::ADDON
+            && !matches!(chat.chat_type, Chat::Afk | Chat::Dnd)
+            && !sanitize(
+                &mut chat.message,
+                enabled_by_default(ctx, "ChatFakeMessagePreventing"),
+                crate::realm_chat::level_setting(ctx, "ChatStrictLinkChecking.Severity", 2),
+            )
+        {
+            return Ok(());
+        }
+    }
+    match &message {
+        ClientOpcodeMessage::CMSG_MESSAGECHAT(chat) => {
             if let Some(route) =
                 command_route(&chat.chat_type, chat.language.as_int(), &chat.message)
             {
@@ -286,20 +357,6 @@ pub(super) fn receive(
                     return Ok(());
                 }
                 // Commands are local even when the Realm Shard owns the chat audience.
-                if let Err(refusal) = lyracore_shared::chat::speakable_language(
-                    chat_kind::SAY,
-                    speaker.race,
-                    chat.language.as_int(),
-                ) {
-                    return Ok(refused(
-                        ctx,
-                        id,
-                        guid,
-                        chat_kind::SAY,
-                        String::new(),
-                        refusal,
-                    )?);
-                }
                 let reply = match command {
                     None if route == CommandRoute::DotSay
                         && is_staff_whispers(&chat.message[1..]) =>
@@ -472,9 +529,6 @@ pub(super) fn receive(
             }
         }
         ClientOpcodeMessage::CMSG_TEXT_EMOTE(emote) => {
-            let Some(Admission { actor, .. }) = admit(ctx, connection, guid, &message)? else {
-                return Ok(());
-            };
             crate::chat::apply_send_emote(
                 ctx,
                 actor,
@@ -484,9 +538,6 @@ pub(super) fn receive(
             )?;
         }
         ClientOpcodeMessage::CMSG_CHAT_IGNORED(ignored) => {
-            let Some(Admission { speaker, .. }) = admit(ctx, connection, guid, &message)? else {
-                return Ok(());
-            };
             if let Some(character) = crate::helpers::character_by_guid(ctx, guid) {
                 let _ = crate::realm_chat::apply_chat(
                     ctx,
@@ -503,9 +554,6 @@ pub(super) fn receive(
             }
         }
         ClientOpcodeMessage::CMSG_EMOTE(request) => {
-            let Some(Admission { actor, .. }) = admit(ctx, connection, guid, &message)? else {
-                return Ok(());
-            };
             crate::chat::apply_send_emote(ctx, actor, 0, request.emote.as_int(), 0)?;
         }
         _ => return Err(Unhandled::Declined(message)),
@@ -534,6 +582,25 @@ fn admit(
         )
     {
         return Ok(None);
+    }
+    // Check the supplied language before guild, officer and away routes convert
+    // it to Universal, and before any message counts toward a mute.
+    if let ClientOpcodeMessage::CMSG_MESSAGECHAT(chat) = message {
+        let lang = chat.language.as_int();
+        if lang != language::ADDON
+            && lyracore_shared::chat::speakable_language(chat_kind::SAY, actor.race(), lang)
+                .is_err()
+        {
+            refused(
+                ctx,
+                connection.connection_id,
+                guid,
+                chat_kind::SAY,
+                String::new(),
+                ChatRefusal::UnknownLanguage,
+            )?;
+            return Ok(None);
+        }
     }
     let mut mute_seconds = None;
     if let Some(seconds) = super::chat_flood::judge(ctx, connection.clone(), &actor, message) {
@@ -1431,6 +1498,31 @@ fn zone_sound(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ordinary_chat_collapses_only_reference_invisible_characters_before_length_checks() {
+        let mut text = format!("a\t \n\x07b{}c\r\u{a0}", " ".repeat(300));
+        assert!(sanitize(&mut text, true, 2));
+        assert_eq!(text, "a b c\r\u{a0}");
+        assert!(sanitize(&mut "é".repeat(127), true, 2));
+        assert!(!sanitize(&mut "é".repeat(128), true, 2));
+        let mut raw = "x\t   y".to_owned();
+        assert!(sanitize(&mut raw, false, 2));
+        assert_eq!(raw, "x\t   y");
+    }
+
+    #[test]
+    fn link_checks_accept_escaped_pipes_and_distinguish_command_order() {
+        for text in ["||", "|cffa335ee|Hitem:812|h[Staff]||ok|h|r", "|c"] {
+            assert!(sanitize(&mut text.to_owned(), true, 2));
+        }
+        for text in ["|x", "bad|", "|Hquest", "|c|r"] {
+            assert!(!sanitize(&mut text.to_owned(), true, 2));
+        }
+        assert!(sanitize(&mut "|Hquest".to_owned(), true, 1));
+        assert!(!sanitize(&mut "|x".to_owned(), true, 1));
+        assert!(sanitize(&mut "|x".to_owned(), true, 0));
+    }
 
     #[test]
     fn distance_sound_appends_the_unpacked_source_guid() {

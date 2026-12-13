@@ -115,6 +115,20 @@ fn rolls_with_level_skill(s: &Spell) -> bool {
         && s.range != SPELL_RANGE_IDX_COMBAT
 }
 
+fn excludes_ascendance(s: &Spell) -> bool {
+    // SpellInternal::IsAreaEffectTarget reads both implicit targets of all slots.
+    s.effect[0] == 77
+        || s.implicit_target_a
+            .iter()
+            .chain(&s.implicit_target_b)
+            .any(|&t| {
+                matches!(
+                    t,
+                    7 | 8 | 15 | 16 | 20 | 24 | 28 | 30 | 31 | 33 | 34 | 37 | 52 | 56 | 61
+                )
+            })
+}
+
 fn roll_cast_flags(spell: &Spell) -> u32 {
     use lyracore_shared::spell::taxonomy::{
         CAST_FLAG_ALWAYS_HIT, CAST_FLAG_BINARY, CAST_FLAG_CANNOT_CRIT,
@@ -505,7 +519,11 @@ fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
         E_DUEL | E_SUMMON_OBJECT | E_PLACE_TRAP => (misc as i32, P_GAMEOBJECT_ENTRY),
         E_SELF_RESURRECT => (misc as i32, P_FLAT_MANA),
         E_ENCHANT_ITEM_TEMPORARY => (misc as i32, P_ENCHANT_ID),
-        E_SEND_EVENT | E_KNOCK_BACK | E_QUEST_COMPLETE | E_REPUTATION => (misc as i32, P_RAW),
+        lyracore_shared::spell::taxonomy::E_DISMOUNT
+        | E_SEND_EVENT
+        | E_KNOCK_BACK
+        | E_QUEST_COMPLETE
+        | E_REPUTATION => (misc as i32, P_RAW),
         // The LockType.dbc id of the locks it opens.
         E_OPEN_LOCK => (misc as i32, P_RAW),
         E_SKILL => (misc as i32, P_SKILL_LINE),
@@ -925,6 +943,9 @@ fn push_spell_header_row(
         });
     }
     let mut cast_flags = overrides.map_or(0, |spell| spell.cast_flags);
+    if excludes_ascendance(s) {
+        cast_flags |= lyracore_shared::spell::taxonomy::CAST_FLAG_EXCLUDES_ASCENDANCE;
+    }
     if channeled {
         cast_flags |= CAST_FLAG_CHANNELED;
         // Spell::SendChannelStart requires IS_CHANNELED specifically. vmangos d9173eca
@@ -1610,8 +1631,10 @@ fn resolve_effect_kind(
             && lyracore_shared::spell::unslotted_totem(s.id) == Some(s.effect_misc_value[i])
         {
             E_SUMMON_TOTEM
-        } else if effect_id == 97 {
-            // Resolve before parameter extraction so the whistle keeps its creature entry.
+        } else if effect_id == 124 && i == 0 && matches!(s.id, 28337 | 28434) {
+            E_KNOCK_BACK
+        } else if matches!(effect_id, 97 | 108) {
+            // Preserve the creature entry or mechanic through parameter extraction.
             effect_kind_by_misc_value(effect_id, s.effect_misc_value[i]).unwrap_or(E_SCRIPTED)
         } else if matches!(
             (s.id, effect_id, s.effect_misc_value[i]),
@@ -1736,33 +1759,12 @@ fn resolve_effect_kind(
         E_TRIGGER if period_ms > 0 && effect_id == EFFECT_PERSISTENT_AREA_AURA => {
             A_PERIODIC_SELF_TRIGGER
         }
-        // These periodic effects cast from the aura holder, including missing-trigger scripts.
+        // Aura::TriggerSpell uses the holder unless the caster is channeling.
+        // An instant trigger (effect 64) can also have an amplitude.
         E_TRIGGER
-            if matches!(
-                s.id,
-                4044 | 4048
-                    | 16191
-                    | 19809
-                    | 22842
-                    | 22895
-                    | 22896
-                    | 23170
-                    | 23493
-                    | 24743
-                    | 24832
-                    | 24834
-                    | 25026
-                    | 25027
-                    | 25371
-                    | 26009
-                    | 26136
-                    | 27746
-                    | 27747
-                    | 27819
-                    | 28313
-                    | 28522
-                    | 28820
-            ) && aura == AuraMod::PeriodicTriggerSpell
+            if !channeled
+                && aura == AuraMod::PeriodicTriggerSpell
+                && is_aura_effect(effect_id)
                 && period_ms > 0 =>
         {
             A_PERIODIC_SELF_TRIGGER
@@ -1839,6 +1841,7 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         }
         E_SCRIPTED if s.id == 25003 && s.effect[i] == 41 && target_a == 47 => T_SELF,
         E_SCRIPTED if s.id == 27662 && i == 0 && target_a == 25 => T_TARGET_ANY,
+        E_KNOCK_BACK if s.id == 28337 && target_a == 25 => T_TARGET_ANY,
         E_DUEL | E_CAST_FRIEND_OR_FOE => T_TARGET_ANY,
         _ => target,
     };
@@ -2729,7 +2732,13 @@ pub(crate) mod tests {
         }];
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         assert_eq!(rows.effects.len(), 2);
-        assert!(rows.effects.iter().all(|e| e.kind != A_IMMUNITY));
+        assert_eq!(
+            rows.effects
+                .iter()
+                .map(|e| (e.kind, e.p0))
+                .collect::<Vec<_>>(),
+            [(E_DISMOUNT, 7), (E_DISMOUNT, 11)]
+        );
     }
 
     #[test]
@@ -5268,6 +5277,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn rest_triggers_keep_their_child_and_period_without_changing_instant_casts() {
+        let mut dbc = fixture_tables();
+        for (id, period, child) in [
+            (3825, 3000, 3826),
+            (6498, 3000, 6497),
+            (6821, 3000, 6816),
+            (8713, 3000, 8714),
+            (11966, 3000, 11968),
+            (16577, 3000, 12625),
+            (19483, 2000, 20153),
+            (22391, 30000, 22392),
+            (29402, 10000, 29421),
+        ] {
+            dbc.spells = vec![Spell {
+                id,
+                duration: 1,
+                effect: [6, 64, 0],
+                effect_aura: [23, 0, 0],
+                effect_amplitude: [period, period, 0],
+                effect_trigger_spell: [child, child, 0],
+                implicit_target_a: [1, 1, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let held = &rows.effects[0];
+            assert_eq!(
+                (held.kind, held.period_ms, held.trigger_spell),
+                (A_PERIODIC_SELF_TRIGGER, period, child),
+                "spell {id}"
+            );
+            assert_eq!(rows.effects[1].kind, E_TRIGGER);
+        }
+    }
+
+    #[test]
     fn periodic_self_triggers_stay_on_the_aura_holder() {
         for (id, trigger, period, target) in [
             (25026, 42, 1000, 1),
@@ -6543,6 +6587,39 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn ascendance_excludes_area_targets_in_any_slot_but_only_first_slot_scripts() {
+        let mut spell = Spell {
+            effect: [2, 77, 0],
+            implicit_target_a: [6, 0, 0],
+            ..Default::default()
+        };
+        assert!(!excludes_ascendance(&spell));
+        spell.implicit_target_b[2] = 56;
+        assert!(excludes_ascendance(&spell));
+        spell.implicit_target_b[2] = 0;
+        spell.effect[0] = 77;
+        assert!(excludes_ascendance(&spell));
+    }
+    #[test]
+    fn scripted_pulls_keep_their_unit_targets_and_horizontal_speed() {
+        let mut dbc = fixture_tables();
+        for (id, misc, target, kind) in [
+            (28337, 300, 25, T_TARGET_ANY),
+            (28434, 400, 6, T_TARGET_ENEMY),
+        ] {
+            dbc.spells = vec![Spell {
+                id,
+                effect: [124, 0, 0],
+                effect_misc_value: [misc, 0, 0],
+                implicit_target_a: [target, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let e = &rows.effects[0];
+            assert_eq!((e.kind, e.target, e.p0), (E_KNOCK_BACK, kind, misc as i32));
+        }
+    }
+    #[test]
     fn a_knock_back_keeps_its_horizontal_speed_and_its_area() {
         // War Stomp 45: Spell.dbc effect 98 with misc value 75 at implicit targets (22, 15).
         assert_eq!(instant_effect_to_kind(98), E_KNOCK_BACK);
@@ -7146,9 +7223,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn dispel_mechanic_reclassifies_the_mount_parameter_only() {
+    fn dispel_mechanic_keeps_every_valid_mechanic() {
         assert_eq!(effect_kind_by_misc_value(108, 21), Some(E_DISMOUNT));
-        assert_eq!(effect_kind_by_misc_value(108, 1), None);
+        assert_eq!(effect_kind_by_misc_value(108, 1), Some(E_DISMOUNT));
         assert_eq!(effect_kind_by_misc_value(108, 0), None);
         assert_eq!(effect_kind_by_misc_value(2, 21), None);
         assert_eq!(instant_effect_to_kind(108), E_SCRIPTED);

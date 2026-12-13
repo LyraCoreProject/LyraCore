@@ -482,6 +482,8 @@ pub enum RelayInstruction {
     MograineRevived,
     ShadowfangCourtyard,
     ShadowfangIntro,
+    Evade,
+    MoveHome,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1593,6 +1595,8 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["emote", ids] => Ok(RelayInstruction::Emote(RelayEmote {
             emote_ids: ids.split('.').map(parse_u32).collect::<Result<_, _>>()?,
         })),
+        ["evade", "0"] => Ok(RelayInstruction::Evade),
+        ["move-home"] => Ok(RelayInstruction::MoveHome),
         ["move-point", movement, x, y, z, o] => Ok(RelayInstruction::MoveTo(RelayMoveTo::Point(
             RelayMovePoint {
                 movement: parse_forced_movement(movement)?,
@@ -1923,8 +1927,7 @@ pub(crate) fn start_imported_relay(
     )
 }
 
-/// Queues a script from a creature, or from a Character for the tables a Character starts; one
-/// without a current definition runs nothing.
+/// Queues a current script only when its table admits this source.
 pub(crate) fn start_script(
     ctx: &ReducerContext,
     table: lyracore_shared::eventai::ScriptTable,
@@ -1945,6 +1948,8 @@ pub(crate) fn start_script(
             table,
             lyracore_shared::eventai::ScriptTable::Generic
                 | lyracore_shared::eventai::ScriptTable::Gossip
+                | lyracore_shared::eventai::ScriptTable::QuestStart
+                | lyracore_shared::eventai::ScriptTable::QuestEnd
         ) && ctx
             .db
             .game_gameobject()
@@ -2484,6 +2489,25 @@ fn apply_leaf_for_pair(
                 target_guid,
             )?)
         }
+        RelayInstruction::Evade | RelayInstruction::MoveHome => {
+            let actor = [guid, target_guid]
+                .into_iter()
+                .find_map(|id| {
+                    ctx.db
+                        .game_world_entity()
+                        .guid()
+                        .find(id)
+                        .filter(|u| !u.is_player())
+                })
+                .filter(|u| !u.dead && u.map_id == run.map_id && u.instance_id == run.instance_id)
+                .ok_or_else(|| "relay needs a living creature in this instance".to_string())?;
+            if matches!(instruction, RelayInstruction::Evade) {
+                super::edges::script_evade(ctx, actor.guid, false);
+            } else if let Some(arrival) = super::edges::move_targeted_home(ctx, &actor) {
+                super::eventai_arrived_home(ctx, actor.guid, arrival);
+            }
+            Ok(())
+        }
         RelayInstruction::MoveTo(movement) => match *movement {
             RelayMoveTo::Point(RelayMovePoint {
                 movement,
@@ -2984,8 +3008,8 @@ fn summon_creature(
     summon: &RelaySummon,
 ) -> Result<(), String> {
     if let Some(limit) = summon.limit {
-        let summoner = live_unit_in_run(ctx, run, summoner_guid)?;
-        if summon_limit_reached(ctx, &summoner, &summon.spawn, limit) {
+        let center = search_center(ctx, run, summoner_guid)?.position;
+        if summon_limit_reached(ctx, run, center, &summon.spawn, limit) {
             return Err(format!(
                 "relay summon of {} is at its limit of {}",
                 summon.spawn.entry, limit.count
@@ -3021,32 +3045,27 @@ fn summon_creature(
 
 fn summon_limit_reached(
     ctx: &ReducerContext,
-    summoner: &crate::WorldEntity,
+    run: &RelayRun,
+    center: crate::world::Position,
     spawn: &RelaySpawnCreature,
     limit: RelaySummonLimit,
 ) -> bool {
-    let center = crate::world::position(ctx, summoner);
     let radius = summon_limit_radius(
         limit.distance_yd,
         distance_sq(center.point(), (spawn.x, spawn.y, spawn.z)).sqrt(),
     );
-    let found = crate::helpers::entities_near(
-        ctx,
-        summoner.map_id,
-        summoner.instance_id,
-        center.x,
-        center.y,
-        radius,
-    )
-    .into_iter()
-    .filter(|candidate| {
-        !candidate.is_player()
-            && candidate.entry == spawn.entry
-            && (limit.count_dead || !candidate.dead)
-            && crate::world::position(ctx, candidate).dist_sq(&center) <= radius * radius
-            && (!limit.temporary_only || super::mobility::is_temporary_summon(ctx, candidate.guid))
-    })
-    .count();
+    let found =
+        crate::helpers::entities_near(ctx, run.map_id, run.instance_id, center.x, center.y, radius)
+            .into_iter()
+            .filter(|candidate| {
+                !candidate.is_player()
+                    && candidate.entry == spawn.entry
+                    && (limit.count_dead || !candidate.dead)
+                    && crate::world::position(ctx, candidate).dist_sq(&center) <= radius * radius
+                    && (!limit.temporary_only
+                        || super::mobility::is_temporary_summon(ctx, candidate.guid))
+            })
+            .count();
     found >= limit.count as usize
 }
 
@@ -3982,6 +4001,7 @@ pub(crate) fn reap_unused_definitions(ctx: &ReducerContext) {
         .flat_map(|rule| rule.instructions)
         .filter_map(|instruction| match instruction {
             super::CreatureInstruction::StartRelay(start) => Some(start.catalogue_version),
+            super::CreatureInstruction::RunningSummon(start) => Some(start.catalogue_version),
             super::CreatureInstruction::StartForAll(start) => Some(start.catalogue_version),
             _ => None,
         })
@@ -4210,6 +4230,19 @@ mod tests {
         );
         assert!(parse_instruction("respawn-creature:2").is_err());
         assert!(parse_instruction("respawn-creature").is_err());
+    }
+
+    #[test]
+    fn delayed_evade_and_return_home_are_distinct_commands() {
+        assert_eq!(
+            parse_instruction("evade:0").unwrap(),
+            RelayInstruction::Evade
+        );
+        assert_eq!(
+            parse_instruction("move-home").unwrap(),
+            RelayInstruction::MoveHome
+        );
+        assert!(parse_instruction("evade:1").is_err());
     }
 
     #[test]

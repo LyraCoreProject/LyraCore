@@ -1206,10 +1206,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         let result = cast_periodic_trigger(
             ctx,
             source_spell,
-            caster_guid,
-            trigger_spell,
-            level,
-            channel_target,
+            &CastRequest::new(caster_guid, trigger_spell, level, channel_target),
         );
         if let Err(e) = result {
             log::info!(
@@ -1249,8 +1246,26 @@ fn next_whirl_child(previous: i32) -> i32 {
     }
 }
 
+fn mortal_strike_in_range(distance_sq: f32, range: u32, radii: f32) -> bool {
+    let reach = range as f32 + radii;
+    distance_sq < reach * reach
+}
+
 fn bronze_stuns(roll: impl FnOnce(u32) -> u32) -> bool {
     roll(3) == 0
+}
+
+// Aura::TriggerSpell checks rocket boots once per tick and chooses a fresh
+// Forsaken skill each time. The fifteen child IDs skip 7052.
+fn periodic_child_spell(source: u32, child: u32, roll: impl FnOnce(u32) -> u32) -> Option<u32> {
+    match source {
+        7054 => Some(match roll(14) {
+            14 => 7053,
+            n => 7038 + n,
+        }),
+        8892 | 13141 => (roll(99) == 0).then_some(child),
+        _ => Some(child),
+    }
 }
 
 const FROST_TRAP_AURA: u32 = 13810;
@@ -1302,6 +1317,11 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
         super::periodic_child::missing_child(ctx, aura, unit);
         return;
     }
+    let Some(trigger_spell) = periodic_child_spell(aura.spell_id, trigger_spell, |max| {
+        super::rolls::integer_roll(ctx, unit.guid, max)
+    }) else {
+        return;
+    };
     if in_combat && peaceful_only(trigger_spell) {
         return;
     }
@@ -1310,13 +1330,46 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
         return;
     }
     let holder = unit.guid;
+    let request = if aura.spell_id == 9347 {
+        use crate::game_melee_attack;
+        let Some(victim) = ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(holder)
+            .and_then(|a| ctx.db.game_world_entity().guid().find(a.target_guid))
+            .filter(|v| !v.dead && v.map_id == unit.map_id)
+        else {
+            return;
+        };
+        let Some(child) = ctx.db.game_spell().spell_id().find(trigger_spell) else {
+            return;
+        };
+        use crate::combat::reach::bounding_radius;
+        let radii = bounding_radius(ctx, &unit) + bounding_radius(ctx, &victim);
+        if !mortal_strike_in_range(
+            crate::world::distance_sq(ctx, &unit, &victim),
+            child.range_yd,
+            radii,
+        ) {
+            return;
+        }
+        // Aura::TriggerSpell selects the victim before setting triggerCaster.
+        // Mortal Strike has SPELL_ATTR_WEARER_CASTS_PROC_TRIGGER, so the holder
+        // still gets credit even though the victim casts the child on itself.
+        CastRequest {
+            original_caster: Some(holder),
+            ..CastRequest::new(victim.guid, trigger_spell, victim.level as u8, victim.guid)
+        }
+    } else {
+        CastRequest::new(holder, trigger_spell, level, holder)
+    };
     if matches!(aura.spell_id, 25026 | 25027)
         && !super::periodic_child::pay_ten_mana(ctx, aura, unit)
     {
         return;
     }
-    if let Err(e) = cast_periodic_trigger(ctx, aura.spell_id, holder, trigger_spell, level, holder)
-    {
+    if let Err(e) = cast_periodic_trigger(ctx, aura.spell_id, &request) {
         log::info!(
             "periodic trigger: unit {holder}'s trigger {trigger_spell} did not resolve: {e}"
         );
@@ -1629,5 +1682,42 @@ mod expiry_tests {
         assert_eq!(next_tick_after(3_000_000, 3000, 6_000_000), 6_000_000);
         // After a stall the next tick waits for the next map update, not the missed ones.
         assert_eq!(next_tick_after(3_000_000, 3000, 30_000_000), 30_000_001);
+    }
+
+    #[test]
+    fn rocket_boot_malfunctions_take_one_of_a_hundred_rolls_per_tick() {
+        for (source, child) in [(8892, 8897), (13141, 13158)] {
+            for n in 0..100 {
+                assert_eq!(
+                    periodic_child_spell(source, child, |max| {
+                        assert_eq!(max, 99);
+                        n
+                    }),
+                    (n == 0).then_some(child)
+                );
+            }
+        }
+        assert_eq!(
+            periodic_child_spell(29402, 29421, |_| panic!("ordinary ticks need no roll")),
+            Some(29421)
+        );
+    }
+
+    #[test]
+    fn forsaken_skills_draws_fifteen_children_skipping_7052() {
+        let choices = (0..15).filter_map(|n| {
+            periodic_child_spell(7054, 7038, |max| {
+                assert_eq!(max, 14);
+                n
+            })
+        });
+        assert!(choices.eq((7038..=7051).chain([7053])));
+    }
+
+    #[test]
+    fn mortal_strike_uses_child_range_plus_both_radii_with_an_open_boundary() {
+        assert!(mortal_strike_in_range(35., 5, 1.));
+        assert!(!mortal_strike_in_range(36., 5, 1.));
+        assert!(!mortal_strike_in_range(35., 5, 0.));
     }
 }

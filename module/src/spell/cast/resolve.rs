@@ -750,7 +750,7 @@ fn take_reagents(
 fn grant_crafted_item(
     ctx: &ReducerContext,
     plan: &mut crate::items::ItemStoragePlan,
-    e: &SpellEffect,
+    entry: u32,
     hdr: &Spell,
     points: i32,
 ) -> super::targeting::EffectHit {
@@ -758,7 +758,7 @@ fn grant_crafted_item(
         .db
         .game_item_template()
         .entry()
-        .find(e.p0.max(0) as u32)
+        .find(entry)
         .ok_or_else(|| {
             crate::actor::ActionRefusal::from("craft product has no item template".to_string())
         })
@@ -1542,6 +1542,11 @@ fn run_spell_effects(
                 if e.kind & KIND_AURA_BIT != 0 && slain.contains(&t) {
                     continue;
                 }
+                let product = if e.kind == E_CREATE_ITEM {
+                    crate::spell::warlock::product(ctx, caster_guid, e)
+                } else {
+                    0
+                };
                 if e.kind == E_CREATE_ITEM {
                     // Tanaris Field Sampling consumes the sample even when it yields no item.
                     if matches!(hdr.spell_id, 11759..=11761)
@@ -1551,12 +1556,12 @@ fn run_spell_effects(
                         continue;
                     }
                     if logs_item_creation(origin, hdr, effects) {
-                        created_items.push(e.p0.max(0) as u32);
+                        created_items.push(product);
                     }
                 }
                 let alive = is_alive(ctx, t);
                 let hit = if let (E_CREATE_ITEM, Some(craft)) = (e.kind, craft.as_mut()) {
-                    grant_crafted_item(ctx, &mut craft.plan, e, hdr, points)
+                    grant_crafted_item(ctx, &mut craft.plan, product, hdr, points)
                 } else {
                     let points = crate::combo::effect_points(ctx, hdr, e, caster_guid, t, points);
                     if flights.defer(ctx, e, selected, t, points, targets.weapon_crit(selected)) {
@@ -1581,7 +1586,7 @@ fn run_spell_effects(
                             crate::items::grant_item_as(
                                 ctx,
                                 recipient,
-                                e.p0.max(0) as u32,
+                                product,
                                 points.max(1) as u32,
                                 None,
                                 crate::items::ItemPush::SPELL_CREATED,
@@ -2245,14 +2250,11 @@ pub(crate) fn cast_judgement_reward(
 pub(crate) fn cast_periodic_trigger(
     ctx: &ReducerContext,
     source_spell: u32,
-    caster_guid: u64,
-    spell_id: u32,
-    level: u8,
-    target_guid: u64,
+    request: &CastRequest,
 ) -> Result<(), CastGateRefusal> {
     cast_aura_trigger(
         ctx,
-        &CastRequest::new(caster_guid, spell_id, level, target_guid),
+        request,
         CastOrigin::AuraTriggered {
             source_spell,
             raising_spell: 0,
@@ -3039,6 +3041,7 @@ impl GateCheck<'_> {
     }
 
     fn check_mount(&self) -> Result<(), CastGateRefusal> {
+        check_reindeer(self.ctx, self.caster.guid, self.spell.header.spell_id)?;
         // Mounts have their own ordered death, water and terrain checks.
         if !self.spell.effects.iter().any(|e| e.kind == A_MOUNTED) {
             let caster = self.caster;
@@ -3366,6 +3369,16 @@ fn check_gouge_arc(
     ))
 }
 
+fn check_reindeer(ctx: &ReducerContext, caster: u64, spell: u32) -> Result<(), CastGateRefusal> {
+    if spell == 25860 && !crate::spell::auras_on(ctx, caster).any(|a| a.eff_kind == A_MOUNTED) {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::OnlyMounted,
+            "Reindeer Transformation requires a mount",
+        ));
+    }
+    Ok(())
+}
+
 fn check_unit_target(
     ctx: &ReducerContext,
     caster: &WorldEntity,
@@ -3373,6 +3386,7 @@ fn check_unit_target(
     effects: &[SpellEffect],
     target_guid: u64,
 ) -> Result<(), CastGateRefusal> {
+    check_reindeer(ctx, caster.guid, hdr.spell_id)?;
     check_movement(caster, hdr)?;
     check_aura_interrupt_target(ctx, hdr, effects, caster.guid, target_guid)?;
     let other = (target_guid != caster.guid && target_guid != 0)
@@ -4296,7 +4310,7 @@ fn product_storage(
         .db
         .game_item_template()
         .entry()
-        .find(effect.p0.max(0) as u32)
+        .find(crate::spell::warlock::product(ctx, caster.guid, effect))
         .ok_or(lyracore_shared::item::ItemRefusal::ItemNotFound)?;
     crate::items::ItemStoragePlan::read(ctx, caster.guid).can_store_new(ctx, &product, fewest)
 }

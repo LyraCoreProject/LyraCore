@@ -237,6 +237,10 @@ fn validate_definition_dependencies(
                     CreatureInstruction::StartRelay(start) => {
                         (start.catalogue_version, start.relay_ids.as_slice())
                     }
+                    CreatureInstruction::RunningSummon(start) => (
+                        start.catalogue_version,
+                        std::slice::from_ref(&start.relay_id),
+                    ),
                     CreatureInstruction::StartForAll(start) => (
                         start.catalogue_version,
                         std::slice::from_ref(&start.command.relay_id),
@@ -1144,6 +1148,38 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
         ["summon", entry, location, target] => Ok(CreatureInstruction::Summon(parse_summon(
             entry, location, target,
         )?)),
+        ["summon", entry, location, "self", despawn, mode, a, b] => {
+            let base = parse_summon(entry, location, "self")?;
+            let summon = RuledSummonInstruction {
+                creature_entry: base.creature_entry,
+                summon_location_id: base.summon_location_id,
+                target: base.target,
+                despawn: SummonDespawn::from_name(despawn)?,
+            };
+            match (*mode, *despawn) {
+                ("limit", "timed-or-dead") => Ok(CreatureInstruction::LimitedSummon(
+                    super::model::LimitedSummon {
+                        summon,
+                        count: nonzero_u32(a, "summon count")?,
+                        radius: nonzero_u32(b, "summon radius")?,
+                    },
+                )),
+                ("run-script", "timed-combat-or-corpse") => {
+                    let catalogue_version = parse_u64(b)?;
+                    if catalogue_version == 0 {
+                        return Err("summon needs a relay catalogue".into());
+                    }
+                    Ok(CreatureInstruction::RunningSummon(
+                        super::model::RunningSummon {
+                            summon,
+                            relay_id: nonzero_u32(a, "summon relay")?,
+                            catalogue_version,
+                        },
+                    ))
+                }
+                _ => Err("unsupported summon options".into()),
+            }
+        }
         ["summon", entry, location, target, despawn] => {
             let summon = parse_summon(entry, location, target)?;
             Ok(CreatureInstruction::RuledSummon(RuledSummonInstruction {
@@ -2978,6 +3014,23 @@ mod tests {
         assert!(parse_instruction("random-emote:11.18.4.21.22").is_err());
         assert!(parse_instruction("set-react-state:3").is_err());
         assert!(parse_instruction("no-effect:missing-text-template:0").is_err());
+    }
+
+    #[test]
+    fn fixed_summon_policies_require_nonzero_limits_and_pinned_relays() {
+        assert!(
+            matches!(parse_instruction("summon:6911:1:self:timed-or-dead:limit:6:100"),Ok(CreatureInstruction::LimitedSummon(rule)) if (rule.count,rule.radius)==(6,100))
+        );
+        assert!(
+            matches!(parse_instruction("summon:9157:1:self:timed-combat-or-corpse:run-script:915701:42"),Ok(CreatureInstruction::RunningSummon(rule)) if (rule.relay_id,rule.catalogue_version)==(915701,42))
+        );
+        for invalid in [
+            "summon:6911:1:self:timed-or-dead:limit:0:100",
+            "summon:6911:1:self:timed-or-dead:limit:6:0",
+            "summon:9157:1:self:timed-combat-or-corpse:run-script:915701:0",
+        ] {
+            assert!(parse_instruction(invalid).is_err());
+        }
     }
 
     #[test]

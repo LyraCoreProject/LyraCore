@@ -100,6 +100,19 @@ pub(crate) fn enchant_item_temporarily(
         .checked_add(TimeDuration::from_micros(i64::from(duration_ms) * 1000))
         .unwrap_or(crate::time::now(ctx));
     let enchantments = ctx.db.game_temporary_enchantment();
+    let previous = enchantments.item_guid().find(item.guid);
+    // Item::SetEnchantment leaves identical applications alone.
+    if previous.as_ref().is_some_and(|old| {
+        old.enchant_id == enchant_id && old.expires_at == expires_at && old.charges == charges
+    }) {
+        return;
+    }
+    crate::native::inventory::enchantment_log(
+        ctx,
+        item,
+        previous.map_or(0, |old| old.enchant_id),
+        enchant_id,
+    );
     enchantments.item_guid().delete(item.guid);
     enchantments.insert(TemporaryEnchantment {
         scheduled_id: 0,

@@ -44,7 +44,13 @@ impl Purge {
             (A_IMMUNITY, P_SCHOOL_MASK, SOURCE_SCHOOL_IMMUNITY) => {
                 Some(Self::Schools(effect.p0 as u8))
             }
-            (A_FLAG, _, SOURCE_DISPEL_IMMUNITY) => dispel_mask(effect.p0).map(Self::DispelTypes),
+            (A_FLAG, _, SOURCE_DISPEL_IMMUNITY) => dispel_mask(effect.p0).map(|mask| {
+                Self::DispelTypes(if effect.spell_id == 20594 {
+                    mask | (1 << 3)
+                } else {
+                    mask
+                })
+            }),
             _ => None,
         }
     }
@@ -81,6 +87,30 @@ fn mechanics_of(ctx: &ReducerContext, aura: &Aura, spell: &Spell) -> u32 {
         .find(aura.effect_id)
         .map_or(0, |effect| effect.effect_mechanic);
     mechanic_bit(i32::from(spell.mechanic)) | mechanic_bit(i32::from(effect_mechanic))
+}
+
+// EffectDispelMechanic tests active effects and removes every holder of the
+// matching spell, even those immune to an immunity Aura's ordinary purge.
+pub(super) fn dispel_mechanic(ctx: &ReducerContext, target: u64, mechanic: i32) {
+    let bit = mechanic_bit(mechanic);
+    let held: Vec<_> = auras_on(ctx, target).collect();
+    let ids: HashSet<_> = held
+        .iter()
+        .filter(|a| {
+            ctx.db
+                .game_spell()
+                .spell_id()
+                .find(a.spell_id)
+                .is_some_and(|s| mechanics_of(ctx, a, &s) & bit != 0)
+        })
+        .map(|a| a.spell_id)
+        .collect();
+    shed_auras(
+        ctx,
+        held.into_iter()
+            .filter(|a| ids.contains(&a.spell_id))
+            .collect(),
+    );
 }
 
 /// Removes the Auras that the immunity Aura of `effect` covers, with every Aura of their Spells.
@@ -212,6 +242,22 @@ mod tests {
     use super::*;
     use lyracore_shared::constants::unit_flags::PACIFIED;
 
+    #[test]
+    fn stoneform_purges_disease_and_poison_but_other_poison_immunities_do_not() {
+        let mut e = SpellEffect::blank(20594, 1);
+        e.kind = A_FLAG;
+        e.p0 = 4;
+        e.p1 = SOURCE_DISPEL_IMMUNITY;
+        assert!(matches!(
+            Purge::from_effect(&e),
+            Some(Purge::DispelTypes(24))
+        ));
+        e.spell_id = 1;
+        assert!(matches!(
+            Purge::from_effect(&e),
+            Some(Purge::DispelTypes(16))
+        ));
+    }
     #[test]
     fn pacification_only_stops_spells_with_pacify_prevention() {
         let mut spell = Spell::blank(1, "Pacification");

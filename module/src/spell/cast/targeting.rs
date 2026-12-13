@@ -303,6 +303,12 @@ fn cannon_target_allowed(spell: u32, player: bool, player_owner: impl FnOnce() -
     spell != 4170 || !(player || player_owner())
 }
 
+// TARGET_UNIT_CASTER_MASTER uses the charmer before the owner and has
+// no fallback to the caster when neither exists.
+fn caster_master(charmer: Option<u64>, owner: u64) -> Option<u64> {
+    charmer.or((owner != 0).then_some(owner))
+}
+
 /// `sight_from_dest` checks an area's line of sight from `dest`, as vmangos does from the trap
 /// that casts a Hunter Trap's spell.
 pub(crate) fn select_targets(
@@ -317,6 +323,20 @@ pub(crate) fn select_targets(
     // A Ground Area reaches its units through its own pass: see `spell::ground_area`.
     if crate::spell::ground_area::places_area(e) {
         return Vec::new();
+    }
+    if e.spell_id == 6497 && e.effect_index == 0 {
+        // Feed Sarilus Effect is the periodic heal cast by his servant.
+        let entities = ctx.db.game_world_entity();
+        let charmer = crate::spell::charm::held(ctx, caster_guid).map(|c| c.charmer_guid);
+        return entities
+            .guid()
+            .find(caster_guid)
+            .and_then(|caster| caster_master(charmer, caster.owner_guid))
+            .and_then(|guid| entities.guid().find(guid))
+            .filter(|master| !master.dead && !master.is_flying())
+            .map(|master| master.guid)
+            .into_iter()
+            .collect();
     }
     // Tower Capture Test enumerates eligible players itself. Run that script
     // once, even when the imported friendly area contains several allies.
@@ -2332,7 +2352,7 @@ pub(super) fn roll_spell_damage(
     let scaled = bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, points as f32, false);
     let is_crit = landed_crit(ctx, hdr, caster_guid, target_guid, weapon_crit);
     let scaled = bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, scaled, 1);
-    let scaled = bonuses::command_melee_bonuses(ctx, hdr, e, caster_guid, target_guid, scaled);
+    let scaled = bonuses::scripted_melee_bonuses(ctx, hdr, e, caster_guid, target_guid, scaled);
     let crit_scaled = if is_crit {
         if matches!(hdr.damage_class, 2 | 3) {
             ((scaled as i32) * 2) as f32
@@ -2658,7 +2678,7 @@ fn apply_reposition_effect(
 ) -> EffectHit {
     match e.kind {
         E_KNOCK_BACK => {
-            crate::spell::knock_back::knock_back(ctx, caster_guid, target_guid, e.p0, points);
+            crate::spell::knock_back::knock_back(ctx, caster_guid, target_guid, e, points);
             EffectHit::none()
         }
         E_CHARGE => {
@@ -2680,7 +2700,15 @@ fn apply_reposition_effect(
             EffectHit::none()
         }
         E_DISMOUNT => {
-            crate::mount::dismount(ctx, target_guid);
+            // Older imports only encoded mount dispels, with no parameter.
+            if matches!(e.p0, 0 | 21) {
+                crate::mount::dismount(ctx, target_guid);
+            }
+            crate::spell::immunity_purge::dispel_mechanic(
+                ctx,
+                target_guid,
+                if e.p0 == 0 { 21 } else { e.p0 },
+            );
             EffectHit::none()
         }
         _ => EffectHit::none(),
@@ -3523,6 +3551,13 @@ fn pickpocket_copper(level: u32) -> u32 {
 
 #[cfg(test)]
 mod effect_handler_tests {
+    #[test]
+    fn feed_sarilus_prefers_the_charmer_and_never_falls_back_to_self() {
+        assert_eq!(super::caster_master(None, 0), None);
+        assert_eq!(super::caster_master(None, 7), Some(7));
+        assert_eq!(super::caster_master(Some(42), 7), Some(42));
+    }
+
     #[test]
     fn consume_leech_caps_overkill_before_doubling_the_holders_heal() {
         assert_eq!(super::consume_heal(10.0, 90), 20.0);

@@ -31,6 +31,7 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
         16710 => Wild(10776, Some(1)),
         20494 | 20495 => Object(177704),
         21968 => Guardian(13743),
+        22392 => Wild(14101, None),
         23419 => Wild(14662, Some(1)),
         23426 => Infernal,
         24101..=24108 => Object(
@@ -391,6 +392,12 @@ mod tests {
         assert_eq!(child(11088), Some(Guardian(7786)));
         assert_eq!(child(11894), Some(Guardian(8156)));
         assert_eq!(child(11086), None);
+    }
+
+    #[test]
+    fn demon_portal_child_summons_one_wild_felguard_at_the_portal() {
+        assert_eq!(child(22391), None);
+        assert_eq!(child(22392), Some(Wild(14101, None)));
     }
 
     #[test]

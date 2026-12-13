@@ -12,10 +12,7 @@ use crate::game_start_item;
 use crate::game_world_entity;
 
 use super::inventory::{free_slot_for, is_carried_slot};
-use super::rules::{
-    binds_on_grant, equip_slot, meets_required_level, meets_required_reputation,
-    resolve_equip_slot, template_stat, EquipStat,
-};
+use super::rules::{binds_on_grant, equip_slot, resolve_equip_slot, template_stat, EquipStat};
 use super::tables::{
     game_item_instance, game_item_template, item_in_slot, ItemInstance, ItemTemplate,
 };
@@ -622,44 +619,7 @@ pub(crate) fn apply_item_use_on(
     if tmpl.inventory_type != 0 && !is_equipment_slot(inst.slot) {
         return Err(ItemRefusal::ItemNotFound);
     }
-    if player.dead {
-        return Err(refuse(
-            ItemRefusal::PlayerDead,
-            "dead players cannot use items",
-        ));
-    }
-    super::inventory::check_user_requirements(ctx, &player, &tmpl).map_err(|result| {
-        use lyracore_protocol::messages::vanilla::InventoryResult;
-        let refusal = match result {
-            InventoryResult::NoRequiredProficiency => ItemRefusal::NoProficiency,
-            InventoryResult::CantEquipSkill => ItemRefusal::RequiredSkill,
-            InventoryResult::CantEquipRank => ItemRefusal::CantEquipRank,
-            _ => ItemRefusal::ItemNotUsable,
-        };
-        refuse(refusal, format!("item {} needs another user", inst.entry))
-    })?;
-    if !meets_required_level(player.level, tmpl.required_level) {
-        return Err(refuse(
-            ItemRefusal::CantEquipLevel(tmpl.required_level),
-            format!("requires level {}", tmpl.required_level),
-        ));
-    }
-    if !super::inventory::has_proficiency(ctx, &player, &tmpl) {
-        return Err(ItemRefusal::NoProficiency);
-    }
-    if !meets_required_reputation(
-        tmpl.required_reputation_faction,
-        tmpl.required_reputation_rank,
-        crate::reputation::reputation(ctx, player_guid, tmpl.required_reputation_faction),
-    ) {
-        return Err(refuse(
-            ItemRefusal::RequiredReputation,
-            format!(
-                "requires rank {} with faction {}",
-                tmpl.required_reputation_rank, tmpl.required_reputation_faction
-            ),
-        ));
-    }
+    super::inventory::check_can_use(ctx, &player, &tmpl)?;
     if crate::trade::item_is_offered(ctx, player_guid, inst.guid) {
         return Err(ItemRefusal::ItemNotFound);
     }

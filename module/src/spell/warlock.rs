@@ -6,6 +6,33 @@ use super::{
 };
 use crate::{game_spell, game_world_entity, Spell};
 
+pub(super) fn product(ctx: &ReducerContext, caster: u64, e: &crate::SpellEffect) -> u32 {
+    let base = e.p0.max(0) as u32;
+    if !matches!(e.spell_id, 6201 | 6202 | 5699 | 11729 | 11730) {
+        return base;
+    }
+    let talent = auras_on(ctx, caster)
+        .find(|a| matches!(a.spell_id, 18692 | 18693))
+        .map(|a| a.spell_id);
+    healthstone(base, talent)
+}
+
+fn healthstone(base: u32, talent: Option<u32>) -> u32 {
+    let rank_one = match base {
+        5512 => 19004,
+        5511 => 19006,
+        5509 => 19008,
+        5510 => 19010,
+        9421 => 19012,
+        _ => return base,
+    };
+    match talent {
+        Some(18692) => rank_one,
+        Some(18693) => rank_one + 1,
+        _ => base,
+    }
+}
+
 pub(super) fn conflagrate(spell: u32) -> bool {
     matches!(spell, 17962 | 18930..=18932)
 }
@@ -128,6 +155,14 @@ mod tests {
         assert!(!immolate(&spell));
     }
 
+    #[test]
+    fn improved_healthstone_selects_the_product_for_each_spell_and_talent_rank() {
+        for (i, base) in [5512, 5511, 5509, 5510, 9421].into_iter().enumerate() {
+            assert_eq!(healthstone(base, None), base);
+            assert_eq!(healthstone(base, Some(18692)), 19004 + 2 * i as u32);
+            assert_eq!(healthstone(base, Some(18693)), 19005 + 2 * i as u32);
+        }
+    }
     #[test]
     fn devour_magic_uses_the_heal_of_its_rank() {
         assert_eq!(

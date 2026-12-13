@@ -57,6 +57,59 @@ fn dispatch(scenario: &mut Scenario, creature_guid: u64) {
 }
 
 #[test]
+fn summon_limit_counts_only_temporary_neighbors_and_the_child_runs_its_own_route() {
+    use crate::creatures::eventai::mobility::SummonDespawn;
+    let summon = RuledSummonInstruction {
+        creature_entry: GUARDIAN_ENTRY,
+        summon_location_id: 7,
+        target: InstructionTarget::SelfActor,
+        despawn: SummonDespawn::TimedOrDead,
+    };
+    let limited = CreatureInstruction::LimitedSummon(LimitedSummon {
+        summon,
+        count: 1,
+        radius: 100,
+    });
+    let rules = definition(
+        EventAiSubject::Entry(ENTRY),
+        1,
+        InstructionSelection::All,
+        vec![
+            limited.clone(),
+            limited,
+            CreatureInstruction::RunningSummon(RunningSummon {
+                summon: RuledSummonInstruction {
+                    creature_entry: OTHER_GUARDIAN_ENTRY,
+                    despawn: SummonDespawn::TimedCombatOrCorpse,
+                    ..summon
+                },
+                relay_id: 915701,
+                catalogue_version: 42,
+            }),
+        ],
+    );
+    let mut scenario = world()
+        .creature(ALLY, point(1.))
+        .entry(ALLY, GUARDIAN_ENTRY)
+        .eventai_template(GUARDIAN_ENTRY)
+        .eventai_template(OTHER_GUARDIAN_ENTRY)
+        .eventai_summon(7, point(2.), 0., 150_000)
+        .eventai_native_definition(rules);
+    dispatch(&mut scenario, CREATURE);
+    let summoned = scenario.eventai_summoned_guids();
+    assert_eq!(summoned.len(), 2);
+    let starts = scenario.eventai_relay_starts.borrow();
+    assert_eq!(starts.len(), 1);
+    let (id, actor, _, _) = starts[0];
+    assert_eq!(id, 915701);
+    assert!(summoned.contains(&actor));
+    assert_eq!(
+        scenario.creatures.borrow()[&actor].entry,
+        OTHER_GUARDIAN_ENTRY
+    );
+}
+
+#[test]
 fn script_events_match_both_fields_before_spending_once_or_repeat_rules() {
     let mut ai = definition(
         EventAiSubject::Entry(ENTRY),

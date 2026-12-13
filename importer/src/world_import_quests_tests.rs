@@ -297,6 +297,39 @@ fn reputation_objectives_follow_existing_counters_and_keep_signed_standing() {
 }
 
 #[test]
+fn delivery_keeps_items_without_local_drops_but_skips_missing_templates() {
+    let source = source();
+    let connection = source.fixture_connection();
+    connection.pragma_update(None, "query_only", false).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO item_template VALUES (900,10,0),(999,11,0);
+         UPDATE quest_template SET ReqItemId2 = 999, ReqItemCount2 = 1;",
+        )
+        .unwrap();
+    connection.pragma_update(None, "query_only", true).unwrap();
+    let templates = delivery_item_templates(&source).unwrap();
+    assert_eq!(templates, HashSet::from([900]));
+    let quests = build_quests(
+        &source,
+        &HashSet::from([200]),
+        &HashSet::from([300]),
+        &HashSet::from([300]),
+        &templates,
+        None,
+    )
+    .unwrap();
+    let deliveries = crate::load::texts(&quests.objectives)
+        .into_iter()
+        .filter(|row| row.contains("kind=1,"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        deliveries,
+        ["id=3,quest_entry=100,obj_index=2,kind=1,target_entry=900,required_count=3"]
+    );
+}
+
+#[test]
 fn named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells() {
     let source = source();
     let quests = build_quests(
@@ -765,6 +798,7 @@ fn a_quest_keeps_the_scripts_a_creature_starts_and_the_import_accepted() {
     let givers = Givers {
         creature: [HashSet::from([1, 4]), HashSet::from([1, 3])],
         gameobject: [HashSet::from([2]), HashSet::from([3])],
+        object_scripts: HashSet::from([(ScriptTable::QuestEnd, 31)]),
     };
     assert_eq!(
         script_roots_of(&source, &givers).unwrap(),
@@ -809,7 +843,58 @@ fn a_quest_keeps_the_scripts_a_creature_starts_and_the_import_accepted() {
             ("quests.complete-script", 1),
             ("quests.start-script", 1),
             ("quests.start-script-gameobject-giver", 1),
+        ])
+    );
+}
+
+#[test]
+fn gameobject_quest_scripts_keep_summons_and_refuse_unsupported_steps() {
+    let source = crate::world_source::fixture_sql(
+        "CREATE TABLE quest_template (entry INTEGER, patch INTEGER, StartScript INTEGER, CompleteScript INTEGER, PRIMARY KEY(entry,patch));
+         INSERT INTO quest_template VALUES (74,10,74,0),(4265,10,42650,0),(2278,10,2278,2278),(5218,10,0,5218),(410,10,0,410);
+         CREATE TABLE quest_start_scripts (id INTEGER, command INTEGER, target_type INTEGER, data_flags INTEGER);
+         INSERT INTO quest_start_scripts VALUES (74,10,0,0),(74,26,10,3),(2278,10,0,0),
+             (42650,10,0,0),(42650,7,0,0);
+         CREATE TABLE quest_end_scripts (id INTEGER, command INTEGER, target_type INTEGER, data_flags INTEGER);
+         INSERT INTO quest_end_scripts VALUES (2278,0,10,2),(5218,0,0,0),(410,10,0,0);",
+    );
+    let givers = Givers {
+        creature: Default::default(),
+        gameobject: [
+            HashSet::from([74, 2278, 4265]),
+            HashSet::from([2278, 5218, 410]),
+        ],
+        object_scripts: object_scripts(&source).unwrap(),
+    };
+    let roots = script_roots_of(&source, &givers).unwrap();
+    assert_eq!(
+        roots,
+        BTreeSet::from([
+            (ScriptTable::QuestStart, 74),
+            (ScriptTable::QuestStart, 2278),
+            (ScriptTable::QuestEnd, 410),
+            (ScriptTable::QuestEnd, 2278),
+        ])
+    );
+    let ai = crate::eventai::EventAiPlan {
+        scripts: roots,
+        ..Default::default()
+    };
+    let (rows, findings) = script_rows(
+        &source,
+        &givers,
+        &HashSet::from([74, 2278, 4265, 5218, 410]),
+        &ai,
+    )
+    .unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(
+        findings,
+        BTreeMap::from([
+            ("quests.complete-script", 1),
             ("quests.complete-script-gameobject-giver", 1),
+            ("quests.start-script", 1),
+            ("quests.start-script-gameobject-giver", 1),
         ])
     );
 }
@@ -855,6 +940,7 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
     let givers = Givers {
         creature: [HashSet::from([1, 4]), HashSet::from([1, 3])],
         gameobject: [HashSet::from([2]), HashSet::from([3])],
+        object_scripts: HashSet::from([(ScriptTable::QuestEnd, 31)]),
     };
     let (scripts, _) = script_rows(
         &script_source(),

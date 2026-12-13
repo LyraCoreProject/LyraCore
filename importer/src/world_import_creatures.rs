@@ -810,7 +810,7 @@ fn spawn_rests(
 }
 
 /// The rest spells that cost a creature nothing: those that hold an Aura, and Dual Wield.
-/// An unchanneled periodic trigger imports as one instant trigger and holds none.
+/// A periodic trigger needs a nonzero tick interval to leave an Aura.
 fn complete_rest_spells(dump: &impl TableRows) -> Result<HashSet<u32>> {
     // vmangos SPELL_EFFECT_APPLY_AURA and its area forms, and SPELL_AURA_PERIODIC_TRIGGER_SPELL.
     const AURA_EFFECTS: [u32; 5] = [6, 35, 119, 128, 129];
@@ -819,7 +819,9 @@ fn complete_rest_spells(dump: &impl TableRows) -> Result<HashSet<u32>> {
     const DUAL_WIELD_EFFECT: u32 = 40;
     let columns = [
         "entry",
-        "attributesEx",
+        "effectAmplitude1",
+        "effectAmplitude2",
+        "effectAmplitude3",
         "effect1",
         "effect2",
         "effect3",
@@ -829,13 +831,12 @@ fn complete_rest_spells(dump: &impl TableRows) -> Result<HashSet<u32>> {
     ];
     let mut complete = HashSet::new();
     for row in dump.columns("spell_template", &columns)?.iter() {
-        let channeled =
-            row.number::<u32>("attributesEx")? & crate::spell::ATTR_EX1_CHANNELED_MASK != 0;
         for slot in 1..=3 {
             let effect: u32 = row.number(&format!("effect{slot}"))?;
             let aura: u32 = row.number(&format!("effectApplyAuraName{slot}"))?;
-            let holds =
-                AURA_EFFECTS.contains(&effect) && (channeled || aura != PERIODIC_TRIGGER_SPELL);
+            let holds = AURA_EFFECTS.contains(&effect)
+                && (aura != PERIODIC_TRIGGER_SPELL
+                    || row.number::<u32>(&format!("effectAmplitude{slot}"))? != 0);
             if holds || effect == DUAL_WIELD_EFFECT {
                 complete.insert(row.number::<u32>("entry")?);
             }
@@ -3042,7 +3043,7 @@ pub(crate) mod tests {
             "",
             "INSERT INTO creature_addon (guid, auras) VALUES (1, '1 3 5'), (2, '4'), (3, '4');",
         );
-        let columns = "attributesEx effect1 effect2 effect3 effectApplyAuraName1 \
+        let columns = "effectAmplitude1 effectAmplitude2 effectAmplitude3 effect1 effect2 effect3 effectApplyAuraName1 \
                        effectApplyAuraName2 effectApplyAuraName3"
             .split_whitespace()
             .map(|name| format!("{name} INTEGER DEFAULT 0"))
@@ -3053,8 +3054,8 @@ pub(crate) mod tests {
             .execute_batch(&format!(
                 "CREATE TABLE spell_template (entry INTEGER, build INTEGER DEFAULT 5875, \
                  {columns}, PRIMARY KEY (entry,build));
-                 INSERT INTO spell_template (entry, attributesEx, effect1, effectApplyAuraName1) \
-                 VALUES (1, 0, 6, 4), (2, 0, 6, 23), (3, 4, 6, 23), (4, 0, 3, 0), (5, 0, 40, 0);
+                 INSERT INTO spell_template (entry, effectAmplitude1, effect1, effectApplyAuraName1) \
+                 VALUES (1, 0, 6, 4), (2, 0, 6, 23), (3, 3000, 6, 23), (4, 0, 3, 0), (5, 0, 40, 0);
                  UPDATE creature_template SET auras = '2';"
             ))
             .unwrap();
@@ -3073,7 +3074,7 @@ pub(crate) mod tests {
                 "creature_addon:2".to_string(),
                 "creature_template:5090042".to_string()
             ]),
-            "spell 1 and channeled spell 3 hold an Aura, and Dual Wield 5 gives a creature nothing"
+            "spell 1 and periodic spell 3 hold an Aura, and Dual Wield 5 gives a creature nothing"
         );
     }
 

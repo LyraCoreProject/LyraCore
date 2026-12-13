@@ -639,7 +639,8 @@ fn check_equip(
     to_slot: u8,
     moving: Option<u64>,
 ) -> Result<(), ItemRefusal> {
-    validate_equipment(ctx, player_guid, tmpl, to_slot, moving).map_err(equipment_refusal)?;
+    validate_equipment(ctx, player_guid, tmpl, to_slot, moving)
+        .map_err(|result| equipment_refusal(result, tmpl.required_level))?;
     let standing =
         crate::reputation::reputation(ctx, player_guid, tmpl.required_reputation_faction);
     if !meets_required_reputation(
@@ -738,7 +739,7 @@ fn check_one_quiver(
     }
 }
 
-pub(super) fn has_proficiency(
+fn has_proficiency(
     ctx: &ReducerContext,
     character: &crate::WorldEntity,
     template: &crate::ItemTemplate,
@@ -755,7 +756,7 @@ pub(super) fn has_proficiency(
 
 /// vmangos `Player::CanUseItem`: the class and race masks, the required skill and its rank, the
 /// required spell, then the required honor rank, which the highest rank ever held meets.
-pub(super) fn check_user_requirements(
+fn check_user_requirements(
     ctx: &ReducerContext,
     character: &crate::WorldEntity,
     template: &crate::ItemTemplate,
@@ -796,12 +797,15 @@ pub(super) fn check_user_requirements(
     Ok(())
 }
 
-fn equipment_refusal(result: lyracore_protocol::messages::vanilla::InventoryResult) -> ItemRefusal {
+fn equipment_refusal(
+    result: lyracore_protocol::messages::vanilla::InventoryResult,
+    required_level: u8,
+) -> ItemRefusal {
     use lyracore_protocol::messages::vanilla::InventoryResult;
     match result {
-        InventoryResult::YouCanNeverUseThatItem | InventoryResult::NoRequiredProficiency => {
-            ItemRefusal::NoProficiency
-        }
+        InventoryResult::YouCanNeverUseThatItem => ItemRefusal::ItemNotUsable,
+        InventoryResult::NoRequiredProficiency => ItemRefusal::NoProficiency,
+        InventoryResult::CantEquipLevelI => ItemRefusal::CantEquipLevel(required_level),
         InventoryResult::CantEquipSkill => ItemRefusal::RequiredSkill,
         InventoryResult::CantEquipRank => ItemRefusal::CantEquipRank,
         InventoryResult::CanEquipOnly1Quiver => ItemRefusal::CanEquipOnlyOneQuiver,
@@ -822,7 +826,8 @@ pub(crate) fn check_can_use_ammo(
     if user.dead {
         return Err(ItemRefusal::PlayerDead);
     }
-    check_user_requirements(ctx, user, template).map_err(equipment_refusal)?;
+    check_user_requirements(ctx, user, template)
+        .map_err(|result| equipment_refusal(result, template.required_level))?;
     if !meets_required_level(user.level, template.required_level) {
         return Err(ItemRefusal::CantEquipLevel(template.required_level));
     }
@@ -836,6 +841,9 @@ pub(crate) fn check_can_use(
     template: &crate::ItemTemplate,
 ) -> Result<(), ItemRefusal> {
     check_can_use_ammo(ctx, user, template)?;
+    if !has_proficiency(ctx, user, template) {
+        return Err(ItemRefusal::NoProficiency);
+    }
     if !meets_required_reputation(
         template.required_reputation_faction,
         template.required_reputation_rank,
@@ -1286,7 +1294,7 @@ pub(crate) fn validate_bag_dest_slot(
 
 /// vmangos `Player::_CanStoreItem_InSpecificSlot`: whether the keyring or the bag at `to_slot`
 /// takes the item. Every other slot takes it.
-fn check_slot_family(
+pub(crate) fn check_slot_family(
     ctx: &ReducerContext,
     player_guid: u64,
     entry: u32,
@@ -1335,7 +1343,7 @@ fn check_bank_bag(
     check_can_use(ctx, &player, template)
 }
 
-fn bank_access(ctx: &ReducerContext, player_guid: u64) -> Result<(), ItemRefusal> {
+pub(crate) fn bank_access(ctx: &ReducerContext, player_guid: u64) -> Result<(), ItemRefusal> {
     use crate::native::game_native_player;
     use crate::npc_interaction::{gate, nearby, NpcService::Banker};
 
@@ -1772,6 +1780,28 @@ impl BankTransfer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn equipment_refusals_distinguish_class_skill_and_level() {
+        use super::equipment_refusal;
+        use lyracore_protocol::messages::vanilla::InventoryResult as R;
+        assert_eq!(
+            equipment_refusal(R::YouCanNeverUseThatItem, 32),
+            ItemRefusal::ItemNotUsable
+        );
+        assert_eq!(
+            equipment_refusal(R::NoRequiredProficiency, 32),
+            ItemRefusal::NoProficiency
+        );
+        assert_eq!(
+            equipment_refusal(R::CantEquipLevelI, 32),
+            ItemRefusal::CantEquipLevel(32)
+        );
+        assert_eq!(
+            equipment_refusal(R::ItemCantBeEquipped, 32),
+            ItemRefusal::CannotEquip
+        );
+    }
+
     #[test]
     fn conjured_expiry_requires_more_than_fifteen_offline_minutes() {
         assert!(!super::conjured_items_expired(0, 1_800_000_000));

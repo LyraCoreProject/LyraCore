@@ -438,6 +438,17 @@ pub(crate) fn read_with_mods(
             && spell.data_script.is_none()
             && !script_name.is_empty()
             && spell.npc_guardian_entry.is_none()
+            && !matches!(
+                (script_name, spell.id),
+                ("spell_thaddius_magnetic_pull", 28337)
+                    | ("spell_maexxna_spider_web", 28434)
+                    | ("spell_stoneform", 20594)
+                    | ("spell_reindeer_transformation", 25860)
+                    | (
+                        "spell_warlock_create_healthstone",
+                        6201 | 6202 | 5699 | 11729 | 11730
+                    )
+            )
             && !(script_name == "spell_rogue_vanish"
                 && matches!(spell.id, 1856 | 1857 | 27617)
                 && spell.effect[1] == 64

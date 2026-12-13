@@ -1,7 +1,7 @@
 schema_version = 1
 id = "spell_cast_kinds"
 system = "spells"
-scope = "Ashbringer forces Scarlet Crusade rank 7 while effect zero is active and stops attacks when the resulting rank is friendly. A cast applies its source effect and custom flag behavior. Ward talents set reflection chance on application. Anubisath reflects both listed schools. A reflected spell returns once to its caster and adds half the outbound travel time. Ignite shares one burn across mages and adds each fire crit’s contribution before mitigation up to five stacks. Silithus Flag Click makes the recipient cast Silithyst and sets contested PvP without refreshing the combat timer. Helpful school immunity spares flag Auras on charmed Characters. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect. Improved Drain Mana deals 15% or 30% of the mana drained as periodic damage. Mark of Kazzak ends at zero mana and makes its victim cast 21058."
+scope = "Ascendance excludes area spells and first-slot script effects. Spider Web and Magnetic Pull launch their victims toward the caster. Stoneform blocks disease and poison. Create Healthstone uses Improved Healthstone for storage and creation. Reindeer Transformation requires a mount. Dispel Mechanic checks active effects and the holder spell. Mortal Strike checks its current victim against the child range. Frost Blast deals 26 percent of maximum health under the original caster. Possession of an Understudy ends with Mind Exhaustion. Ashbringer forces Scarlet Crusade rank 7 while effect zero is active and stops attacks when the resulting rank is friendly. A cast applies its source effect and custom flag behavior. Ward talents set reflection chance on application. Anubisath reflects both listed schools. A reflected spell returns once to its caster and adds half the outbound travel time. Ignite shares one burn across mages and adds each fire crit’s contribution before mitigation up to five stacks. Silithus Flag Click makes the recipient cast Silithyst and sets contested PvP without refreshing the combat timer. Helpful school immunity spares flag Auras on charmed Characters. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect. Improved Drain Mana deals 15% or 30% of the mana drained as periodic damage. Mark of Kazzak ends at zero mana and makes its victim cast 21058."
 requests = []
 replies = []
 dependencies = []
@@ -590,6 +590,64 @@ rung = "unit"
 path = "module/tests/conditions.rs"
 function = "cupids_dart_checks_the_targets_mini_pet_and_leaves_guardians_alone"
 rung = "durable_module"
+
+# vmangos d9173eca, build 5875. SpellEffects.cpp:5507, SpellAuras.cpp:1314,1490,3125,
+# UnitAuraProcHandler.cpp:1205, boss_thaddius.cpp:1256 and boss_maexxna.cpp:452.
+# spell_warlock.cpp:265, spell_special.cpp:522, spell_item.cpp:455 and spell_paladin.cpp:20.
+[[tests]]
+path = "importer/src/spell.rs"
+function = "ascendance_excludes_area_targets_in_any_slot_but_only_first_slot_scripts"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "scripted_pulls_keep_their_unit_targets_and_horizontal_speed"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "dispel_mechanic_keeps_every_valid_mechanic"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/cast.rs"
+function = "every_cast_refusal_reason_reports_its_1_12_1_cast_result"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/warlock.rs"
+function = "improved_healthstone_selects_the_product_for_each_spell_and_talent_rank"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/periodic_child.rs"
+function = "frost_blast_rounds_down_after_scaling_maximum_health"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/knock_back.rs"
+function = "web_aims_at_the_caster_while_magnetic_pull_reverses_the_outward_speed"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/charm/mod.rs"
+function = "only_possession_of_an_understudy_ends_with_mind_exhaustion"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "mortal_strike_uses_child_range_plus_both_radii_with_an_open_boundary"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/bonuses.rs"
+function = "hammer_of_wrath_ranks_take_spell_bonuses_before_weapon_bonuses"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/immunity_purge.rs"
+function = "stoneform_purges_disease_and_poison_but_other_poison_immunities_do_not"
+rung = "unit"
 
 [[known_gaps]]
 description = "Nature and Frost marks persist with the original caster, but applying them directly skips the child spell cast presentation."
@@ -2200,12 +2258,6 @@ symbol = "fire_proc"
 evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpellAuraProc at 1186. The Module dispatches only the configured trigger outside its Judgement overrides."
 
 [[known_gaps]]
-description = "Talisman of Ascendance (28200) lacks its exclusion for area spells and spells whose first effect is a script effect."
-path = "module/src/spell/proc.rs"
-symbol = "fire_proc"
-evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpellAuraProc at 1205 rejects both before triggering. The Module passes the raising spell ID without checking those effects."
-
-[[known_gaps]]
 description = "Five Fat Finger Exploding Heart Technique (27673) never checks movement on its ticks. At five stacks, moving at least five yards from the initial position should trigger Exploding Heart (27676) and end the Aura."
 path = "importer/src/spell.rs"
 symbol = "resolve_effect_kind"
@@ -2248,18 +2300,6 @@ symbol = "resolve_effect_kind"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:673 spell_nefarian_class_call_mage (registration 813). The importer maps the Aura without this callback."
 
 [[known_gaps]]
-description = "Spider Web (28434) lacks Maexxna’s pull toward the caster. Horizontal speed is horizontal distance divided by 1.5 and vertical speed is 12 plus half the caster’s height above the target."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_reposition_effect"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_maexxna.cpp:452 spell_maexxna_spider_web (registration 503). importer/src/vmangos_spell.rs:343-348 records this binding as unsupported and the generic effect lacks this rule."
-
-[[known_gaps]]
-description = "Magnetic Pull (28337) does not throw the target toward the caster at horizontal speed 30 with vertical speed scaled by distance."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "vmangos d9173eca spell_thaddius_magnetic_pull src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:1256. Build 5875 supplies misc value 300. Effect 124 falls through to E_SCRIPTED without a pull handler."
-
-[[known_gaps]]
 description = "In Naxxramas, charges 28059 and 28084 do not set amplification stacks (29659 and 29660 respectively) to the number of other living players of matching polarity within 13 yards horizontally, or clear them at zero or on removal."
 path = "module/src/spell/scheduler.rs"
 symbol = "fire_self_trigger"
@@ -2296,22 +2336,16 @@ symbol = "npc_guardian_entry"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_vanquished_tentacle_of_cthun at 391 (VanquishedTentacleofCthunScript). The importer maps guardian effect 42 only for spell 5200."
 
 [[known_gaps]]
-description = "Reindeer Transformation (25860) lacks the ONLY_MOUNTED refusal when the caster has no mounted aura."
-path = "module/src/mount.rs"
-symbol = "check_mount_cast"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_reindeer_transformation at 455 (ReindeerTransformationScript). The mount check requires an A_MOUNTED effect, while 25860 has a dummy effect."
-
-[[known_gaps]]
 description = "Summon Black Qiraji Battle Tank (26656) omits the silent dismount and cancellation when already mounted and the water, transport, map, area 35 and form restrictions."
 path = "module/src/mount.rs"
 symbol = "check_mount_cast"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_summon_black_qiraji_battle_tank at 678 (SummonBlackQirajiBattleTankScript). The mount gate skips script effect 77 because it has no A_MOUNTED effect. vmangos exempts the Temple of Ahn’Qiraj from the map restriction."
 
 [[known_gaps]]
-description = "Hammer of Wrath (24239, 24274, 24275) skips the direct spell damage bonus pass that vmangos applies before resolving the attack."
+description = "Hammer of Wrath (24239, 24274, 24275) now applies both spell and weapon damage bonuses. Its critical chance still uses a ranged attack."
 path = "module/src/spell/bonuses.rs"
 symbol = "spell_damage_done_float"
-evidence = "vmangos d9173eca src/scripts/spells/spell_paladin.cpp:20 PaladinHammerOfWrathScript (spell_paladin_hammer_of_wrath). OnEffectExecute applies spell damage done and taken. The Module selects melee bonuses for damage class 3 and reserves the spell bonus exception for Judgement of Command."
+evidence = "vmangos d9173eca src/scripts/spells/spell_paladin.cpp:20 PaladinHammerOfWrathScript sets BASE_ATTACK for melee critical chance. The Module still uses the ranged attack roll for damage class 3."
 
 [[known_gaps]]
 description = "Reckoning (20178) grants no stored extra swing on a proc. vmangos adds one swing per proc up to four."
@@ -2331,12 +2365,6 @@ description = "Cannibalize (20577) does not start the healing channel (20578) af
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:280 spell_cannibalize. OnSuccessfulFinish casts 20578 on the caster. Effect 3 stays E_SCRIPTED with no script_id or follow-up."
-
-[[known_gaps]]
-description = "Stoneform (20594) lacks disease immunity while active."
-path = "module/src/spell/control.rs"
-symbol = "dispel_immunity_refuses"
-evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:522 spell_stoneform. OnAfterApply adds disease and poison immunity. The template supplies only poison (Aura 41, value 4), and the Module checks the imported dispel type."
 
 [[known_gaps]]
 description = "Ending Steam Tonk control (24937) does not damage the tonk, stun and unroot the player or reset the nearby control console."
@@ -2363,12 +2391,6 @@ symbol = "resolve_effect_kind"
 evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:240 spell_warlock_inferno. SpellEffects.cpp:5818 calls OnSummon. The importer leaves effect 112 scripted with no Inferno handler."
 
 [[known_gaps]]
-description = "Create Healthstone always selects the base item for its spell rank, even with Improved Healthstone."
-path = "importer/src/spell_overrides.rs"
-symbol = "healthstone"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:265 spell_warlock_create_healthstone. GetItemId selects one of three items per rank from Auras 18692 and 18693 for storage checks and creation. The importer fixes one item per name."
-
-[[known_gaps]]
 description = "Curse of Idiocy (1010) lacks the periodic reapplication that reduces Intellect and Spirit until both losses reach 90."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
@@ -2385,18 +2407,6 @@ description = "The Stuck effect (84) has no built-in return to the last safe pos
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:4763 Spell::EffectStuck uses m_lastSafePosition. importer/src/spell_kind.rs instant_effect_to_kind falls through to E_SCRIPTED and the Module has no built-in teleport for that effect."
-
-[[known_gaps]]
-description = "Dispel Mechanic (108) lacks generic removal of all Auras matching the specified mechanic. The Module has a dedicated dismount case for mechanic 21."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:5507 Spell::EffectDispelMechanic removes matching holders until none remain. importer/src/spell_kind.rs effect_kind_by_misc_value handles (108, 21) only and the E_SCRIPTED branch performs no generic removal."
-
-[[known_gaps]]
-description = "Frost Blast (27808) does not make the target cast 29879 on itself for 26 percent of maximum health with the original caster credited."
-path = "importer/src/spell.rs"
-symbol = "push_spell_effect_rows"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1314-1319 Aura::TriggerSpell. The periodic effect has a zero trigger in spell_template. Core preserves zero in push_spell_effect_rows. Neither resolve_effect_kind nor module/src/spell/scheduler.rs tick_due supplies this fallback."
 
 [[known_gaps]]
 description = "After a long delay in online sobering, a Character can lose several steps of drunkenness in one update. vmangos subtracts at most 256 and discards the excess time."
@@ -2646,12 +2656,6 @@ symbol = "transform_template"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2644-2700. At build 5875 its transform has misc value zero. Core c16fa4b8f importer/src/spell.rs:437 treats it as a creature entry and presentation.rs:24-65 looks up a template without this selection."
 
 [[known_gaps]]
-description = "Ending possession of Deathknight Understudy 16803 omits its self-cast of Mind Exhaustion 29051."
-path = "module/src/spell/charm/mod.rs"
-symbol = "release"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:3125-3131. Core c16fa4b8f spell/charm/mod.rs:430-447 sheds control and lifts charm without this creature-specific cast."
-
-[[known_gaps]]
 description = "Bestial Wrath 19574 lacks four linked target self-casts 24395, 24396, 24397 and 26592 credited to the original caster, and their caster-specific removal."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "place_aura"
@@ -2668,12 +2672,6 @@ description = "Improved Scorpid Sting class scripts 2388, 2389 and 2390 omit chi
 path = "module/src/spell/cast/targeting.rs"
 symbol = "place_aura"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:4651-4679. Core c16fa4b8f importer/src/spell.rs:1405-1412 handles retained rage as a class script. targeting.rs:1536 onward and tables.rs:883-936 lack this stat child lifecycle."
-
-[[known_gaps]]
-description = "Mortal Strike 9347 lacks the periodic selection of the holder’s current victim and the distance check against child 24573’s maximum range."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1490-1505. At build 5875 aura 23 names 24573. Core c16fa4b8f importer/src/spell_kind.rs:75 and spell.rs:1540-1546 map the ordinary trigger to E_TRIGGER. targeting.rs:2457-2472 uses the supplied target."
 
 [[tests]]
 path = "module/src/gameobject/lifecycle.rs"

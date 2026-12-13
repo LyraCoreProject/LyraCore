@@ -1030,9 +1030,28 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
         (creature.target_guid != 0).then_some(creature.target_guid),
         false,
     );
-    let formation = formation_home(ctx, &creature);
+    move_targeted_home(ctx, &creature)
+}
+
+pub(super) fn script_evade(ctx: &ReducerContext, guid: u64, combat_only: bool) {
+    crate::combat::swing::stop_casting_for_evade(ctx, guid);
+    crate::combat::disengage(ctx, guid);
+    if !combat_only {
+        if let Some(arrival) = eventai_on_evade(ctx, guid) {
+            eventai_arrived_home(ctx, guid, arrival);
+        }
+    }
+}
+
+// HOME_MOTION_TYPE returns without clearing combat or sending another evade event.
+pub(super) fn move_targeted_home(
+    ctx: &ReducerContext,
+    creature: &WorldEntity,
+) -> Option<HomeArrival> {
+    let creature_guid = creature.guid;
+    let formation = formation_home(ctx, creature);
     let home = formation.or_else(|| crate::creatures::patrol::return_point(ctx, creature_guid))?;
-    if crate::creatures::patrol::can_stay(ctx, &creature, home) {
+    if crate::creatures::patrol::can_stay(ctx, creature, home) {
         return Some(HomeArrival);
     }
     await_arrival(ctx, creature_guid, formation.map(|home| home.at));

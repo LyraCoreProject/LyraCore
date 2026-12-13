@@ -675,6 +675,10 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
     }
 }
 
+fn mind_exhaustion(hold: Hold, entry: u32) -> bool {
+    hold == Hold::Possession && entry == 16803
+}
+
 /// Restores the unit; `turns_on_charmer` makes a freed creature attack its former charmer.
 fn lift(ctx: &ReducerContext, charm: &Charm, turns_on_charmer: bool) {
     ctx.db
@@ -740,6 +744,12 @@ fn lift(ctx: &ReducerContext, charm: &Charm, turns_on_charmer: bool) {
     }
     refresh_motion_permits(ctx, charm);
     crate::native::health::send(ctx, &unit);
+    if !unit.is_player() && !unit.dead && mind_exhaustion(hold, unit.entry) {
+        if let Err(err) = super::cast_triggered(ctx, unit.guid, 29051, unit.level as u8, unit.guid)
+        {
+            spacetimedb::log::info!("Mind Exhaustion failed for {}: {err}", unit.guid);
+        }
+    }
     // vmangos `HandleModCharm` keeps a freed Character and its living, fighting charmer in combat;
     // `ModPossess` stops a possessed one's combat.
     if stays_in_combat {
@@ -867,6 +877,12 @@ mod tests {
         assert!(!clears_summon(Hold::Possession, 605));
     }
 
+    #[test]
+    fn only_possession_of_an_understudy_ends_with_mind_exhaustion() {
+        assert!(mind_exhaustion(Hold::Possession, 16803));
+        assert!(!mind_exhaustion(Hold::Charm, 16803));
+        assert!(!mind_exhaustion(Hold::Possession, 16804));
+    }
     #[test]
     fn possession_changes_only_walk_mode_and_only_on_a_transition() {
         use lyracore_shared::movement_flags::ROOT;
