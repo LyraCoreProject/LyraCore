@@ -622,10 +622,12 @@ impl Source {
                 );
             }
         }
-        // Native GameObject and OutdoorPvP handlers speak without a database talk command.
+        // Native encounter, GameObject and OutdoorPvP handlers speak without a database talk command.
         for (speaker, lines) in [
             (646, &[1148, 1149][..]),
             (12435, &[9592]), // Razorgore orders the reinforcements to flee.
+            (15264, &[11692]),
+            (15355, &[10677]),
             (15956, &[13004, 13006, 13007, 13008, 13009][..]),
             (16168, &[10755]),
             (16446, &[10755]),
@@ -2925,8 +2927,8 @@ mod tests {
     fn named_object_dialogue_loads_for_the_speakers_in_scope() {
         let mut source = source();
         for id in [
-            1148u32, 1149, 9592, 10755, 13004, 13005, 13006, 13007, 13008, 13009, 13469, 13470,
-            13476, 13477, 13478, 13479, 13480, 13481,
+            1148u32, 1149, 9592, 10677, 10755, 11692, 13004, 13005, 13006, 13007, 13008, 13009,
+            13469, 13470, 13476, 13477, 13478, 13479, 13480, 13481,
         ] {
             source.broadcasts.insert(
                 id,
@@ -2939,6 +2941,8 @@ mod tests {
         for (speaker, count) in [
             (646, 2),
             (12435, 1),
+            (15264, 1),
+            (15355, 1),
             (15956, 5),
             (16168, 1),
             (16446, 1),

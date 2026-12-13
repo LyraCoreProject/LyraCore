@@ -1,5 +1,6 @@
 mod ahnqiraj;
 mod ai;
+pub(crate) mod anubisath;
 pub(crate) mod assistance;
 pub(crate) mod blackwing;
 pub(crate) mod catalogue;
