@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_queue"
 system = "battlegrounds"
-scope = "A queue-status request reports each queue slot the Character uses: waiting with the average wait of its side and bracket and its own time in the queue, invited with the time left to answer, or inside with the battleground's age and the time to its automatic removal. A queue starts a battleground when both sides hold the minimum, fills the free places of running ones first, reminds an invited Character after 60 seconds and drops it after 80."
+scope = "A queue-status request reports each queue slot the Character uses: waiting with the average wait of its side and bracket and its own time in the queue, invited with the time left to answer, or inside with the battleground's age and the time to its automatic removal. A queue starts a battleground when both sides hold the minimum, fills the free places of running ones first, reminds a continuously online Character after 60 seconds and drops it after 80. An offline Character keeps its place for up to 60 seconds unless the match ends. Login rebuilds slots in queue type order without a new reminder. The next queue tick releases an expired invitation."
 requests = ["0x02D3"]
 replies = ["0x02D4"]
 dependencies = []
@@ -64,32 +64,23 @@ path = "module/tests/battlegrounds.rs"
 function = "an_unanswered_invitation_expires_and_the_empty_battleground_goes"
 rung = "durable_module"
 
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "a_zero_in_the_last_wait_slot_hides_the_average_until_overwritten"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "login_rebuilds_slots_in_kind_order_without_rearming_an_invitation_reminder"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_short_logout_holds_an_expired_invitation_until_the_first_tick_after_login"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "Reconnecting with an outstanding invitation immediately shows WAIT_JOIN and the remaining response time. vmangos first sends WAIT_QUEUE with elapsed and average wait while restoring the invitation internally."
 path = "module/src/battleground/queue.rs"
 symbol = "session_began"
 evidence = "LyraCore 9b976670f queue.rs:749-767 calls queued_status at 168-203. vmangos d9173eca src/game/Battlegrounds/BattleGroundMgr.cpp:1731-1754 PlayerLoggedIn sends STATUS_WAIT_QUEUE before restoring the invite."
-
-[[known_gaps]]
-description = "A zero-millisecond queue wait is recorded as 1 ms. When the tenth sample is zero and earlier waits were positive, LyraCore can report an average while vmangos reports it unavailable."
-path = "crates/lyracore-shared/src/battleground.rs"
-symbol = "record_wait"
-evidence = "LyraCore 9b976670f battleground.rs:267-285 clamps each sample to at least 1. vmangos d9173eca src/game/Battlegrounds/BattleGroundMgr.cpp:261-292 stores the elapsed time and tests the last slot for zero, BattleGroundMgr.h:44 sets ten slots."
-
-[[known_gaps]]
-description = "After a full logout, a Character queued first for Arathi Basin and then for Warsong Gulch keeps Arathi in slot 0. vmangos rebuilds the slots in queue type order, putting Warsong first."
-path = "module/src/battleground/queue.rs"
-symbol = "session_began"
-evidence = "LyraCore e5550d70a queue.rs:749-765 preserves row.queue_slot, used at 185 and 194. vmangos d9173eca src/game/Objects/Player.cpp:199-203 clears the slots, Battlegrounds/BattleGroundMgr.cpp:1731-1744 PlayerLoggedIn iterates queue types, Battlegrounds/BattleGroundDefines.h:165-167 orders WS before AB and Objects/Player.h:2304-2315 takes the first free slot."
-
-[[known_gaps]]
-description = "An invitation that expires during a short logout immediately frees the offline Character’s place. In a continuing match vmangos can keep that place until login, then schedule removal one millisecond later if the deadline passed."
-path = "module/src/battleground/queue.rs"
-symbol = "tick"
-evidence = "LyraCore e5550d70a queue.rs:694-707 unseats every member at expiry even before the offline limit at 726-737. vmangos d9173eca src/game/Battlegrounds/BattleGroundMgr.cpp:938-964 BGQueueRemoveEvent::Execute skips offline players, 630-674 checks offline duration and match end, 1731-1754 PlayerLoggedIn restores the removal event."
-
-[[known_gaps]]
-description = "A Character offline when its Group is invited can log back in before the reminder and still receive the separate invitation reminder. vmangos restores only the removal event for that Character."
-path = "module/src/battleground/queue.rs"
-symbol = "tick"
-evidence = "LyraCore e5550d70a queue.rs:606-618 skips the offline notification, 749-765 clears the offline time and 709-724 sends the pending reminder. vmangos d9173eca src/game/Battlegrounds/BattleGroundMgr.cpp:412-435 InviteGroupToBG skips scheduling both events for an absent member and 1746-1754 PlayerLoggedIn schedules only BGQueueRemoveEvent."
