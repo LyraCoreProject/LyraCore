@@ -112,6 +112,15 @@ impl GameObjectCapturePoint {
     }
 }
 
+/// The build 5875 icon and signed data words before gameplay-specific packing.
+#[table(accessor = game_gameobject_query)]
+pub struct GameObjectQuery {
+    #[primary_key]
+    pub entry: u32,
+    pub icon: String,
+    pub data: Vec<i32>,
+}
+
 // A type-18 template's vmangos summoningRitual data: data0, data1, data2, data3 and data6.
 #[table(accessor = game_gameobject_ritual)]
 pub struct GameObjectRitual {
@@ -510,6 +519,7 @@ crate::outside_table_catalog!(
     game_active_door_or_button,
     game_gameobject_uses,
     game_gameobject_copy,
+    game_gameobject_query,
     game_gameobject_script_start,
     game_gameobject_summoned_spawn
 );

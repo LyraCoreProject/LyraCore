@@ -40,9 +40,8 @@ pub struct GameObjectTemplateView {
     pub type_id: u8,
     pub display_id: u32,
     pub name: String,
-    pub data0: u32,
-    pub data1: u32,
-    pub data2: u32,
+    pub icon: String,
+    pub data: [u32; 24],
 }
 
 fn placed(x: f32, y: f32, z: f32, orientation: f32) -> CreateMovement {
@@ -206,8 +205,8 @@ pub fn build_gameobject_query_response(
                 name2: String::new(),
                 name3: String::new(),
                 name4: String::new(),
-                name5: String::new(),
-                raw_data: [t.data0, t.data1, t.data2, 0, 0, 0],
+                name5: t.icon.clone(),
+                raw_data: std::array::from_fn(|i| t.data[i]),
             }),
         },
     }
@@ -540,14 +539,13 @@ mod tests {
 
     #[test]
     fn gameobject_query_response_found_and_not_found() {
-        let t = GameObjectTemplateView {
+        let mut t = GameObjectTemplateView {
             type_id: 3,
             display_id: 259,
             name: "Reinforced Chest".to_string(),
-            data0: 1,
-            data1: 2,
-            data2: 0,
+            ..Default::default()
         };
+        t.data[..3].copy_from_slice(&[1, 2, 0]);
         let found = build_gameobject_query_response(50100, Some(&t));
         assert_eq!(found.entry_id, 50100);
         let f = found.found.expect("a known template must reply found");
@@ -567,14 +565,13 @@ mod tests {
 
     #[test]
     fn a_meeting_stone_query_response_carries_its_level_range_and_area() {
-        let stone = GameObjectTemplateView {
+        let mut stone = GameObjectTemplateView {
             type_id: lyracore_shared::constants::go_type::MEETINGSTONE,
             display_id: 6973,
             name: "Meeting Stone".to_string(),
-            data0: 15,
-            data1: 20,
-            data2: 1581,
+            ..Default::default()
         };
+        stone.data[..3].copy_from_slice(&[15, 20, 1581]);
         let found = build_gameobject_query_response(179584, Some(&stone))
             .found
             .expect("a known template must reply found");

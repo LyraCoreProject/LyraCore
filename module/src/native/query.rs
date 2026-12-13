@@ -4,13 +4,16 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 use super::game_native_world_connection;
 use crate::creatures::catalogue::game_creature_pet_spell_list;
 use crate::game_hunter_pet_protocol;
-use crate::gameobject::{game_gameobject_ritual, game_gameobject_template};
+use crate::gameobject::{
+    game_gameobject_query, game_gameobject_ritual, game_gameobject_template, GameObjectQuery,
+};
 use crate::items::tables::{game_item_query, game_page_text, ItemQuery};
 use crate::transport::game_transport;
 use crate::{
     game_creature_template, game_item_template, game_meeting_stone, game_npc_text,
     game_npc_text_slot, game_spell, game_world_entity,
 };
+use lyracore_shared::constants::go_type;
 
 pub(super) fn creature(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
     known_creature(ctx, entry).unwrap_or_else(|| {
@@ -50,28 +53,37 @@ pub(super) fn gameobject(
     connection: ConnectionId,
     entry: u32,
 ) -> Result<(), String> {
-    let mut page_id = 0;
-    let transport =
-        ctx.db
-            .game_transport()
-            .entry()
-            .find(entry)
-            .map(|row| codec::GameObjectTemplateView {
-                type_id: lyracore_shared::constants::go_type::MO_TRANSPORT,
-                display_id: row.display_id,
-                name: row.name,
-                data0: row.taxi_path_id,
-                data1: row.move_speed,
-                data2: row.accel_rate,
-            });
-    let view = transport.or_else(|| {
+    let details = ctx.db.game_gameobject_query().entry().find(entry);
+    let transport = ctx.db.game_transport().entry().find(entry).map(|row| {
+        let mut view = codec::GameObjectTemplateView {
+            type_id: go_type::MO_TRANSPORT,
+            display_id: row.display_id,
+            name: row.name,
+            ..Default::default()
+        };
+        view.data[..3].copy_from_slice(&[row.taxi_path_id, row.move_speed, row.accel_rate]);
+        view
+    });
+    let mut view = transport.or_else(|| {
         ctx.db
             .game_gameobject_template()
             .entry()
             .find(entry)
             .map(|row| {
-                use lyracore_shared::constants::go_type;
+                let mut view = codec::GameObjectTemplateView {
+                    type_id: row.type_id,
+                    display_id: row.display_id,
+                    name: row.name,
+                    ..Default::default()
+                };
+                if details.is_some() {
+                    return view;
+                }
+                // Older imports and hand-authored templates have only gameplay fields.
                 let (data0, data1, data2) = match row.type_id {
+                    go_type::CHEST => Some((row.lock_id, row.data1, 0)),
+                    // The stored pair is an item and a skill requirement, not a lock and loot ID.
+                    go_type::GATHER => Some((0, 0, 0)),
                     go_type::DOOR | go_type::BUTTON => Some((
                         u32::from(
                             row.data1 & lyracore_shared::constants::go_activation::START_OPEN != 0,
@@ -84,7 +96,7 @@ pub(super) fn gameobject(
                         let start = ctx.db.game_gameobject_script_start().entry().find(entry);
                         // A goober stores activation settings in place of the client query fields.
                         let data1 = if row.type_id == go_type::GOOBER {
-                            page_id = start.as_ref().map_or(0, |s| s.page_id);
+                            view.data[7] = start.as_ref().map_or(0, |s| s.page_id);
                             start.as_ref().map_or(0, |s| s.quest_id)
                         } else {
                             row.data1
@@ -122,20 +134,34 @@ pub(super) fn gameobject(
                     _ => None,
                 }
                 .unwrap_or((row.data0, row.data1, 0));
-                codec::GameObjectTemplateView {
-                    type_id: row.type_id,
-                    display_id: row.display_id,
-                    name: row.name,
-                    data0,
-                    data1,
-                    data2,
-                }
+                view.data[..3].copy_from_slice(&[data0, data1, data2]);
+                view
             })
     });
-    let packet = lyracore_protocol::world::gameobject_query(entry, view.as_ref(), page_id)
+    if let Some(view) = &mut view {
+        gameobject_details(view, details);
+    }
+    let packet = lyracore_protocol::world::gameobject_query(entry, view.as_ref())
         .map_err(|error| error.to_string())?;
     super::send_raw(ctx, connection, packet.opcode, packet.body, false);
     Ok(())
+}
+
+fn gameobject_details(view: &mut codec::GameObjectTemplateView, details: Option<GameObjectQuery>) {
+    if let Some(details) = details {
+        view.icon = details.icon;
+        for (word, value) in view.data.iter_mut().zip(details.data) {
+            *word = value as u32;
+        }
+    }
+    // GATHER is the module's internal classification for a subset of chests.
+    if view.type_id == go_type::GATHER {
+        view.type_id = go_type::CHEST;
+    } else if view.type_id >= 31 {
+        // ObjectMgr replaces invalid client types with an empty generic object.
+        view.type_id = go_type::GENERIC;
+        view.data.fill(0);
+    }
 }
 
 pub(super) fn item(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
@@ -388,6 +414,34 @@ pub(super) fn page_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gameobject_query_restores_gathering_chests_and_sanitizes_invalid_types() {
+        let mut view = codec::GameObjectTemplateView {
+            type_id: go_type::GATHER,
+            ..Default::default()
+        };
+        let mut data = vec![0; 24];
+        data[3..6].copy_from_slice(&[1, 2, 4]);
+        data[23] = -1;
+        gameobject_details(
+            &mut view,
+            Some(GameObjectQuery {
+                entry: 1731,
+                icon: "Interact".into(),
+                data,
+            }),
+        );
+        assert_eq!(view.type_id, go_type::CHEST);
+        assert_eq!(view.icon, "Interact");
+        assert_eq!(&view.data[3..6], &[1, 2, 4]);
+        assert_eq!(view.data[23], u32::MAX);
+
+        view.type_id = 31;
+        gameobject_details(&mut view, None);
+        assert_eq!(view.type_id, go_type::GENERIC);
+        assert_eq!(view.data, [0; 24]);
+    }
 
     #[test]
     fn item_query_preserves_template_slots_and_timer_overrides() {

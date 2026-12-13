@@ -1872,6 +1872,8 @@ impl DumpPlan {
 pub(crate) type CreatureSpawnRow = (u64, u64, f64, f64, f64, f64, u8, u32, i64);
 
 struct GoMeta {
+    icon: String,
+    query_data: [i32; 24],
     flags: u32,
     stored_type: u8,
     disp: u32,
@@ -2031,6 +2033,7 @@ fn collect_gameobject_spawns(
     scope: &WorldImportScope,
 ) -> Result<GameobjectSpawns> {
     let go_tmpls = parse_table(dump, "gameobject_template")?;
+    let data_columns: [String; 24] = std::array::from_fn(|i| format!("data{i}"));
     let mut dropped_type25: Vec<u64> = Vec::new();
     let go_meta: std::collections::HashMap<u64, GoMeta> = go_tmpls
         .iter()
@@ -2191,9 +2194,31 @@ fn collect_gameobject_spawns(
                     _ => false,
                 },
             };
+            // The gameplay row repurposes several words. Keep the client layout separately.
+            let mut query_data = [0; 24];
+            for (word, column) in query_data.iter_mut().zip(&data_columns) {
+                if row.has_column(column) {
+                    let value = row.number::<i64>(column)?;
+                    ensure!(
+                        (i64::from(i32::MIN)..=i64::from(u32::MAX)).contains(&value),
+                        "gameobject_template {entry}: {column} exceeds a 32-bit word"
+                    );
+                    *word = value as i32;
+                }
+            }
+            if stored_type == GO_CHAIR {
+                query_data[1] = data1 as i32;
+            }
+            let icon = if row.has_column("icon") {
+                row.optional_text("icon")?.unwrap_or_default().to_owned()
+            } else {
+                String::new()
+            };
             Ok(Some((
                 entry,
                 GoMeta {
+                    icon,
+                    query_data,
                     flags: row.number(got::FLAGS)?,
                     stored_type,
                     disp,
@@ -2361,6 +2386,7 @@ fn gameobject_template_rows(
         ..
     } = spawns;
     let mut go_template_rows: Vec<Row> = Vec::new();
+    let mut queries = Vec::new();
     let mut go_trap_rows: Vec<Row> = Vec::new();
     let mut go_meeting_stone_rows: Vec<Row> = Vec::new();
     let mut capture_points = Vec::new();
@@ -2380,6 +2406,12 @@ fn gameobject_template_rows(
         *go_type_histogram.entry(meta.stored_type).or_insert(0) += 1;
         let chest_respawn_secs = respawn_secs.get(&entry).copied().unwrap_or(0);
         let bounds = display_bounds.get(&meta.disp).copied().unwrap_or_default();
+        queries.push(
+            Row::new()
+                .with("entry", entry)
+                .with("icon", meta.icon.as_str())
+                .with("data", Value::I32s(meta.query_data.to_vec())),
+        );
         go_template_rows.push(go_template_row(entry, meta, chest_respawn_secs, bounds));
         if meta.trap_spell_id != 0 {
             go_trap_rows.push(
@@ -2480,6 +2512,7 @@ fn gameobject_template_rows(
 
     Ok(GameobjectTemplateRows {
         templates: go_template_rows,
+        queries,
         traps: go_trap_rows,
         meeting_stones: go_meeting_stone_rows,
         capture_points,
@@ -2737,6 +2770,7 @@ fn gameobject_loads(templates: GameobjectTemplateRows) -> Vec<TableLoad> {
     let load = |table, rows| TableLoad::new(lyracore_package_delta::GAMEOBJECT_FAMILY, table, rows);
     vec![
         load("game_gameobject_template", templates.templates),
+        load("game_gameobject_query", templates.queries),
         load("game_gameobject_trap", templates.traps),
         load("game_meeting_stone", templates.meeting_stones),
         load("game_gameobject_capture_point", templates.capture_points),
@@ -3887,6 +3921,7 @@ pub(crate) mod loot_tests;
 pub(crate) mod items_tests;
 
 struct GameobjectTemplateRows {
+    queries: Vec<Row>,
     templates: Vec<Row>,
     traps: Vec<Row>,
     meeting_stones: Vec<Row>,

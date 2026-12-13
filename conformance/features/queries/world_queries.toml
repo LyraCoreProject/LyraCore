@@ -10,6 +10,10 @@ scenarios = ["world_queries"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "gameobject_queries_keep_icons_and_signed_words_before_gameplay_packing", rung = "unit" },
+    { path = "module/src/native/query.rs", function = "gameobject_query_restores_gathering_chests_and_sanitizes_invalid_types", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/world.rs", function = "gameobject_query_carries_all_24_build_5875_data_words", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/world.rs", function = "goober_page_is_word_seven_of_the_template_query", rung = "codec" },
     { path = "importer/src/world_import_items_tests.rs", function = "item_queries_keep_ordered_slots_and_signed_fields", rung = "unit" },
     { path = "module/src/native/query.rs", function = "item_query_preserves_template_slots_and_timer_overrides", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "item_query_suppresses_obsolete_consumable_subclasses", rung = "codec" },
@@ -50,12 +54,6 @@ symbol = "receive"
 evidence = "world_queries all steps; vmangos d9173eca src/game/Handlers/ItemHandler.cpp:269 HandleItemQuerySingleOpcode, :1022 HandleItemNameQueryOpcode; src/game/Handlers/QueryHandler.cpp:113 HandleCreatureQueryOpcode, :134 HandleGameObjectQueryOpcode, :301 SendQueryTimeResponse"
 
 [[known_gaps]]
-description = "The gameobject query for entry 1731 returns zero for data words 3, 4 and 5. vmangos returns 1, 2 and 4."
-path = "crates/lyracore-protocol/src/codec/gameobject.rs"
-symbol = "build_gameobject_query_response"
-evidence = "world_queries step gameobject, packet 95, data.3, data.4 and data.5 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Server/Packets/Query.cpp:230."
-
-[[known_gaps]]
 description = "Creature queries always use the template name and subname. vmangos independently substitutes each nonempty translation for the session locale."
 path = "module/src/native/query.rs"
 symbol = "creature"
@@ -74,16 +72,10 @@ symbol = "npc_text"
 evidence = "vmangos d9173eca src/game/Handlers/QueryHandler.cpp:221-229 HandleNpcTextQueryOpcode."
 
 [[known_gaps]]
-description = "Item queries use the base name and description for every session. vmangos sends the template description and selects translated names and descriptions independently when available."
+description = "Item queries use the base name and imported description for every session. vmangos sends the template description and selects translated names and descriptions independently when available."
 path = "module/src/native/query.rs"
 symbol = "item"
 evidence = "vmangos d9173eca src/game/Handlers/ItemHandler.cpp:280-301,393 HandleItemQuerySingleOpcode. See module/src/native/query.rs item and item_details."
-
-[[known_gaps]]
-description = "The GameObject query writes an empty fifth string even for a template with an icon. vmangos writes the icon immediately before the 24 data words on build 5875."
-path = "crates/lyracore-protocol/src/codec/gameobject.rs"
-symbol = "build_gameobject_query_response"
-evidence = "vmangos d9173eca src/game/Server/Packets/Query.cpp:220-230 GameObjectQueryResponse::AppendBodyTo."
 
 [[known_gaps]]
 description = "Every stored item template can be queried by an ordinary Account. With item discovery restrictions enabled, vmangos marks an undiscovered item as missing for players and still returns it to privileged Accounts."

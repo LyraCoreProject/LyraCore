@@ -13,22 +13,21 @@ pub struct Packet {
 
 /// SMSG_UPDATE_OBJECT has its own writer in `codec::update_object` and is refused here.
 pub fn encode(message: &ServerOpcodeMessage) -> Result<Packet> {
-    encode_with_page(message, 0)
+    encode_with_gameobject_data(message, &[0; 24])
 }
 
 pub fn gameobject_query(
     entry: u32,
     template: Option<&crate::codec::GameObjectTemplateView>,
-    page_id: u32,
 ) -> Result<Packet> {
     let response = crate::codec::build_gameobject_query_response(entry, template);
-    encode_with_page(
+    encode_with_gameobject_data(
         &ServerOpcodeMessage::SMSG_GAMEOBJECT_QUERY_RESPONSE(Box::new(response)),
-        page_id,
+        template.map_or(&[0; 24], |view| &view.data),
     )
 }
 
-fn encode_with_page(message: &ServerOpcodeMessage, page_id: u32) -> Result<Packet> {
+fn encode_with_gameobject_data(message: &ServerOpcodeMessage, data: &[u32; 24]) -> Result<Packet> {
     ensure!(
         !matches!(message, ServerOpcodeMessage::SMSG_UPDATE_OBJECT(_)),
         "SMSG_UPDATE_OBJECT is written by codec::update_object"
@@ -38,10 +37,9 @@ fn encode_with_page(message: &ServerOpcodeMessage, page_id: u32) -> Result<Packe
     if matches!(message, ServerOpcodeMessage::SMSG_GAMEOBJECT_QUERY_RESPONSE(query) if query.found.is_some())
     {
         // Build 5875 needs 24 data words; wow_world_messages 0.3.0 emits six.
-        let mut tail = [0; (24 - 6) * 4];
-        // The page notification contains only a GUID. The client reads data7 here.
-        tail[4..8].copy_from_slice(&page_id.to_le_bytes());
-        frame.extend_from_slice(&tail);
+        for word in &data[6..] {
+            frame.extend_from_slice(&word.to_le_bytes());
+        }
     }
     ensure!(frame.len() >= 4, "world response is missing its header");
     Ok(Packet {
@@ -372,15 +370,14 @@ mod tests {
 
     #[test]
     fn goober_page_is_word_seven_of_the_template_query() {
-        let view = crate::codec::GameObjectTemplateView {
+        let mut view = crate::codec::GameObjectTemplateView {
             type_id: 10,
             display_id: 259,
             name: "Book".into(),
-            data0: 0,
-            data1: 0,
-            data2: 0,
+            ..Default::default()
         };
-        let packet = gameobject_query(17188, Some(&view), 1234).unwrap();
+        view.data[7] = 1234;
+        let packet = gameobject_query(17188, Some(&view)).unwrap();
         let words = &packet.body[packet.body.len() - 96..];
         assert_eq!(&words[28..32], &1234u32.to_le_bytes());
         assert!(words[..28]
@@ -391,60 +388,23 @@ mod tests {
 
     #[test]
     fn gameobject_query_carries_all_24_build_5875_data_words() {
-        let view = crate::codec::GameObjectTemplateView {
+        let mut view = crate::codec::GameObjectTemplateView {
             type_id: 3,
             display_id: 259,
             name: "Chest".into(),
-            data0: 0x0102_0304,
-            data1: 52,
-            data2: 1,
+            icon: "Interact".into(),
+            data: std::array::from_fn(|i| 0x0102_0304 + i as u32),
         };
-        let packet = encode(&ServerOpcodeMessage::SMSG_GAMEOBJECT_QUERY_RESPONSE(
-            Box::new(crate::codec::build_gameobject_query_response(
-                50100,
-                Some(&view),
-            )),
-        ))
-        .unwrap();
+        view.data[3..6].copy_from_slice(&[1, 2, 4]);
+        view.data[23] = u32::MAX;
+        let packet = gameobject_query(50100, Some(&view)).unwrap();
         assert_eq!(packet.opcode, 0x005f);
-        assert_eq!(
-            &packet.body[..22],
-            b"\xb4\xc3\0\0\x03\0\0\0\x03\x01\0\0Chest\0\0\0\0\0"
-        );
-        let words = packet.body[22..]
-            .chunks_exact(4)
-            .map(|word| u32::from_le_bytes(word.try_into().unwrap()))
-            .collect::<Vec<_>>();
-        assert_eq!(packet.body.len(), 118);
-        assert_eq!(
-            words,
-            [
-                0x0102_0304,
-                52,
-                1,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0
-            ]
-        );
+        let prefix = b"\xb4\xc3\0\0\x03\0\0\0\x03\x01\0\0Chest\0\0\0\0Interact\0";
+        assert_eq!(&packet.body[..prefix.len()], prefix);
+        assert_eq!(packet.body.len(), prefix.len() + 96);
+        for (bytes, word) in packet.body[prefix.len()..].chunks_exact(4).zip(view.data) {
+            assert_eq!(bytes, word.to_le_bytes());
+        }
     }
 
     #[test]
