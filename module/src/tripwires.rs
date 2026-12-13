@@ -38,6 +38,10 @@ pub(crate) mod character_owned_tripwire {
             "The map and Instance own the pending visit. The summoner identifies who triggered it.",
         ),
         (
+            &["game_stitches_watchman"],
+            "Stitches owns each summoned watchman. Dismissal checks the creature life sequence before despawning a survivor.",
+        ),
+        (
             &["game_sandstalker_attack"],
             "The scheduled attack belongs to a Sandstalker and checks its creature life sequence before attacking.",
         ),
