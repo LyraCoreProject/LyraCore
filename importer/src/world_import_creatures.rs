@@ -1700,7 +1700,7 @@ fn formations(
     ))
 }
 
-/// Orphans, totems, target dummies and festival displays can be summoned without a world spawn in the slice.
+/// Include summoned creatures even when they have no world spawn in the slice.
 fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
     // Outdoor necropolis health helpers need a summoned Mouth even outside the capitals.
     if entries.contains(&16421) {
@@ -1779,7 +1779,10 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
                     {
                         continue;
                     }
-                    if kind == 41 && crate::spell::festival_focus(entry).is_none() {
+                    if kind == 41
+                        && crate::spell::festival_focus(entry).is_none()
+                        && (row.number::<u32>("entry")?, entry) != (4981, 2983)
+                    {
                         continue;
                     }
                     if kind == 42 {
@@ -1980,6 +1983,20 @@ pub(crate) mod tests {
         let mut rescue = HashSet::from([11016]);
         include_summon_templates(&source, &mut rescue).unwrap();
         assert_eq!(rescue, HashSet::from([11016, 9862, 11018, 11141]));
+    }
+
+    #[test]
+    fn scoped_inducing_vision_includes_only_its_wild_summon() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
+             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
+             effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));
+             INSERT INTO spell_template VALUES (4981,4222,41,41,0,2983,2984,0),
+             (4982,4222,41,0,0,2985,0,0);",
+        );
+        let mut entries = HashSet::new();
+        include_summon_templates(&source, &mut entries).unwrap();
+        assert_eq!(entries, HashSet::from([2983]));
     }
 
     #[test]

@@ -1603,6 +1603,15 @@ fn resolve_effect_kind(
             effect_kind_by_misc_value(effect_id, s.effect_misc_value[i]).unwrap_or(E_SCRIPTED)
         } else if (s.id, effect_id, s.effect_misc_value[i]) == (29533, 76, 181597) {
             E_SUMMON_OBJECT
+        } else if (
+            s.id,
+            effect_id,
+            s.effect_misc_value[i],
+            s.requires_spell_focus,
+            s.implicit_target_a[i],
+        ) == (4981, 41, 2983, 9, 18)
+        {
+            E_SUMMON_HOSTILE
         } else if let Some(kind) =
             festival_summon(effect_id, s.effect_misc_value[i], s.requires_spell_focus)
         {
@@ -7025,6 +7034,50 @@ mod binding_tests {
             (mound.kind, mound.p0, mound.p0_kind, mound.target),
             (E_SUMMON_OBJECT, 181597, P_GAMEOBJECT_ENTRY, T_SELF)
         );
+    }
+
+    #[test]
+    fn inducing_vision_keeps_the_tribal_fire_focus_on_a_self_cast() {
+        use wow_dbc::vanilla_tables::spell_duration::SpellDurationRow;
+
+        let mut dbc = launcher_tables();
+        dbc.durations.rows.push(SpellDurationRow {
+            id: SpellDurationKey::new(21),
+            duration: -1,
+            duration_per_level: 0,
+            max_duration: -1,
+        });
+        let allow = std::collections::HashSet::new();
+        for (id, effect, entry, focus, target, expected) in [
+            (4981, 41, 2983, 9, 18, true),
+            (4982, 41, 2983, 9, 18, false),
+            (4981, 41, 2984, 9, 18, false),
+            (4981, 41, 2983, 0, 18, false),
+            (4981, 41, 2983, 9, 46, false),
+            (4981, 42, 2983, 9, 18, false),
+        ] {
+            let mut row = source_spell(id, 0);
+            row.effect = [effect, 0, 0];
+            row.effect_misc_value = [entry, 0, 0];
+            row.implicit_target_a = [target, 0, 0];
+            row.requires_spell_focus = focus;
+            row.range = 1;
+            row.duration = 21;
+            let mut acc = SpellAccumulator::default();
+            let header = push_spell_header_row(&row, &dbc, &allow, &mut acc);
+            push_spell_effect_rows(&row, &header, &dbc, &allow, &mut acc);
+            if expected {
+                assert_eq!(header.duration_ms, u32::MAX);
+                assert_eq!(acc.effect_rows.len(), 1);
+                let e = &acc.effect_rows[0];
+                assert_eq!(
+                    (e.kind, e.p0, e.p0_kind, e.p1, e.target),
+                    (E_SUMMON_HOSTILE, 2983, P_ENTRY, 9, T_SELF)
+                );
+            } else {
+                assert!(acc.effect_rows.iter().all(|e| e.kind != E_SUMMON_HOSTILE));
+            }
+        }
     }
 
     #[test]

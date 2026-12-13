@@ -3645,6 +3645,23 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/moonglade.cpp:997,1258-1303 (boss_eranikus)."
 
+# Water of the Seers (4823) casts 4981 at Tribal Fire (2914, focus 9, 10 yd).
+# Spell.cpp:3142-3154,7234-7246 and SpellEffects.cpp:2685-2750 place 2983 at the caster.
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "scoped_inducing_vision_includes_only_its_wild_summon"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "inducing_vision_keeps_the_tribal_fire_focus_on_a_self_cast"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/inducing_vision.rs"
+function = "tribal_fire_allows_one_plains_vision_to_start_walking_from_the_caster"
+rung = "durable_module"
+
 [[tests]]
 path = "module/src/creatures/plains_vision.rs"
 function = "plains_vision_walks_once_with_waits_at_both_ends"

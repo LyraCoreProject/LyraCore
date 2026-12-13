@@ -1,3 +1,4 @@
+use super::{eventai::mobility::SummonDespawn, SummonLocation};
 use spacetimedb::ReducerContext;
 
 use crate::spell::{CastGateRefusal, CastRefusalReason, P_ENTRY};
@@ -11,7 +12,7 @@ pub(crate) fn check_hostile_summon(
     caster: &WorldEntity,
     spell: &Spell,
     effect: &SpellEffect,
-) -> Result<GameObject, CastGateRefusal> {
+) -> Result<SummonLocation, CastGateRefusal> {
     if effect.p0_kind != P_ENTRY || effect.p0 <= 0 || effect.p1 <= 0 || spell.duration_ms == 0 {
         return Err("invalid hostile summon definition".to_string().into());
     }
@@ -24,7 +25,24 @@ pub(crate) fn check_hostile_summon(
     {
         return Err(format!("summon template {} is missing", effect.p0).into());
     }
-    spell_focus_near(
+    // Inducing Vision has self range. Tribal Fire gates the cast, but target 18
+    // and radius zero put the wild summon at the caster, facing the same way.
+    if spell.spell_id == 4981 {
+        if (effect.p0 as u32, effect.p1) != (super::plains_vision::ENTRY, 9) {
+            return Err("invalid Inducing Vision definition".to_string().into());
+        }
+        crate::spell::send_event::focus_of(ctx, caster, effect)?;
+        let at = crate::world::position(ctx, caster);
+        return Ok(SummonLocation {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+            orientation: at.orientation,
+            lifetime_ms: spell.duration_ms,
+            despawn: SummonDespawn::TimedDeath,
+        });
+    }
+    let focus = spell_focus_near(
         ctx,
         caster,
         effect.p1 as u32,
@@ -35,6 +53,14 @@ pub(crate) fn check_hostile_summon(
             CastRefusalReason::OutOfRange,
             "required summoning circle is out of range",
         )
+    })?;
+    Ok(SummonLocation {
+        x: focus.x,
+        y: focus.y,
+        z: focus.z,
+        orientation: focus.orientation,
+        lifetime_ms: spell.duration_ms,
+        despawn: SummonDespawn::TimedOrCorpse,
     })
 }
 
@@ -91,19 +117,7 @@ pub(crate) fn summon_hostile(
     effect: &SpellEffect,
 ) -> Result<(), String> {
     let caster = crate::helpers::live_entity(ctx, caster_guid)?;
-    let focus = check_hostile_summon(ctx, &caster, spell, effect)?;
-    super::place_temporary_summon(
-        ctx,
-        &caster,
-        effect.p0 as u32,
-        super::SummonLocation {
-            x: focus.x,
-            y: focus.y,
-            z: focus.z,
-            orientation: focus.orientation,
-            lifetime_ms: spell.duration_ms,
-            despawn: super::eventai::mobility::SummonDespawn::TimedOrCorpse,
-        },
-    )?;
+    let location = check_hostile_summon(ctx, &caster, spell, effect)?;
+    super::place_temporary_summon(ctx, &caster, effect.p0 as u32, location)?;
     Ok(())
 }
