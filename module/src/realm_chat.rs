@@ -163,6 +163,53 @@ fn ignored_audience(request: &RealmChatRequest) -> Result<ChatAudience, ChatRefu
     })
 }
 
+// Only opted-in Characters have a row. The preference survives a disabled Realm setting.
+#[table(accessor = game_character_whisper_restriction)]
+pub struct WhisperRestriction {
+    #[primary_key]
+    pub character_guid: u64,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_character_whisper_restriction(ctx, character_guid) {
+    ctx.db.game_character_whisper_restriction().character_guid().delete(character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_character_whisper_restriction(ctx, character_guid, io) {
+    table = game_character_whisper_restriction,
+    primary_key = character_guid,
+});
+
+pub(crate) fn whisper_preference(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    change: Option<bool>,
+) -> bool {
+    let rows = ctx.db.game_character_whisper_restriction();
+    let current = rows.character_guid().find(character_guid).is_some();
+    match change {
+        Some(true) if !current => {
+            rows.insert(WhisperRestriction { character_guid });
+        }
+        Some(false) if current => {
+            rows.character_guid().delete(character_guid);
+        }
+        _ => {}
+    }
+    change.unwrap_or(current)
+}
+
+// The recipient's World owns the preference and the directed friend list.
+pub(crate) fn restricts_stranger(ctx: &ReducerContext, target: u64, speaker: u64) -> bool {
+    use crate::chat::game_character_contact;
+    target != speaker
+        && whisper_preference(ctx, target, None)
+        && !ctx
+            .db
+            .game_character_contact()
+            .by_owner()
+            .filter(target)
+            .any(|contact| !contact.is_ignore && contact.target_guid == speaker)
+}
+
 #[derive(SpacetimeType, Clone, Debug, PartialEq, Eq)]
 pub struct WhisperTargetFacts {
     pub guid: u64,
@@ -240,7 +287,18 @@ pub(crate) fn whisper_lines(
     speaker_guid: u64,
     request: WhisperRequest,
 ) -> Result<Vec<RealmChatLine>, ChatRefusal> {
-    compose_whisper(speaker_guid, request, |target, same_team| {
+    let restricted = restricts_stranger(ctx, request.target.guid, speaker_guid);
+    routed_whisper_lines(ctx, speaker_guid, request, restricted)
+}
+
+pub(crate) fn routed_whisper_lines(
+    ctx: &ReducerContext,
+    speaker_guid: u64,
+    request: WhisperRequest,
+    restricted: bool,
+) -> Result<Vec<RealmChatLine>, ChatRefusal> {
+    let target = request.target.guid;
+    let lines = compose_whisper(speaker_guid, request, |target, same_team| {
         let minimum = level_setting(ctx, "WhisperDiffZone.MinLevel", 0);
         let wrong_faction = !same_team
             && !crate::package_config::enabled(ctx, "chat", "AllowTwoSide.Interaction.Chat");
@@ -259,7 +317,22 @@ pub(crate) fn whisper_lines(
             return Err(ChatRefusal::WhisperLevel);
         }
         Ok(())
-    })
+    })?;
+    // Faction and level failures still answer the sender. A restricted whisper
+    // silently suppresses all three lines, including the echo and away reply.
+    if restricted
+        && crate::package_config::enabled(ctx, "chat", "WhisperRestriction")
+        && !(level_setting(ctx, "GM.LoginState", 2) == 1
+            && crate::helpers::account_rank(ctx, speaker_guid) > 0)
+        && !crate::group::same_group(ctx, target, speaker_guid)
+        && !crate::guild::member(ctx, target).is_some_and(|recipient| {
+            crate::guild::member(ctx, speaker_guid)
+                .is_some_and(|sender| sender.guild_id == recipient.guild_id)
+        })
+    {
+        return Ok(Vec::new());
+    }
+    Ok(lines)
 }
 
 fn compose_whisper(

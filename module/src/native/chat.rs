@@ -79,6 +79,8 @@ enum PlayerCommand {
     Help,
     HelpTopic(&'static str),
     ServerMotd,
+    WhisperRestriction(Option<bool>),
+    InvalidWhisperRestriction,
 }
 
 // ShowHelpForSubCommands lists SEC_PLAYER entries in table order, including
@@ -157,6 +159,23 @@ fn player_help(topic: &str) -> &'static str {
     }
 }
 
+fn patch_name(patch: u32) -> &'static str {
+    match patch {
+        0 => "Patch 1.2: Mysteries of Maraudon",
+        1 => "Patch 1.3: Ruins of the Dire Maul",
+        2 => "Patch 1.4: The Call to War",
+        3 => "Patch 1.5: Battlegrounds",
+        4 => "Patch 1.6: Assault on Blackwing Lair",
+        5 => "Patch 1.7: Rise of the Blood God",
+        6 => "Patch 1.8: Dragons of Nightmare",
+        7 => "Patch 1.9: The Gates of Ahn'Qiraj",
+        8 => "Patch 1.10: Storms of Azeroth",
+        9 => "Patch 1.11: Shadow of the Necropolis",
+        // World::LoadConfigSettings caps WowPatch at MAX_CONTENT_PATCH.
+        _ => "Patch 1.12: Drums of War",
+    }
+}
+
 fn server_motd(ctx: &ReducerContext) -> String {
     use crate::package_config::game_package_config;
     let welcome = ctx
@@ -169,9 +188,8 @@ fn server_motd(ctx: &ReducerContext) -> String {
             || "Welcome to World of Warcraft!".to_owned(),
             |row| row.value,
         );
-    // World::SetMotd appends the patch announcement (WowPatch 10).
-    let mut reply =
-        format!("Current Message of the day: \n{welcome}\nPatch 1.12: Drums of War is now live!");
+    let patch = patch_name(crate::realm_chat::level_setting(ctx, "WowPatch", 10));
+    let mut reply = format!("Current Message of the day: \n{welcome}\n{patch} is now live!");
     // PSendSysMessage formats into a 2048-byte buffer including the terminator.
     reply.truncate(reply.floor_char_boundary(2047));
     reply
@@ -191,6 +209,13 @@ fn player_command(body: &str) -> Option<PlayerCommand> {
         } else {
             None
         }
+    } else if name.eq_ignore_ascii_case("wr") {
+        Some(match subcommand {
+            "" => PlayerCommand::WhisperRestriction(None),
+            "on" | "ON" => PlayerCommand::WhisperRestriction(Some(true)),
+            "off" | "OFF" => PlayerCommand::WhisperRestriction(Some(false)),
+            _ => PlayerCommand::InvalidWhisperRestriction,
+        })
     } else if abbreviation(name, "save", 2) {
         Some(PlayerCommand::Save)
     } else if abbreviation(name, "dismount", 3) {
@@ -226,7 +251,12 @@ pub(super) fn receive(
             {
                 return Ok(());
             }
-            let Some((actor, speaker)) = admit(ctx, connection, guid, &message)? else {
+            let Some(Admission {
+                actor,
+                speaker,
+                whisper_notice,
+            }) = admit(ctx, connection, guid, &message)?
+            else {
                 return Ok(());
             };
             if let Some(route) =
@@ -286,6 +316,21 @@ pub(super) fn receive(
                     Some(PlayerCommand::Help) => Some(format!("{NO_HELP}\n{COMMANDS}")),
                     Some(PlayerCommand::HelpTopic(text)) => Some(text.into()),
                     Some(PlayerCommand::ServerMotd) => Some(server_motd(ctx)),
+                    Some(PlayerCommand::InvalidWhisperRestriction) => {
+                        Some("Incorrect value, use on or off".into())
+                    }
+                    Some(PlayerCommand::WhisperRestriction(change)) => {
+                        let on = crate::realm_chat::whisper_preference(ctx, guid, change);
+                        let state = if on { "ON" } else { "OFF" };
+                        // HandleWhisperRestrictionCommand returns false after setting the
+                        // flag, so ExecuteCommand also sends LANG_CMD_SYNTAX.
+                        let suffix = if change.is_some() {
+                            "\nIncorrect syntax."
+                        } else {
+                            ""
+                        };
+                        Some(format!("Whisper restriction is {state}{suffix}"))
+                    }
                     None if route == CommandRoute::Player => Some(NO_COMMAND.into()),
                     None => None,
                 };
@@ -349,10 +394,13 @@ pub(super) fn receive(
                     ctx,
                     id,
                     guid,
-                    speaker,
-                    chat.language.as_int(),
-                    chat.message.clone(),
-                    target_player.clone(),
+                    super::realm_communication::Whisper {
+                        speaker,
+                        language: chat.language.as_int(),
+                        message: chat.message.clone(),
+                        target_name: target_player.clone(),
+                    },
+                    whisper_notice,
                 )?);
             }
             if matches!(kind, chat_kind::SAY | chat_kind::YELL | chat_kind::EMOTE) {
@@ -401,7 +449,7 @@ pub(super) fn receive(
             }
         }
         ClientOpcodeMessage::CMSG_TEXT_EMOTE(emote) => {
-            let Some((actor, _)) = admit(ctx, connection, guid, &message)? else {
+            let Some(Admission { actor, .. }) = admit(ctx, connection, guid, &message)? else {
                 return Ok(());
             };
             crate::chat::apply_send_emote(
@@ -413,7 +461,7 @@ pub(super) fn receive(
             )?;
         }
         ClientOpcodeMessage::CMSG_CHAT_IGNORED(ignored) => {
-            let Some((_, speaker)) = admit(ctx, connection, guid, &message)? else {
+            let Some(Admission { speaker, .. }) = admit(ctx, connection, guid, &message)? else {
                 return Ok(());
             };
             if let Some(character) = crate::helpers::character_by_guid(ctx, guid) {
@@ -432,7 +480,7 @@ pub(super) fn receive(
             }
         }
         ClientOpcodeMessage::CMSG_EMOTE(request) => {
-            let Some((actor, _)) = admit(ctx, connection, guid, &message)? else {
+            let Some(Admission { actor, .. }) = admit(ctx, connection, guid, &message)? else {
                 return Ok(());
             };
             crate::chat::apply_send_emote(ctx, actor, 0, request.emote.as_int(), 0)?;
@@ -442,13 +490,19 @@ pub(super) fn receive(
     Ok(())
 }
 
+struct Admission {
+    actor: WorldEntity,
+    speaker: SpeakerFacts,
+    whisper_notice: Option<ServerOpcodeMessage>,
+}
+
 /// The Gates every chat request passes first; `None` when one of them ended the request.
 fn admit(
     ctx: &ReducerContext,
     connection: &NativeWorldConnection,
     guid: u64,
     message: &ClientOpcodeMessage,
-) -> Result<Option<(crate::WorldEntity, SpeakerFacts)>, Rollback> {
+) -> Result<Option<Admission>, Rollback> {
     let actor = super::available_entity(ctx, guid)?;
     if (actor.dead || actor.unit_flags & crate::world::UNIT_FLAG_PREVENT_ANIM != 0)
         && matches!(
@@ -458,16 +512,29 @@ fn admit(
     {
         return Ok(None);
     }
-    let id = connection.connection_id;
+    let mut whisper_notice = None;
     if let Some(notice) = super::chat_flood::judge(ctx, connection.clone(), &actor, message) {
-        super::send(ctx, id, notice, false)?;
-        return Ok(None);
+        // A split Realm resolves the name asynchronously and cannot see this
+        // connection's mute. Keep that route closed while muted.
+        if matches!(message, ClientOpcodeMessage::CMSG_MESSAGECHAT(chat)
+            if matches!(chat.chat_type, CMSG_MESSAGECHAT_ChatType::Whisper { .. }))
+            && crate::peer::realm_shard(ctx).is_none()
+        {
+            whisper_notice = Some(notice);
+        } else {
+            super::send(ctx, connection.connection_id, notice, false)?;
+            return Ok(None);
+        }
     }
     let speaker = SpeakerFacts {
         race: actor.race(),
         chat_tag: chat_tag_for(actor.player_flags),
     };
-    Ok(Some((actor, speaker)))
+    Ok(Some(Admission {
+        actor,
+        speaker,
+        whisper_notice,
+    }))
 }
 
 fn refused(
@@ -491,6 +558,11 @@ pub(super) fn refusal_packet(
     refusal: ChatRefusal,
 ) -> Option<lyracore_protocol::world::Packet> {
     let response = match refusal {
+        ChatRefusal::PublicChannelRestricted => {
+            ServerOpcodeMessage::SMSG_NOTIFICATION(Box::new(SMSG_NOTIFICATION {
+                notification: "You may only send messages in private chat channels.".into(),
+            }))
+        }
         ChatRefusal::UnknownLanguage => {
             ServerOpcodeMessage::SMSG_NOTIFICATION(Box::new(SMSG_NOTIFICATION {
                 notification: "You don't know that language".into(),
@@ -557,13 +629,13 @@ fn whisper(
     ctx: &ReducerContext,
     connection: ConnectionId,
     guid: u64,
-    speaker: SpeakerFacts,
-    language: u32,
-    message: String,
-    target_name: String,
+    mut request: super::realm_communication::Whisper,
+    mute: Option<ServerOpcodeMessage>,
 ) -> Result<(), Rollback> {
     // A whisper the Realm Shard would refuse never leaves this Shard.
-    if let Err(refusal) = crate::realm_chat::whisper_text(&message, speaker.race, language) {
+    if let Err(refusal) =
+        crate::realm_chat::whisper_text(&request.message, request.speaker.race, request.language)
+    {
         return refused(
             ctx,
             connection,
@@ -573,35 +645,32 @@ fn whisper(
             refusal,
         );
     }
-    let Some(target_name) = super::character::player_name(&target_name) else {
-        return player_not_found(ctx, connection, target_name);
+    let Some(target_name) = super::character::player_name(&request.target_name) else {
+        return player_not_found(ctx, connection, request.target_name);
     };
-    if super::realm_communication::whisper(
-        ctx,
-        connection,
-        super::realm_communication::Whisper {
-            speaker,
-            language,
-            message: message.clone(),
-            target_name: target_name.clone(),
-        },
-    )? {
+    request.target_name = target_name;
+    if super::realm_communication::whisper(ctx, connection, request.clone())? {
         return Ok(());
     }
-    let target = crate::helpers::character_by_name(ctx, &target_name)
+    let target = crate::helpers::character_by_name(ctx, &request.target_name)
         .filter(|target| super::has_world_session(ctx, target.guid));
     let Some(target) = target else {
-        return player_not_found(ctx, connection, target_name);
+        return player_not_found(ctx, connection, request.target_name);
     };
+    if let Some(notice) = mute {
+        if crate::auth::gm_level(ctx, target.account_id) == 0 {
+            return Ok(super::send(ctx, connection, notice, false)?);
+        }
+    }
     let away = ctx
         .db
         .game_character_away()
         .character_guid()
         .find(target.guid);
     let request = WhisperRequest {
-        language,
-        message,
-        speaker,
+        language: request.language,
+        message: request.message,
+        speaker: request.speaker,
         target: WhisperTargetFacts {
             guid: target.guid,
             race: target.race,
@@ -709,7 +778,7 @@ impl ListenRanges {
             value
                 .parse::<f32>()
                 .ok()
-                .filter(|r| r.is_finite() && *r > 0.0)
+                .filter(|r| r.is_finite() && *r >= 0.0)
         };
         match key {
             "ListenRange.Say" => self.say = range().unwrap_or(self.say),
@@ -752,8 +821,27 @@ fn hears(distance_sq: f32, range: f32, speaker_radius: f32, listener_radius: f32
     distance_sq < limit * limit
 }
 
-// MessageDistDeliverer and CameraDistWorker both use WorldObject::IsWithinDist.
-fn nearby(ctx: &ReducerContext, speaker: &WorldEntity, range: f32) -> Vec<WorldEntity> {
+// Cell::Visit adds the speaker radius before computing the visited cell box.
+// These are the reference grid's 16 cells per ADT, independent of AOI indexing.
+fn visited_axis(origin: f32, radius: f32, listener: f32) -> bool {
+    let cell = |coord: f32| {
+        let size = f64::from(lyracore_shared::terrain::ADT_SIZE / 16.0);
+        (f64::from(coord) / size + 512.0) as i32
+    };
+    (cell(origin - radius)..=cell(origin + radius)).contains(&cell(listener))
+}
+
+enum Delivery {
+    Speech,
+    TextEmote,
+}
+
+fn nearby(
+    ctx: &ReducerContext,
+    speaker: &WorldEntity,
+    range: f32,
+    delivery: Delivery,
+) -> Vec<WorldEntity> {
     use crate::combat::reach::bounding_radius;
     use lyracore_shared::spatial::{
         covering_cell_box, grid_cell_id, AOI_HYSTERESIS_YD, GRID_CELL_SIZE,
@@ -768,7 +856,19 @@ fn nearby(ctx: &ReducerContext, speaker: &WorldEntity, range: f32) -> Vec<WorldE
         if !crate::helpers::in_same_partition(&listener, speaker.map_id, speaker.instance_id) {
             return;
         }
-        let d2 = at.dist_sq(&crate::world::position(ctx, &listener));
+        let position = crate::world::position(ctx, &listener);
+        if range == 0.0 {
+            if !visited_axis(at.x, radius, position.x) || !visited_axis(at.y, radius, position.y) {
+                return;
+            }
+            // MessageDistDeliverer skips the distance test at zero. The
+            // CameraDistWorker for CMSG_TEXT_EMOTE still tests both radii.
+            if matches!(delivery, Delivery::Speech) {
+                listeners.push(listener);
+                return;
+            }
+        }
+        let d2 = at.dist_sq(&position);
         // Listeners within the base range need no model lookup.
         if d2 < range * range || hears(d2, range, radius, bounding_radius(ctx, &listener)) {
             listeners.push(listener);
@@ -869,10 +969,10 @@ pub(crate) fn speech(ctx: &ReducerContext, speaker: &WorldEntity, event: &ChatEv
             event.chat_type,
             speaker.is_player().then_some(speaker.level),
         );
-        for listener in nearby(ctx, speaker, range) {
-            if event.chat_type != broadcast_chat::EMOTE
-                || lyracore_shared::faction::same_team(speaker.race(), listener.race())
-            {
+        let team_only = event.chat_type == broadcast_chat::EMOTE
+            && !crate::package_config::enabled(ctx, "chat", "AllowTwoSide.Interaction.Chat");
+        for listener in nearby(ctx, speaker, range, Delivery::Speech) {
+            if !team_only || lyracore_shared::faction::same_team(speaker.race(), listener.race()) {
                 super::send_raw_to_character(
                     ctx,
                     listener.guid,
@@ -976,7 +1076,12 @@ pub(crate) fn text_emote(
     }
 
     let text = packet(ServerOpcodeMessage::SMSG_TEXT_EMOTE(Box::new(message)));
-    for listener in nearby(ctx, &speaker, ListenRanges::load(ctx).emote) {
+    for listener in nearby(
+        ctx,
+        &speaker,
+        ListenRanges::load(ctx).emote,
+        Delivery::TextEmote,
+    ) {
         super::send_raw_to_character(ctx, listener.guid, text.opcode, text.body.clone());
     }
     if speaker.is_player() && target.is_some_and(|unit| !unit.is_player()) {
@@ -1227,6 +1332,32 @@ mod tests {
     }
 
     #[test]
+    fn whisper_restriction_uses_the_first_literal_on_or_off_argument() {
+        use PlayerCommand::{InvalidWhisperRestriction, WhisperRestriction};
+        assert_eq!(player_command("w"), None);
+        assert_eq!(player_command("WR"), Some(WhisperRestriction(None)));
+        assert_eq!(
+            player_command("Wr ON extra"),
+            Some(WhisperRestriction(Some(true)))
+        );
+        assert_eq!(
+            player_command("wr off"),
+            Some(WhisperRestriction(Some(false)))
+        );
+        for body in ["wr On", "wr 1", "wr offline"] {
+            assert_eq!(player_command(body), Some(InvalidWhisperRestriction));
+        }
+    }
+
+    #[test]
+    fn motd_announces_the_configured_patch_up_to_drums_of_war() {
+        assert_eq!(patch_name(0), "Patch 1.2: Mysteries of Maraudon");
+        assert_eq!(patch_name(7), "Patch 1.9: The Gates of Ahn'Qiraj");
+        assert_eq!(patch_name(10), "Patch 1.12: Drums of War");
+        assert_eq!(patch_name(11), patch_name(10));
+    }
+
+    #[test]
     fn server_motd_only_claims_the_player_leaf() {
         for body in ["s m", "SeRvEr  MoTd", "ser mot ignored"] {
             assert_eq!(player_command(body), Some(PlayerCommand::ServerMotd));
@@ -1308,6 +1439,25 @@ mod tests {
         assert_eq!(ranges.speech(CREATURE_BOSS_EMOTE, None), 320.0);
         assert_eq!(ranges.speech(YELL, None), 320.0);
         assert_eq!(ranges.speech(SAY, None), 60.0);
+    }
+
+    #[test]
+    fn zero_listen_range_visits_only_cells_touched_by_the_speaker() {
+        let mut ranges = ListenRanges::default();
+        ranges.set("ListenRange.Yell", "0");
+        ranges.set("ListenRange.TextEmote", "0");
+        for kind in [
+            broadcast_chat::SAY,
+            broadcast_chat::YELL,
+            broadcast_chat::EMOTE,
+        ] {
+            assert_eq!(ranges.speech(kind, Some(20)), 0.0);
+        }
+        assert!(visited_axis(1.0, 0.5, 33.0));
+        assert!(!visited_axis(1.0, 0.5, 34.0));
+        assert!(!visited_axis(1.0, 0.5, -0.1));
+        assert!(visited_axis(0.25, 0.5, -32.0));
+        assert!(!hears(2.0, 0.0, 0.5, 0.5));
     }
 
     #[test]

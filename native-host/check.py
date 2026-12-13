@@ -3467,6 +3467,7 @@ def check_channels(host):
     assert notice(3) in notices(client.collect())
     assert not host.rows(f'SELECT channel_id FROM game_chat_channel WHERE channel_id = {channel_id}')
     assert not host.rows(f'SELECT id FROM game_chat_channel_ban WHERE channel_id = {channel_id}')
+    host.call('set_gm_level', ['Native', 0])
     command(client, 0x97, b'\0', channel=b'WorldDefense\0')
     client.collect()
     command(client, 0x9e, channel=b'WorldDefense\0')
@@ -3475,7 +3476,6 @@ def check_channels(host):
     assert notices(client.collect()) == [bytes([17]) + b'WorldDefense\0']
     command(client, 0x98, channel=b'WorldDefense\0')
     client.collect()
-    host.call('set_gm_level', ['Native', 0])
     host.call('debug_teleport', [peer_guid, 0, 11, 0, 0, 0])
     peer.collect()
     client.collect()

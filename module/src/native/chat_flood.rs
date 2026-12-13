@@ -45,12 +45,17 @@ fn rule(message: &ClientOpcodeMessage, race: u8) -> Rule {
 }
 
 impl ChatFlood {
+    fn remaining(&self, now_micros: i64) -> Option<i64> {
+        (self.muted_until_micros > now_micros)
+            .then(|| (self.muted_until_micros - now_micros + 999_999) / 1_000_000)
+    }
+
     fn admit(&mut self, rule: Rule, now_micros: i64, exempt: impl FnOnce() -> bool) -> Option<i64> {
         if rule == Rule::Free {
             return None;
         }
-        if self.muted_until_micros > now_micros {
-            return Some((self.muted_until_micros - now_micros + 999_999) / 1_000_000);
+        if let Some(seconds) = self.remaining(now_micros) {
+            return Some(seconds);
         }
         if rule == Rule::Counted {
             if now_micros < self.fast_until_micros {
@@ -81,14 +86,21 @@ pub(super) fn judge(
         return None;
     }
     let flood = connection.chat_flood.get_or_insert_with(ChatFlood::default);
-    let seconds = flood.admit(
-        rule,
-        crate::time::now(ctx).to_micros_since_unix_epoch(),
-        || {
-            crate::helpers::character_by_guid(ctx, speaker.guid)
-                .is_some_and(|c| crate::auth::gm_level(ctx, c.account_id) != 0)
-        },
-    );
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    let seconds = flood.admit(rule, now, || {
+        crate::helpers::character_by_guid(ctx, speaker.guid)
+            .is_some_and(|c| crate::auth::gm_level(ctx, c.account_id) != 0)
+    });
+    // HandleChatMessageOpcode checks whisper mutes after UpdateSpeakTime.
+    // The line arming a mute can itself be a refused whisper.
+    let notice = match message {
+        ClientOpcodeMessage::CMSG_MESSAGECHAT(chat)
+            if matches!(chat.chat_type, CMSG_MESSAGECHAT_ChatType::Whisper { .. }) =>
+        {
+            flood.remaining(now)
+        }
+        _ => seconds,
+    };
     if rule == Rule::Counted && seconds.is_none() {
         // The limiter belongs to the TCP connection and survives Character logout.
         ctx.db
@@ -96,7 +108,7 @@ pub(super) fn judge(
             .connection_id()
             .update(connection);
     }
-    seconds.map(|seconds| {
+    notice.map(|seconds| {
         ServerOpcodeMessage::SMSG_NOTIFICATION(Box::new(SMSG_NOTIFICATION {
             notification: format!("You must wait {seconds} Second(s). before speaking again."),
         }))

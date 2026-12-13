@@ -1,7 +1,7 @@
 schema_version = 1
 id = "chat_messages"
 system = "chat"
-scope = "Characters can send 1.12.1 chat messages and report ignored chat. Local speech and text emotes use strict three-dimensional distance plus both model radii. The chat package takes ListenRange.Say, ListenRange.TextEmote and ListenRange.Yell in yards. Defaults follow the reference distribution at 40, 40 and 300 yards. For Characters, YellRange.LinearScale.MaxLevel and YellRange.QuadraticScale.MaxLevel scale Yell before YellRange.Min applies. Say cannot carry farther than that Character’s Yell. Creature speech uses unscaled ranges and boss emotes use Yell range. Player commands accept the prefixes .a, .sa and .dis through their full names, also with ! and in mixed case. .account cleardata (shortest .a cl) clears global and per-Character settings on this World Shard. The chat package supports WhisperDiffZone.MinLevel even within a zone, WorldChan.MinLevel for built-ins, World and China, and PublicChansMute.BypassLevel for the highest local account level (defaults 0, 0 and 61). On split Realms whisper checks use the reported level and the Realm Shard chat config. Ordinary addon payloads retain LANG_ADDON on the nine authorized group and channel routes."
+scope = "Characters can send 1.12.1 chat messages and report ignored chat. Local speech and text emotes use strict three-dimensional distance plus both model radii. At zero range speech reaches the cells touched by the speaker radius while text emotes still test both radii. The chat package takes ListenRange.Say, ListenRange.TextEmote and ListenRange.Yell in yards. Defaults follow the reference distribution at 40, 40 and 300 yards. For Characters, YellRange.LinearScale.MaxLevel and YellRange.QuadraticScale.MaxLevel scale Yell before YellRange.Min applies. Say cannot carry farther than that Character’s Yell. Creature speech uses unscaled ranges and boss emotes use Yell range. Player commands accept the prefixes .a, .sa and .dis through their full names, also with ! and in mixed case. .account cleardata (shortest .a cl) clears global and per-Character settings on this World Shard. The chat package supports WhisperDiffZone.MinLevel even within a zone, WorldChan.MinLevel for built-ins, World and China, and PublicChansMute.BypassLevel for the highest local account level (defaults 0, 0 and 61). On split Realms whisper checks use the reported level and the Realm Shard chat config. Ordinary addon payloads retain LANG_ADDON on the nine authorized group and channel routes. The chat package supports WowPatch for .server motd (default 10), GM.AllowPublicChannels (default off) and WhisperRestriction (default off). The .wr preference follows a Character across transfers. When enabled, it admits self, recipient friends, group and guild members. Local whispers resolve the recipient before the mute notice and exempt staff recipients."
 requests = ["0x0095", "0x0225", "0x0331"]
 replies = []
 dependencies = []
@@ -10,6 +10,12 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/chat.rs", function = "zero_listen_range_visits_only_cells_touched_by_the_speaker", rung = "unit" },
+    { path = "module/src/native/chat.rs", function = "motd_announces_the_configured_patch_up_to_drums_of_war", rung = "unit" },
+    { path = "module/src/native/chat.rs", function = "whisper_restriction_uses_the_first_literal_on_or_off_argument", rung = "unit" },
+    { path = "module/tests/conformance/chat_emotes.rs", function = "muted_whispers_resolve_names_before_testing_recipient_rank", rung = "durable_module" },
+    { path = "module/tests/conformance/chat_emotes.rs", function = "whisper_restriction_checks_the_recipients_friends_and_suppresses_the_echo", rung = "durable_module" },
+    { path = "module/tests/conformance/chat_emotes.rs", function = "staff_public_channel_permission_does_not_affect_custom_channels", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/addon.rs", function = "addon_chat_admits_only_the_nine_group_and_channel_routes", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/battleground.rs", function = "both_team_routes_keep_the_full_addon_language", rung = "unit" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "general_checks_account_bypass_and_custom_addon_chat_keeps_its_payload", rung = "durable_module" },
@@ -54,22 +60,16 @@ symbol = "fan_out"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
-description = "An explicit zero ListenRange value falls back to the distribution default. vmangos accepts zero, which disables the distance check in MessageDistDeliverer for the cells it visits."
-path = "module/src/native/chat.rs"
-symbol = "ListenRanges"
-evidence = "vmangos d9173eca src/mangosd/mangosd.conf.dist.in lines 1559–1561, src/game/World.cpp World::setConfigPos and src/game/Maps/GridNotifiers.cpp MessageDistDeliverer::Visit. ListenRanges accepts positive finite distances."
-
-[[known_gaps]]
 description = "A same-faction whisper to online staff goes through without checking whether the recipient accepts whispers. vmangos answers an ordinary sender with player-not-found when the staff recipient declines whispers from that sender."
 path = "module/src/native/chat.rs"
 symbol = "whisper"
 evidence = "Static comparison at e5550d70a module/src/native/chat.rs:290 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:408-415."
 
 [[known_gaps]]
-description = "A muted sender gets the wait notification before the whisper target is resolved. vmangos returns player-not-found for an offline target and exempts accepted whispers to staff from the ordinary recipient mute check."
-path = "module/src/native/chat_flood.rs"
-symbol = "judge"
-evidence = "Static comparison at e5550d70a module/src/native/chat_flood.rs:73 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:221-236, src/game/Handlers/ChatHandler.cpp:408-428."
+description = "On split Realms a muted sender receives the wait notification before target lookup, including for offline names and staff recipients."
+path = "module/src/native/chat.rs"
+symbol = "admit"
+evidence = "admit defers the connection mute only for local whispers. Peer Call kind 9 has no sender mute field. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:408-428 resolves the target before checking the mute."
 
 [[known_gaps]]
 description = "A trial-restricted sender can whisper a same-faction player without being on the recipient’s allowed list. vmangos sends the friends-only notification and withholds the whisper for an ordinary trial sender and recipient."
@@ -78,10 +78,10 @@ symbol = "whisper"
 evidence = "Static comparison at e5550d70a module/src/native/chat.rs:290 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:444-458."
 
 [[known_gaps]]
-description = "The Module delivers public channel messages without checking trial restrictions or staff access. vmangos sends LANG_CANT_USE_PUBLIC_CHANNELS to restricted trial accounts and to staff when staff use of public channels is disabled."
+description = "The public channel gate checks staff access but lacks trial restrictions for unverified accounts."
 path = "module/src/channel.rs"
 symbol = "chat_audience"
-evidence = "Static comparison at e5550d70a module/src/channel.rs:644 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:271-285."
+evidence = "Core Account has no verified email flag. vmangos d9173eca src/game/Server/WorldSession.cpp HasTrialRestrictions and src/game/Handlers/ChatHandler.cpp:271-285 restrict unverified accounts when configured."
 
 [[known_gaps]]
 description = "Ordinary players still cannot see visible in-game GMs and their whisper status with .gm ingame or request revision, population and uptime with .server info. The .commands and .help lists include these and other unimplemented player commands in reference order."
@@ -96,7 +96,7 @@ symbol = "player_help"
 evidence = "vmangos d9173eca src/game/Chat/Chat.cpp:1327 loads command overrides. ShowHelpForCommand at 2117 resolves topics before ShowHelpForSubCommands at 2081 filters available entries. The cached 4641790 command table has no player help overrides."
 
 [[known_gaps]]
-description = "The .server motd reply uses the chat package Motd setting and always announces patch 1.12. Other patch announcements and localized system strings are unsupported."
+description = "The .server motd reply uses English system strings regardless of client locale."
 path = "module/src/native/chat.rs"
 symbol = "server_motd"
 evidence = "vmangos d9173eca src/game/Commands/ServerCommands.cpp:318 HandleServerMotdCommand uses LANG_MOTD_CURRENT. src/game/World.cpp appends GetPatchName() at configuration load. src/mangosd/mangosd.conf.dist.in defaults to WowPatch 10 and Welcome to World of Warcraft!"
@@ -112,12 +112,6 @@ description = "Players cannot set their own XP multiplier with .modify xprate wi
 path = "module/src/gm.rs"
 symbol = "apply_gm_command"
 evidence = "Core gm.rs:236-255,276-284 rejects ordinary callers and writes XpRate to game_world_config. vmangos d9173eca src/game/Chat/Chat.cpp:630,1795-1809,1884 resolves and checks the player command leaf. src/game/Commands/CharacterCommands.cpp:62 HandleModifyXpRateCommand sets the caller's rate. src/game/World.cpp:510-511 sets defaults."
-
-[[known_gaps]]
-description = "Players cannot query or change their whisper restriction with .wr. When the optional WhisperRestriction setting is enabled and the recipient opts in, vmangos withholds an ordinary stranger's whisper and sender echo while allowing self, friends, group and guild members. Core lacks this recipient preference."
-path = "module/src/realm_chat.rs"
-symbol = "whisper_lines"
-evidence = "Core WhisperTargetFacts:167 and whisper_lines:213-248 have no preference check, and module/src/gm.rs:236-255 rejects the player command. vmangos d9173eca src/game/Commands/CharacterCommands.cpp:1261 HandleWhisperRestrictionCommand sets the flag saved and restored in src/game/Objects/Player.cpp:16454,15149. See IsAllowedWhisperFrom:2904, src/game/Handlers/ChatHandler.cpp:445-458 and src/game/World.cpp:1036 (default off)."
 
 [[known_gaps]]
 description = "Players cannot invoke .start or .unstuck through chat. The former casts Stuck (7355) outside combat and taxi flight. The latter checks level, combat, battleground, taxi, cooldown and corpse state, casts Undying Soul for a living player, and gives a ghost resurrection sickness, a cooldown when the spell exists and a graveyard teleport with faction fallback."
