@@ -8,6 +8,8 @@ use spacetimedb::{
 };
 
 mod darkmoon_faire;
+mod invasions;
+pub(crate) use invasions::dragon_entry;
 pub(crate) mod mail;
 pub(crate) mod scourge;
 pub(crate) mod war_effort;
@@ -122,6 +124,25 @@ pub struct GameEventOverride {
     pub running: bool,
 }
 
+/// Event.Announce defaults to off. The singleton exists only while enabled.
+#[table(accessor = game_event_announcements)]
+pub struct GameEventAnnouncements {
+    #[primary_key]
+    pub id: u8,
+}
+
+#[reducer]
+pub fn set_game_event_announcements(ctx: &ReducerContext, enabled: bool) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let setting = ctx.db.game_event_announcements();
+    if !enabled {
+        setting.id().delete(0u8);
+    } else if setting.id().find(0u8).is_none() {
+        setting.insert(GameEventAnnouncements { id: 0 });
+    }
+    Ok(())
+}
+
 #[table(accessor = game_event_schedule, scheduled(tick_game_events))]
 pub struct GameEventSchedule {
     #[primary_key]
@@ -139,6 +160,7 @@ crate::outside_table_catalog!(
     game_event_creature_data,
     game_event_status,
     game_event_override,
+    game_event_announcements,
     game_event_schedule
 );
 
@@ -310,26 +332,69 @@ fn operator_hold(ctx: &ReducerContext, entry: u32) -> Option<bool> {
         .map(|row| row.running)
 }
 
+fn active_if(running: bool) -> GameEventState {
+    if running {
+        GameEventState::Active
+    } else {
+        GameEventState::Inactive
+    }
+}
+
+fn script_enabled(ctx: &ReducerContext, entry: u32) -> bool {
+    ctx.db
+        .game_event()
+        .event_entry()
+        .find(entry)
+        .is_some_and(|row| {
+            row.length_mins > 0
+                && operator_hold(ctx, entry).unwrap_or(row.scripted && !row.disabled)
+        })
+}
+
+// FireworksShow and ToastingGoblets use the Realm Clock's UTC hour.
+fn celebration(entry: u32, now: i64, active: impl Fn(u32) -> bool) -> bool {
+    let hour = now.rem_euclid(DAY_SECS) / 3600;
+    let minute = now.rem_euclid(3600) / 60;
+    if (7..18).contains(&hour) {
+        return false;
+    }
+    match entry {
+        6 => minute < 10 && [34, 38, 41, 42].into_iter().any(active),
+        39 => (10..=20).contains(&minute) && (active(34) || active(38)),
+        _ => false,
+    }
+}
+
 fn resolved_state(ctx: &ReducerContext, event: &GameEvent, now: i64) -> GameEventState {
-    let forced = operator_hold(ctx, event.event_entry);
+    let entry = event.event_entry;
+    let forced = operator_hold(ctx, entry);
     let scheduled = event_state(Some(event), forced, now);
-    // Completion stops the invasion even when an Operator started it. Individual
-    // milestone holds still take precedence over their script.
-    match event.event_entry {
-        scourge::INVASION if scheduled == GameEventState::Active => {
-            scourge::state(ctx, event.event_entry)
-        }
-        96..=99 if forced.is_none() && event.length_mins > 0 => {
-            let invasion = ctx.db.game_event().event_entry().find(scourge::INVASION);
-            let held = operator_hold(ctx, scourge::INVASION);
-            if event_state(invasion.as_ref(), held, now) == GameEventState::Active {
-                scourge::state(ctx, event.event_entry)
-            } else {
-                scheduled
-            }
+    if event.length_mins == 0 || forced == Some(false) {
+        return scheduled;
+    }
+    // Completion ends these campaigns even after an Operator start.
+    let enabled = forced == Some(true) || (event.scripted && !event.disabled);
+    match entry {
+        scourge::INVASION if enabled => scourge::state(ctx, entry),
+        war_effort::CAMPAIGN if enabled => war_effort::state(ctx, entry),
+        _ if forced.is_some() => scheduled,
+        6 | 39 if enabled => active_if(celebration(entry, now, |id| running(ctx, id))),
+        13 | 66 if enabled => active_if(invasions::due(ctx, entry, now)),
+        68..=75 if running(ctx, 13) => invasions::element(ctx, entry),
+        96..=99 if script_enabled(ctx, scourge::INVASION) => scourge::state(ctx, entry),
+        22 | 52..=65 | 83 | 85 | 86 if script_enabled(ctx, war_effort::CAMPAIGN) => {
+            war_effort::state(ctx, entry)
         }
         _ => scheduled,
     }
+}
+
+fn progress(ctx: &ReducerContext) {
+    let now = crate::time::now_secs(ctx) as u32;
+    if script_enabled(ctx, war_effort::CAMPAIGN) {
+        war_effort::progress(ctx, now);
+    }
+    invasions::progress(ctx, now);
 }
 
 /// vmangos `GameEventMgr::IsActiveEvent`, which `CONDITION_ACTIVE_GAME_EVENT` reads.
@@ -505,10 +570,21 @@ fn reconcile_within(ctx: &ReducerContext, mut budget: usize) {
         ctx,
         calendar.state(scourge::INVASION) == GameEventState::Active,
     );
+    let announce = ctx.db.game_event_announcements().id().find(0u8).is_some();
+    let mut recipients = None;
     let statuses = ctx.db.game_event_status();
     let mut pending = Vec::new();
     for (&event_entry, &state) in &calendar.states {
         let was_running = mail::follow(ctx, event_entry, state);
+        if announce && !was_running && state == GameEventState::Active {
+            if let Some(event) = ctx.db.game_event().event_entry().find(event_entry) {
+                let players =
+                    recipients.get_or_insert_with(|| crate::native::world_session_characters(ctx));
+                for &guid in players.iter() {
+                    let _ = crate::chat::emit_system_message(ctx, guid, event.description.clone());
+                }
+            }
+        }
         let status = retarget(
             statuses.event_entry().find(event_entry),
             event_entry,
@@ -634,6 +710,7 @@ pub fn tick_game_events(ctx: &ReducerContext, _schedule: GameEventSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
+    progress(ctx);
     reconcile(ctx);
 }
 
@@ -704,6 +781,7 @@ pub fn debug_event_clear(ctx: &ReducerContext, event_entry: u32) -> Result<(), S
 #[reducer]
 pub fn debug_run_game_event_pass(ctx: &ReducerContext, budget: u32) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    progress(ctx);
     reconcile_within(ctx, budget as usize);
     Ok(())
 }
@@ -714,6 +792,29 @@ mod tests {
 
     const MINUTE: i64 = 60;
     const HOUR: i64 = 3_600;
+
+    #[test]
+    fn fireworks_yield_to_new_year_goblets_only_during_night_hours() {
+        for holiday in [34, 38, 41, 42] {
+            let runs = |entry, hour: i64, minute: i64| {
+                celebration(entry, hour * 3600 + minute * 60, |id| id == holiday)
+            };
+            for hour in [0, 6, 18, 23] {
+                assert!(runs(6, hour, 9));
+                assert!(!runs(6, hour, 10));
+                assert!(!runs(39, hour, 9));
+                for minute in [10, 20] {
+                    assert_eq!(runs(39, hour, minute), holiday <= 38);
+                }
+                assert!(!runs(39, hour, 21));
+            }
+            for hour in [7, 17] {
+                assert!(!runs(6, hour, 0));
+                assert!(!runs(39, hour, 10));
+            }
+        }
+        assert!(!celebration(6, 0, |_| false));
+    }
 
     fn yearly(start_secs: i64, length_mins: u32) -> Occurrence {
         Occurrence {
