@@ -17,6 +17,7 @@ struct OptionRow {
     fields: NamedRow,
     script: u32,
     point: u32,
+    coded: bool,
     male_label: String,
     female_label: String,
 }
@@ -125,7 +126,7 @@ impl SideRows {
             self.scripts.push(scope, row_id, 0, option.script);
         }
         let profile = scope == gossip_script_scope::PROFILE_OPTION;
-        if profile || option.point != 0 || !option.female_label.is_empty() {
+        if profile || option.coded || option.point != 0 || !option.female_label.is_empty() {
             let id = self.details.len() + 1;
             self.details.push(
                 NamedRow::new()
@@ -135,7 +136,8 @@ impl SideRows {
                     .with("poi_id", option.point)
                     .with("male_text", option.male_label.as_str())
                     .with("female_text", option.female_label.as_str())
-                    .with("npc_flags", if profile { option.npc_flags } else { 0 }),
+                    .with("npc_flags", if profile { option.npc_flags } else { 0 })
+                    .with("coded", option.coded),
             );
         }
     }
@@ -320,10 +322,6 @@ fn options(
         if script != 0 && !runs(menu, script) {
             finding(findings, "gossip.option-script", &key);
         }
-        if row.number::<u64>("box_coded")? != 0 {
-            finding(findings, "gossip.option-input", &key);
-            (kind, a, b) = (gossip_condition::NEVER, 0, 0);
-        }
         // Player::PrepareGossipMenu hides ordinary armorer rows. A special menu may
         // still supply a selectable armorer line to Player::OnGossipSelect.
         if action == gossip_option::ARMORER {
@@ -353,6 +351,7 @@ fn options(
         menus.entry(menu).or_default().push(OptionRow {
             npc_flags,
             point,
+            coded: row.number::<u64>("box_coded")? != 0,
             male_label: if female_text.is_empty() {
                 String::new()
             } else {

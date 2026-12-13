@@ -1,6 +1,5 @@
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
-use crate::npc_interaction::NpcService;
 use crate::quest::*;
 use crate::{game_creature_template, game_item_template, game_world_entity};
 use lyracore_shared::item::ItemRefusal;
@@ -334,7 +333,11 @@ fn giver_status(
     )))
 }
 
-fn list_greeting(ctx: &ReducerContext, giver: u64, guid: u64) -> Option<codec::QuestListGreeting> {
+fn list_greeting(
+    ctx: &ReducerContext,
+    giver: u64,
+    text_id: u32,
+) -> Option<codec::QuestListGreeting> {
     use crate::{game_gameobject, game_npc_text_slot};
 
     let npc = ctx.db.game_world_entity().guid().find(giver);
@@ -350,14 +353,8 @@ fn list_greeting(ctx: &ReducerContext, giver: u64, guid: u64) -> Option<codec::Q
             emote: row.emote,
         });
     }
-    // Player::SendPreparedQuest reads the first gossip broadcast without opening its script.
     let npc = npc?;
-    let actor = ctx.db.game_world_entity().guid().find(guid)?;
-    let text_id = match crate::gossip::active_menu(ctx, &npc) {
-        Some(menu) => crate::gossip::menu_greeting(ctx, &actor, &npc, &menu),
-        None => crate::gossip::entry_greeting(ctx, &actor, &npc, 0),
-    };
-    if matches!(text_id, 0 | 0xff_ffff) {
+    if matches!(text_id, 0 | crate::gossip::DEFAULT_GOSSIP_MESSAGE) {
         return None;
     }
     let slot = ctx
@@ -378,9 +375,14 @@ fn list_greeting(ctx: &ReducerContext, giver: u64, guid: u64) -> Option<codec::Q
     })
 }
 
-pub(super) fn menu(ctx: &ReducerContext, giver: u64, guid: u64) -> Result<Vec<Packet>, String> {
-    let evals = evaluations(ctx, giver, guid);
-    let items = codec::quest_menu_items(&evals);
+pub(super) fn menu(
+    ctx: &ReducerContext,
+    giver: u64,
+    guid: u64,
+    evals: &[codec::GiverQuestEval],
+    text_id: u32,
+) -> Result<Vec<Packet>, String> {
+    let items = codec::quest_menu_items(evals);
     let detail = (items.len() == 1)
         .then(|| quest_detail_view(ctx, items[0].quest_id))
         .flatten();
@@ -388,8 +390,8 @@ pub(super) fn menu(ctx: &ReducerContext, giver: u64, guid: u64) -> Result<Vec<Pa
         return Ok(vec![packet(
             ServerOpcodeMessage::SMSG_QUESTGIVER_QUEST_LIST(Box::new(codec::build_quest_list(
                 giver,
-                list_greeting(ctx, giver, guid).unwrap_or_default(),
-                &evals,
+                list_greeting(ctx, giver, text_id).unwrap_or_default(),
+                evals,
             ))),
         )?]);
     };
@@ -686,29 +688,30 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_QUESTGIVER_HELLO(q) => {
             let actor = super::actor(ctx, guid)?;
             let giver = q.guid.guid();
-            let refused = if lyracore_shared::guid::is_creature(giver) {
-                crate::npc_interaction::serving_npc(ctx, &actor, giver, NpcService::QuestGiver)
-                    .is_err()
-            } else {
-                // vmangos serves a dead Character from creatures only.
-                actor.dead
-                    || ctx
-                        .db
-                        .game_world_entity()
-                        .guid()
-                        .find(giver)
-                        .is_some_and(|npc| {
-                            crate::reputation::npc_refuses_service(ctx, &npc, &actor)
-                        })
-            };
-            if refused {
+            if lyracore_shared::guid::is_creature(giver) {
+                let Ok(npc) = crate::npc_interaction::serving_npc(
+                    ctx,
+                    &actor,
+                    giver,
+                    crate::npc_interaction::NpcService::Gossip,
+                ) else {
+                    return Ok(());
+                };
+                crate::spell::end_feign_death(ctx, guid);
+                super::gossip::prepare(ctx, connection, &actor, &npc)?;
                 return Ok(());
             }
-            if lyracore_shared::guid::is_creature(giver) {
-                crate::spell::end_feign_death(ctx, guid);
-                crate::spell::interrupt_on_npc_interaction(ctx, guid);
+            if actor.dead
+                || ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(giver)
+                    .is_some_and(|npc| crate::reputation::npc_refuses_service(ctx, &npc, &actor))
+            {
+                return Ok(());
             }
-            menu(ctx, giver, guid)?
+            menu(ctx, giver, guid, &evaluations(ctx, giver, guid), 0)?
         }
         ClientOpcodeMessage::CMSG_QUESTGIVER_QUERY_QUEST(q) => {
             use crate::game_item_instance;

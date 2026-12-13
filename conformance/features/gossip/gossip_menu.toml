@@ -15,6 +15,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/quest_gossip_scripts.rs", function = "quest_hello_runs_the_greeting_for_gossip_and_lists_but_skips_a_single_quest", rung = "durable_module" },
+    { path = "module/tests/gossip_options.rs", function = "a_coded_option_requires_a_nonempty_answer_before_opening_its_submenu", rung = "durable_module" },
+    { path = "importer/src/world_import_gossip_tests.rs", function = "named_gossip_rows_preserve_slots_literal_text_flags_and_default_options", rung = "unit" },
     { path = "module/tests/gossip_greeting.rs", function = "a_spawn_greeting_only_applies_without_an_entry_menu", rung = "durable_module" },
     { path = "module/tests/gossip_options.rs", function = "a_selectable_armorer_line_opens_the_vendor_inventory", rung = "durable_module" },
     { path = "module/tests/gossip_options.rs", function = "a_submenu_requires_any_flag_in_the_imported_mask_when_prepared", rung = "durable_module" },
@@ -123,22 +126,16 @@ symbol = "compile_script"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest gossip.menu-script confirms it. conformance/vmangos-port-census/gossip.md holds the 8 before the change."
 
 [[known_gaps]]
-description = "A quest giver hello does not run the gossip hello flow that vmangos runs there. The Module opens the window of a single quest, else it sends SMSG_QUESTGIVER_QUEST_LIST titled \"Greetings.\" with no emote, and it starts no greeting script. vmangos takes the quest route only for a creature that has a quest and neither the gossip nor the vendor flag, and its list of two or more takes the title and emote from the greeting's broadcast text. Otherwise it sends SMSG_GOSSIP_MESSAGE with the options and the greeting, so a quest giver with no quest left shows its greeting there and an empty list here. vmangos starts the greeting script on every such hello except two: one that only teaches a flight path with no quest to see, and one for a single quest at a creature with neither flag. At the pin 1209 creature templates are quest givers with neither flag, 3 of them with a gossip menu, and 296 more have the vendor flag and no gossip flag. The 1 quest giver with a scripted greeting (11064) has the gossip flag, so vmangos always starts its script and the Module only on a gossip hello."
-path = "module/src/native/quest.rs"
-symbol = "menu"
-evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 QuestHandler.cpp WorldSession::HandleQuestgiverHelloOpcode, Player.cpp Player::SendPreparedGossip and Player::SendPreparedQuest."
-
-[[known_gaps]]
 description = "gossip.option-condition full-world 28 of 1152: the option's condition reaches a kind the Module cannot read, so the option never shows; 28 of 1280 conditional greetings likewise never show."
 path = "importer/src/world_import_gossip.rs"
 symbol = "plan"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
-description = "gossip.option-input full-world 0 of 2654 options: vmangos sends a box_coded option as coded, so the client asks for a code, and hands the code only to a C++ script. The import hides such an option."
-path = "importer/src/world_import_gossip.rs"
-symbol = "options"
-evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 GossipDef.cpp PlayerMenu::SendGossipMenu and NPCHandler.cpp WorldSession::HandleGossipSelectOptionOpcode."
+description = "Coded options prompt for input and reject empty answers. Native selection checks only whether an answer was supplied. It has no equivalent of a C++ gossip callback that inspects the answer."
+path = "module/src/native/gossip.rs"
+symbol = "select"
+evidence = "vmangos src/game/Handlers/NPCHandler.cpp WorldSession::HandleGossipSelectOptionOpcode passes code to OnGossipSelect only for coded options. The pinned World Source has no coded rows."
 
 [[known_gaps]]
 description = "gossip.option-script historically selected 241 of 526. The import still requires a creature to open the menu and every command to translate. Both compilers now support all 19 meeting stone commands. Remeasure after reimport to count the options reachable through imported menus."
