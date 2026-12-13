@@ -182,6 +182,8 @@ impl Named {
             .unwrap_or_else(|| super::armed(w, &[], now));
         if self.entry == 7800 {
             thermaplugg::update(self, w, caster, &mut timers, now);
+        } else if self.entry == 10323 {
+            self.update_murkdeep(w, caster, &mut timers, now);
         } else if alterac::commander(self.entry) {
             alterac::update_commander(self, w, caster, &mut timers, now);
         } else if matches!(self.entry, 9568 | 9819 | 10430) {

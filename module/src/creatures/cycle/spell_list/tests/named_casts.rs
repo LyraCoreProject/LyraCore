@@ -3,6 +3,9 @@ use super::*;
 fn fight(entry: u32, health: u32, distance: f32) -> Fight {
     let mut fight = Fight::of(vec![]);
     fight.casters[0].list_id = 0;
+    if entry == 10323 {
+        fight.sunder_spell = 11971;
+    }
     actor(&mut fight, entry, health, distance);
     fight.threat = vec![unit(HEALER)];
     fight
@@ -1062,4 +1065,49 @@ fn thermaplugg_retries_activation_and_keeps_phase_two_after_healing() {
     f.passes([T0 + 17000, T0 + 17001, T0 + 22002, T0 + 22003]);
     assert_eq!(f.cast_spells(), [11511, 11130, 11795]);
     assert_eq!(f.timers().ready_ms[..2], [T0 + 29001, T0 + 28003]);
+}
+
+#[test]
+fn murkdeep_checks_sunder_stacks_without_delaying_net_and_retries_refused_casts() {
+    let mut f = fight(10323, 100, 3.0).rolling([5, 20, 6000, 4000]);
+    f.sunder_stacks = 5;
+    f.passes([T0, T0 + 5]);
+    assert_eq!(f.timers().ready_ms[0], T0 + 5);
+    f.pass(T0 + 6);
+    f.sunder_stacks = 4;
+    f.pass(T0 + 20);
+    assert!(f.casts.is_empty());
+    f.pass(T0 + 21);
+    assert_eq!(f.casts, [(CREATURE, 6533, VICTIM)]);
+    assert_eq!(f.timers().ready_ms[1], T0 + 15021);
+    f.pass(T0 + 5006);
+    assert_eq!(f.cast_spells(), [6533]);
+    f.refused.borrow_mut().insert(11971);
+    f.pass(T0 + 5007);
+    assert_eq!(f.cast_spells(), [6533]);
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 5008);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 11971, VICTIM)));
+    assert_eq!(f.timers().ready_ms[0], T0 + 14008);
+}
+
+#[test]
+fn murkdeep_flees_before_attacking_once_below_fifteen_percent_per_fight() {
+    let mut f = fight(10323, 15, 3.0);
+    f.pass(T0);
+    assert!(f.flees.is_empty());
+    actor(&mut f, 10323, 14, 3.0);
+    f.pass(T0 + 1);
+    assert_eq!(f.flees, [CREATURE]);
+    assert!(f.casts.is_empty());
+    f.pass(T0 + 2);
+    assert_eq!(f.cast_spells(), [11971, 6533]);
+    actor(&mut f, 10323, 90, 3.0);
+    f.pass(T0 + 3);
+    actor(&mut f, 10323, 1, 3.0);
+    f.pass(T0 + 4);
+    assert_eq!(f.flees, [CREATURE]);
+    f.timers.borrow_mut().clear();
+    f.pass(T0 + 5);
+    assert_eq!(f.flees, [CREATURE, CREATURE]);
 }

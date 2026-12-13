@@ -1129,6 +1129,7 @@ fn murkdeep_joins_the_last_wave_only_while_the_entrant_stays_by_the_fire() {
     named_trigger(&shard, 1966, [4988.97, 547.002, 5.37929]);
     let move_to = |x: &str| shard.assert_call("debug_teleport", &["1", "0", x, "547", "5", "0"]);
     move_to("4989");
+    shard.assert_call("debug_register_aoi_viewer", &["1"]);
     shard.assert_call(
         "debug_spawn_gameobject",
         &[
@@ -1149,12 +1150,39 @@ fn murkdeep_joins_the_last_wave_only_while_the_entrant_stays_by_the_fire() {
     assert_eq!(count(2202), 0);
     trigger_quest(&shard, 4740, true);
     enter();
+    assert_eq!(count(10323), 1);
     move_to("5100");
     tick("20");
     assert_eq!(count(2202), 0);
+    assert_eq!(count(10323), 0);
     move_to("4989");
     enter();
     enter();
+    let bosses =
+        || shard.query_rows("SELECT guid,unit_flags FROM game_world_entity WHERE entry = 10323");
+    let hidden = bosses();
+    assert_eq!(hidden.len(), 1);
+    let boss = &hidden[0]["guid"];
+    let grant = format!(
+        "SELECT id FROM game_aoi_grant WHERE viewer_guid = 1 AND layer = 0 AND entity_guid = {boss}"
+    );
+    let summons = format!(
+        "SELECT creature_guid FROM game_creature_ai_summon_origin WHERE summoner_guid = {boss}"
+    );
+    let attack = format!(
+        "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {boss} AND target_guid = 1"
+    );
+    let visible = || !shard.query_rows(&grant).is_empty();
+    let children = || shard.query_rows(&summons).len();
+    let active = format!(
+        "SELECT creature_guid FROM game_creature_ai_state WHERE creature_guid = {boss} AND active_object = true"
+    );
+    assert_eq!(shard.query_rows(&active).len(), 1);
+    assert_eq!(
+        support::number::<u32>(&hidden[0], "unit_flags") & 0x300,
+        0x300
+    );
+    assert!(!visible());
     shard.assert_sql(
         "UPDATE game_world_entity SET health = 100000, max_health = 100000 WHERE guid = 1",
     );
@@ -1163,13 +1191,25 @@ fn murkdeep_joins_the_last_wave_only_while_the_entrant_stays_by_the_fire() {
     tick("1");
     assert_eq!(count(2202), 3);
     assert_eq!(count(2205), 0);
+    assert_eq!(children(), 3);
     enter();
     tick("600");
     assert_eq!(count(2205), 2);
-    assert_eq!(count(10323), 0);
+    assert_eq!(children(), 5);
+    assert!(shard.query_rows(&attack).is_empty());
+    assert!(!visible());
     tick("600");
     assert_eq!(count(2206), 1);
-    assert_eq!(count(10323), 1);
+    assert_eq!(children(), 6);
+    let revealed = bosses();
+    assert_eq!(revealed.len(), 1);
+    assert_eq!(&revealed[0]["guid"], boss);
+    assert_eq!(
+        support::number::<u32>(&revealed[0], "unit_flags") & 0x300,
+        0
+    );
+    assert!(visible());
+    assert_eq!(shard.query_rows(&attack).len(), 1);
     enter();
     tick("20");
     assert_eq!(count(2202), 3);

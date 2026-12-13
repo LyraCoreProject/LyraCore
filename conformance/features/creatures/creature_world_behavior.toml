@@ -1458,11 +1458,15 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp:783 `npc_emberstrife` (GetAI_npc_emberstrife). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
-[[known_gaps]]
-description = "Creature 10323 Murkdeep: missing casts (Sunder Armor), flee or help, phase or HP rules, speech; vmangos C++ AI `npc_murkdeep`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/darkshore/darkshore.cpp:1296 `npc_murkdeep` (GetAI_npc_murkdeep). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "murkdeep_checks_sunder_stacks_without_delaying_net_and_retries_refused_casts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "murkdeep_flees_before_attacking_once_below_fifteen_percent_per_fight"
+rung = "unit"
 
 [[known_gaps]]
 description = "Creature 10390 Skeletal Guardian: missing phase or HP rules; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Instance population 329, encounter support unverified."

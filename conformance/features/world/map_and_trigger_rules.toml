@@ -259,10 +259,10 @@ function = "kneeling_and_the_highlords_walk_have_independent_deadlines"
 rung = "unit"
 
 [[known_gaps]]
-description = "Trigger 1966 starts three waves for WANTED: Murkdeep! (4740). During the first two waves a timer stands in for the invisible, immune Murkdeep, so the entrant summons the murlocs directly. Murkdeep appears with the hunter. His scripted Sunder Armor, Net and low-health flee are outside this trigger handler."
+description = "Trigger 1966 uses scheduled deadlines of 1, 30 and 30 seconds. The reference advances on the first AI update strictly past each deadline. If the entrant leaves the bonfire, the Module cancels at the wave deadline before spawning that wave. The reference briefly creates and despawns its members and can keep the hidden Murkdeep until the next AI update."
 path = "module/src/areatrigger/named/timed.rs"
 symbol = "advance_murloc_wave"
-evidence = "vmangos d9173eca src/scripts/kalimdor/darkshore/darkshore.cpp:998–1238 npc_murkdeepAI and at_murloc_camp. areatrigger_template 1966 and gameobject 48515 (61927)."
+evidence = "vmangos d9173eca src/scripts/kalimdor/darkshore/darkshore.cpp npc_murkdeepAI::JustSummoned and UpdateAI. The durable trigger test checks the scheduled deadlines and cancellation."
 
 [[tests]]
 path = "module/tests/conditions.rs"
