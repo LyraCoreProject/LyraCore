@@ -19,6 +19,35 @@ pub struct AreatriggerTeleport {
     /// vmangos `required_condition`, held by the Character entering; 0 for none.
     #[default(0)]
     pub condition_id: u32,
+    #[default(0)]
+    pub required_level: u32,
+    #[default("")]
+    pub message: String,
+}
+
+impl AreatriggerTeleport {
+    fn check_entry(&self, ctx: &ReducerContext, player: &crate::WorldEntity) -> Result<(), String> {
+        let below_level = player.level < self.required_level;
+        if (!below_level && self.condition_id == 0) || crate::auth::is_game_master(ctx, player.guid)
+        {
+            return Ok(());
+        }
+        if !below_level
+            && crate::condition::Check::for_character(ctx, player.guid)
+                .source(crate::condition::Party::Unit(player.guid))
+                .holds(self.condition_id)
+        {
+            return Ok(());
+        }
+        // An unmet condition without a message silently refuses entry.
+        if below_level && self.message.is_empty() {
+            return Err(format!(
+                "You must be at least level {} to enter.",
+                self.required_level
+            ));
+        }
+        Err(self.message.clone())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -36,6 +65,17 @@ pub(crate) struct AreaTriggerRoute {
 }
 
 impl AreaTriggerRoute {
+    fn destination(self, instance_id: u64) -> crate::transfer::Destination {
+        crate::transfer::Destination {
+            map_id: self.target_map,
+            instance_id,
+            x: self.target_x,
+            y: self.target_y,
+            z: self.target_z,
+            o: self.target_o,
+        }
+    }
+
     fn valid(self) -> bool {
         let coordinates = [
             self.source_x,
@@ -120,10 +160,18 @@ impl AreaTriggerVolume {
     }
 }
 
+#[cfg_attr(not(has_packages), allow(dead_code))]
 pub(crate) fn area_trigger_route(
     ctx: &ReducerContext,
     trigger_id: u32,
 ) -> Option<AreaTriggerRoute> {
+    portal_route(ctx, trigger_id).map(|(route, _)| route)
+}
+
+fn portal_route(
+    ctx: &ReducerContext,
+    trigger_id: u32,
+) -> Option<(AreaTriggerRoute, AreatriggerTeleport)> {
     let volume = ctx.db.game_area_trigger().id().find(trigger_id)?;
     let teleport = ctx
         .db
@@ -142,22 +190,23 @@ pub(crate) fn area_trigger_route(
         target_o: teleport.o,
         volume: AreaTriggerVolume::of(&volume),
     };
-    route.valid().then_some(route)
+    route.valid().then_some((route, teleport))
 }
 
 pub(crate) fn area_trigger_destination(
     ctx: &ReducerContext,
     trigger: u32,
-) -> Option<crate::transfer::Destination> {
-    let route = area_trigger_route(ctx, trigger)?;
-    Some(crate::transfer::Destination {
-        map_id: route.target_map,
-        instance_id: 0,
-        x: route.target_x,
-        y: route.target_y,
-        z: route.target_z,
-        o: route.target_o,
-    })
+    player: &crate::WorldEntity,
+) -> Result<crate::transfer::Destination, String> {
+    let (route, portal) = portal_route(ctx, trigger).ok_or("AreaTrigger route is missing")?;
+    let at = crate::world::position(ctx, player);
+    if route.source_map != player.map_id || !route.contains(at.x, at.y, at.z) {
+        return Err("Character is outside the AreaTrigger".into());
+    }
+    portal
+        .check_entry(ctx, player)
+        .map_err(|_| "Character does not meet the portal requirements")?;
+    Ok(route.destination(0))
 }
 
 #[cfg_attr(not(has_packages), allow(dead_code))]
@@ -171,7 +220,7 @@ pub(crate) fn enter_sessionless_areatrigger(
 ) -> Result<u64, ActionRefusal> {
     crate::sessionless::transfer_authority_gate(ctx, character_guid)?;
     crate::sessionless::action_gate(ctx, character_guid)?;
-    let route = area_trigger_route(ctx, trigger_id).ok_or_else(|| {
+    let (route, portal) = portal_route(ctx, trigger_id).ok_or_else(|| {
         ActionRefusal::new(
             ActionRefusalKind::MissingResource,
             format!("AreaTrigger {trigger_id} has no imported route"),
@@ -186,14 +235,6 @@ pub(crate) fn enter_sessionless_areatrigger(
             "AreaTrigger does not enter the expected party partition",
         ));
     }
-    let destination = crate::transfer::Destination {
-        map_id: expected_map,
-        instance_id: expected_instance,
-        x: route.target_x,
-        y: route.target_y,
-        z: route.target_z,
-        o: route.target_o,
-    };
     if let Some(relocation_id) = crate::sessionless::completed_relocation(
         ctx,
         character_guid,
@@ -231,6 +272,12 @@ pub(crate) fn enter_sessionless_areatrigger(
         return Err(ActionRefusal::new(
             ActionRefusalKind::OutOfRange,
             "Character is outside the AreaTrigger",
+        ));
+    }
+    if portal.check_entry(ctx, &entity).is_err() {
+        return Err(ActionRefusal::new(
+            ActionRefusalKind::CannotAct,
+            "Character does not meet the portal requirements",
         ));
     }
     if crate::instance::is_dungeon_map(expected_map) {
@@ -276,10 +323,7 @@ pub(crate) fn enter_sessionless_areatrigger(
         ctx,
         character_guid,
         trigger_id,
-        crate::transfer::Destination {
-            instance_id: destination_instance,
-            ..destination
-        },
+        route.destination(destination_instance),
         controller_generation,
     )
 }
@@ -533,14 +577,6 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
     if crate::taxi::is_in_flight(ctx, player_guid) {
         return;
     }
-    if crate::battleground::area_trigger_entered(ctx, player_guid, trigger_id) {
-        return;
-    }
-    let portal = ctx
-        .db
-        .game_areatrigger_teleport()
-        .trigger_id()
-        .find(trigger_id);
     let Some(player) = ctx.db.game_world_entity().guid().find(player_guid) else {
         return;
     };
@@ -553,35 +589,38 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
     if crate::rest::enter_tavern(ctx, player_guid, trigger_id) {
         return;
     }
+    if crate::battleground::area_trigger_entered(ctx, player_guid, trigger_id) {
+        return;
+    }
     if crate::pvp::silithyst::collect(ctx, &player, trigger_id) {
         return;
     }
+    let portal = ctx
+        .db
+        .game_areatrigger_teleport()
+        .trigger_id()
+        .find(trigger_id);
     let portal = match portal {
         Some(portal) if dead => dead_character_portal(ctx, player_guid, portal),
         portal => portal,
     };
-    let Some(AreatriggerTeleport {
+    let Some(portal) = portal else {
+        return;
+    };
+    if let Err(message) = portal.check_entry(ctx, &player) {
+        if !message.is_empty() {
+            crate::native::battleground::area_trigger_message(ctx, player_guid, &message);
+        }
+        return;
+    }
+    let AreatriggerTeleport {
         target_map,
         x,
         y,
         z,
         o,
-        condition_id,
         ..
-    }) = portal
-    else {
-        return;
-    };
-    // vmangos checks the condition with the Character as target and source, except for a GM,
-    // and shows the trigger's message, which the import does not carry.
-    if condition_id != 0
-        && !crate::auth::is_game_master(ctx, player_guid)
-        && !crate::condition::Check::for_character(ctx, player_guid)
-            .source(crate::condition::Party::Unit(player_guid))
-            .holds(condition_id)
-    {
-        return;
-    }
+    } = portal;
     crate::corpse::revive_ghost_bound_for_corpse_map(ctx, player_guid, target_map);
     teleport(ctx, player_guid, trigger_id, target_map, [x, y, z, o]);
 }
@@ -611,8 +650,18 @@ fn teleport(
         match crate::instance::resolve_or_create_instance(ctx, player_guid, target_map) {
             Ok(id) => id,
             Err(crate::instance::EntryRefusal::Full) => {
-                // TeleportTo releases loot before DungeonMap::CanEnter checks capacity.
+                // TeleportTo performs these steps even when DungeonMap::CanEnter refuses.
                 crate::native::loot::close_window(ctx, player_guid);
+                if ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(player_guid)
+                    .is_some_and(|player| player.map_id != target_map)
+                {
+                    crate::duel::flee_by_teleport(ctx, player_guid);
+                }
+                crate::spell::interrupt_on_teleport(ctx, player_guid);
                 crate::native::instance::instance_full(ctx, player_guid);
                 return;
             }

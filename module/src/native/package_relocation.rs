@@ -221,15 +221,8 @@ fn route(
     if crate::taxi::is_in_flight(ctx, guid) || super::realm_result_pending(ctx, guid) {
         return Err("Character transaction is settling".into());
     }
-    let route = crate::areatrigger::area_trigger_route(ctx, trigger)
-        .ok_or("AreaTrigger route is missing")?;
     let entity = crate::helpers::live_entity(ctx, guid).map_err(|e| e.to_string())?;
-    let at = crate::world::position(ctx, &entity);
-    if route.source_map != entity.map_id || !route.contains(at.x, at.y, at.z) {
-        return Err("Character is outside the AreaTrigger".into());
-    }
-    crate::areatrigger::area_trigger_destination(ctx, trigger)
-        .ok_or("AreaTrigger route is missing".into())
+    crate::areatrigger::area_trigger_destination(ctx, trigger, &entity)
 }
 
 // Propagate an error to abort the calling reducer; success names a retained asynchronous result.

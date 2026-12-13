@@ -559,15 +559,27 @@ fn interrupt_channel_and_auras(
     ends_channel: fn(&crate::Spell) -> bool,
     aura_bit: u16,
 ) {
+    interrupt_channels(ctx, unit_guid, ends_channel);
+    break_flagged_auras(ctx, unit_guid, 0, |spell| {
+        spell.aura_interrupt & aura_bit != 0
+    });
+}
+
+pub(crate) fn interrupt_on_teleport(ctx: &ReducerContext, unit_guid: u64) {
+    interrupt_channels(ctx, unit_guid, crate::Spell::channel_ends_on_teleport);
+}
+
+fn interrupt_channels(
+    ctx: &ReducerContext,
+    unit_guid: u64,
+    ends_channel: fn(&crate::Spell) -> bool,
+) {
     for spell_id in channel_spell_ids(ctx, unit_guid) {
         let spell = ctx.db.game_spell().spell_id().find(spell_id);
         if spell.as_ref().is_some_and(ends_channel) {
             end_channel(ctx, unit_guid, spell_id);
         }
     }
-    break_flagged_auras(ctx, unit_guid, 0, |spell| {
-        spell.aura_interrupt & aura_bit != 0
-    });
 }
 
 pub(crate) fn break_auras_on_standing(ctx: &ReducerContext, unit_guid: u64) {

@@ -70,12 +70,12 @@ pub(crate) use control::{
     end_feign_death, end_stealth_of_attacker, expire_cast_attempt, fear_source, feigns_death,
     fleeing_or_confused_by, flees_or_confuses, has_aura, interrupt_cast, interrupt_cast_and_lock,
     interrupt_on_absorbed_hit, interrupt_on_animation, interrupt_on_npc_interaction,
-    is_action_blocked, is_casting_a_spell_movement_ends, is_channel_aura, is_disarmed,
-    is_fleeing_or_confused, is_immune_to_effect, is_immune_to_spell, is_movement_blocked,
-    is_non_melee_spell_casting, is_rooted, is_self_movement_suppressed, is_stunned,
-    prevents_fleeing, prevents_fleeing_aura, prevents_fleeing_effect, pushback_on_damage,
-    record_channel_origin, refuses_helpful_spell, remove_auras_on_death, remove_feign_death,
-    reveal_on_spell_hit, spell_control, spell_is_harmful,
+    interrupt_on_teleport, is_action_blocked, is_casting_a_spell_movement_ends, is_channel_aura,
+    is_disarmed, is_fleeing_or_confused, is_immune_to_effect, is_immune_to_spell,
+    is_movement_blocked, is_non_melee_spell_casting, is_rooted, is_self_movement_suppressed,
+    is_stunned, prevents_fleeing, prevents_fleeing_aura, prevents_fleeing_effect,
+    pushback_on_damage, record_channel_origin, refuses_helpful_spell, remove_auras_on_death,
+    remove_feign_death, reveal_on_spell_hit, spell_control, spell_is_harmful,
 };
 pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift, holds_stun_aura, is_taunt_aura};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
