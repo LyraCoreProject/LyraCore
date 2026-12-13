@@ -104,6 +104,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         return;
     };
     match (unit.entry, victim) {
+        (412 | crate::creatures::stitches::selkin::ENTRY, _) => {
+            crate::creatures::stitches::combat(ctx, guid, victim.is_some())
+        }
         (ignatz::ENTRY, Some(target)) => ignatz::aggro(ctx, &unit, target),
         (barrens_escorts::GILTHARES, Some(target)) => barrens_escorts::aggro(ctx, &unit, target),
         _ => {}

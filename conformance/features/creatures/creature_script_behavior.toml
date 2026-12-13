@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/stitches.rs", function = "selkin_wait_excludes_combat_and_return_time", rung = "unit" },
     { path = "module/src/creatures/stitches/selkin.rs", function = "waits_five_minutes_on_the_road_then_finishes_at_point_24", rung = "unit" },
     { path = "module/src/creatures/stitches/selkin.rs", function = "three_watchers_keep_their_spawn_bearings_at_four_yards", rung = "unit" },
     { path = "module/src/creatures/stitches/blomberg.rs", function = "blomberg_chooses_the_nearest_watcher_strictly_inside_200_yards", rung = "unit" },

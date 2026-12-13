@@ -277,6 +277,10 @@ pub struct StitchesEscort {
     pub actor: u64,
     pub life: u64,
     pub point: u8,
+    #[default(0u64)]
+    pub wait_until_ms: u64,
+    #[default(None::<u64>)]
+    pub paused_at_ms: Option<u64>,
 }
 
 crate::outside_table_catalog!(game_stitches_escort);
@@ -347,7 +351,31 @@ fn start_escort(ctx: &ReducerContext, actor: u64, life: u64) {
         actor,
         life,
         point: 0,
+        wait_until_ms: time::now_ms(ctx) + 2500,
+        paused_at_ms: None,
     });
+}
+
+// ScriptedEscortAI stops its waypoint clock through combat and the return trip.
+// Keep the scheduled wake and check the extended deadline when it fires.
+impl StitchesEscort {
+    fn pause_wait(&mut self, now: u64, paused: bool) {
+        if paused {
+            if self.wait_until_ms > now {
+                self.paused_at_ms.get_or_insert(now);
+            }
+        } else if let Some(start) = self.paused_at_ms.take() {
+            self.wait_until_ms += now.saturating_sub(start);
+        }
+    }
+}
+
+pub(super) fn combat(ctx: &ReducerContext, actor: u64, engaged: bool) {
+    let escorts = ctx.db.game_stitches_escort();
+    if let Some(mut row) = escorts.actor().find(actor) {
+        row.pause_wait(time::now_ms(ctx), engaged);
+        escorts.scheduled_id().update(row);
+    }
 }
 
 fn next(point: u8) -> Option<(u8, u64)> {
@@ -380,10 +408,12 @@ pub fn advance_stitches(ctx: &ReducerContext, row: StitchesEscort) {
     let leg = legs.guid().find(actor);
     // Combat may interrupt a leg. Retry the same destination after evade.
     let mut delay = 1000;
-    if !unit.in_combat()
-        && !movement::returning_home(ctx, actor)
-        && !crate::world::leg_in_flight(&unit, leg.as_ref(), now)
-    {
+    let paused = unit.in_combat() || movement::returning_home(ctx, actor);
+    let now_ms = time::now_ms(ctx);
+    row.pause_wait(now_ms, paused);
+    if !paused && row.wait_until_ms > now_ms {
+        delay = row.wait_until_ms - now_ms;
+    } else if !paused && !crate::world::leg_in_flight(&unit, leg.as_ref(), now) {
         let at = crate::world::position_on_leg(&unit, leg.as_ref(), now);
         let is_selkin = unit.entry == selkin::ENTRY;
         let point = usize::from(row.point);
@@ -427,6 +457,7 @@ pub fn advance_stitches(ctx: &ReducerContext, row: StitchesEscort) {
                 summon_watchmen(ctx, &unit, row.point);
             }
             row.point = point;
+            row.wait_until_ms = now_ms + wait;
             delay = wait;
         } else {
             let leg = ScriptedMove {
@@ -498,4 +529,24 @@ fn stitches_calls_eight_watchmen_in_three_waves() {
         assert_eq!(guard_post(entry).is_some(), point == 31);
     }
     assert_eq!(watchmen(61)[1], (1204, -10575.13, -1170.07, 28.25, 3.61));
+}
+
+#[test]
+fn selkin_wait_excludes_combat_and_return_time() {
+    let mut row = StitchesEscort {
+        scheduled_id: 0,
+        scheduled_at: TimeDuration::from_micros(1).into(),
+        actor: 1,
+        life: 2,
+        point: 14,
+        wait_until_ms: 300_001,
+        paused_at_ms: None,
+    };
+    row.pause_wait(120_000, true);
+    row.pause_wait(300_001, true);
+    row.pause_wait(400_000, false);
+    row.pause_wait(410_000, false);
+    assert_eq!(row.wait_until_ms, 580_001);
+    row.pause_wait(590_000, true);
+    assert_eq!(row.paused_at_ms, None);
 }
