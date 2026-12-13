@@ -414,7 +414,10 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
     );
     let quest_script = matches!(
         (entry, script),
-        (268, "npc_sirra_vonindi") | (4276, "npc_piznik") | (4880, "npc_stinky_ignatz")
+        (268, "npc_sirra_vonindi")
+            | (2983, "npc_plains_vision")
+            | (4276, "npc_piznik")
+            | (4880, "npc_stinky_ignatz")
     );
     if !script.is_empty() && !dummy && !zulfarrak && !maraudon && !quest_script {
         finding(findings, "creatures.script", entry);
@@ -2271,6 +2274,29 @@ pub(crate) mod tests {
             !findings.contains_key("creatures.static-behavior"),
             "vmangos reads neither MOUNTABLE nor NO_LOOT, and NO_XP is carried"
         );
+    }
+
+    #[test]
+    fn only_the_plains_vision_template_claims_its_escort_script() {
+        for (entry, script, unsupported) in [
+            (2983, "npc_plains_vision", false),
+            (2984, "npc_plains_vision", true),
+            (2983, "npc_other", true),
+        ] {
+            let source = template_source();
+            source
+                .fixture_connection()
+                .execute(
+                    "UPDATE creature_template SET entry = ?1, script_name = ?2",
+                    rusqlite::params![entry, script],
+                )
+                .unwrap();
+            let mut findings = Findings::new();
+            for row in source.rows("creature_template").unwrap().iter() {
+                template_findings(row, entry, 0, &mut findings).unwrap();
+            }
+            assert_eq!(findings.contains_key("creatures.script"), unsupported);
+        }
     }
 
     #[test]

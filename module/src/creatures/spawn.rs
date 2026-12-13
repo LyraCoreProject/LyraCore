@@ -618,6 +618,9 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
     super::event_data::cast_at_spawn(ctx, payload.guid, &worn);
     // Fire after insertion because handlers may resolve the creature by guid.
     crate::hooks::fire_on_creature_spawn(ctx, &payload);
+    if payload.entry == super::plains_vision::ENTRY {
+        super::plains_vision::start(ctx, payload.guid);
+    }
     super::festival::on_spawn(ctx, payload.guid, payload.entry);
 }
 
