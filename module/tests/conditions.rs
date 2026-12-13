@@ -977,3 +977,101 @@ fn sartura_engages_the_zone_on_a_living_non_gm_visit() {
             .any(|row| support::number::<u64>(row, "source_guid") == guid));
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn excavation_credit_precedes_the_ambush_and_saean_attacks_miran() {
+    let shard = realm("trigger-excavation");
+    let visitor = provision_second(&shard, 1).to_string();
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    named_trigger(&shard, 171, [-5759.0, -3441.0, 305.0]);
+    for player in ["1", visitor.as_str()] {
+        shard.assert_call(
+            "debug_teleport",
+            &[player, "0", "-5759", "-3441", "305", "0"],
+        );
+    }
+    trigger_quest(&shard, 273, false);
+    shard.assert_call("debug_enter_areatrigger", &["1", "171"]);
+    assert_eq!(
+        shard.query_rows(
+            "SELECT character_guid FROM game_character_quest_event_credit WHERE quest_entry = 273"
+        )[0]["character_guid"],
+        "1"
+    );
+    for entry in [2057, 1379, 1380, 1981] {
+        trigger_creature(&shard, entry);
+    }
+    spawn_beside(&shard, 2057);
+    let miran = spawn_beside(&shard, 1379);
+    let saean = spawn_beside(&shard, 1380);
+    let ambushers = || shard.query_rows("SELECT guid FROM game_world_entity WHERE entry = 1981");
+    shard.assert_call("debug_enter_areatrigger", &["1", "171"]);
+    assert!(
+        ambushers().is_empty(),
+        "a completed quest cannot start the ambush"
+    );
+    shard.assert_call("debug_grant_quest", &[&visitor, "273"]);
+    shard.assert_call("debug_enter_areatrigger", &[&visitor, "171"]);
+    assert_eq!(ambushers().len(), 2);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT faction_template FROM game_world_entity WHERE guid = {saean}"
+        ))[0]["faction_template"],
+        "54"
+    );
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {saean}"
+        ))[0]["target_guid"],
+        miran.to_string()
+    );
+    let summons = shard.query_rows(&format!(
+        "SELECT creature_guid FROM game_creature_ai_summon_origin WHERE summoner_guid = {saean}"
+    ));
+    assert_eq!(summons.len(), 2);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn sentry_point_extends_the_waiting_mages_visit_only_for_a_new_quest_entrant() {
+    let shard = realm("trigger-sentry");
+    let visitor = provision_second(&shard, 1).to_string();
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    trigger_creature(&shard, 4967);
+    named_trigger(&shard, 1667, [-3477.0, -4107.0, 17.0]);
+    for player in ["1", visitor.as_str()] {
+        shard.assert_call(
+            "debug_teleport",
+            &[player, "0", "-3477", "-4107", "17", "0"],
+        );
+    }
+    trigger_quest(&shard, 1265, false);
+    let enter = |player: &str| shard.assert_call("debug_enter_areatrigger", &[player, "1667"]);
+    let mages =
+        || shard.query_rows("SELECT guid,unit_flags FROM game_world_entity WHERE entry = 4967");
+    enter(&visitor);
+    assert!(mages().is_empty());
+    enter("1");
+    let mage = &mages()[0];
+    assert_eq!(support::number::<u32>(mage, "unit_flags") & 0x280, 0x280);
+    let remaining = || {
+        let timer = &shard.query_rows(&format!(
+            "SELECT remaining_ms FROM game_creature_ai_summon_expiry WHERE creature_guid = {}",
+            mage["guid"]
+        ))[0];
+        support::number::<u32>(timer, "remaining_ms")
+    };
+    assert_eq!(remaining(), 65_000);
+    shard.assert_call("debug_advance_roll_batch", &["400"]);
+    enter("1");
+    assert_ne!(remaining(), 62_000);
+    shard.assert_call("debug_grant_quest", &[&visitor, "1265"]);
+    enter(&visitor);
+    assert_eq!(mages().len(), 1);
+    assert_eq!(remaining(), 62_000);
+    let credits = shard.query_rows(
+        "SELECT character_guid FROM game_character_quest_event_credit WHERE quest_entry = 1265",
+    );
+    assert_eq!(credits.len(), 2);
+}

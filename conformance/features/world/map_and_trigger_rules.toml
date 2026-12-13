@@ -239,10 +239,15 @@ symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_naxxramas src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:1401–1403 and boss_kelthuzad.cpp:1109–1120."
 
 [[known_gaps]]
-description = "Trigger 171 grants Resupplying the Excavation (273) credit but does not stage the ambush with Huldar, Miran and Saean."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_huldar_miran src/scripts/eastern_kingdoms/loch_modan/loch_modan.cpp:146–205."
+description = "Trigger 171 grants credit before checking the NPCs, turns Saean hostile and summons the two Dark Iron Ambushers. LyraCore lacks the check that skips the ambush while Miran escorts Protecting the Shipment."
+path = "module/src/areatrigger/named.rs"
+symbol = "huldar_miran"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/loch_modan/loch_modan.cpp AreaTrigger_at_huldar_miran and npc_miranAI."
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "excavation_credit_precedes_the_ambush_and_saean_attacks_miran"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "Entering the Scarlet Monastery cathedral with the Ashbringer aura does not start the Ashbringer event or prompt Mograine to address the player."
@@ -257,10 +262,15 @@ symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_murloc_camp src/scripts/kalimdor/darkshore/darkshore.cpp:1211–1238."
 
 [[known_gaps]]
-description = "Sentry Point trigger 1667 grants The Missing Diplomat (1265) credit but does not arrange Archmage Tervosh’s arrival or extend his wait."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_sentry_point src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp:206–248."
+description = "Sentry Point summons a protected Tervosh and extends his wait for another eligible entrant. The teleport visuals and guard salutes are absent. During departure the replacement appears immediately and skips the three seconds of invisibility."
+path = "module/src/areatrigger/named.rs"
+symbol = "sentry_point"
+evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp AreaTrigger_at_sentry_point and npc_archmage_tervoshAI::UpdateAI."
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "sentry_point_extends_the_waiting_mages_visit_only_for_a_new_quest_entrant"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "Approaching the Twin Emperors at trigger 4047 does not start their introductory dialogue on the first visit."
