@@ -429,6 +429,7 @@ pub(crate) mod tests {
 
     fn fixture() -> WorldSource {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
+        crate::vmangos_spell::create_mod_tables(&connection);
         connection.execute_batch("CREATE TABLE spell_template (entry INTEGER,build INTEGER,effect1 INTEGER,effect2 INTEGER,effect3 INTEGER,effectApplyAuraName1 INTEGER,effectApplyAuraName2 INTEGER,effectApplyAuraName3 INTEGER,PRIMARY KEY(entry,build));
             INSERT INTO spell_template VALUES (10,5875,6,0,0,42,0,0),(20,5875,2,0,0,0,0,0),(30,5875,2,0,0,0,0,0),(40,5875,2,0,0,0,0,0);
             CREATE TABLE spell_chain (spell_id INTEGER,prev_spell INTEGER,first_spell INTEGER,rank INTEGER,req_spell INTEGER,build_min INTEGER,build_max INTEGER);

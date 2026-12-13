@@ -406,6 +406,26 @@ path = "module/src/creatures/target_dummy.rs"
 function = "the_love_fool_gets_the_basic_dummys_spells_but_keeps_its_flags"
 rung = "unit"
 
+[[tests]]
+path = "importer/src/vmangos_spell.rs"
+function = "spell_mods_precede_target_keys_and_preserve_unset_fields"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/vmangos_spell.rs"
+function = "effect_mods_use_zero_based_slots_and_feed_the_proc_catalogue"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/vmangos_spell.rs"
+function = "holy_light_and_seal_of_command_use_the_world_mods"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell_editor.rs"
+function = "editor_starts_from_effective_values_and_keeps_edits"
+rung = "unit"
+
 [[known_gaps]]
 description = "spells.custom-flags: SEND_CHANNEL_VISUAL is held on 17 spells."
 path = "importer/src/vmangos_spell.rs"
@@ -413,10 +433,10 @@ symbol = "read"
 evidence = "Compatibility Manifest spells.custom-flags; conformance/vmangos-port-census/spell.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "The importer reads neither the World Source's spell_mod nor its spell_effect_mod rows, which vmangos SpellModMgr::LoadSpellMods applies on top of spell_template, nor the hard-coded overrides that function sets. Hand overrides in importer/src/spell_overrides.rs cover a few of them, such as Holy Light's direct heal and Divine Favor's 0x80202000 mask; the other rows keep their spell_template values."
-path = "importer/src/spell_overrides.rs"
-symbol = "modifier_mask"
-evidence = "vmangos d9173eca src/game/Spells/SpellModMgr.cpp:72-287."
+description = "Spell import applies spell_mod and spell_effect_mod to selected templates. It does not create missing spells through OverwriteSpellEntry. In the pinned source, 43 spell_mod rows and 27 spell_effect_mod rows have no template selected for build 5875. Separate dependency scans that read spell_template directly still see the original fields."
+path = "importer/src/vmangos_spell.rs"
+symbol = "read_with_mods"
+evidence = "vmangos src/game/Spells/SpellModMgr.cpp:33-34,72-287 and SpellMgr.h OverwriteSpellEntry. World Source vmangos-4641790 has 480 of 523 spell_mod rows and 344 of 371 spell_effect_mod rows matching a spell_template entry at build <= 5875. importer/src/eventai_vmangos.rs reads rangeIndex directly."
 
 [[known_gaps]]
 description = "spells.script: Selected source script names have no Module dispatcher."

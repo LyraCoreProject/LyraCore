@@ -149,7 +149,11 @@ fn compile(
         !source.is_empty() && source.len() <= 64,
         "provide 1 through 64 spell rows"
     );
-    let (spells, manifest) = crate::vmangos_spell::read(&source_rows(&source)?)?;
+    // The editor starts from the effective row. Reapplying World Source mods would undo edits.
+    let (spells, manifest) = crate::vmangos_spell::read_with_mods(
+        &source_rows(&source)?,
+        &crate::vmangos_spell::SpellMods::default(),
+    )?;
     let ids = check_spells(&spells, &tables)?;
     tables.spells = spells;
     let curated =
@@ -288,13 +292,19 @@ pub(crate) fn run(input: &str, dbc: &str) -> Result<()> {
 
 pub(crate) fn read_source(path: &str, id: u32) -> Result<()> {
     let source = WorldSource::open(Path::new(path))?;
+    println!("{}", serde_json::to_string(&effective_row(&source, id)?)?);
+    Ok(())
+}
+
+fn effective_row(source: &impl TableRows, id: u32) -> Result<BTreeMap<String, String>> {
     let rows = source.rows("spell_template")?;
     let row = rows
         .iter()
         .find(|r| r.number::<u32>("entry").ok() == Some(id))
         .with_context(|| format!("World Source has no spell {id} for build 5875"))?;
-    println!("{}", serde_json::to_string(&row.named_values()?)?);
-    Ok(())
+    crate::vmangos_spell::SpellMods::load(source)?
+        .apply(row)?
+        .named_values()
 }
 
 #[cfg(test)]
@@ -345,6 +355,27 @@ mod tests {
             visuals: wow_dbc::vanilla_tables::spell_visual::SpellVisual { rows: vec![] },
         };
         (row, tables)
+    }
+
+    #[test]
+    fn editor_starts_from_effective_values_and_keeps_edits() {
+        let source = crate::vmangos_spell::fixture();
+        source
+            .fixture_connection()
+            .execute_batch(
+                "
+            UPDATE spell_template SET script_name='', effectItemType2=0;
+            INSERT INTO spell_mod (Id,SpellFamilyFlags) VALUES (10,17179869184);
+            INSERT INTO spell_effect_mod (Id,EffectIndex,EffectBasePoints) VALUES (10,0,50);
+        ",
+            )
+            .unwrap();
+        let mut row = effective_row(&source, 10).unwrap();
+        assert_eq!(row["effectBasePoints1"], "50");
+        row.insert("effectBasePoints1".into(), "52".into());
+        let output = compile(vec![row], fixture().1, &[]).unwrap();
+        assert_eq!(output[0]["effects"][0]["base_points"], 53);
+        assert_eq!(output[0]["spell"]["family_flags"], 17179869184_u64);
     }
 
     #[test]

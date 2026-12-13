@@ -3468,6 +3468,35 @@
       },
       "locked_rows": 102
     },
+    "spell_effect_mod": {
+      "columns": {
+        "integer": [
+          "Effect",
+          "EffectAmplitude",
+          "EffectApplyAuraName",
+          "EffectBaseDice",
+          "EffectBasePoints",
+          "EffectChainTarget",
+          "EffectDieSides",
+          "EffectImplicitTargetA",
+          "EffectImplicitTargetB",
+          "EffectIndex",
+          "EffectItemType",
+          "EffectMechanic",
+          "EffectMiscValue",
+          "EffectRadiusIndex",
+          "EffectTriggerSpell",
+          "Id"
+        ],
+        "real": [
+          "EffectDicePerLevel",
+          "EffectMultipleValue",
+          "EffectPointsPerComboPoint",
+          "EffectRealPointsPerLevel"
+        ]
+      },
+      "locked_rows": 371
+    },
     "spell_enchant_charges": {
       "columns": {
         "integer": [
@@ -3488,6 +3517,50 @@
         ]
       },
       "locked_rows": 5
+    },
+    "spell_mod": {
+      "columns": {
+        "integer": [
+          "Attributes",
+          "AttributesEx",
+          "AttributesEx2",
+          "AttributesEx3",
+          "AttributesEx4",
+          "AuraInterruptFlags",
+          "CastingTimeIndex",
+          "Category",
+          "CategoryRecoveryTime",
+          "ChannelInterruptFlags",
+          "Custom",
+          "Dispel",
+          "DmgClass",
+          "DurationIndex",
+          "EquippedItemClass",
+          "Id",
+          "InterruptFlags",
+          "ManaCostPercentage",
+          "MaxAffectedTargets",
+          "MaxTargetLevel",
+          "Mechanic",
+          "RecoveryTime",
+          "SpellFamilyFlags",
+          "SpellFamilyName",
+          "SpellIconID",
+          "SpellVisual",
+          "StackAmount",
+          "Stances",
+          "StancesNot",
+          "StartRecoveryCategory",
+          "StartRecoveryTime",
+          "activeIconID",
+          "manaCost",
+          "procChance",
+          "procCharges",
+          "procFlags",
+          "rangeIndex"
+        ]
+      },
+      "locked_rows": 523
     },
     "spell_proc_event": {
       "columns": {
