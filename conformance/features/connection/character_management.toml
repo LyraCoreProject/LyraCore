@@ -10,6 +10,9 @@ scenarios = ["character_management"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/name_policy.rs", function = "strict_masks_combine_basic_latin_with_the_realm_script", rung = "unit" },
+    { path = "module/src/native/name_policy.rs", function = "patterns_precede_exact_reservations_and_apply_to_staff", rung = "unit" },
+    { path = "module/src/native/character.rs", function = "creation_reports_pattern_failures_after_normalizing", rung = "unit" },
     { path = "module/src/native/character.rs", function = "creation_normalizes_before_checking_for_repeated_letters", rung = "unit" },
     { path = "module/src/native/character.rs", function = "creation_checks_length_before_repetition_and_script", rung = "unit" },
     { path = "module/src/native/character.rs", function = "appearance_checks_all_sections_and_facial_style_exceptions", rung = "unit" },
@@ -37,10 +40,10 @@ symbol = "character_deletion_gate"
 evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:324-368 HandleCharDeleteOpcode and Objects/Player.cpp:4314 Player::DeleteFromDB."
 
 [[known_gaps]]
-description = "Creation applies the default minimum length and language rules only. It lacks configurable MinPlayerName and StrictPlayerNames, the profane and reserved name patterns, and the ordinary-player reserved-name list."
-path = "module/src/native/character.rs"
-symbol = "creation_name"
-evidence = "vmangos d9173eca World.cpp:620-624, ObjectMgr.cpp:9580-9604 CheckPlayerName, Database/DBCStores.cpp:617-627 ValidateName and Handlers/CharacterHandler.cpp:262-269 HandleCharCreateOpcode."
+description = "Operators supply the name patterns and exact reservations on each Shard. The importer does not populate them from NamesProfanity.dbc, NamesReserved.dbc and reserved_name. Pattern syntax is limited to Rust regex with the DBC boundary translations."
+path = "module/src/native/name_policy.rs"
+symbol = "native_set_player_name_policy"
+evidence = "vmangos d9173eca src/game/Database/DBCStores.cpp:236-276,617-627 loads case-insensitive wregex validators and ObjectMgr.cpp:9454-9504 loads reserved_name. LyraCore defaults both pattern lists and the indexed reservation table to empty."
 
 [[known_gaps]]
 description = "On a PvP Realm that disallows both factions on one Account, the Module permits an ordinary player to create an opposing-faction Character. vmangos returns CHAR_CREATE_PVP_TEAMS_VIOLATION."

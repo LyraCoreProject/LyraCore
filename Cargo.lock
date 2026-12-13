@@ -1448,6 +1448,7 @@ dependencies = [
  "lyracore-shared",
  "lyracore-test-support",
  "piccolo",
+ "regex",
  "serde",
  "serde_json",
  "spacetimedb",

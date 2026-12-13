@@ -169,6 +169,32 @@ fn enter(shard: &Standalone, guid: u64) -> ReducerConnection {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_reserved_name_refuses_entry_and_stays_locked_after_removal() {
+    let (shard, guid, _) = fixture("native-name-policy");
+    shard.assert_call("native_set_reserved_names", &[r#"["cONFormaNce"]"#, "true"]);
+    for reserved in [true, false] {
+        if !reserved {
+            shard.assert_call(
+                "native_set_reserved_names",
+                &[r#"["conformance"]"#, "false"],
+            );
+        }
+        let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+        connection.call("native_world_open", json!([42])).unwrap();
+        let result = connection
+            .call("debug_native_enter_world", json!([guid]))
+            .unwrap();
+        assert_eq!(count_opcode(result.packets(), 0x0041), 1);
+        let rows = shard.query_rows(&format!(
+            "SELECT rename_required, online FROM game_character WHERE guid = {guid}"
+        ));
+        assert_eq!(rows[0]["rename_required"], "true");
+        assert_eq!(rows[0]["online"], "false");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn native_login_calls_nearby_pack_assistance() {
     use lyracore_shared::constants::unit_flags;
 

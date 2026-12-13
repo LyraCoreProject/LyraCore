@@ -32,6 +32,7 @@ pub(super) fn character(ctx: &ReducerContext, character: Character) -> codec::Ch
     codec::CharacterView {
         guid: character.guid,
         name: character.name,
+        rename_required: character.rename_required,
         race: character.race,
         class: character.class,
         gender: character.gender,

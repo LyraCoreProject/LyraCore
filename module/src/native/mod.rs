@@ -41,6 +41,7 @@ pub(crate) mod meeting_stone;
 pub(crate) mod member_stats;
 pub(crate) mod motion_permit;
 mod movement_orders;
+mod name_policy;
 pub(crate) mod object;
 mod package_actor;
 pub(crate) mod package_creation;

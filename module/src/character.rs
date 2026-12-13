@@ -108,6 +108,8 @@ pub struct Character {
     // Realm time of the last paid talent reset. Older rows have no known date.
     #[default(0u64)]
     pub last_respec_secs: u64,
+    #[default(false)]
+    pub rename_required: bool,
 }
 
 // The 5875 client refuses a Character list longer than this limit.
@@ -328,6 +330,7 @@ fn insert_with_start(
         power: 0,
         respec_count: 0,
         last_respec_secs: 0,
+        rename_required: false,
         death_expire_micros: 0,
         pending_instance_id: 0,
         gm_level: 0,
