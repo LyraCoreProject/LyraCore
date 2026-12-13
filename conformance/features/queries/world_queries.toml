@@ -10,6 +10,10 @@ scenarios = ["world_queries"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_items_tests.rs", function = "item_queries_keep_unrestricted_and_explicit_playable_masks_distinct", rung = "unit" },
+    { path = "module/src/native/query.rs", function = "item_spells_use_separate_recovery_and_category_timers", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "item_query_response_maps_worn_shortsword_and_serializes", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "item_query_range_depends_on_weapon_class_and_subclass", rung = "codec" },
     { path = "module/tests/native_conformance.rs", function = "query_time_stops_at_character_selection", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "item_query_sends_use_requirements_capacity_and_lock", rung = "codec" },
     { path = "crates/lyracore-protocol/src/codec/npc.rs", function = "npc_text_update_fills_missing_slots_and_copies_the_present_gender", rung = "unit" },
@@ -41,16 +45,16 @@ symbol = "receive"
 evidence = "world_queries all steps; vmangos d9173eca src/game/Handlers/ItemHandler.cpp:269 HandleItemQuerySingleOpcode, :1022 HandleItemNameQueryOpcode; src/game/Handlers/QueryHandler.cpp:113 HandleCreatureQueryOpcode, :134 HandleGameObjectQueryOpcode, :301 SendQueryTimeResponse"
 
 [[known_gaps]]
-description = "Item queries for entries 25 and 6948 report class and race masks 1503 and 255 instead of 0xffffffff, and a range modifier of 100 instead of 0. Entry 25 also reports language and material 0 instead of 1."
+description = "The Worn Shortsword query still reports page language and material 0 instead of 1. Range comes from weapon subclass, so monster wands with zero range_mod still report 100."
 path = "crates/lyracore-protocol/src/codec/item.rs"
 symbol = "build_item_query_response"
-evidence = "world_queries steps item and item_with_spell, packet 88, allowable_class, allowable_race, ranged_range, language and material (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/ItemHandler.cpp:311-312,351,395-399."
+evidence = "world_queries step item, packet 88, language and material (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/ItemHandler.cpp:351,395-399. World Source 46417908 item_template has page_language and material 1 on entry 25 and range_mod 0 on wand 6231."
 
 [[known_gaps]]
-description = "The Hearthstone query reports spell category 0 and category cooldown 0. vmangos reports category 89 and a cooldown of 3600000 ms."
-path = "crates/lyracore-protocol/src/codec/item.rs"
-symbol = "build_item_query_response"
-evidence = "world_queries step item_with_spell, packet 88, spells[0].category and category_cooldown (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/ItemHandler.cpp:361-379."
+description = "Item spell queries lack explicit item cooldown overrides. A zero category can be an override, so falling back to spell defaults can still report the wrong category and timers."
+path = "module/src/native/query.rs"
+symbol = "item_cooldowns"
+evidence = "vmangos d9173eca src/game/Handlers/ItemHandler.cpp:361-379 chooses the item fields when either cooldown is nonnegative. World Source 46417908 item 1933 has category 0 and a 300000 ms override for spell 8736. The imported item lacks both cooldown columns."
 
 [[known_gaps]]
 description = "The gameobject query for entry 1731 returns zero for data words 3, 4 and 5. vmangos returns 1, 2 and 4."

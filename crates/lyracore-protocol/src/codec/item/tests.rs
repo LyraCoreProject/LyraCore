@@ -357,6 +357,8 @@ fn the_enchant_time_update_names_slot_one_in_seconds() {
 fn worn_shortsword() -> ItemTemplateView {
     ItemTemplateView {
         entry: 25,
+        allowed_class: u32::MAX,
+        allowed_race: u32::MAX,
         class: 2,
         subclass: 7,
         sheath: 3,
@@ -420,6 +422,27 @@ fn bound_on_pickup_relic() -> ItemTemplateView {
 }
 
 #[test]
+fn item_query_range_depends_on_weapon_class_and_subclass() {
+    let range = |class, subclass| {
+        let item = ItemTemplateView {
+            class,
+            subclass,
+            ..Default::default()
+        };
+        build_item_query_response(0, Some(&item))
+            .found
+            .unwrap()
+            .ranged_range_modification
+    };
+    for subclass in [2, 3, 16, 18, 19] {
+        assert_eq!(range(2, subclass), 100.0);
+        assert_eq!(range(4, subclass), 0.0);
+    }
+    assert_eq!(range(2, 20), 3.0);
+    assert_eq!(range(15, 0), 0.0);
+}
+
+#[test]
 fn item_query_response_maps_worn_shortsword_and_serializes() {
     let t = worn_shortsword();
     let msg = build_item_query_response(t.entry, Some(&t));
@@ -443,7 +466,9 @@ fn item_query_response_maps_worn_shortsword_and_serializes() {
             assert_eq!(found.damages[0].damage_minimum, 1.0);
             assert_eq!(found.damages[0].damage_maximum, 3.0);
             assert_eq!(found.delay, 1900);
-            assert_eq!(found.ranged_range_modification, 100.0);
+            assert_eq!(found.allowed_class, AllowedClass::new(u32::MAX));
+            assert_eq!(found.allowed_race, AllowedRace::new(u32::MAX));
+            assert_eq!(found.ranged_range_modification, 0.0);
         }
         other => panic!("expected SMSG_ITEM_QUERY_SINGLE_RESPONSE, got {other}"),
     }

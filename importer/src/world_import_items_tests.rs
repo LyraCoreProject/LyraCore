@@ -473,6 +473,31 @@ fn malformed_item_and_vendor_numbers_stop_before_emitting_an_offer() {
 }
 
 #[test]
+fn item_queries_keep_unrestricted_and_explicit_playable_masks_distinct() {
+    let source = item_source();
+    edit_source(
+        &source,
+        "UPDATE item_template SET allowable_class = 1503, allowable_race = 255 WHERE entry = 1001",
+    );
+    let rows = build_items_and_loot(
+        &source,
+        &HashMap::from([(100, 3)]),
+        &HashSet::from([100]),
+        &HashSet::new(),
+        &HashSet::new(),
+    )
+    .unwrap();
+    let masks = |name| {
+        let item = named(&rows.templates, name);
+        ["allowed_class", "allowed_race"].map(|column| int(item, column))
+    };
+    assert_eq!(masks("Fixture broth"), [i128::from(u32::MAX); 2]);
+    assert_eq!(masks("Ordinary Water"), [1503, 255]);
+    assert_eq!(normalize_item_mask(0).unwrap(), 0);
+    assert!(normalize_item_mask(-2).is_err());
+}
+
+#[test]
 fn an_imported_item_keeps_the_procs_per_minute_of_each_spell_slot() {
     let source = item_source();
     edit_source(
