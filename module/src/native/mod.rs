@@ -89,6 +89,9 @@ mod world;
 pub(crate) use instance_shard::{
     sweep_delete_game_instance_entry, sweep_transfer_game_instance_entry,
 };
+pub(crate) use logout::{
+    sweep_delete_game_disconnected_character, sweep_transfer_game_disconnected_character,
+};
 pub(crate) use member_stats::{
     sweep_delete_game_native_member_stats, sweep_transfer_game_native_member_stats,
 };
