@@ -51,6 +51,18 @@ fn inventory_guid(update: &SentUpdate, slot: u16) -> u64 {
 }
 
 #[test]
+fn a_creature_can_have_no_race_but_a_character_must_have_one() {
+    let mut unit = warrior_entity();
+    unit.unit_bytes_0 = lyracore_shared::packing::unit_bytes_0(0, 8, 1, 0);
+    assert!(build_peer_create_object(&unit, &[]).is_err());
+    unit.type_mask = lyracore_shared::constants::type_mask::CREATURE;
+    assert_eq!(
+        value(&peer_sent(&unit, &[]), idx::UNIT_BYTES_0),
+        0x0001_0800
+    );
+}
+
+#[test]
 fn a_new_map_object_beside_a_viewer_uses_create_kind_three() {
     for (name, mut create) in visibility_create_examples()
         .into_iter()
