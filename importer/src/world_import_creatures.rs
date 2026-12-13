@@ -2410,7 +2410,7 @@ pub(crate) mod tests {
     #[test]
     fn only_matching_escort_templates_claim_their_scripts() {
         for (entry, script, unsupported) in [
-            (2983, "npc_plains_vision", false),
+            (2983u32, "npc_plains_vision", false),
             (2984, "npc_plains_vision", true),
             (2983, "npc_other", true),
             (7780, "npc_rinji", false),
@@ -2433,7 +2433,7 @@ pub(crate) mod tests {
                 .unwrap();
             let mut findings = Findings::new();
             for row in source.rows("creature_template").unwrap().iter() {
-                template_findings(row, entry, 0, &mut findings).unwrap();
+                template_findings(row, u64::from(entry), 0, &mut findings).unwrap();
             }
             assert_eq!(findings.contains_key("creatures.script"), unsupported);
         }
