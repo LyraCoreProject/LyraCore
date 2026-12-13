@@ -293,10 +293,14 @@ pub(crate) fn offer_slot_view(
     inst: &crate::ItemInstance,
     tmpl: &crate::ItemTemplate,
     dynflags: Option<crate::items::dynflags::DynFlags>,
+    spent: u32,
 ) -> lyracore_shared::trade::OfferSlot {
     lyracore_shared::trade::OfferSlot {
         wrapped: dynflags.is_some_and(|flags| flags.wrapped_entry != 0),
         gift_creator_guid: dynflags.map_or(0, |flags| flags.gift_creator_guid),
+        // SendUpdateTrade writes the signed first spell charge as a uint32.
+        spell_charges: crate::items::displayed_charges(tmpl, spent)[0] as u32,
+        lock_id: tmpl.lock_id,
         trade_slot,
         entry: inst.entry,
         display_id: tmpl.display_id,
@@ -337,7 +341,13 @@ fn push_offer_events(
                     .find(inst.entry)
                     .map(|tmpl| {
                         let dynflags = crate::items::dynflags::carried(ctx, inst.guid);
-                        offer_slot_view(row.trade_slot, &inst, &tmpl, dynflags)
+                        offer_slot_view(
+                            row.trade_slot,
+                            &inst,
+                            &tmpl,
+                            dynflags,
+                            crate::items::spent_charges(ctx, inst.guid),
+                        )
                     })
             });
         match resolved {
@@ -774,6 +784,13 @@ fn deliver_item(
         .entry()
         .find(inst.entry)
         .ok_or_else(|| format!("trade commit: missing item template {}", inst.entry))?;
+    // Snapshot storage clamps to the current template. Roll back instead of changing the offer.
+    if !(1..=tmpl.max_stack.max(1)).contains(&inst.stack_count) {
+        return Err(format!(
+            "trade commit: invalid stack count for item {}",
+            inst.guid
+        ));
+    }
     let snapshot = crate::items::ItemSnapshot {
         dynflags: leaving
             .dynflags
@@ -859,7 +876,9 @@ fn run_trade_commit(
             remove_session(ctx, &session);
             // Remove both outgoing offers first; their freed slots count toward space.
             for inst in acceptor_items.iter().chain(partner_items.iter()) {
-                crate::ItemInstance::delete(ctx, inst.guid);
+                if !crate::ItemInstance::delete(ctx, inst.guid) {
+                    return Err(format!("trade commit: missing outgoing item {}", inst.guid));
+                }
             }
             for ((inst, guid), leaving) in acceptor_items
                 .iter()
@@ -1077,6 +1096,10 @@ mod tests {
     fn offer_slot_view_joins_instance_state_with_template_identity() {
         let mut tmpl = crate::items::tests::blank_template(2589);
         tmpl.display_id = 7026;
+        tmpl.max_stack = 1;
+        tmpl.spellid_1 = 123;
+        tmpl.spellcharges_1 = -3;
+        tmpl.lock_id = 42;
         tmpl.max_durability = 40;
         let inst = crate::ItemInstance {
             guid: 0x4000_0001,
@@ -1084,7 +1107,7 @@ mod tests {
             owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: 1,
             slot: 23,
-            stack_count: 20,
+            stack_count: 1,
             durability: 34,
             created_at: Timestamp::UNIX_EPOCH,
             enchant_id: 2564,
@@ -1099,14 +1122,16 @@ mod tests {
             gift_creator_guid: 9,
         };
         assert_eq!(
-            offer_slot_view(6, &inst, &tmpl, Some(gift)),
+            offer_slot_view(6, &inst, &tmpl, Some(gift), 2),
             lyracore_shared::trade::OfferSlot {
                 wrapped: true,
                 gift_creator_guid: 9,
+                spell_charges: u32::MAX,
+                lock_id: 42,
                 trade_slot: 6,
                 entry: 2589,
                 display_id: 7026,
-                stack_count: 20,
+                stack_count: 1,
                 enchantment: 2564,
                 durability: 34,
                 max_durability: 40,

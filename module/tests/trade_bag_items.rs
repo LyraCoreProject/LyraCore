@@ -184,7 +184,12 @@ impl Fixture {
 
     fn offered_rows(&self) -> Vec<support::Row> {
         let mut rows = self.shard.query_rows("SELECT * FROM game_trade_slot");
-        rows.sort_by_key(|row| number::<u8>(row, "trade_slot"));
+        rows.sort_by_key(|row| {
+            (
+                number::<u8>(row, "trade_slot"),
+                number::<u64>(row, "owner_guid"),
+            )
+        });
         rows
     }
 
@@ -301,6 +306,63 @@ fn an_item_from_a_bag_is_shown_to_the_partner_and_moves_to_them() {
         .shard
         .query_rows("SELECT * FROM game_trade_session")
         .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_lower_stack_cap_rolls_back_both_offers_without_losing_items() {
+    let f = fixture("trade-stack-cap");
+    f.grant_at(FIXTURE_JERKY, 5, "23", false);
+    f.shard.assert_call(
+        "debug_grant_item",
+        &[&f.other, &FIXTURE_BLADE.to_string(), "1"],
+    );
+    f.open_trade();
+    for actor in [ACTOR, f.partner.as_str()] {
+        f.shard
+            .assert_call("gw_set_trade_item", &[actor, "0", "23"]);
+    }
+    support::expire_trade_delay(&f.shard);
+    f.shard.assert_call("gw_accept_trade", &[ACTOR]);
+    let items = || {
+        let mut rows = f.shard.query_rows("SELECT * FROM game_item_instance");
+        rows.sort_by_key(|row| number::<u64>(row, "guid"));
+        rows
+    };
+    let before = items();
+    let offers = f.offered_rows();
+    assert_eq!(offers.len(), 2);
+    let session = f.shard.query_rows("SELECT * FROM game_trade_session");
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 4 WHERE entry = {FIXTURE_JERKY}"
+    ));
+
+    // The blade is delivered first. Refusing the jerky must undo that delivery too.
+    assert!(!f
+        .shard
+        .call("gw_accept_trade", &[&f.partner])
+        .status
+        .success());
+    assert_eq!(items(), before);
+    assert_eq!(f.offered_rows(), offers);
+    assert_eq!(
+        f.shard.query_rows("SELECT * FROM game_trade_session"),
+        session
+    );
+    assert!(f.events("1", event_kind::TRADE_COMPLETE).is_empty());
+
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 20 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    f.shard.assert_call("gw_accept_trade", &[&f.partner]);
+    let after = items();
+    assert_eq!(after.len(), 2);
+    assert!(after.iter().any(|row| row["owner_guid"] == f.other
+        && number::<u32>(row, "entry") == FIXTURE_JERKY
+        && row["stack_count"] == "5"));
+    assert!(after.iter().any(|row| row["owner_guid"] == "1"
+        && number::<u32>(row, "entry") == FIXTURE_BLADE
+        && row["stack_count"] == "1"));
 }
 
 #[test]
