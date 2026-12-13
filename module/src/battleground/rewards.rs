@@ -7,7 +7,7 @@ use spacetimedb::ReducerContext;
 
 use super::tables::Battleground;
 use crate::items::ItemSnapshot;
-use crate::mail::Letter;
+use crate::mail::{game_mail, Letter};
 use crate::{game_item_template, game_spell_effect};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,5 +125,12 @@ fn mail_marks(ctx: &ReducerContext, kind: u8, character_guid: u64, item: u32, co
         deliver_micros: 0,
     }
     .delayed(super::now_micros(ctx), shared::MARK_LETTER_DELAY_SECS);
-    crate::mail::insert_letter(ctx, letter);
+    let id = crate::mail::insert_letter(ctx, letter);
+    if let Some(mail) = ctx.db.game_mail().id().find(id) {
+        // MailDraft::SendMailTo counts the one-day lifetime from delivery.
+        let expires = spacetimedb::Timestamp::from_micros_since_unix_epoch(
+            mail.deliver_micros.saturating_add(86_400_000_000),
+        );
+        crate::mail_timer::set_deadline(ctx, &mail, expires);
+    }
 }

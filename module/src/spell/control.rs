@@ -583,6 +583,51 @@ pub(crate) fn break_auras_on_leaving(ctx: &ReducerContext, unit_guid: u64) {
     });
 }
 
+/// Aura::HandleFeignDeath checks the creatures that have the target on their threat lists.
+/// A single resist spares every Aura that successful Feign Death would interrupt.
+fn feign_death_resisted(ctx: &ReducerContext, target_guid: u64, spell: &crate::Spell) -> bool {
+    use crate::combat::reach::bounding_radius;
+    use crate::game_threat;
+    use crate::modifiers::{aura_amounts, concealment, detection};
+
+    let entities = ctx.db.game_world_entity();
+    let Some(target) = entities.guid().find(target_guid) else {
+        return false;
+    };
+    let (detected, _) = concealment(aura_amounts(ctx, target_guid));
+    let target_radius = bounding_radius(ctx, &target);
+    ctx.db
+        .game_threat()
+        .by_source()
+        .filter(target_guid)
+        .any(|threat| {
+            let Some(creature) = entities.guid().find(threat.creature_guid) else {
+                return false;
+            };
+            if creature.is_player()
+                || creature.has_character_owner()
+                || !crate::helpers::in_same_partition(&creature, target.map_id, target.instance_id)
+            {
+                return false;
+            }
+            let tuned = ctx
+                .db
+                .game_creature_template()
+                .entry()
+                .find(creature.entry)
+                .map_or(0, |template| template.aggro_range);
+            let (detect, _) = detection(aura_amounts(ctx, creature.guid), creature.level);
+            let range = crate::creatures::aggro_radius(
+                creature.level,
+                target.level,
+                tuned,
+                detect + detected,
+            ) + (bounding_radius(ctx, &creature) + target_radius);
+            crate::world::distance_sq(ctx, &creature, &target) < range * range
+                && super::cast::spell_misses(ctx, target.level.min(255) as u8, creature.guid, spell)
+        })
+}
+
 /// A landing Aura ends the Auras whose interrupt bit names it: docs/schema.md#aura-interrupt-bits.
 pub(crate) fn break_auras_on_aura_landed(
     ctx: &ReducerContext,
@@ -593,6 +638,9 @@ pub(crate) fn break_auras_on_aura_landed(
     let breaks: fn(&crate::Spell) -> bool =
         match (effect.kind, effect.p0_kind, effect.p1 & SOURCE_AURA_MASK) {
             (A_MOUNTED, ..) => |held| held.aura_interrupt & BREAK_ON_MOUNT != 0,
+            (A_FLAG, _, AURA_FEIGN_DEATH) if feign_death_resisted(ctx, target_guid, spell) => {
+                return
+            }
             (A_STEALTH, ..)
             | (A_FLAG, _, AURA_MOD_STEALTH | AURA_MOD_INVISIBILITY | AURA_FEIGN_DEATH) => {
                 |held| held.aura_interrupt & BREAK_ON_STEALTH != 0
@@ -607,7 +655,8 @@ pub(crate) fn break_auras_on_aura_landed(
                         .game_world_entity()
                         .guid()
                         .find(target_guid)
-                        .is_some_and(|unit| unit.is_player()) =>
+                        .is_some_and(|unit| unit.is_player())
+                    && !super::charm::is_charmed(ctx, target_guid) =>
             {
                 |held| held.aura_interrupt & BREAK_ON_INVULNERABILITY != 0
             }
@@ -757,8 +806,12 @@ fn carried_flag_refuses(
     unit_guid: u64,
     effects: &[crate::SpellEffect],
 ) -> bool {
+    // Arcane Protection uses DBC target 25. The import folds it into T_TARGET_ALLY,
+    // but Spells::IsExplicitPositiveTarget excludes it.
+    const ARCANE_PROTECTION: u32 = 21892;
     effects.iter().any(|effect| {
         effect.effect_index == 0
+            && effect.spell_id != ARCANE_PROTECTION
             && matches!(
                 effect.target,
                 T_TARGET_ALLY | T_CHAIN_ALLY | T_TARGET_GROUP_CLASS

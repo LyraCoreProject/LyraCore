@@ -33,6 +33,7 @@ pub(super) mod progress {
 
 /// vmangos `BUFF_RESPAWN_TIME`, for a buff spawn that names no respawn time.
 const BUFF_RESPAWN_SECS: u32 = 180;
+const DEFAULT_WORLD_OBJECT_SIZE: f32 = 0.389;
 const SPIRIT_OF_REDEMPTION_SPELL: u32 = 27827;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1013,7 +1014,7 @@ impl RewardPosition {
             x: corpse.x,
             y: corpse.y,
             // Corpses inherit DEFAULT_WORLD_OBJECT_SIZE.
-            radius: 0.389,
+            radius: DEFAULT_WORLD_OBJECT_SIZE,
         })
     }
 
@@ -1227,9 +1228,14 @@ fn take_buffs(ctx: &ReducerContext, instance_id: u64, unit: &WorldEntity) {
             continue;
         };
         // A battleground trap has no radius of its own; vmangos reads its cooldown as one.
-        let reach = trap.cooldown_secs.max(1) as f32;
+        if trap.cooldown_secs != 3 {
+            continue;
+        }
+        // AnyPlayerInObjectRangeCheck uses IsWithinDistInMap with both bounding radii.
+        let reach =
+            3.0 + (DEFAULT_WORLD_OBJECT_SIZE + crate::combat::reach::bounding_radius(ctx, unit));
         let (dx, dy, dz) = (buff.x - stands.x, buff.y - stands.y, buff.z - stands.z);
-        if dx * dx + dy * dy + dz * dz > reach * reach {
+        if dx * dx + dy * dy + dz * dz >= reach * reach {
             continue;
         }
         let level = unit.level.min(255) as u8;
@@ -1644,7 +1650,7 @@ mod tests {
         let ghost = RewardPosition { x: 100.0, ..victim };
         let body = RewardPosition {
             y: 74.8,
-            radius: 0.389,
+            radius: DEFAULT_WORLD_OBJECT_SIZE,
             ..victim
         };
         assert!(victim.credits(ghost, true, || Some(body)));

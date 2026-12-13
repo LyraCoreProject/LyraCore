@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_state"
 system = "battlegrounds"
-scope = "A battleground opens after a two-minute preparation. During preparation Blink fails with Try Again, including when cast from an item. When the gates open, distant participants return to their preparation graveyard. Arathi Basin allows each side to use its own exit during preparation. A short-handed match warns players as the countdown crosses minute boundaries and then 15-second boundaries in the final minute. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. When a flag returns, a waiting carrier can score within two yards beyond the home trigger. Scoreboard honorable kills reach teammates within group reward distance of the victim, including dead teammates whose bodies are nearby. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. Call to Arms holidays increase honor and reputation rewards. The end grants Marks of Honor, interrupts casts and channels, takes client control, ignores further movement, refuses new cast requests and item spells and keeps the scoreboard as it stood. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests. A ghost reclaims its corpse only while the battle is in progress, and rises at full health."
+scope = "A battleground opens after a two-minute preparation. During preparation Blink fails with Try Again, including when cast from an item. When the gates open, distant participants return to their preparation graveyard. Arathi Basin allows each side to use its own exit during preparation. A short-handed match warns players as the countdown crosses minute boundaries and then 15-second boundaries in the final minute. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. A nearby creature on whose threat list the carrier appears can resist Feign Death, sparing the flag. Arcane Protection 21892 lands on an uncharmed carrier and drops the flag. When a flag returns, a waiting carrier can score within two yards beyond the home trigger. Scoreboard honorable kills reach teammates within group reward distance of the victim, including dead teammates whose bodies are nearby. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. Call to Arms holidays increase honor and reputation rewards. The end grants Marks of Honor, interrupts casts and channels, takes client control, ignores further movement, refuses new cast requests and item spells and keeps the scoreboard as it stood. Marks that do not fit arrive by mail after 15 minutes and expire one day after delivery. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests. A ghost reclaims its corpse only while the battle is in progress, and rises at full health."
 requests = ["0x00AB", "0x00EE", "0x012E", "0x02E0", "0x02E2", "0x02E3", "0x02E9"]
 replies = ["0x0130", "0x0159", "0x02E0", "0x02E4", "0x02E9", "0x02C3", "0x02D2", "0x02EC", "0x02ED"]
 dependencies = ["battleground_entry"]
@@ -246,6 +246,16 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/battlegrounds.rs"
+function = "a_nearby_creature_can_resist_feign_death_and_spare_the_carried_flag"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "arcane_protection_lands_on_a_carrier_and_drops_the_flag"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
 function = "a_protection_aimed_at_a_flag_carrier_is_refused_and_the_flag_stays"
 rung = "durable_module"
 
@@ -280,24 +290,6 @@ function = "the_match_end_interrupts_a_banner_opening"
 rung = "durable_module"
 
 [[known_gaps]]
-description = "Feign Death always succeeds, so it always ends the Auras that name it, a carried flag included. vmangos rolls a resist for each hostile creature near enough to the Character, and a resisted Feign Death ends none. 6 spells carry SPELL_AURA_FEIGN_DEATH at build 5875."
-path = "module/src/spell/control.rs"
-symbol = "break_auras_on_aura_landed"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleFeignDeath"
-
-[[known_gaps]]
-description = "Arcane Protection 21892 is refused on a flag carrier. It aims at Spell.dbc target 25, which the import reads as an ally target like 21, 35 and 57. vmangos refuses a school immunity only at targets 21, 35, 45, 57 and 61, so there it lands."
-path = "module/src/spell/control.rs"
-symbol = "carried_flag_refuses"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::IsImmuneToSpell; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEntry.h Spells::IsExplicitPositiveTarget"
-
-[[known_gaps]]
-description = "A Mark of Honor that does not fit the bags comes by mail from the battleground's battlemaster after 15 minutes and expires after 30 days, as all Module mail does. vmangos sends it with a 1-day expiry."
-path = "module/src/battleground/rewards.rs"
-symbol = "mail_marks"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::SendRewardMarkByMail"
-
-[[known_gaps]]
 description = "The spirit guide does not channel Spirit Heal; the battleground's clock resurrects the waiting ghosts within 20 yards every 30 seconds, and a Hunter's or Warlock's pet is not summoned again."
 path = "module/src/battleground/battle.rs"
 symbol = "resurrect_waiting"
@@ -316,7 +308,7 @@ symbol = "character_killed"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::RemovedInsignia"
 
 [[known_gaps]]
-description = "A buff is taken when a position sample of a Character lies within its 3 yards, or once a second for a Character standing there. A Character that crosses a buff between two samples misses it."
+description = "The Module checks for a gap under three yards between the buff and Character bounding radii on movement and once a second. A Character that crosses a buff between two samples misses it."
 path = "module/src/battleground/battle.rs"
 symbol = "take_buffs"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp GameObject::Update"
