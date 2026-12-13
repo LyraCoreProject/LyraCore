@@ -48,7 +48,7 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Dimension | Kinds covered | Weighted covered | Unhandled kinds | Blocked kinds | At 95% |
 | --- | ---: | ---: | ---: | ---: | --- |
 | Spell effects | 34 / 44 | 97.6% (1553 / 1590) | 5 | 0 | yes |
-| Aura types | 66 / 82 | 96.9% (941 / 971) | 3 | 0 | yes |
+| Aura types | 66 / 82 | 96.9% (941 / 971) | 2 | 0 | yes |
 | Implicit targets | 20 / 27 | 97.8% (1351 / 1381) | 1 | 0 | yes |
 | Quest objectives | 6 / 11 | 95.6% (4542 / 4749) | 1 | 0 | yes |
 | Equipment inventory types | 25 / 27 | 99.5% (10722 / 10775) | 1 | 0 | yes |
@@ -180,7 +180,7 @@ Ranked by weight. Examples are the lowest trainable spell ids that use the kind.
 | 115 | SPELL_AURA_MOD_HEALING | 9 | yes | `spell_mage_buffs` spell 604 |
 | 24 | SPELL_AURA_PERIODIC_ENERGIZE | 8 | yes | `spell_bloodrage` spell 29131 |
 | 41 | SPELL_AURA_DISPEL_IMMUNITY | 8 | yes | `spell_curse_replacement` spell 770 |
-| 118 | SPELL_AURA_MOD_HEALING_PCT | 8 | no | `spell_hex_of_weakness` spell 9035 |
+| 118 | SPELL_AURA_MOD_HEALING_PCT | 8 | yes | `spell_hex_of_weakness` spell 9035 |
 | 124 | SPELL_AURA_MOD_RANGED_ATTACK_POWER | 8 | yes | `spell_hunter_tracking` spell 13165 |
 | 16 | SPELL_AURA_MOD_STEALTH | 7 | yes | `evade_return` spell 1784 |
 | 64 | SPELL_AURA_PERIODIC_MANA_LEECH | 7 | yes | `spell_channel_drain_mana` spell 5138 |
