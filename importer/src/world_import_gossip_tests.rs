@@ -410,6 +410,28 @@ fn replacement_menus_retain_their_scripts_and_follow_only_gossip_links() {
     );
 }
 
+#[test]
+fn a_collector_imports_its_scripted_text_without_a_menu_reference() {
+    let source = source();
+    source.fixture_connection().execute_batch("
+        INSERT INTO creature_template (entry, gossip_menu_id, patch, npc_flags) VALUES (15383, 0, 10, 3);
+        UPDATE npc_text SET ID = 7824 WHERE ID = 68;
+    ").unwrap();
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    let plan = plan_with_scripts(&source, &args, &BTreeSet::new()).unwrap();
+    let slots = crate::load::loaded_text(&plan.loads, "game_npc_text_slot");
+    assert!(slots
+        .iter()
+        .any(|row| row.contains("text_id=7824,slot_index=3,")));
+}
+
 /// A Character whose quests are all complete while Game Event 12 runs.
 struct CompleteQuests;
 

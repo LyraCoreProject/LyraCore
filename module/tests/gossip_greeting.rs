@@ -302,7 +302,9 @@ fn a_collector_reports_faction_stock_then_clears_quests_and_bows_at_the_goal() {
             json!([GOSSIP_HELLO, npc.to_le_bytes().to_vec()]),
         )
         .unwrap();
-        wire.drain_packets()
+        let mut packets = wire.drain_packets();
+        packets.sort_by_key(|packet| packet.id);
+        packets
             .into_iter()
             .filter(|packet| matches!(packet.opcode, Some(0x2c3 | GOSSIP_MESSAGE | 0x103)))
             .map(|packet| (packet.opcode.unwrap(), packet.body))

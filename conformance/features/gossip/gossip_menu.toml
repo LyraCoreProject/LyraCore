@@ -15,6 +15,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_gossip_tests.rs", function = "a_collector_imports_its_scripted_text_without_a_menu_reference", rung = "unit" },
     { path = "module/tests/gossip_options.rs", function = "vendor_menu_masks_select_direct_or_template_inventory", rung = "durable_module" },
     { path = "importer/src/world_import_items_tests.rs", function = "vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_offers", rung = "unit" },
     { path = "module/tests/gossip_greeting.rs", function = "a_collector_reports_faction_stock_then_clears_quests_and_bows_at_the_goal", rung = "durable_module" },
