@@ -242,3 +242,124 @@ fn superseded_and_abandoned_generations_are_removed_in_bounded_calls() {
         )
         .is_empty());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn indoor_checks_strip_outdoor_auras_and_restore_only_eligible_passives() {
+    use lyracore_package_delta::fixture_ids::{FIXTURE_MOUNT_SPELL, RECRUITS_TUNIC};
+    use lyracore_shared::spell::taxonomy::{A_INERT, SPELL_ATTR_PASSIVE, T_SELF};
+
+    const OUTDOORS: u32 = 0x8000;
+    const KNOWN: u32 = 5090920;
+    const BONUS: u32 = 5090921;
+    const ACTIVE: u32 = 5090922;
+    const LEARNED_INSIDE: u32 = 5090923;
+    let mut shard = Standalone::start("outdoor-auras");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_sql("UPDATE game_account SET gm_level = 0 WHERE username = 'TEST'");
+    shard.assert_sql("DELETE FROM game_item_instance WHERE owner_guid = 1");
+    let floor = Chunk {
+        cell_x: WALL_CELL,
+        cell_y: WALL_CELL,
+        blob: encode(&[VmapTri {
+            verts: [[1.0, 1.0, 0.0], [20.0, 1.0, 0.0], [1.0, 20.0, 0.0]],
+            class: TriClass::Wmo {
+                group_id: 1,
+                mogp_flags: 0,
+            },
+        }]),
+    };
+    import_generation(&shard, FIRST, &[floor]);
+    shard.assert_call("debug_set_vmap_enabled", &["true"]);
+    let visit = |x| shard.assert_call("debug_teleport", &["1", "0", x, "5", "1", "0"]);
+    visit("25");
+    for spell in [KNOWN, BONUS, ACTIVE, LEARNED_INSIDE] {
+        let attributes = if spell == ACTIVE {
+            OUTDOORS
+        } else {
+            OUTDOORS | SPELL_ATTR_PASSIVE
+        };
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &"Outdoor fixture"),
+                ("duration_ms", &600000u32),
+                ("school_mask", &1u8),
+                ("attributes", &attributes),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &(u64::from(spell) << 2)),
+                ("spell_id", &spell),
+                ("kind", &A_INERT),
+                ("base_points", &19),
+                ("target", &T_SELF),
+            ],
+        );
+    }
+    shard.insert_row(
+        "game_item_set_item",
+        &[("entry", &RECRUITS_TUNIC), ("set_id", &528u32)],
+    );
+    shard.insert_row(
+        "game_item_set_bonus",
+        &[
+            ("id", &4226u32),
+            ("set_id", &528u32),
+            ("spell_id", &BONUS),
+            ("item_count", &1u8),
+        ],
+    );
+    shard.assert_call("debug_grant_item", &["1", &RECRUITS_TUNIC.to_string(), "1"]);
+    shard.assert_call("debug_equip_item", &["1", "23"]);
+    shard.assert_call("debug_learn_spell", &["1", &KNOWN.to_string()]);
+    shard.assert_call("debug_learn_spell", &["1", &ACTIVE.to_string()]);
+    shard.assert_call("debug_force_cast", &["1", &ACTIVE.to_string()]);
+    let held = || {
+        let mut spells: Vec<u32> = shard
+            .query_rows("SELECT spell_id FROM game_aura WHERE target_guid = 1")
+            .iter()
+            .map(|row| support::number(row, "spell_id"))
+            .filter(|id| (KNOWN..=LEARNED_INSIDE).contains(id))
+            .collect();
+        spells.sort_unstable();
+        spells
+    };
+    assert_eq!(held(), [KNOWN, BONUS, ACTIVE]);
+    visit("5");
+    assert!(held().is_empty());
+    shard.assert_call("debug_learn_spell", &["1", &LEARNED_INSIDE.to_string()]);
+    assert!(held().is_empty());
+    visit("25");
+    assert_eq!(held(), [KNOWN, BONUS, LEARNED_INSIDE]);
+    visit("26");
+    assert_eq!(held(), [KNOWN, BONUS, LEARNED_INSIDE]);
+    shard.assert_sql("UPDATE game_account SET gm_level = 1 WHERE username = 'TEST'");
+    visit("5");
+    assert_eq!(held(), [KNOWN, BONUS, LEARNED_INSIDE]);
+    let horse = FIXTURE_MOUNT_SPELL.to_string();
+    shard.assert_call("debug_force_cast", &["1", &horse]);
+    let mounted = || {
+        let rows =
+            shard.query_rows("SELECT mount_display_id FROM game_world_entity WHERE guid = 1");
+        support::number::<u32>(&rows[0], "mount_display_id") != 0
+    };
+    assert!(mounted());
+    shard.assert_sql("UPDATE game_account SET gm_level = 0 WHERE username = 'TEST'");
+    visit("6");
+    assert!(!mounted());
+    assert!(!shard
+        .call("debug_force_cast", &["1", &horse])
+        .status
+        .success());
+    shard.assert_call("debug_unequip_item", &["1", "4"]);
+    visit("25");
+    assert_eq!(held(), [KNOWN, LEARNED_INSIDE]);
+}

@@ -163,6 +163,20 @@ fn only_a_form_bound_spell_ends_with_its_form() {
 }
 
 #[test]
+fn only_passive_outdoor_spells_return_without_a_cast() {
+    use super::tables::SPELL_ATTR_ONLY_OUTDOORS;
+
+    for attributes in [0, SPELL_ATTR_PASSIVE, SPELL_ATTR_ONLY_OUTDOORS] {
+        assert!(!spell_with(attributes, 0).outdoor_passive());
+    }
+    let passive = spell_with(SPELL_ATTR_PASSIVE | SPELL_ATTR_ONLY_OUTDOORS | 0x80, 0);
+    assert!(passive.outdoor_passive());
+    assert!(passive.applies_on_form_entry(requirement(1, 0, Some(1))));
+    assert!(!passive.applies_on_form_entry(requirement(1, 0, None)));
+    assert!(!passive.applies_on_form_entry(requirement(0, 2, Some(1))));
+}
+
+#[test]
 fn a_known_passive_comes_with_the_forms_its_form_set_names() {
     let defiance = spell_with(0x1D0, 0);
     let in_defensive = requirement(0x0002_0000, 0, Some(18));

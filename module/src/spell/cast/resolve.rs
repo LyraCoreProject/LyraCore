@@ -2733,11 +2733,13 @@ impl GateCheck<'_> {
         // Mounts have their own ordered death, water and terrain checks.
         if !self.spell.effects.iter().any(|e| e.kind == A_MOUNTED) {
             let caster = self.caster;
-            if caster.is_player() && !caster.godmode {
+            if caster.is_player() {
                 if let Some(reason) = terrain_refusal(self.spell.header.attributes, || {
                     let at = crate::world::position(self.ctx, caster);
                     crate::vmap::is_indoor(self.ctx, caster.map_id, at.x, at.y, at.z)
-                }) {
+                })
+                .filter(|_| !crate::auth::is_game_master(self.ctx, caster.guid))
+                {
                     return Err(CastGateRefusal::other(
                         reason,
                         "spell cannot be cast in this location",
@@ -2749,9 +2751,8 @@ impl GateCheck<'_> {
         crate::mount::check_mount_cast(
             self.ctx,
             self.caster,
-            self.request.spell_id,
+            &self.spell.header,
             self.run.is_trigger_child(),
-            &self.spell.effects,
         )
     }
 
@@ -4598,10 +4599,33 @@ fn place_spell_auras(
     level: u8,
     grant: AuraGrant,
 ) {
-    let Some(mut hdr) = ctx.db.game_spell().spell_id().find(spell_id) else {
+    let Some(hdr) = ctx.db.game_spell().spell_id().find(spell_id) else {
         log::info!("apply_spell_auras: unknown spell {spell_id}");
         return;
     };
+    if !matches!(grant, AuraGrant::Script { .. })
+        && hdr.outdoor_passive()
+        && crate::mount::indoors_for_passive(ctx, target_guid)
+    {
+        return;
+    }
+    place_loaded_auras(ctx, hdr, target_guid, level, grant);
+}
+
+/// The movement check already resolved terrain at the packet position, which may be newer
+/// than the persisted heartbeat snapshot.
+pub(crate) fn apply_outdoor_passive(ctx: &ReducerContext, spell: Spell, unit: &WorldEntity) {
+    place_loaded_auras(ctx, spell, unit.guid, unit.level as u8, AuraGrant::Rank(1));
+}
+
+fn place_loaded_auras(
+    ctx: &ReducerContext,
+    mut hdr: Spell,
+    target_guid: u64,
+    level: u8,
+    grant: AuraGrant,
+) {
+    let spell_id = hdr.spell_id;
     let (caster, rank, first_effect_amount, permanent) = match grant {
         AuraGrant::Rank(rank) => (target_guid, rank, None, hdr.duration_ms == 0),
         AuraGrant::FirstEffect(amount) => (target_guid, 1, Some(amount), hdr.duration_ms == 0),

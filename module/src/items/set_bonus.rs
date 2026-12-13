@@ -39,11 +39,7 @@ pub(super) fn worn_changed(
     }
 }
 
-/// vmangos `AddItemsSetItem`: a bonus holds while enough set Items, broken or not, are worn.
-pub(super) fn reconcile(ctx: &ReducerContext, guid: u64) {
-    let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
-        return;
-    };
+pub(crate) fn worn_set_spells(ctx: &ReducerContext, guid: u64) -> BTreeSet<u32> {
     let mut worn = BTreeMap::<u32, u8>::new();
     for item in super::items_in_slots(ctx, guid, 0..=super::equip::LAST_EQUIPPED_SLOT) {
         let set_id = item_set_of(ctx, item.entry);
@@ -52,23 +48,32 @@ pub(super) fn reconcile(ctx: &ReducerContext, guid: u64) {
             *count = count.saturating_add(1);
         }
     }
-    let form = crate::form::shapeshift_state(ctx, &entity);
     let mut desired = BTreeSet::new();
     for (set_id, count) in worn {
         for bonus in ctx.db.game_item_set_bonus().by_set().filter(set_id) {
             if bonus.item_count > count || !skilled(ctx, guid, &bonus) {
                 continue;
             }
-            let Some(spell) = ctx.db.game_spell().spell_id().find(bonus.spell_id) else {
-                continue;
-            };
-            let requirement =
-                crate::spell::FormRequirement::of(ctx, spell.spell_id, form.map(|f| f.form_id));
-            if spell.form_refusal(requirement, form).is_none() {
-                desired.insert(bonus.spell_id);
-            }
+            desired.insert(bonus.spell_id);
         }
     }
+    desired
+}
+
+/// vmangos `AddItemsSetItem`: a bonus holds while enough set Items, broken or not, are worn.
+pub(super) fn reconcile(ctx: &ReducerContext, guid: u64) {
+    let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    let form = crate::form::shapeshift_state(ctx, &entity);
+    let mut desired = worn_set_spells(ctx, guid);
+    desired.retain(|&spell_id| {
+        let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) else {
+            return false;
+        };
+        let requirement = crate::spell::FormRequirement::of(ctx, spell_id, form.map(|f| f.form_id));
+        spell.form_refusal(requirement, form).is_none()
+    });
     let (kept, ended): (Vec<_>, Vec<_>) = crate::spell::auras_on(ctx, guid)
         .filter(|aura| gave(ctx, aura))
         .partition(|aura| desired.contains(&aura.spell_id));

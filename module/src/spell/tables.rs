@@ -295,6 +295,12 @@ impl Spell {
             && self.attributes & SPELL_ATTR_NOT_SHAPESHIFT == 0
     }
 
+    /// vmangos SpellEntry::IsNeedCastSpellAtOutdoor.
+    pub(crate) fn outdoor_passive(&self) -> bool {
+        self.attributes & SPELL_ATTR_ONLY_OUTDOORS != 0
+            && self.attributes & super::SPELL_ATTR_PASSIVE != 0
+    }
+
     /// A passive that only the Forms of its Form Set bring.
     pub(crate) fn binds_to_forms(&self, requirement: FormRequirement) -> bool {
         self.attributes & (super::SPELL_ATTR_PASSIVE | SPELL_ATTR_DO_NOT_DISPLAY) != 0
