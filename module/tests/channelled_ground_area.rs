@@ -162,6 +162,37 @@ fn a_channelled_ground_area_ends_when_its_caster_dies() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn queuing_a_next_swing_strike_preserves_the_active_channel() {
+    let (shard, wolf) = stage("channelled-area-next-swing");
+    let strike = 5_123_499;
+    insert_spell(
+        &shard,
+        strike,
+        &[("range_yd", &5)],
+        &[
+            ("kind", &lyracore_shared::spell::taxonomy::E_NEXT_SWING),
+            ("target", &T_TARGET_ENEMY),
+        ],
+    );
+    cast_area(&shard, CHANNELLED_AREA);
+    let area = assert_area_placed(&shard);
+    shard.assert_call(
+        "debug_begin_cast",
+        &[
+            &CHARACTER.to_string(),
+            &strike.to_string(),
+            &wolf.to_string(),
+        ],
+    );
+    let rows = shard.query_rows(&format!(
+        "SELECT next_swing_spell FROM game_world_entity WHERE guid = {CHARACTER}"
+    ));
+    assert_eq!(rows[0]["next_swing_spell"], strike.to_string());
+    assert_eq!(assert_area_placed(&shard), area);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_new_cast_replaces_the_casters_channelled_ground_area() {
     let (shard, _) = stage("channelled-area-new-cast");
     cast_area(&shard, CHANNELLED_AREA);

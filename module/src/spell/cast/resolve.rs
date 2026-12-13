@@ -1326,6 +1326,12 @@ fn run_spell_effects(
     let mut dr = crate::spell::stacking::DrHits::new(hdr, effects, aura_triggered);
     let mut flights = SpellFlights::new(hdr, request, triggered, aura_triggered);
     crate::native::aura::relay_scope(ctx, || {
+        // HandleDelayedSpellLaunch visits every GO unit once, including immune misses.
+        if hdr.speed_yps > 0.0 {
+            for &unit in &targets.units {
+                crate::spell::control::break_auras_on_hostile_action(ctx, caster_guid, unit);
+            }
+        }
         for e in effects {
             if selected_effect.is_some_and(|index| e.effect_index != index) {
                 continue;
@@ -1373,9 +1379,6 @@ fn run_spell_effects(
                 let Some((roll, immune)) = targets.admit(e, t) else {
                     continue;
                 };
-                if hdr.speed_yps > 0.0 {
-                    crate::spell::control::break_auras_on_hostile_action(ctx, caster_guid, t);
-                }
                 targets.answer(t);
                 if roll.refuses_spell() {
                     continue;
@@ -1438,7 +1441,7 @@ fn run_spell_effects(
                     slain.insert(t);
                 }
                 if hit.dealt > 0 || hit.absorbed > 0 || hit.blocked > 0 || hit.resisted > 0 {
-                    crate::spell::control::break_auras_on_hostile_action(ctx, caster_guid, t);
+                    crate::spell::control::break_auras_on_direct_damage(ctx, caster_guid, t);
                 }
                 match hit.item {
                     ItemGrantOutcome::None => {}
@@ -2330,6 +2333,7 @@ enum CastGate {
     Stealth,
     Mount,
     ReactWindow,
+    Movement,
     TargetPartition,
     AuraInterruptTarget,
     TargetLevel,
@@ -2363,7 +2367,7 @@ enum CastGate {
 }
 
 /// vmangos `Spell::CheckCast` order, cut down to the Gates LyraCore has.
-const CHECK_CAST_ORDER: [CastGate; 39] = [
+const CHECK_CAST_ORDER: [CastGate; 40] = [
     CastGate::SpellReady,
     CastGate::CasterAlive,
     CastGate::CasterLevel,
@@ -2373,6 +2377,7 @@ const CHECK_CAST_ORDER: [CastGate; 39] = [
     CastGate::Stealth,
     CastGate::Mount,
     CastGate::ReactWindow,
+    CastGate::Movement,
     CastGate::TargetPartition,
     CastGate::AuraInterruptTarget,
     CastGate::TargetLevel,
@@ -2632,6 +2637,7 @@ impl GateCheck<'_> {
             }
             CastGate::Mount => self.check_mount(),
             CastGate::ReactWindow => check_react_window(ctx, caster, hdr),
+            CastGate::Movement => check_movement(caster, hdr),
             CastGate::TargetPartition => match self.target {
                 // World coordinates are meaningful only within the same map and instance.
                 Some(target)
@@ -2662,22 +2668,9 @@ impl GateCheck<'_> {
                     crate::spell::source_behavior::check_target_level(hdr.min_target_level, level)
                 })
             }
-            CastGate::TaxiTarget => check_taxi_target(ctx, caster, effects, target_guid),
+            CastGate::TaxiTarget => check_taxi_target(self.target, effects),
             CastGate::LineOfSight => check_targeted_los(ctx, caster, spell, target_guid),
-            CastGate::PeacefulTarget => match self.target {
-                Some(target)
-                    if hdr.cast_flags & CAST_FLAG_INCAP_OPENER != 0
-                        && target.unit_flags
-                            & lyracore_shared::constants::unit_flags::IN_COMBAT
-                            != 0 =>
-                {
-                    Err(CastGateRefusal::other(
-                        CastRefusalReason::Unreported,
-                        format!("spell {spell_id} cannot target a unit IN COMBAT ({target_guid})"),
-                    ))
-                }
-                _ => Ok(()),
-            },
+            CastGate::PeacefulTarget => check_peaceful_target(hdr, effects, self.target),
             CastGate::PlayerTarget => match self.target {
                 Some(target)
                     if hdr.attributes_ex_3 & SPELL_ATTR_EX3_ONLY_ON_PLAYER != 0
@@ -2710,10 +2703,10 @@ impl GateCheck<'_> {
                 _ => Ok(()),
             },
             CastGate::TargetFaction => {
-                check_target_faction(ctx, caster, effects, target_guid, spell_id)
+                check_target_faction(ctx, caster, self.target, effects, target_guid, spell_id)
             }
             CastGate::TargetImmunity => check_target_aura_state(ctx, spell, caster.guid, request),
-            CastGate::Behind => self.check_behind(),
+            CastGate::Behind => self.check_position(),
             CastGate::GroundPointLineOfSight
                 if aims_at_ground_point
                     && hdr.attributes_ex_2 & SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT == 0 =>
@@ -3033,43 +3026,76 @@ impl GateCheck<'_> {
         )
     }
 
-    fn check_behind(&self) -> Result<(), CastGateRefusal> {
-        let (caster, hdr, request) = (self.caster, &self.spell.header, self.request);
-        let (spell_id, target_guid) = (request.spell_id, request.target_guid);
+    fn check_position(&self) -> Result<(), CastGateRefusal> {
+        let (caster, hdr) = (self.caster, &self.spell.header);
+        let target_guid = self.request.target_guid;
         if target_guid == caster.guid {
             return Ok(());
         }
-        let caster_at = crate::world::position(self.ctx, caster);
-        let behind = |target: &WorldEntity| {
-            let target_at = crate::world::position(self.ctx, target);
-            is_behind(
-                caster_at.x,
-                caster_at.y,
-                target_at.x,
-                target_at.y,
-                target_at.orientation,
-            )
-        };
-        if let Some(target) = self.target {
-            if hdr.custom_flags & custom::BEHIND_TARGET != 0 && !behind(target) {
-                return Err(CastGateRefusal::other(
-                    CastRefusalReason::NotBehind,
-                    "spell must be cast from BEHIND the target",
-                ));
+        let requires_behind = hdr.cast_flags & CAST_FLAG_REQ_BEHIND != 0;
+        if requires_behind || hdr.custom_flags & custom::BEHIND_TARGET != 0 {
+            if let Some(target) = self.target {
+                let caster_at = crate::world::position(self.ctx, caster);
+                let target_at = crate::world::position(self.ctx, target);
+                if !is_behind(
+                    caster_at.x,
+                    caster_at.y,
+                    target_at.x,
+                    target_at.y,
+                    target_at.orientation,
+                ) {
+                    return Err(CastGateRefusal::other(
+                        CastRefusalReason::NotBehind,
+                        format!(
+                            "spell {} must be cast from BEHIND the target ({target_guid})",
+                            hdr.spell_id
+                        ),
+                    ));
+                }
+            } else if requires_behind {
+                return Err(
+                    format!("spell {} target {target_guid} not in world", hdr.spell_id).into(),
+                );
             }
         }
-        if hdr.cast_flags & CAST_FLAG_REQ_BEHIND != 0 {
-            let target = crate::helpers::live_entity(self.ctx, target_guid)
-                .map_err(|_| format!("spell {spell_id} target {target_guid} not in world"))?;
-            if !behind(&target) {
-                return Err(CastGateRefusal::other(
-                    CastRefusalReason::NotBehind,
-                    format!("spell {spell_id} must be cast from BEHIND the target ({target_guid})"),
-                ));
-            }
-        }
-        Ok(())
+        check_gouge(self.ctx, hdr, caster, self.target)
     }
+}
+
+fn check_gouge(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    caster: &WorldEntity,
+    other: Option<&WorldEntity>,
+) -> Result<(), CastGateRefusal> {
+    // Spell::CheckCast identifies Gouge by the complete attribute word.
+    const GOUGE_ATTRIBUTES: u32 = 0x0015_0010;
+    if hdr.attributes == GOUGE_ATTRIBUTES {
+        if let Some(target) = other {
+            return check_gouge_arc(
+                crate::world::position(ctx, caster),
+                crate::world::position(ctx, target),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn check_gouge_arc(
+    caster: crate::world::Position,
+    target: crate::world::Position,
+) -> Result<(), CastGateRefusal> {
+    if crate::geometry::in_arc(
+        target.orientation,
+        (caster.x - target.x, caster.y - target.y),
+        std::f32::consts::PI,
+    ) {
+        return Ok(());
+    }
+    Err(CastGateRefusal::other(
+        CastRefusalReason::CasterNotInFront,
+        "caster must be in front of target",
+    ))
 }
 
 fn check_unit_target(
@@ -3079,9 +3105,21 @@ fn check_unit_target(
     effects: &[SpellEffect],
     target_guid: u64,
 ) -> Result<(), CastGateRefusal> {
+    check_movement(caster, hdr)?;
     check_aura_interrupt_target(ctx, hdr, effects, caster.guid, target_guid)?;
-    check_taxi_target(ctx, caster, effects, target_guid)?;
-    check_target_faction(ctx, caster, effects, target_guid, hdr.spell_id)
+    let other = (target_guid != caster.guid && target_guid != 0)
+        .then(|| ctx.db.game_world_entity().guid().find(target_guid))
+        .flatten();
+    check_taxi_target(other.as_ref(), effects)?;
+    check_target_faction(
+        ctx,
+        caster,
+        other.as_ref(),
+        effects,
+        target_guid,
+        hdr.spell_id,
+    )?;
+    check_gouge(ctx, hdr, caster, other.as_ref())
 }
 
 fn applies_aura(effects: &[SpellEffect]) -> bool {
@@ -3168,20 +3206,51 @@ fn check_aura_interrupt_target(
     Ok(())
 }
 
-fn check_taxi_target(
-    ctx: &ReducerContext,
-    caster: &WorldEntity,
+// Spell::CheckCast checks standing-cancelled auras even on trigger children.
+// Auto-repeat has its own route and permits toggling while moving.
+fn check_movement(caster: &WorldEntity, hdr: &Spell) -> Result<(), CastGateRefusal> {
+    if caster.is_player()
+        && caster.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
+        && hdr.aura_interrupt & crate::spell::control::BREAK_ON_STANDING != 0
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::Moving,
+            "cannot cast while moving",
+        ));
+    }
+    Ok(())
+}
+
+fn check_peaceful_target(
+    hdr: &Spell,
     effects: &[SpellEffect],
-    target_guid: u64,
+    other: Option<&WorldEntity>,
 ) -> Result<(), CastGateRefusal> {
-    if target_guid != caster.guid
+    const SPELL_ATTR_EX_ONLY_PEACEFUL_TARGETS: u32 = 0x100;
+    if (hdr.attributes_ex & SPELL_ATTR_EX_ONLY_PEACEFUL_TARGETS != 0
+        || hdr.cast_flags & CAST_FLAG_INCAP_OPENER != 0)
+        && other.is_some_and(|unit| {
+            unit.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
+        })
         && effects.iter().any(|effect| targets_unit(effect.target))
-        && ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(target_guid)
-            .is_some_and(|target| target.is_flying())
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::TargetAffectingCombat,
+            format!("spell {} cannot target a unit IN COMBAT", hdr.spell_id),
+        ));
+    }
+    Ok(())
+}
+
+fn check_taxi_target(
+    other: Option<&WorldEntity>,
+    effects: &[SpellEffect],
+) -> Result<(), CastGateRefusal> {
+    if other.is_some_and(WorldEntity::is_flying)
+        && effects.iter().any(|effect| targets_unit(effect.target))
+        && !effects
+            .iter()
+            .any(|effect| effect.kind == crate::spell::E_SUMMON_PLAYER)
     {
         return Err(CastGateRefusal::other(
             CastRefusalReason::BadTargets,
@@ -3200,6 +3269,7 @@ fn names_enemy(target: u8) -> bool {
 fn check_target_faction(
     ctx: &ReducerContext,
     caster: &WorldEntity,
+    other: Option<&WorldEntity>,
     effects: &[SpellEffect],
     target_guid: u64,
     spell_id: u32,
@@ -3222,7 +3292,7 @@ fn check_target_faction(
     if !(hits_enemy || hits_ally) {
         return Ok(());
     }
-    let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
+    let Some(target) = other else {
         return Ok(());
     };
     // vmangos `Unit::IsTargetableBy`: a caster no Character controls cannot single out a unit in
@@ -3230,10 +3300,10 @@ fn check_target_faction(
     let feigning = hits_enemy
         && !crate::spell::control::controlled_by_a_character(ctx, caster.guid)
         && crate::spell::control::feigns_death(ctx, target_guid);
-    let friendly = !crate::combat::may_harm(ctx, caster, &target)
-        || (hits_enemy && !crate::combat::flags_allow_harm(ctx, caster, &target))
+    let friendly = !crate::combat::may_harm(ctx, caster, target)
+        || (hits_enemy && !crate::combat::flags_allow_harm(ctx, caster, target))
         || feigning;
-    let hostile = !crate::combat::may_help(ctx, caster, &target);
+    let hostile = !crate::combat::may_help(ctx, caster, target);
     match faction_target_violation(hits_enemy, hits_ally, friendly, hostile) {
         Some(class) => Err(CastGateRefusal::other(
             CastRefusalReason::BadTargets,
@@ -4010,8 +4080,11 @@ pub(crate) fn begin_loaded_cast(
     TriggerLink::check(ctx.timestamp, spell_id)?;
     crate::spell::charm::dismiss_before_cast(ctx, &caster, hdr, &spell.effects);
 
-    // Break the previous channel before a new channel can place its aura.
-    break_channel(ctx, caster_guid);
+    // SpellCaster::SetCurrentCastedSpell leaves the channel running when
+    // a strike takes the separate CURRENT_MELEE_SPELL slot.
+    if !queues_next_swing(&spell.effects) {
+        break_channel(ctx, caster_guid);
+    }
     if admission == CreatureSpellCasterAdmission::DeadCreatureCallback {
         put_dead_callback_cast_admission(ctx, caster_guid, spell_id);
     }
@@ -4317,6 +4390,92 @@ mod gate_order_tests {
                 "{run:?} checks {gate:?} before {first:?}"
             );
         }
+    }
+
+    #[test]
+    fn standing_cancelled_auras_refuse_moving_players_in_every_cast_phase() {
+        use lyracore_shared::movement_flags::{FORWARD, JUMPING, PITCH_DOWN, TURN_LEFT};
+        let mut caster = crate::helpers::tests::entity(1, 0, 0, 0, 0);
+        let mut food = Spell::blank(433, "Food");
+        food.aura_interrupt = crate::spell::control::BREAK_ON_STANDING;
+        caster.movement_flags = FORWARD;
+        assert!(check_movement(&caster, &food).is_ok());
+        caster.type_mask = lyracore_shared::constants::type_mask::PLAYER_BIT;
+        for flags in [FORWARD, JUMPING, PITCH_DOWN] {
+            caster.movement_flags = flags;
+            assert_eq!(
+                check_movement(&caster, &food).unwrap_err().reason,
+                CastRefusalReason::Moving
+            );
+        }
+        caster.movement_flags = TURN_LEFT;
+        assert!(check_movement(&caster, &food).is_ok());
+        caster.movement_flags = FORWARD;
+        food.aura_interrupt = 0;
+        assert!(check_movement(&caster, &food).is_ok());
+        for run in [START, COMPLETION, GateRun::Resolve(CastPhase::Trigger)] {
+            assert_before(run, G::ReactWindow, &[G::Movement]);
+            assert_before(run, G::Movement, &[G::AuraInterruptTarget]);
+        }
+    }
+
+    #[test]
+    fn peaceful_targets_use_the_attribute_only_at_start_and_skip_caster_only_effects() {
+        let mut target = crate::helpers::tests::entity(2, 0, 0, 0, 0);
+        let mut duel = Spell::blank(7266, "Duel");
+        duel.attributes_ex = 0x100;
+        let mut effects = [SpellEffect::blank(7266, 0)];
+        effects[0].kind = E_DUEL;
+        effects[0].target = T_TARGET_ANY;
+        assert!(check_peaceful_target(&duel, &effects, Some(&target)).is_ok());
+        target.unit_flags |= lyracore_shared::constants::unit_flags::IN_COMBAT;
+        assert_eq!(
+            check_peaceful_target(&duel, &effects, Some(&target))
+                .unwrap_err()
+                .reason,
+            CastRefusalReason::TargetAffectingCombat
+        );
+        assert!(check_peaceful_target(&duel, &effects, None).is_ok());
+        effects[0].target = crate::spell::T_SELF;
+        assert!(check_peaceful_target(&duel, &effects, Some(&target)).is_ok());
+        assert_before(START, G::LineOfSight, &[G::PeacefulTarget]);
+        assert!(!order(COMPLETION).contains(&G::PeacefulTarget));
+    }
+
+    #[test]
+    fn summon_player_bypasses_the_taxi_target_refusal_even_as_a_later_effect() {
+        let mut target = crate::helpers::tests::entity(2, 0, 0, 0, 0);
+        target.unit_flags |= lyracore_shared::constants::unit_flags::TAXI_FLIGHT;
+        let mut effects = [SpellEffect::blank(1, 0), SpellEffect::blank(1, 1)];
+        effects[0].target = T_TARGET_ALLY;
+        assert_eq!(
+            check_taxi_target(Some(&target), &effects)
+                .unwrap_err()
+                .reason,
+            CastRefusalReason::BadTargets
+        );
+        effects[1].kind = crate::spell::E_SUMMON_PLAYER;
+        assert!(check_taxi_target(Some(&target), &effects).is_ok());
+    }
+
+    #[test]
+    fn gouge_checks_the_targets_inclusive_front_arc_even_at_close_range() {
+        let at = |x, y, orientation| crate::world::Position {
+            x,
+            y,
+            z: 0.0,
+            orientation,
+        };
+        let target = at(0.0, 0.0, 0.0);
+        assert!(check_gouge_arc(at(0.0, 1.0, 0.0), target).is_ok());
+        assert!(check_gouge_arc(at(1.0, 0.0, 0.0), target).is_ok());
+        assert_eq!(
+            check_gouge_arc(at(-0.1, 0.0, 0.0), target)
+                .unwrap_err()
+                .reason,
+            CastRefusalReason::CasterNotInFront
+        );
+        assert!(check_gouge_arc(at(-0.1, 0.0, 0.0), at(0.0, 0.0, std::f32::consts::PI)).is_ok());
     }
 
     #[test]

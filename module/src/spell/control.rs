@@ -430,7 +430,7 @@ const BREAK_ON_HOSTILE_ACTION: u16 = 0x200;
 const BREAK_ON_ATTACKING: u16 = 0x400;
 const BREAK_ON_ACTION_LATE: u16 = 0x800;
 const BREAK_ON_ANIMATION: u16 = 0x1000;
-const BREAK_ON_STANDING: u16 = 0x2000;
+pub(super) const BREAK_ON_STANDING: u16 = 0x2000;
 // Spell.dbc Dispel values.
 const DISPEL_STEALTH: u8 = 5;
 const DISPEL_INVISIBILITY: u8 = 6;
@@ -446,9 +446,19 @@ pub(crate) fn break_auras_on_hostile_action(
     if caster_guid == unit_guid || !is_unfriendly(ctx, caster_guid, unit_guid) {
         return;
     }
-    break_flagged_auras(ctx, unit_guid, 0, |held| {
+    break_matching_auras(ctx, auras_on(ctx, unit_guid), 0, |held| {
         held.aura_interrupt & BREAK_ON_HOSTILE_ACTION != 0
     });
+}
+
+// Immediate effects run in slot order. Spare the auras this hit has already
+// applied, as DoSpellHitOnUnit checks hostile action before HandleEffects.
+pub(super) fn break_auras_on_direct_damage(ctx: &ReducerContext, caster_guid: u64, unit_guid: u64) {
+    if caster_guid != unit_guid && is_unfriendly(ctx, caster_guid, unit_guid) {
+        break_flagged_auras(ctx, unit_guid, 0, |held| {
+            held.aura_interrupt & BREAK_ON_HOSTILE_ACTION != 0
+        });
+    }
 }
 
 /// vmangos `Unit::AttackerStateUpdate` ends these Auras even when a melee swing misses.

@@ -208,6 +208,29 @@ fn a_creature_whose_template_is_immune_to_physical_takes_no_white_swing_damage()
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_immune_miss_breaks_hostile_action_auras_at_projectile_launch() {
+    let mut shard = Standalone::start("hostile-action-immune-launch");
+    let wolf = stage(&mut shard);
+    hostile_factions(&shard, &[wolf]);
+    insert_frostbolt(&shard);
+    give_immunity_aura(&shard, wolf, FROST, SOURCE_SCHOOL_IMMUNITY);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET aura_interrupt = 512 WHERE spell_id = {IMMUNITY_FIXTURE}"
+    ));
+
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET speed_yps = 20.0 WHERE spell_id = {FROSTBOLT_FIXTURE}"
+    ));
+    assert_eq!(
+        cast_go(&shard, FROSTBOLT_FIXTURE, wolf)["miss_info"],
+        MISS_IMMUNE
+    );
+    assert!(auras(&shard, wolf, IMMUNITY_FIXTURE).is_empty());
+    assert_eq!(health(&shard, wolf), WOLF_HEALTH);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_frost_spell_on_a_frost_immune_creature_reports_immune_and_deals_nothing() {
     let mut standalone = Standalone::start("school-immunity-frost-spell");
     let wolf = stage(&mut standalone);

@@ -217,6 +217,14 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
         }
         None => {}
     }
+    // DoSpellHitOnUnit checks launch damage before applying the impact's auras.
+    if impact.carries_damage && !target.dead && impact.damage_roll().deals_damage() {
+        crate::spell::control::break_auras_on_hostile_action(
+            ctx,
+            impact.caster_guid,
+            impact.target_guid,
+        );
+    }
     if let Some(spell) = &spell {
         crate::spell::reveal_on_spell_hit(
             ctx,
@@ -264,11 +272,6 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
     });
     if impact.carries_damage && !target.dead {
         deal_impact_damage(ctx, impact);
-        crate::spell::control::break_auras_on_hostile_action(
-            ctx,
-            impact.caster_guid,
-            impact.target_guid,
-        );
     }
     if let Some(spell) = spell.as_ref().filter(|_| landed) {
         let hdr = &spell.header;
