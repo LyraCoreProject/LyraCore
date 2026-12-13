@@ -84,15 +84,9 @@ fn item_projection(
     let mut contents: Vec<_> = if view.container_slots == 0 {
         Vec::new()
     } else {
-        ctx.db
-            .game_item_instance()
-            .by_owner_guid()
-            .filter(view.owner_guid)
-            .filter_map(|item| {
-                codec::bag_content_parts(item.slot)
-                    .filter(|(slot, _)| *slot == view.slot)
-                    .map(|(_, position)| (position, item.guid))
-            })
+        lyracore_shared::item::bag_content_runs(view.slot)
+            .flat_map(|run| crate::items::items_in_slots(ctx, view.owner_guid, run))
+            .map(|item| (codec::bag_content_parts(item.slot).unwrap().1, item.guid))
             .collect()
     };
     contents.sort_unstable();

@@ -985,6 +985,36 @@ fn a_felcloth_bag_shows_24_slots_and_addresses_its_last_position() {
 }
 
 #[test]
+fn the_last_four_positions_update_only_the_container() {
+    let bag = ItemInstanceView {
+        entry: 21195,
+        guid: lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, 7),
+        slot: 19,
+        owner_guid: 1,
+        stack_count: 1,
+        container_slots: 36,
+        ..Default::default()
+    };
+    assert_eq!(item_create(&bag).field(idx::CONTAINER_NUM_SLOTS), Some(36));
+    for equipped in 19..=22 {
+        for position in 32..36 {
+            let flat = inventory_slot(equipped, position).unwrap();
+            assert_eq!(bag_content_parts(flat), Some((equipped, position)));
+            assert_eq!(inventory_slot(255, flat), None);
+            assert!(build_inv_slot_values(1, flat, bag.guid).is_none());
+        }
+        assert_eq!(inventory_slot(equipped, 36), None);
+    }
+    let update = crate::codec::test_fixtures::sent_raw(
+        &crate::codec::values::build_container_slot_values(bag.guid, 35, 0x4000_0000_0000_0099),
+    );
+    assert_eq!(
+        update.fields.into_iter().collect::<Vec<_>>(),
+        [(120, 0x99), (121, 0x4000_0000)]
+    );
+}
+
+#[test]
 fn a_second_quiver_or_ammo_pouch_sends_its_own_equip_error() {
     assert!(matches!(
         build_inventory_refusal(ItemRefusal::CanEquipOnlyOneQuiver, 7, 0),

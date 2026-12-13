@@ -2,7 +2,7 @@ use spacetimedb::ReducerContext;
 
 use lyracore_shared::constants::starter_item;
 pub(crate) use lyracore_shared::item::bag_content_slot;
-use lyracore_shared::item::{bag_content_parts, bag_content_runs, ItemRefusal, BAG_CONTENT_SLOTS};
+use lyracore_shared::item::{bag_content_parts, bag_content_runs, ItemRefusal};
 use lyracore_shared::race_class::{mask_admits, ZeroMask};
 
 use super::{next_item_guid, refuse, refused};
@@ -352,7 +352,7 @@ fn bag_moves(
         let mut items: Vec<_> = bag_content_runs(bag.slot)
             .flat_map(|run| super::items_in_slots(ctx, bag.owner_guid, run))
             .collect();
-        items.sort_unstable_by_key(|item| item.slot);
+        items.sort_unstable_by_key(|item| bag_content_parts(item.slot));
         if is_equipped_bag_slot(other_slot) {
             for item in items {
                 let (_, position) = bag_content_parts(item.slot).unwrap();
@@ -1152,7 +1152,7 @@ pub(crate) fn valid_dest_slot(to_slot: u8) -> bool {
     to_slot < BACKPACK_SLOT_END
         || is_bank_slot(to_slot)
         || is_keyring_slot(to_slot)
-        || BAG_CONTENT_SLOTS.contains(&to_slot)
+        || bag_content_parts(to_slot).is_some()
 }
 
 const BANK_SLOT_START: u8 = 39;
@@ -1184,7 +1184,7 @@ pub(crate) fn validate_bag_dest_slot(
     player_guid: u64,
     to_slot: u8,
 ) -> Result<(), ItemRefusal> {
-    if to_slot < *BAG_CONTENT_SLOTS.start() {
+    if to_slot <= BANK_SLOT_END_INCL || is_keyring_slot(to_slot) {
         return Ok(());
     }
     let (bag_equip_slot, slot_in_bag) = bag_content_parts(to_slot).ok_or_else(|| {
@@ -1324,7 +1324,7 @@ fn free_slots_for(
         .chain(
             fitting(true)
                 .into_iter()
-                .filter(|slot| BAG_CONTENT_SLOTS.contains(slot)),
+                .filter(|slot| bag_content_parts(*slot).is_some()),
         )
         .chain(fitting(false))
         .collect()
@@ -1686,7 +1686,7 @@ mod tests {
     }
 
     #[test]
-    fn is_carried_slot_admits_the_two_carry_regions_only() {
+    fn is_carried_slot_includes_bag_contents_and_excludes_the_bank() {
         for slot in [0u8, 18, 19, 22, 23, 38, 120, 191, 192, 247] {
             assert!(is_carried_slot(slot), "slot {slot} is carried");
         }
@@ -1699,7 +1699,7 @@ mod tests {
     }
 
     #[test]
-    fn valid_dest_slot_admits_the_four_modeled_ranges_only() {
+    fn valid_dest_slot_admits_only_addressable_slots() {
         for slot in [0u8, 18, 19, 22, 23, 38] {
             assert!(valid_dest_slot(slot), "slot {slot} is in the 0..=38 range");
         }
@@ -1711,8 +1711,9 @@ mod tests {
         for slot in 81..=112 {
             assert!(valid_dest_slot(slot));
         }
-        assert!(!valid_dest_slot(80));
-        assert!(!valid_dest_slot(113));
+        assert!(valid_dest_slot(80));
+        assert!(valid_dest_slot(113));
+        assert!(!valid_dest_slot(117));
         assert!(!valid_dest_slot(119));
         assert!(valid_dest_slot(120));
         assert!(valid_dest_slot(247));

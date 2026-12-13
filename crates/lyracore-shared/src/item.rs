@@ -1,17 +1,10 @@
 /// Equipment, bags, backpack, keyring and bag contents: the slots a Character carries.
-pub const CARRIED_SLOTS: [std::ops::RangeInclusive<u8>; 3] = [0..=38, 81..=112, BAG_CONTENT_SLOTS];
+pub const CARRIED_SLOTS: [std::ops::RangeInclusive<u8>; 5] =
+    [0..=38, 81..=112, 120..=247, 69..=80, 113..=116];
 
-/// The flat slots of the four equipped bags' contents; see docs/schema.md#bag-content-slots.
-pub const BAG_CONTENT_SLOTS: std::ops::RangeInclusive<u8> =
-    BAG_CONTENT_START..=LATER_POSITIONS_START + 4 * LATER_POSITIONS - 1;
-/// The positions a bag addresses; vmangos `MAX_BAG_SIZE` is 36.
-pub const MAX_BAG_POSITIONS: u8 = 32;
+/// vmangos `MAX_BAG_SIZE`, two update fields per position. See docs/schema.md#bag-content-slots.
+pub const MAX_BAG_POSITIONS: u8 = 36;
 const FIRST_BAG_SLOT: u8 = 19;
-const BAG_CONTENT_START: u8 = 120;
-// Positions 0 to 17 of each bag, then positions 18 to 31 of each bag from slot 192.
-const FIRST_POSITIONS: u8 = 18;
-const LATER_POSITIONS: u8 = MAX_BAG_POSITIONS - FIRST_POSITIONS;
-const LATER_POSITIONS_START: u8 = BAG_CONTENT_START + 4 * FIRST_POSITIONS;
 
 pub fn is_carried_slot(slot: u8) -> bool {
     CARRIED_SLOTS.iter().any(|slots| slots.contains(&slot))
@@ -30,10 +23,13 @@ pub fn bag_content_slot(bag_slot: u8, position: u8) -> Option<u8> {
     let bag = bag_slot
         .checked_sub(FIRST_BAG_SLOT)
         .filter(|bag| *bag < 4)?;
+    // Preserve both historical runs. Buyback uses its own table and wire fields.
     match position {
-        0..FIRST_POSITIONS => Some(BAG_CONTENT_START + bag * FIRST_POSITIONS + position),
-        FIRST_POSITIONS..MAX_BAG_POSITIONS => {
-            Some(LATER_POSITIONS_START + bag * LATER_POSITIONS + (position - FIRST_POSITIONS))
+        0..=17 => Some(120 + bag * 18 + position),
+        18..=31 => Some(192 + bag * 14 + (position - 18)),
+        32..MAX_BAG_POSITIONS => {
+            let start = if bag == 3 { 113 } else { 69 + bag * 4 };
+            Some(start + (position - 32))
         }
         _ => None,
     }
@@ -41,33 +37,23 @@ pub fn bag_content_slot(bag_slot: u8, position: u8) -> Option<u8> {
 
 /// The flat slots of the bag equipped at `bag_slot`, in position order; none for another slot.
 pub fn bag_content_runs(bag_slot: u8) -> impl Iterator<Item = std::ops::RangeInclusive<u8>> {
-    [
-        (0, FIRST_POSITIONS - 1),
-        (FIRST_POSITIONS, MAX_BAG_POSITIONS - 1),
-    ]
-    .into_iter()
-    .filter_map(move |(first, last)| {
-        Some(bag_content_slot(bag_slot, first)?..=bag_content_slot(bag_slot, last)?)
-    })
+    [(0, 17), (18, 31), (32, MAX_BAG_POSITIONS - 1)]
+        .into_iter()
+        .filter_map(move |(first, last)| {
+            Some(bag_content_slot(bag_slot, first)?..=bag_content_slot(bag_slot, last)?)
+        })
 }
 
 /// The equipped bag slot and the position in it of a flat bag-content slot.
 pub fn bag_content_parts(slot: u8) -> Option<(u8, u8)> {
-    if !BAG_CONTENT_SLOTS.contains(&slot) {
-        None
-    } else if slot < LATER_POSITIONS_START {
-        let offset = slot - BAG_CONTENT_START;
-        Some((
-            FIRST_BAG_SLOT + offset / FIRST_POSITIONS,
-            offset % FIRST_POSITIONS,
-        ))
-    } else {
-        let offset = slot - LATER_POSITIONS_START;
-        Some((
-            FIRST_BAG_SLOT + offset / LATER_POSITIONS,
-            FIRST_POSITIONS + offset % LATER_POSITIONS,
-        ))
-    }
+    let (offset, width, first) = match slot {
+        120..=191 => (slot - 120, 18, 0),
+        192..=247 => (slot - 192, 14, 18),
+        69..=80 => (slot - 69, 4, 32),
+        113..=116 => return Some((22, 32 + (slot - 113))),
+        _ => return None,
+    };
+    Some((FIRST_BAG_SLOT + offset / width, first + offset % width))
 }
 
 /// vmangos `Player::CheckAmmoCompatibility`: bows and crossbows fire arrows, guns fire bullets.
@@ -358,17 +344,27 @@ mod tests {
     }
 
     #[test]
-    fn every_bag_position_has_one_flat_slot_inside_the_bag_content_range() {
+    fn every_bag_position_has_one_flat_slot_in_position_order() {
         let mut seen = std::collections::HashSet::new();
         for bag_slot in 19..=22 {
+            let mut runs = bag_content_runs(bag_slot).flatten();
             for position in 0..MAX_BAG_POSITIONS {
                 let slot = bag_content_slot(bag_slot, position).unwrap();
-                assert!(BAG_CONTENT_SLOTS.contains(&slot), "slot {slot}");
+                assert!(is_carried_slot(slot), "slot {slot}");
+                assert_eq!(runs.next(), Some(slot));
                 assert!(seen.insert(slot), "slot {slot} is taken twice");
                 assert_eq!(bag_content_parts(slot), Some((bag_slot, position)));
             }
+            assert_eq!(runs.next(), None);
         }
-        assert_eq!(seen.len(), BAG_CONTENT_SLOTS.len());
+        assert_eq!(seen.len(), 144);
+        for slot in 0..=u8::MAX {
+            assert_eq!(seen.contains(&slot), bag_content_parts(slot).is_some());
+            assert_eq!(
+                is_carried_slot(slot),
+                matches!(slot, 0..=38 | 81..=112) || seen.contains(&slot)
+            );
+        }
         assert_eq!(bag_content_slot(20, 5), Some(143));
         assert_eq!(bag_content_slot(19, 18), Some(192));
         assert_eq!(bag_content_slot(22, 31), Some(247));
@@ -376,11 +372,6 @@ mod tests {
         assert_eq!(bag_content_slot(23, 0), None);
         assert_eq!(bag_content_parts(119), None);
         assert_eq!(bag_content_parts(248), None);
-        let runs: Vec<u8> = bag_content_runs(20).flatten().collect();
-        let positions: Vec<u8> = (0..MAX_BAG_POSITIONS)
-            .filter_map(|position| bag_content_slot(20, position))
-            .collect();
-        assert_eq!(runs, positions);
         assert_eq!(bag_content_runs(23).count(), 0);
     }
 
