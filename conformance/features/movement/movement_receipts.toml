@@ -26,10 +26,35 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "LyraCore accepts CMSG_FORCE_RUN_SPEED_CHANGE_ACK and does nothing. vmangos relays the new speed to observers when the mover acknowledges it, and ignores a repeated acknowledgement. LyraCore sends observers the spline speed packet when the speed changes."
-path = "module/src/native/unavailable.rs"
-symbol = "is_ignored"
-evidence = "movement_receipts steps sprint, acknowledge, repeat. vmangos d9173eca src/game/Handlers/MovementHandler.cpp:415 HandleForceSpeedChangeAckOpcodes"
+description = "The Module issues run, backward run and swim orders. It can decode walk, backward swim and turn rate acknowledgements but has no matching order producers for those rates. Aura speeds affect gameplay and CREATE replay before acknowledgement. A rejected pose can also lose optional movement fields from the observer speed packet."
+path = "module/src/native/movement_orders.rs"
+symbol = "force_speed"
+evidence = "Source reading at d9173eca. MovementHandler.cpp HandleForceSpeedChangeAckOpcodes applies the confirmed rate with SetSpeedRateReal and MovementPacketSender.cpp SendSpeedChangeToObservers uses the mover's current MovementInfo or a spline packet during server motion."
+
+[[tests]]
+path = "module/src/native/movement_orders.rs"
+function = "speed_orders_require_the_rate_counter_and_a_finite_matching_speed"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/movement.rs"
+function = "speed_acknowledgements_preserve_passenger_poses_and_select_the_observer_opcode"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/movement.rs"
+function = "acknowledged_toggles_override_the_pose_flag"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/motion_relay.rs"
+function = "a_slow_reaches_observers_only_once_per_matching_speed_acknowledgement"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/motion_relay.rs"
+function = "each_movement_the_module_relays_reaches_observers_in_the_transaction_that_applies_it"
+rung = "durable_module"
 
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/movement.rs"
@@ -48,9 +73,9 @@ symbol = "cooldown_message"
 evidence = "movement_receipts, sprint, runner. The survey at af56e35f5 with local changes sends 0x0134. The vmangos d9173eca Golden Trace at harness 050b2854 has no such reply. LyraCore 867dc2487 cast_event_messages sends the caster the cooldown."
 
 [[known_gaps]]
-description = "LyraCore ignores CMSG_MOVE_TIME_SKIPPED (0x02CE). vmangos advances established movement clocks by the lag and normally relays MSG_MOVE_TIME_SKIPPED to observers."
-path = "module/src/native/unavailable.rs"
-symbol = "is_ignored"
+description = "The Module advances the stored movement clock and relays MSG_MOVE_TIME_SKIPPED even just after boarding. vmangos instead refreshes the Transport for the passenger on that first skip. The Native Host also retains its own last accepted sample clock."
+path = "module/src/native/world.rs"
+symbol = "receive"
 evidence = "Source reading at d9173eca. Opcodes.cpp registers WorldSession::HandleMoveTimeSkippedOpcode for CMSG_MOVE_TIME_SKIPPED. MovementHandler.cpp adds lag to stime and ctime and sends the observer packet outside the boarding case."
 
 [[known_gaps]]
@@ -60,19 +85,7 @@ symbol = "is_ignored"
 evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoveSplineDoneOpcode matches the active mover and spline id, clears SetSplineDonePending and calls HandleMoverRelocation before SendMovementMessageToSet."
 
 [[known_gaps]]
-description = "LyraCore ignores hover and feather fall acknowledgements. vmangos applies the confirmed flag and relays the change to observers on a valid acknowledgement."
-path = "module/src/native/unavailable.rs"
-symbol = "is_ignored"
-evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMovementFlagChangeToggleAck handles CMSG_MOVE_HOVER_ACK and CMSG_MOVE_FEATHER_FALL_ACK through SetHoverReal, SetFeatherFallReal and SendMovementFlagChangeToObservers."
-
-[[known_gaps]]
-description = "LyraCore ignores acknowledgements for walk, backward run, swim, backward swim and turn rate changes. vmangos applies each confirmed rate, updates the mover position when allowed and sends the change to observers."
-path = "module/src/native/unavailable.rs"
-symbol = "is_ignored"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L415-L529"
-
-[[known_gaps]]
-description = "Root, water walking and knockback share a controller session counter. Speed and teleport still use separate counters. Unanswered orders expire lazily after four seconds without broadcasting the final flag state or extending the deadline during teleports."
+description = "Forced speeds, hover, feather fall, root, water walking and knockback share a controller session counter. Teleport still uses a separate counter. Unanswered orders expire lazily after four seconds without broadcasting the final flag state or extending the deadline during teleports."
 path = "module/src/native/movement_orders.rs"
 symbol = "MovementOrders"
 evidence = "vmangos d9173eca Unit.h GetMovementCounterAndInc counts per mover. Unit.cpp CheckPendingMovementChanges extends the wait during teleports and calls ResolvePendingMovementChange to broadcast overdue flag changes."

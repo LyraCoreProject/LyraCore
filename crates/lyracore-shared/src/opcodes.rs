@@ -18,6 +18,14 @@ pub mod movement {
     pub const MSG_MOVE_FALL_LAND: u32 = 0x0C9;
     pub const MSG_MOVE_START_SWIM: u32 = 0x0CA;
     pub const MSG_MOVE_STOP_SWIM: u32 = 0x0CB;
+    pub const MSG_MOVE_SET_RUN_SPEED: u32 = 0x0CD;
+    pub const MSG_MOVE_SET_RUN_BACK_SPEED: u32 = 0x0CF;
+    pub const MSG_MOVE_SET_WALK_SPEED: u32 = 0x0D1;
+    pub const MSG_MOVE_SET_SWIM_SPEED: u32 = 0x0D3;
+    pub const MSG_MOVE_SET_SWIM_BACK_SPEED: u32 = 0x0D5;
+    pub const MSG_MOVE_SET_TURN_RATE: u32 = 0x0D8;
+    pub const MSG_MOVE_HOVER: u32 = 0x0F7;
+    pub const MSG_MOVE_FEATHER_FALL: u32 = 0x2B0;
     pub const MSG_MOVE_SET_FACING: u32 = 0x0DA;
     pub const MSG_MOVE_SET_PITCH: u32 = 0x0DB;
     pub const MSG_MOVE_ROOT: u32 = 0x0EC;
@@ -56,6 +64,14 @@ pub mod movement {
         MSG_MOVE_UNROOT,
         MSG_MOVE_KNOCK_BACK,
         MSG_MOVE_WATER_WALK,
+        MSG_MOVE_SET_RUN_SPEED,
+        MSG_MOVE_SET_RUN_BACK_SPEED,
+        MSG_MOVE_SET_WALK_SPEED,
+        MSG_MOVE_SET_SWIM_SPEED,
+        MSG_MOVE_SET_SWIM_BACK_SPEED,
+        MSG_MOVE_SET_TURN_RATE,
+        MSG_MOVE_HOVER,
+        MSG_MOVE_FEATHER_FALL,
     ];
 
     pub fn is_slice_move(opcode: u32) -> bool {

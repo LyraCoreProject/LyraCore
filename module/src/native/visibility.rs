@@ -575,62 +575,51 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
         loot_flags(ctx, new);
     }
     for update in updates(old, new) {
-        let message = match update {
-            Update::Shared(message) => message,
-            Update::Values {
-                opcode,
-                body,
-                exclude_self,
-            } => {
-                broadcast(ctx, new.guid, opcode, body, exclude_self);
-                continue;
-            }
-            Update::PlayerFlags => {
-                let (opcode, body) = codec::build_player_flags_values(
-                    new.guid,
-                    (old.player_flags != new.player_flags)
-                        .then(|| super::view::player_flags(ctx, new)),
-                    (old.unit_bytes_1 != new.unit_bytes_1)
-                        .then(|| codec::client_unit_bytes_1(new.unit_bytes_1, new.unit_bytes_0)),
-                );
-                broadcast(ctx, new.guid, opcode, body, false);
-                continue;
-            }
-            Update::Health => {
-                super::health::send(ctx, new);
-                continue;
-            }
-            Update::ModelExtents => {
-                let extents = crate::creatures::presentation::model_extents(ctx, new);
-                let (opcode, body) = codec::build_model_extents_values(new.guid, extents);
-                broadcast(ctx, new.guid, opcode, body, false);
-                continue;
-            }
-        };
-        let (message, exclude_self) = match message {
-            ServerOpcodeMessage::SMSG_FORCE_RUN_SPEED_CHANGE(change) => {
-                let observed =
-                    codec::build_spline_speed(new.guid, codec::ObservedSpeed::Run, change.speed);
+        send_update(ctx, old, new, update);
+    }
+}
+
+fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, update: Update) {
+    match update {
+        Update::RunSpeed(speed) => {
+            let kind = codec::ObservedSpeed::Run;
+            if new.is_player() {
                 if !super::is_world_porting(ctx, new.guid) {
-                    super::send_to_character(
-                        ctx,
-                        new.guid,
-                        ServerOpcodeMessage::SMSG_FORCE_RUN_SPEED_CHANGE(change),
-                        super::EncodeFailure::Log,
-                    );
+                    let message = super::movement_orders::force_speed(ctx, new.guid, kind, speed);
+                    super::send_to_character(ctx, new.guid, message, super::EncodeFailure::Log);
                 }
-                (observed, true)
+            } else {
+                let packet = super::bounded(codec::build_spline_speed(new.guid, kind, speed));
+                broadcast(ctx, new.guid, packet.opcode, packet.body, true);
             }
-            message => (message, false),
-        };
-        match lyracore_protocol::world::encode(&message) {
-            Ok(packet) => broadcast(ctx, new.guid, packet.opcode, packet.body, exclude_self),
-            Err(error) => {
-                spacetimedb::log::error!("native VALUES failed for entity {}: {error}", new.guid)
-            }
+        }
+        Update::Values {
+            opcode,
+            body,
+            exclude_self,
+        } => {
+            broadcast(ctx, new.guid, opcode, body, exclude_self);
+        }
+        Update::PlayerFlags => {
+            let (opcode, body) = codec::build_player_flags_values(
+                new.guid,
+                (old.player_flags != new.player_flags).then(|| super::view::player_flags(ctx, new)),
+                (old.unit_bytes_1 != new.unit_bytes_1)
+                    .then(|| codec::client_unit_bytes_1(new.unit_bytes_1, new.unit_bytes_0)),
+            );
+            broadcast(ctx, new.guid, opcode, body, false);
+        }
+        Update::Health => {
+            super::health::send(ctx, new);
+        }
+        Update::ModelExtents => {
+            let extents = crate::creatures::presentation::model_extents(ctx, new);
+            let (opcode, body) = codec::build_model_extents_values(new.guid, extents);
+            broadcast(ctx, new.guid, opcode, body, false);
         }
     }
 }
+
 pub(crate) fn loot_flags(ctx: &ReducerContext, entity: &WorldEntity) {
     use crate::aoi::game_aoi_grant;
     if ctx.db.game_native_player().count() == 0 {
@@ -652,7 +641,7 @@ pub(crate) fn loot_flags(ctx: &ReducerContext, entity: &WorldEntity) {
 
 #[derive(Debug)]
 enum Update {
-    Shared(ServerOpcodeMessage),
+    RunSpeed(f32),
     Values {
         opcode: u16,
         body: Vec<u8>,
@@ -819,11 +808,7 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
     if old.run_speed_mult_bp != new.run_speed_mult_bp {
         const BASE_RUN_SPEED: f32 = 7.0;
         let speed = BASE_RUN_SPEED * (new.run_speed_mult_bp as f32 / 10_000.0);
-        out.push(Update::Shared(
-            ServerOpcodeMessage::SMSG_FORCE_RUN_SPEED_CHANGE(Box::new(
-                codec::build_force_run_speed(new.guid, speed),
-            )),
-        ));
+        out.push(Update::RunSpeed(speed));
     }
     if !is_player && old.display_id != new.display_id {
         out.push(values(codec::build_display_values(

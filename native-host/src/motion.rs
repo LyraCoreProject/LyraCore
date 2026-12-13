@@ -28,7 +28,7 @@ pub(super) struct Pose {
     y: f32,
 }
 
-/// A movement message the Host may relay: on foot, finite and as long as its flags require.
+/// A movement message the Host may relay: on foot, in bounds and as long as its flags require.
 pub(super) fn pose(opcode: u32, body: &[u8]) -> Option<Pose> {
     let opcode = u16::try_from(opcode).ok()?;
     if !CLIENT_MOTION_OPCODES.contains(&opcode) || body.len() < MOVEMENT_INFO_BYTES {
@@ -45,7 +45,7 @@ pub(super) fn pose(opcode: u32, body: &[u8]) -> Option<Pose> {
         + MOVEMENT_INFO_BYTES;
     if flags & ON_TRANSPORT != 0
         || body.len() != length
-        || (8..24).step_by(4).any(|at| !float(at).is_finite())
+        || !flags::valid_position(float(8), float(12), float(16), float(20))
     {
         return None;
     }
@@ -123,6 +123,8 @@ mod tests {
         assert!(pose(0x0ee, &body).is_none());
         assert!(pose(0x0ee, &body[..20]).is_none());
         let (_, body) = movement(0x0ee, 0, 1, f32::NAN);
+        assert!(pose(0x0ee, &body).is_none());
+        let (_, body) = movement(0x0ee, 0, 1, 17_067.0);
         assert!(pose(0x0ee, &body).is_none());
         let (_, body) = movement(0x0c7, 0, 1, 0.0);
         assert!(pose(0x0c7, &body).is_none());

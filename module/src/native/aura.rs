@@ -205,6 +205,65 @@ fn water_walk(ctx: &ReducerContext, guid: u64, enabled: bool) -> ServerOpcodeMes
     codec::build_move_water_walk(guid, enabled, counter)
 }
 
+fn fall_flags(
+    ctx: &ReducerContext,
+    guid: u64,
+    current: &[Aura],
+    changed: &[&Aura],
+    out: &mut Vec<Packet>,
+) {
+    use super::movement_orders::{issue, MovementChange};
+    use crate::world::{AURA_FEATHER_FALL, AURA_HOVER};
+    use lyracore_protocol::messages::{
+        vanilla::{
+            SMSG_MOVE_FEATHER_FALL, SMSG_MOVE_NORMAL_FALL, SMSG_MOVE_SET_HOVER,
+            SMSG_MOVE_UNSET_HOVER,
+        },
+        Guid,
+    };
+    for kind in [AURA_FEATHER_FALL, AURA_HOVER] {
+        let matches = |aura: &Aura| aura.eff_kind == A_FLAG && aura.eff_p1 == kind;
+        if !changed.iter().any(|aura| matches(aura)) {
+            continue;
+        }
+        let enabled = current.iter().any(matches);
+        let hover = kind == AURA_HOVER;
+        let change = if hover {
+            MovementChange::Hover(enabled)
+        } else {
+            MovementChange::FeatherFall(enabled)
+        };
+        let counter = issue(ctx, guid, guid, change);
+        let guid = Guid::new(guid);
+        out.push(packet(match (hover, enabled) {
+            (true, true) => {
+                ServerOpcodeMessage::SMSG_MOVE_SET_HOVER(Box::new(SMSG_MOVE_SET_HOVER {
+                    guid,
+                    counter,
+                }))
+            }
+            (true, false) => {
+                ServerOpcodeMessage::SMSG_MOVE_UNSET_HOVER(Box::new(SMSG_MOVE_UNSET_HOVER {
+                    guid,
+                    counter,
+                }))
+            }
+            (false, true) => {
+                ServerOpcodeMessage::SMSG_MOVE_FEATHER_FALL(Box::new(SMSG_MOVE_FEATHER_FALL {
+                    guid,
+                    counter,
+                }))
+            }
+            (false, false) => {
+                ServerOpcodeMessage::SMSG_MOVE_NORMAL_FALL(Box::new(SMSG_MOVE_NORMAL_FALL {
+                    guid,
+                    counter,
+                }))
+            }
+        }));
+    }
+}
+
 fn movement(
     ctx: &ReducerContext,
     guid: u64,
@@ -242,18 +301,22 @@ fn movement(
         };
         out.push(Packet { opcode, body });
     }
+    if own {
+        fall_flags(ctx, guid, current, changed, &mut out);
+    }
+    let speed_packet = |kind, speed| {
+        packet(if own {
+            super::movement_orders::force_speed(ctx, guid, kind, speed)
+        } else {
+            codec::build_spline_speed(guid, kind, speed)
+        })
+    };
     if touched(|aura| crate::modifiers::moves_run_speed(aura.eff_kind, aura.eff_p0)) {
         let speed = crate::modifiers::run_speed(
             crate::modifiers::base_run_speed(ctx, guid),
             current.iter().map(crate::modifiers::AuraAmount::from),
         );
-        out.push(packet(if own {
-            ServerOpcodeMessage::SMSG_FORCE_RUN_SPEED_CHANGE(Box::new(
-                codec::build_force_run_speed(guid, speed),
-            ))
-        } else {
-            codec::build_spline_speed(guid, codec::ObservedSpeed::Run, speed)
-        }));
+        out.push(speed_packet(codec::ObservedSpeed::Run, speed));
     }
     let slows = |aura: &Aura| {
         aura.eff_kind == A_MOD_SPEED
@@ -270,13 +333,7 @@ fn movement(
             lyracore_shared::constants::speeds::RUN_BACK,
             slow,
         );
-        out.push(packet(if own {
-            ServerOpcodeMessage::SMSG_FORCE_RUN_BACK_SPEED_CHANGE(Box::new(
-                codec::build_force_run_back_speed(guid, speed),
-            ))
-        } else {
-            codec::build_spline_speed(guid, codec::ObservedSpeed::RunBack, speed)
-        }));
+        out.push(speed_packet(codec::ObservedSpeed::RunBack, speed));
     }
     if touched(slows)
         || touched(|aura| aura.eff_kind == A_MOD_SPEED && aura.eff_p0 == i32::from(SPEED_SWIM))
@@ -285,13 +342,7 @@ fn movement(
             lyracore_shared::constants::speeds::SWIM,
             current.iter().map(crate::modifiers::AuraAmount::from),
         );
-        out.push(packet(if own {
-            ServerOpcodeMessage::SMSG_FORCE_SWIM_SPEED_CHANGE(Box::new(
-                codec::build_force_swim_speed(guid, speed),
-            ))
-        } else {
-            codec::build_spline_speed(guid, codec::ObservedSpeed::Swim, speed)
-        }));
+        out.push(speed_packet(codec::ObservedSpeed::Swim, speed));
     }
     out
 }
@@ -512,8 +563,12 @@ fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
     crate::spell::charm::control_auras_changed(ctx, unit_guid, &auras, &changed, || {
         change.before(&auras)
     });
-    for packet in movement(ctx, unit_guid, &auras, &changed, false) {
-        super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, true);
+    // A player's observers learn changes from the acknowledgement. A fresh CREATE
+    // still replays current speeds through seen().
+    if lyracore_shared::guid::is_unit(unit_guid) {
+        for packet in movement(ctx, unit_guid, &auras, &changed, false) {
+            super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, true);
+        }
     }
     if changed.iter().any(|aura| super::health::is_empathy(aura)) {
         if let Some(unit) = ctx.db.game_world_entity().guid().find(unit_guid) {
