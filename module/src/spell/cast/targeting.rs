@@ -2876,6 +2876,28 @@ fn apply_character_effect(
             crate::creatures::tame_effect(ctx, caster_guid, target_guid);
             EffectHit::none()
         }
+        E_SUMMON_OBJECT if matches!(e.p0, 180851 | 180854..=180858 | 180860..=180865) => {
+            let seconds = ctx
+                .db
+                .game_spell()
+                .spell_id()
+                .find(e.spell_id)
+                .map_or(0, |spell| spell.duration_ms / 1_000);
+            if seconds > 0 {
+                let visual = crate::gameobject::script::ObjectSummon {
+                    entry: e.p0 as u32,
+                    seconds,
+                    x_bits: 0,
+                    y_bits: 0,
+                    z_bits: 0,
+                    orientation_bits: 0,
+                };
+                if let Err(error) = visual.place(ctx, caster_guid) {
+                    spacetimedb::log::warn!("festival display failed: {error}");
+                }
+            }
+            EffectHit::none()
+        }
         E_SUMMON_OBJECT => {
             crate::summoning_ritual::place(ctx, caster_guid, e.spell_id, e.p0.max(0) as u32);
             EffectHit::none()

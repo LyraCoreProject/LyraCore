@@ -1597,8 +1597,8 @@ fn formations(
     ))
 }
 
-/// A totem can be summoned on any map, even when it has no world spawn in the slice.
-fn include_elemental_totems(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
+/// Totems and festival displays can be summoned without a world spawn in the slice.
+fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
     let columns = [
         "effect1",
         "effect2",
@@ -1609,8 +1609,12 @@ fn include_elemental_totems(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     ];
     for row in dump.columns("spell_template", &columns)?.iter() {
         for (effect, misc) in columns[..3].iter().zip(&columns[3..]) {
-            if matches!(row.number::<u32>(effect)?, 87..=90) {
+            let kind = row.number::<u32>(effect)?;
+            if matches!(kind, 41 | 87..=90) {
                 if let Ok(entry @ 1..) = u32::try_from(row.number::<i64>(misc)?) {
+                    if kind == 41 && crate::spell::festival_focus(entry).is_none() {
+                        continue;
+                    }
                     entries.insert(u64::from(entry));
                 }
             }
@@ -1631,7 +1635,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
             .world_profile
             .is_some_and(WorldImportProfile::imports_all_templates)
         {
-            include_elemental_totems(dump, &mut entries)?;
+            include_summon_templates(dump, &mut entries)?;
         }
         let population = creature_population::collect(dump, &args.scope)?;
         for pool in &population.unsupported_pools {
@@ -1754,7 +1758,7 @@ pub(crate) mod tests {
              (2,5875,90,74,0,6112,22,33);",
         );
         let mut entries = HashSet::from([416]);
-        include_elemental_totems(&source, &mut entries).unwrap();
+        include_summon_templates(&source, &mut entries).unwrap();
         assert_eq!(entries, HashSet::from([416, 2523, 3579, 3527, 6112]));
     }
 
