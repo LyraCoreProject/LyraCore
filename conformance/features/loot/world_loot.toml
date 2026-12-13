@@ -17,6 +17,12 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/loot/mod.rs", function = "ordinary_and_quest_candidates_have_independent_limits_in_drop_order", rung = "unit" },
+    { path = "module/tests/conformance/loot_refusals.rs", function = "a_full_loot_window_hides_and_refuses_a_seventeenth_quest_candidate", rung = "durable_module" },
+    { path = "module/tests/conformance/loot_refusals.rs", function = "each_member_takes_an_ordinary_party_drop_without_a_quest", rung = "durable_module" },
+    { path = "module/tests/conformance/loot_refusals.rs", function = "each_needer_takes_a_party_loot_quest_item_from_the_window_already_open", rung = "durable_module" },
+    { path = "module/tests/conformance/loot_refusals.rs", function = "a_quest_starter_rechecks_status_and_collect_need_on_view_and_take", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "an_empty_disenchant_table_opens_and_consumes_the_item_on_release", rung = "durable_module" },
     { path = "importer/src/world_import_loot_tests.rs", function = "dragons_eye_selects_the_patch_ten_disenchant_group", rung = "unit" },
     { path = "module/src/loot/item.rs", function = "only_uncommon_through_epic_gear_without_the_prohibition_can_be_disenchanted", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "dragons_eye_opens_one_disenchant_window_and_auto_stores_the_shard_on_release", rung = "durable_module" },
@@ -46,12 +52,6 @@ description = "loot.quest-only selected 35: Fishing and skinning tables have no 
 path = "importer/src/world_import_loot.rs"
 symbol = "parse"
 evidence = "Compatibility Manifest loot.quest-only; conformance/vmangos-port-census/loot.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "When an item has a disenchant ID with no imported loot rows, the Module refuses the cast and keeps the item. The reference can open an empty window and consume the item on release."
-path = "module/src/loot/item.rs"
-symbol = "disenchant"
-evidence = "vmangos d9173eca Spell::CheckItems checks DisenchantID, Player::SendLoot calls FillLoot and DoLootRelease destroys the item. All 36 IDs on eligible patch-10 items have source rows. The Dragon's Eye trace loot_dragons_eye shows item 10829 yielding one 14344 from template 48."
 
 [[known_gaps]]
 description = "Quest reward mail requires one unconditional, guaranteed attachment with a maximum count of one. Grouped drops and references are also rejected."
@@ -90,19 +90,13 @@ symbol = "group_weights"
 evidence = "At b410486f4 the LootRow conversions for those four sources set equal_chance to false after the importer allocates initial shares. vmangos d9173eca src/game/LootMgr.cpp LootGroup::Roll selects from eligible equal-chance rows."
 
 [[known_gaps]]
-description = "An ordinary drop that starts a non-repeatable quest remains visible and takeable after the viewer accepts that quest. vmangos hides it unless the viewer needs the item for a quest or the item overrides the quest status check."
+description = "The item template lacks ITEM_EXTRA_IGNORE_QUEST_STATUS. A starter with that override is hidden after acceptance of a non-repeatable quest unless the viewer needs the item for a quest."
 path = "module/src/loot/mod.rs"
-symbol = "CorpseLoot::listed_for"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/LootMgr.cpp:370-400 LootItem::AllowedForPlayer and src/game/Handlers/LootHandler.cpp:158. Both module/src/native/loot.rs:19 and module/src/loot/take.rs:25 use this listing."
+symbol = "allows_quest_starter"
+evidence = "vmangos src/game/LootMgr.cpp:392 LootItem::AllowedForPlayer reads the extra flag from src/game/Objects/ItemPrototype.h:397. module/src/items/tables.rs ItemTemplate stores only the ordinary item flags."
 
 [[known_gaps]]
-description = "A non-quest drop marked ITEM_FLAG_PARTY_LOOT produces one shared row. After one member takes it the others get nothing. vmangos records a separate claim for each eligible member even when the drop is not quest-only."
+description = "The Module limits ordinary drops to 16, quest candidates to 32 and listed items to 16. It still numbers quest slots by candidate rather than by each viewer's quest list. A shared candidate hidden by a full window can become available as earlier rows disappear."
 path = "module/src/loot/mod.rs"
-symbol = "reservations"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/LootMgr.cpp:335-341 LootItem::LootItem and :570-594 Loot::FillFFALoot and src/game/Handlers/LootHandler.cpp:207-224 WorldSession::HandleAutostoreLootItemOpcode. The Module deletes the shared row in module/src/loot/take.rs:62."
-
-[[known_gaps]]
-description = "The Module assigns up to 256 slots across shared rows and personal copies and can list more than 16 items to one viewer. vmangos stores at most 16 ordinary drops and 32 quest candidates, adding quest items to each viewer’s list only until the combined count reaches 16."
-path = "module/src/loot/mod.rs"
-symbol = "insert_corpse_rows"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/LootMgr.h:34-36 and src/game/LootMgr.cpp:458-475 Loot::AddItem, :596-622 Loot::FillQuestLoot. The Module packet limit is 255 in crates/lyracore-protocol/src/codec/loot.rs:32."
+symbol = "CorpseLoot::in_window"
+evidence = "vmangos src/game/LootMgr.h:34-36 and LootMgr.cpp:596-622 Loot::FillQuestLoot save each viewer's quest list. Loot::LootItemInSlot and LootView::WriteLoot use its indices even after another item is taken."

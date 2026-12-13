@@ -279,11 +279,13 @@ fn grant_jerky_quest(shard: &Standalone, characters: &[u64]) {
 const ITEM_FLAG_PARTY_LOOT: u32 = 0x800;
 const PARTY: u64 = 9_141_010;
 
-// Two grouped needers share the Loot Tag, so the wolf's death fills loot for both.
-fn party_loot_stage(name: &str) -> (Stage, u64, ReducerConnection) {
+// The two group members share the Loot Tag, so the wolf fills loot for both.
+fn party_loot_stage(name: &str, quest_only: bool) -> (Stage, u64, ReducerConnection) {
     let (shard, character, corpse) = spawn_wolf(name);
     let second = provision_second(&shard);
-    give_jerky_quest(&shard, &[character, second]);
+    if quest_only {
+        give_jerky_quest(&shard, &[character, second]);
+    }
     shard.assert_sql(&format!(
         "UPDATE game_item_template SET item_flags = {ITEM_FLAG_PARTY_LOOT} WHERE entry = {FIXTURE_JERKY}"
     ));
@@ -298,7 +300,7 @@ fn party_loot_stage(name: &str) -> (Stage, u64, ReducerConnection) {
             ("item_entry", &FIXTURE_JERKY),
             ("chance_bp", &10_000),
             ("count", &1),
-            ("quest_only", &true),
+            ("quest_only", &quest_only),
         ],
     );
     shard.insert_row(
@@ -812,28 +814,32 @@ fn a_quest_item_taken_by_one_needer_is_gone_from_every_needers_window() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn each_needer_takes_a_party_loot_quest_item_from_the_window_already_open() {
-    let (mut stage, second_guid, mut second) = party_loot_stage("loot-quest-item-party");
-    let slot_of = |character: u64| -> u8 {
-        stage.shard.query_rows(&format!(
-            "SELECT slot FROM game_corpse_loot WHERE corpse_guid = {} AND reserved_for = {character}",
-            stage.corpse
-        ))[0]["slot"]
-            .parse()
-            .unwrap()
-    };
-    let (first_slot, second_slot) = (slot_of(stage.character), slot_of(second_guid));
+    assert_party_claims("loot-quest-item-party", true);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn each_member_takes_an_ordinary_party_drop_without_a_quest() {
+    assert_party_claims("loot-ordinary-party", false);
+}
+
+fn assert_party_claims(name: &str, quest_only: bool) {
+    let (mut stage, second_guid, mut second) = party_loot_stage(name, quest_only);
     assert_eq!(stage.loot_rows(), 2);
-    assert_ne!(first_slot, second_slot);
-    assert_eq!(stage.open_corpse(), [first_slot]);
-    assert_eq!(open_corpse_on(&mut second, stage.corpse), [second_slot]);
+    assert_eq!(stage.open_corpse(), [0]);
+    assert_eq!(open_corpse_on(&mut second, stage.corpse), [0]);
 
     assert_eq!(
-        stage.removed_recipients_of_take(first_slot),
+        stage.removed_recipients_of_take(0),
         [stage.connection.connection_id()]
     );
-    let taken = request(&mut second, CMSG_AUTOSTORE_LOOT_ITEM, vec![second_slot]);
+    assert_eq!(stage.loot_rows(), 1);
+    assert_eq!(stage.take(0), [inventory_failure(ALREADY_LOOTED)]);
+    assert_eq!(stage.carried(FIXTURE_JERKY), 1);
+    assert_eq!(stage.loot_rows(), 1);
+    let taken = request(&mut second, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
 
-    assert!(taken.contains(&(SMSG_LOOT_REMOVED, vec![second_slot])));
+    assert!(taken.contains(&(SMSG_LOOT_REMOVED, vec![0])));
     assert_eq!(stage.carried(FIXTURE_JERKY), 1);
     assert_eq!(carried_by(&stage.shard, second_guid, FIXTURE_JERKY), 1);
     assert_eq!(stage.loot_rows(), 0);
@@ -841,8 +847,63 @@ fn each_needer_takes_a_party_loot_quest_item_from_the_window_already_open() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_full_loot_window_hides_and_refuses_a_seventeenth_quest_candidate() {
+    let mut stage = stage("loot-full-window");
+    give_jerky_quest(&stage.shard, &[stage.character]);
+    for slot in 1u8..=16 {
+        stage.shard.insert_row(
+            "game_corpse_loot",
+            &[
+                ("id", &(900_100 + u64::from(slot))),
+                ("corpse_guid", &stage.corpse),
+                ("slot", &slot),
+                ("item_entry", &FIXTURE_JERKY),
+                ("count", &1),
+                ("quest_only", &true),
+            ],
+        );
+    }
+    assert_eq!(stage.open_corpse(), (0u8..16).collect::<Vec<_>>());
+    let refused = stage.take(16);
+    assert_loot_error(&refused, stage.corpse, LOOT_ERROR_DIDNT_KILL);
+    assert_eq!(stage.carried(FIXTURE_JERKY), 0);
+    assert_eq!(stage.loot_rows(), 17);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_quest_starter_rechecks_status_and_collect_need_on_view_and_take() {
+    let mut stage = stage("loot-quest-starter");
+    insert_jerky_quest(&stage.shard);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET start_quest = {JERKY_QUEST} WHERE entry = {FIXTURE_JERKY}"
+    ));
+    assert_eq!(stage.open_corpse(), [0]);
+    grant_jerky_quest(&stage.shard, &[stage.character]);
+    assert_eq!(stage.open_corpse(), [0]);
+    stage.shard.assert_call(
+        "debug_grant_item",
+        &[
+            &stage.character.to_string(),
+            &FIXTURE_JERKY.to_string(),
+            "1",
+        ],
+    );
+    let refused = stage.take(0);
+    assert_loot_error(&refused, stage.corpse, LOOT_ERROR_DIDNT_KILL);
+    assert!(stage.open_corpse().is_empty());
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET repeatable = true WHERE entry = {JERKY_QUEST}"
+    ));
+    assert_eq!(stage.open_corpse(), [0]);
+    stage.take(0);
+    assert_eq!(stage.carried(FIXTURE_JERKY), 2);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_needer_whose_objective_completes_cannot_take_their_party_loot_copy() {
-    let (mut stage, _, _) = party_loot_stage("loot-quest-item-party-done");
+    let (mut stage, _, _) = party_loot_stage("loot-quest-item-party-done", true);
     stage.open_corpse();
     stage.shard.assert_call(
         "debug_grant_item",

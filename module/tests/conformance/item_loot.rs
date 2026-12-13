@@ -749,8 +749,6 @@ fn dragons_eye_opens_one_disenchant_window_and_auto_stores_the_shard_on_release(
         "game_item_disenchant",
         &[("entry", &EYE), ("disenchant_id", &48)],
     );
-    assert!(!stage.shard.call("debug_disenchant", args).status.success());
-    assert_eq!(stage.held(EYE), 1);
     stage.shard.insert_row(
         "game_disenchant_loot",
         &[
@@ -781,6 +779,38 @@ fn dragons_eye_opens_one_disenchant_window_and_auto_stores_the_shard_on_release(
     assert_eq!(stage.held(SHARD), 1);
     assert_eq!(stage.held(EYE), 0);
     assert_eq!(stage.loot_rows(eye), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_empty_disenchant_table_opens_and_consumes_the_item_on_release() {
+    let mut stage = stage("item-loot-empty-disenchant");
+    stage.shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &TRINKET),
+            ("class", &4),
+            ("quality", &3),
+            ("name", &"Fixture trinket"),
+            ("max_stack", &1),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_item_disenchant",
+        &[("entry", &TRINKET), ("disenchant_id", &900_507)],
+    );
+    let (item, slot) = stage.grant(TRINKET);
+    stage.shard.assert_call(
+        "debug_disenchant",
+        &[&stage.character.to_string(), &slot.to_string()],
+    );
+    let response = window(&stage.until_window(Vec::new(), item), item);
+    assert_eq!(response[8], 4);
+    assert_eq!(window_money(&response), 0);
+    assert_eq!(response[13], 0);
+    assert_eq!(stage.held(TRINKET), 1);
+    stage.release(item);
+    assert_eq!(stage.held(TRINKET), 0);
 }
 
 #[test]

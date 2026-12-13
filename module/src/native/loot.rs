@@ -40,6 +40,7 @@ fn items(ctx: &ReducerContext, target: u64, guid: u64) -> Vec<codec::LootItemVie
         })
         .collect();
     items.sort_by_key(|row| row.slot);
+    items.truncate(crate::loot::MAX_LOOT_ITEMS);
     items
 }
 
