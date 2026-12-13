@@ -1,6 +1,6 @@
 use lyracore_protocol::codec;
 use lyracore_protocol::messages::vanilla::opcodes::{ClientOpcodeMessage, ServerOpcodeMessage};
-use spacetimedb::{ConnectionId, ReducerContext, Table};
+use spacetimedb::{reducer, table, ConnectionId, ReducerContext, Table};
 
 use crate::aoi::game_aoi_grant;
 use crate::character::CharacterDeparture;
@@ -11,6 +11,85 @@ use super::{
     game_native_player, game_native_world_connection, NativeActive, NativePlayer,
     NativeWorldConnection, NativeWorldState, Rollback, Unhandled,
 };
+
+#[table(accessor = game_native_world_settings)]
+pub struct NativeWorldSettings {
+    #[primary_key]
+    pub id: u8,
+    pub motd: String,
+    pub skip_cinematics: bool,
+    pub instant_logout: u8,
+    pub force_logout_delay: bool,
+}
+
+crate::outside_table_catalog!(game_native_world_settings);
+
+pub(super) fn settings(ctx: &ReducerContext) -> NativeWorldSettings {
+    ctx.db
+        .game_native_world_settings()
+        .id()
+        .find(0)
+        .unwrap_or_else(|| NativeWorldSettings {
+            id: 0,
+            motd: "Welcome to LyraCore.".into(),
+            skip_cinematics: false,
+            instant_logout: 1,
+            force_logout_delay: true,
+        })
+}
+
+/// Apply the same settings to each World Shard serving the Realm.
+#[reducer]
+pub fn native_set_world_settings(
+    ctx: &ReducerContext,
+    motd: String,
+    skip_cinematics: bool,
+    instant_logout: u8,
+    force_logout_delay: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    if motd.contains('\0') {
+        return Err("MOTD must contain no NUL".into());
+    }
+    for line in motd_lines(&motd) {
+        lyracore_protocol::world::encode(&motd_packet(line)).map_err(|error| error.to_string())?;
+    }
+    let table = ctx.db.game_native_world_settings();
+    let row = NativeWorldSettings {
+        id: 0,
+        motd,
+        skip_cinematics,
+        instant_logout,
+        force_logout_delay,
+    };
+    if table.id().find(0).is_some() {
+        table.id().update(row);
+    } else {
+        table.insert(row);
+    }
+    Ok(())
+}
+
+fn motd_lines(motd: &str) -> impl Iterator<Item = &str> {
+    motd.split('@').filter(|line| !line.is_empty())
+}
+
+fn motd_packet(line: &str) -> ServerOpcodeMessage {
+    ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(codec::build_gm_system_message(line.into())))
+}
+
+pub(super) fn login_guid(body: &[u8]) -> Result<u64, &'static str> {
+    let guid = u64::from_le_bytes(
+        body.try_into()
+            .map_err(|_| "invalid character login packet")?,
+    );
+    // ObjectGuid::ClampPlayerGuid masks only HIGHGUID_PLAYER.
+    Ok(if guid >> 48 == 0 {
+        guid & u64::from(u32::MAX)
+    } else {
+        guid
+    })
+}
 
 pub(super) fn login(
     ctx: &ReducerContext,
@@ -33,10 +112,7 @@ fn enter(
     let NativeWorldState::CharacterSelection { account_id } = connection.state else {
         return Err("character login requires character selection".into());
     };
-    let guid = u64::from_le_bytes(
-        body.try_into()
-            .map_err(|_| "invalid character login packet")?,
-    );
+    let guid = login_guid(body)?;
     enter_character(
         ctx,
         connection,
@@ -64,6 +140,7 @@ pub(super) fn enter_character(
     if character.account_id != account_id || account.banned {
         return Err("Account cannot log in this Character".into());
     }
+    super::logout::finish_disconnected(ctx, account_id);
     // A reaped Instance sends the Character to a map this Shard may not own.
     let reaped =
         super::instance_shard::return_from_reaped(ctx, &connection, guid, entry, teleport_counter)?;
@@ -75,16 +152,12 @@ pub(super) fn enter_character(
     if !super::directory::owns_map(ctx, character.map_id) {
         return Err("World Shard does not own the Character map".into());
     }
-    let cinematic = character
-        .first_login
-        .then(|| codec::opening_cinematic(character.race))
-        .flatten();
     // `game_native_player.account_id` is unique: an Account holds one World Session.
     if let Some(previous) = ctx.db.game_native_player().account_id().find(account_id) {
         super::disconnect(ctx, previous.connection_id);
     }
     super::realm_party::restore(ctx, guid);
-    crate::character::apply_player_login(ctx, &account, guid, entry)?;
+    let opening = crate::character::apply_player_login(ctx, &account, guid, entry)?;
     super::instance_shard::arrived(ctx, guid, character.map_id, character.pending_instance_id);
     crate::aoi::enter_viewer(ctx, guid)?;
     crate::creatures::cycle::character_arrived(ctx, guid);
@@ -108,7 +181,7 @@ pub(super) fn enter_character(
     let reputations = crate::reputation::initial_factions(ctx, guid);
     let actions =
         crate::action_bar::saved_actions(ctx, guid, entry == crate::character::WorldEntry::Login);
-    let messages = codec::login_sequence_messages(
+    let mut messages = codec::login_sequence_messages(
         &entity,
         &learned,
         &reputations,
@@ -120,6 +193,7 @@ pub(super) fn enter_character(
         crate::time::now_secs(ctx),
     )
     .map_err(|error| error.to_string())?;
+    order_initial_packets(&mut messages, entry);
     for mut message in messages {
         if let ServerOpcodeMessage::SMSG_INITIAL_SPELLS(book) = &mut message {
             book.cooldowns = super::book::cooldowns(ctx, guid);
@@ -131,6 +205,12 @@ pub(super) fn enter_character(
             times.data = crate::account_data::digests(ctx, guid);
         }
         super::send(ctx, connection.connection_id, message, false)?;
+    }
+    if opening && !settings(ctx).skip_cinematics {
+        if let Some(sequence) = codec::opening_cinematic(character.race) {
+            let (opcode, body) = codec::build_trigger_cinematic(sequence);
+            super::send_raw(ctx, connection.connection_id, opcode, body, false);
+        }
     }
     for item in &items {
         let packet = codec::build_item_create_object(item).packet();
@@ -238,10 +318,6 @@ pub(super) fn enter_character(
     replay_features(ctx, connection.connection_id, account_id, guid, entry)?;
     crate::pvp::plaguelands::enter(ctx, &live);
     crate::pvp::silithyst::enter(ctx, &live);
-    if let Some(sequence) = cinematic {
-        let (opcode, body) = codec::build_trigger_cinematic(sequence);
-        super::send_raw(ctx, connection.connection_id, opcode, body, false);
-    }
     if entry == crate::character::WorldEntry::Login {
         let go = super::bounded(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(
             codec::build_login_effect_go(guid),
@@ -252,6 +328,22 @@ pub(super) fn enter_character(
         super::teleport::too_large_to_travel(ctx, guid);
     }
     Ok(())
+}
+
+/// Keep the second login-only action bar after SendInitialPacketsBeforeAddToMap.
+fn order_initial_packets(
+    messages: &mut [ServerOpcodeMessage],
+    entry: crate::character::WorldEntry,
+) {
+    use ServerOpcodeMessage::*;
+    let end = messages.len() - usize::from(entry == crate::character::WorldEntry::Login);
+    messages[..end].sort_by_key(|message| match message {
+        SMSG_LOGIN_VERIFY_WORLD(_) | SMSG_ACCOUNT_DATA_TIMES(_) => 0,
+        SMSG_SET_REST_START(_) => 1,
+        SMSG_BINDPOINTUPDATE(_) => 2,
+        SMSG_LOGIN_SETTIMESPEED(_) => 4,
+        _ => 3,
+    });
 }
 
 /// Feature state a Character sees on world entry; runs after its `game_native_player` insert and
@@ -271,6 +363,11 @@ fn replay_features(
     super::petition::replay(ctx, guid, connection_id);
     super::chat::replay_system_messages(ctx, guid);
     super::social::enter(ctx, connection_id, account_id, guid, entry)?;
+    if entry == crate::character::WorldEntry::Login {
+        for line in motd_lines(&settings(ctx).motd) {
+            super::send(ctx, connection_id, motd_packet(line), false)?;
+        }
+    }
     // A Character that arrives in its battleground sees its Battleground Raid, not its Group.
     super::battleground::enter(ctx, guid, entry);
     super::party::enter(ctx, guid, entry);
@@ -278,6 +375,37 @@ fn replay_features(
         super::guild::presence(ctx, guid, true);
     }
     Ok(())
+}
+
+fn remaining_lifetime(duration: u32, created_micros: i64, now_micros: i64) -> u32 {
+    let elapsed = now_micros.saturating_sub(created_micros).max(0) / 1_000_000;
+    duration.saturating_sub(u32::try_from(elapsed).unwrap_or(u32::MAX))
+}
+
+// Only ITEM_FLAG_REAL_DURATION ticks while offline. Other items need a saved online timer.
+fn item_time_update(
+    ctx: &ReducerContext,
+    item: &codec::ItemInstanceView,
+) -> Option<ServerOpcodeMessage> {
+    use crate::{game_item_instance, game_item_template};
+    use lyracore_protocol::messages::{vanilla::SMSG_ITEM_TIME_UPDATE, Guid};
+    const REAL_DURATION: u32 = 0x0001_0000;
+    let template = ctx.db.game_item_template().entry().find(item.entry)?;
+    if template.duration_secs == 0 || template.item_flags & REAL_DURATION == 0 {
+        return None;
+    }
+    let row = ctx.db.game_item_instance().guid().find(item.guid)?;
+    let duration = remaining_lifetime(
+        template.duration_secs,
+        row.created_at.to_micros_since_unix_epoch(),
+        crate::time::now(ctx).to_micros_since_unix_epoch(),
+    );
+    (duration != 0).then(|| {
+        ServerOpcodeMessage::SMSG_ITEM_TIME_UPDATE(Box::new(SMSG_ITEM_TIME_UPDATE {
+            guid: Guid::new(item.guid),
+            duration,
+        }))
+    })
 }
 
 fn replay_item_details(
@@ -306,6 +434,9 @@ fn replay_item_details(
         )?;
     }
     for item in items {
+        if let Some(message) = item_time_update(ctx, item) {
+            super::send(ctx, connection_id, message, false)?;
+        }
         if let Some((bag_slot, position)) = codec::bag_content_parts(item.slot) {
             if let Some(bag) = items.iter().find(|bag| bag.slot == bag_slot) {
                 let (opcode, body) =
@@ -326,6 +457,12 @@ pub(super) fn leave(
     let Some(player) = players.connection_id().find(connection_id) else {
         return;
     };
+    detach(ctx, &player, departure);
+    remove_body(ctx, player.character_guid, player.zone_id, departure);
+}
+
+pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: CharacterDeparture) {
+    let connection_id = player.connection_id;
     let guid = player.character_guid;
     super::loot::release_source(ctx, guid, player.open_loot);
     if departure == CharacterDeparture::Transfer {
@@ -337,14 +474,24 @@ pub(super) fn leave(
     super::member_stats::stop(ctx, connection_id);
     super::logout::stop(ctx, connection_id);
     super::teleport::restore_origin(ctx, guid, player.teleport_origin);
-    players.connection_id().delete(connection_id);
+    ctx.db
+        .game_native_player()
+        .connection_id()
+        .delete(connection_id);
     super::motion_permit::session_ended(ctx, connection_id);
     crate::online::world_session_ended(ctx, guid);
     super::social::presence(ctx, guid, false);
     super::guild::presence(ctx, guid, false);
+}
 
+pub(super) fn remove_body(
+    ctx: &ReducerContext,
+    guid: u64,
+    zone_id: u32,
+    departure: CharacterDeparture,
+) {
     if let Some(entity) = ctx.db.game_world_entity().guid().find(guid) {
-        crate::pvp::plaguelands::leave(ctx, &entity, player.zone_id, true);
+        crate::pvp::plaguelands::leave(ctx, &entity, zone_id, true);
         crate::character::remove_live_character(ctx, entity, departure);
     } else {
         crate::character::remove_loading_character(ctx, guid, departure);
@@ -374,6 +521,11 @@ pub(super) fn receive(
         return Ok(super::teleport::acknowledge(
             ctx, connection, player, opcode, body,
         )?);
+    }
+    if player.teleport == Some(super::teleport::NativeTeleport::WorldPort)
+        && opcode == codec::CMSG_LOGOUT_REQUEST_OPCODE
+    {
+        return Ok(());
     }
     if player.teleport.is_some()
         && !matches!(
@@ -875,4 +1027,85 @@ fn release_mover(ctx: &ReducerContext, player: &NativePlayer, body: &[u8]) -> Re
         sender_guid: player.character_guid,
     };
     crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, Some(relay))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::character::WorldEntry;
+
+    #[test]
+    fn login_clamps_only_player_guids() {
+        assert_eq!(
+            login_guid(&0x0000_abcd_1234_5678_u64.to_le_bytes()),
+            Ok(0x1234_5678)
+        );
+        let other = 0x0001_abcd_1234_5678_u64;
+        assert_eq!(login_guid(&other.to_le_bytes()), Ok(other));
+        assert!(login_guid(&[0; 7]).is_err());
+        assert!(login_guid(&[0; 9]).is_err());
+    }
+
+    #[test]
+    fn motd_skips_empty_segments_and_keeps_spaces() {
+        assert_eq!(
+            motd_lines("@one@@ two @").collect::<Vec<_>>(),
+            ["one", " two "]
+        );
+        assert_eq!(motd_lines("").count(), 0);
+    }
+
+    #[test]
+    fn real_duration_counts_whole_seconds_and_stops_at_zero() {
+        assert_eq!(remaining_lifetime(10, 2_000_000, 1_000_000), 10);
+        assert_eq!(remaining_lifetime(10, 2_000_000, 5_999_999), 7);
+        assert_eq!(remaining_lifetime(10, 2_000_000, 12_000_000), 0);
+        assert_eq!(remaining_lifetime(10, 0, i64::MAX), 0);
+    }
+
+    #[test]
+    fn rest_and_bind_precede_tutorials_and_clock_follows_factions() {
+        use ServerOpcodeMessage::*;
+        for (entry, mode) in [
+            (WorldEntry::Login, codec::WorldEntry::FreshLogin),
+            (WorldEntry::WorldPort, codec::WorldEntry::WorldPort),
+        ] {
+            let mut packets = codec::login_sequence_messages(
+                &codec::EntityView::default(),
+                &[],
+                &[],
+                &[],
+                mode,
+                1_700_000_000,
+            )
+            .unwrap();
+            order_initial_packets(&mut packets, entry);
+            let order: Vec<_> = packets
+                .iter()
+                .filter_map(|packet| match packet {
+                    SMSG_SET_REST_START(_) => Some("rest"),
+                    SMSG_BINDPOINTUPDATE(_) => Some("bind"),
+                    SMSG_TUTORIAL_FLAGS(_) => Some("tutorials"),
+                    SMSG_INITIAL_SPELLS(_) => Some("spells"),
+                    SMSG_ACTION_BUTTONS(_) => Some("buttons"),
+                    SMSG_INITIALIZE_FACTIONS(_) => Some("factions"),
+                    SMSG_LOGIN_SETTIMESPEED(_) => Some("clock"),
+                    _ => None,
+                })
+                .collect();
+            let mut expected = vec![
+                "rest",
+                "bind",
+                "tutorials",
+                "spells",
+                "buttons",
+                "factions",
+                "clock",
+            ];
+            if entry == WorldEntry::Login {
+                expected.push("buttons");
+            }
+            assert_eq!(order, expected);
+        }
+    }
 }

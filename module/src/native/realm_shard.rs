@@ -205,10 +205,7 @@ pub(super) fn enter_world(
     {
         return Err(Rollback::silent("Character selection request is pending"));
     }
-    let character_guid = u64::from_le_bytes(
-        body.try_into()
-            .map_err(|_| "invalid character login packet")?,
-    );
+    let character_guid = super::world::login_guid(body)?;
     let Some(world) = directory::character_world(ctx, account_id, character_guid) else {
         return Err(Rollback::reply(
             lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage::SMSG_CHARACTER_LOGIN_FAILED(

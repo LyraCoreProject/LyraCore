@@ -4,7 +4,7 @@ use spacetimedb::{reducer, table, Identity, ReducerContext, Table};
 use crate::auth::{game_account, next_character_guid, require_guid_range};
 use crate::guild::game_guild;
 use crate::world::{build_player_entity, teleport, WorldEntity};
-use crate::{game_char_base_info, game_instance, game_start_position, game_world_entity};
+use crate::{game_char_base_info, game_instance, game_map, game_start_position, game_world_entity};
 
 // The named constant avoids unary-expression precedence in the table macro's default serializer.
 const NO_WATCHED_FACTION: i32 = -1;
@@ -506,7 +506,44 @@ pub(crate) enum WorldEntry {
     WorldPort,
 }
 
-pub(crate) fn restore_reaped_instance(ctx: &ReducerContext, character: &mut Character) {
+fn valid_home(map_type: Option<u32>, x: f32, y: f32, z: f32) -> bool {
+    map_type == Some(0) && lyracore_shared::movement_flags::valid_position(x, y, z, 0.0)
+}
+
+fn repair_home(ctx: &ReducerContext, character: &mut Character) -> Result<(), String> {
+    let map_type = ctx
+        .db
+        .game_map()
+        .id()
+        .find(character.home_map)
+        .map(|map| map.map_type);
+    if !valid_home(
+        map_type,
+        character.home_x,
+        character.home_y,
+        character.home_z,
+    ) {
+        let key = packed_race_class_id(character.race, character.class) as u16;
+        let start = ctx
+            .db
+            .game_start_position()
+            .race_class()
+            .find(key)
+            .ok_or("cannot repair home without race and class starting position")?;
+        character.home_map = start.map_id;
+        character.home_zone = start.zone_id;
+        character.home_x = start.x;
+        character.home_y = start.y;
+        character.home_z = start.z;
+    }
+    Ok(())
+}
+
+pub(crate) fn restore_reaped_instance(
+    ctx: &ReducerContext,
+    character: &mut Character,
+) -> Result<(), String> {
+    repair_home(ctx, character)?;
     if character.pending_instance_id != 0
         && ctx
             .db
@@ -547,14 +584,20 @@ pub(crate) fn restore_reaped_instance(ctx: &ReducerContext, character: &mut Char
             character.map_id
         );
     }
+    Ok(())
 }
 
+fn first_login(entry: WorldEntry, played_total_secs: u32) -> bool {
+    entry == WorldEntry::Login && played_total_secs == 0
+}
+
+/// Returns whether this login qualifies for the opening cinematic.
 pub(crate) fn apply_player_login(
     ctx: &ReducerContext,
     account: &crate::Account,
     character_guid: u64,
     entry: WorldEntry,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let chars = ctx.db.game_character();
     let mut character = chars
         .guid()
@@ -596,7 +639,7 @@ pub(crate) fn apply_player_login(
     if entry == WorldEntry::Login {
         crate::battleground::restore_at_login(ctx, &mut character);
     }
-    restore_reaped_instance(ctx, &mut character);
+    restore_reaped_instance(ctx, &mut character)?;
     if !crate::native::directory::owns_map(ctx, character.map_id) {
         return Err("World Shard does not own the Character map".into());
     }
@@ -644,7 +687,10 @@ pub(crate) fn apply_player_login(
     }
     crate::mount::restore_mount_on_rebuild(ctx, character_guid);
 
-    crate::items::grant_starter_item(ctx, character.guid)?;
+    let opening = first_login(entry, character.played_total_secs);
+    if opening {
+        crate::items::grant_starter_item(ctx, character.guid)?;
+    }
     let skill_start = crate::skill::SkillStart::at_login(character.first_login);
     crate::spell::spellbook::grant_createinfo_spells(
         ctx,
@@ -737,7 +783,7 @@ pub(crate) fn apply_player_login(
         crate::pvp::landed(ctx, character_guid);
     }
     crate::hooks::fire_on_login(ctx, &crate::hooks::LoginPayload { character_guid });
-    Ok(())
+    Ok(opening)
 }
 
 pub(crate) fn cascade_delete_character(ctx: &ReducerContext, character_guid: u64) {
@@ -880,6 +926,57 @@ pub(crate) fn persist_entity(ctx: &ReducerContext, entity: &WorldEntity, set_off
     }
 }
 
+/// WorldSession::LogoutPlayer saves an unbound dungeon visitor outside the run.
+fn save_dungeon_exit(ctx: &ReducerContext, entity: &WorldEntity) {
+    use crate::{game_area_trigger, game_areatrigger_teleport};
+    if !crate::instance::is_non_raid_dungeon_map(entity.map_id)
+        || crate::instance::bound_run(ctx, entity.guid, entity.map_id).is_some()
+    {
+        return;
+    }
+    let Some(mut character) = ctx.db.game_character().guid().find(entity.guid) else {
+        return;
+    };
+    let exit = ctx
+        .db
+        .game_map()
+        .id()
+        .find(entity.map_id)
+        .and_then(|map| u32::try_from(map.ghost_entrance_map).ok())
+        .and_then(|outside| {
+            let triggers = ctx.db.game_area_trigger();
+            ctx.db
+                .game_areatrigger_teleport()
+                .iter()
+                .filter(|portal| portal.target_map == outside)
+                .filter(|portal| {
+                    triggers
+                        .id()
+                        .find(portal.trigger_id)
+                        .is_some_and(|trigger| trigger.map_id == entity.map_id)
+                })
+                .min_by_key(|portal| portal.trigger_id)
+        });
+    if let Some(portal) = exit {
+        character.map_id = portal.target_map;
+        character.x = portal.x;
+        character.y = portal.y;
+        character.z = portal.z;
+        character.orientation = portal.o;
+        character.zone_id =
+            crate::terrain::zone_id_at(ctx, portal.target_map, portal.x, portal.y).unwrap_or(0);
+    } else {
+        character.map_id = character.home_map;
+        character.x = character.home_x;
+        character.y = character.home_y;
+        character.z = character.home_z;
+        character.zone_id = character.home_zone;
+        character.orientation = 0.0;
+    }
+    character.pending_instance_id = 0;
+    ctx.db.game_character().guid().update(character);
+}
+
 pub(crate) fn remove_live_character(
     ctx: &ReducerContext,
     entity: WorldEntity,
@@ -903,6 +1000,9 @@ pub(crate) fn remove_live_character(
     );
     crate::duel::interrupt_duel_for(ctx, entity.guid);
     persist_entity(ctx, &entity, true);
+    if departure == CharacterDeparture::Logout {
+        save_dungeon_exit(ctx, &entity);
+    }
 
     finish_logout(
         ctx,
@@ -1014,6 +1114,26 @@ mod tests {
             persisted_gm_playtest(false, RUN_SPEED_BP_1X, false),
             (false, RUN_SPEED_BP_1X)
         );
+    }
+
+    #[test]
+    fn opening_requires_a_login_with_zero_played_time() {
+        use super::{first_login, WorldEntry};
+        assert!(first_login(WorldEntry::Login, 0));
+        assert!(!first_login(WorldEntry::Login, 1));
+        assert!(!first_login(WorldEntry::WorldPort, 0));
+    }
+
+    #[test]
+    fn home_requires_a_continent_and_valid_coordinates() {
+        use super::valid_home;
+        assert!(valid_home(Some(0), 0.0, -100.0, 42.0));
+        for map in [None, Some(1), Some(2), Some(3)] {
+            assert!(!valid_home(map, 0.0, 0.0, 0.0));
+        }
+        assert!(!valid_home(Some(0), 18_000.0, 0.0, 0.0));
+        assert!(!valid_home(Some(0), 0.0, f32::NAN, 0.0));
+        assert!(!valid_home(Some(0), 0.0, 0.0, f32::INFINITY));
     }
 
     #[test]

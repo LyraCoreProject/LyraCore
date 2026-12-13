@@ -2,7 +2,9 @@
 //! during which the Character sits rooted and the client can cancel.
 
 use lyracore_protocol::codec;
-use lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage;
+use lyracore_protocol::messages::vanilla::{
+    opcodes::ServerOpcodeMessage, LogoutResult, LogoutSpeed, SMSG_LOGOUT_RESPONSE,
+};
 use lyracore_shared::constants::{player_flags, unit_flags};
 use lyracore_shared::movement_flags::{AIRBORNE, SWIMMING};
 use spacetimedb::{reducer, table, ConnectionId, ReducerContext, ScheduleAt, Table, Timestamp};
@@ -37,6 +39,25 @@ pub(super) fn stop(ctx: &ReducerContext, connection_id: ConnectionId) {
         .delete(connection_id);
 }
 
+fn logout_refusal(combat: bool, movement: u32, frozen: bool) -> Option<SMSG_LOGOUT_RESPONSE> {
+    if combat {
+        Some(codec::logout_denied_in_combat())
+    } else if movement & AIRBORNE != 0 {
+        Some(codec::logout_denied_airborne())
+    } else if frozen {
+        Some(SMSG_LOGOUT_RESPONSE {
+            result: LogoutResult::FailureFrozenByGm,
+            speed: LogoutSpeed::Delayed,
+        })
+    } else {
+        None
+    }
+}
+
+fn instant_logout(resting: bool, flying: bool, security: u8, threshold: u8) -> bool {
+    resting || flying || security >= threshold
+}
+
 pub(super) fn request(
     ctx: &ReducerContext,
     connection: NativeWorldConnection,
@@ -51,13 +72,11 @@ pub(super) fn request(
         super::send(ctx, connection_id, codec::logout_accepted(true), false)?;
         return finish(ctx, connection);
     };
-    let refusal = if entity.combat_until_ms > crate::time::now_ms(ctx) {
-        Some(codec::logout_denied_in_combat())
-    } else if entity.movement_flags & AIRBORNE != 0 {
-        Some(codec::logout_denied_airborne())
-    } else {
-        None
-    };
+    let refusal = logout_refusal(
+        entity.combat_until_ms > crate::time::now_ms(ctx),
+        entity.movement_flags,
+        crate::spell::has_aura(ctx, guid, 9454),
+    );
     if let Some(refusal) = refusal {
         return super::send(
             ctx,
@@ -70,9 +89,12 @@ pub(super) fn request(
     let NativeWorldState::InWorld(NativeActive { account_id, .. }) = connection.state else {
         return Err("invalid world state".into());
     };
-    let instant = entity.player_flags & player_flags::RESTING != 0
-        || entity.unit_flags & unit_flags::TAXI_FLIGHT != 0
-        || crate::auth::gm_level(ctx, account_id) > 0;
+    let instant = instant_logout(
+        entity.player_flags & player_flags::RESTING != 0,
+        entity.unit_flags & unit_flags::TAXI_FLIGHT != 0,
+        crate::auth::gm_level(ctx, account_id),
+        super::world::settings(ctx).instant_logout,
+    );
     if instant {
         super::send(ctx, connection_id, codec::logout_accepted(true), false)?;
         return finish(ctx, connection);
@@ -91,6 +113,99 @@ pub(super) fn request(
         connection_id,
     });
     Ok(())
+}
+
+/// A lost socket releases its World Session immediately. Only the body stays for two minutes.
+#[table(accessor = game_disconnected_character, scheduled(expire_disconnected_character))]
+pub struct DisconnectedCharacter {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub scheduled_at: ScheduleAt,
+    #[unique]
+    pub account_id: u64,
+    #[unique]
+    pub character_guid: u64,
+    pub zone_id: u32,
+}
+
+crate::outside_table_catalog!(game_disconnected_character);
+crate::character_owned!(delete, fn sweep_delete_game_disconnected_character(ctx, character_guid) {
+    ctx.db.game_disconnected_character().character_guid().delete(character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_disconnected_character());
+
+pub(super) fn delay_disconnect(ctx: &ReducerContext, connection_id: ConnectionId) -> bool {
+    let Some(player) = ctx
+        .db
+        .game_native_player()
+        .connection_id()
+        .find(connection_id)
+    else {
+        return false;
+    };
+    if player.teleport == Some(super::teleport::NativeTeleport::WorldPort)
+        || !super::world::settings(ctx).force_logout_delay
+    {
+        return false;
+    }
+    let Ok(entity) = crate::helpers::live_entity(ctx, player.character_guid) else {
+        return false;
+    };
+    crate::character::persist_entity(ctx, &entity, false);
+    // Saving closes the played-time span. The disconnected player remains in the world.
+    if let Some(mut character) = crate::helpers::character_by_guid(ctx, entity.guid) {
+        use crate::game_character;
+        character.session_start_micros = crate::time::now_micros(ctx);
+        ctx.db.game_character().guid().update(character);
+    }
+    super::world::detach(ctx, &player, CharacterDeparture::Logout);
+    let due = crate::time::now(ctx).to_micros_since_unix_epoch() + 120_000_000;
+    ctx.db
+        .game_disconnected_character()
+        .insert(DisconnectedCharacter {
+            id: 0,
+            scheduled_at: crate::time::schedule_time(
+                ctx,
+                Timestamp::from_micros_since_unix_epoch(due),
+            ),
+            account_id: player.account_id,
+            character_guid: player.character_guid,
+            zone_id: player.zone_id,
+        });
+    true
+}
+
+pub(super) fn finish_disconnected(ctx: &ReducerContext, account_id: u64) {
+    if let Some(timer) = ctx
+        .db
+        .game_disconnected_character()
+        .account_id()
+        .find(account_id)
+    {
+        ctx.db.game_disconnected_character().id().delete(timer.id);
+        super::world::remove_body(
+            ctx,
+            timer.character_guid,
+            timer.zone_id,
+            CharacterDeparture::Logout,
+        );
+    }
+}
+
+#[reducer]
+pub fn expire_disconnected_character(ctx: &ReducerContext, timer: DisconnectedCharacter) {
+    if crate::time::scheduler_authorized(ctx)
+        && !super::has_world_session(ctx, timer.character_guid)
+    {
+        ctx.db.game_disconnected_character().id().delete(timer.id);
+        super::world::remove_body(
+            ctx,
+            timer.character_guid,
+            timer.zone_id,
+            CharacterDeparture::Logout,
+        );
+    }
 }
 
 pub(super) fn cancel(
@@ -249,4 +364,40 @@ pub fn complete_native_logout(ctx: &ReducerContext, timer: NativeLogout) -> Resu
         return Ok(());
     }
     finish(ctx, connection)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instant_logout_includes_the_threshold_and_preserves_rest_and_flight() {
+        assert!(instant_logout(false, false, 0, 0));
+        assert!(!instant_logout(false, false, 1, 2));
+        assert!(instant_logout(false, false, 2, 2));
+        assert!(instant_logout(true, false, 0, 2));
+        assert!(instant_logout(false, true, 0, 2));
+    }
+
+    #[test]
+    fn a_gm_freeze_denies_logout_after_combat_and_falling_checks() {
+        assert_eq!(
+            logout_refusal(true, AIRBORNE, true)
+                .unwrap()
+                .result
+                .as_int(),
+            1
+        );
+        assert_eq!(
+            logout_refusal(false, AIRBORNE, true)
+                .unwrap()
+                .result
+                .as_int(),
+            3
+        );
+        let frozen = logout_refusal(false, 0, true).unwrap();
+        assert_eq!(frozen.result.as_int(), 2);
+        assert_eq!(frozen.speed, LogoutSpeed::Delayed);
+        assert!(logout_refusal(false, 0, false).is_none());
+    }
 }
