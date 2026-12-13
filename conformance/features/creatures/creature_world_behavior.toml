@@ -86,6 +86,11 @@ path = "importer/src/spell.rs"
 function = "festival_summons_require_the_correct_launcher_and_effect"
 rung = "unit"
 
+[[tests]]
+path = "module/tests/lunar_festival.rs"
+function = "the_green_cluster_places_five_transient_visuals_relative_to_one_launcher"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement. The nearby Omen launcher does not yet advance the boss event."
 path = "module/src/creatures/festival.rs"
