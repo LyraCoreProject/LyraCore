@@ -8,7 +8,7 @@ use super::{EventAiRequest, EventCondition, EventContext, EventKind};
 use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
-use crate::creatures::{ame, barrens_escorts, demetria, ignatz, piznik, thousand_needles};
+use crate::creatures::{ame, barrens_escorts, demetria, erland, ignatz, piznik, thousand_needles};
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
 use crate::{
     game_creature_ai_rule_state, game_creature_ai_state, game_creature_spawn, game_melee_attack,
@@ -108,6 +108,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
             crate::creatures::stitches::combat(ctx, guid, victim.is_some())
         }
         (ame::ENTRY, target) => ame::combat_changed(ctx, &unit, target),
+        (erland::ENTRY, Some(target)) => erland::aggro(ctx, guid, target),
         (ignatz::ENTRY, Some(target)) => ignatz::aggro(ctx, &unit, target),
         (barrens_escorts::GILTHARES, Some(target)) => barrens_escorts::aggro(ctx, &unit, target),
         _ => {}
@@ -248,7 +249,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     }
     if matches!(
         payload.entry,
-        ame::ENTRY | ignatz::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
+        ame::ENTRY | erland::ENTRY | ignatz::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
             | thousand_needles::LAKOTA | thousand_needles::PAOKA
     ) {
         ignatz::died(ctx, payload.creature_guid);

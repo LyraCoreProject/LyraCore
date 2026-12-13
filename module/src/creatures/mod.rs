@@ -9,6 +9,7 @@ pub(crate) mod catalogue;
 pub(crate) mod cycle;
 mod demetria;
 pub(crate) mod distraction;
+mod erland;
 pub(crate) mod event_data;
 pub(crate) mod eventai;
 pub(crate) mod felwood;

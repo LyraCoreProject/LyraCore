@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/erland.rs", function = "erland_credits_only_at_point_13_before_rane_and_quinn_reply", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "erland_imports_both_replies_and_all_three_aggro_lines", rung = "unit" },
     { path = "module/src/creatures/stitches.rs", function = "selkin_wait_excludes_combat_and_return_time", rung = "unit" },
     { path = "module/src/creatures/stitches/selkin.rs", function = "waits_five_minutes_on_the_road_then_finishes_at_point_24", rung = "unit" },
     { path = "module/src/creatures/stitches/selkin.rs", function = "three_watchers_keep_their_spawn_bearings_at_four_yards", rung = "unit" },
@@ -786,12 +788,6 @@ description = "Accepting quest 3566 from the Dying Archaeologist does not start 
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/searing_gorge/searing_gorge.cpp:198-219 npc_dying_archaeologist (8417). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Accepting quest 435 does not start Deathstalker Erland’s escort and award group credit at waypoint 13."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/silverpine_forest/silverpine_forest.cpp:108-115,164-173 npc_deathstalker_erland (1978). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
 description = "Squire Rowe lacks the quest-gated readiness option that launches a flare and summons mounted Windsor for the requesting player."

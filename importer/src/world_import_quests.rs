@@ -241,6 +241,7 @@ fn with_module_credit_quests(
     let mut sources = credit_sources.clone();
     sources.extend(arathi::FOUR_BASES_QUESTS);
     sources.extend(arathi::FIVE_BASES_QUESTS);
+    sources.insert(435); // Erland grants group credit at waypoint 13.
     sources.extend([863, 898]); // Wizzlecrank and Gilthares award escort credit.
     sources.insert(1090); // Piznik's defense.
     sources.extend([1144, 3525]); // Razorfen escorts Willix and Belnistrasz.
