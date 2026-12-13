@@ -652,3 +652,79 @@ fn each_accept_checks_both_purses_and_a_short_offer_can_be_retried() {
         "1"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn splits_and_unequip_grow_the_same_offer_and_require_fresh_accepts() {
+    let f = fixture("trade-storage-merges");
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 2, subclass = 16, inventory_type = 25 \
+         WHERE entry = {FIXTURE_JERKY}"
+    ));
+    f.shard
+        .assert_call("debug_grant_item", &["1", &FIXTURE_JERKY.to_string(), "32"]);
+    f.shard
+        .assert_call("gw_split_item", &[ACTOR, "24", "25", "5"]);
+    f.shard
+        .assert_call("gw_split_item", &[ACTOR, "23", "24", "1"]);
+    f.open_trade();
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "0", "24"]);
+    let offered = f.offered_rows();
+    let accept = || {
+        support::expire_trade_delay(&f.shard);
+        f.shard.assert_call("gw_accept_trade", &[&f.partner]);
+        assert_eq!(
+            f.shard
+                .query_rows("SELECT target_accepted FROM game_trade_session")[0]["target_accepted"],
+            "true"
+        );
+    };
+    let refreshed = |count| {
+        assert_eq!(f.offered_rows(), offered);
+        let session = f.shard.query_rows("SELECT * FROM game_trade_session");
+        assert_eq!(session[0]["target_accepted"], "false");
+        assert_eq!(session[0]["initiator_accepted"], "false");
+        for (recipient, kind) in [
+            ("1", event_kind::OFFER_SELF),
+            (f.other.as_str(), event_kind::OFFER_PARTNER),
+        ] {
+            assert_eq!(f.last_offer(recipient, kind)[0].stack_count, count);
+        }
+    };
+
+    accept();
+    f.shard
+        .assert_sql("UPDATE game_item_instance SET soulbound = true WHERE slot = 25");
+    assert!(!f
+        .shard
+        .call("gw_split_item", &[ACTOR, "25", "24", "1"])
+        .status
+        .success());
+    f.shard
+        .assert_sql("UPDATE game_item_instance SET soulbound = false WHERE slot = 25");
+    f.shard
+        .assert_call("gw_split_item", &[ACTOR, "25", "24", "1"]);
+    refreshed(9);
+    accept();
+    // One fits the requested stack, two spill into the offer.
+    f.shard
+        .assert_call("gw_split_item", &[ACTOR, "25", "23", "3"]);
+    refreshed(11);
+    accept();
+    f.shard
+        .assert_sql("UPDATE game_item_instance SET slot = 17 WHERE slot = 25");
+    f.shard.assert_call("gw_unequip_item", &[ACTOR, "17"]);
+    refreshed(12);
+
+    f.accept_both();
+    let rows = f
+        .shard
+        .query_rows("SELECT owner_guid, stack_count FROM game_item_instance");
+    assert_eq!(rows.len(), 2);
+    for (owner, count) in [("1", "20"), (f.other.as_str(), "12")] {
+        assert!(rows
+            .iter()
+            .any(|row| row["owner_guid"] == owner && row["stack_count"] == count));
+    }
+}

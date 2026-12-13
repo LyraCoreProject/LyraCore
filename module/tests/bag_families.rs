@@ -1075,3 +1075,38 @@ fn a_full_target_and_an_equipped_stack_swap_instead_of_merging() {
     assert_eq!(item_guid(&shard, 121), partial);
     assert_eq!(held(&shard, FIXTURE_JERKY), [(17, 20), (121, 3)]);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn moving_a_stack_recreates_it_detached_then_in_its_new_container_with_charges() {
+    let (shard, mut wire) = stage("bag-move-creates");
+    grant(&shard, FIXTURE_JERKY, 4);
+    let item = item_guid(&shard, 120);
+    let bag = item_guid(&shard, QUIVER);
+    for (body, container) in [
+        (vec![INVENTORY, 23, QUIVER, 0], 1),
+        (vec![QUIVER, 0, INVENTORY, 23], bag),
+    ] {
+        wire.drain_packets();
+        wire.call("native_world_receive", json!([CMSG_SWAP_ITEM, body]))
+            .unwrap();
+        let packets = wire.drain_packets();
+        let creates = [0, container].map(|contained| {
+            let expected = codec::build_item_create_object(&codec::ItemInstanceView {
+                guid: item,
+                owner_guid: 1,
+                contained_guid: Some(contained),
+                entry: FIXTURE_JERKY,
+                stack_count: 4,
+                spell_charges: [-1, 0, 0, 0, 0],
+                ..Default::default()
+            })
+            .packet();
+            packets
+                .iter()
+                .position(|p| p.opcode == Some(expected.opcode) && p.body == expected.body)
+                .expect("item create")
+        });
+        assert!(creates[0] < creates[1]);
+    }
+}

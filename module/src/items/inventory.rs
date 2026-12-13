@@ -168,17 +168,11 @@ pub(crate) fn apply_item_split(
             .entry()
             .find(inst.entry)
             .ok_or(ItemRefusal::ItemNotFound)?;
-        if dst.entry != inst.entry
-            || dst.random_property_id != inst.random_property_id
-            || dst.stack_count >= template.max_stack
-        {
+        if !same_stack(&inst, &dst) || dst.stack_count >= template.max_stack {
             return Err(ItemRefusal::ItemCantStack);
         }
         if crate::loot::has_generated_loot(ctx, dst.guid) {
             return Err(ItemRefusal::AlreadyLooted);
-        }
-        if crate::trade::item_is_offered(ctx, player_guid, dst.guid) {
-            return Err(ItemRefusal::NotRightNow);
         }
         if count <= template.max_stack - dst.stack_count {
             vec![(to_slot, count)]
@@ -378,7 +372,7 @@ fn move_item(
     let merge_limit = destination
         .as_ref()
         .filter(|_| to_slot > BAG_SLOT_END_INCL)
-        .filter(|dst| dst.entry == src.entry && dst.random_property_id == src.random_property_id)
+        .filter(|dst| same_stack(&src, dst))
         .and_then(|dst| {
             let max = ctx
                 .db
@@ -389,9 +383,13 @@ fn move_item(
             (dst.stack_count < max).then_some(max)
         });
     let mut return_slot = from_slot;
-    // Check both placements before storing either item.
+    // A storage merge leaves the destination in place. update_merged refreshes
+    // its trade offer and clears both accepts. Explicit swaps check both items.
+    let displaced = destination
+        .as_mut()
+        .filter(|_| kind != MoveKind::Store || merge_limit.is_none());
     for (src, to_slot) in
-        std::iter::once((&mut src, to_slot)).chain(destination.as_mut().map(|dst| (dst, from_slot)))
+        std::iter::once((&mut src, to_slot)).chain(displaced.map(|dst| (dst, from_slot)))
     {
         if crate::trade::item_is_offered(ctx, player_guid, src.guid) {
             return Err(ItemRefusal::NotRightNow);
@@ -871,6 +869,13 @@ enum Room {
     Bank,
 }
 
+// Merging must never turn bound items into a tradable stack.
+fn same_stack(src: &ItemInstance, dst: &ItemInstance) -> bool {
+    src.entry == dst.entry
+        && src.random_property_id == dst.random_property_id
+        && src.soulbound == dst.soulbound
+}
+
 fn storage_order(
     ctx: &ReducerContext,
     owned: &[ItemInstance],
@@ -879,20 +884,17 @@ fn storage_order(
     room: Room,
 ) -> Vec<u8> {
     let player_guid = src.owner_guid;
-    let property = src.random_property_id;
     let mut order = match room {
         Room::Anywhere => placement_in(ctx, player_guid, owned, template, None).in_order(),
         Room::Bag(bag) => placement_in(ctx, player_guid, owned, template, None)
             .named_first(|slot| in_named_bag(bag, slot)),
         Room::Bank => bank_placement(ctx, owned, template).in_order(),
     };
-    // apply_item_move merges only a matching property, and refuses a stack offered in a trade.
-    let offered = crate::trade::offered_items(ctx, player_guid);
     order.retain(|slot| {
         owned
             .iter()
             .filter(|held| held.slot == *slot)
-            .all(|held| held.random_property_id == property && !offered.contains(&held.guid))
+            .all(|held| same_stack(src, held))
     });
     order
 }
