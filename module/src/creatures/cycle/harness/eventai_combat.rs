@@ -330,7 +330,6 @@ fn main_spell_metadata_reaches_the_authored_posture_seam() {
         AuthoredCombat {
             casting: true,
             main_spell_posture: true,
-            flee: false,
         }
     );
 }

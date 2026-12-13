@@ -731,7 +731,6 @@ pub(super) fn cast<W: EventAiWorld>(
 pub(crate) struct AuthoredCombat {
     pub casting: bool,
     pub main_spell_posture: bool,
-    pub flee: bool,
 }
 
 impl AuthoredCombat {
@@ -745,10 +744,6 @@ impl AuthoredCombat {
                 let cast = instruction.cast();
                 authored.casting |= cast.is_some();
                 authored.main_spell_posture |= cast.is_some_and(|cast| cast.main_spell);
-                authored.flee |= matches!(
-                    instruction,
-                    CreatureInstruction::FleeForAssist | CreatureInstruction::FleeWithText(_)
-                );
             }
         }
         authored
