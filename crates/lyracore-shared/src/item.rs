@@ -6,6 +6,49 @@ pub const CARRIED_SLOTS: [std::ops::RangeInclusive<u8>; 5] =
 pub const MAX_BAG_POSITIONS: u8 = 36;
 const FIRST_BAG_SLOT: u8 = 19;
 
+pub const BANK_BAGS: std::ops::RangeInclusive<u8> = 63..=68;
+
+/// Existing flat addresses have position zero. A bank bag shares its indexed
+/// slot with its contents, whose positions are one-based in storage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ItemSlot {
+    pub slot: u8,
+    pub bank_position: u8,
+}
+
+impl From<u8> for ItemSlot {
+    fn from(slot: u8) -> Self {
+        Self {
+            slot,
+            bank_position: 0,
+        }
+    }
+}
+
+impl ItemSlot {
+    pub fn in_bag(bag: u8, position: u8) -> Option<Self> {
+        if BANK_BAGS.contains(&bag) && position < MAX_BAG_POSITIONS {
+            Some(Self {
+                slot: bag,
+                bank_position: position + 1,
+            })
+        } else {
+            bag_content_slot(bag, position).map(Self::from)
+        }
+    }
+
+    pub fn container(self) -> Option<(u8, u8)> {
+        match self.bank_position {
+            0 => bag_content_parts(self.slot),
+            n => Some((self.slot, n - 1)),
+        }
+    }
+
+    pub fn bank_socket(self) -> bool {
+        self.bank_position == 0 && BANK_BAGS.contains(&self.slot)
+    }
+}
+
 pub fn is_carried_slot(slot: u8) -> bool {
     CARRIED_SLOTS.iter().any(|slots| slots.contains(&slot))
 }
@@ -93,6 +136,7 @@ pub enum ItemRefusal {
     PlayerDead,
     BankUnavailable,
     BankFull,
+    MustPurchaseThatBagSlot,
     ItemNotUsable,
     NotRightNow,
     NotInCombat,
@@ -142,6 +186,7 @@ impl ItemRefusal {
             Self::CantEquipRank => "item:cant_equip_rank",
             Self::CantEquipLevel(_) => "item:cant_equip_level",
             Self::PlayerDead => "item:player_dead",
+            Self::MustPurchaseThatBagSlot => "item:must_purchase_that_bag_slot",
             Self::BankFull => "item:bank_full",
             Self::BankUnavailable => "item:bank_unavailable",
             Self::ItemNotUsable => "item:item_not_usable",

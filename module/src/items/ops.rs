@@ -52,6 +52,7 @@ pub(crate) fn grant_starter_item(ctx: &ReducerContext, owner_guid: u64) -> Resul
                 enchant_id: 0,
                 soulbound: binds_on_grant(tmpl.bonding),
                 random_property_id,
+                bank_position: 0,
                 item_text_id: 0,
             },
         );
@@ -325,6 +326,7 @@ pub(crate) fn store_instance_state(
             enchant_id: snapshot.enchant_id,
             soulbound: snapshot.soulbound || binds_on_grant(tmpl.bonding),
             random_property_id: snapshot.random_property_id,
+            bank_position: 0,
             item_text_id: snapshot.item_text_id,
         },
     );
@@ -363,6 +365,7 @@ pub(crate) fn store_snapshot(
         enchant_id: snapshot.enchant_id,
         soulbound: snapshot.soulbound,
         random_property_id: snapshot.random_property_id,
+        bank_position: 0,
         item_text_id: snapshot.item_text_id,
     };
     if plan.restore(ctx, tmpl, &item).map_err(store_refusal)? {
@@ -415,6 +418,7 @@ pub(crate) fn grant_letter_item(
             enchant_id: 0,
             soulbound: binds_on_grant(tmpl.bonding),
             random_property_id: 0,
+            bank_position: 0,
             item_text_id,
         },
         None,

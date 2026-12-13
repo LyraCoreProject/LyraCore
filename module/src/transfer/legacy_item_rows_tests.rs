@@ -477,7 +477,7 @@ fn game_item_instance_has_the_shape_its_transfer_tag_names() {
     assert_eq!(
         (tag, field_names::<ItemInstance>()),
         (
-            Some("game_item_instance@item-text-1"),
+            Some("game_item_instance@bank-position-1"),
             [
                 "guid",
                 "entry",
@@ -491,13 +491,14 @@ fn game_item_instance_has_the_shape_its_transfer_tag_names() {
                 "soulbound",
                 "random_property_id",
                 "item_text_id",
+                "bank_position",
             ]
             .map(String::from)
             .to_vec()
         ),
         "game_item_instance changed shape; add a FORMATS tag that decodes the old shape, then update this pin"
     );
-    let previous = field_names::<RandomPropertyItemInstance>();
+    let previous = field_names::<crate::items::StoredItem>();
     assert_eq!(
         previous[..],
         field_names::<ItemInstance>()[..previous.len()],
@@ -721,4 +722,32 @@ fn unrelated_and_empty_legacy_tables_keep_their_payloads() {
         },
     ];
     assert_eq!(prepare(&payload).unwrap(), payload);
+}
+
+#[test]
+fn pre_bank_transfer_preserves_text_and_the_old_flat_address() {
+    let old = crate::items::StoredItem {
+        guid: 1,
+        entry: 25,
+        owner_identity: Identity::ZERO,
+        owner_guid: 73,
+        slot: 69,
+        stack_count: 1,
+        durability: 51,
+        created_at: Timestamp::UNIX_EPOCH,
+        enchant_id: 0,
+        soulbound: true,
+        random_property_id: 0,
+        item_text_id: 123,
+    };
+    let mut rows: Vec<ItemInstance> = arrive(entry("game_item_instance@item-text-1", vec![old]));
+    assert_eq!(rows[0].item_text_id, 123);
+    assert_eq!(rows[0].address().container(), Some((19, 32)));
+    rows[0].slot = 68;
+    rows[0].bank_position = 36;
+    let mut payload = [entry("game_item_instance", rows)];
+    mark_current(&mut payload);
+    let [current] = payload;
+    let rows: Vec<ItemInstance> = arrive(current);
+    assert_eq!(rows[0].address().container(), Some((68, 35)));
 }

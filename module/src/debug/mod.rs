@@ -1244,6 +1244,7 @@ fn equip_into(
                 enchant_id: 0,
                 soulbound,
                 random_property_id,
+                bank_position: 0,
                 item_text_id: 0,
             },
         );

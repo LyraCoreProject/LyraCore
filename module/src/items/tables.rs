@@ -1,4 +1,5 @@
 use lyracore_protocol::messages::vanilla::{NewItemChatAlert, NewItemCreationType, NewItemSource};
+use lyracore_shared::item::ItemSlot;
 use spacetimedb::{table, Identity, ReducerContext, Table, Timestamp};
 
 use crate::{game_pending_cast, game_spell};
@@ -212,6 +213,8 @@ pub struct ItemInstance {
     // ITEM_FIELD_ITEM_TEXT_ID; zero except on a Letter Copy.
     #[default(0u32)]
     pub item_text_id: u32,
+    #[default(0u8)]
+    pub bank_position: u8,
 }
 
 /// How the client's item push describes a new item: where it came from, whether it was created
@@ -257,6 +260,18 @@ impl ItemPush {
 }
 
 impl ItemInstance {
+    pub(crate) fn address(&self) -> ItemSlot {
+        ItemSlot {
+            slot: self.slot,
+            bank_position: self.bank_position,
+        }
+    }
+
+    pub(super) fn relocate(&mut self, address: ItemSlot) {
+        self.slot = address.slot;
+        self.bank_position = address.bank_position;
+    }
+
     pub(crate) fn insert(ctx: &ReducerContext, row: Self) -> Self {
         Self::insert_as(ctx, row, Some(ItemPush::LOOTED))
     }
@@ -274,7 +289,7 @@ impl ItemInstance {
         row
     }
 
-    /// A bag move changes only the flat address. The normal slot notification
+    /// A bag move changes only the stored address. The normal slot notification
     /// would look up the old container by its now reassigned equipment slot.
     pub(super) fn move_with_bag(
         mut self,
@@ -282,19 +297,23 @@ impl ItemInstance {
         target: super::inventory::BagTarget,
     ) {
         use super::inventory::BagTarget;
-        use lyracore_shared::item::{bag_content_parts, bag_content_slot};
+
         let slot = match target {
             BagTarget::SameBag(slot) => slot,
             BagTarget::Replacement { old, new, position } => {
-                let (bag, previous) = bag_content_parts(self.slot).unwrap();
+                let (bag, previous) = self.address().container().unwrap();
                 crate::native::inventory::bag_replaced(ctx, &self, old, previous, new, position);
-                bag_content_slot(bag, position).unwrap()
+                ItemSlot::in_bag(bag, position).unwrap()
             }
         };
-        if self.slot != slot {
-            self.slot = slot;
+        if self.address() != slot {
+            let crossed_bank = super::is_bank_slot(self.slot) != super::is_bank_slot(slot.slot);
+            self.relocate(slot);
             let row = ctx.db.game_item_instance().guid().update(self);
             super::equipped::forget(row.owner_guid);
+            if crossed_bank {
+                crate::native::inventory::bag_item_crossed_bank(ctx, row.owner_guid, row.entry);
+            }
         }
     }
 
@@ -438,13 +457,14 @@ crate::character_owned!(transfer, fn sweep_transfer_game_item_instance(ctx, char
 pub(crate) fn item_in_slot(
     ctx: &ReducerContext,
     owner_guid: u64,
-    slot: u8,
+    slot: impl Into<ItemSlot>,
 ) -> Option<ItemInstance> {
+    let address = slot.into();
     ctx.db
         .game_item_instance()
         .by_owner_slot()
-        .filter((owner_guid, slot))
-        .next()
+        .filter((owner_guid, address.slot))
+        .find(|item| item.bank_position == address.bank_position)
 }
 
 pub(crate) fn slot_occupied(ctx: &ReducerContext, owner_guid: u64, slot: u8) -> bool {

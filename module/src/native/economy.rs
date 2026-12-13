@@ -111,7 +111,7 @@ pub(super) fn replay_buyback(
 }
 
 pub(super) fn buyback_item(ctx: &ReducerContext, row: &BuybackItem) -> codec::ItemInstanceView {
-    let mut view = super::view::item(ctx, &row.item);
+    let mut view = super::view::item(ctx, &row.item.clone().into());
     view.contained_guid = Some(0);
     if let Some(paused) = &row.temporary_enchantment {
         view.temporary_enchantment = codec::TemporaryEnchantmentView {
@@ -157,13 +157,17 @@ pub(crate) fn buyback_destroyed(ctx: &ReducerContext, row: &BuybackItem) {
     );
 }
 
-fn owned_slot(ctx: &ReducerContext, guid: u64, item: u64) -> Result<u8, String> {
+fn owned_slot(
+    ctx: &ReducerContext,
+    guid: u64,
+    item: u64,
+) -> Result<lyracore_shared::item::ItemSlot, String> {
     ctx.db
         .game_item_instance()
         .guid()
         .find(item)
-        .filter(|row| row.owner_guid == guid)
-        .map(|row| row.slot)
+        .filter(|row| row.owner_guid == guid && !row.address().bank_socket())
+        .map(|row| row.address())
         .ok_or_else(|| "Character does not own that item".into())
 }
 
@@ -388,7 +392,7 @@ pub(super) fn receive(
                 .map_err(String::from)
                 .and_then(|_| {
                     if c.item.guid() == 0 {
-                        Ok(u8::MAX)
+                        Ok(u8::MAX.into())
                     } else {
                         owned_slot(ctx, guid, c.item.guid())
                     }
@@ -483,17 +487,19 @@ fn auto_bank(
     slot: u8,
     transfer: BankTransfer,
 ) -> Result<(), Rollback> {
-    let Some(item) = codec::inventory_slot(bag, slot)
+    let Some(item) = codec::inventory_address(bag, slot)
         .and_then(|slot| crate::items::item_in_slot(ctx, guid, slot))
     else {
         return Ok(());
     };
     super::actor(ctx, guid)?;
     let reply = |failure| ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(failure));
-    let moved = transfer.apply(ctx, guid, item.slot).map_err(|reason| {
-        let failure = codec::build_inventory_refusal(reason, item.guid, 0);
-        Rollback::reply(reply(failure), reason.as_tag())
-    })?;
+    let moved = transfer
+        .apply(ctx, guid, item.address())
+        .map_err(|reason| {
+            let failure = codec::build_inventory_refusal(reason, item.guid, 0);
+            Rollback::reply(reply(failure), reason.as_tag())
+        })?;
     if !moved {
         super::send(
             ctx,

@@ -10,6 +10,8 @@ scenarios = ["bank_slot_purchase", "bank_slot_purchase__observer", "bank_slot_pu
 deliberate_deviations = []
 prerequisites = ["A friendly banker template 5099 with the banker NPC flag, within interaction range"]
 tests = [
+    { path = "module/tests/bag_families.rs", function = "purchased_bank_bags_keep_positions_through_swaps_splits_and_withdrawal", rung = "durable_module" },
+    { path = "module/tests/bag_families.rs", function = "auto_bank_prefers_a_matching_bank_bag_and_rejects_the_wrong_family", rung = "durable_module" },
     { path = "module/tests/bag_families.rs", function = "bank_transfers_follow_the_open_banker_and_the_requested_direction", rung = "durable_module" },
     { path = "module/tests/bag_families.rs", function = "full_bank_and_full_bags_identify_the_unmoved_item", rung = "durable_module" },
     { path = "module/tests/bag_families.rs", function = "bank_and_bags_top_up_partial_stacks_when_no_slot_is_empty", rung = "durable_module" },

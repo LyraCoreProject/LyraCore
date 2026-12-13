@@ -1187,6 +1187,7 @@ mod tests {
             enchant_id: 2564,
             soulbound: false,
             random_property_id: 117,
+            bank_position: 0,
             item_text_id: 0,
         };
         let gift = crate::items::dynflags::DynFlags {

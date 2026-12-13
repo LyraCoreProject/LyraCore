@@ -391,13 +391,13 @@ pub(crate) fn apply_buyback_item(
         });
     }
     let mut plan = super::ItemStoragePlan::read(ctx, player_guid);
-    let retained =
-        plan.restore(ctx, &template, &row.item)
-            .map_err(|cause| BuybackRefusal::Storage {
-                item_guid: row.item_guid,
-                must_roll_back: false,
-                cause,
-            })?;
+    let retained = plan
+        .restore(ctx, &template, &row.item.clone().into())
+        .map_err(|cause| BuybackRefusal::Storage {
+            item_guid: row.item_guid,
+            must_roll_back: false,
+            cause,
+        })?;
     plan.commit_restored(ctx)
         .map_err(|cause| BuybackRefusal::Storage {
             item_guid: row.item_guid,
@@ -675,13 +675,14 @@ pub(crate) fn apply_player_repair(
     ctx: &ReducerContext,
     player_guid: u64,
     npc_guid: u64,
-    slot: u8,
+    slot: impl Into<lyracore_shared::item::ItemSlot>,
 ) -> Result<(), String> {
+    let slot = slot.into();
     let (mut player, npc) =
         crate::npc_interaction::gate(ctx, player_guid, npc_guid, NpcService::Repair)?;
     let templates = ctx.db.game_item_template();
 
-    let mut targets: Vec<ItemInstance> = if slot == REPAIR_ALL {
+    let mut targets: Vec<ItemInstance> = if slot.slot == REPAIR_ALL {
         ctx.db
             .game_item_instance()
             .by_owner_guid()
@@ -691,12 +692,10 @@ pub(crate) fn apply_player_repair(
     } else {
         item_in_slot(ctx, player_guid, slot).into_iter().collect()
     };
-    if slot != REPAIR_ALL && targets.is_empty() {
-        return Err(format!("no item in slot {slot}"));
+    if slot.slot != REPAIR_ALL && targets.is_empty() {
+        return Err(format!("no item in slot {}", slot.slot));
     }
-    targets.sort_by_key(|inst| {
-        lyracore_shared::item::bag_content_parts(inst.slot).unwrap_or((0, inst.slot))
-    });
+    targets.sort_by_key(|inst| inst.address().container().unwrap_or((0, inst.slot)));
 
     let discount_mod = vendor_price_modifier(ctx, player_guid, npc.faction_template);
     let mut spent = false;

@@ -286,18 +286,18 @@ fn a_migrated_character_arrives_with_its_source_state() {
     let guid = &character["guid"];
 
     let items = shard.query_rows(&format!(
-        "SELECT entry, slot, stack_count FROM game_item_instance WHERE owner_guid = {guid}"
+        "SELECT entry, slot, bank_position, stack_count FROM game_item_instance WHERE owner_guid = {guid}"
     ));
-    let at = |slot: &str| {
+    let at = |slot: &str, position: &str| {
         items
             .iter()
-            .find(|row| row["slot"] == slot)
+            .find(|row| row["slot"] == slot && row["bank_position"] == position)
             .unwrap_or_else(|| panic!("no Item in slot {slot}: {items:?}"))
     };
-    assert_eq!(at("19")["entry"], catalogue.bag.to_string());
-    assert_eq!(at("123")["stack_count"], "5");
-    assert_eq!(at("39")["entry"], catalogue.bag.to_string());
-    assert_eq!(at("40")["stack_count"], "2");
+    assert_eq!(at("19", "0")["entry"], catalogue.bag.to_string());
+    assert_eq!(at("123", "0")["stack_count"], "5");
+    assert_eq!(at("63", "0")["entry"], catalogue.bag.to_string());
+    assert_eq!(at("63", "1")["stack_count"], "2");
     assert_eq!(items.len(), 4);
 
     let spells = shard.query_rows(&format!(
@@ -661,7 +661,7 @@ fn a_migrated_gift_stays_wrapped_and_a_picked_lockbox_stays_open() {
     let (guid, wrapper) = (guid_of(&shard, "Migrant"), guid_of(&shard, "Alt"));
     let item_at = |slot: u8| {
         shard.query_rows(&format!(
-            "SELECT guid FROM game_item_instance WHERE owner_guid = {guid} AND slot = {slot}"
+            "SELECT guid FROM game_item_instance WHERE owner_guid = {guid} AND slot = {slot} AND bank_position = 0"
         ))[0]["guid"]
             .clone()
     };
@@ -679,8 +679,7 @@ fn a_migrated_gift_stays_wrapped_and_a_picked_lockbox_stays_open() {
         ),
         ("true", "0")
     );
-    // The bank bag at vanilla slot 63 moves to the first bank slot, 39.
-    let wrapped = flags_of(item_at(39));
+    let wrapped = flags_of(item_at(63));
     assert_eq!(wrapped["wrapped_entry"], catalogue.bag.to_string());
     assert_eq!(wrapped["wrapped_unlocked"], "true");
     assert_eq!(wrapped["gift_creator_guid"], wrapper);

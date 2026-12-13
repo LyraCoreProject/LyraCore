@@ -811,6 +811,7 @@ fn item_create_object_is_item_typed_and_serializes() {
         container_slots: 0,
         random_property_id: 509_0101,
         random_property_enchant_ids: [0; 3],
+        bank_position: 0,
         item_text_id: 0,
         enchantment: 0,
         temporary_enchantment: TemporaryEnchantmentView::default(),
@@ -844,6 +845,7 @@ fn a_copied_letters_create_block_carries_its_item_text_id() {
         container_slots: 0,
         random_property_id: 0,
         random_property_enchant_ids: [0; 3],
+        bank_position: 0,
         item_text_id: 7,
         enchantment: 0,
         temporary_enchantment: TemporaryEnchantmentView::default(),
@@ -917,6 +919,7 @@ fn item_create_object_bag_slots_build_a_container_with_num_slots() {
         container_slots: 8,
         random_property_id: 509_0101,
         random_property_enchant_ids: [0; 3],
+        bank_position: 0,
         item_text_id: 0,
         enchantment: 0,
         temporary_enchantment: TemporaryEnchantmentView::default(),
@@ -963,6 +966,7 @@ fn a_felcloth_bag_shows_24_slots_and_addresses_its_last_position() {
         container_slots: 24,
         random_property_id: 0,
         random_property_enchant_ids: [0; 3],
+        bank_position: 0,
         item_text_id: 0,
         enchantment: 0,
         temporary_enchantment: TemporaryEnchantmentView::default(),
@@ -1153,4 +1157,25 @@ fn a_read_item_ok_repeats_the_item_guid() {
             vec![7, 0, 0, 0, 0, 0, 0, 0x40, 7, 0, 0, 0, 0, 0, 0, 0x40]
         )
     );
+}
+
+#[test]
+fn bank_addresses_cover_six_sockets_and_36_positions_each() {
+    let mut addresses = std::collections::HashSet::new();
+    for bag in 63..=68 {
+        let socket = inventory_address(255, bag).unwrap();
+        assert!(socket.bank_socket());
+        assert!(addresses.insert(socket));
+        for position in 0..36 {
+            let address = inventory_address(bag, position).unwrap();
+            assert_eq!(address.container(), Some((bag, position)));
+            assert!(!address.bank_socket());
+            assert!(addresses.insert(address));
+        }
+        assert_eq!(inventory_address(bag, 36), None);
+    }
+    for slot in 69..=80 {
+        assert_eq!(inventory_address(255, slot), None);
+        assert_eq!(inventory_address(slot, 0), None);
+    }
 }

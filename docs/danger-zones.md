@@ -1254,6 +1254,12 @@ mask forbids it.
 
 ### Large bag migration
 
+Bank bags append `game_item_instance.bank_position` with default zero. Check that previously
+unused slots 63 through 68 are empty before upgrading. Upgrade receiving Shards before
+resuming Transfers. The new transfer tag makes older receivers refuse the payload. A rollback
+requires emptying all six bank bags, removing the bags and draining new-format Transfers first.
+Keep the appended column when preparing a compatible rollback Module.
+
 The 36-position layout keeps every existing address and adds slots 69 to 80 and 113 to 116 in
 `game_item_instance` ([Bag content slots](schema.md#bag-content-slots)). Before upgrading, check
 that these previously unused slots contain no rows. If any exist, reconcile them before publishing

@@ -453,6 +453,7 @@ impl ItemStoragePlan {
             enchant_id: 0,
             soulbound,
             random_property_id,
+            bank_position: 0,
             item_text_id: 0,
         }
     }
@@ -667,6 +668,7 @@ impl ItemStoragePlan {
             if !current.is_some_and(|current| {
                 current.owner_guid == self.character_guid
                     && current.slot == slot
+                    && current.bank_position == item.bank_position
                     && current.entry == item.entry
                     && current.stack_count == count
                     && current.soulbound == soulbound
@@ -734,6 +736,7 @@ mod tests {
             enchant_id: 0,
             soulbound: false,
             random_property_id: 0,
+            bank_position: 0,
             item_text_id: 0,
         }
     }

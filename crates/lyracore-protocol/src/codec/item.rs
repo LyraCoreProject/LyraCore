@@ -16,6 +16,15 @@ use wow_world_messages::Guid;
 
 pub use lyracore_shared::item::bag_content_parts;
 
+pub fn inventory_address(bag: u8, slot: u8) -> Option<lyracore_shared::item::ItemSlot> {
+    use lyracore_shared::item::{ItemSlot, BANK_BAGS};
+    match bag {
+        255 if BANK_BAGS.contains(&slot) => Some(slot.into()),
+        255 => inventory_slot(bag, slot).map(ItemSlot::from),
+        _ => ItemSlot::in_bag(bag, slot),
+    }
+}
+
 pub fn inventory_slot(bag: u8, slot: u8) -> Option<u8> {
     match (bag, slot) {
         (255, 0..=62 | 81..=112) => Some(slot),
@@ -104,6 +113,7 @@ pub struct ItemInstanceView {
     /// Who wrapped the item; zero when it is no gift or the wrapper is unknown.
     pub gift_creator_guid: u64,
     pub slot: u8,
+    pub bank_position: u8,
     pub stack_count: u32,
     pub durability: u32,
     pub max_durability: u32,
@@ -486,6 +496,13 @@ fn inventory_refusal(
             item2,
             bag_type_subclass,
         },
+        ItemRefusal::MustPurchaseThatBagSlot => {
+            SMSG_INVENTORY_CHANGE_FAILURE::MustPurchaseThatBagSlot {
+                item1,
+                item2,
+                bag_type_subclass,
+            }
+        }
         ItemRefusal::BankFull => SMSG_INVENTORY_CHANGE_FAILURE::BankFull {
             item1,
             item2,

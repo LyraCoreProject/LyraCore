@@ -588,6 +588,7 @@ mod fixture {
                 enchant_id: 0,
                 soulbound: false,
                 random_property_id: 0,
+                bank_position: 0,
                 item_text_id: 0,
             },
         );

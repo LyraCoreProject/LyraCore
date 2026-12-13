@@ -212,7 +212,7 @@ fn open_item(
     ctx: &ReducerContext,
     connection: ConnectionId,
     guid: u64,
-    slot: Option<u8>,
+    slot: Option<lyracore_shared::item::ItemSlot>,
 ) -> Result<(), Rollback> {
     let item = slot.and_then(|slot| crate::items::item_in_slot(ctx, guid, slot));
     let item_guid = item.as_ref().map_or(0, |item| item.guid);
@@ -505,7 +505,7 @@ pub(super) fn receive(
             ctx,
             connection,
             guid,
-            codec::inventory_slot(c.bag_index, c.slot),
+            codec::inventory_address(c.bag_index, c.slot),
         ),
         ClientOpcodeMessage::CMSG_LOOT_ROLL(c) => {
             super::actor(ctx, guid)?;
