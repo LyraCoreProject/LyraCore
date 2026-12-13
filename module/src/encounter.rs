@@ -6,6 +6,7 @@ pub(crate) use blackrock_depths::dark_keeper_portrait;
 pub(crate) use dungeons::dire_maul::{
     leave_dire_maul, sweep_delete_game_dire_maul_visit, sweep_transfer_game_dire_maul_visit,
 };
+pub(crate) use dungeons::scholomance::reanimated_corpse_falls;
 pub(crate) use dungeons::{dungeon_login, dungeon_relocation};
 
 use spacetimedb::{table, ReducerContext, Table};

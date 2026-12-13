@@ -131,6 +131,7 @@ pub(crate) trait SpellListSink {
     fn guard_enraged(&mut self, _caster: &ListCaster) {}
     fn stop_ice_locked_guard(&mut self, _guid: u64) {}
     fn check_observer(&mut self, _caster: &ListCaster) {}
+    fn jandice_split(&mut self, _guid: u64, _victim: u64) {}
     fn noxxion_split(&mut self, _guid: u64, _victim: u64) {}
     fn thermaplugg_update(&mut self, _guid: u64, _phase_change: bool, _announce: bool) {}
     fn list_owner(&self, guid: u64) -> Option<u64>;
@@ -735,6 +736,9 @@ mod tests {
         fn scale_victim_threat(&mut self, caster: &ListCaster, percent: i32) {
             self.threat_changes
                 .push((caster.guid, caster.victim, percent));
+        }
+        fn jandice_split(&mut self, guid: u64, victim: u64) {
+            self.splits.push((guid, victim));
         }
         fn noxxion_split(&mut self, guid: u64, victim: u64) {
             self.splits.push((guid, victim));

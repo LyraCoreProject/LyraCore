@@ -75,7 +75,8 @@ pub(crate) struct Concealment {
 impl Concealment {
     pub(crate) fn of(ctx: &ReducerContext, entity: &WorldEntity) -> Self {
         Self {
-            stealthed: crate::areatrigger::named::timed::hidden_murkdeep(entity)
+            stealthed: crate::encounter::dungeons::scholomance::hidden(entity)
+                || crate::areatrigger::named::timed::hidden_murkdeep(entity)
                 || crate::spell::is_stealthed(ctx, entity.guid),
             // vmangos `Unit::IsVisibleForOrDetect`: a dead unit is hidden from nobody this way.
             from_living: !entity.dead && crate::npc_interaction::invisible_to_living(ctx, entity),

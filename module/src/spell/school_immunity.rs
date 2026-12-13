@@ -112,13 +112,14 @@ pub(crate) fn template_immune_to_school(
     unit: &WorldEntity,
     school_mask: u8,
 ) -> bool {
-    !unit.is_player()
-        && ctx
-            .db
-            .game_creature_template()
-            .entry()
-            .find(unit.entry)
-            .is_some_and(|template| template.school_immune_mask & u32::from(school_mask) != 0)
+    crate::encounter::dungeons::scholomance::illusion_immunity(unit, school_mask)
+        || !unit.is_player()
+            && ctx
+                .db
+                .game_creature_template()
+                .entry()
+                .find(unit.entry)
+                .is_some_and(|template| template.school_immune_mask & u32::from(school_mask) != 0)
 }
 
 struct ImmunityAura {

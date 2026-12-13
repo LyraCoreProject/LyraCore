@@ -42,6 +42,36 @@ reason = "The Module has no unloaded areas, so a replacement has one timing: the
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
 [[tests]]
+path = "module/src/encounter/dungeons/scholomance.rs"
+function = "reanimation_keeps_the_unit_alive_and_preserves_unrelated_pose_bits"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/scholomance.rs"
+function = "illusions_break_only_above_five_hundred_damage_and_resist_magic_only"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/scholomance.rs"
+function = "jandice_triggers_drop_journal_from_her_corpse"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/scholomance.rs"
+function = "a_wave_draws_ten_attackers_with_replacement_including_the_victim"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "jandice_interrupts_and_freezes_curse_and_split_while_invisible"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "a_jandice_illusion_retries_cleave_until_it_lands"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/demetria.rs"
 function = "a_resurrected_trooper_stands_at_its_corpse_with_full_health_and_no_loot"
 rung = "unit"
@@ -1693,12 +1723,6 @@ description = "Creature 10440 Baron Rivendare: missing speech, summons; Refused 
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses, creature_spells_scripts: creature_spells_scripts 17473 command 0; creature_ai_scripts 1044002 command 56, rule 1044002, refused eventai.command-condition:3756; creature_spells_scripts 17473 command 15. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 10481 Reanimated Corpse: missing first lethal hit protection at one health, idle dead pose and Full Heal (17683) after ten seconds with standing and attack reset; vmangos C++ AI `npc_reanimated_corpse`. Bucket 2: C++ script_name. Instance population 289, Dark Plague runs on aggro."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/western_plaguelands/scholomance/scholo_trash.cpp:183 `npc_reanimated_corpse` (GetAI_npc_reanimated_corpse). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 10506 Kirtonos the Herald: missing presentation or state, speech; Refused translation: `eventai.command-condition:1971`, `eventai.command:49:parameters`, `eventai.command:4:parameters`, `eventai.encounter-binding:10506:7`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."

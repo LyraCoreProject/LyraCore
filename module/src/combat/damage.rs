@@ -572,6 +572,7 @@ pub(crate) fn apply_hit(
         commit_death_prevention(ctx, target_guid, attacker_guid);
         return miss;
     }
+    crate::encounter::dungeons::scholomance::damage(ctx, &target, dmg);
     if crate::instance::molten_core::reactions::prevent_damage(ctx, &mut target, dmg) {
         return miss;
     }

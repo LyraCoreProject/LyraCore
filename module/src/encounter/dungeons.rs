@@ -425,8 +425,11 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         zulgurub::creatures::doctor_died(ctx, death);
         return;
     }
-    if death.entry == scholomance::UNSTABLE_CORPSE {
-        return scholomance::explode(ctx, death);
+    if matches!(
+        death.entry,
+        scholomance::UNSTABLE_CORPSE | scholomance::JANDICE
+    ) {
+        return scholomance::death_cast(ctx, death);
     }
     let Some((map, id)) = death_event(death.entry, || {
         ctx.db

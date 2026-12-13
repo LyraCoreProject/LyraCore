@@ -149,7 +149,6 @@ fn dungeon_scripts_keep_their_first_delays_and_distinguish_victim_from_random_th
         (10385, 20000, 16336, VICTIM),
         (10432, 2000, 18399, CREATURE),
         (10502, 5000, 15487, VICTIM),
-        (10503, 10000, 16098, VICTIM),
         (10504, 7000, 15570, HEALER),
         (10507, 15000, 20691, VICTIM),
         (10508, 2000, 18100, CREATURE),
@@ -1345,4 +1344,41 @@ fn scarlet_troopers_use_the_imported_heal_on_a_friend_missing_over_eighty_percen
     assert_eq!(target_of(&f, heal), None);
     f.near[0].missing_health_pct = 81;
     assert_eq!(target_of(&f, heal), Some(FRIEND));
+}
+
+#[test]
+fn jandice_interrupts_and_freezes_curse_and_split_while_invisible() {
+    let mut f = fight(10503, 100, 4.0);
+    f.passes([T0, T0 + 10000]);
+    assert!(f.casts.is_empty());
+    f.passes([T0 + 10001, T0 + 15000]);
+    assert_eq!(f.casts, [(CREATURE, 16098, VICTIM)]);
+    assert!(f.splits.is_empty());
+    f.casting.borrow_mut().insert(CREATURE);
+    f.pass(T0 + 15001);
+    assert!(!f.list_caster_is_casting(CREATURE));
+    assert_eq!(f.threat_changes, [(CREATURE, VICTIM, -99)]);
+    assert_eq!(f.splits, [(CREATURE, VICTIM)]);
+    assert_eq!(f.timers().next_pass_ms, T0 + 18001);
+    assert_eq!(f.timers().ready_ms, [T0 + 43001, T0 + 43001]);
+    f.casters[0].victim = HEALER;
+    f.pass(T0 + 43001);
+    assert_eq!(f.splits.len(), 1);
+    f.pass(T0 + 43002);
+    assert_eq!(f.casts[1], (CREATURE, 16098, HEALER));
+    assert_eq!(f.splits[1], (CREATURE, HEALER));
+    assert_eq!(f.threat_changes[1], (CREATURE, HEALER, -99));
+}
+
+#[test]
+fn a_jandice_illusion_retries_cleave_until_it_lands() {
+    let mut f = fight(11439, 100, 4.0).rolling([6000, 10000]);
+    f.passes([T0, T0 + 8000]);
+    assert!(f.casts.is_empty());
+    f.refused.borrow_mut().insert(15584);
+    f.pass(T0 + 8001);
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 8002);
+    assert_eq!(f.casts, [(CREATURE, 15584, VICTIM)]);
+    assert_eq!(f.timers().ready_ms, [T0 + 23002]);
 }
