@@ -57,8 +57,8 @@ fn a_totem_replaces_only_its_owners_element_and_expires_independently() {
         "debug_create_package_character",
         &[r#""totem-test""#, r#""Totemist""#, "1", "1"],
     );
-    let other: u64 = shard
-        .query_rows("SELECT guid FROM game_character WHERE name = 'Totemist'")[0]["guid"]
+    let other: u64 = shard.query_rows("SELECT guid FROM game_character WHERE name = 'Totemist'")[0]
+        ["guid"]
         .parse()
         .unwrap();
     for owner in [1, other] {
