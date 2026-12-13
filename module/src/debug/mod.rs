@@ -1511,6 +1511,15 @@ pub fn debug_ranged_attack_nearest(
     )?)
 }
 
+/// Apply login passives to a player staged by debug_spawn_player_entity before fixture saves.
+#[reducer]
+pub fn debug_apply_known_passives(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let player = crate::helpers::live_entity(ctx, character_guid)?;
+    crate::spell::apply_known_passives(ctx, character_guid, player.level as u8);
+    Ok(())
+}
+
 #[reducer]
 pub fn debug_learn_spell(
     ctx: &ReducerContext,
