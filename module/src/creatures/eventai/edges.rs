@@ -110,6 +110,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     }
     let engaged = victim.is_some();
     if let Some(target) = victim {
+        crate::creatures::cycle::gargoyle::aggro(ctx, &unit);
         crate::creatures::ahnqiraj::reset_boss_aura(ctx, &unit);
         if unit.map_id == 409 {
             crate::instance::molten_core::ragnaros::aggro(ctx, &unit, target);
@@ -123,6 +124,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         if unit.entry == 8516 {
             dungeons::razorfen::stop_casting(ctx, unit.guid);
         }
+        crate::creatures::cycle::gargoyle::at_home(ctx, &unit, false);
         crate::gameobject::named_use::boss_reset(ctx, &unit, true);
     }
     crate::instance::blackwing_lair::combat(ctx, &unit, engaged);
@@ -177,6 +179,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     if creature.map_id == 329 {
         crate::instance::stratholme::residents::reset(ctx, &creature, true);
     }
+    crate::creatures::cycle::gargoyle::at_home(ctx, &creature, true);
     crate::creatures::ahnqiraj::created(ctx, &creature);
     // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
     if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {

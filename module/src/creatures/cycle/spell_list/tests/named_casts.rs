@@ -1223,3 +1223,64 @@ fn celebras_interrupts_for_corrupt_forces_and_resets_even_a_refused_cast() {
     f.pass(T0 + 50002);
     assert_eq!(f.casts.last(), Some(&(CREATURE, 21968, CREATURE)));
 }
+
+#[test]
+fn gargoyles_trigger_stoneskin_and_emote_only_after_a_successful_start() {
+    for entry in [16168, 16446] {
+        let mut f = fight(entry, 30, 4.0);
+        f.pass(T0);
+        actor(&mut f, entry, 29, 4.0);
+        f.refused.borrow_mut().insert(28995);
+        f.pass(T0 + 1);
+        assert!(f.texts.is_empty());
+        f.refused.borrow_mut().clear();
+        f.cast_ms.insert(28995, 6000);
+        f.pass(T0 + 2);
+        f.casting.borrow_mut().clear();
+        f.auras.insert((CREATURE, 28995));
+        f.pass(T0 + 3);
+        assert_eq!(f.casts, [(CREATURE, 28995, CREATURE); 2]);
+        assert_eq!(f.texts, [(CREATURE, 10755)]);
+        assert_eq!(
+            *f.steps.borrow(),
+            [
+                Step::Gates(28995),
+                Step::Gates(28995),
+                Step::Start(28995),
+                Step::Start(28995)
+            ]
+        );
+    }
+}
+
+#[test]
+fn acid_volley_skips_only_the_instance_copy_of_spawn_88095() {
+    for (entry, spawn) in [(16168, 88094), (16168, 88095), (16446, 88856)] {
+        let mut f = fight(entry, 100, 4.0).rolling([3700]);
+        f.source_spawn = Some(lyracore_shared::guid::creature(entry, spawn));
+        f.passes([T0, T0 + 6500]);
+        assert!(f.casts.is_empty());
+        f.refused.borrow_mut().insert(29325);
+        f.pass(T0 + 6501);
+        f.refused.borrow_mut().clear();
+        f.passes([T0 + 6502, T0 + 14502]);
+        assert_eq!(f.casts.len(), usize::from(spawn != 88095));
+        f.pass(T0 + 14503);
+        assert_eq!(
+            f.casts,
+            vec![(CREATURE, 29325, CREATURE); if spawn == 88095 { 0 } else { 2 }]
+        );
+    }
+}
+
+#[test]
+fn acid_volley_countdown_wraps_when_it_expires_during_a_cast() {
+    let mut f = fight(16446, 100, 4.0);
+    f.pass(T0);
+    f.casting.borrow_mut().insert(CREATURE);
+    f.pass(T0 + 2801);
+    f.casting.borrow_mut().clear();
+    f.pass(T0 + 3000);
+    assert!(f.casts.is_empty());
+    assert_eq!(f.timers().ready_ms, [T0 + 2800 + (1_u64 << 32)]);
+}

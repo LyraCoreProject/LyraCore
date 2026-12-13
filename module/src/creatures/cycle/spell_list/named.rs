@@ -4,6 +4,7 @@ mod alterac;
 mod blackrock_spire;
 mod dire_maul;
 mod eastern;
+pub(in crate::creatures) mod gargoyle;
 mod kalimdor;
 mod molten_core;
 mod nightmare;
@@ -152,6 +153,7 @@ impl Named {
         let actions = rotations::actions(entry)
             .or_else(|| dire_maul::actions(entry))
             .or_else(|| eastern::actions(entry))
+            .or_else(|| gargoyle::actions(entry))
             .or_else(|| kalimdor::actions(entry))
             .or_else(|| alterac::actions(entry))
             .or_else(|| molten_core::actions(entry))
@@ -194,6 +196,11 @@ impl Named {
             if !dire_maul::update(self, w, caster, &mut timers, now) {
                 return;
             }
+        } else if gargoyle::actions(self.entry).is_some() {
+            if w.evade_outside_plague_wing(caster.guid) {
+                return;
+            }
+            gargoyle::update(self, w, caster, &mut timers, now);
         } else if nightmare::actions(self.entry).is_some() {
             nightmare::update(self, w, caster, &mut timers, now);
         } else if molten_core::actions(self.entry).is_some() {

@@ -3605,6 +3605,12 @@ impl EngageSink for Scenario {
             });
         seen.is_none_or(|seen| !self.blind.borrow().contains(&(looker, seen)))
     }
+    fn in_stoneform(&self, creature: u64) -> bool {
+        self.auras.borrow().contains(&(creature, 29153))
+    }
+    fn can_wake_gargoyle(&self, _player: u64) -> bool {
+        true
+    }
     fn sensor_radius(&self, _creature: u64) -> f32 {
         0.5
     }
@@ -9114,4 +9120,24 @@ fn discovery_stays_on_the_narrow_candidate_universes() {
         ),
         "work scales with fights and awake creatures, not the population of {population}"
     );
+}
+
+#[test]
+fn stoneform_wakes_for_a_visible_player_inside_seventeen_yards_from_the_model_edges() {
+    for (distance, player, blocked, pulls) in [
+        (17.9, true, false, true),
+        (18.0, true, false, false),
+        (5.0, false, false, false),
+        (5.0, true, true, false),
+    ] {
+        let mut w = wolf_and_player(p(distance, 0.0, 10.0))
+            .entry(WOLF, 16168)
+            .tweak_player(HUNTER, |p| p.is_player = player);
+        if blocked {
+            w = w.wall_between(WOLF, HUNTER);
+        }
+        w.auras.borrow_mut().insert((WOLF, 29153));
+        aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+        assert_eq!(!w.pulls().is_empty(), pulls);
+    }
 }

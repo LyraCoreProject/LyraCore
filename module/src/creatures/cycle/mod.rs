@@ -23,6 +23,7 @@ mod ctx;
 mod harness;
 mod pet_autocast;
 mod spell_list;
+pub(in crate::creatures) use spell_list::named::gargoyle;
 
 pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;
 pub(crate) use ctx::{
@@ -509,6 +510,8 @@ pub(crate) trait EngageSink {
     /// `eye` is where the looker is, when the caller already knows it.
     fn line_of_sight(&self, looker: u64, eye: Option<Point>, at: Point) -> bool;
     fn sensor_radius(&self, creature: u64) -> f32;
+    fn in_stoneform(&self, creature: u64) -> bool;
+    fn can_wake_gargoyle(&self, player: u64) -> bool;
     fn alert(&mut self, creature: u64, invoker: u64, target: Point);
     fn engage(&mut self, creature: u64, victim: u64, pull: Pull);
     fn engagements(&self) -> Vec<Engagement>;
@@ -1286,6 +1289,9 @@ fn nearest_noticed<W: EngageSink>(
     targets: &[AggroTarget],
     noticed: &mut Vec<u64>,
 ) -> Option<Notice> {
+    if s.entry == gargoyle::STONESKIN && w.in_stoneform(s.guid) {
+        return gargoyle::notice(w, s, targets).map(Notice::Attack);
+    }
     // Read the creature model only for a candidate beyond the basic vertical tolerance.
     let mut sensor_radius = None;
     targets
