@@ -83,11 +83,35 @@ path = "module/src/instance/stratholme.rs"
 function = "baron_must_die_before_the_ultimatum_expires"
 rung = "unit"
 
-[[known_gaps]]
-description = "Blackwing Lair fight entrances after Razorgore do not close on engagement or reopen on failure. A recreated Lashlayer exit stays open instead of disappearing."
+[[tests]]
+path = "module/src/encounter/blackrock_depths.rs"
+function = "the_twelfth_coffer_alone_calls_doomgrip"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths.rs"
+function = "lyceum_needs_two_lights_after_a_reset"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths.rs"
+function = "iron_hall_can_retry_until_magmus_dies"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths.rs"
+function = "moira_requires_every_present_players_faction_reward"
+rung = "unit"
+
+[[tests]]
 path = "module/src/instance/blackwing_lair.rs"
-symbol = "creature_died"
-evidence = "vmangos d9173eca boss_razorgore.cpp:159-169 requires DATA_EGG DONE or calls MortPhaseUn. instance_blackwing_lair.cpp:245-282,606-769 distinguishes door creation from encounter transitions. LyraCore handles all eight completions but only Razorgore has engagement and failure door transitions."
+function = "only_encounter_starters_control_their_entrances"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/lockpicking.rs"
+function = "opening_spell_only_addresses_the_matching_instance_key"
+rung = "unit"
 
 [[known_gaps]]
 description = "Dire Maul does not count surviving guards for Gordok Tribute or record the final count when the tribute chest appears."
@@ -180,12 +204,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca boss_plugger_spazzring, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1560-1574."
 
 [[known_gaps]]
-description = "Using the second Shadowforge Brazier does not complete the Lyceum and open both golem room doors."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:47-57 (go_shadowforge_brazier). instance_blackrock_depths.cpp:797-815 handles TYPE_LYCEUM. Buttons 174744 and 174745 only toggle locally."
-
-[[known_gaps]]
 description = "The Dark Keeper Portrait does not choose one of six keepers once per vault and summon that keeper and the matching portrait object."
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
@@ -196,12 +214,6 @@ description = "The third Thunderbrew Lager Keg use does not bring Hurley Blackbr
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1200-1238 (go_thunderbrew_laguer_keg). instance_blackrock_depths.cpp:836-843 counts uses of 164911. The Module has no TYPE_THUNDERBREW counter or summon for 9537."
-
-[[known_gaps]]
-description = "Opening the twelfth Relic Coffer Door does not summon Watchman Doomgrip to attack the opener."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1249-1273 (go_relic_coffer_door). instance_blackrock_depths.cpp:844-851 counts the doors. The Module toggles them without the shared counter or summon of 9476."
 
 [[known_gaps]]
 description = "Stealing Dark Iron Ale Mugs does not provoke Plugger’s warnings and his attack on the third theft."
@@ -262,12 +274,6 @@ description = "Doom'rel's challenge closes the entrance, but the Tomb still lack
 path = "module/src/encounter/blackrock_depths.rs"
 symbol = "apply"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_tomb_of_seven.cpp:95-185. Doom'rel returning home or dying drives the doors and chest. The six EventAI home scripts write Lyceum field 4, separate from Tomb field 3 in blackrock_depths.h:13-14 and instance_blackrock_depths.cpp:779-815."
-
-[[known_gaps]]
-description = "The Iron Hall encounter does not close both golem doors on engagement, reopen them after a wipe or open the throne room on victory."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/instance_blackrock_depths.cpp:816-835 instance_blackrock_depths. The Tomb and Lyceum bindings do not handle TYPE_IRON_HALL."
 
 [[known_gaps]]
 description = "An evading summoned stadium opponent in Upper Blackrock Spire does not fail the event, dismiss the spectators and bosses or reset the wave counters and timer."
@@ -340,12 +346,6 @@ description = "When Grimstone reaches waypoint 5 with Theldren’s challenge in 
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:302-308 npc_grimstoneAI::WaypointReached and instance_blackrock_depths.cpp:893-907 SetData. LyraCore c16fa4b8f binds only the Tomb of the Seven in Blackrock Depths."
-
-[[known_gaps]]
-description = "Iron Hall victory does not replace Moira with High Priestess 10076 when the instance has players and every Alliance player has been rewarded for quest 4362 and every Horde player for 4003."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/instance_blackrock_depths.cpp:721-744,816-835 ReplacePrincessIfPossible and SetData, blackrock_depths.h:72,172-173. LyraCore c16fa4b8f binds only the Tomb of the Seven in Blackrock Depths."
 
 [[known_gaps]]
 description = "Quest 8730 acceptance does not reserve the first player as champion, bind players who accept during preparation to the raid or fail the quest for players who accept after preparation ends."

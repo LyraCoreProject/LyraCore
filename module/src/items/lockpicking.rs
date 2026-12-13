@@ -105,6 +105,15 @@ fn open_lock_effect(effects: &[SpellEffect]) -> Option<&SpellEffect> {
     effects.iter().find(|effect| effect.kind == E_OPEN_LOCK)
 }
 
+// World Source 46417908. Opening (3366) is also used by unrelated keys.
+pub(super) fn instance_lock(spell: u32, item: u32) -> Option<u32> {
+    match (spell, item) {
+        (3366, 11885) => Some(799),  // Shadowforge Torch
+        (13478, 11078) => Some(639), // Relic Coffer Key
+        _ => None,
+    }
+}
+
 /// `rolls_attempt` is set once per cast, when it resolves.
 pub(crate) fn check_item_lock(
     ctx: &ReducerContext,
@@ -119,6 +128,40 @@ pub(crate) fn check_item_lock(
     };
     if effect.spell_id == crate::instance::molten_core::DOUSE {
         return crate::instance::molten_core::check_douse(ctx, caster_guid, item_target, cast_item);
+    }
+    if matches!(effect.spell_id, 3366 | 13478) {
+        let key = cast_item.and_then(|guid| ctx.db.game_item_instance().guid().find(guid));
+        if let Some((lock, entry)) =
+            key.filter(|item| item.owner_guid == caster_guid)
+                .and_then(|item| {
+                    instance_lock(effect.spell_id, item.entry).map(|lock| (lock, item.entry))
+                })
+        {
+            let invalid = || {
+                CastGateRefusal::other(
+                    CastRefusalReason::BadTargets,
+                    "the key needs a matching unused door or button",
+                )
+            };
+            let target = item_target.ok_or_else(invalid)?;
+            let (object, template) =
+                crate::gameobject::usable_go(ctx, caster_guid, target).map_err(|_| invalid())?;
+            if object.map_id != 230
+                || object.instance_id == 0
+                || template.lock_id != lock
+                || !ctx
+                    .db
+                    .game_lock()
+                    .by_lock()
+                    .filter(lock)
+                    .any(|row| row.kind == LOCK_KIND_ITEM && row.property == entry)
+                || !crate::instance::run_is_live(ctx, object.instance_id, object.map_id)
+                || crate::gameobject::door_or_button_active(ctx, target)
+            {
+                return Err(invalid());
+            }
+            return Ok(());
+        }
     }
     let Some(item_guid) = item_target else {
         return Ok(());
@@ -157,6 +200,12 @@ pub(crate) fn unlock_item_target(
         crate::instance::molten_core::douse(ctx, caster_guid, item_guid);
         return;
     }
+    if matches!(effect.spell_id, 3366 | 13478) && crate::gameobject::is_gameobject_guid(item_guid) {
+        if crate::gameobject::unlock_gameobject(ctx, caster_guid, item_guid).is_ok() {
+            let _ = crate::gameobject::use_picked_chest(ctx, caster_guid, item_guid);
+        }
+        return;
+    }
     let Ok((item, opening)) = item_opening(ctx, caster_guid, effect, item_guid, cast_item) else {
         return;
     };
@@ -180,6 +229,15 @@ mod tests {
             property,
             required_skill,
         }
+    }
+
+    #[test]
+    fn opening_spell_only_addresses_the_matching_instance_key() {
+        assert_eq!(instance_lock(3366, 11885), Some(799));
+        assert_eq!(instance_lock(13478, 11078), Some(639));
+        assert_eq!(instance_lock(3366, 11078), None);
+        assert_eq!(instance_lock(3366, 7146), None);
+        assert_eq!(instance_lock(13478, 11885), None);
     }
 
     #[test]

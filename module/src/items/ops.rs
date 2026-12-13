@@ -670,8 +670,11 @@ pub(crate) fn apply_item_use_on(
             ));
         }
         ItemUseTarget::Item(item_guid) => (player_guid, Some(item_guid)),
-        // OPEN_LOCK_ITEM uses the same non-unit target slot for a rune as for a lockbox.
-        ItemUseTarget::GameObject(guid) if spell_id == crate::instance::molten_core::DOUSE => {
+        // OPEN_LOCK_ITEM uses the same non-unit target slot for a gameobject as for a lockbox.
+        ItemUseTarget::GameObject(guid)
+            if spell_id == crate::instance::molten_core::DOUSE
+                || super::lockpicking::instance_lock(spell_id, inst.entry).is_some() =>
+        {
             (player_guid, Some(guid))
         }
         ItemUseTarget::User | ItemUseTarget::GameObject(_) => (player_guid, None),
