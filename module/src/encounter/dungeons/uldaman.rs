@@ -1,6 +1,7 @@
 //! vMaNGOS d9173eca instance_uldaman.cpp and boss_archaedas.cpp.
 //! Only active actors own timers. Removing an encounter cancels its pending wakes.
 use super::*;
+use crate::game_melee_attack;
 use crate::spell::{CastRequest, CreatureSpellCasterAdmission};
 use spacetimedb::{reducer, table, ScheduleAt, SpacetimeType, TimeDuration};
 
