@@ -17,6 +17,16 @@ scenarios = [
 prerequisites = []
 
 [[tests]]
+path = "module/src/items/inventory.rs"
+function = "conjured_expiry_requires_more_than_fifteen_offline_minutes"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/inventory_protocol.rs"
+function = "login_expires_only_conjured_inventory_after_a_long_absence"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/inventory_protocol.rs"
 function = "armor_stays_on_in_combat_and_a_shield_comes_off"
 rung = "durable_module"
@@ -370,12 +380,6 @@ description = "The Module does not remove items outside their allowed zone or ma
 path = "module/src/items/tables.rs"
 symbol = "ItemTemplate"
 evidence = "vmangos d9173eca Item.cpp Item::IsLimitedToAnotherMapOrZone and Player.cpp lines 6655 and 15525. World Source 46417908 item_template area_bound and map_bound."
-
-[[known_gaps]]
-description = "The Module keeps conjured items after logout. When a Character has been offline for more than 15 minutes, vmangos deletes conjured items on inventory load. Patch 10 has 66 conjured item templates."
-path = "module/src/items/rules.rs"
-symbol = "is_conjured"
-evidence = "vmangos d9173eca Player.cpp Player::_LoadInventory line 15534. World Source 46417908 item_template flag 0x2. LyraCore f6f0e48f0 checks this flag for auctions and mail."
 
 [[known_gaps]]
 description = "Crafted items omit the creator GUID. vmangos records the crafter on eligible nonstackable items."

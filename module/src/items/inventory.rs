@@ -16,6 +16,43 @@ use super::tables::{
     game_item_instance, game_item_template, item_in_slot, slot_occupied, ItemInstance,
 };
 
+// The reference stores logout and login times in whole seconds.
+fn conjured_items_expired(logout_micros: u64, now_micros: i64) -> bool {
+    logout_micros != 0
+        && (now_micros.max(0) as u64 / 1_000_000).saturating_sub(logout_micros / 1_000_000)
+            > 15 * 60
+}
+
+pub(crate) fn expire_conjured_items(ctx: &ReducerContext, owner: u64, logout_micros: u64) -> bool {
+    if !conjured_items_expired(
+        logout_micros,
+        crate::time::now(ctx).to_micros_since_unix_epoch(),
+    ) {
+        return false;
+    }
+    let templates = ctx.db.game_item_template();
+    let expired: Vec<_> = ctx
+        .db
+        .game_item_instance()
+        .by_owner_guid()
+        .filter(owner)
+        .filter(|item| is_carried_slot(item.slot) || is_bank_slot(item.slot))
+        .filter(|item| {
+            templates
+                .entry()
+                .find(item.entry)
+                .is_some_and(|template| super::is_conjured(template.item_flags))
+        })
+        .map(|item| (item.guid, item.item_text_id))
+        .collect();
+    let changed = !expired.is_empty();
+    for (guid, text) in expired {
+        ItemInstance::delete(ctx, guid);
+        crate::mail_text::drop_letter_text(ctx, text);
+    }
+    changed
+}
+
 pub(super) fn bag_has_contents(ctx: &ReducerContext, character_guid: u64, slot: u8) -> bool {
     bag_content_runs(slot).any(|run| {
         super::items_in_slots(ctx, character_guid, run)
@@ -1528,6 +1565,14 @@ impl BankTransfer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn conjured_expiry_requires_more_than_fifteen_offline_minutes() {
+        assert!(!super::conjured_items_expired(0, 1_800_000_000));
+        assert!(!super::conjured_items_expired(2_000_000, 1_000_000));
+        assert!(!super::conjured_items_expired(1_000_000, 901_999_999));
+        assert!(super::conjured_items_expired(1_999_999, 902_000_000));
+    }
+
     use super::{
         equip_slot, free_slots_for, is_bank_slot, is_carried_slot, off_hand_after_move,
         valid_dest_slot, valid_split_dest_slot, ItemRefusal, BACKPACK_SLOT_END, BANK_SLOT_END_INCL,
