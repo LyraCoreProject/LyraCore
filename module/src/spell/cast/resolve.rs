@@ -1315,7 +1315,9 @@ fn run_spell_effects(
     let mut item_refused = false;
     let mut shield_targets = std::collections::BTreeSet::new();
     let mut slain = std::collections::BTreeSet::new();
-    let mut flights = SpellFlights::new(hdr, request, triggered);
+    let aura_triggered = matches!(origin, CastOrigin::AuraTriggered { .. });
+    let mut dr = crate::spell::stacking::DrHits::new(hdr, effects, aura_triggered);
+    let mut flights = SpellFlights::new(hdr, request, triggered, aura_triggered);
     crate::native::aura::relay_scope(ctx, || {
         for e in effects {
             if selected_effect.is_some_and(|index| e.effect_index != index) {
@@ -1417,6 +1419,7 @@ fn run_spell_effects(
                             points,
                             dest,
                             triggered,
+                            &mut dr,
                             targets.weapon_crit(t),
                             request.item_target,
                             request.cast_item,
@@ -4603,6 +4606,7 @@ fn place_spell_auras(
                     level,
                     amount,
                     0,
+                    None,
                 ),
                 None => aura_apply(
                     ctx,

@@ -1219,6 +1219,7 @@ pub(crate) fn aura_apply(
         level,
         amount,
         source_item,
+        None,
     );
 }
 
@@ -1234,6 +1235,7 @@ pub(crate) fn aura_apply_amount(
     level: u8,
     amount: i32,
     source_item: u64,
+    dr: Option<stacking::DrHit>,
 ) {
     let now = crate::time::now(ctx);
     let points = crate::spell::area_aura::own_points(ctx, hdr, caster_guid, target_guid, amount);
@@ -1244,27 +1246,14 @@ pub(crate) fn aura_apply_amount(
         hdr.duration_ms
     };
 
-    let now_micros = now.to_micros_since_unix_epoch();
-    let dr_category =
-        crate::spell::stacking::dr_category_for_effect(ctx, e.kind, e.p0_kind, e.p0, target_guid);
-    let duration_ms = if let Some(category) = dr_category.filter(|&category| {
-        crate::spell::stacking::shortens_for(ctx, category, caster_guid, target_guid)
-    }) {
-        match crate::spell::stacking::resolve_dr_for_target(ctx, target_guid, category, now_micros)
-        {
-            crate::spell::stacking::ApplyDecision::Refuse { reason } => {
-                log::info!(
-                    "DR: spell {} (category {category}) on {target_guid} refused ({reason})",
-                    hdr.spell_id
-                );
+    let duration_ms = match dr {
+        Some(hit) => {
+            let Some(ms) = hit.duration(duration_ms) else {
                 return;
-            }
-            crate::spell::stacking::ApplyDecision::Apply {
-                duration_scale_bp, ..
-            } => crate::spell::stacking::dr_scaled_duration_ms(duration_ms, duration_scale_bp),
+            };
+            ms
         }
-    } else {
-        duration_ms
+        None => duration_ms,
     };
     // DBC duration -1 imports as u32::MAX; i64::MAX is the permanent expiry.
     let expires = if duration_ms == u32::MAX {
@@ -1283,19 +1272,7 @@ pub(crate) fn aura_apply_amount(
         expires,
         relays_overflow: true,
     };
-    if !place_aura(ctx, e, hdr, &placement) {
-        return;
-    }
-    // Advance diminishing returns only after successful aura placement.
-    if let Some(category) = dr_category {
-        crate::spell::stacking::bump_dr_level(
-            ctx,
-            target_guid,
-            category,
-            now_micros,
-            expires.to_micros_since_unix_epoch(),
-        );
-    }
+    place_aura_with_dr(ctx, e, hdr, &placement, dr);
 }
 
 /// An Aura's amount after its source-specific scaling, before any duration or placement rule.
@@ -1459,6 +1436,16 @@ pub(crate) fn place_aura(
     hdr: &Spell,
     placement: &AuraPlacement,
 ) -> bool {
+    place_aura_with_dr(ctx, e, hdr, placement, None)
+}
+
+fn place_aura_with_dr(
+    ctx: &ReducerContext,
+    e: &SpellEffect,
+    hdr: &Spell,
+    placement: &AuraPlacement,
+    dr: Option<stacking::DrHit>,
+) -> bool {
     let &AuraPlacement {
         caster_guid,
         target_guid,
@@ -1560,7 +1547,7 @@ pub(crate) fn place_aura(
     // Refreshing refills proc charges but preserves any running internal cooldown.
     let proc = crate::spell::proc::freeze_profile(ctx, hdr, caster_guid);
     let refreshing = existing.is_some();
-    if let Some(mut a) = existing {
+    let aura_id = if let Some(mut a) = existing {
         a.stacks = next_stacks(a.stacks, hdr.max_stacks);
         let same_deadline = a.expires_at == expires;
         a.expires_at = expires;
@@ -1592,6 +1579,7 @@ pub(crate) fn place_aura(
             crate::native::aura::recast_duration(ctx, &a);
         }
         crate::spell::area_aura::record_source(ctx, &a);
+        a.id
     } else {
         // Evictions must free aura slots before this insert chooses one.
         if !(source_item != 0 && hdr.equip_passive())
@@ -1687,7 +1675,13 @@ pub(crate) fn place_aura(
             proc_ready_micros: 0,
             modifier_mask_high: e.modifier_mask_high,
         }
-        .insert_from_item(ctx, source_item);
+        .insert_from_item(ctx, source_item)
+        .id
+    };
+    if let Some(hit) = dr {
+        hit.placed(ctx, aura_id);
+    } else if refreshing {
+        stacking::dr_window_on_removal(ctx, aura_id);
     }
     if e.kind == lyracore_shared::spell::taxonomy::A_FLAG {
         crate::spell::scripted_aura::applied(ctx, hdr.spell_id, caster_guid, target_guid);
@@ -1744,6 +1738,7 @@ pub(crate) fn apply_effect(
     points: i32,
     dest: Option<(f32, f32, f32)>,
     triggered: bool,
+    dr: &mut stacking::DrHits,
     weapon_crit: Option<bool>,
     item_target: Option<u64>,
     cast_item: Option<u64>,
@@ -1780,6 +1775,7 @@ pub(crate) fn apply_effect(
                 cast_target_guid,
                 level,
                 points,
+                dr,
             );
         }
         Err(raw) => {
@@ -1984,6 +1980,7 @@ pub(crate) fn apply_effect(
             cast_target_guid,
             level,
             points,
+            dr,
         ),
     }
 }
@@ -1998,8 +1995,11 @@ fn apply_aura_effect(
     cast_target_guid: u64,
     level: u8,
     points: i32,
+    dr: &mut stacking::DrHits,
 ) -> EffectHit {
-    aura_apply(
+    let hit = dr.on_aura(ctx, caster_guid, target_guid);
+    let amount = aura_points(ctx, e, hdr, caster_guid, points);
+    aura_apply_amount(
         ctx,
         e,
         hdr,
@@ -2007,8 +2007,9 @@ fn apply_aura_effect(
         target_guid,
         cast_target_guid,
         level,
-        points,
+        amount,
         0,
+        hit,
     );
     // Check action blocking after placement so the new control aura participates.
     if e.kind == A_CONTROL && is_action_blocked(ctx, target_guid) {

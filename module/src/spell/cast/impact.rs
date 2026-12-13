@@ -20,16 +20,23 @@ pub(super) struct SpellFlights<'a> {
     hdr: &'a Spell,
     request: &'a CastRequest,
     triggered: bool,
+    aura_triggered: bool,
     // Each unit asked about, in first-asked order; `None` when the spell reaches it in the cast.
     flights: Vec<(u64, Option<PendingSpellImpact>)>,
 }
 
 impl<'a> SpellFlights<'a> {
-    pub(super) fn new(hdr: &'a Spell, request: &'a CastRequest, triggered: bool) -> Self {
+    pub(super) fn new(
+        hdr: &'a Spell,
+        request: &'a CastRequest,
+        triggered: bool,
+        aura_triggered: bool,
+    ) -> Self {
         Self {
             hdr,
             request,
             triggered,
+            aura_triggered,
             flights: Vec::new(),
         }
     }
@@ -127,6 +134,7 @@ impl<'a> SpellFlights<'a> {
             effect_0_points: 0,
             effect_1_points: 0,
             effect_2_points: 0,
+            aura_triggered: self.aura_triggered,
         })
     }
 }
@@ -222,6 +230,8 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
     // vmangos DoSpellHitOnUnit applies the effects before DoAllEffectOnTarget deals the damage.
     crate::native::aura::relay_scope(ctx, || {
         if let Some(LoadedSpell { header, effects }) = &spell {
+            let mut dr =
+                crate::spell::stacking::DrHits::new(header, effects, impact.aura_triggered);
             for e in effects.iter().filter(|e| impact.lands(e)) {
                 let (caster_guid, target_guid) = (impact.caster_guid, impact.target_guid);
                 if (target.dead && refused_by_dead_unit(e.kind))
@@ -241,6 +251,7 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
                     points,
                     None,
                     impact.triggered,
+                    &mut dr,
                     None,
                     None,
                     None,
