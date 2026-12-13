@@ -187,11 +187,10 @@ path = "module/src/creatures/cycle/spell_list.rs"
 symbol = "pass_time"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureAI::UpdateSpellsList (CREATURE_CASTING_DELAY 1200) runs from every world update; module/src/creatures/tick/cadence.rs MOVE_TICK_MICROS is 500,000; module/src/creatures/cycle/spell_list.rs was_casting; module/src/spell/cast/resolve.rs CastRequest::clock."
 
-[[known_gaps]]
-description = "A chasing creature without a Spell List keeps moving while it casts or channels a spell that moving interrupts, such as an EventAI cast. The Reference Server stops the chase until the cast ends; a creature with a Spell List stops."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "chase"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ChaseMovementGenerator<T>::Update returns early while owner.IsNoMovementSpellCasted(); module/src/creatures/cycle/mod.rs chase stands a creature still only for PursuitSink::stands_still and a back-off."
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_movement_sensitive_cast_without_a_spell_list_stops_and_releases_a_chase"
+rung = "unit"
 
 [[known_gaps]]
 description = "The main ranged spell's hold and a script's combat-movement or melee switch are separate. In the Reference Server they are one flag pair, so a Spell List pass that fails turns chasing and swinging back on for a creature whose script (commands 42 and 43) had turned them off. At the pin no template with a main ranged slot has a script that turns either off. 5 such templates (2318, 3669, 4052, 5916, 7726) start generic script 1, which turns both on, from an EventAI rule that also changes the creature's Spell List with command 55; in the Reference Server that ends the hold until the next cast of the main ranged spell. The same flag holds a sessile creature in place, so the Reference Server starts Stockade Archer (6237), the one sessile template with a main ranged slot, chasing after a failed cast of that slot; the Module never moves a sessile creature in combat."
@@ -2515,11 +2514,10 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "templates"
 evidence = "conformance/vmangos-port-census/creatures.md: display selection; no nonzero alternative at the pin."
 
-[[known_gaps]]
-description = "The Call for Assistance and Call for Help compare distances between creature positions, without adding the bounding radii of both creatures as vmangos IsWithinDistInMap does."
+[[tests]]
 path = "module/src/creatures/assistance.rs"
-symbol = "called_neighbours"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 GridNotifiers.h:976-1008 CallOfHelpCreatureInRangeDo."
+function = "calls_include_both_bodies_and_exclude_exact_contact_at_the_limit"
+rung = "unit"
 
 [[known_gaps]]
 description = "A spawn's own equipment (creature_addon.equipment_id) is not imported, so 35 spawns at the pin show their template's equipment instead of their own and 6 show it instead of none."
@@ -2864,11 +2862,15 @@ path = "module/src/native/creature.rs"
 symbol = "spline_changed"
 evidence = "creature_world_behavior step step_into_sight; vmangos d9173eca src/game/Movement/MovementPacketSender.cpp"
 
-[[known_gaps]]
-description = "Creature chase legs use a base run speed of 7 yards per second before Aura modifiers. Watcher Jan runs at 8 yards per second in the Golden Trace."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "speed_of"
-evidence = "creature_world_behavior Golden Trace, step_into_sight, vmangos d9173eca. SMSG_MONSTER_MOVE covers 30.5 yards in 3813 ms. commit_chase_leg uses speed_of, which starts with constants::speeds::RUN."
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "a_template_carries_its_rest_and_behaviour_columns"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "watcher_jan_chases_at_the_template_run_rate"
+rung = "unit"
 
 [[known_gaps]]
 description = "The dedicated scenario covers proximity aggro. Other recordings show wander, patrols, casts and an evade. Cyclic spline patrol and the exact leash boundary remain unverified."
@@ -3223,11 +3225,10 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_razuvious.cpp:160-197 boss_razuvious. LyraCore daa2fe6e9 records creatures.script without installing the callback."
 
-[[known_gaps]]
-description = "Deathknight Understudies lack their 30-yard call for help on aggro."
-path = "module/src/creatures/assistance.rs"
-symbol = "call_for_help_range"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_razuvious.cpp:90-97 deathknight_understudy_ai. Patch 10 template 16803 supplies a five-yard range to the Module. Aggro explicitly calls CallForHelp(30.0f)."
+[[tests]]
+path = "module/src/creatures/eventai/edges.rs"
+function = "only_the_understudy_calls_for_help_on_aggro"
+rung = "unit"
 
 [[known_gaps]]
 description = "Sapphiron does not enter the flight sequence above 10% health that targets distinct players with Icebolt, casts Frost Breath and clears ice blocks on landing."

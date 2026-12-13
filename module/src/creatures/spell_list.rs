@@ -149,18 +149,6 @@ pub(crate) fn holds_position(ctx: &ReducerContext, creature_guid: u64) -> bool {
         .is_some_and(|state| state.holds_position)
 }
 
-/// vmangos `ChaseMovementGenerator::Update`: no chase while held or in a cast that moving ends.
-pub(crate) fn stands_still(ctx: &ReducerContext, creature_guid: u64) -> bool {
-    ctx.db
-        .game_creature_spell_list_state()
-        .creature_guid()
-        .find(creature_guid)
-        .is_some_and(|state| {
-            state.holds_position
-                || crate::spell::is_casting_a_spell_movement_ends(ctx, creature_guid)
-        })
-}
-
 /// Whether `spell_id` is the cast-time spell the creature's Spell List last started.
 pub(crate) fn is_casting(ctx: &ReducerContext, creature_guid: u64, spell_id: u32) -> bool {
     ctx.db

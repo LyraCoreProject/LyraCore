@@ -1898,8 +1898,11 @@ impl PursuitSink for CtxWorld<'_> {
             _ => Gait::Run,
         }
     }
-    fn stands_still(&self, guid: u64) -> bool {
-        spell_list::stands_still(self.ctx, guid)
+    fn holds_position(&self, guid: u64) -> bool {
+        spell_list::holds_position(self.ctx, guid)
+    }
+    fn movement_ends_cast(&self, guid: u64) -> bool {
+        crate::spell::is_casting_a_spell_movement_ends(self.ctx, guid)
     }
     fn target_not_reachable(&mut self, guid: u64) {
         self.combat_rows.forget();
