@@ -5,7 +5,7 @@ pub(crate) mod cycle;
 pub(crate) mod distraction;
 pub(crate) mod event_data;
 pub(crate) mod eventai;
-mod festival;
+pub(crate) mod festival;
 pub(crate) mod guardian;
 mod hostile_summon;
 pub(crate) mod hunter_pet;
