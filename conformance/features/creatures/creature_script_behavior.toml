@@ -44,6 +44,8 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "module/tests/conformance/quest_turn_in.rs", function = "a_collector_counts_only_paid_supplies_and_cheers_after_the_completion_popup", rung = "durable_module" },
+    { path = "module/src/creatures/eventai/saurfang.rs", function = "only_fighting_saurfang_without_vengeance_attempts_a_direct_self_cast", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "saurfang_imports_the_frenzy_emote_and_both_replies", rung = "unit" },
     { path = "module/src/creatures/erland.rs", function = "erland_credits_only_at_point_13_before_rane_and_quinn_reply", rung = "unit" },
     { path = "module/src/creatures/rinji.rs", function = "only_the_two_ambushes_send_timed_summons_ahead_of_rinji", rung = "unit" },
     { path = "module/src/creatures/rinji.rs", function = "rinji_shares_the_secret_after_credit_then_runs_home", rung = "unit" },
@@ -1106,12 +1108,6 @@ description = "Camp finders summon the trap helpers directly and check nearby mi
 path = "module/src/creatures/eventai/scourge/camp_events.rs"
 symbol = "disrupt"
 evidence = "vmangos d9173eca scourge_invasion.cpp:610-641, 703-781, 805-827, 863-920, 958-969. World Source 46417908 binds 16306, 16336 and 16338 to scourge_invasion_minion_spawner and 16230 to scourge_invasion_cultist_engineer."
-
-[[known_gaps]]
-description = "An Orgrimmar rifleman’s death within 30 yards of Saurfang does not trigger Vengeance when Saurfang is fighting without that aura."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "creature_ai_on_creature_death"
-evidence = "vmangos d9173eca npc_orgrimmar_rifleman at src/scripts/world/world_event_wareffort.cpp:895-905,1108-1117. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
 description = "An out-of-combat sight event picks the nearest qualifying unit on a cycle. vmangos evaluates the event for each unit presented to MoveInLineOfSight, so a nearer unit need not receive the first invocation."
