@@ -62,6 +62,11 @@ function = "only_the_captive_starts_rescue_and_only_arei_starts_ancient_spirit"
 rung = "unit"
 
 [[tests]]
+path = "module/src/creatures/tick/lifecycle.rs"
+function = "stitches_watchman_decays_in_an_hour_and_loot_uses_a_week"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/stitches.rs"
 function = "stitches_calls_eight_watchmen_in_three_waves"
 rung = "unit"
@@ -3481,12 +3486,6 @@ description = "The Module can leash a creature even in a dungeon. After 15 secon
 path = "module/src/combat/swing.rs"
 symbol = "leash_pass"
 evidence = "Source comparison with vmangos d9173eca Objects/Creature.cpp:2796–2818 IsOutOfThreatArea. See module/src/combat/engage.rs:258–275 refresh_leash and module/src/combat/tables.rs:10–12."
-
-[[known_gaps]]
-description = "Stitches’ watchmen use the normal corpse and respawn delays."
-path = "module/src/creatures/stitches.rs"
-symbol = "summon_watchmen"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:532-545 sets a one-hour corpse delay and one-week respawn delay. The Module summons watchmen with WithCorpse and uses the default summon timers in creatures/tick/lifecycle.rs arm_corpse."
 
 [[known_gaps]]
 description = "Accepting quest 7622 does not start Eris Havenfire’s rescue event, which grants credit at 50 survivors and fails at 15 deaths."
