@@ -1,5 +1,6 @@
-//! Stinky's Escape, Dustwallow Marsh. Only active escorts schedule work.
+//! Stinky's Escape and the shared waypoint scheduler for active escorts.
 use super::{
+    barrens_escorts,
     eventai::{self, RelayFlagOperation},
     leg::ScriptedMove,
     presentation::{apply_relay_faction, apply_relay_npc_flags, apply_relay_stand_state},
@@ -12,8 +13,9 @@ use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuratio
 pub(crate) const ENTRY: u32 = 4880;
 const QUESTS: [u32; 2] = [1222, 1270];
 
-// script_waypoint 4880, indexed by point, with the wait after arrival in ms.
-const PATH: [((f32, f32, f32), u32); 25] = [
+// script_waypoint, indexed by point, with the wait after arrival in ms.
+pub(super) type Route = &'static [((f32, f32, f32), u32)];
+const PATH: Route = &[
     ((-2646.43, -3436.07, 35.3732), 0),
     ((-2682.3, -3457.25, 34.7593), 0),
     ((-2713.53, -3457.03, 34.2385), 0),
@@ -65,10 +67,18 @@ fn schedule(ctx: &ReducerContext, delay_ms: u64) -> ScheduleAt {
     )
 }
 
-pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, quest: u32) {
-    if !QUESTS.contains(&quest) {
-        return;
+fn route(entry: u32, quest: u32) -> Option<(Route, u32)> {
+    if entry == ENTRY && QUESTS.contains(&quest) {
+        Some((PATH, 113))
+    } else {
+        barrens_escorts::route(entry, quest)
     }
+}
+
+pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, quest: u32) {
+    let Some((_, faction)) = route(entry, quest) else {
+        return;
+    };
     let escorts = ctx.db.game_ignatz_escort();
     let life = super::current_life_seq(ctx, actor);
     if let Some(old) = escorts.actor().find(actor) {
@@ -82,12 +92,16 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, quest: u32) 
         .game_world_entity()
         .guid()
         .find(actor)
-        .is_none_or(|unit| unit.dead || unit.in_combat())
+        .is_none_or(|unit| unit.entry != entry || unit.dead || unit.in_combat())
     {
         return;
     }
-    let _ = apply_relay_faction(ctx, actor, 113, false);
-    let _ = apply_relay_stand_state(ctx, actor, 0);
+    let _ = apply_relay_faction(ctx, actor, faction, false);
+    if entry == ENTRY {
+        let _ = apply_relay_stand_state(ctx, actor, 0);
+    } else {
+        barrens_escorts::start(ctx, actor, player, quest);
+    }
     let _ = apply_relay_npc_flags(ctx, actor, u32::MAX, RelayFlagOperation::Remove);
     escorts.insert(IgnatzEscort {
         scheduled_id: 0,
@@ -112,7 +126,7 @@ pub(crate) fn died(ctx: &ReducerContext, actor: u64) {
     }
 }
 
-fn say_to(ctx: &ReducerContext, actor: u64, text: u32, target: u64) {
+pub(super) fn say_to(ctx: &ReducerContext, actor: u64, text: u32, target: u64) {
     if let Some(unit) = ctx.db.game_world_entity().guid().find(actor) {
         dialogue::say_to(ctx, unit, text, target);
     }
@@ -197,6 +211,20 @@ fn reached(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) {
     let point = row.next;
     row.next += 1;
     row.elapsed_ms = 0;
+    if unit.entry == ENTRY {
+        ignatz_reached(ctx, unit, row.player, point);
+    } else {
+        barrens_escorts::reached(ctx, unit, row.player, point);
+    }
+    eventai::movement::apply(
+        ctx,
+        unit.guid,
+        eventai::current_definition_revision(ctx, unit.guid),
+        eventai::MovementOperation::SetHome(eventai::HomePosition::Current),
+    );
+}
+
+fn ignatz_reached(ctx: &ReducerContext, unit: &WorldEntity, player: u64, point: u8) {
     match point {
         0 => dialogue::say_by_guid(ctx, unit.guid, 1610),
         4 => dialogue::say_by_guid(ctx, unit.guid, 1611),
@@ -205,20 +233,14 @@ fn reached(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) {
         18 => {
             let _ = apply_relay_stand_state(ctx, unit.guid, 8);
         }
-        24 => say_to(ctx, unit.guid, 1618, row.player),
+        24 => say_to(ctx, unit.guid, 1618, player),
         _ => {}
     }
     if let Some(quest) = credit_at(point, |&q| {
-        crate::quest::quest_is_incomplete(ctx, row.player, q)
+        crate::quest::quest_is_incomplete(ctx, player, q)
     }) {
-        crate::quest::group_event_happened(ctx, row.player, unit, quest);
+        crate::quest::group_event_happened(ctx, player, unit, quest);
     }
-    eventai::movement::apply(
-        ctx,
-        unit.guid,
-        eventai::current_definition_revision(ctx, unit.guid),
-        eventai::MovementOperation::SetHome(eventai::HomePosition::Current),
-    );
 }
 
 // The second line at 16 is spoken on the way to 17, one second after the wait ends.
@@ -233,16 +255,63 @@ fn cues(next: u8, before: u64, elapsed: u64) -> impl Iterator<Item = u32> {
         .filter_map(move |&(when, text)| (before < when && when <= elapsed).then_some(text))
 }
 
-fn wait_before(next: u8) -> u64 {
+fn wait_before(path: Route, next: u8) -> u64 {
     match next {
         0 => 2500,
-        _ => u64::from(PATH[usize::from(next - 1)].1) + 1,
+        _ => u64::from(path[usize::from(next - 1)].1) + 1,
     }
 }
 
-fn advance(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort, delta: u64) -> u64 {
+fn advance(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    row: &mut IgnatzEscort,
+    path: Route,
+    delta: u64,
+) -> u64 {
     let before = row.elapsed_ms;
     row.elapsed_ms += delta;
+    if unit.entry == ENTRY {
+        ignatz_update(ctx, unit, row, before);
+    } else {
+        barrens_escorts::update(ctx, unit, row.player, row.next, before, row.elapsed_ms);
+    }
+    let wait = wait_before(path, row.next);
+    if row.elapsed_ms < wait {
+        return wait - row.elapsed_ms;
+    }
+    let Some(&(to, _)) = path.get(usize::from(row.next)) else {
+        return 0;
+    };
+    let now = crate::time::now_micros(ctx);
+    let mut leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+    if !crate::world::leg_in_flight(unit, leg.as_ref(), now) {
+        let at = crate::world::position_on_leg(unit, leg.as_ref(), now);
+        if (at.x - to.0).hypot(at.y - to.1) <= 0.5 {
+            reached(ctx, unit, row);
+            return wait_before(path, row.next);
+        }
+        let movement = ScriptedMove {
+            to,
+            run: barrens_escorts::running(unit.entry, row.next),
+            travel_ms: 0,
+            pathfinding: true,
+            inform_point: None,
+        };
+        if let Err(error) = movement.start(ctx, unit.guid) {
+            spacetimedb::log::warn!("Escort {} waypoint {}: {error}", unit.entry, row.next);
+            return 1000;
+        }
+        leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+    }
+    leg.map_or(1000, |leg| {
+        (leg.start_micros + u64::from(leg.dur_ms) * 1000)
+            .saturating_sub(now)
+            .div_ceil(1000)
+    })
+}
+
+fn ignatz_update(ctx: &ReducerContext, unit: &WorldEntity, row: &IgnatzEscort, before: u64) {
     for text in cues(row.next, before, row.elapsed_ms) {
         match text {
             0 => {
@@ -253,37 +322,6 @@ fn advance(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort, del
             _ => dialogue::say_by_guid(ctx, unit.guid, text),
         }
     }
-    let wait = wait_before(row.next);
-    if row.elapsed_ms < wait {
-        return wait - row.elapsed_ms;
-    }
-    let (to, _) = PATH[usize::from(row.next)];
-    let now = crate::time::now_micros(ctx);
-    let mut leg = ctx.db.game_creature_spline().guid().find(unit.guid);
-    if !crate::world::leg_in_flight(unit, leg.as_ref(), now) {
-        let at = crate::world::position_on_leg(unit, leg.as_ref(), now);
-        if (at.x - to.0).hypot(at.y - to.1) <= 0.5 {
-            reached(ctx, unit, row);
-            return wait_before(row.next);
-        }
-        let movement = ScriptedMove {
-            to,
-            run: false,
-            travel_ms: 0,
-            pathfinding: true,
-            inform_point: None,
-        };
-        if let Err(error) = movement.start(ctx, unit.guid) {
-            spacetimedb::log::warn!("Ignatz waypoint {}: {error}", row.next);
-            return 1000;
-        }
-        leg = ctx.db.game_creature_spline().guid().find(unit.guid);
-    }
-    leg.map_or(1000, |leg| {
-        (leg.start_micros + u64::from(leg.dur_ms) * 1000)
-            .saturating_sub(now)
-            .div_ceil(1000)
-    })
 }
 
 #[reducer]
@@ -297,10 +335,11 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
         .game_world_entity()
         .guid()
         .find(row.actor)
-        .filter(|unit| {
-            unit.entry == ENTRY && !unit.dead && super::current_life_seq(ctx, unit.guid) == row.life
-        })
+        .filter(|unit| !unit.dead && super::current_life_seq(ctx, unit.guid) == row.life)
     else {
+        return;
+    };
+    let Some((path, _)) = route(unit.entry, row.quest) else {
         return;
     };
     let mut row = row;
@@ -314,9 +353,11 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
         disappear(ctx, row.actor);
         return;
     } else {
-        advance(ctx, &unit, &mut row, delta)
+        advance(ctx, &unit, &mut row, path, delta)
     };
-    if usize::from(row.next) == PATH.len() {
+    if usize::from(row.next) == path.len()
+        && (unit.entry == ENTRY || row.elapsed_ms >= wait_before(path, row.next))
+    {
         disappear(ctx, row.actor);
         return;
     }
@@ -342,14 +383,14 @@ mod tests {
 
     #[test]
     fn ignatz_spots_the_plant_before_departing_and_finishes_picking_before_walking() {
-        assert_eq!(wait_before(0), 2500);
-        assert_eq!(wait_before(5), 3001);
-        assert_eq!(wait_before(9), 5001);
+        assert_eq!(wait_before(PATH, 0), 2500);
+        assert_eq!(wait_before(PATH, 5), 3001);
+        assert_eq!(wait_before(PATH, 9), 5001);
         assert_eq!(cues(17, 0, 3001).collect::<Vec<_>>(), [1614]);
         assert_eq!(cues(17, 3001, 4200).collect::<Vec<_>>(), [1615]);
-        assert_eq!(wait_before(17), 3001);
+        assert_eq!(wait_before(PATH, 17), 3001);
         assert_eq!(cues(19, 0, 2500).collect::<Vec<_>>(), [0, 1617]);
         assert_eq!(cues(19, 2500, 3001).next(), None);
-        assert_eq!(wait_before(19), 3001);
+        assert_eq!(wait_before(PATH, 19), 3001);
     }
 }

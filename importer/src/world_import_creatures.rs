@@ -417,6 +417,8 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
         (268, "npc_sirra_vonindi")
             | (412, "npc_stitches")
             | (2983, "npc_plains_vision")
+            | (3439, "npc_wizzlecranks_shredder")
+            | (3465, "npc_gilthares")
             | (4276, "npc_piznik")
             | (4880, "npc_stinky_ignatz")
             | (9598, "npc_arei")
@@ -1717,6 +1719,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&11016) {
         entries.extend([9862, 11018, 11141]);
     }
+    if entries.contains(&3439) {
+        entries.extend([3282, 3451]);
+    }
     if entries.contains(&4276) {
         entries.extend([3998, 4001, 4003]);
     }
@@ -1801,9 +1806,11 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         }
         let population = creature_population::collect(dump, &args.scope)?;
         immunities = eventai::vmangos::restorable_immunities(dump, &entries)?;
-        // Piznik keeps player immunity and drops only NPC immunity for quest 1090.
-        if entries.contains(&4276) {
-            immunities.insert(4276, 0x60);
+        // Gilthares and Piznik drop only NPC immunity on accept. The pilot stays immune.
+        for entry in [3465, 4276, 3451] {
+            if entries.contains(&entry) {
+                immunities.insert(entry, 0x60);
+            }
         }
         templates(
             dump,
@@ -2003,6 +2010,8 @@ pub(crate) mod tests {
                 412,
                 HashSet::from([412, 1001, 1000, 1100, 1099, 1098, 1101, 1203, 1204]),
             ),
+            (3439, HashSet::from([3439, 3282, 3451])),
+            (3465, HashSet::from([3465])),
             (4508, HashSet::from([4508, 4514])),
             (8516, HashSet::from([8516, 8611, 7333, 7329, 7335, 7356])),
         ] {

@@ -3807,11 +3807,10 @@ path = "importer/src/spell.rs"
 function = "snufflenose_summons_a_guardian_and_commands_a_scripted_target"
 rung = "unit"
 
-[[known_gaps]]
-description = "Accepting quest 898 does not start Gilthares’s escort and award group credit at waypoint 53."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:110-136,175-186 `npc_gilthares` (binding at 783). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+[[tests]]
+path = "module/src/creatures/barrens_escorts.rs"
+function = "gilthares_credits_free_from_the_hold_only_at_ratchet"
+rung = "unit"
 
 [[known_gaps]]
 description = "Twiggy Flathead (6248) does not stage the Affray for quest 1719 by activating six challengers in sequence and then summoning Big Will."
@@ -3819,11 +3818,10 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:273-288,330-355,417-429 `npc_twiggy_flathead` (binding at 794). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
-[[known_gaps]]
-description = "Wizzlecrank’s Shredder lacks the quest 863 escort with a mercenary ambush followed by group credit and the pilot’s appearance."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:490-498,530-557,575-584 `npc_wizzlecranks_shredder` (binding at 804). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+[[tests]]
+path = "module/src/creatures/barrens_escorts.rs"
+function = "wizzlecrank_ambush_precedes_the_timed_escape_and_pilot"
+rung = "unit"
 
 [[known_gaps]]
 description = "Evolving Ectoplasm (3640, 5776–5778) does not transform and gain ten seconds of matching immunity when first hit by Frost, Fire, Nature or Shadow."
