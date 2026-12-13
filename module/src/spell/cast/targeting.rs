@@ -1362,7 +1362,10 @@ pub(crate) fn displaces_other_rank(
     caster_guid: u64,
     aura: &Aura,
 ) -> bool {
-    if aura.spell_id == hdr.spell_id || hdr.name.is_empty() {
+    if aura.spell_id == hdr.spell_id
+        || hdr.name.is_empty()
+        || crate::spell::scripted_aura::companions(aura.spell_id, hdr.spell_id)
+    {
         return false;
     }
     let same_chain =

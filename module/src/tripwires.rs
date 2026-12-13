@@ -38,6 +38,10 @@ pub(crate) mod character_owned_tripwire {
             "The letter copies own the text. creator_guid is the original sender's signature and survives sender deletion. drop_letter_text releases counted copies.",
         ),
         (
+            &["game_mail_transaction"],
+            "The mail audit log retains sender and recipient guids across Character deletion and Transfer",
+        ),
+        (
             &["game_instance"],
             "A run's holder_guid outlives its holder: the Transfer cascade runs the delete sweeps when the holder leaves the Instance Shard, and a deleted holder's run routes nobody and is reaped when empty",
         ),

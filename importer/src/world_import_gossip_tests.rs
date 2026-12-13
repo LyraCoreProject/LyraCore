@@ -137,6 +137,13 @@ fn source() -> WorldSource {
     source_with_scripts(&[], &[])
 }
 
+fn edit_source(source: &WorldSource, sql: &str) {
+    let connection = source.fixture_connection();
+    connection.pragma_update(None, "query_only", false).unwrap();
+    connection.execute_batch(sql).unwrap();
+    connection.pragma_update(None, "query_only", true).unwrap();
+}
+
 fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_>) -> WorldSource {
     let broadcast = broadcast_row();
     let mut npc_names = vec!["ID".to_string()];
@@ -373,12 +380,12 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
     for table in std::iter::once("creature_ai_scripts")
         .chain(ScriptTable::ALL.map(ScriptTable::source_table))
     {
-        source
-            .fixture_connection()
-            .execute_batch(&format!(
+        edit_source(
+            &source,
+            &format!(
                 "CREATE TABLE {table} (id INTEGER PRIMARY KEY, command INTEGER, datalong INTEGER)"
-            ))
-            .unwrap();
+            ),
+        );
     }
     source
 }
@@ -386,11 +393,11 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
 #[test]
 fn replacement_menus_retain_their_scripts_and_follow_only_gossip_links() {
     let source = source_with_scripts(&[([900, 2], 40)], &[([899, 73], 43)]);
-    source.fixture_connection().execute_batch("
+    edit_source(&source, "
         UPDATE creature_template SET entry = 68, gossip_menu_id = 0 WHERE entry = 100;
         UPDATE gossip_menu_option SET menu_id = 6958, action_menu_id = 900 WHERE menu_id = 900 AND id = 9;
         UPDATE gossip_menu_option SET action_menu_id = 899 WHERE option_id = 3;
-    ").unwrap();
+    ");
     let entries = std::collections::HashSet::from([68]);
     assert_eq!(
         creature_menus(&source, &entries).unwrap(),
@@ -400,10 +407,10 @@ fn replacement_menus_retain_their_scripts_and_follow_only_gossip_links() {
         script_roots(&source, &entries).unwrap(),
         BTreeSet::from([(ScriptTable::Gossip, 40)])
     );
-    source
-        .fixture_connection()
-        .execute_batch("INSERT INTO creature_movement_scripts VALUES (1, 84, 899)")
-        .unwrap();
+    edit_source(
+        &source,
+        "INSERT INTO creature_movement_scripts VALUES (1, 84, 899)",
+    );
     assert_eq!(
         script_roots(&source, &entries).unwrap(),
         BTreeSet::from([(ScriptTable::Gossip, 40), (ScriptTable::Gossip, 43)])
@@ -413,10 +420,10 @@ fn replacement_menus_retain_their_scripts_and_follow_only_gossip_links() {
 #[test]
 fn a_collector_imports_its_scripted_text_without_a_menu_reference() {
     let source = source();
-    source.fixture_connection().execute_batch("
+    edit_source(&source, "
         INSERT INTO creature_template (entry, gossip_menu_id, patch, npc_flags) VALUES (15383, 0, 10, 3);
         UPDATE npc_text SET ID = 7824 WHERE ID = 68;
-    ").unwrap();
+    ");
     let args = crate::cli::world_import_args([
         "--dump",
         "fixture.sqlite",
