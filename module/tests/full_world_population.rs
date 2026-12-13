@@ -168,6 +168,77 @@ fn legacy_pools_choose_one_position_and_keep_instance_lives_independent() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_instance_selects_a_whole_creature_pack_with_its_own_limit() {
+    let mut shard = Standalone::start("nested-creature-packs");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    let root = (2_u64 << 32) + 4294;
+    shard.insert_row(
+        "game_creature_population",
+        &[
+            ("population_id", &root),
+            ("max_count", &1),
+            ("is_pool", &true),
+        ],
+    );
+    let mut spawns = Vec::new();
+    let mut packs = Vec::new();
+    for (offset, size) in [(1, 4), (2, 3)] {
+        let child = root + offset;
+        shard.insert_row(
+            "game_creature_population",
+            &[
+                ("population_id", &child),
+                ("max_count", &size),
+                ("is_pool", &true),
+                ("parent_id", &root),
+                ("chance_bp", &5000),
+            ],
+        );
+        let mut pack = Vec::new();
+        for index in 0..size {
+            let guid = guid::creature(TEST_WOLF_ENTRY, 88000 + offset as u32 * 10 + index);
+            shard.insert_row(
+                "game_creature_population_member",
+                &[
+                    ("source_guid", &guid),
+                    ("population_id", &child),
+                    ("entry", &TEST_WOLF_ENTRY),
+                ],
+            );
+            spawns.push(world_spawn(
+                guid,
+                TEST_WOLF_ENTRY,
+                429,
+                [10.0, 20.0, 30.0],
+                0,
+                1,
+            ));
+            pack.push(guid.to_string());
+        }
+        packs.push(pack);
+    }
+    load_spawns(&shard, "clear", &spawns);
+    for instance in [901, 902] {
+        shard.assert_call(
+            "ensure_instance",
+            &[&instance.to_string(), "429", "0", &actor("1")],
+        );
+        let mut chosen: Vec<_> = shard
+            .query_rows(&format!(
+                "SELECT source_guid FROM game_creature_spawn WHERE instance_id = {instance}"
+            ))
+            .into_iter()
+            .map(|row| row["source_guid"].clone())
+            .collect();
+        chosen.sort();
+        assert!(packs.contains(&chosen), "one complete pack: {chosen:?}");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn all_dungeon_populations_have_independent_spawn_and_patrol_lifecycles() {
     let mut shard = Standalone::start("full-world-population");
     shard.publish_module();

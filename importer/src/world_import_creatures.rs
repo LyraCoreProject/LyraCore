@@ -1750,9 +1750,6 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
             include_summon_templates(dump, &mut entries)?;
         }
         let population = creature_population::collect(dump, &args.scope)?;
-        for pool in &population.unsupported_pools {
-            finding(&mut findings, "creatures.nested-pool", pool);
-        }
         immunities = eventai::vmangos::restorable_immunities(dump, &entries)?;
         templates(
             dump,

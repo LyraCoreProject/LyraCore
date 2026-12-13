@@ -18,7 +18,7 @@ pub(crate) fn next_spawn_low(lows: impl Iterator<Item = u64>) -> u64 {
         + 1
 }
 
-#[table(accessor = game_creature_population)]
+#[table(accessor = game_creature_population, index(accessor = by_parent, btree(columns = [parent_id])))]
 pub struct CreaturePopulation {
     #[primary_key]
     pub population_id: u64,
@@ -29,6 +29,10 @@ pub struct CreaturePopulation {
     pub entries: String,
     #[default(false)]
     pub is_pool: bool,
+    #[default(0u64)]
+    pub parent_id: u64,
+    #[default(0u32)]
+    pub chance_bp: u32,
 }
 
 #[table(accessor = game_creature_population_member, index(accessor = by_population, btree(columns = [population_id])))]
@@ -145,11 +149,11 @@ fn held_out_by_event_ids(member: &CreaturePopulationMember) -> bool {
 
 /// Drops the selections of a population made while `event_ids` kept its event members out, and
 /// clears those ids, so the population rolls again once now that Game Event Links decide.
-fn forget_event_id_selections(ctx: &ReducerContext, population_id: u64) {
+fn forget_event_id_selections(ctx: &ReducerContext, population_id: u64, root_id: u64) {
     let selections = ctx.db.game_creature_population_selection();
     let stale: Vec<String> = selections
         .by_population()
-        .filter(population_id)
+        .filter(root_id)
         .map(|selection| selection.id)
         .collect();
     for id in stale {
@@ -171,6 +175,17 @@ pub(crate) fn check_definitions(ctx: &ReducerContext) -> Result<(), String> {
     let templates = ctx.db.game_creature_template();
     let populations = ctx.db.game_creature_population();
     for population in populations.iter() {
+        if population.chance_bp > 10_000
+            || (population.parent_id != 0
+                && (!population.is_pool
+                    || root_population(ctx, population.population_id)
+                        .is_none_or(|root| !root.is_pool)))
+        {
+            return Err(format!(
+                "population {}: invalid pool link",
+                population.population_id
+            ));
+        }
         let entries = decode_entries(&population.entries)?;
         let mut seen = BTreeSet::new();
         let chance_sum: u32 = entries.iter().map(|entry| entry.chance).sum();
@@ -239,21 +254,7 @@ fn roll_one<'a>(
     members: &'a [Member],
     draw: &mut impl FnMut() -> u64,
 ) -> Option<&'a Member> {
-    let chanced = |member: &Member| limit == 1 && member.chance_bp != 0;
-    if members.iter().any(chanced) {
-        let mut roll = (draw() % 10_000) as i64;
-        for member in members.iter().filter(|member| chanced(member)) {
-            roll -= i64::from(member.chance_bp);
-            if roll < 0 && !member.kept_out {
-                return Some(member);
-            }
-        }
-    }
-    let equal: Vec<&Member> = members
-        .iter()
-        .filter(|member| !member.kept_out && !chanced(member))
-        .collect();
-    (!equal.is_empty()).then(|| equal[choose_index(equal.len(), draw)])
+    crate::pool::roll_one(limit, members, |m| m.chance_bp, |m| !m.kept_out, draw)
 }
 
 fn assignment(member: &Member, draw: &mut impl FnMut() -> u64) -> PopulationAssignment {
@@ -272,6 +273,15 @@ fn select_pool(
     members: &[Member],
     draw: &mut impl FnMut() -> u64,
 ) -> Vec<PopulationAssignment> {
+    select_pool_slots(limit, limit, members, draw)
+}
+
+fn select_pool_slots(
+    limit: u32,
+    slots: u32,
+    members: &[Member],
+    draw: &mut impl FnMut() -> u64,
+) -> Vec<PopulationAssignment> {
     let chosen: Vec<&Member> = if limit == 1 {
         roll_one(limit, members, draw).into_iter().collect()
     } else {
@@ -280,7 +290,7 @@ fn select_pool(
             let other = choose_index(index + 1, draw);
             eligible.swap(index, other);
         }
-        eligible.truncate(limit as usize);
+        eligible.truncate(slots as usize);
         eligible
     };
     chosen
@@ -397,6 +407,74 @@ fn selection_id(population_id: u64, instance_id: u64) -> String {
     format!("{population_id}:{instance_id}")
 }
 
+// Each Instance caches one selection at the root, shared by every pack member.
+fn root_population(ctx: &ReducerContext, id: u64) -> Option<CreaturePopulation> {
+    let populations = ctx.db.game_creature_population();
+    if id == 0 {
+        return None;
+    }
+    let mut pool = populations.population_id().find(id)?;
+    let mut seen = BTreeSet::new();
+    while pool.parent_id != 0 {
+        if !seen.insert(pool.population_id) {
+            return None;
+        }
+        pool = populations.population_id().find(pool.parent_id)?;
+    }
+    Some(pool)
+}
+
+fn select_tree(
+    ctx: &ReducerContext,
+    population: &CreaturePopulation,
+    honour_event_ids: bool,
+    draw: &mut impl FnMut() -> u64,
+) -> Result<Vec<PopulationAssignment>, String> {
+    let entries = decode_entries(&population.entries)?;
+    let members = rollable_members(ctx, population, honour_event_ids)?;
+    if !population.is_pool
+        || population.world_state_condition != 0
+        || population.world_state_expression != 0
+    {
+        return Ok(select(population, &members, &entries, draw));
+    }
+    let mut children: Vec<_> = ctx
+        .db
+        .game_creature_population()
+        .by_parent()
+        .filter(population.population_id)
+        .collect();
+    if children.is_empty() {
+        return Ok(select_pool(population.max_count, &members, draw));
+    }
+    children.sort_by_key(|child| child.population_id);
+    let mut selected = Vec::new();
+    let mut held = BTreeSet::new();
+    while held.len() < population.max_count as usize {
+        let Some(child) = crate::pool::roll_one(
+            population.max_count,
+            &children,
+            |child| child.chance_bp,
+            |child| !held.contains(&child.population_id),
+            draw,
+        ) else {
+            break;
+        };
+        held.insert(child.population_id);
+        selected.extend(select_tree(ctx, child, honour_event_ids, draw)?);
+    }
+    let remaining = population.max_count - held.len() as u32;
+    if remaining > 0 {
+        selected.extend(select_pool_slots(
+            population.max_count,
+            remaining,
+            &members,
+            draw,
+        ));
+    }
+    Ok(selected)
+}
+
 pub(crate) fn entry_for_spawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> Option<u32> {
     let source_guid = crate::creatures::source_of(spawn);
     let Some(member) = ctx
@@ -408,12 +486,13 @@ pub(crate) fn entry_for_spawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> Op
         return (spawn.entry != 0).then_some(spawn.entry);
     };
     // Before the `events` family is imported, `event_ids` keep event members out as they did.
+    let definition = root_population(ctx, member.population_id)?;
     let links_exist = crate::game_events::links_exist(ctx);
     if links_exist && held_out_by_event_ids(&member) {
-        forget_event_id_selections(ctx, member.population_id);
+        forget_event_id_selections(ctx, member.population_id, definition.population_id);
     }
     let selections = ctx.db.game_creature_population_selection();
-    let id = selection_id(member.population_id, spawn.instance_id);
+    let id = selection_id(definition.population_id, spawn.instance_id);
     if let Some(selection) = selections.id().find(&id) {
         return selection
             .assignments
@@ -421,18 +500,7 @@ pub(crate) fn entry_for_spawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> Op
             .find(|assignment| assignment.source_guid == source_guid)
             .map(|assignment| assignment.entry);
     }
-    let definition = ctx
-        .db
-        .game_creature_population()
-        .population_id()
-        .find(member.population_id)?;
-    let parsed = (|| {
-        let entries = decode_entries(&definition.entries)?;
-        let members = rollable_members(ctx, &definition, !links_exist)?;
-        Ok::<_, String>(select(&definition, &members, &entries, || {
-            ctx.random::<u64>()
-        }))
-    })();
+    let parsed = select_tree(ctx, &definition, !links_exist, &mut || ctx.random::<u64>());
     let assignments = match parsed {
         Ok(assignments) => assignments,
         Err(error) => {
@@ -449,7 +517,7 @@ pub(crate) fn entry_for_spawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> Op
         .map(|assignment| assignment.entry);
     selections.insert(CreaturePopulationSelection {
         id,
-        population_id: member.population_id,
+        population_id: definition.population_id,
         instance_id: spawn.instance_id,
         assignments,
     });
@@ -653,6 +721,8 @@ mod tests {
             flags: 0,
             entries: entries.to_owned(),
             is_pool: false,
+            parent_id: 0,
+            chance_bp: 0,
         }
     }
 

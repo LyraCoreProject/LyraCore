@@ -239,6 +239,7 @@ mod peer;
 
 #[cfg(test)]
 pub(crate) mod package_test;
+mod pool;
 mod professions;
 
 #[cfg(test)]

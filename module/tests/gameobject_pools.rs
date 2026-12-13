@@ -212,6 +212,37 @@ fn a_nested_pool_keeps_only_its_limit_of_child_pools_up() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_nested_chest_without_a_free_sibling_stays_gone_until_reload() {
+    let (shard, at) = realm("nested-chest-no-sibling");
+    chest_template(&shard, CHEST_A);
+    pool(&shard, MOTHER_POOL, 1);
+    pool(&shard, LEFT_POOL, 1);
+    link(&shard, MOTHER_POOL, 0, at.map_id);
+    link(&shard, LEFT_POOL, MOTHER_POOL, at.map_id);
+    member(&shard, LEFT_POINT, LEFT_POOL, CHEST_A, &at, 120);
+    shard.assert_call("arm_all_pools", &[]);
+    use_entry(&shard, CHEST_A);
+    assert!(objects(&shard, CHEST_A).is_empty());
+    shard.assert_call("arm_all_pools", &[]);
+    assert_eq!(objects(&shard, CHEST_A).len(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_empty_child_still_occupies_its_parents_only_slot() {
+    let (shard, at) = realm("empty-child-pool");
+    chest_template(&shard, CHEST_A);
+    pool(&shard, MOTHER_POOL, 1);
+    pool(&shard, LEFT_POOL, 1);
+    link(&shard, MOTHER_POOL, 0, at.map_id);
+    link(&shard, LEFT_POOL, MOTHER_POOL, at.map_id);
+    member(&shard, LEFT_POINT, MOTHER_POOL, CHEST_A, &at, 120);
+    shard.assert_call("arm_all_pools", &[]);
+    assert!(objects(&shard, CHEST_A).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_looted_pooled_chest_moves_its_pool_to_another_place_shown_after_its_delay() {
     let (shard, at) = realm("gameobject-pool-nested-loot");
     nested_chests(&shard, &at);

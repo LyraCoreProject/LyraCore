@@ -9,6 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
+    { path = "module/src/pool.rs", function = "a_nested_roll_can_miss_or_pass_a_held_share_to_the_next_child", rung = "unit" },
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "nested_pools_keep_empty_children_and_unclaimed_chance", rung = "unit" },
+    { path = "module/tests/gameobject_pools.rs", function = "a_nested_chest_without_a_free_sibling_stays_gone_until_reload", rung = "durable_module" },
+    { path = "module/tests/gameobject_pools.rs", function = "an_empty_child_still_occupies_its_parents_only_slot", rung = "durable_module" },
     { path = "module/src/gameobject/lifecycle.rs", function = "faire_music_rechecks_both_open_events_even_after_a_silent_pulse", rung = "unit" },
     { path = "module/src/gameobject/fishing.rs", function = "bite_starts_after_the_strict_second_boundary_and_ends_at_expiry", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_states", rung = "unit" },
@@ -79,18 +83,6 @@ id = "chest_without_respawn_time"
 result = "A looted chest whose spawn and template have no positive respawn time, or that stands in an Instance, stays despawned until the Instance or the World Source reloads. The Reference Server keeps a world chest with a zero respawn delay in place and lets it be opened again at once, and respawns an Instance chest after its respawn delay."
 reason = "A zero-delay chest that refills the moment it is looted hands out unlimited loot. Instance chests keep the rule they had before chests respawned: their loot comes back with the next Instance."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
-
-[[deliberate_deviations]]
-id = "pool_chances_short_of_a_whole_roll"
-result = "A nested pool with a limit of 1 whose members all carry chances that add up to less than 100 percent always rolls one of them, in proportion to their chances. The Reference Server rolls none of them for the rest of the roll, and that place stays empty until the pool is loaded again. 28 nested pools in the pinned World Source sum to 10, 80 or 95 percent. A top-level pool like this never spawns, in LyraCore as in the Reference Server's CheckPool; the pinned World Source has none."
-reason = "An empty place that never refills is a data hole, not a 1.12 rule; the chances still set which member the place shows."
-source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
-
-[[deliberate_deviations]]
-id = "nested_pool_without_another_free_place"
-result = "When a looted or gathered object of a nested pool leaves and its parent pool has no other child pool free, the same child pool rolls a replacement after its respawn delay. A child pool with no placement never takes one of its parent's places. The Reference Server leaves that place empty until the pool is loaded again in both cases."
-reason = "A place that never refills shrinks the pool for the life of the Realm; LyraCore keeps the pool's count instead."
-source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
 [[known_gaps]]
 description = "The importer keeps script names. Unhandled names fall back to ordinary type dispatch. The gameobjects.script finding also counts the named lifecycle handlers for the seals, mushroom, coffer, rockets, firecrackers and Bay of Storms."

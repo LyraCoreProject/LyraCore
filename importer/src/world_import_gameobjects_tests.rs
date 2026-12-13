@@ -838,7 +838,7 @@ fn pooled_placements_import_as_pool_members_instead_of_static_spawns() {
     );
     assert_eq!(
         inserted_rows(&plan, "game_gameobject_pool_link"),
-        "(900,0,0,0)"
+        "(900,0,0,0,0,0)"
     );
     let statics = static_guids(&plan);
     assert!(statics.contains(&go_guid(5_090_040)));
@@ -927,7 +927,7 @@ fn a_nested_pool_imports_its_child_pools_with_their_weights_and_the_roots_map() 
     );
     assert_eq!(
         inserted_rows(&plan, "game_gameobject_pool_link"),
-        "(910,0,0,0),(911,910,3000,0),(912,910,7000,0)"
+        "(910,0,0,0,0,0),(911,910,3000,0,3000,0),(912,910,7000,0,0,0)"
     );
     assert_eq!(
         inserted_rows(&plan, "game_gameobject_pool_member"),
@@ -937,6 +937,20 @@ fn a_nested_pool_imports_its_child_pools_with_their_weights_and_the_roots_map() 
             pool_member_row(5_090_055, 912, 1),
         ]
         .join(",")
+    );
+}
+
+#[test]
+fn nested_pools_keep_empty_children_and_unclaimed_chance() {
+    let source = pooled_chest_source(
+        "INSERT INTO pool_template VALUES (910,1,0,0,10),(911,1,0,0,10),(912,2,0,0,10);
+         INSERT INTO pool_pool VALUES (911,910,30,0),(912,910,0,0);
+         INSERT INTO pool_gameobject VALUES (5090053,911,80,0,0,10)",
+    );
+    let plan = gameobject_plan(&source);
+    assert_eq!(
+        inserted_rows(&plan, "game_gameobject_pool_link"),
+        "(910,0,0,0,0,0),(911,910,3000,0,3000,2000),(912,910,7000,0,0,0)"
     );
 }
 

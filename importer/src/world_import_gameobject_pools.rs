@@ -62,12 +62,14 @@ impl GameobjectPools {
     }
 }
 
-fn pool_link(pool: u64, parent: u64, weight: u32, map: i64) -> Row {
+fn pool_link(pool: u64, parent: u64, weight: u32, map: i64, chance: u32, miss: u32) -> Row {
     Row::new()
         .with("pool_id", pool)
         .with("parent_pool_id", parent)
         .with("weight", weight)
         .with("map_id", map)
+        .with("chance_bp", chance)
+        .with("member_miss_bp", miss)
 }
 
 /// Roll weights for one pool's members or child pools, in source order, as vmangos
@@ -115,7 +117,7 @@ fn roll_bound(
 ) -> u64 {
     let kids = children.get(&pool).map_or(&[][..], Vec::as_slice);
     let entries = kids.len() + member_count.get(&pool).copied().unwrap_or(0);
-    let slots = u64::from(limits[&pool]).min(entries as u64);
+    let slots = u64::from(limits.get(&pool).copied().unwrap_or(0)).min(entries as u64);
     let widest_child = kids
         .iter()
         .map(|&(child, _)| roll_bound(child, limits, children, member_count))
@@ -219,10 +221,24 @@ pub(super) fn collect(
         pool_members.entry(pool).or_default().push((guid, chance));
     }
 
-    let mut children: BTreeMap<u64, Vec<(u64, u32)>> = BTreeMap::new();
+    // A selected child consumes a slot even when it has no placement in this import.
+    let mut branches: BTreeMap<u64, Vec<(u64, u32)>> = BTreeMap::new();
     for (&child, &(parent, chance)) in &parents {
-        if root_of.contains_key(&child) {
-            children.entry(parent).or_default().push((child, chance));
+        branches.entry(parent).or_default().push((child, chance));
+    }
+    let mut children = BTreeMap::new();
+    let mut pending: Vec<_> = root_of
+        .keys()
+        .copied()
+        .filter(|id| root_of[id] == *id)
+        .collect();
+    while let Some(parent) = pending.pop() {
+        if let Some(kids) = branches.remove(&parent) {
+            for &(child, _) in &kids {
+                root_of.insert(child, root_of[&parent]);
+                pending.push(child);
+            }
+            children.insert(parent, kids);
         }
     }
     let member_chances = |pool: u64| -> Vec<u32> {
@@ -257,21 +273,36 @@ pub(super) fn collect(
         pool_rows.push(
             Row::new()
                 .with("pool_id", pool)
-                .with("max_active", limits[&pool])
+                .with("max_active", limits.get(&pool).copied().unwrap_or(0))
                 .with("in_place", false),
         );
         if pool == root {
-            link_rows.push(pool_link(pool, 0, 0, root_maps[&root]));
+            link_rows.push(pool_link(pool, 0, 0, root_maps[&root], 0, 0));
         }
     }
     for (&parent, kids) in &children {
         let chances: Vec<u32> = kids.iter().map(|&(_, chance)| chance).collect();
-        for (&(child, _), weight) in kids.iter().zip(pool_weights(limits[&parent], &chances)) {
+        for (&(child, chance), weight) in kids.iter().zip(pool_weights(
+            limits.get(&parent).copied().unwrap_or(0),
+            &chances,
+        )) {
+            let miss = if limits.get(&child) == Some(&1) {
+                pool_members
+                    .get(&child)
+                    .filter(|members| members.iter().all(|&(_, chance)| chance > 0))
+                    .map_or(0, |members| {
+                        10_000u32.saturating_sub(members.iter().map(|&(_, chance)| chance).sum())
+                    })
+            } else {
+                0
+            };
             link_rows.push(pool_link(
                 child,
                 parent,
                 weight,
                 root_maps[&root_of[&child]],
+                chance,
+                miss,
             ));
         }
     }
