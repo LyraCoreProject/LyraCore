@@ -506,7 +506,12 @@ fn start_trigger_script(ctx: &ReducerContext, player: &crate::WorldEntity, trigg
         || crate::auth::is_game_master(ctx, player_guid),
         |quest| crate::quest::quest_is_incomplete(ctx, player_guid, quest),
     ) {
-        Some(TriggerCredit::Event(quest)) => crate::quest::event_happened(ctx, player_guid, quest),
+        Some(TriggerCredit::Event(quest)) => {
+            crate::quest::event_happened(ctx, player_guid, quest);
+            if named::after_event_credit(ctx, player, trigger_id) {
+                return;
+            }
+        }
         Some(TriggerCredit::Kill(entry)) => {
             crate::quest::on_creature_killed(ctx, player_guid, entry)
         }

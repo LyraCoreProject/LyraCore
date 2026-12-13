@@ -7,7 +7,7 @@ use crate::creatures::{eventai, place_temporary_summon, SummonLocation};
 use crate::quest::{
     character_quest_row, game_quest_template, quest_is_complete, quest_is_incomplete,
 };
-use crate::{game_gameobject, game_world_entity, WorldEntity};
+use crate::{game_creature_ai_summon_expiry, game_gameobject, game_world_entity, WorldEntity};
 
 struct Entrant<'a> {
     ctx: &'a ReducerContext,
@@ -36,10 +36,18 @@ impl Entrant<'_> {
     }
 
     fn creature(&self, entry: u32, range: Option<f32>) -> Option<WorldEntity> {
+        self.nearest_to(self.player, entry, range)
+    }
+
+    fn nearest_to(
+        &self,
+        origin: &WorldEntity,
+        entry: u32,
+        range: Option<f32>,
+    ) -> Option<WorldEntity> {
         let ctx = self.ctx;
-        let player = self.player;
-        let center = crate::world::position(ctx, player);
-        let size = crate::combat::reach::bounding_radius(ctx, player);
+        let center = crate::world::position(ctx, origin);
+        let size = crate::combat::reach::bounding_radius(ctx, origin);
         ctx.db
             .game_world_entity()
             .by_entry()
@@ -49,7 +57,7 @@ impl Entrant<'_> {
                     && unit.health > 0
                     && !unit.is_player()
                     && !crate::creatures::pet_power::is_character_pet(unit)
-                    && crate::helpers::in_same_partition(unit, player.map_id, player.instance_id)
+                    && crate::helpers::in_same_partition(unit, origin.map_id, origin.instance_id)
             })
             .filter_map(|unit| {
                 let distance = center.dist_sq(&crate::world::position(ctx, &unit)).sqrt()
@@ -66,13 +74,24 @@ impl Entrant<'_> {
     fn summon(
         &self,
         entry: u32,
+        pose: [f32; 4],
+        lifetime_ms: u32,
+        despawn: SummonDespawn,
+    ) -> Option<u64> {
+        self.summon_from(self.player, entry, pose, lifetime_ms, despawn)
+    }
+
+    fn summon_from(
+        &self,
+        summoner: &WorldEntity,
+        entry: u32,
         [x, y, z, orientation]: [f32; 4],
         lifetime_ms: u32,
         despawn: SummonDespawn,
     ) -> Option<u64> {
         match place_temporary_summon(
             self.ctx,
-            self.player,
+            summoner,
             entry,
             SummonLocation {
                 x,
@@ -89,6 +108,80 @@ impl Entrant<'_> {
                 None
             }
         }
+    }
+
+    fn huldar_miran(&self) -> bool {
+        let Some(huldar) = self.creature(2057, Some(60.0)) else {
+            return false;
+        };
+        let Some(miran) = self.creature(1379, Some(60.0)) else {
+            return false;
+        };
+        if miran.in_combat() || huldar.in_combat() {
+            return true;
+        }
+        let Some(saean) = self.creature(1380, Some(60.0)) else {
+            return true;
+        };
+        // Saean stays hostile until respawn, even if another visitor already drew the ambushers.
+        let _ =
+            crate::creatures::presentation::apply_relay_faction(self.ctx, saean.guid, 54, false);
+        if self.nearest_to(&saean, 1981, Some(100.0)).is_some() {
+            return false;
+        }
+        for pose in [
+            [-5759.852, -3441.279, 305.573_2, 2.174_024],
+            [-5757.63, -3437.681, 304.265_1, 2.610_265],
+        ] {
+            self.summon_from(&saean, 1981, pose, 25_000, SummonDespawn::TimedOrDead);
+        }
+        crate::combat::arm_creature_engagement(self.ctx, saean.guid, miran.guid, true);
+        true
+    }
+
+    fn sentry_point(&self) -> bool {
+        // One second to arrive, two to salute, a minute waiting and two to leave.
+        const VISIT_MS: u32 = 65_000;
+        const WAIT_AND_DEPART_MS: u32 = 62_000;
+        let ctx = self.ctx;
+        if let Some(tervosh) = self.creature(4967, Some(15.0)) {
+            let timers = ctx.db.game_creature_ai_summon_expiry();
+            let Some(mut timer) = timers.creature_guid().find(tervosh.guid) else {
+                return true;
+            };
+            if timer.despawn != SummonDespawn::Timed || timer.lifetime_ms != VISIT_MS {
+                return true;
+            }
+            let now = crate::time::now_ms(ctx);
+            let remaining = u64::from(timer.remaining_ms)
+                .saturating_sub(now.saturating_sub(timer.last_checked_ms));
+            if remaining > 2_000 {
+                if remaining < u64::from(WAIT_AND_DEPART_MS) {
+                    timer.remaining_ms = WAIT_AND_DEPART_MS;
+                    timer.last_checked_ms = now;
+                    timers.scheduled_id().update(timer);
+                }
+                return true;
+            }
+            // The old mage is already teleporting away. A fresh visit starts for this entrant.
+        }
+        let Some(guid) = self.summon(
+            4967,
+            [-3476.860_8, -4106.740_7, 17.107_151, 5.420_159],
+            VISIT_MS,
+            SummonDespawn::Timed,
+        ) else {
+            return false;
+        };
+        const NOT_ATTACKABLE_1: u32 = 0x80;
+        const IMMUNE_TO_NPC: u32 = 0x200;
+        let _ = crate::creatures::presentation::apply_relay_unit_flags(
+            ctx,
+            guid,
+            NOT_ATTACKABLE_1 | IMMUNE_TO_NPC,
+            eventai::RelayFlagOperation::Add,
+        );
+        true
     }
 
     fn twilight_grove(&self) {
@@ -174,6 +267,15 @@ impl Entrant<'_> {
             }
         }
         true
+    }
+}
+
+pub(super) fn after_event_credit(ctx: &ReducerContext, player: &WorldEntity, trigger: u32) -> bool {
+    let entrant = Entrant { ctx, player };
+    match trigger {
+        171 => entrant.huldar_miran(),
+        1667 => entrant.sentry_point(),
+        _ => false,
     }
 }
 
