@@ -1884,6 +1884,9 @@ impl SpellListSink for CtxWorld<'_> {
             },
         );
     }
+    fn flee_with_emote(&mut self, guid: u64) {
+        eventai::flee_with_emote(self.ctx, guid);
+    }
     fn list_text(&mut self, guid: u64, text: u32) {
         if let Some(unit) = self.ctx.db.game_world_entity().guid().find(guid) {
             crate::encounter::dungeons::dialogue::say(self.ctx, unit, text);

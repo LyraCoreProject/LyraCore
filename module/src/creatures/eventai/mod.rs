@@ -121,6 +121,16 @@ pub(crate) fn evaluate_with_melee_rows(
     )
 }
 
+pub(crate) fn flee_with_emote(ctx: &ReducerContext, guid: u64) {
+    let context = EventContext::empty(EventKind::CreatureHp, guid, crate::time::now_ms(ctx));
+    engine::execute_instruction(
+        &mut engine::DatabaseWorld::new(ctx),
+        &context,
+        &CreatureInstruction::FleeWithText(1150),
+        0,
+    );
+}
+
 pub(crate) fn start_zone_combat(ctx: &ReducerContext, guid: u64) {
     combat::zone_combat(&mut engine::DatabaseWorld::new(ctx), guid, true);
 }

@@ -109,6 +109,7 @@ pub(crate) trait SpellListSink {
     fn list_aura_stacks(&self, _guid: u64, _spell: u32) -> u8 {
         0
     }
+    fn flee_with_emote(&mut self, _guid: u64) {}
     fn list_text(&mut self, _guid: u64, _text: u32) {}
     fn paralyzed(&mut self, _guid: u64) {}
     fn list_attack_start(&mut self, _caster: u64, _target: u64) {}
@@ -577,11 +578,14 @@ mod tests {
         guard_calls: Vec<(u64, u64)>,
         observer_checks: Vec<u64>,
         sunder_stacks: u8,
+        sunder_spell: u32,
+        flees: Vec<u64>,
     }
 
     impl Fight {
         fn of(slots: Vec<ListSlot>) -> Self {
             Self {
+                sunder_spell: 15572,
                 casters: vec![ListCaster {
                     guid: CREATURE,
                     list_id: 1,
@@ -723,8 +727,12 @@ mod tests {
         fn check_observer(&mut self, caster: &ListCaster) {
             self.observer_checks.push(caster.victim);
         }
+        fn flee_with_emote(&mut self, guid: u64) {
+            self.flees.push(guid);
+        }
         fn list_aura_stacks(&self, guid: u64, spell: u32) -> u8 {
-            assert_eq!((guid, spell), (VICTIM, 15572));
+            assert_eq!(guid, VICTIM);
+            assert_eq!(spell, self.sunder_spell);
             self.sunder_stacks
         }
         fn list_roll(&self) -> u32 {

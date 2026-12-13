@@ -45,8 +45,11 @@ const EMBERSTRIFE: &[Action] = &[
     retry(9573, Victim, (8000, 12000), (8000, 12000)),
     retry(8269, Caster, (0, 0), (120500, 120500)).below(60),
 ];
-// Sunder Armor checks the victim's stack count. Net really starts in 0–20 ms.
-const MURKDEEP: &[Action] = &[retry(6533, Victim, (0, 20), (9000, 15000))];
+// Both initial rolls in darkshore.cpp are in milliseconds.
+const MURKDEEP: &[Action] = &[
+    retry(11971, Victim, (0, 5), (5000, 9000)),
+    retry(6533, Victim, (0, 20), (9000, 15000)),
+];
 
 // Feralas arena. Invocation uses SendSpellGo and a teleport, outside the cast list.
 const MUSHGOG: &[Action] = &[
@@ -269,6 +272,48 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
 }
 
 impl super::Named {
+    pub(super) fn update_murkdeep<W: super::SpellListSink>(
+        self,
+        w: &mut W,
+        caster: &super::ListCaster,
+        timers: &mut super::ListTimers,
+        now: u64,
+    ) {
+        // The last slot is consumed once per engagement, even if fleeing is prevented.
+        let flee = self.actions.len();
+        if timers.ready_ms.len() != flee + 1 {
+            timers.ready_ms = self
+                .actions
+                .iter()
+                .map(|a| now + super::rolled(w, a.slot.initial_ms))
+                .collect();
+            timers.ready_ms.push(0);
+        }
+        let elapsed = now.saturating_sub(timers.next_pass_ms);
+        timers.next_pass_ms = now;
+        if timers.ready_ms[flee] == 0
+            && crate::creatures::ai::hp_pct_below(self.health, self.max_health, 15)
+        {
+            timers.ready_ms[flee] = u64::MAX;
+            for due in &mut timers.ready_ms[..flee] {
+                *due += elapsed;
+            }
+            w.flee_with_emote(caster.guid);
+            return;
+        }
+        for (i, &action) in self.actions.iter().enumerate() {
+            // UpdateAI uses timer < diff. Equality counts down to zero.
+            if now <= timers.ready_ms[i] {
+                continue;
+            }
+            if action.slot.spell_id == 11971 && w.list_aura_stacks(caster.victim, 11971) >= 5 {
+                timers.ready_ms[i] = now + 5000;
+            } else if super::cast(w, caster, action, timers, now) {
+                timers.ready_ms[i] = now + super::rolled(w, action.slot.repeat_ms);
+            }
+        }
+    }
+
     pub(in crate::creatures::cycle::spell_list) fn mindslayer(self) -> bool {
         self.entry == 15246
     }
@@ -302,7 +347,7 @@ mod tests {
             (7604, &[11972, 12170]),
             (7607, &[8858]),
             (10321, &[19983, 9573, 8269]),
-            (10323, &[6533]),
+            (10323, &[11971, 6533]),
             (11447, &[22948, 12747, 21748, 8599]),
             (11480, &[15979]),
             (11483, &[14514, 15659]),
