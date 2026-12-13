@@ -4,6 +4,8 @@ use spacetimedb::{rand::Rng, table, ReducerContext, Table};
 use super::{game_event, game_event_link, GameEventState, GameEventState::Active};
 use crate::saved_variable::{get, SavedVariable};
 
+pub(crate) mod cities;
+
 pub(super) const INVASION: u32 = 17;
 const VICTORIES: u32 = 17000;
 // Azshara, Blasted Lands, Burning Steppes, Eastern Plaguelands, Tanaris, Winterspring.
@@ -212,6 +214,7 @@ pub(super) fn follow(ctx: &ReducerContext, running: bool) {
     if !running && previous.is_none() {
         return;
     }
+    cities::follow(ctx, running);
     let states = world_states(|id| {
         if running || id == VICTORIES {
             get(ctx, id)

@@ -641,6 +641,9 @@ pub(crate) fn drop_summon_expiry(ctx: &ReducerContext, creature_guid: u64) {
     if let Some(origin) = origins.creature_guid().find(creature_guid) {
         // Claim the notification before a script can recursively remove this summon.
         origins.creature_guid().delete(creature_guid);
+        if origin.summoner_guid == 0 {
+            crate::game_events::scourge::cities::removed(ctx, creature_guid);
+        }
         super::edges::notify_summoner(
             ctx,
             super::EventKind::OnSummonedDespawn,

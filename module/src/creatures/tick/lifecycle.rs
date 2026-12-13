@@ -65,7 +65,10 @@ pub(crate) fn arm_corpse(ctx: &ReducerContext, creature: &WorldEntity) {
         .entry()
         .find(creature.entry)
         .map_or(0, |t| t.rank);
-    let rank_secs = corpse_delay_secs(rank);
+    let rank_secs = match creature.entry {
+        16382 | 16394 => 10, // PallidHorrorAI::SetCorpseDelay
+        _ => corpse_delay_secs(rank),
+    };
     let decay_ms =
         if creature.has_trait(lyracore_shared::constants::creature_traits::DESPAWNS_INSTANTLY) {
             1
