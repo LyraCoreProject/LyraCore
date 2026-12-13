@@ -63,6 +63,12 @@ const SLIMS_FRIEND: &[Action] = &[
     retry(15582, Victim, (500, 500), (2100, 5600)),
 ];
 
+// Searing Gorge, npc_obsidionAI. Both timers reset only on a successful cast.
+const OBSIDION: &[Action] = &[
+    retry(12734, Victim, (8000, 8000), (8000, 8000)),
+    retry(10101, Victim, (12000, 12000), (12000, 12000)),
+];
+
 // Blackrock Depths and Blackrock Spire
 const GRIZZLE: &[Action] = &[
     fixed(6524, Caster, 12000, 8000),
@@ -282,6 +288,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         3983 => VISHAS,
         4542 => FAIRBANKS,
         4971 => SLIMS_FRIEND,
+        8400 => OBSIDION,
         9028 => GRIZZLE,
         9039 => DOOMREL,
         9196 => OMOKK,
@@ -343,6 +350,7 @@ mod tests {
             (3983, &[2767]),
             (4542, &[12096, 11647, 8282]),
             (4971, &[7992, 15582]),
+            (8400, &[12734, 10101]),
             (9028, &[6524, 8269]),
             (9039, &[15245, 12742, 12493, 13787, 15092]),
             (9196, &[24375, 18368, 18106, 24317, 20686, 22356]),

@@ -430,6 +430,8 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (7780, "npc_rinji")
             | (9520, "npc_grark_lorkrub")
             | (7850, "npc_kernobee")
+            | (8400, "npc_obsidion")
+            | (8417, "npc_dying_archaeologist")
             | (9598, "npc_arei")
             | (9623, "npc_ame01")
             | (10427, "npc_paoka_swiftmountain")
@@ -1751,6 +1753,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&7780) {
         entries.extend([2691, 2694]);
     }
+    if entries.contains(&8400) {
+        entries.extend([8421, 8391]);
+    }
     if entries.contains(&4276) {
         entries.extend([3998, 4001, 4003]);
     }
@@ -1848,6 +1853,12 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         for entry in [10646, 10427] {
             if entries.contains(&entry) {
                 immunities.insert(entry, 0x40);
+            }
+        }
+        // Obsidion and Lathoric lose player immunity together after Dorius transforms.
+        for entry in [8391, 8400, 8421] {
+            if entries.contains(&entry) {
+                immunities.insert(entry, 0x60);
             }
         }
         // Gilthares, Piznik, Rin'ji and A-Me drop only NPC immunity on accept. The pilot stays immune.
@@ -2099,6 +2110,7 @@ pub(crate) mod tests {
             ),
             (1379, HashSet::from([1379, 2149])),
             (3439, HashSet::from([3439, 3282, 3451])),
+            (8400, HashSet::from([8400, 8421, 8391])),
             (3465, HashSet::from([3465])),
             (7780, HashSet::from([7780, 2691, 2694])),
             (

@@ -9,8 +9,8 @@ use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
 use crate::creatures::{
-    ame, barrens_escorts, demetria, erland, grark, ignatz, kernobee, miran, piznik, rinji,
-    thousand_needles,
+    ame, barrens_escorts, demetria, erland, grark, ignatz, kernobee, miran, obsidion, piznik,
+    rinji, thousand_needles,
 };
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
 use crate::{
@@ -114,6 +114,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         (ame::ENTRY, target) => ame::combat_changed(ctx, &unit, target),
         (erland::ENTRY, Some(target)) => erland::aggro(ctx, guid, target),
         (rinji::ENTRY, Some(target)) => rinji::aggro(ctx, guid, target),
+        (obsidion::OBSIDION, Some(_)) => obsidion::aggro(ctx, guid),
         (ignatz::ENTRY, Some(target)) => ignatz::aggro(ctx, &unit, target),
         (barrens_escorts::GILTHARES, Some(target)) => barrens_escorts::aggro(ctx, &unit, target),
         _ => {}
@@ -234,7 +235,12 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     if creature.entry == barrens_escorts::GILTHARES {
         barrens_escorts::spawn(ctx, creature.guid);
     }
-    if creature.entry == kernobee::ENTRY { kernobee::spawn(ctx, creature.guid); }
+    if creature.entry == kernobee::ENTRY {
+        kernobee::spawn(ctx, creature.guid);
+    }
+    if creature.entry == obsidion::OBSIDION {
+        obsidion::reset(ctx, creature.guid);
+    }
     if creature.entry == piznik::PIZNIK {
         piznik::spawn(ctx, creature.guid);
     }
@@ -263,7 +269,9 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     ) {
         ignatz::died(ctx, payload.creature_guid);
     }
-    if payload.entry == kernobee::ENTRY { kernobee::died(ctx, payload.creature_guid); }
+    if payload.entry == kernobee::ENTRY {
+        kernobee::died(ctx, payload.creature_guid);
+    }
     if payload.entry == piznik::PIZNIK {
         piznik::died(ctx, payload.creature_guid, payload.instance_id);
     }
@@ -450,6 +458,12 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
         && unit.entry == miran::RAIDER
     {
         miran::raider_died(ctx, summoner);
+    }
+    if owner.entry == obsidion::OBSIDION
+        && unit.entry == obsidion::LATHORIC
+        && kind == EventKind::OnSummonedDespawn
+    {
+        obsidion::lathoric_left(ctx, &owner, summon);
     }
     if unit.entry == crate::creatures::viscidus::GLOB {
         crate::creatures::viscidus::glob_left(
@@ -785,6 +799,9 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     }
     if creature.dead || !runs_eventai(ctx, &creature) {
         return None;
+    }
+    if creature.entry == obsidion::OBSIDION {
+        obsidion::reset(ctx, creature_guid);
     }
     if matches!(creature.entry, 14887..=14890) {
         crate::creatures::nightmare::evade(ctx, &creature);

@@ -1758,6 +1758,7 @@ impl SpellListSink for CtxWorld<'_> {
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
                 if crate::instance::molten_core::core_hound::feigning(&c)
+                    || crate::creatures::obsidion::holds_attacks(self.ctx, &c)
                     || crate::encounter::dungeons::maraudon::hidden(&c)
                     || crate::encounter::dungeons::scholomance::paused(&c)
                 {

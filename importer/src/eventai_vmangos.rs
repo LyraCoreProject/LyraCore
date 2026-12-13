@@ -606,6 +606,7 @@ impl Source {
             ),
             (7850, &[3881, 3948, 3929]),
             (7897, &[3927, 3949]),
+            (8400, &[4391, 4392, 4393, 4394, 4395, 4396, 4397, 4398]),
             (9623, &[5062, 5063, 5156, 5157, 5158, 5159]),
             (10427, &[5648, 5654, 5683]),
             (10646, &[5926, 5927, 5928, 5929, 5930]),
@@ -725,6 +726,8 @@ impl Source {
         let mut used_commands = BTreeSet::new();
         for event in &self.events {
             if !entries.contains(&u64::from(event.entry))
+                // CreatureAISelector gives npc_obsidion precedence over EventAI 840001.
+                || event.entry == 8400
                 || !self.event_ai_entries.contains(&event.entry)
                 || event.flags & 16 != 0
             {
@@ -3047,6 +3050,29 @@ mod tests {
             let (plan, _) = source.assemble(&entries, &entries);
             assert_eq!(plan.broadcast_rows.len(), count);
         }
+    }
+
+    #[test]
+    fn obsidion_uses_scripted_dialogue_and_replaces_the_database_knock_away() {
+        let mut source = source();
+        for id in 4391u32..=4399 {
+            source.broadcasts.insert(
+                id,
+                Broadcast {
+                    row: crate::load::Row::new().with("id", id),
+                    supported: true,
+                },
+            );
+        }
+        source.event_ai_entries.insert(8400);
+        let mut rule = event([840001, 0, 0]);
+        rule.entry = 8400;
+        source.events.push(rule);
+        let entries = HashSet::from([8400]);
+        let (plan, manifest) = source.assemble(&entries, &entries);
+        assert_eq!(plan.broadcast_rows.len(), 8);
+        assert_eq!(manifest["counts"]["excluded_rules"], 1);
+        assert!(plan.definition_rows.is_empty());
     }
 
     #[test]
