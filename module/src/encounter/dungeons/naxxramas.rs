@@ -1,4 +1,5 @@
 //! vMaNGOS boss_heigan.cpp, instance_naxxramas.cpp and boss_kelthuzad.cpp.
+pub(crate) mod gothik;
 pub(crate) mod sapphiron;
 
 use super::*;
@@ -281,6 +282,12 @@ impl HeiganTimer {
 }
 
 pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
+    gothik::clear(ctx, instance);
+    sapphiron::clear(ctx, instance);
+    clear_heigan(ctx, instance);
+}
+
+fn clear_heigan(ctx: &ReducerContext, instance: u64) {
     ctx.db.game_heigan_timer().instance_id().delete(instance);
 }
 
@@ -311,8 +318,11 @@ pub(crate) fn evade(ctx: &ReducerContext, boss: &WorldEntity) {
     if boss.entry == sapphiron::ENTRY && boss.map_id == MAP {
         sapphiron::combat(ctx, boss, false);
     }
+    if boss.entry == gothik::ENTRY && boss.map_id == MAP && boss.instance_id != 0 {
+        gothik::reset(ctx, boss);
+    }
     if boss.entry == HEIGAN_ENTRY && boss.map_id == MAP && boss.instance_id != 0 {
-        clear(ctx, boss.instance_id);
+        clear_heigan(ctx, boss.instance_id);
         posture(ctx, boss.guid, false);
     }
 }
@@ -355,7 +365,7 @@ pub(super) fn died(ctx: &ReducerContext, boss: &WorldEntity, id: u32) {
     if id == NOTH {
         set_object(ctx, boss, 181201, true);
     } else {
-        clear(ctx, boss.instance_id);
+        clear_heigan(ctx, boss.instance_id);
         set_object(ctx, boss, 181241, true);
         set_object(ctx, boss, 181496, true);
     }
