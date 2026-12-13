@@ -3071,9 +3071,6 @@ mod tests {
         }
         let entries = HashSet::new();
         for (speaker, count) in [
-            (3977, 1),
-            (7850, 3),
-            (7897, 2),
             (620, 2),
             (14503, 1),
             (14500, 9),
@@ -3091,6 +3088,19 @@ mod tests {
             (9033, 1),
             (10812, 1),
             (11583, 9),
+        ] {
+            // Native handlers only need dialogue for speakers selected by the import.
+            let templates = HashSet::from([speaker]);
+            let (excluded, _) = source.assemble(&entries, &templates);
+            assert!(excluded.broadcast_rows.is_empty(), "speaker {speaker}");
+            let (plan, _) = source.assemble(&templates, &templates);
+            assert_eq!(plan.broadcast_rows.len(), count, "speaker {speaker}");
+        }
+        // Summoned speakers can have a template without a local spawn.
+        for (speaker, count) in [
+            (3977, 1),
+            (7850, 3),
+            (7897, 2),
             (11261, 1),
             (5709, 1),
             (5710, 2),
@@ -3110,7 +3120,7 @@ mod tests {
             (100, 0),
         ] {
             let (plan, _) = source.assemble(&entries, &HashSet::from([speaker]));
-            assert_eq!(plan.broadcast_rows.len(), count);
+            assert_eq!(plan.broadcast_rows.len(), count, "speaker {speaker}");
         }
     }
 
