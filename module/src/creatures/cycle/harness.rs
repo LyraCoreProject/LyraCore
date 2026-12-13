@@ -195,6 +195,8 @@ struct Scenario {
     rout_clock: RefCell<HashMap<u64, u32>>,
     hold_ranges: RefCell<HashMap<u64, f32>>,
     standing_still: RefCell<HashSet<u64>>,
+    stationary_casts: HashSet<u64>,
+    run_speeds: HashMap<u64, f32>,
     player_moved_ms: RefCell<HashMap<u64, u32>>,
     player_move_flags: RefCell<HashMap<u64, u32>>,
     combat_reaches: RefCell<HashMap<u64, f32>>,
@@ -3184,10 +3186,14 @@ impl IdleSink for Scenario {
                 .iter()
                 .any(|f| f.attacker == guid || f.victim == guid)
     }
-    fn speed_of(&self, _guid: u64, gait: Gait) -> f32 {
+    fn speed_of(&self, guid: u64, gait: Gait) -> f32 {
         match gait {
             Gait::Walk => lyracore_shared::constants::speeds::WALK,
-            Gait::Run => lyracore_shared::constants::speeds::RUN,
+            Gait::Run => self
+                .run_speeds
+                .get(&guid)
+                .copied()
+                .unwrap_or(lyracore_shared::constants::speeds::RUN),
         }
     }
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32) {
@@ -3909,8 +3915,11 @@ impl PursuitSink for Scenario {
             _ => Gait::Run,
         }
     }
-    fn stands_still(&self, guid: u64) -> bool {
+    fn holds_position(&self, guid: u64) -> bool {
         self.standing_still.borrow().contains(&guid)
+    }
+    fn movement_ends_cast(&self, guid: u64) -> bool {
+        self.stationary_casts.contains(&guid)
     }
     fn target_not_reachable(&mut self, guid: u64) {
         let current_target_guid = self
@@ -6521,6 +6530,41 @@ fn a_chase_leg_is_stopped_where_it_renders_once_the_victim_stops() {
         2,
         "the firing after the stop sends nothing"
     );
+}
+
+#[test]
+fn a_movement_sensitive_cast_without_a_spell_list_stops_and_releases_a_chase() {
+    let mut w = wolf_fighting(p(20.0, 0.0, 10.0)).attacking(WOLF, HUNTER);
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+    w.advance_clock(500_000);
+    w.stationary_casts.insert(WOLF);
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+    let stop = w.effects()[1];
+    assert_eq!(stop.dur_ms, 0);
+    assert!(near(stop.dest, p(3.5, 0.0, 10.0), 0.01));
+
+    w.advance_clock(500_000);
+    w.stationary_casts.remove(&WOLF);
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+    let resumed = w.effects()[2];
+    assert_eq!(resumed.start, stop.dest);
+    assert!(resumed.dest.x > resumed.start.x);
+}
+
+#[test]
+fn watcher_jan_chases_at_the_template_run_rate() {
+    // Golden Trace step_into_sight covers 30.5 yards in 3813 ms.
+    let mut w = wolf_fighting(p(30.5 + CONTACT_YD, 0.0, 10.0)).attacking(WOLF, HUNTER);
+    w.run_speeds
+        .insert(WOLF, lyracore_shared::constants::speeds::RUN * 1.14286);
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+    let leg = w.effects()[0];
+    assert!(near(leg.dest, p(30.5, 0.0, 10.0), 0.01));
+    assert!(leg.dur_ms.abs_diff(3813) <= 1);
 }
 
 #[test]

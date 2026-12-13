@@ -71,13 +71,29 @@ pub(crate) fn finish_death_dispatch(
     }
 }
 
-fn encounter_combat(ctx: &ReducerContext, guid: u64, engaged: bool) {
+// deathknight_understudy_ai::Aggro calls immediately, independently of periodic help.
+fn aggro_help_range(entry: u32) -> Option<f32> {
+    const DEATHKNIGHT_UNDERSTUDY: u32 = 16803;
+    (entry == DEATHKNIGHT_UNDERSTUDY).then_some(30.0)
+}
+
+#[test]
+fn only_the_understudy_calls_for_help_on_aggro() {
+    assert_eq!(aggro_help_range(16803), Some(30.0));
+    assert_eq!(aggro_help_range(16061), None); // Instructor Razuvious
+}
+
+fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
+    if let (Some(target), Some(range)) = (victim, aggro_help_range(unit.entry)) {
+        crate::creatures::call_for_help(ctx, guid, target, Some(range));
+    }
     if unit.instance_id == 0 {
         return;
     }
+    let engaged = victim.is_some();
     if engaged {
         crate::gameobject::named_use::arlokk_engaged(ctx, &unit);
     } else {
@@ -96,7 +112,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, engaged: bool) {
 }
 
 crate::game_hook!(on_aggro, fn creature_ai_on_aggro(ctx, payload) {
-    encounter_combat(ctx, payload.creature_guid, true);
+    encounter_combat(ctx, payload.creature_guid, Some(payload.target_guid));
     evaluate_edge(
         ctx,
         EventKind::OnAggro,
@@ -555,7 +571,7 @@ pub(crate) fn eventai_arrived_home(
     crate::creatures::patrol::resume(ctx, creature_guid);
     // vmangos `HomeMovementGenerator::Finalize` restores the rest state before `JustReachedHome`.
     crate::creatures::rest::take_back(ctx, creature_guid);
-    encounter_combat(ctx, creature_guid, false);
+    encounter_combat(ctx, creature_guid, None);
     fire_reached_home(ctx, creature_guid);
 }
 

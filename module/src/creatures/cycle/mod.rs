@@ -626,10 +626,8 @@ pub(crate) trait PursuitSink {
     fn combat_movement_enabled(&self, _guid: u64) -> bool {
         true
     }
-    /// Whether the creature's Spell List keeps it where it stands: a hold or a cast moving ends.
-    fn stands_still(&self, _guid: u64) -> bool {
-        false
-    }
+    fn holds_position(&self, guid: u64) -> bool;
+    fn movement_ends_cast(&self, guid: u64) -> bool;
     fn chase_gait(&self, _guid: u64) -> Gait {
         Gait::Run
     }
@@ -1709,7 +1707,8 @@ fn chase<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         if c.leg.as_ref().is_some_and(LegInFlight::distancing) {
             continue;
         }
-        if w.stands_still(c.guid) {
+        // ChaseMovementGenerator::Update stops for casts from any source.
+        if w.holds_position(c.guid) || w.movement_ends_cast(c.guid) {
             stand_and_face(w, &c);
             continue;
         }

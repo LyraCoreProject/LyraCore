@@ -1,5 +1,6 @@
 use spacetimedb::{table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
+use crate::combat::reach::bounding_radius;
 use crate::{game_creature_template, game_faction_template, game_world_entity, WorldEntity};
 
 // vmangos World.cpp CreatureFamilyAssistanceDelay default.
@@ -46,6 +47,21 @@ fn call_for_help_range(ctx: &ReducerContext, creature: &WorldEntity) -> f32 {
         .map_or(0.0, |template| template.call_for_help_range)
 }
 
+// WorldObject::IsWithinDist uses a strict 3D comparison including both model extents.
+fn within_call(distance_sq: f32, range: f32, caller_radius: f32, neighbour_radius: f32) -> bool {
+    let limit = range + (caller_radius + neighbour_radius);
+    distance_sq < limit * limit
+}
+
+#[test]
+fn calls_include_both_bodies_and_exclude_exact_contact_at_the_limit() {
+    for range in [super::ai::ASSIST_RADIUS, 30.0] {
+        assert!(within_call((range + 1.25).powi(2), range, 0.5, 1.0));
+        assert!(!within_call((range + 1.5).powi(2), range, 0.5, 1.0));
+        assert!(!within_call((range + 1.25).powi(2), range, 0.0, 1.0));
+    }
+}
+
 /// Neighbours of `caller` within `radius` that can be called against `victim` and that it sees.
 fn called_neighbours(
     ctx: &ReducerContext,
@@ -55,18 +71,26 @@ fn called_neighbours(
     kin: Kin,
 ) -> Vec<WorldEntity> {
     let caller_at = crate::world::position(ctx, caller);
+    let caller_radius = bounding_radius(ctx, caller);
+    // Include the next cell for neighbours whose bodies extend across the search boundary.
+    let search = radius + caller_radius + lyracore_shared::spatial::GRID_CELL_SIZE;
     crate::helpers::area_candidates(
         ctx,
         caller.map_id,
         caller.instance_id,
         caller_at.x,
         caller_at.y,
-        radius,
+        search,
     )
     .into_iter()
+    .filter(|n| kin == Kin::Friendly || n.faction_template == caller.faction_template)
     .filter(|n| called_by_row(n, caller, victim))
     .map(|n| (crate::world::position(ctx, &n), n))
-    .filter(|(at, _)| at.dist_sq(&caller_at) <= radius * radius)
+    .filter(|(at, n)| {
+        let distance_sq = at.dist_sq(&caller_at);
+        distance_sq < radius * radius
+            || within_call(distance_sq, radius, caller_radius, bounding_radius(ctx, n))
+    })
     .filter(|(_, n)| called_by_state(ctx, n, caller, victim, kin))
     .filter(|(at, _)| {
         crate::nav::has_los(
@@ -263,7 +287,12 @@ fn flees_from(
             .is_some_and(|template| template.flees_from_call_for_help())
         && !neighbour.has_trait(lyracore_shared::constants::creature_traits::SESSILE)
         && !crate::spell::is_rooted(ctx, neighbour.guid)
-        && crate::world::distance_sq(ctx, neighbour, victim) < FLEE_DISTANCE_YD * FLEE_DISTANCE_YD
+        && within_call(
+            crate::world::distance_sq(ctx, neighbour, victim),
+            FLEE_DISTANCE_YD,
+            bounding_radius(ctx, neighbour),
+            bounding_radius(ctx, victim),
+        )
 }
 
 /// vmangos `MoveDistance`: to the point 10 yd from `threat` on the mover's side.
