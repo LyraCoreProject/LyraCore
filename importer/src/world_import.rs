@@ -140,6 +140,8 @@ fn go_template_row(
         GO_GOOBER => (meta.auto_close, meta.activation, 0, 0, 0, data0),
         GO_DOOR | GO_BUTTON => (meta.auto_close, meta.activation, 0, 0, 0, data1),
         GO_CAMERA => (0, data1, 0, 0, 0, data0),
+        // OutdoorPvPEP measures participation from the banner using capturePoint.radius.
+        GO_CAPTURE_POINT if matches!(entry, 181899 | 182096..=182098) => (data0, 0, 0, 0, 0, 0),
         GO_CHAIR | GO_SPELL_FOCUS | GO_AUCTIONHOUSE | GO_GUARDPOST | GO_MINI_GAME
         | GO_SPELLCASTER => (data0, data1, 0, 0, 0, 0),
         _ => (0, 0, 0, 0, 0, 0),

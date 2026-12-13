@@ -1,3 +1,4 @@
+pub(crate) mod plaguelands;
 pub(crate) mod silithyst;
 
 use lyracore_shared::constants::{player_flags, realm_type, unit_flags};
