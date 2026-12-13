@@ -248,6 +248,37 @@ const ABORT_ON_FAILURE: u32 = 8;
 // Map::FindScriptFinalTargets suppresses a diagnostic only. A failed lookup still fails the step.
 const SKIP_MISSING_TARGETS: u32 = 16;
 
+/// Direct EventAI selects one creature before applying the final swap and self flag.
+pub(super) fn creature_selection(
+    source: &Source,
+    imported: &HashSet<u64>,
+    command: &Command,
+) -> Result<String, String> {
+    if command.flags & SWAP_INITIAL != 0
+        || command.flags & TARGET_SELF != 0 && command.flags & SWAP_FINAL == 0
+    {
+        return Err("creature-selection:flags".into());
+    }
+    let (actor, target) = parties(source, imported, roles(ScriptTable::Generic), command)?;
+    let (role, selected) = match (&actor, &target) {
+        (Party::Source(_), found) => ("target", found),
+        (found, Party::Source(_)) => ("source", found),
+        (found, other) if found == other => ("self", found),
+        _ => return Err("creature-selection:pair".into()),
+    };
+    let Party::Found {
+        subject,
+        kind: Kind::Creature,
+    } = selected
+    else {
+        return Err("creature-selection:subject".into());
+    };
+    if command.target == 10 && command.target_params.contains(&0) {
+        return Err("target:10:parameters".into());
+    }
+    Ok(format!("{role}.{}", subject.replace(':', ".")))
+}
+
 /// vmangos `Map::FindScriptFinalTargets`, with each `target_type` the Relay can resolve.
 fn parties(
     source: &Source,
@@ -2241,6 +2272,36 @@ mod tests {
         source.world.object_types.insert(180, (1, 0));
         source.world.gameobject_templates.insert(180);
         source
+    }
+
+    #[test]
+    fn direct_creature_selectors_keep_the_final_pair_and_guard() {
+        let mut source = placed();
+        spoken(&mut source, 6436);
+        let mut talk = aimed(0, [6, 0, 0, 0], (11, [900, 0]), SWAP_FINAL);
+        talk.ints[0] = 6436;
+        let attack = aimed(26, [0; 4], (10, [100, 30]), 0);
+        let mut start = aimed(39, [20, 0, 0, 0], (24, [5944, 100]), SWAP_FINAL);
+        start.ints[0] = 100;
+        start.condition = 3756;
+        source.evaluable.insert(3756);
+        source.scripts.insert(10, vec![talk, attack, start]);
+        source.delayed.insert(
+            "generic_scripts",
+            BTreeMap::from([(20, vec![step(28, [3, 0, 0, 0])])]),
+        );
+        let imported = HashSet::from([100]);
+        let scripts = Scripts::compile(&source, &imported);
+        let compile =
+            |source: &Source| source.compile_event(&event([10, 0, 0]), &imported, &scripts);
+        let (rule, _) = compile(&source).unwrap();
+        let guid = source.script_creature_guid(900).unwrap();
+        assert!(rule.contains(&format!("speak:zone-yell:source.creature-guid.{guid}:6436")));
+        assert!(rule.contains("attack-start:target.nearby-creature.100.30"));
+        assert!(rule.contains(":source.map-event-extra-creature.5944.100:"));
+        assert!(rule.contains("lists:0:3::0.0.3756"));
+        source.world.creature_spawns.clear();
+        assert!(compile(&source).is_err());
     }
 
     #[test]

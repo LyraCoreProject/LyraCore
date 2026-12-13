@@ -545,6 +545,40 @@ pub(super) fn execute<W: EventAiWorld>(
     }
 }
 
+fn selected_creature<W: EventAiWorld>(
+    world: &W,
+    actor: &EventAiUnit,
+    subject: super::relay::RelaySubject,
+) -> Option<u64> {
+    use super::relay::RelaySubject;
+    match subject {
+        RelaySubject::CreatureGuid(guid) => Some(guid),
+        RelaySubject::MapEventExtraCreature(extra) => world.eventai_map_unit(
+            actor,
+            extra.event,
+            crate::map_event::Participant::ExtraCreature(extra.entry),
+        ),
+        RelaySubject::NearbyCreature(search) => {
+            let radius = search.radius_yd as f32;
+            let source_radius = world.eventai_bounding_radius(actor.guid)?;
+            world
+                .eventai_units_near(actor, radius + source_radius)
+                .into_iter()
+                .filter(|unit| !unit.is_player && !unit.dead && unit.entry == search.entry)
+                .filter_map(|unit| {
+                    let distance = (distance_yd(actor, &unit)
+                        - source_radius
+                        - world.eventai_bounding_radius(unit.guid)?)
+                    .max(0.0);
+                    (distance < radius).then_some((distance, unit.guid))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
+                .map(|(_, guid)| guid)
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn target<W: EventAiWorld>(
     world: &W,
     context: &EventContext,
@@ -566,6 +600,9 @@ pub(super) fn target<W: EventAiWorld>(
         return Some(SpellCastTarget::CasterArea);
     }
     let target_guid = match target_policy {
+        InstructionTarget::CreatureTarget(subject)
+        | InstructionTarget::CreatureSource(subject)
+        | InstructionTarget::CreatureSelf(subject) => selected_creature(world, &creature, subject),
         InstructionTarget::NearbyRelaySource(super::relay::RelayNearby {
             entry,
             radius_yd: radius,
@@ -631,6 +668,16 @@ pub(super) fn target<W: EventAiWorld>(
         }
     }?;
     let candidate = world.eventai_unit(target_guid)?;
+    if candidate.is_player
+        && matches!(
+            target_policy,
+            InstructionTarget::CreatureTarget(_)
+                | InstructionTarget::CreatureSource(_)
+                | InstructionTarget::CreatureSelf(_)
+        )
+    {
+        return None;
+    }
     candidate_eligible(
         world,
         &creature,

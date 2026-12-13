@@ -729,9 +729,10 @@ impl Source {
                         .and_then(Option::as_deref)
                         != Some("always")
                 {
-                    // Casts test their resolved unit. Other actions still use the provided pair.
-                    let selects_unit = command.kind == 15 && command.flags & !(4 | 8) == 0;
-                    if (!selects_unit && (command.target != 0 || command.flags & !8 != 0))
+                    // These instructions evaluate guards after resolving their participants.
+                    let resolves_pair = matches!(command.kind, 0 | 39)
+                        || (command.kind == 15 && command.flags & !(4 | 8) == 0);
+                    if (!resolves_pair && (command.target != 0 || command.flags & !8 != 0))
                         || !self.evaluable.contains(&command.condition)
                     {
                         return Err(format!("command-condition:{}", command.condition));
@@ -744,7 +745,11 @@ impl Source {
                     self.encounter_command(event.entry, command)?
                 } else if command.kind == 39 {
                     let choices = delayed::choices(command)?;
-                    let target = command.relay_target()?;
+                    let target = if matches!(command.target, 10 | 11 | 24) {
+                        delayed::creature_selection(self, templates, command)?
+                    } else {
+                        command.relay_target()?
+                    };
                     compiled.relays.extend(&choices);
                     format!(
                         "start-script:{}:{target}:{}",
@@ -1060,7 +1065,8 @@ impl Source {
                 crate::world_import::go_guid(spawn)
             ));
         }
-        if c.flags & 3 != 0 {
+        let selects_creature = matches!(c.kind, 0 | 26) && matches!(c.target, 10 | 11 | 24);
+        if c.flags & 3 != 0 && !(selects_creature && c.kind == 0) {
             return Err(format!("command:{}:source-target-swap", c.kind));
         }
         if matches!(c.kind, 72 | 75) {
@@ -1089,7 +1095,9 @@ impl Source {
                 _ => Err(unsupported()),
             };
         }
-        let target = if matches!(c.kind, 0 | 26) && matches!(c.target, 22 | 23) {
+        let target = if selects_creature {
+            delayed::creature_selection(self, templates, c)?
+        } else if matches!(c.kind, 0 | 26) && matches!(c.target, 22 | 23) {
             c.map_event_unit()?
         } else if c.kind == 15
             && c.target == 7

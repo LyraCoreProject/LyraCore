@@ -485,7 +485,10 @@ fn evaluate_rule<W: EventAiWorld>(
                     if condition != 0
                         && !matches!(
                             instruction,
-                            CreatureInstruction::Cast(_) | CreatureInstruction::ForcedCast(_)
+                            CreatureInstruction::Cast(_)
+                                | CreatureInstruction::ForcedCast(_)
+                                | CreatureInstruction::Speak(_)
+                                | CreatureInstruction::StartRelay(_)
                         )
                         && !world.eventai_condition_holds(
                             context.creature_guid,
@@ -596,7 +599,7 @@ fn flee_with_text<W: EventAiWorld>(
         let victim = world.eventai_victim(context.creature_guid);
         speak(
             world,
-            context,
+            context.creature_guid,
             &SpeakInstruction {
                 mode: SpeechMode::Emote,
                 broadcast_ids: vec![text],
@@ -630,15 +633,27 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         super::combat::unit_target(world, context, target, None, linked_choice)
             .or_else(|| (target == super::InstructionTarget::ProvidedTarget).then_some(0))
     };
+    let script_pair = |target| {
+        use super::InstructionTarget::*;
+        let selected = script_target(target)?;
+        let (source, target) = match target {
+            NearbyRelaySource(_) | CreatureSource(_) => (selected, context.creature_guid),
+            CreatureSelf(_) => (selected, selected),
+            _ => (context.creature_guid, selected),
+        };
+        (condition == 0
+            || world.eventai_condition_holds(source, (target != 0).then_some(target), condition))
+        .then_some((source, target))
+    };
     match instruction {
         CreatureInstruction::FleeWithText(text) => {
             flee_with_text(world, context, *text, linked_choice)
         }
         CreatureInstruction::Speak(speech) => {
-            let Some(target) = script_target(speech.target) else {
+            let Some((speaker, target)) = script_pair(speech.target) else {
                 return ActionResult::Refused;
             };
-            if speak(world, context, speech, target, linked_choice) {
+            if speak(world, speaker, speech, target, linked_choice) {
                 ActionResult::Applied
             } else {
                 ActionResult::Refused
@@ -906,7 +921,7 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             action_outcome(world.eventai_map_event(context.creature_guid, target, event.command))
         }
         CreatureInstruction::StartRelay(start) => {
-            let Some(selected) = script_target(start.target) else {
+            let Some((source, target)) = script_pair(start.target) else {
                 return ActionResult::Refused;
             };
             let Some(relay_id) = start
@@ -915,10 +930,6 @@ fn execute_guarded_instruction<W: EventAiWorld>(
                 .copied()
             else {
                 return ActionResult::Refused;
-            };
-            let (source, target) = match start.target {
-                super::InstructionTarget::NearbyRelaySource(_) => (selected, context.creature_guid),
-                _ => (context.creature_guid, selected),
             };
             if relay_id != 0
                 && world.eventai_start_relay(
@@ -991,7 +1002,7 @@ fn execute_phase<W: EventAiWorld>(
 
 fn speak<W: EventAiWorld>(
     world: &mut W,
-    context: &EventContext,
+    speaker: u64,
     speech: &SpeakInstruction,
     target_guid: u64,
     linked_choice: u64,
@@ -1014,7 +1025,7 @@ fn speak<W: EventAiWorld>(
     let (message, chat_type, language, emote, sound) = match picked {
         None => (speech.legacy_text.clone(), chat_type, 0, 0, 0),
         Some(id) => {
-            let Some(line) = world.eventai_broadcast(id, context.creature_guid) else {
+            let Some(line) = world.eventai_broadcast(id, speaker) else {
                 return false;
             };
             (
@@ -1033,10 +1044,10 @@ fn speak<W: EventAiWorld>(
         }
     };
     if sound != 0 {
-        world.eventai_deliver_sound(context.creature_guid, sound, chat_type);
+        world.eventai_deliver_sound(speaker, sound, chat_type);
     }
     if emote != 0 {
-        world.eventai_deliver_emote(context.creature_guid, emote, 0);
+        world.eventai_deliver_emote(speaker, emote, 0);
     }
     if chat_type == lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER
         && !world
@@ -1045,13 +1056,7 @@ fn speak<W: EventAiWorld>(
     {
         return false;
     }
-    world.eventai_deliver_line(
-        context.creature_guid,
-        target_guid,
-        chat_type,
-        language,
-        message,
-    )
+    world.eventai_deliver_line(speaker, target_guid, chat_type, language, message)
 }
 
 fn finish_opportunity<W: EventAiWorld>(

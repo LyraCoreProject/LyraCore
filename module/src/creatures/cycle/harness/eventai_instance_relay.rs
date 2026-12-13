@@ -342,3 +342,76 @@ fn a_reveler_starts_the_relay_from_another_living_reveler_in_its_instance() {
         }
     }
 }
+
+#[test]
+fn named_speaker_checks_the_final_target_and_never_falls_back_to_the_caller() {
+    let point = Point {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    for (instance, allowed, expected) in
+        [(0, CREATURE, true), (5, CREATURE, false), (0, 8702, false)]
+    {
+        let mut script = definition(CreatureInstruction::Speak(SpeakInstruction {
+            mode: SpeechMode::Say,
+            target: InstructionTarget::CreatureSource(relay::RelaySubject::CreatureGuid(8702)),
+            broadcast_ids: vec![6436],
+            legacy_text: String::new(),
+        }));
+        script.rules[0].selection = InstructionSelection::GuardedLists(GuardedLists {
+            lists: CommandLists {
+                ends: vec![1],
+                abort_on_failure: vec![],
+                random: false,
+            },
+            conditions: vec![3756],
+        });
+        script.revision = normalized_revision(script.subject, &script.rules);
+        let mut world = Scenario::new(1_000_000)
+            .creature(CREATURE, point)
+            .entry(CREATURE, ENTRY)
+            .creature(8702, point)
+            .entry(8702, ENTRY + 1)
+            .in_instance(8702, instance)
+            .eventai_native_definition(script)
+            .eventai_broadcast(6436, "Speak!", 0)
+            .eventai_condition_held(3756, Some(allowed));
+        fire(&mut world);
+        let pairs = world.eventai_speech_targets.borrow();
+        if expected {
+            assert_eq!(pairs.as_slice(), &[(8702, CREATURE)]);
+        } else {
+            assert!(pairs.is_empty());
+        }
+    }
+}
+
+#[test]
+fn nearest_creature_becomes_both_relay_participants_after_swap_and_self() {
+    let point = |z| Point { x: 0.0, y: 0.0, z };
+    let search = relay::RelaySubject::NearbyCreature(relay::RelayNearby {
+        entry: 14871,
+        radius_yd: 30,
+    });
+    let instruction = CreatureInstruction::StartRelay(StartRelayInstruction {
+        relay_ids: vec![10002],
+        target: InstructionTarget::CreatureSelf(search),
+        catalogue_version: 1,
+    });
+    let mut world = Scenario::new(1_000_000)
+        .creature(CREATURE, point(0.0))
+        .entry(CREATURE, ENTRY)
+        .creature(8702, point(30.8))
+        .entry(8702, 14871)
+        .creature(8703, point(30.5))
+        .entry(8703, 14871)
+        .creature(8704, point(1.0))
+        .entry(8704, 14871)
+        .in_instance(8704, 5)
+        .eventai_native_definition(definition(instruction));
+    fire(&mut world);
+    let starts = world.eventai_relay_starts.borrow();
+    assert_eq!(starts.len(), 1);
+    assert_eq!((starts[0].0, starts[0].1, starts[0].2), (10002, 8703, 8703));
+}
