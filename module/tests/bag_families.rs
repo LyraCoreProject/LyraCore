@@ -1142,7 +1142,11 @@ fn splitting_to_a_bag_merges_then_fills_without_losing_the_source() {
     let source = item_guid(&shard, 23);
     let partial = item_guid(&shard, 121);
     assert_eq!(
-        inventory_replies(&mut wire, CMSG_SPLIT_ITEM, vec![SECOND_BAG, 0, QUIVER, 1, 1]),
+        inventory_replies(
+            &mut wire,
+            CMSG_SPLIT_ITEM,
+            vec![SECOND_BAG, 0, QUIVER, 1, 1]
+        ),
         [inventory_error(0x17, 0)]
     );
     assert_eq!(
