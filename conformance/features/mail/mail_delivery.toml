@@ -12,6 +12,8 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/mail_delivery.rs", function = "mail_spam_counts_accounts_and_drops_a_new_recipient_before_charging", rung = "durable_module" },
+    { path = "module/tests/mail_delivery.rs", function = "mail_logs_gifts_at_send_and_cod_at_collection_without_extending_expiry", rung = "durable_module" },
     { path = "module/src/mail.rs", function = "cod_tag_uses_the_highest_account_level_and_a_strict_threshold", rung = "unit" },
     { path = "module/src/mail.rs", function = "only_the_recipient_can_discard_a_creature_letter_by_returning_it", rung = "unit" },
     { path = "module/tests/reward_letter.rs", function = "a_turn_in_files_one_reward_letter_that_arrives_from_its_quest_giver", rung = "durable_module" },
@@ -95,13 +97,7 @@ symbol = "delivery_subject"
 evidence = "vmangos d9173eca Handlers/MailHandler.cpp:168-170 checks GetAccountMaxLevel. CharacterProfile in module/src/native/directory.rs carries the Account ID without the level."
 
 [[known_gaps]]
-description = "A sender can reach a third new Account within a configured two-recipient MailSpam window. vmangos acknowledges success, reports the limit to staff and drops that letter before taking postage. Repeated recipients are exempt."
+description = "MailSpam counts distinct recipient Accounts on the sending Shard. A sender using Characters on different Shards can exceed a Realm-wide limit. The staff report reaches local GMs and identifies both Characters but lacks the vmangos log link and message excerpt."
 path = "module/src/mail.rs"
-symbol = "send"
-evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 576-610 checks recipient mailbox capacity and trade state then debits postage and inserts the letter without sender history. Handlers/MailHandler.cpp:330-353 returns MAIL_OK early on CanMail failure. AccountMgr.cpp:512-530 tracks distinct recipient Accounts using MailSpam.ExpireSecs and MailSpam.MaxMails."
-
-[[known_gaps]]
-description = "Mail transfers lack the optional two-party transaction records. vmangos logs non-COD money or items on send and logs a COD attachment with its price when collected."
-path = "module/src/mail.rs"
-symbol = "apply_take_item"
-evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 570-610 and 662-704 debit, grant and insert letters without recording the transferred item GUID in a transaction log. Handlers/MailHandler.cpp:356-370,603-620 emits Mail and MailCOD through World.cpp:3151-3178 World::LogTransaction when LogsDB.Transactions is enabled."
+symbol = "allow_send"
+evidence = "vmangos d9173eca AccountMgr.cpp:512-530 stores one history per Account. Handlers/MailHandler.cpp:330-353 logs message details and reports the log ID to GMs. LyraCore stores game_mail_contact on the sending Shard and reports through native/mail.rs report_to_staff."

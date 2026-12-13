@@ -190,7 +190,7 @@ impl Mail {
         }
     }
 }
-pub(crate) fn detach_item(
+fn validate_attachment(
     ctx: &ReducerContext,
     sender_guid: u64,
     item_guid: u64,
@@ -269,7 +269,6 @@ pub(crate) fn detach_item(
                 .into());
         }
     }
-    crate::ItemInstance::delete(ctx, item_guid);
     Ok(snapshot)
 }
 // vmangos Player::CanUnequipItem; the Module has no logout countdown to check.
@@ -608,22 +607,26 @@ fn tag_cod_subject(subject: String, threshold: u32, levels: impl Iterator<Item =
     }
 }
 
+fn mail_setting(ctx: &ReducerContext, key: &str, default: u32) -> u32 {
+    use crate::package_config::game_package_config;
+    ctx.db
+        .game_package_config()
+        .by_package_key()
+        .filter(("mail", key))
+        .next()
+        .and_then(|row| row.value.parse().ok())
+        .unwrap_or(default)
+}
+
 fn delivery_subject(ctx: &ReducerContext, sender_guid: u64, cod: u32, subject: String) -> String {
-    use crate::{game_character, package_config::game_package_config};
+    use crate::game_character;
     if cod == 0 {
         return subject;
     }
-    let Some(threshold) = ctx
-        .db
-        .game_package_config()
-        .by_package_key()
-        .filter(("mail", "Mails.COD.ForceTag.MaxLevel"))
-        .next()
-        .and_then(|row| row.value.parse::<u32>().ok())
-        .filter(|level| *level != 0)
-    else {
+    let threshold = mail_setting(ctx, "Mails.COD.ForceTag.MaxLevel", 0);
+    if threshold == 0 {
         return subject;
-    };
+    }
     let Some(sender) = crate::helpers::character_by_guid(ctx, sender_guid) else {
         return subject;
     };
@@ -636,6 +639,125 @@ fn delivery_subject(ctx: &ReducerContext, sender_guid: u64, cod: u32, subject: S
             .filter(sender.account_id)
             .map(|c| c.level),
     )
+}
+
+// AccountPersistentData::CanMail exempts known recipients even after they age
+// out of the count. Keep one timestamp per pair and count only the recent range.
+#[table(
+    accessor = game_mail_contact,
+    index(accessor = by_pair, btree(columns = [sender_account, recipient_account])),
+    index(accessor = by_time, btree(columns = [sender_account, sent_secs]))
+)]
+pub struct MailContact {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub sender_account: u64,
+    pub recipient_account: u64,
+    pub sent_secs: u64,
+}
+crate::outside_table_catalog!(game_mail_contact);
+
+fn allow_send(
+    ctx: &ReducerContext,
+    sender_guid: u64,
+    mail: &OutgoingMail,
+) -> Result<bool, MailRefusal> {
+    let sender = crate::helpers::acting_entity_by_guid(ctx, sender_guid)
+        .ok_or_else(|| lyracore_shared::mail::NOT_IN_WORLD.to_string())?;
+    if mail.item_guid == 0
+        && sender.level < mail_setting(ctx, "MailSpam.Level", 1)
+        && mail.money < mail_setting(ctx, "MailSpam.Money", 0)
+        && crate::package_config::enabled(ctx, "mail", "MailSpam.Item")
+    {
+        return Err("mail: low level sender must attach an item or money"
+            .to_string()
+            .into());
+    }
+    let sender_account = sender.account_id;
+    let recipient_account =
+        crate::helpers::character_account(ctx, mail.recipient_guid).unwrap_or(0);
+    let contacts = ctx.db.game_mail_contact();
+    let sent_secs = crate::time::now_secs(ctx);
+    if let Some(mut known) = contacts
+        .by_pair()
+        .filter((sender_account, recipient_account))
+        .next()
+    {
+        known.sent_secs = sent_secs;
+        contacts.id().update(known);
+        return Ok(true);
+    }
+    let since = sent_secs.saturating_sub(u64::from(mail_setting(ctx, "MailSpam.ExpireSecs", 0)));
+    let limit = mail_setting(ctx, "MailSpam.MaxMails", 2) as usize;
+    if contacts
+        .by_time()
+        .filter((sender_account, since..))
+        .take(limit)
+        .count()
+        == limit
+    {
+        crate::native::mail::report_to_staff(
+            ctx,
+            format!(
+                "[ChatSpam] Mail limit reached for character {sender_guid} sending to character {}",
+                mail.recipient_guid
+            ),
+        );
+        return Ok(false);
+    }
+    contacts.insert(MailContact {
+        id: 0,
+        sender_account,
+        recipient_account,
+        sent_secs,
+    });
+    Ok(true)
+}
+
+#[table(
+    accessor = game_mail_transaction,
+    index(accessor = by_sender, btree(columns = [sender_guid])),
+    index(accessor = by_recipient, btree(columns = [recipient_guid]))
+)]
+pub struct MailTransaction {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub recorded_at: Timestamp,
+    pub sender_guid: u64,
+    pub recipient_guid: u64,
+    pub item_guid: u64,
+    pub item_entry: u32,
+    pub item_count: u32,
+    pub money: u32,
+    pub cod: u32,
+}
+crate::outside_table_catalog!(game_mail_transaction);
+
+fn log_transaction(
+    ctx: &ReducerContext,
+    sender_guid: u64,
+    recipient_guid: u64,
+    item_guid: u64,
+    item: &ItemSnapshot,
+    money: u32,
+    cod: u32,
+) {
+    if !crate::package_config::enabled(ctx, "mail", "LogsDB.Transactions") {
+        return;
+    }
+    ctx.db.game_mail_transaction().insert(MailTransaction {
+        id: 0,
+        recorded_at: crate::time::now(ctx),
+        sender_guid,
+        recipient_guid,
+        item_guid,
+        item_entry: item.entry,
+        item_count: item.stack_count,
+        money,
+        cod,
+    });
 }
 
 pub(crate) fn apply_send(
@@ -657,8 +779,26 @@ pub(crate) fn apply_send(
     if crate::trade::session_involving(ctx, sender_guid).is_some() {
         return Err(lyracore_shared::mail::SENDER_IS_TRADING.to_string().into());
     }
-    let item = detach_item(ctx, sender_guid, mail.item_guid)?;
+    let item = validate_attachment(ctx, sender_guid, mail.item_guid)?;
+    // A rate-limited send acknowledges success and commits the staff report only.
+    if !allow_send(ctx, sender_guid, &mail)? {
+        return Ok(());
+    }
+    if !item.is_empty() {
+        crate::ItemInstance::delete(ctx, mail.item_guid);
+    }
     debit_purse(ctx, sender_guid, cost, MailRefusal::NotEnoughMoney)?;
+    if mail.cod == 0 && (mail.money > 0 || !item.is_empty()) {
+        log_transaction(
+            ctx,
+            sender_guid,
+            mail.recipient_guid,
+            mail.item_guid,
+            &item,
+            mail.money,
+            0,
+        );
+    }
     if mail.cod > 0 && item.is_empty() {
         spacetimedb::log::warn!(
             "[MailCheck] Character {sender_guid} attempted to send COD mail without an item"
@@ -770,9 +910,23 @@ pub(crate) fn apply_take_item(
         dynflags: attached_dynflags(ctx, mail_id),
         ..row.snapshot()
     };
-    grant_snapshot(ctx, recipient_guid, attached_guid(ctx, mail_id), &attached)?;
+    let item_guid = attached_guid(ctx, mail_id);
+    grant_snapshot(ctx, recipient_guid, item_guid, &attached)?;
     clear_mail_item(ctx, mail_id);
     if let Some(s) = settlement {
+        log_transaction(
+            ctx,
+            row.sender_guid,
+            recipient_guid,
+            item_guid,
+            &attached,
+            0,
+            s.copper,
+        );
+        // HandleMailTakeItem clears the price without changing the original expiry.
+        if crate::mail_timer::read_deadline(ctx, mail_id).is_none() {
+            crate::mail_timer::set_deadline(ctx, &row, crate::mail_timer::expires_at(&row));
+        }
         clear_mail_cod(ctx, mail_id);
         insert_letter(
             ctx,
