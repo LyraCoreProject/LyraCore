@@ -1,7 +1,7 @@
 mod support;
 
 use lyracore_package_delta::packed_spell_effect_id;
-use support::{actor, number, Standalone};
+use support::{actor, fall, number, Standalone};
 
 const CHARACTER: &str = "1";
 const START_FORWARD: u32 = lyracore_shared::opcodes::movement::MSG_MOVE_START_FORWARD;
@@ -22,8 +22,6 @@ const FROST_NOVA: u32 = 5_090_905;
 const DIVINE_SHIELD: u32 = 5_090_906;
 // Source aura SPELL_AURA_SCHOOL_IMMUNITY in an immunity effect's p1: docs/schema.md#damage-shields.
 const SCHOOL_IMMUNITY: i32 = 39;
-// A 1.5 s fall costs about 14.8% of maximum health, so a full-health Character survives it.
-const SURVIVABLE_FALL_MS: u32 = 1_500;
 
 // aura_interrupt bit 0 is break-on-damage and bit 1 break-on-move, from the vanilla interrupt flags.
 fn fixture(name: &str) -> (Standalone, [f32; 3]) {
@@ -195,14 +193,7 @@ fn a_damaging_fall_breaks_an_aura_that_damage_breaks() {
     send_move(&shard, FALL_LAND, &landing_body(0), [x, y, z], 1.0, 10);
     assert_eq!(auras(&shard, FROST_NOVA), 1, "a harmless landing keeps it");
 
-    send_move(
-        &shard,
-        FALL_LAND,
-        &landing_body(SURVIVABLE_FALL_MS),
-        [x, y, z],
-        1.0,
-        20,
-    );
+    fall(&shard, 1, 21.7, 1_500, 20);
     let hurt = health(&shard);
     assert!(
         0 < hurt && hurt < full_health,
@@ -214,7 +205,7 @@ fn a_damaging_fall_breaks_an_aura_that_damage_breaks() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_fall_does_nothing_to_a_character_immune_to_physical_damage() {
-    let (shard, [x, y, z]) = fixture("movement-fall-immune");
+    let (shard, _) = fixture("movement-fall-immune");
     let full_health = health(&shard);
     cast(&shard, FROST_NOVA);
     shard.insert_row(
@@ -240,14 +231,7 @@ fn a_fall_does_nothing_to_a_character_immune_to_physical_damage() {
     cast(&shard, DIVINE_SHIELD);
     assert_eq!(auras(&shard, DIVINE_SHIELD), 1, "the immunity must be up");
 
-    send_move(
-        &shard,
-        FALL_LAND,
-        &landing_body(SURVIVABLE_FALL_MS),
-        [x, y, z],
-        1.0,
-        10,
-    );
+    fall(&shard, 1, 21.7, 1_500, 10);
 
     assert_eq!(health(&shard), full_health);
     assert_eq!(auras(&shard, FROST_NOVA), 1, "no damage keeps the root");
@@ -268,7 +252,82 @@ fn a_damaging_fall_ends_stealth_and_a_harmless_landing_keeps_it() {
     );
     assert_eq!(auras(&shard, STEALTH), 1, "no damage keeps Stealth");
 
-    send_move(&shard, FALL_LAND, &landing_body(3_000), [x, y, z], 1.0, 20);
-    assert!(health(&shard) < full_health, "a 3 s fall hurts");
+    fall(&shard, 1, 21.7, 3_000, 20);
+    assert!(health(&shard) < full_health, "a 21.7 yd fall hurts");
     assert_eq!(auras(&shard, STEALTH), 0, "fall damage ends Stealth");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn landing_requires_a_long_fall_and_uses_the_highest_accepted_sample() {
+    let (shard, [x, y, z]) = fixture("movement-fall-peak");
+    shard
+        .assert_sql("UPDATE game_world_entity SET health = 1000, max_health = 1000 WHERE guid = 1");
+    let falling = lyracore_shared::movement_flags::FALLING_FAR;
+    let sample = |flags: u32, height: f32, time| {
+        let body = serde_json::json!(flags.to_le_bytes()).to_string();
+        send_move(&shard, HEARTBEAT, &body, [x, y, z + height], 1.0, time);
+    };
+    let land = |elapsed, time| {
+        send_move(
+            &shard,
+            FALL_LAND,
+            &landing_body(elapsed),
+            [x, y, z],
+            1.0,
+            time,
+        );
+    };
+
+    land(10_000, 1);
+    sample(lyracore_shared::movement_flags::JUMPING, 40.0, 2);
+    land(10_000, 3);
+    sample(falling, 40.0, 4);
+    land(1_228, 5);
+    assert_eq!(health(&shard), 1_000);
+
+    // A heartbeat can raise the peak without moving far enough to persist the world pose.
+    sample(falling, 14.0, 6);
+    sample(falling, 17.0, 7);
+    sample(falling, 90.0, 6);
+    sample(falling, 2.0, 8);
+    land(1_229, 9);
+    assert_eq!(health(&shard), 1_000 - 63);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn slow_fall_hover_and_swimming_discard_the_earlier_peak() {
+    use lyracore_shared::movement_flags::{FALLING_FAR, HOVER, SAFE_FALL};
+    use lyracore_shared::opcodes::movement::MSG_MOVE_START_SWIM;
+
+    let (shard, [x, y, z]) = fixture("movement-fall-reset");
+    let full = health(&shard);
+    let mut time = 0;
+    for (opcode, flags) in [
+        (HEARTBEAT, FALLING_FAR | SAFE_FALL),
+        (HEARTBEAT, FALLING_FAR | HOVER),
+        (MSG_MOVE_START_SWIM, FALLING_FAR),
+        (STOP, 0),
+    ] {
+        for (op, bits, height) in [
+            (HEARTBEAT, FALLING_FAR, 100.0),
+            (opcode, flags, 50.0),
+            (HEARTBEAT, FALLING_FAR, 2.0),
+        ] {
+            time += 1;
+            let body = serde_json::json!(bits.to_le_bytes()).to_string();
+            send_move(&shard, op, &body, [x, y, z + height], 1.0, time);
+        }
+        time += 1;
+        send_move(
+            &shard,
+            FALL_LAND,
+            &landing_body(8_000),
+            [x, y, z],
+            1.0,
+            time,
+        );
+        assert_eq!(health(&shard), full);
+    }
 }

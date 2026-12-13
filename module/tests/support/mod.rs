@@ -11,6 +11,38 @@ pub use lyracore_test_support::*;
 use serde_json::json;
 use wire_client::decode;
 
+/// Report a fall from above the Character's current position, then land back there.
+pub fn fall(shard: &Standalone, guid: u64, height: f32, duration: u32, time: u32) {
+    use lyracore_shared::movement_flags::FALLING_FAR;
+    use lyracore_shared::opcodes::movement::{MSG_MOVE_FALL_LAND, MSG_MOVE_HEARTBEAT};
+
+    let rows = shard.query_rows(&format!(
+        "SELECT x, y, z FROM game_world_entity WHERE guid = {guid}"
+    ));
+    let [x, y, z] = ["x", "y", "z"].map(|axis| number::<f32>(&rows[0], axis));
+    for (opcode, flags, altitude, timestamp, elapsed) in [
+        (MSG_MOVE_HEARTBEAT, FALLING_FAR, z + height, time - 1, 0),
+        (MSG_MOVE_FALL_LAND, 0, z, time, duration),
+    ] {
+        let mut body = flags.to_le_bytes().to_vec();
+        body.resize(24, 0);
+        body.extend_from_slice(&elapsed.to_le_bytes());
+        shard.assert_call(
+            "gw_movement_update",
+            &[
+                &actor(guid),
+                &opcode.to_string(),
+                &json!(body).to_string(),
+                &x.to_string(),
+                &y.to_string(),
+                &altitude.to_string(),
+                "1.0",
+                &timestamp.to_string(),
+            ],
+        );
+    }
+}
+
 /// Skip the trade delay without advancing unrelated timers in inventory and cast fixtures.
 pub fn expire_trade_delay(shard: &Standalone) {
     shard.assert_sql(

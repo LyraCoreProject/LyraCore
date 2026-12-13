@@ -2739,12 +2739,31 @@ fn feline_grace_shortens_a_fall_only_in_cat_form() {
         &[DRUID_GUID, &FELINE_GRACE.to_string()],
     );
 
-    // A 1.5 s fall is 21.7 yd: 148 of 1000 health, and nothing once 17 yd come off.
+    // A 21.72 yd fall costs 148 of 1000 health, and nothing once 17 yd come off.
     assert_eq!(health_lost_in_a_fall(&shard, &mut wire, 1_000), 148);
     enter(&shard, CAT_FORM);
     assert_eq!(health_lost_in_a_fall(&shard, &mut wire, 2_000), 0);
     leave(&shard, CAT_FORM);
     assert_eq!(health_lost_in_a_fall(&shard, &mut wire, 3_000), 148);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_physical_damage_taken_modifiers_scale_a_landing() {
+    const PROTECTION: u32 = 5_090_992;
+    let (shard, mut wire) = feral_druid("forms-physical-fall");
+    insert_spell(
+        &shard,
+        PROTECTION,
+        "Fall protection fixture",
+        (SPELL_ATTR_PASSIVE, 0, 0),
+        &[
+            (A_MOD_DAMAGE_TAKEN, -50, 1, P_SCHOOL_MASK),
+            (A_MOD_DAMAGE_TAKEN, -50, 4, P_SCHOOL_MASK),
+        ],
+    );
+    shard.assert_call("debug_learn_spell", &[DRUID_GUID, &PROTECTION.to_string()]);
+    assert_eq!(health_lost_in_a_fall(&shard, &mut wire, 1_000), 74);
 }
 
 /// Lands the Character where it stands after a 1.5 s fall, from 1000 of 1000 health.
@@ -2758,17 +2777,31 @@ fn health_lost_in_a_fall(
          WHERE guid = 1",
     );
     let at = warrior(shard);
-    // A MovementInfo with no optional tail: flags, timestamp, pose and fall time.
-    let mut body = 0u32.to_le_bytes().to_vec();
-    body.extend_from_slice(&move_time_ms.to_le_bytes());
-    for column in ["x", "y", "z", "orientation"] {
-        body.extend_from_slice(&number::<f32>(&at, column).to_le_bytes());
+    let [x, y, z, o] = ["x", "y", "z", "orientation"].map(|column| number::<f32>(&at, column));
+    for (opcode, flags, timestamp, altitude, elapsed) in [
+        (
+            lyracore_protocol::codec::CMSG_MOVE_FALL_RESET_OPCODE,
+            lyracore_shared::movement_flags::FALLING_FAR,
+            move_time_ms - 1,
+            z + 21.72,
+            0u32,
+        ),
+        (
+            lyracore_shared::opcodes::movement::MSG_MOVE_FALL_LAND,
+            0,
+            move_time_ms,
+            z,
+            1_500,
+        ),
+    ] {
+        let mut body = flags.to_le_bytes().to_vec();
+        body.extend_from_slice(&timestamp.to_le_bytes());
+        for value in [x, y, altitude, o] {
+            body.extend_from_slice(&value.to_le_bytes());
+        }
+        body.extend_from_slice(&elapsed.to_le_bytes());
+        wire.call("native_world_receive", json!([opcode, body]))
+            .unwrap();
     }
-    body.extend_from_slice(&1_500u32.to_le_bytes());
-    wire.call(
-        "native_world_receive",
-        json!([lyracore_shared::opcodes::movement::MSG_MOVE_FALL_LAND, body]),
-    )
-    .unwrap();
     1_000 - number::<u32>(&warrior(shard), "health")
 }

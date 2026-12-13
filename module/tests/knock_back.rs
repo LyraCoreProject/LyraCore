@@ -130,7 +130,14 @@ fn a_knock_back_that_lands_where_it_rose_deals_no_fall_damage() {
         &[&CHARACTER.to_string(), &HIGH_THROW.to_string()],
     );
     wait_for(&mut wire, SMSG_MOVE_KNOCK_BACK);
-    send_move(&mut wire, m::MSG_MOVE_HEARTBEAT, 0, [x, y, z], 1_000, 0);
+    send_move(
+        &mut wire,
+        m::MSG_MOVE_HEARTBEAT,
+        lyracore_shared::movement_flags::FALLING_FAR,
+        [x, y, z + 10.4],
+        2_037,
+        1_037,
+    );
     send_move(
         &mut wire,
         m::MSG_MOVE_FALL_LAND,
