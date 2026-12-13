@@ -4010,6 +4010,16 @@ impl PursuitSink for Scenario {
                     routing: self.is_routing(f.attacker),
                     leg: legs.iter().find(|l| l.guid == f.attacker).cloned(),
                     sessile: self.sessile.borrow().contains(&f.attacker),
+                    stay: self
+                        .pet_owners
+                        .borrow()
+                        .get(&f.attacker)
+                        .is_some_and(|owner| {
+                            matches!(
+                                self.pet_bars.borrow().get(owner),
+                                Some((PetOrder::Stay(_), _, 0))
+                            )
+                        }),
                     chase_distance: self
                         .chase_distances
                         .borrow()
@@ -4211,6 +4221,7 @@ impl PetSink for Scenario {
                     player_pet: self.players.borrow().iter().any(|p| p.guid == owner_guid),
                     in_combat: self.in_combat(*guid),
                     command_follow: false,
+                    resume_follow: false,
                     react,
                     victim: self
                         .fights
@@ -4233,6 +4244,8 @@ impl PetSink for Scenario {
             target == pet.attack_target
                 || (pet.player_pet && pet.victim == Some(target))
                 || !matches!(pet.command, PetOrder::Stay(_))
+                || matches!(pet.command, PetOrder::Stay(at) if pet.victim.is_none()
+                    && pet::away_from_stay(pet.at.x, pet.at.y, at.x, at.y))
                 || dist_sq(pet.at, self.drawn_of(target, unit)) <= MELEE_REACH_FLOOR_YD.powi(2)
         }) && !self.corpses.borrow().contains(&target)
             && !self.pet_owners.borrow().contains_key(&target)
@@ -4241,9 +4254,12 @@ impl PetSink for Scenario {
         self.fights
             .borrow()
             .iter()
-            .filter(|fight| fight.victim == defended && self.pet_may_attack(pet, fight.attacker))
+            .find(|fight| {
+                fight.victim == defended
+                    && incoming_attack(pet, u32::from(!fight.player_never_swung), 0)
+                    && self.pet_may_attack(pet, fight.attacker)
+            })
             .map(|fight| fight.attacker)
-            .min()
     }
     fn nearest_hostile_to(&self, pet: &Pet) -> Option<u64> {
         let creatures = self.creatures.borrow();
@@ -7967,6 +7983,63 @@ fn warlock_and_imp(imp_at: Point) -> Scenario {
     Scenario::new(SETTLED)
         .player(HUNTER, p(0.0, 0.0, 10.0))
         .pet(IMP, HUNTER, imp_at)
+}
+
+#[test]
+fn automatic_returns_block_sight_but_allow_retaliation_until_arrival() {
+    for command in [PetOrder::Follow, PetOrder::Stay(p(0.0, 0.0, 10.0))] {
+        let mut w = warlock_and_imp(p(20.0, 0.0, 10.0))
+            .pet_bar(HUNTER, command, PetReact::Aggressive)
+            .creature(WOLF, p(1.0, 0.0, 10.0));
+        let mut pet = w.pets(&catch_all(), &[IMP]).pop().unwrap();
+        let owner = pet.owner.unwrap();
+        pet.resume_follow = command == PetOrder::Follow;
+        assert_eq!(pet_victim(&mut w, &pet, &owner), None);
+        let away = pet.at;
+        pet.at = owner.at;
+        assert_eq!(pet_victim(&mut w, &pet, &owner), Some(WOLF));
+        pet.at = away;
+        w = w.attacking(WOLF, IMP);
+        assert_eq!(pet_victim(&mut w, &pet, &owner), Some(WOLF));
+    }
+}
+
+#[test]
+fn retaliation_waits_for_a_swing_but_replacement_uses_the_attacker_set() {
+    let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
+        .creature(WOLF, p(1.0, 0.0, 10.0))
+        .aiming_at(WOLF, HUNTER);
+    let mut pet = w.pets(&catch_all(), &[IMP]).pop().unwrap();
+    let owner = pet.owner.unwrap();
+    assert_eq!(pet_victim(&mut w, &pet, &owner), None);
+    assert!(incoming_attack(&pet, 0, 1));
+    pet.victim = Some(PACK_MATE);
+    assert_eq!(pet_victim(&mut w, &pet, &owner), Some(WOLF));
+    pet.victim = None;
+    w = w
+        .creature(FAR_MATE, p(2.0, 0.0, 10.0))
+        .creature(PACK_MATE, p(3.0, 0.0, 10.0))
+        .attacking(FAR_MATE, HUNTER)
+        .attacking(PACK_MATE, HUNTER);
+    assert_eq!(pet_victim(&mut w, &pet, &owner), Some(FAR_MATE));
+}
+
+#[test]
+fn stay_holds_a_retreating_victim_unless_ordered_to_chase() {
+    let at = p(0.0, 0.0, 10.0);
+    for ordered in [false, true] {
+        let mut w = warlock_and_imp(at)
+            .pet_bar(HUNTER, PetOrder::Stay(at), PetReact::Defensive)
+            .creature(WOLF, p(20.0, 0.0, 10.0))
+            .attacking(IMP, WOLF);
+        if ordered {
+            w = w.pet_attack(HUNTER, WOLF);
+        }
+        let tick = w.tick(true, catch_all());
+        run_cycle(&mut w, tick);
+        assert_eq!(w.victims(), [(IMP, WOLF)]);
+        assert_eq!(w.has_leg(IMP), ordered);
+    }
 }
 
 #[test]

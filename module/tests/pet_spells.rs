@@ -1182,6 +1182,23 @@ fn attack_starts_a_chase_before_the_next_creature_tick() {
         .press(button(COMMAND_ATTACK, ACT_COMMAND), boar)
         .unwrap();
     assert!(distance(hunter.pet_destination(), target) < gap);
+    let resume_follow = |hunter: &Owner| {
+        let rows = hunter.shard.query_rows(&format!(
+            "SELECT resume_follow FROM game_pet_command WHERE owner_guid = {}",
+            hunter.guid
+        ));
+        rows[0]["resume_follow"] == "true"
+    };
+    assert!(resume_follow(&hunter));
+    hunter
+        .send(CMSG_PET_STOP_ATTACK, hunter.pet_request(&[]))
+        .unwrap();
+    assert!(
+        resume_follow(&hunter),
+        "losing the victim preserves the return"
+    );
+    hunter.press(button(COMMAND_STAY, ACT_COMMAND), 0).unwrap();
+    assert!(!resume_follow(&hunter), "Stay supersedes the return");
 }
 
 #[test]

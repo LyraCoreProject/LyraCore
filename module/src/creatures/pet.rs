@@ -42,6 +42,9 @@ pub struct PetCommand {
     /// An explicit Follow suppresses retaliation until the pet reaches its owner.
     #[default(false)]
     pub command_follow: bool,
+    /// A chase interrupted Follow. Keep this even if combat deletes the victim row.
+    #[default(false)]
+    pub resume_follow: bool,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy)]
@@ -96,6 +99,7 @@ pub(crate) fn current_orders(ctx: &ReducerContext, owner_guid: u64) -> PetComman
             command_target: 0,
             stay: None,
             command_follow: false,
+            resume_follow: false,
         });
     // Older rows stored Attack in place of the movement command.
     if row.command != CMD_STAY {
@@ -125,6 +129,7 @@ pub(crate) fn give_orders(ctx: &ReducerContext, owner_guid: u64, command: u8, re
             command_target: 0,
             stay: None,
             command_follow: false,
+            resume_follow: false,
         },
     );
 }
@@ -404,10 +409,16 @@ fn change_speed(ctx: &ReducerContext, pet: &WorldEntity, following: bool) {
     crate::native::pet::speed_changed(ctx, pet.guid, run, swim);
 }
 
+/// Stay movement aims at the saved horizontal point. Ground navigation supplies the height.
+pub(super) fn away_from_stay(x: f32, y: f32, stay_x: f32, stay_y: f32) -> bool {
+    (x - stay_x).hypot(y - stay_y) > 0.01
+}
+
 pub(super) fn reached_owner(ctx: &ReducerContext, owner_guid: u64) {
     let mut row = current_orders(ctx, owner_guid);
-    if row.command_follow {
+    if row.command_follow || row.resume_follow {
         row.command_follow = false;
+        row.resume_follow = false;
         set_pet_command(ctx, row);
     }
 }
@@ -433,6 +444,7 @@ fn movement_order(ctx: &ReducerContext, mut pet: WorldEntity, id: u8, orders: Op
             change_speed(ctx, &pet, true);
         }
         row.command_follow = id == CMD_FOLLOW && player_pet && !possessed;
+        row.resume_follow = false;
         row.command = id;
         row.command_target = 0;
         row.stay = (id == CMD_STAY).then_some(PetStayPosition {
@@ -514,6 +526,8 @@ pub(crate) fn command(
                     return;
                 }
                 row.command_follow = false;
+                row.resume_follow =
+                    super::pet_power::is_character_pet(&pet) && row.command == CMD_FOLLOW;
                 row.command_target = target_guid;
                 set_pet_command(ctx, row);
                 if pet.is_player() {
@@ -881,6 +895,16 @@ pub(crate) fn take_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
     let entities = ctx.db.game_world_entity();
     if let Some(mut pet) = entities.guid().find(guid) {
         if starting && super::pet_power::is_character_pet(&pet) {
+            let mut row = current_orders(ctx, pet.owner_guid);
+            if row.command_target == 0 {
+                if row.react == REACT_AGGRESSIVE {
+                    crate::native::pet::attack_started(ctx, pet.owner_guid, guid, false);
+                }
+                if row.command == CMD_FOLLOW && !row.resume_follow {
+                    row.resume_follow = true;
+                    set_pet_command(ctx, row);
+                }
+            }
             change_speed(ctx, &pet, false);
         }
         if pet.target_guid != victim {
