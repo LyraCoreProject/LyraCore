@@ -8,7 +8,9 @@ use super::{EventAiRequest, EventCondition, EventContext, EventKind};
 use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
-use crate::creatures::{ame, barrens_escorts, demetria, erland, ignatz, piznik, thousand_needles};
+use crate::creatures::{
+    ame, barrens_escorts, demetria, erland, ignatz, piznik, rinji, thousand_needles,
+};
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
 use crate::{
     game_creature_ai_rule_state, game_creature_ai_state, game_creature_spawn, game_melee_attack,
@@ -109,6 +111,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         }
         (ame::ENTRY, target) => ame::combat_changed(ctx, &unit, target),
         (erland::ENTRY, Some(target)) => erland::aggro(ctx, guid, target),
+        (rinji::ENTRY, Some(target)) => rinji::aggro(ctx, guid, target),
         (ignatz::ENTRY, Some(target)) => ignatz::aggro(ctx, &unit, target),
         (barrens_escorts::GILTHARES, Some(target)) => barrens_escorts::aggro(ctx, &unit, target),
         _ => {}
@@ -223,6 +226,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         crate::creatures::felwood::respawn(ctx, creature.guid);
     }
     demetria::reset(ctx, &creature, true);
+    if creature.entry == rinji::ENTRY {
+        rinji::spawn(ctx, creature.guid);
+    }
     if creature.entry == barrens_escorts::GILTHARES {
         barrens_escorts::spawn(ctx, creature.guid);
     }
@@ -249,7 +255,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     }
     if matches!(
         payload.entry,
-        ame::ENTRY | erland::ENTRY | ignatz::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
+        ame::ENTRY | erland::ENTRY | ignatz::ENTRY | rinji::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
             | thousand_needles::LAKOTA | thousand_needles::PAOKA
     ) {
         ignatz::died(ctx, payload.creature_guid);
@@ -748,6 +754,9 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::spell::source_behavior::remove_auras_on_evade(ctx, creature_guid);
     let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
     crate::instance::molten_core::ragnaros::reset(ctx, &creature);
+    if creature.entry == rinji::ENTRY {
+        rinji::evade(ctx, creature_guid);
+    }
     if creature.entry == crate::creatures::plucky::ENTRY && !creature.dead {
         crate::creatures::plucky::reset(ctx, creature_guid);
     }

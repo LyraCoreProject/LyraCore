@@ -248,6 +248,7 @@ fn with_module_credit_quests(
     sources.extend([1222, 1270]); // Stinky’s Escape, both factions.
     sources.insert(4245); // A-Me 01 reaches home at waypoint 37.
     sources.insert(1950); // Plucky gives the phrase through gossip.
+    sources.insert(2742); // Rin'ji grants group credit on reaching the road.
     sources.extend([4261, 5203]); // Arei and Arko’narin in Felwood.
     sources.extend([4770, 4904]); // Pao’ka and Lakota grant group credit on arrival.
     sources.extend([8447, 8736]); // Keeper Remulos in Moonglade.

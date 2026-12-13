@@ -4,7 +4,7 @@ use super::{
     eventai::{self, RelayFlagOperation},
     leg::ScriptedMove,
     presentation::{apply_relay_faction, apply_relay_npc_flags, apply_relay_stand_state},
-    thousand_needles,
+    rinji, thousand_needles,
     tick::game_creature_spline,
 };
 use crate::encounter::dungeons::dialogue;
@@ -59,6 +59,10 @@ pub struct IgnatzEscort {
     pub next: u8,
     pub elapsed_ms: u64,
     pub last_ms: u64,
+    #[default(false)]
+    pub outrunner_spoke: bool,
+    #[default(false)]
+    pub rinji_interrupted: bool,
 }
 crate::outside_table_catalog!(game_ignatz_escort);
 
@@ -75,6 +79,7 @@ fn route(entry: u32, quest: u32) -> Option<(Route, u32)> {
     } else {
         ame::route(entry, quest)
             .or_else(|| erland::route(entry, quest))
+            .or_else(|| rinji::route(entry, quest))
             .or_else(|| barrens_escorts::route(entry, quest))
             .or_else(|| thousand_needles::escort(entry, quest).map(|e| (e.path, e.faction)))
     }
@@ -108,6 +113,8 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         ame::start(ctx, actor);
     } else if entry == erland::ENTRY {
         erland::start(ctx, actor);
+    } else if entry == rinji::ENTRY {
+        rinji::start(ctx, &unit);
     } else if let Some(escort) = thousand_needles::escort(entry, quest) {
         escort.start(ctx, unit, player);
     } else {
@@ -124,6 +131,8 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         next: 0,
         elapsed_ms: 0,
         last_ms: crate::time::now_ms(ctx),
+        outrunner_spoke: false,
+        rinji_interrupted: false,
     });
 }
 
@@ -228,6 +237,8 @@ fn reached(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) {
         ame::reached(ctx, unit, row.player, point);
     } else if unit.entry == erland::ENTRY {
         erland::reached(ctx, unit, row.player, point);
+    } else if unit.entry == rinji::ENTRY {
+        rinji::reached(ctx, unit, row.player, point);
     } else if matches!(
         unit.entry,
         thousand_needles::LAKOTA | thousand_needles::PAOKA
@@ -300,6 +311,8 @@ fn advance(
     row.elapsed_ms += delta;
     if unit.entry == ENTRY {
         ignatz_update(ctx, unit, row, before);
+    } else if unit.entry == rinji::ENTRY {
+        rinji::update(ctx, row, before);
     } else {
         barrens_escorts::update(ctx, unit, row.player, row.next, before, row.elapsed_ms);
     }
@@ -320,7 +333,8 @@ fn advance(
         }
         let movement = ScriptedMove {
             to,
-            run: barrens_escorts::running(unit.entry, row.next),
+            run: barrens_escorts::running(unit.entry, row.next)
+                || rinji::running(unit.entry, row.next),
             travel_ms: 0,
             pathfinding: true,
             inform_point: None,

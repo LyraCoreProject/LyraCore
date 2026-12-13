@@ -40,6 +40,7 @@ pub(crate) mod population;
 pub(crate) mod presentation;
 pub(crate) mod remulos;
 pub(crate) mod rest;
+mod rinji;
 pub(crate) mod ruins;
 pub(crate) mod spawn;
 pub(crate) mod spell_list;
