@@ -5,7 +5,7 @@ use spacetimedb::{table, Table};
 
 use super::mobility::game_creature_ai_summon_origin;
 use super::{EventAiRequest, EventCondition, EventContext, EventKind};
-use crate::creatures::cycle::{formation_slot, Home, Point};
+use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::demetria;
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
@@ -112,6 +112,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     let engaged = victim.is_some();
     if let Some(target) = victim {
         crate::creatures::cycle::gargoyle::aggro(ctx, &unit);
+        aq_trash::aggro(ctx, &unit);
         crate::creatures::ahnqiraj::reset_boss_aura(ctx, &unit, Some(target));
         crate::creatures::anubisath::aggro(ctx, &unit, target);
         crate::creatures::ruins::aggro(ctx, &unit);
@@ -186,6 +187,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     crate::creatures::cycle::gargoyle::at_home(ctx, &creature, true);
     crate::creatures::ahnqiraj::created(ctx, &creature);
     crate::creatures::twins::reset(ctx, &creature);
+    aq_trash::reset(ctx, &creature);
     // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
     if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {
         if spawn.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0
@@ -220,6 +222,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     dungeons::died(ctx, payload);
     crate::instance::stratholme::residents::died(ctx, payload);
     crate::creatures::ahnqiraj::died(ctx, payload);
+    aq_trash::died(ctx, payload);
     crate::creatures::anubisath::died(ctx, payload);
     crate::creatures::twins::died(ctx, payload);
     crate::creatures::ruins::died(ctx, payload);
@@ -320,6 +323,7 @@ fn group_death_informs_the_leader_and_surviving_peers_independently() {
 crate::game_hook!(on_death, fn creature_ai_on_unit_death(ctx, payload) {
     if lyracore_shared::guid::is_creature(payload.killer_guid) {
         dungeons::thermaplugg::slay(ctx, payload.killer_guid);
+        aq_trash::slay(ctx, payload.killer_guid, payload.victim_guid);
     }
     if !payload.victim_is_player || payload.killer_guid == 0 {
         return;
@@ -663,6 +667,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::creatures::viscidus::reset(ctx, &creature);
     crate::creatures::twins::reset(ctx, &creature);
     crate::creatures::ruins::reset(ctx, &creature);
+    aq_trash::reset(ctx, &creature);
     if creature.dead || !runs_eventai(ctx, &creature) {
         return None;
     }

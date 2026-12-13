@@ -114,6 +114,7 @@ pub(crate) trait SpellListSink {
     fn handle_twins_bug(&mut self, _guid: u64, _spell: u32) -> bool {
         false
     }
+    fn consume_health(&mut self, _hunter: u64, _victim: u64) {}
     fn resume_moam(&mut self, _guid: u64, _victim: u64) {}
     fn paralyzed(&mut self, _guid: u64) {}
     fn summon_druid(&mut self, _guid: u64, _target: Option<u64>) {}
@@ -595,6 +596,7 @@ mod tests {
         leash_extensions: usize,
         source_spawn: Option<u64>,
         threat_changes: Vec<(u64, u64, i32)>,
+        consume_ticks: Vec<(u64, u64)>,
         reinforcements: Vec<(u64, u32, crate::creatures::SummonLocation, u64)>,
         can_invoke: bool,
         bug_attempts: Vec<u32>,
@@ -750,6 +752,9 @@ mod tests {
                 .find(|c| c.guid == caster)
                 .unwrap()
                 .victim = target;
+        }
+        fn consume_health(&mut self, hunter: u64, victim: u64) {
+            self.consume_ticks.push((hunter, victim));
         }
         fn scale_victim_threat(&mut self, caster: &ListCaster, percent: i32) {
             self.threat_changes
