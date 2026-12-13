@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_area_condition", "quest_offers"]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/quest_availability.rs", function = "quest_giver_lookup_finds_bank_bag_contents_but_skips_the_mounted_bag", rung = "durable_module" },
     { path = "module/tests/conformance/quest_availability.rs", function = "each_beached_object_grants_one_fresh_copy_even_when_the_source_item_is_owned", rung = "durable_module" },
     { path = "module/tests/conformance/quest_availability.rs", function = "quest_lists_prefer_the_givers_greeting_to_the_first_gossip_broadcast", rung = "durable_module" },
     { path = "importer/src/world_import_quests_tests.rs", function = "quest_greetings_distinguish_local_creatures_and_objects_with_the_same_entry", rung = "unit" },

@@ -877,6 +877,18 @@ fn round_robin_release_reveals_the_other_needers_saved_quest_slot() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_bank_bag_completes_only_its_owners_quest_drop_requirement() {
+    let (mut stage, _, mut second) = party_drops("loot-quest-bank-bag", |shard, first, second| {
+        super::buy_in_slot::grant_in_bank_bag(shard, first, FIXTURE_JERKY, 1);
+        give_jerky_quest(shard, &[first, second]);
+        guaranteed_drop(shard, 9_141_020, FIXTURE_JERKY, true);
+    });
+    assert!(stage.open_corpse().is_empty());
+    assert_eq!(open_corpse_on(&mut second, stage.corpse), [0]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn shared_quest_collection_removes_the_saved_slot_in_each_window() {
     let (mut stage, other, mut second) = different_quest_lists("loot-quest-slots", 1);
     assert_eq!(stage.open_corpse(), [0, 1]);

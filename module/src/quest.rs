@@ -861,6 +861,25 @@ fn dead_actor() -> ActionRefusal {
     )
 }
 
+// GetItemByGuid and DestroyItemCount with check_bank visit bank bag
+// contents but skip mounted bank bags. GetItemCount includes both.
+fn quest_item_position(item: &crate::ItemInstance) -> bool {
+    crate::items::is_carried_slot(item.slot)
+        || (crate::items::is_bank_slot(item.slot) && !item.address().bank_socket())
+}
+
+pub(crate) fn quest_giver_item(
+    ctx: &ReducerContext,
+    owner: u64,
+    giver: u64,
+) -> Option<crate::ItemInstance> {
+    ctx.db
+        .game_item_instance()
+        .guid()
+        .find(giver)
+        .filter(|item| item.owner_guid == owner && quest_item_position(item))
+}
+
 fn validate_giver(
     ctx: &ReducerContext,
     player: &crate::WorldEntity,
@@ -905,11 +924,7 @@ fn validate_giver(
         }
         return Ok(GiverKind::GameObject(go.template_entry));
     }
-    ctx.db
-        .game_item_instance()
-        .guid()
-        .find(giver_guid)
-        .filter(|i| i.owner_guid == player.guid)
+    quest_giver_item(ctx, player.guid, giver_guid)
         .map(|i| GiverKind::Item {
             entry: i.entry,
             text_id: i.item_text_id,
@@ -3003,8 +3018,19 @@ fn destroy_quest_bonded_required_items(ctx: &ReducerContext, player_guid: u64, q
                 .is_some_and(|tmpl| crate::items::is_quest_bonded(tmpl.bonding))
         })
         .collect();
-    for entry in quest_bonded {
-        crate::items::destroy_all_copies(ctx, player_guid, entry);
+    if quest_bonded.is_empty() {
+        return;
+    }
+    let copies: Vec<u64> = ctx
+        .db
+        .game_item_instance()
+        .by_owner_guid()
+        .filter(player_guid)
+        .filter(|item| quest_bonded.contains(&item.entry) && quest_item_position(item))
+        .map(|item| item.guid)
+        .collect();
+    for guid in copies {
+        crate::ItemInstance::delete(ctx, guid);
     }
 }
 

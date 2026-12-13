@@ -2716,7 +2716,7 @@ impl GateCheck<'_> {
             CastGate::GroundPointLineOfSight => Ok(()),
             CastGate::Dagger => check_dagger(ctx, caster.guid, hdr),
             CastGate::SpellFocus => check_spell_focus(ctx, caster, hdr, effects),
-            CastGate::CastItem => check_cast_item(ctx, caster.guid, request.cast_item),
+            CastGate::CastItem => check_cast_item(ctx, request),
             CastGate::Reagents => self.check_reagents(),
             CastGate::ProductStorage => self.check_product_storage(),
             CastGate::ItemTarget => {
@@ -3960,27 +3960,33 @@ fn caster_life_allows(is_player: bool, dead: bool, dead_callback: bool) -> bool 
     !dead || (dead_callback && !is_player)
 }
 
-// vmangos Spell::CheckItems: a cast item in trade, not carried or out of charges fails the cast.
-fn check_cast_item(
-    ctx: &ReducerContext,
-    caster_guid: u64,
-    cast_item: Option<u64>,
-) -> Result<(), CastGateRefusal> {
-    let Some(item_guid) = cast_item else {
+// Spell::CheckItems checks the selected instance for trade and charges, but
+// Player::HasItemCount accepts any carried, untraded copy of the same entry.
+fn check_cast_item(ctx: &ReducerContext, request: &CastRequest) -> Result<(), CastGateRefusal> {
+    let Some(item_guid) = request.cast_item else {
         return Ok(());
     };
-    let carried = ctx
-        .db
-        .game_item_instance()
-        .guid()
-        .find(item_guid)
-        .is_some_and(|item| {
-            item.owner_guid == caster_guid && crate::items::is_carried_slot(item.slot)
-        });
-    if !carried || crate::trade::item_is_offered(ctx, caster_guid, item_guid) {
+    let offered = crate::trade::offered_items(ctx, request.caster_guid);
+    let Some(item) = request.owned_cast_item(ctx).filter(|item| {
+        !offered.contains(&item.guid)
+            && (crate::items::is_carried_slot(item.slot) || crate::items::is_bank_slot(item.slot))
+    }) else {
         return Err(CastGateRefusal::other(
             CastRefusalReason::ItemGone,
             format!("the cast item {item_guid} is gone"),
+        ));
+    };
+    if crate::items::is_bank_slot(item.slot)
+        && !lyracore_shared::item::CARRIED_SLOTS
+            .into_iter()
+            .flat_map(|slots| crate::items::items_in_slots(ctx, request.caster_guid, slots))
+            .any(|copy| {
+                copy.entry == item.entry && copy.stack_count > 0 && !offered.contains(&copy.guid)
+            })
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::ItemNotReady,
+            format!("no available carried copy of item {}", item.entry),
         ));
     }
     if !crate::items::item_charges_remain(ctx, item_guid) {

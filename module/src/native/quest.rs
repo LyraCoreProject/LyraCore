@@ -714,7 +714,6 @@ pub(super) fn receive(
             menu(ctx, giver, guid, &evaluations(ctx, giver, guid), 0)?
         }
         ClientOpcodeMessage::CMSG_QUESTGIVER_QUERY_QUEST(q) => {
-            use crate::game_item_instance;
             let giver = q.guid.guid();
             let related = ctx
                 .db
@@ -725,12 +724,7 @@ pub(super) fn receive(
                 .into_iter()
                 .flatten()
                 .any(|relation| relation.quest_entry == q.quest_id)
-                || ctx
-                    .db
-                    .game_item_instance()
-                    .guid()
-                    .find(giver)
-                    .filter(|item| item.owner_guid == guid)
+                || quest_giver_item(ctx, guid, giver)
                     .and_then(|item| ctx.db.game_item_template().entry().find(item.entry))
                     .is_some_and(|item| item.start_quest == q.quest_id);
             if related {

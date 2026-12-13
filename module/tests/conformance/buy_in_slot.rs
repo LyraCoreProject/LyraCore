@@ -117,22 +117,60 @@ pub(super) fn delivered_while(
 }
 
 pub(super) fn grant(shard: &Standalone, guid: u64, entry: u32, count: u32, slot: u8) -> u64 {
+    let item = grant_stack(shard, guid, entry, count);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = {slot} WHERE guid = {item}"
+    ));
+    item
+}
+
+fn grant_stack(shard: &Standalone, guid: u64, entry: u32, count: u32) -> u64 {
     shard.assert_call(
         "debug_grant_item",
         &[&guid.to_string(), &entry.to_string(), &count.to_string()],
     );
-    let item: u64 = shard
+    shard
         .query_rows(&format!(
             "SELECT guid FROM game_item_instance WHERE owner_guid = {guid} AND entry = {entry}"
         ))
         .iter()
         .map(|row| row["guid"].parse().unwrap())
         .max()
-        .unwrap();
+        .unwrap()
+}
+
+pub(super) const BANK_BAG: u32 = 9_141_039;
+
+/// Put one stack in the last position of a 36-slot bag in the first bank socket.
+pub(super) fn grant_in_bank_bag(
+    shard: &Standalone,
+    guid: u64,
+    entry: u32,
+    count: u32,
+) -> (u64, u64) {
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &BANK_BAG),
+            ("name", &"Bank bag"),
+            ("class", &1),
+            ("inventory_type", &18),
+            ("container_slots", &36),
+            ("max_stack", &1),
+        ],
+    );
     shard.assert_sql(&format!(
-        "UPDATE game_item_instance SET slot = {slot} WHERE guid = {item}"
+        "UPDATE game_character SET bank_bag_slots = 1 WHERE guid = {guid}"
     ));
-    item
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET bank_bag_slots = 1 WHERE guid = {guid}"
+    ));
+    let bag = grant(shard, guid, BANK_BAG, 1, 63);
+    let stack = grant_stack(shard, guid, entry, count);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = 63, bank_position = 36 WHERE guid = {stack}"
+    ));
+    (bag, stack)
 }
 
 pub(super) fn inventory(

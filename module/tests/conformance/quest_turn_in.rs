@@ -955,7 +955,8 @@ fn banked_delivery_items_complete_the_log_but_cannot_pay_for_the_reward() {
     shard.assert_sql(&format!(
         "UPDATE game_item_template SET max_stack = {REQUIRED_COUNT} WHERE entry = {FIXTURE_REINS}"
     ));
-    let stack = grant(&shard, guid, FIXTURE_REINS, REQUIRED_COUNT, 39);
+    let stack = grant(&shard, guid, FIXTURE_REINS, REQUIRED_COUNT - 1, 39);
+    let (_, bag_stack) = super::buy_in_slot::grant_in_bank_bag(&shard, guid, FIXTURE_REINS, 1);
     shard.insert_row(
         "game_creature_quest",
         &[
@@ -986,11 +987,15 @@ fn banked_delivery_items_complete_the_log_but_cannot_pay_for_the_reward() {
         )
     };
     assert_equip_error_then_offer(&choose(&mut connection), EQUIP_ERR_ITEM_NOT_FOUND);
-    assert_eq!(item_slots(&shard, guid, FIXTURE_REINS), ["39"]);
+    assert_eq!(item_slots(&shard, guid, FIXTURE_REINS), ["39", "63"]);
     assert!(item_slots(&shard, guid, FIXTURE_BLADE).is_empty());
 
     shard.assert_sql(&format!(
         "UPDATE game_item_instance SET slot = 23 WHERE guid = {stack}"
+    ));
+    assert_equip_error_then_offer(&choose(&mut connection), EQUIP_ERR_ITEM_NOT_FOUND);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = 24, bank_position = 0 WHERE guid = {bag_stack}"
     ));
     assert!(opcodes(&choose(&mut connection)).contains(&SMSG_QUESTGIVER_QUEST_COMPLETE));
     assert!(item_slots(&shard, guid, FIXTURE_REINS).is_empty());
@@ -1545,6 +1550,22 @@ fn abandoning_a_quest_destroys_its_quest_bonded_required_items_in_bags_and_bank(
     ));
     grant(&shard, guid, FIXTURE_REINS, 1, 23);
     grant(&shard, guid, FIXTURE_REINS, 1, 24);
+    super::buy_in_slot::grant_in_bank_bag(&shard, guid, FIXTURE_REINS, 1);
+    let bag = super::buy_in_slot::BANK_BAG;
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET bonding = 4 WHERE entry = {bag}"
+    ));
+    shard.insert_row(
+        "game_quest_objective",
+        &[
+            ("id", &(u64::from(ABANDON_QUEST) + 2_000_000)),
+            ("quest_entry", &ABANDON_QUEST),
+            ("obj_index", &2),
+            ("kind", &1),
+            ("target_entry", &bag),
+            ("required_count", &1),
+        ],
+    );
     grant(&shard, guid, FIXTURE_REINS, 1, 39);
     grant(&shard, guid, FIXTURE_JERKY, 1, 25);
     grant(&shard, guid, FIXTURE_JERKY, 1, 40);
@@ -1556,6 +1577,7 @@ fn abandoning_a_quest_destroys_its_quest_bonded_required_items_in_bags_and_bank(
         item_slots(&shard, guid, FIXTURE_REINS).is_empty(),
         "every quest-bonded copy is destroyed, bank included"
     );
+    assert_eq!(item_slots(&shard, guid, bag), ["63"]);
     assert_eq!(item_slots(&shard, guid, FIXTURE_JERKY), ["25", "40"]);
     assert!(shard
         .query_rows(&format!(

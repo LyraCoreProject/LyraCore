@@ -944,6 +944,33 @@ fn a_disabled_item_quest_shows_details_but_keeps_its_starter() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn quest_giver_lookup_finds_bank_bag_contents_but_skips_the_mounted_bag() {
+    let mut stage = stage("quest-bank-bag-starter");
+    offer(&stage, FIRST, 1, 1);
+    let (bag, starter) =
+        super::buy_in_slot::grant_in_bank_bag(&stage.shard, stage.guid, FIXTURE_BLADE, 1);
+    for entry in [FIXTURE_BLADE, super::buy_in_slot::BANK_BAG] {
+        stage.shard.assert_sql(&format!(
+            "UPDATE game_item_template SET start_quest = {FIRST} WHERE entry = {entry}"
+        ));
+    }
+    stage.giver = bag;
+    assert_eq!(
+        quest_request(&mut stage, CMSG_QUESTGIVER_QUERY_QUEST, FIRST),
+        [(SMSG_GOSSIP_COMPLETE, Vec::new())]
+    );
+    refused(&mut stage, FIRST, vec![(SMSG_GOSSIP_COMPLETE, Vec::new())]);
+    assert!(starter_present(&stage));
+
+    stage.giver = starter;
+    let details = quest_request(&mut stage, CMSG_QUESTGIVER_QUERY_QUEST, FIRST);
+    assert_eq!(details[0].0, SMSG_QUESTGIVER_QUEST_DETAILS);
+    accepted(&mut stage, FIRST);
+    assert!(!starter_present(&stage));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_a_successful_accept_consumes_the_selected_starter() {
     let mut stage = item_offer("quest-consume-starter");
     let other = stage.giver;

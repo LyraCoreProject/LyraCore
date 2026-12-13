@@ -10,6 +10,7 @@ scenarios = ["corpse_loot", "loot_dig_rat"]
 deliberate_deviations = []
 prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
+    { path = "module/tests/conformance/loot_refusals.rs", function = "a_bank_bag_completes_only_its_owners_quest_drop_requirement", rung = "durable_module" },
     { path = "module/src/creatures/tick/lifecycle.rs", function = "a_looted_corpse_uses_the_base_delay_in_whole_milliseconds", rung = "unit" },
     { path = "module/src/creatures/tick/lifecycle.rs", function = "only_a_long_respawn_can_extend_the_remaining_corpse_time", rung = "unit" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "release_shortens_an_empty_corpse_only_after_the_last_item_leaves", rung = "durable_module" },
