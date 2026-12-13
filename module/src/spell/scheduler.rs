@@ -719,10 +719,17 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 if draining && (caster.dead || dying.contains_key(&a.caster_guid)) {
                     continue;
                 }
-                if !crate::combat::may_harm(ctx, &caster, &target) {
+                // An enemy-targeted periodic spell on its own caster came back by reflection.
+                let effect = ctx.db.game_spell_effect().id().find(a.effect_id);
+                let reflected = caster.guid == target.guid
+                    && effect
+                        .as_ref()
+                        .is_some_and(|e| lyracore_shared::spell::taxonomy::harms_units(e.target));
+                if !reflected && !crate::combat::may_harm(ctx, &caster, &target) {
                     continue;
                 }
-                let duel_finish = crate::combat::duel_finished_by(ctx, Some(&caster), &target);
+                let duel_finish =
+                    crate::combat::duel_finished_by(ctx, Some(&caster), &target, reflected);
                 if duel_finish.is_some_and(|finish| finishing_duels.contains(&finish.duel_id)) {
                     continue;
                 }
@@ -758,20 +765,18 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     a.target_guid,
                     tick_hit(a.spell_id),
                 );
-                let points = spell
-                    .zip(ctx.db.game_spell_effect().id().find(a.effect_id))
-                    .map_or(a.amount, |(hdr, effect)| {
-                        let damage = bonuses::spell_damage_taken(
-                            ctx,
-                            &hdr,
-                            &effect,
-                            a.caster_guid,
-                            a.target_guid,
-                            periodic_damage(a, &hdr, effect.base_points),
-                            a.stacks,
-                        );
-                        bonuses::round_damage(ctx, a.target_guid, damage)
-                    });
+                let points = spell.zip(effect).map_or(a.amount, |(hdr, effect)| {
+                    let damage = bonuses::spell_damage_taken(
+                        ctx,
+                        &hdr,
+                        &effect,
+                        a.caster_guid,
+                        a.target_guid,
+                        periodic_damage(a, &hdr, effect.base_points),
+                        a.stacks,
+                    );
+                    bonuses::round_damage(ctx, a.target_guid, damage)
+                });
                 let after_resist = resist_magic_damage(
                     ctx,
                     a.target_guid,

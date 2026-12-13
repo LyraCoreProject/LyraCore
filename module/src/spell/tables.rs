@@ -1329,6 +1329,7 @@ pub const CAST_MISS_BLOCK: u8 = 5;
 pub const CAST_MISS_EVADE: u8 = 6;
 pub const CAST_MISS_IMMUNE: u8 = 7;
 pub const CAST_MISS_IMMUNE2: u8 = 8;
+pub const CAST_MISS_REFLECT: u8 = 11;
 
 impl SpellImpactEvent {
     pub(crate) fn insert(ctx: &ReducerContext, row: Self) -> Self {

@@ -1,7 +1,7 @@
 schema_version = 1
 id = "spell_cast_kinds"
 system = "spells"
-scope = "Ashbringer forces Scarlet Crusade rank 7 while effect zero is active and stops attacks when the resulting rank is friendly. A cast applies its source effect and custom flag behavior. Ignite shares one burn across mages and adds each fire crit’s contribution before mitigation up to five stacks. Silithus Flag Click makes the recipient cast Silithyst and sets contested PvP without refreshing the combat timer. Helpful school immunity spares flag Auras on charmed Characters. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect. Improved Drain Mana deals 15% or 30% of the mana drained as periodic damage. Mark of Kazzak ends at zero mana and makes its victim cast 21058."
+scope = "Ashbringer forces Scarlet Crusade rank 7 while effect zero is active and stops attacks when the resulting rank is friendly. A cast applies its source effect and custom flag behavior. Ward talents set reflection chance on application. Anubisath reflects both listed schools. A reflected spell returns once to its caster and adds half the outbound travel time. Ignite shares one burn across mages and adds each fire crit’s contribution before mitigation up to five stacks. Silithus Flag Click makes the recipient cast Silithyst and sets contested PvP without refreshing the combat timer. Helpful school immunity spares flag Auras on charmed Characters. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect. Improved Drain Mana deals 15% or 30% of the mana drained as periodic damage. Mark of Kazzak ends at zero mana and makes its victim cast 21058."
 requests = []
 replies = []
 dependencies = []
@@ -573,6 +573,26 @@ rung = "durable_module"
 path = "module/tests/pvp.rs"
 function = "a_missile_still_damages_a_hostile_character_whose_pvp_flag_dropped"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges.rs"
+function = "anubisath_reflects_each_matching_school_once_and_extends_the_return_flight"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges.rs"
+function = "a_ward_snapshots_its_talent_and_loses_reflection_when_the_absorb_runs_out"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "reflected_misses_carry_the_return_result_before_the_next_guid_and_target_block"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "ward_and_anubisath_reflection_preserve_each_school_and_talent_mask"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/spell_flight.rs"
@@ -1943,12 +1963,6 @@ symbol = "instant_effect_to_kind"
 evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:133 maps it to Spell::EffectSummonPossessed (:2916)."
 
 [[known_gaps]]
-description = "Aura type 74 (SPELL_AURA_REFLECT_SPELLS_SCHOOL) imports as A_INERT, so Fire Ward and Frost Ward never reflect a spell of their school. The Module has no spell hit path that returns SPELL_MISS_REFLECT and redirects the cast."
-path = "importer/src/spell_kind.rs"
-symbol = "aura_mod_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:139 maps it to Aura::HandleReflectSpellsSchool (:5422); src/game/Objects/SpellCaster.cpp SpellCaster::SpellHitResult reads it."
-
-[[known_gaps]]
 description = "Aura type 118 (SPELL_AURA_MOD_HEALING_PCT) imports as A_INERT, so Hex of Weakness does not reduce the healing its target receives."
 path = "importer/src/spell_kind.rs"
 symbol = "aura_mod_to_kind"
@@ -2536,12 +2550,6 @@ description = "Permanent Feign Death 29266 does not toggle feign death on a crea
 path = "module/src/spell/cast/targeting.rs"
 symbol = "place_aura"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2103-2114. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
-
-[[known_gaps]]
-description = "Frost Warding 11189 and 28332 and Improved Fire Ward 11094 and 13043 lack their dummy-based flat resist miss chance modifiers for family masks 0x100 and 0x8 respectively."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2123-2162. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action. spell/spell_modifier.rs:17-19 accepts only flat and percent spell modifier kinds."
 
 [[known_gaps]]
 description = "Sentry Totem 6495 does not switch the player camera to the air totem on application or reset it on removal."

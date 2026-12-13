@@ -981,6 +981,9 @@ struct CastTargets<'a> {
     rolls_weapon: bool,
     // One hit roll per target for the whole spell (CONTEXT.md "Cast Miss"); never the caster.
     rolls: std::collections::HashMap<u64, AttackOutcome>,
+    // A reflected unit remains a GO miss. Its effects return to the caster once.
+    reflected: std::collections::HashSet<u64>,
+    reflect_result: u8,
     // Rolled targets in roll order, and those whose reacts and procs already ran.
     rolled: Vec<u64>,
     answered: std::collections::HashSet<u64>,
@@ -1020,6 +1023,8 @@ impl<'a> CastTargets<'a> {
             rolls_weapon: hdr.cast_flags & CAST_FLAG_WEAPON_PROCS != 0
                 && !matches!(origin, CastOrigin::ChanceOnHit),
             rolls: std::collections::HashMap::new(),
+            reflected: std::collections::HashSet::new(),
+            reflect_result: crate::spell::CAST_MISS_NONE,
             rolled: Vec::new(),
             answered: std::collections::HashSet::new(),
             revealed: std::collections::HashSet::new(),
@@ -1161,6 +1166,7 @@ impl<'a> CastTargets<'a> {
         if self.rolls_weapon && t != caster_guid {
             remember_hit_target(&mut self.weapon_targets, &mut self.seen_weapon_targets, t);
         }
+        let new_target = !self.units.contains(&t);
         // vmangos SpellHitResult answers SPELL_MISS_EVADE before it tests immunity.
         let admission =
             if t != caster_guid && crate::creatures::eventai::movement::returning_home(ctx, t) {
@@ -1172,8 +1178,17 @@ impl<'a> CastTargets<'a> {
             {
                 None
             } else {
+                if new_target && t != caster_guid && reflects(ctx, caster_guid, t, hdr, e) {
+                    // All reflections on this cast return to the same caster. Keep its immunity
+                    // out of the list of original targets that refused the spell.
+                    if self.reflected.is_empty() {
+                        self.reflect_result =
+                            reflected_hit_result(ctx, caster_guid, self.origin, spell);
+                    }
+                    self.reflected.insert(t);
+                }
                 let roll = match self.table {
-                    Some(table) if t != caster_guid => {
+                    Some(table) if t != caster_guid && !self.reflected.contains(&t) => {
                         let level = self.level;
                         *self.rolls.entry(t).or_insert_with(|| {
                             self.rolled.push(t);
@@ -1189,7 +1204,7 @@ impl<'a> CastTargets<'a> {
                 Some((roll, immune))
             };
         self.admitted.insert((e.effect_index, t), admission);
-        if !self.units.contains(&t) {
+        if new_target {
             self.units.push(t);
         }
         admission
@@ -1302,6 +1317,9 @@ impl<'a> CastTargets<'a> {
 
     /// The `CAST_MISS_*` code the GO reports for the target.
     fn miss_info(&self, t: u64) -> u8 {
+        if self.reflected.contains(&t) {
+            return crate::spell::CAST_MISS_REFLECT;
+        }
         self.immunity.miss(t).unwrap_or_else(|| {
             cast_miss(
                 self.roll(t),
@@ -1343,7 +1361,14 @@ fn launch_cast<'a>(
     // A queued strike sends its GO when its swing fires.
     if !queues_next_swing(&spell.effects) && origin.sends_launch(hdr) {
         let triggered = origin.is_triggered_for_launch();
-        crate::native::spell::cast_launch(ctx, &row, request.dest, &targets.go_units(), triggered);
+        crate::native::spell::cast_launch(
+            ctx,
+            &row,
+            request.dest,
+            &targets.go_units(),
+            triggered,
+            targets.reflect_result,
+        );
     }
     Launched { targets, row }
 }
@@ -1445,9 +1470,7 @@ fn run_spell_effects(
                 },
             );
             for t in targets.settled(e) {
-                // vmangos applies a cast's auras before its damage, and the death strips them.
-                let aura_on_slain = e.kind & KIND_AURA_BIT != 0 && slain.contains(&t);
-                if !targets.may_reach(t) || aura_on_slain {
+                if !targets.may_reach(t) {
                     continue;
                 }
                 // After the GO and cost, so a miss counts; vmangos assists no unit for a cast an aura triggers.
@@ -1469,6 +1492,16 @@ fn run_spell_effects(
                     );
                     continue;
                 }
+                let selected = t;
+                let reflected = targets.reflected.contains(&selected);
+                if reflected && targets.reflect_result != crate::spell::CAST_MISS_NONE {
+                    continue;
+                }
+                let t = if reflected { caster_guid } else { selected };
+                // vmangos applies a cast's auras before its damage, and the death strips them.
+                if e.kind & KIND_AURA_BIT != 0 && slain.contains(&t) {
+                    continue;
+                }
                 if e.kind == E_CREATE_ITEM {
                     // Tanaris Field Sampling consumes the sample even when it yields no item.
                     if matches!(hdr.spell_id, 11759..=11761)
@@ -1484,7 +1517,7 @@ fn run_spell_effects(
                     grant_crafted_item(ctx, &mut craft.plan, e, hdr, points)
                 } else {
                     let points = crate::combo::effect_points(ctx, hdr, e, caster_guid, t, points);
-                    if flights.defer(ctx, e, t, points, targets.weapon_crit(t)) {
+                    if flights.defer(ctx, e, selected, t, points, targets.weapon_crit(selected)) {
                         EffectHit::default()
                     } else {
                         targets.reveal(t);
@@ -1511,7 +1544,8 @@ fn run_spell_effects(
                             targets.weapon_crit(t),
                             request.item_target,
                             request.cast_item,
-                            targets.is_secondary(t),
+                            targets.is_secondary(selected),
+                            reflected,
                         )
                     }
                 };
@@ -1824,6 +1858,58 @@ impl HitTable {
             _ => None,
         }
     }
+}
+
+// SpellEntry::IsReflectableSpell and SpellCaster::SpellHitResult check reflection
+// after evade and whole-spell immunity and before a resist roll.
+fn reflects(
+    ctx: &ReducerContext,
+    caster: u64,
+    target: u64,
+    hdr: &Spell,
+    effect: &SpellEffect,
+) -> bool {
+    const IS_ABILITY: u32 = 0x10;
+    const NO_REFLECTION: u32 = 0x80;
+    if hdr.damage_class != crate::spell::proc::DAMAGE_CLASS_MAGIC
+        || hdr.attributes
+            & (IS_ABILITY | SPELL_ATTR_PASSIVE | crate::spell::control::SPELL_ATTR_NO_IMMUNITIES)
+            != 0
+        || hdr.attributes_ex & NO_REFLECTION != 0
+        || !crate::spell::effect_is_harmful(hdr, effect)
+    {
+        return false;
+    }
+    let chance: i32 = crate::spell::auras_on(ctx, target)
+        .filter(|a| {
+            a.eff_kind == lyracore_shared::spell::taxonomy::A_REFLECT_SCHOOL
+                && a.eff_p0 & i32::from(hdr.school_mask) != 0
+                && a.expires_at > crate::time::now(ctx)
+        })
+        .map(|a| crate::modifiers::AuraAmount::from(&a).total())
+        .sum();
+    chance >= 100
+        || (chance > 0 && super::scripted_effect::caster_roll(ctx, caster, 99) < chance as u32)
+}
+
+// SpellHitResult on the caster checks evade and immunity before its self-hit
+// shortcut. A trap has no unit to return to.
+fn reflected_hit_result(
+    ctx: &ReducerContext,
+    caster: u64,
+    origin: CastOrigin,
+    spell: &LoadedSpell,
+) -> u8 {
+    if matches!(origin, CastOrigin::Trap) {
+        return crate::spell::CAST_MISS_IMMUNE;
+    }
+    if crate::creatures::eventai::movement::returning_home(ctx, caster) {
+        return crate::spell::CAST_MISS_EVADE;
+    }
+    if ImmuneRefusals::default().refuses_spell(ctx, caster, caster, &spell.header, &spell.effects) {
+        return crate::spell::CAST_MISS_IMMUNE;
+    }
+    crate::spell::CAST_MISS_NONE
 }
 
 fn hit_roll(

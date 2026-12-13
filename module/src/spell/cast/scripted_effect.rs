@@ -1055,7 +1055,14 @@ pub(super) fn apply(
                     target_guid: unit,
                     ..SpellCastEvent::signal(ctx, caster, id, SpellCastEventKind::Go)
                 };
-                crate::native::spell::cast_launch(ctx, &launch, None, &[(unit, 0)], true);
+                crate::native::spell::cast_launch(
+                    ctx,
+                    &launch,
+                    None,
+                    &[(unit, 0)],
+                    true,
+                    crate::spell::CAST_MISS_NONE,
+                );
             }
             return true;
         }

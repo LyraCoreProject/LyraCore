@@ -48,6 +48,7 @@ impl<'a> SpellFlights<'a> {
         &mut self,
         ctx: &ReducerContext,
         e: &SpellEffect,
+        selected: u64,
         unit: u64,
         points: i32,
         weapon_crit: Option<bool>,
@@ -56,7 +57,7 @@ impl<'a> SpellFlights<'a> {
         if e.effect_index >= IMPACT_EFFECTS || !lands_at_impact(e.kind) {
             return false;
         }
-        let Some(impact) = self.flight(ctx, unit) else {
+        let Some(impact) = self.flight(ctx, selected, unit) else {
             return false;
         };
         if e.kind == E_DAMAGE {
@@ -87,12 +88,17 @@ impl<'a> SpellFlights<'a> {
         in_flight
     }
 
-    fn flight(&mut self, ctx: &ReducerContext, unit: u64) -> Option<&mut PendingSpellImpact> {
-        let at = match self.flights.iter().position(|(guid, _)| *guid == unit) {
+    fn flight(
+        &mut self,
+        ctx: &ReducerContext,
+        selected: u64,
+        unit: u64,
+    ) -> Option<&mut PendingSpellImpact> {
+        let at = match self.flights.iter().position(|(guid, _)| *guid == selected) {
             Some(at) => at,
             None => {
-                let impact = self.impact_toward(ctx, unit);
-                self.flights.push((unit, impact));
+                let impact = self.impact_toward(ctx, selected, unit);
+                self.flights.push((selected, impact));
                 self.flights.len() - 1
             }
         };
@@ -100,19 +106,28 @@ impl<'a> SpellFlights<'a> {
     }
 
     /// An empty impact due when the spell reaches the unit, or `None` when it lands in the cast.
-    fn impact_toward(&self, ctx: &ReducerContext, unit: u64) -> Option<PendingSpellImpact> {
+    fn impact_toward(
+        &self,
+        ctx: &ReducerContext,
+        selected: u64,
+        unit: u64,
+    ) -> Option<PendingSpellImpact> {
         let (hdr, request) = (self.hdr, self.request);
-        if hdr.speed_yps <= 0.0 || unit == request.caster_guid {
+        if hdr.speed_yps <= 0.0 || selected == request.caster_guid {
             return None;
         }
         let entities = ctx.db.game_world_entity();
         let caster = entities.guid().find(request.caster_guid)?;
-        let target = entities.guid().find(unit)?;
+        let target = entities.guid().find(selected)?;
         if !crate::helpers::in_same_partition(&target, caster.map_id, caster.instance_id) {
             return None;
         }
         let distance = crate::world::distance_sq(ctx, &caster, &target).sqrt();
-        let travel_ms = projectile_travel_ms(distance, hdr.speed_yps);
+        let mut travel_ms = projectile_travel_ms(distance, hdr.speed_yps);
+        // Spell::AddUnitTarget adds half the outbound delay on reflection.
+        if selected != unit {
+            travel_ms = travel_ms.saturating_add(travel_ms / 2);
+        }
         if travel_ms == 0 {
             return None;
         }
@@ -239,7 +254,7 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
     let friendly = caster.as_ref().is_some_and(|caster| {
         crate::combat::relation(ctx, caster, &target) == crate::combat::Relation::Friendly
     });
-    if harmful && friendly {
+    if harmful && friendly && impact.caster_guid != target.guid {
         log_evade(ctx, &impact);
         return;
     }
@@ -356,6 +371,7 @@ fn apply_impact_effects(
             None,
             None,
             false,
+            caster_guid == target_guid,
         );
         logs.add(target_guid, &hit);
         landed |= 1 << e.effect_index;
@@ -440,6 +456,7 @@ fn deal_impact_damage(ctx: &ReducerContext, impact: &PendingSpellImpact) {
             crate::spell::spell_school_mask(ctx, impact.spell_id),
             roll.attribute_damage(crate::combat::Hit {
                 delayed: true,
+                reflected: impact.caster_guid == impact.target_guid,
                 ..crate::combat::Hit::spell(
                     if impact.triggered {
                         crate::combat::HitSource::Triggered

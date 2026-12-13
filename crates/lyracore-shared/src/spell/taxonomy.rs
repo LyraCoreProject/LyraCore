@@ -126,6 +126,8 @@ effect_kinds! {
     A_MOD_POWER_COST_PCT => AuraModPowerCostPct = 0xD9,
     // p0 selects the schools whose damage the caster shares on each hit.
     A_SPLIT_DAMAGE_FLAT => AuraSplitDamageFlat = 0xE3,
+    // p0 selects the incoming schools, amount is the chance in percent.
+    A_REFLECT_SCHOOL => AuraReflectSchool = 0xE4,
     E_SUMMON_GUARDIANS => SummonGuardians = 0x27,
     E_ADD_EXTRA_ATTACKS => AddExtraAttacks = 0x28,
     // Effect points are the duration in seconds; p0 is the enchantment id.
@@ -228,6 +230,7 @@ pub const SPELLMOD_OP_DAMAGE: i32 = 0;
 pub const SPELLMOD_OP_CRITICAL_CHANCE: i32 = 7;
 pub const SPELLMOD_OP_CASTING_TIME: i32 = 10;
 pub const SPELLMOD_OP_COST: i32 = 14;
+pub const SPELLMOD_OP_RESIST_MISS_CHANCE: i32 = 16;
 pub const SPELLMOD_OP_MULTIPLE_VALUE: i32 = 27;
 pub const P_SPELLMOD_OP: u8 = 11;
 pub const P_PCT_MAX_POWER: u8 = 12;
@@ -433,6 +436,7 @@ mod tests {
         assert_eq!(A_MOD_POWER_COST_FLAT, 0xD8);
         assert_eq!(A_MOD_POWER_COST_PCT, 0xD9);
         assert_eq!(A_SPLIT_DAMAGE_FLAT, 0xE3);
+        assert_eq!(A_REFLECT_SCHOOL, 0xE4);
         for k in [
             E_DAMAGE, E_HEAL, E_ENERGIZE, E_DISPEL, E_TRIGGER, E_SCRIPTED,
         ] {

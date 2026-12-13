@@ -8,13 +8,14 @@ use lyracore_protocol::codec::values_mask::parse_values_updates;
 use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_CONTROL, A_FLAG, A_IMMUNITY, A_MOD_COMBAT, A_MOD_DAMAGE_TAKEN,
     A_MOD_POWER_COST_FLAT, A_MOD_POWER_COST_PCT, A_MOD_RESISTANCE, A_MOD_SPEED, A_PERIODIC_DAMAGE,
-    A_PROC_TRIGGER, A_SPELLMOD_FLAT, A_SPELLMOD_PCT, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT,
-    CAST_FLAG_IGNORE_RESISTANCES, COMBAT_ATTACK_POWER, COMBAT_BLOCK, COMBAT_CRIT,
-    COMBAT_SPELL_CRIT, E_ADD_EXTRA_ATTACKS, E_DAMAGE, E_HEAL, E_INTERRUPT, E_NEXT_SWING,
-    E_SCRIPTED, E_TRIGGER, E_WEAPON_STRIKE, M_FEAR, M_POLY, M_STUN, P_COMBAT_FIELD,
+    A_PROC_TRIGGER, A_REFLECT_SCHOOL, A_SPELLMOD_FLAT, A_SPELLMOD_PCT, CAST_FLAG_ALWAYS_HIT,
+    CAST_FLAG_CANNOT_CRIT, CAST_FLAG_IGNORE_RESISTANCES, COMBAT_ATTACK_POWER, COMBAT_BLOCK,
+    COMBAT_CRIT, COMBAT_SPELL_CRIT, E_ADD_EXTRA_ATTACKS, E_DAMAGE, E_HEAL, E_INTERRUPT,
+    E_NEXT_SWING, E_SCRIPTED, E_TRIGGER, E_WEAPON_STRIKE, M_FEAR, M_POLY, M_STUN, P_COMBAT_FIELD,
     P_COMBAT_PERCENT, P_MECHANIC, P_NONE, P_RAW, P_SCHOOL_MASK, P_SPEED_KIND, P_SPELLMOD_OP,
     RESIST_ARMOR, SPEED_CAST, SPEED_MOVE, SPEED_SWING, SPELLMOD_OP_CASTING_TIME, SPELLMOD_OP_COST,
-    SPELLMOD_OP_CRITICAL_CHANCE, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
+    SPELLMOD_OP_CRITICAL_CHANCE, SPELLMOD_OP_RESIST_MISS_CHANCE, T_SELF, T_TARGET_ALLY,
+    T_TARGET_ANY, T_TARGET_ENEMY,
 };
 use lyracore_test_support::{NativePacket, ReducerConnection};
 use serde_json::json;
@@ -843,6 +844,106 @@ fn fear_ward_is_kept_by_a_frostbolt_and_spent_by_a_fear_spell() {
     );
     cast_by(&standalone, wolf, FEAR_BOLT, PLAYER);
     assert_eq!(charges(&standalone, PLAYER, FEAR_WARD), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ward_snapshots_its_talent_and_loses_reflection_when_the_absorb_runs_out() {
+    let mut shard = Standalone::start("fire-ward-reflection");
+    let wolf = stage(&mut shard);
+    let ward = 543;
+    let talent = 13043;
+    aura_spell(
+        &shard,
+        Charged {
+            spell_id: ward,
+            school_mask: FIRE,
+            target: T_SELF,
+            proc_flags: 0,
+            charges: 0,
+        },
+        &[
+            (A_ABSORB, 5, 4, P_SCHOOL_MASK),
+            (A_REFLECT_SCHOOL, 0, 4, P_SCHOOL_MASK),
+        ],
+    );
+    set_spell(&shard, ward, "family_name = 3, family_flags = 8");
+    let chance = || {
+        let sql = format!(
+            "SELECT amount FROM game_aura WHERE target_guid = {PLAYER} \
+             AND spell_id = {ward} AND eff_kind = {A_REFLECT_SCHOOL}"
+        );
+        shard
+            .query_rows(&sql)
+            .first()
+            .map(|row| row["amount"].clone())
+    };
+    cast(&shard, ward, PLAYER);
+    assert_eq!(chance().as_deref(), Some("0"));
+    mage_modifier_of_kind(
+        &shard,
+        talent,
+        (A_SPELLMOD_FLAT, 20, SPELLMOD_OP_RESIST_MISS_CHANCE),
+    );
+    set_spell(&shard, talent, "proc_charges = 0");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_1 = 8 WHERE spell_id = {talent}"
+    ));
+    cast(&shard, talent, PLAYER);
+    assert_eq!(chance().as_deref(), Some("0"));
+    cast(&shard, ward, PLAYER);
+    assert_eq!(chance().as_deref(), Some("20"));
+    bolt(
+        &shard,
+        FIRE_BOLT,
+        FIRE,
+        CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CANNOT_CRIT,
+    );
+    set_spell(&shard, FIRE_BOLT, "attributes_ex = 128");
+    assert_eq!(cast_miss_code(&shard, wolf, FIRE_BOLT, PLAYER), "0");
+    assert_eq!(health(&shard, PLAYER), PLAYER_HEALTH);
+    assert_eq!(chance(), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn anubisath_reflects_each_matching_school_once_and_extends_the_return_flight() {
+    let mut shard = Standalone::start("anubisath-reflection");
+    let wolf = stage(&mut shard);
+    let reflect = 13022;
+    aura_spell(
+        &shard,
+        Charged {
+            spell_id: reflect,
+            school_mask: ARCANE,
+            target: T_SELF,
+            proc_flags: 0,
+            charges: 0,
+        },
+        &[
+            (A_REFLECT_SCHOOL, 100, 4, P_SCHOOL_MASK),
+            (A_REFLECT_SCHOOL, 100, 64, P_SCHOOL_MASK),
+        ],
+    );
+    cast_by(&shard, wolf, reflect, wolf);
+    cast(&shard, reflect, PLAYER);
+    let flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CANNOT_CRIT;
+    bolt(&shard, FIRE_BOLT, FIRE, flags);
+    bolt(&shard, NATURE_BOLT, NATURE, flags);
+    bolt(&shard, MAGE_BOLT, ARCANE, flags);
+    assert_eq!(cast_miss_code(&shard, PLAYER, FIRE_BOLT, wolf), "11");
+    assert_eq!(health(&shard, wolf), WOLF_HEALTH);
+    assert_eq!(health(&shard, PLAYER), PLAYER_HEALTH - 5);
+    // Minimum distance is five yards. At ten yards per second, the return is due at 750 ms.
+    set_spell(&shard, MAGE_BOLT, "speed_yps = 10");
+    assert_eq!(go_event(&shard, PLAYER, MAGE_BOLT, wolf)["miss_info"], "11");
+    shard.assert_call("debug_advance_roll_batch", &["12"]);
+    assert_eq!(health(&shard, PLAYER), PLAYER_HEALTH - 5);
+    shard.assert_call("debug_advance_roll_batch", &["5"]);
+    assert_eq!(health(&shard, PLAYER), PLAYER_HEALTH - 10);
+    assert_eq!(health(&shard, wolf), WOLF_HEALTH);
+    assert_eq!(cast_miss_code(&shard, PLAYER, NATURE_BOLT, wolf), "0");
+    assert_eq!(health(&shard, wolf), WOLF_HEALTH - 5);
 }
 
 #[test]

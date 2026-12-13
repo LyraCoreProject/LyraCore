@@ -98,6 +98,7 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         SplitDamageFlat => A_SPLIT_DAMAGE_FLAT,
         SchoolAbsorb | ManaShield => A_ABSORB,
         DamageShield => A_DAMAGE_SHIELD,
+        ReflectSpellsSchool => A_REFLECT_SCHOOL,
 
         ModAttackPower | ModRangedAttackPower => A_MOD_COMBAT,
         ModAttackPowerPct | ModRangedAttackPowerPct => A_MOD_COMBAT,
