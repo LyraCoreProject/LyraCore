@@ -43,14 +43,17 @@ pub(in crate::spell) fn check(
         if caster_is_charmed() {
             return Err(refusal(CastRefusalReason::Charmed, "the caster is charmed"));
         }
-        if crate::creatures::caster_pet(ctx, caster).is_none() {
+        let Some(pet) = crate::creatures::caster_pet(ctx, caster) else {
             return Err(refusal(CastRefusalReason::NoPet, "the caster has no pet"));
-        }
-        if charm_of(ctx, caster.guid).is_some() {
+        };
+        if charm_of(ctx, caster.guid).is_some_and(|charm| charm.charmed_guid != pet.guid) {
             return Err(refusal(
                 CastRefusalReason::AlreadyHaveCharm,
                 "the caster holds a charm",
             ));
+        }
+        if held(ctx, pet.guid).is_some_and(|charm| charm.charmer_guid != caster.guid) {
+            return Err(refusal(CastRefusalReason::Charmed, "the pet is charmed"));
         }
         return Ok(());
     }

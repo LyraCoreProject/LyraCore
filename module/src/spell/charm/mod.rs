@@ -39,12 +39,15 @@ pub struct Charm {
     pub kind: u8,
     /// The faction template the unit returns to.
     pub own_faction: u32,
-    /// The draw of a player-side heartbeat resist in hundredths of a percent; zero for none.
+    /// Heartbeat in basis points at landing: a Character's draw or a creature's miss chance.
     pub heartbeat_bp: u32,
     /// The Pet Bar a Character charmer is shown for a creature: ten `action | state << 24`.
     pub bar_buttons: Vec<u32>,
     /// The spells that bar knows, each `spell | state << 24`.
     pub bar_spells: Vec<u32>,
+    /// Aura age at the next creature roll or the Character's break, in milliseconds.
+    #[default(0u32)]
+    pub heartbeat_due_ms: u32,
 }
 
 crate::outside_table_catalog!(game_charm);
@@ -516,8 +519,10 @@ pub(super) fn tick(ctx: &ReducerContext, aura: &Aura, unit: &WorldEntity) -> boo
     let Some(charm) = held(ctx, unit.guid) else {
         return false;
     };
-    heartbeat::breaks(ctx, &charm, aura, unit)
-        || (unit.is_player() && Hold::of_row(&charm) == Hold::Charm && body::act(ctx, &charm))
+    if let Some(age) = heartbeat::due(ctx, &charm, aura) {
+        return unit.is_player() || heartbeat::creature_breaks(ctx, charm, age);
+    }
+    unit.is_player() && Hold::of_row(&charm) == Hold::Charm && body::act(ctx, &charm)
 }
 
 fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
@@ -553,15 +558,17 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
     let Some(mut unit) = entities.guid().find(unit.guid) else {
         return;
     };
+    let (heartbeat_bp, heartbeat_due_ms) = heartbeat::at_landing(ctx, &unit, &charmer, aura);
     let charm = ctx.db.game_charm().insert(Charm {
         charmed_guid: unit.guid,
         charmer_guid: charmer.guid,
         spell_id: aura.spell_id,
         kind: hold.code(aura),
         own_faction: unit.faction_template,
-        heartbeat_bp: heartbeat::player_side_draw(ctx, &unit, aura),
+        heartbeat_bp,
         bar_buttons: Vec::new(),
         bar_spells: Vec::new(),
+        heartbeat_due_ms,
     });
     if hold != Hold::PetPossession {
         unit.faction_template = charmer.faction_template;
