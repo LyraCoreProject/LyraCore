@@ -116,7 +116,7 @@ pub(crate) fn bid(
     let mut market = CtxBidMarket { ctx };
     let request = bid_request(BidOperation::Bid, operation, guid, id, house, offer);
     let auction = market.auction(id);
-    let decision = decide_bid(auction, request, market.now_micros());
+    let decision = decide_bid(ctx, auction, request, market.now_micros());
     let accepted = native::accepted_bid(decision)?;
     market.apply_decision(request, auction, decision)?;
     Ok(accepted)
@@ -133,7 +133,7 @@ pub(crate) fn cancellation_cut(
         .auction(id)
         .filter(|row| {
             row.owner_guid == guid
-                && row.expires_micros > market.now_micros()
+                && row.expires_micros >= market.now_micros()
                 && lyracore_shared::auction::market_of(row.house)
                     == lyracore_shared::auction::market_of(house)
         })

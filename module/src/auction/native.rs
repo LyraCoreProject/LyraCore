@@ -91,7 +91,7 @@ pub(crate) fn bid(
     );
     let mut market = CtxBidMarket { ctx };
     let auction = market.auction(auction_id);
-    let decision = decide_bid(auction, request, market.now_micros());
+    let decision = decide_bid(ctx, auction, request, market.now_micros());
     let accepted = accepted_bid(decision)?;
     // The full offer must be affordable even for a raise or an offer above buyout.
     if bidder.money < offer {
@@ -119,7 +119,7 @@ pub(crate) fn cancel(
         .auction(auction_id)
         .filter(|auction| {
             auction.owner_guid == seller_guid
-                && auction.expires_micros > market.now_micros()
+                && auction.expires_micros >= market.now_micros()
                 && lyracore_shared::auction::market_of(auction.house)
                     == lyracore_shared::auction::market_of(house.id)
         })

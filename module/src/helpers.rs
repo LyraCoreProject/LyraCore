@@ -19,6 +19,22 @@ pub(crate) fn character_by_guid(ctx: &ReducerContext, guid: u64) -> Option<Chara
     gate_by_guid(ctx, ctx.db.game_character().guid().find(guid), |c| c.guid)
 }
 
+pub(crate) fn same_account(ctx: &ReducerContext, first: u64, second: u64) -> bool {
+    fn account(ctx: &ReducerContext, guid: u64) -> Option<u64> {
+        use crate::native::directory::game_character_profile;
+        crate::helpers::character_by_guid(ctx, guid)
+            .map(|character| character.account_id)
+            .or_else(|| {
+                ctx.db
+                    .game_character_profile()
+                    .guid()
+                    .find(guid)
+                    .map(|profile| profile.account_id)
+            })
+    }
+    matches!((account(ctx, first), account(ctx, second)), (Some(a), Some(b)) if a != 0 && a == b)
+}
+
 /// Credits the live purse, or the stored Character's, and returns the copper that did not fit.
 pub(crate) fn credit_purse(ctx: &ReducerContext, guid: u64, copper: u32) -> u32 {
     if let Some(mut entity) = acting_entity_by_guid(ctx, guid) {
