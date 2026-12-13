@@ -482,6 +482,87 @@ fn hate_to_zero_resets_only_the_hit_units_threat() {
     assert_eq!(threat(other), 150);
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn snowball_accepts_self_without_a_group_until_resistant() {
+    let mut shard = Standalone::start("snowball-resistance");
+    shard.publish_module();
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    insert_spell(&shard, 21343, "Snowball", 0);
+    insert_effect(&shard, 21343, 0, E_SCRIPTED.into(), 0, T_SELF.into(), 0);
+    insert_spell(&shard, 21167, "Knockdown", 0);
+    insert_effect(
+        &shard,
+        21167,
+        0,
+        E_SCRIPTED.into(),
+        0,
+        T_SELF.into(),
+        HEAL_SCRIPT,
+    );
+    insert_script(
+        &shard,
+        HEAL_SCRIPT,
+        "fixture.spellscript.knockdown",
+        true,
+        "grant_xp(event.actor, 7)",
+    );
+    let before = xp(&shard, PLAYER);
+    shard.assert_call("debug_force_cast_at", &["1", "21343", "1"]);
+    assert_eq!(xp(&shard, PLAYER), before + 7);
+
+    shard.assert_call("debug_fill_aura_slots", &["1", "1", "false", "1"]);
+    shard.assert_sql("UPDATE game_aura SET spell_id = 21354 WHERE spell_id = 9000000");
+    shard.assert_call("debug_force_cast_at", &["1", "21343", "1"]);
+    assert_eq!(xp(&shard, PLAYER), before + 7);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn both_dragon_auras_trigger_both_marks_and_strip_bandage_and_stealth() {
+    use lyracore_shared::spell::taxonomy::A_STEALTH;
+
+    let mut shard = Standalone::start("dragon-marks");
+    shard.publish_module();
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    for id in [23185, 25044] {
+        insert_spell(&shard, id, "Dragon aura", 0);
+        insert_effect(&shard, id, 0, E_SCRIPTED.into(), 0, T_SELF.into(), 0);
+    }
+    for (id, amount) in [(25043, 3), (23186, 7)] {
+        insert_spell(&shard, id, "Mark child", 0);
+        insert_effect(&shard, id, 0, E_SCRIPTED.into(), 0, T_SELF.into(), id);
+        insert_script(
+            &shard,
+            id,
+            &format!("fixture.spellscript.mark{id}"),
+            true,
+            &format!("grant_xp(event.actor, {amount})"),
+        );
+    }
+    insert_spell(&shard, 9000002, "Bandage", 0);
+    shard.assert_sql("UPDATE game_spell SET mechanic = 16 WHERE spell_id = 9000002");
+    shard.assert_call("debug_fill_aura_slots", &["1", "1", "false", "4"]);
+    shard.assert_sql("UPDATE game_aura SET spell_id = 25040 WHERE spell_id = 9000000");
+    shard.assert_sql("UPDATE game_aura SET spell_id = 23182 WHERE spell_id = 9000001");
+    shard.assert_sql(&format!(
+        "UPDATE game_aura SET eff_kind = {A_STEALTH} WHERE spell_id = 9000003"
+    ));
+    shard.assert_sql("UPDATE game_world_entity SET unit_bytes_1 = 257 WHERE guid = 1");
+    let before = xp(&shard, PLAYER);
+    shard.assert_call("debug_force_cast_at", &["1", "23185", "1"]);
+    assert_eq!(xp(&shard, PLAYER), before + 10);
+    assert_eq!(entity(&shard, PLAYER)["unit_bytes_1"], "256");
+    assert_eq!(
+        shard
+            .query_rows("SELECT spell_id FROM game_aura WHERE target_guid = 1")
+            .len(),
+        2
+    );
+    shard.assert_call("debug_force_cast_at", &["1", "25044", "1"]);
+    assert_eq!(xp(&shard, PLAYER), before + 20);
+}
+
 fn insert_spell(standalone: &Standalone, spell_id: u32, name: &str, cost: u32) {
     standalone.insert_row(
         "game_spell",

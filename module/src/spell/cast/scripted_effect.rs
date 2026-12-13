@@ -1,4 +1,5 @@
 //! vmangos Spell::EffectDummy, Spell::EffectScriptEffect and per-hit SpellScript hooks.
+mod holiday;
 mod threat;
 
 use lyracore_shared::packing::power_type;
@@ -20,6 +21,14 @@ enum Outcome {
     TargetSelfCast(u32),
     TargetCasts(&'static [u32]),
     TeleportGroup,
+    Despawn(u32),
+    Transform(u32),
+    Snowball,
+    DragonMarks,
+    Valentine,
+    ValentineTimer(u32),
+    ValentineEnd,
+    Bracelet,
     ResetThreat(Option<u32>),
     ArcaneVacuum,
     DreamFog,
@@ -61,6 +70,15 @@ fn outcome(
 ) -> Outcome {
     use Outcome::*;
     match (spell, kind, index) {
+        (18955 | 18993, E_SCRIPTED, _) => Clear(&[18953]),
+        (26879, E_SCRIPTED, _) => Clear(&[26869]),
+        (26899, E_SCRIPTED, _) => Bracelet,
+        (21343, E_SCRIPTED, _) => Snowball,
+        (23185 | 25044, E_SCRIPTED, _) => DragonMarks,
+        (26923 | 26663 | 27541 | 27547..=27550, E_SCRIPTED, _) => Valentine,
+        (27654, E_SCRIPTED, _) => ValentineTimer(27741),
+        (26870, E_SCRIPTED, _) => ValentineTimer(26869),
+        (27657, E_SCRIPTED, _) => ValentineEnd,
         (9204, E_SCRIPTED, 0) | (10101, E_SCRIPTED, 2) => ResetThreat(None),
         (17950, E_SCRIPTED, 0) => ResetThreat(Some(
             [17863, 17939, 17943, 17944, 17946, 17948][roll(5) as usize],
@@ -241,6 +259,21 @@ fn conditional(
 ) -> Outcome {
     use Outcome::*;
     match (spell, index) {
+        (11885..=11889 | 12699 | 15998 | 18954 | 7671, _) => {
+            let Some(target) = unit().filter(|u| !u.is_player()) else {
+                return Nothing;
+            };
+            match spell {
+                15998 | 18954 => Despawn(0),
+                7671 => match target.entry {
+                    1891 | 1893 | 1895 | 3528 | 3530 | 3532 => Transform(target.entry + 1),
+                    1892 | 1894 | 1896 | 3529 | 3531 | 3533 => Transform(target.entry - 1),
+                    _ => Nothing,
+                },
+                _ if target.dead => Despawn(1000),
+                _ => Nothing,
+            }
+        }
         (24714 | 24717..=24720 | 24737, 0) => {
             unit().map_or(Nothing, |target| disguise(spell, &target, roll))
         }
@@ -404,6 +437,67 @@ fn trigger_self(ctx: &ReducerContext, guid: u64, spell: u32) {
     }
 }
 
+fn dragon_marks(ctx: &ReducerContext, target: u64) {
+    use crate::spell::control::SPELL_ATTR_NO_IMMUNITIES;
+    use crate::{game_spell, game_spell_effect};
+
+    // Both dragons check both marks, in this order.
+    for (mark, child) in [(25040, 25043), (23182, 23186)] {
+        if crate::spell::has_aura(ctx, target, mark) {
+            trigger_self(ctx, target, child);
+        }
+    }
+
+    // RemoveAurasAtMechanicImmunity removes the entire spell when any held
+    // effect has the bandage mechanic, including positive bandages.
+    const BANDAGE: u8 = 16;
+    let bandages: Vec<_> = crate::spell::auras_on(ctx, target)
+        .filter(|a| {
+            ctx.db
+                .game_spell()
+                .spell_id()
+                .find(a.spell_id)
+                .is_some_and(|s| {
+                    s.attributes & SPELL_ATTR_NO_IMMUNITIES == 0
+                        && (s.mechanic == BANDAGE
+                            || ctx
+                                .db
+                                .game_spell_effect()
+                                .id()
+                                .find(a.effect_id)
+                                .is_some_and(|e| e.effect_mechanic == BANDAGE))
+                })
+        })
+        .map(|a| a.spell_id)
+        .collect();
+    if !bandages.is_empty() {
+        clear(ctx, target, &bandages);
+    }
+    crate::spell::break_stealth(ctx, target);
+    if let Some(mut unit) = ctx.db.game_world_entity().guid().find(target) {
+        if !unit.is_standing_up() {
+            unit.unit_bytes_1 &= !0xff;
+            unit.update(ctx);
+            crate::spell::break_auras_on_standing(ctx, target);
+        }
+    }
+}
+
+fn clear(ctx: &ReducerContext, target: u64, ids: &[u32]) {
+    let removed = crate::spell::auras_on(ctx, target)
+        .filter(|a| ids.contains(&a.spell_id))
+        .collect();
+    crate::spell::shed_auras(ctx, removed);
+}
+
+fn start_self(ctx: &ReducerContext, unit: &WorldEntity, id: u32) {
+    let request = CastRequest::new(unit.guid, id, unit.level as u8, unit.guid);
+    if let Err(err) = super::begin_cast(ctx, &request, super::CreatureSpellCasterAdmission::Living)
+    {
+        log::info!("self-cast {id} by {} could not start: {err:?}", unit.guid);
+    }
+}
+
 /// Returns whether the outcome replaces the base effect. Everlook still teleports on malfunction.
 pub(super) fn apply(
     ctx: &ReducerContext,
@@ -444,7 +538,10 @@ pub(super) fn apply(
         },
         |max| caster_roll(ctx, caster, max),
     );
-    let result = if result == Continue && e.kind == E_SCRIPTED {
+    // SpellModMgr adds a dummy second effect to Summon Screecher Spirit. Our
+    // import has only the summon, so attach the despawn without replacing it.
+    let screecher = e.spell_id == 12699 && e.effect_index == 0;
+    let result = if result == Continue && (e.kind == E_SCRIPTED || screecher) {
         conditional(
             e.spell_id,
             e.effect_index,
@@ -457,7 +554,50 @@ pub(super) fn apply(
     };
     let (from, to, spell, cast_item) = match result {
         Continue => return false,
-        Nothing => return true,
+        Nothing => return !screecher,
+        Despawn(delay) => {
+            if let Err(err) = crate::creatures::eventai::mobility::force_despawn(ctx, target, delay)
+            {
+                log::info!("spell {} could not despawn {target}: {err}", e.spell_id);
+            }
+            return !screecher;
+        }
+        Transform(entry) => {
+            if let Err(err) = crate::creatures::presentation::update_entry(ctx, target, entry) {
+                log::info!("Pyrewood transformation of {target} failed: {err}");
+            }
+            return true;
+        }
+        DragonMarks => {
+            dragon_marks(ctx, target);
+            return true;
+        }
+        Snowball => {
+            holiday::snowball(ctx, caster, target);
+            return true;
+        }
+        Valentine => {
+            holiday::valentine(ctx, caster, target, e.spell_id == 26923);
+            return true;
+        }
+        ValentineTimer(child) => {
+            holiday::timer(ctx, target, child);
+            return true;
+        }
+        ValentineEnd => {
+            if !crate::game_events::running(ctx, 8) {
+                clear(ctx, caster, &[26870, 27742, 26869, 27654, 27741]);
+            }
+            return true;
+        }
+        Bracelet => {
+            if crate::spell::has_aura(ctx, target, 26898) {
+                clear(ctx, target, &[26898]);
+                trigger_self(ctx, target, 26921);
+                trigger_self(ctx, caster, 26664);
+            }
+            return true;
+        }
         Cast(id) | ExtraCast(id) => (caster, target, id, None),
         ResetThreat(child) => {
             crate::threat::scale_selected_threat(
@@ -542,20 +682,12 @@ pub(super) fn apply(
                 {
                     return true;
                 }
-                let request = CastRequest::new(guid, id, unit.level as u8, guid);
-                if let Err(err) =
-                    super::begin_cast(ctx, &request, super::CreatureSpellCasterAdmission::Living)
-                {
-                    log::info!("spell {} could not start {id}: {err:?}", e.spell_id);
-                }
+                start_self(ctx, &unit, id);
             }
             return true;
         }
         Clear(ids) => {
-            let removed = crate::spell::auras_on(ctx, target)
-                .filter(|a| ids.contains(&a.spell_id))
-                .collect();
-            crate::spell::shed_auras(ctx, removed);
+            clear(ctx, target, ids);
             return true;
         }
         TeleportGroup => {
@@ -667,6 +799,65 @@ mod tests {
                 },
             );
             assert_eq!(actual, action, "spell {spell}, roll {roll}");
+        }
+    }
+
+    #[test]
+    fn quest_despawns_distinguish_dead_creatures_from_live_captures() {
+        let hit = |spell, player, dead| {
+            let mut unit = crate::WorldEntity::blank(1, 0, 0, [0.; 4]);
+            unit.type_mask = if player {
+                lyracore_shared::constants::type_mask::PLAYER
+            } else {
+                0
+            };
+            unit.dead = dead;
+            super::conditional(spell, 0, || Some(unit), |_| panic!(), |_| panic!())
+        };
+        for spell in [11885, 11886, 11887, 11888, 11889, 12699] {
+            assert_eq!(hit(spell, false, true), Despawn(1000));
+            assert_eq!(hit(spell, false, false), Nothing);
+            assert_eq!(hit(spell, true, true), Nothing);
+        }
+        for spell in [15998, 18954] {
+            assert_eq!(hit(spell, false, false), Despawn(0));
+            assert_eq!(hit(spell, true, false), Nothing);
+        }
+        for spell in [18955, 18993] {
+            distribution(spell, E_SCRIPTED, &[(1, Clear(&[18953]))]);
+        }
+    }
+
+    #[test]
+    fn pyrewood_transformation_swaps_only_the_six_creature_pairs() {
+        let hit = |entry| {
+            let mut unit = crate::WorldEntity::blank(1, 0, 0, [0.; 4]);
+            unit.type_mask = 0;
+            unit.entry = entry;
+            super::conditional(7671, 0, || Some(unit), |_| panic!(), |_| panic!())
+        };
+        for first in [1891, 1893, 1895, 3528, 3530, 3532] {
+            assert_eq!(hit(first), Transform(first + 1));
+            assert_eq!(hit(first + 1), Transform(first));
+        }
+        for other in [1890, 1897, 3527, 3534] {
+            assert_eq!(hit(other), Nothing);
+        }
+    }
+
+    #[test]
+    fn valentine_scripts_distinguish_timer_auras_rewards_and_cleanup() {
+        for spell in [26923, 26663, 27541, 27547, 27548, 27549, 27550] {
+            distribution(spell, E_SCRIPTED, &[(1, Valentine)]);
+        }
+        for (spell, action) in [
+            (26870, ValentineTimer(26869)),
+            (27654, ValentineTimer(27741)),
+            (27657, ValentineEnd),
+            (26879, Clear(&[26869])),
+            (26899, Bracelet),
+        ] {
+            distribution(spell, E_SCRIPTED, &[(1, action)]);
         }
     }
 
