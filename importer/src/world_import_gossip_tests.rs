@@ -470,6 +470,41 @@ fn a_collector_imports_its_scripted_text_without_a_menu_reference() {
 }
 
 #[test]
+fn emissary_reports_are_imported_only_with_the_emissary() {
+    let source = source();
+    edit_source(
+        &source,
+        "
+        UPDATE npc_text SET ID = 8481 WHERE ID = 68;
+        UPDATE npc_text SET ID = 8594 WHERE ID = 70;
+    ",
+    );
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    let check = |present| {
+        let plan = plan_with_scripts(&source, &args, &BTreeSet::new()).unwrap();
+        let slots = crate::load::loaded_text(&plan.loads, "game_npc_text_slot");
+        for text in [8481, 8594] {
+            assert_eq!(
+                slots
+                    .iter()
+                    .any(|row| row.contains(&format!("text_id={text},slot_index=3,"))),
+                present
+            );
+        }
+    };
+    check(false);
+    edit_source(&source, "INSERT INTO creature_template (entry, gossip_menu_id, patch, npc_flags) VALUES (16285, 0, 10, 1);");
+    check(true);
+}
+
+#[test]
 fn plucky_imports_both_phrase_texts_without_a_menu_or_npc_flags() {
     let source = source();
     edit_source(&source, "

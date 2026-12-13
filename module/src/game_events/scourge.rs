@@ -11,7 +11,7 @@ pub(crate) mod cities;
 pub(super) const INVASION: u32 = 17;
 const VICTORIES: u32 = 17000;
 // Azshara, Blasted Lands, Burning Steppes, Eastern Plaguelands, Tanaris, Winterspring.
-const REMAINING: [u32; 6] = [17092, 17093, 17095, 17094, 17091, 17090];
+pub(crate) const REMAINING: [u32; 6] = [17092, 17093, 17095, 17094, 17091, 17090];
 const ICONS: [u32; 6] = [2260, 2261, 2262, 2264, 2263, 2259];
 
 // HardcodedEvents.cpp invasionPoints, indexed by local event 90..=95.
@@ -294,16 +294,24 @@ fn milestone(entry: u32, victories: u32) -> GameEventState {
     }
 }
 
-fn world_states(read: impl Fn(u32) -> u32) -> Vec<(u32, i32)> {
+pub(crate) fn counters(read: impl Fn(u32) -> u32) -> impl Iterator<Item = (u32, i32)> + Clone {
+    let victories = (2219, read(VICTORIES) as i32);
     let counts = REMAINING.map(|id| read(id) as i32);
+    std::iter::once(victories).chain((2279..=2284).zip(counts))
+}
+
+fn world_states(read: impl Fn(u32) -> u32) -> Vec<(u32, i32)> {
     let mut states = Vec::with_capacity(13);
+    let counts = counters(read);
     states.extend(
-        ICONS
-            .into_iter()
-            .zip(counts.map(|count| i32::from(count > 0))),
+        ICONS.into_iter().zip(
+            counts
+                .clone()
+                .skip(1)
+                .map(|(_, count)| i32::from(count > 0)),
+        ),
     );
-    states.push((2219, read(VICTORIES) as i32));
-    states.extend((2279..=2284).zip(counts));
+    states.extend(counts);
     states
 }
 
