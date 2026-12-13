@@ -934,7 +934,7 @@ fn save_dungeon_exit(ctx: &ReducerContext, entity: &WorldEntity) {
     {
         return;
     }
-    let Some(mut character) = ctx.db.game_character().guid().find(entity.guid) else {
+    let Some(mut character) = crate::helpers::character_by_guid(ctx, entity.guid) else {
         return;
     };
     let exit = ctx
