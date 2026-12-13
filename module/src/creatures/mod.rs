@@ -1,5 +1,6 @@
 mod ahnqiraj;
 mod ai;
+mod ame;
 pub(crate) mod anubisath;
 pub(crate) mod assistance;
 mod barrens_escorts;
