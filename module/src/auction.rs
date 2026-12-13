@@ -333,6 +333,7 @@ struct ListingItem {
     slot: u8,
     mailable: bool,
     conjured: bool,
+    timed: bool,
     offered: bool,
     has_generated_loot: bool,
     has_spent_charges: bool,
@@ -456,7 +457,6 @@ struct AuctionMail {
     house: u32,
     action: AuctionMailAction,
     item_entry: u32,
-    random_property_id: u32,
     money: u32,
     attached_item: crate::items::ItemSnapshot,
     counterparty_guid: u64,
@@ -477,7 +477,6 @@ fn displaced_bid_refund_mail(
         house,
         action: AuctionMailAction::Outbid,
         item_entry: item.entry,
-        random_property_id: item.random_property_id,
         money: bid,
         attached_item: crate::items::ItemSnapshot::default(),
         counterparty_guid: 0,
@@ -507,7 +506,6 @@ fn sale_settlement_mail(
             house,
             action: AuctionMailAction::Won,
             item_entry: item.entry,
-            random_property_id: item.random_property_id,
             money: 0,
             attached_item: item,
             counterparty_guid: owner_guid,
@@ -521,7 +519,6 @@ fn sale_settlement_mail(
             house,
             action: AuctionMailAction::Successful,
             item_entry: item.entry,
-            random_property_id: item.random_property_id,
             money: proceeds,
             attached_item: crate::items::ItemSnapshot::default(),
             counterparty_guid: winner_guid,
@@ -563,7 +560,6 @@ fn cancellation_mail(
         house: auction.house,
         action,
         item_entry: auction.item.entry,
-        random_property_id: auction.item.random_property_id,
         money,
         attached_item,
         counterparty_guid: 0,
@@ -591,13 +587,9 @@ fn cancellation_mail(
         .collect()
 }
 
-// The client parses subjects as item_entry:random_property_id:action.
-fn auction_mail_subject(
-    item_entry: u32,
-    random_property_id: u32,
-    action: AuctionMailAction,
-) -> String {
-    format!("{item_entry}:{random_property_id}:{}", action as u8)
+// The subject reserves zero for the property. The item and bid notices retain it.
+fn auction_mail_subject(item_entry: u32, action: AuctionMailAction) -> String {
+    format!("{item_entry}:0:{}", action as u8)
 }
 
 // Invoice guids use lowercase hex in a 16-character, space-filled field.
@@ -624,7 +616,7 @@ fn insert_auction_mail(ctx: &ReducerContext, mail: AuctionMail) {
         crate::mail::Letter {
             recipient_guid: mail.recipient_guid,
             sender: MailSender::AuctionHouse(mail.house),
-            subject: auction_mail_subject(mail.item_entry, mail.random_property_id, mail.action),
+            subject: auction_mail_subject(mail.item_entry, mail.action),
             body: auction_mail_body(&mail),
             money: mail.money,
             cod: 0,
@@ -984,7 +976,6 @@ fn expiry_completion(auction: &ActiveAuction) -> Result<ExpiryCompletion, String
             house: auction.listing.request.house.id,
             action: AuctionMailAction::Expired,
             item_entry: auction.listing.snapshot.entry,
-            random_property_id: auction.listing.snapshot.random_property_id,
             money: 0,
             attached_item: auction.listing.snapshot,
             counterparty_guid: 0,
@@ -1104,6 +1095,7 @@ impl ListingSource for CtxSource<'_> {
             mailable: crate::items::validate_bag_dest_slot(self.ctx, item.owner_guid, item.slot)
                 .is_ok(),
             conjured: crate::items::is_conjured(template.item_flags),
+            timed: template.duration_secs != 0,
             offered: crate::trade::item_is_offered(self.ctx, item.owner_guid, item.guid),
             has_generated_loot: crate::loot::has_generated_loot(self.ctx, item.guid),
             has_spent_charges: crate::items::has_spent_charges(self.ctx, item.guid),
@@ -1514,7 +1506,6 @@ fn legacy_mail_matches_shape(mail: &crate::Mail) -> bool {
 struct LegacyRepairTarget {
     house: u32,
     item_entry: u32,
-    random_property_id: u32,
 }
 
 // Won/Sold subjects can be real letters; retag them only with a matching durable listing receipt.
@@ -1537,7 +1528,6 @@ fn legacy_repair_authorization(
             Some(LegacyRepairTarget {
                 house: receipt.house,
                 item_entry: mail.item_entry,
-                random_property_id: mail.random_property_id,
             })
         }
         AuctionMailAction::Successful => {
@@ -1565,7 +1555,6 @@ fn legacy_repair_authorization(
             Some(LegacyRepairTarget {
                 house: receipt.house,
                 item_entry: receipt.item_entry,
-                random_property_id: receipt.random_property_id,
             })
         }
         AuctionMailAction::Expired | AuctionMailAction::Cancelled => {
@@ -1585,13 +1574,11 @@ fn legacy_repair_authorization(
             Some(LegacyRepairTarget {
                 house,
                 item_entry: mail.item_entry,
-                random_property_id: mail.random_property_id,
             })
         }
         _ => Some(LegacyRepairTarget {
             house: legacy_character_house(ctx, mail.recipient_guid),
             item_entry: mail.item_entry,
-            random_property_id: mail.random_property_id,
         }),
     }
 }
@@ -1666,7 +1653,7 @@ pub(crate) fn repair_legacy_auction_mail(ctx: &ReducerContext) -> (u64, u64) {
         mail.sender_kind = sender_kind;
         mail.sender_guid = sender_guid;
         mail.sender_entry = sender_entry;
-        mail.subject = auction_mail_subject(target.item_entry, target.random_property_id, action);
+        mail.subject = auction_mail_subject(target.item_entry, action);
         mail.check_flags = CHECK_MASK_COPIED;
         mails.id().update(mail);
         converted += 1;
@@ -1700,6 +1687,7 @@ fn prepare_listing(
         || !crate::items::is_unequipped_carried_slot(item.slot)
         || !item.mailable
         || item.conjured
+        || item.timed
         || item.snapshot.stack_count == 0
         || item.snapshot.soulbound
         || item.offered

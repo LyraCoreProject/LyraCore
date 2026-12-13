@@ -19,29 +19,29 @@ fn seller_proceeds_apply_the_imported_cut_and_return_the_deposit_checked() {
 }
 
 #[test]
-fn the_subject_is_the_item_the_random_property_and_the_mail_auction_answers_code() {
+fn auction_subjects_reserve_zero_between_item_and_action() {
     assert_eq!(
-        auction_mail_subject(1234, 56, AuctionMailAction::Outbid),
-        "1234:56:0"
+        auction_mail_subject(1234, AuctionMailAction::Outbid),
+        "1234:0:0"
     );
     assert_eq!(
-        auction_mail_subject(1234, 56, AuctionMailAction::Won),
-        "1234:56:1"
+        auction_mail_subject(1234, AuctionMailAction::Won),
+        "1234:0:1"
     );
     assert_eq!(
-        auction_mail_subject(1234, 56, AuctionMailAction::Successful),
-        "1234:56:2"
+        auction_mail_subject(1234, AuctionMailAction::Successful),
+        "1234:0:2"
     );
     assert_eq!(
-        auction_mail_subject(1234, 56, AuctionMailAction::Expired),
-        "1234:56:3"
+        auction_mail_subject(1234, AuctionMailAction::Expired),
+        "1234:0:3"
     );
     assert_eq!(
-        auction_mail_subject(1234, 56, AuctionMailAction::CancelledToBidder),
-        "1234:56:4"
+        auction_mail_subject(1234, AuctionMailAction::CancelledToBidder),
+        "1234:0:4"
     );
     assert_eq!(
-        auction_mail_subject(1234, 0, AuctionMailAction::Cancelled),
+        auction_mail_subject(1234, AuctionMailAction::Cancelled),
         "1234:0:5",
         "a plain item's random property id is 0"
     );
@@ -53,7 +53,6 @@ fn mail_for_body(action: AuctionMailAction) -> AuctionMail {
         house: 1,
         action,
         item_entry: 1234,
-        random_property_id: 56,
         money: 0,
         attached_item: crate::items::ItemSnapshot::default(),
         counterparty_guid: 0,
@@ -289,6 +288,7 @@ fn item(slot: u8) -> ListingItem {
         slot,
         mailable: true,
         conjured: false,
+        timed: false,
         offered: false,
         has_generated_loot: false,
         has_spent_charges: false,
@@ -401,6 +401,13 @@ fn listing_accepts_only_one_owned_mailable_bag_stack_and_valid_terms() {
     conjured.conjured = true;
     assert_eq!(
         prepare_listing(Some(&conjured), 7, 10, terms(), policy()),
+        Err(AuctionRefusal::ItemNotListable)
+    );
+
+    let mut timed = item(23);
+    timed.timed = true;
+    assert_eq!(
+        prepare_listing(Some(&timed), 7, 10, terms(), policy()),
         Err(AuctionRefusal::ItemNotListable)
     );
 
@@ -745,7 +752,6 @@ fn replayed_bid_expiry_mails_the_exact_item_and_imported_rate_proceeds_once() {
                 house: 1,
                 action: AuctionMailAction::Won,
                 item_entry: 25,
-                random_property_id: 117,
                 money: 0,
                 attached_item: item(23).snapshot,
                 counterparty_guid: 7,
@@ -759,7 +765,6 @@ fn replayed_bid_expiry_mails_the_exact_item_and_imported_rate_proceeds_once() {
                 house: 1,
                 action: AuctionMailAction::Successful,
                 item_entry: 25,
-                random_property_id: 117,
                 money: 201,
                 attached_item: crate::items::ItemSnapshot::default(),
                 counterparty_guid: 8,

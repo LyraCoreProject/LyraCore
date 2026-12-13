@@ -40,10 +40,9 @@ fn auction_fixture_mail(
     recipient_guid: u64,
     house: u32,
     item_entry: u32,
-    random_property_id: u32,
     action: AuctionMailAction,
 ) -> Result<crate::Mail, String> {
-    let subject = auction_mail_subject(item_entry, random_property_id, action);
+    let subject = auction_mail_subject(item_entry, action);
     let mut matches: Vec<_> = ctx
         .db
         .game_mail()
@@ -351,7 +350,6 @@ pub fn debug_verify_auction_expiry_fixture(ctx: &ReducerContext) -> Result<(), S
         EXPIRY_FIXTURE_WINNER_GUID,
         HOUSE,
         EXPIRY_FIXTURE_ITEM.entry,
-        EXPIRY_FIXTURE_ITEM.random_property_id,
         AuctionMailAction::Won,
     )?;
     if winner.money != 0
@@ -369,7 +367,6 @@ pub fn debug_verify_auction_expiry_fixture(ctx: &ReducerContext) -> Result<(), S
         EXPIRY_FIXTURE_SELLER_GUID,
         HOUSE,
         EXPIRY_FIXTURE_ITEM.entry,
-        EXPIRY_FIXTURE_ITEM.random_property_id,
         AuctionMailAction::Successful,
     )?;
     if seller.money != 201
@@ -391,7 +388,6 @@ pub fn debug_verify_auction_expiry_fixture(ctx: &ReducerContext) -> Result<(), S
         EXPIRY_FIXTURE_UNSOLD_SELLER_GUID,
         HOUSE,
         EXPIRY_FIXTURE_UNSOLD_ITEM.entry,
-        EXPIRY_FIXTURE_UNSOLD_ITEM.random_property_id,
         AuctionMailAction::Expired,
     )?;
     if returned.money != 0
@@ -662,7 +658,7 @@ pub fn debug_verify_legacy_auction_mail_repaired(ctx: &ReducerContext) -> Result
     }
     let mail = matches.remove(0);
     let expected_subject =
-        auction_mail_subject(LEGACY_MAIL_FIXTURE_ITEM_ENTRY, 0, AuctionMailAction::Won);
+        auction_mail_subject(LEGACY_MAIL_FIXTURE_ITEM_ENTRY, AuctionMailAction::Won);
     if mail.sender() != MailSender::AuctionHouse(LEGACY_MAIL_WON_RECEIPT_HOUSE)
         || mail.subject != expected_subject
         || mail.check_flags != CHECK_MASK_COPIED
@@ -690,7 +686,6 @@ pub fn debug_verify_legacy_auction_mail_repaired(ctx: &ReducerContext) -> Result
     let sold = sold_matches.remove(0);
     let expected_sold_subject = auction_mail_subject(
         LEGACY_MAIL_SOLD_RECEIPT_ITEM_ENTRY,
-        117,
         AuctionMailAction::Successful,
     );
     if sold.sender() != MailSender::AuctionHouse(LEGACY_MAIL_SOLD_RECEIPT_HOUSE)
