@@ -260,7 +260,6 @@ fn warriors_wrath_discounts_the_next_matching_ability_once() {
             "family_name = {SPELL_FAMILY_WARRIOR}, family_flags = 2, power_type = 1, cost = 100"
         ),
     );
-    shard.assert_call("debug_set_power", &["1", "250"]);
     // The set bonus normally has a 20% chance. Force its first proc and remove it
     // before spending the modifier so the discounted ability cannot refresh it.
     const SET_BONUS: u32 = 21890;
@@ -284,6 +283,8 @@ fn warriors_wrath_discounts_the_next_matching_ability_once() {
     shard.assert_call("debug_shed_spell_auras", &["1", &SET_BONUS.to_string()]);
     cast(&shard, FIRE_BOLT, wolf);
     assert_eq!(charges(&shard, PLAYER, MODIFIER), Some(1));
+    // Set rage after the opening exchange so damage taken cannot offset the cost.
+    shard.assert_call("debug_set_power", &["1", "250"]);
     cast(&shard, COSTLY_BOLT, wolf);
     assert_eq!(power(&shard), 200);
     assert_eq!(charges(&shard, PLAYER, MODIFIER), None);
@@ -2930,7 +2931,7 @@ fn assert_refused_as_immune(standalone: &Standalone, spell_id: u32, target: u64)
 fn spawn_ally(standalone: &Standalone) -> u64 {
     standalone.assert_call(
         "debug_create_package_character",
-        &[r#""forbearance-test""#, r#""Ally""#, "1", "2"],
+        &[r#""forbearance-test""#, r#""Ally""#, "1", "1"],
     );
     let ally: u64 = standalone
         .query_rows("SELECT guid FROM game_character WHERE name = 'Ally'")
