@@ -34,7 +34,70 @@ pub struct TervoshVisit {
 }
 crate::outside_table_catalog!(game_tervosh_visit);
 
-pub(super) fn arrival(ctx: &ReducerContext, guid: u64) {
+pub(super) const VISIT_MS: u32 = 65_000;
+
+// During teleport-back the next Tervosh stays invisible for three seconds.
+// Reserve the visit in its original partition until it becomes visible.
+#[table(accessor = game_tervosh_arrival, scheduled(reveal_tervosh),
+    index(accessor = by_scope, btree(columns = [map_id, instance_id])))]
+pub struct TervoshArrival {
+    #[primary_key]
+    #[auto_inc]
+    pub scheduled_id: u64,
+    pub scheduled_at: ScheduleAt,
+    pub map_id: u32,
+    pub instance_id: u64,
+    pub summoner_guid: u64,
+}
+crate::outside_table_catalog!(game_tervosh_arrival);
+
+pub(super) fn replacement_pending(ctx: &ReducerContext, player: &WorldEntity) -> bool {
+    ctx.db
+        .game_tervosh_arrival()
+        .by_scope()
+        .filter((player.map_id, player.instance_id))
+        .next()
+        .is_some()
+}
+
+pub(super) fn replace_after_departure(ctx: &ReducerContext, player: &WorldEntity) {
+    ctx.db.game_tervosh_arrival().insert(TervoshArrival {
+        scheduled_id: 0,
+        scheduled_at: after(ctx, 3000),
+        map_id: player.map_id,
+        instance_id: player.instance_id,
+        summoner_guid: player.guid,
+    });
+}
+
+#[reducer]
+pub fn reveal_tervosh(ctx: &ReducerContext, visit: TervoshArrival) {
+    if time::scheduler_authorized(ctx) {
+        start_visit(ctx, visit.summoner_guid, visit.map_id, visit.instance_id);
+    }
+}
+
+pub(super) fn start_visit(ctx: &ReducerContext, summoner: u64, map: u32, instance: u64) -> bool {
+    let location = crate::creatures::SummonLocation {
+        x: -3476.860_8,
+        y: -4106.740_7,
+        z: 17.107_151,
+        orientation: 5.420_159,
+        lifetime_ms: VISIT_MS,
+        despawn: SummonDespawn::Timed,
+    };
+    let Ok(guid) = crate::creatures::eventai::mobility::place_delayed_summon(
+        ctx, summoner, map, instance, 4967, location,
+    ) else {
+        return false;
+    };
+    let Some(mut mage) = ctx.db.game_world_entity().guid().find(guid) else {
+        return false;
+    };
+    const NOT_ATTACKABLE_1: u32 = 0x80;
+    const IMMUNE_TO_NPC: u32 = 0x200;
+    mage.unit_flags |= NOT_ATTACKABLE_1 | IMMUNE_TO_NPC;
+    mage.update(ctx);
     ctx.db.game_tervosh_visit().insert(TervoshVisit {
         scheduled_id: 0,
         scheduled_at: after(ctx, 1000),
@@ -42,6 +105,7 @@ pub(super) fn arrival(ctx: &ReducerContext, guid: u64) {
         life_seq: crate::creatures::eventai::mobility::summon_life_seq(ctx, guid),
         phase: VisitPhase::Arrive,
     });
+    true
 }
 
 fn visual(ctx: &ReducerContext, mage: &WorldEntity, id: u32) {

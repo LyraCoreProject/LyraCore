@@ -935,6 +935,27 @@ pub(super) fn place_relay_summon(
     Ok(guid)
 }
 
+/// A scheduled world event retains its original location even if its player has left.
+pub(crate) fn place_delayed_summon(
+    ctx: &ReducerContext,
+    summoner_guid: u64,
+    map_id: u32,
+    instance_id: u64,
+    entry: u32,
+    location: SummonLocation,
+) -> Result<u64, String> {
+    let summoner = Summoner {
+        guid: summoner_guid,
+        map_id,
+        instance_id,
+        faction_template: 0,
+        contact: None,
+    };
+    let guid = create_summon(ctx, summoner, entry, location, SummonKind::Temporary)?;
+    super::edges::eventai_on_summoned(ctx, summoner_guid, guid, entry);
+    Ok(guid)
+}
+
 pub(crate) fn place_temporary_summon(
     ctx: &ReducerContext,
     caster: &crate::WorldEntity,

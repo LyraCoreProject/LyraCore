@@ -264,11 +264,10 @@ path = "module/src/areatrigger/named/timed.rs"
 symbol = "advance_murloc_wave"
 evidence = "vmangos d9173eca src/scripts/kalimdor/darkshore/darkshore.cpp:998–1238 npc_murkdeepAI and at_murloc_camp. areatrigger_template 1966 and gameobject 48515 (61927)."
 
-[[known_gaps]]
-description = "Sentry Point summons a protected Tervosh and extends his wait for another eligible entrant. He casts teleport visuals 7141 and 7077 and nearby idle guards face him and salute. During departure the replacement appears immediately and skips the three seconds of invisibility."
-path = "module/src/areatrigger/named.rs"
-symbol = "sentry_point"
-evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp AreaTrigger_at_sentry_point and npc_archmage_tervoshAI::UpdateAI."
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "sentry_point_reveals_the_replacement_three_seconds_after_entry_during_departure"
+rung = "durable_module"
 
 [[tests]]
 path = "module/tests/conditions.rs"

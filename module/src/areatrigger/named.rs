@@ -153,9 +153,12 @@ impl Entrant<'_> {
 
     fn sentry_point(&self) -> bool {
         // One second to arrive, two to salute, a minute waiting and two to leave.
-        const VISIT_MS: u32 = 65_000;
+        use timed::VISIT_MS;
         const WAIT_AND_DEPART_MS: u32 = 62_000;
         let ctx = self.ctx;
+        if timed::replacement_pending(ctx, self.player) {
+            return true;
+        }
         if let Some(tervosh) = self.creature(4967, Some(15.0)) {
             let timers = ctx.db.game_creature_ai_summon_expiry();
             let Some(mut timer) = timers.creature_guid().find(tervosh.guid) else {
@@ -175,25 +178,15 @@ impl Entrant<'_> {
                 }
                 return true;
             }
-            // The old mage is already teleporting away. A fresh visit starts for this entrant.
+            timed::replace_after_departure(ctx, self.player);
+            return true;
         }
-        let Some(guid) = self.summon(
-            4967,
-            [-3476.860_8, -4106.740_7, 17.107_151, 5.420_159],
-            VISIT_MS,
-            SummonDespawn::Timed,
-        ) else {
-            return false;
-        };
-        const NOT_ATTACKABLE_1: u32 = 0x80;
-        const IMMUNE_TO_NPC: u32 = 0x200;
-        // Tervosh is temporary. The relay override mask excludes NOT_ATTACKABLE_1.
-        if let Some(mut mage) = ctx.db.game_world_entity().guid().find(guid) {
-            mage.unit_flags |= NOT_ATTACKABLE_1 | IMMUNE_TO_NPC;
-            mage.update(ctx);
-            timed::arrival(ctx, guid);
-        }
-        true
+        timed::start_visit(
+            ctx,
+            self.player.guid,
+            self.player.map_id,
+            self.player.instance_id,
+        )
     }
 
     fn twilight_grove(&self) {
