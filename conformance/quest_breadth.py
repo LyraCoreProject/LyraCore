@@ -41,8 +41,9 @@ NAMES = {
 }
 
 # module/src/quest.rs: credit_objective, apply_eventai_credit (creature casts),
-# quest_is_complete (including empty objectives), quest_timer_pass and rewardable_auto_complete.
-HANDLED = {CREATURE, ITEM, GAMEOBJECT, AREA_TRIGGER, EVENT, CAST_CREATURE, MONEY, TIMED, NO_OBJECTIVE}
+# quest_is_complete (including reputation and empty objectives), quest_timer_pass and rewardable_auto_complete.
+HANDLED = {CREATURE, ITEM, GAMEOBJECT, AREA_TRIGGER, EVENT, CAST_CREATURE, REPUTATION, MONEY, TIMED,
+           NO_OBJECTIVE}
 SMSG_QUESTGIVER_QUEST_COMPLETE = 0x191
 SMSG_QUESTUPDATE_COMPLETE = 0x198
 

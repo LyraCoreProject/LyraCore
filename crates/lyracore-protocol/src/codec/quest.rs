@@ -28,6 +28,7 @@ pub struct QuestDetailView {
     pub quest_id: u32,
     pub quest_level: u32,
     pub zone_or_sort: i32,
+    pub reputation_objective: (u32, i32),
     pub title: String,
     pub details: String,
     pub objectives_text: String,
@@ -387,8 +388,8 @@ pub fn build_quest_query_response_raw(d: &QuestDetailView) -> (u16, Vec<u8>) {
     u32le(&mut body, d.quest_level);
     body.extend_from_slice(&d.zone_or_sort.to_le_bytes());
     u32le(&mut body, 0);
-    u32le(&mut body, 0);
-    u32le(&mut body, 0);
+    u32le(&mut body, d.reputation_objective.0);
+    body.extend_from_slice(&d.reputation_objective.1.to_le_bytes());
     u32le(&mut body, 0);
     u32le(&mut body, 0);
     u32le(&mut body, d.next_quest_id);
@@ -665,6 +666,7 @@ mod tests {
             quest_id: 783,
             quest_level: 1,
             zone_or_sort: 12,
+            reputation_objective: (47, -3000),
             title: "A Threat Within".into(),
             details: "D".into(),
             objectives_text: "O".into(),
@@ -686,6 +688,8 @@ mod tests {
         assert_eq!(opcode, 0x005D);
         assert_eq!(&body[0..4], &783u32.to_le_bytes());
         assert_eq!(&body[12..16], &12i32.to_le_bytes());
+        assert_eq!(&body[20..24], &47u32.to_le_bytes());
+        assert_eq!(&body[24..28], &(-3000i32).to_le_bytes());
         assert_eq!(&body[156..156 + 15], b"A Threat Within");
         let title_pos = body
             .windows(15)
@@ -789,6 +793,7 @@ mod tests {
             quest_id: 7,
             quest_level: 1,
             zone_or_sort: 12,
+            reputation_objective: (0, 0),
             title: String::new(),
             details: String::new(),
             objectives_text: String::new(),
@@ -863,6 +868,7 @@ mod tests {
             quest_id: 7,
             quest_level: 2,
             zone_or_sort: 12,
+            reputation_objective: (0, 0),
             title: "Kobold Camp Cleanup".into(),
             details: "The kobolds infest the mine.".into(),
             objectives_text: "Kobold Vermin slain: 0/10".into(),

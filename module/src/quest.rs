@@ -722,6 +722,7 @@ pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bo
             }),
         &cq.counts,
         |entry| crate::items::item_count(ctx, cq.character_guid, entry),
+        |faction| crate::reputation::reputation(ctx, cq.character_guid, faction).unwrap_or(0),
         requires_event_credit,
         has_event_credit,
     )

@@ -79,7 +79,7 @@ fn source() -> WorldSource {
 }
 
 fn source_with_method(method: i64) -> WorldSource {
-    let mut names = "entry patch ZoneOrSort MinLevel QuestLevel Type RequiredClasses RequiredRaces LimitTime QuestFlags SpecialFlags PrevQuestId NextQuestInChain SrcItemId SrcItemCount RewRepFaction1 RewRepValue1 RewRepFaction2 RewRepValue2 RewOrReqMoney RewSpell RewSpellCast RewMoneyMaxLevel RewMailTemplateId RewMailDelaySecs RewMailMoney RewXP IncompleteEmote CompleteEmote NextQuestId ExclusiveGroup MaxLevel BreadcrumbForQuestId RewRepSpilloverMask Method SrcSpell RequiredSkill RequiredSkillValue RequiredMinRepFaction RequiredMinRepValue RequiredMaxRepFaction RequiredMaxRepValue RewRepFaction3 RewRepValue3 RewRepFaction4 RewRepValue4 RewRepFaction5 RewRepValue5 RequiredCondition".split_whitespace().map(str::to_string).collect::<Vec<_>>();
+    let mut names = "entry patch ZoneOrSort MinLevel QuestLevel Type RequiredClasses RequiredRaces LimitTime QuestFlags SpecialFlags PrevQuestId NextQuestInChain SrcItemId SrcItemCount RewRepFaction1 RewRepValue1 RewRepFaction2 RewRepValue2 RewOrReqMoney RewSpell RewSpellCast RewMoneyMaxLevel RewMailTemplateId RewMailDelaySecs RewMailMoney RewXP IncompleteEmote CompleteEmote NextQuestId ExclusiveGroup MaxLevel BreadcrumbForQuestId RewRepSpilloverMask Method SrcSpell RequiredSkill RequiredSkillValue RepObjectiveFaction RepObjectiveValue RequiredMinRepFaction RequiredMinRepValue RequiredMaxRepFaction RequiredMaxRepValue RewRepFaction3 RewRepValue3 RewRepFaction4 RewRepValue4 RewRepFaction5 RewRepValue5 RequiredCondition".split_whitespace().map(str::to_string).collect::<Vec<_>>();
     for slot in 1..=4 {
         for prefix in [
             "ReqCreatureOrGOId",
@@ -257,6 +257,33 @@ fn source_with_method(method: i64) -> WorldSource {
         },
     ])
     .unwrap()
+}
+
+#[test]
+fn reputation_objectives_follow_existing_counters_and_keep_signed_standing() {
+    let source = source_with_method(2);
+    let connection = source.fixture_connection();
+    connection.pragma_update(None, "query_only", false).unwrap();
+    connection
+        .execute_batch(
+            "UPDATE quest_template SET RepObjectiveFaction = 47, RepObjectiveValue = -3000",
+        )
+        .unwrap();
+    connection.pragma_update(None, "query_only", true).unwrap();
+    let quests = build_quests(
+        &source,
+        &HashSet::from([200]),
+        &HashSet::from([300]),
+        &HashSet::from([300]),
+        &HashSet::from([900]),
+        None,
+    )
+    .unwrap();
+    let objectives = crate::load::texts(&quests.objectives);
+    assert_eq!(
+        objectives[4],
+        "id=5,quest_entry=100,obj_index=4,kind=4,target_entry=47,required_count=4294964296"
+    );
 }
 
 #[test]
