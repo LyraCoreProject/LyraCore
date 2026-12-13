@@ -1331,6 +1331,16 @@ pub(crate) fn aura_points(
     } else {
         points
     };
+    if e.kind == lyracore_shared::spell::taxonomy::A_REFLECT_SCHOOL {
+        // HandleReflectSpellsSchool snapshots the ward talent when the aura is applied.
+        return crate::spell::spell_modified_value(
+            ctx,
+            caster_guid,
+            lyracore_shared::spell::taxonomy::SPELLMOD_OP_RESIST_MISS_CHANCE,
+            hdr,
+            points.max(0) as u32,
+        ) as i32;
+    }
     // SpellDamageBonusDone skips Ignite because its triggering crit already includes caster bonuses.
     if hdr.spell_id == crate::spell::proc::IGNITE {
         return points;
@@ -1779,6 +1789,7 @@ pub(crate) fn apply_effect(
     item_target: Option<u64>,
     cast_item: Option<u64>,
     secondary_target: bool,
+    reflected: bool,
 ) -> EffectHit {
     use lyracore_shared::spell::taxonomy::EffectKind;
 
@@ -1872,6 +1883,7 @@ pub(crate) fn apply_effect(
             EffectHit::none()
         }
         EffectKind::Damage
+        | EffectKind::PowerBurn
         | EffectKind::WeaponStrike
         | EffectKind::Judgement
         | EffectKind::FinisherDamage => apply_damage_effect(
@@ -1884,12 +1896,12 @@ pub(crate) fn apply_effect(
             triggered,
             weapon_crit,
             secondary_target,
+            reflected,
         ),
         EffectKind::Heal
         | EffectKind::HealMaxHealth
         | EffectKind::Energize
         | EffectKind::ConvertResource
-        | EffectKind::PowerBurn
         | EffectKind::DrainHappiness
         | EffectKind::AddCombo => {
             apply_restore_effect(ctx, e, hdr, caster_guid, target_guid, points, triggered)
@@ -1979,6 +1991,7 @@ pub(crate) fn apply_effect(
         | EffectKind::AuraModHealingTaken
         | EffectKind::AuraModPowerCostFlat
         | EffectKind::AuraModPowerCostPct
+        | EffectKind::AuraReflectSchool
         | EffectKind::AuraSplitDamageFlat
         | EffectKind::AuraInert
         | EffectKind::AuraModSkill
@@ -2068,8 +2081,9 @@ fn hit_of(
     source: crate::combat::HitSource,
     crit: bool,
     secondary_target: bool,
+    reflected: bool,
 ) -> crate::combat::Hit {
-    let hit = crate::combat::Hit::spell(
+    let mut hit = crate::combat::Hit::spell(
         if triggered {
             crate::combat::HitSource::Triggered
         } else {
@@ -2078,11 +2092,8 @@ fn hit_of(
         hdr.spell_id,
         crit,
     );
-    let hit = if secondary_target {
-        hit.as_secondary_target()
-    } else {
-        hit
-    };
+    hit.secondary_target = secondary_target;
+    hit.reflected = reflected;
     if !triggered {
         return hit;
     }
@@ -2262,8 +2273,35 @@ fn apply_damage_effect(
     triggered: bool,
     weapon_crit: Option<bool>,
     secondary_target: bool,
+    reflected: bool,
 ) -> EffectHit {
     match e.kind {
+        E_POWER_BURN => {
+            let Some(burn) = burn_mana(ctx, target_guid, points, e.p1) else {
+                return EffectHit::none();
+            };
+            let damage =
+                bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, burn as f32, false);
+            let damage =
+                bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, damage, 1);
+            let (dealt, absorbed) = crate::combat::deal_damage(
+                ctx,
+                caster_guid,
+                target_guid,
+                bonuses::round_damage(ctx, target_guid, damage),
+                crate::spell::damage_school_mask(hdr.school_mask),
+                hit_of(
+                    ctx,
+                    hdr,
+                    triggered,
+                    crate::combat::HitSource::Spell,
+                    false,
+                    secondary_target,
+                    reflected,
+                ),
+            );
+            EffectHit::dmg(dealt, absorbed)
+        }
         E_DAMAGE | E_FINISHER_DAMAGE => {
             if e.spell_id == 25373 {
                 consume_leech(ctx, hdr, e, target_guid, points);
@@ -2295,6 +2333,7 @@ fn apply_damage_effect(
                         },
                         roll.is_crit,
                         secondary_target,
+                        reflected,
                     )),
                 )
             } else {
@@ -2363,6 +2402,7 @@ fn apply_damage_effect(
                     crate::combat::HitSource::MeleeSpell,
                     strike_crit,
                     secondary_target,
+                    reflected,
                 ),
             );
             EffectHit {
@@ -2412,31 +2452,6 @@ fn apply_restore_effect(
         E_CONVERT_RESOURCE => {
             convert_health_to_power(ctx, caster_guid, points);
             EffectHit::none()
-        }
-        E_POWER_BURN => {
-            let Some(burn) = burn_mana(ctx, target_guid, points, e.p1) else {
-                return EffectHit::none();
-            };
-            let damage =
-                bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, burn as f32, false);
-            let damage =
-                bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, damage, 1);
-            let (dealt, absorbed) = crate::combat::deal_damage(
-                ctx,
-                caster_guid,
-                target_guid,
-                bonuses::round_damage(ctx, target_guid, damage),
-                crate::spell::damage_school_mask(hdr.school_mask),
-                hit_of(
-                    ctx,
-                    hdr,
-                    triggered,
-                    crate::combat::HitSource::Spell,
-                    false,
-                    false,
-                ),
-            );
-            EffectHit::dmg(dealt, absorbed)
         }
         E_DRAIN_HAPPINESS => {
             drain_happiness(ctx, hdr, e, caster_guid, target_guid, points);

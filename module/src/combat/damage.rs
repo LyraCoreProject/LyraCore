@@ -185,6 +185,8 @@ pub(crate) struct Hit {
     pub periodic: bool,
     /// The missile already passed its impact checks, including friendliness.
     pub delayed: bool,
+    /// A reflected spell returns to its own caster without another hostility check.
+    pub reflected: bool,
     /// A unit after the first that one cast reached, vmangos `m_targetNum > 1`.
     pub secondary_target: bool,
     /// The victim was a Character that did not stand when the hit struck.
@@ -209,6 +211,7 @@ impl Hit {
             original_spell_damage: 0,
             periodic: false,
             delayed: false,
+            reflected: false,
             secondary_target: false,
             seated_victim: false,
             raised_by_proc: false,
@@ -287,25 +290,27 @@ pub(crate) fn is_lethal(health: u32, dmg: u32) -> bool {
 pub(crate) struct DuelFinish {
     pub(crate) duel_id: u64,
     pub(crate) winner_guid: u64,
-    /// The hit comes from the winner or a unit it owns, so the loser lives on at 1 health.
+    /// The winner, its unit or a reflected spell leaves the loser at 1 health.
     pub(crate) spares_loser: bool,
 }
 
 /// vmangos `Unit::DealDamage` ends the Duel of a duelist that any unit, or none, hits to 1 health
-/// or less, from the challenge on. Only the opponent, or a unit it owns, is denied the kill.
+/// or less, from the challenge on. Reflected damage also spares the losing caster.
 pub(crate) fn duel_finished_by(
     ctx: &ReducerContext,
     attacker: Option<&WorldEntity>,
     target: &WorldEntity,
+    reflected: bool,
 ) -> Option<DuelFinish> {
     if !target.is_player() {
         return None;
     }
     let duel = crate::duel::duel_involving(ctx, target.guid)?;
     let winner_guid = crate::duel::opponent_in(&duel, target.guid);
-    let spares_loser = attacker
-        .and_then(|attacker| crate::pvp::affecting_character(ctx, attacker))
-        .is_some_and(|attacking| attacking.guid == winner_guid);
+    let spares_loser = reflected
+        || attacker
+            .and_then(|attacker| crate::pvp::affecting_character(ctx, attacker))
+            .is_some_and(|attacking| attacking.guid == winner_guid);
     Some(DuelFinish {
         duel_id: duel.id,
         winner_guid,
@@ -361,7 +366,7 @@ pub(crate) fn is_killing_blow(
     dmg: u32,
 ) -> bool {
     let attacker = ctx.db.game_world_entity().guid().find(attacker_guid);
-    let duel = duel_finished_by(ctx, attacker.as_ref(), target);
+    let duel = duel_finished_by(ctx, attacker.as_ref(), target, false);
     damage_result(target.health, dmg, duel, || false) == DamageResult::Dies
 }
 
@@ -484,7 +489,9 @@ fn accepts_damage(
     if matches!(target.entry, 16136 | 16172) && !target.is_player() {
         return attacker.faction_template == target.faction_template;
     }
-    hit.delayed || may_harm(ctx, attacker, target)
+    hit.delayed
+        || (hit.reflected && attacker.guid == target.guid)
+        || may_harm(ctx, attacker, target)
 }
 
 pub(crate) fn apply_hit(
@@ -597,7 +604,7 @@ pub(crate) fn apply_hit(
     }
 
     let periodic = is_periodic(ctx, hit);
-    let duel = duel_finished_by(ctx, attacker.as_ref(), &target);
+    let duel = duel_finished_by(ctx, attacker.as_ref(), &target, hit.reflected);
     // resolve_damage has already applied the Lethal Damage Floor.
     let result = damage_result(target.health, dmg, duel, || false);
     if let DamageResult::EndsDuel(finish) = result {
@@ -986,7 +993,7 @@ pub(crate) fn deal_environmental_damage(
         return EnvironmentalHit::Unhurt;
     };
     let before = victim.health;
-    let duel = duel_finished_by(ctx, Some(&victim), &victim);
+    let duel = duel_finished_by(ctx, Some(&victim), &victim, false);
     let finish = match damage_result(before, dmg, duel, || false) {
         DamageResult::Dies => {
             super::death::kill_player(ctx, victim_guid, victim_guid);

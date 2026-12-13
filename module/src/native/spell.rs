@@ -113,6 +113,7 @@ pub(crate) fn cast_launch(
     ground_point: Option<(f32, f32, f32)>,
     units: &[(u64, u8)],
     triggered: bool,
+    reflect_result: u8,
 ) {
     if ctx.db.game_native_player().count() == 0 {
         return;
@@ -123,6 +124,7 @@ pub(crate) fn cast_launch(
                 .iter()
                 .map(|&(unit, miss)| (unit, cast_miss_info(miss)))
                 .collect(),
+            reflect_result,
         ),
         other => other,
     };
@@ -179,7 +181,10 @@ enum GoTargets {
     /// The row's target, hit or missed by the row's own result.
     Unit,
     /// The row's target, and every unit the cast reached as hit or missed.
-    Units(Vec<(u64, Option<wow_world_messages::vanilla::SpellMissInfo>)>),
+    Units(
+        Vec<(u64, Option<wow_world_messages::vanilla::SpellMissInfo>)>,
+        u8,
+    ),
     /// A Ground Area lands on the ground, so its GO lists no unit as hit.
     Area,
     GroundPoint((f32, f32, f32)),
@@ -599,13 +604,37 @@ fn launch_messages(
         ));
     }
     // vmangos Spell::SendSpellGo: one GO, with its hit and miss lists, to the caster and observers.
-    out.push((
-        EventAudience::Everyone,
-        message(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(spell_go(
-            row, ammo, go_targets,
-        )))),
-    ));
+    let reflect_result = match &go_targets {
+        GoTargets::Units(_, result) => *result,
+        _ => crate::spell::CAST_MISS_NONE,
+    };
+    let go = spell_go(row, ammo, go_targets);
+    out.push((EventAudience::Everyone, go_packet(go, reflect_result)));
     out
+}
+
+// The generated vanilla SpellMiss omits the result byte that SpellGo::Write
+// appends to each REFLECT. Insert from the back to preserve all earlier offsets.
+fn go_packet(go: wow_world_messages::vanilla::SMSG_SPELL_GO, reflect_result: u8) -> Packet {
+    let reflected: Vec<_> = go
+        .misses
+        .iter()
+        .enumerate()
+        .filter(|(_, miss)| miss.miss_info == wow_world_messages::vanilla::SpellMissInfo::Reflect)
+        .map(|(index, _)| index)
+        .collect();
+    let hits = go.hits.len();
+    let mut packet = message(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go)));
+    if !reflected.is_empty() {
+        let body = &mut packet.body;
+        // Two packed GUIDs, spell, flags, hit count, hits, miss count.
+        let caster = 1 + body[0].count_ones() as usize;
+        let misses = caster + 1 + body[caster].count_ones() as usize + 4 + 2 + 1 + hits * 8 + 1;
+        for index in reflected.into_iter().rev() {
+            body.insert(misses + (index + 1) * 9, reflect_result);
+        }
+    }
+    packet
 }
 
 fn spell_go(
@@ -624,7 +653,7 @@ fn spell_go(
             let miss = cast_miss_info(row.miss_info).or(swing_miss);
             codec::build_spell_go_outcome(caster, spell, row.target_guid, ammo, miss)
         }
-        GoTargets::Units(units) => {
+        GoTargets::Units(units, _) => {
             codec::build_spell_go_units(caster, spell, row.target_guid, ammo, &units)
         }
     }
@@ -647,7 +676,7 @@ pub(super) fn swing_miss_info(hit_info: u8) -> Option<wow_world_messages::vanill
 fn cast_miss_info(code: u8) -> Option<wow_world_messages::vanilla::SpellMissInfo> {
     use crate::spell::{
         CAST_MISS_BLOCK, CAST_MISS_DODGE, CAST_MISS_EVADE, CAST_MISS_IMMUNE, CAST_MISS_IMMUNE2,
-        CAST_MISS_MISS, CAST_MISS_PARRY, CAST_MISS_RESIST,
+        CAST_MISS_MISS, CAST_MISS_PARRY, CAST_MISS_REFLECT, CAST_MISS_RESIST,
     };
     use wow_world_messages::vanilla::SpellMissInfo;
     match code {
@@ -659,6 +688,7 @@ fn cast_miss_info(code: u8) -> Option<wow_world_messages::vanilla::SpellMissInfo
         CAST_MISS_BLOCK => Some(SpellMissInfo::Block),
         CAST_MISS_IMMUNE => Some(SpellMissInfo::Immune),
         CAST_MISS_IMMUNE2 => Some(SpellMissInfo::Immune2),
+        CAST_MISS_REFLECT => Some(SpellMissInfo::Reflect),
         _ => None,
     }
 }
@@ -953,6 +983,30 @@ mod tests {
             assert_eq!(&go[10..12], &[0, 1], "no hit and one miss: {go:?}");
             assert_eq!(&go[12..20], &9u64.to_le_bytes(), "{go:?}");
             assert_eq!(go[20], reason, "{go:?}");
+        }
+    }
+
+    #[test]
+    fn reflected_misses_carry_the_return_result_before_the_next_guid_and_target_block() {
+        let mut row = event();
+        row.target_guid = 9;
+        let reflect = cast_miss_info(crate::spell::CAST_MISS_REFLECT);
+        let units = vec![
+            (8, None),
+            (9, reflect),
+            (10, cast_miss_info(2)),
+            (11, reflect),
+        ];
+        for result in [crate::spell::CAST_MISS_NONE, crate::spell::CAST_MISS_IMMUNE] {
+            let packets =
+                launch_messages(&row, None, GoTargets::Units(units.clone(), result), true);
+            let go = &packets.last().unwrap().1.body;
+            assert_eq!(go[19], 3);
+            assert_eq!(&go[28..30], &[11, result]);
+            assert_eq!(&go[30..38], &10u64.to_le_bytes());
+            assert_eq!(go[38], 2);
+            assert_eq!(&go[47..49], &[11, result]);
+            assert_eq!(&go[49..51], &2u16.to_le_bytes());
         }
     }
 

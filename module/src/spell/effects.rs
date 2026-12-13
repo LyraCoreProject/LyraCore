@@ -12,7 +12,7 @@ use super::{
 use crate::{game_aura, game_spell, Aura};
 use lyracore_shared::packing::power_type;
 use lyracore_shared::spell::taxonomy::{
-    A_SPLIT_DAMAGE_FLAT, P_MANA_SHIELD_MASK, SPELLMOD_OP_MULTIPLE_VALUE,
+    A_REFLECT_SCHOOL, A_SPLIT_DAMAGE_FLAT, P_MANA_SHIELD_MASK, SPELLMOD_OP_MULTIPLE_VALUE,
 };
 
 pub(crate) fn arm_spell_retaliation(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
@@ -385,10 +385,20 @@ fn absorb_with_shields(
     for shield in updated {
         shield.update(ctx);
     }
-    let depleted = deleted
+    let mut depleted: Vec<_> = deleted
         .into_iter()
         .filter_map(|id| ctx.db.game_aura().id().find(id))
         .collect();
+    // Depleting a ward ends its whole holder, including its reflection effect.
+    if !depleted.is_empty() {
+        for aura in super::auras_on(ctx, target_guid).filter(|a| a.eff_kind == A_REFLECT_SCHOOL) {
+            if depleted.iter().any(|shield| {
+                shield.spell_id == aura.spell_id && shield.caster_guid == aura.caster_guid
+            }) {
+                depleted.push(aura);
+            }
+        }
+    }
     shed_auras(ctx, depleted);
     drain.remaining_damage
 }

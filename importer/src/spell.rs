@@ -78,6 +78,8 @@ use lyracore_shared::spell::taxonomy::{
     T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 
+use lyracore_shared::spell::taxonomy::{A_REFLECT_SCHOOL, SPELLMOD_OP_RESIST_MISS_CHANCE};
+
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
 pub(crate) const ATTR_EX1_CHANNELED_MASK: u32 = 0x0000_0044;
 const ATTR_EX1_EXCLUDE_CASTER: u32 = 0x0008_0000;
@@ -391,6 +393,7 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
         | A_MOD_POWER_COST_FLAT
         | A_MOD_POWER_COST_PCT
         | A_MOD_RESISTANCE
+        | A_REFLECT_SCHOOL
         | A_SPLIT_DAMAGE_FLAT
         | A_MOD_HEALING => ((misc & 0x7F) as i32, P_SCHOOL_MASK),
         A_MOD_DAMAGE_TAKEN => ((misc & 0x7F) as i32, P_SCHOOL_MASK),
@@ -1339,7 +1342,9 @@ fn push_spell_effect_rows(
         {
             PERIODIC_PERCENT_OF_MAX
         } else if matches!(kind, A_SPELLMOD_FLAT | A_SPELLMOD_PCT) {
-            let mask = spell_overrides::modifier_mask(spell_id, i).unwrap_or(s.effect_item_type[i]);
+            let mask = ward_modifier_mask(spell_id, i)
+                .or_else(|| spell_overrides::modifier_mask(spell_id, i))
+                .unwrap_or(s.effect_item_type[i]);
             modifier_mask_high = (mask >> 32) as u32;
             mask as i32
         } else if let Some(row) = strike_row {
@@ -1518,6 +1523,14 @@ fn festival_summon(effect: i32, entry: u32, focus: u32) -> Option<u8> {
     }
 }
 
+fn ward_modifier_mask(spell: u32, index: usize) -> Option<u64> {
+    match (spell, index) {
+        (11094 | 13043, 0) => Some(0x8),
+        (11189 | 28332, 1) => Some(0x100),
+        _ => None,
+    }
+}
+
 fn resolve_effect_kind(
     s: &Spell,
     i: usize,
@@ -1533,7 +1546,10 @@ fn resolve_effect_kind(
     let rage_regen =
         aura == AuraMod::ModPowerRegen && s.effect_misc_value[i] == u32::from(power_type::RAGE);
     let (kind, (p0, p0_kind)) = if is_aura_effect(effect_id) || s.effect_aura[i] != 0 {
-        let k = if aura == AuraMod::ModShapeshift
+        // Aura::HandleDummy installs a flat modifier on the mage's ward family.
+        let k = if aura == AuraMod::Dummy && ward_modifier_mask(s.id, i).is_some() {
+            A_SPELLMOD_FLAT
+        } else if aura == AuraMod::ModShapeshift
             && crate::spell_form::imports_shapeshift(s.effect_misc_value[i])
         {
             A_SHAPESHIFT
@@ -1571,7 +1587,12 @@ fn resolve_effect_kind(
                 .entry(format!("{} ({aura:?})", s.effect_aura[i]))
                 .or_default() += 1;
         }
-        (k, resolve_aura_params(k, aura, s.effect_misc_value[i]))
+        let params = if k == A_SPELLMOD_FLAT && aura == AuraMod::Dummy {
+            (SPELLMOD_OP_RESIST_MISS_CHANCE, P_SPELLMOD_OP)
+        } else {
+            resolve_aura_params(k, aura, s.effect_misc_value[i])
+        };
+        (k, params)
     } else {
         let k = if i == 0 && s.npc_guardian_entry.is_some() {
             E_SUMMON_GUARDIANS
@@ -2027,6 +2048,7 @@ fn kind_name(kind: u8) -> &'static str {
         A_MOD_RESISTANCE => "A_MOD_RESISTANCE",
         A_ABSORB => "A_ABSORB",
         A_SPLIT_DAMAGE_FLAT => "A_SPLIT_DAMAGE_FLAT",
+        A_REFLECT_SCHOOL => "A_REFLECT_SCHOOL",
         A_MOD_COMBAT => "A_MOD_COMBAT",
         A_MOD_SPEED => "A_MOD_SPEED",
         A_MOD_HEALTH_POWER => "A_MOD_HEALTH_POWER",
@@ -5219,6 +5241,80 @@ pub(crate) mod tests {
         }
         assert!(!equip_aura_supported(52, 0, [2, 0, 0]));
         assert!(!equip_aura_supported(85, 3, [u32::MAX, 0, 0]));
+    }
+
+    #[test]
+    fn ward_and_anubisath_reflection_preserve_each_school_and_talent_mask() {
+        let mut dbc = fixture_tables();
+        let pair = |id, auras, points, masks, target| Spell {
+            id,
+            name: format!("Reflection {id}"),
+            effect: [6, 6, 0],
+            effect_aura: auras,
+            effect_base_points: points,
+            effect_misc_value: masks,
+            effect_die_sides: [1, 1, 0],
+            implicit_target_a: [target, target, 0],
+            ..Default::default()
+        };
+        dbc.spells = vec![
+            pair(543, [69, 74, 0], [164, -1, 0], [4, 4, 0], 1),
+            pair(6143, [69, 74, 0], [164, -1, 0], [16, 16, 0], 1),
+            pair(13022, [74, 74, 0], [99, 99, 0], [4, 64, 0], 25),
+            pair(19595, [74, 74, 0], [99, 99, 0], [32, 16, 0], 25),
+            pair(11189, [108, 4, 0], [14, 9, 0], [8, 0, 0], 1),
+            pair(28332, [108, 4, 0], [29, 19, 0], [8, 0, 0], 1),
+        ];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effects = |id| {
+            rows.effects
+                .iter()
+                .filter(move |e| e.spell_id == id)
+                .map(|e| (e.kind, e.base_points, e.p0, e.p0_kind))
+                .collect::<Vec<_>>()
+        };
+        for (id, mask) in [(543, 4), (6143, 16)] {
+            assert_eq!(
+                effects(id),
+                [
+                    (A_ABSORB, 165, mask, P_SCHOOL_MASK),
+                    (A_REFLECT_SCHOOL, 0, mask, P_SCHOOL_MASK)
+                ]
+            );
+        }
+        for (id, masks) in [(13022, [4, 64]), (19595, [32, 16])] {
+            assert_eq!(
+                effects(id),
+                masks.map(|mask| (A_REFLECT_SCHOOL, 100, mask, P_SCHOOL_MASK))
+            );
+        }
+        let check_talent = |row: &GameSpellEffect, amount, mask| {
+            assert_eq!(
+                (row.kind, row.base_points, row.p0, row.p0_kind, row.p1),
+                (
+                    A_SPELLMOD_FLAT,
+                    amount,
+                    SPELLMOD_OP_RESIST_MISS_CHANCE,
+                    P_SPELLMOD_OP,
+                    mask
+                )
+            );
+        };
+        for (id, amount) in [(11094, 10), (13043, 20)] {
+            check_talent(
+                &equip_review_effect(id, 4, amount - 1, 0, (6, 1, 0)),
+                amount,
+                8,
+            );
+        }
+        for (id, amount) in [(11189, 10), (28332, 20)] {
+            let talent = rows
+                .effects
+                .iter()
+                .find(|e| e.spell_id == id && e.effect_index == 1)
+                .unwrap();
+            check_talent(talent, amount, 0x100);
+        }
     }
 
     #[test]
