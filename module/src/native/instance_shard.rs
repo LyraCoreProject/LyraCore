@@ -116,6 +116,20 @@ pub(crate) enum Admitted {
 }
 
 impl Admitted {
+    // Peer calls carry the reducer refusal as text. Match only the two
+    // gameplay refusals and leave transport errors on the generic notice.
+    fn entry_refusal(&self) -> Option<instance::EntryRefusal> {
+        let Self::Refused(reason) = self else {
+            return None;
+        };
+        [
+            instance::EntryRefusal::Full,
+            instance::EntryRefusal::InCombat,
+        ]
+        .into_iter()
+        .find(|refusal| refusal.to_string() == *reason)
+    }
+
     fn refused(reason: &str) -> Self {
         Self::Refused(if reason.is_empty() {
             "Instance admission refused with no reason".into()
@@ -727,6 +741,10 @@ fn finish_native(
     {
         return;
     }
+    if let Some(refusal) = admitted.entry_refusal() {
+        super::instance::abort_entry(ctx, pending.guid, decoded.map, refusal);
+        return;
+    }
     let remote = world.filter(|world| *world != ctx.database_identity());
     if refused
         || remote.is_some_and(|world| !crate::peer::is_peer(ctx, world))
@@ -884,12 +902,12 @@ pub(super) fn arrived(ctx: &ReducerContext, guid: u64, map: u32, instance: u64) 
 }
 
 /// Instances a Character is entering: admitted but not imported, or imported but not in the world.
-pub(crate) fn occupied(ctx: &ReducerContext) -> Vec<u64> {
+pub(crate) fn entering(ctx: &ReducerContext) -> Vec<(u64, u64)> {
     use super::handoff::game_native_handoff;
     use crate::game_character;
 
     let now = ctx.timestamp.to_micros_since_unix_epoch();
-    let mut entering: Vec<u64> = ctx
+    let mut entering: Vec<(u64, u64)> = ctx
         .db
         .game_native_handoff()
         .iter()
@@ -897,15 +915,15 @@ pub(crate) fn occupied(ctx: &ReducerContext) -> Vec<u64> {
         .filter_map(|handoff| handoff.character_guid)
         .chain(super::package_relocation::arriving(ctx))
         .filter_map(|guid| ctx.db.game_character().guid().find(guid))
-        .map(|character| character.pending_instance_id)
-        .filter(|instance| *instance != 0)
+        .map(|character| (character.pending_instance_id, character.guid))
+        .filter(|(instance, _)| *instance != 0)
         .collect();
     entering.extend(
         ctx.db
             .game_instance_entry_lease()
             .iter()
             .filter(|lease| lease.expires > now)
-            .map(|lease| lease.instance_id),
+            .map(|lease| (lease.instance_id, lease.guid)),
     );
     entering
 }
@@ -1111,5 +1129,26 @@ pub(super) mod fixture_parts {
             snapshot: realm_party::snapshot(ctx, guid),
         })
         .expect("Instance admission Group encodes")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{instance::EntryRefusal, Admitted};
+
+    #[test]
+    fn remote_entry_preserves_gameplay_refusals_only() {
+        assert!(matches!(
+            Admitted::refused(&EntryRefusal::Full.to_string()).entry_refusal(),
+            Some(EntryRefusal::Full)
+        ));
+        assert!(matches!(
+            Admitted::refused(&EntryRefusal::InCombat.to_string()).entry_refusal(),
+            Some(EntryRefusal::InCombat)
+        ));
+        assert!(Admitted::refused("Instance admission expired")
+            .entry_refusal()
+            .is_none());
+        assert!(Admitted::Instance(7).entry_refusal().is_none());
     }
 }

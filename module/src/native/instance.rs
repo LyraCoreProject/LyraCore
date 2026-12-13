@@ -91,9 +91,32 @@ pub(crate) fn instance_save_created(ctx: &ReducerContext, guid: u64) {
     );
 }
 
-/// vmangos `DungeonMap::CanEnter` sends `TRANSFER_ABORT_MAX_PLAYERS` for a full run.
-pub(crate) fn instance_full(ctx: &ReducerContext, guid: u64) {
-    let (opcode, body) = codec::build_transfer_aborted(TransferAbortReason::IsFull);
+/// TeleportTo performs this cleanup even when DungeonMap::CanEnter refuses.
+/// Run it on the entrant's Shard, which still holds the Character.
+pub(crate) fn abort_entry(
+    ctx: &ReducerContext,
+    guid: u64,
+    target_map: u32,
+    refusal: crate::instance::EntryRefusal,
+) {
+    use crate::instance::EntryRefusal;
+    let reason = match refusal {
+        EntryRefusal::Full => TransferAbortReason::IsFull,
+        EntryRefusal::InCombat => TransferAbortReason::ZoneIsInCombat,
+        EntryRefusal::Other(_) => return,
+    };
+    super::loot::close_window(ctx, guid);
+    if ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .is_some_and(|player| player.map_id != target_map)
+    {
+        crate::duel::flee_by_teleport(ctx, guid);
+    }
+    crate::spell::interrupt_on_teleport(ctx, guid);
+    let (opcode, body) = codec::build_transfer_aborted(reason);
     super::send_raw_to_character(ctx, guid, opcode, body);
 }
 

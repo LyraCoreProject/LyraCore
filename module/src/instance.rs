@@ -299,6 +299,7 @@ pub(crate) fn route_instance(
 pub(crate) enum EntryRefusal {
     /// vmangos `DungeonMap::CanEnter`: the run holds its map's player limit.
     Full,
+    InCombat,
     Other(String),
 }
 
@@ -306,6 +307,7 @@ impl std::fmt::Display for EntryRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Full => f.write_str("the Instance holds its map's player limit"),
+            Self::InCombat => f.write_str("the Group is fighting a raid encounter in the Instance"),
             Self::Other(detail) => f.write_str(detail),
         }
     }
@@ -342,31 +344,91 @@ pub(crate) fn runs_of_map(ctx: &ReducerContext, map_id: u32) -> Vec<u64> {
         .collect()
 }
 
-fn full_at(inside: usize, limit: u32) -> bool {
+fn instance_full(inside: usize, limit: u32) -> bool {
     inside >= limit as usize
 }
 
-/// vmangos `DungeonMap::CanEnter`: even an empty run is full at a zero limit.
-/// A GM enters a full run and does not count. Bootstrap worlds may have no map row.
-fn instance_full(
+fn player_count(
+    entrant: u64,
+    inside: impl IntoIterator<Item = u64>,
+    entering: impl IntoIterator<Item = u64>,
+    gm: impl Fn(u64) -> bool,
+) -> usize {
+    inside
+        .into_iter()
+        .chain(entering)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .filter(|&guid| guid != entrant && !gm(guid))
+        .count()
+}
+
+fn raid_combat_refuses(
+    alive: bool,
+    group: u64,
+    mut fighting_groups: impl Iterator<Item = u64>,
+) -> bool {
+    alive && fighting_groups.any(|other| group == other)
+}
+
+/// DungeonMap::CanEnter checks capacity before Group::InCombatToInstance.
+/// Bootstrap worlds may have no map row.
+fn check_entry(
     ctx: &ReducerContext,
     character_guid: u64,
     map_id: u32,
     instance_id: Option<u64>,
-) -> bool {
+) -> Result<(), EntryRefusal> {
+    use crate::encounter::{game_encounter_state, ENCOUNTER_IN_PROGRESS};
     let Some(map) = ctx.db.game_map().id().find(map_id) else {
-        return false;
+        return Ok(());
     };
     if crate::auth::is_game_master(ctx, character_guid) {
-        return false;
+        return Ok(());
     }
     let inside = instance_id.map_or(0, |id| {
-        players_in(ctx, map_id, id)
+        let entering = crate::native::instance_shard::entering(ctx)
             .into_iter()
-            .filter(|guid| *guid != character_guid && !crate::auth::is_game_master(ctx, *guid))
-            .count()
+            .filter_map(|(run, guid)| (run == id).then_some(guid));
+        player_count(
+            character_guid,
+            players_in(ctx, map_id, id),
+            entering,
+            |guid| crate::auth::is_game_master(ctx, guid),
+        )
     });
-    full_at(inside, map.player_limit)
+    if instance_full(inside, map.player_limit) {
+        return Err(EntryRefusal::Full);
+    }
+    let Some(id) = instance_id.filter(|_| map.map_type == MAP_TYPE_RAID) else {
+        return Ok(());
+    };
+    if !ctx
+        .db
+        .game_encounter_state()
+        .by_pair()
+        .filter(id)
+        .any(|row| row.state == ENCOUNTER_IN_PROGRESS)
+    {
+        return Ok(());
+    }
+    let Some(member) = crate::group::group_of(ctx, character_guid) else {
+        return Ok(());
+    };
+    let entities = ctx.db.game_world_entity();
+    let alive = entities
+        .guid()
+        .find(character_guid)
+        .is_some_and(|entrant| !entrant.dead);
+    let fighting = entities
+        .by_cell()
+        .filter((map_id, id))
+        .filter(|unit| unit.is_player() && unit.in_combat())
+        .filter_map(|unit| crate::group::group_of(ctx, unit.guid).map(|mate| mate.group_id));
+    if raid_combat_refuses(alive, member.group_id, fighting) {
+        return Err(EntryRefusal::InCombat);
+    }
+    Ok(())
 }
 
 #[derive(Debug, PartialEq)]
@@ -622,8 +684,14 @@ pub(crate) fn hand_runs_to_leader(
             {
                 continue;
             }
+            // ObjectMgr::GetPlayer requires the old leader to be in the world.
             let keeps_it = !saved
-                && crate::helpers::character_by_guid(ctx, previous).is_some()
+                && ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(previous)
+                    .is_some_and(|old| old.is_player())
                 && solo_run_of(ctx, previous, run.map_id).is_none()
                 && crate::raid_lockout::locked_run(ctx, previous, run.map_id).is_none();
             release_run(ctx, run, keeps_it.then_some(previous));
@@ -751,9 +819,7 @@ pub(crate) fn resolve_or_create_instance(
         InstanceRoute::Locked(id) | InstanceRoute::Own(id) | InstanceRoute::Party(id) => Some(id),
         InstanceRoute::Create => None,
     };
-    if instance_full(ctx, character_guid, target_map, run) {
-        return Err(EntryRefusal::Full);
-    }
+    check_entry(ctx, character_guid, target_map, run)?;
     if let Some(id) = stale_binding {
         ctx.db.game_instance_binding().id().delete(id);
     }
@@ -789,9 +855,7 @@ pub(crate) fn admit_existing_party_instance(
     if let Some(locked) = crate::raid_lockout::locked_run(ctx, character_guid, target_map)
         .filter(|id| live_instance_for(ctx, *id, target_map).is_some())
     {
-        if instance_full(ctx, character_guid, target_map, Some(locked)) {
-            return Err(EntryRefusal::Full.to_string());
-        }
+        check_entry(ctx, character_guid, target_map, Some(locked))?;
         bind_character(
             ctx,
             character_guid,
@@ -803,9 +867,7 @@ pub(crate) fn admit_existing_party_instance(
     }
     live_instance_for(ctx, expected_instance, target_map)
         .ok_or("expected party instance is unavailable")?;
-    if instance_full(ctx, character_guid, target_map, Some(expected_instance)) {
-        return Err(EntryRefusal::Full.to_string());
-    }
+    check_entry(ctx, character_guid, target_map, Some(expected_instance))?;
     if !adopt_instance_for_party(ctx, expected_instance, group.group_id) {
         return Err("expected instance cannot be the party's run".to_string());
     }
@@ -1223,7 +1285,11 @@ fn occupied_by(ctx: &ReducerContext, counts: impl Fn(&crate::WorldEntity) -> boo
         .filter(|e| e.instance_id != 0 && counts(e))
         .map(|e| e.instance_id)
         .collect();
-    occupied.extend(crate::native::instance_shard::occupied(ctx));
+    occupied.extend(
+        crate::native::instance_shard::entering(ctx)
+            .into_iter()
+            .map(|(id, _)| id),
+    );
     match crate::transfer::in_transit_instances(ctx) {
         Ok(claimed) => occupied.extend(claimed),
         Err(crate::transfer::TransferClaimReadLimit) => {
@@ -1687,16 +1753,33 @@ mod tests {
     }
 
     #[test]
+    fn only_living_members_of_the_fighting_group_are_refused() {
+        assert!(raid_combat_refuses(true, 7, [8, 7].into_iter()));
+        assert!(!raid_combat_refuses(false, 7, [7].into_iter()));
+        assert!(!raid_combat_refuses(true, 7, [8].into_iter()));
+        assert!(!raid_combat_refuses(true, 7, std::iter::empty()));
+    }
+
+    #[test]
+    fn capacity_counts_pending_entrants_once_and_excludes_gms_and_self() {
+        assert_eq!(
+            player_count(1, [1, 2, 3], [1, 2, 4, 4, 5], |guid| matches!(guid, 3 | 5)),
+            2
+        );
+        assert!(instance_full(player_count(1, [2], [3], |_| false), 2));
+    }
+
+    #[test]
     fn a_run_is_full_at_its_maps_player_limit() {
-        assert!(!full_at(39, 40));
-        assert!(full_at(40, 40));
-        assert!(!full_at(4, 5));
-        assert!(full_at(5, 5));
+        assert!(!instance_full(39, 40));
+        assert!(instance_full(40, 40));
+        assert!(!instance_full(4, 5));
+        assert!(instance_full(5, 5));
         assert!(
-            full_at(0, 0),
+            instance_full(0, 0),
             "a zero limit excludes even the first entrant"
         );
-        assert!(full_at(100, 0));
+        assert!(instance_full(100, 0));
     }
 
     #[test]

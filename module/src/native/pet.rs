@@ -18,7 +18,7 @@ use crate::spell::charm::Charm;
 use crate::{
     aoi::{game_aoi_grant, WORLD_ENTITY},
     creatures::PetRenameRefusal,
-    game_spell, game_world_entity,
+    game_class_level_stats, game_spell, game_world_entity,
 };
 use crate::{game_creature_template, game_hunter_pet_protocol, HunterPetProtocol};
 
@@ -458,6 +458,83 @@ fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> Packet {
     Packet { opcode, body }
 }
 
+/// Creature::AddCooldown sends the charmer a cooldown naming the creature.
+pub(crate) fn charm_cooldown(ctx: &ReducerContext, charmer: u64, unit: u64, spell: u32, ms: u32) {
+    super::send_to_character(
+        ctx,
+        charmer,
+        ServerOpcodeMessage::SMSG_SPELL_COOLDOWN(Box::new(codec::build_spell_cooldown(
+            unit, spell, ms,
+        ))),
+        super::EncodeFailure::Log,
+    );
+}
+
+// UpdateFields_1_12_1.cpp marks only these parts of a Character's sheet
+// UF_FLAG_OWNER_ONLY. In particular, crit and the stat bonus fields are private.
+const UNIT_MINOFFHANDDAMAGE: u16 = 0x88;
+const UNIT_MAXOFFHANDDAMAGE: u16 = 0x89;
+const UNIT_BASE_MANA: u16 = 0xa2;
+const UNIT_BASE_HEALTH: u16 = 0xa3;
+
+fn owner_fields(
+    sheet: &codec::update_mask::UpdateMaskValues,
+) -> codec::update_mask::UpdateMaskValues {
+    use codec::update_mask::{idx::*, UpdateMaskValues};
+    let mut fields = UpdateMaskValues::new();
+    for (index, value) in sheet.iter() {
+        if value != 0
+            && ((UNIT_MINDAMAGE..=UNIT_MAXOFFHANDDAMAGE).contains(&index)
+                || (UNIT_STAT0..=UNIT_BASE_HEALTH).contains(&index)
+                || (UNIT_ATTACK_POWER..=UNIT_POWER_COST_MULTIPLIER + 6).contains(&index))
+        {
+            fields.set_u32(index, value);
+        }
+    }
+    fields
+}
+
+pub(super) fn character_owner_values(
+    ctx: &ReducerContext,
+    unit: &crate::WorldEntity,
+) -> Option<(u16, Vec<u8>)> {
+    use codec::update_mask::idx::{UNIT_POWER_COST_MODIFIER, UNIT_POWER_COST_MULTIPLIER};
+    let auras: Vec<_> = crate::spell::auras_on(ctx, unit.guid).collect();
+    let mut sheet =
+        codec::resistance_fields(&crate::modifiers::resistance_values(ctx, unit, &auras));
+    codec::set_sheet_stats(&mut sheet, &super::view::sheet_stats(unit));
+    if let Some(weapon) = crate::combat::equipped_offhand_weapon_damage(ctx, unit.guid) {
+        let (min, max) = crate::combat::swing::offhand_swing_range(ctx, unit, weapon);
+        sheet
+            .set_f32(UNIT_MINOFFHANDDAMAGE, min as f32)
+            .set_f32(UNIT_MAXOFFHANDDAMAGE, max as f32);
+    }
+    if let Some(base) = ctx
+        .db
+        .game_class_level_stats()
+        .class_level()
+        .find(crate::stats::class_level_key(unit.class(), unit.level))
+    {
+        sheet
+            .set_u32(UNIT_BASE_MANA, base.base_mana)
+            .set_u32(UNIT_BASE_HEALTH, base.base_health);
+    }
+    let costs = crate::spell::power_cost_fields(ctx, unit.guid);
+    for (school, offset) in (0..7).zip(0u16..) {
+        sheet
+            .set_u32(
+                UNIT_POWER_COST_MODIFIER + offset,
+                costs.modifier[school] as u32,
+            )
+            .set_f32(
+                UNIT_POWER_COST_MULTIPLIER + offset,
+                costs.multiplier[school],
+            );
+    }
+    let fields = owner_fields(&sheet);
+    (!fields.is_empty()).then(|| codec::build_values_update_raw(unit.guid, &fields))
+}
+
 /// Sends the bar of the unit a Character just charmed or possessed; a Character offers no spell.
 pub(super) fn charm_bar(ctx: &ReducerContext, charm: &Charm, unit: &crate::WorldEntity) {
     let bar = if unit.is_player() {
@@ -757,6 +834,23 @@ pub(crate) fn changed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn charm_owner_values_exclude_private_public_and_empty_fields() {
+        use codec::update_mask::{idx::*, UpdateMaskValues};
+        let mut sheet = UpdateMaskValues::new();
+        sheet
+            .set_u32(UNIT_STAT0, 31)
+            .set_u32(UNIT_ATTACK_POWER, 67)
+            .set_u32(UNIT_MAXDAMAGE, 0)
+            .set_u32(PLAYER_FIELD_POSSTAT0, 4)
+            .set_u32(UNIT_RANGEDATTACKTIME, 1500)
+            .set_f32(PLAYER_CRIT_PERCENTAGE, 8.0);
+        assert_eq!(
+            owner_fields(&sheet).iter().collect::<Vec<_>>(),
+            [(UNIT_STAT0, 31), (UNIT_ATTACK_POWER, 67)]
+        );
+    }
 
     #[test]
     fn attack_feedback_distinguishes_a_missing_invalid_and_unreachable_target() {

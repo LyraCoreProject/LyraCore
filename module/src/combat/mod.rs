@@ -62,7 +62,6 @@ pub(crate) use engage::{
     AttackRefusal, Relation, COMBAT_DROP_MS, SWING_ERROR_BAD_FACING, SWING_ERROR_NONE,
     SWING_ERROR_NOT_IN_RANGE,
 };
-#[cfg(feature = "debug_reducers")]
 pub(crate) use folds::defender_block_value;
 pub(crate) use folds::{
     arm_react, attack_power_modifiers, attack_time, base_melee_attack_power, block_cast_spell,

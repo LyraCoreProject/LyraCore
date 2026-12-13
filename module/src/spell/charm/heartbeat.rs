@@ -1,5 +1,6 @@
 //! vmangos `SpellAuraHolder::CalculateHeartBeat` and `SpellAuraHolder::Update` for a charm.
 
+use lyracore_shared::spell::taxonomy::{A_FLAG, SPELLMOD_OP_RESIST_MISS_CHANCE};
 use spacetimedb::ReducerContext;
 
 use super::{charm_auras, game_charm, Charm, Hold};
@@ -61,8 +62,11 @@ pub(super) fn at_landing(
     let duration = duration_ms(aura);
     if unit.is_player() {
         return if has_player_side(&spell, duration) {
-            let draw = rolls::integer_roll(ctx, unit.guid, 9_999) + 1;
-            (draw, player_break_ms(draw, duration, spell.duration_ms))
+            let draw = crate::conformance_rolls::draw(
+                ctx,
+                crate::conformance_rolls::RollStream::Target(unit.guid),
+            );
+            player_heartbeat(draw, duration, spell.duration_ms)
         } else {
             (0, 0)
         };
@@ -81,10 +85,62 @@ pub(super) fn at_landing(
     } else {
         0.0
     };
+    // Unit::GetSpellModOwner also gives pets and totems their player's spell modifiers.
+    let owner = if caster.is_player() {
+        Some(caster.guid)
+    } else if caster.has_character_owner()
+        && (crate::combat::is_totem(ctx, caster)
+            || crate::creatures::pet::is_pet(caster.guid, caster.owner_guid, || {
+                crate::creatures::guardian::is_guardian(ctx, caster.guid)
+            }))
+    {
+        Some(caster.owner_guid)
+    } else {
+        None
+    };
+    let modifiers = owner.map_or((0, 0), |guid| {
+        crate::spell::spell_mod(ctx, guid, SPELLMOD_OP_RESIST_MISS_CHANCE, &spell)
+    });
+    // Unlike the melee table, MagicSpellHitChance keeps signed resistance until the final clamp.
+    let mechanic_resist = if spell.mechanic == 0 {
+        0
+    } else {
+        crate::spell::auras_on(ctx, unit.guid)
+            .filter(|a| {
+                a.eff_kind == A_FLAG && a.eff_p1 == 117 && a.eff_p0 == i32::from(spell.mechanic)
+            })
+            .map(|a| i64::from(crate::modifiers::stacked_amount(a.amount, a.stacks)))
+            .sum()
+    };
     (
-        rolls::magic_miss_bp(caster.level, unit.level, false, resistance),
+        creature_miss_bp(
+            caster.level,
+            unit.level,
+            modifiers,
+            mechanic_resist,
+            resistance,
+        ),
         CREATURE_SIDE_MS,
     )
+}
+
+fn creature_miss_bp(
+    caster: u32,
+    target: u32,
+    (flat, pct): (i32, i32),
+    mechanic_resist: i64,
+    resistance: f32,
+) -> u32 {
+    let difference = i64::from(target) - i64::from(caster);
+    // The level floor precedes spell modifiers. The 99% cap comes after binary resistance.
+    let base = if difference < 3 {
+        96 - difference
+    } else {
+        94 - (difference - 2) * 11
+    };
+    let hit = (base.max(22) as f32 + flat as f32) * (100.0 + pct as f32) / 100.0;
+    let hit = (hit - mechanic_resist as f32) * (1.0 - resistance);
+    10_000 - ((hit * 100.0) as u32).clamp(100, 9900)
 }
 
 /// Makes the charm Aura tick, so its heartbeat and the charmed Character's actions run.
@@ -108,13 +164,27 @@ pub(super) fn arm(ctx: &ReducerContext, unit: &WorldEntity, charm: &Charm) {
     }
 }
 
+// rand_norm_f() * 100. A zero draw disables the check. Keep basis points for
+// older readers, but compute the deadline before rounding the draw for storage.
+fn player_heartbeat(raw: u32, duration: u32, full: u32) -> (u32, u32) {
+    if raw == 0 {
+        return (0, 0);
+    }
+    let percent = (raw as f32 / 4_294_967_296.0) * 100.0;
+    let bp = f64::from(percent) * 100.0;
+    (bp.ceil() as u32, break_deadline(bp, duration, full).max(1))
+}
+
 /// Invert SpellAuraHolder::Update's rising chance once, when the Aura lands. Its
 /// 50% and 99% points are 12 and 15 seconds, both scaled by diminishing returns.
 /// Later channel pushback changes expiry but does not change this rate.
 fn player_break_ms(draw_bp: u32, duration: u32, full: u32) -> u32 {
+    // Rows without a stored deadline used basis point bins.
+    break_deadline(f64::from(draw_bp).min(9_999.5), duration, full)
+}
+
+fn break_deadline(draw: f64, duration: u32, full: u32) -> u32 {
     let scale = f64::from(duration) / f64::from(full.max(duration));
-    // The last bin represents the upper tail, since the curve never reaches 100%.
-    let draw = f64::from(draw_bp).min(9_999.5);
     let odds = draw / (10_000.0 - draw);
     let age = 12_000.0 + 3_000.0 * odds.ln() / 99.0_f64.ln();
     (age * scale).ceil() as u32
@@ -152,6 +222,25 @@ pub(super) fn creature_breaks(ctx: &ReducerContext, mut charm: Charm, elapsed_ms
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn creature_heartbeat_applies_hit_modifiers_before_resistance_and_caps_last() {
+        assert_eq!(creature_miss_bp(60, 63, (5, 0), 10, 0.5), 6100);
+        assert_eq!(creature_miss_bp(1, 60, (3, 20), -5, 0.0), 6500);
+        assert_eq!(creature_miss_bp(60, 1, (0, 0), 0, 0.5), 2250);
+        assert_eq!(creature_miss_bp(60, 60, (0, 0), 110, 0.0), 9900);
+    }
+
+    #[test]
+    fn player_heartbeat_preserves_the_draw_inside_a_basis_point() {
+        let sample = |raw| player_heartbeat(raw, 60_000, 60_000);
+        assert_eq!(sample(0), (0, 0));
+        assert_eq!(sample(1 << 31), (5000, 12_000));
+        let (bp, early) = sample(10_000);
+        let (later_bp, late) = sample(100_000);
+        assert_eq!((bp, later_bp), (1, 1));
+        assert!(early < late);
+    }
 
     #[test]
     fn the_player_side_chance_is_half_at_twelve_seconds_and_all_but_one_percent_at_fifteen() {

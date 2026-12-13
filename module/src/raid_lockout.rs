@@ -91,8 +91,8 @@ pub(crate) fn lapsed(reset_at: i64, now: i64) -> bool {
 
 /// Whole seconds from `now` to `reset_at`, rounded up, as the client counts them.
 pub(crate) fn seconds_left(reset_at: i64, now: i64) -> u32 {
-    let micros = reset_at.saturating_sub(now).max(0);
-    u32::try_from((micros + 999_999) / 1_000_000).unwrap_or(u32::MAX)
+    let micros = reset_at.saturating_sub(now).max(0) as u64;
+    u32::try_from(micros.div_ceil(1_000_000)).unwrap_or(u32::MAX)
 }
 
 fn now_micros(ctx: &ReducerContext) -> i64 {
@@ -264,6 +264,16 @@ fn controlled_by_player(ctx: &ReducerContext, guid: u64) -> bool {
 
 /// vmangos `DungeonMap::PermBindAllPlayers`: everyone inside the run takes a Raid Lockout to it.
 fn save_run(ctx: &ReducerContext, map_id: u32, instance_id: u64, reset_days: u32) {
+    // PermBindAllPlayers sends anyone still inside a resetting raid home.
+    // A late kill must never recreate the save that the reset just removed.
+    if !crate::instance::run_is_live(ctx, instance_id, map_id) {
+        for guid in crate::instance::players_in(ctx, map_id, instance_id) {
+            if let Err(refusal) = crate::character::recall_to_home(ctx, guid) {
+                log::warn!("Cannot send {guid} home from resetting raid {instance_id}: {refusal}");
+            }
+        }
+        return;
+    }
     let reset_at = ensure_schedule(ctx, map_id, reset_days);
     let save = InstanceSave {
         instance_id,
@@ -506,5 +516,6 @@ mod tests {
         assert_eq!(seconds_left(10 * SECOND, 1), 10);
         assert_eq!(seconds_left(10 * SECOND, 10 * SECOND), 0);
         assert_eq!(seconds_left(0, 10 * SECOND), 0);
+        assert_eq!(seconds_left(i64::MAX, i64::MIN), u32::MAX);
     }
 }

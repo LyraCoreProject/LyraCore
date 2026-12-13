@@ -75,6 +75,9 @@ pub(crate) fn enter_combat(ctx: &ReducerContext, guid: u64) {
     if !already && !is_player {
         e.leave_rest();
     }
+    if !already && e.map_id == 533 && e.entry == 16400 {
+        crate::creatures::naxx_hazards::entered(ctx, &e);
+    }
     e.update(ctx);
     if !already {
         if is_player {
@@ -225,6 +228,7 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
                 || target.has_attack_protection()
                 || crate::pass::unit(ctx, creature_guid).is_some_and(|actor| {
                     crate::reputation::ashbringer::reaction(ctx, &actor, &target).is_some()
+                        || crate::creatures::naxx_hazards::blocks_pull(ctx, &actor, &target)
                 })
         })
     {

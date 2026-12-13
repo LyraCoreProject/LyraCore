@@ -115,6 +115,7 @@ fn respawn(ctx: &ReducerContext, instance_id: u64, owner: Side, after_capture: b
     let Some(mut flag) = flag(ctx, instance_id, owner) else {
         return;
     };
+    flag.dropped = 0;
     flag.state = FlagState::OnBase.wire();
     flag.due_micros = 0;
     save(ctx, flag);
@@ -131,13 +132,6 @@ fn respawn(ctx: &ReducerContext, instance_id: u64, owner: Side, after_capture: b
             text::FLAGS_PLACED,
         );
         battle::play_sound(ctx, instance_id, sound::FLAGS_RESPAWNED);
-    }
-}
-
-fn remove_dropped(ctx: &ReducerContext, flag: &mut WarsongFlag) {
-    if flag.dropped != 0 {
-        GameObject::delete(ctx, flag.dropped);
-        flag.dropped = 0;
     }
 }
 
@@ -184,13 +178,8 @@ fn capture_if_standing(ctx: &ReducerContext, battleground: &Battleground, return
 }
 
 /// vmangos `RespawnFlagAfterDrop`: nobody touched the dropped flag for `FLAG_DROP_MS`.
-fn return_after_drop(ctx: &ReducerContext, battleground: &Battleground, owner: Side) {
+fn return_after_drop(ctx: &ReducerContext, battleground: &Battleground, owner: Side, dropped: u64) {
     let instance_id = battleground.instance_id;
-    let Some(mut dropped) = flag(ctx, instance_id, owner) else {
-        return;
-    };
-    remove_dropped(ctx, &mut dropped);
-    save(ctx, dropped);
     respawn(ctx, instance_id, owner, false);
     battle::set_world_state(ctx, instance_id, data(owner).taken_state, 0);
     battle::say(
@@ -201,7 +190,21 @@ fn return_after_drop(ctx: &ReducerContext, battleground: &Battleground, owner: S
         data(owner).respawned_text,
     );
     battle::play_sound(ctx, instance_id, sound::FLAGS_RESPAWNED);
+    if dropped != 0 {
+        GameObject::delete(ctx, dropped);
+    }
     capture_if_standing(ctx, battleground, owner);
+}
+
+// EventPlayerClickedOnFlag casts before broadcasting the states only on a ground pickup.
+fn pickup_effects(from_ground: bool, apply_flag: impl FnOnce(), update_states: impl FnOnce()) {
+    if from_ground {
+        apply_flag();
+        update_states();
+    } else {
+        update_states();
+        apply_flag();
+    }
 }
 
 /// A Character of the other side takes `owner`'s flag from its base or from the ground.
@@ -218,30 +221,44 @@ fn pick_up(
     let facts = data(owner);
     battle::play_sound(ctx, instance_id, facts.picked_up_sound);
     battle::show_event(ctx, instance_id, facts.base_event, 0, false);
-    remove_dropped(ctx, &mut taken);
+    let from_ground = taken.state == FlagState::OnGround.wire();
+    taken.dropped = 0;
     taken.carrier = taker.character_guid;
     taken.state = FlagState::OnPlayer.wire();
     taken.due_micros = 0;
     save(ctx, taken);
-    battle::set_world_state(
-        ctx,
-        instance_id,
-        facts.carried_state,
-        FlagState::OnPlayer.carrier_state(),
+    pickup_effects(
+        from_ground,
+        || {
+            let level = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(taker.character_guid)
+                .map_or(1, |entity| entity.level.min(255) as u8);
+            crate::spell::apply_spell_auras(
+                ctx,
+                facts.carrier_spell,
+                taker.character_guid,
+                level,
+                1,
+            );
+        },
+        || {
+            battle::set_world_state(
+                ctx,
+                instance_id,
+                facts.carried_state,
+                FlagState::OnPlayer.carrier_state(),
+            );
+            battle::set_world_state(
+                ctx,
+                instance_id,
+                facts.taken_state,
+                FlagState::OnPlayer.taken_state(),
+            );
+        },
     );
-    battle::set_world_state(
-        ctx,
-        instance_id,
-        facts.taken_state,
-        FlagState::OnPlayer.taken_state(),
-    );
-    let level = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(taker.character_guid)
-        .map_or(1, |entity| entity.level.min(255) as u8);
-    crate::spell::apply_spell_auras(ctx, facts.carrier_spell, taker.character_guid, level, 1);
     battle::say(
         ctx,
         instance_id,
@@ -259,12 +276,7 @@ fn return_flag(
     by: &BattlegroundPlayer,
 ) {
     let instance_id = battleground.instance_id;
-    let Some(mut returned) = flag(ctx, instance_id, owner) else {
-        return;
-    };
     let facts = data(owner);
-    remove_dropped(ctx, &mut returned);
-    save(ctx, returned);
     battle::set_world_state(
         ctx,
         instance_id,
@@ -437,11 +449,14 @@ fn capture(ctx: &ReducerContext, battleground: &Battleground, by: &BattlegroundP
     } else {
         ws::FLAG_CAPTURED_REPUTATION
     };
-    for mate in battle::raid_members(ctx, instance_id, by.side) {
-        rewards::grant(ctx, &battleground, mate, Reward::FlagCaptured);
+    let team = battle::raid_members(ctx, instance_id, by.side);
+    for &mate in &team {
         rewards::reputation(ctx, mate, faction, reputation);
     }
     battle::set_world_state(ctx, instance_id, facts.taken_state, 0);
+    for mate in team {
+        rewards::grant(ctx, &battleground, mate, Reward::FlagCaptured);
+    }
     for owner in Side::BOTH {
         battle::show_event(ctx, instance_id, data(owner).base_event, 0, false);
     }
@@ -483,6 +498,11 @@ fn capture(ctx: &ReducerContext, battleground: &Battleground, by: &BattlegroundP
     }
 }
 
+fn trigger_warning(trigger: u32) -> Option<String> {
+    (!ws::TRIGGER_BUFFS.contains(&trigger))
+        .then(|| format!("Warning: Unhandled AreaTrigger in Battleground: {trigger}"))
+}
+
 impl Rules for Warsong {
     fn created(&self, ctx: &ReducerContext, battleground: &Battleground) {
         let instance_id = battleground.instance_id;
@@ -520,7 +540,7 @@ impl Rules for Warsong {
             };
             match FlagState::from_wire(flag.state) {
                 FlagState::WaitRespawn => respawn(ctx, battleground.instance_id, owner, true),
-                FlagState::OnGround => return_after_drop(ctx, battleground, owner),
+                FlagState::OnGround => return_after_drop(ctx, battleground, owner, flag.dropped),
                 FlagState::OnBase | FlagState::OnPlayer => {}
             }
         }
@@ -566,8 +586,9 @@ impl Rules for Warsong {
                     } else {
                         pick_up(ctx, battleground, owner, player);
                     }
-                    // The dropped flag's pickup spell reveals the user after the click.
+                    // Spell::EffectDummy reveals the user and deletes the object after the click.
                     crate::spell::reveal_flag_user(ctx, player.character_guid);
+                    GameObject::delete(ctx, object.guid);
                 }
                 _ => {}
             }
@@ -603,7 +624,17 @@ impl Rules for Warsong {
                 super::leave(ctx, player.character_guid, Departure::Deserts);
                 true
             }
-            trigger => ws::TRIGGER_BUFFS.contains(&trigger),
+            trigger => {
+                if let Some(line) = trigger_warning(trigger) {
+                    crate::native::battleground::area_trigger_message(
+                        ctx,
+                        player.character_guid,
+                        &line,
+                    );
+                    return false;
+                }
+                true
+            }
         }
     }
 
@@ -715,6 +746,30 @@ impl Rules for Warsong {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_ground_pickup_grants_the_aura_before_the_world_states() {
+        for from_ground in [false, true] {
+            let aura = std::cell::Cell::new(false);
+            pickup_effects(
+                from_ground,
+                || aura.set(true),
+                || assert_eq!(aura.get(), from_ground),
+            );
+            assert!(aura.get());
+        }
+    }
+
+    #[test]
+    fn warsong_warns_about_unknown_triggers_and_silently_handles_buffs() {
+        for trigger in [3686, 3687, 3706, 3707, 3708, 3709] {
+            assert_eq!(trigger_warning(trigger), None);
+        }
+        assert_eq!(
+            trigger_warning(3649).as_deref(),
+            Some("Warning: Unhandled AreaTrigger in Battleground: 3649")
+        );
+    }
 
     #[test]
     fn returning_a_flag_allows_two_extra_yards_for_a_waiting_carrier() {

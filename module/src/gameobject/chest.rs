@@ -151,20 +151,50 @@ fn vein_reopens(
     true
 }
 
+fn party_quest_drop(quest_only: bool, reserved_for: u64, flags: impl FnOnce() -> u32) -> bool {
+    const ITEM_FLAG_PARTY_LOOT: u32 = 0x800;
+    quest_only && reserved_for == 0 && flags() & ITEM_FLAG_PARTY_LOOT != 0
+}
+
+// FillQuestLoot preserves the original shared candidate after a viewer takes
+// their personal copy. DoLootRelease checks it before events or depletion.
+pub(super) fn temporary_party_loot(ctx: &ReducerContext, chest: &GameObject) -> bool {
+    use crate::game_item_template;
+    summoned_only(ctx, chest)
+        && ctx
+            .db
+            .game_corpse_loot()
+            .by_corpse()
+            .filter(chest.guid)
+            .any(|row| {
+                party_quest_drop(row.quest_only, row.reserved_for, || {
+                    ctx.db
+                        .game_item_template()
+                        .entry()
+                        .find(row.item_entry)
+                        .map_or(0, |item| item.item_flags)
+                })
+            })
+}
+
+pub(super) fn ready(ctx: &ReducerContext, mut chest: GameObject) {
+    crate::loot::reap_corpse_loot_family(ctx, chest.guid);
+    close_loot_windows(ctx, chest.guid);
+    chest.state = 0;
+    chest.respawn_at_micros = summon_end(ctx, &chest);
+    clear(ctx, chest.guid);
+    chest.update(ctx);
+}
+
 pub(super) fn emptied(
     ctx: &ReducerContext,
     looter: u64,
-    mut chest: GameObject,
+    chest: GameObject,
     template: &GameObjectTemplate,
 ) {
     let settings = settings(ctx, template.entry);
     if vein_reopens(ctx, chest.guid, looter, template.lock_id, &settings) {
-        crate::loot::reap_corpse_loot_family(ctx, chest.guid);
-        close_loot_windows(ctx, chest.guid);
-        chest.state = 0;
-        chest.respawn_at_micros = summon_end(ctx, &chest);
-        clear(ctx, chest.guid);
-        chest.update(ctx);
+        ready(ctx, chest);
     } else {
         deactivate(ctx, chest, template, settings);
     }
@@ -189,6 +219,14 @@ fn deactivate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_shared_party_quest_candidate_rearms_a_temporary_chest() {
+        assert!(party_quest_drop(true, 0, || 0x801));
+        assert!(!party_quest_drop(true, 0, || 1));
+        assert!(!party_quest_drop(false, 0, || unreachable!()));
+        assert!(!party_quest_drop(true, 42, || unreachable!()));
+    }
 
     #[test]
     fn consumable_overrides_restock_without_changing_vein_limits() {

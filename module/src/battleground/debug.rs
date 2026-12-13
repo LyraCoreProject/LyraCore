@@ -10,7 +10,24 @@ use crate::game_character;
 /// Operator equivalent of BattleGroundMgr::ToggleTesting, effective on the next queue update.
 #[reducer]
 pub fn debug_set_battleground_testing(ctx: &ReducerContext, enabled: bool) -> Result<(), String> {
-    super::tables::configure_queue(ctx, |settings| settings.testing = enabled)
+    let mut announcement = None;
+    super::tables::configure_queue(ctx, |settings| {
+        announcement = testing_announcement(settings.testing, enabled);
+        settings.testing = enabled;
+    })?;
+    if let Some(line) = announcement {
+        crate::native::battleground::announce_testing(ctx, line);
+    }
+    Ok(())
+}
+
+// mangos_string 739 and 740. The reducer sets an explicit value, unlike ToggleTesting.
+fn testing_announcement(previous: bool, enabled: bool) -> Option<&'static str> {
+    match (previous, enabled) {
+        (false, true) => Some("Battlegrounds are set to 1v0 for debugging."),
+        (true, false) => Some("Battlegrounds are set to normal playercount."),
+        _ => None,
+    }
 }
 
 /// Test Characters of `debug_fill_battleground_queue` take guids from here upward.
@@ -162,4 +179,23 @@ pub fn debug_open_battleground_object(
     super::start_opening(ctx, character_guid, spell_id, level, go_guid)
         .ok_or("no battleground holds that locked GameObject")?
         .map_err(|refusal| refusal.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing_announcement;
+
+    #[test]
+    fn only_changes_to_testing_announce_the_new_player_count() {
+        assert_eq!(testing_announcement(false, false), None);
+        assert_eq!(testing_announcement(true, true), None);
+        assert_eq!(
+            testing_announcement(false, true),
+            Some("Battlegrounds are set to 1v0 for debugging.")
+        );
+        assert_eq!(
+            testing_announcement(true, false),
+            Some("Battlegrounds are set to normal playercount.")
+        );
+    }
 }

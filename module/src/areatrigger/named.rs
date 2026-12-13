@@ -1,4 +1,5 @@
 //! Named scripts keyed by the build 5875 areatrigger_template IDs.
+mod naxxramas;
 pub(crate) mod timed;
 use spacetimedb::ReducerContext;
 
@@ -315,6 +316,7 @@ pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameArea
         return accompanied;
     }
     match trigger.id {
+        4113 | 4115 | 4156 => naxxramas::enter(&entrant, trigger.id),
         962 => return entrant.zumrah(),
         4089 => {
             return crate::encounter::dungeons::scarlet_monastery::ashbringer::enter(ctx, player)

@@ -88,6 +88,12 @@ pub(crate) struct ListUnit {
 }
 
 pub(crate) trait SpellListSink {
+    fn alterac_special(&mut self, _guid: u64, _now: u64, _initial_whirlwind: Option<u64>) -> u64 {
+        0
+    }
+    fn arena_invoke(&mut self, _guid: u64, _target: u64) -> bool {
+        false
+    }
     /// Fighting creatures due at `now_ms` or just finished distancing.
     fn due_list_casters(&self, scope: &TickScope, now_ms: u64) -> Vec<ListCaster>;
     fn list_caster_is_casting(&self, guid: u64) -> bool;

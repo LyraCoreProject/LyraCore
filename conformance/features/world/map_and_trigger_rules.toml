@@ -69,11 +69,12 @@ path = "module/src/instance.rs"
 symbol = "hand_runs_to_leader"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
-[[known_gaps]]
-description = "vmangos Group::_setLeader gives the Group's run to the old leader only when the old leader is online. LyraCore gives it to an offline old leader whose Character is on the Shard that runs the leader change."
-path = "module/src/instance.rs"
-symbol = "hand_runs_to_leader"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
+# vmangos d9173eca Group.cpp:1739-1745, ObjectAccessor::FindPlayer.
+# Only an old leader in the world without a personal bind keeps the run.
+[[tests]]
+path = "module/tests/dungeon_run_binding.rs"
+function = "a_new_leader_takes_the_group_to_its_own_run_and_the_old_leader_keeps_the_groups_run"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "When the leader leaves the Group while it stands in the Group's run and the new leader holds its own run of that map, the leaver keeps the run as in vmangos Group::_setLeader. vmangos Group::_homebindIfInstance then counts the leaver down, because its bind is not permanent. LyraCore lets the holder stay, so the leaver gets no countdown."
@@ -82,7 +83,7 @@ symbol = "instance_removal_standing"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
-description = "On a split Realm a raid entry reaches the Instance Shard through its admission. Raid Lockouts travel with Transfer, but the admission runs before they arrive, so a lockout does not take the Character to its saved run there; the Character takes a lockout only when it enters the world in a saved run. A remote entry refused for a full run gets \"Unable to enter that dungeon\" instead of SMSG_TRANSFER_ABORTED with TRANSFER_ABORT_MAX_PLAYERS, and admissions still in flight do not count toward the player limit. A lockout does not record its Shard, so with several Instance hosts for one raid map a lockout carried to another host names that host's run with the same id, and a summon there is refused when no live run has that id."
+description = "On a split Realm a raid entry reaches the Instance Shard through its admission. Raid Lockouts travel with Transfer, but the admission runs before they arrive, so a lockout does not take the Character to its saved run there; the Character takes a lockout only when it enters the world in a saved run. A pending remote GM without a local Character row counts toward capacity and lacks the GM bypass until import. A lockout does not record its Shard, so with several Instance hosts for one raid map a lockout carried to another host names that host's run with the same id, and a summon there is refused when no live run has that id."
 path = "module/src/native/instance_shard.rs"
 symbol = "admit"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
@@ -93,17 +94,36 @@ path = "module/src/raid_lockout.rs"
 symbol = "lock_on_entry"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
-[[known_gaps]]
-description = "vmangos DungeonMap::CanEnter refuses a living Character with TRANSFER_ABORT_ZONE_IN_COMBAT while its Group fights an encounter in the raid. LyraCore admits it."
+# vmangos d9173eca Map.cpp:2123-2168 and Group.cpp:2127-2136. Capacity
+# includes unexpired leases and pending arrivals, deduplicated by Character.
+# Map.cpp:2376-2381 also sends occupants home on a kill during reset.
+[[tests]]
 path = "module/src/instance.rs"
-symbol = "instance_full"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
+function = "capacity_counts_pending_entrants_once_and_excludes_gms_and_self"
+rung = "unit"
+
+[[tests]]
+path = "module/src/instance.rs"
+function = "only_living_members_of_the_fighting_group_are_refused"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/instance_shard.rs"
+function = "remote_entry_preserves_gameplay_refusals_only"
+rung = "unit"
 
 [[known_gaps]]
-description = "vmangos Player::SendSavedInstances sends SMSG_UPDATE_INSTANCE_OWNERSHIP, and SMSG_UPDATE_LAST_INSTANCE for each permanent bind, after SMSG_NEW_WORLD on every far teleport. LyraCore sends neither."
-path = "module/src/native/instance.rs"
-symbol = "replay"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+description = "Raid combat refusal requires a local living entrant and an encounter recorded as ENCOUNTER_IN_PROGRESS. Remote admissions before Character import and fights without that state can still enter during combat."
+path = "module/src/instance.rs"
+symbol = "check_entry"
+evidence = "vmangos d9173eca Map.cpp:2159-2166 DungeonMap::CanEnter checks IsEncounterInProgress and Group.cpp:2127-2136 InCombatToInstance."
+
+# vmangos d9173eca Player.cpp:2119,16002. native/teleport.rs saved_instances
+# sends ownership and the permanent maps immediately after the far teleport.
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "entering_and_leaving_cancel_combat_then_report_saved_instances_after_the_new_world"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "When a saved run is gone from its Shard, its Raid Lockouts route nowhere: an Area Trigger entry takes the holders to a fresh run with every boss alive, so they can kill those bosses again before the reset, and a summon into the map is refused. vmangos keeps the save and loads the map again from it."
@@ -219,17 +239,30 @@ path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_blackrock_spire src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:902–919."
 
-[[known_gaps]]
-description = "Entering Vaelastrasz’s room does not send the Blackwing Technicians running away on the first non-GM visit."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_enter_vael_room src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:1133–1144, 770–786."
+# vmangos d9173eca instance_blackwing_lair.cpp:1133-1147. Trigger 3626
+# dispatches to creatures/blackwing.rs enter_vael_room, whose pack.fled
+# check limits the technicians' escape to the first non-GM visit.
+
+# vmangos d9173eca instance_naxxramas.cpp:220-231,1391-1454 and naxxramas.h.
+# Build 5875 areatrigger_template 4113, 4115 and 4156 use at_naxxramas.
+# broadcast_text 13091 and 12852 give the greetings and sounds 8872 and 8799.
+# The immutable creature table has one spawn per boss on map 533, all with
+# spawntimesecsmin 604800. Check all sixteen, including all four Horsemen.
+[[tests]]
+path = "module/src/areatrigger/named/naxxramas.rs"
+function = "frostwyrm_requires_every_wing_boss_except_for_a_gm"
+rung = "unit"
+
+[[tests]]
+path = "module/src/areatrigger/named/naxxramas.rs"
+function = "each_naxxramas_greeting_has_its_own_speaker_and_sound"
+rung = "unit"
 
 [[known_gaps]]
-description = "Naxxramas hub trigger 4156 does not teleport a living player to the Frostwyrm wing after all wings are cleared."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_naxxramas src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:1391–1400."
+description = "The Frostwyrm teleporter infers encounter completion from boss deaths and active respawn timers. A missing spawn or a boss restored before the reset can block the portal even if the encounter was cleared."
+path = "module/src/areatrigger/named/naxxramas.rs"
+symbol = "defeated"
+evidence = "vmangos d9173eca instance_naxxramas.cpp:220-231 WingsAreCleared reads the thirteen encounter states before TYPE_SAPPHIRON."
 
 [[known_gaps]]
 description = "Crossing trigger 4112 does not start the Kel’Thuzad encounter when its state is NOT_STARTED."

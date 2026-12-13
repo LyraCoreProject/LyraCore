@@ -132,6 +132,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::cleaner::aggro(ctx, unit);
         return;
     }
+    if victim.is_some() && unit.map_id == 30 {
+        crate::creatures::alterac_command::aggro(ctx, &unit);
+    }
     if unit.instance_id == 0 {
         return;
     }
@@ -141,6 +144,11 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         aq_trash::aggro(ctx, &unit);
         crate::creatures::ahnqiraj::reset_boss_aura(ctx, &unit, Some(target));
         crate::creatures::anubisath::aggro(ctx, &unit, target);
+        crate::creatures::death_talon::aggro(ctx, &unit, target);
+        crate::creatures::naxx_hazards::aggro(ctx, &unit, target);
+        if matches!(unit.entry, 11497 | 11498 | 14325) {
+            crate::creatures::dire_maul_reactions::aggro(ctx, &unit);
+        }
         crate::creatures::ruins::aggro(ctx, &unit);
         if unit.map_id == 409 {
             crate::instance::molten_core::ragnaros::aggro(ctx, &unit, target);
@@ -238,6 +246,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     crate::creatures::maleki::reset(ctx, &creature);
     crate::creatures::dark_touched::reset(ctx, &creature);
     crate::creatures::wyrmthalak::reset(ctx, &creature);
+crate::creatures::death_talon::reset(ctx,&creature);
     crate::creatures::bat_rider::reset(ctx, &creature);
     crate::creatures::smite::reset(ctx, &creature);
     crate::creatures::students::reset(ctx, &creature);
@@ -306,6 +315,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         piznik::spawn(ctx, creature.guid);
     }
     crate::creatures::viscidus::created(ctx, &creature);
+crate::creatures::naxx_hazards::created(ctx, &creature);
     super::scourge::created(ctx, &creature);
     evaluate_edge(
         ctx,
@@ -371,6 +381,9 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     crate::creatures::ahnqiraj::died(ctx, payload);
     aq_trash::died(ctx, payload);
     crate::creatures::anubisath::died(ctx, payload);
+crate::creatures::death_talon::died(ctx,payload);
+crate::creatures::naxx_hazards::died(ctx,payload);
+if matches!(payload.entry,11497|11484){if let Some(unit)=ctx.db.game_world_entity().guid().find(payload.creature_guid){crate::creatures::dire_maul_reactions::death(ctx,&unit);}}
     crate::creatures::twins::died(ctx, payload);
     crate::creatures::ruins::died(ctx, payload);
     crate::creatures::doan::died(ctx, payload);
@@ -701,6 +714,7 @@ pub(crate) fn eventai_on_spell_hit(
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
         crate::creatures::wing_buffet::hit(ctx, caster_guid, &target, spell_id);
         crate::creatures::students::spell_hit(ctx, &target, spell_id);
+        crate::creatures::naxx_hazards::spell_hit(ctx, &target, caster_guid, spell_id);
         darkshore_follow::spell_hit(ctx, &target, spell_id);
         crate::creatures::quest_releases::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::plugger::spell_hit(ctx, &target, caster_guid, spell_id);
@@ -948,6 +962,9 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
         crate::creatures::plucky::reset(ctx, creature_guid);
     }
     crate::creatures::anubisath::reset(ctx, &creature);
+    crate::creatures::alterac_command::reset(ctx, &creature);
+    crate::creatures::death_talon::reset(ctx, &creature);
+    crate::creatures::naxx_hazards::reset(ctx, &creature);
     crate::creatures::brood_afflictions::reset(ctx, &creature);
     crate::creatures::nefarian::reset(ctx, &creature);
     crate::creatures::doan::reset(ctx, &creature);
@@ -1027,6 +1044,9 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
 pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntity) {
     crate::instance::molten_core::ragnaros::reset(ctx, creature);
     crate::creatures::anubisath::reset(ctx, creature);
+    crate::creatures::alterac_command::reset(ctx, creature);
+    crate::creatures::death_talon::reset(ctx, creature);
+    crate::creatures::naxx_hazards::reset(ctx, creature);
     crate::creatures::brood_afflictions::reset(ctx, creature);
     crate::creatures::stormwind_duels::reset(ctx, creature);
     crate::creatures::nefarian::reset(ctx, creature);
@@ -1233,6 +1253,7 @@ pub(crate) fn eventai_on_summoned(
     summon_guid: u64,
     summon_entry: u32,
 ) {
+    crate::creatures::silithus_summons::on_summoned(ctx, summoner_guid, summon_guid, summon_entry);
     if summon_entry == crate::creatures::ahnqiraj::MANA_FIEND {
         crate::creatures::ahnqiraj::fiend_summoned(ctx, summoner_guid, summon_guid);
     }
@@ -1403,6 +1424,8 @@ pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64)
     crate::game_events::scourge::forget_capital(ctx, creature_guid);
     crate::creatures::scarlet_trainees::forget(ctx, creature_guid);
     crate::creatures::anubisath::forget(ctx, creature_guid);
+    crate::creatures::alterac_command::forget(ctx, creature_guid);
+    crate::creatures::death_talon::forget(ctx, creature_guid);
     crate::creatures::viscidus::forget(ctx, creature_guid);
     crate::creatures::wing_buffet::forget(ctx, creature_guid);
     crate::creatures::maws::forget(ctx, creature_guid);

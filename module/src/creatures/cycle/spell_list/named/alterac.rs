@@ -19,8 +19,6 @@ const VANNDAR: &[Action] = &[
     retry(19136, Victim, (8000, 8000), (8000, 10000)),
     retry(15588, Caster, (5000, 5000), (5000, 8000)),
 ];
-// Galvangar's Whirlwind and Balinda's Arcane Explosion count attackers
-// within six yards including bounding radii. list_threat has center distances only.
 const GALVANGAR: &[Action] = &[
     // Shout starts 1–5 seconds after the initial Whirlwind deadline.
     retry(19134, Victim, (1000, 5000), (24000, 32000)),
@@ -38,7 +36,6 @@ const BALINDA: &[Action] = &[
     retry(5530, Victim, (0, 0), (8000, 12000)),
     retry(20420, Victim, (0, 0), (2500, 3000)),
 ];
-// Charge needs the first ranked attacker inside an 8–25 yard annulus.
 const WARMASTER: &[Action] = &[
     retry(13736, Caster, (12000, 12000), (11000, 13000)),
     retry(8599, Caster, (0, 0), (120000, 120000)),
@@ -116,9 +113,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
     })
 }
 
-fn warmaster(entry: u32) -> bool {
-    matches!(entry, 14762..=14765 | 14772 | 14773 | 14776 | 14777)
-}
+use crate::creatures::alterac_command::warmaster;
 
 pub(super) fn commander(entry: u32) -> bool {
     (11946..=11949).contains(&entry) || warmaster(entry)
@@ -134,6 +129,7 @@ pub(super) fn update_commander<W: SpellListSink>(
     // The last warmaster timer marks the end of the four-second Whirlwind window.
     let window = named.actions.len();
     let warmaster = warmaster(named.entry);
+    let mut initial_whirlwind = None;
     if timers.ready_ms.len() != window + usize::from(warmaster) {
         timers.ready_ms = named
             .actions
@@ -143,13 +139,22 @@ pub(super) fn update_commander<W: SpellListSink>(
         if warmaster {
             timers.ready_ms.push(0);
         } else if named.entry == 11947 {
-            timers.ready_ms[0] += rolled(w, (8000, 12000));
+            let delay = rolled(w, (8000, 12000));
+            timers.ready_ms[0] += delay;
+            initial_whirlwind = Some(now + delay);
         }
     }
     if now < timers.next_pass_ms || caster.fleeing || w.list_caster_is_casting(caster.guid) {
         return;
     }
     for (index, action) in named.actions.iter().enumerate() {
+        if (index == 0 && matches!(named.entry, 11947 | 11949)) || (warmaster && index == 2) {
+            let gcd = w.alterac_special(caster.guid, now, initial_whirlwind);
+            if gcd > 0 {
+                timers.next_pass_ms = now + gcd;
+                break;
+            }
+        }
         if now < timers.ready_ms[index] {
             continue;
         }

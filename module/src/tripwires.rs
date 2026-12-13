@@ -2698,6 +2698,30 @@ mod creature_teardown_architecture_test {
             &[("module/src/instance/stratholme/residents.rs", "forget")],
         ),
         (
+            "game_alterac_command",
+            &[
+                (
+                    "module/src/creatures/eventai/edges.rs",
+                    "reset_creature_lifecycle",
+                ),
+                ("module/src/creatures/alterac_command.rs", "forget"),
+            ],
+        ),
+        (
+            "game_death_talon",
+            &[
+                (
+                    "module/src/creatures/eventai/edges.rs",
+                    "reset_creature_lifecycle",
+                ),
+                ("module/src/creatures/death_talon.rs", "forget"),
+            ],
+        ),
+        (
+            "game_naxx_hazard",
+            &[("module/src/creatures/naxx_hazards.rs", "forget")],
+        ),
+        (
             "game_anubisath",
             &[
                 (

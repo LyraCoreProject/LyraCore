@@ -72,6 +72,136 @@ symbol = "Spell::cast"
 status = "unverified"
 
 [[tests]]
+path = "importer/src/vmangos_spell.rs"
+function = "spell_mod_creates_missing_templates_before_effects_and_proc_catalogue"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell_kind.rs"
+function = "charge_support_requires_an_enemy_unit"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "custom_spell_mods_reach_event_resistance_and_immunity_rows"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "lucifrons_curse_is_harmful_on_the_enemy_area_only"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "stinger_charge_imports_movement_weapon_strike_and_knockback"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "insignias_import_three_mechanic_immunities_and_escape_artist_imports_none"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "item_creation_logs_require_a_visible_launch_without_school_damage"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "triggered_reagents_are_required_for_another_owners_item_even_with_a_paying_source"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "purify_and_place_food_checks_the_blackwood_map_event"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "kodo_kombobulator_checks_the_credit_aura_on_the_caster"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "heavy_armor_kit_accepts_item_level_fifteen_and_above"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting/warrior.rs"
+function = "bloodthirst_includes_matching_slaying_power_before_truncation"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting/warrior.rs"
+function = "shield_slam_adds_the_casters_block_to_the_damage_roll"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "thirty_two_buffs_leave_only_matching_slots_before_eviction"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "sixteen_debuffs_leave_only_matching_slots_before_eviction"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "shared_stack_growth_recalculates_only_with_the_original_caster"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "stacking_refresh_keeps_the_pending_tick_even_at_the_stack_cap"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "cannon_ball_spares_players_and_their_owned_or_charmed_units"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "rc_tank_control_measures_five_yards_between_bounding_radii"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "direct_heals_trigger_corruption_and_shield_the_recipient"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "mana_drain_checks_each_recipient_independently"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "cheat_death_requires_crossing_below_one_fifth"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "pyroclasm_divides_each_rank_by_the_channel_ticks_but_not_soul_fire"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "nightfall_rewards_the_caster_and_blizzard_chills_only_on_visual_259"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "no_periodic_excludes_periodic_applications_but_keeps_mixed_spells"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "a_resisted_spell_reports_resist_and_an_evade_stays_silent"
+rung = "unit"
+
+[[tests]]
 path = "module/src/spell/grobbulus.rs"
 function = "mutagen_scales_only_the_first_damage_effect_before_mitigation"
 rung = "unit"
@@ -474,7 +604,7 @@ symbol = "read"
 evidence = "Compatibility Manifest spells.custom-flags; conformance/vmangos-port-census/spell.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Spell import applies spell_mod and spell_effect_mod to selected templates. It does not create missing spells through OverwriteSpellEntry. In the pinned source, 43 spell_mod rows and 27 spell_effect_mod rows have no template selected for build 5875. Separate dependency scans that read spell_template directly still see the original fields."
+description = "The importer now creates missing spell templates and applies overrides before proc classification. Direct dependency scans and editor lookups still read the original spell_template fields."
 path = "importer/src/vmangos_spell.rs"
 symbol = "read_with_mods"
 evidence = "vmangos src/game/Spells/SpellModMgr.cpp:33-34,72-287 and SpellMgr.h OverwriteSpellEntry. World Source vmangos-4641790 has 480 of 523 spell_mod rows and 344 of 371 spell_effect_mod rows matching a spell_template entry at build <= 5875. importer/src/eventai_vmangos.rs reads rangeIndex directly."
@@ -484,12 +614,6 @@ description = "spells.script: Selected source script names have no Module dispat
 path = "importer/src/vmangos_spell.rs"
 symbol = "read"
 evidence = "Compatibility Manifest spells.script; conformance/vmangos-port-census/spell.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "The PvP trinkets are unverified as immunity Auras: Insignia of the Alliance and Horde and Escape Artist may be Dispel Mechanic effects in vmangos, which this change does not touch."
-path = "module/src/spell/control.rs"
-symbol = "is_immune_to_mechanic"
-evidence = "Not measured and not read. Berserker Rage 18499 and Will of the Forsaken 7744 are aura 77 and covered by tests; no trinket spell was checked against the vmangos spell dump."
 
 [[known_gaps]]
 description = "School immunity of a ranged shot is decided when it launches. A unit that becomes immune while an Auto Shot, wand Shoot or cast ranged Weapon Strike travels still takes its damage; vmangos checks a spell with travel time again on impact."
@@ -522,22 +646,10 @@ symbol = "cast_follow_up"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp runs a spell script's OnAfterHit from DoAllEffectOnTarget, at impact for a spell with speed; run_spell_effects calls cast_follow_up for every hit target before a scheduled impact lands."
 
 [[known_gaps]]
-description = "Lucifron's Curse (19703) imports as a helpful spell (is_negative = false): spell_is_negative reads effects and aura types but not targets, and its one effect is an aura 72 on an enemy area. vmangos makes a spell with no positive target harmful."
-path = "importer/src/spell.rs"
-symbol = "spell_is_negative"
-evidence = "Source reading, not measured. At d9173eca, SpellEntry.cpp:1014 SpellEntry::IsPositiveEffect returns false when IsPositiveTarget fails; 19703 effect 0 has targets 22 and 15 (enemy area at the source location)."
-
-[[known_gaps]]
 description = "A channel that carries a tame effect itself sends its SMSG_SPELL_START with the channel duration as a cast time, and sends its SMSG_SPELL_GO only when the channel completes. vmangos sends START, then the GO and MSG_CHANNEL_START when the channel begins. No World Source spell is such a channel: the two spells with effect 55, 2650 and 13481, are not channels, and Tame Beast (1515) tames through its periodic trigger, so it starts as any other channel does. Only the test fixture TEST_TAME_BEAST_SPELL takes this path."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "begin_loaded_cast"
 evidence = "Source reading, not measured; the World Source count is a spell_template query at 464179081673cfd240f7ffe7f0daf96bca0b5a70. At d9173eca, Spell.cpp Spell::cast calls handle_immediate for a channeled spell, which sends SMSG_SPELL_GO and then SendChannelStart. LyraCore: begin_loaded_cast schedules a completed_channel cast and inserts a Start row with cast_time_ms set to the duration; launch_cast sends the GO at completion."
-
-[[known_gaps]]
-description = "A resolving nonperiodic Triggered Cast, such as the Training the Beast reward cast, can send SMSG_SPELL_START and sends SMSG_SPELL_GO even without a visual, channel or travel time. vmangos skips START for triggered casts and sends GO only when one of those is present."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "sends_launch"
-evidence = "LyraCore CastOrigin::sends_launch and native::spell::launch_messages. vmangos d9173eca Spell.cpp:3487-3492 Spell::prepare and :7705-7709 Spell::IsNeedSendToClient. https://github.com/LyraCoreProject/LyraCore/pull/1668"
 
 [[known_gaps]]
 description = "A cast with an instant-kill or spawn effect sends its SMSG_SPELL_GO before its effects. vmangos sends that GO after the effects."
@@ -546,28 +658,22 @@ symbol = "launch_cast"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp:3816-3822 Spell::handle_immediate sends SMSG_SPELL_GO before the effects unless the spell has SPELL_EFFECT_INSTAKILL or SPELL_EFFECT_SPAWN, and then sends it after them (Spell.cpp:3875-3876)."
 
 [[known_gaps]]
-description = "A Triggered Cast never reads an item target, so a triggered spell aimed at another player's trade-slot item is not refused when its caster lacks the reagents."
+description = "Triggered casts check reagents for a supplied foreign item, but trade-slot targets do not always reach the ownership check."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "reagents_are_paid_elsewhere"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp:7069-7076 Spell::IgnoreItemRequirements returns false for a triggered spell whose item target is not the caster's; every Triggered Cast request carries no item_target, and no shipped spell is known to reach it."
 
 [[known_gaps]]
-description = "Of the 79 spells whose proc flags carry PROC_FLAG_DEAL_HARMFUL_PERIODIC or PROC_FLAG_TAKE_HARMFUL_PERIODIC, a periodic tick fires the 7 whose Aura is a Proc or carries charges: Pyroclasm (18073, 18096), Entrapment (19390), Insight (18820), Hemorrhage (16511), Aura of Fear (25820) and Cheat Death (28845). The other 72 rest on vmangos proc handlers the proc pass does not model: Nightfall (18094, 18095) gives no Shadow Trance on a Corruption or Drain Life tick, Vampiric Embrace (15286) heals no one on a Shadow Word: Pain tick and Improved Blizzard (11185) chills nothing. A periodic heal, energize or Power Burn tick raises no procs; vmangos raises both periodic flags on a heal tick with PROC_EX_PERIODIC_POSITIVE, which Improved Mend Pet (19572) and the druid Tier 3 bonuses (28716, 28744) match, and on a Power Burn tick."
+description = "Nightfall and Improved Blizzard now handle qualifying periodic events. Vampiric Embrace still lacks its periodic healing handler. Heal, energize and Power Burn ticks do not dispatch all qualifying procs, including Improved Mend Pet and the druid Tier 3 bonuses."
 path = "module/src/spell/proc.rs"
 symbol = "aura_proc"
 evidence = "Source reading, not measured. A damaging tick also raises PROC_FLAG_TAKEN_ANY_DAMAGE, which 18 more such Auras match: the 12 Engineering bomb and grenade stuns (4064 to 4069, 12421, 12543, 12562, 13808, 19769, 19784), Wyvern Sting (19386, 24132, 24133), Battlegear of Might (21838), Reactive Mana (21334) and Drowning Death (16563). At d9173eca, UnitAuraProcHandler.cpp HandleOverrideClassScriptAuraProc casts 17941 for script 4309 (Nightfall), 12484 to 12486 for Improved Blizzard and 24406 for Improved Mend Pet; HandleDummyAuraProc case 15286 heals the party; SpellAuras.cpp Aura::PeriodicTick raises the periodic flags for heal (6067-6084) and Power Burn (6348-6352) ticks. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry, with procFlags or a nonzero spell_proc_event override & 0xC0000; the 7 have Aura 42 or 43 or procCharges above zero."
 
 [[known_gaps]]
-description = "Pyroclasm (18073, 18096) never stuns: its Proc names Dummy Trigger 18350, a spell with no visual and no modelled effect, so it fires on every Rain of Fire tick and Soul Fire hit and casts nothing. vmangos casts Pyroclasm 18093 at 13% or 26% divided by the spell's ticks: 4 for Rain of Fire, 15 for Hellfire, 1 for Soul Fire. Cheat Death (28845) casts 28846 on every hit it takes, a periodic tick among them, where vmangos casts it only on a hit that takes the Character below 20% health from at or above it."
+description = "Cheat Death (28845) checks the one-fifth health crossing on direct damage. Periodic ticks supply only a damage flag and cannot determine that crossing."
 path = "module/src/spell/proc.rs"
 symbol = "aura_proc"
 evidence = "Source reading, not measured. At d9173eca, UnitAuraProcHandler.cpp HandleProcTriggerSpellAuraProc rolls Pyroclasm by SpellIconID 1137 and sets trigger_spell_id 18093, and checks Cheat Death 28845 against 20% of maximum health. Both are Aura 42 in spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70; 18073 takes 18096's spell_proc_event row as its first rank."
-
-[[known_gaps]]
-description = "A Triggered Cast refused for missing reagents sends its caster no cast-failed message. vmangos sends SPELL_FAILED_ITEM_NOT_READY."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "take_triggered_reagents"
-evidence = "Source reading, not measured. At d9173eca, Spell::CheckItems returns SPELL_FAILED_ITEM_NOT_READY and Spell::SendCastResult reports it to a player caster; cast_triggered_with_origin returns the refusal to its caller, which logs it."
 
 [[known_gaps]]
 description = "Furor's form-entry spell has no triggering spell, so it never carries reagents. No 1.12 spell data differs today."
@@ -2012,12 +2118,6 @@ symbol = "land_split_damage"
 evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:2138 passes the original DOT flag and split=true to SpellCaster.cpp:1098-1113. The impact event carries neither flag."
 
 [[known_gaps]]
-description = "A resisted melee or ranged spell raises no PROC_EX_RESIST event."
-path = "module/src/spell/proc.rs"
-symbol = "unlanded_result"
-evidence = "vmangos d9173eca Unit.cpp:8784-8786 maps SPELL_MISS_RESIST to PROC_EX_RESIST in CreateProcExtendMask. unlanded_result returns None for AttackOutcome::Resist."
-
-[[known_gaps]]
 description = "Mechanic resistance applies to melee and ranged spell headers. Magic hit rolls and individual effects with a distinct mechanic still ignore it."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "spell_misses"
@@ -2040,12 +2140,6 @@ description = "A proc requiring PROC_EX_CAST_END receives no event at cast compl
 path = "module/src/spell/proc.rs"
 symbol = "event_matches"
 evidence = "vmangos d9173eca Spell.cpp:3729-3744 dispatches a separate caster event and SpellMgr.cpp:451 requires matching phases. Core emits hit results only."
-
-[[known_gaps]]
-description = "PROC_EX_NO_PERIODIC rejects ticks but can admit a non-tick event raised by a spell that applies only periodic effects."
-path = "module/src/spell/proc.rs"
-symbol = "event_matches"
-evidence = "vmangos d9173eca SpellMgr.cpp:495-500 also checks IsSpellAppliesPeriodicAura, classified at 3144. Core tests the event flags only."
 
 [[known_gaps]]
 description = "The Module dispatches no PROC_FLAG_HEARTBEAT event for aura procs on the unit heartbeat."
@@ -2100,19 +2194,7 @@ symbol = "apply_dispel"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDispel at 2575–2604 sends each nonempty result list to nearby clients."
 
 [[known_gaps]]
-description = "Adding a stack to a periodic Aura postpones the next tick by starting a fresh period. vmangos refreshes the duration while keeping the periodic timer."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:3153 AddSpellAuraHolder and Spells/SpellAuras.cpp:6965 SetStackAmount, :7382 RefreshHolder. The Module replaces next_tick_micros with now plus period."
-
-[[known_gaps]]
-description = "A second caster increasing a shared stack leaves the original per-stack amount frozen. vmangos recalculates it using the original caster when the stack count changes."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:6965 SpellAuraHolder::SetStackAmount calls CalculateSpellEffectValue. The Module skips updating amount when the caster differs."
-
-[[known_gaps]]
-description = "Mana Drain Trigger (27522) lacks the paired mana gain and drain. vmangos casts 29471 on the living carrier and 27526 on the living victim independently."
+description = "Mana Drain Trigger (27522) dispatches both spells independently. Spell 27526 still imports effect 8 as E_SCRIPTED without removing mana."
 path = "module/src/spell/proc.rs"
 symbol = "fire_proc"
 evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpellAuraProc at 1186. The Module dispatches only the configured trigger outside its Judgement overrides."
@@ -2122,18 +2204,6 @@ description = "Talisman of Ascendance (28200) lacks its exclusion for area spell
 path = "module/src/spell/proc.rs"
 symbol = "fire_proc"
 evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpellAuraProc at 1205 rejects both before triggering. The Module passes the raising spell ID without checking those effects."
-
-[[known_gaps]]
-description = "Scarab Brooch’s Persistent Shield (26467) lacks its replacement of the dummy trigger with a shield worth 15 percent of the triggering amount on the recipient."
-path = "module/src/spell/proc.rs"
-symbol = "fire_proc"
-evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpellAuraProc at 1214 sets spell 26470 and custom base points. The Module uses the configured trigger without a scaled amount."
-
-[[known_gaps]]
-description = "Cannon Ball (4170) in Death From Below lacks the exclusion for Characters and units a Character owns or charms."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "select_targets"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/arathi_highlands/arathi_highlands.cpp:470 spell_death_from_below_cannon_fire (registration 511). The Module selects from the imported target and radius without this encounter rule."
 
 [[known_gaps]]
 description = "Five Fat Finger Exploding Heart Technique (27673) never checks movement on its ticks. At five stacks, moving at least five yards from the initial position should trigger Exploding Heart (27676) and end the Aura."
@@ -2208,12 +2278,6 @@ symbol = "apply"
 evidence = "vmangos d9173eca spell_druid.cpp:80 and SpellCaster.cpp:2326 pass -16 or -27 at index 0. Build 5464 of 25503 places its armor aura at index 1. The Module preserves that index mismatch."
 
 [[known_gaps]]
-description = "Heavy Armor Kit (2833) lacks the LOWLEVEL refusal for a target item below item level 15."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_item_target"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_heavy_armor_kit at 20 (HeavyArmorKitScript). The item target check covers temporary enchants only."
-
-[[known_gaps]]
 description = "Gnomish Death Ray (13278) fails to start 13493, which rolls 100–500 damage, counts damage only during that channel and on natural expiry fires the total as 13279 at the current target."
 path = "importer/src/spell.rs"
 symbol = "push_spell_effect_rows"
@@ -2238,18 +2302,6 @@ symbol = "check_mount_cast"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_reindeer_transformation at 455 (ReindeerTransformationScript). The mount check requires an A_MOUNTED effect, while 25860 has a dummy effect."
 
 [[known_gaps]]
-description = "Kodo Kombobulator (18153) lacks the ITEM_NOT_READY refusal while the caster has quest credit aura 18172."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_kodo_kombobulator at 621 (KodoKombobulatorScript). The generic gates do not test this credit aura."
-
-[[known_gaps]]
-description = "Purify and Place Food (16072) lacks the NOT_READY refusal while map event 3938 is active."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_purify_and_place_food at 660 (PurifyAndPlaceFoodScript). The cast gates do not consult the active map event before placing the food."
-
-[[known_gaps]]
 description = "Summon Black Qiraji Battle Tank (26656) omits the silent dismount and cancellation when already mounted and the water, transport, map, area 35 and form restrictions."
 path = "module/src/mount.rs"
 symbol = "check_mount_cast"
@@ -2269,7 +2321,7 @@ evidence = "vmangos d9173eca src/scripts/spells/spell_paladin.cpp:179 PaladinRec
 
 
 [[known_gaps]]
-description = "Starting Darkmoon Steam Tonk Control Console (24934) does not temporarily unsummon the player’s active pet."
+description = "Darkmoon Steam Tonk (24934) releases the active pet slot. Automatic resummoning after control ends remains unverified."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "resolve_in_pass"
 evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:44 DarkmoonSteamTonkControlConsoleScript (spell_darkmoon_steam_tonk_control_console). OnInit calls UnsummonPetTemporaryIfAny before summoning the Tonk. The cast path has no such pet handling for the console."
@@ -2323,18 +2375,6 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:409 spell_warlock_curse_of_idiocy. OnPeriodicTrigger suppresses self-caster recursion and stops at the dual cap. The nonchanneled third effect imports as E_TRIGGER, whose dispatch skips the same spell ID."
 
 [[known_gaps]]
-description = "Bloodthirst damage uses the effect points directly instead of a percentage of melee attack power including bonuses against the target’s creature type."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "roll_spell_damage"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warrior.cpp:38 spell_warrior_bloodthirst. OnEffectExecute scales effect 0 by attack power. The four ranks import as E_DAMAGE and the damage roll starts from ordinary spell points."
-
-[[known_gaps]]
-description = "Shield Slam damage omits the caster’s shield block value."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "roll_spell_damage"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warrior.cpp:59 spell_warrior_shield_slam. OnEffectExecute adds block value to effect 1. The Module applies ordinary spell damage bonuses and target mitigation only."
-
-[[known_gaps]]
 description = "Shadowmeld (20580) does not apply and remove the player’s stealth level modifier 21009 with the main Aura."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "place_aura"
@@ -2357,18 +2397,6 @@ description = "Frost Blast (27808) does not make the target cast 29879 on itself
 path = "importer/src/spell.rs"
 symbol = "push_spell_effect_rows"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1314-1319 Aura::TriggerSpell. The periodic effect has a zero trigger in spell_template. Core preserves zero in push_spell_effect_rows. Neither resolve_effect_kind nor module/src/spell/scheduler.rs tick_due supplies this fallback."
-
-[[known_gaps]]
-description = "Corrupted Healing (23401) lacks the proc that triggers 23402 on a spell with a direct heal effect."
-path = "module/src/spell/proc.rs"
-symbol = "aura_proc"
-evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp:151,1730-1736 Unit::HandleOverrideClassScriptAuraProc. spell_proc_event supplies flags 16384 for 23401. importer/src/spell.rs resolve_effect_kind special-cases retained rage for aura 112 and leaves script 3656 inert."
-
-[[known_gaps]]
-description = "Deadly Swiftness (31255) does not cast speed bonus 22588 on its carrier when it procs."
-path = "module/src/spell/proc.rs"
-symbol = "fire_proc"
-evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp:1195-1204 Unit::HandleProcTriggerSpellAuraProc. The build 5875 aura has trigger zero, which Core rejects. The source sets the caster as target and the health check is commented out."
 
 [[known_gaps]]
 description = "After a long delay in online sobering, a Character can lose several steps of drunkenness in one update. vmangos subtracts at most 256 and discards the excess time."
@@ -2424,12 +2452,6 @@ path = "module/src/spell/cast/scripted_effect/summon.rs"
 symbol = "crystal_prison"
 evidence = "vmangos d9173eca SpellEffects.cpp:1001-1037 reads GetRespawnTime before ForcedDespawn, sets the spell ID and world mask and sends the spawn animation. ObjectSummon carries ownership through place_at but has no fields for the mask or spell. Living LyraCore spawns normally have their respawn timer disabled."
 
-[[known_gaps]]
-description = "Stinger Charge children 25190 and 25191 lack their charge movement."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "World Source 46417908 spell_template through build 5875, effect1 = 96. vmangos d9173eca src/game/Spells/SpellEffects.cpp:156. The importer leaves this effect scripted and module/src/spell/cast/scripted_effect.rs handles the parent cast only."
-
 # vmangos d9173eca SpellEffects.cpp:1204-1238, UnitAuraProcHandler.cpp:722-746
 # and boss_viscidus.cpp SpellHit. Build 5875 gives 25865–25884 distinct map 531 positions.
 [[tests]]
@@ -2463,12 +2485,6 @@ description = "Dark Iron Drunk Mug (14813) and Attract Jubjub (23845) omit walki
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1377, 1394. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "RC Tank Control (24936) does not set the closest living tonk 15328 within five yards to run and cast 24937 on it."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 3988. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Summon Blizzard (28560) makes the target self-cast 28561 but cannot credit the original caster."

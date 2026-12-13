@@ -488,6 +488,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         IMMOL_THAR => {
             upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0);
             if let Some(prince) = living(ctx, &boss, 11486) {
+                dialogue::say_by_guid(ctx, prince.guid, 9407);
                 remove_immunity(ctx, prince.guid);
                 if let Err(error) = apply_relay_faction(ctx, prince.guid, 14, false) {
                     spacetimedb::log::warn!("Tortheldrin in instance {instance}: {error}");

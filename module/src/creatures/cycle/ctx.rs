@@ -559,10 +559,12 @@ impl MotionSink for CtxWorld<'_> {
             crate::modifiers::holds_in_place(a.eff_kind, a.eff_p0)
                 && !crate::spell::flees_or_confuses(a.eff_kind, a.eff_p0, a.eff_p1)
         }) || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
+            || crate::creatures::alterac_command::rooted(self.ctx, guid)
     }
     fn movement_suppressed(&self, guid: u64) -> bool {
         crate::spell::is_self_movement_suppressed(self.ctx, guid)
             || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
+            || crate::creatures::alterac_command::rooted(self.ctx, guid)
     }
     fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) {
         let mover = self.legs.borrow_mut().as_mut().and_then(|legs| {
@@ -852,7 +854,10 @@ impl IdleSink for CtxWorld<'_> {
             self.ctx,
             guid,
             match gait {
-                Gait::Walk => constants::speeds::WALK,
+                Gait::Walk => {
+                    constants::speeds::WALK
+                        * crate::creatures::dire_maul_reactions::walk_rate(self.ctx, guid)
+                }
                 Gait::Run => crate::modifiers::base_run_speed(self.ctx, guid),
             },
         )
@@ -1202,7 +1207,15 @@ impl EngageSink for CtxWorld<'_> {
     }
     fn engage(&mut self, creature: u64, victim: u64, pull: Pull) {
         self.combat_rows.forget();
-        crate::combat::arm_creature_engagement(self.ctx, creature, victim, pull == Pull::Assisted);
+        if crate::combat::arm_creature_engagement(
+            self.ctx,
+            creature,
+            victim,
+            pull == Pull::Assisted,
+        ) && pull == Pull::Noticed
+        {
+            crate::creatures::alterac_command::noticed(self.ctx, creature, victim);
+        }
     }
     fn engagements(&self) -> Vec<Engagement> {
         let mut engagements: Vec<Engagement> = self
@@ -1767,6 +1780,14 @@ fn missing_health_pct(health: u32, max_health: u32) -> u32 {
 }
 
 impl SpellListSink for CtxWorld<'_> {
+    fn alterac_special(&mut self, guid: u64, now: u64, initial_whirlwind: Option<u64>) -> u64 {
+        self.combat_rows.forget();
+        crate::creatures::alterac_command::special(self.ctx, guid, now, initial_whirlwind)
+    }
+    fn arena_invoke(&mut self, guid: u64, target: u64) -> bool {
+        self.combat_rows.forget();
+        crate::creatures::dire_maul_reactions::arena_invoke(self.ctx, guid, target)
+    }
     fn due_list_casters(&self, scope: &TickScope, now_ms: u64) -> Vec<ListCaster> {
         let states = self.ctx.db.game_creature_spell_list_state();
         self.combat_rows
@@ -1805,9 +1826,14 @@ impl SpellListSink for CtxWorld<'_> {
                         else {
                             return f32::INFINITY;
                         };
-                        self.position_of(&c)
-                            .dist_sq(&self.position_of(&victim))
-                            .sqrt()
+                        let from = self.position_of(&c);
+                        let to = self.position_of(&victim);
+                        let squared = if c.entry == 11487 {
+                            from.dist_2d_sq(&to)
+                        } else {
+                            from.dist_sq(&to)
+                        };
+                        squared.sqrt()
                             - crate::combat::reach::bounding_radius(self.ctx, &c)
                             - crate::combat::reach::bounding_radius(self.ctx, &victim)
                     },
@@ -1823,6 +1849,8 @@ impl SpellListSink for CtxWorld<'_> {
                 }
                 if c.entry == crate::creatures::ahnqiraj::MOAM {
                     named = named.filter(|_| crate::creatures::ahnqiraj::moam(&c));
+                }
+                if matches!(c.entry, crate::creatures::ahnqiraj::MOAM | 11487) {
                     if let Some(moam) = &mut named {
                         moam.mana = c.power;
                         moam.max_mana = c.max_power;
@@ -2003,6 +2031,10 @@ impl SpellListSink for CtxWorld<'_> {
         crate::creatures::ahnqiraj::resume_moam(self.ctx, guid, victim);
     }
     fn list_text(&mut self, guid: u64, text: u32) {
+        if text == 9478 {
+            self.combat_rows.forget();
+            crate::creatures::dire_maul_reactions::call_reavers(self.ctx, guid);
+        }
         if matches!(text, 11473 | 11474) {
             crate::encounter::dungeons::dialogue::zone_emote(self.ctx, guid, text, 0);
             return;
@@ -2269,6 +2301,12 @@ impl SpellListSink for CtxWorld<'_> {
             pass_ms,
         )
         .ok()?;
+        if slot.spell_id == 13736 && caster.named.is_some() {
+            crate::creatures::alterac_command::whirlwind(self.ctx, &unit, pass_ms);
+        }
+        if unit.map_id == 533 && caster.named.is_some() {
+            crate::creatures::naxx_hazards::cast_started(self.ctx, &unit, slot.spell_id);
+        }
         if unit.map_id == 509 && caster.named.is_some() {
             crate::creatures::ruins::cast_started(self.ctx, &unit, slot.spell_id);
         }
@@ -2378,6 +2416,7 @@ impl ThreatSink for CtxWorld<'_> {
         crate::spell::is_rooted(self.ctx, guid)
             || crate::spell::is_stunned(self.ctx, guid)
             || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
+            || crate::creatures::alterac_command::rooted(self.ctx, guid)
     }
     fn retarget(&mut self, creature: u64, victim: u64) {
         self.combat_rows.forget();

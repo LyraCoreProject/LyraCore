@@ -48,6 +48,12 @@ pub fn instant_effect_to_kind(effect_id: i32) -> u8 {
     }
 }
 
+// Spell::OnSpellLaunch moves the caster toward a unit. The Module's charge
+// always selects an enemy, so leave destination-only and neutral charges alone.
+pub fn is_enemy_charge(effect: i32, target_a: i32, target_b: i32) -> bool {
+    (effect, target_a, target_b) == (96, 6, 0)
+}
+
 pub fn correct_script_effect_kind(name: &str, kind: u8, aura: AuraMod) -> u8 {
     let Some(spell) = crate::spell_overrides::named(name) else {
         return kind;
@@ -260,6 +266,8 @@ pub fn supported_effect(name: &str, slot: &EffectSlot) -> bool {
     let aura = AuraMod::from_int(slot.aura).unwrap_or_default();
     let kind = if matches!(slot.effect, 6 | 27 | 35 | 119) || slot.aura != 0 {
         aura_mod_to_kind(aura)
+    } else if is_enemy_charge(slot.effect, slot.target_a, slot.target_b) {
+        E_CHARGE
     } else if slot.effect == 5 && (slot.target_a == 9 || slot.target_b == 9) {
         E_RECALL_HOME
     } else if slot.effect == 5 && slot.target_b == 17 {
@@ -291,6 +299,15 @@ mod tests {
             target_a: 0,
             target_b,
             misc,
+        }
+    }
+
+    #[test]
+    fn charge_support_requires_an_enemy_unit() {
+        let mut charge = slot(96, 0, 0, 0);
+        for target in [6, 25, 53] {
+            charge.target_a = target;
+            assert_eq!(supported_effect("Stinger Charge", &charge), target == 6);
         }
     }
 

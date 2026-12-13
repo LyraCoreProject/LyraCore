@@ -5,9 +5,9 @@ use lyracore_shared::item::item_class;
 
 use crate::combat::{AttackOutcome, Hit, HitSource};
 use lyracore_shared::spell::taxonomy::{
-    A_FLAG, A_IMMUNITY, A_MOD_DAMAGE_DONE_FLAT, A_MOD_POWER_COST_FLAT, A_MOD_POWER_COST_PCT,
-    A_MOD_RESISTANCE, A_MOD_SPEED, A_PROC_DAMAGE, A_PROC_TRIGGER, A_RETALIATE, A_SPELLMOD_FLAT,
-    A_SPELLMOD_PCT, E_SCRIPTED, P_MECHANIC, SPEED_CAST, SPEED_SWING,
+    A_FLAG, A_IMMUNITY, A_INERT, A_MOD_DAMAGE_DONE_FLAT, A_MOD_POWER_COST_FLAT,
+    A_MOD_POWER_COST_PCT, A_MOD_RESISTANCE, A_MOD_SPEED, A_PROC_DAMAGE, A_PROC_TRIGGER,
+    A_RETALIATE, A_SPELLMOD_FLAT, A_SPELLMOD_PCT, E_SCRIPTED, P_MECHANIC, SPEED_CAST, SPEED_SWING,
 };
 
 use super::cast::resolve::{cast_triggered_with_origin, CastOrigin, CastRequest, LoadedSpell};
@@ -53,6 +53,7 @@ pub(crate) const PROC_FLAG_SUCCESSFUL_OFFHAND_HIT: u32 = 0x0080_0000;
 pub(crate) const PROC_EX_NORMAL_HIT: u32 = 0x0000_0001;
 pub(crate) const PROC_EX_CRITICAL_HIT: u32 = 0x0000_0002;
 pub(crate) const PROC_EX_MISS: u32 = 0x0000_0004;
+const PROC_EX_RESIST: u32 = 0x0000_0008;
 pub(crate) const PROC_EX_DODGE: u32 = 0x0000_0010;
 pub(crate) const PROC_EX_PARRY: u32 = 0x0000_0020;
 pub(crate) const PROC_EX_BLOCK: u32 = 0x0000_0040;
@@ -171,7 +172,8 @@ fn unlanded_result(outcome: AttackOutcome, hit: &Hit, dealt: u32, absorbed: u32)
         AttackOutcome::Dodge => Some(PROC_EX_DODGE),
         AttackOutcome::Parry => Some(PROC_EX_PARRY),
         AttackOutcome::Immune => Some(PROC_EX_IMMUNE),
-        AttackOutcome::Resist | AttackOutcome::Evade => None,
+        AttackOutcome::Resist => Some(PROC_EX_RESIST),
+        AttackOutcome::Evade => None,
         AttackOutcome::Block if hit.spell_id != 0 => Some(PROC_EX_BLOCK),
         AttackOutcome::Normal
         | AttackOutcome::Crit
@@ -521,18 +523,23 @@ pub(crate) fn frozen_profile(hdr: &Spell, overlay: Option<&SpellProcEvent>) -> P
     }
 }
 
+// SpellMgr::LoadSpellChains also reads Talent.dbc. These talents lack spell_chain links.
+fn talent_first_rank(id: u32) -> Option<u32> {
+    match id {
+        18073 => Some(18096),
+        18095 => Some(18094),
+        12487 | 12488 => Some(11185),
+        _ => ignite_fraction(id).map(|_| IGNITE_RANK_ONE),
+    }
+}
+
 // vmangos keys a proc event on the first rank and gives it to every higher rank without its own.
 // The caster's SPELLMOD_CHARGES modifiers add to the charges, as SpellAuraHolder's constructor does.
 pub(crate) fn freeze_profile(ctx: &ReducerContext, hdr: &Spell, caster_guid: u64) -> ProcProfile {
     let events = ctx.db.game_spell_proc_event();
     let overlay = events.spell_id().find(hdr.spell_id).or_else(|| {
-        // SpellMgr::LoadSpellChains also reads Talent.dbc. Ignite has no
-        // spell_chain or skill_line_ability links in the World Source.
-        let first = if ignite_fraction(hdr.spell_id).is_some() {
-            IGNITE_RANK_ONE
-        } else {
-            super::first_rank(ctx, hdr.spell_id)
-        };
+        let first =
+            talent_first_rank(hdr.spell_id).unwrap_or_else(|| super::first_rank(ctx, hdr.spell_id));
         events.spell_id().find(first)
     });
     let profile = frozen_profile(hdr, overlay.as_ref());
@@ -565,7 +572,7 @@ pub(crate) fn run_proc_pass(
     );
 }
 
-/// The proc pass of a weapon swing or ability that dealt no damage: missed, dodged, parried,
+/// The proc pass of a weapon swing or ability that dealt no damage: missed, resisted, dodged, parried,
 /// fully blocked or fully absorbed. `dealt` is the damage that landed and `absorbed` the damage
 /// absorbs took; a landed hit has had its pass already.
 pub(crate) fn run_unlanded_proc_pass(
@@ -980,6 +987,27 @@ fn modifier_owner(ctx: &ReducerContext, unit: &crate::WorldEntity) -> Option<u64
     .then_some(unit.owner_guid)
 }
 
+// SpellInternal::IsSpellAppliesPeriodicAura excludes mixed direct and periodic spells.
+fn periodic_only(effects: impl Iterator<Item = SpellEffect>) -> bool {
+    let mut periodic = false;
+    for effect in effects {
+        match effect.kind {
+            E_TRIGGER if effect.period_ms != 0 => periodic = true,
+            E_DAMAGE
+            | E_POWER_BURN
+            | E_HEAL
+            | lyracore_shared::spell::taxonomy::E_DRAIN_HAPPINESS => return false,
+            A_PERIODIC_DAMAGE
+            | A_PERIODIC_HEAL
+            | A_PERIODIC_ENERGIZE
+            | A_PERIODIC_TRIGGER
+            | A_PERIODIC_SELF_TRIGGER => periodic = true,
+            _ => {}
+        }
+    }
+    periodic
+}
+
 // vmangos Unit::IsTriggeredAtSpellProcEvent, called from ProcDamageAndSpellFor, rolls each
 // Aura Holder once; Unit::HandleTriggers then runs every effect and spends at most one charge.
 fn fire_holder(
@@ -1001,6 +1029,19 @@ fn fire_holder(
             header.as_ref().map_or(0, |hdr| hdr.attributes_ex_3),
             hit,
         ) {
+            return;
+        }
+        if profile.proc_ex & (PROC_EX_NO_PERIODIC | PROC_EX_TRIGGER_ALWAYS) == PROC_EX_NO_PERIODIC
+            && profile.flags & PROC_FLAG_ON_TRAP_ACTIVATION == 0
+            && hit.spell.is_some_and(|spell| {
+                periodic_only(
+                    ctx.db
+                        .game_spell_effect()
+                        .by_spell()
+                        .filter(&spell.spell_id),
+                )
+            })
+        {
             return;
         }
         if let Some(hdr) = header.as_ref() {
@@ -1123,11 +1164,23 @@ fn aura_proc(
             };
         }
     }
+    if let Some(script) = class_script(row) {
+        let visual = || triggering_spell(ctx, raising_spell).map(|s| s.visual_id);
+        let Some((trigger, target)) = script.cast(row.target_guid, counterparty_guid, visual)
+        else {
+            return AuraProc::Failed;
+        };
+        return if living(ctx, counterparty_guid)
+            && cast_proc(ctx, row, trigger, target, raising_spell)
+        {
+            AuraProc::Fired
+        } else {
+            AuraProc::Failed
+        };
+    }
     match row.eff_kind {
         A_PROC_TRIGGER | A_PROC_DAMAGE => {
-            if !refuses_extra_attacks(ctx, row)
-                && fire_proc(ctx, row, counterparty_guid, raising_spell)
-            {
+            if !refuses_extra_attacks(ctx, row) && fire_proc(ctx, row, counterparty_guid, hit) {
                 AuraProc::Fired
             } else {
                 AuraProc::Failed
@@ -1525,12 +1578,21 @@ fn takes_part(holder: &[Aura]) -> bool {
     } else {
         holder.iter().any(|row| {
             is_proc_kind(row.eff_kind)
+                || class_script(row).is_some()
                 || super::shaman::heal_proc(row)
                 || (row.eff_kind == A_FLAG
                     && (row.spell_id == crate::creatures::viscidus::FREEZE
                         || ignite_fraction(row.spell_id).is_some()))
         })
     }
+}
+
+// The direct E_HEAL path calls this before overheal is capped. Only opt in the
+// handlers that consume this event, including priest and item procs on non-shaman casts.
+fn direct_heal_proc(row: &Aura, family: u8) -> bool {
+    (family == super::shaman::SHAMAN && super::shaman::heal_proc(row))
+        || (row.eff_kind == A_PROC_TRIGGER && row.spell_id == 26467)
+        || class_script(row) == Some(ClassScript::CorruptedHealing)
 }
 
 pub(super) fn shaman_heal(
@@ -1541,16 +1603,12 @@ pub(super) fn shaman_heal(
     crit: bool,
     amount: i32,
 ) {
-    const DEAL_HELPFUL_SPELL: u32 = 0x4000;
     const SUPPRESS_CASTER_PROCS: u32 = 0x10000;
-    if spell.family_name != super::shaman::SHAMAN
-        || spell.negative()
-        || spell.attributes_ex_3 & SUPPRESS_CASTER_PROCS != 0
-    {
+    if spell.negative() || spell.attributes_ex_3 & SUPPRESS_CASTER_PROCS != 0 {
         return;
     }
     let hit = ProcHit {
-        dealer_bits: DEAL_HELPFUL_SPELL,
+        dealer_bits: PROC_FLAG_DEAL_HELPFUL_SPELL,
         victim_bits: 0,
         spell: Some(TriggeringSpell::of(spell)),
         result: if crit {
@@ -1564,8 +1622,11 @@ pub(super) fn shaman_heal(
         attack_time_ms: 0,
     };
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    for holder in proc_holders(ctx, caster, DEAL_HELPFUL_SPELL) {
-        if holder.iter().any(super::shaman::heal_proc) {
+    for holder in proc_holders(ctx, caster, PROC_FLAG_DEAL_HELPFUL_SPELL) {
+        if holder
+            .iter()
+            .any(|row| direct_heal_proc(row, spell.family_name))
+        {
             fire_holder(ctx, &holder, ProcSide::Dealer, target, &hit, now);
         }
     }
@@ -1598,10 +1659,156 @@ fn trigger_target_allows(trigger: u32, target: u64, victim: impl FnOnce() -> Opt
     trigger != 15250 || victim() == Some(target)
 }
 
-fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, raising_spell: u32) -> bool {
+fn living(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .is_some_and(|unit| !unit.dead)
+}
+
+// The importer keeps these single-effect OverrideClassScripts auras as A_INERT.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClassScript {
+    Nightfall,
+    Blizzard(u32),
+    CorruptedHealing,
+}
+
+fn class_script(row: &Aura) -> Option<ClassScript> {
+    if row.eff_kind != A_INERT {
+        return None;
+    }
+    match row.spell_id {
+        18094 | 18095 => Some(ClassScript::Nightfall),
+        11185 => Some(ClassScript::Blizzard(12484)),
+        12487 => Some(ClassScript::Blizzard(12485)),
+        12488 => Some(ClassScript::Blizzard(12486)),
+        23401 => Some(ClassScript::CorruptedHealing),
+        _ => None,
+    }
+}
+
+impl ClassScript {
+    fn cast(
+        self,
+        owner: u64,
+        target: u64,
+        visual: impl FnOnce() -> Option<u32>,
+    ) -> Option<(u32, u64)> {
+        match self {
+            Self::Nightfall => Some((17941, owner)),
+            Self::Blizzard(chill) => (visual() == Some(259)).then_some((chill, target)),
+            Self::CorruptedHealing => Some((23402, target)),
+        }
+    }
+}
+
+// Soul Fire shares Hellfire's family bit. Check its two build-5875 ranks first.
+// Compare in units of a whole channel so the 15-tick chance isn't truncated.
+fn pyroclasm(talent: u32, spell: TriggeringSpell, roll: u32) -> bool {
+    let chance = match talent {
+        18096 => 1300,
+        18073 => 2600,
+        _ => return false,
+    };
+    let ticks = if matches!(spell.spell_id, 6353 | 17924) {
+        1
+    } else if spell.family_flags & 0x40 != 0 {
+        15
+    } else if spell.family_flags & 0x20 != 0 {
+        4
+    } else {
+        return false;
+    };
+    roll * ticks < chance
+}
+
+fn crosses_fifth(remaining: u32, maximum: u32, damage: u32) -> bool {
+    let threshold = maximum / 5;
+    remaining < threshold && remaining.saturating_add(damage) >= threshold
+}
+
+// Mana Drain Trigger grants mana even when the victim died or has no mana to drain.
+fn mana_drain(
+    owner: u64,
+    victim: u64,
+    alive: impl Fn(u64) -> bool,
+    mut cast: impl FnMut(u32, u64),
+) {
+    if alive(owner) {
+        cast(29471, owner);
+    }
+    if alive(victim) {
+        cast(27526, victim);
+    }
+}
+
+fn shield_points(amount: u32) -> i32 {
+    (u64::from(amount) * 15 / 100) as i32
+}
+
+fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, hit: &ProcHit) -> bool {
+    let raising_spell = hit.spell.map_or(0, |spell| spell.spell_id);
+    let owner = row.target_guid;
     match row.eff_kind {
         A_PROC_TRIGGER => {
-            let trigger_spell = row.eff_p1.max(0) as u32;
+            let trigger_spell = match row.spell_id {
+                // Deadly Swiftness has no trigger in the template. The reference
+                // selects the carrier without testing the victim's health.
+                31255 => return cast_proc(ctx, row, 22588, owner, raising_spell),
+                27522 => {
+                    mana_drain(
+                        owner,
+                        counterparty_guid,
+                        |guid| living(ctx, guid),
+                        |trigger, target| {
+                            cast_proc(ctx, row, trigger, target, raising_spell);
+                        },
+                    );
+                    return true;
+                }
+                26467 => {
+                    let origin = CastOrigin::AuraTriggered {
+                        source_spell: row.spell_id,
+                        raising_spell,
+                        added_points: 0,
+                    };
+                    let request = CastRequest::new(owner, 26470, row.level, counterparty_guid);
+                    return super::cast::resolve::custom_cast(
+                        ctx,
+                        request,
+                        origin,
+                        shield_points(hit.amount),
+                    )
+                    .is_ok();
+                }
+                18096 | 18073 => {
+                    if owner == counterparty_guid
+                        || !living(ctx, counterparty_guid)
+                        || !hit.spell.is_some_and(|spell| {
+                            pyroclasm(row.spell_id, spell, ctx.random::<u32>() % BASIS_POINTS)
+                        })
+                    {
+                        return false;
+                    }
+                    18093
+                }
+                28845 => {
+                    // Direct damage has already been committed when victim procs run.
+                    if !ctx
+                        .db
+                        .game_world_entity()
+                        .guid()
+                        .find(owner)
+                        .is_some_and(|unit| crosses_fifth(unit.health, unit.max_health, hit.amount))
+                    {
+                        return false;
+                    }
+                    row.eff_p1.max(0) as u32
+                }
+                _ => row.eff_p1.max(0) as u32,
+            };
             if !trigger_target_allows(trigger_spell, counterparty_guid, || {
                 ctx.db
                     .game_melee_attack()
@@ -1631,28 +1838,56 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, raising_s
                 );
                 return true;
             }
-            match crate::spell::cast_aura_triggered(
-                ctx,
-                row.spell_id,
-                row.target_guid,
-                trigger_spell,
-                row.level,
-                counterparty_guid,
-                raising_spell,
-            ) {
-                Ok(()) => true,
-                Err(err) => {
-                    log::info!(
-                        "proc: spell {} could not trigger {trigger_spell}: {err}",
-                        row.spell_id
-                    );
-                    // vmangos TriggerProccedSpell ignores the cast result, so a reagent refusal still fires.
-                    err.reason == crate::spell::CastRefusalReason::MissingReagent
-                }
-            }
+            cast_proc(ctx, row, trigger_spell, counterparty_guid, raising_spell)
         }
         A_PROC_DAMAGE => fire_proc_damage(ctx, row, counterparty_guid),
         _ => false,
+    }
+}
+
+fn cast_proc(
+    ctx: &ReducerContext,
+    row: &Aura,
+    trigger_spell: u32,
+    counterparty_guid: u64,
+    raising_spell: u32,
+) -> bool {
+    // Source target 25 allows either faction. Importing this harmful DoT as
+    // enemy-only would reject the priest's friendly heal recipient.
+    if trigger_spell == 23402 {
+        let Ok(mut spell) = LoadedSpell::load(ctx, trigger_spell) else {
+            return false;
+        };
+        for effect in &mut spell.effects {
+            effect.target = T_TARGET_ANY;
+        }
+        let request =
+            CastRequest::new(row.target_guid, trigger_spell, row.level, counterparty_guid);
+        let origin = CastOrigin::AuraTriggered {
+            source_spell: row.spell_id,
+            raising_spell,
+            added_points: 0,
+        };
+        return cast_triggered_with_origin(ctx, &request, &spell, origin).is_ok();
+    }
+    match crate::spell::cast_aura_triggered(
+        ctx,
+        row.spell_id,
+        row.target_guid,
+        trigger_spell,
+        row.level,
+        counterparty_guid,
+        raising_spell,
+    ) {
+        Ok(()) => true,
+        Err(err) => {
+            log::info!(
+                "proc: spell {} could not trigger {trigger_spell}: {err}",
+                row.spell_id
+            );
+            // vmangos TriggerProccedSpell ignores the cast result, so a reagent refusal still fires.
+            err.reason == crate::spell::CastRefusalReason::MissingReagent
+        }
     }
 }
 
@@ -1854,6 +2089,151 @@ mod tests {
             has_cost: false,
             damage_class: DAMAGE_CLASS_MAGIC,
         }
+    }
+
+    #[test]
+    fn a_resisted_spell_reports_resist_and_an_evade_stays_silent() {
+        for source in [HitSource::MeleeSpell, HitSource::Ranged] {
+            let hit = Hit::spell(source, 123, false);
+            assert_eq!(
+                unlanded_result(AttackOutcome::Resist, &hit, 0, 0),
+                Some(0x8)
+            );
+            assert_eq!(unlanded_result(AttackOutcome::Evade, &hit, 0, 0), None);
+        }
+    }
+
+    #[test]
+    fn no_periodic_excludes_periodic_applications_but_keeps_mixed_spells() {
+        let effect = |kind| SpellEffect {
+            kind,
+            ..SpellEffect::blank(1, 0)
+        };
+        for kind in [
+            A_PERIODIC_DAMAGE,
+            A_PERIODIC_HEAL,
+            A_PERIODIC_ENERGIZE,
+            A_PERIODIC_TRIGGER,
+            A_PERIODIC_SELF_TRIGGER,
+        ] {
+            assert!(periodic_only(
+                [effect(kind), effect(A_MOD_STAT)].into_iter()
+            ));
+            for direct in [E_DAMAGE, E_HEAL, E_POWER_BURN] {
+                assert!(!periodic_only([effect(kind), effect(direct)].into_iter()));
+                assert!(!periodic_only([effect(direct), effect(kind)].into_iter()));
+            }
+        }
+        let mut trigger = effect(E_TRIGGER);
+        trigger.period_ms = 1000;
+        assert!(periodic_only([trigger].into_iter()));
+        assert!(periodic_only(
+            [effect(E_WEAPON_STRIKE), effect(A_PERIODIC_DAMAGE)].into_iter()
+        ));
+        assert!(!periodic_only([effect(A_MOD_STAT)].into_iter()));
+    }
+
+    #[test]
+    fn nightfall_rewards_the_caster_and_blizzard_chills_only_on_visual_259() {
+        for id in [18094, 18095] {
+            let row = aura(id, A_INERT, 0);
+            assert!(takes_part(std::slice::from_ref(&row)));
+            assert_eq!(
+                class_script(&row).unwrap().cast(1, 2, || None),
+                Some((17941, 1))
+            );
+        }
+        assert_eq!(talent_first_rank(18095), Some(18094));
+        for (id, trigger) in [(11185, 12484), (12487, 12485), (12488, 12486)] {
+            let row = aura(id, A_INERT, 0);
+            assert!(takes_part(std::slice::from_ref(&row)));
+            let script = class_script(&row).unwrap();
+            assert_eq!(script.cast(1, 2, || Some(259)), Some((trigger, 2)));
+            assert_eq!(script.cast(1, 2, || Some(258)), None);
+            assert_eq!(talent_first_rank(id).unwrap_or(id), 11185);
+        }
+        assert!(!takes_part(&[aura(18096, A_INERT, 0)]));
+    }
+
+    #[test]
+    fn pyroclasm_divides_each_rank_by_the_channel_ticks_but_not_soul_fire() {
+        assert_eq!(talent_first_rank(18073), Some(18096));
+        for (spell_id, family_flags, first_miss) in [
+            (6353, 64, 1300),
+            (17924, 64, 1300),
+            (5740, 32, 325),
+            (1949, 64, 87),
+        ] {
+            let spell = TriggeringSpell {
+                spell_id,
+                family_flags,
+                ..spell_facts()
+            };
+            assert!(pyroclasm(18096, spell, first_miss - 1));
+            assert!(!pyroclasm(18096, spell, first_miss));
+            let second = if spell_id == 1949 {
+                174
+            } else {
+                first_miss * 2
+            };
+            assert!(pyroclasm(18073, spell, second - 1));
+            assert!(!pyroclasm(18073, spell, second));
+        }
+        assert!(!pyroclasm(18073, spell_facts(), 0));
+    }
+
+    #[test]
+    fn cheat_death_requires_crossing_below_one_fifth() {
+        assert!(crosses_fifth(19, 104, 1));
+        assert!(crosses_fifth(2, 100, 80));
+        assert!(!crosses_fifth(20, 104, 1));
+        assert!(!crosses_fifth(18, 100, 1));
+        assert!(!crosses_fifth(19, 100, 0));
+    }
+
+    #[test]
+    fn mana_drain_checks_each_recipient_independently() {
+        for (living, expected) in [
+            (vec![1, 2], vec![(29471, 1), (27526, 2)]),
+            (vec![1], vec![(29471, 1)]),
+            (vec![2], vec![(27526, 2)]),
+            (vec![], vec![]),
+        ] {
+            let mut casts = Vec::new();
+            mana_drain(
+                1,
+                2,
+                |unit| living.contains(&unit),
+                |child, target| casts.push((child, target)),
+            );
+            assert_eq!(casts, expected);
+        }
+    }
+
+    #[test]
+    fn direct_heals_trigger_corruption_and_shield_the_recipient() {
+        let corruption = aura(23401, A_INERT, 0);
+        assert!(takes_part(std::slice::from_ref(&corruption)));
+        assert!(direct_heal_proc(&corruption, SPELL_FAMILY_PRIEST));
+        assert_eq!(
+            class_script(&corruption).unwrap().cast(1, 2, || None),
+            Some((23402, 2))
+        );
+        assert!(direct_heal_proc(
+            &aura(26467, A_PROC_TRIGGER, 0),
+            SPELL_FAMILY_PRIEST
+        ));
+        assert!(!direct_heal_proc(
+            &aura(23551, A_PROC_TRIGGER, 0),
+            SPELL_FAMILY_PRIEST
+        ));
+        assert!(!direct_heal_proc(
+            &aura(18094, A_INERT, 0),
+            SPELL_FAMILY_PRIEST
+        ));
+        assert_eq!(shield_points(119), 17);
+        assert_eq!(shield_points(120), 18);
+        assert_eq!(shield_points(u32::MAX), 644245094);
     }
 
     #[test]

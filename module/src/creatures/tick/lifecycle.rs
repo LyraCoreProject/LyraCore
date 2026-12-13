@@ -91,6 +91,9 @@ pub(crate) fn arm_corpse(ctx: &ReducerContext, creature: &WorldEntity) {
     let (rank_secs, base_secs) = match creature.entry {
         16382 | 16394 => (10, 25), // PallidHorrorAI::SetCorpseDelay
         entry if stitches::is_watchman(ctx, creature.guid, entry) => stitches::WATCHMAN_DELAYS_SECS,
+        _ if crate::creatures::gothik_adds::is_add(ctx, creature) => {
+            (crate::creatures::gothik_adds::CORPSE_SECS, 25)
+        }
         _ => (corpse_delay_secs(rank), 25),
     };
     let mut timer = CreatureCorpseTimer::new(
@@ -172,6 +175,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::creatures::doan::forget(ctx, guid);
     crate::creatures::willey::forget(ctx, guid);
     crate::creatures::maleki::forget(ctx, guid);
+    crate::creatures::naxx_hazards::forget(ctx, guid);
     crate::creatures::bat_rider::forget(ctx, guid);
     crate::creatures::smite::forget(ctx, guid);
     crate::creatures::dathrohan::forget(ctx, guid);
@@ -275,6 +279,11 @@ pub(crate) fn pass_decay(ctx: &ReducerContext) -> usize {
         crate::creatures::despawn_creature_entity(ctx, guid);
         if let Some(mut spawn) = spawns.guid().find(guid) {
             spawn.respawn_at = match timer {
+                _ if spawn.map_id == 30
+                    && crate::creatures::alterac_command::warmaster(spawn.entry) =>
+                {
+                    crate::time::timer_never(ctx)
+                }
                 Some(timer) => timer.respawn_at.max(now_ts),
                 // Corpses already lying at upgrade have only the old one-minute deadline.
                 None if spawn.respawn_secs == 0 && spawn.respawn_max_secs == 0 => {

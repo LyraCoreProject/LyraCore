@@ -1,3 +1,6 @@
+mod priority;
+mod warrior;
+
 use crate::creatures::twins;
 use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
@@ -295,6 +298,11 @@ fn scripted_creature(
         .map(|(_, _, guid)| guid)
 }
 
+// DeathFromBelowCannonFireScript::OnCheckTarget. A charmed creature stores its charmer as owner.
+fn cannon_target_allowed(spell: u32, player: bool, player_owner: impl FnOnce() -> bool) -> bool {
+    spell != 4170 || !(player || player_owner())
+}
+
 /// `sight_from_dest` checks an area's line of sight from `dest`, as vmangos does from the trap
 /// that casts a Hunter Trap's spell.
 pub(crate) fn select_targets(
@@ -466,7 +474,11 @@ pub(crate) fn select_targets(
                         } else {
                             r2
                         };
-                        if d2 > reach_sq {
+                        if d2 > reach_sq
+                            || !cannon_target_allowed(e.spell_id, c.is_player(), || {
+                                crate::pvp::affecting_character(ctx, c).is_some()
+                            })
+                        {
                             return false;
                         }
                         let (harmed, helped) = if want_enemy {
@@ -478,9 +490,15 @@ pub(crate) fn select_targets(
                                     || crate::combat::area_may_help(ctx, &caster, c));
                             (false, helped)
                         };
-                        aoe_keep(d2, r2, want_enemy, c.guid == caster_guid, harmed, helped)
-                            && seen_from
-                                .is_none_or(|from| caster_sees(ctx, &caster, from, c, at, hdr))
+                        aoe_keep(
+                            d2,
+                            reach_sq,
+                            want_enemy,
+                            c.guid == caster_guid,
+                            harmed,
+                            helped,
+                        ) && seen_from
+                            .is_none_or(|from| caster_sees(ctx, &caster, from, c, at, hdr))
                     })
                     .collect();
 
@@ -1147,6 +1165,26 @@ fn initial_stacks(spell: u32, max_stacks: u8) -> u8 {
     }
 }
 
+fn keeps_tick(spell: u32, max_stacks: u8, period: u32, old_period: u32, due: i64) -> bool {
+    (max_stacks > 1 || immediate_periodic(spell)) && period == old_period && due != 0
+}
+
+fn stack_amount(
+    old: i32,
+    incoming: i32,
+    changed: bool,
+    other_caster: bool,
+    recalculate: impl FnOnce() -> Option<i32>,
+) -> i32 {
+    if !other_caster {
+        incoming
+    } else if changed {
+        recalculate().unwrap_or(old)
+    } else {
+        old
+    }
+}
+
 fn next_stacks(current: u8, max_stacks: u8) -> u8 {
     current.max(1).saturating_add(1).min(max_stacks.max(1))
 }
@@ -1599,16 +1637,57 @@ fn place_aura_with_dr(
     let proc = crate::spell::proc::freeze_profile(ctx, hdr, caster_guid);
     let refreshing = existing.is_some();
     let aura_id = if let Some(mut a) = existing {
-        a.stacks = next_stacks(a.stacks, hdr.max_stacks);
+        let stacks = next_stacks(a.stacks, hdr.max_stacks);
+        // SetStackAmount recomputes a shared stack with the original holder's caster.
+        a.amount = stack_amount(
+            a.amount,
+            points,
+            stacks != a.stacks,
+            a.caster_guid != caster_guid,
+            || {
+                let caster = ctx.db.game_world_entity().guid().find(a.caster_guid)?;
+                let draw = if e.die_sides > 1 {
+                    crate::conformance_rolls::draw(
+                        ctx,
+                        crate::conformance_rolls::RollStream::Caster(caster.guid),
+                    )
+                } else {
+                    0
+                };
+                let base = effect_amount(
+                    e.base_points,
+                    e.die_sides,
+                    e.per_level,
+                    caster.level,
+                    hdr.spell_level,
+                    hdr.max_level,
+                    draw,
+                );
+                let amount = aura_points(ctx, e, hdr, caster.guid, base);
+                Some(crate::spell::area_aura::own_points(
+                    ctx,
+                    hdr,
+                    caster.guid,
+                    target_guid,
+                    amount,
+                ))
+            },
+        );
+        a.stacks = stacks;
         let same_deadline = a.expires_at == expires;
         a.expires_at = expires;
-        // Shared stacks retain their original caster and that caster's frozen magnitude.
-        if !cross_caster_stack || a.caster_guid == caster_guid {
-            a.amount = points;
-        }
-        a.amount_remaining = amount_remaining;
-        if !immediate_periodic(hdr.spell_id) || a.period_ms != period_ms || a.next_tick_micros == 0
-        {
+        a.amount_remaining = if e.kind == A_ABSORB {
+            a.amount.max(0)
+        } else {
+            amount_remaining
+        };
+        if !keeps_tick(
+            hdr.spell_id,
+            hdr.max_stacks,
+            period_ms,
+            a.period_ms,
+            a.next_tick_micros,
+        ) {
             a.next_tick_micros = next_tick_micros;
         }
         a.period_ms = period_ms;
@@ -1670,6 +1749,7 @@ fn place_aura_with_dr(
                 tracer_spell::BUFF_SLOT_COUNT,
                 tracer_spell::AURA_SLOTS,
             )
+            .or_else(|| priority::make_room(ctx, hdr, placement))
         }) else {
             if relays_overflow {
                 log::info!(
@@ -2227,6 +2307,14 @@ pub(super) fn roll_spell_damage(
     points: i32,
     weapon_crit: Option<bool>,
 ) -> SpellDamageRoll {
+    let points = warrior::damage(
+        ctx,
+        e.spell_id,
+        e.effect_index,
+        caster_guid,
+        target_guid,
+        points,
+    );
     let points = match super::encounter::damage_points(
         e.spell_id,
         e.effect_index,
@@ -2824,6 +2912,52 @@ fn vanish(ctx: &ReducerContext, target: u64) {
     }
 }
 
+fn tonk_distance(distance_sq: f32, radii: f32) -> Option<f32> {
+    let gap = (distance_sq.sqrt() - radii).max(0.0);
+    (gap < 5.0).then_some(gap)
+}
+
+fn control_tonk(ctx: &ReducerContext, caster: u64, level: u8) {
+    use crate::creatures::eventai::{movement::apply_relay_walking, RelayForcedMovement};
+    use lyracore_shared::movement_flags::WALK_MODE;
+
+    let units = ctx.db.game_world_entity();
+    let Some(source) = units.guid().find(caster) else {
+        return;
+    };
+    let radius = crate::combat::reach::bounding_radius(ctx, &source);
+    let nearest = units
+        .by_entry()
+        .filter(15328u32)
+        .filter(|u| {
+            !u.dead && crate::helpers::in_same_partition(u, source.map_id, source.instance_id)
+        })
+        .filter_map(|u| {
+            let gap = tonk_distance(
+                crate::world::distance_sq(ctx, &source, &u),
+                radius + crate::combat::reach::bounding_radius(ctx, &u),
+            )?;
+            Some((gap.to_bits(), u.guid))
+        })
+        .min();
+    let Some((_, guid)) = nearest else { return };
+    if let Err(err) = apply_relay_walking(ctx, guid, RelayForcedMovement::Run) {
+        log::info!("RC Tank Control could not change running mode for {guid}: {err}");
+    }
+    if let Some(mut tonk) = units
+        .guid()
+        .find(guid)
+        .filter(|u| u.movement_flags & WALK_MODE != 0)
+    {
+        tonk.movement_flags &= !WALK_MODE;
+        tonk.update(ctx);
+        crate::native::charm::walk_mode(ctx, guid, false);
+    }
+    if let Err(err) = super::cast_triggered(ctx, caster, 24937, level, guid) {
+        log::info!("RC Tank Control could not possess {guid}: {err}");
+    }
+}
+
 fn apply_delegating_effect(
     ctx: &ReducerContext,
     e: &SpellEffect,
@@ -2851,6 +2985,10 @@ fn apply_delegating_effect(
                     );
                 }
             }
+            EffectHit::none()
+        }
+        E_SCRIPTED if e.spell_id == 24936 && e.effect_index == 0 => {
+            control_tonk(ctx, caster_guid, level);
             EffectHit::none()
         }
         E_SCRIPTED if e.spell_id == 18788 && e.effect_index == 0 && e.target == T_CASTER_PET => {
@@ -3531,6 +3669,37 @@ mod effect_handler_tests {
     }
 
     #[test]
+    fn rc_tank_control_measures_five_yards_between_bounding_radii() {
+        assert_eq!(super::tonk_distance(36.0, 1.0), None);
+        assert_eq!(super::tonk_distance(36.0, 1.5), Some(4.5));
+        assert_eq!(super::tonk_distance(1.0, 2.0), Some(0.0));
+    }
+
+    #[test]
+    fn cannon_ball_spares_players_and_their_owned_or_charmed_units() {
+        assert!(!super::cannon_target_allowed(4170, true, || false));
+        assert!(!super::cannon_target_allowed(4170, false, || true));
+        assert!(super::cannon_target_allowed(4170, false, || false));
+        assert!(super::cannon_target_allowed(4171, true, || true));
+    }
+
+    #[test]
+    fn stacking_refresh_keeps_the_pending_tick_even_at_the_stack_cap() {
+        assert!(super::keeps_tick(2818, 5, 3000, 3000, 123));
+        assert!(!super::keeps_tick(2818, 5, 3000, 2000, 123));
+        assert!(!super::keeps_tick(2818, 5, 3000, 3000, 0));
+        assert!(!super::keeps_tick(172, 1, 3000, 3000, 123));
+    }
+
+    #[test]
+    fn shared_stack_growth_recalculates_only_with_the_original_caster() {
+        assert_eq!(super::stack_amount(10, 20, true, true, || Some(13)), 13);
+        assert_eq!(super::stack_amount(10, 20, true, true, || None), 10);
+        assert_eq!(super::stack_amount(10, 20, false, true, || panic!()), 10);
+        assert_eq!(super::stack_amount(10, 20, true, false, || panic!()), 20);
+    }
+
+    #[test]
     fn next_stacks_increments_and_caps_and_is_noop_for_non_stacking() {
         assert_eq!(super::next_stacks(1, 5), 2);
         assert_eq!(super::next_stacks(4, 5), 5);
@@ -3944,7 +4113,7 @@ mod effect_handler_tests {
     }
 
     #[test]
-    fn sixteen_debuffs_full_refuses_the_seventeenth_leaving_the_sixteen_untouched() {
+    fn sixteen_debuffs_leave_only_matching_slots_before_eviction() {
         let debuffs_full: Vec<(u8, u32)> =
             (32u8..48).map(|slot| (slot, slot as u32 + 1000)).collect();
         assert_eq!(debuffs_full.len(), 16);
@@ -3961,7 +4130,7 @@ mod effect_handler_tests {
     }
 
     #[test]
-    fn thirty_two_buffs_full_refuses_the_thirty_third_leaving_the_thirty_two_untouched() {
+    fn thirty_two_buffs_leave_only_matching_slots_before_eviction() {
         let buffs_full: Vec<(u8, u32)> = (0u8..32).map(|slot| (slot, slot as u32 + 2000)).collect();
         assert_eq!(buffs_full.len(), 32);
         assert_eq!(
