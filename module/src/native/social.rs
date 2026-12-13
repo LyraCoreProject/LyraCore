@@ -194,9 +194,12 @@ fn globally_visible(viewer: u8, subject: u8) -> bool {
     viewer == 0 || subject <= viewer
 }
 
+pub(super) fn listed_for(viewer: u8, subject: u8) -> bool {
+    globally_visible(viewer, subject) && (viewer != 0 || subject <= MAX_LISTED_GM_LEVEL)
+}
+
 fn shows_presence(viewer: u8, subject: u8, same_faction: bool) -> bool {
-    globally_visible(viewer, subject)
-        && (viewer != 0 || (same_faction && subject <= MAX_LISTED_GM_LEVEL))
+    listed_for(viewer, subject) && (viewer != 0 || same_faction)
 }
 
 fn friend_added(

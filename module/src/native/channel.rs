@@ -108,7 +108,7 @@ pub(super) fn receive(
         other => return Err(Unhandled::Declined(other)),
     };
     let actor = super::available_entity(ctx, guid)?;
-    if matches!(op, ChannelOp::Join | ChannelOp::Leave) && channel_name.is_empty() {
+    if op == ChannelOp::Leave && channel_name.is_empty() {
         return Ok(());
     }
     if op == ChannelOp::Invite && actor.level < lyracore_shared::channel::INVITE_MIN_LEVEL {
@@ -147,30 +147,12 @@ pub(super) fn receive(
     Ok(())
 }
 
-// ObjectMgr.cpp normalizePlayerName uses the limited case mappings in shared/Util.h.
 fn invite_name(raw: &str) -> Option<String> {
     const MAX_INTERNAL_PLAYER_NAME: usize = 15;
     if raw.chars().count() > MAX_INTERNAL_PLAYER_NAME {
         return None;
     }
-    let mut chars = raw.chars();
-    let first = chars.next()?;
-    let initial = match first {
-        'ß' => 'ẞ',
-        'a'..='z' | 'à'..='ö' | 'ø'..='þ' | 'ā'..='į' | 'а'..='я' | 'ё' => {
-            first.to_uppercase().next()?
-        }
-        _ => first,
-    };
-    let mut name = String::with_capacity(raw.len());
-    name.push(initial);
-    name.extend(chars.map(|c| match c {
-        'A'..='Z' | 'À'..='Ö' | 'Ø'..='Þ' | 'Ā'..='Į' | 'А'..='Я' | 'Ё' | 'ẞ' => {
-            c.to_lowercase().next().unwrap_or(c)
-        }
-        _ => c,
-    }));
-    Some(name)
+    crate::channel::display_name(raw)
 }
 
 fn refusal_reply(
@@ -220,8 +202,15 @@ fn roster(
         super::send_raw(ctx, connection, opcode, body, false);
         Ok(())
     } else {
+        let viewer = crate::channel::security(ctx, actor.guid);
         let mut members = crate::channel::members_in_join_order(ctx, channel.channel_id)
             .into_iter()
+            .filter(|member| {
+                super::social::listed_for(
+                    viewer,
+                    crate::channel::security(ctx, member.character_guid),
+                )
+            })
             .map(|member| (member.character_guid, member.member_flags))
             .collect::<Vec<_>>();
         // vmangos keeps a Channel's members in a map keyed by GUID.
@@ -258,6 +247,17 @@ pub(crate) fn notice(ctx: &ReducerContext, event: &ChatChannelNoticeEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_join_name_reports_the_invalid_channel_notice() {
+        let refusal = lyracore_shared::channel::channel_name("").unwrap_err();
+        let Rollback::Refusal { replies, .. } =
+            refusal_reply(refusal, String::new(), 1, String::new())
+        else {
+            panic!("expected a channel refusal");
+        };
+        assert_eq!(replies[0].body.as_slice(), b"\x1b\0");
+    }
 
     #[test]
     fn offline_invite_reports_the_normalized_player_name() {
