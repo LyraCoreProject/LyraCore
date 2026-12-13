@@ -654,6 +654,7 @@ pub fn build_queued_strike_swing(strike: QueuedStrikeSwing) -> crate::world::Pac
         7 => (HITINFO_ROLLED_BLOCK | HITINFO_BLOCK, VICTIMSTATE_BLOCK),
         8 => (0, VICTIMSTATE_IS_IMMUNE),
         9 => (HITINFO_MISS | HITINFO_SWINGNOHITSOUND, VICTIMSTATE_EVADES),
+        10 => (HITINFO_RESIST, VICTIMSTATE_UNAFFECTED),
         _ => (0, VICTIMSTATE_NORMAL),
     };
     let landed = victim_state == VICTIMSTATE_NORMAL;
@@ -987,6 +988,7 @@ mod tests {
             (4, 0, 0, 0x11000, 3),
             (8, 0, 0, 0x11000, 7),
             (9, 0, 0, 0x9_0010, 6),
+            (10, 0, 0, 0x11040, 0),
             (0, 40, 0, 0x11002, 1),
             (1, 80, 0, 0x11082, 1),
             (5, 28, 0, 0x15002, 1),

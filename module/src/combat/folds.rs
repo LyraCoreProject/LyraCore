@@ -992,7 +992,10 @@ fn resolve_swing(
                 ..SwingRoll::zero(outcome)
             };
         }
-        AttackOutcome::Miss | AttackOutcome::Immune | AttackOutcome::Evade => {
+        AttackOutcome::Miss
+        | AttackOutcome::Immune
+        | AttackOutcome::Resist
+        | AttackOutcome::Evade => {
             return SwingRoll::zero(outcome);
         }
         // CalculateSpellDamage doubles a queued crit before armor. CalculateMeleeDamage
@@ -1196,6 +1199,7 @@ pub(crate) fn roll_ranged_swing(
         | AttackOutcome::Dodge
         | AttackOutcome::Parry
         | AttackOutcome::Immune
+        | AttackOutcome::Resist
         | AttackOutcome::Evade => return RangedRoll::avoided(outcome),
         AttackOutcome::Crit if school == 0 => base * CRIT_MULT,
         AttackOutcome::Crit => base + base / 2,
@@ -1383,6 +1387,11 @@ mod queued_strike_tests {
                 },
             )
         };
+        let resisted = roll(AttackOutcome::Resist, heroic_strike(11));
+        assert_eq!(
+            (resisted.rolled, resisted.blocked, resisted.avoided),
+            (0, 0, 0)
+        );
         for outcome in [AttackOutcome::Dodge, AttackOutcome::Parry] {
             let white = roll(outcome, None);
             assert_eq!((white.rolled, white.blocked, white.avoided), (0, 0, 107));

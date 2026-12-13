@@ -352,10 +352,10 @@ symbol = "reconcile"
 evidence = "Read-only query on the pinned World Source: ItemSet.dbc bonus spells with an aura 23 effect in spell_template: 6. vmangos applies them through Player::ApplyEquipSpell as ordinary Auras."
 
 [[known_gaps]]
-description = "Thirteen set bonus spells have an aura type that imports as inert, so the set places an Aura that does nothing: AddTargetTrigger 109 (22010, 23591, 28787, 28814, 28821, 28831), OverrideClassScripts 112 outside retained rage (26127, 28716, 28744), ModParryPercent 47 (13665), ModBlockPercent 51 (13675), ModMechanicResistance 117 (27733), ModMeleeAttackPowerVersus 102 and ModRangedAttackPowerVersus 131 (20606)."
+description = "Twelve set bonus spells still import inert effects for AddTargetTrigger 109 (22010, 23591, 28787, 28814, 28821, 28831), OverrideClassScripts 112 outside retained rage (26127, 28716, 28744), ModParryPercent 47 (13665), ModBlockPercent 51 (13675), ModMeleeAttackPowerVersus 102 and ModRangedAttackPowerVersus 131 (20606)."
 path = "module/src/items/set_bonus.rs"
 symbol = "reconcile"
-evidence = "Read-only query on the pinned World Source against the aura mapping in importer/src/spell.rs: 13 of the 238 distinct ItemSet.dbc bonus spells have an effect imported as A_INERT."
+evidence = "The pinned World Source audit found 13 of 238 ItemSet.dbc bonus spells with inert effects. Ironweave Battlesuit (27733, build 5464) has only two effects, both aura 117, which aura_mod_to_kind now maps to A_FLAG."
 
 [[known_gaps]]
 description = "Seven set bonus spells are Dummy auras (aura 4) that vmangos scripts: 23582, 24746, 26169, 28719, 28764, 28789, 28809. LyraCore places the Aura and runs no script, so the bonus does nothing. Judgement of Light (28775) and Totemic Power (28823) have handlers."

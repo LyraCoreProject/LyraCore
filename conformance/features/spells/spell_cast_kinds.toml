@@ -497,18 +497,6 @@ symbol = "log_each"
 evidence = "Source reading, not measured. At d9173eca, Spell::EffectEnergize sends SendEnergizeSpellLog from DoSpellHitOnUnit; UnitLogs::log_each logs only damage and healing, and the ProcLog delivery in native/spell.rs sends no energize log."
 
 [[known_gaps]]
-description = "A melee or ranged damage-class Spell is never resisted by the target's mechanic resistance. vmangos rolls MELEE_HIT_RESIST right after the miss band from SPELL_AURA_MOD_MECHANIC_RESISTANCE for the Spell's mechanic."
-path = "module/src/combat/attack_table.rs"
-symbol = "attack_table"
-evidence = "Source reading, not measured. At d9173eca, SpellCaster::RollMeleeOutcomeAgainst (SpellCaster.cpp:483-497) adds the mechanic resistance band after the miss chance."
-
-[[known_gaps]]
-description = "A direct-damage Spell of damage class 0 with a magic school, such as an item's fire proc, can crit with the caster's spell crit chance. vmangos gives damage class 0 no crit chance."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "direct_spell_crit_chance"
-evidence = "Source reading, not measured. At d9173eca, Unit::GetSpellCritChance (Unit.cpp:5242-5243) returns 0 for SPELL_DAMAGE_CLASS_NONE."
-
-[[known_gaps]]
 description = "A queued strike refused as immune, like one that misses or is dodged or parried, sends no SMSG_ATTACKERSTATEUPDATE. vmangos sends the next-swing spell's attack state with the victim state of its miss."
 path = "module/src/native/combat.rs"
 symbol = "combat_event"
@@ -1372,6 +1360,26 @@ function = "a_magic_damage_spell_is_neither_dodged_nor_parried"
 rung = "durable_module"
 
 [[tests]]
+path = "importer/src/spell.rs"
+function = "mechanic_resistance_keeps_the_mechanic_and_source_aura"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "mechanic_resistance_sums_only_matching_stacks_before_clamping"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/attack_table.rs"
+function = "weapon_spell_resistance_overlaps_the_next_band_without_moving_it"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "class_zero_fire_damage_skips_spell_crit_and_its_modifiers"
+rung = "unit"
+
+[[tests]]
 path = "module/src/spell/cast/resolve.rs"
 function = "a_damage_spell_rolls_the_table_of_its_damage_class"
 rung = "unit"
@@ -1949,10 +1957,16 @@ symbol = "land_split_damage"
 evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:2138 passes the original DOT flag and split=true to SpellCaster.cpp:1098-1113. The impact event carries neither flag."
 
 [[known_gaps]]
-description = "Aura type 117 (SPELL_AURA_MOD_MECHANIC_RESISTANCE) imports as A_INERT, so Concentration Aura gives no chance to resist interrupting mechanics."
-path = "importer/src/spell_kind.rs"
-symbol = "aura_mod_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:182 (Aura::HandleNoImmediateEffect); src/game/Objects/SpellCaster.cpp SpellCaster::RollMeleeOutcomeAgainst and src/game/Objects/Unit.cpp Unit::IsEffectResist read it."
+description = "A resisted melee or ranged spell raises no PROC_EX_RESIST event."
+path = "module/src/spell/proc.rs"
+symbol = "unlanded_result"
+evidence = "vmangos d9173eca Unit.cpp:8784-8786 maps SPELL_MISS_RESIST to PROC_EX_RESIST in CreateProcExtendMask. unlanded_result returns None for AttackOutcome::Resist."
+
+[[known_gaps]]
+description = "Mechanic resistance applies to melee and ranged spell headers. Magic hit rolls and individual effects with a distinct mechanic still ignore it."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "spell_misses"
+evidence = "vmangos d9173eca SpellCaster.cpp:857 reads aura 117 for the magic hit roll. Unit.cpp:2461-2471 rolls separately for a nonzero effect mechanic different from the header. The Module reads aura 117 only in attack_table_for."
 
 [[known_gaps]]
 description = "Implicit target 23 (TARGET_GAMEOBJECT) has no Module target: the importer resolves it to T_SCRIPTED, so Disarm Trap selects no trap."

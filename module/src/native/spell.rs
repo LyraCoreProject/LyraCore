@@ -616,6 +616,7 @@ pub(super) fn swing_miss_info(hit_info: u8) -> Option<wow_world_messages::vanill
         4 => Some(SpellMissInfo::Parry),
         8 => Some(SpellMissInfo::Immune),
         9 => Some(SpellMissInfo::Evade),
+        10 => Some(SpellMissInfo::Resist),
         _ => None,
     }
 }

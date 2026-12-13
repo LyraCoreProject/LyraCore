@@ -171,7 +171,7 @@ fn unlanded_result(outcome: AttackOutcome, hit: &Hit, dealt: u32, absorbed: u32)
         AttackOutcome::Dodge => Some(PROC_EX_DODGE),
         AttackOutcome::Parry => Some(PROC_EX_PARRY),
         AttackOutcome::Immune => Some(PROC_EX_IMMUNE),
-        AttackOutcome::Evade => None,
+        AttackOutcome::Resist | AttackOutcome::Evade => None,
         AttackOutcome::Block if hit.spell_id != 0 => Some(PROC_EX_BLOCK),
         AttackOutcome::Normal
         | AttackOutcome::Crit

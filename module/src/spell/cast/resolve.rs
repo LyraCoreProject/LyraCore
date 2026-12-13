@@ -1898,6 +1898,7 @@ fn arm_avoidance_reacts(
         | AttackOutcome::Glancing
         | AttackOutcome::Crushing
         | AttackOutcome::Immune
+        | AttackOutcome::Resist
         | AttackOutcome::Evade => {}
     }
 }
@@ -1908,7 +1909,7 @@ pub(crate) fn cast_miss(roll: AttackOutcome, weapon: bool) -> u8 {
         AttackOutcome::Dodge => crate::spell::CAST_MISS_DODGE,
         AttackOutcome::Parry => crate::spell::CAST_MISS_PARRY,
         AttackOutcome::Miss if weapon => crate::spell::CAST_MISS_MISS,
-        AttackOutcome::Miss => crate::spell::CAST_MISS_RESIST,
+        AttackOutcome::Miss | AttackOutcome::Resist => crate::spell::CAST_MISS_RESIST,
         AttackOutcome::Immune => crate::spell::CAST_MISS_IMMUNE,
         AttackOutcome::Evade => crate::spell::CAST_MISS_EVADE,
         AttackOutcome::Block => crate::spell::CAST_MISS_BLOCK,
@@ -5227,6 +5228,10 @@ mod cast_miss_tests {
 
     #[test]
     fn a_weapon_spell_reports_its_physical_avoidance() {
+        assert_eq!(
+            cast_miss(AttackOutcome::Resist, true),
+            crate::spell::CAST_MISS_RESIST
+        );
         assert_eq!(
             cast_miss(AttackOutcome::Dodge, true),
             crate::spell::CAST_MISS_DODGE

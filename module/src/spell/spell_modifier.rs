@@ -302,7 +302,10 @@ pub(crate) fn weapon_reads_crit(outcome: crate::combat::AttackOutcome, sitting: 
     !sitting
         && !matches!(
             outcome,
-            AttackOutcome::Miss | AttackOutcome::Evade | AttackOutcome::Immune
+            AttackOutcome::Miss
+                | AttackOutcome::Resist
+                | AttackOutcome::Evade
+                | AttackOutcome::Immune
         )
 }
 
@@ -469,7 +472,7 @@ mod tests {
     #[test]
     fn weapon_crit_modifiers_are_read_after_miss_and_before_active_defenses() {
         use crate::combat::AttackOutcome::*;
-        for outcome in [Miss, Evade, Immune] {
+        for outcome in [Miss, Resist, Evade, Immune] {
             assert!(!weapon_reads_crit(outcome, false));
         }
         for outcome in [Normal, Crit, Dodge, Parry, Block] {
