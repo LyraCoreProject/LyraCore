@@ -45,11 +45,9 @@ pub(crate) fn forget_contested(ctx: &ReducerContext, guid: u64) {
 
 fn arm_contested(ctx: &ReducerContext, guid: u64, remaining_ms: u64, paused: bool) {
     forget_contested(ctx, guid);
-    let due = if paused {
-        crate::time::timer_never(ctx)
-    } else {
-        after_ms(ctx, remaining_ms)
-    };
+    // The host rejects the far-future sentinel used by unscheduled rows.
+    // Combat exit resumes the exact remainder. Long fights renew this wakeup.
+    let due = after_ms(ctx, if paused { CONTESTED_MS } else { remaining_ms });
     ctx.db.game_contested_pvp_timer().insert(ContestedPvpTimer {
         scheduled_id: 0,
         character_guid: guid,
@@ -112,6 +110,10 @@ pub fn expire_contested_pvp(ctx: &ReducerContext, timer: ContestedPvpTimer) {
         .game_contested_pvp_timer()
         .scheduled_id()
         .delete(timer.scheduled_id);
+    if let Some(remaining) = timer.paused_ms {
+        arm_contested(ctx, timer.character_guid, remaining, true);
+        return;
+    }
     if let Some(mut character) = ctx.db.game_world_entity().guid().find(timer.character_guid) {
         character.player_flags &= !player_flags::CONTESTED_PVP;
         character.update(ctx);
