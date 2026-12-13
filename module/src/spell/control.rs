@@ -811,7 +811,6 @@ fn auras_of_spells_holding(
 pub(super) fn purge_for_vanish(ctx: &ReducerContext, target: u64) {
     const MOD_ROOT: i32 = 26;
     const MOD_DECREASE_SPEED: i32 = 33;
-    const MOD_STALKED: i32 = 68;
     let purged = auras_of_spells_holding(ctx, target, |aura| {
         matches!(
             (aura.eff_kind, aura.eff_p1),
@@ -864,6 +863,96 @@ pub(crate) fn reveal_on_spell_hit(
         return;
     }
     shed_auras(ctx, revealed);
+}
+
+/// IsVisibleForOrDetect with detection disabled, after the hit has removed breakable concealment.
+pub(super) fn hidden_at_impact(
+    ctx: &ReducerContext,
+    caster: &crate::WorldEntity,
+    target: &crate::WorldEntity,
+) -> bool {
+    use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
+    if !caster.is_player() && (caster.dead || target.dead) {
+        // A dead creature's missile still reaches a living Character.
+        return !target.is_player() || target.dead;
+    }
+    if target.owner_guid == caster.guid {
+        return false;
+    }
+    if !caster.dead
+        && !target.dead
+        && crate::npc_interaction::invisible_to_living(ctx, caster)
+            != crate::npc_interaction::invisible_to_living(ctx, target)
+    {
+        return true;
+    }
+    let mut stealth = false;
+    let mut invisible = [None::<i32>; 32];
+    for aura in auras_on(ctx, target.guid) {
+        match source_aura(aura.eff_kind, aura.eff_p1) {
+            Some(MOD_STALKED) if aura.caster_guid == caster.guid => return false,
+            Some(AURA_MOD_STEALTH) => stealth = true,
+            Some(AURA_MOD_INVISIBILITY) => {
+                if let Some(level) = invisible.get_mut(aura.eff_p0 as usize) {
+                    *level = Some(level.unwrap_or(0).max(aura.amount));
+                }
+            }
+            _ => {}
+        }
+    }
+    let has_invisibility = invisible.iter().any(Option::is_some);
+    if (stealth || has_invisibility)
+        && caster.is_player()
+        && target.is_player()
+        && crate::combat::relation(ctx, caster, target) != crate::combat::Relation::Hostile
+        && crate::group::same_group(ctx, caster.guid, target.guid)
+    {
+        return false;
+    }
+    if stealth
+        && (!caster.is_player()
+            || ctx
+                .db
+                .game_aoi_grant()
+                .by_viewer()
+                .filter((caster.guid, WORLD_ENTITY, target.guid))
+                .next()
+                .is_none())
+    {
+        return true;
+    }
+    if !has_invisibility {
+        return false;
+    }
+    const WORLD_BOSS: u8 = 3;
+    if !caster.is_player()
+        && ctx
+            .db
+            .game_creature_template()
+            .entry()
+            .find(caster.entry)
+            .is_some_and(|t| t.rank == WORLD_BOSS)
+    {
+        return false;
+    }
+    let mut detection = [0; 32];
+    for aura in auras_on(ctx, caster.guid) {
+        let Some(level) = detection.get_mut(aura.eff_p0 as usize) else {
+            continue;
+        };
+        match source_aura(aura.eff_kind, aura.eff_p1) {
+            Some(AURA_MOD_INVISIBILITY) => *level = i32::MAX,
+            Some(MOD_INVISIBILITY_DETECTION) => *level = (*level).max(aura.amount),
+            _ => {}
+        }
+    }
+    if caster.is_player() && detection[6] != i32::MAX {
+        detection[6] = i32::from(crate::drunk::drunk_value(caster));
+    }
+    !invisible
+        .into_iter()
+        .zip(detection)
+        .any(|(level, seen)| level.is_some_and(|level| level <= seen))
 }
 
 pub(crate) fn is_passive(ctx: &ReducerContext, spell_id: u32) -> bool {
@@ -1162,6 +1251,8 @@ const AURA_OBS_MOD_HEALTH: i32 = 20;
 const AURA_MOD_TAUNT: i32 = 11;
 const AURA_MOD_STEALTH: i32 = 16;
 const AURA_MOD_INVISIBILITY: i32 = 18;
+const MOD_INVISIBILITY_DETECTION: i32 = 19;
+const MOD_STALKED: i32 = 68;
 const AURA_FEIGN_DEATH: i32 = 66;
 const AURA_MOD_UNATTACKABLE: i32 = 93;
 const AURA_PERIODIC_ENERGIZE: i32 = 24;

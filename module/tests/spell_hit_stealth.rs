@@ -185,6 +185,59 @@ fn a_travelling_spell_ends_stealth_when_it_lands_not_at_launch() {
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_delayed_mark_evades_an_explicit_target_still_hidden_after_reveal() {
+    let (shard, wolf) = stage("spell-hit-stealth-kept-at-impact");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET speed_yps = {MARK_SPEED_YPS}, attributes_ex = {ALLOW_WHILE_STEALTHED} WHERE spell_id = {HOSTILE_MARK}"
+    ));
+    launch_mark(&shard, wolf, CHARACTER);
+    cast_on_self(&shard, CHARACTER, STEALTH_LIKE);
+    shard.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
+    assert_eq!(auras(&shard, CHARACTER, STEALTH_LIKE).len(), 1);
+    assert!(auras(&shard, CHARACTER, HOSTILE_MARK).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_delayed_hostile_mark_evades_a_target_that_became_friendly() {
+    let (shard, wolf) = stage("spell-hit-friendly-at-impact");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET speed_yps = {MARK_SPEED_YPS} WHERE spell_id = {HOSTILE_MARK}"
+    ));
+    launch_mark(&shard, CHARACTER, wolf);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {CHARACTER_FACTION} WHERE guid = {wolf}"
+    ));
+    shard.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
+    assert!(auras(&shard, wolf, HOSTILE_MARK).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_delayed_mark_evades_passive_invisibility_above_the_casters_detection() {
+    let (shard, wolf) = stage("spell-hit-passive-invisibility");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET speed_yps = {MARK_SPEED_YPS} WHERE spell_id = {HOSTILE_MARK}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET base_points = 10 WHERE spell_id = {PASSIVE_INVISIBILITY}"
+    ));
+    launch_mark(&shard, wolf, CHARACTER);
+    cast_on_self(&shard, CHARACTER, PASSIVE_INVISIBILITY);
+    shard.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
+    assert_eq!(auras(&shard, CHARACTER, PASSIVE_INVISIBILITY).len(), 1);
+    assert!(auras(&shard, CHARACTER, HOSTILE_MARK).is_empty());
+}
+
+fn launch_mark(shard: &Standalone, caster: u64, target: u64) {
+    cast(shard, caster, HOSTILE_MARK, target);
+    assert_eq!(shard.query_rows(&format!(
+        "SELECT scheduled_id FROM game_pending_spell_impact WHERE target_guid = {target} AND spell_id = {HOSTILE_MARK}"
+    )).len(), 1);
+}
+
 fn stage(name: &str) -> (Standalone, u64) {
     let mut shard = Standalone::start(name);
     shard.publish_module();

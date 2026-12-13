@@ -2,11 +2,13 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_protocol::codec;
 use lyracore_shared::spell::taxonomy::{
     A_MOD_SPEED, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT, CAST_FLAG_IGNORE_RESISTANCES,
-    E_DAMAGE, P_SPEED_KIND, SPEED_MOVE, T_TARGET_ENEMY,
+    E_DAMAGE, E_ENERGIZE, E_POWER_BURN, P_SPEED_KIND, SPEED_MOVE, T_TARGET_ENEMY,
 };
-use support::{fence_subscription, subscribe_with_fence, Standalone};
+use serde_json::json;
+use support::{event_rows, fence_subscription, subscribe_with_fence, Standalone};
 
 const PLAYER: u64 = 1;
 const WOLF_HEALTH: u32 = 100_000;
@@ -106,6 +108,110 @@ fn a_travelling_spell_from_a_character_that_logs_out_does_not_land() {
             "SELECT scheduled_id FROM game_pending_spell_impact WHERE caster_guid = {PLAYER}"
         ))
         .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn boarding_a_taxi_absorbs_launch_damage_but_the_slow_lands() {
+    let mut shard = Standalone::start("spell-flight-taxi");
+    let wolf = stage(&mut shard);
+    let events = subscribe_with_fence(&shard, &["SELECT * FROM game_spell_impact_event_live"]);
+    cast(&shard, wolf);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {wolf}",
+        lyracore_shared::constants::unit_flags::TAXI_FLIGHT
+    ));
+    shard.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
+    fence_subscription(&shard, &events);
+    let logs = event_rows(&events, "game_spell_impact_event_live");
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0]["damage"], "0");
+    assert_eq!(logs[0]["absorbed"], BOLT_POINTS.to_string());
+    assert_eq!(health(&shard, wolf), WOLF_HEALTH);
+    assert!(slow_stacks(&shard, wolf).is_some());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_travelling_energize_logs_the_full_grant_once_at_impact() {
+    let mut shard = Standalone::start("spell-flight-energize");
+    let wolf = stage(&mut shard);
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([PLAYER]))
+        .unwrap();
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_0 = 0, power = 98, max_power = 100 WHERE guid = {wolf}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET kind = {E_ENERGIZE} WHERE id = {}",
+        packed_spell_effect_id(SLOW_BOLT, 0)
+    ));
+    let launch = wire
+        .call("debug_cast_at", json!([PLAYER, SLOW_BOLT, wolf]))
+        .unwrap();
+    assert!(launch
+        .packets()
+        .iter()
+        .all(|p| p.opcode != Some(codec::SMSG_SPELLENERGIZELOG_OPCODE)));
+    let impact = wire.call("debug_advance_roll_batch", json!([20])).unwrap();
+    let logs: Vec<_> = impact
+        .packets()
+        .iter()
+        .filter(|p| p.opcode == Some(codec::SMSG_SPELLENERGIZELOG_OPCODE))
+        .map(|p| p.body.clone())
+        .collect();
+    assert_eq!(
+        logs,
+        [codec::build_spell_energize_log(
+            wolf,
+            PLAYER,
+            SLOW_BOLT,
+            0,
+            BOLT_POINTS as u32
+        )]
+    );
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT power FROM game_world_entity WHERE guid = {wolf}"
+        ))[0]["power"],
+        "100"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_delayed_power_burn_joins_launch_damage_in_one_impact_log() {
+    let mut shard = Standalone::start("spell-flight-burn");
+    let wolf = stage(&mut shard);
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SLOW_BOLT, 2)),
+            ("spell_id", &SLOW_BOLT),
+            ("effect_index", &2u8),
+            ("kind", &E_POWER_BURN),
+            ("base_points", &50),
+            ("p_1", &50),
+            ("target", &T_TARGET_ENEMY),
+        ],
+    );
+    let events = subscribe_with_fence(&shard, &["SELECT * FROM game_spell_impact_event_live"]);
+    cast(&shard, wolf);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_0 = 0, power = 20, max_power = 100 WHERE guid = {wolf}"
+    ));
+    shard.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
+    fence_subscription(&shard, &events);
+    let logs = event_rows(&events, "game_spell_impact_event_live");
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0]["damage"], (BOLT_POINTS + 10).to_string());
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT power FROM game_world_entity WHERE guid = {wolf}"
+        ))[0]["power"],
+        "0"
+    );
 }
 
 fn stage(standalone: &mut Standalone) -> u64 {
