@@ -219,6 +219,21 @@ function = "shadowfang_restores_each_door_from_its_own_boss"
 rung = "unit"
 
 [[tests]]
+path = "module/src/encounter/dungeons/shadowfang.rs"
+function = "voidwalker_evades_do_not_reset_the_four_death_count"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos_scripts.rs"
+function = "shadowfang_escorts_and_intro_write_only_the_authored_fields"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos_scripts.rs"
+function = "fenrus_death_retains_both_arugal_and_the_delayed_voidwalkers"
+rung = "unit"
+
+[[tests]]
 path = "module/src/encounter/dungeons/razorfen_kraul.rs"
 function = "only_the_last_keeper_releases_agathelos_once"
 rung = "unit"

@@ -2418,11 +2418,16 @@ path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 4329, 4330, 4331, 4332. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "arugal_leaves_on_dimensional_portals_dummy_effect"
+rung = "unit"
+
 [[known_gaps]]
-description = "Dimensional Portal (6700) does not hide the creature target or set instance data key 5 to 3. Hakkar Power Down (24693) omits setting key 0 to 0 on the caster’s instance."
+description = "Hakkar Power Down (24693) omits setting key 0 to 0 on the caster’s instance."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 453 and Spell::EffectScriptEffect lines 3835. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect line 3835. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Berserking (20554, 26296, 26297) casts 26635 with matching base points but does not set the Berserking aura state."

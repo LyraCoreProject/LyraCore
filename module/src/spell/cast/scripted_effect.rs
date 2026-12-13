@@ -20,6 +20,7 @@ enum Outcome {
     Continue,
     Custom(custom::Effect),
     ActivateBombFace,
+    DimensionalPortal,
     SandTrap,
     ManaFiends,
     HarvestEgg,
@@ -95,6 +96,7 @@ fn outcome(
     use custom::{Effect, HealthBuff};
     use Outcome::*;
     match (spell, kind, index) {
+        (6700, E_SCRIPTED, 0) => DimensionalPortal,
         (11511 | 11795, E_SCRIPTED, 0) => ActivateBombFace,
         (26524, E_SCRIPTED, 0) => SandTrap,
         (28560, E_SCRIPTED, 0) => TargetSelfCast(28561),
@@ -801,6 +803,9 @@ pub(super) fn apply(
             holiday::wondervolt(ctx, caster, target);
             return true;
         }
+        DimensionalPortal => {
+            return crate::encounter::dungeons::shadowfang::portal(ctx, target);
+        }
         ActivateBombFace => {
             return crate::encounter::dungeons::thermaplugg::activate(ctx, target);
         }
@@ -1088,6 +1093,17 @@ mod tests {
         Outcome::{self, *},
         E_RESURRECT, E_SCRIPTED, E_TRIGGER,
     };
+
+    #[test]
+    fn arugal_leaves_on_dimensional_portals_dummy_effect() {
+        distribution(6700, E_SCRIPTED, &[(1, DimensionalPortal)]);
+        for (kind, index) in [(E_SCRIPTED, 1), (E_TRIGGER, 0)] {
+            assert_eq!(
+                outcome(6700, kind, index, false, || false, |_| None, |_| panic!()),
+                Continue
+            );
+        }
+    }
 
     #[test]
     fn thermaplugg_activates_a_face_only_on_the_first_dummy_effect() {

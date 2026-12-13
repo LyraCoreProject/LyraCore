@@ -480,6 +480,8 @@ pub enum RelayInstruction {
     StartForAll(StartForAll),
     CompleteGordokTribute,
     MograineRevived,
+    ShadowfangCourtyard,
+    ShadowfangIntro,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1802,6 +1804,12 @@ fn parse_world_instruction(fields: &[&str]) -> Option<Result<RelayInstruction, S
         ["respawn-gameobject", guid, secs] => {
             timer(guid, secs).map(RelayInstruction::RespawnGameObject)
         }
+        ["notify-encounter", "shadowfang-keep-courtyard", "complete"] => {
+            Ok(RelayInstruction::ShadowfangCourtyard)
+        }
+        ["notify-encounter", "shadowfang-keep-intro", "complete"] => {
+            Ok(RelayInstruction::ShadowfangIntro)
+        }
         ["notify-encounter", "dire-maul-gordok-tribute", "complete"] => {
             Ok(RelayInstruction::CompleteGordokTribute)
         }
@@ -2510,6 +2518,7 @@ fn apply_leaf_for_pair(
         ),
         RelayInstruction::SpawnCreature(spawn) => place_summon(
             ctx,
+            run.relay_id,
             guid,
             spawn,
             super::mobility::SummonDespawn::TimedOrCorpse,
@@ -2849,6 +2858,18 @@ fn apply_leaf_for_pair(
             timer.gameobject_guid,
             timer.secs,
         ),
+        RelayInstruction::ShadowfangCourtyard => crate::encounter::notify_from_eventai(
+            ctx,
+            guid,
+            crate::encounter::EncounterBinding::ShadowfangKeepCourtyard,
+            crate::encounter::EncounterSignal::Complete,
+        ),
+        RelayInstruction::ShadowfangIntro => crate::encounter::notify_from_eventai(
+            ctx,
+            guid,
+            crate::encounter::EncounterBinding::ShadowfangKeepIntro,
+            crate::encounter::EncounterSignal::Complete,
+        ),
         RelayInstruction::CompleteGordokTribute => {
             crate::encounter::dungeons::dire_maul::tribute::complete(ctx, guid)
         }
@@ -2931,12 +2952,14 @@ fn apply_leaf_for_pair(
 
 fn place_summon(
     ctx: &ReducerContext,
+    relay_id: u32,
     summoner_guid: u64,
     spawn: &RelaySpawnCreature,
     despawn: super::mobility::SummonDespawn,
 ) -> Result<u64, String> {
     super::mobility::place_relay_summon(
         ctx,
+        relay_id,
         summoner_guid,
         spawn.entry,
         super::SummonLocation {
@@ -2969,7 +2992,13 @@ fn summon_creature(
             ));
         }
     }
-    let guid = place_summon(ctx, summoner_guid, &summon.spawn, summon.despawn)?;
+    let guid = place_summon(
+        ctx,
+        run.relay_id,
+        summoner_guid,
+        &summon.spawn,
+        summon.despawn,
+    )?;
     if summon.attack_target && live_unit_in_run(ctx, run, target_guid).is_ok() {
         super::mobility::engage_summon(ctx, guid, target_guid);
     }

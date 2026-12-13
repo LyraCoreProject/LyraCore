@@ -665,6 +665,12 @@ fn compile_with_roles(
             target: &target,
         };
         let instruction = match (table, id, command.kind, command.longs, command.flags) {
+            (ScriptTable::CreatureMovement, 384911 | 385012, 37, [1, 3, 0, 0], 0) => {
+                source.encounter_command(id / 100, command)?
+            }
+            (ScriptTable::Generic, 10000, 37, [5, 3, 0, 0], 0) => {
+                source.encounter_command(10000, command)?
+            }
             (ScriptTable::Gossip, 1947, 37, [3, 1, 0, 0], 0) => {
                 source.encounter_command(9039, command)?
             }
@@ -2673,6 +2679,70 @@ mod tests {
         source.world.object_types.insert(180, (1, 0));
         source.world.gameobject_templates.insert(180);
         source
+    }
+
+    #[test]
+    fn shadowfang_escorts_and_intro_write_only_the_authored_fields() {
+        let source = source();
+        for (table, id, delay, field, name) in [
+            (ScriptTable::CreatureMovement, 384911, 6, 1, "courtyard"),
+            (ScriptTable::CreatureMovement, 385012, 5, 1, "courtyard"),
+            (ScriptTable::Generic, 10000, 0, 5, "intro"),
+        ] {
+            let mut write = step(37, [field, 3, 0, 0]);
+            write.delay = delay;
+            let compile = |cmd| compile_script(&source, &HashSet::new(), table, id, &[cmd]);
+            let script = compile(write.clone()).unwrap();
+            let action = script.steps.last().unwrap();
+            assert!(action.starts_with(&format!("{},", delay * 1000)));
+            assert!(action.ends_with(&format!("notify-encounter:shadowfang-keep-{name}:complete")));
+            write.longs[1] = 1;
+            assert!(compile(write).is_err());
+        }
+    }
+
+    #[test]
+    fn fenrus_death_retains_both_arugal_and_the_delayed_voidwalkers() {
+        let mut source = source();
+        let templates = HashSet::from([4274, 4275, 4627]);
+        let mut death = event([427403, 0, 0]);
+        death.entry = 4274;
+        death.kind = 6;
+        let mut apparition = step(10, [4275, 14000, 0, 0]);
+        apparition.ints = [0, 427403, -1, 3];
+        apparition.position = [-137.29, 2169.59, 136.57, 2.81];
+        let mut start = step(39, [9536, 0, 0, 0]);
+        start.ints[0] = 100;
+        source
+            .scripts
+            .insert(427403, vec![step(37, [3, 3, 0, 0]), apparition, start]);
+        let mut walker = step(10, [4627, 9000000, 0, 0]);
+        walker.delay = 14;
+        walker.position = [-148.869, 2180.86, 128.448, 1.814];
+        walker.ints = [0, 0, -1, 1];
+        start_from(&mut source, ScriptTable::Generic, 9536, vec![walker]);
+        let compile =
+            |s: &Source| s.compile_event(&death, &templates, &Scripts::compile(s, &templates));
+        assert!(compile(&source).is_err());
+        let mut focus = aimed(13, [0; 4], (14, [32447, 0]), SWAP_FINAL);
+        focus.delay = 8;
+        source.world.gameobject_spawns.insert(32447, 18973);
+        source.world.object_types.insert(18973, (10, 0));
+        start_from(&mut source, ScriptTable::Generic, 427403, vec![focus]);
+        let (rule, compiled) = compile(&source).unwrap();
+        assert!(rule.contains("notify-encounter:shadowfang-keep-fenrus:complete+summon:4275:1:self:timed+start-script:9536"));
+        assert_eq!(compiled.relays, BTreeSet::from([9536, 427403]));
+        let scripts = Scripts::compile(&source, &templates);
+        let spawn = scripts.definitions[&9536].steps.last().unwrap();
+        assert!(spawn.starts_with("14000,") && spawn.contains("summon:4627:9000000:"));
+        for (state, signal) in [(1, "begin"), (2, "fail"), (3, "complete")] {
+            assert_eq!(
+                source
+                    .encounter_command(4627, &step(37, [6, state, 0, 0]))
+                    .unwrap(),
+                format!("notify-encounter:shadowfang-keep-voidwalker:{signal}")
+            );
+        }
     }
 
     #[test]

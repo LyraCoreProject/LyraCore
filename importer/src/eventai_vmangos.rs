@@ -257,6 +257,13 @@ pub(crate) fn include_required_templates(
     source: &impl TableRows,
     entries: &mut HashSet<u64>,
 ) -> Result<()> {
+    // Shadowfang's Worg comes from spell 7107 and the Voidwalkers from generic script 9536.
+    if entries.contains(&3854) {
+        entries.insert(5058);
+    }
+    if entries.contains(&4274) {
+        entries.insert(4627);
+    }
     // Delayed scripts can run for any scoped actor. Include their display and replacement templates
     // before walking EventAI dependencies, just as for an explicitly requested entry.
     let mut requested = HashSet::new();
@@ -837,6 +844,20 @@ impl Source {
                 {
                     // DATA_MOGRAINE is local to Scarlet Monastery.
                     "notify-encounter:scarlet-monastery-mograine:approach-mograine".into()
+                } else if event.entry == 4274
+                    && event.kind == 6
+                    && id == 427403
+                    && command.kind == 10
+                    && command.longs == [4275, 14000, 0, 0]
+                    && command.ints == [0, 427403, -1, 3]
+                    && command.flags == 0
+                    && command.target == 0
+                    && command.target_params == [0, 0]
+                    && templates.contains(&4275)
+                {
+                    // Shadowfang's summon hook starts the script on the apparition.
+                    compiled.relays.insert(427403);
+                    compile_summon(command, &mut compiled)?
                 } else if command.kind == 37 {
                     self.encounter_command(event.entry, command)?
                 } else if matches!(command.kind, 39 | 68) {
@@ -961,6 +982,9 @@ impl Source {
             (11492, 11) => (429, "dire-maul-alzzin"),
             (14353, 6) if state == 3 => (429, "dire-maul-gordok-tribute"),
             (4625, 1) if state == 3 => (47, "razorfen-kraul-ward-keepers"),
+            (3849 | 3850, 1) if state == 3 => (33, "shadowfang-keep-courtyard"),
+            (10000, 5) if state == 3 => (33, "shadowfang-keep-intro"),
+            (4627, 6) if (1..=3).contains(&state) => (33, "shadowfang-keep-voidwalker"),
             (3914, 2) => (33, "shadowfang-keep-rethilgore"),
             (4274, 3) => (33, "shadowfang-keep-fenrus"),
             (3927, 4) => (33, "shadowfang-keep-nandos"),
@@ -2318,6 +2342,9 @@ mod tests {
             entries,
             HashSet::from([100, 101, 103, 104, 105, 106, 636, 10042])
         );
+        entries.extend([3854, 4274]);
+        include_required_templates(&source, &mut entries).unwrap();
+        assert!(entries.contains(&5058) && entries.contains(&4627));
     }
 
     #[test]
