@@ -1,6 +1,7 @@
 //! vmangos d9173eca molten_core.h and instance_molten_core.cpp. Bits follow
 //! TYPE_* and DATA_* so a boss kill and its rune are distinct, per-run facts.
 
+pub(crate) mod core_hound;
 pub(crate) mod ragnaros;
 pub(crate) mod reactions;
 

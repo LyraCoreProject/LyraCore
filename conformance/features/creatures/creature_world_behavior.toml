@@ -1632,11 +1632,20 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/feralas.cpp:960 `boss_skarrtheunbreakable` (GetAI_SkarrTheUnbreakable). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
-[[known_gaps]]
-description = "Creature 11671 Core Hound: missing casts; vmangos C++ AI `mob_core_hound`. Bucket 2: C++ script_name. Instance population 409, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/molten_core/molten_core.cpp:566 `mob_core_hound` (GetAI_mob_core_hound). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "core_hound_retries_serrated_bite_until_success_then_rolls_again"
+rung = "unit"
+
+[[tests]]
+path = "module/src/instance/molten_core/core_hound.rs"
+function = "a_core_hound_feigns_only_on_overkill_with_a_victim"
+rung = "unit"
+
+[[tests]]
+path = "module/src/instance/molten_core/core_hound.rs"
+function = "only_a_fighting_hound_above_one_health_in_the_same_run_can_revive_the_pack"
+rung = "unit"
 
 [[known_gaps]]
 description = "Creature 11711 Sentinel Aynasha: missing flee or help, movement or combat controls, speech; Refused translation: `eventai.command:16:parameters`. Bucket 1: EventAI rule LyraCore refuses; the spawn does not start its template path; extra flag CAN_ASSIST; quest_start_scripts the importer refuses. Alliance starter profile."
@@ -3876,11 +3885,26 @@ path = "module/src/creatures/cycle/mod.rs"
 symbol = "aggro_with_targets"
 evidence = "Core c16fa4b8f lines 1047-1077 only engage aggressive sensors. call_for_help:1425-1441 handles existing pursuits. vmangos d9173eca src/game/AI/BasicAI.cpp:50-88, src/game/GuardMgr.h:26-33 and GuardMgr.cpp:29-30,233-255,421-459 GuardMgr::Update and SummonGuard."
 
-[[known_gaps]]
-description = "A creature’s return cannot bring back the other members of its group early. vmangos can respawn eligible members together on respawn (0x08), on the original leader’s evade (0x10) or on any member’s evade (0x20)."
+[[tests]]
 path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "The formations importer discards respawn options. vmangos d9173eca src/game/CreatureGroups.h:34-41 and CreatureGroups.cpp:114-219 OnLeaveCombat, OnRespawn, RespawnAll and Respawn check pending respawn time and battleground permission."
+function = "formation_options_apply_to_retained_members_on_the_leaders_map"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/patrol.rs"
+function = "a_shared_evade_counts_as_the_leaders_only_when_the_leader_can_evade"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/creature_assistance.rs"
+function = "a_members_respawn_brings_back_the_dead_leader_but_leaves_living_peers_alone"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Battleground creature groups cannot respawn together even when all of a member’s battleground events are active."
+path = "module/src/creatures/tick/lifecycle.rs"
+symbol = "respawn_group"
+evidence = "vmangos d9173eca src/game/CreatureGroups.cpp:184-218 checks BattleGround::CanBeSpawned in src/game/Battlegrounds/BattleGround.cpp. The Module suppresses group respawns on battleground maps until it can check the member’s event assignments."
 
 [[known_gaps]]
 description = "A linked follower can wait too long when its master’s respawn delay expires before corpse decay. The Core treats a corpse with no armed respawn as pending until decay."

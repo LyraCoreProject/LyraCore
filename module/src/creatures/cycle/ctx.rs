@@ -222,6 +222,9 @@ pub(crate) fn start_follow(ctx: &ReducerContext, guid: u64, instance_id: u64) {
 impl<'a> CtxWorld<'a> {
     fn pursuit(&self, scope: &TickScope, guid: u64, target: u64) -> Option<Pursuit> {
         let c = tick::movable_creature(self.ctx, guid, scope)?;
+        if crate::instance::molten_core::core_hound::feigning(&c) {
+            return None;
+        }
         let victim = self.ctx.db.game_world_entity().guid().find(target)?;
         let now_micros = crate::time::now_micros(self.ctx);
         let leg = self.leg_of(&c);
@@ -1684,6 +1687,9 @@ impl SpellListSink for CtxWorld<'_> {
             .iter()
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
+                if crate::instance::molten_core::core_hound::feigning(&c) {
+                    return None;
+                }
                 let state = states.creature_guid().find(c.guid);
                 if state.as_ref().is_some_and(|s| s.next_pass_ms > now_ms)
                     && !self
@@ -2649,6 +2655,10 @@ impl CreatureWorld for CtxWorld<'_> {
         self.combat_rows.forget();
         vec![
             ("energy*", crate::combat::regenerate_energy(self.ctx) as u64),
+            (
+                "core_hound*",
+                crate::instance::molten_core::core_hound::due(self.ctx) as u64,
+            ),
             ("decay*", tick::pass_decay(self.ctx) as u64),
             ("respawn*", tick::pass_respawn(self.ctx) as u64),
             (

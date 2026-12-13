@@ -4,6 +4,9 @@ use spacetimedb::{ReducerContext, TimeDuration, Timestamp};
 use crate::{game_corpse_loot, game_gameobject, game_loot_roll};
 
 use super::*;
+use crate::creatures::patrol::{
+    self, game_creature_formation, CreatureFormation, RESPAWN_TOGETHER,
+};
 use crate::{game_creature_spawn, game_creature_template, CreatureSpawn};
 
 /// Keep the death's roll separate from the mutable loot deadline. The spawn's respawn index
@@ -129,6 +132,7 @@ pub(crate) fn corpse_remaining_ms(ctx: &ReducerContext, guid: u64) -> u32 {
 /// Every removal path calls this; `creature_teardown_architecture_test` names the rows it clears.
 pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     super::critter::forget(ctx, guid);
+    crate::instance::molten_core::core_hound::forget(ctx, guid);
     if ctx.db.game_creature_spawn().guid().find(guid).is_none() {
         crate::items::vendor_stock::forget(ctx, guid);
     }
@@ -230,9 +234,131 @@ pub(crate) fn pass_decay(ctx: &ReducerContext) -> usize {
     visited
 }
 
+/// CreatureGroup::OnLeaveCombat includes a living original leader drawn into a shared evade.
+pub(crate) fn respawn_on_evade(ctx: &ReducerContext, member: &WorldEntity) {
+    let Some(spawn) = ctx.db.game_creature_spawn().guid().find(member.guid) else {
+        return;
+    };
+    let Some(slot) = ctx
+        .db
+        .game_creature_formation()
+        .source_guid()
+        .find(source_of(&spawn))
+    else {
+        return;
+    };
+    if slot.respawn_on_evade(|| patrol::living_peer(ctx, member, slot.leader_guid).is_some()) {
+        respawn_group(ctx, &spawn, &slot, &mut None);
+    }
+}
+
+fn respawn_group(
+    ctx: &ReducerContext,
+    member: &CreatureSpawn,
+    slot: &CreatureFormation,
+    next_waypoint_id: &mut Option<u64>,
+) {
+    // Battleground event membership is not imported. Do not bypass its spawn permission.
+    if lyracore_shared::battleground::kind_of_map(member.map_id).is_some() {
+        return;
+    }
+    let groups = ctx.db.game_creature_formation();
+    let peers = groups
+        .by_leader()
+        .filter(slot.leader_guid)
+        .map(|row| row.source_guid);
+    let now = crate::time::now(ctx);
+    let spawns = ctx.db.game_creature_spawn();
+    let timers = ctx.db.game_creature_corpse_timer();
+    for source in slot.ordered_peers(peers) {
+        for mut peer in spawn_and_copies(ctx, source) {
+            if peer.map_id != member.map_id
+                || peer.instance_id != member.instance_id
+                || peer.guid == member.guid
+            {
+                continue;
+            }
+            // During corpse decay the pending respawn belongs to the corpse timer.
+            let corpse = timers.creature_guid().find(peer.guid);
+            let deadline = corpse
+                .as_ref()
+                .map_or(peer.respawn_at, |timer| timer.respawn_at);
+            if deadline <= now || crate::time::is_never(ctx, deadline) {
+                continue;
+            }
+            if let Some(mut timer) = corpse {
+                if corpse_loot_is_open(ctx, peer.guid) {
+                    timer.respawn_at = now;
+                    timers.creature_guid().update(timer);
+                    peer.despawn_at = now;
+                    spawns.guid().update(peer);
+                    continue;
+                }
+                despawn_creature_entity(ctx, peer.guid);
+                peer.despawn_at = crate::time::timer_never(ctx);
+                peer.respawn_at = now;
+                crate::creatures::population::reroll_dead_members_place(ctx, &mut peer);
+                if crate::time::is_never(ctx, peer.respawn_at) {
+                    spawns.guid().update(peer);
+                    continue;
+                }
+            } else if ctx.db.game_world_entity().guid().find(peer.guid).is_some() {
+                continue;
+            }
+            peer.respawn_at = now;
+            spawns.guid().update(peer.clone());
+            if crate::creatures::linking::can_spawn(ctx, &peer) {
+                // A forced return never starts another round of group respawns.
+                let _ = respawn(ctx, peer, next_waypoint_id, true);
+            }
+        }
+    }
+}
+
+fn place_in_formation(ctx: &ReducerContext, spawn: &mut CreatureSpawn) {
+    use crate::creatures::cycle::{formation_slot, Point};
+    let Some(slot) = ctx
+        .db
+        .game_creature_formation()
+        .source_guid()
+        .find(source_of(spawn))
+        .filter(|slot| slot.respawn_in_formation && slot.source_guid != slot.leader_guid)
+    else {
+        return;
+    };
+    let Some(leader) = spawn_and_copies(ctx, slot.leader_guid)
+        .into_iter()
+        .find(|s| s.map_id == spawn.map_id && s.instance_id == spawn.instance_id)
+    else {
+        return;
+    };
+    let mut origin = Point {
+        x: leader.x,
+        y: leader.y,
+        z: leader.z,
+    };
+    let mut heading = leader.orientation;
+    if let Some(unit) = ctx.db.game_world_entity().guid().find(leader.guid) {
+        let pos = crate::world::position(ctx, &unit);
+        heading = pos.orientation;
+        if !unit.dead {
+            origin = Point {
+                x: pos.x,
+                y: pos.y,
+                z: pos.z,
+            };
+        }
+    }
+    let at = formation_slot(origin, heading, slot.distance, slot.angle);
+    spawn.x = at.x;
+    spawn.y = at.y;
+    spawn.z = crate::terrain::snap_z(ctx, spawn.map_id, spawn.instance_id, at.x, at.y, at.z);
+    spawn.orientation =
+        (heading + slot.angle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU);
+}
+
 pub(crate) fn pass_respawn(ctx: &ReducerContext) -> usize {
     let now_ts = crate::time::now(ctx);
-    let entities = ctx.db.game_world_entity();
     let spawns = ctx.db.game_creature_spawn();
     let mut visited = 0usize;
     const MAX_RESPAWNS_PER_TICK: usize = 256;
@@ -245,43 +371,19 @@ pub(crate) fn pass_respawn(ctx: &ReducerContext) -> usize {
         .take(MAX_RESPAWNS_PER_TICK)
         .collect();
     let mut next_waypoint_id = None;
-    for mut spawn in due {
-        let guid = spawn.guid;
-        if (spawn.instance_id == 0
-            && lyracore_shared::instance::has_instance_population(spawn.map_id))
-            || entities.guid().find(guid).is_some()
-            || !crate::game_events::spawn_shows(ctx, source_of(&spawn))
-            || crate::instance::blackwing_lair::blocks_respawn(ctx, &spawn)
-            || crate::instance::molten_core::blocks_respawn(ctx, &spawn)
-            || crate::encounter::dungeons::hidden(ctx, &spawn)
-        {
-            spawn.respawn_at = crate::time::timer_never(ctx);
-            spawns.guid().update(spawn);
-            continue;
-        }
-        let Some(entry) = crate::creatures::population::entry_for_spawn(ctx, &spawn) else {
-            spawn.respawn_at = crate::time::timer_never(ctx);
-            spawns.guid().update(spawn);
+    for spawn in due {
+        let Some(spawn) = respawn(ctx, spawn, &mut next_waypoint_id, false) else {
             continue;
         };
-        if spawn.source_guid == 0 && entry != spawn.entry {
-            spawn.respawn_at = crate::time::timer_never(ctx);
-            spawns.guid().update(spawn.clone());
-            spawn.source_guid = guid;
-            spawn.guid = packed_creature_spawn_guid(entry, guid as u32);
-            spawn.entry = entry;
-            if spawns.guid().find(spawn.guid).is_some() {
-                continue;
-            }
-            if let Err(reason) =
-                crate::instance::copy_spawn_waypoints(ctx, guid, spawn.guid, &mut next_waypoint_id)
-            {
-                spacetimedb::log::error!("creature source {guid} cannot copy its patrol: {reason}");
-                continue;
-            }
-            spawns.insert(spawn.clone());
+        if let Some(slot) = ctx
+            .db
+            .game_creature_formation()
+            .source_guid()
+            .find(source_of(&spawn))
+            .filter(|slot| slot.options & RESPAWN_TOGETHER != 0)
+        {
+            respawn_group(ctx, &spawn, &slot, &mut next_waypoint_id);
         }
-        start_new_life(ctx, spawn.guid);
     }
     visited
 }
@@ -297,27 +399,74 @@ pub(crate) fn respawn_corpse(ctx: &ReducerContext, guid: u64) {
         && ctx.db.game_creature_spawn().guid().find(guid).is_some()
     {
         despawn_creature_entity(ctx, guid);
-        start_new_life(ctx, guid);
+        let _ = start_new_life(ctx, guid, false);
     }
 }
 
-fn start_new_life(ctx: &ReducerContext, guid: u64) {
+fn respawn(
+    ctx: &ReducerContext,
+    mut spawn: CreatureSpawn,
+    next_waypoint_id: &mut Option<u64>,
+    forced: bool,
+) -> Option<CreatureSpawn> {
+    let entities = ctx.db.game_world_entity();
+    let spawns = ctx.db.game_creature_spawn();
+    let guid = spawn.guid;
+    if (spawn.instance_id == 0 && lyracore_shared::instance::has_instance_population(spawn.map_id))
+        || entities.guid().find(guid).is_some()
+        || !crate::game_events::spawn_shows(ctx, source_of(&spawn))
+        || crate::instance::blackwing_lair::blocks_respawn(ctx, &spawn)
+        || crate::instance::molten_core::blocks_respawn(ctx, &spawn)
+        || crate::encounter::dungeons::hidden(ctx, &spawn)
+    {
+        spawn.respawn_at = crate::time::timer_never(ctx);
+        spawns.guid().update(spawn);
+        return None;
+    }
+    let Some(entry) = crate::creatures::population::entry_for_spawn(ctx, &spawn) else {
+        spawn.respawn_at = crate::time::timer_never(ctx);
+        spawns.guid().update(spawn);
+        return None;
+    };
+    if spawn.source_guid == 0 && entry != spawn.entry {
+        spawn.respawn_at = crate::time::timer_never(ctx);
+        spawns.guid().update(spawn.clone());
+        spawn.source_guid = guid;
+        spawn.guid = packed_creature_spawn_guid(entry, guid as u32);
+        spawn.entry = entry;
+        if spawns.guid().find(spawn.guid).is_some() {
+            return None;
+        }
+        if let Err(reason) =
+            crate::instance::copy_spawn_waypoints(ctx, guid, spawn.guid, next_waypoint_id)
+        {
+            spacetimedb::log::error!("creature source {guid} cannot copy its patrol: {reason}");
+            return None;
+        }
+        spawns.insert(spawn.clone());
+    }
+    start_new_life(ctx, spawn.guid, forced)
+}
+
+fn start_new_life(ctx: &ReducerContext, guid: u64, forced: bool) -> Option<CreatureSpawn> {
     crate::combat::clear_lethal_damage_floor(ctx, guid);
     crate::creatures::cancel_relay_runs_for_new_life(ctx, guid);
-    let Some(mut spawn) = ctx.db.game_creature_spawn().guid().find(guid) else {
-        return;
-    };
-    // Advance and disarm the spawn before the new entity exposes this life.
+    let spawns = ctx.db.game_creature_spawn();
+    let mut spawn = spawns.guid().find(guid)?;
     spawn.despawn_at = crate::time::timer_never(ctx);
     spawn.respawn_at = crate::time::timer_never(ctx);
     spawn.life_seq = spawn.life_seq.saturating_add(1);
-    let spawn = ctx.db.game_creature_spawn().guid().update(spawn);
-    if let Some(tmpl) = ctx.db.game_creature_template().entry().find(spawn.entry) {
-        super::spawn::insert_creature_entity(
-            ctx,
-            build_creature_entity(ctx, &spawn, &tmpl, ctx.random(), spawn.instance_id),
-        );
+    let mut spawn = spawns.guid().update(spawn);
+    let tmpl = ctx.db.game_creature_template().entry().find(spawn.entry)?;
+    if forced {
+        // Only change the pose of this life, never the authored spawn.
+        place_in_formation(ctx, &mut spawn);
     }
+    super::spawn::insert_creature_entity(
+        ctx,
+        build_creature_entity(ctx, &spawn, &tmpl, ctx.random(), spawn.instance_id),
+    );
+    Some(spawn)
 }
 
 /// The open-world spawn a population or Instance copy stands for, or the spawn itself.

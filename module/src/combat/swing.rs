@@ -113,6 +113,7 @@ pub(crate) fn evade_group_peers(ctx: &ReducerContext, member: &WorldEntity) {
             evade_one(ctx, guid);
         }
     }
+    crate::creatures::tick::respawn_on_evade(ctx, member);
 }
 
 pub(crate) fn evade_one(ctx: &ReducerContext, creature: u64) {
@@ -385,6 +386,7 @@ fn resolve_attack(
 
     if !attacker.is_player()
         && (!crate::creatures::melee_enabled(ctx, attacker.guid)
+            || crate::instance::molten_core::core_hound::feigning(&attacker)
             || crate::instance::molten_core::ragnaros::holds_attacks(ctx, &attacker))
     {
         return Some(attacker);

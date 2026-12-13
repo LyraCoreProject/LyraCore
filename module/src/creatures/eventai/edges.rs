@@ -792,6 +792,7 @@ fn end_engagement(ctx: &ReducerContext, creature_guid: u64, reset_phase: bool) {
     let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return;
     };
+    crate::instance::molten_core::core_hound::reset(ctx, &creature);
     crate::creatures::presentation::clear_relay_temporary_faction(ctx, creature_guid);
     if !runs_eventai(ctx, &creature) {
         return;

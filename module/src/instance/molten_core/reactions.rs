@@ -44,6 +44,7 @@ pub(super) fn cast(
 
 pub(crate) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
     match unit.entry {
+        super::core_hound::ENTRY => crate::creatures::eventai::start_zone_combat(ctx, unit.guid),
         FIRESWORN if !spell::has_aura(ctx, unit.guid, 3391) => {
             cast(ctx, unit, 3391, unit.guid, Triggered);
         }
@@ -242,6 +243,9 @@ fn below_half(health: u32, max: u32, damage: u32) -> bool {
 pub(crate) fn prevent_damage(ctx: &ReducerContext, unit: &mut WorldEntity, damage: u32) -> bool {
     if unit.map_id != MAP || unit.instance_id == 0 {
         return false;
+    }
+    if unit.entry == super::core_hound::ENTRY {
+        return super::core_hound::prevent_damage(ctx, unit, damage);
     }
     if unit.entry == 11988 && u64::from(unit.health) * 10 < u64::from(unit.max_health) {
         attract_rager(ctx, unit);

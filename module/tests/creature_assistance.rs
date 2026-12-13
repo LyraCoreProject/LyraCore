@@ -483,3 +483,53 @@ fn a_friend_that_flees_from_calls_for_help_runs_to_ten_yards_from_a_nearby_victi
         "the creature on random movement ran to the point 10 yards from the victim"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_members_respawn_brings_back_the_dead_leader_but_leaves_living_peers_alone() {
+    let shard = stage("creature-group-respawn");
+    let mut clock = Clock::new(&shard);
+    faction(&shard, 9001, RESPONDS);
+    let leader = wolf(&shard, 60.0, 9001);
+    let first = wolf(&shard, 50.0, 9001);
+    let living = wolf(&shard, 55.0, 9001);
+    let outsider = wolf(&shard, 65.0, 9001);
+    for guid in [&leader, &first, &living] {
+        shard.insert_row(
+            "game_creature_formation",
+            &[
+                ("source_guid", &guid.parse::<u64>().unwrap()),
+                ("leader_guid", &leader.parse::<u64>().unwrap()),
+                ("options", &8u32),
+            ],
+        );
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spawn SET respawn_secs = 1 WHERE guid = {first}"
+    ));
+    let life = |guid: &str| {
+        shard.query_rows(&format!(
+            "SELECT life_seq FROM game_creature_spawn WHERE guid = {guid}"
+        ))[0]["life_seq"]
+            .parse::<u64>()
+            .unwrap()
+    };
+    let before = life(&living);
+    let leader_life = life(&leader);
+    for guid in [&leader, &first, &outsider] {
+        shard.assert_call("debug_kill_creature", &["1", guid]);
+    }
+    clock.advance(500_000);
+    assert_eq!(life(&leader), leader_life);
+    clock.advance(1_500_000);
+    assert_eq!(life(&leader), leader_life + 1);
+    assert_eq!(life(&living), before);
+    for (guid, dead) in [(&leader, "false"), (&first, "false"), (&outsider, "true")] {
+        assert_eq!(
+            shard.query_rows(&format!(
+                "SELECT dead FROM game_world_entity WHERE guid = {guid}"
+            ))[0]["dead"],
+            dead
+        );
+    }
+}
