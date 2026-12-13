@@ -802,6 +802,7 @@ fn relocate(
         crate::trade::cancel_trade_for(ctx, player_guid);
         crate::summoning_ritual::character_left(ctx, player_guid);
     }
+    clear_fall(ctx, player_guid);
     let teleport_counter = crate::native::teleport::begin(ctx, player_guid, cross_map);
     let was_aboard = crate::transport::passenger(ctx, player_guid).is_some();
     crate::transport::leave(ctx, player_guid);
@@ -1024,18 +1025,7 @@ fn apply_movement(
     }
     let mover_guid = mover.guid;
     let map_id = mover.map_id;
-    let mut fall_dmg = 0;
-    if opcode as u32 == lyracore_shared::opcodes::movement::MSG_MOVE_FALL_LAND
-        && !mover.dead
-        && !mover.godmode
-        && mover.is_player()
-        && !movement.carries(movement_flags::ON_TRANSPORT)
-        && !crate::combat::immune_to_environmental_damage(ctx, &mover)
-    {
-        let falling_ms =
-            crate::spell::knock_back::falling_ms(ctx, mover.guid, movement.fall_time_ms());
-        fall_dmg = landing_damage(ctx, mover.guid, falling_ms, mover.max_health);
-    }
+    let fall_dmg = update_fall(ctx, &mover, old_flags, opcode.into(), movement);
     crossing.explore(ctx, &mut mover);
     if mover.is_player() && (move_time_ms / 1000 != old_move_ms / 1000) {
         let area = crate::terrain::area_at(ctx, mover.map_id, mover.x, mover.y);
@@ -1228,35 +1218,119 @@ pub(crate) fn sweep_expired(ctx: &ReducerContext) {
 
 pub(crate) const GRAVITY_YD_PER_S2: f32 = 19.29;
 
+/// The highest accepted airborne sample, including heartbeats below the pose write threshold.
+#[table(accessor = game_fall_peak)]
+pub struct FallPeak {
+    #[primary_key]
+    pub character_guid: u64,
+    pub z: f32,
+}
+
+crate::outside_table_catalog!(game_fall_peak);
+
+crate::character_owned!(delete, fn sweep_delete_game_fall_peak(ctx, character_guid) {
+    clear_fall(ctx, character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_fall_peak());
+
+fn clear_fall(ctx: &ReducerContext, guid: u64) {
+    ctx.db.game_fall_peak().character_guid().delete(guid);
+}
+
+// vmangos Player::HandleFall reads the preceding movement before UpdateFallInformationIfNeed.
+fn update_fall(
+    ctx: &ReducerContext,
+    mover: &WorldEntity,
+    old_flags: u32,
+    opcode: u32,
+    movement: &ClientMovement,
+) -> u32 {
+    use lyracore_shared::opcodes::movement::{
+        MSG_MOVE_FALL_LAND, MSG_MOVE_KNOCK_BACK, MSG_MOVE_START_SWIM,
+    };
+    use movement_flags::{AIRBORNE, FALLING_FAR, HOVER, ON_TRANSPORT, SAFE_FALL};
+
+    if !mover.is_player() {
+        return 0;
+    }
+    let guid = mover.guid;
+    let peaks = ctx.db.game_fall_peak();
+    if opcode == MSG_MOVE_FALL_LAND
+        && old_flags & FALLING_FAR != 0
+        && (old_flags | mover.movement_flags) & ON_TRANSPORT == 0
+        && movement.fall_time_ms() >= 1_229
+    {
+        let Some(peak) = peaks.character_guid().find(guid) else {
+            return 0;
+        };
+        clear_fall(ctx, guid);
+        // vmangos uses zero as its unset fall start.
+        if peak.z == 0.0 {
+            return 0;
+        }
+        return landing_damage(ctx, mover, peak.z - mover.z);
+    }
+
+    if matches!(
+        opcode,
+        MSG_MOVE_FALL_LAND | MSG_MOVE_START_SWIM | MSG_MOVE_KNOCK_BACK
+    ) || !movement.carries(AIRBORNE)
+        || movement.carries(HOVER | SAFE_FALL | ON_TRANSPORT)
+    {
+        if old_flags & AIRBORNE != 0 {
+            clear_fall(ctx, guid);
+        }
+        return 0;
+    }
+
+    let peak = FallPeak {
+        character_guid: guid,
+        z: mover.z,
+    };
+    match peaks.character_guid().find(guid) {
+        None => {
+            peaks.insert(peak);
+        }
+        Some(old) if old.z == 0.0 || old.z < mover.z || old_flags & AIRBORNE == 0 => {
+            peaks.character_guid().update(peak);
+        }
+        Some(_) => {}
+    }
+    0
+}
+
 // vmangos AuraType SPELL_AURA_SAFE_FALL, kept in an A_FLAG effect's p1; the amount is in yards.
 const AURA_SAFE_FALL: i32 = 144;
-// vmangos `Player::HandleFall` hurts no shorter fall.
 const SHORTEST_HURTING_FALL_YD: f32 = 14.57;
 
-fn landing_damage(ctx: &ReducerContext, guid: u64, fall_time_ms: u32, max_health: u32) -> u32 {
-    if fall_damage(fall_time_ms, max_health, 0) == 0 {
+fn landing_damage(ctx: &ReducerContext, mover: &WorldEntity, height_yd: f32) -> u32 {
+    if height_yd < SHORTEST_HURTING_FALL_YD
+        || mover.dead
+        || mover.godmode
+        || crate::combat::immune_to_environmental_damage(ctx, mover)
+    {
         return 0;
     }
     let mut safe_fall_yd = 0;
-    for aura in crate::spell::auras_on(ctx, guid).filter(|aura| aura.eff_kind == A_FLAG) {
+    for aura in crate::spell::auras_on(ctx, mover.guid).filter(|aura| aura.eff_kind == A_FLAG) {
         match aura.eff_p1 {
             plausibility::AURA_FEATHER_FALL | plausibility::AURA_HOVER => return 0,
-            AURA_SAFE_FALL => safe_fall_yd += aura.amount,
+            AURA_SAFE_FALL => {
+                safe_fall_yd += crate::modifiers::stacked_amount(aura.amount, aura.stacks);
+            }
             _ => {}
         }
     }
-    fall_damage(fall_time_ms, max_health, safe_fall_yd)
+    let physical = crate::spell::bonuses::damage_taken_multiplier(ctx, mover.guid, 1);
+    fall_damage(height_yd, mover.max_health, safe_fall_yd, physical)
 }
 
-// Client fall_time_ms includes jump ascent.
-fn fall_damage(fall_time_ms: u32, max_health: u32, safe_fall_yd: i32) -> u32 {
-    let t = fall_time_ms as f32 / 1000.0;
-    let height_yd = 0.5 * GRAVITY_YD_PER_S2 * t * t;
+fn fall_damage(height_yd: f32, max_health: u32, safe_fall_yd: i32, physical: f32) -> u32 {
     let perc = 0.018 * (height_yd - safe_fall_yd as f32) - 0.2426;
     if height_yd < SHORTEST_HURTING_FALL_YD || perc <= 0.0 {
         return 0;
     }
-    (max_health as f32 * perc.min(1.0)) as u32
+    ((perc * max_health as f32 * physical) as u32).min(max_health)
 }
 
 #[cfg(test)]
@@ -1267,17 +1341,16 @@ mod tests {
 
     #[test]
     fn fall_damage_curve() {
-        assert_eq!(fall_damage(0, 100, 0), 0);
-        assert_eq!(fall_damage(800, 100, 0), 0);
-        // 13.89 yd: the formula alone would take 7 of 1000 health.
-        assert_eq!(fall_damage(1_200, 1_000, 0), 0);
-        assert_eq!(fall_damage(1_500, 100, 0), 14);
-        assert_eq!(fall_damage(1_500, 1_000, 0), 148);
-        assert_eq!(fall_damage(10_000, 100, 0), 100);
-        // 21.70 yd and 38.58 yd, less the 17 yd of Safe Fall.
-        assert_eq!(fall_damage(1_500, 100, 17), 0);
-        assert_eq!(fall_damage(2_000, 100, 0), 45);
-        assert_eq!(fall_damage(2_000, 100, 17), 14);
+        assert_eq!(fall_damage(14.56, 1_000, 0, 1.0), 0);
+        assert_eq!(fall_damage(14.57, 1_000, 0, 1.0), 19);
+        assert_eq!(fall_damage(21.7, 100, 0, 1.0), 14);
+        assert_eq!(fall_damage(21.7, 1_000, 0, 1.0), 148);
+        assert_eq!(fall_damage(21.7, 100, 17, 1.0), 0);
+        assert_eq!(fall_damage(38.6, 100, 0, 1.0), 45);
+        assert_eq!(fall_damage(38.6, 100, 17, 1.0), 14);
+        // Apply physical damage modifiers before truncation and the maximum-health cap.
+        assert_eq!(fall_damage(100.0, 100, 0, 0.5), 77);
+        assert_eq!(fall_damage(100.0, 100, 0, 1.0), 100);
     }
 
     #[test]

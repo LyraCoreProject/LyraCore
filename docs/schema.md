@@ -465,6 +465,14 @@ enters it. `current_leg_index` is the leg the flyer is on; that leg and every ea
 paid. A login resume rewrites the row to its current leg and deletes the leg rows, because vmangos
 saves only that leg.
 
+### `game_fall_peak` (`module/src/world.rs`)
+
+Private, keyed by Character GUID. A jump or fall records its highest accepted Z, including movement
+heartbeats too small to update the world pose. Landing consumes the peak. Swimming, Hover, Slow Fall,
+a knockback acknowledgement, teleport or leaving the world clears it. This state stays on its Shard.
+A landing needs a preceding FALLING_FAR report and at least 1229 ms of fall time. The drop in yards
+determines damage, with Safe Fall subtracted before physical damage taken modifiers and the health cap.
+
 ### `game_world_entity` (`module/src/world.rs`)
 
 Public. One row per Character in the world and per spawned creature. Login creates it; disconnect
@@ -2993,8 +3001,8 @@ the victim.
 `E_KNOCK_BACK` (Spell.dbc 98) keeps the horizontal speed in `p0` and the vertical speed in its
 points, both in tenths of a yard per second. Only a Character with a world session flies: it gets
 SMSG_MOVE_KNOCK_BACK, and `game_knock_back_flight` excuses its speed, not a teleport, until it
-reports a landing, a swim or a root, or for 10 seconds. The row's `climb_ms` comes off the landing's
-fall time, so fall damage counts from the highest point. A creature only loses its cast. The flight row
+reports a landing, a swim or a root, or for 10 seconds. The original `climb_ms` column remains
+unused for additive upgrades. A creature only loses its cast. The flight row
 belongs to the World Shard that threw the Character. It is in `MANIFEST_EXCLUDE`, so Transfer blobs do
 not change.
 

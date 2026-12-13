@@ -11,7 +11,7 @@ pub struct KnockBackFlight {
     #[primary_key]
     pub character_guid: u64,
     pub until_micros: i64,
-    /// How long the throw rises before it falls: its vertical speed over gravity.
+    /// Retained for additive upgrades. Falls now use the reported peak.
     pub climb_ms: u32,
 }
 
@@ -97,7 +97,7 @@ pub(crate) fn knock_back(
         until_micros: crate::time::now(ctx)
             .to_micros_since_unix_epoch()
             .saturating_add(FLIGHT_MAX_MICROS),
-        climb_ms: (vertical_speed.max(0.0) / crate::world::GRAVITY_YD_PER_S2 * 1000.0) as u32,
+        climb_ms: 0,
     };
     let flights = ctx.db.game_knock_back_flight();
     if flights.character_guid().find(target_guid).is_some() {
@@ -129,13 +129,6 @@ fn on_spline(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
 /// Whether a knock back threw the Character and it has not landed yet.
 pub(crate) fn in_flight(ctx: &ReducerContext, character_guid: u64) -> bool {
     flight(ctx, character_guid).is_some()
-}
-
-/// The part of a landing's fall time that falls: vmangos measures a fall from its highest point,
-/// and the client counts a knock back's fall time from the launch.
-pub(crate) fn falling_ms(ctx: &ReducerContext, character_guid: u64, fall_time_ms: u32) -> u32 {
-    let climb_ms = flight(ctx, character_guid).map_or(0, |flight| flight.climb_ms);
-    fall_time_ms.saturating_sub(climb_ms)
 }
 
 fn flight(ctx: &ReducerContext, character_guid: u64) -> Option<KnockBackFlight> {

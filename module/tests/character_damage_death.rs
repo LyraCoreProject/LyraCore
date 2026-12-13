@@ -7,7 +7,7 @@ use lyracore_shared::spell::taxonomy::{
     A_FLAG, A_MOD_SPEED, A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
     SPELL_ATTR_PASSIVE, T_GROUND_AREA_AT_CASTER, T_SELF, T_TARGET_ENEMY,
 };
-use support::{actor, number, Field, Standalone};
+use support::{fall, number, Field, Standalone};
 
 const CHARACTER: u64 = 1;
 const CHARACTER_HEALTH: u32 = 100;
@@ -36,9 +36,7 @@ const DUEL: u64 = 509_0002;
 const ACTIVE: u8 = 2;
 const MAIN_HAND_SLOT: u8 = 15;
 const BLADE_DURABILITY: u32 = 100;
-const FALL_LAND: u32 = lyracore_shared::opcodes::movement::MSG_MOVE_FALL_LAND;
-// `fall_damage_curve` in module/src/world.rs: a 1.5 s fall costs 14 of 100 health.
-const FALL_MS: u32 = 1_500;
+// A 21.7 yd fall costs 14 of 100 health.
 const FALL_DAMAGE: u32 = 14;
 
 #[test]
@@ -243,7 +241,7 @@ fn a_fall_that_leaves_a_duelist_at_one_health_ends_the_duel() {
         FALL_DAMAGE + 1
     ));
 
-    land(&shard, FALL_MS, 10);
+    fall(&shard, CHARACTER, 21.7, 1_500, 10);
 
     assert!(duel_ended(&shard), "the fall must end the Duel");
     assert_duel_loser_at_one_health(&shard);
@@ -256,11 +254,11 @@ fn safe_fall_takes_its_yards_off_the_height_of_a_fall() {
     learn_flag_passive(&shard, SAFE_FALL_FIXTURE, AURA_SAFE_FALL, SAFE_FALL_YD);
 
     // 21.7 yd, 4.7 yd past Safe Fall, takes nothing.
-    land(&shard, FALL_MS, 10);
+    fall(&shard, CHARACTER, 21.7, 1_500, 10);
     assert_eq!(health(&shard, CHARACTER), CHARACTER_HEALTH);
 
     // 38.6 yd takes what 21.6 yd would: 14 of 100 health, not 45.
-    land(&shard, 2_000, 20);
+    fall(&shard, CHARACTER, 38.6, 2_000, 20);
     assert_eq!(health(&shard, CHARACTER), CHARACTER_HEALTH - 14);
 }
 
@@ -270,8 +268,8 @@ fn a_slow_falling_character_takes_no_fall_damage() {
     let (shard, _) = stage("slow-fall");
     learn_flag_passive(&shard, SLOW_FALL_FIXTURE, AURA_FEATHER_FALL, 0);
 
-    // A slow fall's long fall time would be a lethal height in free fall.
-    land(&shard, 10_000, 10);
+    // The height alone would kill the Character.
+    fall(&shard, CHARACTER, 100.0, 10_000, 10);
 
     assert_eq!(health(&shard, CHARACTER), CHARACTER_HEALTH);
 }
@@ -416,36 +414,6 @@ fn hostile_factions(shard: &Standalone, wolf: u64) {
             "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
         ));
     }
-}
-
-// A movement body with no transport, swimming or jumping tail: flags, timestamp, pose and fall time.
-fn land(shard: &Standalone, fall_time_ms: u32, move_time_ms: u32) {
-    let at = shard
-        .query_rows(&format!(
-            "SELECT x, y, z FROM game_world_entity WHERE guid = {CHARACTER}"
-        ))
-        .remove(0);
-    let [x, y, z]: [f32; 3] = ["x", "y", "z"].map(|axis| number(&at, axis));
-    let mut body = vec![0u8; 24];
-    body.extend_from_slice(&fall_time_ms.to_le_bytes());
-    let body = format!(
-        "[{}]",
-        body.iter().map(u8::to_string).collect::<Vec<_>>().join(",")
-    );
-    let args = [
-        actor(CHARACTER),
-        FALL_LAND.to_string(),
-        body,
-        x.to_string(),
-        y.to_string(),
-        z.to_string(),
-        "1.0".to_string(),
-        move_time_ms.to_string(),
-    ];
-    shard.assert_call(
-        "gw_movement_update",
-        &args.iter().map(String::as_str).collect::<Vec<_>>(),
-    );
 }
 
 fn equip_blade(shard: &Standalone) {
