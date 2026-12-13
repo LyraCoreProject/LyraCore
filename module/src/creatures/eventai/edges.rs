@@ -424,6 +424,9 @@ pub(crate) fn movement_inform(
         }
         dungeons::thermaplugg::landed(ctx, &creature, point);
         dungeons::zulfarrak::arrived(ctx, &creature, point);
+        if creature.entry == 8497 && point == 1 {
+            dungeons::sunken_temple::hakkar::arrived(ctx, &creature);
+        }
         dungeons::maraudon::arrived(ctx, &creature, point);
         crate::creatures::festival::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
@@ -668,6 +671,10 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::creatures::twins::reset(ctx, &creature);
     crate::creatures::ruins::reset(ctx, &creature);
     aq_trash::reset(ctx, &creature);
+    if creature.map_id == 109 && creature.instance_id != 0 && matches!(creature.entry, 8440 | 8443)
+    {
+        dungeons::sunken_temple::hakkar::open_doors(ctx, creature.instance_id);
+    }
     if creature.dead || !runs_eventai(ctx, &creature) {
         return None;
     }

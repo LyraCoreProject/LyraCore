@@ -486,7 +486,7 @@ pub(crate) fn apply_relay_facing(
     .ok_or_else(|| format!("relay movement subject {creature_guid} refused facing"))
 }
 
-pub(super) fn nearest_player(ctx: &ReducerContext, guid: u64, radius: u32) -> Option<u64> {
+pub(crate) fn nearest_player(ctx: &ReducerContext, guid: u64, radius: u32) -> Option<u64> {
     let actor = ctx.db.game_world_entity().guid().find(guid)?;
     let at = crate::world::position(ctx, &actor);
     let range = radius as f32 + crate::combat::reach::bounding_radius(ctx, &actor);

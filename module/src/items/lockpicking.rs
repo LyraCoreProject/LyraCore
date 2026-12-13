@@ -1,6 +1,7 @@
 use lyracore_shared::spell::taxonomy::E_OPEN_LOCK;
 use spacetimedb::ReducerContext;
 
+use crate::encounter::dungeons::sunken_temple::hakkar;
 use crate::gameobject::{LOCK_KIND_ITEM, LOCK_KIND_SKILL};
 use crate::skill::skill_line;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
@@ -105,6 +106,7 @@ fn open_lock_effect(effects: &[SpellEffect]) -> Option<&SpellEffect> {
 // World Source 46417908. Opening (3366) is also used by unrelated keys.
 pub(super) fn instance_lock(spell: u32, item: u32) -> Option<u32> {
     match (spell, item) {
+        (12253, 10460) => Some(520), // Hakkari Blood
         (3366, 11885) => Some(799),  // Shadowforge Torch
         (13478, 11078) => Some(639), // Relic Coffer Key
         _ => None,
@@ -137,12 +139,17 @@ pub(crate) fn check_item_lock(
         let invalid = || {
             CastGateRefusal::other(
                 CastRefusalReason::BadTargets,
-                "the key needs a matching unused door or button",
+                "the key needs a matching unused object",
             )
         };
         let target = item_target.ok_or_else(invalid)?;
         let (object, template) =
             crate::gameobject::usable_go(ctx, caster_guid, target).map_err(|_| invalid())?;
+        if effect.spell_id == 12253 {
+            return (template.lock_id == lock && hakkar::available(ctx, &object))
+                .then_some(())
+                .ok_or_else(invalid);
+        }
         if object.map_id != 230
             || object.instance_id == 0
             || template.lock_id != lock
@@ -196,6 +203,12 @@ pub(crate) fn unlock_item_target(
         crate::instance::molten_core::douse(ctx, caster_guid, item_guid);
         return;
     }
+    if effect.spell_id == 12253 {
+        if let Ok((go, _)) = crate::gameobject::usable_go(ctx, caster_guid, item_guid) {
+            hakkar::douse(ctx, go);
+        }
+        return;
+    }
     if matches!(effect.spell_id, 3366 | 13478) && crate::gameobject::is_gameobject_guid(item_guid) {
         if crate::gameobject::unlock_gameobject(ctx, caster_guid, item_guid).is_ok() {
             let _ = crate::gameobject::use_picked_chest(ctx, caster_guid, item_guid);
@@ -230,6 +243,8 @@ mod tests {
 
     #[test]
     fn opening_spell_only_addresses_the_matching_instance_key() {
+        assert_eq!(instance_lock(12253, 10460), Some(520));
+        assert_eq!(instance_lock(12253, 10465), None);
         assert_eq!(instance_lock(3366, 11885), Some(799));
         assert_eq!(instance_lock(13478, 11078), Some(639));
         assert_eq!(instance_lock(3366, 11078), None);
