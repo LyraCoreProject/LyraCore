@@ -2,7 +2,8 @@ use lyracore_protocol::{
     codec,
     messages::{
         vanilla::{
-            opcodes::ServerOpcodeMessage, SMSG_GAMEOBJECT_CUSTOM_ANIM, SMSG_GAMEOBJECT_DESPAWN_ANIM,
+            opcodes::ServerOpcodeMessage, SMSG_GAMEOBJECT_CUSTOM_ANIM,
+            SMSG_GAMEOBJECT_DESPAWN_ANIM, SMSG_GAMEOBJECT_PAGETEXT,
         },
         Guid,
     },
@@ -11,6 +12,17 @@ use lyracore_shared::constants::{go_activation, go_type};
 use spacetimedb::{ReducerContext, Table};
 
 use crate::gameobject::{game_gameobject_template, GameObject};
+
+pub(crate) fn page_text(ctx: &ReducerContext, player: u64, object: u64) {
+    super::send_to_character(
+        ctx,
+        player,
+        ServerOpcodeMessage::SMSG_GAMEOBJECT_PAGETEXT(SMSG_GAMEOBJECT_PAGETEXT {
+            guid: Guid::new(object),
+        }),
+        super::EncodeFailure::Panic,
+    );
+}
 
 pub(crate) fn text_menu(ctx: &ReducerContext, player: u64, object: u64, text: u32) {
     let message = codec::build_gossip_message(object, text, Vec::new(), &[]);
@@ -32,10 +44,16 @@ pub(super) fn view(
         .entry()
         .find(object.template_entry)
         .ok_or("GameObject has no template")?;
+    let flags = interaction_flags(
+        template.flags,
+        crate::gameobject::razorfen_downs::locked(ctx, object)
+            || crate::gameobject::named_use::anub_door_used(ctx, object),
+        crate::encounter::dungeons::uldaman::keystone_active(ctx, object),
+    );
     let (state, flags) = activation_fields(
         object.state,
         template.type_id,
-        template.flags,
+        flags,
         template.data1,
         match template.type_id {
             go_type::DOOR | go_type::BUTTON => {
@@ -44,11 +62,6 @@ pub(super) fn view(
             _ => object.respawn_at_micros != 0,
         },
     );
-    let flags = if crate::gameobject::razorfen_downs::locked(ctx, object) {
-        flags | 0x10 // GO_FLAG_NO_INTERACT
-    } else {
-        flags
-    };
     Ok(codec::GameObjectView {
         guid: object.guid,
         creator_guid: crate::gameobject::script::creator(ctx, object.guid),
@@ -68,6 +81,16 @@ pub(super) fn view(
         animation_progress: Some(object.animation_progress),
         size: template.size,
     })
+}
+
+fn interaction_flags(template: u32, locked: bool, keystone_active: bool) -> u32 {
+    if locked {
+        template | 0x10 // SetFlag(GO_FLAG_NO_INTERACT)
+    } else if keystone_active {
+        0x04 // SetUInt32Value(GO_FLAG_INTERACT_COND) replaces the template flags.
+    } else {
+        template
+    }
 }
 
 fn activation_fields(state: u8, kind: u8, flags: u32, settings: u32, active: bool) -> (u8, u32) {
@@ -212,6 +235,18 @@ fn animation(ctx: &ReducerContext, guid: u64, message: ServerOpcodeMessage) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn anub_adds_no_interact_and_the_keystone_replaces_flags_before_activation() {
+        assert_eq!(interaction_flags(32, false, false), 32);
+        assert_eq!(interaction_flags(32, true, false), 48);
+        let seal = interaction_flags(32, false, true);
+        assert_eq!(activation_fields(1, go_type::BUTTON, seal, 0, true), (0, 5));
+        assert_eq!(
+            activation_fields(0, go_type::BUTTON, seal, 0, false),
+            (1, 4)
+        );
+    }
 
     #[test]
     fn door_and_button_flags_follow_activation_independently_of_pose() {

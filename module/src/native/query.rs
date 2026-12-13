@@ -45,7 +45,12 @@ fn known_creature(ctx: &ReducerContext, entry: u32) -> Option<ServerOpcodeMessag
     )))
 }
 
-pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
+pub(super) fn gameobject(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    entry: u32,
+) -> Result<(), String> {
+    let mut page_id = 0;
     let transport =
         ctx.db
             .game_transport()
@@ -79,6 +84,7 @@ pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessag
                         let start = ctx.db.game_gameobject_script_start().entry().find(entry);
                         // A goober stores activation settings in place of the client query fields.
                         let data1 = if row.type_id == go_type::GOOBER {
+                            page_id = start.as_ref().map_or(0, |s| s.page_id);
                             start.as_ref().map_or(0, |s| s.quest_id)
                         } else {
                             row.data1
@@ -126,9 +132,10 @@ pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessag
                 }
             })
     });
-    ServerOpcodeMessage::SMSG_GAMEOBJECT_QUERY_RESPONSE(Box::new(
-        codec::build_gameobject_query_response(entry, view.as_ref()),
-    ))
+    let packet = lyracore_protocol::world::gameobject_query(entry, view.as_ref(), page_id)
+        .map_err(|error| error.to_string())?;
+    super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+    Ok(())
 }
 
 pub(super) fn item(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {

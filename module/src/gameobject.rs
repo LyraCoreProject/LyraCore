@@ -1,3 +1,4 @@
+pub(crate) mod deadmines;
 pub(crate) mod lifecycle;
 pub(crate) mod named_use;
 pub(crate) mod razorfen_downs;
@@ -77,6 +78,38 @@ pub struct GameObjectTrap {
     pub entry: u32,
     pub spell_id: u32,
     pub cooldown_secs: u32,
+}
+
+/// GameObjectInfo::capturePoint data4 through data11, in GameObject::Use order.
+#[table(accessor = game_gameobject_capture_point)]
+pub struct GameObjectCapturePoint {
+    #[primary_key]
+    pub entry: u32,
+    pub win_1: u32,
+    pub win_2: u32,
+    pub contested_1: u32,
+    pub contested_2: u32,
+    pub progress_1: u32,
+    pub progress_2: u32,
+    pub neutral_1: u32,
+    pub neutral_2: u32,
+}
+
+impl GameObjectCapturePoint {
+    fn events(&self) -> impl Iterator<Item = u32> {
+        [
+            self.win_1,
+            self.win_2,
+            self.contested_1,
+            self.contested_2,
+            self.progress_1,
+            self.progress_2,
+            self.neutral_1,
+            self.neutral_2,
+        ]
+        .into_iter()
+        .filter(|id| *id != 0)
+    }
 }
 
 // A type-18 template's vmangos summoningRitual data: data0, data1, data2, data3 and data6.
@@ -457,6 +490,8 @@ pub struct GameObjectScriptStart {
     pub goober_spell: u32,
     #[default(false)]
     pub party_only: bool,
+    #[default(0u32)]
+    pub page_id: u32,
 }
 
 /// The world spawn an Instance's copy was made from, so a script naming the spawn finds the copy.
@@ -2359,7 +2394,7 @@ fn use_resolved_gameobject(
     let scripted = matches!(source, UseSource::Script);
     // HandleGameObjectUseOpcode checks the template flags before scripts and hooks.
     const GO_FLAG_NO_INTERACT: u32 = 0x10;
-    if !scripted && tmpl.flags & GO_FLAG_NO_INTERACT != 0 {
+    if !scripted && (tmpl.flags & GO_FLAG_NO_INTERACT != 0 || named_use::anub_door_used(ctx, &go)) {
         return Err("gameobject is not interactive".to_string());
     }
     if tmpl.type_id == go_type::GENERIC {
@@ -2377,6 +2412,9 @@ fn use_resolved_gameobject(
     let player = user.is_player();
     let name = settings.as_ref().map_or("", |s| s.script_name.as_str());
     // GameObjectAI::OnUse runs before the mounted check and the player's GOHello hook.
+    if name == "go_anub_door" {
+        named_use::anub_door(ctx, &go);
+    }
     if name == "go_unforged_seal" {
         remove_from_script(ctx, &go)?;
         return Ok(false);
@@ -2416,7 +2454,13 @@ fn use_resolved_gameobject(
     }
     if player {
         match name {
-            "go_door_lever_dm" if !named_use::defias_door_ready(ctx, &go) => return Ok(false),
+            "go_defias_cannon" => deadmines::cannon(ctx, &go)?,
+            "go_defias_gunpowder" if go.instance_id != 0 => {
+                deadmines::gunpowder(ctx, &go)?;
+                return Ok(false);
+            }
+            "go_gnomeface_button" => named_use::gnomeface_button(ctx, &go),
+            "go_door_lever_dm" if !deadmines::lever_ready(ctx, &go) => return Ok(false),
             "go_field_repair_bot_74A" => {
                 named_use::repair_bot(ctx, &user)?;
                 return Ok(false);
@@ -2521,6 +2565,9 @@ fn use_resolved_gameobject(
                     _ => {}
                 }
                 if let Some(start) = settings.as_ref() {
+                    if start.page_id != 0 {
+                        crate::native::object::page_text(ctx, caster_guid, go.guid);
+                    }
                     if start.quest_id != 0
                         && !crate::quest::quest_is_incomplete(ctx, caster_guid, start.quest_id)
                     {
@@ -2636,6 +2683,25 @@ fn use_resolved_gameobject(
         go_type::SUMMONING_RITUAL => crate::summoning_ritual::assist(ctx, caster_guid, go)?,
         go_type::FLAG_STAND | go_type::FLAG_DROP => {
             crate::battleground::object_used(ctx, caster_guid, &go);
+        }
+        go_type::CAPTURE_POINT => {
+            // vMaNGOS starts every configured slot, including duplicate IDs.
+            if let Some(point) = ctx
+                .db
+                .game_gameobject_capture_point()
+                .entry()
+                .find(tmpl.entry)
+            {
+                for event in point.events() {
+                    crate::creatures::start_script(
+                        ctx,
+                        ScriptTable::Event,
+                        event,
+                        caster_guid,
+                        go.guid,
+                    );
+                }
+            }
         }
         go_type::CAMERA if player => {
             if tmpl.data1 != 0 {
@@ -3109,6 +3175,22 @@ mod tests {
         assert!(can_loot_chest(1, 0));
         assert!(can_loot_chest(25, 35));
         assert!(!can_loot_chest(24, 35));
+    }
+
+    #[test]
+    fn capture_point_starts_nonzero_slots_in_order_including_repeats() {
+        let point = GameObjectCapturePoint {
+            entry: 1,
+            win_1: 0,
+            win_2: 42,
+            contested_1: 17,
+            contested_2: 42,
+            progress_1: 0,
+            progress_2: 29,
+            neutral_1: 1,
+            neutral_2: 2,
+        };
+        assert_eq!(point.events().collect::<Vec<_>>(), [42, 17, 42, 29, 1, 2]);
     }
 
     #[test]

@@ -13,6 +13,22 @@ pub struct Packet {
 
 /// SMSG_UPDATE_OBJECT has its own writer in `codec::update_object` and is refused here.
 pub fn encode(message: &ServerOpcodeMessage) -> Result<Packet> {
+    encode_with_page(message, 0)
+}
+
+pub fn gameobject_query(
+    entry: u32,
+    template: Option<&crate::codec::GameObjectTemplateView>,
+    page_id: u32,
+) -> Result<Packet> {
+    let response = crate::codec::build_gameobject_query_response(entry, template);
+    encode_with_page(
+        &ServerOpcodeMessage::SMSG_GAMEOBJECT_QUERY_RESPONSE(Box::new(response)),
+        page_id,
+    )
+}
+
+fn encode_with_page(message: &ServerOpcodeMessage, page_id: u32) -> Result<Packet> {
     ensure!(
         !matches!(message, ServerOpcodeMessage::SMSG_UPDATE_OBJECT(_)),
         "SMSG_UPDATE_OBJECT is written by codec::update_object"
@@ -22,7 +38,10 @@ pub fn encode(message: &ServerOpcodeMessage) -> Result<Packet> {
     if matches!(message, ServerOpcodeMessage::SMSG_GAMEOBJECT_QUERY_RESPONSE(query) if query.found.is_some())
     {
         // Build 5875 needs 24 data words; wow_world_messages 0.3.0 emits six.
-        frame.extend_from_slice(&[0; (24 - 6) * 4]);
+        let mut tail = [0; (24 - 6) * 4];
+        // The page notification contains only a GUID. The client reads data7 here.
+        tail[4..8].copy_from_slice(&page_id.to_le_bytes());
+        frame.extend_from_slice(&tail);
     }
     ensure!(frame.len() >= 4, "world response is missing its header");
     Ok(Packet {
@@ -349,6 +368,25 @@ mod tests {
             client_seed.wrapping_add(1),
             &proof
         ));
+    }
+
+    #[test]
+    fn goober_page_is_word_seven_of_the_template_query() {
+        let view = crate::codec::GameObjectTemplateView {
+            type_id: 10,
+            display_id: 259,
+            name: "Book".into(),
+            data0: 0,
+            data1: 0,
+            data2: 0,
+        };
+        let packet = gameobject_query(17188, Some(&view), 1234).unwrap();
+        let words = &packet.body[packet.body.len() - 96..];
+        assert_eq!(&words[28..32], &1234u32.to_le_bytes());
+        assert!(words[..28]
+            .iter()
+            .chain(&words[32..])
+            .all(|byte| *byte == 0));
     }
 
     #[test]

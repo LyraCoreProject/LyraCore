@@ -1,7 +1,10 @@
 //! Template scripts invoked by GameObject::Use before ordinary type dispatch.
-use spacetimedb::ReducerContext;
+use spacetimedb::{ReducerContext, Table};
 
-use super::{game_gameobject, game_gameobject_template, game_gameobject_trap, GameObject};
+use super::{
+    game_gameobject, game_gameobject_template, game_gameobject_trap, game_gameobject_uses,
+    GameObject,
+};
 use crate::creatures::{
     eventai::mobility::{place_object_summon, SummonDespawn},
     place_temporary_summon, SummonLocation,
@@ -10,7 +13,9 @@ use crate::encounter::{
     get_encounter_state, set_encounter_state, ENCOUNTER_DONE, ENCOUNTER_IN_PROGRESS,
 };
 use crate::skill::{game_player_skill, skill_line::ENGINEERING};
-use crate::{game_spell, game_world_entity, quest, spell, WorldEntity};
+use crate::{
+    game_creature_ai_broadcast_text, game_spell, game_world_entity, quest, spell, WorldEntity,
+};
 
 fn eligible_engineer(current: u16, permanent: i16, knows_recipe: bool) -> bool {
     !knows_recipe && i32::from(current) + i32::from(permanent) >= 300
@@ -127,6 +132,85 @@ pub(super) fn supply_crate(ctx: &ReducerContext, user: &WorldEntity) -> Result<(
     Ok(())
 }
 
+// gnomeregan.h numbers the buttons clockwise, but the face entries wrap at face five.
+fn bomb_face(button: u32) -> Option<u32> {
+    [142211, 142210, 142209, 142208, 142213, 142212]
+        .get(button.checked_sub(142214)? as usize)
+        .copied()
+}
+
+pub(super) fn gnomeface_button(ctx: &ReducerContext, button: &GameObject) {
+    let Some(entry) = bomb_face(button.template_entry) else {
+        return;
+    };
+    if button.instance_id == 0 {
+        return;
+    }
+    let face = ctx
+        .db
+        .game_gameobject()
+        .by_template_scope()
+        .filter((entry, button.map_id, button.instance_id))
+        .find(|go| !go.despawned && super::door_or_button_active(ctx, go.guid));
+    if let Some(face) = face {
+        toggle_door(ctx, face);
+    }
+}
+
+pub(crate) fn anub_door_used(ctx: &ReducerContext, door: &GameObject) -> bool {
+    door.template_entry == 181126
+        && ctx
+            .db
+            .game_gameobject_uses()
+            .guid()
+            .find(door.guid)
+            .is_some()
+}
+
+fn anub_intro(roll: u32) -> u32 {
+    [13004, 13006, 13007, 13008, 13009][(roll % 5) as usize]
+}
+
+pub(super) fn anub_door(ctx: &ReducerContext, door: &GameObject) {
+    if door.instance_id == 0 || door.template_entry != 181126 || anub_door_used(ctx, door) {
+        return;
+    }
+    // The AI consumes its intro even if Anub'Rekhan is dead or missing.
+    ctx.db.game_gameobject_uses().insert(super::GameObjectUses {
+        guid: door.guid,
+        count: 1,
+    });
+    if super::door_or_button_active(ctx, door.guid) {
+        // Normal use will leave the existing pose alone.
+        crate::native::object::flags_changed(ctx, door);
+    }
+    let Some(boss) = ctx
+        .db
+        .game_world_entity()
+        .by_cell()
+        .filter((door.map_id, door.instance_id))
+        .find(|unit| unit.entry == 15956 && !unit.dead)
+    else {
+        return;
+    };
+    say(ctx, boss, anub_intro(ctx.random()));
+}
+
+pub(super) fn say(ctx: &ReducerContext, boss: WorldEntity, text: u32) {
+    let Some(line) = ctx.db.game_creature_ai_broadcast_text().id().find(text) else {
+        return;
+    };
+    crate::native::chat::creature_sound(ctx, boss.guid, line.sound_id, line.chat_type);
+    let _ = crate::chat::apply_send_chat_to(
+        ctx,
+        boss,
+        0,
+        line.chat_type,
+        line.language_id,
+        line.male_text,
+    );
+}
+
 pub(super) fn herod_lever(ctx: &ReducerContext, lever: &GameObject) {
     const ARMORY_DOOR: u32 = 101854;
     let doors = ctx
@@ -155,18 +239,6 @@ fn toggle_door(ctx: &ReducerContext, door: GameObject) {
     } else {
         super::use_door_or_button(ctx, door, &template);
     }
-}
-
-pub(super) fn defias_door_ready(ctx: &ReducerContext, lever: &GameObject) -> bool {
-    const IRON_CLAD_DOOR: u32 = 16397;
-    // The instance stores a single door. Module state 0 is client GO_STATE_READY.
-    lever.instance_id == 0
-        || ctx
-            .db
-            .game_gameobject()
-            .by_template_scope()
-            .filter((IRON_CLAD_DOOR, lever.map_id, lever.instance_id))
-            .any(|door| !door.despawned && door.state == 0)
 }
 
 pub(super) fn resonite_cask(ctx: &ReducerContext, object: &GameObject) -> Result<(), String> {
@@ -537,6 +609,24 @@ pub(super) fn stone_of_binding(ctx: &ReducerContext, user: &WorldEntity, go: &Ga
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_button_addresses_one_face_in_script_order() {
+        assert_eq!(bomb_face(142213), None);
+        assert_eq!(bomb_face(142220), None);
+        assert_eq!(
+            (142214..=142219).filter_map(bomb_face).collect::<Vec<_>>(),
+            [142211, 142210, 142209, 142208, 142213, 142212]
+        );
+    }
+
+    #[test]
+    fn anub_door_chooses_only_the_greeting_and_four_taunts() {
+        assert_eq!(
+            (0..6).map(anub_intro).collect::<Vec<_>>(),
+            [13004, 13006, 13007, 13008, 13009, 13004]
+        );
+    }
 
     #[test]
     fn kirtonos_resets_on_evade_and_arlokk_on_arrival() {

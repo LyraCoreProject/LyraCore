@@ -10,6 +10,7 @@ scenarios = ["readable_pages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/world.rs", function = "goober_page_is_word_seven_of_the_template_query", rung = "unit" },
     { path = "module/tests/page_text.rs", function = "a_page_query_answers_every_page_of_the_chain_in_order", rung = "durable_module" },
     { path = "module/tests/page_text.rs", function = "a_missing_page_reads_as_item_page_missing_and_ends_the_chain", rung = "durable_module" },
     { path = "module/tests/page_text.rs", function = "reading_a_book_opens_its_page_and_a_character_below_its_level_is_refused", rung = "durable_module" },
@@ -27,12 +28,6 @@ symbol = "WorldSession::HandlePageTextQueryOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Using a goober whose `data7` names a page does not open the page. vmangos GameObject::Use sends SMSG_GAMEOBJECT_PAGETEXT for it, and the Module has no builder for that packet. The source holds 2 goober templates with a non-zero `data7` (17188 and 17189)."
-path = "module/src/gameobject.rs"
-symbol = "apply_use_gameobject"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp (case GAMEOBJECT_TYPE_GOOBER); census: SELECT entry FROM gameobject_template WHERE type = 10 AND data7 != 0 on the pinned World Source at patch 10, 2 rows."
 
 [[known_gaps]]
 description = "A page reads in English for every client. vmangos HandlePageTextQueryOpcode replaces the text with `locales_page_text` for a session whose locale index is above 0, and the Module imports no `locales_page_text` and keeps no session locale."

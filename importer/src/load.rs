@@ -1123,6 +1123,7 @@ mod tests {
         ("events", "game_event_quest"),
         ("events", "game_event_status"),
         ("gameobjects", "game_gameobject"),
+        ("gameobjects", "game_gameobject_capture_point"),
         ("gameobjects", "game_gameobject_pool"),
         ("gameobjects", "game_gameobject_pool_link"),
         ("gameobjects", "game_gameobject_pool_member"),
