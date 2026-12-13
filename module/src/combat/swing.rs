@@ -383,7 +383,10 @@ fn resolve_attack(
         return None;
     }
 
-    if !attacker.is_player() && !crate::creatures::melee_enabled(ctx, attacker.guid) {
+    if !attacker.is_player()
+        && (!crate::creatures::melee_enabled(ctx, attacker.guid)
+            || crate::instance::molten_core::ragnaros::holds_attacks(ctx, &attacker))
+    {
         return Some(attacker);
     }
     if crate::spell::is_action_blocked(ctx, atk.attacker_guid) {

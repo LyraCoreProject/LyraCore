@@ -16,7 +16,7 @@ const ENRAGE_TRIGGER: u32 = 19515;
 const ENRAGE: u32 = 19516;
 const IMMUNITY: u32 = 21087;
 
-fn cast(
+pub(super) fn cast(
     ctx: &ReducerContext,
     unit: &WorldEntity,
     id: u32,
@@ -147,7 +147,11 @@ pub(crate) fn lava_spawn(ctx: &ReducerContext, summoner: u64, spawn: u64) {
     }
 }
 
-fn attacker(ctx: &ReducerContext, caster: u64, player_only: bool) -> Option<WorldEntity> {
+pub(super) fn attacker(
+    ctx: &ReducerContext,
+    caster: u64,
+    player_only: bool,
+) -> Option<WorldEntity> {
     let units = ctx.db.game_world_entity();
     let mut attackers: Vec<_> = crate::threat::ranked(ctx, caster)
         .into_iter()

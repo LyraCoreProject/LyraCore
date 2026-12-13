@@ -252,7 +252,8 @@ impl<'a> CtxWorld<'a> {
             last_move_ms: c.last_move_ms,
             routing: tick::creature_is_routing(self.ctx, &c),
             leg: leg.map(|s| as_leg(s, false)),
-            sessile: c.has_trait(constants::creature_traits::SESSILE)
+            sessile: (c.has_trait(constants::creature_traits::SESSILE)
+                || crate::instance::molten_core::ragnaros::is_boss(&c))
                 && !crate::spell::charm::runs_pet_ai(self.ctx, &c),
             chase_distance: crate::creatures::pet_chase_distance(&c),
         })

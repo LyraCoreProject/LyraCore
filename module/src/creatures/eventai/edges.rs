@@ -109,8 +109,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         return;
     }
     let engaged = victim.is_some();
-    if engaged {
+    if let Some(target) = victim {
         if unit.map_id == 409 {
+            crate::instance::molten_core::ragnaros::aggro(ctx, &unit, target);
             crate::instance::molten_core::reactions::aggro(ctx, &unit);
         }
         crate::gameobject::named_use::arlokk_engaged(ctx, &unit);
@@ -510,6 +511,7 @@ pub(crate) fn on_combat_stop(ctx: &ReducerContext, guid: u64) {
     let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
+    crate::instance::molten_core::ragnaros::reset(ctx, &unit);
     if unit.in_combat() && runs_eventai(ctx, &unit) {
         evaluate_edge(ctx, EventKind::OnLeaveCombat, guid, None, None, None, false);
     }
@@ -541,6 +543,7 @@ fn formation_home(ctx: &ReducerContext, member: &WorldEntity) -> Option<Home> {
 pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Option<HomeArrival> {
     crate::spell::source_behavior::remove_auras_on_evade(ctx, creature_guid);
     let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
+    crate::instance::molten_core::ragnaros::reset(ctx, &creature);
     if creature.dead || !runs_eventai(ctx, &creature) {
         return None;
     }
@@ -570,6 +573,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
 /// vmangos `Creature::OnLeaveCombat`: a fight that ends with no evade also takes a rester home,
 /// and a patroller back to the waypoint where it left its path.
 pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntity) {
+    crate::instance::molten_core::ragnaros::reset(ctx, creature);
     if creature.dead || !runs_eventai(ctx, creature) {
         return;
     }

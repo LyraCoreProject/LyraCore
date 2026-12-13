@@ -106,7 +106,7 @@ pub(crate) use scheduler::{
 };
 pub use scheduler::{fire_spell_impact, tick_auras, tick_ground_areas};
 pub(crate) use school_immunity::{
-    aura_refuses_damage, damage_school_mask, immune_to_school, school_refuses_spell,
+    aura_refuses_damage, damage_school_mask, immune_to_school, isolated, school_refuses_spell,
     spell_school_mask, template_immune_to_school, totally_immune, SCHOOL_MASK_PHYSICAL,
 };
 pub(crate) use self_resurrect::{
