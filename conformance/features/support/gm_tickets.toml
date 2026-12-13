@@ -10,6 +10,8 @@ scenarios = ["gm_tickets"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/gm_tickets.rs", function = "a_bad_replacement_closes_the_answer_only_when_the_queue_is_enabled", rung = "durable_module" },
+    { path = "module/tests/gm_tickets.rs", function = "only_an_enabled_online_game_master_receives_ticket_events", rung = "durable_module" },
     { path = "module/tests/gm_tickets.rs", function = "only_a_new_host_runtime_resets_the_ticket_queue_age", rung = "durable_module" },
     { path = "module/tests/gm_tickets.rs", function = "a_character_submits_reads_edits_and_deletes_its_ticket", rung = "durable_module" },
     { path = "module/tests/gm_tickets.rs", function = "a_closed_queue_a_low_level_and_an_unknown_category_take_no_ticket", rung = "durable_module" },
@@ -36,10 +38,10 @@ symbol = "WorldSession::HandleGMTicketCreateOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "An online GM is not told about tickets. vmangos calls World::SendGMTicketText from 3 ticket handlers: a new ticket, a text update and an abandoned ticket."
+description = "Online GMs receive creation, edit and abandonment notices only on their own Shard. The Operator enables them per Character. Unlike vmangos saved GM flags, this setting does not travel with the Character and a GM cannot toggle it in game."
 path = "module/src/native/ticket.rs"
-symbol = "create"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/GMTicketHandler.cpp"
+symbol = "set_gm_ticket_notifications"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Commands/TicketCommands.cpp"
 
 [[known_gaps]]
 description = "A GM-level Account has no .ticket dot-commands in game: none of the 24 command handlers in vmangos TicketCommands.cpp is offered. The Operator reducers and spacetime sql are the only way to a ticket."
@@ -48,27 +50,15 @@ symbol = "parse_gm_command"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Commands/TicketCommands.cpp"
 
 [[known_gaps]]
-description = "A ticket has no assigned, viewed, escalated or comment state, so SMSG_GMTICKET_GETTICKET always reports it as not escalated and not opened by a GM. 16 of the 24 command handlers in vmangos TicketCommands.cpp have no counterpart even through the Operator: AssignTo, UnAssign, Comment, Escalate, ListEscalated, ListClosed, DeleteById, Reset, ResponseReset, ResponseAppend, ResponseAppendLn, Notify, Counter, Next, Previous and Reload."
+description = "A ticket has no assigned, viewed, escalated or comment state, so SMSG_GMTICKET_GETTICKET always reports it as not escalated and not opened by a GM. 15 of the 24 command handlers in vmangos TicketCommands.cpp have no counterpart even through the Operator: AssignTo, UnAssign, Comment, Escalate, ListEscalated, ListClosed, DeleteById, Reset, ResponseReset, ResponseAppend, ResponseAppendLn, Counter, Next, Previous and Reload."
 path = "module/src/native/ticket.rs"
 symbol = "ticket_packet"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Commands/TicketCommands.cpp"
 
 [[known_gaps]]
-description = "A closed or abandoned ticket leaves no record but a log line. vmangos keeps the gm_tickets row with closed_by until a GM deletes it."
-path = "module/src/native/ticket.rs"
-symbol = "close_gm_ticket"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/GMTicketMgr.cpp"
-
-[[known_gaps]]
 description = "A split Realm has one ticket queue on each World Shard. set_gm_ticket_system changes one Shard, close_gm_ticket and complete_gm_ticket must run on the Shard that holds the Character, and the oldest-ticket and last-change ages cover that Shard only."
 path = "module/src/native/ticket.rs"
 symbol = "set_gm_ticket_system"
-evidence = "module/src/native/ticket.rs"
-
-[[known_gaps]]
-description = "A ticket carried by Transfer keeps its ticket_number, which the destination's own sequence also hands out, so two tickets on one Shard can hold the same number and both read 'Customer ticket #N completed.' once completed."
-path = "module/src/native/ticket.rs"
-symbol = "displayed"
 evidence = "module/src/native/ticket.rs"
 
 [[known_gaps]]
@@ -84,7 +74,7 @@ symbol = "receive"
 evidence = "gm_tickets step create; vmangos d9173eca src/game/Handlers/GMTicketHandler.cpp:88 HandleGMTicketCreateOpcode (Opcodes.cpp:608)"
 
 [[known_gaps]]
-description = "The answered-ticket notification and the refusal to edit a completed ticket always use English, even for sessions with a translated message."
+description = "The new-ticket GM notice, the answered-ticket notification and the refusal to edit a completed ticket always use English, even for sessions with a translated message."
 path = "module/src/native/ticket.rs"
 symbol = "update_text"
-evidence = "vmangos d9173eca src/game/Handlers/GMTicketHandler.cpp:54 and src/game/GMTicketMgr.cpp:153 use session-localized messages through ChatHandler::SendSysMessage and WorldSession::GetMangosString. World Source 46417908 mangos_string rows 2047 and 2048 include French and German translations. The Module uses fixed READ_ONLY and ANSWERED text."
+evidence = "vmangos d9173eca src/game/Handlers/GMTicketHandler.cpp:54 and src/game/GMTicketMgr.cpp:153 use session-localized messages through ChatHandler::SendSysMessage and WorldSession::GetMangosString. World Source 46417908 mangos_string rows 2047, 2048 and 2052 include French and German translations. The Module uses fixed READ_ONLY and ANSWERED text and an English format string in notify."

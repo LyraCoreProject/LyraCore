@@ -10,22 +10,36 @@ use lyracore_protocol::{
 };
 use spacetimedb::{log, reducer, table, ConnectionId, ReducerContext, SpacetimeType, Table};
 
-use super::{EncodeFailure, Rollback, Unhandled};
+use super::{game_native_world_connection, EncodeFailure, Rollback, Unhandled};
 use crate::helpers::require_operator;
 
 // vmangos `TicketType` ends here; a create naming a later category is dropped.
-const CATEGORY_END: u8 = 11;
+const CATEGORIES: [&str; 11] = [
+    "Unknown",
+    "Stuck",
+    "Behavior",
+    "Guild",
+    "Item",
+    "Environment",
+    "Creature",
+    "Quest",
+    "Technical",
+    "Billing",
+    "Character",
+];
+// Player::IsAcceptTickets requires SEC_GAMEMASTER, even for staff above SEC_PLAYER.
+const SEC_GAMEMASTER: u8 = 3;
 const SECONDS_PER_DAY: f32 = 86_400.0;
 // vmangos `mangos_string` 2047 and 2048.
 const READ_ONLY: &str = "This ticket has already been completed. Please open a new one.";
 const ANSWERED: &str = "Your ticket has been edited with a response.";
 
-/// A Character's one ticket. A closed or abandoned ticket has no row.
+/// A Character's one open or completed ticket.
 #[table(accessor = game_gm_ticket)]
 pub struct GmTicket {
     #[primary_key]
     pub character_guid: u64,
-    /// The number a completed ticket shows. Transfer carries it, so a Shard can hold one twice.
+    /// The number a completed ticket shows, allocated on this Shard.
     #[auto_inc]
     pub ticket_number: u64,
     pub category: u8,
@@ -35,11 +49,36 @@ pub struct GmTicket {
     pub x: f32,
     pub y: f32,
     pub z: f32,
-    /// Orders the queue. `ticket_number` cannot, because Transfer brings numbers from other Shards.
+    /// Orders the queue across Transfers, which allocate a fresh local number.
     pub created_at_micros: u64,
     pub modified_at_micros: u64,
     /// None while open. A completed ticket holds the answer, which can be empty.
     pub answer: Option<String>,
+}
+
+/// Closed tickets stay on the closing Shard, independent of the Character's lifetime.
+#[table(accessor = game_closed_gm_ticket)]
+pub struct ClosedGmTicket {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub ticket: GmTicket,
+    pub closed_by: TicketCloser,
+    pub closed_at_micros: u64,
+}
+
+#[derive(SpacetimeType)]
+pub enum TicketCloser {
+    Player(u64),
+    Operator(spacetimedb::Identity),
+}
+
+/// Shard-local notification opt-in. Never grants GM authority.
+#[table(accessor = game_gm_ticket_listener)]
+pub struct GmTicketListener {
+    #[primary_key]
+    pub character_guid: u64,
+    pub account_id: u64,
 }
 
 /// The one row of this Shard's ticket queue. No row means open to every level.
@@ -74,14 +113,31 @@ pub struct GmSurveyAnswer {
     pub comment: String,
 }
 
-crate::outside_table_catalog!(game_gm_ticket, game_gm_ticket_system, game_gm_survey);
+crate::outside_table_catalog!(
+    game_gm_ticket,
+    game_closed_gm_ticket,
+    game_gm_ticket_listener,
+    game_gm_ticket_system,
+    game_gm_survey,
+);
 
 crate::character_owned!(delete, fn sweep_delete_game_gm_ticket(ctx, character_guid) {
     ctx.db.game_gm_ticket().character_guid().delete(character_guid);
+    ctx.db.game_gm_ticket_listener().character_guid().delete(character_guid);
 });
 crate::character_owned!(transfer, fn sweep_transfer_game_gm_ticket(ctx, character_guid, io) {
-    table = game_gm_ticket,
-    primary_key = character_guid,
+    crate::transfer::move_rows(
+        ctx,
+        io,
+        || {
+            ctx.db.game_gm_ticket().character_guid().find(character_guid)
+                .into_iter().collect::<Vec<_>>()
+        },
+        |ctx, mut ticket: GmTicket| {
+            ticket.ticket_number = 0;
+            ctx.db.game_gm_ticket().insert(ticket);
+        },
+    );
 });
 
 /// The requests the shared decoder does not read.
@@ -158,9 +214,11 @@ pub(super) fn receive(
         ),
         ClientOpcodeMessage::CMSG_GMTICKET_GETTICKET => show(ctx, connection_id, guid)?,
         ClientOpcodeMessage::CMSG_GMTICKET_DELETETICKET => {
-            super::available_character(ctx, guid)?;
-            if ctx.db.game_gm_ticket().character_guid().delete(guid) {
+            let player = super::available_character(ctx, guid)?;
+            if let Some(ticket) = ctx.db.game_gm_ticket().character_guid().find(guid) {
                 reply_result(ctx, connection_id, GmTicketResult::Deleted);
+                notify(ctx, &player.name, &ticket, TicketEvent::Abandoned);
+                archive(ctx, ticket, TicketCloser::Player(guid));
                 reply(ctx, connection_id, codec::build_gm_ticket(None));
             }
         }
@@ -187,7 +245,7 @@ fn create(
             return Ok(());
         }
         // vmangos closes a completed ticket before it checks the new one.
-        tickets.character_guid().delete(guid);
+        archive(ctx, held, TicketCloser::Player(guid));
     }
     if level < system.min_level {
         let text = format!(
@@ -197,12 +255,12 @@ fn create(
         super::send(ctx, connection_id, system_message(text), false)?;
         return Ok(());
     }
-    if request.category >= CATEGORY_END {
+    if usize::from(request.category) >= CATEGORIES.len() {
         return Ok(());
     }
     let [x, y, z] = request.position;
     let now = crate::time::now_micros(ctx);
-    tickets.insert(GmTicket {
+    let ticket = tickets.insert(GmTicket {
         character_guid: guid,
         ticket_number: 0,
         category: request.category,
@@ -216,6 +274,8 @@ fn create(
         answer: None,
     });
     record_change(ctx);
+    let player = super::available_character(ctx, guid)?;
+    notify(ctx, &player.name, &ticket, TicketEvent::Created);
     reply_result(ctx, connection_id, GmTicketResult::Created);
     Ok(())
 }
@@ -226,7 +286,7 @@ fn update_text(
     guid: u64,
     request: codec::GmTicketText,
 ) -> Result<(), Rollback> {
-    super::available_character(ctx, guid)?;
+    let player = super::available_character(ctx, guid)?;
     let tickets = ctx.db.game_gm_ticket();
     let result = match tickets.character_guid().find(guid) {
         None => GmTicketResult::UpdateRefused,
@@ -236,12 +296,13 @@ fn update_text(
             GmTicketResult::UpdateRefused
         }
         Some(ticket) => {
-            tickets.character_guid().update(GmTicket {
+            let updated = tickets.character_guid().update(GmTicket {
                 category: request.category,
                 message: request.message,
                 modified_at_micros: crate::time::now_micros(ctx),
                 ..ticket
             });
+            notify(ctx, &player.name, &updated, TicketEvent::Edited);
             GmTicketResult::Updated
         }
     };
@@ -355,6 +416,85 @@ fn system_message(text: String) -> ServerOpcodeMessage {
     ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(codec::build_gm_system_message(text)))
 }
 
+/// The Operator enables ticket notifications for a local GM Character.
+#[reducer]
+pub fn set_gm_ticket_notifications(
+    ctx: &ReducerContext,
+    character_name: String,
+    enabled: bool,
+) -> Result<(), String> {
+    require_operator(ctx)?;
+    let player = crate::helpers::character_by_name(ctx, &character_name)
+        .ok_or_else(|| format!("no player named {character_name}"))?;
+    let listeners = ctx.db.game_gm_ticket_listener();
+    if enabled && crate::auth::gm_level(ctx, player.account_id) < SEC_GAMEMASTER {
+        return Err("ticket notifications require a Game Master".into());
+    }
+    listeners.character_guid().delete(player.guid);
+    if enabled {
+        listeners.insert(GmTicketListener {
+            character_guid: player.guid,
+            account_id: player.account_id,
+        });
+    }
+    Ok(())
+}
+
+enum TicketEvent {
+    Created,
+    Edited,
+    Abandoned,
+}
+
+/// World::SendGMTicketText, mangos_string 2052, 2053 and 2002.
+fn notify(ctx: &ReducerContext, name: &str, ticket: &GmTicket, event: TicketEvent) {
+    let number = ticket.ticket_number;
+    let text = match event {
+        TicketEvent::Created => {
+            let category = CATEGORIES[usize::from(ticket.category)];
+            format!("|cff00ff00New ticket from|r|cffff00ff {name}.|r |cff00ff00Category:|r|cffff00ff {category}.|r |cff00ff00Ticket entry:|r|cffff00ff {number}.|r")
+        }
+        TicketEvent::Edited | TicketEvent::Abandoned => {
+            let action = if matches!(event, TicketEvent::Edited) {
+                "edited"
+            } else {
+                "abandoned"
+            };
+            format!("|cff00ff00Character|r|cffff00ff {name} |r|cff00ff00{action} their ticket. Ticket entry:|r|cffff00ff {number}.|r")
+        }
+    };
+    let packet = super::bounded(system_message(text));
+    for listener in ctx.db.game_gm_ticket_listener().iter() {
+        let Some(player) = super::world_session(ctx, listener.character_guid) else {
+            continue;
+        };
+        if player.account_id != listener.account_id
+            || super::available_entity(ctx, player.character_guid).is_err()
+        {
+            continue;
+        }
+        let Some(connection) = ctx
+            .db
+            .game_native_world_connection()
+            .connection_id()
+            .find(player.connection_id)
+        else {
+            continue;
+        };
+        if super::current_account(ctx, &connection, player.account_id)
+            .is_ok_and(|account| account.gm_level >= SEC_GAMEMASTER)
+        {
+            super::send_raw(
+                ctx,
+                player.connection_id,
+                packet.opcode,
+                packet.body.clone(),
+                false,
+            );
+        }
+    }
+}
+
 fn open_ticket(ctx: &ReducerContext, character_name: &str) -> Result<GmTicket, String> {
     let character = crate::helpers::character_by_name(ctx, character_name)
         .ok_or_else(|| format!("no player named {character_name}"))?;
@@ -366,22 +506,31 @@ fn open_ticket(ctx: &ReducerContext, character_name: &str) -> Result<GmTicket, S
         .ok_or_else(|| format!("{character_name} has no open GM ticket"))
 }
 
-/// vmangos `.ticket close`: drops an open ticket without an answer.
-#[reducer]
-pub fn close_gm_ticket(ctx: &ReducerContext, character_name: String) -> Result<(), String> {
-    require_operator(ctx)?;
-    let ticket = open_ticket(ctx, &character_name)?;
+fn archive(ctx: &ReducerContext, ticket: GmTicket, closed_by: TicketCloser) {
     ctx.db
         .game_gm_ticket()
         .character_guid()
         .delete(ticket.character_guid);
+    ctx.db.game_closed_gm_ticket().insert(ClosedGmTicket {
+        id: 0,
+        ticket,
+        closed_by,
+        closed_at_micros: crate::time::now_micros(ctx),
+    });
+}
+
+/// vmangos `.ticket close`: closes an open ticket without an answer.
+#[reducer]
+pub fn close_gm_ticket(ctx: &ReducerContext, character_name: String) -> Result<(), String> {
+    require_operator(ctx)?;
+    let ticket = open_ticket(ctx, &character_name)?;
+    let guid = ticket.character_guid;
+    let number = ticket.ticket_number;
+    archive(ctx, ticket, TicketCloser::Operator(ctx.sender()));
     record_change(ctx);
     let (opcode, body) = codec::build_gm_ticket_result(GmTicketResult::Deleted);
-    super::send_raw_to_character(ctx, ticket.character_guid, opcode, body);
-    log::info!(
-        "close_gm_ticket: {character_name} ticket {}",
-        ticket.ticket_number
-    );
+    super::send_raw_to_character(ctx, guid, opcode, body);
+    log::info!("close_gm_ticket: {character_name} ticket {number}");
     Ok(())
 }
 
