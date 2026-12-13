@@ -539,8 +539,7 @@ pub(crate) fn retreat(ctx: &ReducerContext, instance: u64) {
             origins.creature_guid().update(origin);
         }
         add.unit_flags |= SPAWNING | IMMUNE_TO_NPC | 0x20000 | 0x2000;
-        add.update(ctx);
-        crate::encounter::dungeons::dialogue::say_by_guid(ctx, guid, 9592);
+        crate::encounter::dungeons::dialogue::say_to(ctx, add.update(ctx), 9592, guid);
         combat::swing::evade_one(ctx, guid);
     }
 }
