@@ -1380,6 +1380,7 @@ fn build_items_and_loot_with_spells(
 
     let mut item_rows: Vec<Row> = Vec::new();
     let mut wrapper_rows: Vec<Row> = Vec::new();
+    let mut query_rows = Vec::new();
     let mut set_item_rows: Vec<Row> = Vec::new();
     let mut emitted: HashSet<u64> = HashSet::new();
     let mut resist_nonzero_count: u64 = 0;
@@ -1398,9 +1399,13 @@ fn build_items_and_loot_with_spells(
         }
         emitted.insert(entry);
         let (mut s_str, mut s_agi, mut s_sta, mut s_int, mut s_spi) = (0i32, 0, 0, 0, 0);
+        let mut stat_types = Vec::with_capacity(10);
+        let mut stat_values = Vec::with_capacity(10);
         for i in 0..10 {
             let st: u8 = row.number(&format!("stat_type{}", i + 1))?;
             let sv: i32 = row.number(&format!("stat_value{}", i + 1))?;
+            stat_types.push(st);
+            stat_values.push(sv);
             match st {
                 3 => s_agi += sv,
                 4 => s_str += sv,
@@ -1410,6 +1415,44 @@ fn build_items_and_loot_with_spells(
                 _ => {}
             }
         }
+        let mut damage_min = Vec::with_capacity(5);
+        let mut damage_max = Vec::with_capacity(5);
+        let mut damage_school = Vec::with_capacity(5);
+        let mut cooldowns = Vec::with_capacity(5);
+        let mut category_cooldowns = Vec::with_capacity(5);
+        for n in 1..=5 {
+            damage_min.push(row.number::<f32>(&format!("dmg_min{n}"))?);
+            damage_max.push(row.number::<f32>(&format!("dmg_max{n}"))?);
+            damage_school.push(row.number::<u8>(&format!("dmg_type{n}"))?);
+            cooldowns.push(row.number(&format!("spellcooldown_{n}"))?);
+            category_cooldowns.push(row.number(&format!("spellcategorycooldown_{n}"))?);
+        }
+        query_rows.push(
+            Row::new()
+                .with("entry", entry)
+                .with(
+                    "description",
+                    row.optional_text("description")?.unwrap_or_default(),
+                )
+                .with("page_language", row.number::<u32>("page_language")?)
+                .with("page_material", row.number::<u32>("page_material")?)
+                .with("material", row.number::<i32>("material")?)
+                .with(
+                    "required_city_rank",
+                    row.number::<u32>("required_city_rank")?,
+                )
+                .with("ammo_type", row.number::<u32>("ammo_type")?)
+                .with("range_mod", row.number::<f32>("range_mod")?)
+                .with("area_bound", row.number::<u32>("area_bound")?)
+                .with("map_bound", row.number::<u32>("map_bound")?)
+                .with("stat_types", stat_types)
+                .with("stat_values", Value::I32s(stat_values))
+                .with("damage_min", damage_min)
+                .with("damage_max", damage_max)
+                .with("damage_school", damage_school)
+                .with("cooldowns", Value::I32s(cooldowns))
+                .with("category_cooldowns", Value::I32s(category_cooldowns)),
+        );
         let stack: u32 = row.number::<u32>(it::STACKABLE)?.max(1);
         let allowed_class = normalize_item_mask(row.number(it::ALLOWED_CLASS)?)?;
         let allowed_race = normalize_item_mask(row.number(it::ALLOWED_RACE)?)?;
@@ -1590,6 +1633,7 @@ fn build_items_and_loot_with_spells(
         },
         templates: item_rows,
         wrappers: wrapper_rows,
+        queries: query_rows,
         set_items: set_item_rows,
         loot: loot_rows,
         vendors: vendor_rows,
@@ -1600,6 +1644,7 @@ fn build_items_and_loot_with_spells(
 struct ItemRows {
     templates: Vec<Row>,
     wrappers: Vec<Row>,
+    queries: Vec<Row>,
     set_items: Vec<Row>,
     loot: Vec<Row>,
     vendors: Vec<Row>,
@@ -2556,6 +2601,7 @@ fn item_loads(items: ItemRows) -> Vec<TableLoad> {
     vec![
         load("game_item_template", items.templates),
         load("game_item_wrapper", items.wrappers),
+        load("game_item_query", items.queries),
         load("game_item_set_item", items.set_items),
         load("game_creature_loot", items.loot),
         load("game_npc_vendor", items.vendors),
@@ -2833,7 +2879,7 @@ fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<D
         Some(&spells),
     )?;
     let weights = item_property::pool_weights(dump, args.dbc.as_deref())?;
-    let template_count = items.templates.len() as u64;
+    let template_count = (items.templates.len() + items.queries.len()) as u64;
     let wrapper_count = items.wrappers.len() as u64;
     let set_item_count = items.set_items.len() as u64;
     let replacement = items.replacement.clone();

@@ -14,6 +14,7 @@ pub(crate) enum Value {
     Float(f64),
     Text(String),
     Bool(bool),
+    I32s(Vec<i32>),
     F32s(Vec<f32>),
     Bytes(Vec<u8>),
 }
@@ -97,6 +98,7 @@ fn value_text(value: &Value) -> String {
         Value::Float(x) => x.to_string(),
         Value::Text(text) => format!("'{}'", text.replace('\'', "''")),
         Value::Bool(b) => b.to_string(),
+        Value::I32s(values) => format!("{values:?}"),
         Value::F32s(values) => format!("{values:?}"),
         Value::Bytes(bytes) => format!("0x{}", hex_text(bytes)),
     }
@@ -350,6 +352,7 @@ enum ColumnType {
     F32,
     F64,
     String,
+    I32s,
     F32s,
     Bytes,
     /// A SpacetimeDB `Timestamp`, which a row names as its microseconds since the Unix epoch.
@@ -616,6 +619,7 @@ fn column_type(ty: &Json) -> ColumnType {
             .as_object()
             .and_then(|inner| inner.keys().next())
         {
+            Some(inner) if inner == "I32" => ColumnType::I32s,
             Some(inner) if inner == "F32" => ColumnType::F32s,
             Some(inner) if inner == "U8" => ColumnType::Bytes,
             _ => ColumnType::Composite,
@@ -684,6 +688,13 @@ fn encode_value(out: &mut Vec<u8>, ty: ColumnType, value: &Value) -> Result<()> 
             let length = u32::try_from(text.len()).context("the text is over 4 GiB")?;
             out.extend_from_slice(&length.to_le_bytes());
             out.extend_from_slice(text.as_bytes());
+        }
+        (ColumnType::I32s, Value::I32s(values)) => {
+            let length = u32::try_from(values.len()).context("the array is over 4 Gi long")?;
+            out.extend_from_slice(&length.to_le_bytes());
+            for value in values {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
         }
         (ColumnType::F32s, Value::F32s(values)) => {
             let length = u32::try_from(values.len()).context("the array is over 4 Gi long")?;
@@ -1066,6 +1077,7 @@ mod tests {
         ("creatures", "game_creature_equipment"),
         ("creatures", "game_creature_formation"),
         ("creatures", "game_creature_level_stats"),
+        ("creatures", "game_creature_pet_spell_list"),
         ("creatures", "game_creature_population"),
         ("creatures", "game_creature_population_member"),
         ("creatures", "game_creature_population_selection"),
@@ -1150,6 +1162,7 @@ mod tests {
         ("gossip", "game_point_of_interest"),
         ("items", "game_creature_loot"),
         ("items", "game_item_property_weight"),
+        ("items", "game_item_query"),
         ("items", "game_item_set_item"),
         ("items", "game_item_template"),
         ("items", "game_item_wrapper"),

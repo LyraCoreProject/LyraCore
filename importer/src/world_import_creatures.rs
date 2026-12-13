@@ -888,6 +888,7 @@ fn templates(
     let mut templates = Vec::new();
     let mut levels = Vec::new();
     let mut displays = Vec::new();
+    let mut pet_spell_lists = Vec::new();
     let mut defenses = Vec::new();
     let mut equipment = Vec::new();
     let choices = equipment_choices(dump)?;
@@ -1003,6 +1004,10 @@ fn templates(
             call_for_help_range = 5.0;
         }
         let civilian = row.number::<u32>("civilian")? != 0;
+        let list_id: u32 = row.number("pet_spell_list_id")?;
+        if list_id != 0 {
+            pet_spell_lists.push(Row::new().with("entry", entry).with("list_id", list_id));
+        }
         let racial_leader = row.number::<u32>("racial_leader")? != 0;
         let [faction, npc_flags, creature_type, creature_family, rank, base_attack_time, gold_min, gold_max, pickpocket, skin, trainer_type, trainer_class, mechanic_immune, school_immune] =
             fields[..]
@@ -1053,6 +1058,7 @@ fn templates(
     let load = |table, rows| TableLoad::new(lyracore_package_delta::CREATURE_FAMILY, table, rows);
     loads.extend([
         load("game_creature_template", templates),
+        load("game_creature_pet_spell_list", pet_spell_lists),
         load("game_creature_defense", defenses),
         load("game_creature_level_stats", levels),
         load("game_creature_display", displays),
@@ -1734,7 +1740,7 @@ pub(crate) mod tests {
 
     fn template_source() -> WorldSource {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
-        let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier mana_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id civilian racial_leader mount_display_id damage_school";
+        let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier mana_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id civilian racial_leader pet_spell_list_id mount_display_id damage_school";
         let columns = fields
             .split_whitespace()
             .map(|name| format!("{name} INTEGER DEFAULT 0"))
@@ -1952,7 +1958,7 @@ pub(crate) mod tests {
             .fixture_connection()
             .execute(
                 "UPDATE creature_template SET auras = '11966 3616', mount_display_id = 2404, \
-                 damage_school = 2, immunity_flags = 115, spawn_spell_id = 12980, totem_spell_id = 8188, \
+                 damage_school = 2, pet_spell_list_id = 5800, immunity_flags = 115, spawn_spell_id = 12980, totem_spell_id = 8188, \
                  flags_extra = 20502, static_flags1 = 33554439",
                 [],
             )
@@ -1970,6 +1976,10 @@ pub(crate) mod tests {
         )
         .unwrap();
         let named = |column| template_value(&loads, column);
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_creature_pet_spell_list"),
+            ["entry=5090042,list_id=5800"]
+        );
         assert_eq!(named("mount_display_id"), Value::Int(2404));
         assert_eq!(
             ["aura_1", "aura_2", "aura_3", "aura_4"].map(named),
@@ -3307,7 +3317,7 @@ pub(crate) mod tests {
         source
             .fixture_connection()
             .execute_batch(
-                "UPDATE creature_template SET equipment_id = 7;
+                "UPDATE creature_template SET equipment_id = 7, pet_spell_list_id = 5800;
                 INSERT INTO item_template (entry,inventory_type) VALUES (2488,13);
                 INSERT INTO creature_equip_template (entry,probability,item1,item2,item3) VALUES (7,1,2488,0,0);
                 INSERT INTO creature_display_info_addon VALUES (100,4222,0,0,0.5,1.5);
