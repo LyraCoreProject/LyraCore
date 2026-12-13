@@ -171,6 +171,7 @@ fn kill_creature_with_attribution(
     crate::creatures::leg::stop(ctx, &mut target);
     let victim_entry = target.entry;
     let victim_level = target.level;
+    let victim_map = target.map_id;
     let victim_instance = target.instance_id;
     let current_target_guid = target.target_guid;
     // Resolve the Loot Tag while live; death hooks still need its reward ceiling.
@@ -220,7 +221,6 @@ fn kill_creature_with_attribution(
         reward_source,
     );
     crate::raid_lockout::creature_died(ctx, &target, killer, kill_recipients);
-    crate::instance::blackwing_lair::creature_died(ctx, &target);
     crate::instance::molten_core::creature_died(ctx, &target);
     roll_corpse_loot(ctx, &mut target, target_guid, entitlement.as_ref());
     target.health = 0;
@@ -283,6 +283,14 @@ fn kill_creature_with_attribution(
     crate::creatures::finish_death_dispatch(ctx, target_guid, killer);
     // Clear the Loot Tag only after every synchronous death callback has observed it.
     crate::loot::tag::clear(ctx, target_guid);
+    // A failed egg phase can start a new life on this GUID immediately.
+    crate::instance::blackwing_lair::creature_died(
+        ctx,
+        victim_map,
+        victim_instance,
+        victim_entry,
+        target_guid,
+    );
     true
 }
 

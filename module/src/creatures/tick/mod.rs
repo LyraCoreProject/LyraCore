@@ -13,7 +13,7 @@ pub(crate) mod cadence;
 pub(crate) mod critter;
 mod lifecycle;
 
-pub(crate) use lifecycle::{pass_decay, pass_gameobject_respawn, pass_respawn};
+pub(crate) use lifecycle::{pass_decay, pass_gameobject_respawn, pass_respawn, respawn_corpse};
 
 pub(crate) use lifecycle::{
     arm_corpse, corpse_loot_is_open, corpse_looted, corpse_remaining_ms, despawn_creature_entity,

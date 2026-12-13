@@ -119,6 +119,11 @@ function = "only_encounter_starters_control_their_entrances"
 rung = "unit"
 
 [[tests]]
+path = "module/src/instance/blackwing_lair.rs"
+function = "blackwing_pulls_and_returns_use_the_boss_encounter"
+rung = "unit"
+
+[[tests]]
 path = "module/src/items/lockpicking.rs"
 function = "opening_spell_only_addresses_the_matching_instance_key"
 rung = "unit"

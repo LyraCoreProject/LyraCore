@@ -234,8 +234,6 @@ pub(crate) fn pass_respawn(ctx: &ReducerContext) -> usize {
     let now_ts = crate::time::now(ctx);
     let entities = ctx.db.game_world_entity();
     let spawns = ctx.db.game_creature_spawn();
-    let templates = ctx.db.game_creature_template();
-
     let mut visited = 0usize;
     const MAX_RESPAWNS_PER_TICK: usize = 256;
     let due: Vec<CreatureSpawn> = spawns
@@ -283,23 +281,43 @@ pub(crate) fn pass_respawn(ctx: &ReducerContext) -> usize {
             }
             spawns.insert(spawn.clone());
         }
-        let guid = spawn.guid;
-        crate::combat::clear_lethal_damage_floor(ctx, guid);
-        crate::creatures::cancel_relay_runs_for_new_life(ctx, guid);
-        // Advance and disarm the spawn before the new entity exposes this life.
-        if let Some(mut s) = spawns.guid().find(guid) {
-            s.respawn_at = crate::time::timer_never(ctx);
-            s.life_seq = s.life_seq.saturating_add(1);
-            spawns.guid().update(s);
-        }
-        if let Some(tmpl) = templates.entry().find(spawn.entry) {
-            super::spawn::insert_creature_entity(
-                ctx,
-                build_creature_entity(ctx, &spawn, &tmpl, ctx.random(), spawn.instance_id),
-            );
-        }
+        start_new_life(ctx, spawn.guid);
     }
     visited
+}
+
+/// Scripted immediate respawns share the same teardown and life counter as timed ones.
+pub(crate) fn respawn_corpse(ctx: &ReducerContext, guid: u64) {
+    if ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .is_some_and(|unit| unit.dead)
+        && ctx.db.game_creature_spawn().guid().find(guid).is_some()
+    {
+        despawn_creature_entity(ctx, guid);
+        start_new_life(ctx, guid);
+    }
+}
+
+fn start_new_life(ctx: &ReducerContext, guid: u64) {
+    crate::combat::clear_lethal_damage_floor(ctx, guid);
+    crate::creatures::cancel_relay_runs_for_new_life(ctx, guid);
+    let Some(mut spawn) = ctx.db.game_creature_spawn().guid().find(guid) else {
+        return;
+    };
+    // Advance and disarm the spawn before the new entity exposes this life.
+    spawn.despawn_at = crate::time::timer_never(ctx);
+    spawn.respawn_at = crate::time::timer_never(ctx);
+    spawn.life_seq = spawn.life_seq.saturating_add(1);
+    let spawn = ctx.db.game_creature_spawn().guid().update(spawn);
+    if let Some(tmpl) = ctx.db.game_creature_template().entry().find(spawn.entry) {
+        super::spawn::insert_creature_entity(
+            ctx,
+            build_creature_entity(ctx, &spawn, &tmpl, ctx.random(), spawn.instance_id),
+        );
+    }
 }
 
 /// The open-world spawn a population or Instance copy stands for, or the spawn itself.
