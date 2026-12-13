@@ -44,6 +44,14 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "module/tests/conformance/quest_turn_in.rs", function = "a_collector_counts_only_paid_supplies_and_cheers_after_the_completion_popup", rung = "durable_module" },
+    { path = "module/src/creatures/nefarian.rs", function = "missing_classes_stay_out_until_reset_and_matches_can_repeat", rung = "unit" },
+    { path = "module/src/creatures/nefarian.rs", function = "every_living_non_gm_player_of_the_chosen_class_qualifies", rung = "unit" },
+    { path = "module/src/creatures/vaelastrasz.rs", function = "caster_and_victim_keep_independent_strict_deadlines", rung = "unit" },
+    { path = "module/src/creatures/vaelastrasz.rs", function = "mana_selection_requires_a_living_player_without_effect_zero", rung = "unit" },
+    { path = "module/src/creatures/vaelastrasz.rs", function = "a_mana_tank_can_block_the_second_cast_on_the_same_update", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/named/angerforge.rs", function = "alarm_calls_eight_reservists_then_two_medics_with_corpse_despawn", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "angerforge_retries_refused_sunder_and_alarms_on_the_same_update", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "angerforge_alarm_pauses_at_thirty_percent_and_waits_past_equality", rung = "unit" },
     { path = "module/src/creatures/eventai/saurfang.rs", function = "only_fighting_saurfang_without_vengeance_attempts_a_direct_self_cast", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "moira_imports_the_shaken_emote_without_a_priestess_spawn", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "saurfang_imports_the_frenzy_emote_and_both_replies", rung = "unit" },
@@ -1121,24 +1129,6 @@ description = "EventAI chooses the lowest GUID among qualifying friends for crow
 path = "module/src/creatures/eventai/combat.rs"
 symbol = "friendly_candidate"
 evidence = "vmangos d9173eca src/game/Objects/Unit.cpp Unit::FindFriendlyUnitCC uses UnitSearcher and Unit::FindFriendlyUnitMissingBuff returns the first list entry after VisitGridObjects. src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent calls both."
-
-[[known_gaps]]
-description = "Below 30% health, General Angerforge does not sound the alarm and summon eight reservists and two medics to follow him, with a three-minute cooldown that ticks only below that threshold."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_general_angerforge.cpp:46-79,96-111 boss_general_angerforgeAI (9033). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
-
-[[known_gaps]]
-description = "Nefarian lacks the random class call that affects every living non-GM player of the chosen class on the map. A match triggers the class yell and resets the timer to 25–35 seconds. An absent class leaves the pool until reset without restarting the timer."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:109-128,181-254,348-368 boss_nefarianAI::HandleClassCall and UpdateAI (11583). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
-
-[[known_gaps]]
-description = "Vaelastrasz lacks two Burning Adrenaline self-cast timers (23620). Every 15 seconds he picks a random living mana user on his threat list without the effect. The separate 45-second timer resets only when his living victim lacks the aura and attempts the cast."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_vaelastrasz.cpp:111-112,346-380 boss_vaelAI::UpdateAI (13020). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
 
 [[known_gaps]]
 description = "Below 40% health Dathrohan does not interrupt casting, attempt spell 17288, change to Balnazzar (10813) and wait four seconds before speaking. Reset should restore Dathrohan."

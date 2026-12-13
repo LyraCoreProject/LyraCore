@@ -1,6 +1,7 @@
 //! ScriptedAI combat casts reuse the engagement's slot timers and spell gates.
 //! UpdateAI runs on each creature update, without the Spell List's 1200 ms head start.
 mod alterac;
+pub(in crate::creatures) mod angerforge;
 pub(crate) mod aq_trash;
 mod blackrock_spire;
 mod dire_maul;
@@ -159,6 +160,7 @@ impl Named {
             .or_else(|| alterac::actions(entry))
             .or_else(|| molten_core::actions(entry))
             .or_else(|| nightmare::actions(entry))
+            .or_else(|| (entry == angerforge::ENTRY).then_some(angerforge::ACTIONS))
             .or_else(|| (entry == 7800).then_some(thermaplugg::ACTIONS))
             .or_else(|| (entry == 13282).then_some(noxxion::ACTIONS))
             .or_else(|| uldaman::actions(entry))?;
@@ -188,6 +190,8 @@ impl Named {
             self.update_jandice(w, caster, &mut timers, now);
         } else if self.entry == 13282 {
             noxxion::update(w, caster, &mut timers, now);
+        } else if self.entry == angerforge::ENTRY {
+            angerforge::update(self, w, caster, &mut timers, now);
         } else if self.entry == 7800 {
             thermaplugg::update(self, w, caster, &mut timers, now);
         } else if matches!(self.entry, 15324 | 15335) {

@@ -224,6 +224,7 @@ fn kill_creature_with_attribution(
     crate::creatures::onyxia::died(ctx, &target);
     crate::creatures::ouro::died(ctx, &target);
     crate::creatures::blackwing::died(ctx, &target);
+    crate::creatures::nefarian::reset(ctx, &target);
     crate::instance::molten_core::creature_died(ctx, &target);
     roll_corpse_loot(ctx, &mut target, target_guid, entitlement.as_ref());
     target.health = 0;
@@ -459,6 +460,7 @@ fn kill_character(
     // Before the death removes the victim's Auras: Honorless Target denies the honor.
     crate::honor::character_died(ctx, &victim);
     crate::creatures::blackwing::died(ctx, &victim);
+    crate::creatures::nefarian::reset(ctx, &victim);
     let killer = (killer_guid != 0).then_some(killer_guid);
     crate::creatures::begin_death_dispatch(ctx, victim_guid, killer);
     disengage(ctx, victim_guid);

@@ -1574,3 +1574,38 @@ fn obsidion_retries_ground_smash_without_delaying_knock_away() {
     f.pass(T0 + 16003);
     assert_eq!(f.cast_spells(), [12734, 10101, 12734]);
 }
+
+#[test]
+fn angerforge_retries_refused_sunder_and_alarms_on_the_same_update() {
+    let mut f = fight(9033, 30, 4.0).rolling([5000, 10000]);
+    f.passes([T0, T0 + 10000]);
+    assert!(f.steps.borrow().is_empty());
+    assert!(f.texts.is_empty());
+    actor(&mut f, 9033, 29, 4.0);
+    f.refused.borrow_mut().insert(15572);
+    f.pass(T0 + 10001);
+    assert_eq!(*f.steps.borrow(), [Step::Gates(15572)]);
+    assert_eq!(f.texts, [(CREATURE, 5286)]);
+    assert_eq!(f.alarms, [CREATURE]);
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 10002, T0 + 25002]);
+    assert_eq!(f.casts, [(CREATURE, 15572, VICTIM)]);
+    f.pass(T0 + 25003);
+    assert_eq!(f.cast_spells(), [15572, 15572]);
+    assert_eq!(f.alarms, [CREATURE]);
+}
+
+#[test]
+fn angerforge_alarm_pauses_at_thirty_percent_and_waits_past_equality() {
+    let mut f = fight(9033, 29, 4.0);
+    f.passes([T0, T0 + 60000]);
+    assert_eq!(f.alarms, [CREATURE]);
+    actor(&mut f, 9033, 30, 4.0);
+    f.pass(T0 + 300000);
+    actor(&mut f, 9033, 29, 4.0);
+    f.pass(T0 + 420000);
+    assert_eq!(f.alarms, [CREATURE]);
+    f.pass(T0 + 420001);
+    assert_eq!(f.alarms, [CREATURE, CREATURE]);
+    assert_eq!(f.texts, [(CREATURE, 5286); 2]);
+}

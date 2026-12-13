@@ -25,6 +25,7 @@ pub(crate) mod leg;
 pub(crate) mod linking;
 pub(crate) mod mini_pet;
 pub(crate) mod miran;
+pub(crate) mod nefarian;
 mod nightmare;
 pub(crate) mod obsidion;
 pub(crate) mod onyxia;
@@ -56,6 +57,7 @@ pub(crate) mod twins;
 
 pub(crate) mod tick;
 mod totem;
+mod vaelastrasz;
 pub(crate) mod viscidus;
 
 pub(crate) use ai::{
