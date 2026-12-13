@@ -951,13 +951,7 @@ fn fire_melee_swing(
         arm_react(ctx, attacker_guid, ReactKind::Overpower);
     }
 
-    let (mut seal_portion, mut seal_spell) = (0u32, 0u32);
-    if rolled > 0 {
-        let (p, s) = seal_holy_on_swing(ctx, attacker, target_guid);
-        seal_portion = p;
-        seal_spell = s;
-        rolled += seal_portion;
-    }
+    let seal = (rolled > 0).then(|| seal_holy_on_swing(ctx, attacker, target_guid));
     // A creature's magic melee is resisted as vmangos `CalculateDamageAbsorbAndResist` does.
     let school_mask = attacker.melee_school_mask();
     let dealt_mask = fired.map_or(school_mask, FiredStrike::school_mask);
@@ -991,7 +985,6 @@ fn fire_melee_swing(
         if swing_is_spell { queued_spell } else { 0 },
     )
     .with_avoided_damage(ctx, attacker_guid, avoided);
-    let (projected_swing, projected_seal) = split_damage_projection(damage.amount(), seal_portion);
 
     // vmangos reports a queued strike before the damage lands, so a killing blow follows it.
     if swing_is_spell {
@@ -1002,13 +995,8 @@ fn fire_melee_swing(
             SpellCastEvent {
                 target_guid,
                 is_completion: true,
-                damage: projected_swing,
-                // A Seal of Righteousness portion shares the absorb, so it is not reported.
-                absorbed: if seal_portion == 0 {
-                    damage.absorbed()
-                } else {
-                    0
-                },
+                damage: damage.amount(),
+                absorbed: damage.absorbed(),
                 is_crit: hit_info == AttackOutcome::Crit,
                 swing_hit_info: hit_info.wire(),
                 cooldown_ms,
@@ -1024,7 +1012,7 @@ fn fire_melee_swing(
     CombatEvent::insert(
         ctx,
         CombatEvent {
-            damage: projected_swing,
+            damage: damage.amount(),
             hit_info: hit_info.wire(),
             killing_blow: is_killing_blow(ctx, attacker_guid, target, damage.amount()),
             blocked_amount: blocked,
@@ -1034,19 +1022,6 @@ fn fire_melee_swing(
             ..CombatEvent::signal_at(ctx, attacker, target_guid)
         },
     );
-    if projected_seal > 0 {
-        crate::SpellCastEvent::insert(
-            ctx,
-            SpellCastEvent {
-                target_guid,
-                damage: projected_seal,
-                school: 1,
-                is_proc_log: true,
-                ..SpellCastEvent::signal_at(ctx, attacker, seal_spell, SpellCastEventKind::ProcLog)
-            },
-        );
-    }
-
     if !swing_is_spell && hit_info == AttackOutcome::Parry {
         parry_haste(ctx, target);
     }
@@ -1068,6 +1043,11 @@ fn fire_melee_swing(
         crate::spell::break_auras_on_melee_swing(ctx, attacker_guid);
     }
     if combat_ended {
+        return;
+    }
+    if seal.is_some_and(|(points, spell_id)| {
+        points > 0 && land_seal(ctx, attacker_guid, target_guid, points, spell_id)
+    }) {
         return;
     }
 
@@ -1355,9 +1335,56 @@ fn affects_victim(hit_info: AttackOutcome, dealt: u32, blocked: u32) -> bool {
     !hit_info.is_avoided() && (dealt > 0 || blocked > 0)
 }
 
-fn split_damage_projection(final_damage: u32, seal_portion: u32) -> (u32, u32) {
-    let seal = seal_portion.min(final_damage);
-    (final_damage - seal, seal)
+/// Seal of Righteousness triggers a separate holy hit on a surviving victim.
+/// Return whether the proc ended combat, as for the main-hand hit.
+fn land_seal(
+    ctx: &ReducerContext,
+    attacker_guid: u64,
+    target_guid: u64,
+    points: u32,
+    spell_id: u32,
+) -> bool {
+    const HOLY: u8 = 1 << 1;
+    // Weapon procs and damage shields can kill either unit during the swing.
+    let entities = ctx.db.game_world_entity();
+    let Some(attacker) = entities.guid().find(attacker_guid) else {
+        return true;
+    };
+    let Some(target) = entities.guid().find(target_guid) else {
+        return true;
+    };
+    if attacker.dead
+        || target.dead
+        || !may_harm(ctx, &attacker, &target)
+        || crate::creatures::eventai::movement::returning_home(ctx, target_guid)
+    {
+        return true;
+    }
+    let immune = match ctx.db.game_spell().spell_id().find(spell_id) {
+        Some(spell) => {
+            crate::spell::school_refuses_spell(ctx, attacker_guid, &target, &spell, true)
+        }
+        None => crate::spell::immune_to_school(ctx, &target, HOLY),
+    };
+    if immune {
+        return false;
+    }
+    let damage = resolve_damage(ctx, attacker_guid, target_guid, points, HOLY, spell_id);
+    crate::SpellCastEvent::insert(
+        ctx,
+        SpellCastEvent {
+            target_guid,
+            damage: damage.amount(),
+            absorbed: damage.absorbed(),
+            school: 1,
+            is_proc_log: true,
+            ..SpellCastEvent::signal_at(ctx, &attacker, spell_id, SpellCastEventKind::ProcLog)
+        },
+    );
+    let hit = Hit::spell(HitSource::Triggered, spell_id, false).raised_by_proc();
+    damage
+        .land(ctx, attacker_guid, target_guid, hit)
+        .combat_ended()
 }
 
 // vmangos Spell::Spell gives Shoot, the wand spell, the school of the equipped wand.
@@ -1688,16 +1715,6 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
     }
     enter_combat(ctx, shot.attacker_guid);
     enter_combat(ctx, shot.target_guid);
-}
-
-#[cfg(test)]
-mod damage_pipeline_drift_tests {
-    #[test]
-    fn seal_projection_sums_to_the_floored_final_damage() {
-        assert_eq!(super::split_damage_projection(0, 5), (0, 0));
-        assert_eq!(super::split_damage_projection(3, 5), (0, 3));
-        assert_eq!(super::split_damage_projection(9, 5), (4, 5));
-    }
 }
 
 #[cfg(test)]
