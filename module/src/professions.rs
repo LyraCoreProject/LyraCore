@@ -37,7 +37,7 @@ pub(crate) fn skin_corpse(
     looter_guid: u64,
     corpse_guid: u64,
 ) -> Result<(), crate::Refusal> {
-    let (_, mut corpse) =
+    let (skinner, mut corpse) =
         crate::loot::reach_corpse_to_skin(ctx, looter_guid, corpse_guid).map_err(String::from)?;
     if corpse.skinned {
         return Err("already skinned".into());
@@ -75,7 +75,8 @@ pub(crate) fn skin_corpse(
     crate::skill::gain_profession_skill(ctx, looter_guid, crate::skill::skill_line::SKINNING, 1, 0);
 
     corpse.skinned = true;
-    corpse.update(ctx);
+    let corpse = corpse.update(ctx);
+    crate::encounter::dungeons::blackrock_spire::skinned(ctx, &corpse, &skinner);
     Ok(())
 }
 

@@ -1,7 +1,7 @@
 //! Instance death and home transitions from vMaNGOS d9173eca. Field numbers
 //! are local to each map, as in the corresponding instance script headers.
 pub(crate) mod blackfathom;
-mod blackrock_spire;
+pub(crate) mod blackrock_spire;
 mod deadmines;
 pub(crate) mod dialogue;
 pub(crate) mod dire_maul;
@@ -232,6 +232,9 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
         }
         (SHADOWFANG, 4274) if engaged && unit.instance_id != 0 => {
             return crate::native::chat::creature_sound(ctx, unit.guid, 6017, 0);
+        }
+        (blackrock_spire::MAP, blackrock_spire::GIZRUL) if !engaged => {
+            return blackrock_spire::gizrul_arrived(ctx, unit.guid);
         }
         (GNOMEREGAN, 7800) => THERMAPLUGG,
         (ULDAMAN, 2748) => ARCHAEDAS,

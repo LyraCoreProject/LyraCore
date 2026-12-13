@@ -26,6 +26,7 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
         // Summon Voidwalkers triggers the other two spells itself. All three
         // summon a single guardian at radius zero.
         15092..=15094 => Guardian(8996),
+        16710 => Wild(10776, Some(1)),
         20494 | 20495 => Object(177704),
         21968 => Guardian(13743),
         23419 => Wild(14662, Some(1)),
@@ -387,6 +388,11 @@ mod tests {
         assert_eq!(child(11088), Some(Guardian(7786)));
         assert_eq!(child(11894), Some(Guardian(8156)));
         assert_eq!(child(11086), None);
+    }
+
+    #[test]
+    fn finkle_appears_at_the_skinners_front_left_as_a_wild_summon() {
+        assert_eq!(child(16710), Some(Wild(10776, Some(1))));
     }
 
     #[test]
