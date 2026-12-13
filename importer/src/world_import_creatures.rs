@@ -1684,6 +1684,10 @@ fn formations(
 
 /// Orphans, totems, target dummies and festival displays can be summoned without a world spawn in the slice.
 fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
+    // Outdoor necropolis health helpers need a summoned Mouth even outside the capitals.
+    if entries.contains(&16421) {
+        entries.insert(16995);
+    }
     if entries.contains(&4832) {
         entries.extend([4825, 4978, 4815, 4977]);
     }
@@ -1879,11 +1883,13 @@ pub(crate) mod tests {
              (15092,5875,42,64,64,8996,0,0), (23012,5875,97,0,0,14444,0,0),
              (23013,5875,97,0,0,14305,0,0), (27570,5875,97,0,0,16085,0,0), (30152,5875,97,0,0,17254,0,0);",
         );
-        let mut entries = HashSet::from([416]);
+        let mut entries = HashSet::from([416, 16421]);
         include_summon_templates(&source, &mut entries).unwrap();
         assert_eq!(
             entries,
-            HashSet::from([416, 2523, 3579, 3527, 6112, 2673, 8996, 14444, 14305, 16085])
+            HashSet::from([
+                416, 2523, 3579, 3527, 6112, 2673, 8996, 14444, 14305, 16085, 16421, 16995
+            ])
         );
     }
 
