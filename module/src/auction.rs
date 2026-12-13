@@ -24,6 +24,7 @@ pub struct AuctionHouseDefinition {
 #[table(
     accessor = game_auction,
     public,
+    index(accessor = by_house, btree(columns = [house])),
     index(accessor = by_owner, btree(columns = [owner_guid])),
     index(accessor = by_highest_bidder, btree(columns = [highest_bidder_guid]))
 )]

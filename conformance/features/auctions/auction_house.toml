@@ -9,6 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["auction_house"]
 prerequisites = []
 tests = [
+    { path = "module/src/native/auction.rs", function = "usable_search_checks_race_life_effective_skill_honor_and_standing", rung = "unit" },
+    { path = "module/src/native/auction.rs", function = "usable_fist_weapons_require_fist_skill_even_with_unarmed_skill", rung = "unit" },
+    { path = "module/src/native/realm_auction.rs", function = "usable_queries_append_a_variant_and_keep_legacy_viewers_readable", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/auction.rs", function = "raw_browse_preserves_sentinels_and_full_width_quality_thresholds", rung = "unit" },
     { path = "module/src/native/realm_auction.rs", function = "an_unfunded_bid_reaches_the_realm_with_no_copper_held", rung = "unit" },
     { path = "module/src/auction/tests.rs", function = "an_unfunded_bid_preserves_market_refusals_and_cannot_settle_a_buyout", rung = "unit" },
     { path = "module/src/native/auction.rs", function = "a_missing_auction_replies_before_an_unfunded_offer_is_silenced", rung = "unit" },
@@ -68,12 +72,6 @@ description = "The inventory fixture lacks the faction and Auction House rows ne
 path = "module/tests/conformance/tier1.rs"
 symbol = "seed_inventory_world"
 evidence = "auction_house sell on modified 61d0a64b2, auction:database and no earlier reply named the auction_id. At 867dc2487 auction_house_for_interaction requires faction template 12 and house 1. vmangos d9173eca AuctionHouseHandler.cpp 230."
-
-[[known_gaps]]
-description = "Cross-shard usable-only searches check class, level, proficiency, required spells and known recipes. The Realm viewer lacks the race, skill, honor and reputation data needed for the remaining CanUseItem checks. Local searches use check_can_use."
-path = "module/src/native/auction.rs"
-symbol = "page_for"
-evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems lines 770–775."
 
 [[known_gaps]]
 description = "Auction text search uses the imported name and random property suffix. It cannot select translations or change suffix order for the viewer’s locale."

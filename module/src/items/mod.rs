@@ -97,7 +97,10 @@ pub(crate) use tables::{
     sweep_transfer_game_character_buyback, sweep_transfer_game_item_instance,
 };
 
-pub(crate) use rules::{bonding, equip_slot, invtype};
+pub(crate) use rules::{
+    bonding, equip_slot, invtype, meets_required_honor_rank, meets_required_reputation,
+    meets_required_skill,
+};
 
 #[cfg(test)]
 pub(crate) use rules::tests;

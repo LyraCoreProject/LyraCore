@@ -321,13 +321,17 @@ pub(crate) fn skill_value(ctx: &ReducerContext, guid: u64, line: u32, maximum: b
     else {
         return 0;
     };
-    let (temporary, permanent) = skill_bonuses(ctx, guid, line);
+    u32::from(effective_skill(ctx, &skill, maximum))
+}
+
+pub(crate) fn effective_skill(ctx: &ReducerContext, skill: &PlayerSkill, maximum: bool) -> u16 {
+    let (temporary, permanent) = skill_bonuses(ctx, skill.character_guid, skill.skill_line);
     let base = if maximum {
         skill.max_rank
     } else {
         skill.current
     };
-    u32::from((i32::from(base) + i32::from(temporary) + i32::from(permanent)).max(0) as u16)
+    (i32::from(base) + i32::from(temporary) + i32::from(permanent)).max(0) as u16
 }
 
 pub(crate) fn effective_weapon_skill(ctx: &ReducerContext, attacker: &WorldEntity) -> u32 {

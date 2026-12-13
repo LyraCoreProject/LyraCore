@@ -412,7 +412,11 @@ fn auction_search_filters_and_orders_before_paging_and_counts_bidder_refreshes()
     };
     let missing = request(&mut connection, BROWSE, browse(0, 0, 2));
     assert!(missing.iter().all(|(opcode, _)| *opcode != LIST));
-    for body in [browse(auctioneer, 1, 2), browse(auctioneer, 0, 4)] {
+    for body in [
+        browse(auctioneer, 1, 2),
+        browse(auctioneer, 0, 4),
+        browse(auctioneer, 0, 0x100),
+    ] {
         assert!(request(&mut connection, BROWSE, body).contains(&(LIST, vec![0; 8])));
     }
     let assert_page = |packets: Vec<(u16, Vec<u8>)>, opcode: u16, expected: &[u32], total: u32| {
