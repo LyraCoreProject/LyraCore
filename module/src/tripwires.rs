@@ -2721,6 +2721,14 @@ mod creature_teardown_architecture_test {
             ],
         ),
         (
+            "game_nefarian_call",
+            &[("module/src/creatures/nefarian.rs", "forget")],
+        ),
+        (
+            "game_vaelastrasz",
+            &[("module/src/creatures/vaelastrasz.rs", "forget")],
+        ),
+        (
             "game_blackwing_technician",
             &[("module/src/creatures/blackwing.rs", "forget")],
         ),

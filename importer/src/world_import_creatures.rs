@@ -428,6 +428,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (4880, "npc_stinky_ignatz")
             | (6626, "npc_plucky_johnson")
             | (7780, "npc_rinji")
+            | (9033, "boss_general_angerforge")
             | (9520, "npc_grark_lorkrub")
             | (7850, "npc_kernobee")
             | (8400, "npc_obsidion")
@@ -1753,6 +1754,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&7780) {
         entries.extend([2691, 2694]);
     }
+    if entries.contains(&9033) {
+        entries.extend([8901, 8894]);
+    }
     if entries.contains(&8400) {
         entries.extend([8421, 8391]);
     }
@@ -2111,6 +2115,7 @@ pub(crate) mod tests {
             (1379, HashSet::from([1379, 2149])),
             (3439, HashSet::from([3439, 3282, 3451])),
             (8400, HashSet::from([8400, 8421, 8391])),
+            (9033, HashSet::from([9033, 8901, 8894])),
             (3465, HashSet::from([3465])),
             (7780, HashSet::from([7780, 2691, 2694])),
             (
@@ -2437,6 +2442,8 @@ pub(crate) mod tests {
             (7780, "npc_rinji", false),
             (7781, "npc_rinji", true),
             (7780, "npc_other", true),
+            (9033, "boss_general_angerforge", false),
+            (9034, "boss_general_angerforge", true),
             (9520, "npc_grark_lorkrub", false),
             (9522, "npc_grark_lorkrub", true),
             (9520, "npc_other", true),

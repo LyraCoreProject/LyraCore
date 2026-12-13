@@ -1698,12 +1698,6 @@ symbol = "plan"
 evidence = "Bucket 1, creature_linking: creature_linking 45955 flag 0x407; creature_linking 45956 flag 0x407; creature_linking 45958 flag 0x407; creature_linking 45959 flag 0x407. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 8901 Anvilrage Reservist: missing phase or HP rules, speech; No vmangos EventAI. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_general_angerforge.cpp:35 `NPC_ANVILRAGE_RESERVIST`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 8906 Ragereaver Golem: missing presentation or state; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -4104,3 +4098,8 @@ description = "Pulling one member of a linked pair does not propagate combat thr
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "vmangos d9173eca creature_linking (16239,16238,3) sets both aggro directions in src/game/Group/CreatureLinkingMgr.h:57-58. src/game/Objects/Unit.cpp:5955 dispatches aggro. CreatureLinkingMgr.cpp:421,468-472,524-540 enters combat on the master or starts the idle follower attacking. Core c16fa4b8f plan:1336-1366 reports creature_groups formations but imports no creature_linking edges. No GUID-specific handling for either spawn appears in module/src."
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/named/angerforge.rs"
+function = "alarm_calls_eight_reservists_then_two_medics_with_corpse_despawn"
+rung = "unit"

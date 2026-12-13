@@ -23,7 +23,7 @@ mod ctx;
 mod harness;
 mod pet_autocast;
 pub(crate) mod spell_list;
-pub(in crate::creatures) use spell_list::named::{aq_trash, gargoyle};
+pub(in crate::creatures) use spell_list::named::{angerforge, aq_trash, gargoyle};
 
 pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;
 pub(crate) use ctx::{

@@ -764,6 +764,9 @@ impl IdleSink for CtxWorld<'_> {
                     });
             return Some(super::FollowTarget::Escort(aim.unwrap_or(from)));
         }
+        if let Some(leader) = super::angerforge::leader(self.ctx, &creature) {
+            return Some(super::FollowTarget::Escort(self.point_of(&leader)));
+        }
         let mound = creature.map_id == 531 && creature.entry == crate::creatures::ouro::MOUND;
         let target_guid = if mound {
             crate::creatures::ouro::following(self.ctx, guid)?
@@ -1792,6 +1795,7 @@ impl SpellListSink for CtxWorld<'_> {
                     },
                 );
                 if (matches!(c.entry, 15324 | 15335) && !super::aq_trash::scripted(&c))
+                    || (c.entry == super::angerforge::ENTRY && !super::angerforge::boss(&c))
                     || (c.entry == 13282 && (c.map_id != 349 || c.instance_id == 0))
                     || (matches!(c.entry, 10503 | 11439) && (c.map_id != 289 || c.instance_id == 0))
                     || (c.entry == 11489 && (c.map_id != 429 || c.instance_id == 0))
@@ -1987,6 +1991,10 @@ impl SpellListSink for CtxWorld<'_> {
         if let Some(unit) = self.ctx.db.game_world_entity().guid().find(guid) {
             crate::encounter::dungeons::dialogue::say(self.ctx, unit, text);
         }
+    }
+    fn angerforge_alarm(&mut self, guid: u64) {
+        self.combat_rows.forget();
+        super::angerforge::summon(self.ctx, guid);
     }
     fn summon_druid(&mut self, guid: u64, target: Option<u64>) {
         self.combat_rows.forget();

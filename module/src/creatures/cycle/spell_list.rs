@@ -117,6 +117,7 @@ pub(crate) trait SpellListSink {
     fn consume_health(&mut self, _hunter: u64, _victim: u64) {}
     fn resume_moam(&mut self, _guid: u64, _victim: u64) {}
     fn paralyzed(&mut self, _guid: u64) {}
+    fn angerforge_alarm(&mut self, _guid: u64) {}
     fn summon_druid(&mut self, _guid: u64, _target: Option<u64>) {}
     fn taerar_banish(&mut self, _guid: u64, _active: bool) {}
     fn evade_outside_plague_wing(&mut self, _guid: u64) -> bool {
@@ -590,6 +591,7 @@ mod tests {
         casts: Vec<(u64, u32, u64)>,
         texts: Vec<(u64, u32)>,
         splits: Vec<(u64, u64)>,
+        alarms: Vec<u64>,
         larvae: Vec<u64>,
         druids: Vec<Option<u64>>,
         banishments: Vec<bool>,
@@ -722,6 +724,9 @@ mod tests {
         }
         fn list_text(&mut self, guid: u64, text: u32) {
             self.texts.push((guid, text));
+        }
+        fn angerforge_alarm(&mut self, guid: u64) {
+            self.alarms.push(guid);
         }
         fn summon_druid(&mut self, guid: u64, target: Option<u64>) {
             assert_eq!(guid, CREATURE);

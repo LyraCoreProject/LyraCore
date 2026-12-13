@@ -200,6 +200,8 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::ruins::update(ctx, &tick.scope);
     super::ouro::update(ctx, &tick.scope);
     super::blackwing::update(ctx, &tick.scope);
+    super::nefarian::update(ctx, &tick.scope);
+    super::vaelastrasz::update(ctx, &tick.scope);
     critter::update(ctx, &tick.scope);
     super::totem::update(ctx, &tick.scope);
     crate::encounter::dungeons::temple::update(ctx, &tick.scope);

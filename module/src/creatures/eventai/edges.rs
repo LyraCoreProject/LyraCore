@@ -141,6 +141,8 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         }
         dungeons::razorfen::aggro(ctx, &unit, target);
         crate::creatures::onyxia::aggro(ctx, &unit);
+        crate::creatures::nefarian::aggro(ctx, &unit);
+        crate::creatures::vaelastrasz::aggro(ctx, &unit);
         crate::creatures::ouro::aggro(ctx, &unit);
         dungeons::zulfarrak::assist(ctx, &unit, target);
         crate::gameobject::named_use::arlokk_engaged(ctx, &unit);
@@ -290,6 +292,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     crate::creatures::anubisath::died(ctx, payload);
     crate::creatures::twins::died(ctx, payload);
     crate::creatures::ruins::died(ctx, payload);
+    crate::creatures::vaelastrasz::died(ctx, payload);
     crate::instance::molten_core::reactions::died(ctx, payload);
     if matches!(payload.entry, blackrock_depths::DOOMREL | blackrock_depths::MAGMUS | blackrock_depths::DOOMGRIP | blackrock_depths::DAGRAN) {
         if let Some(unit) = ctx.db.game_world_entity().guid().find(payload.creature_guid) {
@@ -792,6 +795,8 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
         crate::creatures::plucky::reset(ctx, creature_guid);
     }
     crate::creatures::anubisath::reset(ctx, &creature);
+    crate::creatures::nefarian::reset(ctx, &creature);
+    crate::creatures::vaelastrasz::reset(ctx, &creature);
     crate::creatures::viscidus::reset(ctx, &creature);
     crate::creatures::twins::reset(ctx, &creature);
     crate::creatures::ruins::reset(ctx, &creature);
@@ -849,6 +854,8 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
 pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntity) {
     crate::instance::molten_core::ragnaros::reset(ctx, creature);
     crate::creatures::anubisath::reset(ctx, creature);
+    crate::creatures::nefarian::reset(ctx, creature);
+    crate::creatures::vaelastrasz::reset(ctx, creature);
     crate::creatures::viscidus::reset(ctx, creature);
     crate::creatures::twins::reset(ctx, creature);
     crate::creatures::ruins::reset(ctx, creature);
