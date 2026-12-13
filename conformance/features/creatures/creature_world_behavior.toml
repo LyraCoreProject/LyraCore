@@ -42,6 +42,16 @@ reason = "The Module has no unloaded areas, so a replacement has one timing: the
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
 [[tests]]
+path = "module/src/creatures/stitches.rs"
+function = "walk_waits_at_spawn_and_ends_in_darkshire_without_looping"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/stitches.rs"
+function = "only_the_active_stitches_starts_sirras_ten_minute_cooldown"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/ouro.rs"
 function = "sight_checks_include_model_edges_and_only_one_scarab_roll_in_six"
 rung = "unit"
@@ -3458,12 +3468,6 @@ description = "Stitches does not summon watchmen along his route into Darkshire 
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:584-644 npc_stitches. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "Turning in quest 401 to Sirra Von’Indi does not summon Stitches and start his escort when the cooldown permits it."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:402-418,701-748 npc_sirra_vonindi. Patch 10 quest_end_scripts 401 starts a map event and summons Watcher Cutford. Sirra’s callback summons creature 412 and starts its route."
 
 [[known_gaps]]
 description = "Accepting quest 7622 does not start Eris Havenfire’s rescue event, which grants credit at 50 survivors and fails at 15 deaths."

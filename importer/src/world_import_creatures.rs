@@ -412,9 +412,11 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
         (entry, script),
         (12225, "celebras_the_cursed") | (13282, "boss_noxxion") | (13716, "celebras_spirit")
     );
-    let ignatz = (entry, script) == (4880, "npc_stinky_ignatz");
-    let piznik = entry == 4276 && script == "npc_piznik";
-    if !script.is_empty() && !dummy && !zulfarrak && !maraudon && !ignatz && !piznik {
+    let quest_script = matches!(
+        (entry, script),
+        (268, "npc_sirra_vonindi") | (4276, "npc_piznik") | (4880, "npc_stinky_ignatz")
+    );
+    if !script.is_empty() && !dummy && !zulfarrak && !maraudon && !quest_script {
         finding(findings, "creatures.script", entry);
     }
     if row.number::<u32>("static_flags1")? & 0x60 & !restored != 0 {
@@ -1706,6 +1708,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&4276) {
         entries.extend([3998, 4001, 4003]);
     }
+    if entries.contains(&268) {
+        entries.insert(412);
+    }
     if entries.contains(&4508) {
         entries.insert(4514);
     }
@@ -1953,13 +1958,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn razorfen_escort_summons_stay_in_their_own_dungeon_scope() {
+    fn escort_summons_stay_in_their_own_scope() {
         let source = crate::world_source::fixture_sql(
             "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
              effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
              effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
         );
         for (escort, expected) in [
+            (268, HashSet::from([268, 412])),
             (4508, HashSet::from([4508, 4514])),
             (8516, HashSet::from([8516, 8611, 7333, 7329, 7335, 7356])),
         ] {
