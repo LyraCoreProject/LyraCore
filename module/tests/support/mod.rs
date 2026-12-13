@@ -380,6 +380,7 @@ pub fn number<T: std::str::FromStr>(row: &Row, column: &str) -> T {
         .unwrap_or_else(|_| panic!("{column} is not a number in {row:?}"))
 }
 
+#[track_caller]
 pub fn refused(shard: &Standalone, reducer: &str, args: &[&str], tag: &str) {
     let output = shard.call(reducer, args);
     let text = format!(
