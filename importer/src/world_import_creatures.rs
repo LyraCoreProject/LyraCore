@@ -1747,7 +1747,7 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
                     if kind == 42 {
                         let spell = row.number("entry")?;
                         if crate::vmangos_spell::dummy_entry(spell) != Some(entry)
-                            && !matches!((spell, entry), (15092..=15094, 8996))
+                            && !matches!((spell, entry), (6918, 4781) | (15092..=15094, 8996))
                         {
                             continue;
                         }

@@ -356,6 +356,7 @@ pub(crate) fn select_targets(
     }
     if e.effect_index == 0 && e.target == lyracore_shared::spell::taxonomy::T_SCRIPTED {
         let entries: &[u32] = match e.spell_id {
+            8283 => &[4781],
             9712 => &[2726],
             10259 => &[7077, 7309],
             12709 => &[6218, 6219, 6220], // Collecting Fallout

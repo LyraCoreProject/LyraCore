@@ -59,6 +59,15 @@ fn cast_failed(spell: u32, refusal: &PetCastRefusal) -> Option<Packet> {
     })
 }
 
+pub(crate) fn bad_targets(ctx: &ReducerContext, owner: u64, spell: u32) {
+    super::send_raw_to_character(
+        ctx,
+        owner,
+        codec::SMSG_PET_CAST_FAILED_OPCODE,
+        codec::build_pet_cast_failed(spell, codec::cast_failure::BAD_TARGETS),
+    );
+}
+
 /// Answers a refused pet cast; `clears_cooldown` for a request whose cooldown the client started.
 fn refused(
     ctx: &ReducerContext,

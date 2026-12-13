@@ -52,6 +52,7 @@ enum Outcome {
     SilithusFlagClick,
     TowerCapture,
     TowerCredit,
+    Snufflenose,
     Muglash,
     CrystalPrison,
     ResetThreat(Option<u32>),
@@ -119,6 +120,7 @@ fn outcome(
         (26899, E_SCRIPTED, _) => Bracelet,
         (27662, E_SCRIPTED, 0) => CupidsDart,
         (29518, E_SCRIPTED, _) => SilithusFlagClick,
+        (8283, E_SCRIPTED, 0) => Snufflenose,
         (20863, E_SCRIPTED, 0) => Muglash,
         (23019, E_SCRIPTED, 0) => CrystalPrison,
         (32061, E_SCRIPTED, 0) => {
@@ -851,6 +853,10 @@ pub(super) fn apply(
             }
             return true;
         }
+        Snufflenose => {
+            crate::encounter::dungeons::razorfen::gopher::command(ctx, caster, target);
+            return true;
+        }
         Muglash => {
             if ctx
                 .db
@@ -1100,6 +1106,17 @@ mod tests {
         for (kind, index) in [(E_SCRIPTED, 1), (E_TRIGGER, 0)] {
             assert_eq!(
                 outcome(6700, kind, index, false, || false, |_| None, |_| panic!()),
+                Continue
+            );
+        }
+    }
+
+    #[test]
+    fn snufflenose_command_only_handles_the_first_dummy_slot() {
+        distribution(8283, E_SCRIPTED, &[(1, Snufflenose)]);
+        for (kind, slot) in [(E_SCRIPTED, 1), (E_TRIGGER, 0)] {
+            assert_eq!(
+                outcome(8283, kind, slot, false, || false, |_| None, |_| panic!()),
                 Continue
             );
         }

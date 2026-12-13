@@ -1,6 +1,8 @@
 //! vMaNGOS razorfen_kraul.cpp and razorfen_downs.cpp, with ScriptedEscortAI's
-//! party leash. Only an active escort has a timer. Interrupted walks retry the
-//! same destination, so combat cannot skip a waypoint or repeat its effects.
+//! party leash. Interrupted walks retry the same destination, so combat cannot
+//! skip a waypoint or repeat its effects.
+pub(crate) mod gopher;
+
 use super::*;
 use crate::creatures::{
     eventai::{self, mobility::SummonDespawn},
@@ -10,6 +12,7 @@ use crate::creatures::{
     tick::game_creature_spline,
     SummonLocation,
 };
+use crate::game_melee_attack;
 use crate::spell::{CastRequest, CreatureSpellCasterAdmission};
 use spacetimedb::{reducer, table, ScheduleAt, SpacetimeType, TimeDuration};
 
@@ -126,6 +129,8 @@ crate::outside_table_catalog!(game_razorfen_escort);
 
 pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
     ctx.db.game_razorfen_escort().instance().delete(instance);
+    ctx.db.game_belnistrasz_combat().instance().delete(instance);
+    gopher::clear(ctx, instance);
 }
 
 pub(super) fn respawn(ctx: &ReducerContext, unit: &WorldEntity) {
@@ -133,6 +138,7 @@ pub(super) fn respawn(ctx: &ReducerContext, unit: &WorldEntity) {
 }
 
 pub(super) fn died(ctx: &ReducerContext, guid: u64) {
+    stop_casting(ctx, guid);
     let escorts = ctx.db.game_razorfen_escort();
     if let Some(row) = escorts.actor().find(guid) {
         escorts.actor().delete(guid);
@@ -198,10 +204,15 @@ pub(crate) fn aggro(ctx: &ReducerContext, unit: &WorldEntity, target: u64) {
         }
         (129, BELNISTRASZ) => {
             let escorts = ctx.db.game_razorfen_escort();
-            let Some(mut row) = escorts.actor().find(unit.guid) else {
+            let Some(mut row) = escorts
+                .actor()
+                .find(unit.guid)
+                .filter(|r| matches!(r.step, EscortStep::Ritual(_)))
+            else {
+                start_casting(ctx, unit);
                 return;
             };
-            if row.warned || !matches!(row.step, EscortStep::Ritual(_)) {
+            if row.warned {
                 return;
             }
             row.warned = true;
@@ -213,6 +224,129 @@ pub(crate) fn aggro(ctx: &ReducerContext, unit: &WorldEntity, target: u64) {
     if let Some(actor) = ctx.db.game_world_entity().guid().find(unit.guid) {
         dialogue::say_to(ctx, actor, text, target);
     }
+}
+
+// UpdateEscortAI resets both clocks on evade, and rearms each attempt
+// independently even if the other spell is already being cast.
+#[table(accessor = game_belnistrasz_combat, scheduled(cast_belnistrasz))]
+pub struct BelnistraszCombat {
+    #[primary_key]
+    #[auto_inc]
+    pub scheduled_id: u64,
+    pub scheduled_at: ScheduleAt,
+    #[unique]
+    pub actor: u64,
+    #[unique]
+    pub instance: u64,
+    pub life: u64,
+    pub fireball_ms: u64,
+    pub nova_ms: u64,
+}
+
+crate::outside_table_catalog!(game_belnistrasz_combat);
+
+pub(crate) fn stop_casting(ctx: &ReducerContext, actor: u64) {
+    ctx.db.game_belnistrasz_combat().actor().delete(actor);
+}
+
+fn start_casting(ctx: &ReducerContext, unit: &WorldEntity) {
+    let timers = ctx.db.game_belnistrasz_combat();
+    if timers.instance().find(unit.instance_id).is_some() {
+        return;
+    }
+    let now = crate::time::now_ms(ctx);
+    timers.insert(BelnistraszCombat {
+        scheduled_id: 0,
+        scheduled_at: crate::time::schedule_time(
+            ctx,
+            crate::time::now(ctx) + TimeDuration::from_micros(1_000_000),
+        ),
+        actor: unit.guid,
+        instance: unit.instance_id,
+        life: crate::creatures::current_life_seq(ctx, unit.guid),
+        fireball_ms: now + 1000,
+        nova_ms: now + 6000,
+    });
+}
+
+fn rotation(
+    now: u64,
+    fireball: &mut u64,
+    nova: &mut u64,
+    mut attempt: impl FnMut(u32) -> u32,
+) -> u64 {
+    if now >= *fireball {
+        *fireball = now + 2000 + u64::from(attempt(9053) % 1001);
+    }
+    if now >= *nova {
+        *nova = now + 10000 + u64::from(attempt(11831) % 5001);
+    }
+    (*fireball).min(*nova) - now
+}
+
+#[reducer]
+pub fn cast_belnistrasz(ctx: &ReducerContext, row: BelnistraszCombat) {
+    let mut row = row;
+    let timers = ctx.db.game_belnistrasz_combat();
+    if !crate::time::scheduler_authorized(ctx) || !timers.scheduled_id().delete(row.scheduled_id) {
+        return;
+    }
+    let Some(unit) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(row.actor)
+        .filter(|u| {
+            !u.dead
+                && u.map_id == 129
+                && u.entry == BELNISTRASZ
+                && u.instance_id == row.instance
+                && crate::creatures::current_life_seq(ctx, u.guid) == row.life
+                && crate::instance::run_is_live(ctx, row.instance, u.map_id)
+        })
+    else {
+        return;
+    };
+    let Some(attack) = ctx.db.game_melee_attack().attacker_guid().find(unit.guid) else {
+        return;
+    };
+    let delay = rotation(
+        crate::time::now_ms(ctx),
+        &mut row.fireball_ms,
+        &mut row.nova_ms,
+        |spell| {
+            let request = CastRequest::new(unit.guid, spell, unit.level as u8, attack.target_guid);
+            let _ = crate::spell::begin_cast(ctx, &request, CreatureSpellCasterAdmission::Living);
+            ctx.random()
+        },
+    );
+    row.scheduled_id = 0;
+    row.scheduled_at = crate::time::schedule_time(
+        ctx,
+        crate::time::now(ctx) + TimeDuration::from_micros(delay as i64 * 1000),
+    );
+    timers.insert(row);
+}
+
+#[test]
+fn belnistrasz_rearms_both_attempts_in_fireball_first_order() {
+    let (mut fire, mut nova) = (1000, 6000);
+    let mut spells = Vec::new();
+    let mut attempt = |spell| {
+        spells.push(spell);
+        if spell == 9053 {
+            1000
+        } else {
+            5000
+        }
+    };
+    assert_eq!(rotation(1000, &mut fire, &mut nova, &mut attempt), 3000);
+    assert_eq!(rotation(4000, &mut fire, &mut nova, &mut attempt), 2000);
+    assert_eq!(rotation(7000, &mut fire, &mut nova, &mut attempt), 3000);
+    assert_eq!(spells, [9053, 9053, 9053, 11831]);
+    assert_eq!((fire, nova), (10000, 22000));
+    assert_eq!(rotation(22000, &mut fire, &mut nova, |_| 0), 2000);
+    assert_eq!((fire, nova), (24000, 32000));
 }
 
 fn willix(point: u8) -> Option<(u32, &'static [Point])> {
@@ -268,6 +402,7 @@ fn reached(
     row.step = step;
     row.due_ms = now + delay;
     if step == EscortStep::Ritual(0) {
+        stop_casting(ctx, unit.guid);
         say(ctx, unit.guid, 4501);
         return;
     }

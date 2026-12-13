@@ -45,7 +45,10 @@ pub(super) fn view(
         .find(object.template_entry)
         .ok_or("GameObject has no template")?;
     let flags = interaction_flags(
-        template.flags,
+        crate::encounter::dungeons::razorfen::gopher::visible_flags(
+            object.template_entry,
+            template.flags,
+        ),
         crate::gameobject::razorfen_downs::locked(ctx, object)
             || crate::gameobject::named_use::anub_door_used(ctx, object)
             || crate::encounter::dungeons::blackfathom::lit(ctx, object),
