@@ -84,10 +84,22 @@ symbol = "chat_audience"
 evidence = "Static comparison at e5550d70a module/src/channel.rs:644 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:271-285."
 
 [[known_gaps]]
-description = "Ordinary players cannot list available commands, request help, see visible in-game GMs and their whisper status, or request server information and the current MOTD through chat."
-path = "module/src/gm.rs"
-symbol = "apply_gm_command"
-evidence = "Core module/src/native/chat.rs receive keeps commands private. It sends an unknown-command reply on the player route and passes dot commands in SAY to apply_gm_command, which denies ordinary accounts before parsing. vmangos d9173eca src/game/Chat/Chat.cpp:388,991-993,1241,1252 registers player handlers in src/game/Commands/MiscCommands.cpp:37,53,228 and ServerCommands.cpp:302,318."
+description = "Ordinary players still cannot see visible in-game GMs and their whisper status with .gm ingame or request revision, population and uptime with .server info. The .commands and .help lists include these and other unimplemented player commands in reference order."
+path = "module/src/native/chat.rs"
+symbol = "player_command"
+evidence = "Core player_command handles .commands, .help and .server motd but lacks these two leaves. vmangos d9173eca src/game/Commands/MiscCommands.cpp:228 HandleGMListIngameCommand and src/game/Commands/ServerCommands.cpp:302 HandleServerInfoCommand."
+
+[[known_gaps]]
+description = "Help covers the stock player command tree only. A player asking about a staff-only command may receive a different response. Core does not load command help overrides or RBAC grants."
+path = "module/src/native/chat.rs"
+symbol = "player_help"
+evidence = "vmangos d9173eca src/game/Chat/Chat.cpp:1327 loads command overrides. ShowHelpForCommand at 2117 resolves topics before ShowHelpForSubCommands at 2081 filters available entries. The cached 4641790 command table has no player help overrides."
+
+[[known_gaps]]
+description = "The .server motd reply uses the chat package Motd setting and always announces patch 1.12. Other patch announcements and localized system strings are unsupported."
+path = "module/src/native/chat.rs"
+symbol = "server_motd"
+evidence = "vmangos d9173eca src/game/Commands/ServerCommands.cpp:318 HandleServerMotdCommand uses LANG_MOTD_CURRENT. src/game/World.cpp appends GetPatchName() at configuration load. src/mangosd/mangosd.conf.dist.in defaults to WowPatch 10 and Welcome to World of Warcraft!"
 
 [[known_gaps]]
 description = "The .save command acknowledges each invocation against durable live state. It does not checkpoint the Character row on the vmangos save interval."
