@@ -1,6 +1,7 @@
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use lyracore_shared::constants::starter_item;
+use lyracore_shared::item::weapon_subclass;
 use lyracore_shared::race_class::{mask_admits, ZeroMask};
 use lyracore_shared::spell::taxonomy::{A_MOD_SKILL, E_SKILL};
 
@@ -98,8 +99,8 @@ pub(crate) fn skill_cap_for_level(level: u32) -> u32 {
     level * SKILL_PER_LEVEL
 }
 
-pub(crate) fn next_skill(current: u32, cap: u32) -> u32 {
-    (current + 1).min(cap)
+fn next_skill(current: u16, cap: u16) -> Option<u16> {
+    (current > 0 && current < cap).then(|| current + 1)
 }
 
 const BP_SCALE: f64 = 10_000.0;
@@ -110,15 +111,6 @@ const CATCH_UP_LOG_OFFSET: f64 = 5.0;
 
 const CATCH_UP_BASE_SLOPE: f64 = 0.22;
 const CATCH_UP_LOW_LEVEL_LIFT: f64 = 12.0;
-
-const INTELLECT_ASSIST_MAX: f64 = 0.10;
-
-const INTELLECT_ASSIST_BANDS: [(u32, f64, f64); 4] = [
-    (60, 60.0, 750.0),
-    (70, 70.0, 1500.0),
-    (80, 80.0, 3000.0),
-    (u32::MAX, 255.0, 6000.0),
-];
 
 fn combat_headroom(current: u32, cap: u32, level: u32) -> Option<u32> {
     if cap == 0 || level == 0 {
@@ -141,35 +133,35 @@ fn combat_practice_fraction(headroom: u32, cap: u32, level: u32) -> f64 {
     }
 }
 
-fn intellect_assist(intellect: u32, level: u32) -> f64 {
-    let (_, reference_level, full_assist_intellect) = INTELLECT_ASSIST_BANDS
-        .iter()
-        .copied()
-        .find(|&(ceiling, _, _)| level <= ceiling)
-        .unwrap_or(INTELLECT_ASSIST_BANDS[INTELLECT_ASSIST_BANDS.len() - 1]);
-    (INTELLECT_ASSIST_MAX
-        * (intellect as f64 / full_assist_intellect)
-        * (reference_level / level as f64))
-        .clamp(0.0, INTELLECT_ASSIST_MAX)
-}
-
-pub(crate) fn combat_skillup_chance_bp(
-    current: u32,
-    cap: u32,
-    level: u32,
-    intellect: u32,
-    weapon: bool,
-) -> u32 {
+fn defense_skillup_chance_bp(current: u32, cap: u32, level: u32) -> u32 {
     let Some(headroom) = combat_headroom(current, cap, level) else {
         return 0;
     };
-    let practice = combat_practice_fraction(headroom, cap, level).clamp(0.0, 1.0);
-    let assist = if weapon {
-        intellect_assist(intellect, level)
+    (combat_practice_fraction(headroom, cap, level).clamp(0.0, 1.0) * BP_SCALE) as u32
+}
+
+// Player::UpdateCombatSkills normalizes the last tenth to a level-60 skill range.
+// The last three points reduce the base chance before adding the intellect bonus.
+fn weapon_skillup_chance_bp(current: u32, level: u32, intellect: u32) -> u32 {
+    let cap = skill_cap_for_level(level);
+    if current == 0 || current >= cap {
+        return 0;
+    }
+    let remaining = cap - current;
+    let cap = cap as f32;
+    let skill = current as f32;
+    let mut percent = if skill < cap * 0.9 {
+        cap * 0.9 * 50.0 / skill
     } else {
-        0.0
+        let scale = 300.0 / cap;
+        let mut chance = (0.5 - 0.0168966 * skill * scale + 0.0152069 * cap * scale) * 100.0;
+        if remaining <= 3 {
+            chance *= 0.5 / (4 - remaining) as f32;
+        }
+        chance
     };
-    ((practice + assist).clamp(0.0, 1.0) * BP_SCALE) as u32
+    percent += (0.02 * intellect as f32).min(10.0);
+    (percent.clamp(0.0, 100.0) * 100.0).round() as u32
 }
 
 pub(crate) fn skillup_chance_bp(current: u32, orange: u32, gray: u32) -> u32 {
@@ -270,10 +262,14 @@ fn equipped_weapon_skill_line(ctx: &ReducerContext, guid: u64) -> u32 {
 }
 
 fn equipped_weapon_skill_line_at(ctx: &ReducerContext, guid: u64, slot: u8) -> Option<u32> {
+    equipped_weapon_subclass(ctx, guid, slot).map(weapon_subclass_to_skill_line)
+}
+
+fn equipped_weapon_subclass(ctx: &ReducerContext, guid: u64, slot: u8) -> Option<u8> {
     let equipped = crate::items::equipped_in_slot(ctx, guid, slot)?;
     let (inst, tmpl) = (equipped.item(), equipped.template());
     (tmpl.class == starter_item::CLASS_WEAPON && !crate::items::item_is_broken(tmpl, inst))
-        .then(|| weapon_subclass_to_skill_line(tmpl.subclass))
+        .then_some(tmpl.subclass)
 }
 
 pub(crate) fn skill_bonuses(ctx: &ReducerContext, guid: u64, line: u32) -> (i16, i16) {
@@ -384,46 +380,40 @@ pub(crate) fn defense_skill(ctx: &ReducerContext, target: &WorldEntity, maximum:
     (i64::from(base) + i64::from(aura) + i64::from(gear)).clamp(0, i64::from(u32::MAX)) as u32
 }
 
-fn raise_skill(ctx: &ReducerContext, guid: u64, line: u32) -> Option<u32> {
-    let skills = ctx.db.game_player_skill();
-    let mut row = skills
-        .by_character()
-        .filter(&guid)
-        .find(|s| s.skill_line == line)?;
-    let next = next_skill(row.current as u32, row.max_rank as u32) as u16;
-    if next != row.current {
-        row.current = next;
-        row.update(ctx);
-    }
-    Some(next as u32)
-}
-
 fn roll_and_raise_skill(
     ctx: &ReducerContext,
     guid: u64,
     line: u32,
-    level: u32,
-    intellect: u32,
-    weapon: bool,
-) {
-    let Some(row) = ctx
+    chance_bp: impl FnOnce(u32, u32) -> u32,
+) -> Option<u32> {
+    let mut row = ctx
         .db
         .game_player_skill()
         .by_character()
         .filter(&guid)
-        .find(|s| s.skill_line == line)
-    else {
-        return;
-    };
-    let chance = combat_skillup_chance_bp(
-        row.current as u32,
-        row.max_rank as u32,
-        level,
-        intellect,
-        weapon,
-    );
-    if chance > 0 && ctx.random::<u32>() % 10_000 < chance {
-        raise_skill(ctx, guid, line);
+        .find(|s| s.skill_line == line)?;
+    let next = next_skill(row.current, row.max_rank)?;
+    let chance = chance_bp(row.current.into(), row.max_rank.into());
+    if chance == 0 || ctx.random::<u32>() % 10_000 >= chance {
+        return None;
+    }
+    row.current = next;
+    Some(row.update(ctx).current.into())
+}
+
+fn weapon_practice_line(
+    source: crate::combat::HitSource,
+    shifted: bool,
+    subclass: Option<u8>,
+) -> Option<u32> {
+    use crate::combat::HitSource;
+    if shifted || !source.is_weapon() {
+        return None;
+    }
+    match (source, subclass) {
+        (HitSource::MainHand, Some(weapon_subclass::FISHING_POLE)) => None,
+        (HitSource::MainHand, None) => Some(skill_line::UNARMED),
+        (_, weapon) => weapon.map(weapon_subclass_to_skill_line),
     }
 }
 
@@ -434,40 +424,26 @@ pub(crate) fn gain_weapon_skill(
 ) {
     use crate::combat::HitSource;
     use crate::items::equip_slot;
-    let line = match source {
-        HitSource::MainHand => Some(equipped_weapon_skill_line(ctx, attacker.guid)),
-        HitSource::OffHand => {
-            equipped_weapon_skill_line_at(ctx, attacker.guid, equip_slot::OFFHAND)
-        }
-        HitSource::Ranged => equipped_weapon_skill_line_at(ctx, attacker.guid, equip_slot::RANGED),
-        HitSource::MeleeSpell
-        | HitSource::Spell
-        | HitSource::Triggered
-        | HitSource::SplitDamage
-        | HitSource::DamageShield => None,
+    let slot = match source {
+        HitSource::MainHand => starter_item::MAINHAND_SLOT,
+        HitSource::OffHand => equip_slot::OFFHAND,
+        HitSource::Ranged => equip_slot::RANGED,
+        _ => return,
     };
-    let Some(line) = line else {
-        return;
-    };
-    roll_and_raise_skill(
-        ctx,
-        attacker.guid,
-        line,
-        attacker.level,
-        attacker.intellect,
-        true,
-    );
+    let shifted =
+        crate::form::shapeshift_state(ctx, attacker).is_some_and(|form| form.acts_as_shapeshifted);
+    let subclass = equipped_weapon_subclass(ctx, attacker.guid, slot);
+    if let Some(line) = weapon_practice_line(source, shifted, subclass) {
+        roll_and_raise_skill(ctx, attacker.guid, line, |current, _| {
+            weapon_skillup_chance_bp(current, attacker.level, attacker.intellect)
+        });
+    }
 }
 
 pub(crate) fn gain_defense_skill(ctx: &ReducerContext, target: &WorldEntity) {
-    roll_and_raise_skill(
-        ctx,
-        target.guid,
-        skill_line::DEFENSE,
-        target.level,
-        0,
-        false,
-    );
+    roll_and_raise_skill(ctx, target.guid, skill_line::DEFENSE, |current, cap| {
+        defense_skillup_chance_bp(current, cap, target.level)
+    });
 }
 
 pub(crate) fn is_combat_skill_line(line: u32) -> bool {
@@ -732,8 +708,21 @@ pub(crate) fn gain_profession_skill(
     gray: u32,
 ) {
     roll_skill_point(ctx, guid, line, |current| {
-        skillup_chance_bp(current, orange, gray)
+        if line == skill_line::FISHING {
+            fishing_chance_bp(current)
+        } else {
+            skillup_chance_bp(current, orange, gray)
+        }
     });
+}
+
+// Player::UpdateFishingSkill truncates to whole percentages before rolling.
+fn fishing_chance_bp(current: u32) -> u32 {
+    if current < 75 {
+        10_000
+    } else {
+        (2500 / (current - 50)) * 100
+    }
 }
 
 /// The skill point vmangos `Player::UpdateGatherSkill` may give for a lock that needs `required`.
@@ -759,21 +748,11 @@ fn roll_skill_point(
     line: u32,
     chance_bp: impl FnOnce(u32) -> u32,
 ) {
-    let current = ctx
-        .db
-        .game_player_skill()
-        .by_character()
-        .filter(&guid)
-        .find(|s| s.skill_line == line)
-        .map(|s| s.current as u32)
-        .unwrap_or(0);
-    if ctx.random::<u32>() % 10_000 < chance_bp(current) {
-        let Some(new_current) = raise_skill(ctx, guid, line) else {
-            return;
-        };
-        if ctx.db.game_world_entity().guid().find(guid).is_none() {
-            return;
-        }
+    let Some(new_current) = roll_and_raise_skill(ctx, guid, line, |current, _| chance_bp(current))
+    else {
+        return;
+    };
+    if ctx.db.game_world_entity().guid().find(guid).is_some() {
         grant_autolearn_abilities(ctx, guid, line, new_current);
     }
 }
@@ -1295,53 +1274,49 @@ mod tests {
 
     #[test]
     fn next_skill_steps_one_and_caps() {
-        assert_eq!(next_skill(0, 300), 1);
-        assert_eq!(next_skill(299, 300), 300);
-        assert_eq!(next_skill(300, 300), 300);
-        assert_eq!(next_skill(305, 300), 300);
+        assert_eq!(next_skill(0, 300), None);
+        assert_eq!(next_skill(299, 300), Some(300));
+        assert_eq!(next_skill(300, 300), None);
+        assert_eq!(next_skill(305, 300), None);
     }
 
     #[test]
-    fn combat_skillup_chance_zero_on_degenerate_inputs() {
+    fn defense_skillup_chance_zero_on_degenerate_inputs() {
+        assert_eq!(defense_skillup_chance_bp(10, 0, 10), 0, "cap=0 never rolls");
         assert_eq!(
-            combat_skillup_chance_bp(10, 0, 10, 0, false),
-            0,
-            "cap=0 never rolls"
-        );
-        assert_eq!(
-            combat_skillup_chance_bp(10, 300, 0, 0, false),
+            defense_skillup_chance_bp(10, 300, 0),
             0,
             "level=0 never rolls"
         );
         assert_eq!(
-            combat_skillup_chance_bp(300, 300, 60, 0, false),
+            defense_skillup_chance_bp(300, 300, 60),
             0,
             "at cap never rolls"
         );
         assert_eq!(
-            combat_skillup_chance_bp(305, 300, 60, 0, false),
+            defense_skillup_chance_bp(305, 300, 60),
             0,
             "over cap (shouldn't happen) never rolls"
         );
     }
 
     #[test]
-    fn combat_skillup_chance_meets_at_the_seam_headroom_of_seven() {
+    fn defense_skillup_chance_meets_at_the_seam_headroom_of_seven() {
         // Headroom 6 tapers as 36/(7*cap); headroom 7 starts catch-up at 7/cap.
-        assert_eq!(combat_skillup_chance_bp(294, 300, 60, 0, false), 171);
-        assert_eq!(combat_skillup_chance_bp(293, 300, 60, 0, false), 233);
-        assert_eq!(combat_skillup_chance_bp(54, 60, 12, 0, false), 857);
-        assert_eq!(combat_skillup_chance_bp(53, 60, 12, 0, false), 1_166);
+        assert_eq!(defense_skillup_chance_bp(294, 300, 60), 171);
+        assert_eq!(defense_skillup_chance_bp(293, 300, 60), 233);
+        assert_eq!(defense_skillup_chance_bp(54, 60, 12), 857);
+        assert_eq!(defense_skillup_chance_bp(53, 60, 12), 1_166);
     }
 
     #[test]
-    fn combat_skillup_catch_up_is_faster_at_low_level() {
+    fn defense_skillup_catch_up_is_faster_at_low_level() {
         let cap = 300u32;
         let headroom = 60u32;
         let current = cap - headroom;
-        let low = combat_skillup_chance_bp(current, cap, 10, 0, false);
-        let mid = combat_skillup_chance_bp(current, cap, 30, 0, false);
-        let high = combat_skillup_chance_bp(current, cap, 60, 0, false);
+        let low = defense_skillup_chance_bp(current, cap, 10);
+        let mid = defense_skillup_chance_bp(current, cap, 30);
+        let high = defense_skillup_chance_bp(current, cap, 60);
         assert!(
             low > mid,
             "level 10 must catch up faster than level 30 ({low} vs {mid})"
@@ -1353,24 +1328,12 @@ mod tests {
     }
 
     #[test]
-    fn intellect_assist_is_clamped_and_zero_without_intellect() {
-        for level in [1u32, 30, 60] {
-            assert_eq!(intellect_assist(0, level), 0.0, "no intellect => no assist");
-            assert!(
-                intellect_assist(u32::MAX, level) <= INTELLECT_ASSIST_MAX,
-                "assist must clamp at {INTELLECT_ASSIST_MAX}"
-            );
-        }
-        assert_eq!(intellect_assist(100_000, 60), INTELLECT_ASSIST_MAX);
-    }
-
-    #[test]
-    fn combat_skillup_chance_is_non_increasing_as_current_climbs() {
+    fn defense_skillup_chance_is_non_increasing_as_current_climbs() {
         let cap = 300u32;
         let level = 60;
         let mut prev = 10_001u32;
         for current in 0..=cap {
-            let c = combat_skillup_chance_bp(current, cap, level, 0, false);
+            let c = defense_skillup_chance_bp(current, cap, level);
             assert!(
                 c <= prev,
                 "chance must not rise: at {current}/{cap} got {c} after {prev}"
@@ -1380,33 +1343,68 @@ mod tests {
     }
 
     #[test]
-    fn combat_skillup_chance_weapon_intellect_bonus_only_applies_to_weapon_lines() {
-        let (current, cap, level, intellect) = (100u32, 300u32, 60u32, 500u32);
-        let defense = combat_skillup_chance_bp(current, cap, level, intellect, false);
-        let weapon = combat_skillup_chance_bp(current, cap, level, intellect, true);
-        assert!(
-            weapon > defense,
-            "weapon line should get a strictly higher chance from intellect > 0"
-        );
-        let weapon_no_int = combat_skillup_chance_bp(current, cap, level, 0, true);
+    fn weapon_practice_respects_forms_poles_and_empty_hands() {
+        use crate::combat::HitSource::*;
         assert_eq!(
-            weapon_no_int, defense,
-            "zero intellect => no bonus => weapon matches defense"
+            weapon_practice_line(MainHand, true, Some(weapon_subclass::SWORD_1H)),
+            None
+        );
+        assert_eq!(weapon_practice_line(MainHand, true, None), None);
+        assert_eq!(
+            weapon_practice_line(MainHand, false, Some(weapon_subclass::FISHING_POLE)),
+            None
+        );
+        assert_eq!(
+            weapon_practice_line(MainHand, false, None),
+            Some(skill_line::UNARMED)
+        );
+        assert_eq!(weapon_practice_line(OffHand, false, None), None);
+        assert_eq!(weapon_practice_line(Ranged, false, None), None);
+        assert_eq!(
+            weapon_practice_line(OffHand, false, Some(weapon_subclass::SWORD_1H)),
+            Some(skill_line::SWORD_1H)
+        );
+        assert_eq!(
+            weapon_practice_line(Ranged, true, Some(weapon_subclass::BOW)),
+            None
         );
     }
 
     #[test]
-    fn combat_skillup_chance_never_exceeds_10000bp() {
-        for cap in [5u32, 60, 300] {
-            for current in (0..cap).step_by(3) {
-                for level in [1u32, 30, 60] {
-                    let c = combat_skillup_chance_bp(current, cap, level, 750, true);
-                    assert!(
-                        c <= 10_000,
-                        "chance {c} exceeds 10000bp at current={current} cap={cap} level={level}"
-                    );
-                }
-            }
+    fn weapon_practice_tapers_before_adding_capped_intellect() {
+        for (current, chance) in [
+            (1, 10_000),
+            (225, 6000),
+            (269, 5019),
+            (270, 5000),
+            (297, 219),
+            (298, 67),
+            (299, 17),
+            (300, 0),
+        ] {
+            assert_eq!(
+                weapon_skillup_chance_bp(current, 60, 0),
+                chance,
+                "{current}"
+            );
+        }
+        assert_eq!(weapon_skillup_chance_bp(90, 20, 0), 5000);
+        assert_eq!(weapon_skillup_chance_bp(299, 60, 50), 117);
+        assert_eq!(weapon_skillup_chance_bp(299, 60, 750), 1017);
+        assert_eq!(weapon_skillup_chance_bp(300, 60, 750), 0);
+    }
+
+    #[test]
+    fn fishing_uses_whole_percent_chances_after_apprentice() {
+        for (current, chance) in [
+            (74, 10_000),
+            (75, 10_000),
+            (76, 9600),
+            (100, 5000),
+            (200, 1600),
+            (299, 1000),
+        ] {
+            assert_eq!(fishing_chance_bp(current), chance, "{current}");
         }
     }
 
@@ -1440,16 +1438,16 @@ mod tests {
 
     #[test]
     fn profession_skill_adds_one_per_craft_capped_at_apprentice_75() {
-        let cap = APPRENTICE_CAP as u32;
+        let cap = APPRENTICE_CAP;
         assert_eq!(cap, 75);
-        assert_eq!(next_skill(1, cap), 2);
-        assert_eq!(next_skill(74, cap), 75);
-        assert_eq!(next_skill(75, cap), 75);
+        assert_eq!(next_skill(1, cap), Some(2));
+        assert_eq!(next_skill(74, cap), Some(75));
+        assert_eq!(next_skill(75, cap), None);
         assert!(
-            skill_cap_for_level(1) < cap,
+            skill_cap_for_level(1) < u32::from(cap),
             "profession cap 75 must exceed the level-1 combat cap (5)"
         );
-        assert_eq!(next_skill(5, cap), 6);
+        assert_eq!(next_skill(5, cap), Some(6));
     }
 
     #[test]
@@ -1504,16 +1502,14 @@ mod tests {
     }
 
     #[test]
-    fn combat_skillup_chance_matches_worked_examples() {
+    fn defense_skillup_chance_matches_worked_examples() {
         // 7/300 + 0.22*(1 + 12/60)*ln(205/12) = 0.7726
-        assert_eq!(combat_skillup_chance_bp(100, 300, 60, 0, false), 7_725);
-        // Level 60 with 750 intellect adds the full 0.10 assist.
-        assert_eq!(combat_skillup_chance_bp(100, 300, 60, 750, true), 8_725);
+        assert_eq!(defense_skillup_chance_bp(100, 300, 60), 7_725);
         // 1/(7*300) = 0.00048
-        assert_eq!(combat_skillup_chance_bp(299, 300, 60, 0, false), 4);
+        assert_eq!(defense_skillup_chance_bp(299, 300, 60), 4);
         // 7/60 + 0.22*(1 + 12/12)*ln(45/12) = 0.6982
-        assert_eq!(combat_skillup_chance_bp(20, 60, 12, 0, false), 6_982);
+        assert_eq!(defense_skillup_chance_bp(20, 60, 12), 6_982);
         // 1/(7*5) = 0.0286
-        assert_eq!(combat_skillup_chance_bp(4, 5, 1, 0, false), 285);
+        assert_eq!(defense_skillup_chance_bp(4, 5, 1), 285);
     }
 }
