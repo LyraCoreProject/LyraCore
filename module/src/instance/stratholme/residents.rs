@@ -40,7 +40,10 @@ crate::outside_table_catalog!(game_stratholme_dancer);
 
 pub(crate) fn forget(ctx: &ReducerContext, guid: u64) {
     ctx.db.game_stratholme_dancer().creature_guid().delete(guid);
-    ctx.db.game_stratholme_resident().creature_guid().delete(guid);
+    ctx.db
+        .game_stratholme_resident()
+        .creature_guid()
+        .delete(guid);
 }
 
 pub(super) fn clear_instance(ctx: &ReducerContext, instance: u64) {
