@@ -45,6 +45,7 @@ prerequisites = []
 tests = [
     { path = "module/tests/conformance/quest_turn_in.rs", function = "a_collector_counts_only_paid_supplies_and_cheers_after_the_completion_popup", rung = "durable_module" },
     { path = "module/src/creatures/eventai/saurfang.rs", function = "only_fighting_saurfang_without_vengeance_attempts_a_direct_self_cast", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "moira_imports_the_shaken_emote_without_a_priestess_spawn", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "saurfang_imports_the_frenzy_emote_and_both_replies", rung = "unit" },
     { path = "module/src/creatures/erland.rs", function = "erland_credits_only_at_point_13_before_rane_and_quinn_reply", rung = "unit" },
     { path = "module/src/creatures/rinji.rs", function = "only_the_two_ambushes_send_timed_summons_ahead_of_rinji", rung = "unit" },
@@ -1120,12 +1121,6 @@ description = "EventAI chooses the lowest GUID among qualifying friends for crow
 path = "module/src/creatures/eventai/combat.rs"
 symbol = "friendly_candidate"
 evidence = "vmangos d9173eca src/game/Objects/Unit.cpp Unit::FindFriendlyUnitCC uses UnitSearcher and Unit::FindFriendlyUnitMissingBuff returns the first list entry after VisitGridObjects. src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent calls both."
-
-[[known_gaps]]
-description = "When Emperor Dagran Thaurissan dies, the surviving princess does not turn friendly, evade and perform the shaken emote."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_emperor_dagran_thaurissan.cpp:68-82 boss_emperor_dagran_thaurissanAI::JustDied (9019). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
 
 [[known_gaps]]
 description = "Below 30% health, General Angerforge does not sound the alarm and summon eight reservists and two medics to follow him, with a three-minute cooldown that ticks only below that threshold."

@@ -676,6 +676,7 @@ impl Source {
                 ],
             ),
             (3679, &[1268, 1269, 1271, 1272, 2103]),
+            (8929, &[5429]), // Moira also speaks after changing to the High Priestess.
             (9598, &[5004, 5005, 5008, 5023, 5026, 5029, 5036, 5474]),
             (
                 11016,
@@ -2948,6 +2949,23 @@ mod tests {
         assert!(plan.broadcast_rows.is_empty());
         let (plan, _) = source.assemble(&entries, &HashSet::from([15855, 14720]));
         assert_eq!(plan.broadcast_rows.len(), 3);
+    }
+
+    #[test]
+    fn moira_imports_the_shaken_emote_without_a_priestess_spawn() {
+        let mut source = source();
+        source.broadcasts.insert(
+            5429,
+            Broadcast {
+                row: crate::load::Row::new().with("id", 5429u32),
+                supported: true,
+            },
+        );
+        for (entry, expected) in [(8929, 1), (9019, 0)] {
+            let entries = HashSet::from([entry]);
+            let (plan, _) = source.assemble(&entries, &entries);
+            assert_eq!(plan.broadcast_rows.len(), expected);
+        }
     }
 
     #[test]
