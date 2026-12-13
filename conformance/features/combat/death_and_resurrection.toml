@@ -96,10 +96,10 @@ symbol = "do_resurrect_response"
 evidence = "At d9173eca, Player.cpp Player::ResurrectUsingRequestData schedules DELAYED_RESURRECT_PLAYER when teleporting. LyraCore finishes resurrection in the response transaction so a map change can persist the offered vitals before removing the live entity."
 
 [[known_gaps]]
-description = "A dead Character that has not released comes back alive with 1 health after a map change, because no column stores an unreleased death. This reaches a body that a Transport carries to another map (5 of the 8 Transports a Character can board), that Instance Removal sends home, or that moves to another Shard. vmangos keeps it dead."
+description = "A dead Character that has not released comes back alive with 1 health after a map change, because no column stores an unreleased death. This reaches a body that Instance Removal sends home or that moves to another Shard outside a Transport crossing. vmangos keeps it dead."
 path = "module/src/character.rs"
 symbol = "persist_entity"
-evidence = "At d9173eca, Player.cpp Player::TeleportTo changes the death state only of a released ghost. The `transports` table has 9 entries; 181056 (Naxxramas) carries no passengers, and TaxiPathNode.dbc puts the paths of 5 of the other 8 on two maps."
+evidence = "At d9173eca, Player.cpp Player::TeleportTo changes the death state only of a released ghost. ShipTransport::TeleportTransport separately resurrects dead passengers before crossing maps."
 
 [[known_gaps]]
 description = "On a split Realm, a dead Character that logs out where another Shard owns the graveyard's map becomes a ghost where it died, not at the graveyard, because no World Session is left to Transfer. With an Instance Shard this is each dead logout on the 19 dungeon and 7 raid maps. A settling Realm payment (payment_pending) also refuses a release to another map, so that ghost is stored at its corpse."

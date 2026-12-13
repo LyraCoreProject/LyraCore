@@ -1063,3 +1063,15 @@ fn update_object_counts_every_block_it_writes() {
         .packet();
     assert_eq!(packet.body[..5], [3, 0, 0, 0, 0]);
 }
+
+#[test]
+fn a_transport_refresh_removes_one_packed_guid() {
+    let packet = UpdateObject::new()
+        .out_of_range(0x1fc0_0000_0000_0042)
+        .packet();
+    assert_eq!(packet.opcode, SMSG_UPDATE_OBJECT_OPCODE);
+    assert_eq!(
+        packet.body,
+        [1, 0, 0, 0, 0, 4, 1, 0, 0, 0, 0xc1, 0x42, 0xc0, 0x1f]
+    );
+}

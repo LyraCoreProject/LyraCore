@@ -36,6 +36,7 @@ pub(crate) const MANIFEST_EXCLUDE: &[&str] = &[
     "game_combat_check_schedule",
     "game_transport_passenger",
     "game_transport_boarding",
+    "game_transport_just_boarded",
 ];
 
 #[derive(SpacetimeType, Clone, Debug, PartialEq, Eq)]
@@ -564,6 +565,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_pet_state",
     "game_pvp_countdown_pause",
     "game_raid_lockout",
+    "game_saved_passenger",
     "game_spell_cd",
 ];
 

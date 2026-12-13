@@ -21,7 +21,7 @@ status = "unverified"
 [[known_gaps]]
 description = "Not yet compared field by field with transport_movement; the implementer measures it with tier 1."
 path = "module/src/transport/mod.rs"
-symbol = "claim"
+symbol = "passenger_moved"
 evidence = "transport_movement steps aboard, offset_too_far, still_aboard. vmangos d9173eca src/game/Handlers/MovementHandler.cpp:1042 VerifyMovementInfo"
 
 [[tests]]
@@ -29,26 +29,13 @@ path = "crates/lyracore-protocol/tests/benilla_movement.rs"
 function = "benilla_transport_movement_survives_decode_and_relay"
 rung = "codec"
 
-[[known_gaps]]
-description = "LyraCore refuses movement aboard a Transport when either horizontal offset exceeds 50 yards. vmangos allows up to 250 yards on each axis if the combined position is valid."
-path = "module/src/transport/mod.rs"
-symbol = "claim"
-evidence = "vmangos d9173eca src/game/Handlers/MovementHandler.cpp:1042 WorldSession::VerifyMovementInfo. At harness 6aca9e3, transport_movement offset_too_far uses 300 yards, which both reject."
-
-[[known_gaps]]
-description = "A Passenger who reports skipped time just after boarding misses the Transport refresh. vmangos sends that Passenger an out-of-range update followed by a fresh create."
-path = "module/src/native/unavailable.rs"
-symbol = "is_ignored"
-evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoverRelocation sets JustBoarded. WorldSession::HandleMoveTimeSkippedOpcode consumes it and calls SendOutOfRangeUpdateToPlayer and SendCreateUpdateToPlayer. LyraCore ignores CMSG_MOVE_TIME_SKIPPED."
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/update_object/tests.rs"
+function = "a_transport_refresh_removes_one_packed_guid"
+rung = "codec"
 
 [[known_gaps]]
 description = "A following creature does not become a Passenger when its target boards. vmangos moves the follower aboard at the target offset and removes it when the target disembarks."
 path = "module/src/transport/mod.rs"
 symbol = "passenger_moved"
-evidence = "Source reading at d9173eca. TargetedMovementGenerator.cpp FollowMovementGenerator<T>::_setTargetLocation calls GenericTransport::AddFollowerToTransport and RemoveFollowerFromTransport. passenger_moved returns Ashore for every non-player."
-
-[[known_gaps]]
-description = "A Passenger already aboard who reports an unknown Transport guid while keeping ON_TRANSPORT loses the Passenger row in LyraCore. vmangos keeps the existing Transport and recalculates the position from the reported offsets."
-path = "module/src/transport/mod.rs"
-symbol = "passenger_moved"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L1075-L1102"
+evidence = "Source reading at d9173eca. TargetedMovementGenerator.cpp FollowMovementGenerator<T>::_setTargetLocation calls GenericTransport::AddFollowerToTransport and RemoveFollowerFromTransport. passenger_moved returns None for every non-player."

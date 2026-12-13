@@ -13,6 +13,7 @@ pub const SMSG_UPDATE_OBJECT_OPCODE: u16 = 0x00A9;
 const UPDATETYPE_VALUES: u8 = 0;
 const UPDATETYPE_CREATE_OBJECT: u8 = 2;
 const UPDATETYPE_CREATE_OBJECT2: u8 = 3;
+const UPDATETYPE_OUT_OF_RANGE_OBJECTS: u8 = 4;
 
 const UPDATEFLAG_SELF: u8 = 0x01;
 const UPDATEFLAG_TRANSPORT: u8 = 0x02;
@@ -304,6 +305,14 @@ impl UpdateObject {
             self.body[4] = 1;
         }
         create.write_block(&mut self.body);
+        self.blocks += 1;
+        self
+    }
+
+    pub fn out_of_range(mut self, guid: u64) -> Self {
+        self.body.push(UPDATETYPE_OUT_OF_RANGE_OBJECTS);
+        self.body.extend_from_slice(&1u32.to_le_bytes());
+        write_packed_guid_u64(&mut self.body, guid);
         self.blocks += 1;
         self
     }

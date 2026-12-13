@@ -10,9 +10,6 @@ pub(crate) mod timetable;
 use timetable::{PathPoint, Pose, Timetable};
 
 const CARRY_TICK_MICROS: i64 = 500_000;
-// CMaNGOS refuses movement with larger offsets, which can hold continent coordinates.
-const MAX_OFFSET_XY: f32 = 50.0;
-const MAX_OFFSET_Z: f32 = 100.0;
 const BOARDING_REACH_YD: f32 = 30.0;
 
 /// One imported MO_TRANSPORT route; docs/schema.md defines `period_ms` and `map_id`.
@@ -48,6 +45,24 @@ pub struct TransportPassenger {
     pub y: f32,
     pub z: f32,
     pub orientation: f32,
+}
+
+/// Offline riders travel with the Character, outside the live carry index.
+#[table(accessor = game_saved_passenger)]
+pub struct SavedPassenger {
+    #[primary_key]
+    pub character_guid: u64,
+    pub transport_entry: u32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub orientation: f32,
+}
+
+#[table(accessor = game_transport_just_boarded)]
+pub struct TransportJustBoarded {
+    #[primary_key]
+    pub character_guid: u64,
 }
 
 #[table(
@@ -92,6 +107,8 @@ pub struct TransportBoarding {
 crate::outside_table_catalog!(
     game_transport,
     game_transport_passenger,
+    game_saved_passenger,
+    game_transport_just_boarded,
     game_transport_carry_schedule,
     game_transport_crossing,
     game_transport_boarding
@@ -110,6 +127,18 @@ crate::character_owned!(delete, fn sweep_delete_game_transport_boarding(ctx, cha
     ctx.db.game_transport_boarding().character_guid().delete(character_guid);
 });
 crate::character_owned!(not_transported, fn sweep_transfer_game_transport_boarding());
+
+crate::character_owned!(delete, fn sweep_delete_game_saved_passenger(ctx, character_guid) {
+    ctx.db.game_saved_passenger().character_guid().delete(character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_saved_passenger(ctx, character_guid, io) {
+    table = game_saved_passenger,
+    primary_key = character_guid,
+});
+crate::character_owned!(delete, fn sweep_delete_game_transport_just_boarded(ctx, character_guid) {
+    ctx.db.game_transport_just_boarded().character_guid().delete(character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_transport_just_boarded());
 
 pub(crate) fn guid(entry: u32) -> u64 {
     lyracore_shared::guid::compose(lyracore_shared::guid::MO_TRANSPORT, u64::from(entry))
@@ -278,6 +307,15 @@ pub fn cross_transport_map(ctx: &ReducerContext, fired: TransportCrossing) {
 fn carry_across(ctx: &ReducerContext, passenger: TransportPassenger, from_map_id: u32, pose: Pose) {
     let world = pose.carry(offset(&passenger));
     let guid = passenger.character_guid;
+    if let Some(player) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|p| p.dead)
+    {
+        crate::corpse::revive_at(ctx, player, 100);
+    }
     let aboard = Aboard {
         passenger,
         from_map_id,
@@ -372,17 +410,6 @@ fn timetable(ctx: &ReducerContext, transport: &Transport) -> Option<Timetable> {
     )
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Boarding {
-    Refused,
-    /// The mover is a Passenger, or was one until this movement.
-    Carried,
-    Ashore,
-}
-
-/// `ground` is the position of the mover's previous movement when the client sent it off any
-/// Transport (see [`ground_before`]), and None when the previous position was aboard or placed by
-/// the server.
 /// The position of a mover's previous movement, when the client sent it off any Transport: its
 /// flags lack `ON_TRANSPORT` and its clock is not zero. A new entity, after a login or an arrival,
 /// and a Passenger the server moved have a zero clock.
@@ -394,130 +421,177 @@ pub(crate) fn ground_before(
     (previous_flags & ON_TRANSPORT == 0 && previous_clock_ms != 0).then_some(at)
 }
 
+/// The caller has checked the client position, offset and their sum in valid_movement.
+/// Only the first movement chooses a ship. Subsequent movements are relative to that ship.
 pub(crate) fn passenger_moved(
     ctx: &ReducerContext,
     mover: &WorldEntity,
-    previous_flags: u32,
     ground: Option<[f32; 3]>,
     transport: Option<&TransportInfo>,
-) -> Boarding {
+    reported: [f32; 4],
+) -> Option<[f32; 4]> {
     if !mover.is_player() {
-        return Boarding::Ashore;
+        return None;
     }
     let passengers = ctx.db.game_transport_passenger();
     let aboard = passengers.character_guid().find(mover.guid);
-    if aboard.is_none() && (previous_flags | mover.movement_flags) & ON_TRANSPORT == 0 {
-        return Boarding::Ashore;
+    let Some(tail) = transport.filter(|_| mover.instance_id == 0) else {
+        if aboard.is_some() {
+            leave(ctx, mover.guid);
+            return Some(reported);
+        }
+        return None;
+    };
+    let entry = match &aboard {
+        Some(row) => row.transport_entry,
+        None => entry_of(tail.guid.guid())?,
+    };
+    let ship = ctx.db.game_transport().entry().find(entry)?;
+    if current_map(ctx, &ship) != mover.map_id {
+        return None;
     }
-    let boarded = match claim(mover, transport) {
-        Claim::Refused => return Boarding::Refused,
-        Claim::Ground => None,
-        Claim::Transport(guid, offset) => find(ctx, guid)
-            .filter(|transport| current_map(ctx, transport) == mover.map_id)
-            .filter(|transport| {
-                aboard
-                    .as_ref()
-                    .is_some_and(|row| row.transport_entry == transport.entry)
-                    || within_reach(ctx, transport, mover, offset)
-            })
-            .map(|transport| TransportPassenger {
-                character_guid: mover.guid,
-                transport_entry: transport.entry,
-                x: offset[0],
-                y: offset[1],
-                z: offset[2],
-                orientation: offset[3],
-            }),
+    let pose = pose(ctx, &ship, crate::time::now_ms(ctx))?;
+    if pose.map_id != mover.map_id {
+        // The crossing reducer owns the transition between maps.
+        return aboard.map(|_| crate::world::Position::stored(mover).pose());
+    }
+    let passenger = TransportPassenger {
+        character_guid: mover.guid,
+        transport_entry: entry,
+        x: tail.position.x,
+        y: tail.position.y,
+        z: tail.position.z,
+        orientation: tail.orientation,
     };
-    let Some(passenger) = boarded else {
-        return if passengers.character_guid().delete(mover.guid) {
-            Boarding::Carried
-        } else {
-            Boarding::Ashore
-        };
-    };
-    let schedules = ctx.db.game_transport_carry_schedule();
-    if schedules
-        .scheduled_id()
-        .find(u64::from(passenger.transport_entry))
-        .is_none()
-    {
-        schedules.insert(TransportCarrySchedule {
-            scheduled_id: u64::from(passenger.transport_entry),
-            scheduled_at: crate::time::schedule_interval(
-                ctx,
-                TimeDuration::from_micros(CARRY_TICK_MICROS),
-            ),
+    let world = pose.carry(offset(&passenger));
+    if aboard.is_some() {
+        take_just_boarded(ctx, mover.guid);
+        passengers.character_guid().update(passenger);
+        return Some(world);
+    }
+    if (world[0] - reported[0]).hypot(world[1] - reported[1]) > BOARDING_REACH_YD {
+        return None;
+    }
+    reboard(ctx, passenger);
+    ctx.db
+        .game_transport_just_boarded()
+        .insert(TransportJustBoarded {
+            character_guid: mover.guid,
+        });
+    let boardings = ctx.db.game_transport_boarding();
+    boardings.character_guid().delete(mover.guid);
+    if let Some([x, y, z]) = ground {
+        boardings.insert(TransportBoarding {
+            character_guid: mover.guid,
+            map_id: mover.map_id,
+            x,
+            y,
+            z,
+            orientation: crate::world::position(ctx, mover).orientation,
         });
     }
-    if aboard.is_some() {
-        passengers.character_guid().update(passenger);
-    } else {
-        passengers.insert(passenger);
-        let boardings = ctx.db.game_transport_boarding();
-        boardings.character_guid().delete(mover.guid);
-        if let Some([x, y, z]) = ground {
-            boardings.insert(TransportBoarding {
-                character_guid: mover.guid,
-                map_id: mover.map_id,
-                x,
-                y,
-                z,
-                orientation: crate::world::position(ctx, mover).orientation,
-            });
-        }
-    }
-    Boarding::Carried
+    Some(reported)
 }
 
-enum Claim {
-    Ground,
-    Refused,
-    Transport(u64, [f32; 4]),
+pub(crate) fn take_just_boarded(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_transport_just_boarded()
+        .character_guid()
+        .delete(guid)
 }
 
-fn claim(mover: &WorldEntity, transport: Option<&TransportInfo>) -> Claim {
-    if mover.movement_flags & ON_TRANSPORT == 0 || mover.instance_id != 0 {
-        return Claim::Ground;
-    }
-    let Some(tail) = transport else {
-        return Claim::Ground;
+pub(crate) fn save(ctx: &ReducerContext, guid: u64) {
+    let Some(row) = passenger(ctx, guid) else {
+        return;
     };
-    let offset = [
-        tail.position.x,
-        tail.position.y,
-        tail.position.z,
-        tail.orientation,
-    ];
-    let plausible = offset.iter().all(|value| value.is_finite())
-        && offset[0].abs() <= MAX_OFFSET_XY
-        && offset[1].abs() <= MAX_OFFSET_XY
-        && offset[2].abs() <= MAX_OFFSET_Z;
-    if plausible {
-        Claim::Transport(tail.guid.guid(), offset)
+    let saved = ctx.db.game_saved_passenger();
+    saved.character_guid().delete(guid);
+    saved.insert(SavedPassenger {
+        character_guid: guid,
+        transport_entry: row.transport_entry,
+        x: row.x,
+        y: row.y,
+        z: row.z,
+        orientation: row.orientation,
+    });
+}
+
+fn login_pose(pose: Pose, relative: [f32; 4]) -> Option<[f32; 4]> {
+    let [x, y, z, o] = pose.carry(relative);
+    (relative[..3].iter().all(|v| v.abs() <= 250.0)
+        && lyracore_shared::movement_flags::valid_position(x, y, z, o))
+    .then_some([x, y, z, o])
+}
+
+/// Resolve before routing a native login, then again on arrival as the ship keeps moving.
+pub(crate) fn restore(
+    ctx: &ReducerContext,
+    character: &mut crate::character::Character,
+) -> Option<TransportPassenger> {
+    let saved = ctx
+        .db
+        .game_saved_passenger()
+        .character_guid()
+        .find(character.guid)?;
+    let passenger = TransportPassenger {
+        character_guid: character.guid,
+        transport_entry: saved.transport_entry,
+        x: saved.x,
+        y: saved.y,
+        z: saved.z,
+        orientation: saved.orientation,
+    };
+    let destination = ctx
+        .db
+        .game_transport()
+        .entry()
+        .find(saved.transport_entry)
+        .and_then(|ship| pose(ctx, &ship, crate::time::now_ms(ctx)))
+        .and_then(|pose| Some((pose.map_id, login_pose(pose, offset(&passenger))?)));
+    character.pending_instance_id = 0;
+    if let Some((map, [x, y, z, o])) = destination {
+        character.map_id = map;
+        character.x = x;
+        character.y = y;
+        character.z = z;
+        character.orientation = o;
+        character.zone_id = crate::terrain::zone_id_at(ctx, map, x, y).unwrap_or(0);
+        Some(passenger)
     } else {
-        Claim::Refused
+        character.map_id = character.home_map;
+        character.x = character.home_x;
+        character.y = character.home_y;
+        character.z = character.home_z;
+        character.orientation = 0.0;
+        character.zone_id = character.home_zone;
+        None
     }
 }
 
-fn within_reach(
-    ctx: &ReducerContext,
-    transport: &Transport,
-    mover: &WorldEntity,
-    offset: [f32; 4],
-) -> bool {
-    pose(ctx, transport, crate::time::now_ms(ctx)).is_some_and(|pose| {
-        let [x, y, _, _] = pose.carry(offset);
-        let at = crate::world::position(ctx, mover);
-        (x - at.x).hypot(y - at.y) <= BOARDING_REACH_YD
-    })
+pub(crate) fn forget_saved(ctx: &ReducerContext, guid: u64) {
+    ctx.db.game_saved_passenger().character_guid().delete(guid);
+}
+
+pub(crate) fn resume(ctx: &ReducerContext, character: &mut crate::character::Character) {
+    if let Some(passenger) = restore(ctx, character) {
+        ctx.db
+            .game_transport_boarding()
+            .character_guid()
+            .delete(character.guid);
+        reboard(ctx, passenger);
+    }
+    forget_saved(ctx, character.guid);
 }
 
 pub(crate) fn leave(ctx: &ReducerContext, character_guid: u64) {
-    ctx.db
+    if ctx
+        .db
         .game_transport_passenger()
         .character_guid()
-        .delete(character_guid);
+        .delete(character_guid)
+    {
+        take_just_boarded(ctx, character_guid);
+    }
 }
 
 /// Carries a Passenger whose world port ended on a map its Transport has since left.
@@ -550,6 +624,17 @@ pub(crate) fn rejoin(ctx: &ReducerContext, character_guid: u64) {
 
 pub(crate) fn reboard(ctx: &ReducerContext, passenger: TransportPassenger) {
     leave(ctx, passenger.character_guid);
+    let scheduled_id = u64::from(passenger.transport_entry);
+    let schedules = ctx.db.game_transport_carry_schedule();
+    if schedules.scheduled_id().find(scheduled_id).is_none() {
+        schedules.insert(TransportCarrySchedule {
+            scheduled_id,
+            scheduled_at: crate::time::schedule_interval(
+                ctx,
+                TimeDuration::from_micros(CARRY_TICK_MICROS),
+            ),
+        });
+    }
     ctx.db.game_transport_passenger().insert(passenger);
 }
 
@@ -558,6 +643,15 @@ pub(crate) fn passenger(ctx: &ReducerContext, character_guid: u64) -> Option<Tra
         .game_transport_passenger()
         .character_guid()
         .find(character_guid)
+}
+
+pub(crate) fn passenger_on_map(
+    ctx: &ReducerContext,
+    entity: &WorldEntity,
+) -> Option<TransportPassenger> {
+    let row = passenger(ctx, entity.guid)?;
+    let ship = ctx.db.game_transport().entry().find(row.transport_entry)?;
+    (entity.instance_id == 0 && current_map(ctx, &ship) == entity.map_id).then_some(row)
 }
 
 #[reducer]
@@ -626,7 +720,23 @@ fn carry(ctx: &ReducerContext, mut entity: WorldEntity, [x, y, z, orientation]: 
 
 #[cfg(test)]
 mod boarding_tests {
-    use super::{ground_before, ON_TRANSPORT};
+    use super::{ground_before, login_pose, Pose, ON_TRANSPORT};
+
+    #[test]
+    fn login_checks_saved_offsets_and_the_carried_world_position() {
+        let ship = Pose {
+            map_id: 1,
+            position: [16900.0, 100.0, 30.0],
+            orientation: 0.0,
+        };
+        assert_eq!(
+            login_pose(ship, [-250.0, 250.0, 250.0, 0.5]),
+            Some([16650.0, 350.0, 280.0, 0.5])
+        );
+        assert_eq!(login_pose(ship, [-251.0, 0.0, 0.0, 0.0]), None);
+        assert_eq!(login_pose(ship, [250.0, 0.0, 0.0, 0.0]), None);
+        assert_eq!(login_pose(ship, [0.0, 0.0, 0.0, f32::NAN]), None);
+    }
 
     #[test]
     fn only_a_client_movement_off_a_transport_is_ground() {

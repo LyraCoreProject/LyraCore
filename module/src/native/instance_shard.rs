@@ -943,6 +943,9 @@ pub(super) fn return_from_reaped(
     };
     let mut character = character;
     crate::character::restore_reaped_instance(ctx, &mut character)?;
+    if entry == crate::character::WorldEntry::Login {
+        let _ = crate::transport::restore(ctx, &mut character);
+    }
     // An unbound dungeon visitor can already have an exit on another Shard saved at logout.
     let saved_exit = entry == crate::character::WorldEntry::Login
         && character.pending_instance_id == 0
@@ -975,6 +978,7 @@ pub(super) fn return_from_reaped(
                     "Character {guid} leaves its reaped Instance for map {} on this Shard: {too_large}",
                     refuge.map
                 );
+                crate::transport::forget_saved(ctx, guid);
                 character.map_id = refuge.map;
                 character.pending_instance_id = 0;
                 character.x = refuge.x;

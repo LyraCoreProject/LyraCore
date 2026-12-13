@@ -427,6 +427,10 @@ that crosses maps. Its one-shot schedule fires at the next map change and arms t
 `game_transport_passenger` is private and holds one row per Passenger with its offset on the
 Transport. Leaving the Transport, a teleport other than its Transport's map crossing, or leaving
 the world deletes the row.
+`game_saved_passenger` holds a living rider's ship and relative pose from logout until login.
+It travels with the Character if the ship moved to a different Shard while the rider was offline.
+`game_transport_just_boarded` marks a rider until the first skipped-time refresh, subsequent
+onboard movement or departure. Both tables are private and keyed by Character guid.
 `game_transport_carry_schedule` has one 500 ms schedule per Transport with Passengers; it deletes
 itself when none remain.
 `game_transport_boarding` is private and holds, per Character, the ground point it stood on before

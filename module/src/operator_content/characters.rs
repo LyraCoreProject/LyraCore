@@ -75,6 +75,7 @@ pub fn operator_teleport_character(
         if character.pending_ghost {
             return Err("character is a ghost".into());
         }
+        crate::transport::forget_saved(ctx, guid);
         character.map_id = map_id;
         character.x = x;
         character.y = y;

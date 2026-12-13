@@ -643,6 +643,9 @@ pub(crate) fn apply_player_login(
         crate::battleground::restore_at_login(ctx, &mut character);
     }
     restore_reaped_instance(ctx, &mut character)?;
+    if entry == WorldEntry::Login {
+        crate::transport::resume(ctx, &mut character);
+    }
     if !crate::native::directory::owns_map(ctx, character.map_id) {
         return Err("World Shard does not own the Character map".into());
     }
@@ -658,6 +661,9 @@ pub(crate) fn apply_player_login(
         );
     }
     let mut entity = build_player_entity(ctx, &character);
+    if crate::transport::passenger_on_map(ctx, &entity).is_some() {
+        entity.movement_flags |= lyracore_shared::movement_flags::ON_TRANSPORT;
+    }
     if entry == WorldEntry::Login {
         crate::taxi::prepare_world_entry(ctx, &mut entity);
     }
@@ -1004,6 +1010,9 @@ pub(crate) fn remove_live_character(
     crate::duel::interrupt_duel_for(ctx, entity.guid);
     persist_entity(ctx, &entity, true);
     if departure == CharacterDeparture::Logout {
+        if !entity.dead {
+            crate::transport::save(ctx, entity.guid);
+        }
         save_dungeon_exit(ctx, &entity);
     }
 
@@ -1041,6 +1050,9 @@ pub(crate) fn remove_loading_character(
     character.online = false;
     character.last_logout_micros = crate::time::now(ctx).to_micros_since_unix_epoch() as u64;
     if departure == CharacterDeparture::Logout {
+        if !character.pending_ghost {
+            crate::transport::save(ctx, guid);
+        }
         character.pending_godmode = false;
         character.pending_run_speed_mult_bp = RUN_SPEED_BP_1X;
     }
