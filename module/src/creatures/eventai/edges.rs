@@ -9,7 +9,7 @@ use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
 use crate::creatures::{
-    ame, barrens_escorts, demetria, erland, ignatz, piznik, rinji, thousand_needles,
+    ame, barrens_escorts, demetria, erland, grark, ignatz, piznik, rinji, thousand_needles,
 };
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
 use crate::{
@@ -109,6 +109,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         (412 | crate::creatures::stitches::selkin::ENTRY, _) => {
             crate::creatures::stitches::combat(ctx, guid, victim.is_some())
         }
+        (grark::ENTRY, Some(_)) => grark::aggro(ctx, guid),
         (ame::ENTRY, target) => ame::combat_changed(ctx, &unit, target),
         (erland::ENTRY, Some(target)) => erland::aggro(ctx, guid, target),
         (rinji::ENTRY, Some(target)) => rinji::aggro(ctx, guid, target),
@@ -255,7 +256,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     }
     if matches!(
         payload.entry,
-        ame::ENTRY | erland::ENTRY | ignatz::ENTRY | rinji::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
+        ame::ENTRY | erland::ENTRY | grark::ENTRY | ignatz::ENTRY | rinji::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
             | thousand_needles::LAKOTA | thousand_needles::PAOKA
     ) {
         ignatz::died(ctx, payload.creature_guid);
@@ -436,6 +437,9 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
         || (owner.map_id, owner.instance_id) != (unit.map_id, unit.instance_id)
     {
         return;
+    }
+    if owner.entry == grark::ENTRY && kind == EventKind::OnSummonedDeath {
+        grark::summon_died(ctx, summoner, summon);
     }
     if unit.entry == crate::creatures::viscidus::GLOB {
         crate::creatures::viscidus::glob_left(

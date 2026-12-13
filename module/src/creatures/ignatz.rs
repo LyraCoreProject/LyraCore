@@ -2,6 +2,7 @@
 use super::{
     ame, barrens_escorts, erland,
     eventai::{self, RelayFlagOperation},
+    grark,
     leg::ScriptedMove,
     presentation::{apply_relay_faction, apply_relay_npc_flags, apply_relay_stand_state},
     rinji, thousand_needles,
@@ -63,6 +64,8 @@ pub struct IgnatzEscort {
     pub outrunner_spoke: bool,
     #[default(false)]
     pub rinji_interrupted: bool,
+    #[default(None::<Vec<u64>>)]
+    pub summons: Option<Vec<u64>>,
 }
 crate::outside_table_catalog!(game_ignatz_escort);
 
@@ -80,6 +83,7 @@ fn route(entry: u32, quest: u32) -> Option<(Route, u32)> {
         ame::route(entry, quest)
             .or_else(|| erland::route(entry, quest))
             .or_else(|| rinji::route(entry, quest))
+            .or_else(|| grark::route(entry, quest))
             .or_else(|| barrens_escorts::route(entry, quest))
             .or_else(|| thousand_needles::escort(entry, quest).map(|e| (e.path, e.faction)))
     }
@@ -106,7 +110,10 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
     else {
         return;
     };
-    let _ = apply_relay_faction(ctx, actor, faction, false);
+    // Grark keeps the faction he acquired on submission.
+    if faction != 0 {
+        let _ = apply_relay_faction(ctx, actor, faction, false);
+    }
     if entry == ENTRY {
         let _ = apply_relay_stand_state(ctx, actor, 0);
     } else if entry == ame::ENTRY {
@@ -115,6 +122,8 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         erland::start(ctx, actor);
     } else if entry == rinji::ENTRY {
         rinji::start(ctx, &unit);
+    } else if entry == grark::ENTRY {
+        grark::start(ctx, actor);
     } else if let Some(escort) = thousand_needles::escort(entry, quest) {
         escort.start(ctx, unit, player);
     } else {
@@ -130,6 +139,7 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         quest,
         next: 0,
         elapsed_ms: 0,
+        summons: None,
         last_ms: crate::time::now_ms(ctx),
         outrunner_spoke: false,
         rinji_interrupted: false,
@@ -239,6 +249,8 @@ fn reached(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) {
         erland::reached(ctx, unit, row.player, point);
     } else if unit.entry == rinji::ENTRY {
         rinji::reached(ctx, unit, row.player, point);
+    } else if unit.entry == grark::ENTRY {
+        grark::reached(ctx, unit, row);
     } else if matches!(
         unit.entry,
         thousand_needles::LAKOTA | thousand_needles::PAOKA
@@ -387,14 +399,18 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
     let now = crate::time::now_ms(ctx);
     let delta = now.saturating_sub(row.last_ms);
     row.last_ms = now;
-    let delay = if unit.in_combat() || eventai::movement::returning_home(ctx, row.actor) {
-        1000
-    } else if !party_in_range(ctx, &unit, row.player) {
+    let fighting = unit.in_combat() || eventai::movement::returning_home(ctx, row.actor);
+    if !fighting && !party_in_range(ctx, &unit, row.player) {
         crate::quest::fail_script_group(ctx, row.player, row.quest);
         disappear(ctx, row.actor);
         return;
-    } else {
-        advance(ctx, &unit, &mut row, path, delta)
+    }
+    // UpdateEscortAI keeps the ambush timeout and dialogue running in combat.
+    let delay = match grark::pause(ctx, &unit, &mut row, delta) {
+        grark::Pause::Finished => return,
+        grark::Pause::Wait(delay) => delay,
+        grark::Pause::Walking if fighting => 1000,
+        grark::Pause::Walking => advance(ctx, &unit, &mut row, path, delta),
     };
     if finished(path, row.next, row.elapsed_ms) {
         disappear(ctx, row.actor);

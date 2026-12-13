@@ -47,6 +47,12 @@ tests = [
     { path = "module/src/creatures/rinji.rs", function = "only_the_two_ambushes_send_timed_summons_ahead_of_rinji", rung = "unit" },
     { path = "module/src/creatures/rinji.rs", function = "rinji_shares_the_secret_after_credit_then_runs_home", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "erland_imports_both_replies_and_all_three_aggro_lines", rung = "unit" },
+    { path = "module/src/creatures/grark.rs", function = "grark_submits_at_a_quarter_health_or_lower", rung = "unit" },
+    { path = "module/src/creatures/grark.rs", function = "grark_stops_for_four_blackrocks_at_the_twelfth_waypoint", rung = "unit" },
+    { path = "module/src/creatures/grark.rs", function = "grark_counts_early_drake_deaths_without_stopping_at_the_summon_point", rung = "unit" },
+    { path = "module/src/creatures/grark.rs", function = "grark_outro_keeps_the_executioner_and_lexlort_in_speaker_order", rung = "unit" },
+    { path = "module/src/spell/cast/scripted_effect.rs", function = "capture_grark_only_handles_the_first_dummy_effect", rung = "unit" },
+    { path = "importer/src/world_import_creatures.rs", function = "grark_imports_three_ambushes_and_both_outro_speakers", rung = "unit" },
     { path = "module/src/creatures/stitches.rs", function = "selkin_wait_excludes_combat_and_return_time", rung = "unit" },
     { path = "module/src/creatures/stitches/selkin.rs", function = "waits_five_minutes_on_the_road_then_finishes_at_point_24", rung = "unit" },
     { path = "module/src/creatures/stitches/selkin.rs", function = "three_watchers_keep_their_spawn_bearings_at_four_yards", rung = "unit" },
@@ -712,12 +718,6 @@ description = "Victor Nefarius does not disappear and summon Nefarian when his s
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca boss_victor_nefarius src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_victor_nefarius.cpp:42,300,413-441. Patch 10 creature_template 10162. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Grark Lorkrub's escort does not pause at waypoint 12 and summon two Blackrock Ambushers and two Blackrock Raiders."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_grark_lorkrub src/scripts/eastern_kingdoms/burning_steppes/burning_steppes.cpp:142-153,376-388. Patch 10 creature_template 9520. The two EventAI rows change hostility and evade state. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
 
 [[known_gaps]]
 description = "Narm Faulk does not rise from apparent death on the first hit from spell 8593 and reset after two minutes standing."
