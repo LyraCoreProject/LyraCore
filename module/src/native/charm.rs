@@ -3,7 +3,7 @@
 use lyracore_protocol::codec;
 use lyracore_protocol::messages::vanilla::{
     opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
-    SMSG_CLIENT_CONTROL_UPDATE,
+    SMSG_CLIENT_CONTROL_UPDATE, SMSG_SPLINE_MOVE_SET_RUN_MODE, SMSG_SPLINE_MOVE_SET_WALK_MODE,
 };
 use lyracore_protocol::messages::Guid;
 use spacetimedb::{ReducerContext, Table};
@@ -39,6 +39,23 @@ pub(crate) fn client_control(
 pub(crate) fn rooted(ctx: &ReducerContext, possessor_guid: u64, unit_guid: u64, rooted: bool) {
     let (opcode, body) = super::movement_orders::force_root(ctx, possessor_guid, unit_guid, rooted);
     super::send_raw_to_character(ctx, possessor_guid, opcode, body);
+}
+
+fn gait_packet(unit: u64, walking: bool) -> lyracore_protocol::world::Packet {
+    let guid = Guid::new(unit);
+    super::bounded(if walking {
+        ServerOpcodeMessage::SMSG_SPLINE_MOVE_SET_WALK_MODE(SMSG_SPLINE_MOVE_SET_WALK_MODE { guid })
+    } else {
+        ServerOpcodeMessage::SMSG_SPLINE_MOVE_SET_RUN_MODE(SMSG_SPLINE_MOVE_SET_RUN_MODE { guid })
+    })
+}
+
+/// MovementPacketSender::SendToggleRunWalkToAll includes the controller.
+pub(crate) fn walk_mode(ctx: &ReducerContext, unit: u64, walking: bool) {
+    if ctx.db.game_native_player().count() != 0 {
+        let packet = gait_packet(unit, walking);
+        super::visibility::broadcast(ctx, unit, packet.opcode, packet.body, false);
+    }
 }
 
 fn far_sight(ctx: &ReducerContext, character_guid: u64, viewed_guid: u64) {
@@ -121,6 +138,12 @@ pub(crate) fn landed(ctx: &ReducerContext, charm: &Charm, unit: &WorldEntity) {
         let steers = !crate::spell::charm::moves_on_its_own(ctx, unit);
         client_control(ctx, charmer_guid, unit.guid, steers);
     }
+    // HandleModPossess and HandleModCharm send owner fields once, on application.
+    if unit.is_player() {
+        if let Some((opcode, body)) = super::pet::character_owner_values(ctx, unit) {
+            super::send_raw_to_character(ctx, charmer_guid, opcode, body);
+        }
+    }
     // vmangos `Player::ModPossessPet` roots a pet held in place for its controller; `ModPossess`
     // leaves that to `HandleSetActiveMoverOpcode`.
     if charm.holds_own_pet() && crate::spell::is_movement_blocked(ctx, unit.guid) {
@@ -165,5 +188,19 @@ pub(crate) fn lifted(ctx: &ReducerContext, charm: &Charm, unit: Option<&WorldEnt
     if unit.is_player() {
         let steers = !crate::spell::is_fleeing_or_confused(ctx, unit.guid);
         client_control(ctx, unit.guid, unit.guid, steers);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn possession_gait_packets_pack_the_movers_guid() {
+        for (walking, opcode) in [(false, 0x030d), (true, 0x030e)] {
+            let packet = gait_packet(0xf100_0000_0000_002a, walking);
+            assert_eq!(packet.opcode, opcode);
+            assert_eq!(packet.body, [0x81, 0x2a, 0xf1]);
+        }
     }
 }

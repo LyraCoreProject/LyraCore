@@ -655,20 +655,11 @@ fn teleport(
         }
         match crate::instance::resolve_or_create_instance(ctx, player_guid, target_map) {
             Ok(id) => id,
-            Err(crate::instance::EntryRefusal::Full) => {
-                // TeleportTo performs these steps even when DungeonMap::CanEnter refuses.
-                crate::native::loot::close_window(ctx, player_guid);
-                if ctx
-                    .db
-                    .game_world_entity()
-                    .guid()
-                    .find(player_guid)
-                    .is_some_and(|player| player.map_id != target_map)
-                {
-                    crate::duel::flee_by_teleport(ctx, player_guid);
-                }
-                crate::spell::interrupt_on_teleport(ctx, player_guid);
-                crate::native::instance::instance_full(ctx, player_guid);
+            Err(
+                refusal @ (crate::instance::EntryRefusal::Full
+                | crate::instance::EntryRefusal::InCombat),
+            ) => {
+                crate::native::instance::abort_entry(ctx, player_guid, target_map, refusal);
                 return;
             }
             Err(e) => {

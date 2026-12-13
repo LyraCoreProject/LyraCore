@@ -1,7 +1,9 @@
 //! vMaNGOS boss_gothik.cpp and instance_naxxramas.cpp (TYPE_GOTHIK).
 use super::*;
 use crate::{
-    combat, threat,
+    combat,
+    creatures::gothik_adds,
+    threat,
     world::{self, Position},
 };
 
@@ -176,19 +178,19 @@ fn short_side(ctx: &ReducerContext, instance: u64, gate: Position, minimum: usiz
     counts.into_iter().any(|n| n < minimum)
 }
 
-fn adds(ctx: &ReducerContext, boss: &WorldEntity) -> Vec<u64> {
-    ctx.db
-        .game_world_entity()
-        .by_cell()
-        .filter((MAP, boss.instance_id))
-        .filter(|u| matches!(u.entry, TRAINEE | KNIGHT | RIDER | 16127 | 16148..=16150))
-        .map(|u| u.guid)
-        .collect()
+// script_texts -1533138 and -1533139 have no broadcast_text IDs.
+fn boss_emote(ctx: &ReducerContext, guid: u64, message: &str) {
+    use lyracore_shared::chat::broadcast_chat::CREATURE_BOSS_EMOTE;
+    if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+        let _ =
+            crate::chat::apply_send_chat_to(ctx, unit, 0, CREATURE_BOSS_EMOTE, 0, message.into());
+    }
 }
 
 fn open_gate(ctx: &ReducerContext, boss: &WorldEntity) {
+    boss_emote(ctx, boss.guid, "The central gate opens!");
     set_object(ctx, boss, GATE, true);
-    for guid in adds(ctx, boss) {
+    for guid in gothik_adds::nearby(ctx, boss, 300.0) {
         eventai::start_zone_combat(ctx, guid);
     }
 }
@@ -203,7 +205,7 @@ pub(super) fn reset(ctx: &ReducerContext, boss: &WorldEntity) {
     spell::strip_spell_auras(ctx, boss.guid, &[IMMUNE]);
     set_object(ctx, boss, ENTRY_GATE, true);
     set_object(ctx, boss, GATE, true);
-    for guid in adds(ctx, boss) {
+    for guid in gothik_adds::nearby(ctx, boss, 1000.0) {
         let _ = mobility::force_despawn(ctx, guid, 0);
     }
     if let Some(home) = ctx.db.game_creature_spawn().guid().find(boss.guid) {
@@ -648,6 +650,7 @@ pub fn advance_gothik(ctx: &ReducerContext, timer: GothikTimer) {
                 t.phase = GothikPhase::Balcony(index + 1);
                 now + delay * 1000
             } else if teleport(ctx, &boss, RIGHT) {
+                boss_emote(ctx, boss.guid, "%s teleports into the fray!");
                 dialogue::say_by_guid(ctx, boss.guid, 13028);
                 spell::strip_spell_auras(ctx, boss.guid, &[IMMUNE]);
                 t.landed(now, 15000);

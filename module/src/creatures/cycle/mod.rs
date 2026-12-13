@@ -1312,6 +1312,9 @@ fn nearest_noticed<W: EngageSink>(
     targets: &[AggroTarget],
     noticed: &mut Vec<u64>,
 ) -> Option<Notice> {
+    if s.map_id == 469 && s.entry == super::death_talon::CAPTAIN {
+        return super::death_talon::notice(w, s, targets).map(Notice::Attack);
+    }
     if s.entry == gargoyle::STONESKIN && w.in_stoneform(s.guid) {
         return gargoyle::notice(w, s, targets).map(Notice::Attack);
     }
@@ -1343,6 +1346,16 @@ fn nearest_noticed<W: EngageSink>(
                         tuned,
                         s.detect_range_mod + p.detected_range_mod,
                     );
+                    let sight = match s.map_id {
+                        30 => super::alterac_command::sight(s.entry),
+                        533 if s.entry == 16236 => Some(19.0),
+                        _ => None,
+                    };
+                    if let Some(range) = sight {
+                        radius = range
+                            + p.bounding_radius
+                            + *sensor_radius.get_or_insert_with(|| w.sensor_radius(s.guid));
+                    }
                     // GuardAI and GuardEventAI extend the radius only for a non-friendly
                     // aggressor. Their vertical check applies only to creature targets.
                     if s.guard

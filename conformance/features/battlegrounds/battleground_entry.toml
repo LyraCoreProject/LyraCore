@@ -1,9 +1,9 @@
 schema_version = 1
 id = "battleground_entry"
 system = "battlegrounds"
-scope = "A portal join checks the Character’s last battleground entry point on the same map within 50 yards plus its bounding radius. A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Group can queue a member who is playing the other battleground and keeps that member’s original return point. A Character invited to both battlegrounds can switch directly to the other without Deserter. A refused teleport keeps the invitation, any current match and any taxi flight. A Character that otherwise leaves a battleground in play is a Deserter. This includes a Character that disconnects while loading in. Its side sees it join and leave. Each Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused. A battlemaster join requires an interactable battlemaster within five yards plus both bounding radii, even when the request names a different playable map from its greeting. An Operator can randomize each side’s queue and enable balanced invitations. For a normal match the balanced queue tries to fill the smaller side and allows a difference of up to two players. Running matches balance open places by replacing whole groups. On a debug Shard an Operator can allow a single Character to start a match and pause the early finish while a side is short."
+scope = "A portal join checks the Character’s last battleground entry point on the same map within 50 yards plus its bounding radius. A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Group can queue a member who is playing the other battleground and keeps that member’s original return point. A Character invited to both battlegrounds can switch directly to the other without Deserter. A refused teleport keeps the invitation, any current match and any taxi flight. A Character that otherwise leaves a battleground in play is a Deserter. This includes a Character that disconnects while loading in. Its side sees it join and leave. Each Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused. A battlemaster join requires an interactable battlemaster within five yards plus both bounding radii, even when the request names a different playable map from its greeting. An Operator can randomize each side’s queue and enable balanced invitations. For a normal match the balanced queue tries to fill the smaller side and allows a difference of up to two players. Running matches balance open places by replacing whole groups. On a debug Shard an Operator can allow a single Character to start a match and pause the early finish while a side is short. On a Shard offering battlegrounds, direct greetings require a mapped battlemaster in the same map and Instance. Only joining checks interaction distance. List, join and port requests for non-battleground maps receive no reply. A direct list request below the minimum level returns bracket 255 with no instances. Changes to testing mode announce the new player count to the Shard's World Sessions."
 requests = ["0x023C", "0x023E", "0x02D5", "0x02D7", "0x02EE", "0x02E1", "0x0032"]
-replies = ["0x023D", "0x02D4", "0x02E8"]
+replies = ["0x023D", "0x02D4", "0x02E8", "0x0096"]
 dependencies = ["battleground_queue"]
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["battleground_entry"]
@@ -22,6 +22,30 @@ id = "return_point_per_queue"
 result = "A Character returns to where it joined the queue of the battleground it leaves. The Reference Server keeps one entry point per Character, so the last queue joined decides where every battleground returns it."
 reason = "Each queue place keeps its return point so a Character queued at two battlemasters returns to the one for the match it played. A later portal visit changes the point checked for a new join and leaves existing queue places alone."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+# vmangos d9173eca Handlers/BattleGroundHandler.cpp:40 checks GetCreature, IsBattleMaster and GetBattleMasterBG. The immutable battlemaster_entry table maps 2302 to Warsong Gulch.
+[[tests]]
+path = "module/src/native/battleground.rs"
+function = "greeting_requires_a_creature_with_battlemaster_service"
+rung = "unit"
+
+# Handlers/BattleGroundHandler.cpp RequestBgJoinQueue, HandleBattlefieldListOpcode and HandleBattleFieldPortOpcode return for BATTLEGROUND_TYPE_NONE.
+[[tests]]
+path = "module/src/native/battleground.rs"
+function = "list_join_and_port_ignore_non_battleground_maps"
+rung = "unit"
+
+# Objects/Player.cpp:19454 returns BG_BRACKET_ID_NONE (-1). Battlegrounds/BattleGroundMgr.cpp:1432 assigns the uint8 bracket. The patch 6 battleground_template minima are 10 and 20.
+[[tests]]
+path = "module/src/battleground/mod.rs"
+function = "a_direct_list_request_below_the_minimum_has_no_bracket"
+rung = "unit"
+
+# Battlegrounds/BattleGroundMgr.cpp:1505 ToggleTesting calls SendWorldText. Language.h and immutable mangos_string rows 739 and 740 supply the two system messages.
+[[tests]]
+path = "module/src/battleground/debug.rs"
+function = "only_changes_to_testing_announce_the_new_player_count"
+rung = "unit"
 
 [[tests]]
 path = "module/src/battleground/queue.rs"
@@ -167,12 +191,6 @@ rung = "durable_module"
 path = "module/tests/battlegrounds.rs"
 function = "a_battlemaster_in_combat_refuses_a_join_then_accepts_a_different_map"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "The debug Shard uses an Operator reducer to set battleground testing. It does not broadcast the test mode change to the Realm."
-path = "module/src/battleground/debug.rs"
-symbol = "debug_set_battleground_testing"
-evidence = "vmangos d9173eca src/game/Battlegrounds/BattleGroundMgr.cpp:1505 BattleGroundMgr::ToggleTesting sends LANG_DEBUG_BG_ON or LANG_DEBUG_BG_OFF."
 
 [[known_gaps]]
 description = "On a Realm with a Realm Shard every battleground request answers as before battlegrounds existed: an empty list, empty queue slots and the 'Battlegrounds are not available on this realm.' line, and a battleground entrance does nothing. The Battleground Queue and the battleground live on one Shard, and nothing shares them between World Shards."

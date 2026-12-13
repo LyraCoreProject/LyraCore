@@ -410,7 +410,9 @@ pub(crate) fn read_with_mods(
         "startRecoveryTime",
         "targets",
     ];
-    for row in source.columns("spell_template", &columns)?.iter() {
+    let templates = source.columns("spell_template", &columns)?;
+    let custom = mods.custom_templates(&templates, &columns)?;
+    for row in templates.iter().chain(&custom) {
         let script_name = row.optional_text("script_name")?.unwrap_or_default();
         let spell = source_spell(&mods.apply(row)?, script_name)?;
         if (spell.id == 5200
@@ -537,6 +539,33 @@ mod tests {
             spell.single_target_key,
             lyracore_shared::spell_custom::single_target_key(10, 561, 1)
         );
+    }
+
+    #[test]
+    fn spell_mod_creates_missing_templates_before_effects_and_proc_catalogue() {
+        let source = fixture();
+        source
+            .fixture_connection()
+            .execute_batch(
+                "
+            INSERT INTO spell_mod (Id,procChance) VALUES (2,50),(5,-1),(11,100);
+            INSERT INTO spell_effect_mod (Id,EffectIndex,Effect,EffectApplyAuraName,EffectMiscValue)
+                VALUES (2,0,10,0,0),(2,1,6,42,0),(3,0,6,42,0),(11,0,6,42,0);
+        ",
+            )
+            .unwrap();
+        let (spells, _) = read(&source).unwrap();
+        assert_eq!(spells.len(), 3);
+        let custom = spells.iter().find(|s| s.id == 2).unwrap();
+        assert_eq!(custom.name, "CustomSpell");
+        assert_eq!(custom.range, 1);
+        assert_eq!(custom.equipment, [u32::MAX, 0, 0]);
+        assert_eq!(custom.proc_chance, 50);
+        assert_eq!(custom.effect, [10, 6, 0]);
+        assert_eq!(spells.iter().find(|s| s.id == 5).unwrap().effect, [0; 3]);
+        let catalogue = crate::spell::source_catalogue(&source).unwrap();
+        assert_eq!(catalogue.ids, [2, 5, 10].into_iter().collect());
+        assert_eq!(catalogue.proc_effects[&2], [1]);
     }
 
     #[test]

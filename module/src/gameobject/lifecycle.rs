@@ -2,6 +2,12 @@
 use super::*;
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq, Eq)]
+pub struct BellStrike {
+    pub sound: u32,
+    pub left: u8,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq, Eq)]
 pub enum ObjectAction {
     Delete,
     Despawn,
@@ -11,6 +17,8 @@ pub enum ObjectAction {
     SecondAlarm,
     FaireMusic,
     Cannon(Vec<u64>),
+    BellCheck,
+    BellRing(BellStrike),
 }
 
 #[table(accessor = game_gameobject_ai_timer, index(accessor = by_due, btree(columns = [due_micros])))]
@@ -27,6 +35,7 @@ fn initial(name: &str, entry: u32, draw: impl FnOnce() -> u32) -> Option<(Object
     use ObjectAction::*;
     // A strict timer < diff fires on the first tick *past* its deadline.
     Some(match name {
+        "go_bells" => (BellCheck, 0),
         "go_containment_coffer" => (Despawn, 20_000_000),
         "go_firework_rocket" => (Despawn, 0),
         "go_unforged_seal" | "go_forged_seal" => (Delete, 180_000_001),
@@ -55,7 +64,12 @@ pub(super) fn shown(ctx: &ReducerContext, object: &GameObject, respawning: bool)
     };
     let name = settings.script_name.as_str();
     // Ordinary timed respawn keeps the same AI. Constructor events have already fired.
-    if respawning && !matches!(name, "go_bay_of_storms" | "go_darkmoon_faire_music") {
+    if respawning
+        && !matches!(
+            name,
+            "go_bay_of_storms" | "go_darkmoon_faire_music" | "go_bells"
+        )
+    {
         return;
     }
     if let Some((action, delay)) = initial(name, object.template_entry, || ctx.random()) {
@@ -91,6 +105,58 @@ pub(super) fn firecracker_used(ctx: &ReducerContext, guid: u64) {
         ObjectAction::Firecracker,
         u64::from(ctx.random::<u32>() % 3) * 1_000_000,
     );
+}
+
+fn bell_sound(entry: u32, zone: u32, area: u32, [x, y, z]: [f32; 3]) -> Option<u32> {
+    let lighthouse = matches!(area, 115 | 2079)
+        || (area == 513 && (x + 3667.).powi(2) + (y + 4754.).powi(2) + (z - 1.8).powi(2) < 1.);
+    match entry {
+        175885 if matches!(zone, 85 | 1497 | 267 | 10) => Some(6595),
+        175885 => Some(6675),
+        176573 if lighthouse => Some(7197),
+        176573 if matches!(zone, 1 | 1537) => Some(7234),
+        176573 if matches!(zone, 141 | 1657 | 331) => Some(6674),
+        176573 => Some(6594),
+        _ => None,
+    }
+}
+
+fn rings(sound: u32, hour: u64) -> u8 {
+    if matches!(sound, 7234 | 7197) {
+        1
+    } else {
+        ((hour + 11) % 12 + 1) as u8
+    }
+}
+
+fn check_bell(ctx: &ReducerContext, object: &GameObject, now: u64) {
+    // Event 78 is active for the first minute of each Realm Clock hour.
+    if crate::game_events::running(ctx, 78) {
+        let area = crate::terrain::area_at(ctx, object.map_id, object.x, object.y);
+        let zone = area.as_ref().map_or(0, crate::terrain::zone_of);
+        if let Some(sound) = bell_sound(
+            object.template_entry,
+            zone,
+            area.map_or(0, |a| a.id),
+            [object.x, object.y, object.z],
+        ) {
+            // EVENT_TIME after one second, then the first strike one second later.
+            let count = rings(sound, (now + 1_000_000) / 3_600_000_000);
+            schedule(
+                ctx,
+                object.guid,
+                ObjectAction::BellRing(BellStrike { sound, left: count }),
+                2_000_000,
+            );
+            return;
+        }
+    }
+    next_hour(ctx, object.guid, now);
+}
+
+fn next_hour(ctx: &ReducerContext, guid: u64, now: u64) {
+    const HOUR: u64 = 3_600_000_000;
+    schedule(ctx, guid, ObjectAction::BellCheck, HOUR - now % HOUR);
 }
 
 fn faire_music(active: impl Fn(u32) -> bool) -> (Option<u32>, u64) {
@@ -149,7 +215,7 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
         .by_due()
         .filter(..=now)
         .collect();
-    let count = due.len();
+    let count = due.len() + environment::advance(ctx);
     for timer in due {
         let guid = timer.go_guid;
         let action = timer.action.clone();
@@ -187,6 +253,23 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
                     action == ObjectAction::Firecracker,
                 );
             }
+            ObjectAction::BellCheck => check_bell(ctx, &object, now),
+            ObjectAction::BellRing(BellStrike { sound, left }) => {
+                crate::native::object::sound(ctx, guid, sound);
+                if left > 1 {
+                    schedule(
+                        ctx,
+                        guid,
+                        ObjectAction::BellRing(BellStrike {
+                            sound,
+                            left: left - 1,
+                        }),
+                        4_000_000,
+                    );
+                } else {
+                    next_hour(ctx, guid, now);
+                }
+            }
             ObjectAction::FaireMusic => {
                 let (music, delay) = faire_music(|id| crate::game_events::running(ctx, id));
                 if let Some(track) = music {
@@ -220,8 +303,42 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{
-        cannon_delay, cannon_shots, faire_music, initial, lightning_after, ObjectAction::*,
+        bell_sound, cannon_delay, cannon_shots, faire_music, initial, lightning_after, rings,
+        ObjectAction::*,
     };
+
+    #[test]
+    fn bells_distinguish_the_two_theramore_sites_and_local_sounds() {
+        assert_eq!(
+            bell_sound(176573, 15, 513, [-3667.09, -4754., 1.80047]),
+            Some(7197)
+        );
+        assert_eq!(bell_sound(176573, 15, 513, [0.; 3]), Some(6594));
+        for (entry, zone, area, sound) in [
+            (176573, 40, 115, 7197),
+            (176573, 15, 2079, 7197),
+            (176573, 1, 0, 7234),
+            (176573, 331, 0, 6674),
+            (175885, 85, 0, 6595),
+            (175885, 14, 0, 6675),
+        ] {
+            assert_eq!(bell_sound(entry, zone, area, [0.; 3]), Some(sound));
+        }
+    }
+
+    #[test]
+    fn bells_strike_twelve_at_midnight_and_noon_but_horns_only_once() {
+        assert_eq!(
+            initial("go_bells", 175885, || unreachable!()),
+            Some((BellCheck, 0))
+        );
+        for hour in [0, 12, 24] {
+            assert_eq!(rings(6594, hour), 12);
+            assert_eq!(rings(7234, hour), 1);
+            assert_eq!(rings(7197, hour), 1);
+        }
+        assert_eq!(rings(6675, 23), 11);
+    }
 
     #[test]
     fn faire_music_rechecks_both_open_events_even_after_a_silent_pulse() {

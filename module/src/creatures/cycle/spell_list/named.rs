@@ -424,7 +424,7 @@ impl Named {
                 }
                 // Krastinov resets Backhand on attempt and Frenzy only on success.
                 (11261, 18103) => w.scale_victim_threat(caster, -100),
-                (11261, 8269) => w.list_text(caster.guid, 7797),
+                (11261, 8269) | (12464, 22428) => w.list_text(caster.guid, 7797),
                 _ => {}
             }
             timers.ready_ms[index] = if action.condition == Condition::HealingTouch

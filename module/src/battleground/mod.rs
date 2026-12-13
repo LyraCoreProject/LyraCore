@@ -120,14 +120,19 @@ pub(crate) fn holds(ctx: &ReducerContext, object: &crate::gameobject::GameObject
     object.instance_id != 0 && battle::event_of(ctx, object.instance_id, object.guid).is_some()
 }
 
-/// The Character's bracket and the client instance numbers in it; `None` below the lowest level.
+/// A direct list request still gets BG_BRACKET_ID_NONE below the minimum level.
+fn list_bracket(min_level: u8, level: u8) -> u8 {
+    shared::bracket_of(min_level, level).unwrap_or(u8::MAX)
+}
+
+/// The Character's bracket and the client instance numbers in it.
 pub(crate) fn listing(
     ctx: &ReducerContext,
     character_guid: u64,
     template: &BattlegroundTemplate,
 ) -> Option<(u8, Vec<u32>)> {
     let level = crate::helpers::character_by_guid(ctx, character_guid)?.level;
-    let bracket = shared::bracket_of(template.min_level, level)?;
+    let bracket = list_bracket(template.min_level, level);
     let mut instances: Vec<u32> = ctx
         .db
         .game_battleground()
@@ -321,7 +326,16 @@ pub(crate) fn tick(ctx: &ReducerContext) {
 
 #[cfg(test)]
 mod tests {
-    use super::elapsed_ms;
+    use super::{elapsed_ms, list_bracket};
+
+    #[test]
+    fn a_direct_list_request_below_the_minimum_has_no_bracket() {
+        for minimum in [10, 20] {
+            assert_eq!(list_bracket(minimum, minimum - 1), 255);
+            assert_eq!(list_bracket(minimum, minimum), 0);
+            assert_eq!(list_bracket(minimum, minimum + 10), 1);
+        }
+    }
 
     #[test]
     fn elapsed_time_is_whole_milliseconds_and_never_negative() {

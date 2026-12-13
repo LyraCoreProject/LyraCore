@@ -42,6 +42,126 @@ reason = "The Module has no unloaded areas, so a replacement has one timing: the
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
 [[tests]]
+path = "module/src/creatures/cycle/spell_list/named/dire_maul.rs"
+function = "blink_skips_chain_lightning_even_when_both_expire_on_the_same_update"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/named/dire_maul.rs"
+function = "kalendris_switches_at_inclusive_range_and_mana_boundaries"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/dire_maul_reactions.rs"
+function = "kromcrush_calls_reavers_from_the_nearer_door_at_home"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/dire_maul_reactions.rs"
+function = "invocation_tests_the_chosen_targets_height_and_keeps_its_facing"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/dire_maul_reactions.rs"
+function = "formation_has_a_neutral_band_at_both_boundaries"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/dire_maul_reactions.rs"
+function = "burn_checks_living_pre_hit_health_without_rounding_up"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/gothik_adds.rs"
+function = "reset_reaches_beyond_the_gate_call_and_ignores_balcony_height"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/gothik_adds.rs"
+function = "both_sides_share_the_short_corpse_delay_but_the_soul_proxy_does_not"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/silithus_summons.rs"
+function = "wind_stone_chooses_once_from_the_summoned_rank_at_spawn"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/naxx_hazards.rs"
+function = "shade_opens_a_timed_portal_at_its_current_position"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/naxx_hazards.rs"
+function = "only_gluths_decimate_in_the_same_run_turns_chow"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/naxx_hazards.rs"
+function = "repeated_poison_hits_do_not_postpone_evade_or_the_intervening_aura_check"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/naxx_hazards.rs"
+function = "sludge_cap_includes_spawn_and_corpses_but_not_other_runs_or_boundary"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/naxx_hazards.rs"
+function = "alcove_pull_is_strict_and_horizontal"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/death_talon.rs"
+function = "buffet_starts_after_contact_and_retries_until_accepted"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/death_talon.rs"
+function = "detonation_waits_for_an_attacker_and_rearms_after_selection"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/death_talon.rs"
+function = "captain_sight_and_flames_use_different_ranges_and_axes"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/death_talon.rs"
+function = "only_wyrmguards_receive_a_brood_power"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/alterac_command.rs"
+function = "linked_entries_are_faction_specific_and_include_the_non_marshals"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/alterac_command.rs"
+function = "health_lines_cross_strict_thresholds_and_never_rearm_on_healing"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/alterac_command.rs"
+function = "balinda_only_holds_when_she_can_see_a_victim_in_the_closed_band"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/alterac_command.rs"
+function = "paired_whirlwinds_hold_for_four_seconds_total"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/alterac_command.rs"
+function = "integer_crowd_check_still_fails_on_a_zero_roll"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/alterac_command.rs"
+function = "charge_takes_the_first_ranked_attacker_inside_the_annulus"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/felwood.rs"
 function = "rescue_runs_to_the_chest_then_again_after_credit"
 rung = "unit"
@@ -2020,64 +2140,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2350 `npc_alzzins_minion` (GetAI_npc_alzzins_minion). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 11480 Arcane Aberration: missing casts (Mana Burn on damage), movement or combat controls; vmangos C++ AI `npc_arcane_aberration`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2278 `npc_arcane_aberration` (GetAI_npc_arcane_aberration). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11483 Mana Remnant: missing timer pauses while casting and early return after Blink; vmangos C++ AI `npc_reste_mana`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2273 `npc_reste_mana` (GetAI_npc_reste_mana). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11484 Residual Monstrosity: missing movement or combat controls; vmangos C++ AI `npc_residual_montruosity`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2283 `npc_residual_montruosity` (GetAI_npc_residual_montruosity). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11486 Prince Tortheldrin: missing speech; vmangos C++ AI `boss_prince_tortheldrin`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2293 `boss_prince_tortheldrin` (GetAI_boss_prince_tortheldrin). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11487 Magister Kalendris: missing casts (Mind Blast), movement or combat controls, phase or HP rules, presentation or state; vmangos C++ AI `boss_magister_kalendris`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2298 `boss_magister_kalendris` (GetAI_boss_magister_kalendris). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11490 Zevrim Thornhoof: missing casts (Sacrifice); vmangos C++ AI `boss_zevrim`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/boss_zevrim.cpp:78 `boss_zevrim` (GetAI_boss_zevrim). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 11492 Alzzin the Wildshaper: missing casts, encounter or AI notification, flee or help, movement or combat controls, phase or HP rules, presentation or state, summons; vmangos C++ AI `boss_alzzin_the_wildshaper`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2345 `boss_alzzin_the_wildshaper` (GetAI_boss_alzzin_the_wildshaper). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11496 Immol'thar: missing casts (maintaining Enrage after 50 seconds), phase or HP rules; vmangos C++ AI `boss_immol_thar`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/boss_immol_thar.cpp:151 `boss_immol_thar` (GetAI_boss_immol_thar). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11497 The Razza: missing phase or HP rules; vmangos C++ AI `boss_therazza`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/feralas.cpp:965 `boss_therazza` (GetAI_TheRazza). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11498 Skarr the Unbreakable: missing speech; vmangos C++ AI `boss_skarrtheunbreakable`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/feralas.cpp:960 `boss_skarrtheunbreakable` (GetAI_SkarrTheUnbreakable). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[tests]]
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
@@ -2105,30 +2171,6 @@ description = "Creature 11831 Hakkari Witch Doctor: missing casts; vmangos C++ A
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/zulgurub_trash.cpp:412 `npc_hakkari_doctor` (GetAI_npc_hakkari_doctor). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11946 Drek'Thar: missing Whirlwind rooting, linked aggro and health-triggered speech; vmangos C++ AI `npc_DrekThar`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4940 `npc_DrekThar` (GetAI_npc_DrekThar). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11947 Captain Galvangar: missing Whirlwind based on nearby attacker count, rooting and speech below half health; vmangos C++ AI `npc_Galvangar`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4950 `npc_Galvangar` (GetAI_npc_Galvangar). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11948 Vanndar Stormpike: missing linked aggro and health-triggered speech; vmangos C++ AI `npc_Vanndar`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4935 `npc_Vanndar` (GetAI_npc_Vanndar). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11949 Captain Balinda Stonehearth: missing Arcane Explosion based on nearby attacker count, movement controls and speech below half health; vmangos C++ AI `npc_Balinda`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4945 `npc_Balinda` (GetAI_npc_Balinda). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 12143 Son of Flame: missing casts; Refused translation: `eventai.command-condition:84`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
@@ -2165,30 +2207,6 @@ description = "Creature 12347 Enraged Reef Crawler: missing movement or combat c
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 1234702 command 3, rule 1234702, refused eventai.condition:187. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 12460 Death Talon Wyrmguard: missing flee or help, presentation or state; vmangos C++ AI `npc_death_talon`. Bucket 2: C++ script_name. Instance population 469, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:1487 `npc_death_talon` (GetAI_npc_death_talon). The Wyrmguard calls for help and applies random Brood Power and vulnerability auras. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 12461 Death Talon Overseer: missing presentation or state, speech; vmangos C++ AI `npc_death_talon`. Bucket 2: C++ script_name. Instance population 469, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:1487 `npc_death_talon` (GetAI_npc_death_talon). The Overseer applies a random school vulnerability aura. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 12464 Death Talon Seether: missing casts; vmangos C++ AI `npc_death_talon_Seether`. Bucket 2: C++ script_name. Instance population 469, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_vaelastrasz.cpp:740 `npc_death_talon_Seether` (GetAI_npc_death_talon_Seether). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 12467 Death Talon Captain: missing casts; vmangos C++ AI `npc_death_talon_Captain`. Bucket 2: C++ script_name. Instance population 469, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_vaelastrasz.cpp:735 `npc_death_talon_Captain` (GetAI_npc_death_talon_Captain). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 12481 Justine Demalier: missing despawn or emote, speech; Refused translation: `eventai.condition:982`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
@@ -2275,7 +2293,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/boss_gordok_king.cpp:518 `boss_chorush` (GetAI_boss_chorush). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 14325 Captain Kromcrush: missing casts (Gordok Ogre Suit event Enrage), phase or HP rules, speech; vmangos C++ AI `boss_kromcrush`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
+description = "Creature 14325 Captain Kromcrush still lacks the Gordok Ogre Suit event and its Enrage. Combat speech and the Reaver call are implemented."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2337 `boss_kromcrush` (GetAI_boss_kromcrush, GossipHello_boss_kromcrush, GossipSelect_boss_kromcrush). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -2347,12 +2365,6 @@ symbol = "plan"
 evidence = "Bucket 1, gossip_scripts the importer refuses: gossip_scripts 56002 command 26, refused command:14:source-kind. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 14605 Bone Construct: missing movement or combat controls; Refused translation: `eventai.script:1460501:command:49:parameters`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 1460501 command 49, rule 1460501, refused eventai.script:1460501:command:49:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 14668 Corrupted Infernal: missing despawn or emote; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -2363,54 +2375,6 @@ description = "Creature 14720 High Overlord Saurfang: missing presentation or st
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/world_event_wareffort.cpp:1596 `npc_aqwar_saurfang` (GetAI_npc_aqwar_saurfang). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 14762 Dun Baldar North Marshal: missing Charge on sight and on the first attacker in range, Whirlwind rooting and post-death removal; vmangos C++ AI `npc_WarMaster`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4955 `npc_WarMaster` (GetAI_npc_WarMaster). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 14763 Dun Baldar South Marshal: missing Charge on sight and on the first attacker in range, Whirlwind rooting and post-death removal; vmangos C++ AI `npc_WarMaster`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4955 `npc_WarMaster` (GetAI_npc_WarMaster). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 14764 Icewing Marshal: missing Charge on sight and on the first attacker in range, Whirlwind rooting and post-death removal; vmangos C++ AI `npc_WarMaster`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4955 `npc_WarMaster` (GetAI_npc_WarMaster). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 14765 Stonehearth Marshal: missing Charge on sight and on the first attacker in range, Whirlwind rooting and post-death removal; vmangos C++ AI `npc_WarMaster`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4955 `npc_WarMaster` (GetAI_npc_WarMaster). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 14772 East Frostwolf Warmaster: missing Charge on sight and on the first attacker in range, Whirlwind rooting and post-death removal; vmangos C++ AI `npc_WarMaster`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4955 `npc_WarMaster` (GetAI_npc_WarMaster). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 14773 Iceblood Warmaster: missing Charge on sight and on the first attacker in range, Whirlwind rooting and post-death removal; vmangos C++ AI `npc_WarMaster`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4955 `npc_WarMaster` (GetAI_npc_WarMaster). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 14776 Tower Point Warmaster: missing Charge on sight and on the first attacker in range, Whirlwind rooting and post-death removal; vmangos C++ AI `npc_WarMaster`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4955 `npc_WarMaster` (GetAI_npc_WarMaster). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 14777 West Frostwolf Warmaster: missing Charge on sight and on the first attacker in range, Whirlwind rooting and post-death removal; vmangos C++ AI `npc_WarMaster`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4955 `npc_WarMaster` (GetAI_npc_WarMaster). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 14862 Emissary Roman'khan: missing casts (System Shock and Suffering of Sanity); vmangos C++ AI `npc_Emissary_Romankhan`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
@@ -2449,25 +2413,25 @@ symbol = "plan"
 evidence = "Bucket 1, creatures.auras rest spell holds no Aura: creature_template 15201 auras 15733 11966 spawn_spell_id 0. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15205 Baron Kazum: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
+description = "Creature 15205 has a player summon introduction, but the Wind Stone activation path to that introduction is still missing."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/silithus.cpp:55 `case 15205`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15209 Crimson Templar: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
+description = "Creature 15209 has a player summon introduction, but the Wind Stone activation path to that introduction is still missing."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/silithus.cpp:42 `case 15209`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15211 Azure Templar: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
+description = "Creature 15211 has a player summon introduction, but the Wind Stone activation path to that introduction is still missing."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/silithus.cpp:45 `case 15211`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15212 Hoary Templar: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
+description = "Creature 15212 has a player summon introduction, but the Wind Stone activation path to that introduction is still missing."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/silithus.cpp:44 `case 15212`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -2485,7 +2449,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_sartura.cpp:610 `mob_vekniss_guardian` (GetAI_mob_vekniss_guardian). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15307 Earthen Templar: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
+description = "Creature 15307 has a player summon introduction, but the Wind Stone activation path to that introduction is still missing."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/silithus.cpp:43 `case 15307`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -2659,88 +2623,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2388 `npc_kwee_peddlefeet` (GetAI_npc_kwee_peddlefeet, GossipHello_npc_kwee_peddlefeet, QuestRewarded_npc_kwee_peddlefeet). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 16124 Unrelenting Trainee: missing despawn or emote; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/naxxramas.h:66 `NPC_UNREL_TRAINEE`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16125 Unrelenting Deathknight: missing despawn or emote. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/naxxramas.h:67 `NPC_UNREL_DEATH_KNIGHT`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16126 Unrelenting Rider: missing despawn or emote; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/naxxramas.h:68 `NPC_UNREL_RIDER`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16127 Spectral Trainee: missing despawn or emote; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/naxxramas.h:69 `NPC_SPECT_TRAINEE`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16129 Shadow Fissure: missing casts; vmangos C++ AI `mob_shadow_fissure`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_kelthuzad.cpp:1202 `mob_shadow_fissure` (GetAI_mob_shadow_fissure). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16142 Bile Sludge: missing phase or HP rules; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/naxxramas.h:133 `NPC_BileSludge`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16148 Spectral Deathknight: missing despawn or emote, phase or HP rules; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/naxxramas.h:70 `NPC_SPECT_DEATH_KNIGTH`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16149 Spectral Horse: missing despawn or emote; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/naxxramas.h:72 `NPC_SPECT_HORSE`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16150 Spectral Rider: missing despawn or emote, phase or HP rules; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/naxxramas.h:71 `NPC_SPECT_RIDER`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16164 Shade of Naxxramas: missing spawn stealth detection and Portal of Shadows summon, visual and cleanup; vmangos C++ AI `spirit_of_naxxramas_ai`. Bucket 2: C++ script_name. Instance population 533, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:2143 `spirit_of_naxxramas_ai` (GetAI_mob_spiritOfNaxxramas). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 16232 Caravan Mule: missing casts; vmangos C++ AI `npc_caravan_mule`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:2016 `npc_caravan_mule` (GetAI_npc_caravan_mule). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16236 Eye Stalk: missing casts, movement or combat controls; vmangos C++ AI `mob_eye_stalk`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_loatheb.cpp:563 `mob_eye_stalk` (GetAI_mob_eyeStalk). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16243 Plague Slime: missing casts; vmangos C++ AI `naxxramas_plague_slime_ai`. Bucket 2: C++ script_name. Instance population 533, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:2153 `naxxramas_plague_slime_ai` (GetAI_mob_plagueSlimeAI). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16360 Zombie Chow: missing casts; vmangos C++ AI `mob_zombie_chow`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_gluth.cpp:406 `mob_zombie_chow` (GetAI_mob_zombieChow). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 16379 Spirit of the Damned: missing movement or combat controls; Refused translation: `eventai.command-condition:12398`. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
@@ -2755,18 +2641,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/scourge_invasion.cpp:1448 `npc_pallid_horror` (GetAI_PallidHorrorAI). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 16400 Toxic Tunnel: missing casts; vmangos C++ AI `toxic_tunnel_ai`. Bucket 2: C++ script_name. Instance population 533, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:2159 `toxic_tunnel_ai` (GetAI_toxic_tunnel). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16428 Unstoppable Abomination: missing the reset to 90,000 health and scripted pull restrictions; vmangos C++ AI `unstoppable_abomination_ai`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_kelthuzad.cpp:1182 `unstoppable_abomination_ai` (GetAI_mob_abom). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 16432 Undercity Elite Guardian: missing phase or HP rules; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -2777,12 +2651,6 @@ description = "Creature 16449 Spirit of Naxxramas: missing spawn stealth detecti
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:2143 `spirit_of_naxxramas_ai` (GetAI_mob_spiritOfNaxxramas). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16573 Crypt Guard: missing Anub'Rekhan pull, enrage emote, exact 50% threshold and Web threat reset; vmangos C++ AI `mob_cryptguards`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_anubrekhan.cpp:615 `mob_cryptguards` (GetAI_mob_cryptguards). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 17038 Stormwind Firebreather: missing casts; No vmangos EventAI. Bucket 1: creatures.auras rest spell holds no Aura. Alliance starter profile."

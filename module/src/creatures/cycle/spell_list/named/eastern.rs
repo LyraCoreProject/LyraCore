@@ -275,7 +275,7 @@ const GROBBULUS: &[Action] = &[
 const SPIRIT: &[Action] = &[retry(28599, Caster, (6000, 6000), (10000, 10000))];
 const EYE_STALK: &[Action] = &[retry(29407, Victim, (0, 0), NEXT_UPDATE).within(35)];
 const CRYPT_GUARD: &[Action] = &[
-    retry(28747, Caster, (0, 0), (0, 0)).below(51),
+    retry(28747, Caster, (0, 0), (0, 0)).when(Condition::HealthAtMost(50)),
     retry(28991, Caster, (12000, 12000), (12000, 12000)),
     retry(26350, Victim, (6000, 6000), (6000, 6000)),
     retry(28969, Victim, (5000, 5000), (5000, 5000)),
@@ -426,11 +426,11 @@ mod tests {
     #[test]
     fn eastern_one_shots_distinguish_attempts_from_successful_casts() {
         for (action, threshold, reset) in [
-            (rotation(4542)[1], 26, Reset::OnAttempt),
-            (rotation(16573)[0], 51, Reset::OnSuccess),
+            (rotation(4542)[1], Some(26), Reset::OnAttempt),
+            (rotation(16573)[0], None, Reset::OnSuccess),
         ] {
             assert_eq!(action.slot.target, Caster);
-            assert_eq!(action.below_pct, Some(threshold));
+            assert_eq!(action.below_pct, threshold);
             assert_eq!(action.reset, reset);
             assert_eq!(action.slot.repeat_ms, (0, 0));
         }

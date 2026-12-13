@@ -5,6 +5,7 @@ mod gate;
 mod heartbeat;
 
 use lyracore_shared::constants::unit_flags::{IN_COMBAT, PLAYER_CONTROLLED, POSSESSED, PVP};
+use lyracore_shared::movement_flags::WALK_MODE;
 use lyracore_shared::spell::taxonomy::M_CHARM;
 use spacetimedb::{table, ReducerContext, Table};
 
@@ -132,6 +133,20 @@ impl Hold {
 
     fn moves_the_unit(self) -> bool {
         self != Self::Charm
+    }
+}
+
+/// Creature::GetCharmSpellCooldown uses an inclusive urand in milliseconds.
+pub(crate) fn slot_cooldown_ms(min_secs: u32, max_secs: u32, mut draw: impl FnMut() -> u32) -> u32 {
+    let min = min_secs.saturating_mul(1000);
+    let span = max_secs.saturating_mul(1000).saturating_sub(min);
+    if span == 0 {
+        return min;
+    }
+    loop {
+        if let Some(offset) = super::rolls::integer_candidate(draw(), span) {
+            return min + offset;
+        }
     }
 }
 
@@ -525,6 +540,18 @@ pub(super) fn tick(ctx: &ReducerContext, aura: &Aura, unit: &WorldEntity) -> boo
     unit.is_player() && Hold::of_row(&charm) == Hold::Charm && body::act(ctx, &charm)
 }
 
+// Unit::ModPossess and Aura::HandleModCharm remove the dummy holders left by
+// EffectSummonPossessed. Eyes of the Beast has its own control path.
+fn clears_summon(hold: Hold, spell: u32) -> bool {
+    hold != Hold::PetPossession && matches!(spell, 126 | 6272 | 11403)
+}
+
+fn set_walk(flags: &mut u32, walking: bool) -> bool {
+    let was_walking = *flags & WALK_MODE != 0;
+    *flags = (*flags & !WALK_MODE) | if walking { WALK_MODE } else { 0 };
+    walking != was_walking
+}
+
 fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
     let entities = ctx.db.game_world_entity();
     let (Some(unit), Some(charmer)) = (
@@ -551,6 +578,10 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
 
     // vmangos `ModPossessPet` leaves the pet's fight alone.
     if hold != Hold::PetPossession {
+        let summons = auras_on(ctx, unit.guid)
+            .filter(|row| clears_summon(hold, row.spell_id))
+            .collect();
+        shed_auras(ctx, summons);
         crate::creatures::pet::call_off(ctx, unit.guid);
         super::interrupt_cast(ctx, unit.guid);
         crate::combat::disengage_keeping_tag(ctx, unit.guid);
@@ -572,6 +603,24 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
     });
     if hold != Hold::PetPossession {
         unit.faction_template = charmer.faction_template;
+    }
+    let mut walk_change = None;
+    if hold.moves_the_unit() {
+        // Creature::UpdateEntry defaults to walk. An active spline carries the
+        // creature's actual gait, while clients supply WALK_MODE directly.
+        if !unit.is_player() {
+            use crate::creatures::tick::game_creature_spline;
+            let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+            let walking = crate::world::moving_leg(&unit, leg.as_ref()).map_or(
+                hold == Hold::Possession || unit.movement_flags & WALK_MODE != 0,
+                |leg| !leg.run,
+            );
+            set_walk(&mut unit.movement_flags, walking);
+        }
+        let walking = charmer.movement_flags & WALK_MODE != 0;
+        if set_walk(&mut unit.movement_flags, walking) {
+            walk_change = Some(walking);
+        }
     }
     if unit.is_player() {
         if !charmer.is_player() {
@@ -616,6 +665,9 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
     }
     heartbeat::arm(ctx, &unit, &charm);
     crate::native::charm::landed(ctx, &charm, &unit);
+    if let Some(walking) = walk_change {
+        crate::native::charm::walk_mode(ctx, unit.guid, walking);
+    }
     refresh_motion_permits(ctx, &charm);
     crate::native::health::send(ctx, &unit);
     if unit.is_player() && hold == Hold::Charm {
@@ -672,6 +724,7 @@ fn lift(ctx: &ReducerContext, charm: &Charm, turns_on_charmer: bool) {
     let Some(mut unit) = entities.guid().find(unit.guid) else {
         return;
     };
+    let resume_run = hold == Hold::Possession && set_walk(&mut unit.movement_flags, false);
     restore(ctx, &mut unit, charm, hold);
     let unit = unit.update(ctx);
     if hold.moves_the_unit() && !unit.is_player() {
@@ -682,6 +735,9 @@ fn lift(ctx: &ReducerContext, charm: &Charm, turns_on_charmer: bool) {
         crate::creatures::pet_spell::charm_ended(ctx, &unit);
     }
     crate::native::charm::lifted(ctx, charm, Some(&unit));
+    if resume_run {
+        crate::native::charm::walk_mode(ctx, unit.guid, false);
+    }
     refresh_motion_permits(ctx, charm);
     crate::native::health::send(ctx, &unit);
     // vmangos `HandleModCharm` keeps a freed Character and its living, fighting charmer in combat;
@@ -791,6 +847,37 @@ fn refresh_motion_permits(ctx: &ReducerContext, charm: &Charm) {
 mod tests {
     use super::*;
     use lyracore_shared::spell::taxonomy::M_POLY;
+
+    #[test]
+    fn charm_cooldowns_draw_inclusive_milliseconds_and_reject_out_of_range_samples() {
+        assert_eq!(slot_cooldown_ms(3, 5, || 0), 3000);
+        assert_eq!(slot_cooldown_ms(3, 5, || 2000), 5000);
+        let mut draws = [2001, 1234].into_iter();
+        assert_eq!(slot_cooldown_ms(3, 5, || draws.next().unwrap()), 4234);
+        assert_eq!(slot_cooldown_ms(0, 0, || unreachable!()), 0);
+    }
+
+    #[test]
+    fn charm_and_possession_clear_only_the_summon_possessed_holders() {
+        for spell in [126, 6272, 11403] {
+            assert!(clears_summon(Hold::Charm, spell));
+            assert!(clears_summon(Hold::Possession, spell));
+            assert!(!clears_summon(Hold::PetPossession, spell));
+        }
+        assert!(!clears_summon(Hold::Possession, 605));
+    }
+
+    #[test]
+    fn possession_changes_only_walk_mode_and_only_on_a_transition() {
+        use lyracore_shared::movement_flags::ROOT;
+        let mut flags = ROOT;
+        assert!(set_walk(&mut flags, true));
+        assert_eq!(flags, ROOT | WALK_MODE);
+        assert!(!set_walk(&mut flags, true));
+        assert!(set_walk(&mut flags, false));
+        assert_eq!(flags, ROOT);
+        assert!(!set_walk(&mut flags, false));
+    }
 
     #[test]
     fn pet_return_uses_the_configured_map_distance_and_excludes_the_outer_boundary() {

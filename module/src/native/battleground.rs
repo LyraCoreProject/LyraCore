@@ -7,6 +7,7 @@ use lyracore_protocol::{
     world::Packet,
 };
 use lyracore_shared::battleground::{self as shared, group_join};
+use lyracore_shared::constants::{npc_flags, type_mask};
 use lyracore_shared::group::RosterPayload;
 use spacetimedb::{ConnectionId, ReducerContext};
 
@@ -19,10 +20,22 @@ fn raw((opcode, body): (u16, Vec<u8>)) -> Packet {
     Packet { opcode, body }
 }
 
-fn unavailable() -> Packet {
+fn system_line(line: &str) -> Packet {
     super::bounded(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
-        codec::build_gm_system_message("Battlegrounds are not available on this realm.".into()),
+        codec::build_gm_system_message(line.into()),
     )))
+}
+
+fn unavailable() -> Packet {
+    system_line("Battlegrounds are not available on this realm.")
+}
+
+#[cfg(feature = "debug_reducers")]
+pub(crate) fn announce_testing(ctx: &ReducerContext, line: &str) {
+    let packet = system_line(line);
+    for guid in super::world_session_characters(ctx) {
+        super::send_raw_to_character(ctx, guid, packet.opcode, packet.body.clone());
+    }
 }
 
 fn empty_slots() -> Vec<Packet> {
@@ -124,6 +137,10 @@ pub(super) fn join_raw(
     Ok(())
 }
 
+fn battlemaster_service(mask: u32, flags: u32) -> bool {
+    mask & type_mask::PLAYER == type_mask::CREATURE && flags & npc_flags::BATTLEMASTER != 0
+}
+
 /// A battlemaster's greeting: the list of its battleground, or why the Character may not queue.
 pub(super) fn hello(
     ctx: &ReducerContext,
@@ -138,18 +155,19 @@ pub(super) fn hello(
         .guid()
         .find(npc_guid)
         .filter(|npc| {
-            !npc.is_player()
-                && crate::helpers::in_same_partition(npc, actor.map_id, actor.instance_id)
-                && crate::world::distance_sq(ctx, &actor, npc)
-                    <= crate::npc_interaction::INTERACTION_RANGE_SQ
+            crate::helpers::in_same_partition(npc, actor.map_id, actor.instance_id)
+                && battlemaster_service(npc.type_mask, npc.npc_flags)
         })
     else {
         return Ok(());
     };
-    let playable = crate::battleground::battlemaster_kind(ctx, npc.entry)
-        .and_then(shared::map_of)
-        .and_then(|map_id| crate::battleground::playable_on(ctx, map_id))
-        .filter(|_| crate::battleground::offered(ctx));
+    let Some(map_id) =
+        crate::battleground::battlemaster_kind(ctx, npc.entry).and_then(shared::map_of)
+    else {
+        return Ok(());
+    };
+    let playable =
+        crate::battleground::playable_on(ctx, map_id).filter(|_| crate::battleground::offered(ctx));
     let Some(template) = playable else {
         send_all(ctx, connection, vec![unavailable()]);
         return Ok(());
@@ -172,6 +190,18 @@ pub(super) fn hello(
     Ok(())
 }
 
+fn invalid_battleground_map(message: &ClientOpcodeMessage) -> bool {
+    // Invalid maps are ignored. A known map without playable rules still gets the
+    // Shard's unavailable response.
+    let map = match message {
+        ClientOpcodeMessage::CMSG_BATTLEFIELD_LIST(request) => request.map.as_int(),
+        ClientOpcodeMessage::CMSG_BATTLEMASTER_JOIN(request) => request.map.as_int(),
+        ClientOpcodeMessage::CMSG_BATTLEFIELD_PORT(request) => request.map.as_int(),
+        _ => return false,
+    };
+    shared::kind_of_map(map).is_none()
+}
+
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -183,6 +213,9 @@ pub(super) fn receive(
     };
     if !crate::battleground::offered(ctx) {
         send_all(ctx, connection, unoffered);
+        return Ok(());
+    }
+    if invalid_battleground_map(&message) {
         return Ok(());
     }
     match message {
@@ -420,4 +453,58 @@ pub(crate) fn roster_left(ctx: &ReducerContext, guid: u64) {
     super::member_stats::stop(ctx, owner.connection_id);
     let (opcode, body) = codec::build_group_list_empty();
     super::send_raw(ctx, owner.connection_id, opcode, body, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_join_and_port_ignore_non_battleground_maps() {
+        use lyracore_protocol::messages::vanilla::{
+            CMSG_BATTLEFIELD_LIST, CMSG_BATTLEFIELD_PORT, CMSG_BATTLEMASTER_JOIN,
+        };
+        for (id, invalid) in [
+            (0u32, true),
+            (1, true),
+            (30, false),
+            (489, false),
+            (529, false),
+        ] {
+            let map = id.try_into().unwrap();
+            for request in [
+                ClientOpcodeMessage::CMSG_BATTLEFIELD_LIST(CMSG_BATTLEFIELD_LIST { map }),
+                ClientOpcodeMessage::CMSG_BATTLEFIELD_PORT(CMSG_BATTLEFIELD_PORT {
+                    map,
+                    ..Default::default()
+                }),
+                ClientOpcodeMessage::CMSG_BATTLEMASTER_JOIN(Box::new(CMSG_BATTLEMASTER_JOIN {
+                    map,
+                    ..Default::default()
+                })),
+            ] {
+                assert_eq!(invalid_battleground_map(&request), invalid);
+            }
+        }
+        assert!(!invalid_battleground_map(
+            &ClientOpcodeMessage::CMSG_BATTLEFIELD_STATUS
+        ));
+    }
+
+    #[test]
+    fn greeting_requires_a_creature_with_battlemaster_service() {
+        assert!(battlemaster_service(
+            type_mask::CREATURE,
+            npc_flags::BATTLEMASTER | npc_flags::GOSSIP
+        ));
+        assert!(!battlemaster_service(
+            type_mask::CREATURE,
+            npc_flags::GOSSIP
+        ));
+        assert!(!battlemaster_service(0, npc_flags::BATTLEMASTER));
+        assert!(!battlemaster_service(
+            type_mask::PLAYER,
+            npc_flags::BATTLEMASTER
+        ));
+    }
 }

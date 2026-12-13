@@ -166,6 +166,19 @@ pub(crate) fn resolve_trigger_cast(
         CastPhase::Trigger,
         crate::time::now(ctx),
     )
+    .inspect_err(|refusal| report_missing_reagent(ctx, request, refusal))
+}
+
+fn report_missing_reagent(ctx: &ReducerContext, request: &CastRequest, refusal: &CastGateRefusal) {
+    // MissingReagent maps to SPELL_FAILED_ITEM_NOT_READY. A trigger has no cast bar to interrupt.
+    if refusal.reason == CastRefusalReason::MissingReagent {
+        crate::native::summon::cast_refused(
+            ctx,
+            request.caster_guid,
+            request.spell_id,
+            refusal.reason,
+        );
+    }
 }
 
 /// Resolves a timed cast that came due; `began_at` is when it began and fixed its cast time.
@@ -211,6 +224,9 @@ fn resolve_in_pass(
     let mut caster = crate::helpers::live_entity(ctx, caster_guid)
         .map_err(|_| format!("caster {caster_guid} not in world"))?;
 
+    if phase != CastPhase::Completion {
+        prepare_tonk_console(ctx, &caster, spell_id);
+    }
     check_cast_gates(ctx, &caster, spell, request, GateRun::Resolve(phase))?;
     let queued = queues_next_swing(effects);
     let pays_cost = caster.pays_cost_in(hdr.power_type) && !request.is_item_cast() && !queued;
@@ -403,7 +419,7 @@ impl CastOrigin {
         self.is_triggered() && !(matches!(self, Self::Trap) && self.can_trigger(hdr))
     }
 
-    // vmangos Spell::IsNeedSendToClient gates SMSG_SPELL_GO for triggered spells.
+    // vmangos Spell::IsNeedSendToClient gates SMSG_SPELL_GO and the execute log.
     fn sends_launch(self, hdr: &Spell) -> bool {
         match self {
             Self::Unseen => false,
@@ -596,7 +612,18 @@ impl CastReagents {
             items: Vec::new(),
             include_cast_item: false,
         };
-        if !caster.is_player() || reagents_are_paid_elsewhere(ctx, origin) {
+        if !caster.is_player()
+            || reagents_are_paid_elsewhere(
+                origin,
+                || {
+                    request
+                        .item_target
+                        .and_then(|guid| ctx.db.game_item_instance().guid().find(guid))
+                        .is_some_and(|item| item.owner_guid != caster.guid)
+                },
+                |source| has_first_reagent(ctx, source),
+            )
+        {
             return reagents;
         }
         reagents.items = recipe_reagents(ctx, request.spell_id);
@@ -656,16 +683,17 @@ impl CastReagents {
 }
 
 /// vmangos `Spell::IgnoreItemRequirements`; CONTEXT.md "Triggered Cast" says whose reagents pay.
-fn reagents_are_paid_elsewhere(ctx: &ReducerContext, origin: CastOrigin) -> bool {
+fn reagents_are_paid_elsewhere(
+    origin: CastOrigin,
+    targets_another_owners_item: impl FnOnce() -> bool,
+    source_has_reagent: impl FnOnce(u32) -> bool,
+) -> bool {
+    if !origin.is_triggered_for_launch() || targets_another_owners_item() {
+        return false;
+    }
     match origin {
-        CastOrigin::Direct(CastPhase::Trigger)
-        | CastOrigin::Triggered
-        | CastOrigin::DeadCreatureCallbackTriggered
-        | CastOrigin::ChanceOnHit
-        | CastOrigin::Unseen
-        | CastOrigin::Trap => true,
-        CastOrigin::Direct(_) => false,
-        CastOrigin::AuraTriggered { source_spell, .. } => has_first_reagent(ctx, source_spell),
+        CastOrigin::AuraTriggered { source_spell, .. } => source_has_reagent(source_spell),
+        _ => true,
     }
 }
 
@@ -685,7 +713,8 @@ fn take_triggered_reagents(
     origin: CastOrigin,
 ) -> Result<(), CastGateRefusal> {
     let reagents = CastReagents::of(ctx, caster, request, origin);
-    take_reagents(ctx, caster, request.spell_id, &[], &reagents, None)?;
+    take_reagents(ctx, caster, request.spell_id, &[], &reagents, None)
+        .inspect_err(|refusal| report_missing_reagent(ctx, request, refusal))?;
     Ok(())
 }
 
@@ -734,8 +763,12 @@ fn grant_crafted_item(
             crate::actor::ActionRefusal::from("craft product has no item template".to_string())
         })
         .and_then(|template| plan.grant(ctx, &template, points.max(1) as u32, false, None));
+    crafted_item_hit(hdr.spell_id, result)
+}
+
+fn crafted_item_hit(spell_id: u32, result: Result<(), crate::actor::ActionRefusal>) -> EffectHit {
     if let Err(ref reason) = result {
-        log::info!("craft {} refused: {reason:?}", hdr.spell_id);
+        log::info!("craft {spell_id} refused: {reason:?}");
     }
     super::targeting::EffectHit {
         item: if result.is_ok() {
@@ -1517,7 +1550,9 @@ fn run_spell_effects(
                     {
                         continue;
                     }
-                    created_items.push(e.p0.max(0) as u32);
+                    if logs_item_creation(origin, hdr, effects) {
+                        created_items.push(e.p0.max(0) as u32);
+                    }
                 }
                 let alive = is_alive(ctx, t);
                 let hit = if let (E_CREATE_ITEM, Some(craft)) = (e.kind, craft.as_mut()) {
@@ -1526,6 +1561,32 @@ fn run_spell_effects(
                     let points = crate::combo::effect_points(ctx, hdr, e, caster_guid, t, points);
                     if flights.defer(ctx, e, selected, t, points, targets.weapon_crit(selected)) {
                         EffectHit::default()
+                    } else if e.kind == E_CREATE_ITEM {
+                        targets.reveal(t);
+                        // An unplanned grant (including a triggered cast) follows GO too.
+                        let player = |guid: u64| {
+                            ctx.db
+                                .game_world_entity()
+                                .guid()
+                                .find(guid)
+                                .is_some_and(|unit| unit.is_player())
+                        };
+                        let recipient = if !player(effect_caster) && player(t) {
+                            t
+                        } else {
+                            effect_caster
+                        };
+                        crafted_item_hit(
+                            hdr.spell_id,
+                            crate::items::grant_item_as(
+                                ctx,
+                                recipient,
+                                e.p0.max(0) as u32,
+                                points.max(1) as u32,
+                                None,
+                                crate::items::ItemPush::SPELL_CREATED,
+                            ),
+                        )
                     } else {
                         targets.reveal(t);
                         if e.kind == E_SCRIPTED && e.script_id == 0 {
@@ -1789,7 +1850,14 @@ fn cast_follow_up(ctx: &ReducerContext, request: &CastRequest, landed: &[(u64, u
     }
 }
 
-// vmangos sends SMSG_SPELL_GO before effects, so a client cast's item packets and execute log follow it.
+// Spell::_handle_immediate_phase suppresses the execute log for the entire spell.
+fn logs_item_creation(origin: CastOrigin, hdr: &Spell, effects: &[SpellEffect]) -> bool {
+    origin.sends_launch(hdr)
+        && !effects
+            .iter()
+            .any(|e| matches!(e.kind, E_DAMAGE | E_FINISHER_DAMAGE))
+}
+
 fn finish_item_creation(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -2255,7 +2323,7 @@ impl LoadedSpell {
             check.gate(CastGate::GroundPointRange)?;
             check.gate(CastGate::Guardian)?;
         }
-        check_item_target(ctx, caster, &self.effects, request.item_target)?;
+        check_item_target(ctx, request, &self.effects)?;
         crate::items::check_item_lock(
             ctx,
             caster,
@@ -2304,6 +2372,7 @@ pub(in crate::spell) fn cast_triggered_with_origin(
         .guid()
         .find(caster_guid)
         .ok_or_else(|| format!("caster {caster_guid} not in world"))?;
+    prepare_tonk_console(ctx, &caster, request.spell_id);
     check_unit_target(
         ctx,
         &caster,
@@ -2683,6 +2752,7 @@ fn check_cast_gates(
         caster.is_player(),
         check.target.map(|unit| unit.entry),
         |aura| crate::spell::has_aura(ctx, caster.guid, aura),
+        |event| crate::map_event::active(ctx, caster.map_id, caster.instance_id, event),
     )?;
     if crate::spell::warlock::conflagrate(request.spell_id) {
         let unit = if request.target_guid == caster.guid {
@@ -2722,9 +2792,18 @@ fn check_quest_item_script(
     spell: u32,
     player: bool,
     target_entry: Option<u32>,
-    has_aura: impl FnOnce(u32) -> bool,
+    has_aura: impl Fn(u32) -> bool,
+    event_active: impl FnOnce(u32) -> bool,
 ) -> Result<(), CastGateRefusal> {
     match spell {
+        18153 if has_aura(18172) => Err(CastGateRefusal::other(
+            CastRefusalReason::ItemNotReady,
+            "Kodo Kombobulator already granted quest credit",
+        )),
+        16072 if event_active(3938) => Err(CastGateRefusal::other(
+            CastRefusalReason::NotReady,
+            "The Blackwood Corrupted event is already active",
+        )),
         25720 if player && !has_aura(25688) => Err(CastGateRefusal::other(
             CastRefusalReason::TargetAuraState,
             "Place Loot requires Narain's Turban",
@@ -2898,7 +2977,7 @@ impl GateCheck<'_> {
             CastGate::Reagents => self.check_reagents(),
             CastGate::ProductStorage => self.check_product_storage(),
             CastGate::ItemTarget => {
-                check_item_target(ctx, caster.guid, effects, request.item_target)?;
+                check_item_target(ctx, request, effects)?;
                 let resolves = matches!(
                     self.run,
                     GateRun::Resolve(CastPhase::Start | CastPhase::Completion)
@@ -4225,25 +4304,56 @@ fn product_storage(
 // vmangos Spell::CheckCast refuses a temporary enchantment without an item it may enchant.
 fn check_item_target(
     ctx: &ReducerContext,
-    caster_guid: u64,
+    request: &CastRequest,
     effects: &[SpellEffect],
-    item_target: Option<u64>,
 ) -> Result<(), CastGateRefusal> {
-    if !effects.iter().any(|e| e.kind == E_ENCHANT_ITEM_TEMPORARY) {
+    let heavy_kit = request.spell_id == 2833;
+    if !heavy_kit && !effects.iter().any(|e| e.kind == E_ENCHANT_ITEM_TEMPORARY) {
         return Ok(());
     }
-    let owned = item_target
-        .and_then(|guid| ctx.db.game_item_instance().guid().find(guid))
-        .is_some_and(|item| {
-            item.owner_guid == caster_guid && crate::items::is_carried_slot(item.slot)
-        });
-    if owned {
-        Ok(())
-    } else {
-        Err(CastGateRefusal::other(
+    let missing = || {
+        CastGateRefusal::other(
             CastRefusalReason::ItemGone,
-            "temporary enchantment needs a carried item target",
-        ))
+            "enchantment needs a carried item target",
+        )
+    };
+    let item = request
+        .item_target
+        .and_then(|guid| ctx.db.game_item_instance().guid().find(guid))
+        .filter(|item| {
+            item.owner_guid == request.caster_guid && crate::items::is_carried_slot(item.slot)
+        })
+        .ok_or_else(missing)?;
+    if heavy_kit {
+        let template = ctx
+            .db
+            .game_item_template()
+            .entry()
+            .find(item.entry)
+            .ok_or_else(missing)?;
+        check_heavy_armor_kit(template.item_level)?;
+    }
+    Ok(())
+}
+
+fn check_heavy_armor_kit(item_level: u8) -> Result<(), CastGateRefusal> {
+    if item_level < 15 {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::TargetLevelTooLow,
+            "Heavy Armor Kit requires item level 15",
+        ));
+    }
+    Ok(())
+}
+
+// DarkmoonSteamTonkControlConsoleScript::OnInit frees the pet slot before the
+// summon gates. Keep a Hunter pet current so it can return on world entry.
+fn prepare_tonk_console(ctx: &ReducerContext, caster: &WorldEntity, spell_id: u32) {
+    if spell_id == 24934
+        && caster.is_player()
+        && crate::creatures::pet_of(ctx, caster.guid).is_some()
+    {
+        crate::creatures::despawn_pets_on_departure(ctx, caster.guid);
     }
 }
 
@@ -4271,7 +4381,25 @@ pub(crate) fn begin_loaded_cast(
     let hdr = &spell.header;
 
     let caster = crate::helpers::live_entity(ctx, caster_guid)?;
-    check_cast_gates(ctx, &caster, spell, request, GateRun::Start(admission))?;
+    prepare_tonk_console(ctx, &caster, spell_id);
+    check_cast_gates(ctx, &caster, spell, request, GateRun::Start(admission)).map_err(
+        |mut refusal| {
+            // Item use otherwise collapses these spell script refusals to an inventory error.
+            if request.is_item_cast()
+                && matches!(
+                    (spell_id, refusal.reason),
+                    (2833, CastRefusalReason::TargetLevelTooLow)
+                        | (16072, CastRefusalReason::NotReady)
+                )
+            {
+                refusal.item_refusal = Some(lyracore_shared::item::ItemRefusal::CastRefused {
+                    spell: spell_id,
+                    reason: refusal.reason.failure_code(),
+                });
+            }
+            refusal
+        },
+    )?;
     TriggerLink::check(ctx.timestamp, spell_id)?;
     crate::spell::charm::dismiss_before_cast(ctx, &caster, hdr, &spell.effects);
 
@@ -4388,15 +4516,74 @@ mod ground_point_tests {
     }
 
     #[test]
+    fn heavy_armor_kit_accepts_item_level_fifteen_and_above() {
+        assert_eq!(
+            check_heavy_armor_kit(14).unwrap_err().reason,
+            CastRefusalReason::TargetLevelTooLow
+        );
+        assert!(check_heavy_armor_kit(15).is_ok());
+        assert!(check_heavy_armor_kit(16).is_ok());
+    }
+
+    #[test]
+    fn kodo_kombobulator_checks_the_credit_aura_on_the_caster() {
+        let check =
+            |aura| check_quest_item_script(18153, true, None, |id| id == aura, |_| panic!());
+        assert_eq!(
+            check(18172).unwrap_err().reason,
+            CastRefusalReason::ItemNotReady
+        );
+        assert!(check(18153).is_ok());
+    }
+
+    #[test]
+    fn purify_and_place_food_checks_the_blackwood_map_event() {
+        let check = |active| {
+            check_quest_item_script(16072, true, None, |_| panic!(), |event| event == active)
+        };
+        assert_eq!(check(3938).unwrap_err().reason, CastRefusalReason::NotReady);
+        assert!(check(3937).is_ok());
+    }
+
+    #[test]
+    fn triggered_reagents_are_required_for_another_owners_item_even_with_a_paying_source() {
+        let aura = CastOrigin::AuraTriggered {
+            source_spell: 42,
+            raising_spell: 0,
+            added_points: 0,
+        };
+        for origin in [
+            CastOrigin::Triggered,
+            CastOrigin::Direct(CastPhase::Trigger),
+            aura,
+        ] {
+            assert!(!reagents_are_paid_elsewhere(origin, || true, |_| panic!()));
+            assert!(reagents_are_paid_elsewhere(
+                origin,
+                || false,
+                |source| source == 42
+            ));
+        }
+        assert!(!reagents_are_paid_elsewhere(aura, || false, |_| false));
+        assert!(!reagents_are_paid_elsewhere(
+            CastOrigin::Direct(CastPhase::Start),
+            || panic!(),
+            |_| panic!()
+        ));
+    }
+
+    #[test]
     fn quest_items_check_the_turban_on_players_and_the_flutes_selected_rat() {
-        let turban = |player, aura| check_quest_item_script(25720, player, None, |id| id == aura);
+        let turban = |player, aura| {
+            check_quest_item_script(25720, player, None, |id| id == aura, |_| panic!())
+        };
         assert_eq!(
             turban(true, 0).unwrap_err().reason,
             CastRefusalReason::TargetAuraState
         );
         assert!(turban(true, 25688).is_ok());
         assert!(turban(false, 0).is_ok());
-        let flute = |entry| check_quest_item_script(21050, true, entry, |_| panic!());
+        let flute = |entry| check_quest_item_script(21050, true, entry, |_| panic!(), |_| panic!());
         for entry in [None, Some(13015)] {
             assert_eq!(
                 flute(entry).unwrap_err().reason,
@@ -5450,6 +5637,48 @@ mod launch_packet_tests {
         assert_eq!(logs.take_for_launch(7, 42, 7).damage, 0);
         assert_eq!(logs.take_for_launch(42, 42, 7).damage, 10);
         assert_eq!(logs.take_for_launch(42, 42, 7).damage, 0);
+    }
+
+    #[test]
+    fn item_creation_logs_require_a_visible_launch_without_school_damage() {
+        let mut header = Spell::blank(8338, "Create item");
+        let created = SpellEffect {
+            kind: E_CREATE_ITEM,
+            ..SpellEffect::blank(8338, 2)
+        };
+        let effects = [
+            SpellEffect {
+                kind: E_DAMAGE,
+                ..SpellEffect::blank(8338, 0)
+            },
+            created,
+        ];
+        assert!(logs_item_creation(
+            CastOrigin::Direct(CastPhase::Start),
+            &header,
+            &effects[1..]
+        ));
+        assert!(!logs_item_creation(
+            CastOrigin::Triggered,
+            &header,
+            &effects[1..]
+        ));
+        header.visual_id = 1;
+        assert!(logs_item_creation(
+            CastOrigin::Triggered,
+            &header,
+            &effects[1..]
+        ));
+        assert!(!logs_item_creation(
+            CastOrigin::Triggered,
+            &header,
+            &effects
+        ));
+        assert!(!logs_item_creation(
+            CastOrigin::Direct(CastPhase::Start),
+            &header,
+            &effects
+        ));
     }
 
     #[test]

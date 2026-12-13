@@ -810,12 +810,13 @@ pub(crate) fn store_migrated_bar(
     });
 }
 
-/// vmangos `Creature::UpdateEntry`: the slot candidate a roll of 1 to 10,000 takes.
-fn rolled_candidate(availabilities_bp: &[u32], roll: u32) -> Option<usize> {
-    let mut below = 0;
+/// Creature::UpdateEntry draws frand(0, 100) and excludes the lower boundary.
+fn rolled_candidate(availabilities_bp: &[u32], roll: f32) -> Option<usize> {
+    let mut below = 0.0;
     availabilities_bp.iter().position(|&availability| {
-        let taken = roll > below && roll <= below + availability;
-        below += availability;
+        let high = below + availability as f32 / 100.0;
+        let taken = roll > below && roll <= high;
+        below = high;
         taken
     })
 }
@@ -847,7 +848,8 @@ fn charm_spells(ctx: &ReducerContext, charm: &WorldEntity) -> Vec<CharmSpell> {
                 ctx,
                 crate::conformance_rolls::RollStream::Target(charm.guid),
             );
-            let taken = rolled_candidate(&availabilities, draw % 10_000 + 1)?;
+            let roll = (f64::from(draw) * 100.0 / 4_294_967_296.0) as f32;
+            let taken = rolled_candidate(&availabilities, roll)?;
             let candidate = candidates[taken];
             let spell = LoadedSpell::load(ctx, candidate.spell_id).ok()?;
             Some(CharmSpell {
@@ -891,20 +893,34 @@ fn start_charm_cooldown(ctx: &ReducerContext, charm: &WorldEntity, spell_id: u32
     }
     let Some(slot) = charm_slot_rows(ctx, charm.entry)
         .into_iter()
-        .find(|row| row.spell_id == spell_id && row.cooldown_max_secs != 0)
+        .find(|row| row.spell_id == spell_id)
     else {
         return;
     };
-    let span = slot
-        .cooldown_max_secs
-        .saturating_sub(slot.cooldown_min_secs)
-        .saturating_add(1);
-    let draw = crate::conformance_rolls::draw(
-        ctx,
-        crate::conformance_rolls::RollStream::Caster(charm.guid),
+    let ms = crate::spell::charm::slot_cooldown_ms(
+        slot.cooldown_min_secs,
+        slot.cooldown_max_secs,
+        || {
+            crate::conformance_rolls::draw(
+                ctx,
+                crate::conformance_rolls::RollStream::Caster(charm.guid),
+            )
+        },
     );
-    let secs = slot.cooldown_min_secs.saturating_add(draw % span);
-    crate::spell::record_spell_cooldown(ctx, charm.guid, spell_id, secs.saturating_mul(1_000));
+    if ms == 0 {
+        // A zero slot replaces even a nonzero RecoveryTime on an instant cast.
+        let cds = ctx.db.game_spell_cd();
+        if let Some(row) = cds
+            .by_caster()
+            .filter(charm.guid)
+            .find(|row| row.spell_id == spell_id)
+        {
+            cds.id().delete(row.id);
+        }
+        return;
+    }
+    crate::spell::record_spell_cooldown(ctx, charm.guid, spell_id, ms);
+    crate::native::pet::charm_cooldown(ctx, charm.owner_guid, charm.guid, spell_id, ms);
 }
 
 /// Deletes the bar of a Hunter pet that is gone for good.
@@ -1708,12 +1724,13 @@ mod tests {
     #[test]
     fn a_slot_roll_takes_the_candidate_whose_share_of_the_hundred_percent_holds_it() {
         // vmangos `Creature::UpdateEntry`: `roll > sum && roll <= sum + chance`.
-        assert_eq!(rolled_candidate(&[10_000], 1), Some(0));
-        assert_eq!(rolled_candidate(&[10_000], 10_000), Some(0));
-        assert_eq!(rolled_candidate(&[3_333, 3_333], 3_333), Some(0));
-        assert_eq!(rolled_candidate(&[3_333, 3_333], 3_334), Some(1));
-        assert_eq!(rolled_candidate(&[3_333, 3_333], 6_667), None);
-        assert_eq!(rolled_candidate(&[], 1), None);
+        assert_eq!(rolled_candidate(&[], 1.0), None);
+        assert_eq!(rolled_candidate(&[10_000], 0.0), None);
+        assert_eq!(rolled_candidate(&[10_000], 0.001), Some(0));
+        assert_eq!(rolled_candidate(&[10_000], 100.0), Some(0));
+        assert_eq!(rolled_candidate(&[3_333, 3_333], 33.33), Some(0));
+        assert_eq!(rolled_candidate(&[3_333, 3_333], 33.331), Some(1));
+        assert_eq!(rolled_candidate(&[3_333, 3_333], 66.67), None);
     }
 
     #[test]

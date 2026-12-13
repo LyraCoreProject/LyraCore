@@ -1,9 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use anyhow::{Context, Result};
 
 use crate::dump::TableRows;
-use crate::world_source::Row;
+use crate::world_source::{Cell, Row, TableBuilder};
 
 const SPELL: &[(&str, &str)] = &[
     ("procChance", "procChance"),
@@ -86,13 +86,18 @@ fn explicit(row: &Row, column: &str) -> Result<bool> {
 type Fields = HashMap<String, String>;
 
 #[derive(Default)]
-pub(crate) struct SpellMods(HashMap<u32, Fields>);
+pub(crate) struct SpellMods {
+    fields: HashMap<u32, Fields>,
+    spell_ids: BTreeSet<u32>,
+}
 
 impl SpellMods {
     pub(crate) fn load(source: &impl TableRows) -> Result<Self> {
         let mut mods = Self::default();
         for row in source.rows("spell_mod")?.iter() {
-            let fields = mods.0.entry(row.number("Id")?).or_default();
+            let id = row.number("Id")?;
+            mods.spell_ids.insert(id);
+            let fields = mods.fields.entry(id).or_default();
             for &(column, name) in SPELL {
                 if explicit(row, column)? {
                     fields.insert(name.into(), row.numeric_text(column)?.into());
@@ -104,7 +109,7 @@ impl SpellMods {
             if !(0..3).contains(&index) {
                 continue;
             }
-            let fields = mods.0.entry(row.number("Id")?).or_default();
+            let fields = mods.fields.entry(row.number("Id")?).or_default();
             for &(column, name) in EFFECT {
                 if explicit(row, column)? {
                     fields.insert(
@@ -115,7 +120,7 @@ impl SpellMods {
             }
         }
         for &(id, speed) in lyracore_importer::spell_overrides::SPELL_SPEEDS {
-            mods.0
+            mods.fields
                 .entry(id)
                 .or_default()
                 .insert("speed".into(), speed.to_string());
@@ -123,10 +128,40 @@ impl SpellMods {
         Ok(mods)
     }
 
+    // SpellModMgr creates entries only for spell_mod, before reading spell_effect_mod.
+    // OverwriteSpellEntry is bounded by the spell_template map, not the largest mod.
+    pub(crate) fn custom_templates(&self, templates: &[Row], columns: &[&str]) -> Result<Vec<Row>> {
+        let mut missing = self.spell_ids.clone();
+        let mut highest = 0;
+        for row in templates {
+            let id = row.number::<u32>("entry")?;
+            highest = highest.max(id);
+            missing.remove(&id);
+        }
+        let mut table = TableBuilder::new("spell_template", columns.iter().map(|s| s.to_string()));
+        for id in missing.range(..=highest) {
+            // SpellEntry defaults all other numeric fields to zero.
+            table.push(
+                columns
+                    .iter()
+                    .map(|&column| match column {
+                        "entry" => Cell::Number(id.to_string().into()),
+                        "name" => Cell::Text("CustomSpell".into()),
+                        "script_name" => Cell::Text("".into()),
+                        "rangeIndex" => Cell::Number("1".into()),
+                        "equippedItemClass" => Cell::Number("-1".into()),
+                        _ => Cell::Number("0".into()),
+                    })
+                    .collect(),
+            )?;
+        }
+        Ok(table.finish())
+    }
+
     pub(crate) fn apply<'a>(&'a self, template: &'a Row) -> Result<SpellRow<'a>> {
         Ok(SpellRow {
             template,
-            fields: self.0.get(&template.number::<u32>("entry")?),
+            fields: self.fields.get(&template.number::<u32>("entry")?),
         })
     }
 }

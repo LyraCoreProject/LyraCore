@@ -207,6 +207,9 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::viscidus::update(ctx, &tick.scope);
     super::ruins::update(ctx, &tick.scope);
     super::ouro::update(ctx, &tick.scope);
+    super::alterac_command::update(ctx, &tick.scope);
+    super::death_talon::update(ctx, &tick.scope);
+    super::naxx_hazards::update(ctx, &tick.scope);
     super::blackwing::update(ctx, &tick.scope);
     super::brood_afflictions::update(ctx, &tick.scope);
     super::nefarian::update(ctx, &tick.scope);

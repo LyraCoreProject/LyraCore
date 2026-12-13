@@ -1,5 +1,6 @@
 mod chest;
 pub(crate) mod deadmines;
+mod environment;
 pub(crate) mod fishing;
 pub(crate) mod lifecycle;
 pub(crate) mod named_use;
@@ -125,7 +126,7 @@ pub struct GameObjectVisibility {
     pub faction: u32,
 }
 
-/// Positive gameobject.visibility_mod values, keyed by the world placement.
+/// Visibility overrides from gameobject.visibility_mod or the placement’s AI.
 #[table(accessor = game_gameobject_sight, index(accessor = by_map, btree(columns = [map_id])))]
 pub struct GameObjectSight {
     #[primary_key]
@@ -343,6 +344,10 @@ pub(crate) fn client_type(kind: u8, gather_skill_line: u32) -> u8 {
     }
 }
 
+fn necropolis(entry: u32) -> bool {
+    matches!(entry, 181154 | 181373 | 181374 | 181215 | 181223)
+}
+
 impl GameObject {
     fn stamp_cell(&mut self) {
         let (grid_x, grid_y) = lyracore_shared::spatial::grid_cell(self.x, self.y);
@@ -365,6 +370,22 @@ impl GameObject {
         crate::encounter::blackrock_depths::restore_door(ctx, &mut self);
         self.stamp_cell();
         let object = ctx.db.game_gameobject().try_insert(self)?;
+        // GoNecropolis keeps the world placement active even beyond ordinary
+        // visibility. Placements already stay resident here. Register the sight
+        // override before AOI sees the object, including initially hidden spawns.
+        if object.instance_id == 0 && necropolis(object.template_entry) {
+            let sights = ctx.db.game_gameobject_sight();
+            let row = GameObjectSight {
+                go_guid: object.guid,
+                map_id: object.map_id,
+                distance_yd: 3000.0,
+            };
+            if sights.go_guid().find(object.guid).is_some() {
+                sights.go_guid().update(row);
+            } else {
+                sights.insert(row);
+            }
+        }
         crate::creatures::magrami::created(ctx, &object);
         crate::creatures::onyxia::created(ctx, &object);
         if !object.despawned {
@@ -456,6 +477,19 @@ impl GameObject {
         script::forget(ctx, guid);
         ctx.db.game_gameobject_uses().guid().delete(guid);
         ctx.db.game_active_door_or_button().guid().delete(guid);
+        if ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(guid)
+            .is_some_and(|object| object.instance_id == 0 && necropolis(object.template_entry))
+        {
+            ctx.db.game_gameobject_sight().go_guid().delete(guid);
+        }
+        ctx.db
+            .game_gameobject_trap_cooldown()
+            .go_guid()
+            .delete(guid);
         let removed = ctx.db.game_gameobject().guid().delete(guid);
         crate::go_collider::remove(ctx, guid);
         crate::aoi::remove_subject(ctx, crate::aoi::GAME_OBJECT, guid);
@@ -942,10 +976,6 @@ fn despawn_point(ctx: &ReducerContext, scope: PoolScope, point_id: u64) {
     crate::loot::reap_corpse_loot_family(ctx, guid);
     close_loot_windows(ctx, guid);
     ctx.db.game_gameobject_unlocked().go_guid().delete(guid);
-    ctx.db
-        .game_gameobject_trap_cooldown()
-        .go_guid()
-        .delete(guid);
     GameObject::delete(ctx, guid);
     if let Some(copy_id) = pool_copy_id_of(guid) {
         ctx.db.game_gameobject_pool_copy().copy_id().delete(copy_id);
@@ -1566,7 +1596,9 @@ pub(crate) fn chest_loot_released(ctx: &ReducerContext, looter_guid: u64, go_gui
     {
         return;
     }
-    if chest_holds_loot(ctx, go_guid, looter_guid) {
+    if chest::temporary_party_loot(ctx, &chest) {
+        chest::ready(ctx, chest);
+    } else if chest_holds_loot(ctx, go_guid, looter_guid) {
         chest::close(ctx, chest, 0);
     } else {
         chest_emptied(ctx, looter_guid, chest, &template);
@@ -2315,6 +2347,77 @@ fn interaction_radius(kind: u8) -> f32 {
     }
 }
 
+const SPELL_FOCUS: u8 = 8;
+
+// GetSpellForLock stops at the first non-skill alternative. Its inner
+// effect loop indexes the lock's Index and Skill arrays by effect slot.
+fn lock_slot(locks: &[GameLock], slot: u8, lock_type: i32) -> Option<u32> {
+    use crate::skill::skill_line::{HERBALISM, LOCKPICKING, MINING};
+    let line = match lock_type {
+        1 => LOCKPICKING,
+        2 => HERBALISM,
+        3 => MINING,
+        _ => return None,
+    };
+    locks
+        .iter()
+        .find(|row| row.index == slot && row.kind == LOCK_KIND_SKILL && row.property == line)
+        .map(|row| row.required_skill)
+}
+
+fn lock_spell_range(
+    ctx: &ReducerContext,
+    player: &crate::WorldEntity,
+    template: &GameObjectTemplate,
+) -> Option<f32> {
+    use crate::game_spell_effect;
+    use lyracore_shared::spell::taxonomy::E_OPEN_LOCK;
+    if template.lock_id == 0
+        || !player.is_player()
+        || (template.type_id != SPELL_FOCUS && template.display_id == 0)
+    {
+        return None;
+    }
+    let locks: Vec<_> = ctx
+        .db
+        .game_lock()
+        .by_lock()
+        .filter(template.lock_id)
+        .collect();
+    if locks
+        .iter()
+        .min_by_key(|row| row.index)
+        .is_none_or(|row| row.kind != LOCK_KIND_SKILL)
+    {
+        return None;
+    }
+    ctx.db
+        .game_spell_effect()
+        .by_kind()
+        .filter(E_OPEN_LOCK)
+        .find_map(|effect| {
+            let required = lock_slot(&locks, effect.effect_index, effect.p0)?;
+            if !crate::spell::knows_spell(ctx, player.guid, effect.spell_id) {
+                return None;
+            }
+            let spell = ctx.db.game_spell().spell_id().find(effect.spell_id)?;
+            let amount = crate::spell::effect_amount(
+                effect.base_points,
+                effect.die_sides,
+                effect.per_level,
+                player.level,
+                spell.spell_level,
+                spell.max_level,
+                if effect.die_sides > 1 {
+                    ctx.random()
+                } else {
+                    0
+                },
+            );
+            (i64::from(amount) >= i64::from(required)).then_some(spell.range_yd as f32)
+        })
+}
+
 struct InteractionBounds {
     min: [f32; 3],
     max: [f32; 3],
@@ -2403,10 +2506,15 @@ fn reachable_go(
         rotation: [go.rotation_0, go.rotation_1, go.rotation_2, go.rotation_3],
         yaw: go.orientation,
     };
-    if !bounds.contains(
-        [at.x - go.x, at.y - go.y, at.z - go.z],
-        interaction_radius(tmpl.type_id),
-    ) {
+    let delta = [at.x - go.x, at.y - go.y, at.z - go.z];
+    let within = match lock_spell_range(ctx, &player, &tmpl) {
+        Some(radius) if tmpl.type_id == SPELL_FOCUS => {
+            delta.iter().map(|v| v * v).sum::<f32>() <= radius * radius
+        }
+        Some(radius) => bounds.contains(delta, radius),
+        None => bounds.contains(delta, interaction_radius(tmpl.type_id)),
+    };
+    if !within {
         return Err(ReachRefusal::OutOfRange);
     }
     if (tmpl.type_id == go_type::CHAIR
@@ -2444,6 +2552,9 @@ pub(crate) fn unlock_gameobject(
         };
         CastGateRefusal::other(reason, crate::actor::ActionRefusal::from(refusal).detail)
     })?;
+    if immune_use(ctx, caster_guid, &tmpl) {
+        return Err("cannot open this lock while immune".to_string().into());
+    }
     if tmpl.lock_id == 0 {
         return Err("it is not locked".to_string().into());
     }
@@ -2558,6 +2669,51 @@ fn closest_chair_slot(
     center
 }
 
+// GameObjectInfo::CannotBeUsedUnderImmunity. Gathering nodes are stored
+// separately but retain the client chest type.
+fn blocks_immune(kind: u8, word: impl FnOnce(usize) -> i32) -> bool {
+    let index = match kind {
+        go_type::CHEST => return true,
+        go_type::DOOR | go_type::FLAG_DROP => 3,
+        go_type::BUTTON => 4,
+        go_type::QUESTGIVER | go_type::FLAG_STAND => 5,
+        go_type::GOOBER => 11,
+        _ => return false,
+    };
+    word(index) != 0
+}
+
+fn immune_use(ctx: &ReducerContext, guid: u64, template: &GameObjectTemplate) -> bool {
+    use lyracore_shared::spell::taxonomy::{A_IMMUNITY, P_SCHOOL_MASK};
+    // HandleAuraModSchoolImmunity sets UNIT_FLAG_IMMUNE for positive
+    // school immunities that purge effects, even with partial school coverage.
+    const SCHOOL_IMMUNITY: i32 = 39;
+    const IMMUNITY_PURGES_EFFECT: u32 = 0x8000;
+    crate::spell::auras_on(ctx, guid).any(|a| {
+        a.eff_kind == A_IMMUNITY
+            && a.eff_p0_kind == P_SCHOOL_MASK
+            && a.eff_p1 & 0xff == SCHOOL_IMMUNITY
+            && ctx
+                .db
+                .game_spell()
+                .spell_id()
+                .find(a.spell_id)
+                .is_some_and(|spell| {
+                    !spell.negative() && spell.attributes_ex & IMMUNITY_PURGES_EFFECT != 0
+                })
+    }) && blocks_immune(
+        client_type(template.type_id, template.gather_skill_line),
+        |index| {
+            ctx.db
+                .game_gameobject_query()
+                .entry()
+                .find(template.entry)
+                .and_then(|query| query.data.get(index).copied())
+                .unwrap_or_default()
+        },
+    )
+}
+
 fn usable_mounted(kind: u8, allow_mounted: bool) -> bool {
     match kind {
         19 => true, // mailbox
@@ -2641,6 +2797,9 @@ fn use_resolved_gameobject(
     }
     if name == "go_supply_crate" {
         named_use::supply_crate(ctx, &user)?;
+    }
+    if player && immune_use(ctx, caster_guid, &tmpl) {
+        return Ok(false);
     }
     if player
         && !usable_mounted(
@@ -3056,6 +3215,9 @@ fn trigger_trap(
     trap: Option<GameObjectTrap>,
     spell: Option<crate::Spell>,
 ) {
+    if !environment::allowed(ctx, user, template.entry, false) {
+        return;
+    }
     // GameObject::Use applies only explicit cooldowns, before attempting the cast.
     if let Some(trap) = trap.filter(|t| t.cooldown_secs != 0) {
         if trap_cooling_down(ctx, object.guid) {
@@ -3160,6 +3322,7 @@ fn use_chest(
     record_chest_opener(ctx, chest.guid, caster_guid);
     chest.state = 1;
     if chest_holds_loot(ctx, chest.guid, caster_guid)
+        || chest::temporary_party_loot(ctx, &chest)
         || other_loot_window_open(ctx, chest.guid, caster_guid)
     {
         chest.update(ctx);
@@ -3229,10 +3392,6 @@ pub(crate) fn despawn_from_relay(ctx: &ReducerContext, go_guid: u64) -> Result<(
     crate::loot::reap_corpse_loot_family(ctx, go_guid);
     close_loot_windows(ctx, go_guid);
     ctx.db.game_gameobject_unlocked().go_guid().delete(go_guid);
-    ctx.db
-        .game_gameobject_trap_cooldown()
-        .go_guid()
-        .delete(go_guid);
     GameObject::delete(ctx, go_guid);
     Ok(())
 }
@@ -3265,7 +3424,8 @@ pub(crate) fn activate_from_relay(
         .find(template.entry)
         .filter(|trap| trap.spell_id != 0)
         .ok_or_else(|| format!("trap metadata {} is missing", template.entry))?;
-    if trap_cooling_down(ctx, go_guid) {
+    if !environment::allowed(ctx, &source, template.entry, false) || trap_cooling_down(ctx, go_guid)
+    {
         return Ok(());
     }
     crate::spell::start_creature_spell(
@@ -3423,6 +3583,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unlocking_effects_match_their_own_lock_slot_and_skill_line() {
+        let locks = [
+            GameLock {
+                id: 1,
+                lock_id: 7,
+                index: 0,
+                kind: LOCK_KIND_SKILL,
+                property: 633,
+                required_skill: 75,
+            },
+            GameLock {
+                id: 2,
+                lock_id: 7,
+                index: 1,
+                kind: LOCK_KIND_SKILL,
+                property: 186,
+                required_skill: 25,
+            },
+        ];
+        assert_eq!(lock_slot(&locks, 0, 1), Some(75));
+        assert_eq!(lock_slot(&locks, 1, 3), Some(25));
+        assert_eq!(lock_slot(&locks, 0, 3), None);
+        assert_eq!(lock_slot(&locks, 1, 2), None);
+        assert_eq!(lock_slot(&locks, 2, 1), None);
+        assert_eq!(lock_slot(&locks, 0, 99), None);
+    }
+
+    #[test]
+    fn only_invasion_necropolises_have_extended_sight() {
+        for entry in [181154, 181373, 181374, 181215, 181223] {
+            assert!(necropolis(entry));
+        }
+        assert!(!necropolis(181172)); // City necropolis
+        assert!(!necropolis(181136)); // Summoning circle
+    }
+
+    #[test]
     fn a_chest_can_be_at_most_ten_levels_above_the_opener() {
         assert!(can_loot_chest(1, 0));
         assert!(can_loot_chest(25, 35));
@@ -3443,6 +3640,27 @@ mod tests {
             neutral_2: 2,
         };
         assert_eq!(point.events().collect::<Vec<_>>(), [42, 17, 42, 29, 1, 2]);
+    }
+
+    #[test]
+    fn immunity_always_blocks_chests_and_reads_each_other_types_own_word() {
+        assert!(blocks_immune(go_type::CHEST, |_| unreachable!()));
+        assert!(blocks_immune(
+            client_type(go_type::GATHER, 186),
+            |_| unreachable!()
+        ));
+        assert!(!blocks_immune(go_type::CHAIR, |_| unreachable!()));
+        for (kind, slot) in [
+            (go_type::DOOR, 3),
+            (go_type::BUTTON, 4),
+            (go_type::QUESTGIVER, 5),
+            (go_type::GOOBER, 11),
+            (go_type::FLAG_STAND, 5),
+            (go_type::FLAG_DROP, 3),
+        ] {
+            assert!(blocks_immune(kind, |index| i32::from(index == slot)));
+            assert!(!blocks_immune(kind, |index| i32::from(index != slot)));
+        }
     }
 
     #[test]

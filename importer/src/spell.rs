@@ -34,7 +34,7 @@ use crate::spell_snapshot::{
 };
 use lyracore_importer::spell_kind::{
     aura_mod_to_kind, correct_script_effect_kind, effect_kind_by_misc_value, equip_aura_supported,
-    instant_effect_to_kind, resistance_layer,
+    instant_effect_to_kind, is_enemy_charge, resistance_layer,
 };
 use lyracore_importer::spell_overrides::{self, DataScript, NamedSpell};
 use std::path::Path;
@@ -234,7 +234,7 @@ fn ground_area_target(target_a: i32) -> u8 {
     }
 }
 
-/// vmangos `IsPositiveTarget`: an enemy area target makes a persistent area Aura harmful.
+/// Enemy areas in vmangos `IsPositiveTarget`, in either implicit target slot.
 fn aims_ground_area_at_enemies(target_a: i32, target_b: i32) -> bool {
     const ENEMY_AREA_TARGETS: [i32; 4] = [15, 16, 24, 28];
     ENEMY_AREA_TARGETS.contains(&target_a) || ENEMY_AREA_TARGETS.contains(&target_b)
@@ -717,21 +717,21 @@ pub(crate) struct SpellCatalogue {
 }
 
 pub(crate) fn source_catalogue(source: &impl crate::dump::TableRows) -> Result<SpellCatalogue> {
-    let rows = source.columns(
-        "spell_template",
-        &[
-            "entry",
-            "effect1",
-            "effect2",
-            "effect3",
-            "effectApplyAuraName1",
-            "effectApplyAuraName2",
-            "effectApplyAuraName3",
-        ],
-    )?;
+    let columns = [
+        "entry",
+        "effect1",
+        "effect2",
+        "effect3",
+        "effectApplyAuraName1",
+        "effectApplyAuraName2",
+        "effectApplyAuraName3",
+    ];
+    let rows = source.columns("spell_template", &columns)?;
     let mods = crate::vmangos_spell::SpellMods::load(source)?;
+    let custom = mods.custom_templates(&rows, &columns)?;
     let spells = rows
         .iter()
+        .chain(&custom)
         .map(|row| {
             let row = mods.apply(row)?;
             Ok(Spell {
@@ -1138,7 +1138,12 @@ fn spell_is_negative(s: &Spell) -> bool {
         if matches!(eff, 2 | 17 | 58 | 121 | 31) {
             is_negative = true;
         }
-        if eff == EFFECT_PERSISTENT_AREA_AURA
+        if (eff == EFFECT_PERSISTENT_AREA_AURA
+            || (is_aura_effect(eff)
+                && matches!(
+                    aura,
+                    AuraMod::ModPowerCostSchool | AuraMod::ModPowerCostSchoolPct
+                )))
             && aims_ground_area_at_enemies(s.implicit_target_a[i], s.implicit_target_b[i])
         {
             is_negative = true;
@@ -1599,6 +1604,8 @@ fn resolve_effect_kind(
     } else {
         let k = if i == 0 && s.npc_guardian_entry.is_some() {
             E_SUMMON_GUARDIANS
+        } else if is_enemy_charge(effect_id, s.implicit_target_a[i], s.implicit_target_b[i]) {
+            E_CHARGE
         } else if effect_id == 74
             && lyracore_shared::spell::unslotted_totem(s.id) == Some(s.effect_misc_value[i])
         {
@@ -2686,6 +2693,93 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn insignias_import_three_mechanic_immunities_and_escape_artist_imports_none() {
+        let mut dbc = fixture_tables();
+        for (id, mechanics) in [
+            (5579, [7, 11, 12]),
+            (23273, [17, 5, 1]),
+            (23274, [17, 5, 11]),
+            (23276, [17, 5, 12]),
+            (23277, [1, 5, 12]),
+        ] {
+            dbc.spells = vec![Spell {
+                id,
+                effect: [6; 3],
+                effect_aura: [77; 3],
+                effect_misc_value: mechanics,
+                implicit_target_a: [1; 3],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            assert_eq!(rows.effects.len(), 3);
+            for (e, mechanic) in rows.effects.iter().zip(mechanics) {
+                assert_eq!(
+                    (e.kind, e.target, e.p0, e.p1),
+                    (A_IMMUNITY, T_SELF, mechanic as i32, 77)
+                );
+            }
+        }
+        // Escape Artist's effect 108 is a one-shot purge, never a lasting immunity.
+        dbc.spells = vec![Spell {
+            id: 20589,
+            effect: [108, 108, 0],
+            effect_misc_value: [7, 11, 0],
+            implicit_target_a: [1, 1, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        assert_eq!(rows.effects.len(), 2);
+        assert!(rows.effects.iter().all(|e| e.kind != A_IMMUNITY));
+    }
+
+    #[test]
+    fn stinger_charge_imports_movement_weapon_strike_and_knockback() {
+        let mut dbc = fixture_tables();
+        for id in [25190, 25191] {
+            dbc.spells = vec![Spell {
+                id,
+                name: "Stinger Charge".into(),
+                effect: [96, 58, 98],
+                implicit_target_a: [6; 3],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let hits: Vec<_> = rows.effects.iter().map(|e| (e.kind, e.target)).collect();
+            assert_eq!(
+                hits,
+                [
+                    (E_CHARGE, T_TARGET_ENEMY),
+                    (E_WEAPON_STRIKE, T_TARGET_ENEMY),
+                    (E_KNOCK_BACK, T_TARGET_ENEMY)
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn lucifrons_curse_is_harmful_on_the_enemy_area_only() {
+        let mut dbc = fixture_tables();
+        for (target, negative) in [(15, true), (29, false)] {
+            dbc.spells = vec![Spell {
+                id: 19703,
+                effect: [6, 0, 0],
+                effect_aura: [72, 0, 0],
+                effect_misc_value: [127, 0, 0],
+                effect_base_points: [99, 0, 0],
+                implicit_target_a: [22, 0, 0],
+                implicit_target_b: [target, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            assert_eq!(rows.headers[0].is_negative, negative);
+            assert_eq!(
+                rows.effects[0].target,
+                if negative { T_AREA_ENEMY } else { T_AREA_ALLY }
+            );
+        }
+    }
+
+    #[test]
     fn mechanic_lockouts_are_harmful_even_on_friendly_targets() {
         let mut dbc = fixture_tables();
         for mechanic in [16, 19, 21, 25, 5] {
@@ -3143,6 +3237,44 @@ pub(crate) mod tests {
             .for_each(|spell| spell.npc_guardian_entry = None);
         let (classic, _, _) = derive_spell_rows(&tables, &[5200], &[]).unwrap();
         assert_eq!(classic.effects[0].kind, E_SCRIPTED);
+    }
+
+    #[test]
+    fn custom_spell_mods_reach_event_resistance_and_immunity_rows() {
+        let source = crate::vmangos_spell::fixture();
+        source
+            .fixture_connection()
+            .execute_batch(
+                "
+            INSERT INTO spell_template (entry,build,name) VALUES (33392,5875,'Last');
+            INSERT INTO spell_mod (Id) VALUES (33000),(33007),(33020);
+            INSERT INTO spell_effect_mod (Id,EffectIndex,Effect,EffectApplyAuraName,
+                    EffectImplicitTargetA,EffectMiscValue,EffectBasePoints,EffectDieSides)
+                VALUES (33000,0,6,117,1,5,49,1),(33000,1,6,117,1,10,24,1),
+                       (33007,0,61,0,0,2489,0,0),(33020,0,6,39,1,64,0,0);
+        ",
+            )
+            .unwrap();
+        let mut tables = fixture_tables();
+        tables.spells = crate::vmangos_spell::read(&source).unwrap().0;
+        let (rows, _, _) = derive_spell_rows(&tables, &[33000, 33007, 33020], &[]).unwrap();
+        let resistance: Vec<_> = rows
+            .effects
+            .iter()
+            .filter(|e| e.spell_id == 33000)
+            .map(|e| (e.kind, e.p0, e.p1, e.base_points))
+            .collect();
+        assert_eq!(resistance, [(A_FLAG, 5, 117, 50), (A_FLAG, 10, 117, 25)]);
+        let event = first_effect(&rows, 33007);
+        assert_eq!(
+            (event.kind, event.p0, event.target),
+            (E_SEND_EVENT, 2489, T_SELF)
+        );
+        let immunity = first_effect(&rows, 33020);
+        assert_eq!(
+            (immunity.kind, immunity.p0, immunity.p1),
+            (A_IMMUNITY, 64, 39)
+        );
     }
 
     #[test]

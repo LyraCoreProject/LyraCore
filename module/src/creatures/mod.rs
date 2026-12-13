@@ -81,6 +81,7 @@ pub(crate) mod volcor;
 mod willey;
 mod wing_buffet;
 
+pub(crate) mod alterac_command;
 mod arlokk;
 mod battle_standards;
 mod cauldron;
@@ -88,13 +89,19 @@ pub(crate) mod chicken;
 mod cleaner;
 mod clockwork;
 mod dark_touched;
+pub(crate) mod death_talon;
+pub(crate) mod dire_maul_reactions;
 mod faulk;
+pub(crate) mod gothik_adds;
 pub(crate) mod jeevee;
 pub(crate) mod magrami;
 pub(crate) mod maws;
 mod minion_casts;
+pub(crate) mod naxx_hazards;
 mod plugger;
 pub(crate) mod riggle;
+pub(crate) mod silithus_summons;
+
 mod shahram;
 pub(crate) mod spirit_shade;
 pub(crate) mod terenthis;

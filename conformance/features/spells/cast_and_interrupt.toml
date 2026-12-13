@@ -22,6 +22,21 @@ prerequisites = []
 # before applying the hit's own Auras. A delayed launch checks before the miss branch.
 [[tests]]
 path = "module/src/spell/cast/resolve.rs"
+function = "item_creation_logs_require_a_visible_launch_without_school_damage"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting/priority.rs"
+function = "debuff_limit_prefers_control_and_honors_family_and_rank_overrides"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting/priority.rs"
+function = "permanent_external_and_item_buffs_outrank_ordinary_self_buffs"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
 function = "standing_cancelled_auras_refuse_moving_players_in_every_cast_phase"
 rung = "unit"
 
@@ -1687,7 +1702,7 @@ symbol = "finish_item_creation"
 evidence = "vmangos SpellEffects.cpp calls AddExecuteLogInfo from many effect handlers; EffectCreateItem is the only one covered. cast_and_interrupt tier 1 with conformance.19 has no remaining signatures, so the scenario cannot show the difference."
 
 [[known_gaps]]
-description = "A triggered create-item cast differs from vmangos in three ways. Its item push goes out before SMSG_SPELL_GO and keeps the looted flags, where DoCreateItem sends SendNewItem(item, count, true, true) after GO. Its execute log is sent unconditionally, where vmangos sends it only when IsNeedSendToClient() holds (a visual, a channel, a speed or a non-triggered cast) and never with a SCHOOL_DAMAGE effect."
+description = "Immediate triggered grants use created-item flags and gate execute logs by visibility and school damage. Travelling grants still use the separate impact path. Verify item push ordering relative to SMSG_SPELL_GO."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "run_spell_effects"
 evidence = "vmangos Spell.cpp _handle_immediate_phase (m_needSpellLog) and IsNeedSendToClient, SpellEffects.cpp DoCreateItem at d9173eca. The recorded scenario casts from the client, so tier 1 has no triggered create-item packets."
@@ -1866,7 +1881,7 @@ symbol = "tick_auras_in_scope"
 evidence = "LyraCore c16fa4b8f character.rs:904-925 and world.rs:733-754 leave ordinary timed buffs on their original deadlines. spell/scheduler.rs:393-419 expires rows without an online check. vmangos d9173eca src/game/Objects/Player.cpp:16617-16658 Player::SaveAura, :15356-15374 Player::LoadAura and Spells/SpellEntry.h:1092 HasRealTimeDuration."
 
 [[known_gaps]]
-description = "With all 16 visible debuff slots occupied, a new distinct debuff that has no stacking conflict is refused. vmangos can remove an existing debuff to keep the new one, choosing the least important eligible holder and preferring a newer application at equal priority."
+description = "Debuff eviction now ranks holders. Missing triggered-origin and in-use state prevent demoting triggered debuffs and protecting holders in use."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "pick_aura_slot"
 evidence = "Core c16fa4b8f targeting.rs:1039-1058,1454-1500,3232-3245 reuses a matching slot or searches for a free one and drops the spell on overflow. vmangos d9173eca src/game/World.cpp:999-1007 resolves DebuffLimit 0 to 16 at patch 10. src/game/Objects/Unit.cpp:3298-3347 RemoveAuraDueToVisibleSlotLimit skips in-use holders and compares same-sign candidates via src/game/Spells/SpellAuras.cpp:396-403 IsMoreImportantVisualAuraThan."
@@ -1876,9 +1891,3 @@ description = "Core sums surviving flat stat bonuses even when only the stronges
 path = "module/src/modifiers/stats.rs"
 symbol = "flat_and_percent"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:8247-8248. Lines 8177-8246 exempt 54 other IDs. Lines 8337-8430 compare nonpassive exclusive effects by aura type, misc value, item type and sign and restore suppressed effects. At build 5875, 17538 and 8115 both have aura 29, misc 1 and item type 0 in effect zero. 17538 has no active spell_group membership. Core c16fa4b8f spell/stacking.rs:389-462 resolves whole group conflicts and stats.rs:79-98 adds both amounts."
-
-[[known_gaps]]
-description = "At the positive Aura limit Core refuses each new distinct visible buff. vmangos can evict a lower-priority buff, scoring permanent buffs above externally cast buffs, self-cast item buffs and other self buffs in that order."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "pick_aura_slot"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:294-303,396-402,7582-7594 and Objects/Unit.cpp:3284-3295,3326-3347. Equal scores favor newer applications. Core c16fa4b8f targeting.rs:1039-1058,1454-1501 only reuses matching slots or takes a free slot."
