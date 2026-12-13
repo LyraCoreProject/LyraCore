@@ -11,23 +11,17 @@ use crate::{
     game_creature_ai_state, game_creature_spell_list, game_creature_template, game_encounter_equip,
     game_item_template, game_world_entity,
 };
+pub(crate) use lyracore_shared::constants::unit_flags::SCRIPT_UNIT_FLAGS;
+use lyracore_shared::constants::unit_flags::{
+    IMMUNE_TO_NPC, IMMUNE_TO_PLAYER, NOT_ATTACKABLE_1, NOT_SELECTABLE, SPAWNING,
+};
 use lyracore_shared::item::item_class;
 
 // vmangos `DEFAULT_WORLD_OBJECT_SIZE`, which a display without an addon row keeps.
 const DEFAULT_BOUNDING_RADIUS_YD: f32 = 0.389;
 
-const NOT_ATTACKABLE: u32 = 0x0000_0002;
-const IMMUNE_TO_PLAYERS: u32 = 0x0000_0100;
-const IMMUNE_TO_CREATURES: u32 = 0x0000_0200;
 const RAJAXX_CLIENT_PROJECTION: u32 = 0x0000_0040;
-const NOT_SELECTABLE: u32 = 0x0200_0000;
-pub(crate) const SCRIPT_UNIT_FLAGS: u32 =
-    NOT_ATTACKABLE | IMMUNE_TO_PLAYERS | IMMUNE_TO_CREATURES | NOT_SELECTABLE;
-const PRESENTATION_UNIT_FLAGS: u32 = NOT_ATTACKABLE
-    | IMMUNE_TO_PLAYERS
-    | IMMUNE_TO_CREATURES
-    | RAJAXX_CLIENT_PROJECTION
-    | NOT_SELECTABLE;
+const PRESENTATION_UNIT_FLAGS: u32 = SCRIPT_UNIT_FLAGS | RAJAXX_CLIENT_PROJECTION;
 
 /// Shows the virtual equipment of three item entries on a creature; entry 0 clears a slot.
 pub(crate) fn equip_swap(
@@ -318,6 +312,8 @@ pub struct CreaturePresentation {
     // Some(0) suppresses the spawn mount on return home.
     #[default(None::<u32>)]
     pub default_mount_override: Option<u32>,
+    #[default(FlagOverride::Base)]
+    pub not_attackable_1: FlagOverride,
 }
 
 #[table(accessor = game_creature_relay_temporary_faction)]
@@ -372,6 +368,7 @@ pub(crate) fn apply_eventai_instruction(
             virtual_main_hand_cleared: false,
             npc_flags_override: None,
             default_mount_override: None,
+            not_attackable_1: FlagOverride::Base,
         });
     let mut display = None;
     match instruction {
@@ -855,9 +852,10 @@ fn modify_unit_flags(
 ) {
     let next = apply_relay_flags(current, flags, operation);
     for (bit, slot) in [
-        (NOT_ATTACKABLE, &mut state.not_attackable),
-        (IMMUNE_TO_PLAYERS, &mut state.immune_to_players),
-        (IMMUNE_TO_CREATURES, &mut state.immune_to_creatures),
+        (SPAWNING, &mut state.not_attackable),
+        (NOT_ATTACKABLE_1, &mut state.not_attackable_1),
+        (IMMUNE_TO_PLAYER, &mut state.immune_to_players),
+        (IMMUNE_TO_NPC, &mut state.immune_to_creatures),
         (NOT_SELECTABLE, &mut state.not_selectable),
     ] {
         if flags & bit != 0 {
@@ -874,7 +872,9 @@ fn apply_relay_flags(current: u32, flags: u32, operation: RelayFlagOperation) ->
     match operation {
         RelayFlagOperation::Add => current | flags,
         RelayFlagOperation::Remove => current & !flags,
-        RelayFlagOperation::Toggle => current ^ flags,
+        // Map::ScriptCommand_ModifyFlags tests HasFlag once for the whole mask.
+        RelayFlagOperation::Toggle if current & flags != 0 => current & !flags,
+        RelayFlagOperation::Toggle => current | flags,
     }
 }
 
@@ -949,9 +949,10 @@ fn restore_base(
 
 fn project_unit_flags(current: u32, base: u32, state: &CreaturePresentation) -> u32 {
     let mut flags = (current & !PRESENTATION_UNIT_FLAGS) | (base & PRESENTATION_UNIT_FLAGS);
-    flags = apply_flag_override(flags, NOT_ATTACKABLE, state.not_attackable);
-    flags = apply_flag_override(flags, IMMUNE_TO_PLAYERS, state.immune_to_players);
-    flags = apply_flag_override(flags, IMMUNE_TO_CREATURES, state.immune_to_creatures);
+    flags = apply_flag_override(flags, SPAWNING, state.not_attackable);
+    flags = apply_flag_override(flags, NOT_ATTACKABLE_1, state.not_attackable_1);
+    flags = apply_flag_override(flags, IMMUNE_TO_PLAYER, state.immune_to_players);
+    flags = apply_flag_override(flags, IMMUNE_TO_NPC, state.immune_to_creatures);
     flags = apply_flag_override(flags, NOT_SELECTABLE, state.not_selectable);
     if state.rajaxx_client_projection {
         flags |= RAJAXX_CLIENT_PROJECTION;
@@ -1065,6 +1066,7 @@ mod tests {
             virtual_main_hand_cleared: false,
             npc_flags_override: None,
             default_mount_override: None,
+            not_attackable_1: FlagOverride::Base,
         }
     }
 
@@ -1115,22 +1117,66 @@ mod tests {
         modify_unit_flags(
             &mut state,
             NOT_SELECTABLE,
-            NOT_SELECTABLE | IMMUNE_TO_PLAYERS,
+            NOT_SELECTABLE | IMMUNE_TO_PLAYER,
+            RelayFlagOperation::Toggle,
+        );
+        assert_eq!(project_unit_flags(NOT_SELECTABLE, base, &state), 0);
+    }
+
+    #[test]
+    fn attack_protection_toggles_independently_of_spawning() {
+        let mut state = presentation();
+        state.not_attackable = FlagOverride::Base;
+        modify_unit_flags(
+            &mut state,
+            SPAWNING,
+            NOT_ATTACKABLE_1,
+            RelayFlagOperation::Toggle,
+        );
+        let protected = project_unit_flags(SPAWNING, SPAWNING, &state);
+        assert_eq!(
+            protected & (SPAWNING | NOT_ATTACKABLE_1),
+            SPAWNING | NOT_ATTACKABLE_1
+        );
+        modify_unit_flags(
+            &mut state,
+            protected,
+            NOT_ATTACKABLE_1,
             RelayFlagOperation::Toggle,
         );
         assert_eq!(
-            project_unit_flags(NOT_SELECTABLE, base, &state),
-            IMMUNE_TO_PLAYERS
+            project_unit_flags(protected, SPAWNING, &state) & (SPAWNING | NOT_ATTACKABLE_1),
+            SPAWNING
         );
+    }
+
+    #[test]
+    fn in_dreams_protection_survives_projection_until_each_guard_attacks() {
+        let mut state = presentation();
+        let combat = lyracore_shared::constants::unit_flags::IN_COMBAT;
+        modify_unit_flags(&mut state, combat, 898, RelayFlagOperation::Add);
+        let protected = project_unit_flags(combat, 0, &state);
+        assert_eq!(protected, combat | 898);
+        assert!(!crate::combat::targetable_by(
+            (0, false),
+            (protected, false)
+        ));
+        modify_unit_flags(&mut state, protected, 642, RelayFlagOperation::Remove);
+        let isillien = project_unit_flags(protected, 898, &state);
+        assert_eq!(isillien, combat | IMMUNE_TO_PLAYER);
+        assert!(crate::combat::targetable_by((0, false), (isillien, false)));
+        assert!(!crate::combat::targetable_by((0, true), (isillien, false)));
+        modify_unit_flags(&mut state, protected, 898, RelayFlagOperation::Remove);
+        assert_eq!(project_unit_flags(protected, 898, &state), combat);
     }
 
     #[test]
     fn named_overrides_keep_unrelated_dynamic_flags() {
         let state = presentation();
         let combat_flag = lyracore_shared::constants::unit_flags::IN_COMBAT;
-        let projected = project_unit_flags(NOT_ATTACKABLE | combat_flag, NOT_ATTACKABLE, &state);
-        assert_eq!(projected & NOT_ATTACKABLE, 0);
-        assert_ne!(projected & IMMUNE_TO_PLAYERS, 0);
+        let projected = project_unit_flags(SPAWNING | combat_flag, SPAWNING, &state);
+        assert_eq!(projected & SPAWNING, 0);
+        assert_ne!(projected & IMMUNE_TO_PLAYER, 0);
         assert_ne!(projected & combat_flag, 0);
     }
 }

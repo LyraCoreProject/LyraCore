@@ -222,6 +222,7 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
         .find(target_guid)
         .is_some_and(|target| {
             target.is_flying()
+                || target.has_attack_protection()
                 || crate::pass::unit(ctx, creature_guid).is_some_and(|actor| {
                     crate::reputation::ashbringer::reaction(ctx, &actor, &target).is_some()
                 })
@@ -381,6 +382,11 @@ pub(crate) fn disengage(ctx: &ReducerContext, guid: u64) {
 }
 
 impl crate::WorldEntity {
+    // UNIT_FLAG_NOT_ATTACKABLE_1 protects the victim without restricting its own attacks.
+    fn has_attack_protection(&self) -> bool {
+        self.unit_flags & lyracore_shared::constants::unit_flags::NOT_ATTACKABLE_1 != 0
+    }
+
     /// vmangos `Unit::IsInCombat`.
     pub(crate) fn in_combat(&self) -> bool {
         self.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
@@ -641,6 +647,7 @@ fn relation_from(rivals: bool, hostile: bool, friendly: impl FnOnce() -> bool) -
 
 pub(crate) fn may_harm(ctx: &ReducerContext, attacker: &WorldEntity, target: &WorldEntity) -> bool {
     !target.is_flying()
+        && !target.has_attack_protection()
         && relation(ctx, attacker, target) != Relation::Friendly
         && pvp_permits_harm(ctx, attacker, target)
 }
@@ -655,6 +662,7 @@ pub(crate) fn is_hostile_target(
     target: &WorldEntity,
 ) -> bool {
     !target.is_flying()
+        && !target.has_attack_protection()
         && relation(ctx, attacker, target) == Relation::Hostile
         && pvp_permits_harm(ctx, attacker, target)
 }
@@ -1072,6 +1080,10 @@ fn attack_target(
     if target.dead {
         return Err(AttackRefusal::DeadTarget);
     }
+    // Isillien remains immune to players after his protection against NPCs ends.
+    if !flags_allow_harm(ctx, attacker, &target) {
+        return Err(AttackRefusal::UnselectableTarget);
+    }
     if target_guid == attacker.guid
         || (ctx.db.game_faction_template().count() > 0 && !may_harm(ctx, attacker, &target))
     {
@@ -1085,12 +1097,7 @@ fn melee_target(
     attacker: &WorldEntity,
     target_guid: u64,
 ) -> Result<WorldEntity, AttackRefusal> {
-    const SPAWNING: u32 = 0x0000_0002;
     let target = attack_target(ctx, attacker, target_guid)?;
-    if target.unit_flags & (SPAWNING | lyracore_shared::constants::unit_flags::NOT_SELECTABLE) != 0
-    {
-        return Err(AttackRefusal::UnselectableTarget);
-    }
     // vmangos `Unit::Attack` refuses an evading victim.
     if returning_home(ctx, target_guid) {
         return Err(AttackRefusal::Evading);

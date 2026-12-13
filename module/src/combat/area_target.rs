@@ -1,6 +1,8 @@
 //! The checks of vmangos `IsValidAttackTarget` and `IsImmuneToAoe` for an area spell.
 
-use lyracore_shared::constants::unit_flags::{NOT_SELECTABLE, TAXI_FLIGHT};
+use lyracore_shared::constants::unit_flags::{
+    IMMUNE_TO_NPC, IMMUNE_TO_PLAYER, NOT_ATTACKABLE_1, NOT_SELECTABLE, SPAWNING, TAXI_FLIGHT,
+};
 use lyracore_shared::spell::taxonomy::TOTEM_TYPE;
 use spacetimedb::ReducerContext;
 
@@ -13,16 +15,9 @@ const REP_NEUTRAL: u8 = 3;
 const REP_FRIENDLY: u8 = 4;
 
 // vmangos UnitDefines.h flags that `Unit::IsTargetableBy` refuses a harmful spell on.
-const UNIT_FLAG_SPAWNING: u32 = 0x0000_0002;
-const UNIT_FLAG_NOT_ATTACKABLE_1: u32 = 0x0000_0080;
-const UNIT_FLAG_IMMUNE_TO_PLAYER: u32 = 0x0000_0100;
-const UNIT_FLAG_IMMUNE_TO_NPC: u32 = 0x0000_0200;
 const UNIT_FLAG_NON_ATTACKABLE_2: u32 = 0x0001_0000;
-const UNTARGETABLE: u32 = UNIT_FLAG_SPAWNING
-    | UNIT_FLAG_NOT_ATTACKABLE_1
-    | UNIT_FLAG_NON_ATTACKABLE_2
-    | NOT_SELECTABLE
-    | TAXI_FLIGHT;
+const UNTARGETABLE: u32 =
+    SPAWNING | NOT_ATTACKABLE_1 | UNIT_FLAG_NON_ATTACKABLE_2 | NOT_SELECTABLE | TAXI_FLIGHT;
 
 /// Whether a harmful area spell of `caster`, instant or a Ground Area, harms `target`.
 pub(crate) fn area_may_harm(
@@ -121,9 +116,9 @@ pub(crate) fn targetable_by(
 ) -> bool {
     let immune_to = |player: bool| {
         if player {
-            UNIT_FLAG_IMMUNE_TO_PLAYER
+            IMMUNE_TO_PLAYER
         } else {
-            UNIT_FLAG_IMMUNE_TO_NPC
+            IMMUNE_TO_NPC
         }
     };
     target_flags & (UNTARGETABLE | immune_to(caster_player)) == 0
@@ -356,8 +351,8 @@ mod tests {
     #[test]
     fn an_area_passes_over_a_unit_that_is_not_attackable_or_not_selectable() {
         for flags in [
-            UNIT_FLAG_SPAWNING,
-            UNIT_FLAG_NOT_ATTACKABLE_1,
+            SPAWNING,
+            NOT_ATTACKABLE_1,
             UNIT_FLAG_NON_ATTACKABLE_2,
             NOT_SELECTABLE,
             TAXI_FLIGHT,
@@ -370,30 +365,18 @@ mod tests {
 
     #[test]
     fn a_unit_immune_to_players_is_spared_only_by_a_player_controlled_caster() {
-        assert!(!targetable_by(
-            (0, true),
-            (UNIT_FLAG_IMMUNE_TO_PLAYER, false)
-        ));
-        assert!(targetable_by(
-            (0, false),
-            (UNIT_FLAG_IMMUNE_TO_PLAYER, false)
-        ));
-        assert!(!targetable_by((0, false), (UNIT_FLAG_IMMUNE_TO_NPC, false)));
-        assert!(targetable_by((0, true), (UNIT_FLAG_IMMUNE_TO_NPC, false)));
+        assert!(!targetable_by((0, true), (IMMUNE_TO_PLAYER, false)));
+        assert!(targetable_by((0, false), (IMMUNE_TO_PLAYER, false)));
+        assert!(!targetable_by((0, false), (IMMUNE_TO_NPC, false)));
+        assert!(targetable_by((0, true), (IMMUNE_TO_NPC, false)));
     }
 
     #[test]
     fn a_caster_immune_to_players_or_creatures_cannot_harm_them() {
-        assert!(!targetable_by(
-            (UNIT_FLAG_IMMUNE_TO_PLAYER, false),
-            (0, true)
-        ));
-        assert!(targetable_by(
-            (UNIT_FLAG_IMMUNE_TO_PLAYER, false),
-            (0, false)
-        ));
-        assert!(!targetable_by((UNIT_FLAG_IMMUNE_TO_NPC, false), (0, false)));
-        assert!(targetable_by((UNIT_FLAG_IMMUNE_TO_NPC, false), (0, true)));
+        assert!(!targetable_by((IMMUNE_TO_PLAYER, false), (0, true)));
+        assert!(targetable_by((IMMUNE_TO_PLAYER, false), (0, false)));
+        assert!(!targetable_by((IMMUNE_TO_NPC, false), (0, false)));
+        assert!(targetable_by((IMMUNE_TO_NPC, false), (0, true)));
     }
 
     #[test]
