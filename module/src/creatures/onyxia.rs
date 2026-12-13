@@ -11,7 +11,8 @@ use super::{
 };
 use crate::combat::reach::{bounding_radius, in_melee_reach, MeleeBody};
 use crate::encounter::{
-    self, dungeons::dialogue::say, ENCOUNTER_DONE, ENCOUNTER_IN_PROGRESS, ENCOUNTER_NOT_STARTED,
+    self, dungeons::dialogue::say_by_guid, ENCOUNTER_DONE, ENCOUNTER_IN_PROGRESS,
+    ENCOUNTER_NOT_STARTED,
 };
 use crate::spell::{
     self,
@@ -145,7 +146,7 @@ pub(crate) fn died(ctx: &ReducerContext, unit: &WorldEntity) {
 
 pub(crate) fn slay(ctx: &ReducerContext, killer: &WorldEntity) {
     if boss(killer) && ctx.random::<u32>().is_multiple_of(2) {
-        say(ctx, killer.clone(), 8287);
+        say_by_guid(ctx, killer.guid, 8287);
     }
 }
 
@@ -194,7 +195,7 @@ pub(crate) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
     ctx.db.game_onyxia().insert(row);
     record(ctx, unit.instance_id, ENCOUNTER_IN_PROGRESS);
     let _ = apply_relay_stand_state(ctx, unit.guid, 0);
-    say(ctx, unit.clone(), 8286);
+    say_by_guid(ctx, unit.guid, 8286);
     eventai::start_zone_combat(ctx, unit.guid);
     for guid in nearby(ctx, unit, WARDER) {
         let _ = mobility::respawn(ctx, MAP, unit.instance_id, guid, false);
@@ -314,12 +315,11 @@ fn travel(ctx: &ReducerContext, unit: &WorldEntity, to: Point, speed: f32) -> u6
     time::now_ms(ctx) + u64::from(ms)
 }
 
-fn face(ctx: &ReducerContext, guid: u64, angle: f32) {
-    if let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) {
-        unit.target_guid = 0;
-        leg::face(ctx, &mut unit, angle);
-        unit.update(ctx);
-    }
+fn face(ctx: &ReducerContext, guid: u64, angle: f32) -> Option<WorldEntity> {
+    let mut unit = ctx.db.game_world_entity().guid().find(guid)?;
+    unit.target_guid = 0;
+    leg::face(ctx, &mut unit, angle);
+    Some(unit.update(ctx))
 }
 
 fn roll(ctx: &ReducerContext, min: u64, max: u64) -> u64 {
@@ -436,11 +436,11 @@ impl Onyxia {
             let (point, spell) = flight_choice(self.waypoint, ctx.random::<u32>() % 100);
             self.waypoint = point;
             if let Some(id) = spell {
-                say(ctx, unit.clone(), 7213);
+                say_by_guid(ctx, unit.guid, 7213);
                 cast(ctx, unit, id, unit.guid, Triggered);
                 let at = world::position(ctx, unit);
                 let (x, y, _) = FLIGHT[point as usize].0;
-                face(ctx, unit.guid, (y - at.y).atan2(x - at.x));
+                let _ = face(ctx, unit.guid, (y - at.y).atan2(x - at.x));
                 self.breath = now + 5000;
                 self.movement = now + roll(ctx, 20000, 25000);
                 self.fireball = now + 10000;
@@ -549,7 +549,7 @@ impl Onyxia {
             self.phase = phase;
             spell::interrupt_non_melee_spells(ctx, guid, 0);
             let to = if phase == Departing {
-                say(ctx, unit.clone(), 8288);
+                say_by_guid(ctx, unit.guid, 8288);
                 (-57.75064, -215.61008, -85.09473)
             } else {
                 threat::scale_all_threat(
@@ -559,7 +559,7 @@ impl Onyxia {
                         percent: -100,
                     },
                 );
-                say(ctx, unit.clone(), 8290);
+                say_by_guid(ctx, unit.guid, 8290);
                 spell::strip_spell_auras(ctx, guid, &[HOVER]);
                 self.wave = self.wave.saturating_sub(now);
                 if world::position(ctx, unit).x < -40.0 {
@@ -575,9 +575,10 @@ impl Onyxia {
             Ground | Final => self.ground(ctx, unit, victim, now),
             Departing | Landing => {
                 let landing = self.phase == Landing;
-                face(ctx, guid, 0.0);
-                let _ =
-                    super::rest::play_emote(ctx, unit.clone(), if landing { 293 } else { 254 }, 0);
+                if let Some(facing) = face(ctx, guid, 0.0) {
+                    let _ =
+                        super::rest::play_emote(ctx, facing, if landing { 293 } else { 254 }, 0);
+                }
                 if landing {
                     cast(ctx, unit, ROAR, guid, Triggered);
                     self.roar = roll(ctx, 15000, 30000);
