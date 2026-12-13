@@ -463,6 +463,76 @@ fn muted_whispers_resolve_names_before_testing_recipient_rank() {
     assert!(whisper("Observer").contains(&0x96));
 }
 
+fn whisper_command(listener: &mut ReducerConnection, text: &str) -> Vec<Vec<u8>> {
+    let mut body = 0_u32.to_le_bytes().to_vec();
+    body.extend(7_u32.to_le_bytes());
+    body.extend(text.as_bytes());
+    body.push(0);
+    listener
+        .call("native_world_receive", json!([0x95, body]))
+        .unwrap()
+        .packets()
+        .iter()
+        .filter(|p| p.opcode == Some(0x96))
+        .map(|p| p.body.clone())
+        .collect::<Vec<_>>()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn staff_whispers_save_the_flag_and_off_revokes_existing_replies() {
+    let (shard, guid, _) = fixture("chat-staff-preference");
+    let observer = add_observer(&shard, 0, 0);
+    shard.assert_call("set_gm_level", &[r#""Observer""#, "1"]);
+    let mut staff = enter(&shard, observer);
+    let mut player = enter(&shard, guid);
+    let echo = |sender: &mut ReducerConnection, name: &str| {
+        named_chat(sender, 6, 7, name)
+            .iter()
+            .any(|line| line[0] == 7)
+    };
+    assert_eq!(
+        whisper_command(&mut player, ".whispers on"),
+        [system_line("This command is not available to you.")]
+    );
+    assert_eq!(
+        whisper_command(&mut staff, "!whispers on"),
+        [system_line("There is no such command")]
+    );
+    assert_eq!(
+        whisper_command(&mut staff, ".whispers"),
+        [system_line("Accepting Whisper: off")]
+    );
+    assert!(echo(&mut staff, "Conformance"));
+    assert!(echo(&mut player, "Observer"));
+    assert_eq!(
+        whisper_command(&mut staff, ".wh off"),
+        [system_line("Accepting Whisper: OFF")]
+    );
+    assert!(!echo(&mut player, "Observer"));
+    assert_eq!(
+        whisper_command(&mut staff, ".WhIsPeRs ON extra"),
+        [system_line("Accepting Whisper: ON")]
+    );
+    let mut replacement = enter(&shard, observer);
+    assert_eq!(
+        whisper_command(&mut replacement, ".whispers Off"),
+        [system_line("Incorrect value, use on or off")]
+    );
+    assert_eq!(
+        whisper_command(&mut replacement, ".whispers"),
+        [system_line("Accepting Whisper: on")]
+    );
+    assert!(echo(&mut player, "Observer"));
+    shard.assert_call(
+        "set_package_config",
+        &[r#""chat""#, r#""GM.WhisperingTo""#, r#""0""#, "true"],
+    );
+    assert!(echo(&mut player, "Observer"));
+    let _closed = enter(&shard, observer);
+    assert!(!echo(&mut player, "Observer"));
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn staff_whispers_allow_configured_contact_and_clear_replies_on_replacement() {
@@ -481,18 +551,10 @@ fn staff_whispers_allow_configured_contact_and_clear_replies_on_replacement() {
         "set_package_config",
         &[r#""chat""#, r#""WhisperRestriction""#, r#""1""#, "true"],
     );
-    let restriction = |player: &mut ReducerConnection, state: &str| {
-        let mut body = 0_u32.to_le_bytes().to_vec();
-        body.extend(7_u32.to_le_bytes());
-        body.extend(format!(".wr {state}\0").as_bytes());
-        player
-            .call("native_world_receive", json!([0x95, body]))
-            .unwrap();
-    };
-    restriction(&mut player, "on");
+    whisper_command(&mut player, ".wr on");
     assert!(!echo(&mut staff, "Conformance"));
     assert!(!echo(&mut player, "Observer"));
-    restriction(&mut player, "off");
+    whisper_command(&mut player, ".wr off");
     assert!(echo(&mut staff, "Conformance"));
     assert!(echo(&mut player, "Observer"));
     let _replacement = enter(&shard, observer);
@@ -501,6 +563,8 @@ fn staff_whispers_allow_configured_contact_and_clear_replies_on_replacement() {
         "set_package_config",
         &[r#""chat""#, r#""GM.WhisperingTo""#, r#""1""#, "true"],
     );
+    assert!(!echo(&mut player, "Observer"));
+    let _open = enter(&shard, observer);
     assert!(echo(&mut player, "Observer"));
 }
 
@@ -511,37 +575,23 @@ fn whisper_restriction_checks_the_recipients_friends_and_suppresses_the_echo() {
     let observer = add_observer(&shard, 0, 0);
     let mut listener = enter(&shard, observer);
     let mut own = enter(&shard, guid);
-    let command = |listener: &mut ReducerConnection, text: &str| {
-        let mut body = 0_u32.to_le_bytes().to_vec();
-        body.extend(7_u32.to_le_bytes());
-        body.extend(text.as_bytes());
-        body.push(0);
-        listener
-            .call("native_world_receive", json!([0x95, body]))
-            .unwrap()
-            .packets()
-            .iter()
-            .filter(|p| p.opcode == Some(0x96))
-            .map(|p| p.body.clone())
-            .collect::<Vec<_>>()
-    };
     assert_eq!(
-        command(&mut listener, ".wr"),
+        whisper_command(&mut listener, ".wr"),
         [system_line("Whisper restriction is OFF")]
     );
     assert_eq!(
-        command(&mut listener, "!WR on"),
+        whisper_command(&mut listener, "!WR on"),
         [
             system_line("Whisper restriction is ON"),
             system_line("Incorrect syntax.")
         ]
     );
     assert_eq!(
-        command(&mut listener, ".wr On"),
+        whisper_command(&mut listener, ".wr On"),
         [system_line("Incorrect value, use on or off")]
     );
     assert_eq!(
-        command(&mut listener, ".wr"),
+        whisper_command(&mut listener, ".wr"),
         [system_line("Whisper restriction is ON")]
     );
     let echo = |sender: &mut ReducerConnection| {
@@ -569,7 +619,7 @@ fn whisper_restriction_checks_the_recipients_friends_and_suppresses_the_echo() {
         .unwrap();
     assert!(echo(&mut own), "recipient added sender");
     assert_eq!(
-        command(&mut listener, ".wr OFF"),
+        whisper_command(&mut listener, ".wr OFF"),
         [
             system_line("Whisper restriction is OFF"),
             system_line("Incorrect syntax.")

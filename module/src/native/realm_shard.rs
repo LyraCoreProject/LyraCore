@@ -325,6 +325,11 @@ pub fn world_entry_answered(ctx: &ReducerContext, entry: WorldEntry, result: Res
         crate::meeting_stone::remove_solo_seeker(ctx, previous.character_guid);
     }
     crate::meeting_stone::remove_solo_seeker(ctx, entry.character_guid);
+    super::chat::begin_whispers(
+        ctx,
+        entry.character_guid,
+        crate::auth::gm_level(ctx, account_id),
+    );
     aways.account_id().delete(account_id);
     aways.insert(NativeAway {
         account_id,

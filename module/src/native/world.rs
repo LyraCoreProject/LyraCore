@@ -349,6 +349,9 @@ pub(super) fn enter_character(
     });
 
     if entry == crate::character::WorldEntry::Login {
+        if crate::peer::realm_shard(ctx).is_none() {
+            super::chat::begin_whispers(ctx, guid, account.gm_level);
+        }
         super::motion_permit::login(ctx, connection.connection_id);
     }
 
