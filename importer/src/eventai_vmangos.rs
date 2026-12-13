@@ -566,6 +566,7 @@ impl Source {
         // EventAI and relay command graph. Ysida is summoned, not a DB spawn.
         for (speaker, lines) in [
             (14324, &[9472][..]),
+            (14353, &[9348, 9411]),
             (14321, &[9413]),
             (14323, &[9413]),
             (14326, &[9413]),
@@ -918,6 +919,7 @@ impl Source {
             (9034..=9038 | 9040, 4) if state == 2 => (230, "blackrock-depths-lyceum"),
             (9034..=9040, 3) => (230, "blackrock-depths-tomb-of-seven"),
             (11492, 11) => (429, "dire-maul-alzzin"),
+            (14353, 6) if state == 3 => (429, "dire-maul-gordok-tribute"),
             (4625, 1) if state == 3 => (47, "razorfen-kraul-ward-keepers"),
             (3914, 2) => (33, "shadowfang-keep-rethilgore"),
             (4274, 3) => (33, "shadowfang-keep-fenrus"),
@@ -2669,7 +2671,7 @@ mod tests {
     fn dungeon_speech_follows_speaker_templates_without_an_eventai_command() {
         let mut source = source();
         for id in [
-            9413u32, 9472, 9481, 11727, 11812, 11816, 11817, 11931, 11932,
+            9348u32, 9411, 9413, 9472, 9481, 11727, 11812, 11816, 11817, 11931, 11932,
         ] {
             source.broadcasts.insert(
                 id,
@@ -2685,6 +2687,7 @@ mod tests {
             (14323, 1),
             (14326, 1),
             (14324, 1),
+            (14353, 2),
             (11501, 1),
             (11489, 1),
             (10440, 1),

@@ -60,6 +60,9 @@ pub(crate) fn data(ctx: &ReducerContext, map: u32, instance: u64, f: u32) -> Opt
     if map == 469 {
         return crate::instance::blackwing_lair::data(ctx, instance, f);
     }
+    if map == 429 && matches!(f, 6 | 15) {
+        return super::dungeons::dire_maul::tribute::data(ctx, instance, f);
+    }
     let binding = EncounterBinding::ALL
         .into_iter()
         .find(|&b| b.map_id() == map && field(b) == Some(f))?;

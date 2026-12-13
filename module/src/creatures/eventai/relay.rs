@@ -520,6 +520,7 @@ pub enum RelayInstruction {
     MeetingStone(u32),
     ChoosePhase(Vec<u8>),
     StartForAll(StartForAll),
+    CompleteGordokTribute,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1826,6 +1827,9 @@ fn parse_world_instruction(fields: &[&str]) -> Option<Result<RelayInstruction, S
         ["respawn-gameobject", guid, secs] => {
             timer(guid, secs).map(RelayInstruction::RespawnGameObject)
         }
+        ["notify-encounter", "dire-maul-gordok-tribute", "complete"] => {
+            Ok(RelayInstruction::CompleteGordokTribute)
+        }
         ["notify-encounter", "blackrock-depths-tomb-of-seven", "begin"] => {
             Ok(RelayInstruction::BeginTombOfSeven)
         }
@@ -2859,6 +2863,9 @@ fn apply_leaf_for_pair(
             timer.gameobject_guid,
             timer.secs,
         ),
+        RelayInstruction::CompleteGordokTribute => {
+            crate::encounter::dungeons::dire_maul::tribute::complete(ctx, guid)
+        }
         RelayInstruction::BeginTombOfSeven => {
             crate::encounter::blackrock_depths::challenge(ctx, guid)
         }
@@ -4085,6 +4092,15 @@ mod tests {
         assert!(validate_definition_graph(&graph(steps))
             .unwrap_err()
             .contains("scheduled-work budget"));
+    }
+
+    #[test]
+    fn mizzle_gossip_can_only_complete_tribute() {
+        assert_eq!(
+            parse_instruction("notify-encounter:dire-maul-gordok-tribute:complete"),
+            Ok(RelayInstruction::CompleteGordokTribute)
+        );
+        assert!(parse_instruction("notify-encounter:dire-maul-gordok-tribute:begin").is_err());
     }
 
     #[test]

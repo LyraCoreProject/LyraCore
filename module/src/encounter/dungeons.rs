@@ -179,6 +179,9 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
         uldaman::combat(ctx, unit, engaged);
     }
     let id = match (unit.map_id, unit.entry) {
+        (DIRE_MAUL, dire_maul::tribute::MIZZLE) if !engaged && unit.instance_id != 0 => {
+            return dire_maul::tribute::arrived(ctx, unit);
+        }
         (DIRE_MAUL, 11489 | 11501) if engaged && unit.instance_id != 0 => {
             return dire_maul::aggro(ctx, unit);
         }
@@ -234,6 +237,9 @@ pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
         return;
     }
     match unit.map_id {
+        DIRE_MAUL if unit.entry == dire_maul::CHORUSH => {
+            dire_maul::tribute::observer_created(ctx, unit)
+        }
         deadmines::MAP => deadmines::created(ctx, unit),
         ULDAMAN => uldaman::created(ctx, unit),
         razorfen_kraul::MAP => razorfen_kraul::created(ctx, unit),
@@ -301,7 +307,7 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         644 => Some((deadmines::MAP, deadmines::RHAHK)),
         643 => Some((deadmines::MAP, deadmines::SNEED)),
         1763 => Some((deadmines::MAP, deadmines::GILNID)),
-        14326 => Some((DIRE_MAUL, dire_maul::MOLDAR)),
+        entry if dire_maul::tribute::guard(entry) => Some((DIRE_MAUL, dire_maul::tribute::TRIBUTE)),
         11501 => Some((DIRE_MAUL, KING_GORDOK)),
         7800 => Some((GNOMEREGAN, THERMAPLUGG)),
         4857 => Some((ULDAMAN, uldaman::KEEPERS)),
@@ -380,7 +386,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         }
         _ if map == scholomance::MAP => scholomance::died(ctx, &boss, id),
         _ if map == deadmines::MAP => deadmines::died(ctx, &boss, id),
-        dire_maul::MOLDAR => upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0),
+        dire_maul::tribute::TRIBUTE => dire_maul::tribute::died(ctx, boss),
         TENDRIS => dire_maul::tendris_died(ctx, &boss, death.killer_guid),
         KING_GORDOK => dire_maul::king_died(ctx, &boss),
         uldaman::KEEPERS => uldaman::next_keeper(ctx, &boss),
@@ -476,13 +482,13 @@ mod tests {
     }
 
     #[test]
-    fn dire_maul_north_distinguishes_moldar_from_the_king_and_observer() {
+    fn dire_maul_north_counts_the_observer_and_moldar_but_not_the_king() {
         assert_eq!(
             death_event(14326, || true),
-            Some((DIRE_MAUL, dire_maul::MOLDAR))
+            Some((DIRE_MAUL, dire_maul::tribute::TRIBUTE))
         );
         assert_eq!(death_event(11501, || true), Some((DIRE_MAUL, KING_GORDOK)));
-        assert_eq!(death_event(14324, || true), None);
+        assert_eq!(death_event(14324, || true), death_event(14326, || true));
         assert_eq!(death_event(14353, || true), None);
     }
 
