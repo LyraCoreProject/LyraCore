@@ -598,7 +598,8 @@ fn check_equip(
     moving: Option<u64>,
 ) -> Result<(), ItemRefusal> {
     validate_equipment(ctx, player_guid, tmpl, to_slot, moving).map_err(equipment_refusal)?;
-    let standing = crate::reputation::reputation(ctx, player_guid, tmpl.required_reputation_faction);
+    let standing =
+        crate::reputation::reputation(ctx, player_guid, tmpl.required_reputation_faction);
     if !meets_required_reputation(
         tmpl.required_reputation_faction,
         tmpl.required_reputation_rank,
