@@ -409,6 +409,7 @@ fn nearest_creature_becomes_both_relay_participants_after_swap_and_self() {
         .creature(8704, point(1.0))
         .entry(8704, 14871)
         .in_instance(8704, 5)
+        .rolls([4])
         .eventai_native_definition(definition(instruction));
     fire(&mut world);
     let starts = world.eventai_relay_starts.borrow();
