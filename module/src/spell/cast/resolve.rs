@@ -1816,13 +1816,19 @@ fn arm_avoidance_reacts(
     roll: AttackOutcome,
 ) {
     use crate::combat::{arm_react, ReactKind};
+    if roll == AttackOutcome::Dodge {
+        arm_react(ctx, caster_guid, ReactKind::Overpower);
+    }
     match roll {
-        AttackOutcome::Dodge => {
-            arm_react(ctx, caster_guid, ReactKind::Overpower);
-            arm_react(ctx, target_guid, ReactKind::Revenge);
-        }
-        AttackOutcome::Parry | AttackOutcome::Block => {
-            arm_react(ctx, target_guid, ReactKind::Revenge);
+        AttackOutcome::Dodge | AttackOutcome::Parry | AttackOutcome::Block => {
+            arm_react(
+                ctx,
+                target_guid,
+                ReactKind::Defense {
+                    attacker: caster_guid,
+                    outcome: roll,
+                },
+            );
         }
         AttackOutcome::Normal
         | AttackOutcome::Crit
@@ -2417,6 +2423,12 @@ fn check_cast_gates(
         target: target.as_ref(),
     };
     cast_gate_order(run).try_for_each(|gate| check.gate(gate))?;
+    check_hunter_reaction(
+        caster,
+        request.spell_id,
+        request.target_guid,
+        crate::time::now_ms(ctx),
+    )?;
     check_quest_item_script(
         request.spell_id,
         caster.is_player(),
@@ -2432,6 +2444,28 @@ fn check_cast_gates(
         crate::spell::warlock::check_conflagrate(ctx, caster.guid, unit.map(|u| u.guid))?;
     }
     Ok(())
+}
+
+// spell_hunter.cpp checks the last attacker of the matching reaction even on completion.
+fn check_hunter_reaction(
+    caster: &WorldEntity,
+    spell: u32,
+    target: u64,
+    now_ms: u64,
+) -> Result<(), CastGateRefusal> {
+    let (attacker, until) = match spell {
+        1495 | 14269..=14271 => (caster.defense_target, caster.revenge_until_ms),
+        19306 | 20909 | 20910 => (caster.hunter_parry_target, caster.hunter_parry_until_ms),
+        _ => return Ok(()),
+    };
+    if target != 0 && target == attacker && crate::combat::react_window_active(until, now_ms) {
+        return Ok(());
+    }
+    Err(CastGateRefusal::new(
+        CastRefusalKind::BadTargets,
+        CastRefusalReason::BadTargets,
+        "spell requires the attacker that opened the Hunter's reaction",
+    ))
 }
 
 // The quest items check again at completion, after the ordinary cast gates.
@@ -3968,6 +4002,37 @@ mod ground_point_tests {
             30,
             0.5 + range_leeway_yd(strict, caster_is_player),
         )
+    }
+
+    #[test]
+    fn hunter_reactions_track_independent_attackers_and_expire_after_four_seconds() {
+        use crate::combat::ReactKind;
+        let mut hunter = crate::helpers::tests::entity(7, 0, 0, 0, 0);
+        hunter.unit_bytes_0 = lyracore_shared::packing::unit_bytes_0(4, 3, 0, 0);
+        let defense = |attacker, outcome| ReactKind::Defense { attacker, outcome };
+        assert!(check_hunter_reaction(&hunter, 1495, 8, 0).is_err());
+        defense(8, AttackOutcome::Dodge).arm(&mut hunter, 100);
+        defense(9, AttackOutcome::Parry).arm(&mut hunter, 200);
+        for rank in [1495, 14269, 14270, 14271] {
+            assert!(check_hunter_reaction(&hunter, rank, 8, 4099).is_ok());
+            assert_eq!(
+                check_hunter_reaction(&hunter, rank, 9, 4099)
+                    .unwrap_err()
+                    .reason,
+                CastRefusalReason::BadTargets
+            );
+            assert!(check_hunter_reaction(&hunter, rank, 8, 4100).is_err());
+        }
+        defense(8, AttackOutcome::Dodge).arm(&mut hunter, 4100);
+        defense(10, AttackOutcome::Block).arm(&mut hunter, 4101);
+        assert!(check_hunter_reaction(&hunter, 1495, 10, 4101).is_ok());
+        assert!(check_hunter_reaction(&hunter, 1495, 8, 4101).is_err());
+        for rank in [19306, 20909, 20910] {
+            assert!(check_hunter_reaction(&hunter, rank, 9, 4199).is_ok());
+            assert!(check_hunter_reaction(&hunter, rank, 10, 4199).is_err());
+            assert!(check_hunter_reaction(&hunter, rank, 9, 4200).is_err());
+        }
+        assert!(check_hunter_reaction(&hunter, 2973, 8, 4200).is_ok());
     }
 
     #[test]

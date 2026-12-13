@@ -355,6 +355,8 @@ pub const CAST_FLAG_CHANNEL_TARGETS: u32 = 0x0800_0000;
 pub const CAST_FLAG_PET_COMBAT_BUFF: u32 = 0x1000_0000;
 // Spell::ShouldRemoveStealthAuras checks Improved Sap for every spell with icon 249.
 pub const CAST_FLAG_SAP_ICON: u32 = 0x2000_0000;
+// Shapeshift Form Effect 9033 recognizes undispellable icon-15 slows without a snare mechanic.
+pub const CAST_FLAG_DAZE_SLOW: u32 = 0x4000_0000;
 
 #[cfg(test)]
 mod tests {

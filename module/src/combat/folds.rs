@@ -112,7 +112,10 @@ pub(crate) const REACT_WINDOW_MS: u64 = 5000;
 #[derive(Clone, Copy)]
 pub(crate) enum ReactKind {
     Overpower,
-    Revenge,
+    Defense {
+        attacker: u64,
+        outcome: AttackOutcome,
+    },
 }
 
 pub(crate) fn react_window_active(until_ms: u64, now_ms: u64) -> bool {
@@ -123,12 +126,30 @@ pub(crate) fn arm_react(ctx: &ReducerContext, guid: u64, kind: ReactKind) {
     let entities = ctx.db.game_world_entity();
     let now_ms = crate::time::now_ms(ctx);
     if let Some(mut e) = entities.guid().find(guid) {
-        let until = now_ms + REACT_WINDOW_MS;
-        match kind {
-            ReactKind::Overpower => e.overpower_until_ms = until,
-            ReactKind::Revenge => e.revenge_until_ms = until,
-        }
+        kind.arm(&mut e, now_ms);
         e.update(ctx);
+    }
+}
+
+impl ReactKind {
+    pub(crate) fn arm(self, unit: &mut WorldEntity, now_ms: u64) {
+        // Unit::ProcDamageAndSpellFor and UnitDefines.h REACTIVE_TIMER_START.
+        const HUNTER_WINDOW_MS: u64 = 4000;
+        match self {
+            Self::Overpower => unit.overpower_until_ms = now_ms + REACT_WINDOW_MS,
+            Self::Defense { attacker, outcome }
+                if unit.class() == crate::creatures::hunter_pet::CLASS_HUNTER =>
+            {
+                if outcome == AttackOutcome::Parry {
+                    unit.hunter_parry_target = attacker;
+                    unit.hunter_parry_until_ms = now_ms + HUNTER_WINDOW_MS;
+                } else {
+                    unit.defense_target = attacker;
+                    unit.revenge_until_ms = now_ms + HUNTER_WINDOW_MS;
+                }
+            }
+            Self::Defense { .. } => unit.revenge_until_ms = now_ms + REACT_WINDOW_MS,
+        }
     }
 }
 
@@ -1068,7 +1089,14 @@ pub(crate) fn deal_blocked_spell_damage(
     if blocked == 0 {
         return dealt;
     }
-    arm_react(ctx, target_guid, ReactKind::Revenge);
+    arm_react(
+        ctx,
+        target_guid,
+        ReactKind::Defense {
+            attacker: caster_guid,
+            outcome: AttackOutcome::Block,
+        },
+    );
     if damage <= 0 && hit.source != HitSource::Triggered {
         crate::spell::proc::run_unlanded_proc_pass(
             ctx,

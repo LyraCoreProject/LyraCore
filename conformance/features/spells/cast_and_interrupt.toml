@@ -1,7 +1,7 @@
 schema_version = 1
 id = "cast_and_interrupt"
 system = "spells"
-scope = "A Character can cast and interrupt spells and cancel active auras. At cast start and completion a different unit below the spell's minimum combat distance is too close. A destination alone with three nonzero coordinates checks the minimum from the caster's bounding radius. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura. A spell that lands on a unit its caster is not friendly to, a Hunter Trap's spell as its owner's, ends the unit's stealth and non-passive invisibility unless the spell is allowed while stealthed, allowed while invisible or not an action. A cast spares stealth by attribute or icon. At cast start and completion, a Character casting a spell with the Sap icon rolls separately for Improved Sap at 30, 60 or 90 percent by rank."
+scope = "Mongoose Bite and Counterattack require the attacker that opened the Hunter’s four-second defense or parry window respectively. Feral shapeshifting preserves icon-15 slows with dispel type zero and no snare mechanic. A Character can cast and interrupt spells and cancel active auras. At cast start and completion a different unit below the spell's minimum combat distance is too close. A destination alone with three nonzero coordinates checks the minimum from the caster's bounding radius. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura. A spell that lands on a unit its caster is not friendly to, a Hunter Trap's spell as its owner's, ends the unit's stealth and non-passive invisibility unless the spell is allowed while stealthed, allowed while invisible or not an action. A cast spares stealth by attribute or icon. At cast start and completion, a Character casting a spell with the Sap icon rolls separately for Improved Sap at 30, 60 or 90 percent by rank."
 requests = ["0x012E", "0x012F", "0x0136", "0x013B", "0x026D", "0x029B"]
 replies = ["0x0131", "0x02A6", "0x0130", "0x0132", "0x0166", "0x024C", "0x0250"]
 dependencies = []
@@ -15,6 +15,21 @@ deliberate_deviations = [
   { id = "a_ground_area_keeps_its_last_tick", result = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end: Consecration 8 of 8 and the burn of Flamestrike 4 of 4. vmangos gives a Character, or a creature in the grid cell of the DynamicObject, one tick less: 7 of 8 and 3 of 4.", reason = "vmangos DynamicObject::Update takes the time of each update from m_aliveDuration (DynamicObject.cpp 190) and deletes an object that is not channelled when none is left (194). The Aura of a unit starts at the first update of the object, and a Character or a creature of the cell updates before the DynamicObject (GridDefines.h 64), so the object is gone one update before the last tick is due and PersistentAreaAura::Update removes the Aura without that tick (SpellAuras.cpp 900-916). The vmangos comment at DynamicObject.cpp 185-187 names this lost tick and keeps the object only for a channelled spell. A burn that deals one tick less than its duration holds makes no sense, so the Module keeps every tick for both.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/DynamicObject.cpp#L185-L195" },
 ]
 prerequisites = []
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "shapeshift_daze_requires_icon_fifteen_no_dispel_and_no_snare_on_any_effect"
+rung = "unit"
+
+[[tests]]
+path = "module/src/form/mod.rs"
+function = "shapeshifting_spares_a_daze_slow_but_still_clears_roots"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "hunter_reactions_track_independent_attackers_and_expire_after_four_seconds"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/forms.rs"
@@ -1607,12 +1622,6 @@ symbol = "item_creation_log_message"
 evidence = "vmangos Server/Packets/Spell.cpp SpellLogExecute::AppendBodyTo groups ExecuteLogInfo per effect index; Conjure Water creates one item per effect, so the scenario's bytes match."
 
 [[known_gaps]]
-description = "Entering or leaving a feral Form ends a movement slow whose spell has SpellIconID 15, dispel type 0 and no snare mechanic; vmangos keeps it as a daze. The Module does not store the icon id."
-path = "module/src/form/mod.rs"
-symbol = "clear_snares"
-evidence = "Source reading, not measured. At d9173eca, SpellEffects.cpp Spell::EffectScriptEffect for Shapeshift Form Effect 9033 skips such slows alongside MECHANIC_NOT_REMOVED_BY_SHAPESHIFT."
-
-[[known_gaps]]
 description = "A creature's or pet's armor takes nothing from its Agility: creature entities carry no class-level Agility, where vmangos adds 1 armor per point of Agility to a creature and a hunter pet 2 per point."
 path = "module/src/modifiers/resistance.rs"
 symbol = "EntityArmor"
@@ -1754,12 +1763,6 @@ rung = "durable_module"
 path = "module/tests/swing_clock.rs"
 function = "cancel_cast_stops_only_the_matching_auto_repeat_and_never_a_melee_swing"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "Mongoose Bite and Counterattack lack the cast check restricting the target to the Hunter’s reactive defense or reactive parry target respectively."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca spell_hunter_mongoose_bite src/scripts/spells/spell_hunter.cpp:106, spell_hunter_counterattack src/scripts/spells/spell_hunter.cpp:122. Both scripts return SPELL_FAILED_BAD_TARGETS for a mismatched GUID. The cast gates do not compare either reactive target."
 
 [[known_gaps]]
 description = "A unit under a casting speed Aura appears with the normal 1.0 casting speed in CREATE. vmangos sends the modified speed to viewers."

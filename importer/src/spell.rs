@@ -953,6 +953,14 @@ fn push_spell_header_row(
         249 => lyracore_shared::spell::taxonomy::CAST_FLAG_SAP_ICON,
         _ => 0,
     };
+    const MECHANIC_SNARE: u32 = 11;
+    if s.icon_id == 15
+        && s.dispel_type == 0
+        && s.mechanic != MECHANIC_SNARE
+        && !s.effect_mechanic.contains(&MECHANIC_SNARE)
+    {
+        cast_flags |= lyracore_shared::spell::taxonomy::CAST_FLAG_DAZE_SLOW;
+    }
     if s.icon_id == 153 || s.effect.contains(&EFFECT_INSTAKILL) {
         cast_flags |= lyracore_shared::spell::taxonomy::CAST_FLAG_PET_COMBAT_BUFF;
     }
@@ -3625,6 +3633,30 @@ pub(crate) mod tests {
             let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
             assert_eq!(
                 rows.headers[0].cast_flags & CAST_FLAG_CHANNEL_TARGETS != 0,
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn shapeshift_daze_requires_icon_fifteen_no_dispel_and_no_snare_on_any_effect() {
+        use lyracore_shared::spell::taxonomy::CAST_FLAG_DAZE_SLOW;
+        for (icon, dispel, mechanic, effects, expected) in [
+            (15, 0, 16, [0; 3], true),
+            (14, 0, 16, [0; 3], false),
+            (15, 1, 16, [0; 3], false),
+            (15, 0, 11, [0; 3], false),
+            (15, 0, 16, [0, 0, 11], false),
+        ] {
+            let mut dbc = fixture_tables();
+            let spell = &mut dbc.spells[0];
+            spell.icon_id = icon;
+            spell.dispel_type = dispel;
+            spell.mechanic = mechanic;
+            spell.effect_mechanic = effects;
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            assert_eq!(
+                rows.headers[0].cast_flags & CAST_FLAG_DAZE_SLOW != 0,
                 expected
             );
         }
