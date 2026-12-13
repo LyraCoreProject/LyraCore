@@ -637,10 +637,17 @@ pub(crate) fn drop_summon_expiry(ctx: &ReducerContext, creature_guid: u64) {
         .game_creature_ai_summon_expiry()
         .creature_guid()
         .delete(creature_guid);
-    ctx.db
-        .game_creature_ai_summon_origin()
-        .creature_guid()
-        .delete(creature_guid);
+    let origins = ctx.db.game_creature_ai_summon_origin();
+    if let Some(origin) = origins.creature_guid().find(creature_guid) {
+        // Claim the notification before a script can recursively remove this summon.
+        origins.creature_guid().delete(creature_guid);
+        super::edges::notify_summoner(
+            ctx,
+            super::EventKind::OnSummonedDespawn,
+            origin.summoner_guid,
+            creature_guid,
+        );
+    }
 }
 
 fn summon<W: EventAiWorld>(

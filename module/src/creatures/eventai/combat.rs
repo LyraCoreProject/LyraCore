@@ -91,8 +91,16 @@ pub(crate) fn condition<W: EventAiWorld>(
                 return None;
             }
             let target = world.eventai_unit(context.current_target_guid?)?;
-            let distance = distance_yd(&creature, &target);
-            (distance >= range.min_yd as f32 && distance <= range.max_yd as f32).then_some(*context)
+            if (creature.map_id, creature.instance_id) != (target.map_id, target.instance_id) {
+                return None;
+            }
+            // WorldObject::IsInRange skips the inner boundary for overlapping models.
+            let radii = world.eventai_bounding_radius(creature.guid)?
+                + world.eventai_bounding_radius(target.guid)?;
+            let squared = distance_sq(&creature, &target);
+            ((range.min_yd == 0 || squared >= (range.min_yd as f32 + radii).powi(2))
+                && squared < (range.max_yd as f32 + radii).powi(2))
+            .then_some(*context)
         }
         EventCondition::FriendlyHealthDeficit(deficit) if context.engaged => {
             let exclude_actor = rule.instructions.iter().any(|instruction| {
@@ -242,7 +250,8 @@ pub(crate) fn condition<W: EventAiWorld>(
                 && actor_is_behind_target(&creature, &target) == facing.behind)
                 .then_some(*context)
         }
-        EventCondition::OnKill(kill) => context
+        // CreatureEventAI::KilledUnit rejects nonplayers before checking playerOnly.
+        EventCondition::OnKill(_) => context
             .invoker_is_player
             .or_else(|| {
                 context
@@ -250,7 +259,7 @@ pub(crate) fn condition<W: EventAiWorld>(
                     .and_then(|guid| world.eventai_unit(guid))
                     .map(|victim| victim.is_player)
             })
-            .filter(|is_player| !kill.character_only || *is_player)
+            .filter(|is_player| *is_player)
             .map(|_| *context),
         EventCondition::OnScriptEvent(event) => {
             (context.script_event == Some((event.id, event.data))).then_some(*context)
@@ -268,9 +277,10 @@ pub(crate) fn condition<W: EventAiWorld>(
             .creature_entry
             .filter(|entry| death.creature_entry == 0 || death.creature_entry == *entry)
             .map(|_| *context),
-        EventCondition::OnSummoned(entry) | EventCondition::OnSummonedDeath(entry) => {
-            (entry.creature_entry == 0 || context.creature_entry == Some(entry.creature_entry))
-                .then_some(*context)
+        EventCondition::OnSummoned(entry)
+        | EventCondition::OnSummonedDeath(entry)
+        | EventCondition::OnSummonedDespawn(entry) => {
+            (context.creature_entry == Some(entry.creature_entry)).then_some(*context)
         }
         EventCondition::OnReceiveEmote(receive) => (context.emote_id == Some(receive.emote_id)
             && context

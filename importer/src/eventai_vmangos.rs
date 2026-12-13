@@ -1036,7 +1036,7 @@ impl Source {
         if matches!(c.kind, 12 | 13 | 87) {
             return delayed::direct_object_command(self, templates, c);
         }
-        if matches!(c.kind, 80..=82) {
+        if matches!(c.kind, 80..=82) || (c.kind == 89 && c.target == 13) {
             return delayed::eventai_gameobject(self, templates, c);
         }
         // The practicing guard stops itself, then the victim captured for the same action.
@@ -1257,21 +1257,7 @@ impl Source {
                 1 => format!("phase-inc-checked:{a}"),
                 _ => format!("phase-inc-checked:-{a}"),
             }),
-            45 if actor && c.longs.iter().all(|v| *v < 32) => {
-                let count = if e != 0 {
-                    4
-                } else if d != 0 {
-                    3
-                } else {
-                    2
-                };
-                Ok(format!("phase-random:{}", joined(&c.longs[..count])))
-            }
-            46 if actor && a <= b && b < 32 => Ok(if a == b {
-                format!("phase:{a}")
-            } else {
-                format!("phase-range:{a}:{b}")
-            }),
+            45 | 46 if actor => c.random_phase(),
             47 if actor && a == 0 => self.flee(&mut compiled.texts),
             49 if c.target <= 1 && a == 1 => Ok("zone-combat".into()),
             49 if c.target <= 1 && a == 0 => Ok("zone-combat-refresh".into()),
@@ -1371,6 +1357,28 @@ fn compile_summon(
 }
 
 impl Command {
+    fn random_phase(&self) -> Result<String, String> {
+        let [a, b, d, e] = self.longs;
+        match self.kind {
+            45 if self.longs.iter().all(|v| *v < 32) => {
+                let count = if e != 0 {
+                    4
+                } else if d != 0 {
+                    3
+                } else {
+                    2
+                };
+                Ok(format!("phase-random:{}", joined(&self.longs[..count])))
+            }
+            46 if a <= b && b < 32 => Ok(if a == b {
+                format!("phase:{a}")
+            } else {
+                format!("phase-range:{a}:{b}")
+            }),
+            _ => Err(format!("command:{}:parameters", self.kind)),
+        }
+    }
+
     // ScriptCommand_ModifyThreat selects again using datalong, independently of target_type.
     fn modify_threat(&self) -> std::result::Result<String, String> {
         let percent = self.position[0];
@@ -1608,6 +1616,7 @@ impl Event {
             23 => format!("aura:{a}:{b}"),
             24 => format!("target-aura:{a}:{b}"),
             25 => format!("summoned-death:{a}"),
+            26 => format!("summoned-despawn:{a}"),
             27 => format!("missing-aura:{a}:{b}"),
             28 => format!("target-missing-aura:{a}:{b}"),
             31 => format!("script-event:{a}:{b}"),
@@ -1627,7 +1636,7 @@ impl Event {
         } else {
             let window = match self.kind {
                 5 | 13 | 33 | 35 => Some((a, b)),
-                17 | 25 => Some((b, c)),
+                17 | 25 | 26 => Some((b, c)),
                 0..=3 | 8..=10 | 12 | 14..=16 | 18 | 23..=24 | 27..=29 | 34 | 36 => Some((c, d)),
                 _ => None,
             };
@@ -1803,6 +1812,20 @@ mod tests {
             params: [0; 4],
             actions,
         }
+    }
+
+    #[test]
+    fn summon_despawn_uses_the_entry_and_summon_repeat_window() {
+        let mut despawn = event([1, 0, 0]);
+        despawn.kind = 26;
+        despawn.flags = 1;
+        despawn.params = [123, 400, 500, 0];
+        assert_eq!(
+            despawn.compile().unwrap(),
+            ("summoned-despawn:123".into(), "repeat:400:500".into())
+        );
+        despawn.params.swap(1, 2);
+        assert!(despawn.compile().is_err());
     }
 
     #[test]

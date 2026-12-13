@@ -43,6 +43,15 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos.rs", function = "summon_despawn_uses_the_entry_and_summon_repeat_window", rung = "unit" },
+    { path = "module/tests/eventai_runtime_boundaries.rs", function = "summon_death_precedes_owner_notification_and_despawn_has_its_own_edge", rung = "durable_module" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "range_adds_both_radii_and_excludes_the_outer_boundary", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "the_cycle_polls_target_health_and_own_mana_but_skips_target_mana", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_edges.rs", function = "on_kill_rejects_a_deleted_pet_even_when_player_only_is_clear", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_edges.rs", function = "on_kill_can_cast_at_its_just_killed_invoker", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "delayed_phase_choices_preserve_zero_slots_and_inclusive_ranges", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "phase_steps_keep_weighted_choices_and_include_the_upper_limit", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "gameobject_commands_keep_the_nearby_selector_and_validate_the_actor", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "fitzsimmons_keeps_three_random_lists_and_each_lists_own_lines", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "a_targeted_emote_keeps_the_invoker_for_the_delayed_turn", rung = "unit" },
     { path = "module/src/creatures/eventai/targeted_emote.rs", function = "a_turn_needs_an_idle_source_and_the_target_still_on_the_map", rung = "unit" },
@@ -492,7 +501,7 @@ symbol = "script_command"
 evidence = "World Source 46417908, patch 10. Eight creature_ai_scripts rows use Stay. generic_scripts has Stay in 4 and Follow in 866802 and 993701. Common Kitten 993701 stays on spawn, changes entry at four seconds, then addresses its owner and follows at five seconds. See vmangos d9173eca Map::ScriptCommand_SetCommandState and Unit::HandlePetCommand, importer/src/vmangos_spell.rs npc_guardian_entry and the Common Kitten compiler test."
 
 [[known_gaps]]
-description = "EventAI command 89 accepts a GameObject spawn by guid, but cannot search for the nearest GameObject by entry. Delayed scripts resolve both selectors and check the target before the source. The animation packet uses the same Shard guid as the object create, which omits the entry bits checked by the Aurora’s Book trace."
+description = "Both compilers support command 89 by GameObject spawn or nearby entry. Delayed scripts check the target before the source. The animation packet uses the same Shard guid as the object create, which omits the entry bits checked by the Aurora’s Book trace."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_command"
 evidence = "World Source 46417908, patch 10. All 83 rows are delayed. 75 select a GameObject guid, including 29 with final swap. Eight generic_scripts rows select a creature with target type 10 and require an object source for playback. See vmangos d9173eca Map::ScriptCommand_PlayCustomAnim and ScriptMgr.cpp animation bounds."
@@ -1290,18 +1299,6 @@ symbol = "creature_ai_on_creature_death"
 evidence = "vmangos d9173eca npc_orgrimmar_rifleman at src/scripts/world/world_event_wareffort.cpp:895-905,1108-1117. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
-description = "An EventAI range check measures between centres and includes its upper endpoint. vmangos adds both bounding radii to a positive minimum and to the maximum, and excludes the upper endpoint."
-path = "module/src/creatures/eventai/combat.rs"
-symbol = "condition"
-evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::UpdateEventsOn_UpdateAI EVENT_T_RANGE calls src/game/Objects/Object.cpp WorldObject::IsInRange with the default SizeFactor::BoundingRadius in src/game/Objects/Object.h."
-
-[[known_gaps]]
-description = "EventAI checks target mana on the creature cycle. vmangos has a handler for event 18 but leaves it out of the periodic dispatch, so a change in the victim’s mana alone does not trigger that event there."
-path = "module/src/creatures/eventai/combat.rs"
-symbol = "condition"
-evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent handles EVENT_T_TARGET_MANA but CreatureEventAI::UpdateEventsOn_UpdateAI omits it. Module CYCLE_KINDS includes TargetPower and importer/src/eventai_vmangos.rs maps 18 to target-power."
-
-[[known_gaps]]
 description = "An EventAI friendly-health event can heal a creature fighting a different enemy. It picks the greatest qualifying deficit among nearby engaged friends. With a victim, vmangos takes the first qualifying friend on that victim’s hostile reference list."
 path = "module/src/creatures/eventai/combat.rs"
 symbol = "wounded_friendly"
@@ -1360,24 +1357,6 @@ description = "From patch 1.9 onward Jandice Barov does not trigger Drop Journal
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_jandice_barov.cpp:31,89-97 boss_jandicebarovAI::JustDied (10503). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
-
-[[known_gaps]]
-description = "An EventAI kill rule with playerOnly set to zero can fire on a creature or pet kill. vmangos rejects every non-player victim before testing the rule. Seven of the 29 kill rules in the source dump set this parameter to zero."
-path = "module/src/creatures/eventai/combat.rs"
-symbol = "condition"
-evidence = "Core c16fa4b8f importer/src/eventai_vmangos.rs:1079 keeps parameter 3, module/src/creatures/eventai/edges.rs:118-137 forwards victim_is_player and combat.rs:288-297 accepts false for unrestricted rules. vmangos d9173eca src/game/AI/CreatureEventAI.cpp:577-587 CreatureEventAI::KilledUnit. Immutable creature_ai_events event_type 5 grouped by event_param3, including rule 397608. Count is before import filtering."
-
-[[known_gaps]]
-description = "When a temporary summon dies, Core dispatches the summoner’s EventAI death notification before the dying creature’s own death event. vmangos calls the victim’s JustDied first and then notifies the summoner."
-path = "module/src/combat/death.rs"
-symbol = "kill_creature_with_attribution"
-evidence = "Core c16fa4b8f lines 192-210 fire on_death before on_creature_death. module/src/creatures/eventai/edges.rs:104-162 dispatches OnSummonedDeath from the former and OnDeath from the latter. vmangos d9173eca src/game/Objects/Unit.cpp:1223-1248 Unit::Kill. No matching pair of event types 25 and 6 on the named summon in the immutable dump, so the difference is in dispatch order only."
-
-[[known_gaps]]
-description = "EventAI trigger 26 (EVENT_T_SUMMONED_JUST_DESPAWN) has no translation or dispatch. A summon that expires alive cannot run its summoner’s despawn rule. The source dump contains no type 26 rows."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "Event::compile"
-evidence = "Core c16fa4b8f lines 1097-1101 skip from 25 to 27. module/src/creatures/eventai/mobility.rs:923 despawn_temporary_summon removes the entity and model.rs EventKind has no despawn event. vmangos d9173eca src/game/Objects/TemporarySummon.cpp InformSummonerOfDespawn and src/game/AI/CreatureEventAI.cpp:613-625 SummonedCreatureDespawn."
 
 [[known_gaps]]
 description = "A quest escort lacks the periodic group distance check. When out of combat and not returning, an escort with a distance limit that loses the entire group should reset and, if the quest taker is available, fail the incomplete quest for the group regardless of distance."

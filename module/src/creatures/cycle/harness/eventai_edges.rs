@@ -299,7 +299,7 @@ fn spell_hit_callback_can_cast_after_the_creature_dies_from_the_hit() {
 }
 
 #[test]
-fn on_kill_can_check_a_deleted_non_character_invoker_snapshot() {
+fn on_kill_rejects_a_deleted_pet_even_when_player_only_is_clear() {
     let rule = EventAiRule {
         source_rule_id: 22_5203,
         event: EventCondition::OnKill(KillCondition {
@@ -338,10 +338,7 @@ fn on_kill_can_check_a_deleted_non_character_invoker_snapshot() {
         }),
     );
 
-    assert_eq!(
-        scenario.eventai_speech(),
-        vec![(CREATURE, 0, "kill".to_string())]
-    );
+    assert!(scenario.eventai_speech().is_empty());
 }
 
 #[test]

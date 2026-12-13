@@ -62,6 +62,21 @@ pub(crate) fn finish_death_dispatch(
     killer_guid: Option<u64>,
 ) {
     let deferrals = ctx.db.game_creature_ai_reset_deferral();
+    // Unit::Kill notifies the summoner after JustDied. Owned pets also finish
+    // dispatch here, even when they have no creature-death hook.
+    if let Some(origin) = ctx
+        .db
+        .game_creature_ai_summon_origin()
+        .creature_guid()
+        .find(victim_guid)
+    {
+        notify_summoner(
+            ctx,
+            EventKind::OnSummonedDeath,
+            origin.summoner_guid,
+            victim_guid,
+        );
+    }
     deferrals.creature_guid().delete(victim_guid);
     if let Some(killer_guid) = killer_guid {
         deferrals.creature_guid().delete(killer_guid);
@@ -255,51 +270,46 @@ fn group_death_informs_the_leader_and_surviving_peers_independently() {
 }
 
 crate::game_hook!(on_death, fn creature_ai_on_unit_death(ctx, payload) {
-    if payload.killer_guid != 0 {
-        if let Some(killer) = ctx.db.game_world_entity().guid().find(payload.killer_guid) {
-            if runs_eventai(ctx, &killer) {
-                let mut context = edge_context(
-                    ctx,
-                    EventKind::OnKill,
-                    killer.guid,
-                    Some(payload.victim_guid),
-                    None,
-                    Some(payload.victim_guid),
-                    false,
-                );
-                context.invoker_is_player = Some(payload.victim_is_player);
-                context.engaged = true;
-                super::evaluate_context(ctx, EventAiRequest::Edge(context));
-            }
-        }
+    if !payload.victim_is_player || payload.killer_guid == 0 {
+        return;
     }
-
-    let Some(origin) = ctx
-        .db
-        .game_creature_ai_summon_origin()
-        .creature_guid()
-        .find(payload.victim_guid)
-    else {
+    let Some(killer) = ctx.db.game_world_entity().guid().find(payload.killer_guid) else {
         return;
     };
-    let entry = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(payload.victim_guid)
-        .map(|unit| unit.entry);
-    let mut context = edge_context(
-        ctx,
-        EventKind::OnSummonedDeath,
-        origin.summoner_guid,
-        Some(payload.victim_guid),
-        None,
-        None,
-        false,
-    );
-    context.creature_entry = entry;
-    super::evaluate_context(ctx, EventAiRequest::Edge(context));
+    if runs_eventai(ctx, &killer) {
+        let mut context = edge_context(
+            ctx,
+            EventKind::OnKill,
+            killer.guid,
+            Some(payload.victim_guid),
+            None,
+            Some(payload.victim_guid),
+            false,
+        );
+        context.invoker_is_player = Some(true);
+        context.engaged = true;
+        super::evaluate_context(ctx, EventAiRequest::Edge(context));
+    }
 });
+
+pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u64, summon: u64) {
+    let entities = ctx.db.game_world_entity();
+    let Some(unit) = entities.guid().find(summon) else {
+        return;
+    };
+    // A player or GameObject can also own a temporary summon.
+    let Some(owner) = entities.guid().find(summoner) else {
+        return;
+    };
+    if !runs_eventai(ctx, &owner)
+        || (owner.map_id, owner.instance_id) != (unit.map_id, unit.instance_id)
+    {
+        return;
+    }
+    let mut context = edge_context(ctx, kind, summoner, Some(summon), None, None, false);
+    context.creature_entry = Some(unit.entry);
+    super::evaluate_context(ctx, EventAiRequest::Edge(context));
+}
 
 /// A matching rule may replace the movement. Let the next idle pass choose the next leg.
 pub(crate) fn movement_inform(

@@ -431,6 +431,7 @@ pub(super) fn eventai_gameobject(
 fn gameobject_command(source: &Source, command: &Command) -> Result<String, String> {
     let [value, seconds, ..] = command.longs;
     match command.kind {
+        89 => command.custom_animation(),
         80 if value <= 2 => Ok(format!("set-go-state:{value}")),
         80 => Err("command:80:state".into()),
         81 if value == 0 => Ok(format!("despawn-go:0:{seconds}")),
@@ -724,6 +725,8 @@ impl Compiling<'_> {
                 1 => format!("creature-control:phase-inc:{a}"),
                 _ => format!("creature-control:phase-inc:-{a}"),
             }),
+            46 if a == b => Ok(format!("creature-control:{}", c.random_phase()?)),
+            45 | 46 => c.random_phase(),
             47 if a == 0 => Ok(format!(
                 "creature-control:{}",
                 source.flee(&mut script.texts)?
@@ -1103,6 +1106,24 @@ mod tests {
     }
 
     #[test]
+    fn delayed_phase_choices_preserve_zero_slots_and_inclusive_ranges() {
+        let source = source();
+        for (kind, args, instruction) in [
+            (45, [0, 0, 0, 0], "phase-random:0.0"),
+            (45, [1, 2, 0, 4], "phase-random:1.2.0.4"),
+            (46, [7, 9, 0, 0], "phase-range:7:9"),
+            (46, [7, 7, 0, 0], "creature-control:phase:7"),
+        ] {
+            assert_eq!(
+                compiled(&source, &[step(kind, args)]).unwrap(),
+                [format!("source>optional-selected,{instruction}")]
+            );
+        }
+        assert!(compiled(&source, &[step(45, [0, 32, 0, 0])]).is_err());
+        assert!(compiled(&source, &[step(46, [2, 1, 0, 0])]).is_err());
+    }
+
+    #[test]
     fn both_compilers_keep_object_seconds_coordinates_and_animation_targets() {
         let source = placed();
         let event =
@@ -1121,6 +1142,11 @@ mod tests {
 
         let guid = crate::world_import::go_guid(700);
         for flags in [0, SWAP_FINAL] {
+            let nearby = aimed(89, [2, 0, 0, 0], (13, [180, 10]), flags);
+            assert_eq!(
+                event(&nearby).unwrap(),
+                "gameobject:nearby-gameobject:180:10>custom-anim:2"
+            );
             let anim = aimed(89, [2, 0, 0, 0], (14, [700, 0]), flags);
             assert_eq!(event(&anim).unwrap(), format!("custom-anim:2:{guid}"));
             let pair = if flags == 0 {

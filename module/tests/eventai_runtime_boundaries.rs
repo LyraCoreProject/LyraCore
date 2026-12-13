@@ -87,6 +87,56 @@ fn an_eventai_spawn_changes_the_source_creatures_gossip_menu() {
     assert_eq!(source[0]["entry"], FLIGHT_MASTER_ENTRY.to_string());
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn summon_death_precedes_owner_notification_and_despawn_has_its_own_edge() {
+    use lyracore_shared::eventai::encode_definition;
+
+    let mut shard = Standalone::start("eventai-summon-callbacks");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let owner = encode_definition(
+        &format!("entry:{FLIGHT_MASTER_ENTRY}"),
+        &format!(
+            "1,spawn,100,4294967295,once,all,ordinary,spawn-at-actor:{TEST_WOLF_ENTRY}:self:0:at-death~\
+             2,summoned-death:{TEST_WOLF_ENTRY},100,4294967295,once,all,ordinary,set-variable:901:2~\
+             3,summoned-despawn:{TEST_WOLF_ENTRY},100,4294967295,once,all,ordinary,set-variable:902:1"
+        ),
+    );
+    let wolf = encode_definition(
+        &format!("entry:{TEST_WOLF_ENTRY}"),
+        "1,death:always,100,4294967295,once,all,ordinary,set-variable:901:1+set-variable:903:1",
+    );
+    shard.assert_call(
+        "import_creature_ai_definitions",
+        &[&serde_json::to_string(&format!("{owner}\n{wolf}")).unwrap()],
+    );
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &FLIGHT_MASTER_ENTRY.to_string(), "2"],
+    );
+    let summon = shard
+        .query_rows(
+            "SELECT creature_guid FROM game_creature_ai_summon_expiry WHERE lifetime_ms = 0",
+        )
+        .remove(0)["creature_guid"]
+        .clone();
+    let value = |id: u32| {
+        shard
+            .query_rows(&format!(
+                "SELECT * FROM game_saved_variable WHERE variable_id = {id}"
+            ))
+            .first()
+            .map(|row| row["value"].clone())
+    };
+    assert_eq!(value(902), None);
+    shard.assert_call("debug_kill_creature", &["1", &summon]);
+    assert_eq!(value(903).as_deref(), Some("1"), "wolf death did not run");
+    assert_eq!(value(901).as_deref(), Some("2"), "owner must write last");
+    assert!(poll_until(POLL_TIMEOUT, || value(902).as_deref() == Some("1")));
+}
+
 // vmangos CreatureEventAI runs the summon script command, which names its own TempSummonType.
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]

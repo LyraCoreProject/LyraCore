@@ -621,6 +621,11 @@ fn parse_event(encoded: &str) -> Result<EventCondition, String> {
             spell_id: parse_u32(spell)?,
             stacks: parse_u32(stacks)?,
         })),
+        ["summoned-despawn", entry] => {
+            Ok(EventCondition::OnSummonedDespawn(CreatureEntryCondition {
+                creature_entry: parse_u32(entry)?,
+            }))
+        }
         ["summoned-death", entry] => Ok(EventCondition::OnSummonedDeath(CreatureEntryCondition {
             creature_entry: parse_u32(entry)?,
         })),
@@ -988,33 +993,12 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 amount: parse_i32(amount)?,
             },
         )),
-        ["phase-random", phases] => {
-            let phases = phases
-                .split('.')
-                .map(parse_u8)
-                .collect::<Result<Vec<_>, _>>()?;
-            if phases.is_empty() || phases.iter().any(|phase| *phase >= 32) {
-                return Err("random phases must be nonempty and below 32".to_string());
-            }
-            Ok(CreatureInstruction::RandomPhase(RandomPhaseInstruction {
-                phases,
-            }))
-        }
-        ["phase-range", min, max] => {
-            let min_phase = parse_u8(min)?;
-            let max_phase = parse_u8(max)?;
-            if min_phase >= max_phase || max_phase >= 32 {
-                return Err(format!(
-                    "invalid random phase range: {min_phase}..={max_phase}"
-                ));
-            }
-            Ok(CreatureInstruction::RandomPhaseRange(
-                RandomPhaseRangeInstruction {
-                    min_phase,
-                    max_phase,
-                },
-            ))
-        }
+        ["phase-random", phases] => Ok(CreatureInstruction::RandomPhase(RandomPhaseInstruction {
+            phases: parse_phases(phases)?,
+        })),
+        ["phase-range", min, max] => Ok(CreatureInstruction::RandomPhaseRange(parse_phase_range(
+            min, max,
+        )?)),
         ["summon", entry, location, target] => Ok(CreatureInstruction::Summon(parse_summon(
             entry, location, target,
         )?)),
@@ -1686,6 +1670,34 @@ pub(super) fn parse_i32(value: &str) -> Result<i32, String> {
     value.parse().map_err(|_| format!("invalid i32: {value}"))
 }
 
+pub(super) fn parse_phases(phases: &str) -> Result<Vec<u8>, String> {
+    let phases = phases
+        .split('.')
+        .map(parse_u8)
+        .collect::<Result<Vec<_>, _>>()?;
+    if phases.is_empty() || phases.iter().any(|phase| *phase >= 32) {
+        return Err("random phases must be nonempty and below 32".to_string());
+    }
+    Ok(phases)
+}
+
+pub(super) fn parse_phase_range(
+    min: &str,
+    max: &str,
+) -> Result<RandomPhaseRangeInstruction, String> {
+    let min_phase = parse_u8(min)?;
+    let max_phase = parse_u8(max)?;
+    if min_phase >= max_phase || max_phase >= 32 {
+        return Err(format!(
+            "invalid random phase range: {min_phase}..={max_phase}"
+        ));
+    }
+    Ok(RandomPhaseRangeInstruction {
+        min_phase,
+        max_phase,
+    })
+}
+
 pub(super) fn parse_threat_percent(value: &str) -> Result<i32, String> {
     let percent = parse_i32(value)?;
     if !(-100..=100).contains(&percent) {
@@ -2264,6 +2276,8 @@ mod tests {
                 }
             ))
         );
+        assert!(parse_instruction("gameobject:nearby-gameobject:180:10>custom-anim:3").is_ok());
+        assert!(parse_instruction("gameobject:nearby-gameobject:180:10>custom-anim:4").is_err());
         assert!(parse_instruction("gameobject:source>set-go-state:0").is_err());
         assert!(parse_instruction("gameobject:source>despawn-go:0:0").is_err());
         assert!(parse_instruction("gameobject:source>load-gameobject:55").is_ok());

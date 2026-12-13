@@ -1696,6 +1696,10 @@ impl EventAiWorld for Scenario {
         actors.into_values().collect()
     }
 
+    fn eventai_bounding_radius(&self, guid: u64) -> Option<f32> {
+        self.eventai_unit(guid).map(|_| 0.5)
+    }
+
     fn eventai_unit(&self, guid: u64) -> Option<EventAiUnit> {
         if let Some(c) = self.creatures.borrow().get(&guid) {
             let at = self.drawn_of(guid, c);

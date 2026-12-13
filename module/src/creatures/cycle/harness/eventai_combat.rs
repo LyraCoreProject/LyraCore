@@ -401,21 +401,31 @@ fn percentage_windows_compare_the_source_integer_percentage() {
 }
 
 #[test]
-fn range_endpoints_are_inclusive() {
-    let mut scenario = world().eventai_row(row(
-        509_0102,
-        509_0102,
-        0,
-        EVENT_TARGET_RANGE,
-        ACTION_CAST,
-        REPEAT_ONCE,
-        [3, 3, 0, 0, 0, 0],
-        [102, 0, 0],
-    ));
+fn range_adds_both_radii_and_excludes_the_outer_boundary() {
+    // At three yards between centres the models are two yards apart.
+    for (min, max, casts) in [(2, 3, true), (0, 2, false), (3, 4, false)] {
+        let mut scenario = world().eventai_row(row(
+            509_0102,
+            509_0102,
+            0,
+            EVENT_TARGET_RANGE,
+            ACTION_CAST,
+            REPEAT_ONCE,
+            [min, max, 0, 0, 0, 0],
+            [102, 0, 0],
+        ));
 
-    fire(&mut scenario);
+        fire(&mut scenario);
 
-    assert_eq!(scenario.casts(), vec![(CREATURE, 102, TARGET)]);
+        assert_eq!(!scenario.casts().is_empty(), casts, "{min}..{max}");
+    }
+}
+
+#[test]
+fn the_cycle_polls_target_health_and_own_mana_but_skips_target_mana() {
+    assert!(EventKind::TargetHp.runs_in_cycle());
+    assert!(EventKind::CreaturePower.runs_in_cycle());
+    assert!(!EventKind::TargetPower.runs_in_cycle());
 }
 
 #[test]

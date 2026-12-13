@@ -28,6 +28,7 @@ pub(crate) trait EventAiWorld {
     fn eventai_creature_state(&self, creature_guid: u64) -> CreatureState;
     fn eventai_rule_state(&self, creature_guid: u64, rule_id: u64) -> Option<RuleState>;
     fn eventai_unit(&self, guid: u64) -> Option<EventAiUnit>;
+    fn eventai_bounding_radius(&self, guid: u64) -> Option<f32>;
     fn eventai_spawner_guid(&self, creature_guid: u64) -> Option<u64>;
     /// The living units in the cells around `center`; callers check the distance.
     fn eventai_units_near(&self, center: &EventAiUnit, radius_yd: f32) -> Vec<EventAiUnit>;
@@ -968,13 +969,10 @@ fn execute_phase<W: EventAiWorld>(
             ActionResult::Applied
         }
         CreatureInstruction::RandomPhase(random) => {
-            let Some(phase) = random
-                .phases
-                .get(linked_choice as usize % random.phases.len())
-                .copied()
-            else {
+            if random.phases.is_empty() {
                 return ActionResult::Refused;
-            };
+            }
+            let phase = random.phases[linked_choice as usize % random.phases.len()];
             world.set_eventai_phase(context.creature_guid, phase);
             ActionResult::Applied
         }
@@ -1439,6 +1437,11 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .guid()
             .find(guid)
             .map(|entity| unit_of(self.ctx, &entity))
+    }
+
+    fn eventai_bounding_radius(&self, guid: u64) -> Option<f32> {
+        let unit = self.ctx.db.game_world_entity().guid().find(guid)?;
+        Some(crate::combat::reach::bounding_radius(self.ctx, &unit))
     }
 
     fn eventai_spawner_guid(&self, creature_guid: u64) -> Option<u64> {

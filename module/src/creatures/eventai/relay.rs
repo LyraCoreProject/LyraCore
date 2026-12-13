@@ -468,6 +468,7 @@ pub enum RelayInstruction {
     SendScriptEvent(super::model::ScriptEventCondition),
     RemoveObject,
     MeetingStone(u32),
+    ChoosePhase(Vec<u8>),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -501,11 +502,13 @@ pub enum GameObjectCommand {
     SetState(u8),
     Despawn(RelayObjectTimer),
     Load(u64),
+    Animate(u32),
 }
 
 impl GameObjectCommand {
     pub(super) fn parse(fields: &[&str]) -> Result<Self, String> {
         match fields {
+            ["custom-anim", id] => crate::gameobject::script::animation_id(id).map(Self::Animate),
             // The Module stores closed/open as 0/1. The client uses READY/ACTIVE as 1/0.
             ["set-go-state", "0"] => Ok(Self::SetState(1)),
             ["set-go-state", "1"] => Ok(Self::SetState(0)),
@@ -556,6 +559,9 @@ impl GameObjectCommand {
         match self {
             Self::Load(spawn) => crate::gameobject::load_from_script(ctx, spawn, object),
             _ if object.despawned => return Err("script gameobject already despawned".into()),
+            Self::Animate(id) => {
+                return crate::gameobject::script::animate(ctx, source, object.guid, id)
+            }
             Self::SetState(state) => {
                 object.state = state;
                 object.update(ctx);
@@ -1451,6 +1457,15 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["start-waypoints", rest @ ..] => Ok(RelayInstruction::StartWaypoints(
             super::loader::parse_waypoints(rest)?,
         )),
+        ["phase-random", phases] => {
+            super::loader::parse_phases(phases).map(RelayInstruction::ChoosePhase)
+        }
+        ["phase-range", min, max] => {
+            let range = super::loader::parse_phase_range(min, max)?;
+            Ok(RelayInstruction::ChoosePhase(
+                (range.min_phase..=range.max_phase).collect(),
+            ))
+        }
         ["spell-list", ids] => Ok(RelayInstruction::SetSpellList(
             super::loader::parse_spell_lists(ids)?,
         )),
@@ -2446,6 +2461,15 @@ fn apply_leaf_for_pair(
         RelayInstruction::InterruptCasts(spell_id) => {
             live_unit_in_run(ctx, run, guid)?;
             crate::spell::interrupt_non_melee_spells(ctx, guid, *spell_id);
+            Ok(())
+        }
+        RelayInstruction::ChoosePhase(phases) => {
+            let source = live_unit_in_run(ctx, run, guid)?;
+            if !super::runs_eventai(ctx, &source) {
+                return Err("phase choice requires an EventAI creature".into());
+            }
+            let phase = choose(phases, &mut run.saved_random_state);
+            super::mobility::change_state(ctx, guid, |state| state.phase = phase);
             Ok(())
         }
         RelayInstruction::CreatureControl(control) => {
@@ -4407,6 +4431,20 @@ mod tests {
             crate::creatures::eventai::CreatureInstruction::FleeWithText(1150)
         );
         assert!(parse_instruction("creature-control:flee:0").is_err());
+    }
+
+    #[test]
+    fn phase_steps_keep_weighted_choices_and_include_the_upper_limit() {
+        assert_eq!(
+            parse_instruction("phase-random:0.2.0.4").unwrap(),
+            RelayInstruction::ChoosePhase(vec![0, 2, 0, 4])
+        );
+        assert_eq!(
+            parse_instruction("phase-range:29:31").unwrap(),
+            RelayInstruction::ChoosePhase(vec![29, 30, 31])
+        );
+        assert!(parse_instruction("phase-range:1:32").is_err());
+        assert!(parse_instruction("phase-random:").is_err());
     }
 
     #[test]
