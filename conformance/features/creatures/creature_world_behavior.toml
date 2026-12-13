@@ -51,6 +51,26 @@ path = "module/tests/full_world_population.rs"
 function = "an_instance_selects_a_whole_creature_pack_with_its_own_limit"
 rung = "durable_module"
 
+[[tests]]
+path = "module/src/creatures/onyxia.rs"
+function = "crossing_both_thresholds_still_requires_takeoff_and_a_stationary_air_phase"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/onyxia.rs"
+function = "breath_uses_the_departure_spell_and_crosses_to_the_opposite_point"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/onyxia.rs"
+function = "a_ground_cast_delays_only_imminent_spells"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/onyxia.rs"
+function = "a_wave_counts_successes_and_finishes_both_pits_before_the_thirty_second_pause"
+rung = "unit"
+
 # instance_sunken_temple.cpp OnCreatureCreate, OnCreatureEnterCombat and SetData.
 # World Source creature_ai_scripts 570901 and 571001-2 run through the native hooks.
 [[tests]]
@@ -1621,13 +1641,6 @@ description = "Creature 11199 Crimson Cannon: missing casts, movement or combat 
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2326 `npc_cannonball_runner` (GetAI_npc_cannonball_runner). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11262 Onyxian Whelp: missing casts, movement or combat controls; vmangos C++ AI `npc_onyxian_whelp`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/boss_onyxia.cpp:795 `npc_onyxian_whelp` (GetAI_npc_onyxian_whelp). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
 
 [[known_gaps]]
 description = "Creature 11391 Vilebranch Speaker: missing encounter or AI notification; Refused translation: `eventai.encounter-state:11391:5:4`. Bucket 1: EventAI rule LyraCore refuses. Instance population 309, encounter support unverified."
@@ -3718,10 +3731,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/custom/custom_creatures.cpp:1117-1163 npc_training_dummyAI::DamageTaken, SpellHit and UpdateAI. ScriptLoader.cpp:255-256 calls AddSC_zero_scripts, which registers the custom scripts. The source template for 4957 uses this AI. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
 
 [[known_gaps]]
-description = "Onyxia does not begin takeoff below 65% health, gain flight aura 17131 or reset threat and remove that aura on landing below 40% once movement and Deep Breath permit it."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/boss_onyxia.cpp:567-629,703-730 boss_onyxiaAI::PhaseTransition and UpdateAI (10184). LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+description = "Onyxia flies straight timed legs. Takeoff and landing do not use pathfinding, MovementInform callbacks or explicit fly and levitate flags. Deep Breath and Heated Ground start their source spells, but the full directional damage chains remain unverified. Only player victims are recalled to the chamber."
+path = "module/src/creatures/onyxia.rs"
+symbol = "fight"
+evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/boss_onyxia.cpp SummonPlayerIfOutOfReach, PhaseTwo, DoMovement, PhaseTransition, MovementInform and UpdateAI. The native encounter switches below 65% and below 40% once movement and breath permit, casts and removes 17131, resets threat on landing and starts whelp waves. OnyxianWhelpAI::Aggro enters zone combat and UpdateAI uses ordinary melee. World Source creature_template binds boss_onyxia to 10184 and npc_onyxian_whelp to 11262."
 
 [[known_gaps]]
 description = "Battleguard Sartura lacks the 15-second Whirlwind phase that attempts to reset threat and give a random attacker in visible range 1,000–2,000 threat on entry and every one to two seconds."

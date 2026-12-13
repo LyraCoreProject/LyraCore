@@ -221,6 +221,7 @@ fn kill_creature_with_attribution(
         reward_source,
     );
     crate::raid_lockout::creature_died(ctx, &target, killer, kill_recipients);
+    crate::creatures::onyxia::died(ctx, &target);
     crate::instance::molten_core::creature_died(ctx, &target);
     roll_corpse_loot(ctx, &mut target, target_guid, entitlement.as_ref());
     target.health = 0;

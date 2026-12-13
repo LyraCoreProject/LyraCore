@@ -116,6 +116,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
             crate::instance::molten_core::reactions::aggro(ctx, &unit);
         }
         dungeons::razorfen::aggro(ctx, &unit, target);
+        crate::creatures::onyxia::aggro(ctx, &unit);
         dungeons::zulfarrak::assist(ctx, &unit, target);
         crate::gameobject::named_use::arlokk_engaged(ctx, &unit);
     } else {
@@ -163,6 +164,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         return;
     }
     reset_creature_lifecycle(ctx, payload.guid);
+    crate::creatures::onyxia::reset(ctx, &creature);
     dungeons::created(ctx, &creature);
     blackrock_depths::seven::created(ctx, &creature);
     if creature.map_id == 329 {
@@ -301,6 +303,7 @@ crate::game_hook!(on_death, fn creature_ai_on_unit_death(ctx, payload) {
     let Some(killer) = ctx.db.game_world_entity().guid().find(payload.killer_guid) else {
         return;
     };
+    crate::creatures::onyxia::slay(ctx, &killer);
     if killer.map_id == 70 && killer.entry == 2748 && killer.instance_id != 0 {
         dungeons::uldaman::yell(ctx, killer.guid, 6215);
     }
@@ -595,6 +598,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     }
     dungeons::scholomance::reset(ctx, &creature);
     crate::gameobject::named_use::boss_reset(ctx, &creature, false);
+    crate::creatures::onyxia::evade(ctx, &creature);
     crate::instance::blackwing_lair::evade(ctx, &creature);
     dungeons::naxxramas::evade(ctx, &creature);
     if creature.map_id == 329 {
