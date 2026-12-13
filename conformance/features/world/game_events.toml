@@ -1,7 +1,7 @@
 schema_version = 1
 id = "game_events"
 system = "world"
-scope = "Game Events run on the Realm Clock calendar and decide which creature and GameObject spawns exist, which template, display, equipment and spells their event creatures take, which event quests givers offer, which event items vendors sell, which Characters an event start mails, and which gossip options and greetings, creature and fishing loot and EventAI rules their conditions allow."
+scope = "Game Events run on the Realm Clock calendar and decide which creature and GameObject spawns exist, which template, display, equipment and spells their event creatures take, which event quests givers offer, which event items vendors sell, which Characters an event start mails, and which gossip options and greetings, creature and fishing loot and EventAI rules their conditions allow. Zone entry includes active War Effort objectives and transport days and Scourge Invasion counters. Saved victories drive invasion milestones."
 requests = []
 replies = []
 dependencies = []
@@ -31,6 +31,12 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/game_events/scourge.rs", function = "only_a_change_to_victories_or_remaining_counts_broadcasts", rung = "unit" },
+    { path = "module/src/game_events/war_effort.rs", function = "faction_and_shared_stock_precede_the_latest_transport_day", rung = "unit" },
+    { path = "module/src/game_events/scourge.rs", function = "victories_replace_each_milestone_and_finish_both_completion_events", rung = "unit" },
+    { path = "module/src/game_events/scourge.rs", function = "invasion_icons_and_counts_follow_player_packet_order", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/char.rs", function = "invasion_precedes_defaults_and_transport_follows_zone_states", rung = "unit" },
+    { path = "module/tests/game_events.rs", function = "an_operator_invasion_follows_saved_victories_through_completion", rung = "durable_module" },
     { path = "module/src/game_events.rs", function = "a_repeating_event_runs_for_its_length_from_each_occurrence", rung = "unit" },
     { path = "module/src/game_events.rs", function = "an_event_runs_neither_before_its_start_nor_from_its_end", rung = "unit" },
     { path = "module/src/game_events.rs", function = "a_yearly_event_comes_back_on_its_calendar_date_after_a_leap_day", rung = "unit" },
@@ -204,10 +210,10 @@ symbol = "follow_one"
 evidence = "vmangos d9173eca GameEventMgr.cpp:985-1000 GameEventUpdateCreatureDataInMapsWorker, Objects/Creature.cpp:4089-4101 ApplyGameEventSpells and Objects/Unit.cpp:3105-3116 AddSpellAuraHolder. module/src/spell/cast/resolve.rs triggered_target_admitted excludes dead targets for CastOrigin::Triggered."
 
 [[known_gaps]]
-description = "Scripted events (vmangos hardcoded: Elemental Invasions, Scourge Invasion, AQ War Effort, Fireworks, Post Firework Toasting Goblets, Lunar Festival Minions of Omen, Dragons of Nightmare) have no script, so they stay stopped: their spawns stay hidden, their quests are not offered and their absence spawns show until an Operator starts them. Sixteen enabled patch-10 events use hardcoded schedules other than the Darkmoon Faire. In vmangos, the third firework launch near an Omen launcher while Omen is absent starts Minions of Omen (43). Removing Omen from the world stops it."
+description = "Scripted events (vmangos hardcoded: Elemental Invasions, Scourge Invasion, AQ War Effort, Fireworks, Post Firework Toasting Goblets, Lunar Festival Minions of Omen, Dragons of Nightmare) lack automatic starts, so they stay stopped until an Operator starts them. While stopped, their spawns stay hidden, their quests are not offered and their absence spawns show. The Scourge Invasion reads saved counters, but no attack script advances them. War Effort stock and transport states likewise depend on saved variables and active events. Sixteen enabled patch-10 events use hardcoded schedules other than the Darkmoon Faire. In vmangos, the third firework launch near an Omen launcher while Omen is absent starts Minions of Omen (43). Removing Omen from the world stops it."
 path = "module/src/game_events.rs"
 symbol = "event_state"
-evidence = "Compatibility Manifest events.scripted. vmangos d9173eca HardcodedEvents.cpp, npcs_special.cpp line 1202 and boss_omen.cpp OnFireworkLaunch and OnRemoveFromWorld."
+evidence = "Compatibility Manifest events.scripted. vmangos d9173eca HardcodedEvents.cpp, npcs_special.cpp line 1202 and boss_omen.cpp OnFireworkLaunch and OnRemoveFromWorld. For the implemented states see src/game/Objects/Player.cpp:8167-8213, src/game/HardcodedEvents.cpp:694-717,1215-1269 and src/scripts/world/world_event_wareffort.cpp:27-73,256-274."
 
 [[known_gaps]]
 description = "A link or event quest whose event vmangos does not load (absent from game_event, or zero length) is ignored there, so the spawn shows and the quest is offered all year; here the event is unscheduled, so they stay hidden. Patch selection leaves out-of-patch events absent too, which vmangos loads disabled, so the import cannot tell the two apart. The pinned World Source has no such link or quest."
@@ -270,25 +276,7 @@ symbol = "hold"
 evidence = "vmangos d9173eca src/game/GameEventMgr.cpp:72-113,673-695,725-745 GameEventMgr::StartEvent and StopEvent adjust in-memory dates. Initialize and Update use the prior active list for resume only after CheckOneGameEvent succeeds. hold stores game_event_override and Calendar::load passes it to event_state ahead of the calendar."
 
 [[known_gaps]]
-description = "During War Effort transport, zone entry omits world state 2113 for days remaining. The highest active transport day from one through five maps to five through one days remaining."
-path = "module/src/native/environment.rs"
-symbol = "enter_zone"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:8209-8213 SendInitWorldStates, src/scripts/world/world_event_wareffort.cpp:50-73,256-274 BuildWarEffortWorldStates and GetActiveTransportEvent, src/game/WorldStates.h:94. This conditional state follows the 55 objective entries covered by war_effort_world_states. LyraCore c16fa4b8f enter_zone adds only battleground states to the defaults."
-
-[[known_gaps]]
 description = "Operators cannot enable a world announcement of the event description when a Game Event starts or resumes. vmangos offers Event.Announce, off by default, and announces even a resumed event whose mail it suppresses."
 path = "module/src/game_events.rs"
 symbol = "reconcile_within"
 evidence = "vmangos d9173eca src/game/World.cpp:738 and src/game/GameEventMgr.cpp:783-805 GameEventMgr::ApplyNewEvent gates SendWorldText on Event.Announce independently of resume. LyraCore c16fa4b8f reconcile_within follows mail, advances links, pools and creature data and saves statuses without a world announcement."
-
-[[known_gaps]]
-description = "Defending zones during the Scourge Invasion does not switch milestone events at 50 and 100 victories or end the invasion and activate both completion events at 150."
-path = "module/src/game_events.rs"
-symbol = "event_state"
-evidence = "vmangos d9173eca src/game/HardcodedEvents.cpp:694-717,789 ScourgeInvasionEvent::HandleDefendedZones reads VARIABLE_SI_ATTACK_COUNT, replaces the 50 event at 100 and stops the invasion at 150 while starting INVASIONS_DONE and 150_INVASIONS. LyraCore c16fa4b8f event_state consults overrides, dates and the Darkmoon schedule with no victory counter or milestone transitions."
-
-[[known_gaps]]
-description = "Even with the Scourge Invasion started by an Operator, Characters miss six invasion map icons, six remaining necropolis counts and the battles won total on entry. Changes to these counts also lack the world-wide update to players already in game."
-path = "module/src/native/environment.rs"
-symbol = "enter_zone"
-evidence = "vmangos d9173eca src/game/WorldStates.h:98-111 defines 2259-2264, 2279-2284 and 2219. src/game/Objects/Player.cpp:8167-8191 initializes them and src/game/HardcodedEvents.cpp:1215-1269 ScourgeInvasionEvent::UpdateWorldState sends all thirteen on a count change. LyraCore c16fa4b8f enter_zone adds only battleground states to codec/char.rs DEFAULT_WORLD_STATES, which contains none of these IDs. game_events.rs reconcile_within emits no invasion updates."

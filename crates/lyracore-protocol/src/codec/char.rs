@@ -373,12 +373,27 @@ pub fn build_init_world_states_with(
     zone_id: u32,
     zone_states: &[(u32, i32)],
 ) -> (u16, Vec<u8>) {
-    let count = DEFAULT_WORLD_STATES.len() + zone_states.len();
+    build_initial_world_states(map_id, zone_id, &[], zone_states)
+}
+
+/// Player::SendInitWorldStates puts invasion states before the defaults and zone and
+/// War Effort states after them.
+pub fn build_initial_world_states(
+    map_id: u32,
+    zone_id: u32,
+    invasion: &[(u32, i32)],
+    zone_states: &[(u32, i32)],
+) -> (u16, Vec<u8>) {
+    let count = invasion.len() + DEFAULT_WORLD_STATES.len() + zone_states.len();
     let mut body = Vec::with_capacity(10 + count * 8);
     body.extend_from_slice(&map_id.to_le_bytes());
     body.extend_from_slice(&zone_id.to_le_bytes());
     body.extend_from_slice(&(count as u16).to_le_bytes());
-    for &(id, value) in DEFAULT_WORLD_STATES.iter().chain(zone_states) {
+    for &(id, value) in invasion
+        .iter()
+        .chain(DEFAULT_WORLD_STATES)
+        .chain(zone_states)
+    {
         body.extend_from_slice(&id.to_le_bytes());
         body.extend_from_slice(&value.to_le_bytes());
     }
@@ -508,6 +523,20 @@ mod tests {
         let (_, other_zone) = build_init_world_states(1, 14);
         assert_eq!(&other_zone[..8], &[1, 0, 0, 0, 14, 0, 0, 0]);
         assert_eq!(&other_zone[8..], &body[8..]);
+    }
+
+    #[test]
+    fn invasion_precedes_defaults_and_transport_follows_zone_states() {
+        let (_, plain) = build_init_world_states(489, 3277);
+        let (_, body) =
+            build_initial_world_states(489, 3277, &[(2260, 1)], &[(1581, 2), (2113, 5)]);
+        assert_eq!(body[8..10], [112, 0]);
+        assert_eq!(body[10..18], [0xd4, 8, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(body[18..plain.len() + 8], plain[10..]);
+        assert_eq!(
+            body[plain.len() + 8..],
+            [0x2d, 6, 0, 0, 2, 0, 0, 0, 0x41, 8, 0, 0, 5, 0, 0, 0]
+        );
     }
 
     #[test]

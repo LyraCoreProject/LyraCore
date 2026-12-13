@@ -2,7 +2,7 @@ use lyracore_protocol::{
     codec,
     messages::vanilla::{opcodes::ServerOpcodeMessage, WeatherChangeType},
 };
-use spacetimedb::{ConnectionId, ReducerContext};
+use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::game_native_player;
 use crate::{game_zone_weather, BreathRelayEvent, WorldEntity, ZoneWeather};
@@ -26,8 +26,10 @@ pub(crate) fn trigger_cinematic(ctx: &ReducerContext, guid: u64, sequence: u32) 
 
 pub(super) fn enter_zone(ctx: &ReducerContext, connection: ConnectionId, entity: &WorldEntity) {
     let (map, zone) = (entity.map_id, entity.zone_id);
-    let zone_states = crate::battleground::initial_world_states(ctx, map, entity.instance_id);
-    let (opcode, body) = codec::build_init_world_states_with(map, zone, &zone_states);
+    let invasion = crate::game_events::scourge::initial(ctx);
+    let mut zone_states = crate::battleground::initial_world_states(ctx, map, entity.instance_id);
+    crate::game_events::war_effort::append(ctx, &mut zone_states);
+    let (opcode, body) = codec::build_initial_world_states(map, zone, &invasion, &zone_states);
     super::send_raw(ctx, connection, opcode, body, false);
     let weather = ctx
         .db
@@ -41,6 +43,18 @@ pub(super) fn enter_zone(ctx: &ReducerContext, connection: ConnectionId, entity:
         .unwrap_or_default();
     let packet = weather_packet(weather, WeatherChangeType::Smooth);
     super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+}
+
+pub(crate) fn broadcast_world_states(ctx: &ReducerContext, states: &[(u32, i32)]) {
+    let packets: Vec<_> = states
+        .iter()
+        .map(|&(id, value)| codec::build_update_world_state(id, value))
+        .collect();
+    for player in ctx.db.game_native_player().iter() {
+        for (opcode, body) in &packets {
+            super::send_raw(ctx, player.connection_id, *opcode, body.clone(), false);
+        }
+    }
 }
 
 pub(super) fn zone_changed(ctx: &ReducerContext, entity: &WorldEntity) {
