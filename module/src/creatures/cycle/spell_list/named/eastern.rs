@@ -8,23 +8,38 @@ use lyracore_shared::creature_spell_list::{
 };
 
 const RANDOM: SlotTarget = RandomThreat { select_flags: 0 };
+const RANDOM_PLAYER: SlotTarget = RandomThreat {
+    select_flags: PLAYER,
+};
 const OTHER: SlotTarget = RandomThreatNotTop { select_flags: 0 };
 // UpdateAI checks these casts on every update. Zero repeat means a one-shot.
 const NEXT_UPDATE: (u32, u32) = (1, 1);
 
-// Scarlet Monastery and Wetlands
+const fn on_attempt(
+    spell: u32,
+    target: SlotTarget,
+    initial: (u32, u32),
+    repeat: (u32, u32),
+) -> Action {
+    let mut action = retry(spell, target, initial, repeat);
+    action.reset = super::Reset::OnAttempt;
+    action
+}
+
+// Western Plaguelands, Scarlet Monastery and Wetlands
+const LORIK: &[Action] = &[
+    retry(8990, Caster, (0, 0), NEXT_UPDATE).flags(TRIGGERED | AURA_NOT_PRESENT),
+    retry(10833, Victim, (7000, 7000), (10000, 12000)),
+];
 const LOKSEY: &[Action] = &[
     fixed(17164, Caster, 0, 0),
     fixed(6742, Caster, 20000, 20000),
 ];
-const VISHAS: &[Action] = &[{
-    // The cooldown is rolled even if Shadow Word: Pain fails.
-    let mut pain = fixed(2767, Victim, 5000, 0);
-    pain.slot.repeat_ms = (5000, 15000);
-    pain
-}];
+const VISHAS: &[Action] = &[on_attempt(2767, Victim, (5000, 5000), (5000, 15000))];
 const FAIRBANKS: &[Action] = &[
     fixed(12096, OTHER, 40000, 40000),
+    fixed(11647, Caster, 0, 0).below(26),
+    // Dispel_Timer never counts down: UpdateAI decrements DispelMagic_Timer instead.
     fixed(8282, Victim, 10000, 25000),
 ];
 const SLIMS_FRIEND: &[Action] = &[
@@ -37,6 +52,13 @@ const GRIZZLE: &[Action] = &[
     fixed(6524, Caster, 12000, 8000),
     retry(8269, Caster, (0, 0), (15000, 15000)).below(51),
 ];
+const DOOMREL: &[Action] = &[
+    fixed(15245, Victim, 10000, 12000),
+    fixed(12742, RANDOM, 18000, 25000),
+    fixed(12493, Victim, 5000, 45000),
+    fixed(13787, Caster, 16000, 300000),
+    fixed(15092, Caster, 0, 0).below(51).flags(TRIGGERED),
+];
 const OMOKK: &[Action] = &[
     fixed(24375, Caster, 15000, 14000),
     fixed(18368, Victim, 10000, 10000),
@@ -45,20 +67,26 @@ const OMOKK: &[Action] = &[
     fixed(20686, Caster, 18000, 12000),
     fixed(22356, Caster, 24000, 18000),
 ];
-// Throw Axe also needs SpellHitTarget's count of successful hits.
 const VOONE: &[Action] = &[
     fixed(15618, Victim, 8000, 6000),
     fixed(15284, Victim, 14000, 12000),
     fixed(10966, Victim, 20000, 14000),
     fixed(15708, Victim, 12000, 10000),
     fixed(15615, Victim, 32000, 16000),
+    // Only the first two attempts are unconditional. Further throws depend on hit count.
+    fixed(16075, Victim, 1000, 0),
+    fixed(16075, Victim, 9000, 0),
 ];
 const DOOMGRIP: &[Action] = &[
     // The script explicitly passes GetVictim() even for the potion.
     fixed(15504, Victim, 0, 15000).below(51),
     fixed(11971, Victim, 1000, 10000),
 ];
-const VETERAN: &[Action] = &[retry(14516, RANDOM, (5000, 5000), (6000, 6000))];
+const VETERAN: &[Action] = &[
+    // The target changes after the first attempt, even on failure.
+    fixed(15749, Victim, 0, 0),
+    retry(14516, RANDOM, (5000, 5000), (6000, 6000)),
+];
 const MOIRA: &[Action] = &[
     fixed(15587, Victim, 16000, 14000),
     fixed(15654, Victim, 2000, 18000),
@@ -124,6 +152,12 @@ const MALICIA: &[Action] = &[
     fixed(17831, Victim, 4000, 65000),
     fixed(11672, RANDOM, 8000, 24000),
     fixed(10929, Caster, 15000, 10000),
+    // FlashCounter starts at zero and resets on the third attempt (5 + 5 + 30 seconds).
+    fixed(10917, Caster, 22000, 40000),
+    fixed(10917, Caster, 27000, 40000),
+    fixed(10917, Caster, 32000, 40000),
+    // Healing Touch chooses its next delay from the timer remainder, not TouchCounter.
+    fixed(9889, Caster, 25000, 0),
 ];
 const RAVENIAN: &[Action] = &[
     fixed(15550, Victim, 24000, 10000),
@@ -150,17 +184,10 @@ const ILLUSION: &[Action] = &[retry(15584, Victim, (2000, 8000), (5000, 15000))]
 const FIRELORD: &[Action] = &[
     fixed(19396, Caster, 0, 0).flags(TRIGGERED | AURA_NOT_PRESENT),
     retry(19569, Caster, (7500, 12500), (15000, 20000)),
-    retry(
-        19393,
-        RandomThreat {
-            select_flags: PLAYER,
-        },
-        (4000, 6000),
-        (3000, 4000),
-    )
-    .flags(TRIGGERED),
+    retry(19393, RANDOM_PLAYER, (4000, 6000), (3000, 4000)).flags(TRIGGERED),
 ];
 const CORE_HOUND: &[Action] = &[retry(19771, Victim, (4000, 7000), (4000, 7000))];
+const ANCIENT_CORE_HOUND: &[Action] = &[on_attempt(19630, Caster, (4000, 7000), (6000, 8000))];
 const TALON_CLEAVE: Action = retry(15284, Victim, (5000, 9000), (5000, 9000));
 const WYRMGUARD: &[Action] = &[
     TALON_CLEAVE,
@@ -185,7 +212,10 @@ const GAHZRANKA: &[Action] = &[
     retry(22421, RANDOM, (25000, 25000), (16000, 24000)),
     retry(24326, Victim, (17000, 17000), (12000, 20000)),
 ];
-const CORRUPTER: &[Action] = &[retry(25805, Caster, (6000, 18000), (20000, 30000))];
+const CORRUPTER: &[Action] = &[
+    retry(25805, Caster, (6000, 18000), (20000, 30000)),
+    retry(25806, RANDOM_PLAYER, (10000, 20000), (35000, 40000)),
+];
 
 // Naxxramas
 const SPIRIT: &[Action] = &[retry(28599, Caster, (6000, 6000), (10000, 10000))];
@@ -194,6 +224,7 @@ const GARGOYLE: &[Action] = &[retry(28995, Caster, (0, 0), NEXT_UPDATE)
     .flags(AURA_NOT_PRESENT)];
 const EYE_STALK: &[Action] = &[retry(29407, Victim, (0, 0), NEXT_UPDATE).within(35)];
 const CRYPT_GUARD: &[Action] = &[
+    retry(28747, Caster, (0, 0), (0, 0)).below(51),
     retry(28991, Caster, (12000, 12000), (12000, 12000)),
     retry(26350, Victim, (6000, 6000), (6000, 6000)),
     retry(28969, Victim, (5000, 5000), (5000, 5000)),
@@ -201,11 +232,13 @@ const CRYPT_GUARD: &[Action] = &[
 
 pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
     Some(match entry {
+        1846 => LORIK,
         3974 => LOKSEY,
         3983 => VISHAS,
         4542 => FAIRBANKS,
         4971 => SLIMS_FRIEND,
         9028 => GRIZZLE,
+        9039 => DOOMREL,
         9196 => OMOKK,
         9237 => VOONE,
         9476 => DOOMGRIP,
@@ -227,6 +260,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         11439 => ILLUSION,
         11668 => FIRELORD,
         11671 => CORE_HOUND,
+        11673 => ANCIENT_CORE_HOUND,
         12460 => WYRMGUARD,
         12461 => OVERSEER,
         12464 => SEETHER,
@@ -254,15 +288,17 @@ mod tests {
     #[test]
     fn eastern_scripts_keep_their_cast_order_and_entry_variants() {
         let cases: &[(u32, &[u32])] = &[
+            (1846, &[8990, 10833]),
             (3974, &[17164, 6742]),
             (3983, &[2767]),
-            (4542, &[12096, 8282]),
+            (4542, &[12096, 11647, 8282]),
             (4971, &[7992, 15582]),
             (9028, &[6524, 8269]),
+            (9039, &[15245, 12742, 12493, 13787, 15092]),
             (9196, &[24375, 18368, 18106, 24317, 20686, 22356]),
-            (9237, &[15618, 15284, 10966, 15708, 15615]),
+            (9237, &[15618, 15284, 10966, 15708, 15615, 16075, 16075]),
             (9476, &[15504, 11971]),
-            (9819, &[14516]),
+            (9819, &[15749, 14516]),
             (10076, &[15587, 15654, 10934]),
             (10220, &[10887, 14099]),
             (10418, &[6713, 11972, 15749]),
@@ -272,7 +308,7 @@ mod tests {
             (10439, &[5568, 17307]),
             (10480, &[12038]),
             (10481, &[12038]),
-            (10505, &[17831, 11672, 10929]),
+            (10505, &[17831, 11672, 10929, 10917, 10917, 10917, 9889]),
             (10507, &[15550, 20691, 25174, 10101]),
             (10508, &[18100, 21369, 18763, 26070, 18099, 8398]),
             (10808, &[17470, 8599]),
@@ -281,19 +317,20 @@ mod tests {
             (11439, &[15584]),
             (11668, &[19396, 19569, 19393]),
             (11671, &[19771]),
+            (11673, &[19630]),
             (12460, &[15284, 24375]),
             (12461, &[15284, 20623]),
             (12464, &[22428]),
             (12467, &[22440, 15496, 22440, 25050]),
             (14986, &[24458]),
             (15114, &[16099, 22421, 24326]),
-            (15625, &[25805]),
+            (15625, &[25805, 25806]),
             (16164, &[28599]),
             (16168, &[28995]),
             (16236, &[29407]),
             (16446, &[28995]),
             (16449, &[28599]),
-            (16573, &[28991, 26350, 28969]),
+            (16573, &[28747, 28991, 26350, 28969]),
         ];
         for &(entry, spells) in cases {
             let ids: Vec<_> = rotation(entry).iter().map(|a| a.slot.spell_id).collect();
@@ -312,6 +349,15 @@ mod tests {
             assert_eq!(action.slot.initial_ms, action.slot.repeat_ms);
             assert_eq!(action.reset, Reset::OnAttempt);
         }
+        let cone = rotation(11673)[0];
+        assert_eq!(cone.reset, Reset::OnAttempt);
+        assert_eq!(cone.slot.initial_ms, (4000, 7000));
+        assert_eq!(cone.slot.repeat_ms, (6000, 8000));
+        for (heal, delay) in rotation(10505)[3..6].iter().zip([22000, 27000, 32000]) {
+            assert_eq!(heal.slot.initial_ms, (delay, delay));
+            assert_eq!(heal.slot.repeat_ms, (40000, 40000));
+            assert_eq!(heal.reset, Reset::OnAttempt);
+        }
         let knockout = rotation(10439)[1];
         assert_eq!(knockout.reset, Reset::OnSuccess);
         assert_eq!(knockout.slot.repeat_ms, (10000, 10000));
@@ -324,7 +370,34 @@ mod tests {
     }
 
     #[test]
+    fn eastern_one_shots_distinguish_attempts_from_successful_casts() {
+        for (action, threshold, reset) in [
+            (rotation(4542)[1], 26, Reset::OnAttempt),
+            (rotation(9039)[4], 51, Reset::OnAttempt),
+            (rotation(16573)[0], 51, Reset::OnSuccess),
+        ] {
+            assert_eq!(action.slot.target, Caster);
+            assert_eq!(action.below_pct, Some(threshold));
+            assert_eq!(action.reset, reset);
+            assert_eq!(action.slot.repeat_ms, (0, 0));
+        }
+        assert_eq!(rotation(9039)[4].slot.cast_flags, TRIGGERED);
+        for (action, delay) in [
+            (rotation(9237)[5], 1000),
+            (rotation(9237)[6], 9000),
+            (rotation(9819)[0], 0),
+            (rotation(10505)[6], 25000),
+        ] {
+            assert_eq!(action.slot.initial_ms, (delay, delay));
+            assert_eq!(action.slot.repeat_ms, (0, 0));
+            assert_eq!(action.reset, Reset::OnAttempt);
+        }
+    }
+
+    #[test]
     fn eastern_target_filters_separate_the_victim_from_other_attackers() {
+        assert_eq!(rotation(9039)[1].slot.target, RANDOM);
+        assert_eq!(rotation(15625)[1].slot.target, RANDOM_PLAYER);
         assert_eq!(rotation(9476)[0].slot.target, Victim);
         assert_eq!(
             rotation(10430)[4].slot.target,
