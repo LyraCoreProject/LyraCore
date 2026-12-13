@@ -1,3 +1,4 @@
+pub(super) mod cooldown;
 pub(super) mod depth;
 mod druid;
 mod encounter;

@@ -230,10 +230,7 @@ fn item_cooldowns(
         }
         slot.spell_category = spell.category;
         slot.spell_category_cooldown = spell.category_cooldown_ms as i32;
-        // The imported cooldown is max(RecoveryTime, CategoryRecoveryTime).
-        if spell.cooldown_ms > spell.category_cooldown_ms {
-            slot.spell_cooldown = spell.cooldown_ms as i32;
-        }
+        slot.spell_cooldown = spell.spell_recovery_ms() as i32;
     }
 }
 

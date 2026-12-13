@@ -249,6 +249,16 @@ pub(crate) fn item_creation_log(ctx: &ReducerContext, caster: u64, spell: u32, i
     );
 }
 
+pub(crate) fn cooldown_event(ctx: &ReducerContext, caster: u64, spell: u32) {
+    let packet = message(ServerOpcodeMessage::SMSG_COOLDOWN_EVENT(Box::new(
+        wow_world_messages::vanilla::SMSG_COOLDOWN_EVENT {
+            id: spell,
+            guid: Guid::new(caster),
+        },
+    )));
+    deliver(ctx, caster, EventAudience::Source, packet);
+}
+
 pub(crate) fn clear_cooldown(ctx: &ReducerContext, caster: u64, spell: u32) {
     let packet = message(ServerOpcodeMessage::SMSG_CLEAR_COOLDOWN(Box::new(
         codec::build_clear_cooldown(spell, caster),

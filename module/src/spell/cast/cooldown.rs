@@ -1,0 +1,380 @@
+use lyracore_shared::spell::taxonomy::{A_MOD_SPEED, SPEED_CAST, SPELL_ATTR_USES_RANGED_SLOT};
+use spacetimedb::{ReducerContext, Table, TimeDuration, Timestamp};
+
+use crate::items::tables::game_item_query;
+use crate::spell::proc::{DAMAGE_CLASS_MELEE, DAMAGE_CLASS_RANGED};
+use crate::spell::tables::GCD_CATEGORY_GLOBAL;
+use crate::{
+    game_global_cooldown, game_item_template, game_spell, game_spell_cd, game_world_entity, Aura,
+    GlobalCooldown, ItemInstance, Spell, SpellCd, WorldEntity,
+};
+
+const SPELLMOD_COOLDOWN: i32 = 11;
+const SPELLMOD_GLOBAL_COOLDOWN: i32 = 21;
+const COOLDOWN_ON_EVENT: u32 = 0x0200_0000;
+const IS_ABILITY: u32 = 0x10;
+const DO_NOT_RESET_COMBAT_TIMERS: u32 = 0x20000;
+// SpellCategory.dbc, build 5875: SCF_COOLDOWN_IS_GLOBAL.
+const WAND_CATEGORY: u32 = 351;
+
+fn global_duration(spell: &Spell, mut ms: u32, haste: impl Iterator<Item = i32>) -> u32 {
+    if ms == 0 {
+        return 0;
+    }
+    if ms == 1500
+        && spell.gcd_category == GCD_CATEGORY_GLOBAL
+        && !matches!(spell.damage_class, DAMAGE_CLASS_MELEE | DAMAGE_CLASS_RANGED)
+        && spell.attributes & (IS_ABILITY | SPELL_ATTR_USES_RANGED_SLOT) == 0
+    {
+        // Unit::UpdateCastSpeed multiplies the active casting speed factors.
+        let speed = haste.fold(1.0_f32, |speed, amount| {
+            let pct = amount as f32;
+            speed
+                * if pct > 0.0 {
+                    100.0 / (100.0 + pct)
+                } else {
+                    (100.0 - pct) / 100.0
+                }
+        });
+        ms = ((ms as f32 * speed) as u32).clamp(1000, 1500);
+    }
+    // Player::AddGCD allows one map update for packet processing.
+    ms.saturating_sub((crate::spell::ground_area::PASS_MICROS / 1000) as u32)
+        .max(1)
+}
+
+pub(crate) fn start_global_cooldown(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &Spell,
+    now: Timestamp,
+) {
+    if spell.gcd_ms == 0 && spell.gcd_category == 0 {
+        return;
+    }
+    let mut ms = spell.gcd_ms;
+    if caster.is_player() {
+        ms = crate::spell::spell_modified_value(
+            ctx,
+            caster.guid,
+            SPELLMOD_GLOBAL_COOLDOWN,
+            spell,
+            ms,
+        );
+        let haste = crate::modifiers::aura_amounts(ctx, caster.guid)
+            .filter(|a| a.kind == A_MOD_SPEED && a.parameter == i32::from(SPEED_CAST))
+            .map(|a| a.total());
+        ms = global_duration(spell, ms, haste);
+    }
+    if ms != 0 {
+        record_global(ctx, caster.guid, spell.gcd_category, now, ms);
+    }
+}
+
+fn deadline(now: Timestamp, ms: u32) -> Timestamp {
+    now.checked_add(TimeDuration::from_micros(i64::from(ms) * 1000))
+        .unwrap_or(now)
+}
+
+fn record_global(ctx: &ReducerContext, caster_guid: u64, category: u32, now: Timestamp, ms: u32) {
+    let cooldowns = ctx.db.game_global_cooldown();
+    let ready_at = deadline(now, ms);
+    match cooldowns
+        .by_caster_category()
+        .filter((caster_guid, category))
+        .next()
+    {
+        Some(row) if row.ready_at > now => {}
+        Some(row) => {
+            cooldowns.id().update(GlobalCooldown { ready_at, ..row });
+        }
+        None => {
+            cooldowns.insert(GlobalCooldown {
+                id: 0,
+                caster_guid,
+                category,
+                ready_at,
+            });
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Recovery {
+    own: u32,
+    category: u32,
+    shared: u32,
+    item_id: u32,
+    on_event: bool,
+}
+
+impl Recovery {
+    fn for_spell(spell: &Spell) -> Self {
+        Self {
+            own: spell.spell_recovery_ms(),
+            category: spell.category,
+            shared: spell.category_cooldown_ms,
+            item_id: 0,
+            on_event: spell.attributes & COOLDOWN_ON_EVENT != 0,
+        }
+    }
+
+    fn apply_item(&mut self, ctx: &ReducerContext, entry: u32, spell_id: u32) {
+        let Some(template) = ctx.db.game_item_template().entry().find(entry) else {
+            return;
+        };
+        let Some(index) = crate::items::equip::spells(&template)
+            .iter()
+            .position(|&(id, _)| id == spell_id)
+        else {
+            return;
+        };
+        self.item_id = entry;
+        if let Some(query) = ctx.db.game_item_query().entry().find(entry) {
+            if let Some(ms) = query
+                .cooldowns
+                .get(index)
+                .and_then(|&ms| u32::try_from(ms).ok())
+            {
+                self.own = ms;
+            }
+            if let Some(ms) = query
+                .category_cooldowns
+                .get(index)
+                .and_then(|&ms| u32::try_from(ms).ok())
+            {
+                self.shared = ms;
+            }
+        }
+    }
+
+    fn modify(
+        &mut self,
+        spell: &Spell,
+        ranged_ms: impl FnOnce() -> u32,
+        modifier: impl FnOnce(u32) -> u32,
+    ) {
+        if spell.attributes & SPELL_ATTR_USES_RANGED_SLOT != 0
+            && spell.attributes_ex_2 & DO_NOT_RESET_COMBAT_TIMERS == 0
+        {
+            self.own = self.own.saturating_add(ranged_ms());
+        }
+        if self.own != 0 {
+            self.own = modifier(self.own);
+        } else if self.category != 0 && self.shared != 0 {
+            self.shared = modifier(self.shared);
+        }
+    }
+
+    pub(super) fn client_ms(&self) -> u32 {
+        if self.on_event {
+            0
+        } else if self.category == 0 {
+            self.own
+        } else {
+            self.own.max(self.shared)
+        }
+    }
+
+    fn record(self, ctx: &ReducerContext, caster_guid: u64, spell_id: u32) {
+        let now = crate::time::now(ctx);
+        let cds = ctx.db.game_spell_cd();
+        let existing = cds
+            .by_caster()
+            .filter(caster_guid)
+            .find(|row| row.spell_id == spell_id);
+        let mut row = SpellCd {
+            id: 0,
+            caster_guid,
+            spell_id,
+            ready_at: if self.on_event {
+                Timestamp::from_micros_since_unix_epoch(i64::MAX)
+            } else {
+                deadline(now, self.own)
+            },
+            category: self.category,
+            category_ready_micros: if self.category != 0 && self.shared != 0 {
+                if self.on_event {
+                    i64::MAX
+                } else {
+                    deadline(now, self.shared).to_micros_since_unix_epoch()
+                }
+            } else {
+                0
+            },
+            item_id: self.item_id,
+        };
+        if let Some(old) = existing {
+            row.id = old.id;
+            cds.id().update(row);
+        } else {
+            cds.insert(row);
+        }
+    }
+}
+
+pub(super) fn recovery(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &Spell,
+    category: Option<u32>,
+    source: Option<&ItemInstance>,
+) -> Recovery {
+    if !caster.is_player() {
+        return Recovery {
+            own: spell.cooldown_ms,
+            ..Default::default()
+        };
+    }
+    let mut recovery = Recovery::for_spell(spell);
+    if let Some(item) = source {
+        recovery.apply_item(ctx, item.entry, spell.spell_id);
+    }
+    if let Some(category) = category.filter(|&category| category != 0) {
+        recovery.category = category;
+    }
+    // Only self Auras have a removal event here. Item and summon lifetimes are separate.
+    recovery.on_event &= source.is_none();
+    recovery.modify(
+        spell,
+        || crate::combat::visible_ranged_swing_time(ctx, caster),
+        |ms| crate::spell::spell_modified_value(ctx, caster.guid, SPELLMOD_COOLDOWN, spell, ms),
+    );
+    recovery
+}
+
+impl Recovery {
+    pub(super) fn start(mut self, ctx: &ReducerContext, caster: u64, spell_id: u32) {
+        if self.on_event {
+            self.on_event = holds_aura(ctx, caster, spell_id);
+            if !self.on_event {
+                crate::native::spell::spell_cooldown(ctx, caster, spell_id, self.client_ms());
+            }
+        }
+        if !self.on_event && self.category == WAND_CATEGORY && self.own != 0 {
+            record_global(
+                ctx,
+                caster,
+                GCD_CATEGORY_GLOBAL,
+                crate::time::now(ctx),
+                self.own,
+            );
+        }
+        if self.on_event || self.own != 0 || (self.category != 0 && self.shared != 0) {
+            self.record(ctx, caster, spell_id);
+        }
+    }
+}
+
+fn holds_aura(ctx: &ReducerContext, caster: u64, spell_id: u32) -> bool {
+    crate::spell::auras_on(ctx, caster)
+        .any(|aura| aura.caster_guid == caster && aura.spell_id == spell_id)
+}
+
+// SpellAuraHolder::_RemoveSpellAuraHolder runs once for all the effects of the holder.
+pub(in crate::spell) fn aura_removed(ctx: &ReducerContext, aura: &Aura) {
+    let caster = aura.caster_guid;
+    if caster != aura.target_guid {
+        return;
+    }
+    let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
+        return;
+    };
+    if spell.attributes & COOLDOWN_ON_EVENT == 0 || holds_aura(ctx, caster, spell.spell_id) {
+        return;
+    }
+    let Some(held) = ctx
+        .db
+        .game_spell_cd()
+        .by_caster()
+        .filter(caster)
+        .find(|row| row.spell_id == spell.spell_id && row.held())
+    else {
+        return;
+    };
+    // A removal during offline cleanup must never strand a permanent timer.
+    ctx.db.game_spell_cd().id().delete(held.id);
+    let Some(unit) = ctx.db.game_world_entity().guid().find(caster) else {
+        return;
+    };
+    let mut timer = recovery(ctx, &unit, &spell, None, None);
+    timer.on_event = false;
+    timer.start(ctx, caster, spell.spell_id);
+    crate::native::spell::cooldown_event(ctx, caster, spell.spell_id);
+}
+
+pub(crate) fn start_spell_cooldown(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell_id: u32,
+    cooldown_ms: u32,
+) {
+    if cooldown_ms != 0 {
+        record_spell_cooldown(ctx, caster_guid, spell_id, cooldown_ms);
+    }
+}
+
+pub(crate) fn record_spell_cooldown(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell_id: u32,
+    cooldown_ms: u32,
+) {
+    Recovery {
+        own: cooldown_ms,
+        ..Default::default()
+    }
+    .record(ctx, caster_guid, spell_id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn player_global_recovery_scales_before_the_map_interval() {
+        let mut spell = Spell::blank(1, "Cast");
+        let duration = |spell: &Spell, ms| global_duration(spell, ms, [25].into_iter());
+        assert_eq!(duration(&spell, 0), 0);
+        assert_eq!(duration(&spell, 50), 1);
+        assert_eq!(duration(&spell, 1200), 1100);
+        assert_eq!(duration(&spell, 1500), 1100);
+        assert_eq!(global_duration(&spell, 1500, [100].into_iter()), 900);
+        assert_eq!(global_duration(&spell, 1500, [-50].into_iter()), 1400);
+        for flag in [IS_ABILITY, SPELL_ATTR_USES_RANGED_SLOT] {
+            spell.attributes = flag;
+            assert_eq!(duration(&spell, 1500), 1400);
+        }
+        spell.attributes = 0;
+        for class in [DAMAGE_CLASS_MELEE, DAMAGE_CLASS_RANGED] {
+            spell.damage_class = class;
+            assert_eq!(duration(&spell, 1500), 1400);
+        }
+        spell.damage_class = 0;
+        spell.gcd_category = 0;
+        assert_eq!(duration(&spell, 1500), 1400);
+    }
+
+    #[test]
+    fn ranged_attack_time_precedes_the_single_recovery_modifier() {
+        let mut spell = Spell {
+            category: 30,
+            category_cooldown_ms: 6000,
+            cooldown_ms: 6000,
+            attributes: SPELL_ATTR_USES_RANGED_SLOT,
+            ..Spell::blank(1, "Shot")
+        };
+        let durations = |spell: &Spell| {
+            let mut recovery = Recovery::for_spell(spell);
+            recovery.modify(spell, || 2400, |ms| ms / 2);
+            (recovery.own, recovery.shared)
+        };
+        assert_eq!(durations(&spell), (1200, 6000));
+        spell.attributes_ex_2 = DO_NOT_RESET_COMBAT_TIMERS;
+        assert_eq!(durations(&spell), (0, 3000));
+        spell.recovery_ms = 4000;
+        assert_eq!(durations(&spell), (2000, 6000));
+        spell.attributes_ex_2 = 0;
+        assert_eq!(durations(&spell), (3200, 6000));
+    }
+}

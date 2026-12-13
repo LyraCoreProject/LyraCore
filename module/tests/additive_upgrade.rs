@@ -260,6 +260,7 @@ fn populated_old_module_upgrades_without_clearing() {
         "cost_per_level",
         "cost_percentage",
         "cost_per_second_per_level",
+        "recovery_ms",
     ] {
         assert!(
             !spell_before[0].contains_key(column),
@@ -344,6 +345,7 @@ fn populated_old_module_upgrades_without_clearing() {
         "cost_per_level",
         "cost_percentage",
         "cost_per_second_per_level",
+        "recovery_ms",
     ] {
         assert_eq!(
             spell_after[0].remove(column).as_deref(),

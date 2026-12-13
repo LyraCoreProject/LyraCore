@@ -16,7 +16,7 @@ pub(crate) const SPELL_ATTR_EX3_ONLY_ON_PLAYER: u32 = 0x100;
 pub(crate) const SPELL_ATTR_EX3_NOT_A_PROC: u32 = 0x200;
 pub(crate) const SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS: u32 = 0x2000_0000;
 // SPELLCATEGORY_GLOBAL: the StartRecoveryCategory of most spells with a global cooldown.
-const GCD_CATEGORY_GLOBAL: u32 = 133;
+pub(crate) const GCD_CATEGORY_GLOBAL: u32 = 133;
 // vmangos SpellDefines.h SpellInterruptFlags, AuraInterruptFlags and SpellPreventionType.
 const INTERRUPT_FLAG_MOVEMENT: u32 = 0x01;
 const INTERRUPT_FLAG_DAMAGE_PUSHBACK: u32 = 0x02;
@@ -146,6 +146,8 @@ pub struct Spell {
     pub cost_percentage: u32,
     #[default(0u32)]
     pub cost_per_second_per_level: u32,
+    #[default(0u32)]
+    pub recovery_ms: u32,
 }
 
 impl Spell {
@@ -155,6 +157,16 @@ impl Spell {
             gcd_ms: 1500,
             gcd_category: GCD_CATEGORY_GLOBAL,
             ..crate::world_rows::defaulted(spell_id)
+        }
+    }
+
+    /// The importer keeps max(RecoveryTime, CategoryRecoveryTime) for reset eligibility.
+    /// Only a category that masks RecoveryTime needs the separate source value.
+    pub(crate) fn spell_recovery_ms(&self) -> u32 {
+        if self.category_cooldown_ms != 0 && self.cooldown_ms == self.category_cooldown_ms {
+            self.recovery_ms
+        } else {
+            self.cooldown_ms
         }
     }
 
@@ -923,6 +935,7 @@ impl Aura {
             crate::creatures::owner_aura_changed(ctx, aura, false);
             super::area_aura::deleted(ctx, aura);
             super::ground_area::aura_deleted(ctx, aura);
+            super::cast::cooldown::aura_removed(ctx, aura);
             crate::battleground::aura_removed(ctx, aura.target_guid, aura.spell_id);
             // vmangos Aura::HandlePreventFleeing gives a held fear back, which releases loot.
             if super::prevents_fleeing_aura(aura)
@@ -1417,6 +1430,14 @@ pub struct SpellCd {
     pub category: u32,
     #[default(0i64)]
     pub category_ready_micros: i64,
+    #[default(0u32)]
+    pub item_id: u32,
+}
+
+impl SpellCd {
+    pub(crate) fn held(&self) -> bool {
+        self.ready_at.to_micros_since_unix_epoch() == i64::MAX
+    }
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_spell_cd(ctx, character_guid) {

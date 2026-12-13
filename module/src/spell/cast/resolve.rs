@@ -5,6 +5,9 @@ use lyracore_shared::spell::taxonomy::{
 use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
 
+pub(crate) use super::cooldown::{
+    record_spell_cooldown, start_global_cooldown, start_spell_cooldown,
+};
 use super::depth::TriggerLink;
 use super::impact::SpellFlights;
 use super::targeting::{
@@ -38,8 +41,7 @@ use crate::spell::{
 };
 use crate::{
     game_aura, game_global_cooldown, game_pending_cast, game_school_lockout, game_spell,
-    game_spell_cd, game_spell_effect, game_spell_follow_up, GlobalCooldown, PendingCast, Spell,
-    SpellCastEvent, SpellCd, SpellEffect,
+    game_spell_effect, game_spell_follow_up, PendingCast, Spell, SpellCastEvent, SpellEffect,
 };
 
 use crate::script_binding::game_script;
@@ -210,12 +212,32 @@ fn resolve_in_pass(
     let used_up_item = cast_item
         .filter(|(_, item_use)| *item_use == crate::items::CastItemUse::UseUp)
         .map(|(item_guid, _)| item_guid);
+    // Read the launch modifiers and casting item before effects or reagents can consume them.
+    // A queued strike starts its cooldown at the swing.
+    let recovery = (!queued).then(|| {
+        let source = request
+            .cast_item
+            .and_then(|guid| ctx.db.game_item_instance().guid().find(guid));
+        super::cooldown::recovery(
+            ctx,
+            &caster,
+            hdr,
+            request.cooldown_category,
+            source.as_ref(),
+        )
+    });
     let craft = take_reagents(ctx, &caster, spell_id, effects, &reagents, used_up_item)?;
+    if phase == CastPhase::Start {
+        start_global_cooldown(ctx, &caster, hdr, request.clock(ctx));
+    }
     let plan_takes_cast_item = craft
         .as_ref()
         .is_some_and(|craft| craft.used_up_item.is_some());
     // The GO precedes the cost, dismount and effect packets, so the client releases its cast slot.
     let mut launched = launch_cast(ctx, spell, request, CastOrigin::Direct(phase));
+    if let Some(timer) = &recovery {
+        launched.row.cooldown_ms = timer.client_ms();
+    }
     // A queued strike takes its modifiers at the swing, after it rolls all its targets.
     let modifier_charges = (!queued).then(|| {
         let charges = crate::spell::ModifierCharges::used_by(ctx, &caster, hdr, || {
@@ -301,13 +323,9 @@ fn resolve_in_pass(
         crate::spell::effects::arm_spell_retaliation(ctx, caster_guid, target_guid);
     }
 
-    if phase == CastPhase::Start {
-        start_global_cooldown(ctx, caster_guid, hdr, request.clock(ctx));
-    }
-
-    // A queued strike starts its cooldown when its swing fires.
-    if !queued {
-        start_spell_cooldown(ctx, caster_guid, spell_id, hdr.cooldown_ms);
+    // A cooldown reset must leave its own newly started timer intact.
+    if let Some(recovery) = recovery {
+        recovery.start(ctx, caster_guid, spell_id);
     }
 
     crate::hooks::fire_on_cast_resolved(
@@ -490,46 +508,6 @@ pub(crate) fn refund_avoided_cost(
     if let Some(mut caster) = ctx.db.game_world_entity().guid().find(caster_guid) {
         caster.gain_power(hdr.power_type, refund);
         caster.update(ctx);
-    }
-}
-
-pub(crate) fn start_spell_cooldown(
-    ctx: &ReducerContext,
-    caster_guid: u64,
-    spell_id: u32,
-    cooldown_ms: u32,
-) {
-    if cooldown_ms != 0 {
-        record_spell_cooldown(ctx, caster_guid, spell_id, cooldown_ms);
-    }
-}
-
-pub(crate) fn record_spell_cooldown(
-    ctx: &ReducerContext,
-    caster_guid: u64,
-    spell_id: u32,
-    cooldown_ms: u32,
-) {
-    let ready_at = crate::time::now(ctx)
-        .checked_add(TimeDuration::from_micros((cooldown_ms as i64) * 1000))
-        .unwrap_or(crate::time::now(ctx));
-    let cds = ctx.db.game_spell_cd();
-    if let Some(mut row) = cds
-        .by_caster()
-        .filter(&caster_guid)
-        .find(|r| r.spell_id == spell_id)
-    {
-        row.ready_at = ready_at;
-        cds.id().update(row);
-    } else {
-        cds.insert(SpellCd {
-            id: 0,
-            caster_guid,
-            spell_id,
-            ready_at,
-            category: 0,
-            category_ready_micros: 0,
-        });
     }
 }
 
@@ -3454,41 +3432,6 @@ pub(crate) fn global_cooldown_end(
         .max()
 }
 
-pub(crate) fn start_global_cooldown(
-    ctx: &ReducerContext,
-    caster_guid: u64,
-    hdr: &Spell,
-    now: Timestamp,
-) {
-    if hdr.gcd_ms == 0 {
-        return;
-    }
-    let ready_at = now
-        .checked_add(TimeDuration::from_micros(i64::from(hdr.gcd_ms) * 1000))
-        .unwrap_or(now);
-    let cooldowns = ctx.db.game_global_cooldown();
-    match cooldowns
-        .by_caster_category()
-        .filter((caster_guid, hdr.gcd_category))
-        .next()
-    {
-        Some(cooldown) => {
-            cooldowns.id().update(GlobalCooldown {
-                ready_at,
-                ..cooldown
-            });
-        }
-        None => {
-            cooldowns.insert(GlobalCooldown {
-                id: 0,
-                caster_guid,
-                category: hdr.gcd_category,
-                ready_at,
-            });
-        }
-    }
-}
-
 /// An effect aimed at the caster's pet; the importer aims Dismiss Pet at the caster instead.
 fn aims_at_caster_pet(effects: &[SpellEffect]) -> bool {
     effects
@@ -4017,8 +3960,8 @@ pub(crate) fn begin_loaded_cast(
         completion_ms,
         crate::time::now(ctx),
     ));
+    start_global_cooldown(ctx, &caster, hdr, request.clock(ctx));
     crate::spell::control::break_auras_on_action(ctx, caster_guid, hdr);
-    start_global_cooldown(ctx, caster_guid, hdr, request.clock(ctx));
     crate::SpellCastEvent::insert(
         ctx,
         SpellCastEvent {

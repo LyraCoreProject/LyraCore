@@ -1065,6 +1065,7 @@ fn push_spell_header_row(
         cost_per_level: s.cost_per_level,
         cost_percentage: s.cost_percentage,
         cost_per_second_per_level: s.cost_per_second_per_level,
+        recovery_ms: s.recovery_time,
         min_range_yd,
     });
     if spell_overrides::binding_summon(
@@ -3712,6 +3713,7 @@ pub(crate) mod tests {
         dbc.spells[0].visual_id = 3580;
         dbc.spells[0].duration = 21;
         dbc.spells[0].category = 30;
+        dbc.spells[0].recovery_time = 12000;
         dbc.spells[0].category_recovery_time = 60000;
         dbc.spells[0].mana_per_second = 52;
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
@@ -3721,6 +3723,7 @@ pub(crate) mod tests {
         assert_eq!(header.visual_id, 3580);
         assert_eq!(header.duration_index, 21);
         assert_eq!((header.category, header.category_cooldown_ms), (30, 60000));
+        assert_eq!((header.cooldown_ms, header.recovery_ms), (60000, 12000));
         assert_eq!(header.cost_per_second, 52);
     }
 
