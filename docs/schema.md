@@ -1563,6 +1563,14 @@ table tracks partial use counts by placement GUID for multi-charge traps, spellc
 Base and the first use of Anub’Rekhan’s door. A missing row means zero uses. Reimport `gameobjects` for trap charges and named
 interactions. Existing placements start with no recorded uses.
 
+### Creature pools
+
+Each imported pool has a `game_creature_population` row. The `by_parent` index lists the children
+of a population. Each child carries its own limit and its chance in the parent roll in basis points.
+An Instance rolls children before direct members and caches all winning assignments under the root
+population and Instance. A selected child uses one parent slot, including when its own roll misses.
+Reimport `creatures` to replace the former inactive definitions for nested packs.
+
 ### GameObject pools
 
 `module/src/gameobject.rs` keeps vmangos pools of GameObject placements. `game_gameobject_pool`
@@ -1574,17 +1582,15 @@ and the map of its top-level pool. Every imported pool has a link row; an Instan
 the top-level ones. A pool without a link row, such as the pool `init` seeds, is a top-level pool
 that rolls only in the open world. Imported points take the id `2^40 | source guid`.
 
-A roll picks among the members, or child pools, that are not up, by `weight`. The importer turns
-the vmangos chances into weights as `PoolGroup::RollOne` reads them: with a limit of 1, an entry with
-a chance takes that share of a 100 percent roll in order, and the entries without one split what
-is left equally; with any other limit every entry is equally likely. A weight of 0 never rolls.
-The weights of a limit-1 group whose chances leave part of the roll to no entry are scaled up to a
-whole roll; see the deliberate deviations in
-`conformance/features/gameobjects/gameobject_world.toml`. A top-level pool with such a group never
-spawns, as vmangos `CheckPool` decides, and the importer writes no row for it. A pool's child pools
-and its own members share its limit, as vmangos counts both: a roll brings up child pools first,
-then members, until the limit is up. A pooled placement must start ready (state 0); the importer
-refuses another, and every pooled placement in the pinned World Source does.
+The importer converts member chances to weights. With a limit of 1, each explicit chance takes
+its share of a 100 percent roll in order. Entries without a chance split the remainder equally.
+With any other limit every entry is equally likely. A child link stores its original `chance_bp`
+so a sibling roll can skip a held child while counting its share. The link also stores the share
+that no member wins, `member_miss_bp`. A roll in that share leaves the child empty. Reimport
+`gameobjects` to populate these fields. A top-level pool with only explicit chances that miss a
+whole roll never spawns, as vmangos `CheckPool` decides, and the importer writes no row for it.
+Children and direct members share the limit, with children rolling first. The importer requires
+each pooled placement to start ready (state 0), as every one in the pinned World Source does.
 
 The importer rolls the open-world pools through `arm_pools`, grouped so one call brings up at most
 250 objects; `arm_all_pools` rolls them all in one call and refuses more than 250 top-level pools.
@@ -1593,10 +1599,11 @@ An open-world member that is up has an object at guid `POOL_TAG | point`. In an 
 object at `POOL_TAG | GO_COPY_BAND | copy_id` and a `game_gameobject_pool_copy` row naming its
 Instance and point. `create_instance` rolls the top-level pools of its map and teardown forgets
 their copy rows. A looted chest or gathered node in a pool leaves its pool: a top-level pool rolls
-a replacement, and a child pool hands its place to another child pool of its parent, with the used
-pool rolling again when no other is free. The replacement's object is despawned and used until its
-own respawn delay passes. A pooled chest in an Instance, or one without a respawn time, despawns in
-place like any chest.
+a replacement, and a child pool hands its place to another child pool of its parent, leaving the used
+place empty when no sibling wins. A `game_gameobject_pool_selection` row holds each selected child
+in its scope even when it has no object. Reloading a root or removing an Instance clears its selections.
+The replacement stays hidden until its own respawn delay passes. A pooled chest in an Instance,
+or one without a respawn time, despawns in place like any chest.
 
 ### Summoned GameObject spawns
 

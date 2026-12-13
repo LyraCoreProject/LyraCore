@@ -11,9 +11,7 @@ pub(crate) struct PopulationPlan {
     pub(crate) definition_rows: Vec<crate::load::Row>,
     pub(crate) membership_rows: Vec<crate::load::Row>,
     pub(crate) referenced_entries: HashSet<u64>,
-    pub(crate) conditional_spawns: usize,
     pub(crate) event_spawns: usize,
-    pub(crate) unsupported_pools: Vec<u64>,
     /// `(spawn guid, signed vmangos event)` of each retained spawn; every member of a top-level
     /// pool carries the pool's event from `pool_event`.
     pub(crate) event_links: Vec<(u64, i32)>,
@@ -40,11 +38,9 @@ impl PopulationPlan {
 
 struct Group {
     max_count: u32,
-    condition: u32,
-    expression: u32,
-    flags: u32,
-    entries: Vec<(u32, u32, u32, u32)>,
-    is_pool: bool,
+    root: u64,
+    parent: u64,
+    chance: u32,
 }
 
 fn number<T: std::str::FromStr>(
@@ -70,46 +66,8 @@ pub(crate) fn chance_bp(row: &crate::world_source::Row, column: &str, table: &st
     Ok((chance * 100.0).round() as u32)
 }
 
-fn flatten_pool(
-    id: u64,
-    pools: &BTreeMap<u64, Pool>,
-    visiting: &mut BTreeSet<u64>,
-    dormant: &mut bool,
-) -> Result<BTreeMap<u64, u32>> {
-    let pool = pools
-        .get(&id)
-        .with_context(|| format!("missing pool_template {id}"))?;
-    if !visiting.insert(id) {
-        bail!("cyclic creature pool {id}");
-    }
-    let mut members = pool.members.clone();
-    if !pool.children.is_empty() {
-        if pool.limit != 1 || !members.is_empty() {
-            *dormant = true;
-        }
-        let mut size = None;
-        for &(child, chance) in &pool.children {
-            let child_pool = pools
-                .get(&child)
-                .with_context(|| format!("missing pool_template {child}"))?;
-            let leaves = flatten_pool(child, pools, visiting, dormant)?;
-            if chance != 0
-                || child_pool.limit != 1
-                || leaves.values().any(|chance| *chance != 0)
-                || size.is_some_and(|size| size != leaves.len())
-            {
-                *dormant = true;
-            }
-            size = Some(leaves.len());
-            for (guid, chance) in leaves {
-                if members.insert(guid, chance).is_some() {
-                    bail!("duplicate creature {guid} in pool {id}");
-                }
-            }
-        }
-    }
-    visiting.remove(&id);
-    Ok(members)
+fn population_id(pool: u64) -> u64 {
+    (2_u64 << 32) + pool
 }
 
 /// Each `pool_template` entry's `max_limit`.
@@ -159,8 +117,7 @@ fn add_pools(
     groups: &mut BTreeMap<u64, Group>,
     memberships: &mut BTreeMap<u64, (u64, u32)>,
     events: &mut BTreeMap<u64, BTreeSet<i32>>,
-) -> Result<Vec<u64>> {
-    let mut unsupported = Vec::new();
+) -> Result<()> {
     let mut pools: BTreeMap<u64, Pool> = pool_limits(dump)?
         .into_iter()
         .map(|(id, limit)| {
@@ -253,56 +210,67 @@ fn add_pools(
         if object_pools.contains(&root) {
             bail!("pool {root} mixes creatures and GameObjects");
         }
-        let mut dormant = false;
-        let members = flatten_pool(root, &pools, &mut BTreeSet::new(), &mut dormant)?;
-        if dormant {
-            unsupported.push(root);
+        // One population per pool. Keep even empty children of a retained root: winning
+        // a child spends one parent slot regardless of how many creatures it produces.
+        let mut pending = vec![(root, 0, 0)];
+        let mut members = BTreeMap::new();
+        while let Some((id, parent, chance)) = pending.pop() {
+            let pool = pools
+                .get(&id)
+                .with_context(|| format!("missing pool_template {id}"))?;
+            if pool.limit == 0 {
+                bail!("creature pool {id}: zero limit is unsupported");
+            }
+            if id == root && pool.limit == 1 {
+                for chances in [
+                    pool.members.values().copied().collect::<Vec<_>>(),
+                    pool.children.iter().map(|&(_, chance)| chance).collect(),
+                ] {
+                    if !chances.is_empty()
+                        && !chances.contains(&0)
+                        && chances.iter().sum::<u32>() != 10_000
+                    {
+                        bail!("creature pool {root}: explicit chances must sum to 100 percent");
+                    }
+                }
+            }
+            let group = Group {
+                max_count: pool.limit,
+                root: population_id(root),
+                parent,
+                chance,
+            };
+            if groups.insert(population_id(id), group).is_some() {
+                bail!("population id collision for pool {id}");
+            }
+            for (&guid, &chance) in &pool.members {
+                memberships.insert(guid, (population_id(id), chance));
+                members.insert(guid, chance);
+            }
+            pending.extend(
+                pool.children
+                    .iter()
+                    .map(|&(child, chance)| (child, population_id(id), chance)),
+            );
         }
-        let pool = &pools[&root];
-        if pool.limit == 0 {
-            bail!("creature pool {root}: zero limit is unsupported");
-        }
-        let map_ids: BTreeSet<_> = members.keys().map(|guid| maps[guid]).collect();
-        if map_ids.len() != 1 {
+        if members
+            .keys()
+            .map(|guid| maps[guid])
+            .collect::<BTreeSet<_>>()
+            .len()
+            != 1
+        {
             bail!("creature pool {root} spans several maps");
         }
-        if !dormant
-            && pool.limit == 1
-            && members.values().all(|chance| *chance != 0)
-            && members.values().sum::<u32>() != 10_000
-        {
-            bail!("creature pool {root}: explicit chances must sum to 100 percent");
-        }
-        let pool_event = pool_event(&members, events);
-        let population_id = (2_u64 << 32) + root;
-        if groups
-            .insert(
-                population_id,
-                Group {
-                    max_count: pool.limit,
-                    condition: if dormant { u32::MAX } else { 0 },
-                    expression: 0,
-                    flags: 0,
-                    entries: Vec::new(),
-                    is_pool: true,
-                },
-            )
-            .is_some()
-        {
-            bail!("population id collision for pool {root}");
-        }
-        for (guid, chance) in members {
-            if memberships.insert(guid, (population_id, chance)).is_some() {
-                bail!("creature {guid} belongs to both a spawn group and a pool");
-            }
-            if let Some(event) = pool_event {
+        if let Some(event) = pool_event(&members, events) {
+            for guid in members.into_keys() {
                 let linked = events.entry(guid).or_default();
                 linked.retain(|&event| event < 0);
                 linked.insert(event);
             }
         }
     }
-    Ok(unsupported)
+    Ok(())
 }
 
 pub(crate) fn vmangos_entry_choices(row: &crate::world_source::Row) -> Result<Vec<u32>> {
@@ -346,7 +314,7 @@ pub(crate) fn collect(
         }
         events.entry(guid).or_default().insert(event);
     }
-    let unsupported_pools = add_pools(dump, &mut groups, &mut memberships, &mut events)?;
+    add_pools(dump, &mut groups, &mut memberships, &mut events)?;
     let templates: BTreeSet<u32> = parse_table(dump, "creature_template")?
         .iter()
         .map(|row| number(row, "entry", "creature_template"))
@@ -356,9 +324,7 @@ pub(crate) fn collect(
         definition_rows: Vec::new(),
         membership_rows: Vec::new(),
         referenced_entries: HashSet::new(),
-        conditional_spawns: 0,
         event_spawns: 0,
-        unsupported_pools,
         event_links: Vec::new(),
     };
     let mut used_groups = BTreeSet::new();
@@ -371,8 +337,8 @@ pub(crate) fn collect(
         let x: f64 = number(row, cr::X, "creature")?;
         let y: f64 = number(row, cr::Y, "creature")?;
         let z: f64 = number(row, cr::Z, "creature")?;
-        let raw_entry: u64 = number(row, cr::ID, "creature")?;
-        if !(creature_row_kept_in_scope(scope, map, x, y, z, raw_entry)
+        let entry: u64 = number(row, cr::ID, "creature")?;
+        if !(creature_row_kept_in_scope(scope, map, x, y, z, entry)
             || scope.contains_map(map)
                 && choices
                     .get(&row.number::<u64>("guid")?)
@@ -393,27 +359,9 @@ pub(crate) fn collect(
         }
         let member = memberships.get(&guid);
         let group = member.and_then(|(id, _)| groups.get(id));
-        let conditional = group.is_some_and(|g| g.condition != 0 || g.expression != 0);
         let direct_choices = choices.get(&guid);
-        let entry = if raw_entry != 0 {
-            raw_entry
-        } else {
-            direct_choices.and_then(|entries| entries.first()).copied()
-                .or_else(|| group.and_then(|g| g.entries.first().map(|e| e.0)))
-                .map(u64::from)
-                .or_else(|| conditional.then_some(0))
-                .with_context(|| format!("creature {guid}: entry zero has no creature_spawn_entry, spawn_group_entry, or conditional source"))?
-        };
-        let mut referenced = Vec::new();
-        if raw_entry != 0 {
-            referenced.push(raw_entry as u32);
-        }
-        if let Some(entries) = direct_choices {
-            referenced.extend(entries);
-        }
-        if let Some(group) = group {
-            referenced.extend(group.entries.iter().map(|e| e.0));
-        }
+        let referenced =
+            std::iter::once(entry as u32).chain(direct_choices.into_iter().flatten().copied());
         for candidate in referenced {
             plan.referenced_entries.insert(u64::from(candidate));
             if !templates.contains(&candidate) {
@@ -437,7 +385,6 @@ pub(crate) fn collect(
             number(row, cr::SPAWN_TIME_SECS_MIN, "creature")?,
             map,
         ));
-        plan.conditional_spawns += usize::from(conditional);
         let event_ids = events.get(&guid);
         plan.event_spawns += usize::from(event_ids.is_some_and(|ids| ids.iter().any(|id| *id > 0)));
         plan.event_links.extend(
@@ -450,7 +397,7 @@ pub(crate) fn collect(
             continue;
         }
         let (population_id, chance) = member.copied().unwrap_or(((1_u64 << 32) + guid, 0));
-        used_groups.insert(population_id);
+        used_groups.insert(group.map_or(population_id, |g| g.root));
         let choices = direct_choices
             .map(|entries| {
                 entries
@@ -464,43 +411,33 @@ pub(crate) fn collect(
             crate::load::Row::new()
                 .with("source_guid", world_guid(entry, guid))
                 .with("population_id", population_id)
-                .with("entry", raw_entry)
+                .with("entry", entry)
                 .with("choices", choices)
                 .with("chance_bp", chance)
                 .with("event_ids", ""),
         );
     }
+    let retained: Vec<_> = groups
+        .iter()
+        .filter_map(|(&id, group)| used_groups.contains(&group.root).then_some(id))
+        .collect();
+    used_groups.extend(retained);
     for id in used_groups {
-        let (max, condition, expression, flags, entries, is_pool) =
-            if let Some(group) = groups.get(&id) {
-                (
-                    group.max_count,
-                    group.condition,
-                    group.expression,
-                    group.flags,
-                    group
-                        .entries
-                        .iter()
-                        .map(|(e, min, max, chance)| format!("{e},{min},{max},{chance}"))
-                        .collect::<Vec<_>>()
-                        .join(";"),
-                    group.is_pool,
-                )
-            } else {
-                (1, 0, 0, 0, String::new(), false)
-            };
+        let group = groups.get(&id);
         plan.definition_rows.push(
             crate::load::Row::new()
                 .with("population_id", id)
-                .with("max_count", max)
-                .with("world_state_condition", condition)
-                .with("world_state_expression", expression)
-                .with("flags", flags)
-                .with("entries", entries)
-                .with("is_pool", is_pool),
+                .with("max_count", group.map_or(1, |g| g.max_count))
+                .with("world_state_condition", 0u32)
+                .with("world_state_expression", 0u32)
+                .with("flags", 0u32)
+                .with("entries", "")
+                .with("is_pool", group.is_some())
+                .with("parent_id", group.map_or(0, |g| g.parent))
+                .with("chance_bp", group.map_or(0, |g| g.chance)),
         );
     }
-    eprintln!("creature populations: {} source positions retained, {} groups or random/event slots; {} positions require world-state conditions; {} positions have positive game-event membership", plan.spawns.len(), plan.definition_rows.len(), plan.conditional_spawns, plan.event_spawns);
+    eprintln!("creature populations: {} source positions retained, {} groups or random/event slots; {} positions have positive game-event membership", plan.spawns.len(), plan.definition_rows.len(), plan.event_spawns);
     Ok(plan)
 }
 
@@ -585,17 +522,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn unrepresentable_vmangos_nested_pool_is_retained_but_inactive() {
+    fn nested_creature_pools_keep_parent_chances_and_independent_limits() {
         let source = vmangos_source();
         let connection = source.fixture_connection();
-        connection.execute_batch("INSERT INTO pool_template VALUES (1,1,0,10),(2,2,0,10); INSERT INTO pool_pool VALUES (2,1,0); INSERT INTO pool_creature VALUES (1,2,0,0,10);").unwrap();
+        connection.execute_batch("INSERT INTO pool_template VALUES (1,1,0,10),(2,2,0,10); INSERT INTO pool_pool VALUES (2,1,100); INSERT INTO pool_creature VALUES (1,2,0,0,10);").unwrap();
         let plan = collect(&source, &full_scope()).unwrap();
         assert_eq!(plan.spawns.len(), 1);
-        assert_eq!(plan.unsupported_pools, [1]);
-        assert_eq!(plan.conditional_spawns, 1);
+        assert!(crate::load::texts(&plan.membership_rows)[0].contains("population_id=8589934594,"));
         assert_eq!(
             crate::load::texts(&plan.definition_rows),
-            ["population_id=8589934593,max_count=1,world_state_condition=4294967295,world_state_expression=0,flags=0,entries='',is_pool=true"]
+            ["population_id=8589934593,max_count=1,world_state_condition=0,world_state_expression=0,flags=0,entries='',is_pool=true,parent_id=0,chance_bp=0",
+             "population_id=8589934594,max_count=2,world_state_condition=0,world_state_expression=0,flags=0,entries='',is_pool=true,parent_id=8589934593,chance_bp=10000"]
         );
     }
 

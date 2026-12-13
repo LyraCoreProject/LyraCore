@@ -479,6 +479,19 @@ pub struct GameObjectPoolLink {
     // The pool's share of a roll among its parent's child pools.
     pub weight: u32,
     pub map_id: u32,
+    // Raw chance, before sharing the remainder. Needed when the old child cannot win.
+    #[default(0u32)]
+    pub chance_bp: u32,
+    #[default(0u32)]
+    pub member_miss_bp: u32,
+}
+
+/// A child occupies its parent's slot even if it rolled no object.
+#[table(accessor = game_gameobject_pool_selection, index(accessor = by_instance, btree(columns = [instance_id])))]
+pub struct GameObjectPoolSelection {
+    #[primary_key]
+    pub id: u128,
+    pub instance_id: u64,
 }
 
 /// A pool member's object in one Instance; its guid is `pool_copy_guid(copy_id)`.
@@ -544,6 +557,7 @@ crate::outside_table_catalog!(
     game_active_door_or_button,
     game_gameobject_uses,
     game_gameobject_copy,
+    game_gameobject_pool_selection,
     game_gameobject_query,
     game_gameobject_script_start,
     game_gameobject_summoned_spawn
@@ -663,10 +677,11 @@ pub(crate) fn weighted_pick(weights: &[u32], roll: u32) -> Option<usize> {
 fn pick_weighted<'a, T>(
     ctx: &ReducerContext,
     candidates: &'a [T],
+    miss: u32,
     weight: impl Fn(&T) -> u32,
 ) -> Option<&'a T> {
     let weights: Vec<u32> = candidates.iter().map(weight).collect();
-    let total = weights.iter().fold(0u32, |sum, w| sum.saturating_add(*w));
+    let total = weights.iter().fold(miss, |sum, w| sum.saturating_add(*w));
     if total == 0 {
         return None;
     }
@@ -689,6 +704,10 @@ impl PoolScope {
             Self::World => 0,
             Self::Instance { instance_id, .. } => instance_id,
         }
+    }
+
+    fn selection_id(self, pool_id: u32) -> u128 {
+        (u128::from(self.instance_id()) << 32) | u128::from(pool_id)
     }
 
     fn admits_map(self, map_id: u32) -> bool {
@@ -842,9 +861,15 @@ pub(crate) fn world_pool_member(ctx: &ReducerContext, guid: u64) -> Option<GameO
 
 fn pool_is_active(ctx: &ReducerContext, scope: PoolScope, pool_id: u32, depth: u32) -> bool {
     depth <= MAX_POOL_DEPTH
-        && (pool_members(ctx, pool_id)
-            .iter()
-            .any(|m| scope.active_guid(ctx, m.point_id).is_some())
+        && (ctx
+            .db
+            .game_gameobject_pool_selection()
+            .id()
+            .find(scope.selection_id(pool_id))
+            .is_some()
+            || pool_members(ctx, pool_id)
+                .iter()
+                .any(|m| scope.active_guid(ctx, m.point_id).is_some())
             || child_pools(ctx, pool_id)
                 .iter()
                 .any(|child| pool_is_active(ctx, scope, child.pool_id, depth + 1)))
@@ -871,6 +896,10 @@ fn despawn_pool(ctx: &ReducerContext, scope: PoolScope, pool_id: u32, depth: u32
     if depth > MAX_POOL_DEPTH {
         return;
     }
+    ctx.db
+        .game_gameobject_pool_selection()
+        .id()
+        .delete(scope.selection_id(pool_id));
     for member in pool_members(ctx, pool_id) {
         despawn_point(ctx, scope, member.point_id);
     }
@@ -1004,11 +1033,22 @@ fn fill_members(
     let children_up = active_child_pools(ctx, scope, &child_pools(ctx, pool_id), None, depth).len();
     let held = taken.len() + children_up;
     let mut brought_up = 0;
+    // Only an all-explicit, one-place group has an unclaimed tail. Its weights
+    // are already in basis points, so the tail belongs on the same roll.
+    let miss = if held == 0 && limit == 1 {
+        ctx.db
+            .game_gameobject_pool_link()
+            .pool_id()
+            .find(pool_id)
+            .map_or(0, |link| link.member_miss_bp)
+    } else {
+        0
+    };
     while held + brought_up < limit {
         let candidates = eligible_pool_candidates(&members, &taken, |map_id| {
             scope.admits_map(map_id) && fence.is_none_or(|fence| fence.admits(map_id))
         });
-        let Some(chosen) = pick_weighted(ctx, &candidates, |m| m.weight) else {
+        let Some(chosen) = pick_weighted(ctx, &candidates, miss, |m| m.weight) else {
             break;
         };
         taken.insert(chosen.point_id);
@@ -1032,33 +1072,43 @@ fn fill_children(
     left_out: Option<u32>,
     depth: u32,
 ) -> bool {
-    let children = child_pools(ctx, pool_id);
+    let mut children = child_pools(ctx, pool_id);
     if children.is_empty() {
         return false;
     }
-    let limit = pool_limit(ctx, pool_id) as usize;
+    children.sort_by_key(|child| child.pool_id);
+    let limit = pool_limit(ctx, pool_id);
     let members_up = active_points(ctx, scope, &pool_members(ctx, pool_id)).len();
     let mut active = active_child_pools(ctx, scope, &children, left_out, depth);
-    let mut tried: HashSet<u32> = left_out.into_iter().collect();
     let mut brought_up = false;
-    while active.len() + members_up < limit {
-        let candidates: Vec<&GameObjectPoolLink> = children
-            .iter()
-            .filter(|child| {
-                child.weight > 0
-                    && !active.contains(&child.pool_id)
-                    && !tried.contains(&child.pool_id)
-            })
-            .collect();
-        let Some(chosen) = pick_weighted(ctx, &candidates, |child| child.weight) else {
-            break;
+    while active.len() + members_up < limit as usize {
+        let eligible = |child: &GameObjectPoolLink| {
+            Some(child.pool_id) != left_out && !active.contains(&child.pool_id)
         };
-        let chosen = chosen.pool_id;
-        tried.insert(chosen);
-        if spawn_pool(ctx, scope, chosen, timing, fence, depth + 1) {
-            active.insert(chosen);
-            brought_up = true;
-        }
+        let chosen = if children.iter().any(|child| child.chance_bp != 0) {
+            crate::pool::roll_one(
+                limit,
+                &children,
+                |child| child.chance_bp,
+                eligible,
+                &mut || ctx.random::<u64>(),
+            )
+        } else {
+            // Also supports weighted links imported before raw chances were stored.
+            let candidates: Vec<_> = children.iter().filter(|child| eligible(child)).collect();
+            pick_weighted(ctx, &candidates, 0, |child| child.weight).copied()
+        };
+        let Some(child) = chosen else { break };
+        let chosen = child.pool_id;
+        active.insert(chosen);
+        ctx.db
+            .game_gameobject_pool_selection()
+            .insert(GameObjectPoolSelection {
+                id: scope.selection_id(chosen),
+                instance_id: scope.instance_id(),
+            });
+        spawn_pool(ctx, scope, chosen, timing, fence, depth + 1);
+        brought_up = true;
     }
     brought_up
 }
@@ -1108,8 +1158,7 @@ pub(crate) fn pool_member_used_up(ctx: &ReducerContext, guid: u64) -> bool {
     });
     if moved {
         despawn_pool(ctx, scope, member.pool_id, 0);
-    } else {
-        // vmangos leaves a nested place empty with no sibling free: a Deliberate Deviation.
+    } else if parent.is_none() {
         fill_members(
             ctx,
             scope,
@@ -1260,6 +1309,15 @@ pub(crate) fn arm_instance_pools(ctx: &ReducerContext, map_id: u32, instance_id:
 
 /// Forgets an Instance's pool objects; the caller deletes the objects themselves.
 pub(crate) fn forget_instance_pools(ctx: &ReducerContext, instance_id: u64) {
+    let selections = ctx.db.game_gameobject_pool_selection();
+    for id in selections
+        .by_instance()
+        .filter(instance_id)
+        .map(|row| row.id)
+        .collect::<Vec<_>>()
+    {
+        selections.id().delete(id);
+    }
     let copies = ctx.db.game_gameobject_pool_copy();
     let copy_ids: Vec<u64> = copies
         .by_instance_point()
@@ -3272,6 +3330,10 @@ fn clear_placements(ctx: &ReducerContext) {
     let picked: Vec<u64> = unlocked.iter().map(|row| row.go_guid).collect();
     for go_guid in picked {
         unlocked.go_guid().delete(go_guid);
+    }
+    let selections = ctx.db.game_gameobject_pool_selection();
+    for id in selections.iter().map(|row| row.id).collect::<Vec<_>>() {
+        selections.id().delete(id);
     }
     let pool_copies = ctx.db.game_gameobject_pool_copy();
     let copy_ids: Vec<u64> = pool_copies.iter().map(|copy| copy.copy_id).collect();
