@@ -1177,6 +1177,34 @@ fn murkdeep_joins_the_last_wave_only_while_the_entrant_stays_by_the_fire() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn sentry_point_reveals_the_replacement_three_seconds_after_entry_during_departure() {
+    let shard = realm("trigger-replacement");
+    let visitor = provision_second(&shard, 1).to_string();
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    trigger_creature(&shard, 4967);
+    named_trigger(&shard, 1667, [-3477.0, -4107.0, 17.0]);
+    trigger_quest(&shard, 1265, false);
+    for player in ["1", visitor.as_str()] {
+        shard.assert_call(
+            "debug_teleport",
+            &[player, "0", "-3477", "-4107", "17", "0"],
+        );
+    }
+    shard.assert_call("debug_grant_quest", &[&visitor, "1265"]);
+    let mages = || shard.query_rows("SELECT guid FROM game_world_entity WHERE entry = 4967");
+    shard.assert_call("debug_enter_areatrigger", &["1", "1667"]);
+    shard.assert_call("debug_advance_roll_batch", &["1280"]);
+    assert_eq!(mages().len(), 1);
+    shard.assert_call("debug_enter_areatrigger", &[&visitor, "1667"]);
+    assert_eq!(mages().len(), 1);
+    shard.assert_call("debug_advance_roll_batch", &["59"]);
+    assert!(mages().is_empty());
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
+    assert_eq!(mages().len(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn sentry_point_guards_salute_three_seconds_into_the_visit() {
     let shard = realm("trigger-salute");
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
