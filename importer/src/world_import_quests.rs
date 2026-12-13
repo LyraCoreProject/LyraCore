@@ -244,6 +244,7 @@ fn with_module_credit_quests(
     sources.insert(1090); // Piznik's defense.
     sources.extend([1144, 3525]); // Razorfen escorts Willix and Belnistrasz.
     sources.extend([1222, 1270]); // Stinky’s Escape, both factions.
+    sources.extend([4261, 5203]); // Arei and Arko’narin in Felwood.
     sources.insert(7046); // Celebras completes the ritual after the tome is read.
     sources.insert(2936); // go_table_theka grants event credit at the Tablet of Theka.
     let columns = [

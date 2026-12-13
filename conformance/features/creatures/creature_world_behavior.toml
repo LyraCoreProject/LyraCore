@@ -42,6 +42,26 @@ reason = "The Module has no unloaded areas, so a replacement has one timing: the
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
 [[tests]]
+path = "module/src/creatures/felwood.rs"
+function = "rescue_runs_to_the_chest_then_again_after_credit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/felwood.rs"
+function = "only_armed_arkonarin_uses_mortal_strike_and_cleave_retries_independently"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/felwood.rs"
+function = "only_the_last_distinct_irontree_death_unlocks_dialogue"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/felwood.rs"
+function = "only_the_captive_starts_rescue_and_only_arei_starts_ancient_spirit"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/stitches.rs"
 function = "walk_waits_at_spawn_and_ends_in_darkshire_without_looping"
 rung = "unit"

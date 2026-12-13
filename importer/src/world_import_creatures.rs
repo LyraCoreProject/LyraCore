@@ -418,6 +418,8 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (2983, "npc_plains_vision")
             | (4276, "npc_piznik")
             | (4880, "npc_stinky_ignatz")
+            | (9598, "npc_arei")
+            | (11016, "npc_captured_arkonarin")
     );
     if !script.is_empty() && !dummy && !zulfarrak && !maraudon && !quest_script {
         finding(findings, "creatures.script", entry);
@@ -1708,6 +1710,12 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&4832) {
         entries.extend([4825, 4978, 4815, 4977]);
     }
+    if entries.contains(&9598) {
+        entries.extend([7138, 7139]);
+    }
+    if entries.contains(&11016) {
+        entries.extend([9862, 11018, 11141]);
+    }
     if entries.contains(&4276) {
         entries.extend([3998, 4001, 4003]);
     }
@@ -1918,6 +1926,21 @@ pub(crate) mod tests {
                 416, 2523, 3579, 3527, 6112, 2673, 8996, 14444, 14305, 16085, 16421, 16995
             ])
         );
+    }
+
+    #[test]
+    fn felwood_escorts_include_only_their_own_ambushes_and_transformations() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
+             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
+             effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
+        );
+        let mut arei = HashSet::from([9598]);
+        include_summon_templates(&source, &mut arei).unwrap();
+        assert_eq!(arei, HashSet::from([9598, 7138, 7139]));
+        let mut rescue = HashSet::from([11016]);
+        include_summon_templates(&source, &mut rescue).unwrap();
+        assert_eq!(rescue, HashSet::from([11016, 9862, 11018, 11141]));
     }
 
     #[test]
