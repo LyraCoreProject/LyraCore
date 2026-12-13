@@ -141,6 +141,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::encounter::dungeons::naxxramas::sapphiron::forget_blizzard(ctx, guid);
     crate::creatures::blackwing::forget(ctx, guid);
     crate::instance::molten_core::core_hound::forget(ctx, guid);
+    crate::encounter::dungeons::temple::forget(ctx, guid);
     crate::encounter::dungeons::scholomance::forget(ctx, guid);
     if ctx.db.game_creature_spawn().guid().find(guid).is_none() {
         crate::items::vendor_stock::forget(ctx, guid);

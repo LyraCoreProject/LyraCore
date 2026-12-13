@@ -13,6 +13,7 @@ pub(crate) mod scarlet_monastery;
 pub(crate) mod scholomance;
 pub(crate) mod shadowfang;
 mod sunken_temple;
+pub(crate) mod temple;
 pub(crate) mod thermaplugg;
 pub(crate) mod uldaman;
 mod wailing_caverns;
@@ -199,6 +200,9 @@ fn fight(ctx: &ReducerContext, boss: &WorldEntity, id: u32, state: u8) {
 }
 
 pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
+    if unit.map_id == AQ {
+        return temple::combat(ctx, unit, engaged);
+    }
     if unit.map_id == naxxramas::MAP && unit.entry == naxxramas::sapphiron::ENTRY {
         naxxramas::sapphiron::combat(ctx, unit, engaged);
     }
@@ -417,6 +421,9 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     let instance = death.instance_id;
     if instance == 0 {
         return;
+    }
+    if matches!(death.entry, 15263 | 15589) {
+        temple::forget(ctx, death.creature_guid);
     }
     if matches!(death.entry, 4508 | 8516) {
         return razorfen::died(ctx, death.creature_guid);
