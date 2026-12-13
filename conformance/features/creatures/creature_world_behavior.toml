@@ -3713,17 +3713,15 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_ysondre.cpp:45-79 boss_ysondreAI::JustSummoned and DoSpecialAbility. boss_dragon_of_nightmare.cpp:34-39,74-75,235-254 selects the subclass and advances the threshold only on success. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
 
-[[known_gaps]]
-description = "A confused creature misses the short walks around its starting position. vmangos chooses another point within four yards on land after each completed walk while the creature can move."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "panicked"
-evidence = "Source reading at c16fa4b8f. module/src/spell/control.rs confuses recognizes confusion separately from fear. CtxWorld::panicked selects only M_FEAR, and module/src/creatures/cycle/mod.rs fear issues running legs. vmangos d9173eca src/game/Movement/ConfusedMovementGenerator.cpp Initialize saves the origin and Update chooses a random point, limits the path to four yards and calls SetWalk(true)."
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "confusion_walks_again_from_the_original_center_after_landing"
+rung = "unit"
 
-[[known_gaps]]
-description = "A feared creature can run straight through an obstruction. vmangos clips the route at a dynamic obstacle and retries later when there is no path."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "fear"
-evidence = "Source reading at c16fa4b8f. fear passes the chosen point directly to leg_toward. module/src/creatures/cycle/ctx.rs commit_leg uses module/src/creatures/leg.rs Course::on_ground, which snaps the destination height and makes a straight leg. vmangos d9173eca src/game/Movement/FearMovementGenerator.cpp _setTargetLocation calculates a path, calls src/game/Maps/PathFinder.cpp PathInfo::CutPathWithDynamicLoS and delays a PATHFIND_NOPATH retry by 1000 to 1500 ms."
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_blocked_escape_stops_the_previous_leg_where_the_creature_is_drawn"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/distract.rs"
@@ -3736,11 +3734,10 @@ path = "module/src/creatures/cycle/mod.rs"
 symbol = "chase"
 evidence = "Source reading at c16fa4b8f. At contact chase calls back_off or stand_and_face. back_off tests the gap to the victim alone. vmangos d9173eca src/game/Movement/TargetedMovementGenerator.cpp ChaseMovementGenerator::Update periodically calls DoSpreadIfNeeded, which checks the other attackers and tests melee reach at the new point."
 
-[[known_gaps]]
-description = "A flying creature assigned random movement misses its circular flight at its starting altitude. The ordinary wander pass chooses individual ground destinations."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "loiter"
-evidence = "Source reading at c16fa4b8f. module/src/creatures/cycle/ctx.rs home_of selects MOVEMENT_RANDOM spawns and commit_leg uses Course::on_ground. loiter chooses one wander_point at a time. vmangos d9173eca src/game/Movement/RandomMovementGenerator.cpp _setRandomLocation builds a circle at i_startPosition.z and calls SetFly and MovebyPath for CanFly creatures. src/game/Objects/Creature.h CanFly checks non-pet INHABIT_AIR."
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_flying_wanderer_circles_at_spawn_height_and_resumes_after_landing"
+rung = "unit"
 
 [[known_gaps]]
 description = "A creature advertises the same NPC services to every viewer. vmangos hides the stable master flag from non-Hunters, the trainer flag from ineligible pupils and the flight master flag when the viewer can see a starting quest or receive a quest reward there."

@@ -283,7 +283,7 @@ impl ScriptedMove {
     }
 }
 
-fn path_course(
+pub(super) fn path_course(
     ctx: &ReducerContext,
     map_id: u32,
     points: &[(f32, f32, f32)],
