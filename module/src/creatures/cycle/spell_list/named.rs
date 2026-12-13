@@ -30,6 +30,7 @@ enum Condition {
     HealthBelow(u32),
     HealthAtMost(u32),
     PauseOutsideRange,
+    HealingTouch,
     Melee,
     Unreachable,
     Threshold,
@@ -210,7 +211,8 @@ impl Named {
                 .collect();
         }
         // Paused countdowns move their deadlines forward by the elapsed update.
-        let elapsed = now.saturating_sub(timers.next_pass_ms);
+        let previous = timers.next_pass_ms;
+        let elapsed = now.saturating_sub(previous);
         timers.next_pass_ms = now;
         if self.rotation_paused(w, caster.guid) {
             for due in &mut timers.ready_ms {
@@ -282,7 +284,11 @@ impl Named {
                 timers.ready_ms[index] = ready.saturating_add(elapsed);
                 continue;
             }
-            if now < ready || outside {
+            // Malicia checks timer < diff, so equality leaves zero for the next update.
+            if now < ready
+                || outside
+                || (action.condition == Condition::HealingTouch && now == ready)
+            {
                 continue;
             }
             if action.condition == Condition::Threshold {
@@ -318,7 +324,17 @@ impl Named {
                     }
                 }
             }
-            timers.ready_ms[index] = if slot.repeat_ms == (0, 0) {
+            // Krastinov resets Backhand on attempt and Frenzy only on success.
+            match (self.entry, slot.spell_id) {
+                (11261, 18103) => w.scale_victim_threat(caster, -100),
+                (11261, 8269) => w.list_text(caster.guid, 7797),
+                _ => {}
+            }
+            timers.ready_ms[index] = if action.condition == Condition::HealingTouch
+                && ready.saturating_sub(previous) < 2
+            {
+                now + 5500
+            } else if slot.repeat_ms == (0, 0) {
                 u64::MAX
             } else {
                 now + rolled(w, slot.repeat_ms)
@@ -330,6 +346,7 @@ impl Named {
                     action.condition,
                     Condition::ManaAtLeast(_)
                         | Condition::Melee
+                        | Condition::HealingTouch
                         | Condition::PauseOutsideRange
                         | Condition::Unreachable
                         | Condition::ReplaceAtHealthOrTimeout { .. }

@@ -42,6 +42,26 @@ reason = "The Module has no unloaded areas, so a replacement has one timing: the
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
 [[tests]]
+path = "module/src/encounter/dungeons/scholomance.rs"
+function = "corpses_apply_plague_once_and_disease_burst_targets_the_dead_caster"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/eventai/spell_hit.rs"
+function = "only_projection_leech_consumes_the_spectral_projection"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "malicia_repeats_healing_touch_from_the_timer_left_before_the_update"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "krastinov_drops_threat_on_attempt_but_emotes_only_on_frenzy_success"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "spawn_of_fankriss_enrages_once_without_speech"
 rung = "unit"
@@ -1478,22 +1498,10 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses, creature_spells_scripts: creature_spells_scripts 17473 command 0; creature_ai_scripts 1044002 command 56, rule 1044002, refused eventai.command-condition:3756; creature_spells_scripts 17473 command 15. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 10480 Unstable Corpse: missing casts; vmangos C++ AI `npc_unstable_corpse`. Bucket 2: C++ script_name. Instance population 289, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/western_plaguelands/scholomance/scholo_trash.cpp:178 `npc_unstable_corpse` (GetAI_npc_unstable_corpse). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 10481 Reanimated Corpse: missing casts, despawn or emote, movement or combat controls, phase or HP rules; vmangos C++ AI `npc_reanimated_corpse`. Bucket 2: C++ script_name. Instance population 289, encounter support unverified."
+description = "Creature 10481 Reanimated Corpse: missing first lethal hit protection at one health, idle dead pose and Full Heal (17683) after ten seconds with standing and attack reset; vmangos C++ AI `npc_reanimated_corpse`. Bucket 2: C++ script_name. Instance population 289, Dark Plague runs on aggro."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/western_plaguelands/scholomance/scholo_trash.cpp:183 `npc_reanimated_corpse` (GetAI_npc_reanimated_corpse). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 10505 Instructor Malicia: missing Healing Touch repeats based on the remaining timer, phase or HP rules; vmangos C++ AI `boss_instructor_malicia`. Bucket 2: C++ script_name. Instance population 289, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_instructor_malicia.cpp:147 `boss_instructor_malicia` (GetAI_boss_instructormalicia). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 10506 Kirtonos the Herald: missing presentation or state, speech; Refused translation: `eventai.command-condition:1971`, `eventai.command:49:parameters`, `eventai.command:4:parameters`, `eventai.encounter-binding:10506:7`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
@@ -1506,18 +1514,6 @@ description = "Creature 10506 Kirtonos the Herald: missing phase or HP rules, th
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/western_plaguelands/scholomance/scholomance.h:23 `NPC_KIRTONOS`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 10507 The Ravenian: missing phase or HP rules; vmangos C++ AI `boss_the_ravenian`. Bucket 2: C++ script_name. Instance population 289, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_the_ravenian.cpp:110 `boss_the_ravenian` (GetAI_boss_theravenian). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 10508 Ras Frostwhisper: missing casts, movement or combat controls, presentation or state, speech; vmangos C++ AI `boss_boss_ras_frostwhisper`. Bucket 2: C++ script_name. Instance population 289, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_ras_frostwhisper.cpp:127 `boss_boss_ras_frostwhisper` (GetAI_boss_rasfrost). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 10516 The Unforgiven: missing presentation or state; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
@@ -1604,22 +1600,11 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2326 `npc_cannonball_runner` (GetAI_npc_cannonball_runner). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 11261 Doctor Theolen Krastinov: missing speech, threat; vmangos C++ AI `boss_doctor_theolen_krastinov`. Bucket 2: C++ script_name. Instance population 289, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_doctor_theolen_krastinov.cpp:112 `boss_doctor_theolen_krastinov` (GetAI_boss_theolenkrastinov). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 11262 Onyxian Whelp: missing casts, movement or combat controls; vmangos C++ AI `npc_onyxian_whelp`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/boss_onyxia.cpp:795 `npc_onyxian_whelp` (GetAI_npc_onyxian_whelp). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
-[[known_gaps]]
-description = "Creature 11263 Spectral Projection: missing despawn or emote; vmangos C++ AI `npc_spectral_projection`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/western_plaguelands/scholomance/scholo_trash.cpp:188 `npc_spectral_projection` (GetAI_npc_spectral_projection). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 11391 Vilebranch Speaker: missing encounter or AI notification; Refused translation: `eventai.encounter-state:11391:5:4`. Bucket 1: EventAI rule LyraCore refuses. Instance population 309, encounter support unverified."

@@ -1863,6 +1863,16 @@ impl SpellListSink for CtxWorld<'_> {
             .max()
             .unwrap_or(0)
     }
+    fn scale_victim_threat(&mut self, caster: &ListCaster, percent: i32) {
+        crate::threat::scale_selected_threat(
+            self.ctx,
+            crate::threat::ScaleSelectedThreat {
+                creature_guid: caster.guid,
+                source_guid: caster.victim,
+                percent,
+            },
+        );
+    }
     fn list_text(&mut self, guid: u64, text: u32) {
         if let Some(unit) = self.ctx.db.game_world_entity().guid().find(guid) {
             crate::encounter::dungeons::dialogue::say(self.ctx, unit, text);

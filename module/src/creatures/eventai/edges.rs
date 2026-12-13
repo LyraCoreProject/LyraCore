@@ -379,7 +379,7 @@ pub(crate) fn eventai_on_spell_hit(
 ) {
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
         // Owned totems also receive their named SpellHit callback.
-        super::spell_hit::on_hit(ctx, &target, spell_id);
+        super::spell_hit::on_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::festival::spell_hit(ctx, &target, spell_id);
         if spell_id == 17368 && target.map_id == 329 {
             crate::instance::stratholme::residents::blaster(ctx, &target, caster_guid);
@@ -568,6 +568,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     if creature.dead || !runs_eventai(ctx, &creature) {
         return None;
     }
+    dungeons::scholomance::reset(ctx, &creature);
     crate::gameobject::named_use::boss_reset(ctx, &creature, false);
     crate::instance::blackwing_lair::evade(ctx, &creature);
     dungeons::naxxramas::evade(ctx, &creature);
