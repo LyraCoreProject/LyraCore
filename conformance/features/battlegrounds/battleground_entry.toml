@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_entry"
 system = "battlegrounds"
-scope = "A portal join checks the Character’s last battleground entry point on the same map within 50 yards plus its bounding radius. A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Character invited to both battlegrounds can switch directly to the other without Deserter. A refused teleport keeps the invitation, any current match and any taxi flight. A Character that otherwise leaves a battleground in play is a Deserter, also one whose client disconnects while it loads in, and every Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused."
+scope = "A portal join checks the Character’s last battleground entry point on the same map within 50 yards plus its bounding radius. A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Group can queue a member who is playing the other battleground and keeps that member’s original return point. A Character invited to both battlegrounds can switch directly to the other without Deserter. A refused teleport keeps the invitation, any current match and any taxi flight. A Character that otherwise leaves a battleground in play is a Deserter. This includes a Character that disconnects while loading in. Its side sees it join and leave. Each Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused."
 requests = ["0x023C", "0x023E", "0x02D5", "0x02D7", "0x02EE", "0x02E1", "0x0032"]
 replies = ["0x023D", "0x02D4", "0x02E8"]
 dependencies = ["battleground_queue"]
@@ -113,6 +113,11 @@ path = "module/tests/battlegrounds.rs"
 function = "accepting_a_second_invitation_switches_battlegrounds_without_deserter"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_group_can_queue_a_member_playing_another_battleground_and_keeps_the_original_exit"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "On a Realm with a Realm Shard every battleground request answers as before battlegrounds existed: an empty list, empty queue slots and the 'Battlegrounds are not available on this realm.' line, and a battleground entrance does nothing. The Battleground Queue and the battleground live on one Shard, and nothing shares them between World Shards."
 path = "module/src/battleground/mod.rs"
@@ -132,10 +137,10 @@ symbol = "roster"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::AddOrSetPlayerToCorrectBgGroup"
 
 [[known_gaps]]
-description = "A Group cannot queue while one of its members is inside a battleground; it is refused as for an offline member. vmangos BattleGround.TagInBattleGrounds, on by default, queues that member too. The premade wait, the queue announcer, queue randomizing and balanced invitations are config choices vmangos leaves off by default and are not built."
+description = "The premade wait, the queue announcer, queue randomizing and balanced invitations are config choices vmangos leaves off by default and are not built."
 path = "module/src/battleground/queue.rs"
-symbol = "member_refusal"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp Group::CanJoinBattleGroundQueue; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/World.cpp"
+symbol = "update"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/World.cpp"
 
 [[known_gaps]]
 description = "The Module has no GM mode. A battleground treats a Character whose Account has a GM level above 0 as vmangos treats a Character in GM mode: it gets no Deserter and cannot use a flag. A GM out of GM mode gets Deserter in vmangos."
@@ -168,12 +173,6 @@ description = "battleground_template.player_loot_id, the loot of a skinned Chara
 path = "importer/src/world_import_battlegrounds.rs"
 symbol = "template_rows"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundMgr.cpp BattleGroundMgr::CreateInitialBattleGrounds"
-
-[[known_gaps]]
-description = "A Character whose client disconnects while it loads into a battleground leaves without ever joining it, so its side hears neither that it joined nor that it left. vmangos finishes the world port during the logout, adds the Character and then removes it, which sends its side both lines."
-path = "module/src/battleground/battle.rs"
-symbol = "depart"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/WorldSession.cpp WorldSession::LogoutPlayer"
 
 [[known_gaps]]
 description = "LyraCore never sends SMSG_UPDATE_INSTANCE_OWNERSHIP, which vmangos sends with the world port into and out of a battleground."

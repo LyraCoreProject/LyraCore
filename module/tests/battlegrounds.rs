@@ -1161,18 +1161,24 @@ fn a_gate_opens_only_when_its_battleground_opens_it() {
 /// A new human warrior in the world with a World Session, and that session's connection.
 fn world_session(shard: &Standalone) -> (ReducerConnection, u64) {
     shard.assert_call("install_guid_range", &["0"]);
+    named_session(shard, "WARSONG", "Silverwing")
+}
+
+fn named_session(shard: &Standalone, username: &str, name: &str) -> (ReducerConnection, u64) {
     let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
     shard.assert_call(
         "provision_account",
-        &["\"WARSONG\"", &credentials, &credentials],
+        &[&format!("\"{username}\""), &credentials, &credentials],
     );
-    let account =
-        shard.query_rows("SELECT id FROM game_account WHERE username = 'WARSONG'")[0]["id"].clone();
+    let account = shard.query_rows(&format!(
+        "SELECT id FROM game_account WHERE username = '{username}'"
+    ))[0]["id"]
+        .clone();
     shard.assert_call(
         "create_character",
         &[
             &account,
-            "\"Silverwing\"",
+            &format!("\"{name}\""),
             "1",
             "1",
             "0",
@@ -1184,15 +1190,89 @@ fn world_session(shard: &Standalone) -> (ReducerConnection, u64) {
         ],
     );
     let guid: u64 = number(
-        &shard.query_rows("SELECT guid FROM game_character WHERE name = 'Silverwing'")[0],
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_character WHERE name = '{name}'"
+        ))[0],
         "guid",
     );
+    (login(shard, guid), guid)
+}
+
+fn login(shard: &Standalone, guid: u64) -> ReducerConnection {
     let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     connection.call("native_world_open", json!([42])).unwrap();
     connection
         .call("debug_native_enter_world", json!([guid]))
         .unwrap();
-    (connection, guid)
+    connection
+}
+
+fn logout_queued(shard: &Standalone, connection: ReducerConnection, guid: u64) {
+    drop(connection);
+    assert!(support::poll_until(support::POLL_TIMEOUT, || {
+        let rows = shard.query_rows(&format!(
+            "SELECT offline_since_micros FROM game_battleground_queue_player WHERE character_guid = {guid}"
+        ));
+        !rows.is_empty() && rows.iter().all(|row| row["offline_since_micros"] != "0")
+    }));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn login_rebuilds_slots_in_kind_order_without_rearming_an_invitation_reminder() {
+    let shard = warsong("battleground-reconnect", 1);
+    let (mut connection, guid) = world_session(&shard);
+    template(&shard, 3, ARATHI_BASIN_MAP, 1, [890, 891]);
+    for map in [ARATHI_BASIN_MAP, WARSONG_GULCH] {
+        connection
+            .call("debug_queue_for_battleground", json!([guid, map, false]))
+            .unwrap();
+    }
+    logout_queued(&shard, connection, guid);
+    fill_at_level(&shard, 0, 1, 1);
+    let mut connection = login(&shard, guid);
+    let slots: Vec<_> = connection
+        .drain_packets()
+        .into_iter()
+        .filter(|packet| packet.opcode == Some(SMSG_BATTLEFIELD_STATUS))
+        .map(|packet| {
+            let field = |i: usize| u32::from_le_bytes(packet.body[i..i + 4].try_into().unwrap());
+            (field(0), field(4), field(13))
+        })
+        .collect();
+    assert_eq!(
+        slots,
+        [
+            (0, WARSONG_GULCH, WAIT_JOIN),
+            (1, ARATHI_BASIN_MAP, WAIT_QUEUE)
+        ]
+    );
+    advance(&shard, 61);
+    receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
+    assert!(!connection.drain_packets().iter().any(|packet| {
+        packet.opcode == Some(SMSG_BATTLEFIELD_STATUS)
+            && packet.body.get(13..17) == Some(WAIT_JOIN.to_le_bytes().as_slice())
+    }));
+    assert!(player(&shard, guid).is_some(), "the invitation still works");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_short_logout_holds_an_expired_invitation_until_the_first_tick_after_login() {
+    let shard = warsong("battleground-offline-expiry", 1);
+    let (connection, guid) = invited_session(&shard);
+    let battle = instance(&shard);
+    advance(&shard, 50);
+    logout_queued(&shard, connection, guid);
+    advance(&shard, 32);
+    assert_eq!(
+        invitations(&shard),
+        [battle],
+        "only the offline seat remains"
+    );
+    let _connection = login(&shard, guid);
+    shard.assert_call("debug_tick_battlegrounds", &[]);
+    assert!(invitations(&shard).is_empty());
 }
 
 /// CMSG_BATTLEFIELD_PORT: the map, then 1 to enter.
@@ -1912,6 +1992,40 @@ fn accepting_a_second_invitation_switches_battlegrounds_without_deserter() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_group_can_queue_a_member_playing_another_battleground_and_keeps_the_original_exit() {
+    let shard = warsong("battleground-group-switch", 1);
+    let (mut connection, guid) = invited_session(&shard);
+    let home = place(&shard, guid);
+    receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+    stage(&shard, LEADER, 1);
+    stage_group(&shard, LEADER, &[guid]);
+    let leader = LEADER.to_string();
+    shard.assert_call("debug_teleport", &[&leader, "1", "50", "10", "20", "0"]);
+    assert_ne!(map_of(&shard, LEADER), home.0);
+    refused(
+        &shard,
+        "debug_queue_for_battleground",
+        &[&leader, "489", "true"],
+        "GroupMemberQueued",
+    );
+    template(&shard, 3, ARATHI_BASIN_MAP, 1, [890, 891]);
+    shard.assert_call("debug_queue_for_battleground", &[&leader, "529", "true"]);
+    let seats = shard.query_rows(&format!(
+        "SELECT queue_slot, return_map, return_x, return_y, return_z FROM game_battleground_queue_player WHERE character_guid = {guid}"
+    ));
+    let seat = &seats[0];
+    assert_eq!(seat["queue_slot"], "1");
+    assert_eq!(number::<u32>(seat, "return_map"), home.0);
+    assert_eq!(
+        ["return_x", "return_y", "return_z"].map(|axis| number::<f32>(seat, axis)),
+        home.2
+    );
+    assert_eq!(map_of(&shard, guid), WARSONG_GULCH);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_answer_at_the_invitation_deadline_clears_the_slot_before_the_next_tick() {
     let shard = warsong("battleground-late-answer", 1);
     let (mut connection, guid) = invited_session(&shard);
@@ -1981,6 +2095,16 @@ fn disconnecting_while_loading_into_a_battleground_makes_a_deserter() {
     let shard = warsong("battleground-loading-disconnect", 1);
     deserter_spell(&shard);
     let (mut connection, guid) = invited_session(&shard);
+    let (mut observer, mate) = named_session(&shard, "SENTINEL", "Sentinel");
+    observer
+        .call(
+            "debug_queue_for_battleground",
+            json!([mate, WARSONG_GULCH, false]),
+        )
+        .unwrap();
+    receive(&mut observer, CMSG_BATTLEFIELD_PORT, &enter_request());
+    receive(&mut observer, MSG_MOVE_WORLDPORT_ACK, &[]);
+    assert_eq!(map_of(&shard, mate), WARSONG_GULCH);
     receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
     assert_eq!(player(&shard, guid).unwrap()["entered"], "false");
 
@@ -1992,6 +2116,19 @@ fn disconnecting_while_loading_into_a_battleground_makes_a_deserter() {
     );
     assert_eq!(auras(&shard, guid, DESERTER), 1);
     assert_eq!(stored_map(&shard, guid), "0", "it rests where it queued");
+    receive(&mut observer, 0x02D3, &[]);
+    let transitions: Vec<_> = observer
+        .drain_packets()
+        .into_iter()
+        .filter(|packet| packet.body == guid.to_le_bytes())
+        .filter_map(|packet| packet.opcode)
+        .filter(|opcode| matches!(*opcode, 0x02EC | 0x02ED))
+        .collect();
+    assert_eq!(
+        transitions,
+        [0x02EC, 0x02ED],
+        "the raid sees a join and a departure"
+    );
 }
 
 #[test]

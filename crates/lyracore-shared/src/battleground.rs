@@ -263,9 +263,9 @@ pub fn new_match(
     })
 }
 
-/// The average of the last `WAIT_SAMPLES` waits in ms, or 0 until that many are known.
+/// GetAverageQueueWaitTime uses the final ring slot as its availability flag.
 pub fn average_wait_ms(samples: &[u32]) -> u32 {
-    if samples.len() < WAIT_SAMPLES {
+    if samples.get(WAIT_SAMPLES - 1).copied().unwrap_or(0) == 0 {
         return 0;
     }
     let sum: u64 = samples.iter().map(|sample| u64::from(*sample)).sum();
@@ -274,8 +274,6 @@ pub fn average_wait_ms(samples: &[u32]) -> u32 {
 
 /// Records one wait in the ring of the last `WAIT_SAMPLES`; `next` is the slot it replaces.
 pub fn record_wait(samples: &mut Vec<u32>, next: &mut u8, wait_ms: u32) {
-    // vmangos reads a zero sample as missing, so a recorded wait is at least 1 ms.
-    let wait_ms = wait_ms.max(1);
     let at = usize::from(*next) % WAIT_SAMPLES;
     if at < samples.len() {
         samples[at] = wait_ms;
@@ -749,6 +747,20 @@ mod tests {
             Some(vec![2]),
             "a new battleground has no number to ask for"
         );
+    }
+
+    #[test]
+    fn a_zero_in_the_last_wait_slot_hides_the_average_until_overwritten() {
+        let (mut samples, mut next) = (vec![1000; WAIT_SAMPLES - 1], (WAIT_SAMPLES - 1) as u8);
+        record_wait(&mut samples, &mut next, 0);
+        assert_eq!(average_wait_ms(&samples), 0);
+        for _ in 1..WAIT_SAMPLES {
+            record_wait(&mut samples, &mut next, 1000);
+        }
+        assert_eq!(average_wait_ms(&samples), 0);
+        record_wait(&mut samples, &mut next, 1000);
+        record_wait(&mut samples, &mut next, 0);
+        assert_eq!(average_wait_ms(&samples), 900);
     }
 
     #[test]

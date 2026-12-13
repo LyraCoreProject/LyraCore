@@ -559,7 +559,7 @@ fn send_rosters(ctx: &ReducerContext, instance_id: u64, side: u8) {
 
 /// vmangos `BattleGround::AddPlayer`; does nothing until the Character stands inside.
 pub(crate) fn arrived(ctx: &ReducerContext, character_guid: u64) {
-    let Some((mut battleground, mut player)) = super::participation(ctx, character_guid) else {
+    let Some((battleground, player)) = super::participation(ctx, character_guid) else {
         return;
     };
     let stands_inside = ctx
@@ -570,9 +570,13 @@ pub(crate) fn arrived(ctx: &ReducerContext, character_guid: u64) {
         .is_some_and(|entity| {
             entity.map_id == battleground.map_id && entity.instance_id == battleground.instance_id
         });
-    if player.entered || !stands_inside {
-        return;
+    if stands_inside && !player.entered {
+        join_raid(ctx, battleground, player);
     }
+}
+
+fn join_raid(ctx: &ReducerContext, mut battleground: Battleground, mut player: BattlegroundPlayer) {
+    let character_guid = player.character_guid;
     let now = now_micros(ctx);
     let side = player.side;
     let taken = entered(ctx, battleground.instance_id)
@@ -748,6 +752,13 @@ fn depart(ctx: &ReducerContext, character_guid: u64, departure: Departure, retur
 /// Must run before the live entity is stored, so the Character is stored where it queued.
 pub(crate) fn logged_out(ctx: &ReducerContext, character_guid: u64) {
     queue::session_ended(ctx, character_guid);
+    // WorldSession::LogoutPlayer completes a pending port before leaving.
+    // The raid sees both transitions even when the client never acknowledged.
+    if let Some((battleground, player)) =
+        super::participation(ctx, character_guid).filter(|(_, player)| !player.entered)
+    {
+        join_raid(ctx, battleground, player);
+    }
     leave(ctx, character_guid, Departure::Deserts);
 }
 

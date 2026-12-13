@@ -173,14 +173,7 @@ fn queued_status(
     map_id: u32,
     now: i64,
 ) -> BattlefieldStatus {
-    let invited_to = (group.invited_instance != 0)
-        .then(|| {
-            ctx.db
-                .game_battleground()
-                .instance_id()
-                .find(group.invited_instance)
-        })
-        .flatten();
+    let invited_to = battleground_of(ctx, group).filter(|_| now < group.invite_expires_micros);
     match invited_to {
         Some(battleground) => BattlefieldStatus {
             queue_slot: u32::from(row.queue_slot),
@@ -298,7 +291,21 @@ fn seat(
     queue_slot: u8,
     returns_to: (u32, [f32; 4]),
 ) -> BattlegroundQueuePlayer {
-    remember_entry_point(ctx, character_guid, returns_to);
+    // Player::SetBattleGroundEntryPoint keeps the original exit while playing.
+    let returns_to = if let Some(player) = super::player(ctx, character_guid) {
+        (
+            player.return_map,
+            [
+                player.return_x,
+                player.return_y,
+                player.return_z,
+                player.return_o,
+            ],
+        )
+    } else {
+        remember_entry_point(ctx, character_guid, returns_to);
+        returns_to
+    };
     let (return_map, [return_x, return_y, return_z, return_o]) = returns_to;
     ctx.db
         .game_battleground_queue_player()
@@ -337,7 +344,9 @@ fn member_refusal(
     if super::side_of(ctx, member_guid) != Some(side) {
         return Some(JoinRefusal::GroupMixedFaction);
     }
-    if row_of(ctx, member_guid, kind).is_some() {
+    if row_of(ctx, member_guid, kind).is_some()
+        || super::participation(ctx, member_guid).is_some_and(|(battle, _)| battle.kind == kind)
+    {
         return Some(JoinRefusal::GroupMemberQueued);
     }
     if deserter(ctx, member_guid) {
@@ -346,7 +355,7 @@ fn member_refusal(
     if free_slot(ctx, member_guid).is_none() {
         return Some(JoinRefusal::GroupNoFreeSlot);
     }
-    super::participates(ctx, member_guid).then_some(JoinRefusal::GroupOfflineMember)
+    None
 }
 
 pub(super) fn join(
@@ -530,11 +539,13 @@ pub(super) fn entrance_entered(ctx: &ReducerContext, character_guid: u64, trigge
 }
 
 fn battleground_of(ctx: &ReducerContext, group: &BattlegroundQueueGroup) -> Option<Battleground> {
+    if group.invited_instance == 0 {
+        return None;
+    }
     ctx.db
         .game_battleground()
         .instance_id()
         .find(group.invited_instance)
-        .filter(|_| group.invited_instance != 0)
 }
 
 /// Takes the Character's row out of its queue entry, and the entry with its last row.
@@ -746,12 +757,21 @@ pub(super) fn tick(ctx: &ReducerContext, now: i64) {
             .as_ref()
             .is_none_or(|battleground| u32::from(battleground.status) == status::WAIT_LEAVE);
         if over || now >= group.invite_expires_micros {
+            // BGQueueRemoveEvent runs only for online players. A match ending
+            // releases everyone, even during the offline grace period.
+            let mut released = false;
             for row in members(ctx, group.id) {
+                if !over && row.offline_since_micros != 0 {
+                    continue;
+                }
                 unseat(ctx, &row);
+                released = true;
                 notify::status_none(ctx, row.character_guid, row.queue_slot);
             }
-            if let Some(template) = super::template(ctx, group.kind).filter(|_| !over) {
-                update(ctx, &template, group.bracket);
+            if released && !over {
+                if let Some(template) = super::template(ctx, group.kind) {
+                    update(ctx, &template, group.bracket);
+                }
             }
             continue;
         }
@@ -805,15 +825,21 @@ pub(super) fn session_ended(ctx: &ReducerContext, character_guid: u64) {
 
 pub(super) fn session_began(ctx: &ReducerContext, character_guid: u64) {
     let now = now_micros(ctx);
-    for mut row in rows_of(ctx, character_guid) {
+    // PlayerLoggedIn rebuilds slots in queue type order, restoring only the
+    // removal event for an existing invitation. New invitations still remind.
+    let mut rows = rows_of(ctx, character_guid);
+    rows.sort_unstable_by_key(|row| row.kind);
+    for (slot, mut row) in rows.into_iter().enumerate() {
+        row.queue_slot = slot as u8;
         row.offline_since_micros = 0;
-        let row = ctx.db.game_battleground_queue_player().id().update(row);
         let group = ctx
             .db
             .game_battleground_queue_group()
             .id()
             .find(row.group_id);
         if let (Some(group), Some(map_id)) = (group, shared::map_of(row.kind)) {
+            row.reminded = group.invited_instance != 0;
+            let row = ctx.db.game_battleground_queue_player().id().update(row);
             notify::status(
                 ctx,
                 character_guid,
