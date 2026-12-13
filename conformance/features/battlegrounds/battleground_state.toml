@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_state"
 system = "battlegrounds"
-scope = "A battleground opens after a two-minute preparation. During preparation Blink fails with Try Again, including when cast from an item. When the gates open, distant participants return to their preparation graveyard. Arathi Basin allows each side to use its own exit during preparation. A short-handed match warns players as the countdown crosses minute boundaries and then 15-second boundaries in the final minute. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. A nearby creature on whose threat list the carrier appears can resist Feign Death, sparing the flag. Arcane Protection 21892 lands on an uncharmed carrier and drops the flag. When a flag returns, a waiting carrier can score within two yards beyond the home trigger. Scoreboard honorable kills reach teammates within group reward distance of the victim, including dead teammates whose bodies are nearby. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. Call to Arms holidays increase honor and reputation rewards. The end grants Marks of Honor, interrupts casts and channels, takes client control, ignores further movement, refuses new cast requests and item spells and keeps the scoreboard as it stood. Marks that do not fit arrive by mail after 15 minutes and expire one day after delivery. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests. A ghost reclaims its corpse only while the battle is in progress, and rises at full health."
+scope = "A battleground opens after a two-minute preparation. During preparation Blink fails with Try Again, including when cast from an item. When the gates open, distant participants return to their preparation graveyard. Arathi Basin allows each side to use its own exit during preparation. A short-handed match warns players as the countdown crosses minute boundaries and then 15-second boundaries in the final minute. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. A nearby creature on whose threat list the carrier appears can resist Feign Death, sparing the flag. Arcane Protection 21892 lands on an uncharmed carrier and drops the flag. When a flag returns, a waiting carrier can score within two yards beyond the home trigger. Scoreboard honorable kills reach teammates within group reward distance of the victim, including dead teammates whose bodies are nearby. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. Call to Arms holidays increase honor and reputation rewards. The end grants Marks of Honor, interrupts casts and channels, takes client control, ignores further movement, refuses new cast requests and item spells and keeps the scoreboard as it stood. Marks that do not fit arrive by mail after 15 minutes and expire one day after delivery. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests. A newly occupied node starts its own 30-second resurrection cycle. Spirit Heal brings back the Hunter pet that was out or dead when the Hunter fell. A ghost reclaims its corpse only while the battle is in progress, and rises at full health."
 requests = ["0x00AB", "0x00EE", "0x012E", "0x02E0", "0x02E2", "0x02E3", "0x02E9"]
 replies = ["0x0130", "0x0159", "0x02E0", "0x02E4", "0x02E9", "0x02C3", "0x02D2", "0x02EC", "0x02ED"]
 dependencies = ["battleground_entry"]
@@ -289,14 +289,29 @@ path = "module/tests/arathi_basin.rs"
 function = "the_match_end_interrupts_a_banner_opening"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "The spirit guide does not channel Spirit Heal; the battleground's clock resurrects the waiting ghosts within 20 yards every 30 seconds, and a Hunter's or Warlock's pet is not summoned again."
-path = "module/src/battleground/battle.rs"
-symbol = "resurrect_waiting"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectSpiritHeal"
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "a_new_node_guide_starts_its_own_thirty_second_resurrection_cycle"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "spirit_heal_returns_the_same_hunter_pet_and_revives_it_if_dead"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "spirit_heal_leaves_a_dismissed_hunter_pet_at_home"
+rung = "durable_module"
 
 [[known_gaps]]
-description = "A pet is not unsummoned when its owner leaves a battleground and summoned again on arrival, as vmangos does. It waits where it stands, and the creature cycle places it beside its owner at the first pet pass after the owner is in the world again, up to four seconds after the arrival. The battleground's Instance stays until no living pet of a Character stands in it. Two cases still lose the pet. If the owner's client never finishes the world port and its World Session stays open, the Instance reaper removes the empty Instance after 30 minutes and the pet with it. If the owner returns to a map that another Shard hosts, the pet is despawned at the Character Transfer; a Hunter's pet comes back at the world entry there, and a summoned pet does not."
+description = "The spirit guide does not channel Spirit Heal. The battleground tick checks each event guide's 30-second deadline from event activation, before its next creature spawn pass. Starting guides without an event share the gate-opening clock. A Warlock's summoned pet has no recorded summon spell for checking and consuming reagents, so Spirit Heal leaves it unsummoned."
+path = "module/src/battleground/battle.rs"
+symbol = "resurrect_waiting"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectSpiritHeal, src/game/Objects/Player.cpp Player::AutoReSummonPet and src/scripts/battlegrounds/battleground.cpp npc_spirit_guideAI::UpdateAI"
+
+[[known_gaps]]
+description = "When a Character accepts an invitation or returns to its entry point, a living Hunter pet leaves with its owner and returns on arrival. A summoned pet, or a Hunter pet on an unrelated teleport out of a match, waits where it stands, and the creature cycle places it beside its owner at the first pet pass after the owner is in the world again, up to four seconds after the arrival. The battleground's Instance stays until no living pet of a Character stands in it. Two cases still lose the pet. If the owner's client never finishes the world port and its World Session stays open, the Instance reaper removes the empty Instance after 30 minutes and the pet with it. If the owner returns to a map that another Shard hosts, the pet is despawned at the Character Transfer; a Hunter's pet comes back at the world entry there, and a summoned pet does not."
 path = "module/src/battleground/battle.rs"
 symbol = "holds_a_pet"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::TeleportTo, Player::UnsummonPetTemporaryIfAny; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp WorldSession::HandleMoveWorldportAckOpcode; module/src/creatures/cycle/ctx.rs pets leaves alone a pet whose owner is between maps; module/src/creatures/cycle/mod.rs follow restages it; module/src/character.rs finish_logout despawns it at a Transfer"

@@ -254,6 +254,9 @@ pub struct BattlegroundPlayer {
     pub return_y: f32,
     pub return_z: f32,
     pub return_o: f32,
+    /// The Current Pet remembered for Spirit Heal at the owner's death.
+    #[default(0u64)]
+    pub spirit_heal_pet_id: u64,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_battleground_player(ctx, character_guid) {
@@ -321,7 +324,8 @@ crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_ope
     accessor = game_battleground_object,
     index(accessor = by_instance, btree(columns = [instance_id])),
     index(accessor = by_event, btree(columns = [instance_id, event])),
-    index(accessor = by_copy, btree(columns = [copy]))
+    index(accessor = by_copy, btree(columns = [copy])),
+    index(accessor = by_heal, btree(columns = [instance_id, heal_due_micros]))
 )]
 #[derive(Clone)]
 pub struct BattlegroundObject {
@@ -334,6 +338,9 @@ pub struct BattlegroundObject {
     pub is_gameobject: bool,
     /// The copy's creature or GameObject identity in the Instance.
     pub copy: u64,
+    /// A spirit guide begins a new 30-second cycle when its event shows it.
+    #[default(0i64)]
+    pub heal_due_micros: i64,
 }
 
 /// One flag of a Warsong Gulch battleground, keyed by `instance_id * 2 + side`.
