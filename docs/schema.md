@@ -1489,13 +1489,15 @@ A trap and its owner are on the Shard that holds the map, so a split Realm needs
 ### GameObject use settings
 
 The `gameobjects` import stores per-template use settings in `game_gameobject_script_start`.
-Existing rows default to chest level zero, mounted use disabled, no named callback and no
-linked trap. Reimport `gameobjects` to populate these fields. Refresh creature templates,
-quest requirements and EventAI scripts alongside them for summons, event credit and callbacks.
+Existing rows default to chest level zero, mounted use disabled, no named callback, no
+linked trap, no goober spell and no party restriction. Spellcasters store the spell and charge
+limit in template `data0` and `data1`. Reimport `gameobjects` to populate these fields. Refresh
+creature templates, quest requirements and EventAI scripts alongside them for summons,
+event credit and callbacks.
 
 Linked traps use `game_gameobject.by_template_scope` to search the same map and Instance.
 The nearest spent trap blocks activation of a farther one. The private `game_gameobject_uses`
-table tracks partial use counts by placement GUID for multi-charge traps and the Sandworm
+table tracks partial use counts by placement GUID for multi-charge traps, spellcasters and the Sandworm
 Base. A missing row means zero uses. Reimport `gameobjects` for trap charges and named
 interactions. Existing placements start with no recorded uses.
 
@@ -1837,9 +1839,10 @@ applied in the same Durable Request survives.
 | 11 | `ACTION_CANCELS_LATE` 0x10000 | the unit completes a cast that is not triggered, of another spell, with the same exceptions |
 | 12 | `ANIM_CANCELS` 0x20 | the Character makes an allowed stand state request, even for its current posture |
 | 13 | `STANDING_CANCELS` 0x40000 | the Character stands up by request or after damage |
+| 14 | `LOOTING_CANCELS` 0x800 | the Character directly uses an interactive GameObject |
 
 An allowed stand state request also ends a channel whose `channel_interrupt_flags` holds 0x20.
-Reimport `spell` with `--dbc` to populate bits 12 and 13 on existing Shards. Older rows keep their
+Reimport `spell` with `--dbc` to populate bits 12 through 14 on existing Shards. Older rows keep their
 previous flags.
 
 Using an NPC also ends a channel whose `channel_interrupt_flags` holds 0x400. It happens on the
