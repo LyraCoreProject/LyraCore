@@ -766,7 +766,11 @@ fn molten_core_item_and_button_uses_share_progress_and_summon_once() {
             ],
         );
     }
-    shard.assert_sql("UPDATE game_gameobject_template SET lock_id = 1459 WHERE entry = 176951");
+    for rune in [176951, 176952] {
+        shard.assert_sql(&format!(
+            "UPDATE game_gameobject_template SET lock_id = 1459 WHERE entry = {rune}"
+        ));
+    }
     shard.assert_sql(&format!(
         "UPDATE game_item_template SET entry = 17333, spellid_1 = 21358, spelltrigger_1 = 0, spellcharges_1 = -1, spellcategory_1 = 0 WHERE entry = {FIXTURE_JERKY}"
     ));
@@ -832,7 +836,22 @@ fn molten_core_item_and_button_uses_share_progress_and_summon_once() {
             "debug_spawn_corpse_at_feet",
             &["1", &entry.to_string(), "2"],
         );
-        if rune == 176951 {
+        if rune == 176952 {
+            // This time the first spell consumes the Quintessence before Douse runs.
+            shard.insert_row(
+                "game_spell",
+                &[
+                    ("spell_id", &5_091_158),
+                    ("name", &"Use Quintessence"),
+                    ("school_mask", &1),
+                ],
+            );
+            shard.assert_sql(
+                "UPDATE game_item_template SET spellid_1 = 5091158, spellid_2 = 21358, spelltrigger_2 = 0 WHERE entry = 17333",
+            );
+            shard.assert_call("debug_grant_item", &["1", "17333", "1"]);
+        }
+        if matches!(rune, 176951 | 176952) {
             let mut frame = Vec::new();
             CMSG_USE_ITEM {
                 bag_index: 255,

@@ -9,7 +9,7 @@ use spacetimedb::{log, ReducerContext};
 use super::{game_gameobject, game_instance, live_instance_for};
 use crate::creatures::{eventai::mobility::SummonDespawn, place_temporary_summon, SummonLocation};
 use crate::spell::{CastGateRefusal, CastRefusalReason};
-use crate::{game_item_instance, CreatureSpawn, GameObject, WorldEntity};
+use crate::{CreatureSpawn, GameObject, WorldEntity};
 
 const MAP: u32 = 409;
 pub(crate) const DOUSE: u32 = 21358;
@@ -102,7 +102,7 @@ pub(crate) fn check_douse(
     ctx: &ReducerContext,
     caster: u64,
     target: Option<u64>,
-    item: Option<u64>,
+    item_entry: Option<u32>,
 ) -> Result<(), CastGateRefusal> {
     let invalid = || {
         CastGateRefusal::other(
@@ -110,9 +110,7 @@ pub(crate) fn check_douse(
             "Quintessence requires a Molten Core rune",
         )
     };
-    let valid_item = item
-        .and_then(|guid| ctx.db.game_item_instance().guid().find(guid))
-        .is_some_and(|row| row.owner_guid == caster && matches!(row.entry, 17333 | 22754));
+    let valid_item = matches!(item_entry, Some(17333 | 22754));
     let (go, template) = crate::gameobject::usable_go(ctx, caster, target.ok_or_else(invalid)?)
         .map_err(|_| invalid())?;
     if !valid_item

@@ -89,6 +89,12 @@ impl CastRequest {
             )
     }
 
+    fn owned_cast_item(&self, ctx: &ReducerContext) -> Option<crate::ItemInstance> {
+        self.cast_item
+            .and_then(|guid| ctx.db.game_item_instance().guid().find(guid))
+            .filter(|item| item.owner_guid == self.caster_guid)
+    }
+
     fn is_item_cast(&self) -> bool {
         self.cast_item.is_some() || self.cooldown_category.is_some()
     }
@@ -214,10 +220,8 @@ fn resolve_in_pass(
         .map(|(item_guid, _)| item_guid);
     // Read the launch modifiers and casting item before effects or reagents can consume them.
     // A queued strike starts its cooldown at the swing.
+    let source = request.owned_cast_item(ctx);
     let recovery = (!queued).then(|| {
-        let source = request
-            .cast_item
-            .and_then(|guid| ctx.db.game_item_instance().guid().find(guid));
         super::cooldown::recovery(
             ctx,
             &caster,
@@ -297,7 +301,7 @@ fn resolve_in_pass(
         caster_guid,
         effects,
         request.item_target,
-        request.cast_item,
+        source.map(|item| item.entry),
     );
 
     // vmangos Spell::TakeCastItem runs after SMSG_SPELL_GO and the effects.
@@ -2047,6 +2051,50 @@ pub(crate) fn cast_chance_on_hit(
     cast_triggered_with_origin(ctx, &request, &spell, CastOrigin::ChanceOnHit).map_err(String::from)
 }
 
+impl LoadedSpell {
+    /// Later on-use slots share the original item even if the direct cast spent its last copy.
+    pub(crate) fn trigger_item_use(
+        &self,
+        ctx: &ReducerContext,
+        request: &CastRequest,
+        entry: u32,
+    ) -> Result<(), CastGateRefusal> {
+        let caster = request.caster_guid;
+        if checks_ground_point(&self.effects, request.dest) {
+            let unit = crate::helpers::live_entity(ctx, caster)?;
+            let check = GateCheck {
+                ctx,
+                caster: &unit,
+                spell: self,
+                request,
+                run: GateRun::Resolve(CastPhase::Trigger),
+                target: None,
+            };
+            check.gate(CastGate::GroundPointLineOfSight)?;
+            check.gate(CastGate::GroundPointRange)?;
+            check.gate(CastGate::Guardian)?;
+        }
+        check_item_target(ctx, caster, &self.effects, request.item_target)?;
+        crate::items::check_item_lock(
+            ctx,
+            caster,
+            &self.effects,
+            request.item_target,
+            Some(entry),
+            true,
+        )?;
+        cast_triggered_with_origin(ctx, request, self, CastOrigin::Triggered)?;
+        crate::items::unlock_item_target(
+            ctx,
+            caster,
+            &self.effects,
+            request.item_target,
+            Some(entry),
+        );
+        Ok(())
+    }
+}
+
 /// Preserve a triggered spell's destination or cast item without taking another charge.
 pub(super) fn cast_trigger_request(
     ctx: &ReducerContext,
@@ -2689,7 +2737,7 @@ impl GateCheck<'_> {
                     caster.guid,
                     effects,
                     request.item_target,
-                    request.cast_item,
+                    request.owned_cast_item(ctx).map(|item| item.entry),
                     resolves,
                 )
             }
@@ -3666,11 +3714,16 @@ fn check_ground_point_los(
 
 /// Distract and target dummies require a point. Ground areas can also target a unit.
 fn checks_ground_point(effects: &[SpellEffect], dest: Option<(f32, f32, f32)>) -> bool {
+    requires_ground_point(effects)
+        || (dest.is_some() && effects.iter().any(ground_area::places_area))
+}
+
+pub(crate) fn requires_ground_point(effects: &[SpellEffect]) -> bool {
     effects.iter().any(|effect| {
         effect.kind == E_DISTRACT
             || (effect.kind == E_SUMMON_GUARDIANS
                 && crate::creatures::target_dummy::summon_entry(effect.spell_id).is_some())
-    }) || (effects.iter().any(ground_area::places_area) && dest.is_some())
+    })
 }
 
 fn ground_point(dest: Option<(f32, f32, f32)>) -> Result<(f32, f32, f32), CastGateRefusal> {

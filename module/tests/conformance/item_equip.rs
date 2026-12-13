@@ -1374,14 +1374,24 @@ fn equip_review_7598_ranged_crit_uses_the_ranged_weapon_skill() {
 }
 
 fn use_item_frame(bag_slot: u8, spell_index: u8) -> Vec<u8> {
+    targeted_use_frame(
+        bag_slot,
+        spell_index,
+        SpellCastTargets_SpellCastTargetFlags::default(),
+    )
+}
+
+fn targeted_use_frame(
+    bag_slot: u8,
+    spell_index: u8,
+    target_flags: SpellCastTargets_SpellCastTargetFlags,
+) -> Vec<u8> {
     let mut frame = Vec::new();
     CMSG_USE_ITEM {
         bag_index: 255,
         bag_slot,
         spell_index,
-        targets: SpellCastTargets {
-            target_flags: SpellCastTargets_SpellCastTargetFlags::default(),
-        },
+        targets: SpellCastTargets { target_flags },
     }
     .write_unencrypted_client(&mut std::io::Cursor::new(&mut frame))
     .unwrap();
@@ -1503,6 +1513,148 @@ fn two_on_use_spells_apply_both_auras_and_spend_one_item() {
         ))[0]["stack_count"],
         "1"
     );
+}
+
+fn two_spell_consumable(shard: &Standalone, guid: u64) -> u64 {
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = 0, range_yd = 30 WHERE spell_id = {EQUIP}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET spellid_1 = {USE}, spelltrigger_1 = 0, spellcharges_1 = -1, spellid_2 = {EQUIP}, spelltrigger_2 = 0 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    grant(shard, guid, FIXTURE_JERKY, 1, 23)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_later_script_sees_the_casting_item_after_its_last_charge() {
+    use lyracore_shared::spell::taxonomy::{A_INERT, E_SCRIPTED, T_SELF};
+
+    let (shard, mut connection, guid, _) = fixture("item-use-trigger-script");
+    let item = two_spell_consumable(&shard, guid);
+    // The mechanical summon script only casts 19804 when it has a casting item.
+    // Give its child a visible marker instead of summoning a creature.
+    for (id, kind) in [(23074u32, E_SCRIPTED), (19804, A_INERT)] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &"Mechanical summon fixture"),
+                ("duration_ms", &1000),
+                ("school_mask", &1),
+                ("spell_level", &1),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &lyracore_package_delta::packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &kind),
+                ("target", &T_SELF),
+            ],
+        );
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET spellid_2 = 23074 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
+    assert!(
+        shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_item_instance WHERE guid = {item}"
+            ))
+            .is_empty(),
+        "{packets:?}"
+    );
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = 19804"
+            ))
+            .len(),
+        1,
+        "{packets:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_later_opener_uses_the_selected_lockbox_and_the_consumed_key() {
+    use lyracore_shared::spell::taxonomy::{E_OPEN_LOCK, T_SCRIPTED};
+    use wow_world_messages::vanilla::SpellCastTargets_SpellCastTargetFlags_Item as Target;
+    use wow_world_messages::Guid;
+
+    let (shard, mut connection, guid, _) = fixture("item-use-trigger-key");
+    let key = two_spell_consumable(&shard, guid);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET kind = {E_OPEN_LOCK}, target = {T_SCRIPTED} WHERE spell_id = {EQUIP}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET lock_id = 900503 WHERE entry = {ITEM}"
+    ));
+    shard.insert_row(
+        "game_lock",
+        &[
+            ("id", &900_503),
+            ("lock_id", &900_503),
+            ("index", &0),
+            ("kind", &1),
+            ("property", &FIXTURE_JERKY),
+        ],
+    );
+    let lockbox = grant(&shard, guid, ITEM, 1, 24);
+    let flags = SpellCastTargets_SpellCastTargetFlags::new_item(Target::Item {
+        item: Guid::new(lockbox),
+    });
+    let packets = request(&mut connection, 0xab, targeted_use_frame(23, 0, flags));
+    assert!(
+        shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_item_instance WHERE guid = {key}"
+            ))
+            .is_empty(),
+        "{packets:?}"
+    );
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT unlocked FROM game_item_dynflags WHERE item_guid = {lockbox}"
+        ))[0]["unlocked"],
+        "true",
+        "{packets:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_later_ground_area_uses_the_point_ignored_by_the_first_spell() {
+    use lyracore_shared::spell::taxonomy::T_GROUND_AREA;
+    use wow_world_messages::vanilla::{
+        SpellCastTargets_SpellCastTargetFlags_DestLocation as Point, Vector3d,
+    };
+
+    let (shard, mut connection, guid, _) = fixture("item-use-trigger-ground");
+    two_spell_consumable(&shard, guid);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET target = {T_GROUND_AREA}, radius_yd = 3.0 WHERE spell_id = {EQUIP}"
+    ));
+    let at = &shard.query_rows(&format!(
+        "SELECT x, y, z FROM game_world_entity WHERE guid = {guid}"
+    ))[0];
+    let x = at["x"].parse::<f32>().unwrap() + 4.0;
+    let y = at["y"].parse::<f32>().unwrap() - 2.0;
+    let z = at["z"].parse::<f32>().unwrap();
+    let flags = SpellCastTargets_SpellCastTargetFlags::new_dest_location(Point {
+        destination: Vector3d { x, y, z },
+    });
+    let packets = request(&mut connection, 0xab, targeted_use_frame(23, 0, flags));
+    let areas = shard.query_rows(&format!(
+        "SELECT x, y, z FROM game_ground_area WHERE caster_guid = {guid} AND spell_id = {EQUIP}"
+    ));
+    assert_eq!(areas.len(), 1, "{packets:?}");
+    for (axis, expected) in [("x", x), ("y", y), ("z", z)] {
+        assert_eq!(areas[0][axis].parse::<f32>().unwrap(), expected);
+    }
 }
 
 #[test]
