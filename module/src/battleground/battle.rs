@@ -1421,6 +1421,12 @@ fn check_short_handed(
         battleground.short_handed_left_ms = shared::PREMATURE_FINISH_MS;
         return false;
     }
+    if cfg!(feature = "debug_reducers") && super::tables::queue_settings(ctx).testing {
+        // BattleGround::Update freezes the remaining time, even for a match already in play.
+        let spent = shared::PREMATURE_FINISH_MS - battleground.short_handed_left_ms;
+        battleground.short_handed_micros = now - i64::from(spent) * 1000;
+        return false;
+    }
     let waited = elapsed_ms(battleground.short_handed_micros, now);
     if waited > shared::PREMATURE_FINISH_MS {
         let winner = Side::BOTH.into_iter().find(|side| holds(*side));
