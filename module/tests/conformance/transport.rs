@@ -288,6 +288,24 @@ pub(super) fn prepare_character(
         "debug_spawn_player_entity",
         &[&guid.to_string()],
     );
+    // The reference GM levels a logged-in Character with its starting passives active.
+    // Saving a Tauren at base health before Endurance would make it enter injured.
+    if race == "6" {
+        let endurance = super::barrens_quest_world::ENDURANCE;
+        let spells = shard.query_database_rows(
+            shard_name,
+            &format!(
+                "SELECT spell_id FROM game_createinfo_spell WHERE race = {race} AND class = {class} AND spell_id = {endurance}"
+            ),
+        );
+        if !spells.is_empty() {
+            shard.assert_call_database(
+                shard_name,
+                "debug_learn_spell",
+                &[&guid.to_string(), &endurance.to_string()],
+            );
+        }
+    }
     place_character(shard, shard_name, guid, at);
     Ok(guid)
 }

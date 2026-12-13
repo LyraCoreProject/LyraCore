@@ -329,6 +329,11 @@ path = "module/tests/conformance/quest_turn_in.rs"
 function = "banked_delivery_items_complete_the_log_but_cannot_pay_for_the_reward"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/conformance/tier1.rs"
+function = "the_barrens_warrior_enters_at_full_health_with_the_pools_discovered"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "Before command 19 support, quests.complete-script kept 126 of 252 full-world scripts. Alliance-single was not measured. The import keeps a completion script only when a placed creature rewards the quest and every command translates. 23 are rewarded only by a GameObject. The compiler then refused 103, most often for a scripted map event (command 61, 21 scripts), a GameObject respawn (9, 18), a command condition (13), a movement type (20, 10), a kept equipment slot (19, 7) or waypoints (60, 6)."
 path = "importer/src/eventai_vmangos_scripts.rs"
@@ -388,12 +393,6 @@ description = "6 quests whose vmangos event credit comes from a SPELL_EFFECT_QUE
 path = "importer/src/world_import_quests.rs"
 symbol = "with_module_credit_quests"
 evidence = "conformance/vmangos-port-census/event-credit-m4.md: the 39 quests of the C++ spell effect category less the 33 now gated; module/src/spell/cast/resolve.rs check_target_faction for 2561; no item_template on-use slot names 23658, 24101-24108 or 26394 in the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source, counted by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 BattleGroundAV.h and SpellEffects.cpp."
-
-[[known_gaps]]
-description = "Tier 1 reported extra health and maximum health fields at acceptance of quest 870. At turn-in the Character had 409 XP where the reference had 485."
-path = "module/src/native/quest.rs"
-symbol = "receive"
-evidence = "quest_progress at Core 34d975fd79b79071dec76c20c98cca9a6bd4cf81, harness 46d61732c87048182ae510e374e860f533d19620, vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70. Both extra_packet records identify accept broadcast/values opcode 169 packet index 0, object 0, fields 22 and 28 (UNIT_FIELD_HEALTH and UNIT_FIELD_MAXHEALTH). The comparison gives neither the subject GUID nor the health values. The XP mismatch is turn_in field 716. No causal link between these differences is established."
 
 [[known_gaps]]
 description = "GameObject spell objectives receive the spell ID only for Open Lock, including completed battleground openings. Ordinary GameObject use correctly supplies zero. Other spells lack a resolved GameObject hit for quest credit."
