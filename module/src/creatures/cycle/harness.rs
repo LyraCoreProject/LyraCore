@@ -208,6 +208,8 @@ struct Scenario {
     forced_friendly: HashSet<(u64, u64)>,
     blind: RefCell<HashSet<(u64, u64)>>,
     pulls: RefCell<Vec<(u64, u64, Pull)>>,
+    ouro_spawns: Vec<u64>,
+    game_masters: HashSet<u64>,
     flagged: RefCell<Vec<u64>>,
     combat_flags: RefCell<HashMap<u64, u64>>,
     unflagged: RefCell<Vec<u64>>,
@@ -3611,6 +3613,13 @@ impl EngageSink for Scenario {
     fn can_wake_gargoyle(&self, _player: u64) -> bool {
         true
     }
+    fn can_spawn_ouro(&self, player: u64) -> bool {
+        !self.game_masters.contains(&player)
+    }
+    fn spawn_ouro(&mut self, spawner: u64) {
+        self.ouro_spawns.push(spawner);
+        self.creatures.borrow_mut().remove(&spawner);
+    }
     fn sensor_radius(&self, _creature: u64) -> f32 {
         0.5
     }
@@ -5675,6 +5684,61 @@ fn heigan_ignores_players_beyond_the_room_entrance() {
     let mut w = w.player(RANGER, p(2825.0, 0.0, 10.0));
     aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
     assert_eq!(w.pulls(), [(WOLF, RANGER, Pull::Noticed)]);
+}
+
+#[test]
+fn ouro_spawner_ignores_gms_and_other_runs_and_fires_once_without_attacking() {
+    let mut w = wolf_and_player(p(12., 0., 10.))
+        .entry(WOLF, 15957)
+        .tweak(WOLF, |c| {
+            c.map_id = 531;
+            c.instance_id = 7;
+        })
+        .tweak_player(HUNTER, |p| {
+            p.map_id = 531;
+            p.instance_id = 7;
+        })
+        .player(RANGER, p(24., 0., 10.))
+        .tweak_player(RANGER, |p| {
+            p.map_id = 531;
+            p.instance_id = 8;
+        });
+    let active = HashSet::from([WOLF]);
+    w.game_masters.insert(HUNTER);
+    aggro(&mut w, &catch_all(), &active);
+    assert!(w.ouro_spawns.is_empty());
+    let mut w = w.tweak_player(RANGER, |p| p.instance_id = 7);
+    for _ in 0..2 {
+        aggro(&mut w, &catch_all(), &active);
+    }
+    assert_eq!(w.ouro_spawns, [WOLF]);
+    assert!(w.pulls().is_empty());
+}
+
+#[test]
+fn ouro_scarab_rolls_only_for_visible_players_until_it_has_a_victim() {
+    let mut w = wolf_and_player(p(8., 0., 10.))
+        .entry(WOLF, 15718)
+        .tweak(WOLF, |c| {
+            c.map_id = 531;
+            c.instance_id = 7;
+        })
+        .tweak_player(HUNTER, |p| {
+            p.map_id = 531;
+            p.instance_id = 7;
+        })
+        .wall_between(WOLF, HUNTER)
+        .rolls([5, 0]);
+    w.dungeon = true;
+    let active = HashSet::from([WOLF]);
+    aggro(&mut w, &catch_all(), &active);
+    w.blind.borrow_mut().clear();
+    aggro(&mut w, &catch_all(), &active);
+    assert!(w.pulls().is_empty());
+    for _ in 0..2 {
+        aggro(&mut w, &catch_all(), &active);
+    }
+    assert_eq!(w.pulls(), [(WOLF, HUNTER, Pull::Noticed)]);
 }
 
 #[test]

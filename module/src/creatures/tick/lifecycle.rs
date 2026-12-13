@@ -138,6 +138,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::creatures::demetria::forget(ctx, guid);
     super::critter::forget(ctx, guid);
     crate::creatures::onyxia::forget(ctx, guid);
+    crate::creatures::ouro::forget(ctx, guid);
     crate::encounter::dungeons::naxxramas::sapphiron::forget_blizzard(ctx, guid);
     crate::creatures::blackwing::forget(ctx, guid);
     crate::instance::molten_core::core_hound::forget(ctx, guid);
