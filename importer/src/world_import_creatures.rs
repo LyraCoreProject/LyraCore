@@ -349,9 +349,10 @@ const STATIC_FLAGS_1_TRAITS: [(u32, u32); 8] = [
     (0x0010_0000, creature_traits::NO_MELEE),
     (STATIC_FLAG_IGNORE_COMBAT, creature_traits::IGNORES_SIGHT),
 ];
-const STATIC_FLAGS_2_TRAITS: [(u32, u32); 2] = [
+const STATIC_FLAGS_2_TRAITS: [(u32, u32); 3] = [
     (0x0000_0004, creature_traits::LOCKS_RAID),
     (0x0000_0010, creature_traits::NO_CRUSHING_BLOWS),
+    (0x0000_0040, creature_traits::NO_WOUNDED_SLOWDOWN),
 ];
 /// vmangos `CreatureFlagsExtra` bits and their imported traits.
 const EXTRA_FLAGS_TRAITS: [(u32, u32); 8] = [
@@ -2094,7 +2095,7 @@ pub(crate) mod tests {
         let source = template_source();
         source
             .fixture_connection()
-            .execute("UPDATE creature_template SET static_flags2 = 4", [])
+            .execute("UPDATE creature_template SET static_flags2 = 68", [])
             .unwrap();
         let mut loads = Vec::new();
         let mut findings = Findings::new();
@@ -2110,11 +2111,13 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(
             template_value(&loads, "traits"),
-            Value::Int(i128::from(creature_traits::LOCKS_RAID))
+            Value::Int(i128::from(
+                creature_traits::LOCKS_RAID | creature_traits::NO_WOUNDED_SLOWDOWN
+            ))
         );
         assert!(
             !findings.contains_key("creatures.static-behavior"),
-            "LOCK_TAPPERS_TO_RAID_ON_DEATH is read"
+            "both static flags are read"
         );
     }
 

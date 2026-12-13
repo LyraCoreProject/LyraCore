@@ -3585,7 +3585,7 @@ fn exceeds_leeway_speed(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
                 crate::modifiers::effective_move_speed(
                     ctx,
                     unit.guid,
-                    crate::modifiers::creature_run_speed(ctx, unit.entry),
+                    crate::modifiers::creature_run_speed(ctx, unit),
                 )
             }
         },

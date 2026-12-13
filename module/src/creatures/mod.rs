@@ -31,7 +31,9 @@ pub(crate) mod target_dummy;
 pub(crate) mod tick;
 mod totem;
 
-pub(crate) use ai::{aggro_radius, combat_active_radius, rout_window_open, ROUT_SPENT_MS};
+pub(crate) use ai::{
+    aggro_radius, combat_active_radius, rout_window_open, wounded_slow_factor, ROUT_SPENT_MS,
+};
 pub(crate) use assistance::{
     call_assistance, call_for_help, sweep_delete_game_creature_assistance_call,
     sweep_transfer_game_creature_assistance_call,

@@ -5,8 +5,8 @@ use spacetimedb::log;
 use super::ai::{
     aggro_radius, feared_flee_step, finite_point, flee_step, hp_pct_below, is_aggro_candidate,
     leg_in_flight, leg_toward, nearest_waypoint_idx, next_waypoint_idx, spline_t, stealth_response,
-    wander_point, wounded_slow_factor, StealthResponse, CHASE_LEASH_SQ, CHASE_REPATH_COS,
-    FLEE_LEG_YD, WANDER_CHANCE_PCT, WANDER_RADIUS,
+    wander_point, StealthResponse, CHASE_LEASH_SQ, CHASE_REPATH_COS, FLEE_LEG_YD,
+    WANDER_CHANCE_PCT, WANDER_RADIUS,
 };
 use super::cast_condition;
 use super::eventai::{EventAiRequest, MovementInform};
@@ -658,8 +658,6 @@ pub(crate) struct Router {
     // A critter runs from a source without acquiring a victim.
     pub victim: Option<u64>,
     pub victim_at: Option<Point>,
-    pub health: u32,
-    pub max_health: u32,
     pub rout_ends_ms: u32,
     pub routing: bool,
     pub committed: bool,
@@ -2315,7 +2313,7 @@ fn rout<W: RoutSink + MotionSink + IdleSink + EngageSink>(w: &mut W, tick: &Tick
         if c.committed {
             continue;
         }
-        let run = w.speed_of(c.guid, Gait::Run) * wounded_slow_factor(c.health, c.max_health);
+        let run = w.speed_of(c.guid, Gait::Run);
         let away = flee_step(c.at.x, c.at.y, victim_at.x, victim_at.y, FLEE_LEG_YD);
         let step = w.navigate(c.guid, away, FLEE_LEG_YD, 0.0);
         let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, run) else {
