@@ -1523,7 +1523,7 @@ fn fire_ranged_shot(
             ctx,
             attacker_guid,
             target_guid,
-            &Hit::weapon(HitSource::Ranged, false),
+            &Hit::spell(HitSource::Ranged, ranged_spell_id, false),
             hit_info,
             (0, 0),
         );

@@ -10,7 +10,7 @@ use lyracore_shared::spell::taxonomy::{
     A_SPELLMOD_PCT, E_SCRIPTED, P_MECHANIC, SPEED_CAST, SPEED_SWING,
 };
 
-use super::cast::resolve::{cast_triggered_with_origin, CastOrigin, CastRequest};
+use super::cast::resolve::{cast_triggered_with_origin, CastOrigin, CastRequest, LoadedSpell};
 use super::control::is_mechanic_immunity_mask;
 use super::*;
 use crate::{
@@ -36,6 +36,10 @@ pub(crate) const PROC_FLAG_SUCCESSFUL_RANGED_HIT: u32 = 0x0000_0040;
 pub(crate) const PROC_FLAG_TAKEN_RANGED_HIT: u32 = 0x0000_0080;
 const PROC_FLAG_DEAL_RANGED_ABILITY: u32 = 0x0000_0100;
 const PROC_FLAG_TAKE_RANGED_ABILITY: u32 = 0x0000_0200;
+const PROC_FLAG_DEAL_HELPFUL_ABILITY: u32 = 0x0000_0400;
+const PROC_FLAG_TAKE_HELPFUL_ABILITY: u32 = 0x0000_0800;
+const PROC_FLAG_DEAL_HELPFUL_SPELL: u32 = 0x0000_4000;
+const PROC_FLAG_TAKE_HELPFUL_SPELL: u32 = 0x0000_8000;
 const PROC_FLAG_DEAL_HARMFUL_ABILITY: u32 = 0x0000_1000;
 const PROC_FLAG_TAKE_HARMFUL_ABILITY: u32 = 0x0000_2000;
 pub(crate) const PROC_FLAG_SUCCESSFUL_NEGATIVE_SPELL_HIT: u32 = 0x0001_0000;
@@ -574,6 +578,122 @@ pub(crate) fn run_unlanded_proc_pass(
 ) {
     if let Some(result) = unlanded_result(outcome, hit, dealt, absorbed) {
         fire_aura_procs(ctx, attacker_guid, target_guid, hit, (result, 0), true);
+    }
+}
+
+// Spell::prepareDataForTriggerSystem retries these families even for aura, item and object casts.
+fn trigger_exception(spell: &Spell) -> bool {
+    match spell.family_name {
+        3 => spell.family_flags & 0x0020_0080 != 0, // Arcane Missiles, Blizzard
+        5 => spell.family_flags & 0x60 != 0,        // Rain of Fire, Hellfire
+        SPELL_FAMILY_PRIEST => spell.family_flags & 0x0208_0000 != 0, // Touch of Weakness, Devouring Plague
+        SPELL_FAMILY_HUNTER => trap_cast_can_trigger(spell),
+        10 => {
+            // Seal of Command, Eye for an Eye, Holy Shock. The header omits SpellIconID,
+            // so use the build 5875 paladin rows with icon 25 and no family flags.
+            matches!(spell.spell_id, 20424 | 25997)
+                || spell.family_flags & 0x0020_0000 != 0
+                || (spell.family_flags == 0
+                    && matches!(spell.spell_id, 20224 | 20225 | 20330..=20332 | 25713 | 25735..=25742))
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn cast_can_trigger(
+    origin: CastOrigin,
+    item: bool,
+    spell: &Spell,
+    harmful: bool,
+) -> bool {
+    let allowed = if item || matches!(origin, CastOrigin::ChanceOnHit) {
+        harmful
+    } else {
+        match origin {
+            CastOrigin::Trap => false,
+            CastOrigin::AuraTriggered { .. } => {
+                spell.attributes_ex_3 & super::tables::SPELL_ATTR_EX3_NOT_A_PROC != 0
+            }
+            _ => true,
+        }
+    };
+    allowed || trigger_exception(spell)
+}
+
+fn no_damage_bits(hit: &Hit, spell: &LoadedSpell, harmful: bool) -> (u32, u32) {
+    use lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX;
+    let hdr = &spell.header;
+    let (dealer, victim) =
+        if harmful || matches!(hdr.damage_class, DAMAGE_CLASS_MELEE | DAMAGE_CLASS_RANGED) {
+            spell_hit_bits(hit, hdr)
+        } else {
+            // SpellInternal::IsHealSpell includes Holy Light and Flash of Light by family.
+            let heal = (hdr.family_name == 10 && hdr.family_flags & 0xc000_0000 != 0)
+                || spell.effects.iter().any(|e| {
+                    matches!(e.kind, E_HEAL | E_HEAL_MAX_HEALTH)
+                        || (e.kind == A_PERIODIC_HEAL && e.p1 != PERIODIC_PERCENT_OF_MAX)
+                });
+            if heal {
+                (PROC_FLAG_DEAL_HELPFUL_SPELL, PROC_FLAG_TAKE_HELPFUL_SPELL)
+            } else {
+                (
+                    PROC_FLAG_DEAL_HELPFUL_ABILITY,
+                    PROC_FLAG_TAKE_HELPFUL_ABILITY,
+                )
+            }
+        };
+    const SUPPRESS_CASTER_PROCS: u32 = 0x10000;
+    const SUPPRESS_TARGET_PROCS: u32 = 0x20000;
+    (
+        if hdr.attributes_ex_3 & SUPPRESS_CASTER_PROCS == 0 {
+            secondary_target_dealer_bits(hit, dealer)
+        } else {
+            0
+        },
+        if hdr.attributes_ex_3 & SUPPRESS_TARGET_PROCS == 0 {
+            victim
+        } else {
+            0
+        },
+    )
+}
+
+pub(super) fn non_damaging_fear(spell: &LoadedSpell, landed: u8) -> bool {
+    spell.header.mechanic == MECHANIC_FEAR
+        && !spell.effects.iter().any(|e| {
+            landed & (1 << e.effect_index) != 0
+                && matches!(
+                    e.kind,
+                    E_DAMAGE | E_WEAPON_STRIKE | E_FINISHER_DAMAGE | E_POWER_BURN
+                )
+        })
+}
+
+/// A refusal or landed control spell has no damage pass to raise the event. Even a normal
+/// result here must leave TAKE_ANY_DAMAGE clear.
+pub(super) fn run_no_damage_cast_pass(
+    ctx: &ReducerContext,
+    units: (u64, u64),
+    spell: &LoadedSpell,
+    harmful: bool,
+    secondary: bool,
+    result: u32,
+) {
+    let mut hit = Hit::spell(HitSource::Spell, spell.header.spell_id, false);
+    if secondary {
+        hit = hit.as_secondary_target();
+    }
+    let bits = no_damage_bits(&hit, spell, harmful);
+    if bits != (0, 0) {
+        fire_procs_for_bits(
+            ctx,
+            units,
+            &hit,
+            Some(TriggeringSpell::of(&spell.header)),
+            bits,
+            (result, 0),
+            true,
+        );
     }
 }
 
@@ -1861,6 +1981,134 @@ mod tests {
                 if amount == 0 { 0x8_0000 } else { 0x18_0000 }
             );
         }
+    }
+
+    #[test]
+    fn avoided_auto_shots_match_the_result_and_hunter_family_mask() {
+        let mut shot = Spell::blank(75, "Auto Shot");
+        shot.damage_class = DAMAGE_CLASS_RANGED;
+        shot.attributes_ex_2 = 0x20;
+        shot.family_name = SPELL_FAMILY_HUNTER;
+        shot.family_flags = 1;
+        let hit = Hit::spell(HitSource::Ranged, shot.spell_id, false);
+        let (dealer_bits, victim_bits) = spell_hit_bits(&hit, &shot);
+        for (roll, result) in [
+            (AttackOutcome::Miss, PROC_EX_MISS),
+            (AttackOutcome::Dodge, PROC_EX_DODGE),
+        ] {
+            let event = ProcHit {
+                dealer_bits,
+                victim_bits,
+                amount: 0,
+                result: unlanded_result(roll, &hit, 0, 0).unwrap(),
+                spell: Some(TriggeringSpell::of(&shot)),
+                ..melee_hit()
+            };
+            for proc_ex in [result, PROC_EX_TRIGGER_ALWAYS] {
+                let mut profile = ProcProfile {
+                    flags: PROC_FLAG_SUCCESSFUL_RANGED_HIT,
+                    proc_ex,
+                    family_flags: 1,
+                    ..always()
+                };
+                assert!(decide(&profile, ProcSide::Dealer, &event, 0, 0).is_some());
+                profile.family_flags = 2;
+                assert!(decide(&profile, ProcSide::Dealer, &event, 0, 0).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_heal_and_buff_have_distinct_events_and_independent_suppression() {
+        let mut spell = LoadedSpell {
+            header: Spell::blank(2061, "Flash Heal"),
+            effects: vec![SpellEffect {
+                kind: E_HEAL,
+                ..SpellEffect::blank(2061, 0)
+            }],
+        };
+        spell.header.damage_class = DAMAGE_CLASS_MAGIC;
+        let hit = Hit::spell(HitSource::Spell, 2061, false);
+        assert_eq!(no_damage_bits(&hit, &spell, false), (0x4000, 0x8000));
+        spell.effects[0].kind = A_PERIODIC_HEAL;
+        assert_eq!(no_damage_bits(&hit, &spell, false), (0x4000, 0x8000));
+        spell.effects[0].kind = A_MOD_STAT;
+        for (attr, expected) in [
+            (0, (0x400, 0x800)),
+            (0x10000, (0, 0x800)),
+            (0x20000, (0x400, 0)),
+            (0x30000, (0, 0)),
+        ] {
+            spell.header.attributes_ex_3 = attr;
+            assert_eq!(no_damage_bits(&hit, &spell, false), expected);
+        }
+    }
+
+    #[test]
+    fn refused_casts_check_item_polarity_and_aura_exceptions() {
+        let aura = CastOrigin::AuraTriggered {
+            source_spell: 1,
+            raising_spell: 0,
+            added_points: 0,
+        };
+        let mut spell = Spell::blank(1, "Trigger");
+        assert!(!cast_can_trigger(
+            CastOrigin::Triggered,
+            true,
+            &spell,
+            false
+        ));
+        assert!(cast_can_trigger(CastOrigin::Triggered, true, &spell, true));
+        assert!(!cast_can_trigger(aura, false, &spell, true));
+        spell.attributes_ex_3 = 0x200;
+        assert!(cast_can_trigger(aura, false, &spell, true));
+        spell.attributes_ex_3 = 0;
+        for (family, flags) in [(3, 0x80), (5, 0x20), (6, 0x80000), (9, 4), (10, 0x200000)] {
+            spell.family_name = family;
+            spell.family_flags = flags;
+            assert!(cast_can_trigger(aura, false, &spell, true));
+            spell.family_flags = 1;
+            assert!(!cast_can_trigger(aura, false, &spell, true));
+        }
+    }
+
+    #[test]
+    fn a_landed_fear_spends_the_ward_without_counting_as_damage() {
+        let spell = LoadedSpell {
+            header: Spell {
+                mechanic: MECHANIC_FEAR,
+                damage_class: DAMAGE_CLASS_MAGIC,
+                ..Spell::blank(5782, "Fear")
+            },
+            effects: vec![
+                SpellEffect {
+                    kind: A_CONTROL,
+                    ..SpellEffect::blank(5782, 0)
+                },
+                SpellEffect {
+                    kind: E_DAMAGE,
+                    ..SpellEffect::blank(5782, 1)
+                },
+            ],
+        };
+        assert!(non_damaging_fear(&spell, 1));
+        assert!(!non_damaging_fear(&spell, 3));
+        let hit = Hit::spell(HitSource::Spell, 5782, false);
+        let (dealer_bits, victim_bits) = no_damage_bits(&hit, &spell, true);
+        assert_eq!(victim_bits, PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT);
+        let event = ProcHit {
+            dealer_bits,
+            victim_bits,
+            amount: 0,
+            ..spell_hit(TriggeringSpell::of(&spell.header), PROC_EX_NORMAL_HIT)
+        };
+        let ward = ProcProfile {
+            charges: 1,
+            flags: victim_bits,
+            ..always()
+        };
+        assert!(fear_ward_decide(&ward, &event, 0).unwrap().remove_buff);
+        assert!(decide(&ward, ProcSide::Victim, &event, 0, 0).is_none());
     }
 
     #[test]
