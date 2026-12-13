@@ -1,0 +1,171 @@
+//! ScriptedAI combat casts reuse the engagement's slot timers and spell gates.
+//! UpdateAI runs on each creature update, without the Spell List's 1200 ms head start.
+mod rotations;
+
+use super::{
+    attempt, rolled, Attempt, ListCaster, ListSlot, ListTimers, SpellListSink, INTERRUPTING,
+};
+use lyracore_shared::creature_spell_list::{cast_flag, SlotTarget};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Reset {
+    OnAttempt,
+    WithTarget,
+    OnSuccess,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Action {
+    slot: ListSlot,
+    reset: Reset,
+    below_pct: Option<u32>,
+    within_yd: Option<u8>,
+}
+
+const fn retry(
+    spell_id: u32,
+    target: SlotTarget,
+    initial_ms: (u32, u32),
+    repeat_ms: (u32, u32),
+) -> Action {
+    Action {
+        slot: ListSlot {
+            spell_id,
+            target,
+            initial_ms,
+            repeat_ms,
+            cast_flags: 0,
+            probability: 100,
+            range_index: 0,
+        },
+        reset: Reset::OnSuccess,
+        below_pct: None,
+        within_yd: None,
+    }
+}
+
+const fn fixed(spell_id: u32, target: SlotTarget, first: u32, repeat: u32) -> Action {
+    let mut action = retry(spell_id, target, (first, first), (repeat, repeat));
+    action.reset = Reset::OnAttempt;
+    action
+}
+
+impl Action {
+    const fn flags(mut self, flags: u16) -> Self {
+        self.slot.cast_flags = flags;
+        self
+    }
+
+    const fn below(mut self, pct: u32) -> Self {
+        self.below_pct = Some(pct);
+        self
+    }
+
+    const fn within(mut self, yards: u8) -> Self {
+        self.within_yd = Some(yards);
+        self
+    }
+
+    const fn shield(mut self) -> Self {
+        self.reset = Reset::OnAttempt;
+        self.flags(cast_flag::AURA_NOT_PRESENT)
+    }
+
+    const fn require_target(mut self) -> Self {
+        self.reset = Reset::WithTarget;
+        self
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Named {
+    actions: &'static [Action],
+    health: u32,
+    max_health: u32,
+    victim_distance: f32,
+}
+
+impl Named {
+    pub(crate) fn for_entry(
+        entry: u32,
+        health: u32,
+        max_health: u32,
+        distance: impl FnOnce() -> f32,
+    ) -> Option<Self> {
+        let actions = rotations::actions(entry)?;
+        let victim_distance = if actions.iter().any(|a| a.within_yd.is_some()) {
+            distance()
+        } else {
+            0.0
+        };
+        Some(Self {
+            actions,
+            health,
+            max_health,
+            victim_distance,
+        })
+    }
+
+    pub(super) fn update<W: SpellListSink>(self, w: &mut W, caster: &ListCaster, now: u64) {
+        let mut timers = caster
+            .timers
+            .clone()
+            .unwrap_or_else(|| super::armed(w, &[], now));
+        if timers.ready_ms.len() != self.actions.len() {
+            timers.ready_ms = self
+                .actions
+                .iter()
+                .map(|a| now + rolled(w, a.slot.initial_ms))
+                .collect();
+        }
+        // A health-gated countdown stops while the creature is above the threshold.
+        let elapsed = now.saturating_sub(timers.next_pass_ms);
+        timers.next_pass_ms = now;
+        for (index, action) in self.actions.iter().enumerate() {
+            let ready = timers.ready_ms[index];
+            if action.below_pct.is_some_and(|pct| {
+                !crate::creatures::ai::hp_pct_below(self.health, self.max_health, pct)
+            }) {
+                timers.ready_ms[index] = ready.saturating_add(elapsed);
+                continue;
+            }
+            if now < ready
+                || action
+                    .within_yd
+                    .is_some_and(|yd| self.victim_distance >= f32::from(yd))
+            {
+                continue;
+            }
+            let slot = &action.slot;
+            let result = if caster.fleeing
+                || (slot.cast_flags & INTERRUPTING == 0 && w.list_caster_is_casting(caster.guid))
+            {
+                Attempt::Refused
+            } else {
+                attempt(w, caster, slot, &mut timers, now)
+            };
+            match result {
+                Attempt::Started { busy_ms: 0 } => {}
+                Attempt::Started { busy_ms } => {
+                    timers.cast_spell_id = slot.spell_id;
+                    timers.cast_ends_ms = now + u64::from(busy_ms);
+                }
+                Attempt::NoTarget if action.reset == Reset::WithTarget => continue,
+                _ if action.reset == Reset::OnSuccess => continue,
+                _ => {}
+            }
+            timers.ready_ms[index] = if slot.repeat_ms == (0, 0) {
+                u64::MAX
+            } else {
+                now + rolled(w, slot.repeat_ms)
+            };
+        }
+        // Only health-gated timers need a checkpoint on every update.
+        if !self.actions.iter().any(|action| action.below_pct.is_some()) {
+            timers.next_pass_ms = timers.ready_ms.iter().copied().min().unwrap_or(now);
+        }
+        if caster.timers.as_ref() != Some(&timers) {
+            w.store_list_timers(caster, timers);
+        }
+    }
+}

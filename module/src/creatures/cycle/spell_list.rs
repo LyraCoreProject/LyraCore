@@ -1,5 +1,7 @@
 //! The Spell List pass. Before changing it, read docs/schema.md#creature-spell-lists.
 
+pub(super) mod named;
+
 use lyracore_shared::creature_spell_list::{cast_flag, select_flag, SlotTarget, PASS_INTERVAL_MS};
 use lyracore_shared::packing::power_type;
 
@@ -16,6 +18,7 @@ const INTERRUPTING: u16 = cast_flag::TRIGGERED | cast_flag::INTERRUPT_PREVIOUS;
 pub(crate) struct ListCaster {
     pub guid: u64,
     pub list_id: u32,
+    pub named: Option<named::Named>,
     pub victim: u64,
     /// Routing or feared: vmangos answers `SPELL_FAILED_FLEEING` and the pass changes nothing.
     pub fleeing: bool,
@@ -119,6 +122,10 @@ pub(super) fn spell_lists<W: SpellListSink>(w: &mut W, scope: &TickScope, now_ms
     casters.sort_unstable_by_key(|c| c.guid);
     let visited = casters.len();
     for caster in casters {
+        if let Some(named) = caster.named {
+            named.update(w, &caster, now_ms);
+            continue;
+        }
         let mut timers = caster
             .timers
             .clone()
@@ -190,6 +197,7 @@ struct PassClock {
 enum Attempt {
     Started { busy_ms: u32 },
     ChanceFailed,
+    NoTarget,
     Refused,
 }
 
@@ -235,7 +243,7 @@ fn run_pass<W: SpellListSink>(
                 timers.ready_ms[index] = pass_ms + rolled(w, slot.repeat_ms);
                 timers.holds_position &= !main_ranged;
             }
-            Attempt::Refused => timers.holds_position &= !main_ranged,
+            Attempt::NoTarget | Attempt::Refused => timers.holds_position &= !main_ranged,
         }
     }
 }
@@ -249,7 +257,7 @@ fn attempt<W: SpellListSink>(
     pass_ms: u64,
 ) -> Attempt {
     let Some(target) = slot_target(w, caster, slot) else {
-        return Attempt::Refused;
+        return Attempt::NoTarget;
     };
     if !w.list_slot_allows(caster, slot, target) {
         return Attempt::Refused;
@@ -276,7 +284,7 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
         w.list_threat(caster.guid, slot)
             .into_iter()
             .skip(skipped)
-            .filter(|unit| meets_selection(w, caster.guid, unit, select_flags))
+            .filter(|unit| meets_selection(w, caster, unit, select_flags))
             .collect()
     };
     match slot.target {
@@ -378,7 +386,12 @@ fn friends<'a, W: SpellListSink>(
 }
 
 /// vmangos `Creature::MeetsSelectAttackingRequirement`.
-fn meets_selection<W: SpellListSink>(w: &W, caster: u64, unit: &ListUnit, flags: u32) -> bool {
+fn meets_selection<W: SpellListSink>(
+    w: &W,
+    caster: &ListCaster,
+    unit: &ListUnit,
+    flags: u32,
+) -> bool {
     let excluded = [
         (select_flag::PLAYER, !unit.is_character),
         (select_flag::NO_TOTEM, unit.is_totem),
@@ -405,12 +418,16 @@ fn meets_selection<W: SpellListSink>(w: &W, caster: u64, unit: &ListUnit, flags:
     .any(|&(flag, fails)| flags & flag != 0 && fails);
     !excluded
         && unit.attackable
-        && unit.in_spell_range
-        && (flags & select_flag::IN_LOS == 0 || w.list_line_of_sight(caster, unit.guid))
+        // The named scripts pass no spell to SelectAttackingTarget. Only
+        // DoCastSpellIfCan checks the chosen target's range.
+        && (caster.named.is_some() || unit.in_spell_range)
+        && (flags & select_flag::IN_LOS == 0 || w.list_line_of_sight(caster.guid, unit.guid))
 }
 
 #[cfg(test)]
 mod tests {
+    mod named_casts;
+
     use std::cell::{Cell, RefCell};
     use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -459,6 +476,7 @@ mod tests {
                 casters: vec![ListCaster {
                     guid: CREATURE,
                     list_id: 1,
+                    named: None,
                     victim: VICTIM,
                     fleeing: false,
                     slots,
@@ -546,8 +564,9 @@ mod tests {
         fn list_roll(&self) -> u32 {
             self.rolls.borrow_mut().pop_front().unwrap_or(0)
         }
-        fn list_slot_allows(&self, _caster: &ListCaster, _slot: &ListSlot, _target: u64) -> bool {
-            true
+        fn list_slot_allows(&self, _caster: &ListCaster, slot: &ListSlot, target: u64) -> bool {
+            slot.cast_flags & cast_flag::AURA_NOT_PRESENT == 0
+                || !self.list_unit_has_aura(target, slot.spell_id)
         }
         fn interrupt_list_caster(&mut self, guid: u64) {
             self.steps.borrow_mut().push(Step::Interrupt);
