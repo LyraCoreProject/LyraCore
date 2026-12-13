@@ -823,6 +823,9 @@ fn relocate(
         let Some(mut e) = entities.guid().find(player_guid) else {
             return Ok(());
         };
+        if changes_partition {
+            crate::creatures::mini_pet::remove(ctx, player_guid);
+        }
         e.map_id = map_id;
         e.place(x, y, z, MoveClock::Unchanged).unexplored();
         e.orientation = o;

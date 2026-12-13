@@ -461,6 +461,7 @@ fn kill_character(
     crate::combo::forget(ctx, victim_guid);
     crate::spell::break_channel(ctx, victim_guid);
     crate::spell::charm::uncharm(ctx, victim_guid);
+    crate::creatures::mini_pet::remove(ctx, victim_guid);
     crate::spell::record_self_resurrect_option(ctx, victim_guid);
     crate::spell::remove_auras_on_death(ctx, victim_guid);
     crate::trade::cancel_trade_for(ctx, victim_guid);

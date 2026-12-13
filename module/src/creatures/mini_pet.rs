@@ -1,0 +1,94 @@
+//! A Character's mini-pet occupies its own world entity key, independent of pet commands and saves.
+use crate::{game_creature_template, game_world_entity, SpellEffect, WorldEntity};
+use lyracore_shared::guid;
+use spacetimedb::ReducerContext;
+
+// Bit 47 marks Character pets. Bit 46 separates the mini-pet from the combat pet.
+fn slot(owner: u64) -> Option<u64> {
+    const MINI: u64 = 1 << 46;
+    (owner != 0 && owner < MINI).then(|| guid::character_pet(owner) | MINI)
+}
+
+pub(super) fn is_mini_pet(guid: u64, owner: u64) -> bool {
+    slot(owner) == Some(guid)
+}
+
+pub(crate) fn current(ctx: &ReducerContext, owner: &WorldEntity) -> Option<WorldEntity> {
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(slot(owner.guid)?)
+        .filter(|pet| {
+            pet.owner_guid == owner.guid
+                && !pet.dead
+                && crate::helpers::in_same_partition(pet, owner.map_id, owner.instance_id)
+        })
+}
+
+pub(crate) fn remove(ctx: &ReducerContext, owner: u64) {
+    let Some(guid) = slot(owner) else { return };
+    if ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .is_some_and(|pet| pet.owner_guid == owner)
+    {
+        super::despawn_creature_entity(ctx, guid);
+    }
+}
+
+/// Spell::EffectSummonCritter checks the template before dismissing the previous occupant.
+pub(crate) fn summon(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) {
+    let Some(guid) = slot(caster) else { return };
+    if effect.p0_kind != crate::spell::P_ENTRY || !matches!(effect.p0, 14305 | 14444) {
+        return;
+    }
+    let entities = ctx.db.game_world_entity();
+    let Some(owner) = entities
+        .guid()
+        .find(caster)
+        .filter(|owner| owner.is_player() && !owner.dead)
+    else {
+        return;
+    };
+    let Some(template) = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(effect.p0 as u32)
+    else {
+        return;
+    };
+    if let Some(old) = entities.guid().find(guid) {
+        if old.owner_guid != caster {
+            return;
+        }
+        super::despawn_creature_entity(ctx, guid);
+        if old.entry == template.entry {
+            return;
+        }
+    }
+    let pose = crate::world::position(ctx, &owner).pose();
+    let mut pet = super::pet::build_owned_pet(ctx, &owner, &template, guid, pose);
+    // Pet::Create makes mini-pets immune to both players and NPCs.
+    pet.unit_flags |= 0x100 | 0x200;
+    super::spawn::insert_creature_entity(ctx, pet);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_owners_mini_pet_occupies_the_slot() {
+        let owner = u64::from(u32::MAX);
+        let pet = slot(owner).unwrap();
+        assert_eq!(guid::high(pet), guid::PET);
+        assert!(is_mini_pet(pet, owner));
+        assert!(!is_mini_pet(pet, owner - 1));
+        assert!(!is_mini_pet(guid::character_pet(owner), owner));
+        assert!(!is_mini_pet(guid::creature(14305, 1), owner));
+        assert_eq!(slot(pet), None);
+    }
+}

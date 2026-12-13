@@ -296,11 +296,23 @@ path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_twiggy_flathead src/scripts/kalimdor/the_barrens/the_barrens.cpp:417–431, 259–266."
 
-[[known_gaps]]
-description = "The six Children’s Week sightseeing triggers require the matching owned orphan (14305 or 14444) in the same partition. The server lacks the dedicated mini-pet slot and orphan whistle summon path that populate GetMiniPet in vmangos."
-path = "module/src/areatrigger/named.rs"
-symbol = "run"
-evidence = "vmangos d9173eca at_childrens_week_spot src/scripts/world/areatrigger_scripts.cpp:34–55. spell_template 23012 and 23013 use effect 97 with entries 14444 and 14305 respectively."
+# vmangos d9173eca Spell::EffectSummonCritter, Pet::Create, Pet::Update, Player::RemoveFromWorld,
+# Player::SetDeathState and at_childrens_week_spot. Only the two orphan whistles are covered.
+# item_template 18597/18598 cast 23012/23013, effect 97 summons 14444/14305 respectively.
+[[tests]]
+path = "importer/src/spell.rs"
+function = "orphan_whistles_target_the_caster_and_keep_the_mini_pet_entry"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/mini_pet.rs"
+function = "only_the_owners_mini_pet_occupies_the_slot"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "mini_pets_leave_on_death_map_change_and_logout"
+rung = "durable_module"
 
 # vmangos d9173eca named scripts, dispatched by the build 5875 areatrigger_template IDs.
 
