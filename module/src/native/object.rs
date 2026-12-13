@@ -44,6 +44,11 @@ pub(super) fn view(
             _ => object.respawn_at_micros != 0,
         },
     );
+    let flags = if crate::gameobject::razorfen_downs::locked(ctx, object) {
+        flags | 0x10 // GO_FLAG_NO_INTERACT
+    } else {
+        flags
+    };
     Ok(codec::GameObjectView {
         guid: object.guid,
         creator_guid: crate::gameobject::script::creator(ctx, object.guid),
@@ -110,6 +115,22 @@ fn projected(object: &GameObject) -> (u32, u8, u32, [f32; 8]) {
             object.rotation_3,
         ],
     )
+}
+
+/// Encounter changes can alter interaction flags without changing the pose.
+pub(crate) fn flags_changed(ctx: &ReducerContext, object: &GameObject) {
+    let Ok(view) = view(ctx, object) else { return };
+    let (opcode, body) = codec::build_door_state_values(&view);
+    super::visibility::broadcast_aoi(
+        ctx,
+        super::NativeAoi {
+            layer: crate::aoi::GAME_OBJECT,
+            entity_guid: object.guid,
+            exclude_connection: None,
+        },
+        opcode,
+        body,
+    );
 }
 
 pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObject) {

@@ -2,7 +2,10 @@
 use spacetimedb::ReducerContext;
 
 use super::{game_gameobject, game_gameobject_template, game_gameobject_trap, GameObject};
-use crate::creatures::{eventai::mobility::SummonDespawn, place_temporary_summon, SummonLocation};
+use crate::creatures::{
+    eventai::mobility::{place_object_summon, SummonDespawn},
+    place_temporary_summon, SummonLocation,
+};
 use crate::encounter::{
     get_encounter_state, set_encounter_state, ENCOUNTER_DONE, ENCOUNTER_IN_PROGRESS,
 };
@@ -166,19 +169,15 @@ pub(super) fn defias_door_ready(ctx: &ReducerContext, lever: &GameObject) -> boo
             .any(|door| !door.despawned && door.state == 0)
 }
 
-pub(super) fn resonite_cask(
-    ctx: &ReducerContext,
-    user: &WorldEntity,
-    object: &GameObject,
-) -> Result<(), String> {
-    place_temporary_summon(
+pub(super) fn resonite_cask(ctx: &ReducerContext, object: &GameObject) -> Result<(), String> {
+    place_object_summon(
         ctx,
-        user,
+        object,
         11920,
         SummonLocation {
-            x: object.x,
-            y: object.y,
-            z: object.z,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
             orientation: 0.0,
             lifetime_ms: 300_000,
             despawn: SummonDespawn::TimedOutOfCombat,
@@ -196,15 +195,11 @@ fn grave_creature(roll: u32) -> Option<u32> {
     }
 }
 
-pub(super) fn shallow_grave(
-    ctx: &ReducerContext,
-    user: &WorldEntity,
-    grave: &GameObject,
-) -> Result<(), String> {
+pub(super) fn shallow_grave(ctx: &ReducerContext, grave: &GameObject) -> Result<(), String> {
     if let Some(entry) = grave_creature(ctx.random()) {
-        place_temporary_summon(
+        place_object_summon(
             ctx,
-            user,
+            grave,
             entry,
             SummonLocation {
                 x: grave.x,
@@ -244,7 +239,11 @@ fn pirate_entries(first: u32, second: u32) -> [u32; 5] {
     [7899, 7901, 7902, pick(first), pick(second)]
 }
 
-pub(super) fn landmark(ctx: &ReducerContext, user: &WorldEntity) -> Result<(), String> {
+pub(super) fn landmark(
+    ctx: &ReducerContext,
+    user: &WorldEntity,
+    object: &GameObject,
+) -> Result<(), String> {
     if !quest::quest_is_incomplete(ctx, user.guid, 2882) {
         return Ok(());
     }
@@ -259,9 +258,9 @@ pub(super) fn landmark(ctx: &ReducerContext, user: &WorldEntity) -> Result<(), S
         .into_iter()
         .zip(positions)
     {
-        let pirate = place_temporary_summon(
+        let pirate = place_object_summon(
             ctx,
-            user,
+            object,
             entry,
             SummonLocation {
                 x,
@@ -350,6 +349,8 @@ const SCHOLOMANCE: u32 = 289;
 const VIEWING_ROOM_DOOR: u32 = 175167;
 const BRAZIER: u32 = 175564;
 const GONG: u32 = 180526;
+const FORCE_FIELD: u32 = 180497;
+const ZUL_GURUB: u32 = 309;
 
 pub(super) fn viewing_room_open(ctx: &ReducerContext, object: &GameObject) -> bool {
     object.template_entry == VIEWING_ROOM_DOOR
@@ -379,13 +380,17 @@ pub(super) fn begin_encounter(ctx: &ReducerContext, go: &GameObject) -> Result<b
     Ok(true)
 }
 
-fn kirtonos_gate(ctx: &ReducerContext, instance: u64, open: bool) {
-    const GATE: u32 = 175570;
+fn encounter_gate(ctx: &ReducerContext, instance: u64, key: u32, open: bool) {
+    let (entry, map) = if key == BRAZIER {
+        (175570, SCHOLOMANCE)
+    } else {
+        (FORCE_FIELD, ZUL_GURUB)
+    };
     let Some(gate) = ctx
         .db
         .game_gameobject()
         .by_template_scope()
-        .filter((GATE, SCHOLOMANCE, instance))
+        .filter((entry, map, instance))
         .find(|door| !door.despawned && (door.state == 0) == open)
     else {
         return;
@@ -401,7 +406,7 @@ pub(super) fn brazier(
     if object.instance_id == 0 || !begin_encounter(ctx, object)? {
         return Ok(());
     }
-    kirtonos_gate(ctx, object.instance_id, false);
+    encounter_gate(ctx, object.instance_id, BRAZIER, false);
     crate::native::chat::script_sound(
         ctx,
         object.guid,
@@ -435,14 +440,128 @@ pub(super) fn finish_encounter(ctx: &ReducerContext, instance: u64, entry: u32) 
     }
     set_encounter_state(ctx, instance, key, ENCOUNTER_DONE)
         .expect("object entries are outside reserved IDs");
-    if key == BRAZIER {
-        kirtonos_gate(ctx, instance, true);
+    encounter_gate(ctx, instance, key, true);
+}
+
+// Kirtonos reports FAIL on evade (World Source EventAI 1050602).
+// Arlokk's JustReachedHome waits until the return trip has finished.
+fn reset_on(map: u32, entry: u32, home: bool) -> Option<(u32, u8, u32)> {
+    use crate::encounter::{ENCOUNTER_FAILED, ENCOUNTER_NOT_STARTED};
+    match (map, entry, home) {
+        (SCHOLOMANCE, 10506, false) => Some((BRAZIER, ENCOUNTER_FAILED, 1000)),
+        (ZUL_GURUB, 14515, true) => Some((GONG, ENCOUNTER_NOT_STARTED, 0)),
+        _ => None,
+    }
+}
+
+pub(crate) fn boss_reset(ctx: &ReducerContext, boss: &WorldEntity, home: bool) {
+    let Some((key, state, delay)) = reset_on(boss.map_id, boss.entry, home) else {
+        return;
+    };
+    let instance = boss.instance_id;
+    if instance == 0 || get_encounter_state(ctx, instance, key) != ENCOUNTER_IN_PROGRESS {
+        return;
+    }
+    set_encounter_state(ctx, instance, key, state)
+        .expect("object entries are outside reserved IDs");
+    encounter_gate(ctx, instance, key, true);
+    for go in ctx
+        .db
+        .game_gameobject()
+        .by_template_scope()
+        .filter((key, boss.map_id, instance))
+    {
+        super::respawn(ctx, go);
+    }
+    let _ = crate::creatures::eventai::mobility::force_despawn(ctx, boss.guid, delay);
+}
+
+pub(crate) fn arlokk_engaged(ctx: &ReducerContext, boss: &WorldEntity) {
+    if boss.map_id == ZUL_GURUB
+        && boss.entry == 14515
+        && boss.instance_id != 0
+        && get_encounter_state(ctx, boss.instance_id, GONG) == ENCOUNTER_IN_PROGRESS
+    {
+        encounter_gate(ctx, boss.instance_id, GONG, false);
+    }
+}
+
+fn binding(entry: u32) -> Option<(u32, u32)> {
+    match entry {
+        141812 => Some((10805, 7668)),
+        141857 => Some((10834, 7669)),
+        141858 => Some((10836, 7670)),
+        141859 => Some((10835, 7671)),
+        _ => None,
+    }
+}
+
+// GOHello runs before the goober quest check. Resolve spell_script_target from
+// the stone rather than the user, then reuse the triggered object cast path.
+pub(super) fn stone_of_binding(ctx: &ReducerContext, user: &WorldEntity, go: &GameObject) {
+    let Some((id, entry)) = binding(go.template_entry) else {
+        return;
+    };
+    let Some(spell) = ctx.db.game_spell().spell_id().find(id) else {
+        return;
+    };
+    let origin = crate::world::Position {
+        x: go.x,
+        y: go.y,
+        z: go.z,
+        orientation: go.orientation,
+    };
+    let target = ctx
+        .db
+        .game_world_entity()
+        .by_entry()
+        .filter(entry)
+        .filter(|unit| {
+            !unit.dead && crate::helpers::in_same_partition(unit, go.map_id, go.instance_id)
+        })
+        .filter_map(|unit| {
+            let distance = origin.dist_sq(&crate::world::position(ctx, &unit));
+            let range = spell.range_yd as f32 + crate::combat::reach::combat_reach(ctx, &unit);
+            (distance < range * range).then_some((distance.to_bits(), unit.guid))
+        })
+        .min();
+    if let Some((_, guid)) = target {
+        let mut request = spell::CastRequest::new(user.guid, id, user.level as u8, guid);
+        request.dest = Some(origin.point());
+        if let Err(error) = spell::cast_from_trap(ctx, &request) {
+            spacetimedb::log::info!("Stone of Binding spell {id}: {error}");
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kirtonos_resets_on_evade_and_arlokk_on_arrival() {
+        use crate::encounter::{ENCOUNTER_FAILED, ENCOUNTER_NOT_STARTED};
+        assert_eq!(
+            reset_on(289, 10506, false),
+            Some((BRAZIER, ENCOUNTER_FAILED, 1000))
+        );
+        assert_eq!(reset_on(289, 10506, true), None);
+        assert_eq!(reset_on(309, 14515, false), None);
+        assert_eq!(
+            reset_on(309, 14515, true),
+            Some((GONG, ENCOUNTER_NOT_STARTED, 0))
+        );
+        assert_eq!(reset_on(289, 14515, true), None);
+    }
+
+    #[test]
+    fn stones_only_select_their_own_servants() {
+        assert_eq!(binding(141812), Some((10805, 7668)));
+        assert_eq!(binding(141857), Some((10834, 7669)));
+        assert_eq!(binding(141858), Some((10836, 7670)));
+        assert_eq!(binding(141859), Some((10835, 7671)));
+        assert_eq!(binding(141856), None);
+    }
 
     #[test]
     fn encounter_objects_allow_first_use_and_retry_after_failure_only() {

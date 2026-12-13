@@ -1,4 +1,5 @@
-mod named_use;
+pub(crate) mod named_use;
+pub(crate) mod razorfen_downs;
 pub(crate) mod script;
 
 use std::collections::HashSet;
@@ -2437,6 +2438,8 @@ fn use_resolved_gameobject(
             }
             if player {
                 match name {
+                    "go_stone_of_binding" => named_use::stone_of_binding(ctx, &user, &go),
+                    "go_gong" if razorfen_downs::use_gong(ctx, &go)? => return Ok(false),
                     "go_scarlet_cannon" => named_use::scarlet_cannon(ctx, &user)?,
                     "go_gong_of_bethekk" if !named_use::begin_encounter(ctx, &go)? => {
                         return Ok(false)
@@ -2445,7 +2448,7 @@ fn use_resolved_gameobject(
                     // Landmark consumes use. The basket still runs normal events.
                     "go_inconspicuous_landmark" => {
                         if go.state == 0 {
-                            named_use::landmark(ctx, &user)?;
+                            named_use::landmark(ctx, &user, &go)?;
                             go.state = 1;
                             go.respawn_at_micros = now_micros(ctx) + 600_000_000;
                             go.update(ctx);
@@ -2461,7 +2464,7 @@ fn use_resolved_gameobject(
                         go.respawn_at_micros = now_micros(ctx) + 300_000_000;
                         go = go.update(ctx);
                     }
-                    "go_resonite_cask" => named_use::resonite_cask(ctx, &user, &go)?,
+                    "go_resonite_cask" => named_use::resonite_cask(ctx, &go)?,
                     _ => {}
                 }
                 if let Some(start) = settings.as_ref() {
@@ -2677,6 +2680,7 @@ fn trigger_trap(
 
 crate::game_hook!(on_creature_death, fn object_boss_died(ctx, payload) {
     named_use::finish_encounter(ctx, payload.instance_id, payload.entry);
+    razorfen_downs::died(ctx, payload.instance_id, payload.entry);
 });
 
 /// vmangos keys gameobject_scripts by the original spawn, including inside instances.
@@ -2740,7 +2744,7 @@ fn use_chest(
         ChestPhase::Despawned => return Err("chest already looted".to_string()),
         ChestPhase::Ready => {
             if user.is_player() && settings.is_some_and(|s| s.script_name == "go_shallow_grave") {
-                named_use::shallow_grave(ctx, user, &chest)?;
+                named_use::shallow_grave(ctx, &chest)?;
             }
             roll_chest_loot(ctx, chest.guid, template);
             // A summoned chest keeps its summon's end.

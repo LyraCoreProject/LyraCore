@@ -78,6 +78,11 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, engaged: bool) {
     if unit.instance_id == 0 {
         return;
     }
+    if engaged {
+        crate::gameobject::named_use::arlokk_engaged(ctx, &unit);
+    } else {
+        crate::gameobject::named_use::boss_reset(ctx, &unit, true);
+    }
     crate::instance::blackwing_lair::combat(ctx, &unit, engaged);
     blackrock_depths::boss_event(
         ctx,
@@ -480,6 +485,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     if creature.dead || !runs_eventai(ctx, &creature) {
         return None;
     }
+    crate::gameobject::named_use::boss_reset(ctx, &creature, false);
     crate::instance::blackwing_lair::evade(ctx, &creature);
     if creature.entry == blackrock_depths::MAGMUS {
         blackrock_depths::boss_event(ctx, &creature, EncounterSignal::Fail);
