@@ -291,9 +291,16 @@ fn reusable_reins_restore_the_mount_on_rebuild_and_clear_it_on_dismount() {
     use_reins(&shard);
     assert_projection(&shard, 1147, 16_000);
     let wolf = spawn_wolf_at_feet(&shard);
+    let auras = mount_auras(&shard);
+    let refused = shard.call("gw_attack", &[&actor(RIDER), &wolf]);
+    assert!(!refused.status.success());
+    assert_eq!(mount_auras(&shard), auras);
+    assert_projection(&shard, 1147, 16_000);
+    assert!(shard
+        .query_rows("SELECT target_guid FROM game_melee_attack WHERE attacker_guid = 1")
+        .is_empty());
+    shard.assert_call("gw_cancel_aura", &[&actor(RIDER), MOUNT]);
     shard.assert_call("gw_attack", &[&actor(RIDER), &wolf]);
-    assert!(mount_auras(&shard).is_empty());
-    assert_projection(&shard, 0, 10_000);
     assert_eq!(reins(&shard), items);
 }
 
