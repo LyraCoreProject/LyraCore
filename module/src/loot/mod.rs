@@ -135,13 +135,28 @@ pub struct CorpseLoot {
     pub withheld: bool,
     #[default(0)]
     pub random_property_id: u32,
-    // Nonzero when the row's condition holds for some of its looters but not all; each taker is
-    // checked against it.
+    // Quest claims keep their condition for collection. Ordinary rows can settle it at fill.
     #[default(0)]
     pub condition_id: u32,
     // Loot::FillPlayerDependentLoot and Group::MasterLoot only ever set this mark.
     #[default(false)]
     pub under_threshold: bool,
+}
+
+// A projection lives as long as its drop. Ordinary loot needs no extra lookup.
+#[table(accessor = game_loot_quest_slots)]
+pub struct QuestSlots {
+    #[primary_key]
+    pub loot_id: u64,
+    // A later chest opener still skips the original ordinary slots, including looted ones.
+    pub ordinary: u8,
+    pub viewers: Vec<QuestSlot>,
+}
+
+#[derive(spacetimedb::SpacetimeType)]
+pub struct QuestSlot {
+    pub viewer: u64,
+    pub slot: u8,
 }
 
 #[table(accessor = game_creature_loot, public, index(accessor = by_creature, btree(columns = [creature_entry])))]
@@ -254,110 +269,35 @@ impl LootRow {
     }
 }
 
-impl From<CreatureLoot> for LootRow {
-    fn from(row: CreatureLoot) -> Self {
-        Self {
-            item_entry: row.item_entry,
-            chance_bp: row.chance_bp,
-            min_count: row.min_count,
-            count: row.count,
-            group_id: row.group_id,
-            quest_only: row.quest_only,
-            equal_chance: row.equal_chance,
-            condition_id: row.condition_id,
+// All sources retain the same eligibility and group semantics after import.
+macro_rules! loot_rows {
+    ($($source:ty),+ $(,)?) => {$(
+        impl From<$source> for LootRow {
+            fn from(row: $source) -> Self {
+                Self {
+                    item_entry: row.item_entry,
+                    chance_bp: row.chance_bp,
+                    min_count: row.min_count,
+                    count: row.count,
+                    group_id: row.group_id,
+                    quest_only: row.quest_only,
+                    equal_chance: row.equal_chance,
+                    condition_id: row.condition_id,
+                }
+            }
         }
-    }
+    )+};
 }
 
-impl From<GamePickpocketLoot> for LootRow {
-    fn from(row: GamePickpocketLoot) -> Self {
-        Self {
-            item_entry: row.item_entry,
-            chance_bp: row.chance_bp,
-            min_count: row.min_count,
-            count: row.count,
-            group_id: row.group_id,
-            quest_only: row.quest_only,
-            equal_chance: false,
-            condition_id: row.condition_id,
-        }
-    }
-}
-
-impl From<GameObjectLoot> for LootRow {
-    fn from(row: GameObjectLoot) -> Self {
-        Self {
-            item_entry: row.item_entry,
-            chance_bp: row.chance_bp,
-            min_count: row.min_count,
-            count: row.count,
-            group_id: row.group_id,
-            quest_only: row.quest_only,
-            equal_chance: false,
-            condition_id: row.condition_id,
-        }
-    }
-}
-
-impl From<GameItemLoot> for LootRow {
-    fn from(row: GameItemLoot) -> Self {
-        Self {
-            item_entry: row.item_entry,
-            chance_bp: row.chance_bp,
-            min_count: row.min_count,
-            count: row.count,
-            group_id: row.group_id,
-            quest_only: row.quest_only,
-            equal_chance: false,
-            condition_id: row.condition_id,
-        }
-    }
-}
-
-impl From<GameDisenchantLoot> for LootRow {
-    fn from(row: GameDisenchantLoot) -> Self {
-        Self {
-            item_entry: row.item_entry,
-            chance_bp: row.chance_bp,
-            min_count: row.min_count,
-            count: row.count,
-            group_id: row.group_id,
-            quest_only: row.quest_only,
-            equal_chance: row.equal_chance,
-            condition_id: row.condition_id,
-        }
-    }
-}
-
-impl From<GameSkinningLoot> for LootRow {
-    fn from(row: GameSkinningLoot) -> Self {
-        Self {
-            item_entry: row.item_entry,
-            chance_bp: row.chance_bp,
-            min_count: row.min_count,
-            count: row.count,
-            group_id: row.group_id,
-            quest_only: false,
-            equal_chance: false,
-            condition_id: row.condition_id,
-        }
-    }
-}
-
-impl From<GameFishingLoot> for LootRow {
-    fn from(row: GameFishingLoot) -> Self {
-        Self {
-            item_entry: row.item_entry,
-            chance_bp: row.chance_bp,
-            min_count: row.min_count,
-            count: row.count,
-            group_id: row.group_id,
-            quest_only: false,
-            equal_chance: row.equal_chance,
-            condition_id: row.condition_id,
-        }
-    }
-}
+loot_rows!(
+    CreatureLoot,
+    GamePickpocketLoot,
+    GameObjectLoot,
+    GameItemLoot,
+    GameDisenchantLoot,
+    GameSkinningLoot,
+    GameFishingLoot,
+);
 
 fn source_draw(ctx: &ReducerContext, source_guid: u64) -> u32 {
     crate::conformance_rolls::draw(
@@ -463,87 +403,160 @@ fn group_loot_listing(
 }
 
 impl CorpseLoot {
+    fn remove(&self, ctx: &ReducerContext) {
+        if self.quest_only {
+            ctx.db.game_loot_quest_slots().loot_id().delete(self.id);
+        }
+        ctx.db.game_corpse_loot().id().delete(self.id);
+    }
+
+    /// LootItemInSlot and WriteLoot use the same position in the viewer's saved quest list.
+    pub(crate) fn window_slot(&self, ctx: &ReducerContext, viewer: u64) -> Option<u8> {
+        if self.quest_only {
+            if self.reserved_for != 0 && self.reserved_for != viewer {
+                return None;
+            }
+            if let Some(slots) = ctx.db.game_loot_quest_slots().loot_id().find(self.id) {
+                return slots
+                    .viewers
+                    .iter()
+                    .find(|claim| claim.viewer == viewer)
+                    .map(|claim| claim.slot);
+            }
+            // Rows filled before the projection existed retain their original slot.
+            if !conditions::holds_for(ctx, self.corpse_guid, viewer, self.condition_id)
+                || (self.reserved_for == 0
+                    && !killer_needs_item(ctx, Some(viewer), self.item_entry))
+            {
+                return None;
+            }
+        }
+        (usize::from(self.slot) < MAX_LOOT_ITEMS).then_some(self.slot)
+    }
+
     /// The row as `viewer_guid`'s Loot Window lists it; `None` hides it.
     pub(crate) fn listed_for(
         &self,
         ctx: &ReducerContext,
         viewer_guid: u64,
-    ) -> Option<LootRowListing> {
+    ) -> Option<(u8, LootRowListing)> {
+        let slot = self.window_slot(ctx, viewer_guid)?;
+        if self.quest_only {
+            return (self.designated_looter_guid == 0
+                || self.designated_looter_guid == viewer_guid)
+                .then_some((slot, LootRowListing::Take));
+        }
         if self.condition_id != 0
             && !conditions::holds_for(ctx, self.corpse_guid, viewer_guid, self.condition_id)
         {
             return None;
         }
-        if self.quest_only {
-            // A reserved quest drop stays listed when the looter fills the objective elsewhere.
-            let listed = self.reserved_for == viewer_guid
-                || (self.reserved_for == 0
-                    && killer_needs_item(ctx, Some(viewer_guid), self.item_entry));
-            listed.then_some(LootRowListing::Take)
+        use crate::group::loot_method;
+        let item = ctx.db.game_item_template().entry().find(self.item_entry)?;
+        // Player::SendLoot chooses permissions at open. Recheck on take too, since
+        // the leader can change methods while the window is open.
+        let (master_only, designated) = if item.item_flags & ITEM_FLAG_PARTY_LOOT == 0
+            && lyracore_shared::guid::is_creature(self.corpse_guid)
+            && ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(self.corpse_guid)
+                .is_some_and(|source| source.dead)
+        {
+            match rolls::current_group(ctx, viewer_guid) {
+                None => (false, 0),
+                Some(group) => match group.loot_method {
+                    loot_method::FFA => (false, 0),
+                    loot_method::MASTER => (!self.under_threshold, 0),
+                    _ => (false, self.designated_looter_guid),
+                },
+            }
         } else {
-            use crate::group::loot_method;
-            let item = ctx.db.game_item_template().entry().find(self.item_entry)?;
-            // Player::SendLoot chooses permissions at open. Recheck on take too, since
-            // the leader can change methods while the window is open.
-            let (master_only, designated) = if item.item_flags & ITEM_FLAG_PARTY_LOOT == 0
-                && lyracore_shared::guid::is_creature(self.corpse_guid)
-                && ctx
-                    .db
-                    .game_world_entity()
-                    .guid()
-                    .find(self.corpse_guid)
-                    .is_some_and(|source| source.dead)
-            {
-                match rolls::current_group(ctx, viewer_guid) {
-                    None => (false, 0),
-                    Some(group) => match group.loot_method {
-                        loot_method::FFA => (false, 0),
-                        loot_method::MASTER => (!self.under_threshold, 0),
-                        _ => (false, self.designated_looter_guid),
-                    },
-                }
-            } else {
-                (self.master_only, self.designated_looter_guid)
-            };
-            let listing = group_loot_listing(
-                self.withheld,
-                self.reserved_for,
-                master_only,
-                designated,
-                viewer_guid,
-            )?;
-            allows_quest_starter(ctx, viewer_guid, &item).then_some(listing)
-        }
+            (self.master_only, self.designated_looter_guid)
+        };
+        let listing = group_loot_listing(
+            self.withheld,
+            self.reserved_for,
+            master_only,
+            designated,
+            viewer_guid,
+        )?;
+        allows_quest_starter(ctx, viewer_guid, &item).then_some((slot, listing))
     }
 
     /// vmangos `LootItem::AllowedForPlayer` asks for the quest again at the take.
     pub(crate) fn takeable_by(&self, ctx: &ReducerContext, taker_guid: u64) -> bool {
-        self.listed_for(ctx, taker_guid) == Some(LootRowListing::Take)
-            && self.in_window(ctx, taker_guid)
-            && (!self.quest_only
-                || self.reserved_for == 0
-                || killer_needs_item(ctx, Some(taker_guid), self.item_entry))
+        if self.quest_only {
+            // LootItemInSlot resolves a saved quest claim independently of the
+            // round-robin display filter. The handler then checks AllowedForPlayer.
+            return self.window_slot(ctx, taker_guid).is_some()
+                && conditions::holds_for(ctx, self.corpse_guid, taker_guid, self.condition_id)
+                && killer_needs_item(ctx, Some(taker_guid), self.item_entry);
+        }
+        matches!(
+            self.listed_for(ctx, taker_guid),
+            Some((_, LootRowListing::Take))
+        )
     }
+}
 
-    // The native window shows the first 16 listed slots. A later quest candidate can fit
-    // when some earlier candidates were for other looters.
-    fn in_window(&self, ctx: &ReducerContext, viewer: u64) -> bool {
-        usize::from(self.slot) < MAX_LOOT_ITEMS
-            || ctx
+// Chests have no fixed looters at roll time. FillQuestLoot runs for each new opener.
+pub(crate) fn fill_chest_quest_slots(ctx: &ReducerContext, source: u64, viewer: u64) {
+    let loot = ctx.db.game_corpse_loot();
+    let mut rows: Vec<_> = loot
+        .by_corpse()
+        .filter(source)
+        .filter(|row| row.quest_only && row.reserved_for == 0)
+        .collect();
+    rows.sort_by_key(|row| row.slot);
+    let mut listed = 0;
+    let projections = ctx.db.game_loot_quest_slots();
+    for row in rows {
+        let Some(mut slots) = projections.loot_id().find(row.id) else {
+            continue;
+        };
+        let slot = slots.ordinary + listed;
+        if usize::from(slot) >= MAX_LOOT_ITEMS {
+            break;
+        }
+        if conditions::holds_for(ctx, source, viewer, row.condition_id)
+            && killer_needs_item(ctx, Some(viewer), row.item_entry)
+        {
+            let claim = QuestSlot { viewer, slot };
+            listed += 1;
+            if ctx
                 .db
-                .game_corpse_loot()
-                .by_corpse()
-                .filter(self.corpse_guid)
-                .filter(|row| row.slot < self.slot && row.listed_for(ctx, viewer).is_some())
-                .nth(MAX_LOOT_ITEMS - 1)
-                .is_none()
+                .game_item_template()
+                .entry()
+                .find(row.item_entry)
+                .is_some_and(|item| item.item_flags & ITEM_FLAG_PARTY_LOOT != 0)
+            {
+                // Keep the original candidate for subsequent openers.
+                let copy = loot.insert(CorpseLoot {
+                    id: 0,
+                    reserved_for: viewer,
+                    ..row
+                });
+                projections.insert(QuestSlots {
+                    loot_id: copy.id,
+                    ordinary: slots.ordinary,
+                    viewers: vec![claim],
+                });
+            } else {
+                slots.viewers.push(claim);
+                projections.loot_id().update(slots);
+            }
+        }
     }
 }
 
 // LootItem::AllowedForPlayer checks ordinary quest starters even after the loot was filled.
 fn allows_quest_starter(ctx: &ReducerContext, viewer: u64, item: &crate::ItemTemplate) -> bool {
+    const ITEM_EXTRA_IGNORE_QUEST_STATUS: u32 = 0x02;
     let quest = item.start_quest;
     quest == 0
+        || item.extra_flags & ITEM_EXTRA_IGNORE_QUEST_STATUS != 0
         || crate::quest::character_quest_row(ctx, viewer, quest).is_none()
         || ctx
             .db
@@ -623,11 +636,7 @@ fn needs_quest_item(
 
 // Purge pickpocket residue before death loot reuses the same guid and slot numbers.
 pub(crate) fn purge_corpse_residue(ctx: &ReducerContext, guid: u64) {
-    let loot = ctx.db.game_corpse_loot();
-    let stale_loot: Vec<u64> = loot.by_corpse().filter(&guid).map(|l| l.id).collect();
-    for id in stale_loot {
-        loot.id().delete(id);
-    }
+    clear_drops(ctx, guid);
     let eligible = ctx.db.game_corpse_loot_eligible();
     let stale_eligible: Vec<u64> = eligible.by_corpse().filter(&guid).map(|e| e.id).collect();
     for id in stale_eligible {
@@ -636,19 +645,19 @@ pub(crate) fn purge_corpse_residue(ctx: &ReducerContext, guid: u64) {
     ctx.db.game_corpse_kill_group().corpse_guid().delete(guid);
 }
 
+fn clear_drops(ctx: &ReducerContext, source: u64) {
+    let loot = ctx.db.game_corpse_loot();
+    let rows: Vec<_> = loot.by_corpse().filter(source).collect();
+    for row in rows {
+        row.remove(ctx);
+    }
+}
+
 /// Removes a Loot Source's loot. Open Loot Rolls resolve first, as at their deadline.
 pub(crate) fn reap_corpse_loot_family(ctx: &ReducerContext, corpse_guid: u64) {
     rolls::close_open_rolls(ctx, corpse_guid);
     ctx.db.game_loot_money().source_guid().delete(corpse_guid);
-    let loot = ctx.db.game_corpse_loot();
-    let stale: Vec<u64> = loot
-        .by_corpse()
-        .filter(&corpse_guid)
-        .map(|l| l.id)
-        .collect();
-    for id in stale {
-        loot.id().delete(id);
-    }
+    clear_drops(ctx, corpse_guid);
     let eligible = ctx.db.game_corpse_loot_eligible();
     let stale: Vec<u64> = eligible
         .by_corpse()
@@ -709,7 +718,8 @@ pub(crate) fn insert_corpse_rows(
     conditions: &mut LootConditions,
 ) -> bool {
     let (ordinary, quests) = loot_candidates(winners);
-    let mut quest_space = vec![MAX_LOOT_ITEMS - ordinary.len(); looters.len()];
+    let ordinary_count = ordinary.len() as u8;
+    let mut next_slot = vec![ordinary_count; looters.len()];
     let mut inserted = false;
     for (slot, winner) in ordinary.into_iter().chain(quests).enumerate() {
         let item_entry = winner.item_entry;
@@ -717,7 +727,7 @@ pub(crate) fn insert_corpse_rows(
         if viewers == conditions::Viewers::Nobody {
             continue;
         }
-        let copies = reservations(ctx, winner, looters, unneeded, &viewers, &mut quest_space);
+        let copies = reservations(ctx, winner, looters, unneeded, &viewers, &mut next_slot);
         if copies.is_empty() {
             continue;
         }
@@ -725,11 +735,18 @@ pub(crate) fn insert_corpse_rows(
             Ok(id) => id,
             Err(reason) => {
                 spacetimedb::log::error!("loot item {item_entry}: {reason}");
+                // A discarded candidate must not leave a hole in a viewer's quest list.
+                for claim in copies.iter().flat_map(|(_, claims)| claims) {
+                    if let Some(index) = looters.iter().position(|&guid| guid == claim.viewer) {
+                        next_slot[index] = claim.slot;
+                    }
+                }
                 continue;
             }
         };
-        for reserved_for in copies {
+        for (reserved_for, claims) in copies {
             let (reserved_for, condition_id) = match &viewers {
+                _ if winner.quest_only => (reserved_for, winner.condition_id),
                 conditions::Viewers::Only(only) if reserved_for == 0 => match only[..] {
                     [one] => (one, 0),
                     _ => (0, winner.condition_id),
@@ -752,7 +769,14 @@ pub(crate) fn insert_corpse_rows(
                 random_property_id,
                 condition_id,
             };
-            ctx.db.game_corpse_loot().insert(row);
+            let row = ctx.db.game_corpse_loot().insert(row);
+            if winner.quest_only {
+                ctx.db.game_loot_quest_slots().insert(QuestSlots {
+                    loot_id: row.id,
+                    ordinary: ordinary_count,
+                    viewers: claims,
+                });
+            }
             inserted = true;
         }
     }
@@ -767,11 +791,11 @@ fn reservations(
     looters: &[u64],
     unneeded: UnneededQuestDrop,
     viewers: &conditions::Viewers,
-    quest_space: &mut [usize],
-) -> Vec<u64> {
+    next_slot: &mut [u8],
+) -> Vec<(u64, Vec<QuestSlot>)> {
     if looters.is_empty() {
         return if !winner.quest_only || unneeded == UnneededQuestDrop::KeepShared {
-            vec![0]
+            vec![(0, Vec::new())]
         } else {
             Vec::new()
         };
@@ -781,28 +805,38 @@ fn reservations(
     };
     let personal = item.item_flags & ITEM_FLAG_PARTY_LOOT != 0;
     if !winner.quest_only && !personal {
-        return vec![0];
+        return vec![(0, Vec::new())];
     }
-    let mut claims = Vec::new();
-    for (&looter, space) in looters.iter().zip(quest_space) {
-        if matches!(viewers, conditions::Viewers::Only(only) if !only.contains(&looter)) {
+    let mut copies = Vec::new();
+    let mut shared = Vec::new();
+    for (&viewer, slot) in looters.iter().zip(next_slot) {
+        if matches!(viewers, conditions::Viewers::Only(only) if !only.contains(&viewer)) {
             continue;
         }
         if winner.quest_only {
-            if *space == 0 || !killer_needs_item(ctx, Some(looter), winner.item_entry) {
+            if usize::from(*slot) >= MAX_LOOT_ITEMS
+                || !killer_needs_item(ctx, Some(viewer), winner.item_entry)
+            {
                 continue;
             }
-            *space -= 1;
-        } else if !allows_quest_starter(ctx, looter, &item) {
-            continue;
+            let claim = QuestSlot {
+                viewer,
+                slot: *slot,
+            };
+            *slot += 1;
+            if personal || looters.len() == 1 {
+                copies.push((viewer, vec![claim]));
+            } else {
+                shared.push(claim);
+            }
+        } else if allows_quest_starter(ctx, viewer, &item) {
+            copies.push((viewer, Vec::new()));
         }
-        claims.push(looter);
     }
-    if !personal && looters.len() > 1 && !claims.is_empty() {
-        vec![0]
-    } else {
-        claims
+    if !shared.is_empty() {
+        copies.push((0, shared));
     }
+    copies
 }
 
 fn creature_loot_rows(
@@ -857,6 +891,8 @@ pub struct GamePickpocketLoot {
     // As on `CreatureLoot`.
     #[default(0)]
     pub condition_id: u32,
+    #[default(false)]
+    pub equal_chance: bool,
 }
 
 #[table(accessor = game_gameobject_loot, public, index(accessor = by_loot, btree(columns = [loot_id])))]
@@ -875,6 +911,8 @@ pub struct GameObjectLoot {
     // As on `CreatureLoot`.
     #[default(0)]
     pub condition_id: u32,
+    #[default(false)]
+    pub equal_chance: bool,
 }
 
 #[table(accessor = game_item_disenchant, public)]
@@ -916,6 +954,8 @@ pub struct GameItemLoot {
     // As on `CreatureLoot`.
     #[default(0)]
     pub condition_id: u32,
+    #[default(false)]
+    pub equal_chance: bool,
 }
 
 /// The copper a chest or an opened item still holds. An item's row marks its loot as rolled.
@@ -966,6 +1006,10 @@ pub struct GameSkinningLoot {
     // As on `CreatureLoot`.
     #[default(0)]
     pub condition_id: u32,
+    #[default(false)]
+    pub quest_only: bool,
+    #[default(false)]
+    pub equal_chance: bool,
 }
 
 #[table(accessor = game_fishing_loot, public, index(accessor = by_zone, btree(columns = [zone_id])))]
@@ -990,6 +1034,8 @@ pub struct GameFishingLoot {
     // As on `CreatureLoot`.
     #[default(0)]
     pub condition_id: u32,
+    #[default(false)]
+    pub quest_only: bool,
 }
 
 pub(crate) fn roll_pickpocket_loot(

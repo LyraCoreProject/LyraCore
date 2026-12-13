@@ -173,6 +173,8 @@ pub struct ItemTemplate {
     // Initial lifetime from item_template.duration. Zero means the item never expires.
     #[default(0u32)]
     pub duration_secs: u32,
+    #[default(0u32)]
+    pub extra_flags: u32,
 }
 
 impl ItemTemplate {

@@ -257,15 +257,7 @@ pub(crate) fn release_item(ctx: &ReducerContext, looter_guid: u64, item_guid: u6
 
 pub(crate) fn forget_item_loot(ctx: &ReducerContext, item_guid: u64) {
     ctx.db.game_loot_money().source_guid().delete(item_guid);
-    let loot = ctx.db.game_corpse_loot();
-    let rows: Vec<u64> = loot
-        .by_corpse()
-        .filter(&item_guid)
-        .map(|row| row.id)
-        .collect();
-    for id in rows {
-        loot.id().delete(id);
-    }
+    super::clear_drops(ctx, item_guid);
 }
 
 #[cfg(test)]

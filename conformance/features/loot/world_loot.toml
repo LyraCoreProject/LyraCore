@@ -17,6 +17,15 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_items_tests.rs", function = "vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_offers", rung = "unit" },
+    { path = "module/tests/conformance/loot_refusals.rs", function = "round_robin_release_reveals_the_other_needers_saved_quest_slot", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_later_chest_opener_keeps_the_original_offset_and_a_personal_quest_claim", rung = "durable_module" },
+    { path = "module/src/professions.rs", function = "an_ordinary_catch_does_not_displace_quest_drops", rung = "unit" },
+    { path = "module/tests/conformance/loot_refusals.rs", function = "shared_quest_collection_removes_the_saved_slot_in_each_window", rung = "durable_module" },
+    { path = "module/tests/conformance/loot_refusals.rs", function = "skinning_grants_a_quest_drop_only_to_a_needer", rung = "durable_module" },
+    { path = "importer/src/world_import_loot_tests.rs", function = "vmangos_loot_selects_patch_rows_expands_nested_references_and_excludes_forbidden_items", rung = "unit" },
+    { path = "importer/src/world_import_loot_tests.rs", function = "vmangos_equal_chance_group_shares_the_remainder_after_forbidden_items", rung = "unit" },
+    { path = "module/src/loot/mod.rs", function = "a_refused_explicit_member_leaves_its_chance_to_the_allowed_equal_chance_members", rung = "unit" },
     { path = "module/src/loot/mod.rs", function = "ordinary_and_quest_candidates_have_independent_limits_in_drop_order", rung = "unit" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "a_full_loot_window_hides_and_refuses_a_seventeenth_quest_candidate", rung = "durable_module" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "each_member_takes_an_ordinary_party_drop_without_a_quest", rung = "durable_module" },
@@ -48,12 +57,6 @@ symbol = "ConditionKind"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
-description = "loot.quest-only selected 35: Fishing and skinning tables have no quest-only flag."
-path = "importer/src/world_import_loot.rs"
-symbol = "parse"
-evidence = "Compatibility Manifest loot.quest-only; conformance/vmangos-port-census/loot.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Quest reward mail requires one unconditional, guaranteed attachment with a maximum count of one. Grouped drops and references are also rejected."
 path = "importer/src/world_import.rs"
 symbol = "build_mail_loot"
@@ -66,7 +69,7 @@ symbol = "basis_points"
 evidence = "conformance/vmangos-port-census/loot.md: source chance conversion."
 
 [[known_gaps]]
-description = "A loot row whose condition holds for every looter, for exactly one or for none is settled when the loot is filled; vmangos keeps every dropped row and checks it again whenever a looter views or takes it (LootItem::AllowedForPlayer), so there an item can appear or vanish while the loot waits. A row that holds for nobody is deleted at the fill here, so a looter who meets its condition later, for example by using the Ectoplasmic Distiller after the kill, never sees it. Only a row that holds for some looters but not all, and every chest row, is checked at each view and take here."
+description = "The Module settles ordinary conditional drops at fill when the condition holds for all, one or none of the looters. A later change can leave a drop visible or keep it from appearing. For example, using the Ectoplasmic Distiller after the kill cannot restore a discarded drop. Chest rows and ordinary rows shared by some but not all looters keep their conditions. Quest drops save eligible viewers and recheck the condition on collection."
 path = "module/src/loot/conditions.rs"
 symbol = "LootConditions::viewers"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 LootMgr.cpp LootItem::AllowedForPlayer, asked at each view by LootView::WriteLoot and at take by LootHandler.cpp:158; docs/schema.md#conditions."
@@ -82,21 +85,3 @@ description = "Not yet compared field by field with world_loot; the implementer 
 path = "module/src/native/loot.rs"
 symbol = "receive"
 evidence = "world_loot against vmangos d9173eca, harness 050b2854. At take the modified branch aadacc983f sent 59 extra quest log fields. The comparison marked opcode 354 both missing and extra. At open_filled it omitted item 6655. The Golden Trace lists 6655 on both corpses despite the scenario comment. Main 867dc2487 has no Tier 1 test for this scenario. See LootHandler.cpp:43 HandleAutostoreLootItemOpcode and :341 HandleLootOpcode."
-
-[[known_gaps]]
-description = "GameObject, item container, pickpocket and skinning loot cannot redistribute a rejected group member's share among the eligible equal-chance items."
-path = "module/src/loot/mod.rs"
-symbol = "group_weights"
-evidence = "At b410486f4 the LootRow conversions for those four sources set equal_chance to false after the importer allocates initial shares. vmangos d9173eca src/game/LootMgr.cpp LootGroup::Roll selects from eligible equal-chance rows."
-
-[[known_gaps]]
-description = "The item template lacks ITEM_EXTRA_IGNORE_QUEST_STATUS. A starter with that override is hidden after acceptance of a non-repeatable quest unless the viewer needs the item for a quest."
-path = "module/src/loot/mod.rs"
-symbol = "allows_quest_starter"
-evidence = "vmangos src/game/LootMgr.cpp:392 LootItem::AllowedForPlayer reads the extra flag from src/game/Objects/ItemPrototype.h:397. module/src/items/tables.rs ItemTemplate stores only the ordinary item flags."
-
-[[known_gaps]]
-description = "The Module limits ordinary drops to 16, quest candidates to 32 and listed items to 16. It still numbers quest slots by candidate rather than by each viewer's quest list. A shared candidate hidden by a full window can become available as earlier rows disappear."
-path = "module/src/loot/mod.rs"
-symbol = "CorpseLoot::in_window"
-evidence = "vmangos src/game/LootMgr.h:34-36 and LootMgr.cpp:596-622 Loot::FillQuestLoot save each viewer's quest list. Loot::LootItemInSlot and LootView::WriteLoot use its indices even after another item is taken."

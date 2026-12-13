@@ -21,7 +21,7 @@ pub(super) struct LootDrop {
 }
 
 impl LootDrop {
-    /// A loot row keyed to its owner by `key_column`, as pickpocket, gameobject and item loot hold.
+    /// A loot row keyed to its owner by `key_column`.
     pub(super) fn row(&self, id: u64, key_column: &'static str, key: u64) -> crate::load::Row {
         let Self {
             item,
@@ -31,7 +31,7 @@ impl LootDrop {
             group_id,
             quest_only,
             condition,
-            ..
+            equal_chance,
         } = *self;
         crate::load::Row::new()
             .with("id", id)
@@ -43,74 +43,7 @@ impl LootDrop {
             .with("quest_only", quest_only)
             .with("min_count", min_count)
             .with("condition_id", condition)
-    }
-
-    pub(super) fn creature_row(&self, id: u64, creature_entry: u64) -> crate::load::Row {
-        let Self {
-            item,
-            chance_bp,
-            min_count,
-            max_count,
-            group_id,
-            quest_only,
-            equal_chance,
-            condition,
-        } = *self;
-        crate::load::Row::new()
-            .with("id", id)
-            .with("creature_entry", creature_entry)
-            .with("item_entry", item)
-            .with("chance_bp", chance_bp)
-            .with("count", max_count)
-            .with("group_id", group_id)
-            .with("quest_only", quest_only)
-            .with("min_count", min_count)
             .with("equal_chance", equal_chance)
-            .with("condition_id", condition)
-    }
-
-    pub(super) fn skinning_row(&self, id: u64, skin_loot_id: u64) -> crate::load::Row {
-        let Self {
-            item,
-            chance_bp,
-            min_count,
-            max_count,
-            group_id,
-            condition,
-            ..
-        } = *self;
-        crate::load::Row::new()
-            .with("id", id)
-            .with("skin_loot_id", skin_loot_id)
-            .with("item_entry", item)
-            .with("chance_bp", chance_bp)
-            .with("count", max_count)
-            .with("group_id", group_id)
-            .with("min_count", min_count)
-            .with("condition_id", condition)
-    }
-
-    pub(super) fn fishing_row(&self, id: u64, zone_id: u64) -> crate::load::Row {
-        let Self {
-            item,
-            chance_bp,
-            min_count,
-            max_count,
-            group_id,
-            equal_chance,
-            condition,
-            ..
-        } = *self;
-        crate::load::Row::new()
-            .with("id", id)
-            .with("zone_id", zone_id)
-            .with("item_entry", item)
-            .with("chance_bp", chance_bp)
-            .with("count", max_count)
-            .with("group_id", group_id)
-            .with("min_count", min_count)
-            .with("equal_chance", equal_chance)
-            .with("condition_id", condition)
     }
 }
 

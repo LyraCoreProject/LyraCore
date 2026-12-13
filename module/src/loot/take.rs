@@ -22,7 +22,7 @@ pub(crate) fn take_item(
     let row = loot
         .by_corpse()
         .filter(&source_guid)
-        .filter(|row| row.slot == loot_slot)
+        .filter(|row| row.window_slot(ctx, looter_guid) == Some(loot_slot))
         .min_by_key(|row| row.reserved_for != 0 && row.reserved_for != looter_guid)
         .ok_or_else(|| refuse(LootRefusal::NothingToLoot, "no loot in that slot"))?;
     store_row(ctx, looter_guid, &row, source_is_corpse, taken)
@@ -86,7 +86,7 @@ pub(super) fn store_row(
             };
             refuse(refusal, &cause.detail)
         })?;
-    ctx.db.game_corpse_loot().id().delete(row.id);
+    row.remove(ctx);
     if source_is_corpse {
         super::refresh_lootable(ctx, source_guid);
     }

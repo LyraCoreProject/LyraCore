@@ -1316,6 +1316,7 @@ fn record_chest_opener(ctx: &ReducerContext, chest_guid: u64, opener_guid: u64) 
         .filter(&chest_guid)
         .any(|opener| opener.eligible_guid == opener_guid)
     {
+        crate::loot::fill_chest_quest_slots(ctx, chest_guid, opener_guid);
         openers.insert(crate::CorpseLootEligible {
             id: 0,
             corpse_guid: chest_guid,
