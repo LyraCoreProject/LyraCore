@@ -269,6 +269,16 @@ function = "only_the_true_prophet_suppresses_sentinel_and_eradicator_respawns"
 rung = "unit"
 
 [[tests]]
+path = "module/src/creatures/viscidus.rs"
+function = "viscidus_refreshes_slows_but_announces_only_transitions"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/viscidus.rs"
+function = "viscidus_summons_delay_speed_and_cast_cloud_before_toxin"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/anubisath.rs"
 function = "guardian_rolls_independently_and_checks_health_before_damage"
 rung = "unit"
@@ -3675,24 +3685,6 @@ description = "The Twin Emperors’ scarabs and scorpions (15316 and 15317) do n
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_twinemperors.cpp:145-165,534-542 `mob_twins_bug` (binding at 1073), src/game/AI/CreatureAISelector.cpp:43-46 selects scripted AI first. LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
-
-[[known_gaps]]
-description = "Viscidus (15299) does not count Frost hits to slow at 100, slow further at 150 and freeze at 200."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_viscidus.cpp:75-77,371-425 `boss_viscidus` (binding at 579). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
-
-[[known_gaps]]
-description = "Globs of Viscidus (15667) do not cast their acceleration spell (26633) once after four seconds."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_viscidus.cpp:104-128 `mob_viscidus_glob` (binding at 585). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
-
-[[known_gaps]]
-description = "Viscidus Trigger (15922) does not turn hostile and nonattackable after three seconds and cast Toxin Cloud (25989) and Toxin (26575) once."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_viscidus.cpp:146-175 `mob_viscidus_trigger` (binding at 590). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
 [[known_gaps]]
 description = "Accepting quest 1090 does not start Piznik’s three-wave defense, with group credit after three minutes of out-of-combat event time and failure on his death."

@@ -1715,6 +1715,15 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
     .with_block(shot.blocked);
     let dealt = damage.amount();
     let outcome = damage.land(ctx, shot.attacker_guid, shot.target_guid, hit);
+    // Shoot bypasses spell resolution. Viscidus checks the equipped wand at impact.
+    if !outcome.killed
+        && target.entry == crate::creatures::viscidus::BOSS
+        && shot.ranged_spell_id == SHOOT_SPELL_ID
+        && attacker.is_player()
+    {
+        let school = super::folds::ranged_school(ctx, attacker.guid);
+        crate::creatures::viscidus::spell_hit(ctx, &target, 1 << school);
+    }
     crate::spell::proc::run_unlanded_proc_pass(
         ctx,
         shot.attacker_guid,

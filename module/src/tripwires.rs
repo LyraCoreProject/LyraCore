@@ -2693,6 +2693,16 @@ mod creature_teardown_architecture_test {
             ],
         ),
         (
+            "game_viscidus",
+            &[
+                (
+                    "module/src/creatures/eventai/edges.rs",
+                    "reset_creature_lifecycle",
+                ),
+                ("module/src/creatures/viscidus.rs", "forget"),
+            ],
+        ),
+        (
             "game_blackwing_technician",
             &[("module/src/creatures/blackwing.rs", "forget")],
         ),

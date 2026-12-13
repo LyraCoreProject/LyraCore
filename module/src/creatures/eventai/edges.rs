@@ -196,6 +196,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         }
     }
     demetria::reset(ctx, &creature, true);
+    crate::creatures::viscidus::created(ctx, &creature);
     super::scourge::created(ctx, &creature);
     evaluate_edge(
         ctx,
@@ -467,6 +468,7 @@ pub(crate) fn eventai_on_spell_hit(
             crate::instance::stratholme::residents::blaster(ctx, &target, caster_guid);
         }
         crate::creatures::ahnqiraj::spell_hit(ctx, &target, spell_id);
+        crate::creatures::viscidus::spell_hit(ctx, &target, school_mask);
         if target.map_id == 70 && target.instance_id != 0 {
             dungeons::uldaman::spell_hit(ctx, &target, caster_guid, spell_id);
         }
@@ -653,6 +655,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
     crate::instance::molten_core::ragnaros::reset(ctx, &creature);
     crate::creatures::anubisath::reset(ctx, &creature);
+    crate::creatures::viscidus::reset(ctx, &creature);
     if creature.dead || !runs_eventai(ctx, &creature) {
         return None;
     }
@@ -698,6 +701,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
 pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntity) {
     crate::instance::molten_core::ragnaros::reset(ctx, creature);
     crate::creatures::anubisath::reset(ctx, creature);
+    crate::creatures::viscidus::reset(ctx, creature);
     if creature.dead || !runs_eventai(ctx, creature) {
         return;
     }
@@ -1045,6 +1049,7 @@ fn beneficiary_guid(ctx: &ReducerContext, guid: u64) -> Option<u64> {
 
 pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64) {
     crate::creatures::anubisath::forget(ctx, creature_guid);
+    crate::creatures::viscidus::forget(ctx, creature_guid);
     crate::creatures::presentation::clear_eventai_presentation(ctx, creature_guid);
     crate::creatures::distraction::clear(ctx, creature_guid);
     crate::creatures::distraction::clear_alert(ctx, creature_guid);

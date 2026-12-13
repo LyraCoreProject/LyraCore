@@ -37,6 +37,7 @@ pub(crate) mod target_dummy;
 
 pub(crate) mod tick;
 mod totem;
+pub(crate) mod viscidus;
 
 pub(crate) use ai::{
     aggro_radius, combat_active_radius, rout_window_open, wounded_slow_factor, ROUT_SPENT_MS,
