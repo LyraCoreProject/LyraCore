@@ -50,7 +50,7 @@ pub(super) fn use_category(item: &ItemTemplate, spell: u32) -> u32 {
         .map_or(0, |(_, category)| category)
 }
 
-pub(super) fn spells(item: &ItemTemplate) -> [(u32, u8); 5] {
+pub(crate) fn spells(item: &ItemTemplate) -> [(u32, u8); 5] {
     [
         (item.spellid_1, item.spelltrigger_1),
         (item.spellid_2, item.spelltrigger_2),
@@ -268,7 +268,7 @@ fn weapon_switch(ctx: &ReducerContext, owner: &crate::WorldEntity) {
     crate::spell::record_spell_cooldown(ctx, owner.guid, id, spell.gcd_ms);
     let now = crate::time::now(ctx);
     if crate::spell::global_cooldown_end(ctx, owner.guid, spell.gcd_category, now).is_none() {
-        crate::spell::cast::resolve::start_global_cooldown(ctx, owner.guid, &spell, now);
+        crate::spell::cast::resolve::start_global_cooldown(ctx, owner, &spell, now);
     }
     crate::native::inventory::weapon_switch_cooldown(ctx, owner.guid, id);
 }

@@ -1,15 +1,22 @@
 schema_version = 1
 id = "spell_cooldowns"
 system = "spells"
-scope = "A spell can start a cooldown immediately or on a later event. A shared category can delay other spells. Preparation clears Rogue cooldowns, Cold Snap clears Frost Mage cooldowns and Readiness clears other Hunter cooldowns. Refocus clears Arcane Shot, Multi-Shot, Volley and Aimed Shot cooldowns. Each clears only spells with positive recovery and sends the caster SMSG_CLEAR_COOLDOWN for each removed timer."
+scope = "Player casts start separate spell and shared category timers. Spellbook self Auras with cooldown-on-event hold recovery until removal. Login reports source items and held timers. Player global recovery accounts for spell modifiers, casting speed and one map update. Ranged recovery includes attack time when the spell resets combat timers. Wand category 351 starts global recovery. Preparation clears Rogue cooldowns, Cold Snap clears Frost Mage cooldowns and Readiness clears other Hunter cooldowns. Refocus clears Arcane Shot, Multi-Shot, Volley and Aimed Shot cooldowns. Each clears only spells with positive recovery and sends the caster SMSG_CLEAR_COOLDOWN for each removed timer."
 requests = []
-replies = ["0x0134", "0x0135", "0x01DE"]
+replies = ["0x012A", "0x0134", "0x0135", "0x01DE"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["frost_nova_shared_cooldown"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/spell/cast/cooldown.rs", function = "player_global_recovery_scales_before_the_map_interval", rung = "unit" },
+    { path = "module/src/spell/cast/cooldown.rs", function = "ranged_attack_time_precedes_the_single_recovery_modifier", rung = "unit" },
+    { path = "module/src/native/book.rs", function = "login_preserves_the_item_and_encodes_held_recovery", rung = "unit" },
+    { path = "module/tests/cast_global_cooldown.rs", function = "a_longer_shared_timer_blocks_another_spell_after_launch", rung = "durable_module" },
+    { path = "module/tests/cast_global_cooldown.rs", function = "wand_recovery_starts_the_global_category_without_start_recovery", rung = "durable_module" },
+    { path = "module/tests/cast_global_cooldown.rs", function = "event_recovery_waits_for_the_last_self_aura", rung = "durable_module" },
+    { path = "module/tests/conformance/item_equip.rs", function = "an_item_cast_sends_its_spell_go_before_it_destroys_the_used_up_item", rung = "durable_module" },
     { path = "module/src/spell/cast/targeting.rs", function = "refocus_resets_only_the_four_hunter_shot_families_with_recovery", rung = "unit" },
     { path = "module/src/spell/cast/targeting.rs", function = "readiness_skips_itself_and_only_runs_on_the_first_effect", rung = "unit" },
     { path = "module/tests/scripted_spell_effect.rs", function = "cooldown_resets_clear_only_eligible_spells_and_start_their_own_timers", rung = "durable_module" },
@@ -24,55 +31,13 @@ symbol = "Player::AddCooldown"
 status = "unverified"
 
 [[known_gaps]]
-description = "Feign Death (5384) starts its 30-second cooldown on cast. vmangos holds the cooldown while the Aura is active and starts the timer when it ends."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "resolve_in_pass"
-evidence = "vmangos d9173eca src/game/Spells/Spell.cpp Spell::SendSpellCooldown and Spells/SpellAuras.cpp SpellAuraHolder::_RemoveSpellAuraHolder. World Source spell_template at build 5875 sets SPELL_ATTR_COOLDOWN_ON_EVENT."
-
-[[known_gaps]]
-description = "An ordinary spellbook cast starts no shared category cooldown, so another spell in the same category can be ready too soon. vmangos applies CategoryRecoveryTime to the category."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "record_spell_cooldown"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::AddCooldown. resolve_in_pass passes only cooldown_ms and new cooldown rows have category zero."
-
-[[known_gaps]]
-description = "A Character’s global cooldown lasts the entire imported StartRecoveryTime. vmangos subtracts one map update interval from the positive duration, with a one millisecond floor."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "start_global_cooldown"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:22124 Player::AddGCD subtracts CONFIG_UINT32_INTERVAL_MAPUPDATE. importer/src/spell.rs:889 copies start_recovery_time and start_global_cooldown adds it unchanged."
-
-[[known_gaps]]
-description = "Global cooldowns ignore spell modifiers and casting speed. vmangos applies SPELLMOD_GLOBAL_COOLDOWN and scales eligible 1500 ms spell cooldowns by cast speed within 1000–1500 ms."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "start_global_cooldown"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:22097 Player::AddGCD checks the global category, damage class and ability and ranged flags before speed scaling. The Module reads only gcd_ms and gcd_category."
-
-[[known_gaps]]
-description = "Ordinary spellbook casts ignore SPELLMOD_COOLDOWN when starting the spell’s recovery timer. vmangos applies the modifier to recovery time or, when that is zero, to category recovery time."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "resolve_in_pass"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:22202 Player::AddCooldown applies the modifier before storing the timer. resolve_in_pass passes hdr.cooldown_ms directly to start_spell_cooldown."
-
-[[known_gaps]]
-description = "A ranged-slot spell that resets combat timers starts recovery without adding the Character’s ranged attack time. vmangos adds that time even when the spell has no base recovery."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "resolve_in_pass"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:22197 Player::AddCooldown adds UNIT_FIELD_RANGEDATTACKTIME for SPELL_ATTR_USES_RANGED_SLOT without SPELL_ATTR_EX2_DO_NOT_RESET_COMBAT_TIMERS. resolve_in_pass uses the imported cooldown and start_spell_cooldown skips zero."
-
-[[known_gaps]]
-description = "A spell with a positive recovery time in category 351 does not start a global cooldown from that category in the Module. vmangos applies the recovery time to the global category when the spell category has SCF_COOLDOWN_IS_GLOBAL, independently of the spell's StartRecoveryTime."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "start_global_cooldown"
-evidence = "Static rule comparison, no spell frequency claim. At c16fa4b8f importer/src/spell.rs:889,1006 takes the global duration and category from start recovery fields. resolve.rs:494 and 3106-3129 keep spell recovery separate. vmangos d9173eca src/game/Objects/Player.cpp:22243-22253 and Spells/SpellDefines.h:1309 apply flag 2, set on SpellCategory.dbc row 351."
-
-[[known_gaps]]
 description = "Explosive Sheep (4050) does not add the creating spell’s cooldown to the player owner. Jubling Cooldown (23853) does not add the cooldown for spell 23851 and item 19462 to its target."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1085 and Spell::EffectScriptEffect lines 3745. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "The initial spell list reports item ID zero for every remaining cooldown. vmangos saves and restores the source item ID and sends it with an unexpired item cooldown on login."
-path = "module/src/native/book.rs"
-symbol = "cooldowns"
-evidence = "LyraCore c16fa4b8f native/world.rs:131 uses native/book.rs:14-44 with item_id fixed at zero. vmangos d9173eca src/game/Objects/Player.cpp:3994-4023 Player::_SaveSpellCooldowns, :3940-3980 Player::_LoadSpellCooldowns and :3452 Player::SendInitialSpells."
+description = "Event cooldowns for item casts and spells without a matching self Aura still start at launch. The Module only releases held timers on self Aura removal."
+path = "module/src/spell/cast/cooldown.rs"
+symbol = "recovery"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp Spell::SendSpellCooldown passes SPELL_ATTR_COOLDOWN_ON_EVENT to AddCooldown even for a cast item. Player::AddCooldown retains the item entry for later activation. Recovery::start checks for a matching self Aura and recovery excludes cast items."

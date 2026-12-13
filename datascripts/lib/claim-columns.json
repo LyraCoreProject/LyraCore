@@ -56,7 +56,8 @@
         {"column":"base_level","defaultValue":0,"type":"u32"},
         {"column":"cost_per_level","defaultValue":0,"type":"u32"},
         {"column":"cost_percentage","defaultValue":0,"type":"u32"},
-        {"column":"cost_per_second_per_level","defaultValue":0,"type":"u32"}
+        {"column":"cost_per_second_per_level","defaultValue":0,"type":"u32"},
+        {"column":"recovery_ms","defaultValue":0,"type":"u32"}
       ]
     },
     "game_spell_effect": {

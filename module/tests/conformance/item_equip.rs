@@ -294,8 +294,15 @@ fn an_item_cast_sends_its_spell_go_before_it_destroys_the_used_up_item() {
     shard.assert_sql(&format!(
         "UPDATE game_item_template SET spellid_1 = {USE}, spelltrigger_1 = 0, spellcharges_1 = -1, spellcategory_1 = 0 WHERE entry = {FIXTURE_JERKY}"
     ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cooldown_ms = 60000 WHERE spell_id = {USE}"
+    ));
     let jerky = grant(&shard, guid, FIXTURE_JERKY, 1, 23);
     let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
+    let rows = shard.query_rows(&format!(
+        "SELECT item_id FROM game_spell_cd WHERE caster_guid = {guid} AND spell_id = {USE}"
+    ));
+    assert_eq!(rows[0]["item_id"], FIXTURE_JERKY.to_string());
     let spell_go = packets.iter().position(|(opcode, _)| *opcode == 0x132);
     let destroy = packets
         .iter()

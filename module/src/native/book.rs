@@ -21,29 +21,44 @@ pub(super) fn cooldowns(
         .game_spell_cd()
         .by_caster()
         .filter(guid)
-        .filter_map(|row| {
-            let remaining = |deadline: i64| {
-                std::time::Duration::from_millis(
-                    (deadline.saturating_sub(now) / 1000).clamp(0, u32::MAX as i64) as u64,
-                )
-            };
-            let cooldown = remaining(row.ready_at.to_micros_since_unix_epoch());
-            let category_cooldown = remaining(row.category_ready_micros);
-            (!cooldown.is_zero() || !category_cooldown.is_zero()).then_some(
-                lyracore_protocol::messages::vanilla::CooldownSpell {
-                    spell_id: row.spell_id as u16,
-                    item_id: 0,
-                    spell_category: if category_cooldown.is_zero() {
-                        0
-                    } else {
-                        row.category as u16
-                    },
-                    cooldown,
-                    category_cooldown,
-                },
-            )
-        })
+        .filter_map(|row| initial_cooldown(row, now))
         .collect()
+}
+
+fn initial_cooldown(
+    row: crate::SpellCd,
+    now: i64,
+) -> Option<lyracore_protocol::messages::vanilla::CooldownSpell> {
+    let remaining = |deadline: i64| {
+        std::time::Duration::from_millis(
+            (deadline.saturating_sub(now) / 1000).clamp(0, u32::MAX as i64) as u64,
+        )
+    };
+    // Player::SendInitialSpells marks a permanent cooldown with the category high bit.
+    let (cooldown, category_cooldown) = if row.held() {
+        (
+            std::time::Duration::from_millis(1),
+            std::time::Duration::from_millis(1 << 31),
+        )
+    } else {
+        (
+            remaining(row.ready_at.to_micros_since_unix_epoch()),
+            remaining(row.category_ready_micros),
+        )
+    };
+    (!cooldown.is_zero() || !category_cooldown.is_zero()).then_some(
+        lyracore_protocol::messages::vanilla::CooldownSpell {
+            spell_id: row.spell_id as u16,
+            item_id: row.item_id as u16,
+            spell_category: if category_cooldown.is_zero() {
+                0
+            } else {
+                row.category as u16
+            },
+            cooldown,
+            category_cooldown,
+        },
+    )
 }
 
 pub(crate) fn talent_points(ctx: &ReducerContext, guid: u64, level: u32) {
@@ -224,5 +239,31 @@ pub(crate) fn skill_bonus_changed(ctx: &ReducerContext, skill: &PlayerSkill) {
     if let Some((opcode, body)) = codec::build_skill_values(skill.character_guid, slot as u8, info)
     {
         super::send_raw_to_character(ctx, skill.character_guid, opcode, body);
+    }
+}
+
+#[cfg(test)]
+mod cooldown_tests {
+    use super::initial_cooldown;
+    use spacetimedb::Timestamp;
+
+    #[test]
+    fn login_preserves_the_item_and_encodes_held_recovery() {
+        let timer = |end| crate::SpellCd {
+            id: 1,
+            caster_guid: 1,
+            spell_id: 8690,
+            item_id: 6948,
+            ready_at: Timestamp::from_micros_since_unix_epoch(end),
+            category: 89,
+            category_ready_micros: 0,
+        };
+        assert!(initial_cooldown(timer(1000), 1000).is_none());
+        let item = initial_cooldown(timer(31000), 1000).unwrap();
+        assert_eq!(item.item_id, 6948);
+        assert_eq!(item.cooldown.as_millis(), 30);
+        let held = initial_cooldown(timer(i64::MAX), 1000).unwrap();
+        assert_eq!(held.cooldown.as_millis(), 1);
+        assert_eq!(held.category_cooldown.as_millis(), 1 << 31);
     }
 }

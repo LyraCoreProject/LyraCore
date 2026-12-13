@@ -199,7 +199,12 @@ effects for a ghost. Hidden passive effects use slot 255
 and do not consume a client Aura slot. The association and its derived Auras do not travel in
 Character Transfer. Finite equip Auras use `game_item_aura_expiry` to expire at their deadline,
 independent of the general Aura sweep. World entry rebuilds them from equipment. Spell cooldowns
-travel separately in `game_spell_cd` and keep their absolute deadlines.
+travel separately in `game_spell_cd` and keep their absolute deadlines and source Item entry
+(`item_id`, zero for a spellbook cast or a pre-upgrade timer).
+
+`game_spell.cooldown_ms` retains the longer of RecoveryTime and CategoryRecoveryTime for
+cooldown resets. Reimport `spell` after publishing to populate `recovery_ms`. When category
+recovery masks the spell timer, older rows assume category-only recovery until reimport.
 
 The five `game_item_template.spellcategory_*` fields override category admission for an Item cast.
 `game_spell_cd.category` identifies the shared category owner; `category_ready_micros` keeps its

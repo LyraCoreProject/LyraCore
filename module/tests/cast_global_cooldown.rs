@@ -55,7 +55,7 @@ fn a_short_cast_finishes_during_its_original_global_cooldown() {
     let original_cooldown = global_cooldown(&shard);
     assert_eq!(
         timestamp(&original_cooldown, "ready_at"),
-        started_at + 5_000_000
+        started_at + 4_900_000
     );
     let completed_at = timestamp(&completion(&shard, &casts), "created_at");
     assert!(completed_at < timestamp(&original_cooldown, "ready_at"));
@@ -84,7 +84,7 @@ fn an_instant_cast_still_starts_a_global_cooldown() {
     );
     assert_eq!(
         timestamp(&global_cooldown(&shard), "ready_at"),
-        launched_at + 5_000_000
+        launched_at + 4_900_000
     );
     assert_global_cooldown_refusal(&shard);
     shard.assert_call("gw_cancel_cast", &[ACTOR]);
@@ -154,6 +154,67 @@ fn a_refused_cast_does_not_start_a_global_cooldown() {
         .is_empty());
     shard.assert_call("debug_set_power", &["1", "1000"]);
     cast_fireball(&shard);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_longer_shared_timer_blocks_another_spell_after_launch() {
+    let shard = fixture("shared-spell-recovery", 0, 0, 60000);
+    stage_frost_armor(&shard, 0, 0);
+    shard.assert_sql("UPDATE game_spell SET category = 30, category_cooldown_ms = 60000, recovery_ms = 12000 WHERE spell_id = 133");
+    shard.assert_sql("UPDATE game_spell SET category = 30 WHERE spell_id = 168");
+    cast_fireball(&shard);
+    let rows = shard.query_rows("SELECT * FROM game_spell_cd WHERE caster_guid = 1");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["category"], "30");
+    assert_eq!(
+        rows[0]["category_ready_micros"].parse::<i64>().unwrap(),
+        timestamp(&rows[0], "ready_at") + 48_000_000
+    );
+    let result = shard.call("gw_cast_spell", &[ACTOR, FROST_ARMOR, "1"]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("spell not ready (cooldown)"));
+    shard.assert_sql("UPDATE game_spell SET category = 31 WHERE spell_id = 168");
+    cast_frost_armor(&shard);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn wand_recovery_starts_the_global_category_without_start_recovery() {
+    let shard = fixture("wand-global-recovery", 0, 0, 60000);
+    shard.assert_sql("UPDATE game_spell SET category = 351, gcd_category = 0 WHERE spell_id = 133");
+    cast_fireball(&shard);
+    let global = global_cooldown(&shard);
+    let rows = shard.query_rows("SELECT * FROM game_spell_cd WHERE caster_guid = 1");
+    assert_eq!(global["category"], "133");
+    assert_eq!(global["ready_at"], rows[0]["ready_at"]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn event_recovery_waits_for_the_last_self_aura() {
+    let shard = fixture("self-aura-recovery", 0, 0, 0);
+    stage_frost_armor(&shard, 0, 0);
+    // Frost Armor supplies two self effects. Give it Feign Death's cooldown rule.
+    shard.assert_sql(
+        "UPDATE game_spell SET attributes = 33554432, cooldown_ms = 30000 WHERE spell_id = 168",
+    );
+    let casts = subscribe_with_fence(
+        &shard,
+        &["SELECT * FROM game_spell_cast_event_live WHERE caster_guid = 1 AND spell_id = 168"],
+    );
+    cast_frost_armor(&shard);
+    let launch = wait_for_event_rows(&casts, "game_spell_cast_event_live");
+    assert_eq!(launch[0]["cooldown_ms"], "0");
+    let result = shard.call("gw_cast_spell", &[ACTOR, FROST_ARMOR, "1"]);
+    assert!(!result.status.success());
+    shard.assert_call("gw_cancel_aura", &[ACTOR, FROST_ARMOR]);
+    let timers = shard
+        .query_rows("SELECT ready_at FROM game_spell_cd WHERE caster_guid = 1 AND spell_id = 168");
+    assert_eq!(timers.len(), 1);
+    assert!(timestamp(&timers[0], "ready_at") >= timestamp(&launch[0], "created_at") + 30_000_000);
+    let result = shard.call("gw_cast_spell", &[ACTOR, FROST_ARMOR, "1"]);
+    assert!(!result.status.success());
 }
 
 fn fixture(name: &str, cast_ms: u32, gcd_ms: u32, cooldown_ms: u32) -> Standalone {

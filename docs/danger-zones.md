@@ -364,6 +364,13 @@ both Shards before moving active World Sessions. The older Item row codecs remai
 `game_creature_assistance_call` schedule starts empty. Reimport the `dbc` family straight after the
 publish. Until then no creature answers a Call for Assistance.
 
+### Spell cooldown migration
+
+`game_spell.recovery_ms` and `game_spell_cd.item_id` append with zero defaults. Reimport
+`spell` after publishing and regenerate spell inserts from a fresh Base Snapshot. Until then,
+a category that masks a shorter or equal spell timer supplies the entire recovery. Existing
+cooldowns keep their deadlines and have no source Item entry.
+
 ### Spell cost migration
 
 `game_spell` appends `base_level`, `cost_per_level`, `cost_percentage` and
