@@ -41,6 +41,23 @@ result = "A creature that takes a pool place comes up as soon as the place is it
 reason = "The Module has no unloaded areas, so a replacement has one timing: the one a Character who is there sees."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
+# instance_sunken_temple.cpp OnCreatureCreate, OnCreatureEnterCombat and SetData.
+# World Source creature_ai_scripts 570901 and 571001-2 run through the native hooks.
+[[tests]]
+path = "module/src/encounter/dungeons/sunken_temple.rs"
+function = "only_jammalan_releases_both_patrols_and_the_shade_is_always_present"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/sunken_temple.rs"
+function = "prophet_and_shade_call_distinct_groups_and_speak_their_aggro_lines"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/sunken_temple.rs"
+function = "temple_rallies_exclude_summons_corpses_and_other_runs"
+rung = "unit"
+
 [[tests]]
 path = "module/src/encounter/dungeons/scholomance.rs"
 function = "corpses_apply_plague_once_and_disease_burst_targets_the_dead_caster"
@@ -1067,18 +1084,6 @@ description = "Creature 5697 Theresa: missing despawn or emote, movement or comb
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses, generic_scripts the importer refuses: generic_scripts 569602 command 1, refused command:19:parameters; generic_scripts 569602 command 1, rule 569602, refused eventai.command-condition:5696; generic_scripts 569602 command 60, refused command:19:parameters; generic_scripts 569602 command 60, rule 569602, refused eventai.command-condition:5696; generic_scripts 569602 command 19, refused command:19:parameters; generic_scripts 569602 command 19, rule 569602, refused eventai.command-condition:5696. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 5709 Shade of Eranikus: missing speech; Refused translation: `eventai.encounter-binding:5709:9`. Bucket 1: EventAI rule LyraCore refuses. Instance population 109, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 570901 command 0, rule 570901, refused eventai.encounter-binding:5709:9. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 5709 Shade of Eranikus: missing despawn or emote; Refused translation: `eventai.encounter-binding:5709:9`. Bucket 2: C++ names the entry. Instance population 109, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/sunken_temple.h:46 `NPC_SHADE_OF_ERANIKUS`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 5715 Hukku: missing movement or combat controls; Refused translation: `eventai.encounter-binding:5715:5`. Bucket 2: C++ names the entry. Instance population 109, encounter support unverified."
