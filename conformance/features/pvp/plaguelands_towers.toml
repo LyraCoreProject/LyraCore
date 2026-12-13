@@ -9,7 +9,14 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["plaguelands_towers"]
 deliberate_deviations = []
 prerequisites = ["The matching OutdoorPvP zone script is enabled at patch 1.12."]
-tests = []
+tests = [
+    { path = "module/src/pvp/plaguelands.rs", function = "initial_states_include_counts_hidden_slider_and_one_icon_per_tower", rung = "unit" },
+    { path = "module/src/pvp/plaguelands.rs", function = "echoes_rank_uses_only_the_entering_factions_towers", rung = "unit" },
+    { path = "module/src/pvp/plaguelands.rs", function = "eastwall_awards_control_from_grey_and_clears_it_on_warning", rung = "unit" },
+    { path = "module/src/pvp/plaguelands.rs", function = "plaguewood_slider_rounds_up_and_sends_position_last", rung = "unit" },
+    { path = "module/src/pvp/plaguelands.rs", function = "slider_participation_uses_height_and_eligibility", rung = "unit" },
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "plaguewood_banner_retains_its_capture_radius", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -20,37 +27,25 @@ symbol = "OutdoorPvPEP::BuffTeams"
 status = "unverified"
 
 [[known_gaps]]
-description = "Capturing a tower does not change zone control, faction buffs or tower services such as the Crown Guard graveyard."
-path = "module/src/pvp.rs"
-symbol = "update_zone"
-evidence = "Source comparison at vmangos d9173eca and LyraCore 46b8d343. BuffTeams and FillInitialWorldStates use tower ownership. The Module updates zone PvP flags without a tower controller. src/game/OutdoorPvP/Register.cpp selects this script on patch 1.12 when enabled."
+description = "Tower control changes counts and Echoes of Lordaeron, but the towers still lack banner art and flares, capture NPCs, Eastwall troops, the Northpass shrine, Crown Guard graveyard access and the Plaguewood flight master."
+path = "module/src/pvp/plaguelands.rs"
+symbol = "update_point"
+evidence = "vmangos d9173eca OutdoorPvPEP.cpp ChangeState handlers spawn and remove tower objects, link graveyard 927 and summon faction services. The Module sends icons and plays sounds within 100 yards of each banner coordinate without spawning the objects or routing sounds through their visibility lists."
 
 [[known_gaps]]
-description = "Entering the Eastern Plaguelands with the event enabled omits the two tower counts, capture slider and individual tower states. Leaving the zone in play also omits their explicit reset."
-path = "module/src/native/environment.rs"
-symbol = "enter_zone"
-evidence = "LyraCore e5550d70a native/environment.rs:27-51 gets zone states only from battleground/battle.rs:834-850, empty on outdoor maps. vmangos d9173eca src/game/Objects/Player.cpp:8194-8198 calls OutdoorPvP/OutdoorPvPEP.cpp:1052-1102 FillInitialWorldStates and Maps/ZoneScript.cpp:593-599 calls SendRemoveWorldStates outside logout."
+description = "Players across the map miss the localized SMSG_DEFENSE_MESSAGE for each takeover and the extra announcement for controlling all four towers."
+path = "module/src/pvp/plaguelands.rs"
+symbol = "update_plaguelands"
+evidence = "vmangos d9173eca OutdoorPvPEP.cpp ChangeState and Update call Maps/Map.cpp SendDefenseMessage. The Module updates zone participants without broadcasting those texts to the map."
 
 [[known_gaps]]
-description = "Entering an active tower zone after a capture gives no buff for the number of towers already held. Leaving does not strip every rank of the faction’s tower buff."
-path = "module/src/pvp.rs"
-symbol = "update_zone"
-evidence = "LyraCore e5550d70a pvp.rs:217-248 handles only the zone PvP flag and timer. vmangos d9173eca src/game/OutdoorPvP/OutdoorPvPEP.cpp:994-1024 OutdoorPvPEP::OnPlayerEnter selects rank by tower count and OnPlayerLeave removes all faction ranks."
+description = "Capture timing and intermediate updates can differ. The Module uses one-second steps, fixed slider limits of 1200 and a 20 percent neutral band, and publishes the final counts and buffs once per changed pass."
+path = "module/src/pvp/plaguelands.rs"
+symbol = "update_plaguelands"
+evidence = "vmangos d9173eca Maps/ZoneScript.cpp SetCapturePointData and Update read template timing and neutral width, scale by elapsed time and cap speed. OutdoorPvPEP.cpp Update sends counts and refreshes buffs inside the four-entry loop. The Module imports the radius and uses the slider ranges documented in ZoneScript.cpp."
 
 [[known_gaps]]
-description = "Eastwall Tower lacks the capture sound when a side advances from grey, the warning sound when full control starts to slip, and the victory sound and faction flare on reaching full control."
-path = "module/src/pvp.rs"
-symbol = "update_zone"
-evidence = "vmangos d9173eca src/game/OutdoorPvP/OutdoorPvPEP.cpp:40-150,208-218 OPvPCapturePointEP_EWT::ChangeState and PlaySound distinguish the old and new states. OutdoorPvPEP.h:30,35 names defense texts 13631 and 13636. LyraCore c16fa4b8f update_zone handles the Character’s PvP flag and timer with no tower transition or broadcast."
-
-[[known_gaps]]
-description = "With the Eastern Plaguelands event enabled, players across the map miss the localized SMSG_DEFENSE_MESSAGE for each tower takeover and the additional announcement when a faction controls all four."
-path = "module/src/pvp.rs"
-symbol = "update_zone"
-evidence = "vmangos d9173eca src/game/OutdoorPvP/OutdoorPvPEP.cpp:92,115,341,364,559,584,801,827 and OutdoorPvPEP::Update at 986-989 call Maps/Map.cpp:1869-1884 SendDefenseMessage. It iterates the map and sends the zone ID and localized text without a team or zone filter. LyraCore c16fa4b8f pvp.rs:217 updates PvP flags and native/environment.rs:27-51 sends zone states and weather without these broadcasts."
-
-[[known_gaps]]
-description = "With the tower event enabled, approaching Plaguewood Tower within the Eastern Plaguelands does not show the capture slider to an eligible participant. Nearby participants miss progress updates, and stepping out of range or losing eligibility does not hide the slider."
-path = "module/src/native/battleground.rs"
-symbol = "world_state"
-evidence = "LyraCore c16fa4b8f native/battleground.rs:375-378 sends incremental world states only through battleground/battle.rs:829. pvp.rs:217-248 tracks zone flags without tower participants. vmangos d9173eca src/game/Maps/ZoneScript.cpp:44-75,301-341,429-452 OPvPCapturePoint::Update tracks eligible players by radius, hides the display on removal and sends changed progress to participants. OutdoorPvP/OutdoorPvPEP.cpp:857-860,923-934,962-965 wires Plaguewood to SendChangePhase and HandlePlayerEnter, which sends the position last."
+description = "The Module assumes the event is enabled on map 0. It has no separate script toggle and keeps tower progress in database rows across restarts."
+path = "module/src/pvp/plaguelands.rs"
+symbol = "enter"
+evidence = "vmangos d9173eca OutdoorPvP/Register.cpp selects the script when enabled at patch 1.12. OutdoorPvPEP.cpp initializes control counts to zero on script creation. Module zone entry starts the schedule and reads persisted game_plaguelands_tower rows."

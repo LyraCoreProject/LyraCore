@@ -986,3 +986,15 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
     let plan = gameobject_plan(&source);
     plan.loads.into_iter().chain(plan.placements).collect()
 }
+
+#[test]
+fn plaguewood_banner_retains_its_capture_radius() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET entry=182098,type=29,data0=47 WHERE entry=7;
+         UPDATE gameobject SET id=182098 WHERE id=7",
+    );
+    let plan = gameobject_plan(&source);
+    assert!(inserted_rows(&plan, "game_gameobject_template").contains("(182098,29,1,'Door',47,0,"));
+}

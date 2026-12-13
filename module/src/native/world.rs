@@ -236,6 +236,7 @@ pub(super) fn enter_character(
     }
     crate::breath::update_environment(ctx, &live);
     replay_features(ctx, connection.connection_id, account_id, guid, entry)?;
+    crate::pvp::plaguelands::enter(ctx, &live);
     crate::pvp::silithyst::enter(ctx, &live);
     if let Some(sequence) = cinematic {
         let (opcode, body) = codec::build_trigger_cinematic(sequence);
@@ -343,6 +344,7 @@ pub(super) fn leave(
     super::guild::presence(ctx, guid, false);
 
     if let Some(entity) = ctx.db.game_world_entity().guid().find(guid) {
+        crate::pvp::plaguelands::leave(ctx, &entity, player.zone_id, true);
         crate::character::remove_live_character(ctx, entity, departure);
     } else {
         crate::character::remove_loading_character(ctx, guid, departure);
