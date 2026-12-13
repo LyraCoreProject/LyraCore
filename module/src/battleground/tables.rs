@@ -94,6 +94,8 @@ pub struct BattlegroundQueueSettings {
     pub id: u8,
     pub randomize: bool,
     pub testing: bool,
+    #[default(false)]
+    pub balanced_invitations: bool,
 }
 
 pub(super) fn queue_settings(ctx: &ReducerContext) -> BattlegroundQueueSettings {
@@ -125,7 +127,8 @@ pub(super) fn configure_queue(
 /// One Battleground Queue entry. Its id preserves join order when randomization is off.
 #[table(
     accessor = game_battleground_queue_group,
-    index(accessor = by_queue, btree(columns = [kind, bracket]))
+    index(accessor = by_queue, btree(columns = [kind, bracket])),
+    index(accessor = by_invitation, btree(columns = [invited_instance]))
 )]
 #[derive(Clone)]
 pub struct BattlegroundQueueGroup {
@@ -147,7 +150,8 @@ pub struct BattlegroundQueueGroup {
 #[table(
     accessor = game_battleground_queue_player,
     index(accessor = by_character, btree(columns = [character_guid])),
-    index(accessor = by_group, btree(columns = [group_id]))
+    index(accessor = by_group, btree(columns = [group_id])),
+    index(accessor = by_offline_since, btree(columns = [offline_since_micros]))
 )]
 #[derive(Clone)]
 pub struct BattlegroundQueuePlayer {

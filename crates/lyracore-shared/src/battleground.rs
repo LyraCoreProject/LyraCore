@@ -205,65 +205,120 @@ pub struct QueuedGroup {
 /// vmangos `SelectionPool`: the entries picked for one side.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selected {
-    pub groups: Vec<u64>,
+    groups: Vec<QueuedGroup>,
     pub players: u32,
 }
 
 impl Selected {
-    /// vmangos `SelectionPool::AddGroup`. Returns whether the caller should offer the next entry.
-    fn offer(&mut self, group: &QueuedGroup, wanted: u32, client_instance: u32) -> bool {
+    pub fn group_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.groups.iter().map(|group| group.id)
+    }
+
+    /// Resume at the first unexamined group when a large group is replaced.
+    fn fill(&mut self, waiting: &mut &[QueuedGroup], wanted: u32, instance: u32) {
+        while self.players < wanted {
+            let Some((group, rest)) = waiting.split_first() else {
+                break;
+            };
+            *waiting = rest;
+            self.offer(group, wanted, instance);
+        }
+    }
+
+    /// SelectionPool::KickGroup prefers the last close fit, otherwise the last largest group.
+    fn kick(&mut self, difference: u32) -> bool {
+        let Some((index, _)) = self.groups.iter().enumerate().max_by_key(|(_, group)| {
+            if group.size.abs_diff(difference) <= 1 {
+                u32::MAX
+            } else {
+                group.size
+            }
+        }) else {
+            return true;
+        };
+        let size = self.groups.remove(index).size;
+        self.players -= size;
+        size > difference + 1
+    }
+
+    fn offer(&mut self, group: &QueuedGroup, wanted: u32, client_instance: u32) {
         let fits_instance = group.wanted_instance == 0 || group.wanted_instance == client_instance;
         if fits_instance && wanted >= self.players + group.size {
-            self.groups.push(group.id);
+            self.groups.push(*group);
             self.players += group.size;
-            return true;
         }
-        self.players < wanted
     }
 }
 
-/// vmangos `FillPlayersToBg`, invitation type 0: one side's entries in join order fill `free`.
-pub fn fill_free_places(waiting: &[QueuedGroup], free: u32, client_instance: u32) -> Selected {
-    let mut selected = Selected::default();
-    for group in waiting {
-        if !selected.offer(group, free, client_instance) {
+/// FillPlayersToBg compares places still open after invitations, including earlier reservations.
+pub fn fill_free_places(
+    mut waiting: [&[QueuedGroup]; 2],
+    free: [u32; 2],
+    instance: u32,
+    balanced: bool,
+) -> [Selected; 2] {
+    let mut sides = [Selected::default(), Selected::default()];
+    for i in 0..2 {
+        sides[i].fill(&mut waiting[i], free[i], instance);
+    }
+    while balanced && sides.iter().any(|side| side.players != 0) {
+        let left = [free[0] - sides[0].players, free[1] - sides[1].players];
+        let difference = left[0].abs_diff(left[1]);
+        if difference <= 1 {
             break;
         }
-    }
-    selected
-}
-
-fn pick(waiting: &[QueuedGroup], min: u32, max: u32, least_size: u32) -> Selected {
-    let mut selected = Selected::default();
-    for group in waiting.iter().filter(|group| group.size >= least_size) {
-        selected.offer(group, max, 0);
-        if selected.players >= min {
-            break;
+        let fuller = usize::from(left[0] > left[1]);
+        let other = 1 - fuller;
+        if sides[fuller].kick(difference) {
+            let target = free[fuller].saturating_sub(left[other]);
+            sides[fuller].fill(&mut waiting[fuller], target, instance);
+        }
+        if sides[fuller].players == 0 {
+            if free[fuller] <= left[other] + 1 {
+                break;
+            }
+            sides[other].kick(difference);
         }
     }
-    selected
+    sides
 }
 
-/// vmangos `CheckPremadeMatch`, then `CheckNormalMatch`: testing allows a single occupied side.
+/// vmangos CheckPremadeMatch, then CheckNormalMatch. Only normal matches balance invitations.
 pub fn new_match(
     alliance: &[QueuedGroup],
     horde: &[QueuedGroup],
     min: u32,
     max: u32,
     testing: bool,
+    balanced: bool,
 ) -> Option<[Selected; 2]> {
     let min = if testing { 1 } else { min };
     [PREMADE_MIN_SIZE, 0].into_iter().find_map(|least_size| {
-        let sides = [
-            pick(alliance, min, max, least_size),
-            pick(horde, min, max, least_size),
-        ];
-        let ready = if testing {
-            sides.iter().any(|side| side.players > 0)
-        } else {
-            sides.iter().all(|side| side.players >= min)
-        };
-        ready.then_some(sides)
+        let mut waiting = [alliance, horde];
+        let mut sides = [Selected::default(), Selected::default()];
+        for i in 0..2 {
+            while sides[i].players < min {
+                let Some((group, rest)) = waiting[i].split_first() else {
+                    break;
+                };
+                waiting[i] = rest;
+                if group.size >= least_size {
+                    sides[i].offer(group, max, 0);
+                }
+            }
+        }
+        if sides.iter().any(|side| side.players < min) {
+            return (testing && sides.iter().any(|side| side.players > 0)).then_some(sides);
+        }
+        if balanced && least_size == 0 {
+            let smaller = usize::from(sides[0].players > sides[1].players);
+            let target = sides[1 - smaller].players;
+            sides[smaller].fill(&mut waiting[smaller], target, 0);
+            if target - sides[smaller].players > 2 {
+                return None;
+            }
+        }
+        Some(sides)
     })
 }
 
@@ -688,10 +743,47 @@ mod tests {
     }
 
     #[test]
+    fn balanced_starts_top_up_the_smaller_side_and_allow_a_two_player_difference() {
+        let alliance = [group(1, 7)];
+        let horde = [group(2, 4), group(3, 4), group(4, 1)];
+        assert!(new_match(&alliance, &horde[..1], 4, 10, false, false).is_some());
+        assert!(new_match(&alliance, &horde[..1], 4, 10, false, true).is_none());
+        let picked = new_match(&alliance, &horde, 4, 10, false, true).unwrap();
+        assert_eq!(picked[1].groups, [group(2, 4), group(4, 1)]);
+        assert!(
+            new_match(&[group(5, 10)], &[group(6, 6)], 4, 10, false, true).is_some(),
+            "the premade pass does not balance"
+        );
+    }
+
+    #[test]
+    fn balanced_refills_replace_an_oversized_group_from_the_remaining_queue() {
+        let waiting = [
+            group(1, 5),
+            QueuedGroup {
+                wanted_instance: 2,
+                ..group(2, 3)
+            },
+            group(3, 3),
+        ];
+        let picked = fill_free_places([&[], &waiting], [2, 5], 1, true);
+        assert_eq!(picked[1].groups, [group(3, 3)]);
+        let picked = fill_free_places([&[], &waiting], [2, 5], 1, false);
+        assert_eq!(picked[1].groups, [group(1, 5)]);
+    }
+
+    #[test]
+    fn balanced_refills_drop_the_last_close_fit_before_a_larger_group() {
+        let waiting = [group(1, 5), group(2, 2), group(3, 1)];
+        let picked = fill_free_places([&waiting, &[]], [8, 2], 1, true);
+        assert_eq!(picked[0].groups, [group(1, 5), group(2, 2)]);
+    }
+
+    #[test]
     fn a_match_needs_the_minimum_on_both_sides() {
         let alliance = [group(1, 1), group(2, 1), group(3, 1), group(4, 1)];
         let horde = [group(5, 1), group(6, 1), group(7, 1)];
-        assert_eq!(new_match(&alliance, &horde, 4, 10, false), None);
+        assert_eq!(new_match(&alliance, &horde, 4, 10, false, false), None);
         let horde = [
             group(5, 1),
             group(6, 1),
@@ -699,10 +791,11 @@ mod tests {
             group(8, 1),
             group(9, 1),
         ];
-        let picked = new_match(&alliance, &horde, 4, 10, false).expect("both sides hold four");
-        assert_eq!(picked[0].groups, [1, 2, 3, 4]);
+        let picked =
+            new_match(&alliance, &horde, 4, 10, false, false).expect("both sides hold four");
+        assert_eq!(picked[0].group_ids().collect::<Vec<_>>(), [1, 2, 3, 4]);
         assert_eq!(
-            picked[1].groups,
+            picked[1].group_ids().collect::<Vec<_>>(),
             [5, 6, 7, 8],
             "selection stops at the minimum"
         );
@@ -712,12 +805,12 @@ mod tests {
     fn testing_requires_one_eligible_entry_on_either_side() {
         let mut solo = group(1, 1);
         solo.wanted_instance = 4;
-        assert_eq!(new_match(&[solo], &[], 4, 10, true), None);
-        let picked = new_match(&[], &[group(2, 1), group(3, 1)], 4, 10, true).unwrap();
+        assert_eq!(new_match(&[solo], &[], 4, 10, true, false), None);
+        let picked = new_match(&[], &[group(2, 1), group(3, 1)], 4, 10, true, false).unwrap();
         assert_eq!(picked[0].players, 0);
-        assert_eq!(picked[1].groups, [2]);
-        let picked = new_match(&[group(4, 6)], &[group(5, 1)], 4, 10, true).unwrap();
-        assert_eq!(picked[0].groups, [4]);
+        assert_eq!(picked[1].group_ids().collect::<Vec<_>>(), [2]);
+        let picked = new_match(&[group(4, 6)], &[group(5, 1)], 4, 10, true, false).unwrap();
+        assert_eq!(picked[0].group_ids().collect::<Vec<_>>(), [4]);
         assert_eq!(picked[1].players, 0, "the premade pass succeeds first");
     }
 
@@ -725,8 +818,9 @@ mod tests {
     fn a_group_that_does_not_fit_is_passed_over_for_the_next_entry() {
         let alliance = [group(1, 3), group(2, 9), group(3, 1)];
         let horde = [group(4, 4)];
-        let picked = new_match(&alliance, &horde, 4, 10, false).expect("three and one make four");
-        assert_eq!(picked[0].groups, [1, 3]);
+        let picked =
+            new_match(&alliance, &horde, 4, 10, false, false).expect("three and one make four");
+        assert_eq!(picked[0].group_ids().collect::<Vec<_>>(), [1, 3]);
         assert_eq!(picked[0].players, 4);
     }
 
@@ -734,16 +828,17 @@ mod tests {
     fn two_premades_meet_before_the_entries_ahead_of_them() {
         let alliance = [group(1, 1), group(2, 6)];
         let horde = [group(3, 2), group(4, 7)];
-        let picked = new_match(&alliance, &horde, 4, 10, false).expect("a premade on each side");
-        assert_eq!(picked[0].groups, [2]);
-        assert_eq!(picked[1].groups, [4]);
+        let picked =
+            new_match(&alliance, &horde, 4, 10, false, false).expect("a premade on each side");
+        assert_eq!(picked[0].group_ids().collect::<Vec<_>>(), [2]);
+        assert_eq!(picked[1].group_ids().collect::<Vec<_>>(), [4]);
     }
 
     #[test]
     fn free_places_fill_in_join_order_and_stop_when_full() {
         let waiting = [group(1, 2), group(2, 3), group(3, 1), group(4, 1)];
-        let filled = fill_free_places(&waiting, 3, 1);
-        assert_eq!(filled.groups, [1, 3]);
+        let filled = &fill_free_places([&waiting, &[]], [3, 0], 1, false)[0];
+        assert_eq!(filled.group_ids().collect::<Vec<_>>(), [1, 3]);
         assert_eq!(filled.players, 3);
     }
 
@@ -757,11 +852,21 @@ mod tests {
             },
             group(2, 1),
         ];
-        assert_eq!(fill_free_places(&waiting, 5, 1).groups, [2]);
-        assert_eq!(fill_free_places(&waiting, 5, 2).groups, [1, 2]);
         assert_eq!(
-            new_match(&waiting, &[group(3, 1)], 1, 10, false)
-                .map(|picked| picked[0].groups.clone()),
+            fill_free_places([&waiting, &[]], [5, 0], 1, false)[0]
+                .group_ids()
+                .collect::<Vec<_>>(),
+            [2]
+        );
+        assert_eq!(
+            fill_free_places([&waiting, &[]], [5, 0], 2, false)[0]
+                .group_ids()
+                .collect::<Vec<_>>(),
+            [1, 2]
+        );
+        assert_eq!(
+            new_match(&waiting, &[group(3, 1)], 1, 10, false, false)
+                .map(|picked| picked[0].group_ids().collect::<Vec<_>>()),
             Some(vec![2]),
             "a new battleground has no number to ask for"
         );

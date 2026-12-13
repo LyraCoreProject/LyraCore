@@ -336,6 +336,76 @@ fn take_horde_flag(shard: &Standalone, instance_id: u64) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn balanced_invitations_hold_back_a_second_extra_player_until_the_other_side_queues() {
+    let shard = warsong("battleground-balanced", 1);
+    shard.assert_call("operator_set_battleground_balanced_invitations", &["true"]);
+    fill(&shard, 3, 1);
+    let id = instance(&shard);
+    assert_eq!(invitations(&shard), [0, id, id, id]);
+    fill(&shard, 0, 1);
+    assert_eq!(invitations(&shard), [id; 5]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_battlemaster_in_combat_refuses_a_join_then_accepts_a_different_map() {
+    let shard = warsong("battleground-battlemaster", 1);
+    let (mut connection, player) = world_session(&shard);
+    let (map, instance, [x, y, z]) = place(&shard, player);
+    let entry = 12345u32;
+    let npc = guid::creature(entry, 1);
+    shard.insert_row(
+        "game_battlemaster",
+        &[
+            ("creature_entry", &entry),
+            ("kind", &lyracore_shared::battleground::WARSONG_GULCH),
+        ],
+    );
+    shard.insert_row(
+        "game_world_entity",
+        &[
+            ("guid", &npc),
+            ("owner_identity", &format!("0x{}", "00".repeat(32))),
+            ("map_id", &map),
+            ("instance_id", &instance),
+            ("x", &x),
+            ("y", &y),
+            ("z", &z),
+            (
+                "type_mask",
+                &lyracore_shared::constants::type_mask::CREATURE,
+            ),
+            ("entry", &entry),
+            ("health", &100),
+            ("max_health", &100),
+            (
+                "npc_flags",
+                &lyracore_shared::constants::npc_flags::BATTLEMASTER,
+            ),
+            ("unit_flags", &unit_flags::IN_COMBAT),
+        ],
+    );
+    let mut body = npc.to_le_bytes().to_vec();
+    body.extend(WARSONG_GULCH.to_le_bytes());
+    body.extend([0; 5]); // First available instance, solo.
+    let join = json!([0x02EE, body]);
+    assert!(statuses(&mut connection, "native_world_receive", join.clone()).is_empty());
+    assert!(invitations(&shard).is_empty());
+    shard.assert_sql(&format!(
+        "UPDATE game_battlemaster SET kind = {} WHERE creature_entry = {entry}",
+        lyracore_shared::battleground::ARATHI_BASIN
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = 0 WHERE guid = {npc}"
+    ));
+    assert_eq!(
+        statuses(&mut connection, "native_world_receive", join),
+        [WAIT_QUEUE]
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_queue_waits_until_both_sides_hold_the_minimum() {
     let shard = warsong("battleground-queue-minimum", 2);
     fill(&shard, 2, 1);
