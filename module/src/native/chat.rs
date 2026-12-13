@@ -75,36 +75,136 @@ enum PlayerCommand {
     ClearAccountData,
     Save,
     Dismount,
+    Commands,
+    Help,
+    HelpTopic(&'static str),
+    ServerMotd,
+}
+
+// ShowHelpForSubCommands lists SEC_PLAYER entries in table order, including
+// commands whose handlers are still missing here and the unnamed account leaf.
+const COMMANDS: &str = "Commands available to you:
+    account ...
+    gm ...
+    server ...
+    commands
+    dismount
+    help
+    save
+    start
+    unstuck
+    wr";
+const NO_HELP: &str = "There is no help for that command";
+const NO_COMMAND: &str = "There is no such command";
+
+fn command_parts(body: &str) -> (&str, &str) {
+    let (name, args) = body.split_once(' ').unwrap_or((body, ""));
+    (name, args.trim_start_matches(' '))
+}
+
+fn abbreviation(name: &str, full: &str, min: usize) -> bool {
+    name.len() >= min
+        && full
+            .get(..name.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(name))
+}
+
+// The stock command table supplies no help text for player leaves.
+fn player_help(topic: &str) -> &'static str {
+    let (name, args) = command_parts(topic);
+    let (sub, _) = command_parts(args);
+    if abbreviation(name, "account", 1) {
+        if abbreviation(sub, "cleardata", 2)
+            || abbreviation(sub, "lock", 1)
+            || abbreviation(sub, "password", 1)
+        {
+            return NO_HELP;
+        }
+        return "Command account have subcommands:\n    cleardata\n    lock\n    password\n    ";
+    }
+    if abbreviation(name, "gm", 1) {
+        return if abbreviation(sub, "ingame", 1) {
+            NO_HELP
+        } else {
+            "Command gm have subcommands:\n    ingame"
+        };
+    }
+    if abbreviation(name, "server", 1) {
+        return if abbreviation(sub, "info", 2) || abbreviation(sub, "motd", 1) {
+            NO_HELP
+        } else {
+            "Command server have subcommands:\n    info\n    motd"
+        };
+    }
+    if abbreviation(name, "modify", 1) {
+        return if abbreviation(sub, "xprate", 1) {
+            NO_HELP
+        } else {
+            "Command modify have subcommands:\n    xprate"
+        };
+    }
+    if abbreviation(name, "commands", 2)
+        || abbreviation(name, "dismount", 3)
+        || abbreviation(name, "help", 2)
+        || abbreviation(name, "save", 2)
+        || abbreviation(name, "start", 2)
+        || abbreviation(name, "unstuck", 3)
+        || abbreviation(name, "wr", 2)
+    {
+        NO_HELP
+    } else {
+        NO_COMMAND
+    }
+}
+
+fn server_motd(ctx: &ReducerContext) -> String {
+    use crate::package_config::game_package_config;
+    let welcome = ctx
+        .db
+        .game_package_config()
+        .by_package_key()
+        .filter(("chat", "Motd"))
+        .next()
+        .map_or_else(
+            || "Welcome to World of Warcraft!".to_owned(),
+            |row| row.value,
+        );
+    // World::SetMotd appends the patch announcement (WowPatch 10).
+    let mut reply =
+        format!("Current Message of the day: \n{welcome}\nPatch 1.12: Drums of War is now live!");
+    // PSendSysMessage formats into a 2048-byte buffer including the terminator.
+    reply.truncate(reply.floor_char_boundary(2047));
+    reply
 }
 
 // FindCommand takes the first prefix in table order, before checking availability.
 // "s" belongs to server, "d" to debug and "di" to die. Never expand tool names.
 fn player_command(body: &str) -> Option<PlayerCommand> {
-    let (name, args) = body.split_once(' ').unwrap_or((body, ""));
-    let matches = |name: &str, full: &str, min: usize| {
-        name.len() >= min
-            && full
-                .get(..name.len())
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(name))
-    };
-    if matches(name, "account", 1) {
-        let subcommand = args
-            .trim_start_matches(' ')
-            .split(' ')
-            .next()
-            .unwrap_or_default();
+    let (name, args) = command_parts(body);
+    let (subcommand, _) = command_parts(args);
+    if abbreviation(name, "account", 1) {
         // "c" selects characters before cleardata in the account table.
         if subcommand.is_empty() {
             Some(PlayerCommand::Account)
-        } else if matches(subcommand, "cleardata", 2) {
+        } else if abbreviation(subcommand, "cleardata", 2) {
             Some(PlayerCommand::ClearAccountData)
         } else {
             None
         }
-    } else if matches(name, "save", 2) {
+    } else if abbreviation(name, "save", 2) {
         Some(PlayerCommand::Save)
-    } else if matches(name, "dismount", 3) {
+    } else if abbreviation(name, "dismount", 3) {
         Some(PlayerCommand::Dismount)
+    } else if abbreviation(name, "commands", 2) {
+        Some(PlayerCommand::Commands)
+    } else if abbreviation(name, "help", 2) {
+        Some(if args.is_empty() {
+            PlayerCommand::Help
+        } else {
+            PlayerCommand::HelpTopic(player_help(args))
+        })
+    } else if abbreviation(name, "server", 1) && abbreviation(subcommand, "motd", 1) {
+        Some(PlayerCommand::ServerMotd)
     } else {
         None
     }
@@ -182,18 +282,26 @@ pub(super) fn receive(
                             return Ok(());
                         }
                     }
-                    None if route == CommandRoute::Player => Some("Unknown command.".into()),
+                    Some(PlayerCommand::Commands) => Some(COMMANDS.into()),
+                    Some(PlayerCommand::Help) => Some(format!("{NO_HELP}\n{COMMANDS}")),
+                    Some(PlayerCommand::HelpTopic(text)) => Some(text.into()),
+                    Some(PlayerCommand::ServerMotd) => Some(server_motd(ctx)),
+                    None if route == CommandRoute::Player => Some(NO_COMMAND.into()),
                     None => None,
                 };
                 if let Some(reply) = reply {
-                    return Ok(super::send(
-                        ctx,
-                        id,
-                        ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
-                            codec::build_gm_system_message(reply),
-                        )),
-                        false,
-                    )?);
+                    // SendSysMessage tokenizes on newlines, retaining indentation.
+                    for line in reply.split('\n').filter(|line| !line.is_empty()) {
+                        super::send(
+                            ctx,
+                            id,
+                            ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
+                                codec::build_gm_system_message(line.into()),
+                            )),
+                            false,
+                        )?;
+                    }
+                    return Ok(());
                 }
                 if super::guild::is_dot_command(&chat.message) {
                     return Ok(super::guild::dot_command(ctx, &actor, &chat.message)?);
@@ -1102,9 +1210,38 @@ mod tests {
     }
 
     #[test]
+    fn player_help_resolves_topics_without_executing_them() {
+        for topic in ["a cl", "sa", "dis", "gm i", "m xp", "s mo", "ser in", "wr"] {
+            assert_eq!(player_help(topic), NO_HELP);
+        }
+        assert_eq!(
+            player_help("a"),
+            "Command account have subcommands:\n    cleardata\n    lock\n    password\n    "
+        );
+        assert_eq!(player_help("g"), "Command gm have subcommands:\n    ingame");
+        assert_eq!(player_help("badcommand"), NO_COMMAND);
+        assert_eq!(
+            player_command("He   S   M"),
+            Some(PlayerCommand::HelpTopic(NO_HELP))
+        );
+    }
+
+    #[test]
+    fn server_motd_only_claims_the_player_leaf() {
+        for body in ["s m", "SeRvEr  MoTd", "ser mot ignored"] {
+            assert_eq!(player_command(body), Some(PlayerCommand::ServerMotd));
+        }
+        for body in ["s", "server set motd", "server motdx", "service m", "motd"] {
+            assert_eq!(player_command(body), None);
+        }
+    }
+
+    #[test]
     fn player_abbreviations_stop_at_the_first_command_in_table_order() {
         for (word, short, command) in [
             ("account", 1, PlayerCommand::Account),
+            ("commands", 2, PlayerCommand::Commands),
+            ("help", 2, PlayerCommand::Help),
             ("save", 2, PlayerCommand::Save),
             ("dismount", 3, PlayerCommand::Dismount),
         ] {

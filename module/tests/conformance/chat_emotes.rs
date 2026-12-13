@@ -249,7 +249,7 @@ fn player_commands_answer_privately_and_dismount_removes_the_mount_spell() {
             .call("native_world_receive", json!([0x95, body]))
             .unwrap();
         let mut lines = result.packets().iter().filter(|p| p.opcode == Some(0x96));
-        if let Some(reply) = reply {
+        for reply in reply.into_iter().flat_map(|text| text.split('\n')) {
             let packet = lines.next().unwrap();
             assert_eq!(packet.audience, recipient);
             let expected = world::encode(&ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
@@ -260,6 +260,33 @@ fn player_commands_answer_privately_and_dismount_removes_the_mount_spell() {
         }
         assert!(lines.next().is_none());
     };
+    let commands = "Commands available to you:
+    account ...
+    gm ...
+    server ...
+    commands
+    dismount
+    help
+    save
+    start
+    unstuck
+    wr";
+    command(0, ".commands", Some(commands));
+    command(
+        5,
+        "!help",
+        Some(&format!("There is no help for that command\n{commands}")),
+    );
+    command(
+        0,
+        ".he server",
+        Some("Command server have subcommands:\n    info\n    motd"),
+    );
+    command(
+        5,
+        "!s m",
+        Some("Current Message of the day: \nWelcome to World of Warcraft!\nPatch 1.12: Drums of War is now live!"),
+    );
     command(0, ".account", Some("Your account level is: 0"));
     command(5, "!Acc", Some("Your account level is: 0"));
     command(5, "!save", Some("Player saved."));
