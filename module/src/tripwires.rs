@@ -2679,6 +2679,10 @@ mod creature_teardown_architecture_test {
             &[("module/src/instance/stratholme/residents.rs", "forget")],
         ),
         (
+            "game_blackwing_technician",
+            &[("module/src/creatures/blackwing.rs", "forget")],
+        ),
+        (
             "game_onyxia",
             &[("module/src/creatures/onyxia.rs", "forget")],
         ),
