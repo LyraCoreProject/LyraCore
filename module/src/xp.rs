@@ -250,8 +250,20 @@ pub(crate) fn rated_xp(ctx: &ReducerContext, base: u32) -> u32 {
     (base as f32 * xp_rate(ctx)).round() as u32
 }
 
-pub(crate) fn explore_base_xp(level: u32) -> u32 {
-    level.saturating_mul(5).saturating_add(45)
+// Build 5875 exploration_basexp, indexed by area level. Missing levels award zero.
+fn explore_base_xp(level: u32) -> u32 {
+    const AWARDS: [u32; 61] = [
+        0, 5, 15, 25, 35, 45, 55, 65, 70, 80, 85, 90, 90, 90, 100, 105, 115, 125, 135, 145, 155,
+        165, 175, 185, 195, 200, 210, 220, 230, 240, 245, 250, 255, 265, 270, 275, 280, 285, 285,
+        300, 315, 330, 345, 360, 375, 390, 405, 420, 440, 455, 470, 490, 510, 530, 540, 560, 580,
+        600, 620, 640, 660,
+    ];
+    AWARDS.get(level as usize).copied().unwrap_or(0)
+}
+
+pub(crate) fn exploration_award(ctx: &ReducerContext, area: u32, player: u32) -> u32 {
+    // Player::CheckAreaExploreAndOutdoor truncates after applying the rate.
+    (explore_xp(area, player) as f32 * xp_rate(ctx)) as u32
 }
 
 const EXPLORE_LEVEL_BAND: i32 = 5;
@@ -263,7 +275,7 @@ fn explore_grey_taper_pct(levels_above_area: i32) -> u32 {
         .clamp(0, 100) as u32
 }
 
-pub(crate) fn explore_xp(exploration_level: u32, player_level: u32) -> u32 {
+fn explore_xp(exploration_level: u32, player_level: u32) -> u32 {
     if player_level >= LEVEL_CAP || exploration_level == 0 {
         return 0;
     }
@@ -552,10 +564,13 @@ mod tests {
 
     #[test]
     fn explore_xp_scales_off_area_level_and_caps() {
-        assert_eq!(explore_xp(10, 10), 95);
-        assert_eq!(explore_xp(10, 12), 95);
-        assert_eq!(explore_xp(20, 10), 120);
-        assert_eq!(explore_xp(10, 16), 90);
+        assert_eq!(explore_xp(10, 10), 85);
+        assert_eq!(explore_xp(10, 12), 85);
+        assert_eq!(explore_xp(20, 10), 105);
+        assert_eq!(explore_xp(10, 16), 80);
+        assert_eq!(explore_xp(12, 12), 90);
+        assert_eq!(explore_xp(60, 59), 660);
+        assert_eq!(explore_xp(61, 59), 0);
         assert_eq!(explore_xp(2, 30), 0);
         assert_eq!(explore_xp(10, 60), 0);
         assert_eq!(explore_xp(0, 10), 0);
