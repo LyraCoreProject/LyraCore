@@ -174,6 +174,8 @@ struct Scenario {
     frozen: RefCell<HashSet<u64>>,
     fears: RefCell<Vec<(u64, u64, u64)>>,
     flyers: HashSet<u64>,
+    no_backing: HashSet<u64>,
+    spreads: HashMap<u64, u8>,
     confusion_origins: HashMap<u64, Point>,
     escape_retries: HashMap<u64, u64>,
     engaged: RefCell<HashSet<u64>>,
@@ -3885,6 +3887,23 @@ impl ThreatSink for Scenario {
 }
 
 impl PursuitSink for Scenario {
+    fn spread_peers(&self, c: &Pursuit) -> (Vec<(u64, Point)>, usize) {
+        let mut count = 0;
+        let mut peers = Vec::new();
+        for f in self.fights.borrow().iter().filter(|f| f.victim == c.victim) {
+            count += 1;
+            if f.attacker != c.guid
+                && self.creatures.borrow().contains_key(&f.attacker)
+                && self.leg_flags(f.attacker) == 0
+            {
+                peers.push((f.attacker, self.drawn(f.attacker)));
+            }
+        }
+        (peers, count)
+    }
+    fn note_spread(&mut self, c: &Pursuit) {
+        *self.spreads.entry(c.guid).or_default() += 1;
+    }
     fn pursuits(&self, scope: &TickScope) -> Vec<Pursuit> {
         let creatures = self.creatures.borrow();
         let legs = self.legs.borrow();
@@ -3907,6 +3926,8 @@ impl PursuitSink for Scenario {
                         .map_or(0.0, |victim| victim.orientation),
                     victim_movement_flags,
                     victim_is_character: self.players.borrow().iter().any(|p| p.guid == f.victim),
+                    no_backing: self.no_backing.contains(&f.attacker)
+                        || self.pet_owners.borrow().contains_key(&f.attacker),
                     combat_reach: self.reach_of(f.attacker),
                     victim_combat_reach: self.reach_of(f.victim),
                     last_move_ms: c.last_move_ms,
@@ -6354,6 +6375,36 @@ fn a_victim_moving_inside_contact_distance_is_turned_to_not_chased() {
 // 0.3 yd is inside two 0.389 yd bounding radii; at SETTLED the wolf has stood still for 4 s.
 fn wolf_with_a_character_inside_it() -> Scenario {
     wolf_fighting(p(0.3, 0.0, 10.0)).attacking(WOLF, HUNTER)
+}
+
+#[test]
+fn overlapping_attackers_separate_by_walking_within_melee_reach() {
+    let mut w = wolf_fighting(p(3.0, 0.0, 10.0))
+        .creature(PACK_MATE, p(0.0, 0.0, 10.0))
+        .attacking(WOLF, HUNTER)
+        .attacking(PACK_MATE, HUNTER)
+        .rolls([0, 0]);
+    let tick = w.tick(false, catch_all());
+    chase(&mut w, &tick);
+    let legs = w.effects();
+    assert_eq!(legs.len(), 1);
+    assert_eq!(legs[0].guid, WOLF);
+    assert!(!legs[0].run);
+    assert!(legs[0].dest.y.abs() > 0.5);
+    assert!(in_reach_from(&w.pursuits(&tick.scope)[0], legs[0].dest));
+    assert_eq!(w.spreads[&WOLF], 1);
+}
+
+#[test]
+fn no_backing_and_moving_victims_prevent_overlap_correction() {
+    let mut fixed = wolf_with_a_character_inside_it();
+    fixed.no_backing.insert(WOLF);
+    let moving = wolf_with_a_character_inside_it().kiting(HUNTER, p(0.3, 0.0, 10.0));
+    for mut w in [fixed, moving] {
+        let tick = w.tick(false, catch_all());
+        chase(&mut w, &tick);
+        assert!(w.effects().is_empty());
+    }
 }
 
 #[test]

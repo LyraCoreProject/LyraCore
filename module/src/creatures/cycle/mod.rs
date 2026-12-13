@@ -617,6 +617,7 @@ pub(crate) struct Pursuit {
     pub victim_orientation: f32,
     pub victim_movement_flags: u32,
     pub victim_is_character: bool,
+    pub no_backing: bool,
     pub combat_reach: f32,
     pub victim_combat_reach: f32,
     pub last_move_ms: u32,
@@ -629,6 +630,9 @@ pub(crate) struct Pursuit {
 }
 
 pub(crate) trait PursuitSink {
+    /// Other stationary creatures attacking this victim, and the total number of attackers.
+    fn spread_peers(&self, c: &Pursuit) -> (Vec<(u64, Point)>, usize);
+    fn note_spread(&mut self, c: &Pursuit);
     fn pursuits(&self, scope: &TickScope) -> Vec<Pursuit>;
     fn authored_ranged_posture(&self, guid: u64) -> Option<(f32, f32)>;
     fn combat_movement_enabled(&self, _guid: u64) -> bool {
@@ -1813,6 +1817,10 @@ fn hold_at_chase_distance<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
 
 // vmangos stops on `CanReachWithMeleeAutoAttack`; this stop needs a standing victim, so no leeway.
 fn in_chase_reach(c: &Pursuit) -> bool {
+    in_reach_from(c, c.at)
+}
+
+fn in_reach_from(c: &Pursuit, at: Point) -> bool {
     let still = |at: Point, combat_reach, is_character| MeleeBody {
         x: at.x,
         y: at.y,
@@ -1822,7 +1830,7 @@ fn in_chase_reach(c: &Pursuit) -> bool {
         moving: false,
     };
     in_melee_reach(
-        &still(c.at, c.combat_reach, false),
+        &still(at, c.combat_reach, false),
         &still(c.victim_at, c.victim_combat_reach, c.victim_is_character),
     )
 }
@@ -1868,34 +1876,93 @@ fn commit_chase_leg<W: MotionSink + IdleSink + PursuitSink>(
     );
 }
 
-// cmangos ChaseMovementGenerator::Backpedal, measured with our contact and overlap distances.
-fn back_off<W: IdleSink + PursuitSink>(w: &mut W, now_ms: u32, c: &Pursuit, gap_sq: f32) -> bool {
+// ChaseMovementGenerator::DoSpreadIfNeeded. Compare squared separation with
+// the capped radius just as the reference does.
+fn spread_point<W: IdleSink + PursuitSink + EngageSink>(w: &W, c: &Pursuit) -> Option<(f32, f32)> {
+    use std::f32::consts::TAU;
+
+    let (peers, count) = w.spread_peers(c);
+    if peers.is_empty() {
+        return None;
+    }
+    let radius = w.sensor_radius(c.guid);
+    let (_, other) = peers.into_iter().find(|&(guid, at)| {
+        let other_radius = w.sensor_radius(guid);
+        radius - 2.0 < other_radius && dist_sq(c.at, at) < radius.max(other_radius).min(0.25)
+    })?;
+    let angle = |at: Point| {
+        (at.y - c.victim_at.y)
+            .atan2(at.x - c.victim_at.x)
+            .rem_euclid(TAU)
+    };
+    let roll = || w.roll() as f32 / u32::MAX as f32;
+    let turn = 0.4 + 0.6 * roll();
+    let bearing = angle(c.at)
+        + if angle(other) > angle(c.at) {
+            -turn
+        } else {
+            turn
+        };
+    let max = if count > 5 { 4.0 } else { 2.0 };
+    let distance = radius + w.sensor_radius(c.victim) + 0.8 + (max - 0.8) * roll();
+    Some((
+        c.victim_at.x + distance * bearing.cos(),
+        c.victim_at.y + distance * bearing.sin(),
+    ))
+}
+
+fn back_off<W: IdleSink + PursuitSink + EngageSink>(
+    w: &mut W,
+    now_ms: u32,
+    c: &Pursuit,
+    gap_sq: f32,
+) -> bool {
     let still_ms = now_ms.wrapping_sub(c.last_move_ms);
-    if !c.victim_is_character
+    if c.no_backing
+        || crate::combat::is_translating(c.victim_movement_flags)
         || c.leg.is_some()
         || still_ms < BACK_OFF_AFTER_STILL_MS
-        || gap_sq >= OVERLAP_YD * OVERLAP_YD
         || w.casting(c.guid)
     {
         return false;
     }
-    let (dx, dy) = (c.at.x - c.victim_at.x, c.at.y - c.victim_at.y);
-    let len = (dx * dx + dy * dy).sqrt();
-    let away = if len > 0.0 {
-        (dx / len, dy / len)
+    let backing = c.victim_is_character && gap_sq < OVERLAP_YD * OVERLAP_YD;
+    let to = if backing {
+        let (dx, dy) = (c.at.x - c.victim_at.x, c.at.y - c.victim_at.y);
+        let len = (dx * dx + dy * dy).sqrt();
+        let away = if len > 0.0 {
+            (dx / len, dy / len)
+        } else {
+            (-c.orientation.cos(), -c.orientation.sin())
+        };
+        (
+            c.victim_at.x + CHASE_CONTACT_YD * away.0,
+            c.victim_at.y + CHASE_CONTACT_YD * away.1,
+        )
+    } else if let Some(to) = spread_point(w, c) {
+        to
     } else {
-        (-c.orientation.cos(), -c.orientation.sin())
+        return false;
     };
-    let to = (
-        c.victim_at.x + CHASE_CONTACT_YD * away.0,
-        c.victim_at.y + CHASE_CONTACT_YD * away.1,
-    );
     let gap = ((to.0 - c.at.x).powi(2) + (to.1 - c.at.y).powi(2)).sqrt();
     let step = w.navigate(c.guid, to, gap, 0.0);
+    if !in_reach_from(
+        c,
+        Point {
+            x: step.0,
+            y: step.1,
+            z: c.at.z,
+        },
+    ) {
+        return false;
+    }
     let speed = w.speed_of(c.guid, Gait::Walk);
     let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
         return false;
     };
+    if !backing {
+        w.note_spread(c);
+    }
     w.commit_back_off(c.guid, c.victim, (x, y), dur_ms);
     true
 }
@@ -2432,6 +2499,7 @@ mod facing_tests {
             victim_orientation: 0.0,
             victim_movement_flags: 0,
             victim_is_character: true,
+            no_backing: false,
             combat_reach: 1.5,
             victim_combat_reach: 1.5,
             last_move_ms: 0,

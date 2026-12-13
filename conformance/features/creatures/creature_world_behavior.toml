@@ -261,7 +261,7 @@ symbol = "slot_target"
 evidence = "Compatibility Manifest creatures.spell-slot-target; lyracore_shared::creature_spell_list::SlotTarget::of; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 GetTargetByType."
 
 [[known_gaps]]
-description = "Of the checks Creature::TryToCast makes unless a Spell List slot or a creature's EventAI or Relay cast carries CF_FORCE_CAST, the Module makes three: the target immune to the spell's school, the caster that already has a living guardian of the summoned entry, and the charm cast with exactly one unit on the threat list. Three are absent for every slot and cast: a spell that needs a target power type is cast at a target without it, a dismount spell is cast at an unmounted target, and a creature moving away from a fight by MoveDistance still casts. A forced slot keeps the routing skip, the feared refusal and the behind-target Gate, as in the Reference Server: its timed-fleeing check stands before the forced block, and Spell::CheckCast refuses a feared caster and a caster not behind its target for every cast."
+description = "Creature::TryToCast checks a non-area spell against the target’s power type unless a Spell List slot or EventAI or Relay cast carries CF_FORCE_CAST. The Module still omits this check. It checks school immunity, duplicate guardians, charm with only one threat target, dismounting an unmounted target and casting during MoveDistance. A forced slot keeps the routing skip, the feared refusal and the behind-target Gate, as in the Reference Server: its timed-fleeing check stands before the forced block, and Spell::CheckCast refuses a feared caster and a caster not behind its target for every cast."
 path = "module/src/creatures/cycle/ctx.rs"
 symbol = "unforced_cast_refused"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::TryToCast (TIMED_FLEEING_MOTION_TYPE before the block under `if (!(uiCastFlags & CF_FORCE_CAST))`), Spell::CheckCast and SpellEntry::IsFromBehindOnlySpell, Unit::GetGuardianCountWithEntry; 12 slots and 154 command 15 rows of creature_ai_scripts, generic_scripts, gossip_scripts and creature_movement_scripts carry CF_FORCE_CAST and 49 slots summon a guardian at World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70; Map::ScriptCommand_CastSpell calls TryToCast for a creature source and a unit target."
@@ -296,7 +296,7 @@ symbol = "template_findings"
 evidence = "Compatibility Manifest creatures.static-behavior; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.static_flags1 and static_flags2 at each entry's highest patch up to 10, counted per bit by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureDefines.h CreatureStaticFlags and CreatureStaticFlags2."
 
 [[known_gaps]]
-description = "Remaining creatures.template-behavior flags_extra gaps by source bit include NO_LEASH_EVADE 2, NO_UNREACHABLE_EVADE 2, NO_MOVEMENT_PAUSE 6, ALWAYS_RUN 9, INVISIBLE 32 (the creature is shown to Characters), GIGANTIC_AOI 8, INFINITE_AOI 2, NO_THREAT_LIST 18, ALWAYS_CRUSH 3, CHASE_GEN_NO_BACKING 145, NO_ASSIST 8, NO_TARGET 19 (read in part), ONLY_VISIBLE_TO_FRIENDLY 2, CAN_ASSIST 58."
+description = "Remaining creatures.template-behavior flags_extra gaps by source bit include NO_LEASH_EVADE 2, NO_UNREACHABLE_EVADE 2, NO_MOVEMENT_PAUSE 6, ALWAYS_RUN 9, INVISIBLE 32 (the creature is shown to Characters), GIGANTIC_AOI 8, INFINITE_AOI 2, NO_THREAT_LIST 18, ALWAYS_CRUSH 3, NO_TARGET 19 (read in part), ONLY_VISIBLE_TO_FRIENDLY 2, CAN_ASSIST 58."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "Compatibility Manifest creatures.template-behavior; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template flags_extra at each entry's highest patch up to 10, counted per bit by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureDefines.h CreatureFlagsExtra, Totem.cpp Totem::Update."
@@ -3728,11 +3728,15 @@ path = "module/tests/distract.rs"
 function = "distract_turns_only_the_idle_creatures_near_the_point_and_keeps_the_rogue_hidden"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Overlapping melee attackers can remain stacked beside a stationary victim. Eligible vmangos creatures try walking around the victim to separate from another stationary attacker while staying in melee reach."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "chase"
-evidence = "Source reading at c16fa4b8f. At contact chase calls back_off or stand_and_face. back_off tests the gap to the victim alone. vmangos d9173eca src/game/Movement/TargetedMovementGenerator.cpp ChaseMovementGenerator::Update periodically calls DoSpreadIfNeeded, which checks the other attackers and tests melee reach at the new point."
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "overlapping_attackers_separate_by_walking_within_melee_reach"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "no_backing_and_moving_victims_prevent_overlap_correction"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/cycle/harness.rs"

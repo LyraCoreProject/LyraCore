@@ -240,6 +240,10 @@ impl<'a> CtxWorld<'a> {
             victim_orientation: victim_at.orientation,
             victim_movement_flags: translation_flags(&victim, victim_leg),
             victim_is_character: victim.is_player(),
+            no_backing: c.has_trait(constants::creature_traits::NO_BACKING)
+                || is_pet(c.guid, c.owner_guid, || {
+                    crate::creatures::guardian::is_guardian(self.ctx, c.guid)
+                }),
             combat_reach: combat_reach(self.ctx, &c),
             victim_combat_reach: combat_reach(self.ctx, &victim),
             last_move_ms: c.last_move_ms,
@@ -730,7 +734,11 @@ impl IdleSink for CtxWorld<'_> {
     }
     fn can_fly(&self, guid: u64) -> bool {
         crate::pass::unit(self.ctx, guid)
-            .filter(|unit| unit.owner_guid == 0)
+            .filter(|unit| {
+                !is_pet(unit.guid, unit.owner_guid, || {
+                    crate::creatures::guardian::is_guardian(self.ctx, unit.guid)
+                })
+            })
             .and_then(|unit| {
                 self.ctx
                     .db
@@ -1468,7 +1476,7 @@ fn frozen_root(kind: u8, mechanic: i32, school: impl FnOnce() -> u8) -> bool {
 
 // DoSummonGuardian creates a Pet(GUARDIAN_PET). A totem or a charmed creature
 // also has an owner but lacks both the owner's pet guid and a guardian record.
-fn is_list_pet(guid: u64, owner: u64, guardian: impl FnOnce() -> bool) -> bool {
+fn is_pet(guid: u64, owner: u64, guardian: impl FnOnce() -> bool) -> bool {
     owner != 0 && (guid == pet::pet_guid_for(owner) || guardian())
 }
 
@@ -1556,7 +1564,7 @@ impl CtxWorld<'_> {
             is_game_master: unit.godmode,
             is_totem: !unit.is_player() && crate::combat::is_totem(ctx, unit),
             is_pet: !unit.is_player()
-                && is_list_pet(unit.guid, unit.owner_guid, || {
+                && is_pet(unit.guid, unit.owner_guid, || {
                     crate::creatures::guardian::is_guardian(ctx, unit.guid)
                 }),
             power_type: unit.power_type(),
@@ -1602,6 +1610,16 @@ impl CtxWorld<'_> {
     }
 }
 
+// SpellMgr::IsDismountSpell checks the original aura type, not a generic
+// dispel-mechanic effect. The importer stores the polarity flag above the low byte.
+fn dismounts(effect: &crate::SpellEffect) -> bool {
+    const MECHANIC_IMMUNITY: i32 = 77;
+    const MOUNT: i32 = 21;
+    effect.kind == lyracore_shared::spell::taxonomy::A_IMMUNITY
+        && effect.p1 & 0xff == MECHANIC_IMMUNITY
+        && effect.p0 == MOUNT
+}
+
 /// The checks vmangos `Creature::TryToCast` makes unless the cast carries `CF_FORCE_CAST`.
 pub(crate) fn unforced_cast_refused(
     ctx: &ReducerContext,
@@ -1609,6 +1627,16 @@ pub(crate) fn unforced_cast_refused(
     target: &WorldEntity,
     spell_id: u32,
 ) -> bool {
+    if ctx
+        .db
+        .game_creature_spline()
+        .guid()
+        .find(caster.guid)
+        .is_some_and(|leg| leg.run && leg.back_off_from != 0)
+        && !crate::spell::is_movement_blocked(ctx, caster.guid)
+    {
+        return true;
+    }
     let Ok(spell) = crate::spell::LoadedSpell::load(ctx, spell_id) else {
         return false;
     };
@@ -1620,6 +1648,7 @@ pub(crate) fn unforced_cast_refused(
     let charms_its_only_enemy = effects.iter().any(crate::spell::charm::is_charm_effect)
         && crate::threat::threat_list_len(ctx, caster.guid) == 1;
     immune
+        || (target.mount_display_id == 0 && effects.iter().any(dismounts))
         || charms_its_only_enemy
         || effects.iter().any(|effect| {
             effect.kind == E_SUMMON_GUARDIANS
@@ -1970,8 +1999,97 @@ impl ThreatSink for CtxWorld<'_> {
     }
 }
 
+// ChaseMovementGenerator stops circling a crowded victim after three walks.
+#[spacetimedb::table(accessor = game_creature_spread)]
+pub struct CreatureSpread {
+    #[primary_key]
+    pub creature_guid: u64,
+    pub victim: u64,
+    pub attempts: u8,
+    pub next_ms: u64,
+}
+
+crate::outside_table_catalog!(game_creature_spread);
+
 impl PursuitSink for CtxWorld<'_> {
+    fn spread_peers(&self, c: &Pursuit) -> (Vec<(u64, Point)>, usize) {
+        let spreads = self.ctx.db.game_creature_spread();
+        if spreads.creature_guid().find(c.guid).is_some_and(|s| {
+            s.victim == c.victim && (s.attempts >= 3 || s.next_ms > crate::time::now_ms(self.ctx))
+        }) {
+            return (Vec::new(), 0);
+        }
+        let mut count = 0;
+        let mut peers = Vec::new();
+        for attack in self.ctx.db.game_melee_attack().by_target().filter(c.victim) {
+            count += 1;
+            if attack.attacker_guid == c.guid {
+                continue;
+            }
+            let Some(peer) = crate::pass::unit(self.ctx, attack.attacker_guid) else {
+                continue;
+            };
+            if peer.is_player()
+                || peer.dead
+                || crate::combat::is_translating(peer.movement_flags)
+                || self
+                    .ctx
+                    .db
+                    .game_creature_spline()
+                    .guid()
+                    .find(peer.guid)
+                    .is_some_and(|leg| leg.dur_ms > 0)
+            {
+                continue;
+            }
+            let at = self.point_of(&peer);
+            if super::dist_sq(c.at, at) < 0.25 {
+                peers.push((peer.guid, at));
+            }
+        }
+        peers.sort_unstable_by_key(|&(guid, _)| guid);
+        (peers, count)
+    }
+    fn note_spread(&mut self, c: &Pursuit) {
+        let spreads = self.ctx.db.game_creature_spread();
+        let previous = spreads.creature_guid().find(c.guid);
+        let attempts = previous
+            .as_ref()
+            .filter(|s| s.victim == c.victim)
+            .map_or(0, |s| s.attempts);
+        let state = CreatureSpread {
+            creature_guid: c.guid,
+            victim: c.victim,
+            attempts: attempts + 1,
+            next_ms: crate::time::now_ms(self.ctx) + 2500 + u64::from(self.roll() % 1001),
+        };
+        if previous.is_some() {
+            spreads.creature_guid().update(state);
+        } else {
+            spreads.insert(state);
+        }
+    }
     fn pursuits(&self, scope: &TickScope) -> Vec<Pursuit> {
+        if scope.runs_global_passes() {
+            let attacks = self.ctx.db.game_melee_attack();
+            let spreads = self.ctx.db.game_creature_spread();
+            for state in spreads.iter() {
+                if attacks
+                    .attacker_guid()
+                    .find(state.creature_guid)
+                    .is_none_or(|row| row.target_guid != state.victim)
+                    || self
+                        .ctx
+                        .db
+                        .game_creature_spline()
+                        .guid()
+                        .find(state.creature_guid)
+                        .is_some_and(|leg| leg.run)
+                {
+                    spreads.creature_guid().delete(state.creature_guid);
+                }
+            }
+        }
         self.combat_rows
             .melee(self.ctx)
             .iter()
@@ -2450,6 +2568,20 @@ mod spell_target_tests {
     }
 
     #[test]
+    fn dismount_requires_mount_mechanic_immunity_even_with_both_polarities() {
+        let mut effect = crate::SpellEffect::blank(1, 0);
+        effect.kind = lyracore_shared::spell::taxonomy::A_IMMUNITY;
+        effect.p0 = 21;
+        effect.p1 = 77 | 0x100;
+        assert!(dismounts(&effect));
+        effect.p1 = 147;
+        assert!(!dismounts(&effect));
+        effect.p1 = 77;
+        effect.p0 = 5;
+        assert!(!dismounts(&effect));
+    }
+
+    #[test]
     fn a_threat_spell_includes_its_minimum_but_excludes_its_maximum() {
         for (index, min, max) in [(54, 5.0, 30), (95, 8.0, 25), (9, 10.0, 30), (136, 30.0, 80)] {
             let reach = SpellReach::of(index, max);
@@ -2507,10 +2639,10 @@ mod spell_target_tests {
     #[test]
     fn pets_and_guardians_pass_the_pet_flag_but_ownership_alone_does_not() {
         let owner = 7;
-        assert!(is_list_pet(pet::pet_guid_for(owner), owner, || false));
-        assert!(is_list_pet(88, owner, || true));
-        assert!(!is_list_pet(88, owner, || false));
-        assert!(!is_list_pet(88, 0, || false));
+        assert!(is_pet(pet::pet_guid_for(owner), owner, || false));
+        assert!(is_pet(88, owner, || true));
+        assert!(!is_pet(88, owner, || false));
+        assert!(!is_pet(88, 0, || false));
     }
 
     #[test]

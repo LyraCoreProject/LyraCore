@@ -21,7 +21,8 @@ const FRIEND_X: f32 = 45.0;
 const FLEER_X: f32 = 67.0;
 const CALL_RANGE_YD: f32 = 20.0;
 // vmangos `MoveAwayFromTarget(pEnemy, 10.0f)`.
-const FLEE_DISTANCE_YD: f32 = 10.0;
+// GetNearPoint measures from the edge of the debug Character's default body.
+const FLEE_DISTANCE_YD: f32 = 10.0 + 0.389;
 const CALLER_GROUP: u32 = 0x10;
 const FRIEND_GROUP: u32 = 0x20;
 
@@ -230,12 +231,18 @@ fn only_a_responding_idle_non_passive_neighbour_whose_template_does_not_flee_ans
         (9003, RESPONDS | FLEES, -25.0),
         (9004, RESPONDS, 60.0),
         (9006, RESPONDS, -60.0),
+        (9007, RESPONDS, 90.0),
     ] {
         faction(&shard, template, flags);
         let caller = wolf(&shard, offset, template);
         let neighbour = wolf(&shard, offset + 8.0 * f32::signum(offset), template);
         groups.push((template, caller, neighbour));
     }
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET traits = {} WHERE guid = {}",
+        lyracore_shared::constants::creature_traits::NO_ASSIST,
+        groups[4].2,
+    ));
     let passive = &groups[2].2;
     shard.assert_sql(&format!(
         "DELETE FROM game_creature_ai_state WHERE creature_guid = {passive}"
