@@ -9,8 +9,8 @@ use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
 use crate::creatures::{
-    ame, barrens_escorts, demetria, erland, grark, ignatz, kernobee, miran, obsidion, piznik,
-    rinji, thousand_needles,
+    ame, ashenvale_escorts, barrens_escorts, daphne, demetria, erland, grark, ignatz, kernobee,
+    miran, obsidion, piznik, quest_escorts, remtravel, rinji, tapoke, thousand_needles, volcor,
 };
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
 use crate::{
@@ -113,6 +113,10 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         (grark::ENTRY, Some(_)) => grark::aggro(ctx, guid),
         (ame::ENTRY, target) => ame::combat_changed(ctx, &unit, target),
         (erland::ENTRY, Some(target)) => erland::aggro(ctx, guid, target),
+        (quest_escorts::GALEN, Some(target)) => quest_escorts::aggro(ctx, guid, target),
+        (remtravel::ENTRY, Some(target)) => remtravel::aggro(ctx, guid, target),
+        (volcor::ENTRY, Some(_)) => volcor::aggro(ctx, guid),
+        (tapoke::ENTRY, Some(target)) => tapoke::aggro(ctx, &unit, target),
         (rinji::ENTRY, Some(target)) => rinji::aggro(ctx, guid, target),
         (obsidion::OBSIDION, Some(_)) => obsidion::aggro(ctx, guid),
         (ignatz::ENTRY, Some(target)) => ignatz::aggro(ctx, &unit, target),
@@ -146,7 +150,10 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         dungeons::razorfen::aggro(ctx, &unit, target);
         crate::creatures::onyxia::aggro(ctx, &unit);
         crate::creatures::nefarian::aggro(ctx, &unit);
+        crate::creatures::doan::aggro(ctx, &unit);
         crate::creatures::dathrohan::aggro(ctx, &unit);
+        crate::creatures::renataki::aggro(ctx, &unit);
+        crate::creatures::mandokir::aggro(ctx, &unit, target);
         crate::creatures::arlokk::aggro(ctx, &unit);
         crate::creatures::venoxis::aggro(ctx, &unit);
         crate::creatures::vaelastrasz::aggro(ctx, &unit);
@@ -212,6 +219,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     if matches!(creature.entry, 12920 | 12939) {
         crate::creatures::triage::forget(ctx, payload.guid);
     }
+    crate::creatures::doan::reset(ctx, &creature);
     crate::creatures::dathrohan::reset(ctx, &creature);
     crate::creatures::onyxia::reset(ctx, &creature);
     if crate::creatures::ouro::reset(ctx, &creature) {
@@ -247,6 +255,14 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         crate::creatures::felwood::respawn(ctx, creature.guid);
     }
     demetria::reset(ctx, &creature, true);
+    match creature.entry {
+        quest_escorts::THERYLUNE | quest_escorts::DALINDA => quest_escorts::spawn(ctx, creature.guid),
+        ashenvale_escorts::FEERO => ashenvale_escorts::spawn(ctx, creature.guid),
+        remtravel::ENTRY => remtravel::spawn(ctx, creature.guid),
+        volcor::ENTRY => volcor::spawn(ctx, creature.guid),
+        tapoke::ENTRY => tapoke::spawn(ctx, &creature),
+        _ => {}
+    }
     if creature.entry == rinji::ENTRY {
         rinji::spawn(ctx, creature.guid);
     }
@@ -288,9 +304,16 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     }
     if matches!(
         payload.entry,
+        ashenvale_escorts::FEERO | ashenvale_escorts::RUUL |
+        quest_escorts::GALEN | quest_escorts::THERYLUNE | quest_escorts::DALINDA |
+        daphne::ENTRY |
+        remtravel::ENTRY |
+        tapoke::ENTRY |
+        volcor::ENTRY |
         ame::ENTRY | erland::ENTRY | grark::ENTRY | ignatz::ENTRY | miran::ENTRY | rinji::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
             | thousand_needles::LAKOTA | thousand_needles::PAOKA
     ) {
+        if payload.entry == tapoke::ENTRY {tapoke::dismiss(ctx, payload.creature_guid);}
         ignatz::died(ctx, payload.creature_guid);
     }
     if payload.entry == kernobee::ENTRY {
@@ -314,7 +337,11 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     crate::creatures::anubisath::died(ctx, payload);
     crate::creatures::twins::died(ctx, payload);
     crate::creatures::ruins::died(ctx, payload);
-    crate::creatures::dathrohan::died(ctx, payload);
+    crate::creatures::doan::died(ctx, payload);
+    crate::creatures::scarlet_trainees::died(ctx, payload);
+crate::creatures::dathrohan::died(ctx, payload);
+    crate::creatures::renataki::died(ctx, payload);
+    crate::creatures::mandokir::died(ctx, payload);
     crate::creatures::arlokk::died(ctx, payload);
     crate::creatures::venoxis::died(ctx, payload);
     crate::creatures::vaelastrasz::died(ctx, payload);
@@ -480,6 +507,10 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
     {
         return;
     }
+    if !owner.dead && owner.entry == ashenvale_escorts::FEERO && kind == EventKind::OnSummonedDeath
+    {
+        ashenvale_escorts::summon_died(ctx, summoner, unit.entry);
+    }
     if owner.entry == grark::ENTRY && kind == EventKind::OnSummonedDeath {
         grark::summon_died(ctx, summoner, summon);
     }
@@ -564,6 +595,8 @@ pub(crate) fn movement_inform(
             dungeons::sunken_temple::hakkar::arrived(ctx, &creature);
         }
         dungeons::maraudon::arrived(ctx, &creature, point);
+        crate::creatures::scarlet_trainees::arrived(ctx, &creature, point);
+        crate::creatures::mandokir::arrived(ctx, &creature, point);
         piznik::arrived(ctx, &creature, point);
         crate::creatures::festival::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
@@ -821,6 +854,9 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::spell::source_behavior::remove_auras_on_evade(ctx, creature_guid);
     let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
     crate::instance::molten_core::ragnaros::reset(ctx, &creature);
+    if creature.entry == daphne::ENTRY {
+        daphne::evade(ctx, creature_guid);
+    }
     if creature.entry == rinji::ENTRY {
         rinji::evade(ctx, creature_guid);
     }
@@ -841,7 +877,10 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     }
     crate::creatures::anubisath::reset(ctx, &creature);
     crate::creatures::nefarian::reset(ctx, &creature);
+    crate::creatures::doan::reset(ctx, &creature);
     crate::creatures::dathrohan::reset(ctx, &creature);
+    crate::creatures::renataki::reset(ctx, &creature);
+    crate::creatures::mandokir::reset(ctx, &creature);
     crate::creatures::arlokk::reset(ctx, &creature);
     crate::creatures::venoxis::reset(ctx, &creature);
     crate::creatures::vaelastrasz::reset(ctx, &creature);
@@ -903,8 +942,11 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
     crate::instance::molten_core::ragnaros::reset(ctx, creature);
     crate::creatures::anubisath::reset(ctx, creature);
     crate::creatures::nefarian::reset(ctx, creature);
+    crate::creatures::doan::reset(ctx, creature);
     crate::creatures::dathrohan::reset(ctx, creature);
     crate::creatures::chicken::reset(ctx, creature);
+    crate::creatures::renataki::reset(ctx, creature);
+    crate::creatures::mandokir::reset(ctx, creature);
     crate::creatures::arlokk::reset(ctx, creature);
     crate::creatures::venoxis::reset(ctx, creature);
     crate::creatures::vaelastrasz::reset(ctx, creature);
@@ -1258,8 +1300,11 @@ fn beneficiary_guid(ctx: &ReducerContext, guid: u64) -> Option<u64> {
 }
 
 pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64) {
+    crate::creatures::scarlet_trainees::forget(ctx, creature_guid);
     crate::creatures::anubisath::forget(ctx, creature_guid);
     crate::creatures::viscidus::forget(ctx, creature_guid);
+    crate::creatures::renataki::forget(ctx, creature_guid);
+    crate::creatures::mandokir::forget(ctx, creature_guid);
     crate::creatures::arlokk::forget(ctx, creature_guid);
     crate::creatures::ruins::forget(ctx, creature_guid);
     crate::creatures::presentation::clear_eventai_presentation(ctx, creature_guid);

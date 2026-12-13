@@ -196,6 +196,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     crate::instance::molten_core::ragnaros::update(ctx, &tick.scope);
     super::demetria::update(ctx, &tick.scope);
     if cadence.proximity() {
+        super::andorhal::update(ctx, &tick.scope);
         super::cauldron::update(ctx, &tick.scope);
     }
     super::kernobee::update(ctx, &tick.scope);
@@ -207,11 +208,15 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::ouro::update(ctx, &tick.scope);
     super::blackwing::update(ctx, &tick.scope);
     super::nefarian::update(ctx, &tick.scope);
+    super::doan::update(ctx, &tick.scope);
+    super::scarlet_trainees::update(ctx, &tick.scope);
     super::dathrohan::update(ctx, &tick.scope);
     super::cleaner::update(ctx, &tick.scope);
     super::spirit_shade::update(ctx, &tick.scope);
     super::shahram::update(ctx, &tick.scope);
     super::triage::update(ctx, &tick.scope);
+    super::renataki::update(ctx, &tick.scope);
+    super::mandokir::update(ctx, &tick.scope);
     super::arlokk::update(ctx, &tick.scope);
     super::venoxis::update(ctx, &tick.scope);
     super::faulk::update(ctx, &tick.scope);

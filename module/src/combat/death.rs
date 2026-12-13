@@ -463,6 +463,7 @@ fn kill_character(
     crate::creatures::nefarian::reset(ctx, &victim);
     let killer = (killer_guid != 0).then_some(killer_guid);
     crate::creatures::begin_death_dispatch(ctx, victim_guid, killer);
+    crate::creatures::mandokir::slay(ctx, killer_guid, &victim);
     disengage(ctx, victim_guid);
     crate::combo::forget(ctx, victim_guid);
     crate::spell::break_channel(ctx, victim_guid);

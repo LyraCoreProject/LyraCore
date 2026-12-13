@@ -167,6 +167,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::encounter::dungeons::naxxramas::sapphiron::forget_blizzard(ctx, guid);
     crate::creatures::blackwing::forget(ctx, guid);
     crate::creatures::nefarian::forget(ctx, guid);
+    crate::creatures::doan::forget(ctx, guid);
     crate::creatures::dathrohan::forget(ctx, guid);
     crate::creatures::cleaner::forget(ctx, guid);
     crate::creatures::spirit_shade::forget(ctx, guid);

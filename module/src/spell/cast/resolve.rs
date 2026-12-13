@@ -1152,6 +1152,7 @@ impl<'a> CastTargets<'a> {
         !self.origin.is_triggered()
             // Silithyst and Emeriss summon wild objects at the dead carrier.
             || (matches!(self.spell.header.spell_id, crate::pvp::silithyst::DROP | 24904) && t == self.caster_guid)
+            || crate::creatures::mandokir::revive_target(self.ctx, self.spell.header.spell_id, self.caster_guid, t)
             || triggered_target_admitted(self.origin, self.caster_guid, t, is_alive(self.ctx, t))
     }
 

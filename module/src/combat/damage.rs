@@ -584,6 +584,9 @@ pub(crate) fn apply_hit(
     twins::mirror(ctx, &target, twins::Change::Damage(dmg), None);
     crate::creatures::anubisath::damage_taken(ctx, &mut target);
     crate::creatures::ruins::damage_taken(ctx, &target);
+    if crate::creatures::tapoke::prevent_damage(ctx, &target, dmg) {
+        return miss;
+    }
     if crate::instance::molten_core::reactions::prevent_damage(ctx, &mut target, dmg) {
         return miss;
     }

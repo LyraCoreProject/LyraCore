@@ -123,6 +123,10 @@ pub struct RazorfenEscort {
     pub step: EscortStep,
     pub due_ms: u64,
     pub warned: bool,
+    #[default(0u64)]
+    pub last_ms: u64,
+    #[default(1000u64)]
+    pub range_check_ms: u64,
 }
 
 crate::outside_table_catalog!(game_razorfen_escort);
@@ -190,6 +194,8 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, quest: u32) 
         step: EscortStep::Walk(point),
         due_ms: crate::time::now_ms(ctx) + 2500,
         warned: false,
+        last_ms: crate::time::now_ms(ctx),
+        range_check_ms: 1000,
     });
 }
 
@@ -466,26 +472,6 @@ fn walk(ctx: &ReducerContext, unit: &WorldEntity, row: &mut RazorfenEscort, poin
     }
 }
 
-fn party_in_range(ctx: &ReducerContext, unit: &WorldEntity, player: u64) -> bool {
-    let entities = ctx.db.game_world_entity();
-    if entities
-        .guid()
-        .find(player)
-        .is_none_or(|owner| owner.instance_id != unit.instance_id)
-    {
-        return false;
-    }
-    // A temporarily unavailable group roster is not evidence of abandonment.
-    crate::quest::script_group(ctx, player).is_none_or(|members| {
-        members.into_iter().any(|guid| {
-            entities.guid().find(guid).is_some_and(|member| {
-                member.instance_id == unit.instance_id
-                    && crate::world::distance_sq(ctx, &member, unit) <= 100. * 100.
-            })
-        })
-    })
-}
-
 #[reducer]
 pub fn advance_razorfen(ctx: &ReducerContext, row: RazorfenEscort) {
     let mut row = row;
@@ -512,14 +498,25 @@ pub fn advance_razorfen(ctx: &ReducerContext, row: RazorfenEscort) {
         return;
     }
     let now = crate::time::now_ms(ctx);
-    if !unit.in_combat() && !party_in_range(ctx, &unit, row.player) {
-        crate::quest::fail_script_group(ctx, row.player, row.quest);
+    let busy = unit.in_combat() || eventai::movement::returning_home(ctx, row.actor);
+    let delta = now.saturating_sub(row.last_ms);
+    row.last_ms = now;
+    if !busy
+        && crate::creatures::ignatz::abandoned(
+            ctx,
+            &unit,
+            row.player,
+            row.quest,
+            &mut row.range_check_ms,
+            delta,
+        )
+    {
         crate::creatures::despawn_creature_entity(ctx, row.actor);
         return;
     }
     if now >= row.due_ms {
         match row.step {
-            EscortStep::Walk(point) if !unit.in_combat() => walk(ctx, &unit, &mut row, point),
+            EscortStep::Walk(point) if !busy => walk(ctx, &unit, &mut row, point),
             EscortStep::Ritual(phase) => {
                 if phase as usize == RITUAL.len() {
                     finish(ctx, &unit, &row);
@@ -536,6 +533,11 @@ pub fn advance_razorfen(ctx: &ReducerContext, row: RazorfenEscort) {
         (row.due_ms - now).min(1000)
     } else {
         1000
+    };
+    let delay = if busy {
+        delay
+    } else {
+        delay.min(row.range_check_ms + 1)
     };
     row.scheduled_id = 0;
     row.scheduled_at = crate::time::schedule_time(

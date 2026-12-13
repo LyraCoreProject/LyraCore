@@ -231,6 +231,7 @@ impl<'a> CtxWorld<'a> {
             || crate::creatures::onyxia::holds_attacks(self.ctx, &c)
             || crate::encounter::dungeons::maraudon::hidden(&c)
             || crate::encounter::dungeons::scholomance::paused(&c)
+            || crate::creatures::renataki::hidden(&c)
         {
             return None;
         }
@@ -273,7 +274,11 @@ impl<'a> CtxWorld<'a> {
                 let order = pet::current_orders(self.ctx, c.owner_guid);
                 order.command == pet::CMD_STAY && order.command_target == 0
             },
-            chase_distance: crate::creatures::pet_chase_distance(&c),
+            chase_distance: if c.entry == crate::creatures::daphne::ENTRY {
+                30.0
+            } else {
+                crate::creatures::pet_chase_distance(&c)
+            },
         })
     }
 
@@ -294,6 +299,7 @@ impl<'a> CtxWorld<'a> {
         if crate::encounter::dungeons::maraudon::hidden(&c)
             || crate::creatures::blackwing::shared_victim(self.ctx, &c).is_some()
             || crate::encounter::dungeons::scholomance::paused(&c)
+            || crate::creatures::renataki::hidden(&c)
         {
             return None;
         }
@@ -1768,6 +1774,7 @@ impl SpellListSink for CtxWorld<'_> {
                     || crate::creatures::obsidion::holds_attacks(self.ctx, &c)
                     || crate::encounter::dungeons::maraudon::hidden(&c)
                     || crate::encounter::dungeons::scholomance::paused(&c)
+                    || crate::creatures::renataki::hidden(&c)
                 {
                     return None;
                 }

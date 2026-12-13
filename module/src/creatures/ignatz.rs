@@ -1,14 +1,14 @@
 //! Stinky's Escape and the shared waypoint scheduler for active escorts.
 use super::{
-    ame, barrens_escorts, erland,
+    ame, ashenvale_escorts, barrens_escorts, daphne, erland,
     eventai::{self, RelayFlagOperation},
     grark,
     leg::ScriptedMove,
     miran,
     presentation::{apply_relay_faction, apply_relay_npc_flags, apply_relay_stand_state},
-    rinji, thousand_needles,
+    quest_escorts, remtravel, rinji, tapoke, thousand_needles,
     tick::game_creature_spline,
-    torek,
+    torek, volcor,
 };
 use crate::encounter::dungeons::dialogue;
 use crate::{game_creature_spawn, game_gameobject, game_world_entity, WorldEntity};
@@ -70,6 +70,8 @@ pub struct IgnatzEscort {
     pub summons: Option<Vec<u64>>,
     #[default(0u8)]
     pub remaining_summons: u8,
+    #[default(1000u64)]
+    pub range_check_ms: u64,
 }
 crate::outside_table_catalog!(game_ignatz_escort);
 
@@ -91,6 +93,12 @@ fn route(entry: u32, quest: u32) -> Option<(Route, Option<u32>)> {
             .or_else(|| erland::route(entry, quest))
             .or_else(|| rinji::route(entry, quest))
             .or_else(|| grark::route(entry, quest))
+            .or_else(|| ashenvale_escorts::route(entry, quest))
+            .or_else(|| quest_escorts::route(entry, quest))
+            .or_else(|| daphne::route(entry, quest))
+            .or_else(|| remtravel::route(entry, quest))
+            .or_else(|| tapoke::route(entry, quest))
+            .or_else(|| volcor::route(entry, quest))
             .or_else(|| torek::route(entry, quest))
             .or_else(|| barrens_escorts::route(entry, quest))
             .or_else(|| thousand_needles::escort(entry, quest).map(|e| (e.path, e.faction)))
@@ -124,6 +132,21 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
     }
     if entry == ENTRY {
         let _ = apply_relay_stand_state(ctx, actor, 0);
+    } else if matches!(entry, ashenvale_escorts::FEERO | ashenvale_escorts::RUUL) {
+        ashenvale_escorts::start(ctx, &unit, player);
+    } else if matches!(
+        entry,
+        quest_escorts::GALEN | quest_escorts::THERYLUNE | quest_escorts::DALINDA
+    ) {
+        quest_escorts::start(ctx, &unit, player);
+    } else if entry == daphne::ENTRY {
+        daphne::start(ctx, actor);
+    } else if entry == remtravel::ENTRY {
+        remtravel::start(ctx, actor, player);
+    } else if entry == tapoke::ENTRY {
+        tapoke::start(ctx, &unit);
+    } else if entry == volcor::ENTRY {
+        volcor::start(ctx, actor, player, quest);
     } else if entry == torek::ENTRY {
         torek::start(ctx, &unit, player);
     } else if entry == ame::ENTRY {
@@ -145,7 +168,7 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
     let _ = apply_relay_npc_flags(ctx, actor, u32::MAX, RelayFlagOperation::Remove);
     escorts.insert(IgnatzEscort {
         scheduled_id: 0,
-        scheduled_at: schedule(ctx, 1000),
+        scheduled_at: schedule(ctx, if entry == tapoke::ENTRY { 750 } else { 1000 }),
         actor,
         life,
         player,
@@ -157,6 +180,7 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         outrunner_spoke: false,
         rinji_interrupted: false,
         remaining_summons: 0,
+        range_check_ms: 1000,
     });
 }
 
@@ -208,30 +232,74 @@ fn bogbean(ctx: &ReducerContext, unit: &WorldEntity, reveal: bool) {
     }
 }
 
-pub(super) fn party_in_range(ctx: &ReducerContext, unit: &WorldEntity, player: u64) -> bool {
+// ScriptedEscortAI checks strictly after one second of non-combat time.
+fn range_due(remaining: &mut u64, delta: u64) -> bool {
+    if *remaining < delta {
+        *remaining = 1000;
+        true
+    } else {
+        *remaining -= delta;
+        false
+    }
+}
+
+fn within_escort_range(distance_sq: f32, escort_radius: f32, member_radius: f32) -> bool {
+    distance_sq < (100.0 + escort_radius + member_radius).powi(2)
+}
+
+pub(crate) fn abandoned(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    player: u64,
+    quest: u32,
+    remaining: &mut u64,
+    delta: u64,
+) -> bool {
+    if !range_due(remaining, delta) {
+        return false;
+    }
+    // Without a local quest taker the escort resets without failing the group.
+    match party_in_range(ctx, unit, player) {
+        None => true,
+        Some(true) => false,
+        Some(false) => {
+            crate::quest::fail_script_group(ctx, player, quest);
+            true
+        }
+    }
+}
+
+fn party_in_range(ctx: &ReducerContext, unit: &WorldEntity, player: u64) -> Option<bool> {
     let entities = ctx.db.game_world_entity();
     let local = |member: &WorldEntity| {
         crate::helpers::in_same_partition(member, unit.map_id, unit.instance_id)
     };
-    let Some(owner) = entities.guid().find(player).filter(local) else {
-        return false;
-    };
+    let owner = entities.guid().find(player).filter(local)?;
+    let radius = crate::combat::reach::bounding_radius(ctx, unit);
     let center = crate::world::position(ctx, unit);
-    let near =
-        |member: &WorldEntity| center.dist_sq(&crate::world::position(ctx, member)) <= 100. * 100.;
+    let near = |member: &WorldEntity| {
+        within_escort_range(
+            center.dist_sq(&crate::world::position(ctx, member)),
+            radius,
+            crate::combat::reach::bounding_radius(ctx, member),
+        )
+    };
     if near(&owner) {
-        return true;
+        return Some(true);
     }
-    crate::quest::script_group(ctx, player).is_none_or(|members| {
-        members.into_iter().any(|guid| {
-            guid != player
-                && entities
-                    .guid()
-                    .find(guid)
-                    .filter(local)
-                    .is_some_and(|member| near(&member))
-        })
-    })
+    // An unavailable roster is not evidence of abandonment.
+    Some(
+        crate::quest::script_group(ctx, player).is_none_or(|members| {
+            members.into_iter().any(|guid| {
+                guid != player
+                    && entities
+                        .guid()
+                        .find(guid)
+                        .filter(local)
+                        .is_some_and(|member| near(&member))
+            })
+        }),
+    )
 }
 
 pub(super) fn disappear(ctx: &ReducerContext, actor: u64) {
@@ -265,6 +333,24 @@ fn reached(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) {
         rinji::reached(ctx, unit, row.player, point);
     } else if unit.entry == grark::ENTRY {
         grark::reached(ctx, unit, row);
+    } else if matches!(
+        unit.entry,
+        ashenvale_escorts::FEERO | ashenvale_escorts::RUUL
+    ) {
+        ashenvale_escorts::reached(ctx, unit, row, point);
+    } else if matches!(
+        unit.entry,
+        quest_escorts::GALEN | quest_escorts::THERYLUNE | quest_escorts::DALINDA
+    ) {
+        quest_escorts::reached(ctx, unit, row.player, point);
+    } else if unit.entry == daphne::ENTRY {
+        daphne::reached(ctx, unit, row.player, point);
+    } else if unit.entry == remtravel::ENTRY {
+        remtravel::reached(ctx, unit, row.player, point);
+    } else if unit.entry == tapoke::ENTRY {
+        tapoke::reached(ctx, unit.guid, row.player, point);
+    } else if unit.entry == volcor::ENTRY {
+        volcor::reached(ctx, unit, row.player, row.quest, point);
     } else if unit.entry == torek::ENTRY {
         torek::reached(ctx, unit, row.player, point);
     } else if unit.entry == miran::ENTRY {
@@ -346,9 +432,16 @@ fn advance(
     } else {
         barrens_escorts::update(ctx, unit, row.player, row.next, before, row.elapsed_ms);
     }
-    let wait = wait_before(path, row.next);
+    let wait = if unit.entry == tapoke::ENTRY && row.next == 0 {
+        750
+    } else {
+        wait_before(path, row.next)
+    };
     if row.elapsed_ms < wait {
         return wait - row.elapsed_ms;
+    }
+    if before < wait {
+        quest_escorts::depart(ctx, unit, row.next);
     }
     let Some(&(to, _)) = path.get(usize::from(row.next)) else {
         return 0;
@@ -364,10 +457,15 @@ fn advance(
         let movement = ScriptedMove {
             to,
             run: unit.entry == torek::ENTRY
+                || unit.entry == ashenvale_escorts::FEERO
+                || quest_escorts::running(unit.entry, row.next)
+                || volcor::running(unit.entry, row.quest)
+                || daphne::running(unit.entry, row.next)
+                || tapoke::running(unit.entry, row.next)
                 || barrens_escorts::running(unit.entry, row.next)
                 || rinji::running(unit.entry, row.next),
             travel_ms: 0,
-            pathfinding: true,
+            pathfinding: unit.entry != tapoke::ENTRY,
             inform_point: None,
         };
         if let Err(error) = movement.start(ctx, unit.guid) {
@@ -396,6 +494,18 @@ fn ignatz_update(ctx: &ReducerContext, unit: &WorldEntity, row: &IgnatzEscort, b
     }
 }
 
+fn end_escort(ctx: &ReducerContext, unit: &WorldEntity) {
+    if unit.entry == tapoke::ENTRY {
+        tapoke::dismiss(ctx, unit.guid);
+    }
+    if matches!(unit.entry, remtravel::ENTRY | daphne::ENTRY)
+        && eventai::mobility::respawn(ctx, unit.map_id, unit.instance_id, unit.guid, true).is_ok()
+    {
+        return;
+    }
+    disappear(ctx, unit.guid);
+}
+
 #[reducer]
 pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
     let escorts = ctx.db.game_ignatz_escort();
@@ -419,23 +529,46 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
     let delta = now.saturating_sub(row.last_ms);
     row.last_ms = now;
     let fighting = unit.in_combat() || eventai::movement::returning_home(ctx, row.actor);
-    if !fighting && !party_in_range(ctx, &unit, row.player) {
-        crate::quest::fail_script_group(ctx, row.player, row.quest);
-        disappear(ctx, row.actor);
+    let check_range =
+        !(fighting || unit.entry == volcor::ENTRY && usize::from(row.next) == path.len());
+    if check_range
+        && abandoned(
+            ctx,
+            &unit,
+            row.player,
+            row.quest,
+            &mut row.range_check_ms,
+            delta,
+        )
+    {
+        end_escort(ctx, &unit);
         return;
     }
     // UpdateEscortAI keeps the ambush timeout and dialogue running in combat.
-    let delay = match grark::pause(ctx, &unit, &mut row, delta) {
+    if unit.entry == daphne::ENTRY && unit.in_combat() {
+        daphne::shoot(ctx, &unit);
+    }
+    let pause = match unit.entry {
+        volcor::ENTRY => volcor::pause(ctx, &unit, &mut row, delta),
+        tapoke::ENTRY => tapoke::pause(ctx, &unit, &mut row, delta),
+        _ => grark::pause(ctx, &unit, &mut row, delta),
+    };
+    let delay = match pause {
         grark::Pause::Finished => return,
         grark::Pause::Wait(delay) => delay,
         grark::Pause::Walking if fighting => 1000,
         grark::Pause::Walking => advance(ctx, &unit, &mut row, path, delta),
     };
     if finished(path, row.next, row.elapsed_ms) {
-        disappear(ctx, row.actor);
+        end_escort(ctx, &unit);
         return;
     }
     row.scheduled_id = 0;
+    let delay = if !check_range {
+        delay
+    } else {
+        delay.min(row.range_check_ms + 1)
+    };
     row.scheduled_at = schedule(ctx, delay.clamp(1, 1000));
     escorts.insert(row);
 }
@@ -443,6 +576,22 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escorts_sample_after_each_full_second_of_active_time() {
+        let mut remaining = 1000;
+        assert!(!range_due(&mut remaining, 350));
+        assert!(!range_due(&mut remaining, 650));
+        assert!(range_due(&mut remaining, 1));
+        assert_eq!(remaining, 1000);
+        assert!(range_due(&mut remaining, 1500));
+        assert_eq!(remaining, 1000);
+    }
+    #[test]
+    fn escort_group_range_uses_both_radii_and_a_strict_boundary() {
+        assert!(within_escort_range(101.0 * 101.0, 1.0, 0.5));
+        assert!(!within_escort_range(101.5 * 101.5, 1.0, 0.5));
+    }
 
     #[test]
     fn a_final_wait_keeps_the_escort_present_after_group_credit() {

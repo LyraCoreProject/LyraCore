@@ -2758,6 +2758,19 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/venoxis.rs", "forget")],
         ),
         ("game_faulk", &[("module/src/creatures/faulk.rs", "forget")]),
+        ("game_doan", &[("module/src/creatures/doan.rs", "forget")]),
+        (
+            "game_renataki",
+            &[("module/src/creatures/renataki.rs", "forget")],
+        ),
+        (
+            "game_mandokir",
+            &[("module/src/creatures/mandokir.rs", "forget")],
+        ),
+        (
+            "game_chained_spirit",
+            &[("module/src/creatures/mandokir.rs", "forget")],
+        ),
         (
             "game_vaelastrasz",
             &[("module/src/creatures/vaelastrasz.rs", "forget")],
