@@ -15,6 +15,8 @@ scenarios = [
 prerequisites = []
 tests = [
     { path = "module/src/items/ops.rs", function = "the_requested_slot_must_be_usable_but_template_order_decides_the_first_spell", rung = "unit" },
+    { path = "module/tests/conformance/item_equip.rs", function = "a_level_one_warrior_drinks_one_elixir_and_gains_its_level_seven_buff", rung = "durable_module" },
+    { path = "module/tests/conformance/item_equip.rs", function = "a_shapeshifted_user_binds_but_cannot_use_a_bag_item_and_can_use_an_equipped_ring", rung = "durable_module" },
     { path = "module/tests/conformance/item_equip.rs", function = "item_use_checks_equipment_and_spell_slot_before_reporting_the_required_level", rung = "durable_module" },
     { path = "module/tests/inventory_protocol.rs", function = "inventory_changes_preserve_accepted_trade_items", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "opening_a_clam_gives_its_item_and_money_and_destroys_the_emptied_clam", rung = "durable_module" },
@@ -137,22 +139,10 @@ reason = "Spell::EffectOpenLock calls SendLoot for every item target, and DoLoot
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[known_gaps]]
-description = "A level 1 warrior cannot drink Elixir of Lion's Strength. LyraCore applies spell 2367's level 7 requirement. vmangos accepts the level 1 item and applies the buff."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "gate"
-evidence = "item_use drink, item 2454. Diagnostic run on modified 61d0a64b2 logged item:not_right_now for spell level 7. CasterLevel also checks item casts at 867dc2487. vmangos d9173eca SpellHandler.cpp 36 and Spell.cpp 5492."
-
-[[known_gaps]]
 description = "An item with several on-use spells casts only the first. vmangos triggers the remaining on-use spells too."
 path = "module/src/items/ops.rs"
 symbol = "use_spell_for"
 evidence = "Source comparison at 867dc2487, use_spell_for selects one spell for apply_item_use_on. vmangos d9173eca Player.cpp 7362 CastItemUseSpell."
-
-[[known_gaps]]
-description = "The item_use fixture omits the expendable spell charge on item 2454. A zero-charge template keeps the item, while the Golden Trace consumes one of two."
-path = "conformance/support/inventory_world.rs"
-symbol = "STATEMENTS"
-evidence = "item_use drink, field 16 is -1 and field 14 is 1. Fixture at 867dc2487 omits spellcharges_1. See items/spell_charges.rs cast_item_use and vmangos d9173eca Spell.cpp 4991 TakeCastItem."
 
 [[known_gaps]]
 description = "Imported permanent enchant spells do not apply their enchantment."
@@ -161,16 +151,10 @@ symbol = "instant_effect_to_kind"
 evidence = "vmangos d9173eca Spell::EffectEnchantItemPerm writes PERM_ENCHANTMENT_SLOT for effect 53. The importer maps 54 to E_ENCHANT_ITEM_TEMPORARY and leaves 53 on the scripted fallback, so the native permanent enchant route does not receive it."
 
 [[known_gaps]]
-description = "A bind-on-use item that survives use stays unbound. vmangos binds the item before checking the spell target, even when that check then fails."
+description = "A native item use that fails a later target or spell check rolls back its binding. Successful use and the native shapeshift refusal keep it."
 path = "module/src/items/ops.rs"
 symbol = "apply_item_use_on"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/SpellHandler.cpp:102-117 WorldSession::HandleUseItemOpcode. The Module binds on grant or equip in module/src/items/rules.rs:98-107."
-
-[[known_gaps]]
-description = "A shapeshifted Character can start a bag item’s spell if the spell itself allows the form. At build 5875 vmangos refuses bag item use with SPELL_FAILED_NO_ITEMS_WHILE_SHAPESHIFTED and exempts equipped items."
-path = "module/src/items/ops.rs"
-symbol = "apply_item_use_on"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/SpellHandler.cpp:114-136 WorldSession::HandleUseItemOpcode."
+evidence = "vmangos d9173eca SpellHandler.cpp:102-136 binds before checking targets. native/inventory.rs returns Rollback for an ItemRefusal, undoing the earlier ItemInstance update."
 
 [[known_gaps]]
 description = "A temporary enchantment on a held item loses time while its owner is logged out and can expire before login. vmangos saves the remaining duration and decrements it during player updates."

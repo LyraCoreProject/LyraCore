@@ -542,6 +542,7 @@ pub fn debug_use_item_on_item(
         None,
         crate::items::ItemUseTarget::Item(target.guid),
     )
+    .and_then(crate::items::ItemUseOutcome::into_result)
     .map_err(crate::items::refused)
 }
 
