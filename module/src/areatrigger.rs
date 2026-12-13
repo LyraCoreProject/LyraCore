@@ -1,4 +1,4 @@
-mod named;
+pub(crate) mod named;
 pub(crate) use named::darkmoon_chest;
 
 use spacetimedb::{table, ReducerContext, Table};
@@ -460,6 +460,9 @@ const EVENT_TRIGGERS: [(u32, u32); 2] = [
 
 pub(crate) fn requires_trigger_event(quest: u32) -> bool {
     EVENT_TRIGGERS.iter().any(|&(_, entry)| entry == quest)
+        || named::CHILDRENS_WEEK
+            .iter()
+            .any(|&(_, _, entry)| entry == quest)
 }
 
 #[derive(Debug, PartialEq, Eq)]

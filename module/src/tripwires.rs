@@ -30,6 +30,10 @@ pub(crate) mod character_owned_tripwire {
             "GameObject spawns, Instance copies, activation and use counts refer to object guids. Object deletion clears activation and uses.",
         ),
         (
+            &["game_murloc_wave"],
+            "The camp owns the wave timer. Each wave checks that the entrant is still alive beside the bonfire.",
+        ),
+        (
             &["game_stratholme_resident"],
             "The creature owns the timer. The tagger may leave before death, so credit and Follow resolve the player in the same Instance at expiry.",
         ),
