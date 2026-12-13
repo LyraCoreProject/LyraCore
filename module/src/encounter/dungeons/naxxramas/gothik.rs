@@ -306,7 +306,7 @@ fn points(
     right: bool,
     high: bool,
     from: Position,
-) -> Vec<WorldEntity> {
+) -> Vec<(u64, Position)> {
     let Some(home) = ctx.db.game_creature_spawn().guid().find(boss.guid) else {
         return vec![];
     };
@@ -316,12 +316,12 @@ fn points(
             .filter(|u| {
                 u.entry == TRIGGER
                     && !u.dead
-                    && (u.z >= home.z - 5.0) == high
-                    && (u.y <= gate.y) == right
                     && ctx.db.game_creature_spawn().guid().find(u.guid).is_some()
             })
+            .map(|u| (u.guid, world::position(ctx, &u)))
+            .filter(|(_, at)| (at.z >= home.z - 5.0) == high && (at.y <= gate.y) == right)
             .collect();
-    points.sort_by_key(|u| (from.dist_sq(&Position::stored(u)).to_bits(), u.guid));
+    points.sort_by_key(|(guid, at)| (from.dist_sq(at).to_bits(), *guid));
     points
 }
 
@@ -345,7 +345,7 @@ fn side_players(
 fn summon_add(
     ctx: &ReducerContext,
     boss: &WorldEntity,
-    point: &WorldEntity,
+    point: Position,
     entry: u32,
     players: Option<&[(u64, Position)]>,
 ) {
@@ -371,7 +371,7 @@ fn summon_add(
     for &(player, at) in players {
         // Scripted starting threat must not award a loot tag.
         threat::add_charm_threat(ctx, guid, player, 100);
-        let candidate = (at.dist_sq(&Position::stored(point)).to_bits(), player);
+        let candidate = (at.dist_sq(&point).to_bits(), player);
         if nearest.is_none_or(|best| candidate < best) {
             nearest = Some(candidate);
         }
@@ -382,7 +382,7 @@ fn summon_add(
 }
 
 fn wave(ctx: &ReducerContext, boss: &WorldEntity, gate: Position, entries: &[u32]) {
-    let spots = points(ctx, boss, gate, true, false, Position::stored(boss));
+    let spots = points(ctx, boss, gate, true, false, world::position(ctx, boss));
     let players = side_players(ctx, boss.instance_id, gate, true);
     for &entry in entries {
         let indices: &[usize] = match entry {
@@ -392,7 +392,7 @@ fn wave(ctx: &ReducerContext, boss: &WorldEntity, gate: Position, entries: &[u32
             _ => continue,
         };
         for &index in indices {
-            if let Some(point) = spots.get(index) {
+            if let Some(&(_, point)) = spots.get(index) {
                 summon_add(ctx, boss, point, entry, Some(&players));
             }
         }
@@ -414,7 +414,7 @@ pub(crate) fn summon_died(ctx: &ReducerContext, boss: &WorldEntity, dead: &World
         return;
     };
     let at = world::position(ctx, dead);
-    let Some(anchor) = points(ctx, boss, gate, true, true, at).into_iter().next() else {
+    let Some((anchor, _)) = points(ctx, boss, gate, true, true, at).into_iter().next() else {
         return;
     };
     // A living proxy keeps the travelling spell alive after the corpse disappears.
@@ -432,7 +432,7 @@ pub(crate) fn summon_died(ctx: &ReducerContext, boss: &WorldEntity, dead: &World
         },
     ) {
         let _ = mobility::set_react_state(ctx, proxy, eventai::CreatureReactState::Passive);
-        let _ = spell::cast_triggered(ctx, proxy, spells[0], dead.level as u8, anchor.guid);
+        let _ = spell::cast_triggered(ctx, proxy, spells[0], dead.level as u8, anchor);
     }
 }
 
@@ -454,15 +454,16 @@ pub(crate) fn anchor_hit(ctx: &ReducerContext, target: &WorldEntity, id: u32) {
     let Some(gate) = gate(ctx, boss.instance_id) else {
         return;
     };
+    let at = world::position(ctx, target);
     if id == spells[2] {
         let players = (!timer.open).then(|| side_players(ctx, boss.instance_id, gate, false));
         for &entry in *spectral {
-            summon_add(ctx, &boss, target, entry, players.as_deref());
+            summon_add(ctx, &boss, at, entry, players.as_deref());
         }
         return;
     }
     let high = id == spells[0];
-    let spots = points(ctx, &boss, gate, false, high, Position::stored(target));
+    let spots = points(ctx, &boss, gate, false, high, at);
     if spots.is_empty() {
         return;
     }
@@ -476,7 +477,7 @@ pub(crate) fn anchor_hit(ctx: &ReducerContext, target: &WorldEntity, id: u32) {
         target.guid,
         if high { spells[1] } else { spells[2] },
         target.level as u8,
-        spots[index].guid,
+        spots[index].0,
     );
 }
 
