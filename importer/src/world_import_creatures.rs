@@ -422,6 +422,8 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (4276, "npc_piznik")
             | (4880, "npc_stinky_ignatz")
             | (9598, "npc_arei")
+            | (10427, "npc_paoka_swiftmountain")
+            | (10646, "npc_lakota_windsong")
             | (11016, "npc_captured_arkonarin")
     );
     if !script.is_empty() && !dummy && !zulfarrak && !maraudon && !quest_script {
@@ -1713,6 +1715,12 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&4832) {
         entries.extend([4825, 4978, 4815, 4977]);
     }
+    if entries.contains(&10646) {
+        entries.insert(10758);
+    }
+    if entries.contains(&10427) {
+        entries.insert(4107);
+    }
     if entries.contains(&9598) {
         entries.extend([7138, 7139]);
     }
@@ -1806,6 +1814,12 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         }
         let population = creature_population::collect(dump, &args.scope)?;
         immunities = eventai::vmangos::restorable_immunities(dump, &entries)?;
+        // Both walking escorts drop NPC immunity on acceptance until respawn.
+        for entry in [10646, 10427] {
+            if entries.contains(&entry) {
+                immunities.insert(entry, 0x40);
+            }
+        }
         // Gilthares and Piznik drop only NPC immunity on accept. The pilot stays immune.
         for entry in [3465, 4276, 3451] {
             if entries.contains(&entry) {
@@ -1937,6 +1951,20 @@ pub(crate) mod tests {
                 416, 2523, 3579, 3527, 6112, 2673, 8996, 14444, 14305, 16085, 16421, 16995
             ])
         );
+    }
+
+    #[test]
+    fn thousand_needles_escorts_import_only_their_own_ambushers() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
+             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
+             effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
+        );
+        for (escort, attacker) in [(10646, 10758), (10427, 4107)] {
+            let mut entries = HashSet::from([escort]);
+            include_summon_templates(&source, &mut entries).unwrap();
+            assert_eq!(entries, HashSet::from([escort, attacker]));
+        }
     }
 
     #[test]

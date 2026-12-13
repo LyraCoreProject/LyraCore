@@ -3835,17 +3835,20 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/wailing_caverns/wailing_caverns.cpp:416-417,471-516,597-611 `npc_disciple_of_naralex` (binding at 724). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
-[[known_gaps]]
-description = "Lakota Windsong’s quest 4904 escort lacks the bandit ambushes at waypoints 8, 14 and 21 and group credit at 45."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:73-109,119-130 `npc_lakota_windsong` (binding at 520). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+[[tests]]
+path = "module/src/creatures/thousand_needles.rs"
+function = "lakota_meets_three_pairs_before_free_at_last_credit"
+rung = "unit"
 
-[[known_gaps]]
-description = "Pao’ka Swiftmountain’s quest 4770 escort lacks the wyvern ambush at waypoint 15 and group credit at 27."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:164-193,202-213 `npc_paoka_swiftmountain` (binding at 526). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+[[tests]]
+path = "module/src/creatures/thousand_needles.rs"
+function = "paoka_waits_after_the_farewell_before_homeward_credit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ignatz.rs"
+function = "a_final_wait_keeps_the_escort_present_after_group_credit"
+rung = "unit"
 
 [[known_gaps]]
 description = "Beckoning to Plucky Johnson (6626) during quest 1950 does not reveal his human form and unlock the phrase dialogue that grants quest credit."

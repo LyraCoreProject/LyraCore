@@ -42,6 +42,7 @@ pub(crate) mod spell_list;
 pub(crate) mod stable;
 pub(crate) mod stitches;
 pub(crate) mod target_dummy;
+mod thousand_needles;
 pub(crate) mod twins;
 
 pub(crate) mod tick;
