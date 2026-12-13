@@ -179,6 +179,8 @@ pub(crate) struct Hit {
     pub spell_id: u32,
     pub crit: bool,
     pub blocked: bool,
+    /// Direct spell damage before block, resist and absorb, for spell proc scripts.
+    pub original_spell_damage: u32,
     pub periodic: bool,
     /// A unit after the first that one cast reached, vmangos `m_targetNum > 1`.
     pub secondary_target: bool,
@@ -192,17 +194,7 @@ pub(crate) struct Hit {
 
 impl Hit {
     pub(crate) fn weapon(source: HitSource, crit: bool) -> Self {
-        Self {
-            source,
-            spell_id: 0,
-            crit,
-            blocked: false,
-            periodic: false,
-            secondary_target: false,
-            seated_victim: false,
-            raised_by_proc: false,
-            raising_spell: 0,
-        }
+        Self::spell(source, 0, crit)
     }
 
     pub(crate) fn spell(source: HitSource, spell_id: u32, crit: bool) -> Self {
@@ -211,6 +203,7 @@ impl Hit {
             spell_id,
             crit,
             blocked: false,
+            original_spell_damage: 0,
             periodic: false,
             secondary_target: false,
             seated_victim: false,

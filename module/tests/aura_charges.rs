@@ -606,6 +606,103 @@ fn stormstrike_with_a_magic_proc_mask_spends_charges_only_on_nature_spells() {
     );
 }
 
+fn certain_spell_crit(standalone: &Standalone) {
+    aura_spell(
+        standalone,
+        Charged {
+            spell_id: CERTAIN_SPELL_CRIT,
+            school_mask: PHYSICAL,
+            target: T_SELF,
+            proc_flags: 0,
+            charges: 0,
+        },
+        &[(
+            A_MOD_COMBAT,
+            10_000,
+            i32::from(COMBAT_SPELL_CRIT),
+            P_COMBAT_FIELD,
+        )],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn ignite_uses_damage_before_absorb_and_ticks_the_sum_once() {
+    const TALENT: u32 = 12848;
+    const BURN: u32 = 12654;
+    let mut standalone = Standalone::start("aura-ignite");
+    let wolf = stage(&mut standalone);
+    certain_spell_crit(&standalone);
+    for (spell_id, target, proc_flags, effect) in [
+        (TALENT, T_SELF, DEAL_HARMFUL_SPELL, (A_FLAG, 0, 0, P_NONE)),
+        (BURN, T_TARGET_ENEMY, 0, (A_PERIODIC_DAMAGE, 0, 0, P_NONE)),
+        (
+            POWER_WORD_SHIELD,
+            T_SELF,
+            0,
+            (A_ABSORB, 50, i32::from(FIRE), P_SCHOOL_MASK),
+        ),
+    ] {
+        aura_spell(
+            &standalone,
+            Charged {
+                spell_id,
+                school_mask: FIRE,
+                target,
+                proc_flags,
+                charges: 0,
+            },
+            &[effect],
+        );
+    }
+    standalone.insert_row(
+        "game_spell_proc_event",
+        &[
+            ("spell_id", &11119u32),
+            ("school_mask", &FIRE),
+            ("proc_ex", &2u32),
+        ],
+    );
+    set_spell(&standalone, BURN, "duration_ms = 4000, max_stacks = 5");
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell_effect SET period_ms = 2000 WHERE spell_id = {BURN}"
+    ));
+    bolt(&standalone, SCORCH, FIRE, CAST_FLAG_CANNOT_CRIT);
+    bolt(&standalone, NATURE_BOLT, NATURE, 0);
+    bolt(&standalone, FIRE_BOLT, FIRE, 0);
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell_effect SET base_points = 100 WHERE spell_id = {FIRE_BOLT}"
+    ));
+    for spell in [CERTAIN_SPELL_CRIT, TALENT] {
+        standalone.assert_call("debug_force_cast", &["1", &spell.to_string()]);
+    }
+    advance(&standalone);
+    cast(&standalone, SCORCH, wolf);
+    cast(&standalone, NATURE_BOLT, wolf);
+    assert_eq!(aura_column(&standalone, wolf, BURN, "stacks"), None);
+
+    standalone.assert_call(
+        "debug_force_cast_at",
+        &[
+            &wolf.to_string(),
+            &POWER_WORD_SHIELD.to_string(),
+            &wolf.to_string(),
+        ],
+    );
+    let before = health(&standalone, wolf);
+    cast(&standalone, FIRE_BOLT, wolf);
+    assert_eq!(before - health(&standalone, wolf), 100);
+    assert_eq!(aura_column(&standalone, wolf, BURN, "amount"), Some(30));
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell_effect SET base_points = 50 WHERE spell_id = {FIRE_BOLT}"
+    ));
+    cast(&standalone, FIRE_BOLT, wolf);
+    assert_eq!(aura_column(&standalone, wolf, BURN, "stacks"), Some(2));
+    let before_tick = health(&standalone, wolf);
+    standalone.assert_call("debug_advance_roll_batch", &["45"]);
+    assert_eq!(before_tick - health(&standalone, wolf), 45);
+}
+
 fn stage_combustion(standalone: &mut Standalone) -> u64 {
     let wolf = stage(standalone);
     aura_spell(
@@ -637,22 +734,7 @@ fn stage_combustion(standalone: &mut Standalone) -> u64 {
     standalone.assert_sql(&format!(
         "UPDATE game_spell SET max_stacks = 10 WHERE spell_id = {COMBUSTION_CRIT_BUFF}"
     ));
-    aura_spell(
-        standalone,
-        Charged {
-            spell_id: CERTAIN_SPELL_CRIT,
-            school_mask: PHYSICAL,
-            target: T_SELF,
-            proc_flags: 0,
-            charges: 0,
-        },
-        &[(
-            A_MOD_COMBAT,
-            10_000,
-            i32::from(COMBAT_SPELL_CRIT),
-            P_COMBAT_FIELD,
-        )],
-    );
+    certain_spell_crit(standalone);
     bolt(standalone, FIRE_BOLT, FIRE, 0);
     bolt(standalone, SCORCH, FIRE, CAST_FLAG_CANNOT_CRIT);
     for spell in [CERTAIN_SPELL_CRIT, COMBUSTION, COMBUSTION_CRIT_BUFF] {

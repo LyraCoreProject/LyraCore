@@ -127,6 +127,8 @@ pub(crate) struct ProcHit {
     pub result: u32,
     /// Direct damage after absorbs. Other events use 1 for a successful effect and 0 for none.
     pub amount: u32,
+    /// A direct spell roll before block, resist and absorb. Zero for other events.
+    pub original_spell_damage: u32,
     pub attack_slot: u8,
     pub attack_time_ms: u32,
 }
@@ -519,10 +521,16 @@ pub(crate) fn frozen_profile(hdr: &Spell, overlay: Option<&SpellProcEvent>) -> P
 // The caster's SPELLMOD_CHARGES modifiers add to the charges, as SpellAuraHolder's constructor does.
 pub(crate) fn freeze_profile(ctx: &ReducerContext, hdr: &Spell, caster_guid: u64) -> ProcProfile {
     let events = ctx.db.game_spell_proc_event();
-    let overlay = events
-        .spell_id()
-        .find(hdr.spell_id)
-        .or_else(|| events.spell_id().find(super::first_rank(ctx, hdr.spell_id)));
+    let overlay = events.spell_id().find(hdr.spell_id).or_else(|| {
+        // SpellMgr::LoadSpellChains also reads Talent.dbc. Ignite has no
+        // spell_chain or skill_line_ability links in the World Source.
+        let first = if ignite_fraction(hdr.spell_id).is_some() {
+            IGNITE_RANK_ONE
+        } else {
+            super::first_rank(ctx, hdr.spell_id)
+        };
+        events.spell_id().find(first)
+    });
     let profile = frozen_profile(hdr, overlay.as_ref());
     if hdr.spell_id == 28200 {
         return profile;
@@ -752,6 +760,7 @@ fn fire_procs_for_bits(
         spell,
         result,
         amount,
+        original_spell_damage: hit.original_spell_damage,
         attack_slot: match attack {
             HitSource::OffHand => equip_slot::OFFHAND,
             HitSource::Ranged => equip_slot::RANGED,
@@ -1031,7 +1040,7 @@ fn aura_proc(
         A_FLAG if SWEEPING_STRIKES.contains(&row.spell_id) => {
             sweeping_strikes(ctx, row, counterparty_guid, raising_spell, hit.amount)
         }
-        A_FLAG => dummy_proc(ctx, row, charges, hit),
+        A_FLAG => dummy_proc(ctx, row, charges, counterparty_guid, hit),
         A_RETALIATE => retaliation_proc(ctx, row, counterparty_guid),
         _ => effect_proc(row, spell, charges, hit),
     }
@@ -1102,8 +1111,75 @@ pub(super) fn cancel_combustion(ctx: &ReducerContext, owner: u64, cancelled: &mu
     }
 }
 
+const IGNITE_RANK_ONE: u32 = 11119;
+pub(super) const IGNITE: u32 = 12654;
+
+fn ignite_fraction(talent: u32) -> Option<f32> {
+    match talent {
+        IGNITE_RANK_ONE => Some(0.04),
+        11120 => Some(0.08),
+        12846 => Some(0.12),
+        12847 => Some(0.16),
+        12848 => Some(0.20),
+        _ => None,
+    }
+}
+
+// MageIgniteScript shares one burn across mages. Each contribution is truncated
+// separately and the original caster keeps credit, including at the stack cap.
+fn refresh_ignite(burn: &mut Aura, contribution: i32, now: spacetimedb::Timestamp) {
+    if burn.stacks < 5 {
+        burn.amount = burn.amount.saturating_add(contribution);
+        burn.stacks += 1;
+    }
+    let period = i64::from(burn.period_ms) * 1000;
+    burn.applied_at = now;
+    burn.next_tick_micros = now.to_micros_since_unix_epoch().saturating_add(period);
+    burn.expires_at = now
+        .checked_add(spacetimedb::TimeDuration::from_micros(2 * period))
+        .unwrap_or(now);
+}
+
+fn ignite(
+    ctx: &ReducerContext,
+    talent: &Aura,
+    victim: u64,
+    hit: &ProcHit,
+    fraction: f32,
+) -> AuraProc {
+    let contribution = (fraction * hit.original_spell_damage as f32) as i32;
+    if let Some(mut burn) = auras_on(ctx, victim).find(|a| a.spell_id == IGNITE) {
+        if super::scheduler::owes_last_tick(&burn) {
+            refresh_ignite(&mut burn, contribution, crate::time::now(ctx));
+            burn.update(ctx);
+            return AuraProc::Fired;
+        }
+        shed_auras(ctx, vec![burn]);
+    }
+    let request = CastRequest::new(talent.target_guid, IGNITE, talent.level, victim);
+    let origin = CastOrigin::AuraTriggered {
+        source_spell: talent.spell_id,
+        raising_spell: hit.spell.map_or(0, |s| s.spell_id),
+        added_points: 0,
+    };
+    if super::cast::resolve::custom_cast(ctx, request, origin, contribution).is_ok() {
+        AuraProc::Fired
+    } else {
+        AuraProc::Failed
+    }
+}
+
 // vmangos HandleDummyAuraProc and the spell's AuraScript, where LyraCore has one.
-fn dummy_proc(ctx: &ReducerContext, row: &Aura, charges: u8, hit: &ProcHit) -> AuraProc {
+fn dummy_proc(
+    ctx: &ReducerContext,
+    row: &Aura,
+    charges: u8,
+    victim: u64,
+    hit: &ProcHit,
+) -> AuraProc {
+    if let Some(fraction) = ignite_fraction(row.spell_id) {
+        return ignite(ctx, row, victim, hit, fraction);
+    }
     if row.spell_id != COMBUSTION {
         return AuraProc::Fired;
     }
@@ -1343,9 +1419,11 @@ fn takes_part(holder: &[Aura]) -> bool {
     if charged {
         !spell_modifier
     } else {
-        holder
-            .iter()
-            .any(|row| is_proc_kind(row.eff_kind) || super::shaman::heal_proc(row))
+        holder.iter().any(|row| {
+            is_proc_kind(row.eff_kind)
+                || super::shaman::heal_proc(row)
+                || (row.eff_kind == A_FLAG && ignite_fraction(row.spell_id).is_some())
+        })
     }
 }
 
@@ -1375,6 +1453,7 @@ pub(super) fn shaman_heal(
             PROC_EX_NORMAL_HIT
         },
         amount: amount.max(0) as u32,
+        original_spell_damage: 0,
         attack_slot: equip_slot::MAINHAND,
         attack_time_ms: 0,
     };
@@ -1733,6 +1812,7 @@ mod tests {
             spell: None,
             result: PROC_EX_NORMAL_HIT,
             amount: 1,
+            original_spell_damage: 0,
             attack_slot: equip_slot::MAINHAND,
             attack_time_ms: 2000,
         }
@@ -1840,6 +1920,7 @@ mod tests {
             spell: Some(spell_facts()),
             result: PROC_EX_NORMAL_HIT,
             amount: 0,
+            original_spell_damage: 0,
             attack_slot: equip_slot::MAINHAND,
             attack_time_ms: 2000,
         };
@@ -2356,6 +2437,34 @@ mod tests {
         assert!(takes_part(&[aura(588, A_MOD_RESISTANCE, 20)]));
         assert!(takes_part(&[aura(324, A_PROC_DAMAGE, 0)]));
         assert!(!takes_part(&[aura(1243, A_MOD_STAT, 0)]));
+    }
+
+    #[test]
+    fn ignite_ranks_add_truncated_ticks_and_refresh_the_first_mages_burn_at_five() {
+        let mut burn = aura(
+            IGNITE,
+            lyracore_shared::spell::taxonomy::A_PERIODIC_DAMAGE,
+            0,
+        );
+        burn.period_ms = 2000;
+        burn.caster_guid = 42;
+        let start = spacetimedb::Timestamp::UNIX_EPOCH;
+        for (rank, talent) in [11119, 11120, 12846, 12847, 12848].into_iter().enumerate() {
+            assert!(takes_part(&[aura(talent, A_FLAG, 0)]));
+            let contribution = (ignite_fraction(talent).unwrap() * 109.0) as i32;
+            assert_eq!(contribution, [4, 8, 13, 17, 21][rank]);
+            if rank == 0 {
+                burn.amount = contribution;
+            } else {
+                refresh_ignite(&mut burn, contribution, start);
+            }
+        }
+        assert_eq!((burn.stacks, burn.amount), (5, 63));
+        let later = spacetimedb::Timestamp::from_micros_since_unix_epoch(1_000_000);
+        refresh_ignite(&mut burn, 100, later);
+        assert_eq!((burn.stacks, burn.amount, burn.caster_guid), (5, 63, 42));
+        assert_eq!(burn.next_tick_micros, 3_000_000);
+        assert_eq!(burn.expires_at.to_micros_since_unix_epoch(), 5_000_000);
     }
 
     #[test]

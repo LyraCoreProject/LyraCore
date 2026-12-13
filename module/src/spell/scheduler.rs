@@ -438,6 +438,10 @@ pub(super) fn progressive_ticks(spell: &crate::Spell) -> i32 {
 }
 
 fn periodic_damage(aura: &Aura, spell: &crate::Spell, base_points: i32) -> f32 {
+    // Ignite stores the sum of unequal crit contributions, not a per-stack value.
+    if aura.spell_id == super::proc::IGNITE {
+        return aura.amount as f32;
+    }
     let amount = crate::modifiers::stacked_amount(aura.amount, aura.stacks) as f32;
     if aura.amount_remaining <= 0 {
         return amount;

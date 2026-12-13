@@ -351,7 +351,7 @@ fn deal_impact_damage(ctx: &ReducerContext, impact: &PendingSpellImpact) {
             roll.after_resist,
             roll.blocked,
             crate::spell::spell_school_mask(ctx, impact.spell_id),
-            crate::combat::Hit::spell(
+            roll.attribute_damage(crate::combat::Hit::spell(
                 if impact.triggered {
                     crate::combat::HitSource::Triggered
                 } else {
@@ -359,7 +359,7 @@ fn deal_impact_damage(ctx: &ReducerContext, impact: &PendingSpellImpact) {
                 },
                 impact.spell_id,
                 roll.is_crit,
-            ),
+            )),
         )
     } else {
         (0, 0)

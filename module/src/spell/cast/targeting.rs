@@ -1302,6 +1302,10 @@ pub(crate) fn aura_points(
     } else {
         points
     };
+    // SpellDamageBonusDone skips Ignite because its triggering crit already includes caster bonuses.
+    if hdr.spell_id == crate::spell::proc::IGNITE {
+        return points;
+    }
     // vmangos `Aura::HandleAuraModTotalHealthPercentRegen` adds no healing bonus to a percent heal.
     let percent_heal = e.kind == A_PERIODIC_HEAL
         && e.p1 == lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX;
@@ -2138,6 +2142,15 @@ pub(super) struct SpellDamageRoll {
 }
 
 impl SpellDamageRoll {
+    // Spell::DoAllEffectOnTarget snapshots originalDamage before CalculateAbsorbResistBlock.
+    // Missiles already store these three parts across launch and impact.
+    pub(super) fn attribute_damage(&self, mut hit: crate::combat::Hit) -> crate::combat::Hit {
+        hit.original_spell_damage = (self.after_resist.max(0) as u32)
+            .saturating_add(self.resisted)
+            .saturating_add(self.blocked);
+        hit
+    }
+
     /// vmangos deals spell damage only when it is non-zero before block, absorb and resist.
     pub(super) fn deals_damage(&self) -> bool {
         self.after_resist > 0 || self.resisted > 0 || self.blocked > 0
@@ -2219,7 +2232,7 @@ fn apply_damage_effect(
                     roll.after_resist,
                     roll.blocked,
                     crate::spell::damage_school_mask(hdr.school_mask),
-                    hit_of(
+                    roll.attribute_damage(hit_of(
                         ctx,
                         hdr,
                         triggered,
@@ -2234,7 +2247,7 @@ fn apply_damage_effect(
                         },
                         roll.is_crit,
                         secondary_target,
-                    ),
+                    )),
                 )
             } else {
                 (0, 0)
@@ -3239,6 +3252,18 @@ fn pickpocket_copper(level: u32) -> u32 {
 
 #[cfg(test)]
 mod effect_handler_tests {
+    #[test]
+    fn spell_procs_keep_damage_before_block_resist_and_absorb() {
+        let roll = super::SpellDamageRoll {
+            is_crit: true,
+            after_resist: 70,
+            resisted: 20,
+            blocked: 10,
+        };
+        let hit = crate::combat::Hit::spell(crate::combat::HitSource::Spell, 133, true);
+        assert_eq!(roll.attribute_damage(hit).original_spell_damage, 100);
+    }
+
     #[test]
     fn immolation_trap_is_due_on_the_first_pass_in_every_rank() {
         for id in [13797, 14298, 14299, 14300, 14301] {
