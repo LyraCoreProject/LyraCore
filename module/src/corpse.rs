@@ -47,7 +47,11 @@ pub(crate) fn corpse_dress(
     )
 }
 
-const RECLAIM_RADIUS_SQ: f32 = 1521.0;
+// WorldObject::IsWithinDist includes both bounding radii and excludes the boundary.
+fn within_reclaim_range(distance_sq: f32, player_radius: f32) -> bool {
+    const CORPSE_RADIUS: f32 = 0.389;
+    distance_sq < (39.0 + (player_radius + CORPSE_RADIUS)).powi(2)
+}
 
 pub const CORPSE_RECLAIM_DELAY_SECS: [i64; 3] = [30, 60, 120];
 
@@ -209,7 +213,8 @@ pub(crate) fn apply_reclaim_corpse(
     }
     let at = crate::world::position(ctx, &player);
     let (dx, dy, dz) = (corpse.x - at.x, corpse.y - at.y, corpse.z - at.z);
-    if dx * dx + dy * dy + dz * dz > RECLAIM_RADIUS_SQ {
+    let radius = crate::combat::reach::bounding_radius(ctx, &player);
+    if !within_reclaim_range(dx * dx + dy * dy + dz * dz, radius) {
         return Err("too far from corpse".into());
     }
     let elapsed = crate::time::now(ctx).to_micros_since_unix_epoch()
@@ -330,6 +335,14 @@ mod tests {
         corpse_appearance_bytes, corpse_guid_for, escalated_reclaim, guid, MAX_STREAK_RUNGS,
         STREAK_RUNG_MICROS,
     };
+
+    #[test]
+    fn reclaim_includes_both_radii_but_excludes_the_outer_boundary() {
+        let limit = 39.0_f32 + (0.5 + 0.389);
+        assert!(super::within_reclaim_range(39.8_f32.powi(2), 0.5));
+        assert!(!super::within_reclaim_range(limit.powi(2), 0.5));
+        assert!(!super::within_reclaim_range(39.8_f32.powi(2), 0.3));
+    }
 
     #[test]
     fn corpse_guid_puts_highguid_in_the_top_16_and_keeps_the_owner_low_48() {

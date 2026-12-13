@@ -214,6 +214,48 @@ fn enter_trigger(shard: &Standalone, guid: u64, trigger: u32) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_corpse_query_marks_the_dungeon_entrance_when_terrain_is_available() {
+    use lyracore_shared::terrain::cell_index;
+
+    const QUERY: u16 = 0x0216;
+    let shard = realm("ghost-query-entrance");
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([DEADMINES_GHOST]))
+        .unwrap();
+    release_with_corpse_on(&shard, DEADMINES_GHOST, DEADMINES);
+    shard.assert_sql("UPDATE game_map SET ghost_entrance_map = 0, ghost_entrance_x = 100, ghost_entrance_y = 200 WHERE id = 36");
+    let mut query = || {
+        wire.call("native_world_receive", json!([QUERY, []]))
+            .unwrap()
+            .packets()
+            .iter()
+            .find(|packet| packet.opcode == Some(QUERY))
+            .unwrap()
+            .body
+            .clone()
+    };
+    let fallback = query();
+    assert_eq!(&fallback[1..5], &DEADMINES.to_le_bytes());
+
+    let cell = support::flat_terrain_cell(
+        cell_index(100.0).unwrap(),
+        cell_index(200.0).unwrap(),
+        32.0,
+        0,
+    );
+    support::put_terrain_cells(&shard, 0, &[cell]);
+    let mut expected = vec![1];
+    expected.extend(0_u32.to_le_bytes());
+    for coordinate in [100.0_f32, 200.0, 32.0] {
+        expected.extend(coordinate.to_le_bytes());
+    }
+    expected.extend(DEADMINES.to_le_bytes());
+    assert_eq!(query(), expected);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_ghost_whose_corpse_is_outside_is_refused_the_dungeon_with_a_message() {
     let shard = realm("ghost-refused-dungeon");
     let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);

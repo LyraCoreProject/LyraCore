@@ -24,14 +24,18 @@ pub(super) fn receive(
             crate::ghost::do_repop(ctx, guid)
         }
         ClientOpcodeMessage::MSG_CORPSE_QUERY => {
-            super::actor(ctx, guid)?;
+            let viewer = super::actor(ctx, guid)?;
             let location = ctx
                 .db
                 .game_corpse()
                 .guid()
                 .find(crate::corpse::corpse_guid_for(guid))
                 .filter(|corpse| !corpse.is_bones)
-                .map(|corpse| (corpse.map_id, corpse.x, corpse.y, corpse.z));
+                .map(|corpse| {
+                    let (map, position) = entrance_marker(ctx, viewer.map_id, corpse.map_id)
+                        .unwrap_or((corpse.map_id, [corpse.x, corpse.y, corpse.z]));
+                    (map, position, corpse.map_id)
+                });
             let response =
                 codec::build_corpse_query_response(location).map_err(|error| error.to_string())?;
             return Ok(super::send(
@@ -70,6 +74,21 @@ pub(super) fn receive(
         other => return Err(Unhandled::Declined(other)),
     };
     Ok(result?)
+}
+
+fn entrance_marker(
+    ctx: &ReducerContext,
+    viewer_map: u32,
+    corpse_map: u32,
+) -> Option<(u32, [f32; 3])> {
+    if viewer_map == corpse_map {
+        return None;
+    }
+    let dungeon = crate::instance::dungeon_row(ctx, corpse_map)?;
+    let map = u32::try_from(dungeon.ghost_entrance_map).ok()?;
+    let (x, y) = (dungeon.ghost_entrance_x, dungeon.ghost_entrance_y);
+    let z = crate::terrain::ground_z(ctx, map, x, y)?;
+    Some((map, [x, y, z]))
 }
 
 pub(super) fn confirm_spirit_healer(
@@ -114,9 +133,12 @@ pub(crate) fn corpse_created(ctx: &ReducerContext, corpse: &Corpse) {
         .to_micros_since_unix_epoch()
         .saturating_sub(corpse.created_at.to_micros_since_unix_epoch())
         .max(0);
-    let remaining = corpse.reclaim_delay_micros.saturating_sub(elapsed).max(0) as u64;
+    let remaining = corpse.reclaim_delay_micros.saturating_sub(elapsed);
+    if remaining <= 0 {
+        return;
+    }
     let (opcode, body) =
-        codec::build_corpse_reclaim_delay_raw(std::time::Duration::from_micros(remaining));
+        codec::build_corpse_reclaim_delay_raw(std::time::Duration::from_micros(remaining as u64));
     super::send_raw_to_character(ctx, corpse.owner_guid, opcode, body);
 }
 

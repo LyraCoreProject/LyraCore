@@ -255,6 +255,20 @@ pub(crate) fn linked_graveyard(
     None
 }
 
+pub(crate) fn release_graveyard(
+    ctx: &ReducerContext,
+    map_id: u32,
+    position: [f32; 3],
+    race: u8,
+) -> Option<Graveyard> {
+    if crate::instance::is_dungeon_map(map_id) {
+        // Dungeon release also handles missing terrain via the configured entrance.
+        let [x, y, _] = position;
+        return Some(resolve_graveyard(ctx, map_id, x, y, race));
+    }
+    linked_graveyard(ctx, map_id, position, race).map(to_gy)
+}
+
 pub(crate) fn resolve_graveyard(
     ctx: &ReducerContext,
     map_id: u32,

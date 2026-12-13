@@ -49,10 +49,10 @@ fn a_death_that_damages_worn_gear_tells_the_victim_once() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_death_with_nothing_to_damage_sends_no_notice() {
+fn a_death_with_nothing_to_damage_still_tells_the_victim_once() {
     let shard = fixture("death-durability-bare");
 
     shard.assert_call("debug_set_health", &["1", "0"]);
 
-    assert!(notices(&shard).is_empty());
+    assert_eq!(notices(&shard), ["1"]);
 }

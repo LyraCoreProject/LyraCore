@@ -457,8 +457,8 @@ fn kill_character(
     // vmangos `Unit::Kill` spares the gear of a Character that dies in a battleground.
     if durability_loss == DurabilityLoss::Applied
         && !crate::battleground::participates(ctx, victim_guid)
-        && crate::items::apply_death_durability_loss(ctx, victim_guid)
     {
+        crate::items::apply_death_durability_loss(ctx, victim_guid);
         crate::group::push_event(
             ctx,
             victim_guid,

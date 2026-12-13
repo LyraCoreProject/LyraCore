@@ -139,37 +139,39 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
     player.player_flags |= player_flags::GHOST;
     player.unit_bytes_1 |= unit_vis_flags::GHOST;
     player.death_expire_micros = new_expire;
-    let player_guid = player.guid;
-    let (death_x, death_y, death_map_id, death_race) =
-        (died_at.x, died_at.y, player.map_id, player.race());
-    player.update(ctx);
-    restore(ctx, player_guid);
+    let player = player.update(ctx);
+    restore(ctx, guid);
+    crate::creatures::despawn_pets(ctx, guid);
 
-    crate::creatures::despawn_pets(ctx, player_guid);
-
-    // A battleground sends its ghosts to its own graveyard, inside its Instance.
-    let (gy, instance_id) = crate::battleground::release_graveyard(ctx, player_guid)
-        .unwrap_or_else(|| {
-            let outside =
-                graveyard::resolve_graveyard(ctx, death_map_id, death_x, death_y, death_race);
-            (outside, 0)
-        });
-    // vmangos never refuses a release; like a failed graveyard teleport there, the ghost stays put.
-    if let Err(refusal) = teleport(
-        ctx,
-        player_guid,
-        gy.map,
-        instance_id,
-        [gy.x, gy.y, gy.z, gy.o],
-    ) {
-        spacetimedb::log::warn!(
-            "repop: {player_guid} released at its corpse; graveyard teleport refused: {refusal}"
-        );
+    let destination = crate::battleground::release_graveyard(ctx, guid).or_else(|| {
+        graveyard::release_graveyard(
+            ctx,
+            player.map_id,
+            [died_at.x, died_at.y, died_at.z],
+            player.race(),
+        )
+        .map(|gy| (gy, 0))
+    });
+    if let Some((gy, instance_id)) = destination {
+        // Player::RepopAtGraveyard disembarks and revives only with a destination.
+        let aboard = crate::transport::passenger(ctx, guid).is_some();
+        if aboard {
+            // The teleport removes the passenger and resets the movement clock.
+            crate::corpse::revive_at(ctx, crate::helpers::live_entity(ctx, guid)?, 100);
+        }
+        if let Err(refusal) = teleport(ctx, guid, gy.map, instance_id, [gy.x, gy.y, gy.z, gy.o]) {
+            if aboard {
+                crate::transport::leave(ctx, guid);
+            }
+            spacetimedb::log::warn!(
+                "repop: {guid} released at its corpse; graveyard teleport refused: {refusal}"
+            );
+        }
     }
 
     // Release gives up self-resurrection, but another caster's offer survives.
-    crate::SelfResurrectOption::set(ctx, player_guid, None);
-    crate::battleground::spirit_released(ctx, player_guid);
+    crate::SelfResurrectOption::set(ctx, guid, None);
+    crate::battleground::spirit_released(ctx, guid);
     Ok(())
 }
 

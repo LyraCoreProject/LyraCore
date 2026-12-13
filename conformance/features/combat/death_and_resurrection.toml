@@ -13,6 +13,13 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/death_durability_notice.rs", function = "a_death_with_nothing_to_damage_still_tells_the_victim_once", rung = "durable_module" },
+    { path = "module/tests/ghost.rs", function = "a_passenger_releases_alive_at_full_health_at_the_linked_graveyard", rung = "durable_module" },
+    { path = "module/tests/ghost.rs", function = "an_elapsed_reclaim_delay_is_not_replayed_on_login", rung = "durable_module" },
+    { path = "module/tests/graveyard.rs", function = "area_graveyards_take_priority_and_unusable_links_fall_back_to_the_zone", rung = "durable_module" },
+    { path = "module/tests/ghost_instance_entry.rs", function = "a_corpse_query_marks_the_dungeon_entrance_when_terrain_is_available", rung = "durable_module" },
+    { path = "module/src/corpse.rs", function = "reclaim_includes_both_radii_but_excludes_the_outer_boundary", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/corpse.rs", function = "corpse_query_distinguishes_the_entrance_from_the_corpse_map", rung = "unit" },
     { path = "module/tests/ghost.rs", function = "an_offer_from_a_lost_dungeon_run_returns_the_ghost_to_the_entrance", rung = "durable_module" },
     { path = "module/tests/ghost.rs", function = "a_spirit_healer_returns_a_distant_ghost_to_the_graveyard_near_its_corpse", rung = "durable_module" },
     { path = "module/tests/ghost.rs", function = "the_first_resurrection_offer_survives_release_and_keeps_its_amounts", rung = "durable_module" },
@@ -92,12 +99,6 @@ symbol = "remove_live_character"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/WorldSession.cpp"
 
 [[known_gaps]]
-description = "A Character that releases aboard one of the 8 Transports a Character can board, or logs out dead aboard one, becomes a ghost at the graveyard. vmangos revives it there with full health."
-path = "module/src/ghost.rs"
-symbol = "do_repop"
-evidence = "At d9173eca, Player.cpp Player::RepopAtGraveyard calls ResurrectPlayer(1.0f) for a dead passenger."
-
-[[known_gaps]]
 description = "A Character that stays dead outside an Instance is never automatically released. vmangos releases it and schedules the graveyard teleport after six minutes."
 path = "module/src/ghost.rs"
 symbol = "do_repop"
@@ -128,43 +129,7 @@ symbol = "build_move_water_walk"
 evidence = "Observed on the modified branch at 1429fc0c2 (GitHub run 48946053991). LyraCore 867dc2487 codec/movement.rs hardcodes zero in the force speed, root and water walk builders. vmangos d9173eca MovementPacketSender.cpp:73,195,250,327 calls GetMovementCounterAndInc. https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/death_and_resurrection.toml"
 
 [[known_gaps]]
-description = "An unequipped Character or one wearing only broken gear receives no SMSG_DURABILITY_DAMAGE_DEATH on an ordinary creature kill. vmangos sends the notice even when no item can lose durability."
-path = "module/src/combat/death.rs"
-symbol = "kill_character"
-evidence = "LyraCore 9b976670f combat/death.rs:410-423 gates the event on items/ops.rs:827-834,845-867 returning any_lost. native/death.rs:128-136 sends the packet from that event. vmangos d9173eca Unit.cpp:1194-1202 sends it unconditionally after DurabilityLossAll on an eligible death."
-
-[[known_gaps]]
 description = "Twisting Nether gives no chance to self-resurrect. vmangos rolls a 10% chance for passive 23701 to grant self-resurrection spell 23700."
 path = "module/src/spell/self_resurrect.rs"
 symbol = "record_self_resurrect_option"
 evidence = "LyraCore 9b976670f importer/src/spell_overrides.rs:175 maps Soulstone Resurrection to A_SELF_RESURRECT and module/src/spell/self_resurrect.rs:14-21 selects that Aura or Reincarnation without a roll. vmangos d9173eca Player.cpp:19880-19881,19923-19930 rolls for Twisting Nether in SelectResurrectionSpellId."
-
-[[known_gaps]]
-description = "When two linked graveyards on the death map compete, release chooses the closest in horizontal distance even when height makes the other closer in three dimensions."
-path = "module/src/graveyard.rs"
-symbol = "nearest_of"
-evidence = "LyraCore 9b976670f ghost.rs:151-155 passes only x and y to resolve_graveyard and graveyard.rs:108-116,123-132,253-256 compares squared horizontal distances. vmangos d9173eca ObjectMgr.cpp:7603-7615 includes the squared z difference for same-map candidates."
-
-[[known_gaps]]
-description = "When neither the outdoor area nor its zone has an eligible graveyard link, release searches every graveyard on the map without a faction check, then falls back to fixed locations. vmangos leaves the ghost in place when it finds no link."
-path = "module/src/graveyard.rs"
-symbol = "pick_graveyard"
-evidence = "LyraCore 9b976670f graveyard.rs:123-132,188-195,253-256 falls back to all_on_map and then nearest. vmangos d9173eca ObjectMgr.cpp:7512-7540 returns no location after the area and zone searches fail and Player.cpp:5006-5029 teleports only with a graveyard."
-
-[[known_gaps]]
-description = "Logging in as a ghost after the reclaim timer has elapsed sends an extra corpse reclaim delay packet with zero milliseconds. vmangos omits the packet."
-path = "module/src/native/death.rs"
-symbol = "corpse_created"
-evidence = "LyraCore 9b976670f native/world.rs:265 calls native/death.rs:144-152 replay, whose corpse_created at 109-121 clamps the remaining delay to zero and still sends. vmangos d9173eca CharacterHandler.cpp:572 calls SendCorpseReclaimDelay(true) and Player.cpp:20244-20250 returns when the deadline has passed."
-
-[[known_gaps]]
-description = "On a single Shard, a ghost outside a dungeon querying its corpse receives the interior map and coordinates for the map marker. vmangos shows the dungeon entrance when its ghost entrance and terrain are available and keeps the interior map as the corpse map."
-path = "module/src/native/death.rs"
-symbol = "receive"
-evidence = "LyraCore 9b976670f native/death.rs:26-41 passes only the corpse location and crates/lyracore-protocol/src/codec/corpse.rs:31-43 writes the same map twice. vmangos d9173eca QueryHandler.cpp:155-200 substitutes entrance map, x, y and terrain height for the marker when the maps differ."
-
-[[known_gaps]]
-description = "A ghost just beyond 39 yards from its corpse cannot reclaim it even when inside the extra reach of the two bounding radii. vmangos adds both radii to the 39-yard limit."
-path = "module/src/corpse.rs"
-symbol = "apply_reclaim_corpse"
-evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:591 WorldSession::HandleReclaimCorpseOpcode uses Objects/Corpse.h:40 CORPSE_RECLAIM_RADIUS with Objects/Object.h:599 IsWithinDistInMap. Objects/Object.cpp:1738 WorldObject::IsWithinDist adds GetSizeFactorForDistance. The Module compares squared 3D distance directly to 1521."

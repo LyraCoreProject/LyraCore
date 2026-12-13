@@ -186,8 +186,73 @@ fn wisp_and_corpse_survive_logout_and_world_entry() {
     }
 }
 
+fn link_graveyard(shard: &Standalone, [x, y, z]: [f32; 3], grave: u32) {
+    use lyracore_shared::terrain::cell_index;
+
+    let area = 5_101_001;
+    shard.insert_row("game_area", &[("id", &area), ("name", &"Fixture")]);
+    shard.insert_row(
+        "game_graveyard_zone",
+        &[
+            ("row_id", &grave),
+            ("safe_loc_id", &grave),
+            ("zone_id", &area),
+        ],
+    );
+    let cell = support::flat_terrain_cell(cell_index(x).unwrap(), cell_index(y).unwrap(), z, area);
+    support::put_terrain_cells(shard, 0, &[cell]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_passenger_releases_alive_at_full_health_at_the_linked_graveyard() {
+    let shard = fixture("ghost-passenger", 1);
+    shard.insert_row(
+        "game_graveyard",
+        &[
+            ("id", &5_101_000),
+            ("x", &150),
+            ("y", &200),
+            ("z", &30),
+            ("name", &"Pier"),
+        ],
+    );
+    link_graveyard(&shard, [100.0, 200.0, 30.0], 5_101_000);
+    shard.assert_call("debug_teleport", &["1", "0", "100", "200", "30", "0"]);
+    shard.insert_row(
+        "game_transport_passenger",
+        &[("character_guid", &1u64), ("transport_entry", &42u32)],
+    );
+    release(&shard);
+    assert_alive(&shard);
+    let player = entity(&shard);
+    assert_eq!(player["health"], player["max_health"]);
+    assert_eq!(number::<f32>(&player, "x"), 150.0);
+    assert!(shard
+        .query_rows("SELECT * FROM game_transport_passenger")
+        .is_empty());
+}
+
 const CMSG_LOGOUT_REQUEST: u32 = 0x4b;
 const SMSG_CORPSE_RECLAIM_DELAY: u16 = 0x0269;
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_elapsed_reclaim_delay_is_not_replayed_on_login() {
+    let shard = fixture("ghost-expired-delay", 1);
+    bind_session(&shard);
+    release(&shard);
+    shard.assert_call("debug_logout_character", &["1"]);
+    shard.assert_call("debug_age_corpse", &[CORPSE, "360"]);
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([43])).unwrap();
+    let entered = wire.call("debug_native_enter_world", json!([1])).unwrap();
+    assert_ghost(&shard, false);
+    assert!(!entered
+        .packets()
+        .iter()
+        .any(|packet| packet.opcode == Some(SMSG_CORPSE_RECLAIM_DELAY)));
+}
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -213,6 +278,7 @@ fn a_character_that_logs_out_dead_logs_in_as_a_ghost_at_the_graveyard() {
     };
     let place = |row: &Row| ["x", "y", "z"].map(|axis| number::<f32>(row, axis));
     let died_at = place(&row("game_world_entity", "guid"));
+    link_graveyard(&shard, died_at, 5_101_000);
     shard.assert_call("debug_set_health", &[&sleeper.to_string(), "0"]);
 
     // Resting, the logout is instant.
@@ -939,6 +1005,13 @@ fn a_spirit_healer_returns_a_distant_ghost_to_the_graveyard_near_its_corpse() {
     ] {
         shard.assert_call("debug_teleport", &["1", "0", death, "200", "30", "0"]);
         release(&shard);
+        let released = entity(&shard);
+        let expected_x = match death {
+            "100" => 110.0,
+            "500" => 510.0,
+            _ => 900.0,
+        };
+        assert_eq!(number::<f32>(&released, "x"), expected_x);
         shard.assert_call("debug_teleport", &["1", "0", ghost, "200", "30", "2.5"]);
         shard.assert_call("debug_spirit_healer_res", &["1"]);
         assert_alive(&shard);
