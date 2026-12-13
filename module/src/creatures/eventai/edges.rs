@@ -142,6 +142,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         dungeons::razorfen::aggro(ctx, &unit, target);
         crate::creatures::onyxia::aggro(ctx, &unit);
         crate::creatures::nefarian::aggro(ctx, &unit);
+        crate::creatures::dathrohan::aggro(ctx, &unit);
         crate::creatures::vaelastrasz::aggro(ctx, &unit);
         crate::creatures::ouro::aggro(ctx, &unit);
         dungeons::zulfarrak::assist(ctx, &unit, target);
@@ -197,6 +198,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         return;
     }
     reset_creature_lifecycle(ctx, payload.guid);
+    crate::creatures::dathrohan::reset(ctx, &creature);
     crate::creatures::onyxia::reset(ctx, &creature);
     if crate::creatures::ouro::reset(ctx, &creature) {
         return;
@@ -292,6 +294,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     crate::creatures::anubisath::died(ctx, payload);
     crate::creatures::twins::died(ctx, payload);
     crate::creatures::ruins::died(ctx, payload);
+    crate::creatures::dathrohan::died(ctx, payload);
     crate::creatures::vaelastrasz::died(ctx, payload);
     crate::instance::molten_core::reactions::died(ctx, payload);
     if matches!(payload.entry, blackrock_depths::DOOMREL | blackrock_depths::MAGMUS | blackrock_depths::DOOMGRIP | blackrock_depths::DAGRAN) {
@@ -796,6 +799,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     }
     crate::creatures::anubisath::reset(ctx, &creature);
     crate::creatures::nefarian::reset(ctx, &creature);
+    crate::creatures::dathrohan::reset(ctx, &creature);
     crate::creatures::vaelastrasz::reset(ctx, &creature);
     crate::creatures::viscidus::reset(ctx, &creature);
     crate::creatures::twins::reset(ctx, &creature);
@@ -855,6 +859,7 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
     crate::instance::molten_core::ragnaros::reset(ctx, creature);
     crate::creatures::anubisath::reset(ctx, creature);
     crate::creatures::nefarian::reset(ctx, creature);
+    crate::creatures::dathrohan::reset(ctx, creature);
     crate::creatures::vaelastrasz::reset(ctx, creature);
     crate::creatures::viscidus::reset(ctx, creature);
     crate::creatures::twins::reset(ctx, creature);

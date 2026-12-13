@@ -7,6 +7,7 @@ mod barrens_escorts;
 pub(crate) mod blackwing;
 pub(crate) mod catalogue;
 pub(crate) mod cycle;
+mod dathrohan;
 mod demetria;
 pub(crate) mod distraction;
 mod erland;

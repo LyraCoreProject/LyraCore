@@ -2725,6 +2725,10 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/nefarian.rs", "forget")],
         ),
         (
+            "game_dathrohan",
+            &[("module/src/creatures/dathrohan.rs", "forget")],
+        ),
+        (
             "game_vaelastrasz",
             &[("module/src/creatures/vaelastrasz.rs", "forget")],
         ),
