@@ -1140,6 +1140,33 @@ fn spell_is_negative(s: &Spell) -> bool {
     is_negative
 }
 
+fn effect_trigger(s: &Spell, i: usize, kind: u8) -> u32 {
+    let spell_id = s.id;
+    let trigger_spell = match crate::spell_form::shapeshift_return_spell(spell_id) {
+        Some(next) if kind == A_SHAPESHIFT => next,
+        // Aura::TriggerSpell supplies missing children for these periodic effects.
+        _ if s.effect_trigger_spell[i] == 0
+            && matches!(kind, A_PERIODIC_TRIGGER | A_PERIODIC_SELF_TRIGGER) =>
+        {
+            match spell_id {
+                9712 => 21029,
+                23170 => 23171,
+                24743 | 24832 => 24731,
+                28522 => 28535,
+                _ => 0,
+            }
+        }
+        _ => spell_overrides::friend_or_foe_cast(spell_id)
+            .filter(|_| kind == E_CAST_FRIEND_OR_FOE)
+            .map_or(s.effect_trigger_spell[i], |cast| cast.friend),
+    };
+    let trigger_spell = base_points_spell(s, i, kind).unwrap_or(trigger_spell);
+    spell_overrides::channel_target_cast(trigger_spell)
+        .or(spell_overrides::taming_rod_cast(spell_id))
+        .filter(|_| kind == A_PERIODIC_TRIGGER)
+        .unwrap_or(trigger_spell)
+}
+
 fn push_spell_effect_rows(
     s: &Spell,
     header: &SpellHeader,
@@ -1219,17 +1246,7 @@ fn push_spell_effect_rows(
             0.0
         };
         let chain_targets = s.effect_chain_target[i].clamp(0, 255) as u8;
-        let trigger_spell = match crate::spell_form::shapeshift_return_spell(spell_id) {
-            Some(next) if kind == A_SHAPESHIFT => next,
-            _ => spell_overrides::friend_or_foe_cast(spell_id)
-                .filter(|_| kind == E_CAST_FRIEND_OR_FOE)
-                .map_or(s.effect_trigger_spell[i], |cast| cast.friend),
-        };
-        let trigger_spell = base_points_spell(s, i, kind).unwrap_or(trigger_spell);
-        let trigger_spell = spell_overrides::channel_target_cast(trigger_spell)
-            .or(spell_overrides::taming_rod_cast(spell_id))
-            .filter(|_| kind == A_PERIODIC_TRIGGER)
-            .unwrap_or(trigger_spell);
+        let trigger_spell = effect_trigger(s, i, kind);
         let learn_kind = lyracore_shared::trainer::learn_kind(kind, target);
         if lyracore_shared::trainer::learn_target_trigger(learn_kind, trigger_spell).is_some() {
             wrapper_to_rank.entry(spell_id).or_insert(trigger_spell);
@@ -1604,10 +1621,12 @@ fn resolve_effect_kind(
         E_TRIGGER if period_ms > 0 && effect_id == EFFECT_PERSISTENT_AREA_AURA => {
             A_PERIODIC_SELF_TRIGGER
         }
-        // Mana Tide, Aura of Fear and Earthshatterer trigger on the aura holder each tick.
+        // These periodic effects cast from the aura holder, including missing-trigger scripts.
         E_TRIGGER
-            if matches!(s.id, 16191 | 28313 | 28820)
-                && aura == AuraMod::PeriodicTriggerSpell
+            if matches!(
+                s.id,
+                16191 | 23170 | 24743 | 24832 | 24834 | 28313 | 28522 | 28820
+            ) && aura == AuraMod::PeriodicTriggerSpell
                 && period_ms > 0 =>
         {
             A_PERIODIC_SELF_TRIGGER
@@ -4594,6 +4613,42 @@ pub(crate) mod tests {
             (effect.kind, effect.target, effect.period_ms),
             (A_PERIODIC_SELF_TRIGGER, T_GROUND_AREA, 1000)
         );
+    }
+
+    #[test]
+    fn missing_periodic_children_preserve_channel_and_holder_casters() {
+        for (id, index, channel, trigger) in [
+            (9712, 0, true, 21029),
+            (23170, 0, false, 23171),
+            (24743, 2, false, 24731),
+            (24832, 2, false, 24731),
+            (24834, 0, false, 0), // The scheduler rotates the child on every tick.
+            (28522, 2, false, 28535),
+        ] {
+            let mut dbc = fixture_tables();
+            let mut spell = Spell {
+                id,
+                attributes_ex1: if channel { 4 } else { 0 },
+                duration: 1,
+                ..Default::default()
+            };
+            spell.effect[index] = 6;
+            spell.effect_aura[index] = 23;
+            spell.effect_amplitude[index] = 5000;
+            spell.implicit_target_a[index] = 1;
+            dbc.spells = vec![spell];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let effect = &rows.effects[0];
+            let kind = if channel {
+                A_PERIODIC_TRIGGER
+            } else {
+                A_PERIODIC_SELF_TRIGGER
+            };
+            assert_eq!(
+                (effect.kind, effect.trigger_spell, effect.period_ms),
+                (kind, trigger, 5000)
+            );
+        }
     }
 
     #[test]

@@ -5,8 +5,8 @@ mod execute;
 mod friend_or_foe;
 mod impact;
 mod judgement;
-mod random_item;
 pub(crate) mod resolve;
+mod scripted_effect;
 mod targeting;
 
 pub(crate) use impact::land_spell_impact;

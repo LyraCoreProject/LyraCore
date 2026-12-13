@@ -1,11 +1,12 @@
-//! Item spell effects from vmangos Spell::EffectDummy, Spell::EffectScriptEffect and spell_item.cpp.
-use lyracore_shared::spell::taxonomy::{E_RESURRECT, E_SCRIPTED, E_TRIGGER};
+//! vmangos Spell::EffectDummy, Spell::EffectScriptEffect and per-hit SpellScript hooks.
+use lyracore_shared::packing::power_type;
+use lyracore_shared::spell::taxonomy::{A_FLAG, E_DAMAGE, E_RESURRECT, E_SCRIPTED, E_TRIGGER};
 use spacetimedb::{log, ReducerContext};
 
 use super::resolve::{apply_spell_auras, cast_item_trigger, CastRequest};
 use crate::conformance_rolls::{draw, RollStream};
 use crate::spell::{rolls::integer_candidate, SpellCastEventKind};
-use crate::{game_world_entity, SpellCastEvent, SpellEffect};
+use crate::{game_world_entity, SpellCastEvent, SpellEffect, WorldEntity};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Outcome {
@@ -15,6 +16,10 @@ enum Outcome {
     SelfCast(u32),
     ExtraSelfCast(u32),
     TargetSelfCast(u32),
+    TargetCasts(&'static [u32]),
+    TeleportGroup,
+    ExtraCast(u32),
+    Clear(&'static [u32]),
     Reverse(u32),
     ItemCast(u32),
     ItemSelfCast(u32),
@@ -36,11 +41,44 @@ fn outcome(
     index: u8,
     has_item: bool,
     shifted: impl FnOnce() -> bool,
-    player_gender: impl FnOnce(Participant) -> Option<u8>,
+    player_gender: impl Fn(Participant) -> Option<u8>,
     mut roll: impl FnMut(u32) -> u32,
 ) -> Outcome {
     use Outcome::*;
     match (spell, kind, index) {
+        (29421, E_TRIGGER, 0) if roll(99) >= 10 => Nothing,
+        (23427, A_FLAG, 0) => TargetCasts(&[23426, 23426]),
+        (23424, E_SCRIPTED, 0) => SelfCast([23419, 23420, 23422, 23423][roll(3) as usize]),
+        (26137, E_SCRIPTED, 0) => TargetSelfCast(if roll(1) == 0 { 26136 } else { 26009 }),
+        (17271 | 8856, E_SCRIPTED, 0)
+            if !has_item && player_gender(Participant::Caster).is_none() =>
+        {
+            Nothing
+        }
+        (17271, E_SCRIPTED, 0) => SelfCast(17269 + roll(1)),
+        (8856, E_SCRIPTED, 0) => SelfCast(if roll(4) == 0 { 8854 } else { 8855 }),
+        (19411, E_SCRIPTED, 0) => TargetSelfCast(20494),
+        (20474, E_SCRIPTED, 0) => TargetSelfCast(20495),
+        (27687, E_SCRIPTED, 0) => TargetCasts(&[27690, 27691, 27692, 27693]),
+        (27695, E_SCRIPTED, 0) => TargetCasts(&[27696, 27697, 27698, 27699]),
+        (24933, E_DAMAGE, 0) => ExtraCast(27766),
+        (25754 | 26559, E_SCRIPTED, 0) => Cast(25671),
+        (25676 | 26457, E_SCRIPTED, 0) => Cast(25755),
+        (25671 | 25755, E_SCRIPTED, 1) => Reverse(26639),
+        (24731, E_SCRIPTED, 0) if player_gender(Participant::Caster).is_some() => Reverse(24742),
+        (24742, E_SCRIPTED, 0) => Clear(&[24754]),
+        (23645, E_SCRIPTED, 0) => Clear(&[23170]),
+        (30132, E_SCRIPTED, 1) if player_gender(Participant::Target).is_some() => {
+            Clear(&[31800, 28522])
+        }
+        (27686, E_SCRIPTED, 0) => TeleportGroup,
+        (29182, E_SCRIPTED, 0) if player_gender(Participant::Target).is_some() => {
+            TargetSelfCast(29181)
+        }
+        (29188, E_SCRIPTED, 0) if player_gender(Participant::Target).is_some() => {
+            TargetSelfCast(29190)
+        }
+        (28006, E_SCRIPTED, 0) if player_gender(Participant::Target).is_some() => Cast(29296),
         // Each effect gets its own inclusive roll. On zero, run the ordinary trigger.
         (15712, E_TRIGGER, 1) if roll(30) != 0 => Nothing,
         (15712, E_TRIGGER, 2) | (6410, E_TRIGGER, 1) if roll(10) != 0 => Nothing,
@@ -137,6 +175,131 @@ fn outcome(
     }
 }
 
+// Evaluate conditions on the hit unit after earlier effects have landed. Only scripts
+// that inspect a unit or one of its auras pay for the corresponding indexed lookup.
+fn conditional(
+    spell: u32,
+    index: u8,
+    unit: impl FnOnce() -> Option<WorldEntity>,
+    has_aura: impl Fn(u32) -> bool,
+) -> Outcome {
+    use Outcome::*;
+    match (spell, index) {
+        (24150, 0) => Cast(if has_aura(25187) { 25191 } else { 25190 }),
+        (22539 | 22985, 1) | (22972 | 22975..=22984, 2) => {
+            if unit().is_some_and(|u| !u.dead) && !has_aura(22683) {
+                Cast(22682)
+            } else {
+                Nothing
+            }
+        }
+        (24324, 0) => {
+            if unit().is_some_and(|u| !u.dead) {
+                Reverse(if has_aura(24321) { 24323 } else { 24322 })
+            } else {
+                Nothing
+            }
+        }
+        (29201, 0) => match unit().map(|u| u.class()) {
+            // Loatheb uses the druid version for priests too.
+            Some(5 | 11) => Cast(29194),
+            Some(2) => Cast(29196),
+            Some(7) => Cast(29198),
+            _ => Nothing,
+        },
+        (26626, 0) => match unit().map(|u| u.power_type()) {
+            Some(power_type::MANA) => Cast(25779),
+            _ => Nothing,
+        },
+        (27798, 0) => match unit().map(|u| u.power_type()) {
+            Some(power_type::RAGE) => TargetSelfCast(27783),
+            Some(power_type::ENERGY) => TargetSelfCast(27784),
+            Some(power_type::MANA) => TargetSelfCast(27782),
+            _ => Nothing,
+        },
+        (24194 | 24195, 0) => match (spell, unit().filter(|u| u.is_player()).map(|u| u.race())) {
+            (24194, Some(1)) => SelfCast(24105),
+            (24194, Some(3)) => SelfCast(24107),
+            (24194, Some(4)) => SelfCast(24108),
+            (24194, Some(7)) => SelfCast(24106),
+            (24195, Some(2)) => SelfCast(24104),
+            (24195, Some(5)) => SelfCast(24103),
+            (24195, Some(6)) => SelfCast(24102),
+            (24195, Some(8)) => SelfCast(24101),
+            _ => Nothing,
+        },
+        _ => Continue,
+    }
+}
+
+fn candle(entry: u32, roll: impl FnOnce(u32) -> u32) -> u32 {
+    match entry {
+        15466 => 26624,
+        15467 => [26622, 26623, 26624, 26625, 26649][roll(4) as usize],
+        _ => 26636,
+    }
+}
+
+// Elune's Candle runs once at launch, independently of the dummy effect's hit.
+pub(super) fn on_cast(ctx: &ReducerContext, request: &CastRequest) {
+    if request.spell_id != 26374 {
+        return;
+    }
+    let entry = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(request.target_guid)
+        .map_or(0, |u| u.entry);
+    let id = candle(entry, |max| caster_roll(ctx, request.caster_guid, max));
+    if let Err(err) = super::cast_triggered(
+        ctx,
+        request.caster_guid,
+        id,
+        request.level,
+        request.target_guid,
+    ) {
+        log::info!("Elune's Candle could not cast {id}: {err}");
+    }
+}
+
+fn caster_roll(ctx: &ReducerContext, caster: u64, max: u32) -> u32 {
+    loop {
+        if let Some(value) = integer_candidate(draw(ctx, RollStream::Caster(caster)), max) {
+            return value;
+        }
+    }
+}
+
+// Teleport to Razelikh uses the target's group, including other subgroups,
+// but measures each member's distance from the caster.
+fn teleport_group(ctx: &ReducerContext, caster: u64, target: u64) {
+    let Some(group) = crate::group::group_of(ctx, target) else {
+        return;
+    };
+    let entities = ctx.db.game_world_entity();
+    let Some(caster) = entities.guid().find(caster) else {
+        return;
+    };
+    let radius = 20.0 + crate::combat::reach::bounding_radius(ctx, &caster);
+    for member in crate::group::members_of(ctx, group.group_id) {
+        let Some(unit) = entities.guid().find(member.character_guid) else {
+            continue;
+        };
+        if !crate::helpers::in_same_partition(&unit, caster.map_id, caster.instance_id) {
+            continue;
+        }
+        let limit = radius + crate::combat::reach::bounding_radius(ctx, &unit);
+        if crate::world::distance_sq(ctx, &unit, &caster) < limit * limit {
+            if let Err(err) =
+                super::cast_triggered(ctx, unit.guid, 13142, unit.level as u8, unit.guid)
+            {
+                log::info!("Teleport to Razelikh failed for {}: {err}", unit.guid);
+            }
+        }
+    }
+}
+
 /// Returns whether the outcome replaces the base effect. Everlook still teleports on malfunction.
 pub(super) fn apply(
     ctx: &ReducerContext,
@@ -145,13 +308,20 @@ pub(super) fn apply(
     target: u64,
     level: u8,
     item: Option<u64>,
+    item_target: Option<u64>,
 ) -> bool {
     use Outcome::*;
     let result = outcome(
         e.spell_id,
         e.kind,
         e.effect_index,
-        item.is_some(),
+        // Bending Shinbone and Test Fetid Skull check the target, mechanical summons
+        // check the item that cast the spell.
+        if matches!(e.spell_id, 8856 | 17271) {
+            item_target.is_some()
+        } else {
+            item.is_some()
+        },
         || {
             ctx.db
                 .game_world_entity()
@@ -168,16 +338,49 @@ pub(super) fn apply(
             unit.is_player()
                 .then(|| lyracore_shared::packing::unpack4(unit.unit_bytes_0).2)
         },
-        |max| loop {
-            if let Some(value) = integer_candidate(draw(ctx, RollStream::Caster(caster)), max) {
-                break value;
-            }
-        },
+        |max| caster_roll(ctx, caster, max),
     );
+    let result = if result == Continue && e.kind == E_SCRIPTED {
+        conditional(
+            e.spell_id,
+            e.effect_index,
+            || ctx.db.game_world_entity().guid().find(target),
+            |id| crate::spell::has_aura(ctx, target, id),
+        )
+    } else {
+        result
+    };
     let (from, to, spell, cast_item) = match result {
         Continue => return false,
         Nothing => return true,
-        Cast(id) => (caster, target, id, None),
+        Cast(id) | ExtraCast(id) => (caster, target, id, None),
+        Clear(ids) => {
+            let removed = crate::spell::auras_on(ctx, target)
+                .filter(|a| ids.contains(&a.spell_id))
+                .collect();
+            crate::spell::shed_auras(ctx, removed);
+            return true;
+        }
+        TeleportGroup => {
+            teleport_group(ctx, caster, target);
+            return true;
+        }
+        TargetCasts(ids) => {
+            if let Some(unit) = ctx.db.game_world_entity().guid().find(target) {
+                for &id in ids {
+                    if let Err(err) =
+                        super::cast_triggered(ctx, target, id, unit.level as u8, target)
+                    {
+                        log::info!(
+                            "spell {} triggered {id} which did not resolve: {err}",
+                            e.spell_id
+                        );
+                    }
+                }
+            }
+            // Nefarian's class call also applies the original dummy aura.
+            return e.kind != A_FLAG;
+        }
         SelfCast(id) | ExtraSelfCast(id) => (caster, caster, id, None),
         TargetSelfCast(id) => (target, target, id, None),
         Reverse(id) => (target, caster, id, None),
@@ -233,11 +436,11 @@ pub(super) fn apply(
     };
     if let Err(err) = cast_item_trigger(ctx, &request) {
         log::info!(
-            "item spell {} triggered {spell} which did not resolve: {err}",
+            "spell {} triggered {spell} which did not resolve: {err}",
             e.spell_id
         );
     }
-    !matches!(result, ExtraSelfCast(_))
+    !matches!(result, ExtraSelfCast(_) | ExtraCast(_))
 }
 
 #[cfg(test)]
@@ -267,6 +470,207 @@ mod tests {
                 },
             );
             assert_eq!(actual, action, "spell {spell}, roll {roll}");
+        }
+    }
+
+    #[test]
+    fn item_and_encounter_scripts_use_independent_source_distributions() {
+        distribution(29421, E_TRIGGER, &[(10, Continue), (90, Nothing)]);
+        distribution(
+            23424,
+            E_SCRIPTED,
+            &[
+                (1, SelfCast(23419)),
+                (1, SelfCast(23420)),
+                (1, SelfCast(23422)),
+                (1, SelfCast(23423)),
+            ],
+        );
+        distribution(
+            26137,
+            E_SCRIPTED,
+            &[(1, TargetSelfCast(26136)), (1, TargetSelfCast(26009))],
+        );
+        distribution(
+            17271,
+            E_SCRIPTED,
+            &[(1, SelfCast(17269)), (1, SelfCast(17270))],
+        );
+        distribution(
+            8856,
+            E_SCRIPTED,
+            &[(1, SelfCast(8854)), (4, SelfCast(8855))],
+        );
+        assert_eq!(super::candle(15466, |_| panic!()), 26624);
+        assert_eq!(super::candle(0, |_| panic!()), 26636);
+        assert_eq!(
+            [0, 1, 2, 3, 4].map(|roll| super::candle(15467, |max| {
+                assert_eq!(max, 4);
+                roll
+            })),
+            [26622, 26623, 26624, 26625, 26649]
+        );
+    }
+
+    #[test]
+    fn scripted_hits_distinguish_target_casts_and_reversed_casts() {
+        let hit = |id, index, player| {
+            outcome(
+                id,
+                E_SCRIPTED,
+                index,
+                false,
+                || false,
+                |_| player,
+                |_| panic!(),
+            )
+        };
+        for (parent, child) in [
+            (25754, 25671),
+            (26559, 25671),
+            (25676, 25755),
+            (26457, 25755),
+        ] {
+            assert_eq!(hit(parent, 0, None), Cast(child));
+            assert_eq!(hit(child, 0, None), Continue);
+            assert_eq!(hit(child, 1, None), Reverse(26639));
+        }
+        assert_eq!(
+            outcome(
+                23427,
+                super::A_FLAG,
+                0,
+                false,
+                || false,
+                |_| None,
+                |_| panic!()
+            ),
+            TargetCasts(&[23426, 23426])
+        );
+        assert_eq!(
+            outcome(
+                24933,
+                super::E_DAMAGE,
+                0,
+                false,
+                || false,
+                |_| None,
+                |_| panic!()
+            ),
+            ExtraCast(27766)
+        );
+        assert_eq!(hit(24731, 0, Some(0)), Reverse(24742));
+        assert_eq!(hit(24731, 0, None), Continue);
+        assert_eq!(hit(24742, 0, None), Clear(&[24754]));
+        assert_eq!(hit(23645, 0, None), Clear(&[23170]));
+        assert_eq!(hit(30132, 1, Some(1)), Clear(&[31800, 28522]));
+        assert_eq!(hit(30132, 1, None), Continue);
+        assert_eq!(
+            hit(27687, 0, None),
+            TargetCasts(&[27690, 27691, 27692, 27693])
+        );
+        assert_eq!(
+            hit(27695, 0, None),
+            TargetCasts(&[27696, 27697, 27698, 27699])
+        );
+        assert_eq!(hit(19411, 0, None), TargetSelfCast(20494));
+        assert_eq!(hit(20474, 0, None), TargetSelfCast(20495));
+        assert_eq!(hit(28006, 0, Some(0)), Cast(29296));
+        assert_eq!(hit(28006, 0, None), Continue);
+        assert_eq!(hit(27686, 0, Some(1)), TeleportGroup);
+        assert_eq!(hit(29182, 0, Some(1)), TargetSelfCast(29181));
+        assert_eq!(hit(29188, 0, Some(1)), TargetSelfCast(29190));
+        assert_eq!(hit(29188, 0, None), Continue);
+    }
+
+    #[test]
+    fn encounter_children_check_the_hit_units_auras_life_class_and_power() {
+        use super::{conditional, power_type};
+        let hit = |id, index, dead, aura, class: u8, power: u8| {
+            conditional(
+                id,
+                index,
+                || {
+                    let mut unit = crate::WorldEntity::blank(1, 0, 0, [0.; 4]);
+                    unit.dead = dead;
+                    unit.unit_bytes_0 = (u32::from(class) << 8) | (u32::from(power) << 24);
+                    Some(unit)
+                },
+                |held| held == aura,
+            )
+        };
+        for (id, index) in [(22539, 1), (22972, 2), (22975, 2), (22984, 2), (22985, 1)] {
+            assert_eq!(hit(id, index, false, 0, 0, 0), Cast(22682));
+            assert_eq!(hit(id, index, false, 22683, 0, 0), Nothing);
+            assert_eq!(hit(id, index, true, 0, 0, 0), Nothing);
+            assert_eq!(hit(id, 0, false, 0, 0, 0), Continue);
+        }
+        assert_eq!(hit(24150, 0, false, 25187, 0, 0), Cast(25191));
+        assert_eq!(hit(24150, 0, false, 0, 0, 0), Cast(25190));
+        assert_eq!(hit(24324, 0, false, 24321, 0, 0), Reverse(24323));
+        assert_eq!(hit(24324, 0, false, 0, 0, 0), Reverse(24322));
+        assert_eq!(hit(24324, 0, true, 0, 0, 0), Nothing);
+        for (class, expected) in [
+            (5, Cast(29194)),
+            (11, Cast(29194)),
+            (2, Cast(29196)),
+            (7, Cast(29198)),
+            (8, Nothing),
+        ] {
+            assert_eq!(hit(29201, 0, false, 0, class, 0), expected);
+        }
+        for (power, expected) in [
+            (power_type::MANA, 27782),
+            (power_type::RAGE, 27783),
+            (power_type::ENERGY, 27784),
+        ] {
+            assert_eq!(hit(27798, 0, false, 0, 0, power), TargetSelfCast(expected));
+            assert_eq!(
+                hit(26626, 0, false, 0, 0, power),
+                if power == power_type::MANA {
+                    Cast(25779)
+                } else {
+                    Nothing
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn tribute_matches_only_the_casters_faction_and_race() {
+        let tribute = |id, race, player| {
+            super::conditional(
+                id,
+                0,
+                || {
+                    let mut unit = crate::WorldEntity::blank(1, 0, 0, [0.; 4]);
+                    unit.type_mask = if player {
+                        lyracore_shared::constants::type_mask::PLAYER
+                    } else {
+                        0
+                    };
+                    unit.unit_bytes_0 = race;
+                    Some(unit)
+                },
+                |_| panic!(),
+            )
+        };
+        for (id, race, child) in [
+            (24194, 1, 24105),
+            (24194, 3, 24107),
+            (24194, 4, 24108),
+            (24194, 7, 24106),
+            (24195, 2, 24104),
+            (24195, 5, 24103),
+            (24195, 6, 24102),
+            (24195, 8, 24101),
+        ] {
+            assert_eq!(tribute(id, race, true), SelfCast(child));
+            assert_eq!(tribute(id, race, false), Nothing);
+            assert_eq!(
+                tribute(if id == 24194 { 24195 } else { 24194 }, race, true),
+                Nothing
+            );
         }
     }
 
