@@ -10,6 +10,9 @@ scenarios = ["channel_membership"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/chat_channels.rs", function = "special_channels_apply_creation_and_account_rules", rung = "durable_module" },
+    { path = "module/src/native/channel.rs", function = "empty_join_name_reports_the_invalid_channel_notice", rung = "unit" },
+    { path = "module/tests/chat_channel_moderation.rs", function = "gm_moderation_preserves_membership_flags_and_protects_the_owner", rung = "durable_module" },
     { path = "module/tests/chat_channels.rs", function = "silent_gm_joins_and_leaves_keep_personal_notices", rung = "durable_module" },
     { path = "module/src/native/channel.rs", function = "offline_invite_reports_the_normalized_player_name", rung = "unit" },
     { path = "module/src/native/channel.rs", function = "invite_names_follow_the_internal_length_and_case_rules", rung = "unit" },
@@ -24,52 +27,16 @@ symbol = "WorldSession::HandleJoinChannelOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "The first player to join World becomes owner and moderator and receives later join announcements. vmangos marks World as a general channel, leaves it ownerless and disables announcements."
-path = "module/src/channel.rs"
-symbol = "create"
-evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:64-68 Channel::Channel and 144-148 Channel::Join. Module channel.rs join assigns ownership to the first member of a custom channel."
-
-[[known_gaps]]
-description = "The Module announces joins and departures by default in China and 中国. vmangos creates these custom channels with announcements disabled."
-path = "module/src/channel.rs"
-symbol = "create"
-evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:69-73 Channel::Channel, 125-129 Channel::Join and 151-194 Channel::Leave"
-
-[[known_gaps]]
-description = "The Module lists every channel member. vmangos excludes members who are globally invisible to the requester and applies the configured staff visibility limit to ordinary players."
+description = "Channel lists use the shipped staff visibility limit of 3 and account ranks. A configured limit or a separate invisibility rank can change the vmangos roster."
 path = "module/src/native/channel.rs"
 symbol = "roster"
-evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:520-552 Channel::List"
-
-[[known_gaps]]
-description = "The Module silently drops a join request with an empty channel name. vmangos sends CHAT_INVALID_NAME_NOTICE with the empty name."
-path = "module/src/native/channel.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/ChannelHandler.cpp:27-37 HandleJoinChannelOpcode, Server/Packets/Channel.cpp:3-7 JoinChannel::ReadFromWorldPacket"
-
-[[known_gaps]]
-description = "A custom channel created as nIgHt retains that spelling in the Module’s channel list. vmangos normalizes the display name to Night."
-path = "module/src/channel.rs"
-symbol = "create"
-evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:57-63 Channel::Channel and 513-515 Channel::List. crates/lyracore-shared/src/channel.rs:178-195 ChannelName::normalize preserves the display case."
-
-[[known_gaps]]
-description = "An ordinary player can create or join Warden and ChatSpam as custom channels. vmangos reserves Warden for GMs and ChatSpam for moderators or higher and replies with the wrong-password notice below those ranks."
-path = "module/src/channel.rs"
-symbol = "join"
-evidence = "Static comparison at e5550d70a module/src/channel.rs:181 with vmangos d9173eca src/game/Chat/ChannelMgr.h:38-41, src/game/Chat/ChannelMgr.cpp:114-128, src/game/Chat/Channel.cpp:109-116."
+evidence = "vmangos d9173eca Chat/Channel.cpp 520-552 checks GM.InWhoList.Level and global visibility. LyraCore shares the friend list visibility rule."
 
 [[known_gaps]]
 description = "Staff join and leave only their own faction’s channel. With opposite-faction GM joins enabled, vmangos also joins staff to the other faction’s unrestricted channel and handles departures on both sides."
 path = "module/src/channel.rs"
 symbol = "apply_op"
 evidence = "Static comparison at e5550d70a module/src/channel.rs:134 with vmangos d9173eca src/game/Handlers/ChannelHandler.cpp:39-50, src/game/Handlers/ChannelHandler.cpp:58-70."
-
-[[known_gaps]]
-description = "A GM in the channel without moderator status gets NotModerator when unbanning a player. vmangos lets the GM remove the ban on an online target."
-path = "module/src/channel.rs"
-symbol = "unban"
-evidence = "Static comparison at e5550d70a module/src/channel.rs:388 with vmangos d9173eca src/game/Chat/Channel.cpp:268-315."
 
 [[known_gaps]]
 description = "The Module always refuses an invite to a player on the opposite faction. vmangos permits the invite when two-side channel interaction is enabled."

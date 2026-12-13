@@ -179,10 +179,14 @@ pub(crate) fn apply_op(
     })
 }
 
-// Channel privileges use SEC_GAMEMASTER, not the lower moderator account rank.
+pub(crate) fn security(ctx: &ReducerContext, guid: u64) -> u8 {
+    crate::helpers::character_by_guid(ctx, guid).map_or(0, |character| {
+        crate::auth::gm_level(ctx, character.account_id)
+    })
+}
+
 fn channel_gm(ctx: &ReducerContext, guid: u64) -> bool {
-    crate::helpers::character_by_guid(ctx, guid)
-        .is_some_and(|character| crate::auth::gm_level(ctx, character.account_id) >= 3)
+    security(ctx, guid) >= 3
 }
 
 fn can_moderate(ctx: &ReducerContext, member: &ChatChannelMember) -> bool {
@@ -227,7 +231,15 @@ fn join(
     if !channel.password.is_empty() && channel.password != request.password {
         return Err(ChannelRefusal::WrongPassword);
     }
-    let takes_ownership = channel.builtin_id == 0 && channel.owner_guid == 0;
+    let minimum_rank = match channel.name_key.as_str() {
+        "warden" => 3,
+        "chatspam" => 1,
+        _ => 0,
+    };
+    if minimum_rank > 0 && security(ctx, joiner) < minimum_rank {
+        return Err(ChannelRefusal::WrongPassword);
+    }
+    let takes_ownership = channel.flags & channel_flag::CUSTOM != 0 && channel.owner_guid == 0;
     if channel.announcements && !silent_gm(ctx, joiner) {
         notify(
             ctx,
@@ -760,18 +772,50 @@ fn find(ctx: &ReducerContext, team: u32, key: &str) -> Option<ChatChannel> {
         .next()
 }
 
-fn create(ctx: &ReducerContext, team: u32, name: ChannelName) -> ChatChannel {
+// ObjectMgr.cpp normalizePlayerName uses the limited case mappings in shared/Util.h.
+pub(crate) fn display_name(raw: &str) -> Option<String> {
+    let mut chars = raw.chars();
+    let first = chars.next()?;
+    let initial = match first {
+        'ß' => 'ẞ',
+        'a'..='z' | 'à'..='ö' | 'ø'..='þ' | 'ā'..='į' | 'а'..='я' | 'ё' => {
+            first.to_uppercase().next()?
+        }
+        _ => first,
+    };
+    let mut name = String::with_capacity(raw.len());
+    name.push(initial);
+    name.extend(chars.map(|c| match c {
+        'A'..='Z' | 'À'..='Ö' | 'Ø'..='Þ' | 'Ā'..='Į' | 'А'..='Я' | 'Ё' | 'ẞ' => {
+            c.to_lowercase().next().unwrap_or(c)
+        }
+        _ => c,
+    }));
+    Some(name)
+}
+
+fn create(ctx: &ReducerContext, team: u32, mut name: ChannelName) -> ChatChannel {
     let builtin = classify(&name.display);
+    let (flags, announcements) = if let Some(builtin) = builtin {
+        (builtin.wire_flags(), false)
+    } else {
+        name.display = display_name(&name.display).expect("validated channel name");
+        match name.key.as_str() {
+            "world" => (channel_flag::GENERAL, false),
+            "china" | "中国" => (channel_flag::CUSTOM, false),
+            _ => (channel_flag::CUSTOM, true),
+        }
+    };
     ctx.db.game_chat_channel().insert(ChatChannel {
         channel_id: 0,
         team,
         name_key: name.key,
         name: name.display,
         builtin_id: builtin.map_or(0, |builtin| builtin.id),
-        flags: builtin.map_or(channel_flag::CUSTOM, |builtin| builtin.wire_flags()),
+        flags,
         password: String::new(),
         owner_guid: 0,
-        announcements: builtin.is_none(),
+        announcements,
         moderated: false,
     })
 }

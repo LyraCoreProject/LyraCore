@@ -599,3 +599,34 @@ fn silent_gm_joins_and_leaves_keep_personal_notices() {
     assert_eq!(notices(JOIN), joined);
     assert_eq!(notices(LEAVE), left);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
+fn special_channels_apply_creation_and_account_rules() {
+    let realm = start("chat-channels-special");
+    let who = actor("1");
+    realm.assert_call("set_gm_level", &[r#""Tester""#, "0"]);
+    for (name, display, flags, owner, announce) in [
+        ("wOrLd", "World", "16", "0", "false"),
+        ("china", "China", "1", "1", "false"),
+        ("中国", "中国", "1", "1", "false"),
+        ("nIgHt", "Night", "1", "1", "true"),
+    ] {
+        op(&realm, &who, JOIN, name, "", HUMAN);
+        let rows = realm.query_rows("SELECT * FROM game_chat_channel");
+        let row = rows.iter().find(|row| row["name"] == display).unwrap();
+        assert_eq!(row["flags"], flags);
+        assert_eq!(row["owner_guid"], owner);
+        assert_eq!(row["announcements"], announce);
+    }
+    for (name, rank) in [("chatspam", "1"), ("WARDEN", "3")] {
+        refused(
+            &realm,
+            "realm_channel_op",
+            &[&who, JOIN, &request(name, "", HUMAN)],
+            "chat:channel:wrong_password",
+        );
+        realm.assert_call("set_gm_level", &[r#""Tester""#, rank]);
+        op(&realm, &who, JOIN, name, "", HUMAN);
+    }
+}
