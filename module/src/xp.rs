@@ -55,7 +55,7 @@ pub(crate) fn max_health_for_level(level: u32) -> u32 {
     60 + 15 * level.saturating_sub(1)
 }
 
-fn grey_level(player_level: u32) -> u32 {
+pub(crate) fn grey_level(player_level: u32) -> u32 {
     match player_level {
         0..=5 => 0,
         6..=39 => player_level - 5 - player_level / 10,
