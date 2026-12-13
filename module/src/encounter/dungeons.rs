@@ -130,7 +130,7 @@ fn fight(ctx: &ReducerContext, boss: &WorldEntity, id: u32, state: u8) {
         if let Err(error) = treasure.place_at(
             ctx,
             (ULDAMAN, boss.instance_id),
-            crate::world::Position::stored(boss),
+            crate::world::position(ctx, boss),
             0,
             [0.0, 0.0, 0.97437, 0.224951],
         ) {
