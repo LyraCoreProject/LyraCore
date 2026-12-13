@@ -1,0 +1,270 @@
+//! Named scripts keyed by the build 5875 areatrigger_template IDs.
+use spacetimedb::ReducerContext;
+
+use crate::config::GameAreaTrigger;
+use crate::creatures::eventai::mobility::SummonDespawn;
+use crate::creatures::{eventai, place_temporary_summon, SummonLocation};
+use crate::quest::{
+    character_quest_row, game_quest_template, quest_is_complete, quest_is_incomplete,
+};
+use crate::{game_gameobject, game_world_entity, WorldEntity};
+
+struct Entrant<'a> {
+    ctx: &'a ReducerContext,
+    player: &'a WorldEntity,
+}
+
+impl Entrant<'_> {
+    // Player::RewardQuest leaves only non-repeatable quests at COMPLETE.
+    fn complete(&self, quest: u32) -> bool {
+        character_quest_row(self.ctx, self.player.guid, quest).is_some_and(|q| {
+            if q.rewarded {
+                self.ctx
+                    .db
+                    .game_quest_template()
+                    .entry()
+                    .find(quest)
+                    .is_some_and(|template| !template.repeatable)
+            } else {
+                q.is_active() && quest_is_complete(self.ctx, &q)
+            }
+        })
+    }
+
+    fn rewarded(&self, quest: u32) -> bool {
+        character_quest_row(self.ctx, self.player.guid, quest).is_some_and(|q| q.rewarded)
+    }
+
+    fn creature(&self, entry: u32, range: Option<f32>) -> Option<WorldEntity> {
+        let ctx = self.ctx;
+        let player = self.player;
+        let center = crate::world::position(ctx, player);
+        let size = crate::combat::reach::bounding_radius(ctx, player);
+        ctx.db
+            .game_world_entity()
+            .by_entry()
+            .filter(entry)
+            .filter(|unit| {
+                !unit.dead
+                    && unit.health > 0
+                    && !unit.is_player()
+                    && !crate::creatures::pet_power::is_character_pet(unit)
+                    && crate::helpers::in_same_partition(unit, player.map_id, player.instance_id)
+            })
+            .filter_map(|unit| {
+                let distance = center.dist_sq(&crate::world::position(ctx, &unit)).sqrt()
+                    - size
+                    - crate::combat::reach::bounding_radius(ctx, &unit);
+                range
+                    .is_none_or(|limit| distance < limit)
+                    .then_some((distance, unit))
+            })
+            .min_by(|(a, left), (b, right)| a.total_cmp(b).then_with(|| left.guid.cmp(&right.guid)))
+            .map(|(_, unit)| unit)
+    }
+
+    fn summon(
+        &self,
+        entry: u32,
+        [x, y, z, orientation]: [f32; 4],
+        lifetime_ms: u32,
+        despawn: SummonDespawn,
+    ) -> Option<u64> {
+        match place_temporary_summon(
+            self.ctx,
+            self.player,
+            entry,
+            SummonLocation {
+                x,
+                y,
+                z,
+                orientation,
+                lifetime_ms,
+                despawn,
+            },
+        ) {
+            Ok(guid) => Some(guid),
+            Err(error) => {
+                spacetimedb::log::warn!("area trigger summon {entry}: {error}");
+                None
+            }
+        }
+    }
+
+    fn twilight_grove(&self) {
+        let ctx = self.ctx;
+        let corrupter = self.creature(15625, Some(350.0)).or_else(|| {
+            let guid = self.summon(
+                15625,
+                [-10335.9, -489.051, 50.6233, 2.59373],
+                0,
+                SummonDespawn::WithCorpse,
+            )?;
+            ctx.db.game_world_entity().guid().find(guid)
+        });
+        if let (Some(sender), Some(character)) = (
+            corrupter,
+            crate::helpers::character_by_guid(ctx, self.player.guid),
+        ) {
+            let _ = crate::chat::apply_send_chat_to(
+                ctx,
+                sender,
+                self.player.guid,
+                lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER,
+                0,
+                format!("Come, {}. See what the Nightmare brings...", character.name),
+            );
+        }
+    }
+
+    fn reveal_chest(&self, entry: u32) {
+        let ctx = self.ctx;
+        let player = self.player;
+        let center = crate::world::position(ctx, player);
+        let limit = 100.0 + 0.389 + crate::combat::reach::bounding_radius(ctx, player);
+        let nearest = ctx
+            .db
+            .game_gameobject()
+            .by_template_scope()
+            .filter((entry, player.map_id, player.instance_id))
+            .filter_map(|object| {
+                let distance = (center.x - object.x).powi(2)
+                    + (center.y - object.y).powi(2)
+                    + (center.z - object.z).powi(2);
+                (distance < limit * limit).then_some((distance, object))
+            })
+            .min_by(|(a, left), (b, right)| {
+                a.total_cmp(b).then_with(|| left.guid.cmp(&right.guid))
+            });
+        if let Some((_, mut object)) = nearest {
+            if object.despawned && object.respawn_at_micros == 0 {
+                object.despawned = false;
+                object.update(ctx);
+            }
+        }
+    }
+
+    fn zumrah(&self) -> bool {
+        let Some(doctor) = self.creature(7271, Some(30.0)) else {
+            return false;
+        };
+        // The faction change is also the encounter latch. Re-entry never repeats his line.
+        if doctor.faction_template != 37 {
+            use crate::creatures::presentation::{apply_relay_faction, apply_relay_unit_flags};
+            let ctx = self.ctx;
+            const IMMUNE_TO_PLAYER: u32 = 0x100;
+            if apply_relay_unit_flags(
+                ctx,
+                doctor.guid,
+                IMMUNE_TO_PLAYER,
+                eventai::RelayFlagOperation::Remove,
+            )
+            .is_ok()
+                && apply_relay_faction(ctx, doctor.guid, 37, false).is_ok()
+            {
+                // broadcast_text 3622
+                let _ = crate::chat::apply_send_chat_to(
+                    ctx,
+                    doctor,
+                    0,
+                    crate::chat::CHAT_SAY,
+                    0,
+                    "How dare you enter my sanctum!".into(),
+                );
+            }
+        }
+        true
+    }
+}
+
+pub(crate) fn darkmoon_chest(map: u32, entry: u32) -> bool {
+    matches!((map, entry), (36, 180024) | (43, 180055))
+}
+
+/// A true result consumes the DB script only, as in Map::StartAreaTriggerScript.
+pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameAreaTrigger) -> bool {
+    let entrant = Entrant { ctx, player };
+    let guid = player.guid;
+    match trigger.id {
+        962 => return entrant.zumrah(),
+        // at_scent_larkorwi uses "previous + 60 < now", in whole seconds.
+        1726..=1740 | 1766
+            if !player.dead
+                && !crate::auth::is_game_master(ctx, guid)
+                && quest_is_incomplete(ctx, guid, 4291)
+                && entrant.creature(9683, Some(25.0)).is_none()
+                && super::take_trigger_cooldown(ctx, player.instance_id, trigger.id, 61) =>
+        {
+            entrant.summon(
+                9683,
+                [trigger.x, trigger.y, trigger.z, 3.3],
+                120_000,
+                SummonDespawn::TimedOrDead,
+            );
+        }
+        2066 if !player.dead => {
+            if let Some(beast) = entrant.creature(10430, None).filter(|c| !c.in_combat()) {
+                crate::combat::arm_creature_engagement(ctx, beast.guid, guid, true);
+            }
+        }
+        3587 if player.class() == crate::creatures::hunter_pet::CLASS_HUNTER
+            && entrant.complete(7632) =>
+        {
+            if entrant.creature(14526, Some(100.0)).is_none() {
+                for (entry, pose) in [
+                    (14524, [6194.55, -1176.35, 369.056, 1.1098]),
+                    (14525, [6197.12, -1135.42, 366.31, 5.28025]),
+                    (14526, [6245.91, -1165.98, 366.325, 2.60598]),
+                ] {
+                    entrant.summon(entry, pose, 600_000, SummonDespawn::Timed);
+                }
+            }
+            return true;
+        }
+        3746 if entrant.complete(7938) => entrant.reveal_chest(180024),
+        3766 if entrant.complete(7944) => entrant.reveal_chest(180055),
+        // The Orb of Command has no areatrigger_teleport row. Resurrect before raid admission.
+        3847 if player.dead
+            && entrant.rewarded(7761)
+            && crate::corpse::resurrectable_corpse_map(ctx, guid) == Some(469) =>
+        {
+            if let Some(ghost) = ctx.db.game_world_entity().guid().find(guid) {
+                crate::corpse::revive_at(ctx, ghost, 50);
+                #[expect(
+                    clippy::approx_constant,
+                    reason = "preserve the Orb of Command destination orientation"
+                )]
+                const ORIENTATION: f32 = 0.785398;
+                super::teleport(
+                    ctx,
+                    guid,
+                    trigger.id,
+                    469,
+                    [-7672.32, -1107.05, 396.651, ORIENTATION],
+                );
+            }
+        }
+        4016 if !player.dead
+            && entrant.rewarded(8555)
+            && character_quest_row(ctx, guid, 8733).is_none() =>
+        {
+            return entrant.creature(15362, Some(50.0)).is_some()
+                || entrant
+                    .summon(
+                        15362,
+                        [trigger.x, trigger.y - 15.0, trigger.z, 1.52],
+                        0,
+                        SummonDespawn::AtDeath,
+                    )
+                    .is_some();
+        }
+        4017 if !player.dead && quest_is_incomplete(ctx, guid, 8735) => entrant.twilight_grove(),
+        4052 if !player.dead && !crate::auth::is_game_master(ctx, guid) => {
+            if let Some(sartura) = entrant.creature(15516, None).filter(|c| !c.in_combat()) {
+                eventai::start_zone_combat(ctx, sartura.guid);
+            }
+        }
+        _ => {}
+    }
+    false
+}

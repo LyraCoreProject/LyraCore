@@ -53,10 +53,10 @@ function = "trigger_scripts_share_a_timer_per_trigger_and_instance_until_the_exp
 rung = "durable_module"
 
 [[known_gaps]]
-description = "dbc.trigger-script-name selected 53: Named trigger scripts are not imported. Gameplay handles Huldar and Miran, Sentry Point and Ravenholdt quest credit by trigger id. Entering the Ring of Law does not start its arena event or summon Grimstone. The Orb of Command does not revive an attuned ghost with a corpse in Blackwing Lair and teleport it inside."
+description = "dbc.trigger-script-name selected 53: Named trigger scripts are not imported. Gameplay selects the implemented named scripts by trigger id. Entering the Ring of Law does not start its arena event or summon Grimstone."
 path = "importer/src/dbc_source.rs"
 symbol = "findings"
-evidence = "Compatibility Manifest dbc.trigger-script-name; vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp AreaTrigger_at_ring_of_law and blackwing_lair/instance_blackwing_lair.cpp AreaTrigger_at_orb_of_command; module/src/areatrigger.rs apply_enter_areatrigger."
+evidence = "Compatibility Manifest dbc.trigger-script-name; vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp AreaTrigger_at_ring_of_law; module/src/areatrigger.rs apply_enter_areatrigger."
 
 [[known_gaps]]
 description = "On a split Realm a Shard hands over only the runs and bindings it holds, so the formation and leader-change handovers of vmangos Group::Create and Group::_setLeader need the run and the leader's binding on one Shard. A leader outside the dungeon holds its binding on a continent World Shard while its solo run is on the Instance Shard: the Group takes that run only when the leader enters it first, a new leader outside the dungeon does not take the Group to its own run, and an old leader on another Shard does not keep the Group's former run. With several Instance hosts for one map, a run the Group adopts on one host is not the Group's Instance Placement, so the Realm Shard can send a member to a fresh run on another host."
@@ -96,12 +96,6 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 
 [[known_gaps]]
 description = "vmangos DungeonMap::CanEnter refuses a living Character with TRANSFER_ABORT_ZONE_IN_COMBAT while its Group fights an encounter in the raid. LyraCore admits it."
-path = "module/src/instance.rs"
-symbol = "instance_full"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
-
-[[known_gaps]]
-description = "A map with player_limit 0 admits everyone. vmangos DungeonMap::CanEnter admits only a GM there. The instanced maps 29, 44, 169 and 269 have a 0 limit, and no Area Trigger leads to any of them."
 path = "module/src/instance.rs"
 symbol = "instance_full"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
@@ -227,22 +221,10 @@ symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_blackrock_spire src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:902–919."
 
 [[known_gaps]]
-description = "Trigger 2066 does not make an idle, living Beast attack the living entrant in Upper Blackrock Spire."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_ubrs_the_beast src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:943."
-
-[[known_gaps]]
 description = "Entering Vaelastrasz’s room does not send the Blackwing Technicians running away on the first non-GM visit."
 path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_enter_vael_room src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:1133–1144, 770–786."
-
-[[known_gaps]]
-description = "Entering Twilight Grove during The Nightmare’s Corruption (8735) does not summon the Twilight Corrupter if absent or send its personalized whisper."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_twilight_grove src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:30–60."
 
 [[known_gaps]]
 description = "Naxxramas hub trigger 4156 does not teleport a living player to the Frostwyrm wing after all wings are cleared."
@@ -263,22 +245,10 @@ symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_huldar_miran src/scripts/eastern_kingdoms/loch_modan/loch_modan.cpp:146–205."
 
 [[known_gaps]]
-description = "Trigger 4016 does not summon Malfurion when the player has turned in The Charge of the Dragonflights, has yet to take Eranikus, Tyrant of Dreams and has no Malfurion nearby."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_shade_of_eranikus src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/sunken_temple.cpp:146–166."
-
-[[known_gaps]]
 description = "Entering the Scarlet Monastery cathedral with the Ashbringer aura does not start the Ashbringer event or prompt Mograine to address the player."
 path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_cathedral_entrance src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/instance_scarlet_monastery.cpp:508–525."
-
-[[known_gaps]]
-description = "The Deadmines and Wailing Caverns lack the quest check that reveals a nearby Darkmoon chest when the corresponding Your Fortune Awaits You... quest (7938 or 7944) is complete."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_dmf_chest_dm src/scripts/eastern_kingdoms/westfall/deadmines/instance_deadmines.cpp:295–303 and at_dmf_chest_wc src/scripts/kalimdor/the_barrens/wailing_caverns/instance_wailing_caverns.cpp:246–253."
 
 [[known_gaps]]
 description = "Entering the Darkshore murloc camp with WANTED: Murkdeep! (4740) incomplete does not summon Murkdeep and start his event when no living Murkdeep is nearby."
@@ -293,28 +263,10 @@ symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_sentry_point src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp:206–248."
 
 [[known_gaps]]
-description = "A Hunter with The Ancient Leaf (7632) complete cannot summon the three Ancients at Irontree Wood by entering trigger 3587 when Hastat is absent."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_irontree_wood src/scripts/kalimdor/felwood/felwood.cpp:622–636."
-
-[[known_gaps]]
-description = "Entering trigger 4052 in the Temple of Ahn’Qiraj does not put Battleguard Sartura in combat with the zone on the initial attempt or after a failed attempt."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_temple_ahnqiraj src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp:173–190, 547–558."
-
-[[known_gaps]]
 description = "Approaching the Twin Emperors at trigger 4047 does not start their introductory dialogue on the first visit."
 path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_temple_ahnqiraj src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp:173–181, 547–558."
-
-[[known_gaps]]
-description = "Trigger 962 does not remove Witch Doctor Zum’rah’s immunity to players, change his faction to hostile and start the encounter."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_zumrah src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:576–595."
 
 [[known_gaps]]
 description = "Trigger 1447 does not start Antu’sul’s encounter and summon the four Sul’lithuz broodlings that enter combat with the zone at patch 10."
@@ -329,13 +281,59 @@ symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_twiggy_flathead src/scripts/kalimdor/the_barrens/the_barrens.cpp:417–431, 259–266."
 
 [[known_gaps]]
-description = "The sixteen scent triggers for quest 4291 do not summon a Lar’korwi Mate when none is within 25 yards. vmangos gives each trigger its own one-minute cooldown."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_scent_larkorwi src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:345–361."
-
-[[known_gaps]]
 description = "The six Children’s Week sightseeing triggers do not grant the matching quest credit when the required orphan companion (14305 or 14444) is present."
 path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_childrens_week_spot src/scripts/world/areatrigger_scripts.cpp:34–55."
+
+# vmangos d9173eca named scripts, dispatched by the build 5875 areatrigger_template IDs.
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "scent_triggers_check_for_a_living_mate_before_taking_their_own_minute"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "twilight_grove_reuses_the_corrupter_and_whispers_to_the_entrant_each_time"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "zumrah_becomes_hostile_and_speaks_only_once"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "the_ancients_require_a_hunter_and_the_leaf_and_hastat_prevents_a_second_trio"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "malfurion_appears_once_after_the_charge_is_rewarded_and_before_eranikus_is_taken"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "the_beast_attacks_the_first_entrant_and_keeps_its_victim"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/ghost_instance_entry.rs"
+function = "the_orb_of_command_revives_only_an_attuned_ghost_with_a_blackwing_corpse"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/ghost_instance_entry.rs"
+function = "a_zero_limit_refuses_the_first_entrant_before_creating_a_run_except_for_a_gm"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/ghost_instance_entry.rs"
+function = "each_darkmoon_chest_starts_hidden_and_only_its_own_completed_quest_reveals_it"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "sartura_engages_the_zone_on_a_living_non_gm_visit"
+rung = "durable_module"

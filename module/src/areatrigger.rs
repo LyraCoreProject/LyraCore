@@ -1,3 +1,6 @@
+mod named;
+pub(crate) use named::darkmoon_chest;
+
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::actor::{ActionRefusal, ActionRefusalKind};
@@ -482,12 +485,6 @@ fn start_trigger_script(ctx: &ReducerContext, player: &crate::WorldEntity, trigg
     let player_guid = player.guid;
     let trigger = ctx.db.game_area_trigger().id().find(trigger_id);
     let script_id = trigger.as_ref().map_or(0, |row| row.script_id);
-    if script_id == 0
-        && trigger_id != 3066
-        && !EVENT_TRIGGERS.iter().any(|&(id, _)| id == trigger_id)
-    {
-        return;
-    }
     if let Some(trigger) = trigger {
         if trigger.condition_id != 0
             && !crate::condition::Check::for_character(ctx, player_guid)
@@ -496,7 +493,9 @@ fn start_trigger_script(ctx: &ReducerContext, player: &crate::WorldEntity, trigg
         {
             return;
         }
-        if !take_trigger_cooldown(ctx, player.instance_id, trigger_id, trigger.cooldown) {
+        if !take_trigger_cooldown(ctx, player.instance_id, trigger_id, trigger.cooldown)
+            || named::run(ctx, player, &trigger)
+        {
             return;
         }
     }
@@ -576,6 +575,16 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
         return;
     }
     crate::corpse::revive_ghost_bound_for_corpse_map(ctx, player_guid, target_map);
+    teleport(ctx, player_guid, trigger_id, target_map, [x, y, z, o]);
+}
+
+fn teleport(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    trigger_id: u32,
+    target_map: u32,
+    [x, y, z, o]: [f32; 4],
+) {
     if crate::instance::raid_entry_refused(ctx, player_guid, target_map) {
         crate::native::instance::raid_group_required(ctx, player_guid);
         return;

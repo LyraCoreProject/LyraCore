@@ -27,6 +27,7 @@ fn realm(name: &str) -> Standalone {
             ("id", &DEADMINES),
             ("internal_name", &"Fixture"),
             ("name", &"Fixture"),
+            ("player_limit", &10),
             ("map_type", &1),
         ],
     );

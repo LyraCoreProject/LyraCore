@@ -712,3 +712,268 @@ fn creature_group_conditions_use_the_original_leader_and_only_living_peers_in_th
     check(DEAD, true);
     check(MEMBER, true);
 }
+
+fn named_trigger(shard: &Standalone, trigger: u32, [x, y, z]: [f32; 3]) {
+    shard.insert_row(
+        "game_area_trigger",
+        &[
+            ("id", &trigger),
+            ("x", &x),
+            ("y", &y),
+            ("z", &z),
+            ("radius", &5),
+        ],
+    );
+}
+
+fn trigger_creature(shard: &Standalone, entry: u32) {
+    shard.insert_row(
+        "game_creature_template",
+        &[
+            ("entry", &entry),
+            ("name", &"Trigger creature"),
+            ("level", &5),
+            ("max_level", &5),
+            ("health", &100),
+            ("max_level_health", &100),
+            ("scale", &1),
+            ("base_attack_time_ms", &2000),
+            ("faction_template", &35),
+            ("unit_flags", &256),
+        ],
+    );
+}
+
+fn trigger_quest(shard: &Standalone, quest: u32, incomplete: bool) {
+    shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &quest),
+            ("quest_level", &10),
+            ("title", &"Trigger quest"),
+        ],
+    );
+    if incomplete {
+        shard.insert_row(
+            "game_quest_objective",
+            &[
+                ("id", &quest),
+                ("quest_entry", &quest),
+                ("target_entry", &TEST_WOLF_ENTRY),
+                ("required_count", &1),
+            ],
+        );
+    }
+    shard.assert_call("debug_grant_quest", &["1", &quest.to_string()]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn scent_triggers_check_for_a_living_mate_before_taking_their_own_minute() {
+    let shard = realm("trigger-scent");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    trigger_creature(&shard, 9683);
+    let player = &shard.query_rows("SELECT x,y,z FROM game_world_entity WHERE guid = 1")[0];
+    let pose = ["x", "y", "z"].map(|axis| support::number::<f32>(player, axis));
+    for id in [1726, 1766] {
+        named_trigger(&shard, id, pose);
+    }
+    let enter = |trigger| shard.assert_call("debug_enter_areatrigger", &["1", trigger]);
+    let count = || {
+        shard
+            .query_rows("SELECT guid FROM game_world_entity WHERE entry = 9683")
+            .len()
+    };
+    enter("1726");
+    assert_eq!(count(), 0);
+    trigger_quest(&shard, 4291, true);
+    enter("1726");
+    assert_eq!(count(), 1);
+    enter("1766");
+    assert_eq!(count(), 1, "a nearby mate stops a second summon");
+    shard.assert_sql("UPDATE game_world_entity SET x = 7000 WHERE entry = 9683");
+    enter("1766");
+    assert_eq!(count(), 2, "a blocked trigger did not consume its timer");
+    shard.assert_sql("UPDATE game_world_entity SET x = 7000 WHERE entry = 9683");
+    shard.assert_call("debug_advance_roll_batch", &["1200"]);
+    enter("1726");
+    assert_eq!(count(), 2, "the exact expiry second is still blocked");
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+    enter("1726");
+    assert_eq!(count(), 3);
+    let timers = shard.query_rows(
+        "SELECT creature_guid FROM game_creature_ai_summon_expiry WHERE lifetime_ms = 120000",
+    );
+    assert_eq!(timers.len(), 3);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn twilight_grove_reuses_the_corrupter_and_whispers_to_the_entrant_each_time() {
+    let shard = realm("trigger-grove");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    trigger_creature(&shard, 15625);
+    named_trigger(&shard, 4017, [-10335.9, -489.051, 50.6233]);
+    shard.assert_call(
+        "debug_teleport",
+        &["1", "0", "-10335.9", "-489.051", "50.6233", "0"],
+    );
+    trigger_quest(&shard, 8735, true);
+    let speech = support::subscribe_with_fence(&shard, &["SELECT * FROM game_chat_event_live"]);
+    for _ in 0..2 {
+        shard.assert_call("debug_enter_areatrigger", &["1", "4017"]);
+    }
+    let creatures = shard.query_rows("SELECT guid FROM game_world_entity WHERE entry = 15625");
+    assert_eq!(creatures.len(), 1);
+    support::fence_subscription(&shard, &speech);
+    let lines: Vec<_> = support::event_rows(&speech, "game_chat_event_live")
+        .into_iter()
+        .filter(|line| line["sender_guid"] == creatures[0]["guid"])
+        .collect();
+    assert_eq!(lines.len(), 2);
+    for line in lines {
+        assert_eq!(line["target_guid"], "1");
+        assert_eq!(
+            support::number::<u8>(&line, "chat_type"),
+            lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER
+        );
+        assert_eq!(
+            line["message"],
+            "Come, Tester. See what the Nightmare brings..."
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn zumrah_becomes_hostile_and_speaks_only_once() {
+    let shard = realm("trigger-zumrah");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    trigger_creature(&shard, 7271);
+    named_trigger(&shard, 962, [0.0; 3]);
+    let doctor = spawn_beside(&shard, 7271);
+    let speech = support::subscribe_with_fence(&shard, &["SELECT * FROM game_chat_event_live"]);
+    for _ in 0..2 {
+        shard.assert_call("debug_enter_areatrigger", &["1", "962"]);
+    }
+    let row = &shard.query_rows(&format!(
+        "SELECT unit_flags,faction_template FROM game_world_entity WHERE guid = {doctor}"
+    ))[0];
+    assert_eq!(support::number::<u32>(row, "unit_flags") & 256, 0);
+    assert_eq!(row["faction_template"], "37");
+    support::fence_subscription(&shard, &speech);
+    assert_eq!(
+        support::event_rows(&speech, "game_chat_event_live")
+            .iter()
+            .filter(|line| support::number::<u64>(line, "sender_guid") == doctor)
+            .count(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_ancients_require_a_hunter_and_the_leaf_and_hastat_prevents_a_second_trio() {
+    let shard = realm("trigger-irontree");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    for entry in 14524..=14526 {
+        trigger_creature(&shard, entry);
+    }
+    named_trigger(&shard, 3587, [6245.91, -1165.98, 366.325]);
+    shard.assert_call(
+        "debug_teleport",
+        &["1", "1", "6245.91", "-1165.98", "366.325", "0"],
+    );
+    trigger_quest(&shard, 7632, false);
+    let enter = || shard.assert_call("debug_enter_areatrigger", &["1", "3587"]);
+    let trio = || {
+        shard.query_rows(
+            "SELECT guid FROM game_world_entity WHERE entry >= 14524 AND entry <= 14526",
+        )
+    };
+    enter();
+    assert!(trio().is_empty());
+    shard.assert_sql("UPDATE game_world_entity SET unit_bytes_0 = 769 WHERE guid = 1");
+    enter();
+    enter();
+    assert_eq!(trio().len(), 3);
+    let timers = shard.query_rows(
+        "SELECT creature_guid FROM game_creature_ai_summon_expiry WHERE lifetime_ms = 600000",
+    );
+    assert_eq!(timers.len(), 3);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn malfurion_appears_once_after_the_charge_is_rewarded_and_before_eranikus_is_taken() {
+    let shard = realm("trigger-malfurion");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    trigger_creature(&shard, 15362);
+    let player = &shard.query_rows("SELECT x,y,z FROM game_world_entity WHERE guid = 1")[0];
+    let pose = ["x", "y", "z"].map(|axis| support::number::<f32>(player, axis));
+    named_trigger(&shard, 4016, pose);
+    trigger_quest(&shard, 8555, false);
+    let enter = || shard.assert_call("debug_enter_areatrigger", &["1", "4016"]);
+    let spawns = || shard.query_rows("SELECT y FROM game_world_entity WHERE entry = 15362");
+    enter();
+    assert!(spawns().is_empty());
+    shard.assert_sql("UPDATE game_character_quest SET rewarded = true WHERE quest_entry = 8555");
+    enter();
+    enter();
+    assert_eq!(spawns().len(), 1);
+    assert_eq!(support::number::<f32>(&spawns()[0], "y"), pose[1] - 15.0);
+    shard.assert_sql("UPDATE game_world_entity SET x = 7000 WHERE entry = 15362");
+    trigger_quest(&shard, 8733, true);
+    enter();
+    assert_eq!(spawns().len(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_beast_attacks_the_first_entrant_and_keeps_its_victim() {
+    let shard = realm("trigger-beast");
+    let visitor = provision_second(&shard, 1);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    trigger_creature(&shard, 10430);
+    named_trigger(&shard, 2066, [0.0; 3]);
+    let beast = spawn_beside(&shard, 10430);
+    for player in [CHARACTER, visitor] {
+        shard.assert_call("debug_enter_areatrigger", &[&player.to_string(), "2066"]);
+        let victim = &shard.query_rows(&format!(
+            "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {beast}"
+        ))[0];
+        assert_eq!(support::number::<u64>(victim, "target_guid"), CHARACTER);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn sartura_engages_the_zone_on_a_living_non_gm_visit() {
+    let shard = realm("trigger-sartura");
+    let visitor = provision_second(&shard, 1);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    trigger_creature(&shard, 15516);
+    named_trigger(&shard, 4052, [0.0; 3]);
+    let boss = spawn_beside(&shard, 15516);
+    shard.assert_sql(&format!("UPDATE game_world_entity SET map_id = 531, instance_id = 17, faction_template = 14, unit_flags = 0 WHERE guid = {boss}"));
+    for guid in [CHARACTER, visitor] {
+        shard.assert_sql(&format!("UPDATE game_world_entity SET map_id = 531, instance_id = 17, godmode = false WHERE guid = {guid}"));
+    }
+    let enter = || shard.assert_call("debug_enter_areatrigger", &["1", "4052"]);
+    let targets = || {
+        shard.query_rows(&format!(
+            "SELECT source_guid FROM game_threat WHERE creature_guid = {boss}"
+        ))
+    };
+    shard.assert_call("set_gm_level", &["\"Tester\"", "3"]);
+    enter();
+    assert!(targets().is_empty());
+    shard.assert_call("set_gm_level", &["\"Tester\"", "0"]);
+    enter();
+    let targets = targets();
+    for guid in [CHARACTER, visitor] {
+        assert!(targets
+            .iter()
+            .any(|row| support::number::<u64>(row, "source_guid") == guid));
+    }
+}
