@@ -8,7 +8,7 @@
       "covered": 34,
       "weight": 1590,
       "covered_weight": 1553,
-      "unhandled": 10,
+      "unhandled": 5,
       "blocked": 0
     },
     {
@@ -17,7 +17,7 @@
       "covered": 66,
       "weight": 971,
       "covered_weight": 941,
-      "unhandled": 7,
+      "unhandled": 5,
       "blocked": 0
     },
     {
@@ -35,7 +35,7 @@
       "covered": 6,
       "weight": 4749,
       "covered_weight": 4542,
-      "unhandled": 2,
+      "unhandled": 1,
       "blocked": 0
     },
     {
@@ -80,7 +80,7 @@
       "covered": 42,
       "weight": 15638,
       "covered_weight": 14861,
-      "unhandled": 52,
+      "unhandled": 48,
       "blocked": 0
     },
     {
@@ -89,7 +89,7 @@
       "covered": 35,
       "weight": 1882,
       "covered_weight": 1788,
-      "unhandled": 23,
+      "unhandled": 0,
       "blocked": 0
     },
     {
@@ -116,7 +116,7 @@
       "covered": 4,
       "weight": 256242,
       "covered_weight": 248056,
-      "unhandled": 1,
+      "unhandled": 0,
       "blocked": 0
     },
     {
