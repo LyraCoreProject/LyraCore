@@ -13,7 +13,8 @@ use super::targeting::{
 use crate::combat::AttackOutcome;
 use crate::geometry::{distance_3d, is_behind, is_facing};
 use crate::spell::tables::{
-    SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT, SPELL_ATTR_ONLY_INDOORS, SPELL_ATTR_ONLY_OUTDOORS,
+    SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT, SPELL_ATTR_EX3_ONLY_ON_PLAYER, SPELL_ATTR_ONLY_INDOORS,
+    SPELL_ATTR_ONLY_OUTDOORS,
 };
 use crate::{game_creature_template, game_world_entity, WorldEntity};
 
@@ -2271,11 +2272,12 @@ enum CastGate {
     Mount,
     ReactWindow,
     TargetPartition,
-    ShapeshiftedTarget,
+    AuraInterruptTarget,
     TargetLevel,
     TaxiTarget,
     LineOfSight,
     PeacefulTarget,
+    PlayerTarget,
     CasterPet,
     HumanoidTarget,
     TargetFaction,
@@ -2302,7 +2304,7 @@ enum CastGate {
 }
 
 /// vmangos `Spell::CheckCast` order, cut down to the Gates LyraCore has.
-const CHECK_CAST_ORDER: [CastGate; 38] = [
+const CHECK_CAST_ORDER: [CastGate; 39] = [
     CastGate::SpellReady,
     CastGate::CasterAlive,
     CastGate::CasterLevel,
@@ -2313,11 +2315,12 @@ const CHECK_CAST_ORDER: [CastGate; 38] = [
     CastGate::Mount,
     CastGate::ReactWindow,
     CastGate::TargetPartition,
-    CastGate::ShapeshiftedTarget,
+    CastGate::AuraInterruptTarget,
     CastGate::TargetLevel,
     CastGate::TaxiTarget,
     CastGate::LineOfSight,
     CastGate::PeacefulTarget,
+    CastGate::PlayerTarget,
     CastGate::CasterPet,
     CastGate::HumanoidTarget,
     CastGate::TargetFaction,
@@ -2356,6 +2359,7 @@ impl CastGate {
                 | Self::Stealth
                 | Self::LineOfSight
                 | Self::PeacefulTarget
+                | Self::PlayerTarget
                 | Self::ProductStorage
                 | Self::Range
                 | Self::Facing
@@ -2375,7 +2379,8 @@ impl CastGate {
             | Self::NonCombat
             | Self::Form
             | Self::Stealth
-            | Self::PeacefulTarget => run.is_strict(),
+            | Self::PeacefulTarget
+            | Self::PlayerTarget => run.is_strict(),
             // A completion checks power before every other Gate instead.
             Self::Power => run.is_strict(),
             // An instant checked line of sight at Start.
@@ -2537,8 +2542,9 @@ impl GateCheck<'_> {
             CastGate::Form => check_form(ctx, caster, spell),
             CastGate::Stealth => {
                 // Check stealth before cast acceptance breaks it.
-                if target_guid != caster.guid
-                    && hdr.cast_flags & CAST_FLAG_REQ_STEALTH != 0
+                const SPELL_ATTR_ONLY_STEALTHED: u32 = 0x0002_0000;
+                if (hdr.attributes & SPELL_ATTR_ONLY_STEALTHED != 0
+                    || hdr.cast_flags & CAST_FLAG_REQ_STEALTH != 0)
                     && !is_stealthed(ctx, caster.guid)
                 {
                     return Err(CastGateRefusal::other(
@@ -2581,8 +2587,8 @@ impl GateCheck<'_> {
                 }
                 _ => Ok(()),
             },
-            CastGate::ShapeshiftedTarget => {
-                check_shapeshifted_target(ctx, &spell.header, effects, caster.guid, target_guid)
+            CastGate::AuraInterruptTarget => {
+                check_aura_interrupt_target(ctx, &spell.header, effects, caster.guid, target_guid)
             }
             CastGate::TargetLevel => {
                 let level = if target_guid == caster.guid {
@@ -2606,6 +2612,20 @@ impl GateCheck<'_> {
                     Err(CastGateRefusal::other(
                         CastRefusalReason::Unreported,
                         format!("spell {spell_id} cannot target a unit IN COMBAT ({target_guid})"),
+                    ))
+                }
+                _ => Ok(()),
+            },
+            CastGate::PlayerTarget => match self.target {
+                Some(target)
+                    if hdr.attributes_ex_3 & SPELL_ATTR_EX3_ONLY_ON_PLAYER != 0
+                        && !target.is_player()
+                        && !is_area_effect(effects)
+                        && effects.iter().any(|effect| targets_unit(effect.target)) =>
+                {
+                    Err(CastGateRefusal::other(
+                        CastRefusalReason::BadTargets,
+                        format!("spell {spell_id} requires a player target"),
                     ))
                 }
                 _ => Ok(()),
@@ -2984,7 +3004,7 @@ fn check_unit_target(
     effects: &[SpellEffect],
     target_guid: u64,
 ) -> Result<(), CastGateRefusal> {
-    check_shapeshifted_target(ctx, hdr, effects, caster.guid, target_guid)?;
+    check_aura_interrupt_target(ctx, hdr, effects, caster.guid, target_guid)?;
     check_taxi_target(ctx, caster, effects, target_guid)?;
     check_target_faction(ctx, caster, effects, target_guid, hdr.spell_id)
 }
@@ -3025,18 +3045,17 @@ fn is_area_effect(effects: &[SpellEffect]) -> bool {
     })
 }
 
-// vmangos Spell::CheckCast: a shapeshifted unit refuses a single-target Aura it would cancel.
-fn check_shapeshifted_target(
+// vmangos Spell::CheckCast refuses a single-target Aura the current form or mount would cancel.
+fn check_aura_interrupt_target(
     ctx: &ReducerContext,
     hdr: &Spell,
     effects: &[SpellEffect],
     caster_guid: u64,
     target_guid: u64,
 ) -> Result<(), CastGateRefusal> {
-    if !crate::spell::breaks_on_shapeshift(hdr.aura_interrupt)
-        || !applies_aura(effects)
-        || is_area_effect(effects)
-    {
+    let on_form = crate::spell::breaks_on_shapeshift(hdr.aura_interrupt);
+    let on_mount = hdr.aura_interrupt & crate::spell::control::BREAK_ON_MOUNT != 0;
+    if !(on_form || on_mount) || !applies_aura(effects) || is_area_effect(effects) {
         return Ok(());
     }
     let unit_guid = if target_guid == 0 {
@@ -3044,11 +3063,29 @@ fn check_shapeshifted_target(
     } else {
         target_guid
     };
-    if crate::form::active_form(ctx, unit_guid).is_some_and(|form| form.acts_as_shapeshifted) {
+    if on_form
+        && crate::form::active_form(ctx, unit_guid).is_some_and(|form| form.acts_as_shapeshifted)
+    {
         return Err(CastGateRefusal::other(
             CastRefusalReason::BadTargets,
             format!(
                 "spell {} cannot target unit {unit_guid} in a Form that acts as shapeshifted",
+                hdr.spell_id
+            ),
+        ));
+    }
+    if on_mount
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(unit_guid)
+            .is_some_and(|unit| unit.mount_display_id != 0)
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::BadTargets,
+            format!(
+                "spell {} cannot target mounted unit {unit_guid}",
                 hdr.spell_id
             ),
         ));
@@ -4272,20 +4309,23 @@ mod gate_order_tests {
     }
 
     #[test]
-    fn a_shapeshifted_target_is_refused_before_target_level_and_for_a_trigger_child_too() {
+    fn aura_interrupt_flags_are_checked_before_target_level_and_for_trigger_children() {
         assert_before(
             START,
-            G::ShapeshiftedTarget,
+            G::AuraInterruptTarget,
             &[G::TargetLevel, G::TaxiTarget],
         );
-        assert!(order(GateRun::Resolve(CastPhase::Trigger)).contains(&G::ShapeshiftedTarget));
+        for run in [COMPLETION, GateRun::Resolve(CastPhase::Trigger)] {
+            assert_before(run, G::AuraInterruptTarget, &[G::TargetLevel]);
+        }
     }
 
     #[test]
     fn target_level_taxi_line_of_sight_and_faction_come_before_immunity() {
         assert_before(START, G::TargetLevel, &[G::TaxiTarget, G::LineOfSight]);
         assert_before(START, G::TaxiTarget, &[G::LineOfSight]);
-        assert_before(START, G::LineOfSight, &[G::TargetFaction]);
+        assert_before(START, G::LineOfSight, &[G::PlayerTarget]);
+        assert_before(START, G::PlayerTarget, &[G::CasterPet, G::TargetFaction]);
         assert_before(START, G::TargetFaction, &[G::TargetImmunity]);
         assert_before(START, G::TargetImmunity, &[G::Behind]);
     }
@@ -4372,6 +4412,7 @@ mod gate_order_tests {
             G::Form,
             G::Stealth,
             G::PeacefulTarget,
+            G::PlayerTarget,
         ] {
             assert!(!order.contains(&gate), "completion checks {gate:?}");
             assert!(
@@ -4394,6 +4435,7 @@ mod gate_order_tests {
             G::Form,
             G::Stealth,
             G::PeacefulTarget,
+            G::PlayerTarget,
             G::ProductStorage,
             G::LineOfSight,
             G::Range,
@@ -4419,6 +4461,7 @@ mod gate_order_tests {
             G::Form,
             G::Stealth,
             G::PeacefulTarget,
+            G::PlayerTarget,
             G::Power,
         ];
         let start: Vec<_> = order(START)

@@ -224,21 +224,7 @@ fn a_trigger_child_cast_out_of_its_range_still_applies() {
     trigger_effect(&shard, 0, T_TARGET_ANY);
     heal_child(&shard);
     learn_parent(&shard);
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &[PLAYER, &TEST_WOLF_ENTRY.to_string(), "30"],
-    );
-    let wolf = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} \
-             AND guid != {WOLF_GUID}"
-        ))
-        .pop()
-        .expect("the spawned wolf must exist")["guid"]
-        .clone();
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET simulation_indexed = false WHERE guid = {wolf}"
-    ));
+    let wolf = nearby_wolf(&shard, "30");
 
     cast_parent(&shard, &wolf);
     assert!(health(&shard) > 5000, "the child heals its caster");
@@ -336,6 +322,59 @@ fn a_mount_spells_trigger_child_cast_leaves_its_caster_mounted() {
         2,
         "the rider stays mounted"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_mounted_unit_refuses_even_a_triggered_aura_that_mounting_cancels() {
+    let shard = stage("trigger-child-mount-cancel");
+    spell(&shard, PARENT, &[]);
+    trigger_effect(&shard, 0, T_SELF);
+    spell(
+        &shard,
+        CHILD,
+        &[("duration_ms", &600_000u32), ("aura_interrupt", &8u16)],
+    );
+    effect(&shard, CHILD, 0, &[("kind", &A_INERT), ("target", &T_SELF)]);
+    shard.assert_sql("UPDATE game_world_entity SET mount_display_id = 1147 WHERE guid = 1");
+    let child = CHILD.to_string();
+    assert!(!shard
+        .call("debug_force_cast", &[PLAYER, &child])
+        .status
+        .success());
+    shard.assert_call("debug_force_cast", &[PLAYER, &PARENT.to_string()]);
+    assert_eq!(auras(&shard, CHILD), 0);
+
+    shard.assert_sql("UPDATE game_world_entity SET mount_display_id = 0 WHERE guid = 1");
+    shard.assert_call("debug_force_cast", &[PLAYER, &PARENT.to_string()]);
+    assert_eq!(auras(&shard, CHILD), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_player_only_spell_refuses_a_creature_before_triggering_its_child() {
+    let shard = stage("trigger-child-player-only");
+    let wolf = nearby_wolf(&shard, "5");
+    spell(
+        &shard,
+        PARENT,
+        &[("range_yd", &40u32), ("attributes_ex_3", &0x100u32)],
+    );
+    trigger_effect(&shard, 0, T_TARGET_ANY);
+    spell(&shard, CHILD, &[]);
+    heal_child(&shard);
+    let parent = PARENT.to_string();
+    assert!(!shard
+        .call("debug_force_cast_at", &[PLAYER, &parent, &wolf])
+        .status
+        .success());
+    assert_eq!(health(&shard), 5000);
+    shard.assert_call("debug_force_cast_at", &[PLAYER, &parent, PLAYER]);
+    assert!(health(&shard) > 5000);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes_ex_3 = 0 WHERE spell_id = {PARENT}"
+    ));
+    shard.assert_call("debug_force_cast_at", &[PLAYER, &parent, &wolf]);
 }
 
 #[test]
@@ -705,6 +744,13 @@ fn stealthed_beside_wolf(shard: &Standalone, distance_yd: &str) -> String {
         0,
         &[("kind", &A_STEALTH), ("target", &T_SELF)],
     );
+    let wolf = nearby_wolf(shard, distance_yd);
+    shard.assert_call("debug_force_cast", &[PLAYER, &STEALTH.to_string()]);
+    assert_eq!(auras(shard, STEALTH), 1);
+    wolf
+}
+
+fn nearby_wolf(shard: &Standalone, distance_yd: &str) -> String {
     shard.assert_call(
         "debug_spawn_at_feet",
         &[PLAYER, &TEST_WOLF_ENTRY.to_string(), distance_yd],
@@ -720,8 +766,6 @@ fn stealthed_beside_wolf(shard: &Standalone, distance_yd: &str) -> String {
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false WHERE guid = {wolf}"
     ));
-    shard.assert_call("debug_force_cast", &[PLAYER, &STEALTH.to_string()]);
-    assert_eq!(auras(shard, STEALTH), 1);
     wolf
 }
 
