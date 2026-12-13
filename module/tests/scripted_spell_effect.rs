@@ -433,6 +433,53 @@ fn zero_mana_full_health_sets_both_vitals_on_the_caster() {
     assert_eq!(power(&shard, PLAYER), 0);
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn hate_to_zero_resets_only_the_hit_units_threat() {
+    use lyracore_shared::spell::taxonomy::CAST_FLAG_IGNORE_RESISTANCES;
+
+    let mut shard = Standalone::start("hate-to-zero");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let caster = spawn_wolf(&shard);
+    let other = spawn_wolf(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET simulation_indexed = false WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    insert_spell(&shard, 9204, "Hate to Zero", 0);
+    insert_effect(
+        &shard,
+        9204,
+        0,
+        E_SCRIPTED.into(),
+        0,
+        T_TARGET_ANY.into(),
+        0,
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET range_yd = 30, cast_flags = {CAST_FLAG_IGNORE_RESISTANCES} WHERE spell_id = 9204"
+    ));
+    let threat = |guid: u64| {
+        shard.query_rows(&format!(
+            "SELECT threat FROM game_threat WHERE creature_guid = {caster} AND source_guid = {guid}"
+        ))[0]["threat"]
+            .parse::<i64>()
+            .unwrap()
+    };
+    for target in [PLAYER, other] {
+        shard.assert_call(
+            "debug_add_threat",
+            &[&caster.to_string(), &target.to_string(), "150"],
+        );
+        assert_eq!(threat(target), 150);
+    }
+    shard.assert_call("debug_force_cast_at", &[&caster.to_string(), "9204", "1"]);
+    assert_eq!(threat(PLAYER), 0);
+    assert_eq!(threat(other), 150);
+}
+
 fn insert_spell(standalone: &Standalone, spell_id: u32, name: &str, cost: u32) {
     standalone.insert_row(
         "game_spell",

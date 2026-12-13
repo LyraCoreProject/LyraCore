@@ -72,6 +72,26 @@ symbol = "Spell::cast"
 status = "unverified"
 
 [[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "hate_to_zero_resets_only_the_hit_units_threat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect/threat.rs"
+function = "tesla_shock_requires_a_victim_and_includes_both_bounding_radii"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect/threat.rs"
+function = "chains_cast_on_the_victim_first_and_leave_one_player_free"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "encounter_scripts_reset_only_the_hit_target_and_cast_the_matching_child"
+rung = "unit"
+
+[[tests]]
 path = "module/src/spell/scheduler.rs"
 function = "agony_and_starshards_adjust_only_the_base_damage_in_three_phases"
 rung = "unit"
@@ -2201,12 +2221,6 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 358. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Random Aggro (25680) does not pick a random attacker from the creature owner’s threat list or the caster’s own list when there is no creature owner, add 100 threat and start attacking."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 380. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
 description = "Capture spells 11885–11889 and Summon Screecher Spirit (12699) do not despawn a dead creature target after one second. Capture Worg Pup (15998) omits immediate despawn without the death check."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
@@ -2231,10 +2245,10 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 667. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Hate to Zero (9204), Knock Away (10101), Shadow Portal (17950) and Arcane Vacuum (21147) omit the full threat reduction for the hit target. The last two also omit the random portal cast and summon 21150 respectively."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 723, 887, 986 and Spell::EffectScriptEffect lines 3702. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
+description = "Arcane Vacuum’s summon (21150) uses the first ground-adjusted point in front of Azuregos even when another unit occupies it or line of sight is blocked."
+path = "module/src/spell/cast/scripted_effect/threat.rs"
+symbol = "arcane_vacuum"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp EffectTeleUnitsFaceCaster uses GetClosePoint. src/game/Objects/Object.cpp:2742-2800 checks occupied positions and line of sight when DetectPosCollision is enabled. The Module projects the two bounding radii and snaps the height without that search."
 
 [[known_gaps]]
 description = "Polly Eats the E.C.A.C. (9976) omits target self-cast 9998 and despawn after 100 ms. Merging Oozes (16032) fails to replace both creatures with 9621 for up to 420 seconds."
@@ -2285,12 +2299,6 @@ symbol = "instant_effect_to_kind"
 evidence = "World Source 46417908 spell_template through build 5875, effect1 = 96. vmangos d9173eca src/game/Spells/SpellEffects.cpp:156. The importer leaves this effect scripted and module/src/spell/cast/scripted_effect.rs handles the parent cast only."
 
 [[known_gaps]]
-description = "Dream Fog (24781) omits the creature caster’s order to start attacking the selected target."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1166. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
 description = "Reindeer Transformation (25860) does not replace a mount with 25859 at run speed rate 2 or higher and 25858 below it. Black Qiraji Battle Tank (26656) omits mount removal and the item cast of 26655 on mountable maps or 25863 elsewhere."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
@@ -2307,12 +2315,6 @@ description = "Despawn Tentacles (26399) omits direct damage equal to remaining 
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1243, 1329 and Spell::EffectScriptEffect lines 4401. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Stalagg and Feugen Tesla effects (28098, 28110) omit shock 28099 on a random attacker when the caster has a victim and is beyond 60 yards. Otherwise the creature target fails to clear 28097 or 28109, threat and combat and recast chain 28096 or 28111."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1266, 1267. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Aura of Frost (23185) and Aura of Nature (25044) omit target self-casts 25043 for mark 25040 and 23186 for mark 23182, bandage and stealth removal and forcing the target to stand."
@@ -2379,12 +2381,6 @@ description = "Summon Bone Minion children 27690–27693 and Summon Bone Mage ch
 path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
 evidence = "World Source 46417908 spell_template through build 5875, effect1 = 41. vmangos d9173eca src/game/Spells/SpellEffects.cpp:101. The importer leaves this effect scripted and module/src/spell/cast/scripted_effect.rs handles the parent cast only."
-
-[[known_gaps]]
-description = "Chains of Kel’Thuzad (28408) omits the paired target self-cast 28409 and caster charm 28410 on the current victim and random distinct living players from the threat list, up to four targets in total."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 4244. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Summon Blizzard (28560) does not make the target cast 28561 on itself with credit to the original caster."
