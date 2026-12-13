@@ -1,6 +1,6 @@
 //! Stinky's Escape and the shared waypoint scheduler for active escorts.
 use super::{
-    ame, barrens_escorts,
+    ame, barrens_escorts, erland,
     eventai::{self, RelayFlagOperation},
     leg::ScriptedMove,
     presentation::{apply_relay_faction, apply_relay_npc_flags, apply_relay_stand_state},
@@ -74,6 +74,7 @@ fn route(entry: u32, quest: u32) -> Option<(Route, u32)> {
         Some((PATH, 113))
     } else {
         ame::route(entry, quest)
+            .or_else(|| erland::route(entry, quest))
             .or_else(|| barrens_escorts::route(entry, quest))
             .or_else(|| thousand_needles::escort(entry, quest).map(|e| (e.path, e.faction)))
     }
@@ -105,6 +106,8 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         let _ = apply_relay_stand_state(ctx, actor, 0);
     } else if entry == ame::ENTRY {
         ame::start(ctx, actor);
+    } else if entry == erland::ENTRY {
+        erland::start(ctx, actor);
     } else if let Some(escort) = thousand_needles::escort(entry, quest) {
         escort.start(ctx, unit, player);
     } else {
@@ -223,6 +226,8 @@ fn reached(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) {
         ignatz_reached(ctx, unit, row.player, point);
     } else if unit.entry == ame::ENTRY {
         ame::reached(ctx, unit, row.player, point);
+    } else if unit.entry == erland::ENTRY {
+        erland::reached(ctx, unit, row.player, point);
     } else if matches!(
         unit.entry,
         thousand_needles::LAKOTA | thousand_needles::PAOKA

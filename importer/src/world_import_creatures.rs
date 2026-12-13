@@ -418,6 +418,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (412, "npc_stitches")
             | (1000, "watcher_blomberg")
             | (1100, "watcher_selkin")
+            | (1978, "npc_deathstalker_erland")
             | (2983, "npc_plains_vision")
             | (3439, "npc_wizzlecranks_shredder")
             | (3465, "npc_gilthares")

@@ -578,6 +578,10 @@ impl Source {
                     1482, 1483, 1484, 1485, 1486, 1487, 1488, 1490, 1493, 1546, 1544, 1545, 1547,
                 ][..],
             ),
+            (
+                1978,
+                &[481, 482, 484, 534, 535, 536, 537, 538, 539, 541, 543, 544],
+            ),
             (3439, &[1031, 1039, 1032, 1040, 1033, 1043, 1041, 1044]),
             (
                 3465,
@@ -2909,6 +2913,25 @@ mod tests {
         assert!(plan.definition_rows.is_empty());
         assert_eq!(manifest["summon_commands"][0]["supported"], false);
         assert_eq!(manifest["summon_commands"][0]["reason"], "target:10");
+    }
+
+    #[test]
+    fn erland_imports_both_replies_and_all_three_aggro_lines() {
+        let mut source = source();
+        for id in [
+            481u32, 482, 484, 534, 535, 536, 537, 538, 539, 541, 543, 544,
+        ] {
+            source.broadcasts.insert(
+                id,
+                Broadcast {
+                    row: crate::load::Row::new().with("id", id),
+                    supported: true,
+                },
+            );
+        }
+        let entries = HashSet::from([1978]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert_eq!(plan.broadcast_rows.len(), 12);
     }
 
     #[test]
