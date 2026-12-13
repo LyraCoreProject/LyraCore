@@ -46,10 +46,7 @@ pub(crate) fn check_area_exploration(
         return;
     }
     let xp = if area.exploration_level > 0 {
-        crate::xp::rated_xp(
-            ctx,
-            crate::xp::explore_xp(area.exploration_level as u32, mover.level),
-        )
+        crate::xp::exploration_award(ctx, area.exploration_level as u32, mover.level)
     } else {
         0
     };

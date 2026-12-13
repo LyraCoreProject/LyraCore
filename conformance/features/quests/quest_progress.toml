@@ -396,12 +396,6 @@ symbol = "receive"
 evidence = "quest_progress at Core 34d975fd79b79071dec76c20c98cca9a6bd4cf81, harness 46d61732c87048182ae510e374e860f533d19620, vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70. Both extra_packet records identify accept broadcast/values opcode 169 packet index 0, object 0, fields 22 and 28 (UNIT_FIELD_HEALTH and UNIT_FIELD_MAXHEALTH). The comparison gives neither the subject GUID nor the health values. The XP mismatch is turn_in field 716. No causal link between these differences is established."
 
 [[known_gaps]]
-description = "LyraCore calculates base exploration XP as 45 plus five times the area level. vmangos looks up the award in exploration_basexp. A level 12 area gives 105 base XP here and 90 in vmangos."
-path = "module/src/xp.rs"
-symbol = "explore_base_xp"
-evidence = "Source comparison from the quest_progress investigation at The Forgotten Pools. vmangos d9173eca src/game/Objects/Player.cpp:6192 calls ObjectMgr::GetBaseXP."
-
-[[known_gaps]]
 description = "GameObject spell objectives receive the spell ID only for Open Lock, including completed battleground openings. Ordinary GameObject use correctly supplies zero. Other spells lack a resolved GameObject hit for quest credit."
 path = "module/src/native/cast.rs"
 symbol = "open_lock"
