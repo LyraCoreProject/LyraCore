@@ -398,13 +398,16 @@ fn build_unit_create_object(
     inventory: &[ItemInstanceView],
     learned_skills: &[SkillView],
 ) -> Result<ObjectCreate> {
+    let is_player = entity.type_mask & lyracore_shared::constants::type_mask::PLAYER_BIT != 0;
     let (race_b, class_b, gender_b, power_b) = unpack4(entity.unit_bytes_0);
-    Race::try_from(race_b).map_err(|_| anyhow!("invalid race {race_b}"))?;
+    // Creature templates can carry class and gender without a playable race.
+    if is_player || race_b != 0 {
+        Race::try_from(race_b).map_err(|_| anyhow!("invalid race {race_b}"))?;
+    }
     Class::try_from(class_b).map_err(|_| anyhow!("invalid class {class_b}"))?;
     Gender::try_from(gender_b).map_err(|_| anyhow!("invalid gender {gender_b}"))?;
     Power::try_from(power_b).map_err(|_| anyhow!("invalid power {power_b}"))?;
 
-    let is_player = entity.type_mask & lyracore_shared::constants::type_mask::PLAYER_BIT != 0;
     let mut fields = UpdateMaskValues::new();
     fields
         .set_f32(idx::OBJECT_SCALE_X, entity.scale_x)
