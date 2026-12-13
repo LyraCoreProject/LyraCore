@@ -1,4 +1,6 @@
 //! duskwood.cpp — Sirra Von'Indi and the watchmen on Stitches' road to Darkshire.
+pub(super) mod selkin;
+
 use super::{
     eventai::{
         self,
@@ -168,6 +170,7 @@ fn dismiss_watchmen(ctx: &ReducerContext, actor: u64) {
                 .find(row.guid)
                 .is_some_and(|unit| !unit.dead)
         {
+            ctx.db.game_stitches_escort().actor().delete(row.guid);
             super::despawn_creature_entity(ctx, row.guid);
         }
     }
@@ -231,7 +234,9 @@ fn summon_watchmen(ctx: &ReducerContext, actor: &crate::WorldEntity, point: u8) 
             stitches: actor.guid,
         });
         let _ = mobility::set_active_object(ctx, guid, true);
-        if let Some((x, y, z)) = guard_post(entry) {
+        if entry == selkin::ENTRY {
+            start_escort(ctx, guid, life);
+        } else if let Some((x, y, z)) = guard_post(entry) {
             let home = HomePosition::Provided(HomePose {
                 x: x.to_bits(),
                 y: y.to_bits(),
@@ -324,14 +329,21 @@ pub(crate) fn summon(ctx: &ReducerContext, sirra: u64) -> bool {
         stitches: Some(actor),
         ready_ms: 0,
     });
-    ctx.db.game_stitches_escort().insert(StitchesEscort {
+    start_escort(ctx, actor, super::current_life_seq(ctx, actor));
+    true
+}
+
+fn start_escort(ctx: &ReducerContext, actor: u64, life: u64) {
+    // A previous life may still have a wake scheduled during the five-minute wait.
+    let escorts = ctx.db.game_stitches_escort();
+    escorts.actor().delete(actor);
+    escorts.insert(StitchesEscort {
         scheduled_id: 0,
         scheduled_at: after(ctx, 2500),
         actor,
-        life: super::current_life_seq(ctx, actor),
+        life,
         point: 0,
     });
-    true
 }
 
 fn next(point: u8) -> Option<(u8, u64)> {
@@ -352,7 +364,9 @@ pub fn advance_stitches(ctx: &ReducerContext, row: StitchesEscort) {
         .guid()
         .find(actor)
         .filter(|unit| {
-            !unit.dead && unit.entry == 412 && super::current_life_seq(ctx, actor) == row.life
+            !unit.dead
+                && matches!(unit.entry, 412 | selkin::ENTRY)
+                && super::current_life_seq(ctx, actor) == row.life
         })
     else {
         return;
@@ -367,10 +381,25 @@ pub fn advance_stitches(ctx: &ReducerContext, row: StitchesEscort) {
         && !crate::world::leg_in_flight(&unit, leg.as_ref(), now)
     {
         let at = crate::world::position_on_leg(&unit, leg.as_ref(), now);
-        let to = ROUTE[usize::from(row.point)];
+        let is_selkin = unit.entry == selkin::ENTRY;
+        let point = usize::from(row.point);
+        let to = if is_selkin {
+            selkin::ROUTE[point]
+        } else {
+            ROUTE[point]
+        };
         if (at.x - to.0).hypot(at.y - to.1) <= 0.5 {
             let revision = eventai::current_definition_revision(ctx, actor);
-            let Some((point, wait)) = next(row.point) else {
+            let following = if is_selkin {
+                selkin::next(row.point)
+            } else {
+                next(row.point)
+            };
+            let Some((point, wait)) = following else {
+                if is_selkin {
+                    super::despawn_creature_entity(ctx, actor);
+                    return;
+                }
                 let home = HomePosition::Provided(HomePose {
                     x: at.x.to_bits(),
                     y: at.y.to_bits(),
@@ -390,19 +419,21 @@ pub fn advance_stitches(ctx: &ReducerContext, row: StitchesEscort) {
                 revision,
                 MovementOperation::SetHome(HomePosition::Current),
             );
-            summon_watchmen(ctx, &unit, row.point);
+            if !is_selkin {
+                summon_watchmen(ctx, &unit, row.point);
+            }
             row.point = point;
             delay = wait;
         } else {
-            let walk = ScriptedMove {
+            let leg = ScriptedMove {
                 to,
-                run: false,
+                run: is_selkin,
                 travel_ms: 0,
                 pathfinding: true,
                 inform_point: None,
             };
-            if let Err(error) = walk.start(ctx, actor) {
-                spacetimedb::log::warn!("Stitches waypoint {}: {error}", row.point);
+            if let Err(error) = leg.start(ctx, actor) {
+                spacetimedb::log::warn!("Escort {} waypoint {}: {error}", unit.entry, row.point);
             } else if let Some(leg) = legs.guid().find(actor) {
                 delay = (leg.start_micros + u64::from(leg.dur_ms) * 1000)
                     .saturating_sub(now)
