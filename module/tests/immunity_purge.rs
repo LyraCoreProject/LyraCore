@@ -210,18 +210,11 @@ fn a_purging_shield_lands_through_school_immunity_and_removes_weakened_soul() {
     let mut standalone = Standalone::start("immunity-purge-weakened-soul");
     let wolf = stage(&mut standalone);
     insert_school_fixtures(&standalone, false);
-    insert_spell(
-        &standalone,
-        6788,
-        &[("school_mask", &HOLY), ("is_negative", &true)],
-        &[(
-            A_IMMUNITY,
-            T_SELF,
-            19,
-            P_MECHANIC,
-            AURA_MECHANIC_IMMUNITY | 0x100,
-        )],
-    );
+    // The shard already seeds Weakened Soul with its shield mechanic immunity.
+    standalone.assert_sql("UPDATE game_spell SET is_negative = true WHERE spell_id = 6788");
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell_effect SET target = {T_SELF} WHERE spell_id = 6788"
+    ));
     insert_spell(
         &standalone,
         SHIELDED_DEBUFF,
