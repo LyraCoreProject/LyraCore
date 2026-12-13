@@ -44,6 +44,7 @@ pub enum Request {
     ListSigned(SignedListing),
     /// The World held no copper. Only the Realm knows which refusal precedes the balance check.
     UnfundedBid(BidRequest),
+    UsableQuery(UsableQuery),
 }
 
 impl Request {
@@ -76,6 +77,7 @@ impl Request {
             Self::ListFlagged(flagged) => Some((flagged.listing, Some(flagged.dynflags))),
             Self::ListSigned(signed) => Some((signed.listing, signed.dynflags)),
             Self::Query(_)
+            | Self::UsableQuery(_)
             | Self::RepeatListing(_)
             | Self::Bid(_)
             | Self::UnfundedBid(_)
@@ -492,27 +494,22 @@ fn send_query(
 ) -> Result<(), Rollback> {
     let actor =
         crate::helpers::acting_entity_by_guid(ctx, guid).ok_or("Auction viewer is missing")?;
-    let mut viewer = wire::viewer(ctx, &actor);
-    // Only the usable-items filter reads the spells a Character knows.
     let usable_only = kind == 0
         && lyracore_protocol::codec::decode_auction_browse(&body)
             .is_ok_and(|browse| browse.usable_only);
-    if !usable_only {
-        viewer.learned.clear();
-    }
+    let (viewer, eligibility) = wire::viewer(ctx, &actor, usable_only);
+    let query = QueryRequest {
+        viewer,
+        house,
+        kind,
+        body,
+    };
+    let request = match eligibility {
+        Some(eligibility) => Request::UsableQuery(UsableQuery { query, eligibility }),
+        None => Request::Query(query),
+    };
     let operation = operation(ctx)?;
-    queue(
-        ctx,
-        operation,
-        guid,
-        connection.to_u128(),
-        encode(&Request::Query(QueryRequest {
-            viewer,
-            house,
-            kind,
-            body,
-        })),
-    )?;
+    queue(ctx, operation, guid, connection.to_u128(), encode(&request))?;
     ctx.db.game_auction_browse().insert(AuctionBrowse {
         connection: connection.to_u128(),
         operation,
@@ -708,16 +705,9 @@ fn request(
     }
     let funded = matches!(&request, Request::Bid(_));
     let answer = match request {
-        Request::Query(QueryRequest {
-            viewer,
-            house,
-            kind,
-            body,
-        }) => {
-            if viewer.guid != guid {
-                return Err("Auction viewer changed".into());
-            }
-            Answer::Query(packet(wire::realm_page(ctx, &viewer, house, kind, &body)?))
+        Request::Query(query) => query.answer(ctx, guid, None)?,
+        Request::UsableQuery(UsableQuery { query, eligibility }) => {
+            query.answer(ctx, guid, Some(&eligibility))?
         }
         Request::RepeatListing(receipt) => {
             if receipt.actor_guid != guid
@@ -1257,6 +1247,33 @@ pub struct QueryRequest {
 }
 
 #[derive(SpacetimeType)]
+pub struct UsableQuery {
+    query: QueryRequest,
+    eligibility: wire::Eligibility,
+}
+
+impl QueryRequest {
+    fn answer(
+        self,
+        ctx: &ReducerContext,
+        guid: u64,
+        eligibility: Option<&wire::Eligibility>,
+    ) -> Result<Answer, String> {
+        if self.viewer.guid != guid {
+            return Err("Auction viewer changed".into());
+        }
+        Ok(Answer::Query(packet(wire::realm_page(
+            ctx,
+            &self.viewer,
+            eligibility,
+            self.house,
+            self.kind,
+            &self.body,
+        )?)))
+    }
+}
+
+#[derive(SpacetimeType)]
 pub struct ListingRequest {
     receipt: AuctionOperationReceipt,
     text: Option<String>,
@@ -1589,6 +1606,65 @@ pub(super) mod fixture_parts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn usable_queries_append_a_variant_and_keep_legacy_viewers_readable() {
+        let query = || QueryRequest {
+            viewer: wire::Viewer {
+                guid: 42,
+                level: 30,
+                class: 3,
+                learned: vec![77],
+            },
+            house: 1,
+            kind: 0,
+            body: vec![9],
+        };
+        let mut legacy = vec![0];
+        legacy.extend(42u64.to_le_bytes());
+        legacy.extend(30u32.to_le_bytes());
+        legacy.push(3);
+        legacy.extend(1u32.to_le_bytes());
+        legacy.extend(77u32.to_le_bytes());
+        legacy.extend(1u32.to_le_bytes());
+        legacy.push(0);
+        legacy.extend(1u32.to_le_bytes());
+        legacy.push(9);
+        assert_eq!(encode(&Request::Query(query())), legacy);
+        assert!(matches!(
+            peer_call::decode::<Request>(&legacy),
+            Ok(Request::Query(_))
+        ));
+
+        let eligibility = wire::Eligibility {
+            race: 4,
+            dead: false,
+            highest_rank: 6,
+            skills: vec![wire::AuctionSkill {
+                line: 43,
+                value: 145,
+            }],
+            standings: vec![wire::AuctionStanding {
+                faction: 72,
+                standing: -100,
+            }],
+        };
+        let bytes = encode(&Request::UsableQuery(UsableQuery {
+            query: query(),
+            eligibility,
+        }));
+        assert_eq!(bytes[0], 10);
+        let Request::UsableQuery(UsableQuery { query, eligibility }) =
+            peer_call::decode(&bytes).unwrap()
+        else {
+            panic!("lost usable search");
+        };
+        assert_eq!(query.viewer.learned, [77]);
+        assert_eq!(eligibility.race, 4);
+        assert_eq!(eligibility.highest_rank, 6);
+        assert_eq!(eligibility.skills[0].value, 145);
+        assert_eq!(eligibility.standings[0].standing, -100);
+    }
 
     #[test]
     fn an_unfunded_bid_reaches_the_realm_with_no_copper_held() {

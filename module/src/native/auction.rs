@@ -12,14 +12,18 @@ use lyracore_protocol::{
         Guid,
     },
 };
-use lyracore_shared::auction::{auction_notice, bid_increment, market_of, AuctionRefusal};
-use spacetimedb::{ConnectionId, ReducerContext, Table};
+use lyracore_shared::auction::{
+    auction_notice, bid_increment, market_of, AuctionMarket, AuctionRefusal,
+};
+use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::{Rollback, Unhandled};
 use crate::{
     auction::{self as auctions, game_auction, native::BidRefusal, AuctionNotice},
-    game_item_random_property, game_item_template, game_player_spell, game_spell_effect,
-    game_world_entity,
+    game_faction, game_item_random_property, game_item_template, game_player_spell,
+    game_spell_effect, game_world_entity,
+    reputation::game_player_reputation,
+    skill::game_player_skill,
 };
 
 enum Query {
@@ -316,8 +320,9 @@ fn page(
     let Some(user) = crate::helpers::acting_entity_by_guid(ctx, guid) else {
         return (Vec::new(), 0);
     };
-    let viewer = viewer(ctx, &user);
-    page_for(ctx, &viewer, Some(&user), house, query)
+    let usable = matches!(&query, Query::Browse(request) if request.usable_only);
+    let (viewer, eligibility) = viewer(ctx, &user, usable);
+    page_for(ctx, &viewer, eligibility.as_ref(), house, query)
 }
 
 #[derive(spacetimedb::SpacetimeType)]
@@ -328,19 +333,75 @@ pub struct Viewer {
     pub learned: Vec<u32>,
 }
 
-pub(super) fn viewer(ctx: &ReducerContext, actor: &crate::WorldEntity) -> Viewer {
-    Viewer {
+// Keep Viewer unchanged for queued Query requests from older Worlds.
+#[derive(spacetimedb::SpacetimeType)]
+pub struct Eligibility {
+    pub race: u8,
+    pub dead: bool,
+    pub highest_rank: u8,
+    pub skills: Vec<AuctionSkill>,
+    pub standings: Vec<AuctionStanding>,
+}
+
+#[derive(spacetimedb::SpacetimeType)]
+pub struct AuctionSkill {
+    pub line: u32,
+    pub value: u16,
+}
+
+#[derive(spacetimedb::SpacetimeType)]
+pub struct AuctionStanding {
+    pub faction: u32,
+    pub standing: i32,
+}
+
+pub(super) fn viewer(
+    ctx: &ReducerContext,
+    actor: &crate::WorldEntity,
+    usable: bool,
+) -> (Viewer, Option<Eligibility>) {
+    let mut viewer = Viewer {
         guid: actor.guid,
         level: actor.level,
         class: actor.class(),
-        learned: ctx
+        learned: Vec::new(),
+    };
+    if !usable {
+        return (viewer, None);
+    }
+    viewer.learned = ctx
+        .db
+        .game_player_spell()
+        .by_character()
+        .filter(actor.guid)
+        .map(|spell| spell.spell_id)
+        .collect();
+    let eligibility = Eligibility {
+        race: actor.race(),
+        dead: actor.dead,
+        highest_rank: crate::honor::highest_rank(ctx, actor.guid),
+        skills: ctx
             .db
-            .game_player_spell()
+            .game_player_skill()
             .by_character()
             .filter(actor.guid)
-            .map(|spell| spell.spell_id)
+            .map(|skill| AuctionSkill {
+                line: skill.skill_line,
+                value: crate::skill::effective_skill(ctx, &skill, false),
+            })
             .collect(),
-    }
+        standings: ctx
+            .db
+            .game_player_reputation()
+            .by_character()
+            .filter(actor.guid)
+            .map(|row| AuctionStanding {
+                faction: row.faction_id,
+                standing: row.standing,
+            })
+            .collect(),
+    };
+    (viewer, Some(eligibility))
 }
 
 fn matches_name(base: &str, search: &str, suffix: impl FnOnce() -> Option<String>) -> bool {
@@ -357,21 +418,90 @@ fn matches_name(base: &str, search: &str, suffix: impl FnOnce() -> Option<String
         })
 }
 
+impl Eligibility {
+    fn skill(&self, line: u32) -> Option<u16> {
+        self.skills
+            .iter()
+            .find(|skill| skill.line == line)
+            .map(|skill| skill.value)
+    }
+
+    // ItemPrototype::GetProficiencySkill, with Player::CanUseItem's fist override.
+    fn proficient(
+        &self,
+        item: &crate::ItemTemplate,
+        fallback: lyracore_shared::item::Proficiency,
+    ) -> bool {
+        use lyracore_shared::item::{item_class, weapon_subclass};
+        let line = match (item.class, item.subclass) {
+            (item_class::ARMOR, 1) => 415,
+            (item_class::ARMOR, 2) => 414,
+            (item_class::ARMOR, 3) => 413,
+            (item_class::ARMOR, 4) => 293,
+            (item_class::ARMOR, 6) => 433,
+            (item_class::WEAPON, weapon_subclass::FISHING_POLE) => {
+                crate::skill::skill_line::FISHING
+            }
+            (item_class::WEAPON, 17) => 253,
+            (item_class::WEAPON, 0..=8 | 10 | 13 | 15 | 16 | 18 | 19) => {
+                crate::skill::weapon_subclass_to_skill_line(item.subclass)
+            }
+            _ => return true,
+        };
+        // Some Characters have armor passives without seeded armor lines.
+        self.skill(line).map_or_else(
+            || item.class == item_class::ARMOR && fallback.can_equip(item.class, item.subclass),
+            |value| value != 0,
+        )
+    }
+}
+
 fn meets_requirements(
-    ctx: &ReducerContext,
     viewer: &Viewer,
-    user: Option<&crate::WorldEntity>,
+    eligibility: Option<&Eligibility>,
+    proficiency: lyracore_shared::item::Proficiency,
     item: &crate::ItemTemplate,
+    base_standing: impl FnOnce(u32, u8) -> Option<i32>,
 ) -> bool {
+    use crate::items::{
+        meets_required_honor_rank, meets_required_reputation, meets_required_skill,
+    };
     use lyracore_shared::race_class::{mask_admits, ZeroMask};
 
-    if let Some(user) = user {
-        return crate::items::check_can_use(ctx, user, item).is_ok();
+    if !mask_admits(item.allowed_class, viewer.class, ZeroMask::AdmitsNone)
+        || u32::from(item.required_level) > viewer.level
+        || (item.required_spell != 0 && !viewer.learned.contains(&item.required_spell))
+    {
+        return false;
     }
-    // The Realm has only the viewer fields the World sent with this query.
-    mask_admits(item.allowed_class, viewer.class, ZeroMask::AdmitsNone)
-        && u32::from(item.required_level) <= viewer.level
-        && (item.required_spell == 0 || viewer.learned.contains(&item.required_spell))
+    let Some(user) = eligibility else {
+        // Legacy usable-only requests lack the World skill and reputation snapshot.
+        return proficiency.can_equip(item.class, item.subclass);
+    };
+    if user.dead
+        || !mask_admits(item.allowed_race, user.race, ZeroMask::AdmitsNone)
+        || !meets_required_honor_rank(u32::from(user.highest_rank), item.required_honor_rank)
+        || !user.proficient(item, proficiency)
+    {
+        return false;
+    }
+    if item.required_skill != 0 {
+        let skill = user.skill(item.required_skill).filter(|value| *value != 0);
+        if !meets_required_skill(item.required_skill, item.required_skill_rank, skill) {
+            return false;
+        }
+    }
+    let faction = item.required_reputation_faction;
+    if faction == 0 {
+        return true;
+    }
+    let standing = user
+        .standings
+        .iter()
+        .find(|row| row.faction == faction)
+        .map(|row| row.standing)
+        .or_else(|| base_standing(faction, user.race));
+    meets_required_reputation(faction, item.required_reputation_rank, standing)
 }
 
 fn known_recipe(ctx: &ReducerContext, viewer: &Viewer, item: &crate::ItemTemplate) -> bool {
@@ -394,16 +524,24 @@ fn known_recipe(ctx: &ReducerContext, viewer: &Viewer, item: &crate::ItemTemplat
 fn page_for(
     ctx: &ReducerContext,
     viewer: &Viewer,
-    user: Option<&crate::WorldEntity>,
+    eligibility: Option<&Eligibility>,
     house: u32,
     query: Query,
 ) -> (Vec<codec::AuctionView>, u32) {
     let guid = viewer.guid;
     let (mut rows, offset) = match &query {
-        Query::Browse(request) => (
-            ctx.db.game_auction().iter().collect::<Vec<_>>(),
-            request.offset,
-        ),
+        Query::Browse(request) => {
+            let auctions = ctx.db.game_auction();
+            let houses = auctions.by_house();
+            let rows = match market_of(house) {
+                AuctionMarket::Alliance => houses.filter(1u32..=3).collect::<Vec<_>>(),
+                AuctionMarket::Horde => houses.filter(4u32..=6).collect(),
+                AuctionMarket::Neutral => {
+                    houses.filter(0u32).chain(houses.filter(7u32..)).collect()
+                }
+            };
+            (rows, request.offset)
+        }
         Query::Owner(offset) => (
             ctx.db.game_auction().by_owner().filter(guid).collect(),
             *offset,
@@ -426,6 +564,14 @@ fn page_for(
         }
     };
     let proficiency = codec::learned_proficiency(viewer.class, &viewer.learned);
+    let base_standing = |id: u32, race| {
+        ctx.db
+            .game_faction()
+            .faction_id()
+            .find(id)
+            .filter(|faction| faction.reputation_index >= 0)
+            .map(|faction| faction.base_standing_for(race, viewer.class))
+    };
     let name = if let Query::Browse(request) = &query {
         request.name.to_lowercase()
     } else {
@@ -462,10 +608,18 @@ fn page_for(
                     && request
                         .item_subclass
                         .is_none_or(|wanted| u32::from(item.subclass) == wanted)
-                    && request.quality.is_none_or(|wanted| item.quality >= wanted)
+                    && request
+                        .quality
+                        .is_none_or(|wanted| u32::from(item.quality) >= wanted)
                     && (!request.usable_only
-                        || (proficiency.can_equip(item.class, item.subclass)
-                            && meets_requirements(ctx, viewer, user, &item)
+                        || ((!row.item_soulbound || row.owner_guid == viewer.guid)
+                            && meets_requirements(
+                                viewer,
+                                eligibility,
+                                proficiency,
+                                &item,
+                                base_standing,
+                            )
                             && !known_recipe(ctx, viewer, &item)))
                     && matches_name(&item.name, &name, || {
                         if row.random_property_id == 0 {
@@ -617,6 +771,7 @@ fn bidder_query(body: &[u8]) -> Result<Query, String> {
 pub(super) fn realm_page(
     ctx: &ReducerContext,
     viewer: &Viewer,
+    eligibility: Option<&Eligibility>,
     house: u32,
     kind: u8,
     body: &[u8],
@@ -629,7 +784,7 @@ pub(super) fn realm_page(
         2 => bidder_query(body)?,
         _ => return Err("unknown Listing query".into()),
     };
-    let (rows, total) = page_for(ctx, viewer, None, house, query);
+    let (rows, total) = page_for(ctx, viewer, eligibility, house, query);
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     Ok(match kind {
         0 => ServerOpcodeMessage::SMSG_AUCTION_LIST_RESULT(Box::new(
@@ -647,6 +802,93 @@ pub(super) fn realm_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn usable_search_checks_race_life_effective_skill_honor_and_standing() {
+        let viewer = Viewer {
+            guid: 42,
+            level: 30,
+            class: 3,
+            learned: vec![77],
+        };
+        let proficiency = codec::learned_proficiency(viewer.class, &viewer.learned);
+        let mut user = Eligibility {
+            race: 4,
+            dead: false,
+            highest_rank: 6,
+            skills: vec![AuctionSkill {
+                line: 171,
+                value: 145,
+            }],
+            standings: Vec::new(),
+        };
+        let mut item = crate::ItemTemplate::blank(1, "Recipe");
+        item.class = 9;
+        item.allowed_race = 8;
+        item.allowed_class = 4;
+        item.required_level = 30;
+        item.required_spell = 77;
+        item.required_skill = 171;
+        item.required_skill_rank = 145;
+        item.required_honor_rank = 6;
+        item.required_reputation_faction = 72;
+        item.required_reputation_rank = 4;
+        let usable = |user: &Eligibility, item: &crate::ItemTemplate| {
+            meets_requirements(&viewer, Some(user), proficiency, item, |id, race| {
+                assert_eq!((id, race), (72, 4));
+                Some(3000)
+            })
+        };
+        assert!(usable(&user, &item));
+        user.standings.push(AuctionStanding {
+            faction: 72,
+            standing: 2999,
+        });
+        assert!(!usable(&user, &item));
+        user.standings[0].standing = 3000;
+        assert!(usable(&user, &item));
+        user.dead = true;
+        assert!(!usable(&user, &item));
+        user.dead = false;
+        user.race = 1;
+        assert!(!usable(&user, &item));
+        user.race = 4;
+        user.highest_rank = 5;
+        assert!(!usable(&user, &item));
+        user.highest_rank = 6;
+        user.skills[0].value = 144;
+        assert!(!usable(&user, &item));
+        item.required_skill_rank = 0;
+        user.skills[0].value = 0;
+        assert!(!usable(&user, &item));
+        user.skills.clear();
+        assert!(!usable(&user, &item));
+    }
+
+    #[test]
+    fn usable_fist_weapons_require_fist_skill_even_with_unarmed_skill() {
+        use crate::skill::skill_line::{FIST, UNARMED};
+        let mut user = Eligibility {
+            race: 1,
+            dead: false,
+            highest_rank: 0,
+            skills: vec![AuctionSkill {
+                line: UNARMED,
+                value: 100,
+            }],
+            standings: Vec::new(),
+        };
+        let mut item = crate::ItemTemplate::blank(1, "Claw");
+        item.class = 2;
+        item.subclass = 13;
+        let proficiency = codec::learned_proficiency(1, &[]);
+        assert!(!user.proficient(&item, proficiency));
+        user.skills.push(AuctionSkill {
+            line: FIST,
+            value: 1,
+        });
+        assert!(user.proficient(&item, proficiency));
+    }
 
     #[test]
     fn auction_name_search_includes_the_listed_property_suffix() {

@@ -22,7 +22,7 @@ pub struct AuctionBrowseRequest {
     pub inventory_type: Option<u32>,
     pub item_class: Option<u32>,
     pub item_subclass: Option<u32>,
-    pub quality: Option<u8>,
+    pub quality: Option<u32>,
     pub usable_only: bool,
 }
 
@@ -58,11 +58,7 @@ pub fn decode_auction_browse(body: &[u8]) -> Result<AuctionBrowseRequest> {
     let inventory_type = u32::from_le_bytes(fields[2..6].try_into().unwrap());
     let item_class = u32::from_le_bytes(fields[6..10].try_into().unwrap());
     let item_subclass = u32::from_le_bytes(fields[10..14].try_into().unwrap());
-    let quality = match u32::from_le_bytes(fields[14..18].try_into().unwrap()) {
-        u32::MAX => None,
-        value @ 0..=6 => Some(value as u8),
-        value => return Err(anyhow!("invalid auction quality {value:#x}")),
-    };
+    let quality = u32::from_le_bytes(fields[14..18].try_into().unwrap());
     let optional_filter = |value| (value != u32::MAX).then_some(value);
     Ok(AuctionBrowseRequest {
         auctioneer_guid,
@@ -73,7 +69,7 @@ pub fn decode_auction_browse(body: &[u8]) -> Result<AuctionBrowseRequest> {
         inventory_type: optional_filter(inventory_type),
         item_class: optional_filter(item_class),
         item_subclass: optional_filter(item_subclass),
-        quality,
+        quality: optional_filter(quality),
         usable_only: fields[18] != 0,
     })
 }
@@ -227,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn raw_browse_preserves_sentinels_and_rejects_unknown_quality_values() {
+    fn raw_browse_preserves_sentinels_and_full_width_quality_thresholds() {
         assert_eq!(
             decode_auction_browse(&raw_browse(u32::MAX)).unwrap(),
             AuctionBrowseRequest {
@@ -243,7 +239,10 @@ mod tests {
                 usable_only: true,
             }
         );
-        assert!(decode_auction_browse(&raw_browse(0x100)).is_err());
+        assert_eq!(
+            decode_auction_browse(&raw_browse(0x100)).unwrap().quality,
+            Some(0x100)
+        );
 
         let mut empty = raw_browse(u32::MAX);
         empty[18] = 0;
