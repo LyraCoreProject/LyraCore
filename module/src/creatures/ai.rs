@@ -1,5 +1,3 @@
-const FLEE_HEALTH_PCT: u32 = 15;
-
 // vmangos World.cpp CreatureFamilyAssistanceRadius default.
 pub(super) const ASSIST_RADIUS: f32 = 10.0;
 
@@ -7,28 +5,15 @@ pub(crate) fn hp_pct_below(health: u32, max_health: u32, pct: u32) -> bool {
     health > 0 && (health as u64) * 100 < (max_health as u64) * (pct as u64)
 }
 
-pub(crate) fn should_flee(health: u32, max_health: u32) -> bool {
-    hp_pct_below(health, max_health, FLEE_HEALTH_PCT)
-}
-
-pub(crate) fn flee_eligible(creature_type: u8) -> bool {
-    creature_type == crate::spell::HUMANOID_TYPE
-}
-
-pub(crate) const ROUT_DURATION_MS: u32 = 10_000;
 // vmangos World.cpp CreatureFamilyFleeDelay, used by Creature::DoFlee.
 pub(crate) const SCRIPT_FLEE_MS: u32 = 7_000;
 
-// A rout window that is closed at once and still marks the fight's one low-health rout as used.
+// A cancelled flee stays closed even when the millisecond clock wraps.
 pub(crate) const ROUT_SPENT_MS: u32 = 1;
 
 pub(crate) fn rout_window_open(now_ms: u32, rout_ends_ms: u32) -> bool {
     rout_ends_ms > ROUT_SPENT_MS
-        && (1..=ROUT_DURATION_MS + 2).contains(&rout_ends_ms.wrapping_sub(now_ms))
-}
-
-pub(crate) fn may_start_rout(eligible: bool, rout_ends_ms: u32) -> bool {
-    eligible && rout_ends_ms == 0
+        && (1..=SCRIPT_FLEE_MS + 2).contains(&rout_ends_ms.wrapping_sub(now_ms))
 }
 
 // Reserve both never-started and spent when the millisecond clock wraps.
@@ -244,32 +229,25 @@ mod tests {
     use lyracore_shared::movement_path::chase_step;
 
     #[test]
-    fn hp_pct_below_threshold_and_flee_delegation() {
+    fn hp_pct_below_requires_life_and_a_strict_threshold() {
         assert!(hp_pct_below(49, 100, 50));
         assert!(!hp_pct_below(50, 100, 50));
         assert!(!hp_pct_below(80, 100, 50));
         assert!(!hp_pct_below(0, 100, 50));
-        assert!(should_flee(14, 100));
-        assert!(!should_flee(15, 100));
-        assert!(!should_flee(0, 100));
     }
 
     #[test]
     fn hp_pct_below_widens_products_past_u32_overflow_boundary() {
         const LAST_SAFE_TIMES_100: u32 = u32::MAX / 100;
-        assert!(!hp_pct_below(
-            LAST_SAFE_TIMES_100,
-            LAST_SAFE_TIMES_100,
-            FLEE_HEALTH_PCT,
-        ));
+        assert!(!hp_pct_below(LAST_SAFE_TIMES_100, LAST_SAFE_TIMES_100, 50));
         assert!(!hp_pct_below(
             LAST_SAFE_TIMES_100 + 1,
             LAST_SAFE_TIMES_100 + 1,
-            FLEE_HEALTH_PCT,
+            50,
         ));
 
-        assert!(!hp_pct_below(u32::MAX, u32::MAX, FLEE_HEALTH_PCT));
-        assert!(hp_pct_below(u32::MAX / 10, u32::MAX, FLEE_HEALTH_PCT));
+        assert!(!hp_pct_below(u32::MAX, u32::MAX, 50));
+        assert!(hp_pct_below(u32::MAX / 10, u32::MAX, 50));
     }
 
     #[test]
@@ -337,34 +315,6 @@ mod tests {
         assert_eq!(stealth_response(60, 1, 0, 5, false, 26.0), Alert);
         assert_eq!(stealth_response(60, 1, 0, 5, false, 26.01), Ignore);
         assert_eq!(stealth_response(60, 1, 0, 5, true, 30.01), Ignore);
-    }
-
-    #[test]
-    fn flee_threshold_is_alive_and_low_health() {
-        assert!(should_flee(5, 42));
-        assert!(!should_flee(10, 42));
-        assert!(!should_flee(0, 42));
-        assert!(!should_flee(42, 42));
-    }
-
-    #[test]
-    fn flee_eligible_is_humanoid_only() {
-        assert!(
-            flee_eligible(7),
-            "humanoid (Defias militiaman) routs to call for help"
-        );
-        assert!(
-            !flee_eligible(1),
-            "BEAST (wolf/boar) fights to the death, never routs"
-        );
-        assert!(
-            !flee_eligible(8),
-            "critter (chicken) is not flee-eligible either"
-        );
-        assert!(
-            !flee_eligible(0),
-            "no/unknown type → not eligible (safe default)"
-        );
     }
 
     #[test]
@@ -491,11 +441,11 @@ mod tests {
     #[test]
     fn a_rout_window_never_stamps_the_never_started_sentinel() {
         assert_eq!(
-            rout_close_ms(50_000, ROUT_DURATION_MS),
-            50_000 + ROUT_DURATION_MS
+            rout_close_ms(50_000, SCRIPT_FLEE_MS),
+            50_000 + SCRIPT_FLEE_MS
         );
-        let start = u32::MAX - ROUT_DURATION_MS + 1;
-        let end = rout_close_ms(start, ROUT_DURATION_MS);
+        let start = u32::MAX - SCRIPT_FLEE_MS + 1;
+        let end = rout_close_ms(start, SCRIPT_FLEE_MS);
         assert!(rout_window_open(start, end));
         assert!(!rout_window_open(start, ROUT_SPENT_MS));
         assert!(!rout_window_open(end, end));
@@ -504,7 +454,7 @@ mod tests {
     #[test]
     fn a_rout_ends_inside_the_pursuit_window() {
         const {
-            assert!(ROUT_DURATION_MS < crate::combat::PURSUIT_WINDOW_MS);
+            assert!(SCRIPT_FLEE_MS < crate::combat::PURSUIT_WINDOW_MS);
         }
     }
 

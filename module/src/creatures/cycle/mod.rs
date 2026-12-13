@@ -4,9 +4,9 @@ use spacetimedb::log;
 
 use super::ai::{
     aggro_radius, feared_flee_step, finite_point, flee_step, hp_pct_below, is_aggro_candidate,
-    leg_in_flight, leg_toward, may_start_rout, nearest_waypoint_idx, next_waypoint_idx,
-    rout_close_ms, spline_t, stealth_response, wander_point, wounded_slow_factor, StealthResponse,
-    CHASE_LEASH_SQ, CHASE_REPATH_COS, FLEE_LEG_YD, WANDER_CHANCE_PCT, WANDER_RADIUS,
+    leg_in_flight, leg_toward, nearest_waypoint_idx, next_waypoint_idx, spline_t, stealth_response,
+    wander_point, wounded_slow_factor, StealthResponse, CHASE_LEASH_SQ, CHASE_REPATH_COS,
+    FLEE_LEG_YD, WANDER_CHANCE_PCT, WANDER_RADIUS,
 };
 use super::cast_condition;
 use super::eventai::{EventAiRequest, MovementInform};
@@ -462,7 +462,6 @@ pub(crate) struct Sensor {
     pub flying: bool,
     pub can_alert: bool,
     pub guard: bool,
-    pub would_rout: bool,
     pub cannot_act: bool,
     pub react_state: crate::creatures::CreatureReactState,
 }
@@ -647,7 +646,6 @@ pub(crate) struct Router {
     pub victim_at: Option<Point>,
     pub health: u32,
     pub max_health: u32,
-    pub eligible: bool,
     pub rout_ends_ms: u32,
     pub routing: bool,
     pub committed: bool,
@@ -655,7 +653,6 @@ pub(crate) struct Router {
 
 pub(crate) trait RoutSink {
     fn routers(&self, scope: &TickScope) -> Vec<Router>;
-    fn start_rout(&mut self, guid: u64, ends_ms: u32);
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1219,8 +1216,7 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
     let mut pulls = Vec::new();
     let mut additional = Vec::new();
     for s in &sensors {
-        if s.would_rout
-            || w.returning_home(s.guid)
+        if w.returning_home(s.guid)
             || s.cannot_act
             || s.react_state == crate::creatures::CreatureReactState::Passive
         {
@@ -2176,23 +2172,11 @@ fn rout<W: RoutSink + MotionSink + IdleSink + EngageSink>(w: &mut W, tick: &Tick
     routers.sort_unstable_by_key(|c| c.guid);
     let visited = routers.len();
     for c in routers {
-        // Crowd control owns this firing's movement; fear must not move the creature twice.
-        if w.movement_suppressed(c.guid) {
-            continue;
-        }
-        let starting = may_start_rout(c.eligible, c.rout_ends_ms);
-        if !starting && !c.routing {
+        if !c.routing || w.movement_suppressed(c.guid) {
             continue;
         }
         let Some(victim_at) = c.victim_at else {
             continue;
-        };
-        let ends_ms = if starting {
-            let ends_ms = rout_close_ms(tick.now_ms, super::ai::ROUT_DURATION_MS);
-            w.start_rout(c.guid, ends_ms);
-            ends_ms
-        } else {
-            c.rout_ends_ms
         };
         // Refresh both combat deadlines mid-leg so a long rout cannot end the engagement.
         w.enter_combat(c.guid);
@@ -2207,7 +2191,7 @@ fn rout<W: RoutSink + MotionSink + IdleSink + EngageSink>(w: &mut W, tick: &Tick
             continue;
         };
         // End the last spline at the deadline without accelerating the creature.
-        let remaining = ends_ms.wrapping_sub(tick.now_ms);
+        let remaining = c.rout_ends_ms.wrapping_sub(tick.now_ms);
         let to = if dur_ms > remaining {
             let fraction = remaining as f32 / dur_ms as f32;
             (

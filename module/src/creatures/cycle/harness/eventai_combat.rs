@@ -1736,7 +1736,7 @@ fn a_refused_interrupting_start_preserves_the_pending_cast() {
 }
 
 #[test]
-fn an_authored_flee_runs_a_creature_the_fixed_rout_would_leave_standing() {
+fn an_authored_flee_runs_a_creature_at_the_scripted_health_threshold() {
     let mut scenario = world().hurt(CREATURE, 30).eventai_row(row(
         509_0211,
         509_0211,

@@ -1,6 +1,6 @@
 use super::*;
 use crate::combat::reach::{leg_movement_flags, moving_without_walking};
-use crate::creatures::ai::ROUT_DURATION_MS;
+use crate::creatures::ai::SCRIPT_FLEE_MS;
 use crate::creatures::eventai::tables::CreatureAiEvent;
 use crate::creatures::eventai::{
     self, BroadcastLine, CallForHelpInstruction, CastInstruction, CreatureHealthCondition,
@@ -81,7 +81,6 @@ struct XCreature {
     npc_flags: u32,
     aggro_range: Option<u32>,
     detect_range_mod: f32,
-    would_rout: bool,
     cannot_act: bool,
 }
 
@@ -326,7 +325,6 @@ impl Scenario {
                 npc_flags: 0,
                 aggro_range: Some(0),
                 detect_range_mod: 0.0,
-                would_rout: false,
                 cannot_act: false,
             },
         );
@@ -615,10 +613,6 @@ impl Scenario {
         self.tweak(guid, |c| c.detect_range_mod = yards)
     }
 
-    fn near_death(self, guid: u64) -> Self {
-        self.tweak(guid, |c| c.would_rout = true)
-    }
-
     fn crowd_controlled(self, guid: u64) -> Self {
         self.tweak(guid, |c| c.cannot_act = true)
     }
@@ -708,13 +702,9 @@ impl Scenario {
     }
 
     fn routing(self, guid: u64) -> Self {
-        let ends_ms = (self.now_micros.get() / 1000) as u32 + ROUT_DURATION_MS;
+        let ends_ms = (self.now_micros.get() / 1000) as u32 + SCRIPT_FLEE_MS;
         self.rout_clock.borrow_mut().insert(guid, ends_ms);
-        self.wounded_runner(guid)
-    }
-
-    fn wounded_runner(self, guid: u64) -> Self {
-        self.hurt(guid, 10).near_death(guid)
+        self.hurt(guid, 10)
     }
 
     fn feared_by(self, guid: u64, caster: u64) -> Self {
@@ -2523,7 +2513,6 @@ impl EventAiWorld for Scenario {
                 npc_flags: 0,
                 aggro_range: Some(0),
                 detect_range_mod: 0.0,
-                would_rout: false,
                 cannot_act: false,
             },
         );
@@ -3432,7 +3421,6 @@ impl EngageSink for Scenario {
                     flying: false,
                     guard: c.guard,
                     can_alert: true,
-                    would_rout: c.would_rout,
                     cannot_act: c.cannot_act || self.cc(guid).0,
                     react_state: self
                         .eventai_react_states
@@ -4006,16 +3994,12 @@ impl RoutSink for Scenario {
                     victim_at: self.unit(f.victim).map(|(at, _)| at),
                     health: c.health,
                     max_health: c.max_health,
-                    eligible: c.would_rout && !self.authored_combat(f.attacker).flee,
                     rout_ends_ms: self.rout_ends_ms(f.attacker),
                     routing: self.is_routing(f.attacker),
                     committed: legs.iter().any(|l| l.guid == f.attacker),
                 })
             })
             .collect()
-    }
-    fn start_rout(&mut self, guid: u64, ends_ms: u32) {
-        self.rout_clock.borrow_mut().insert(guid, ends_ms);
     }
 }
 
@@ -5918,11 +5902,10 @@ fn a_wall_between_them_stops_the_pull() {
 }
 
 #[test]
-fn a_soothed_crowd_controlled_or_near_death_creature_starts_no_fight() {
-    let quiet: [(&str, Twist); 3] = [
+fn a_soothed_or_crowd_controlled_creature_starts_no_fight() {
+    let quiet: [(&str, Twist); 2] = [
         ("soothed", |w| w.soothed(WOLF, -20.0)),
         ("crowd controlled", |w| w.crowd_controlled(WOLF)),
-        ("near death", |w| w.near_death(WOLF)),
     ];
     for (case, hold) in quiet {
         let mut w = hold(wolf_and_player(p(5.0, 0.0, 10.0)));
@@ -5931,7 +5914,7 @@ fn a_soothed_crowd_controlled_or_near_death_creature_starts_no_fight() {
 
         assert!(
             w.pulls().is_empty(),
-            "Mind Soothe, stuns and a pending rout stop the pull ({case})"
+            "Mind Soothe and stuns stop the pull ({case})"
         );
     }
 }
@@ -7425,7 +7408,7 @@ fn healthy_rout_ms() -> u32 {
 
 #[test]
 fn a_wounded_runner_breaks_off_and_sprints_away_from_its_victim() {
-    let mut w = wolf_cornered().wounded_runner(WOLF);
+    let mut w = wolf_cornered().routing(WOLF);
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
 
@@ -7443,7 +7426,7 @@ fn a_wounded_runner_breaks_off_and_sprints_away_from_its_victim() {
     );
     assert_eq!(
         w.rout_ends_ms(WOLF),
-        now_ms + ROUT_DURATION_MS,
+        now_ms + SCRIPT_FLEE_MS,
         "the rout must be BOUNDED — an unstamped window is a creature that runs until it dies"
     );
     assert!(
@@ -7453,15 +7436,14 @@ fn a_wounded_runner_breaks_off_and_sprints_away_from_its_victim() {
 }
 
 #[test]
-fn a_creature_that_fights_to_the_death_never_enters_the_rout_path() {
-    let mut w = wolf_cornered().hurt(WOLF, 10);
-    let tick = w.tick(false, catch_all());
+fn a_wounded_creature_without_a_flee_action_still_pulls_and_fights() {
+    let mut w = wolf_and_player(p(3.0, 0.0, 10.0)).hurt(WOLF, 10);
+    let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
 
-    assert!(
-        w.effects().is_empty() && w.rout_ends_ms(WOLF) == 0,
-        "only flee-eligible creatures rout"
-    );
+    assert_eq!(w.victims(), [(WOLF, HUNTER)]);
+    assert!(w.effects().is_empty());
+    assert_eq!(w.rout_ends_ms(WOLF), 0);
 }
 
 #[test]
@@ -7495,7 +7477,7 @@ fn a_script_flee_without_an_eventai_rule_cuts_the_last_leg_short_then_chases() {
 
 #[test]
 fn a_router_rides_its_committed_leg_and_re_rolls_only_once_it_ends() {
-    let mut w = wolf_cornered().wounded_runner(WOLF);
+    let mut w = wolf_cornered().routing(WOLF);
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
     let dur_ms = w.effects()[0].dur_ms;
@@ -7521,13 +7503,13 @@ fn a_router_rides_its_committed_leg_and_re_rolls_only_once_it_ends() {
 }
 
 #[test]
-fn a_spent_rout_returns_the_creature_to_chasing_and_never_opens_a_second() {
-    let mut w = wolf_cornered().wounded_runner(WOLF);
+fn a_creature_resumes_chasing_when_its_scripted_flee_expires() {
+    let mut w = wolf_cornered().routing(WOLF);
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
-    let opened_at = w.rout_ends_ms(WOLF);
+    let deadline = w.rout_ends_ms(WOLF);
 
-    w.advance_clock(ROUT_DURATION_MS as u64 * 1000 + 1_000_000);
+    w.advance_clock(SCRIPT_FLEE_MS as u64 * 1000 + 1_000_000);
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
 
@@ -7538,7 +7520,7 @@ fn a_spent_rout_returns_the_creature_to_chasing_and_never_opens_a_second() {
     );
     assert_eq!(
         w.rout_ends_ms(WOLF),
-        opened_at,
+        deadline,
         "the spent rout clock is not re-stamped"
     );
 }
@@ -7622,7 +7604,7 @@ fn two_fear_sources_panic_the_creature_once() {
 #[test]
 fn fear_owns_a_wounded_runner_and_leaves_its_rout_window_intact() {
     let cases: [(&str, Twist, bool); 2] = [
-        ("about to rout", |w| w.wounded_runner(WOLF), false),
+        ("no flee action", |w| w.hurt(WOLF, 10), false),
         ("already routing", |w| w.routing(WOLF), true),
     ];
     for (case, twist, was_open) in cases {

@@ -409,9 +409,8 @@ fn higher_priority_movers_suspend_and_preserve_random_idle() {
         .awake([WOLF])
         .home(WOLF, p(0.0, 0.0, 10.0), true)
         .attacking(WOLF, HUNTER)
-        .wounded_runner(WOLF);
+        .routing(WOLF);
     assert!(apply(&mut retreating, WOLF, random));
-    EventAiWorld::stamp_eventai_rout(&mut retreating, WOLF, (SETTLED_MS + 10_000) as u32);
     let tick = retreating.tick(false, catch_all());
     run_cycle(&mut retreating, tick);
     assert_eq!(retreating.effects().len(), 1);
