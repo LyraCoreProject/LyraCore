@@ -139,11 +139,45 @@ pub(crate) fn apply_item_split(
     if slot == to_slot || count == 0 {
         return Ok(());
     }
-    if is_bank_slot(slot) || is_bank_slot(to_slot) {
+    if !valid_dest_slot(to_slot) {
+        return Err(ItemRefusal::WrongSlot);
+    }
+    validate_bag_dest_slot(ctx, player_guid, to_slot)?;
+    let source = item_in_slot(ctx, player_guid, slot).ok_or(ItemRefusal::ItemNotFound)?;
+    let bag = bag_content_parts(to_slot).map_or(u8::MAX, |(bag, _)| bag);
+    split_item(ctx, source, count, Some(to_slot), bag)
+}
+
+impl ItemInstance {
+    /// CMSG_SPLIT_ITEM can name a bag and leave the position to CanStoreItem.
+    pub(crate) fn split_into_bag(
+        self,
+        ctx: &ReducerContext,
+        count: u32,
+        bag: u8,
+    ) -> Result<(), ItemRefusal> {
+        if bag != u8::MAX {
+            let first = bag_content_slot(bag, 0).ok_or(ItemRefusal::WrongSlot)?;
+            validate_bag_dest_slot(ctx, self.owner_guid, first)?;
+        }
+        split_item(ctx, self, count, None, bag)
+    }
+}
+
+fn split_item(
+    ctx: &ReducerContext,
+    mut inst: ItemInstance,
+    count: u32,
+    target: Option<u8>,
+    bag: u8,
+) -> Result<(), ItemRefusal> {
+    if count == 0 {
+        return Ok(());
+    }
+    let player_guid = inst.owner_guid;
+    if is_bank_slot(inst.slot) || target.is_some_and(is_bank_slot) {
         bank_access(ctx, player_guid)?;
     }
-    let mut inst = item_in_slot(ctx, player_guid, slot)
-        .ok_or_else(|| refuse(ItemRefusal::ItemNotFound, format!("no item in slot {slot}")))?;
     if crate::trade::item_is_offered(ctx, player_guid, inst.guid) {
         return Err(ItemRefusal::NotRightNow);
     }
@@ -153,36 +187,49 @@ pub(crate) fn apply_item_split(
     if count > inst.stack_count {
         return Err(ItemRefusal::TriedToSplitMoreThanCount);
     }
-    if !valid_split_dest_slot(to_slot) {
-        return Err(refuse(
-            ItemRefusal::WrongSlot,
-            format!("invalid destination slot {to_slot}"),
-        ));
+    let template = ctx
+        .db
+        .game_item_template()
+        .entry()
+        .find(inst.entry)
+        .ok_or(ItemRefusal::ItemNotFound)?;
+    if target.is_none() && bag != u8::MAX {
+        let first = bag_content_slot(bag, 0).ok_or(ItemRefusal::WrongSlot)?;
+        check_slot_family(ctx, player_guid, inst.entry, first)?;
     }
-    validate_bag_dest_slot(ctx, player_guid, to_slot)?;
     inst.stack_count -= count;
-    let destinations = if let Some(dst) = item_in_slot(ctx, player_guid, to_slot) {
-        let template = ctx
-            .db
-            .game_item_template()
-            .entry()
-            .find(inst.entry)
-            .ok_or(ItemRefusal::ItemNotFound)?;
-        if !same_stack(&inst, &dst) || dst.stack_count >= template.max_stack {
-            return Err(ItemRefusal::ItemCantStack);
+    if let Some(slot) = target.filter(|&slot| slot <= BAG_SLOT_END_INCL) {
+        if crate::helpers::live_entity(ctx, player_guid)
+            .is_ok_and(|actor| actor.dead || actor.health == 0)
+        {
+            return Err(ItemRefusal::PlayerDead);
         }
-        if crate::loot::has_generated_loot(ctx, dst.guid) {
-            return Err(ItemRefusal::AlreadyLooted);
+        if slot_occupied(ctx, player_guid, slot) || count > template.max_stack.max(1) {
+            return Err(ItemRefusal::CannotEquip);
         }
-        if count <= template.max_stack - dst.stack_count {
-            vec![(to_slot, count)]
+        check_equip(ctx, player_guid, &template, slot, None)?;
+        let mut equipped = split_stack(ctx, &inst, slot, count)?;
+        equipped.soulbound |= binds_on_equip(template.bonding);
+        let off_hand = if matches!(slot, equip_slot::MAINHAND | equip_slot::OFFHAND) {
+            let mut owned = owned_items(ctx, player_guid);
+            owned.push(equipped.clone());
+            displaced_off_hand(ctx, owned, &[Some(equipped.guid), None])?
         } else {
-            split_overflow(ctx, &inst, &template, to_slot, count)?
+            None
+        };
+        inst.update(ctx);
+        ItemInstance::insert_split(ctx, equipped);
+        if let Some(item) = off_hand {
+            item.update(ctx);
         }
-    } else {
-        check_slot_family(ctx, player_guid, inst.entry, to_slot)?;
-        vec![(to_slot, count)]
-    };
+        crate::spell::recompute_vitals(ctx, player_guid);
+        crate::spell::recompute_sheet(ctx, player_guid);
+        return Ok(());
+    }
+    let destinations = split_placement(ctx, &inst, &template, target, bag, count)?;
+    if destinations.iter().map(|&(slot, _)| slot).eq([inst.slot]) {
+        return Ok(());
+    }
     let mut updates = Vec::new();
     let mut inserts = Vec::new();
     for (slot, amount) in destinations {
@@ -192,17 +239,7 @@ pub(crate) fn apply_item_split(
             dst.stack_count += amount;
             updates.push(dst);
         } else {
-            let guid =
-                next_item_guid(ctx).map_err(|detail| refuse(ItemRefusal::Internal, detail))?;
-            inserts.push(ItemInstance {
-                guid,
-                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
-                slot,
-                stack_count: amount,
-                created_at: crate::time::now(ctx),
-                enchant_id: 0,
-                ..inst.clone()
-            });
+            inserts.push(split_stack(ctx, &inst, slot, amount)?);
         }
     }
     inst.update(ctx);
@@ -215,31 +252,70 @@ pub(crate) fn apply_item_split(
     Ok(())
 }
 
+fn split_stack(
+    ctx: &ReducerContext,
+    source: &ItemInstance,
+    slot: u8,
+    stack_count: u32,
+) -> Result<ItemInstance, ItemRefusal> {
+    Ok(ItemInstance {
+        guid: next_item_guid(ctx).map_err(|detail| refuse(ItemRefusal::Internal, detail))?,
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+        slot,
+        stack_count,
+        created_at: crate::time::now(ctx),
+        enchant_id: 0,
+        ..source.clone()
+    })
+}
+
 /// Player::SplitItem reduces the source before planning, so spill can return to that stack.
-fn split_overflow(
+fn split_placement(
     ctx: &ReducerContext,
     source: &ItemInstance,
     template: &crate::ItemTemplate,
-    to_slot: u8,
+    target: Option<u8>,
+    bag: u8,
     count: u32,
 ) -> Result<Vec<(u8, u32)>, ItemRefusal> {
     let owner = source.owner_guid;
+    if let Some(slot) = target {
+        let held = if let Some(dst) = item_in_slot(ctx, owner, slot) {
+            if !same_stack(source, &dst) || dst.stack_count >= template.max_stack {
+                return Err(ItemRefusal::ItemCantStack);
+            }
+            if crate::loot::has_generated_loot(ctx, dst.guid) {
+                return Err(ItemRefusal::AlreadyLooted);
+            }
+            dst.stack_count
+        } else {
+            check_slot_family(ctx, owner, source.entry, slot)?;
+            0
+        };
+        if count <= template.max_stack.max(1) - held {
+            return Ok(vec![(slot, count)]);
+        }
+    }
     let mut owned = owned_items(ctx, owner);
     owned.retain(|item| item.guid != source.guid);
     owned.push(source.clone());
-    let room = if is_bank_slot(to_slot) {
+    let room = if target.is_some_and(is_bank_slot) {
         Room::Bank
     } else {
-        Room::Bag(bag_content_parts(to_slot).map_or(u8::MAX, |(bag, _)| bag))
+        Room::Bag(bag)
     };
     let available = storage_order(ctx, &owned, source, template, room);
     fill_slots(
-        std::iter::once(to_slot).chain(available),
+        target.into_iter().chain(available),
         |slot| stack_in(&owned, slot),
         count,
         template.max_stack,
     )
-    .ok_or(ItemRefusal::InventoryFull)
+    .ok_or(if matches!(room, Room::Bank) {
+        ItemRefusal::BankFull
+    } else {
+        ItemRefusal::InventoryFull
+    })
 }
 
 pub(crate) fn apply_item_move(
@@ -427,17 +503,7 @@ fn move_item(
                 .entry()
                 .find(src.entry)
                 .ok_or(ItemRefusal::CannotEquip)?;
-            validate_equipment(ctx, player_guid, &tmpl, to_slot, Some(src.guid))
-                .map_err(equipment_refusal)?;
-            let reputation_standing =
-                crate::reputation::reputation(ctx, player_guid, tmpl.required_reputation_faction);
-            if !meets_required_reputation(
-                tmpl.required_reputation_faction,
-                tmpl.required_reputation_rank,
-                reputation_standing,
-            ) {
-                return Err(ItemRefusal::RequiredReputation);
-            }
+            check_equip(ctx, player_guid, &tmpl, to_slot, Some(src.guid))?;
             if binds_on_equip(tmpl.bonding) {
                 src.soulbound = true;
             }
@@ -520,6 +586,25 @@ fn move_item(
     if from_slot <= equip_slot::END || to_slot <= equip_slot::END {
         crate::spell::recompute_vitals(ctx, player_guid);
         crate::spell::recompute_sheet(ctx, player_guid);
+    }
+    Ok(())
+}
+
+fn check_equip(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    tmpl: &crate::ItemTemplate,
+    to_slot: u8,
+    moving: Option<u64>,
+) -> Result<(), ItemRefusal> {
+    validate_equipment(ctx, player_guid, tmpl, to_slot, moving).map_err(equipment_refusal)?;
+    let standing = crate::reputation::reputation(ctx, player_guid, tmpl.required_reputation_faction);
+    if !meets_required_reputation(
+        tmpl.required_reputation_faction,
+        tmpl.required_reputation_rank,
+        standing,
+    ) {
+        return Err(ItemRefusal::RequiredReputation);
     }
     Ok(())
 }
@@ -1082,10 +1167,6 @@ pub(crate) fn changes_equip_state_in_combat(template: &crate::ItemTemplate) -> b
     matches!(template.class, 2 | 6) || matches!(template.inventory_type, 14 | 23 | 28)
 }
 
-pub(crate) fn valid_split_dest_slot(to_slot: u8) -> bool {
-    valid_dest_slot(to_slot) && to_slot > BAG_SLOT_END_INCL
-}
-
 // A valid flat slot still needs an equipped bag with enough capacity.
 pub(crate) fn validate_bag_dest_slot(
     ctx: &ReducerContext,
@@ -1577,8 +1658,7 @@ mod tests {
 
     use super::{
         equip_slot, free_slots_for, is_bank_slot, is_carried_slot, off_hand_after_move,
-        valid_dest_slot, valid_split_dest_slot, ItemRefusal, BACKPACK_SLOT_END, BANK_SLOT_END_INCL,
-        BANK_SLOT_START,
+        valid_dest_slot, ItemRefusal, BACKPACK_SLOT_END, BANK_SLOT_END_INCL, BANK_SLOT_START,
     };
     use crate::ItemInstance;
     use lyracore_shared::constants::starter_item::BACKPACK_SLOT_0;
@@ -1630,17 +1710,13 @@ mod tests {
     }
 
     #[test]
-    fn valid_split_dest_slot_accepts_only_storage() {
-        for slot in 0..=22 {
-            assert!(valid_dest_slot(slot));
-            assert!(!valid_split_dest_slot(slot));
-        }
-        for slot in [23, 38, 39, 62, 81, 112, 120, 247] {
-            assert!(valid_split_dest_slot(slot));
-        }
-        for slot in [63, 119, 248, 255] {
-            assert!(!valid_split_dest_slot(slot));
-        }
+    fn split_planning_counts_a_repeated_target_once_and_requires_room_for_every_item() {
+        let held = |slot| if slot == 23 { 18 } else { 17 };
+        assert_eq!(
+            super::fill_slots([23, 23, 24], held, 5, 20),
+            Some(vec![(23, 2), (24, 3)])
+        );
+        assert_eq!(super::fill_slots([23, 23, 24], held, 6, 20), None);
     }
 
     const TWO_HANDER: u32 = 1;

@@ -553,6 +553,12 @@ pub(super) fn receive(
 ) -> Result<(), Unhandled> {
     let slots = match &message {
         ClientOpcodeMessage::CMSG_DESTROYITEM(c) => [codec::inventory_slot(c.bag, c.slot), None],
+        ClientOpcodeMessage::CMSG_SPLIT_ITEM(c)
+            if c.amount == 0
+                || (c.source_bag, c.source_slot) == (c.destination_bag, c.destination_slot) =>
+        {
+            return Ok(())
+        }
         ClientOpcodeMessage::CMSG_SPLIT_ITEM(c) => [
             codec::inventory_slot(c.source_bag, c.source_slot),
             codec::inventory_slot(c.destination_bag, c.destination_slot),
@@ -624,22 +630,32 @@ pub(super) fn receive(
         ));
         super::send_raw(ctx, connection, unchanged.opcode, unchanged.body, false);
     };
-    let autostore_bag = match &message {
+    let refusal_bag = match &message {
         ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(_)
         | ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM(_)
             if item_guids[0] == 0 =>
         {
             return Ok(())
         }
+        // SplitItem reports only the source item and the bag that refused the split.
+        ClientOpcodeMessage::CMSG_SPLIT_ITEM(c) => Some(c.destination_bag),
         ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(c) => Some(c.destination_bag),
         _ => None,
     };
     let result = (|| {
         super::actor(ctx, guid).map_err(|_| ItemRefusal::NotRightNow)?;
-        let source = slots[0].ok_or(ItemRefusal::WrongSlot)?;
+        let source = slots[0].ok_or(match &message {
+            ClientOpcodeMessage::CMSG_SPLIT_ITEM(_) => ItemRefusal::ItemNotFound,
+            _ => ItemRefusal::WrongSlot,
+        })?;
         match message {
             ClientOpcodeMessage::CMSG_DESTROYITEM(c) => {
                 crate::items::apply_item_destroy(ctx, guid, source, u32::from(c.amount))
+            }
+            ClientOpcodeMessage::CMSG_SPLIT_ITEM(c) if c.destination_slot == u8::MAX => {
+                item_in_slot(ctx, guid, source)
+                    .ok_or(ItemRefusal::ItemNotFound)?
+                    .split_into_bag(ctx, u32::from(c.amount), c.destination_bag)
             }
             ClientOpcodeMessage::CMSG_SPLIT_ITEM(c) => crate::items::apply_item_split(
                 ctx,
@@ -761,7 +777,7 @@ pub(super) fn receive(
                 reason.as_tag(),
             );
         }
-        let failure = match autostore_bag {
+        let failure = match refusal_bag {
             Some(bag) => codec::build_autostore_refusal(reason, item_guids[0], bag),
             None => codec::build_inventory_refusal(reason, item_guids[0], item_guids[1]),
         };
