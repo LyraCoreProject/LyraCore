@@ -15,6 +15,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/gossip_options.rs", function = "vendor_menu_masks_select_direct_or_template_inventory", rung = "durable_module" },
+    { path = "importer/src/world_import_items_tests.rs", function = "vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_offers", rung = "unit" },
     { path = "module/tests/gossip_greeting.rs", function = "a_collector_reports_faction_stock_then_clears_quests_and_bows_at_the_goal", rung = "durable_module" },
     { path = "module/tests/gossip_greeting.rs", function = "amorous_switches_guard_menus_by_display_and_restores_the_template_flags", rung = "durable_module" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "replacement_menus_retain_their_scripts_and_follow_only_gossip_links", rung = "unit" },
@@ -145,12 +147,6 @@ description = "The Lore Keeper recordings exercise option scripts, and quest_are
 path = "module/src/gossip.rs"
 symbol = "apply_gossip_select"
 evidence = "wire-harness 46d6173 gossip_dwarf_reset step reset_dwarf and quest_area_condition step hello. See also https://github.com/LyraCoreProject/wire-harness/pull/59"
-
-[[known_gaps]]
-description = "Selecting a vendor option ignores its action_menu_id inventory mask. vmangos can show just the creature’s own stock or just its vendor template stock."
-path = "module/src/native/gossip.rs"
-symbol = "select"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12232-12235 Player::OnGossipSelect passes the menu mask to Handlers/ItemHandler.cpp:701,723-724 WorldSession::SendListInventory. At e5550d70a native/gossip.rs:315 passes only the NPC and session details to native/economy.rs:28-37, which lists vendor_offers without the mask."
 
 [[known_gaps]]
 description = "Gossip option labels do not follow the session locale. vmangos uses localized broadcast text or the translated menu option when available."

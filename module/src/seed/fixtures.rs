@@ -1065,6 +1065,7 @@ pub(crate) fn seed_scenario_fixtures(ctx: &ReducerContext) {
             restock_seconds: 0,
             stock_flags: 0,
             condition_id: 0,
+            from_template: false,
         });
     }
     if !vendor_rows
@@ -1082,6 +1083,7 @@ pub(crate) fn seed_scenario_fixtures(ctx: &ReducerContext) {
             restock_seconds: 0,
             stock_flags: 0,
             condition_id: 0,
+            from_template: false,
         });
     }
 

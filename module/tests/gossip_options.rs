@@ -633,3 +633,48 @@ fn a_coded_option_requires_a_nonempty_answer_before_opening_its_submenu() {
     assert!(gossip_packets(&mut wire, GOSSIP_SELECT_OPTION, click).is_empty());
     assert_eq!(xp(), before + 3);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn vendor_menu_masks_select_direct_or_template_inventory() {
+    use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY};
+
+    let (shard, mut wire, npc) = stage("gossip-vendor-mask");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
+        npc_flags::GOSSIP | npc_flags::VENDOR
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_npc_vendor SET from_template = true WHERE creature_entry = {SCENARIO_VENDOR_ENTRY} AND item_entry = {FIXTURE_JERKY}"
+    ));
+    shard.insert_row(
+        "game_gossip_option",
+        &[
+            ("row_id", &ENTRY_OPTION),
+            ("entry", &SCENARIO_VENDOR_ENTRY),
+            ("text", &"Browse"),
+            ("action", &gossip_option::VENDOR),
+        ],
+    );
+    for (mask, expected) in [
+        (1, vec![FIXTURE_BLADE]),
+        (2, vec![FIXTURE_JERKY]),
+        (0, vec![FIXTURE_BLADE, FIXTURE_JERKY]),
+        (u32::MAX, vec![FIXTURE_BLADE, FIXTURE_JERKY]),
+        (4, vec![]),
+    ] {
+        shard.assert_sql(&format!(
+            "UPDATE game_gossip_option SET action_menu_id = {mask} WHERE row_id = {ENTRY_OPTION}"
+        ));
+        assert_eq!(first_label(&hello(&mut wire, npc)), "Browse");
+        let packets = choose_first(&mut wire, npc);
+        assert_eq!(opcodes(&packets), [LIST_INVENTORY]);
+        let body = &packets[0].1;
+        assert_eq!(usize::from(body[8]), expected.len());
+        let items = body[9..]
+            .chunks_exact(28)
+            .map(|row| u32::from_le_bytes(row[4..8].try_into().unwrap()))
+            .collect::<Vec<_>>();
+        assert_eq!(items, expected, "vendor inventory mask {mask}");
+    }
+}

@@ -134,7 +134,7 @@ pub(crate) fn vendor_offers<'a>(
         .by_vendor()
         .filter(vendor.entry)
         .collect();
-    offers.sort_by_key(|offer| (offer.slot, offer.id));
+    offers.sort_by_key(|offer| (offer.from_template, offer.slot, offer.id));
     let game_master = crate::auth::is_game_master(ctx, character.guid);
     let mut vendor_rank = None;
     let mut check = crate::condition::Check::for_character(ctx, character.guid)
