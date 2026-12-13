@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["repeated_tidal_stun"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -18,3 +17,43 @@ symbol = "Unit::ApplyDiminishingToDuration"
 
 [real_client]
 status = "unverified"
+
+[[tests]]
+path = "module/src/spell/stacking.rs"
+function = "all_three_stun_groups_also_diminish_on_creatures_and_pets"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/stacking.rs"
+function = "a_refused_holder_advances_the_level_without_extending_the_timer"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/stacking.rs"
+function = "dr_scale_ladder_and_window_lapse_reset"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/stacking.rs"
+function = "raw_mechanics_take_priority_over_normalized_control_parameters"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/stacking.rs"
+function = "aura_procs_split_roots_and_stuns_except_for_explicit_spell_groups"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/stacking.rs"
+function = "family_overrides_separate_kidney_shot_and_share_fear_and_seduction"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/stacking.rs"
+function = "mixed_effects_share_one_pre_hit_scale_per_target_even_after_refusal"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/diminishing_returns.rs"
+function = "a_control_hit_advances_diminishing_returns_even_without_a_free_slot"
+rung = "durable_module"
