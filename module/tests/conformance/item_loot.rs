@@ -2190,6 +2190,31 @@ fn a_gouge_on_a_character_with_an_emptied_chest_open_releases_it() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_later_chest_opener_keeps_the_original_offset_and_a_personal_quest_claim() {
+    let mut stage = stage("item-loot-chest-quest-slots");
+    let chest = stage.spawn_quest_chest();
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET item_flags = 2048 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    let other = stage.second_character();
+    stage.grant_jerky_quest(stage.character);
+    stage.grant_jerky_quest(other);
+    let opened = window(&stage.use_chest(chest), chest);
+    assert_eq!(opened[13], 2);
+    stage.take_money_and_blade(chest);
+    stage.use_as(other, QUEST_CHEST);
+    stage.shard.assert_call(
+        "debug_take_loot",
+        &[&other.to_string(), &chest.to_string(), "1"],
+    );
+    request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![1]);
+    assert_eq!(stage.held(FIXTURE_JERKY), 1);
+    stage.release(chest);
+    assert!(stage.despawned(chest));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_chest_emptied_for_its_releaser_stays_while_an_earlier_opener_needs_its_quest_item() {
     let mut stage = stage("item-loot-chest-quest-opener");
     stage

@@ -281,28 +281,41 @@ const PARTY: u64 = 9_141_010;
 
 // The two group members share the Loot Tag, so the wolf fills loot for both.
 fn party_loot_stage(name: &str, quest_only: bool) -> (Stage, u64, ReducerConnection) {
-    let (shard, character, corpse) = spawn_wolf(name);
-    let second = provision_second(&shard);
-    if quest_only {
-        give_jerky_quest(&shard, &[character, second]);
-    }
-    shard.assert_sql(&format!(
-        "UPDATE game_item_template SET item_flags = {ITEM_FLAG_PARTY_LOOT} WHERE entry = {FIXTURE_JERKY}"
-    ));
-    shard.assert_sql(&format!(
-        "DELETE FROM game_creature_loot WHERE creature_entry = {TEST_WOLF_ENTRY}"
-    ));
+    party_drops(name, |shard, character, second| {
+        if quest_only {
+            give_jerky_quest(shard, &[character, second]);
+        }
+        shard.assert_sql(&format!(
+            "UPDATE game_item_template SET item_flags = {ITEM_FLAG_PARTY_LOOT} WHERE entry = {FIXTURE_JERKY}"
+        ));
+        guaranteed_drop(shard, 9_141_020, FIXTURE_JERKY, quest_only);
+    })
+}
+
+fn guaranteed_drop(shard: &Standalone, id: u64, item: u32, quest_only: bool) {
     shard.insert_row(
         "game_creature_loot",
         &[
-            ("id", &9_141_020),
+            ("id", &id),
             ("creature_entry", &TEST_WOLF_ENTRY),
-            ("item_entry", &FIXTURE_JERKY),
+            ("item_entry", &item),
             ("chance_bp", &10_000),
+            ("group_id", &(id as u32)),
             ("count", &1),
             ("quest_only", &quest_only),
         ],
     );
+}
+
+fn party_drops(
+    name: &str,
+    setup: impl FnOnce(&Standalone, u64, u64),
+) -> (Stage, u64, ReducerConnection) {
+    let (shard, character, corpse) = spawn_wolf(name);
+    let second = provision_second(&shard);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_loot WHERE creature_entry = {TEST_WOLF_ENTRY}"
+    ));
     shard.insert_row(
         "game_group",
         &[
@@ -311,6 +324,7 @@ fn party_loot_stage(name: &str, quest_only: bool) -> (Stage, u64, ReducerConnect
             ("loot_method", &0),
         ],
     );
+    setup(&shard, character, second);
     let no_identity = format!("0x{}", "00".repeat(32));
     for (id, member) in [(9_141_011u64, character), (9_141_012, second)] {
         shard.insert_row(
@@ -847,27 +861,103 @@ fn assert_party_claims(name: &str, quest_only: bool) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_full_loot_window_hides_and_refuses_a_seventeenth_quest_candidate() {
-    let mut stage = stage("loot-full-window");
-    give_jerky_quest(&stage.shard, &[stage.character]);
-    for slot in 1u8..=16 {
-        stage.shard.insert_row(
-            "game_corpse_loot",
+fn round_robin_release_reveals_the_other_needers_saved_quest_slot() {
+    let (mut stage, _, mut second) = party_drops("loot-quest-turn", |shard, first, second| {
+        give_jerky_quest(shard, &[first, second]);
+        guaranteed_drop(shard, 9_141_020, FIXTURE_JERKY, true);
+        shard.assert_sql(&format!(
+            "UPDATE game_group SET loot_method = 1 WHERE group_id = {PARTY}"
+        ));
+    });
+    assert_eq!(stage.open_corpse(), [0]);
+    assert!(open_corpse_on(&mut second, stage.corpse).is_empty());
+    stage.release(stage.corpse);
+    assert_eq!(open_corpse_on(&mut second, stage.corpse), [0]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn shared_quest_collection_removes_the_saved_slot_in_each_window() {
+    let (mut stage, other, mut second) = different_quest_lists("loot-quest-slots", 1);
+    assert_eq!(stage.open_corpse(), [0, 1]);
+    assert_eq!(open_corpse_on(&mut second, stage.corpse), [0]);
+
+    // The second looter's slot zero is the first looter's slot one.
+    let delivered = exchange(&mut second, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
+    assert_eq!(removed_from(&delivered, 0), [second.connection_id()]);
+    assert_eq!(
+        removed_from(&delivered, 1),
+        [stage.connection.connection_id()]
+    );
+    assert_eq!(carried_by(&stage.shard, other, FIXTURE_JERKY), 1);
+    assert_eq!(stage.take(1), [inventory_failure(ALREADY_LOOTED)]);
+    assert!(stage.take(0).contains(&(SMSG_LOOT_REMOVED, vec![0])));
+    assert!(stage
+        .shard
+        .query_rows("SELECT loot_id FROM game_loot_quest_slots")
+        .is_empty());
+}
+
+fn different_quest_lists(name: &str, private_drops: u64) -> (Stage, u64, ReducerConnection) {
+    party_drops(name, |shard, first, second| {
+        give_jerky_quest(shard, &[first, second]);
+        const QUEST: u32 = 9_141_030;
+        const ITEM: u32 = 9_141_031;
+        shard.insert_row(
+            "game_item_template",
             &[
-                ("id", &(900_100 + u64::from(slot))),
-                ("corpse_guid", &stage.corpse),
-                ("slot", &slot),
-                ("item_entry", &FIXTURE_JERKY),
-                ("count", &1),
-                ("quest_only", &true),
+                ("entry", &ITEM),
+                ("name", &"Wolf tooth"),
+                ("max_stack", &20),
             ],
         );
-    }
+        shard.insert_row(
+            "game_quest_template",
+            &[
+                ("entry", &QUEST),
+                ("quest_level", &1),
+                ("title", &"Wolf teeth"),
+            ],
+        );
+        shard.insert_row(
+            "game_quest_objective",
+            &[
+                ("id", &9_141_032),
+                ("quest_entry", &QUEST),
+                ("kind", &1),
+                ("target_entry", &ITEM),
+                ("required_count", &16),
+            ],
+        );
+        shard.assert_call(
+            "debug_grant_quest",
+            &[&first.to_string(), &QUEST.to_string()],
+        );
+        for i in 0..private_drops {
+            guaranteed_drop(shard, 9_141_040 + i, ITEM, true);
+        }
+        guaranteed_drop(shard, 9_141_060, FIXTURE_JERKY, true);
+    })
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_full_loot_window_hides_and_refuses_a_seventeenth_quest_candidate() {
+    let (mut stage, other, mut second) = different_quest_lists("loot-full-window", 16);
     assert_eq!(stage.open_corpse(), (0u8..16).collect::<Vec<_>>());
-    let refused = stage.take(16);
-    assert_loot_error(&refused, stage.corpse, LOOT_ERROR_DIDNT_KILL);
+    assert_eq!(open_corpse_on(&mut second, stage.corpse), [0]);
+    assert_eq!(stage.take(16), [inventory_failure(ALREADY_LOOTED)]);
+    assert_eq!(
+        stage.removed_recipients_of_take(0),
+        [stage.connection.connection_id()]
+    );
+    assert_eq!(stage.open_corpse(), (1u8..16).collect::<Vec<_>>());
+    assert_eq!(stage.take(0), [inventory_failure(ALREADY_LOOTED)]);
+    assert_eq!(stage.take(16), [inventory_failure(ALREADY_LOOTED)]);
+    let delivered = exchange(&mut second, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
+    assert_eq!(removed_from(&delivered, 0), [second.connection_id()]);
+    assert_eq!(carried_by(&stage.shard, other, FIXTURE_JERKY), 1);
     assert_eq!(stage.carried(FIXTURE_JERKY), 0);
-    assert_eq!(stage.loot_rows(), 17);
 }
 
 #[test]
@@ -894,6 +984,13 @@ fn a_quest_starter_rechecks_status_and_collect_need_on_view_and_take() {
     assert!(stage.open_corpse().is_empty());
     stage.shard.assert_sql(&format!(
         "UPDATE game_quest_template SET repeatable = true WHERE entry = {JERKY_QUEST}"
+    ));
+    assert_eq!(stage.open_corpse(), [0]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET repeatable = false WHERE entry = {JERKY_QUEST}"
+    ));
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET extra_flags = 2 WHERE entry = {FIXTURE_JERKY}"
     ));
     assert_eq!(stage.open_corpse(), [0]);
     stage.take(0);
@@ -954,6 +1051,30 @@ fn is_skinned(stage: &Stage) -> bool {
         stage.corpse
     ))[0]["skinned"]
         == "true"
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn skinning_grants_a_quest_drop_only_to_a_needer() {
+    for needs in [false, true] {
+        let stage = quest_drop_stage(&format!("loot-skin-quest-{needs}"), false);
+        teach_skinning(&stage.shard, stage.character);
+        give_wolf_skinning_loot(&stage.shard, 10_000);
+        stage.shard.assert_sql(&format!(
+            "UPDATE game_skinning_loot SET quest_only = true WHERE id = {SKIN_LOOT_ID}"
+        ));
+        if needs {
+            stage.shard.assert_sql(&format!(
+                "UPDATE game_quest_objective SET target_entry = {LIGHT_LEATHER} WHERE id = 9141002"
+            ));
+            grant_jerky_quest(&stage.shard, &[stage.character]);
+        }
+        stage
+            .shard
+            .assert_call("debug_skin_nearest", &[&stage.character.to_string()]);
+        assert!(is_skinned(&stage));
+        assert_eq!(stage.carried(LIGHT_LEATHER), usize::from(needs));
+    }
 }
 
 #[test]

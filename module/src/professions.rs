@@ -81,9 +81,18 @@ pub(crate) fn skin_corpse(
 
 pub(crate) const FISH_POOL: &[u32] = &[6291, 6303, 6289];
 
-/// The rolled catch as `(item_entry, count)`; with no winner, one fish from the pool.
-pub(crate) fn pick_caught_fish(winner: Option<(u32, u32)>, pool_idx: usize) -> (u32, u32) {
-    winner.unwrap_or_else(|| (FISH_POOL[pool_idx % FISH_POOL.len()], 1))
+// Keep the ordinary catch and any eligible quest drops that rolled alongside it.
+fn catches(drops: Vec<crate::loot::LootDrop>, pool_idx: usize) -> Vec<(u32, u32)> {
+    let mut caught = Vec::new();
+    for drop in drops {
+        if caught.is_empty() || drop.quest_only {
+            caught.push((drop.item_entry, drop.count));
+        }
+    }
+    if caught.is_empty() {
+        caught.push((FISH_POOL[pool_idx % FISH_POOL.len()], 1));
+    }
+    caught
 }
 
 pub(crate) fn apply_fish(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Refusal> {
@@ -111,13 +120,9 @@ pub(crate) fn apply_fish(ctx: &ReducerContext, guid: u64) -> Result<(), crate::R
         .unwrap_or_default();
     let mut conditions = crate::loot::LootConditions::new(ctx, None, &[guid]);
     let winners = crate::loot::roll_loot_rows(ctx, guid, rows, &mut conditions);
-    let winner = conditions
-        .kept(winners)
-        .into_iter()
-        .next()
-        .map(|drop| (drop.item_entry, drop.count));
-    let (fish, count) = pick_caught_fish(winner, ctx.random::<usize>());
-    crate::items::grant_item(ctx, guid, fish, count)?;
+    for (fish, count) in catches(conditions.kept(winners), ctx.random::<usize>()) {
+        crate::items::grant_item(ctx, guid, fish, count)?;
+    }
     crate::skill::gain_profession_skill(ctx, guid, crate::skill::skill_line::FISHING, 1, 0);
     Ok(())
 }
@@ -201,6 +206,22 @@ pub(crate) fn apply_enchant_item(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ordinary_catch_does_not_displace_quest_drops() {
+        let drop = |item_entry, quest_only| crate::loot::LootDrop {
+            item_entry,
+            count: 1,
+            quest_only,
+            condition_id: 0,
+        };
+        assert_eq!(
+            catches(vec![drop(1, false), drop(2, false), drop(3, true)], 0),
+            [(1, 1), (3, 1)]
+        );
+        assert_eq!(catches(vec![drop(3, true)], 0), [(3, 1)]);
+        assert_eq!(catches(Vec::new(), 1), [(FISH_POOL[1], 1)]);
+    }
 
     #[test]
     fn skinning_switches_level_curves_at_skill_100() {

@@ -146,36 +146,36 @@ fn vmangos_loot_selects_patch_rows_expands_nested_references_and_excludes_forbid
     assert_eq!(
         crate::load::texts(&loot.pickpocket_rows),
         [
-            "id=1,creature_entry=7,item_entry=100,chance_bp=4000,count=1,group_id=0,quest_only=false,min_count=1,condition_id=0",
-            "id=2,creature_entry=7,item_entry=103,chance_bp=500,count=1,group_id=0,quest_only=true,min_count=1,condition_id=0",
+            "id=1,creature_entry=7,item_entry=100,chance_bp=4000,count=1,group_id=0,quest_only=false,min_count=1,condition_id=0,equal_chance=false",
+            "id=2,creature_entry=7,item_entry=103,chance_bp=500,count=1,group_id=0,quest_only=true,min_count=1,condition_id=0,equal_chance=false",
         ]
     );
     assert_eq!(
         crate::load::texts(&loot.skinning_rows),
         [
-            "id=1,skin_loot_id=10,item_entry=100,chance_bp=4000,count=1,group_id=0,min_count=1,condition_id=0",
-            "id=2,skin_loot_id=10,item_entry=103,chance_bp=500,count=1,group_id=0,min_count=1,condition_id=0",
+            "id=1,skin_loot_id=10,item_entry=100,chance_bp=4000,count=1,group_id=0,quest_only=false,min_count=1,condition_id=0,equal_chance=false",
+            "id=2,skin_loot_id=10,item_entry=103,chance_bp=500,count=1,group_id=0,quest_only=true,min_count=1,condition_id=0,equal_chance=false",
         ]
     );
     assert_eq!(
         crate::load::texts(&loot.gameobject_loot_rows),
         [
-            "id=1,loot_id=10,item_entry=100,chance_bp=4000,count=1,group_id=0,quest_only=false,min_count=1,condition_id=0",
-            "id=2,loot_id=10,item_entry=103,chance_bp=500,count=1,group_id=0,quest_only=true,min_count=1,condition_id=0",
+            "id=1,loot_id=10,item_entry=100,chance_bp=4000,count=1,group_id=0,quest_only=false,min_count=1,condition_id=0,equal_chance=false",
+            "id=2,loot_id=10,item_entry=103,chance_bp=500,count=1,group_id=0,quest_only=true,min_count=1,condition_id=0,equal_chance=false",
         ]
     );
     assert_eq!(
         crate::load::texts(&loot.fishing_rows),
         [
-            "id=1,zone_id=10,item_entry=100,chance_bp=4000,count=1,group_id=0,min_count=1,equal_chance=false,condition_id=0",
-            "id=2,zone_id=10,item_entry=103,chance_bp=500,count=1,group_id=0,min_count=1,equal_chance=false,condition_id=0",
+            "id=1,zone_id=10,item_entry=100,chance_bp=4000,count=1,group_id=0,quest_only=false,min_count=1,condition_id=0,equal_chance=false",
+            "id=2,zone_id=10,item_entry=103,chance_bp=500,count=1,group_id=0,quest_only=true,min_count=1,condition_id=0,equal_chance=false",
         ]
     );
     assert_eq!(
         crate::load::texts(&loot.item_loot_rows),
         [
-            "id=1,lootable_entry=10,item_entry=100,chance_bp=4000,count=1,group_id=0,quest_only=false,min_count=1,condition_id=0",
-            "id=2,lootable_entry=10,item_entry=103,chance_bp=500,count=1,group_id=0,quest_only=true,min_count=1,condition_id=0",
+            "id=1,lootable_entry=10,item_entry=100,chance_bp=4000,count=1,group_id=0,quest_only=false,min_count=1,condition_id=0,equal_chance=false",
+            "id=2,lootable_entry=10,item_entry=103,chance_bp=500,count=1,group_id=0,quest_only=true,min_count=1,condition_id=0,equal_chance=false",
         ]
     );
     let creature_loot = parse_creature_drops(&source).unwrap();
@@ -244,8 +244,13 @@ fn vmangos_equal_chance_group_shares_the_remainder_after_forbidden_items() {
         },
     ])
     .unwrap();
+    let drops = parse_creature_drops(&source).unwrap();
     assert_eq!(
-        parse_creature_drops(&source).unwrap()[&7],
+        drops[&7][1].row(1, "loot_id", 7).get("equal_chance"),
+        Some(&Value::Bool(true))
+    );
+    assert_eq!(
+        drops[&7],
         [
             fixed(100, 2500, 1000001, false),
             LootDrop {
@@ -582,7 +587,7 @@ fn a_condition_stays_on_its_row_and_a_reference_passes_its_own_to_its_items() {
     assert_eq!(condition_of(101), Some(108));
     assert_eq!(condition_of(102), None);
     let creature = drops[&1].iter().find(|drop| drop.item == 4500).unwrap();
-    let row = creature.creature_row(5, 1);
+    let row = creature.row(5, "creature_entry", 1);
     assert_eq!(row.get("condition_id"), Some(&Value::Int(109)));
     assert_eq!(row.get("event_entry"), None);
     assert_eq!(row.get("equal_chance"), Some(&Value::Bool(false)));

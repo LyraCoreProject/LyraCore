@@ -814,6 +814,7 @@ fn replace_pickpocket_loot(
             group_id: row.group_id,
             quest_only: row.quest_only,
             min_count: row.min_count,
+            equal_chance: false,
             condition_id: super::kept_condition(&conditions, row.item_entry, row.group_id),
         }
     );
@@ -864,6 +865,12 @@ fn replace_skinning_loot(
             count: row.count,
             group_id: row.group_id,
             min_count: row.min_count,
+            equal_chance: false,
+            quest_only: old
+                .iter()
+                .any(|previous| previous.item_entry == row.item_entry
+                    && previous.group_id == row.group_id
+                    && previous.quest_only),
             condition_id: super::kept_condition(&conditions, row.item_entry, row.group_id),
         }
     );

@@ -256,10 +256,22 @@ pub(crate) fn apply_group_loot_rules(
         .by_corpse()
         .filter(&corpse_guid)
         .collect();
+    // WriteLoot checks whether the designee has a quest list, even when the
+    // particular shared candidate is absent from that list.
+    let quest_designee = looter.filter(|&guid| {
+        rows.iter()
+            .any(|row| row.quest_only && row.window_slot(ctx, guid).is_some())
+    });
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     for mut row in rows {
-        // Quest drops and personal claims stay out of the group distribution rules.
-        if row.quest_only || row.reserved_for != 0 {
+        if row.reserved_for != 0 {
+            continue;
+        }
+        if row.quest_only {
+            if let Some(guid) = quest_designee {
+                row.designated_looter_guid = guid;
+                ctx.db.game_corpse_loot().id().update(row);
+            }
             continue;
         }
         let condition_id = row.condition_id;

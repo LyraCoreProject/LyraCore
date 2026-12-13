@@ -1306,7 +1306,7 @@ fn build_items_and_loot_with_spells(
             }
             below_operator_templates("creature_loot_template", *creature_entry, drop.item)?;
             item_ids.insert(drop.item);
-            loot_rows.push(drop.creature_row(loot_id, *creature_entry));
+            loot_rows.push(drop.row(loot_id, "creature_entry", *creature_entry));
             loot_id += 1;
         }
     }
@@ -1603,7 +1603,8 @@ fn build_items_and_loot_with_spells(
                 .with("spellcharges_5", row.number::<i32>(it::SPELLCHARGES_5)?)
                 .with("required_spell", req_spell)
                 .with("required_honor_rank", req_honor_rank)
-                .with("duration_secs", row.number::<u32>(it::DURATION)?),
+                .with("duration_secs", row.number::<u32>(it::DURATION)?)
+                .with("extra_flags", row.number::<u32>("extra_flags")?),
         );
     }
     eprintln!(
@@ -2577,7 +2578,7 @@ fn build_loot_family_rows(
             continue;
         };
         for drop in drops {
-            skinning_rows.push(drop.skinning_row(skinning_row_id, skin_id));
+            skinning_rows.push(drop.row(skinning_row_id, "skin_loot_id", skin_id));
             skinning_row_id += 1;
         }
     }
@@ -2605,7 +2606,7 @@ fn build_loot_family_rows(
     zones.sort();
     for zone in zones {
         for drop in &drops_by_zone[zone] {
-            fishing_rows.push(drop.fishing_row(fishing_row_id, *zone));
+            fishing_rows.push(drop.row(fishing_row_id, "zone_id", *zone));
             fishing_row_id += 1;
         }
     }
@@ -2632,10 +2633,7 @@ fn build_loot_family_rows(
     ids.sort_unstable();
     for id in ids {
         for drop in &drops[&id] {
-            disenchant_loot.push(
-                drop.row(disenchant_loot.len() as u64 + 1, "disenchant_id", id)
-                    .with("equal_chance", drop.equal_chance),
-            );
+            disenchant_loot.push(drop.row(disenchant_loot.len() as u64 + 1, "disenchant_id", id));
         }
     }
 
@@ -3057,7 +3055,6 @@ fn loot_findings(dump: &impl TableRows, tables: &[&str]) -> Result<Vec<serde_jso
     for &table in tables {
         let rows = dump.rows(table)?;
         let mut unavailable = 0;
-        let mut quest_only = 0;
         for row in rows.iter() {
             let minimum = row.number::<i64>("mincountOrRef")?;
             if minimum >= 0 && forbidden.contains(&row.number::<u64>("item")?) {
@@ -3072,17 +3069,9 @@ fn loot_findings(dump: &impl TableRows, tables: &[&str]) -> Result<Vec<serde_jso
                 unavailable +=
                     usize::from(conditions::unavailable(condition, conditions).is_some());
             }
-            if matches!(table, "skinning_loot_template" | "fishing_loot_template") {
-                quest_only += usize::from(row.number::<f64>("ChanceOrQuestChance")? < 0.0);
-            }
         }
-        for (code, occurrences) in [
-            ("loot.condition", unavailable),
-            ("loot.quest-only", quest_only),
-        ] {
-            if occurrences != 0 {
-                findings.push(serde_json::json!({"code":code,"classification":"unsupported","table":table,"occurrences":occurrences}));
-            }
+        if unavailable != 0 {
+            findings.push(serde_json::json!({"code":"loot.condition","classification":"unsupported","table":table,"occurrences":unavailable}));
         }
     }
     Ok(findings)

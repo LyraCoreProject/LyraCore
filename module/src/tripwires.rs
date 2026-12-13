@@ -2692,7 +2692,18 @@ mod creature_teardown_architecture_test {
         ),
         (
             "game_corpse_loot",
-            &[("module/src/loot/mod.rs", "reap_corpse_loot_family")],
+            &[
+                ("module/src/loot/mod.rs", "reap_corpse_loot_family"),
+                ("module/src/loot/mod.rs", "clear_drops"),
+            ],
+        ),
+        (
+            "game_loot_quest_slots",
+            &[
+                ("module/src/loot/mod.rs", "reap_corpse_loot_family"),
+                ("module/src/loot/mod.rs", "clear_drops"),
+                ("module/src/loot/mod.rs", "remove"),
+            ],
         ),
         (
             "game_corpse_loot_eligible",

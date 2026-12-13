@@ -23,9 +23,9 @@ fn items(ctx: &ReducerContext, target: u64, guid: u64) -> Vec<codec::LootItemVie
         .by_corpse()
         .filter(target)
         .filter_map(|row| {
-            let listing = row.listed_for(ctx, guid)?;
+            let (slot, listing) = row.listed_for(ctx, guid)?;
             Some(codec::LootItemView {
-                slot: row.slot,
+                slot,
                 item_entry: row.item_entry,
                 count: row.count,
                 display_id: ctx
@@ -459,10 +459,23 @@ pub(super) fn receive(
                     super::send_raw(ctx, connection, toast.opcode, toast.body, false);
                 }
                 // A shared row leaves every open Loot Window; a reserved copy only its taker's.
-                if taken.reserved_for == 0 {
+                if taken.quest_only && taken.reserved_for == 0 {
+                    for viewer in ctx.db.game_native_player().by_open_loot().filter(current) {
+                        if let Some(slot) = taken.window_slot(ctx, viewer.character_guid) {
+                            let packet = loot_removed(slot);
+                            super::send_raw(
+                                ctx,
+                                viewer.connection_id,
+                                packet.opcode,
+                                packet.body,
+                                false,
+                            );
+                        }
+                    }
+                } else if taken.reserved_for == 0 {
                     remove_from_windows(ctx, current, taken.slot);
                 } else {
-                    let packet = loot_removed(taken.slot);
+                    let packet = loot_removed(c.item_slot);
                     super::send_raw(ctx, connection, packet.opcode, packet.body, false);
                 }
                 crate::items::ItemPush::TAKEN_FROM_LOOT

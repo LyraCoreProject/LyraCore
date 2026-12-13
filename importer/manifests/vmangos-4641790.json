@@ -2352,6 +2352,7 @@
           "dmg_type5",
           "duration",
           "entry",
+          "extra_flags",
           "fire_res",
           "flags",
           "food_type",

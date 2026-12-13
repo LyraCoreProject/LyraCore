@@ -4,7 +4,7 @@
 use spacetimedb::ReducerContext;
 
 use crate::condition::{Check, Party};
-use crate::game_world_entity;
+use crate::{game_item_template, game_world_entity};
 
 /// The looters a dropped row's condition lets take it.
 #[derive(Debug, PartialEq, Eq)]
@@ -128,10 +128,34 @@ impl<'a> LootConditions<'a> {
 
     /// The drops the fill's only looter may take, for loot granted straight to the looter.
     pub(crate) fn kept(&mut self, drops: Vec<super::LootDrop>) -> Vec<super::LootDrop> {
-        drops
+        let [viewer] = self.looters[..] else {
+            return Vec::new();
+        };
+        let (ordinary, quests) = super::loot_candidates(drops);
+        let space = super::MAX_LOOT_ITEMS - ordinary.len();
+        let mut kept: Vec<_> = ordinary
             .into_iter()
-            .filter(|drop| self.viewers(drop.condition_id) != Viewers::Nobody)
-            .collect()
+            .filter(|drop| {
+                self.viewers(drop.condition_id) != Viewers::Nobody
+                    && self
+                        .ctx
+                        .db
+                        .game_item_template()
+                        .entry()
+                        .find(drop.item_entry)
+                        .is_some_and(|item| super::allows_quest_starter(self.ctx, viewer, &item))
+            })
+            .collect();
+        kept.extend(
+            quests
+                .into_iter()
+                .filter(|drop| {
+                    self.viewers(drop.condition_id) != Viewers::Nobody
+                        && super::killer_needs_item(self.ctx, Some(viewer), drop.item_entry)
+                })
+                .take(space),
+        );
+        kept
     }
 }
 
