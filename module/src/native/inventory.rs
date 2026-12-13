@@ -76,12 +76,6 @@ fn slot(
     }
 }
 
-pub(crate) fn bag_item_crossed_bank(ctx: &ReducerContext, owner: u64, entry: u32) {
-    if super::has_world_session(ctx, owner) {
-        super::quest::item_changed(ctx, owner, entry);
-    }
-}
-
 /// Even an item that kept its flat slot now belongs to a different container.
 pub(crate) fn bag_replaced(
     ctx: &ReducerContext,
@@ -130,16 +124,11 @@ fn receipt(row: &ItemInstance, count: u32, stack_add: bool, push: ItemPush) -> P
     )))
 }
 
-fn quest_gains(
-    ctx: &ReducerContext,
-    item: &ItemInstance,
-    count: u32,
-    already_stored: u32,
-) -> Vec<Packet> {
+fn quest_gains(ctx: &ReducerContext, item: &ItemInstance, count: u32) -> Vec<Packet> {
     if count == 0 || !crate::items::is_carried_slot(item.slot) {
         return Vec::new();
     }
-    quest_item_packets(ctx, item.owner_guid, item.entry, count, already_stored)
+    quest_item_packets(ctx, item.owner_guid, item.entry, count)
 }
 
 pub(super) fn quest_item_packets(
@@ -147,9 +136,8 @@ pub(super) fn quest_item_packets(
     guid: u64,
     entry: u32,
     count: u32,
-    already_stored: u32,
 ) -> Vec<Packet> {
-    super::quest::item_gains(ctx, guid, entry, count, already_stored)
+    super::quest::item_gains(ctx, guid, entry, count)
         .into_iter()
         .map(|items_required| {
             packet(ServerOpcodeMessage::SMSG_QUESTUPDATE_ADD_ITEM(
@@ -176,7 +164,7 @@ fn gain(
     packets.push(receipt(row, count, stack_add, push));
     // This write has landed. The client adds each delta to its old bag count.
     if push.quest_toast {
-        packets.splice(..0, quest_gains(ctx, row, count, count));
+        packets.splice(..0, quest_gains(ctx, row, count));
     }
 }
 
@@ -185,7 +173,7 @@ pub(crate) fn item_purchase_started(ctx: &ReducerContext, item: &ItemInstance, c
         return;
     }
     // Purchases announce the whole order before any stack has been written.
-    let updates = quest_gains(ctx, item, count, 0);
+    let updates = quest_gains(ctx, item, count);
     if !updates.is_empty() {
         super::send_packets_to_character(ctx, item.owner_guid, updates);
     }
@@ -250,14 +238,13 @@ pub(crate) fn item_sold(
         sold.price,
         sold.timestamp,
     );
-    super::quest::item_changed(ctx, original.owner_guid, original.entry);
 }
 
-pub(crate) fn item_restored(ctx: &ReducerContext, item: &ItemInstance, new_slot: bool) {
+pub(crate) fn item_restored(ctx: &ReducerContext, item: &ItemInstance, new_slot: bool, count: u32) {
     if !super::has_world_session(ctx, item.owner_guid) {
         return;
     }
-    let mut packets = Vec::new();
+    let mut packets = quest_gains(ctx, item, count);
     let view = super::view::item(ctx, item);
     create_item(&view, &mut packets);
     if new_slot {
@@ -267,7 +254,6 @@ pub(crate) fn item_restored(ctx: &ReducerContext, item: &ItemInstance, new_slot:
         armor_and_resistances(ctx, item.owner_guid, &mut packets);
     }
     super::send_packets_to_character(ctx, item.owner_guid, packets);
-    super::quest::item_changed(ctx, item.owner_guid, item.entry);
 }
 
 pub(crate) fn item_changed(
@@ -408,19 +394,6 @@ pub(crate) fn item_changed(
         armor_and_resistances(ctx, row.owner_guid, &mut packets);
     }
     super::send_packets_to_character(ctx, row.owner_guid, packets);
-    let quest_state = |row: &ItemInstance| {
-        (
-            row.entry,
-            row.stack_count,
-            crate::items::is_carried_slot(row.slot),
-        )
-    };
-    if previous.map(quest_state) != current.map(quest_state) {
-        super::quest::item_changed(ctx, row.owner_guid, row.entry);
-        if let Some(old) = previous.filter(|old| old.entry != row.entry) {
-            super::quest::item_changed(ctx, old.owner_guid, old.entry);
-        }
-    }
 }
 
 /// The item-use refusals vmangos answers with SMSG_CAST_RESULT: the spell and its failure code.

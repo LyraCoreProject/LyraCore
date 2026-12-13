@@ -226,7 +226,6 @@ pub struct Objective {
 pub fn objectives_complete(
     objectives: impl IntoIterator<Item = Objective>,
     counts: &[u32],
-    mut carried_item_count: impl FnMut(u32) -> u32,
     mut reputation: impl FnMut(u32) -> i32,
     requires_event_credit: bool,
     has_event_credit: bool,
@@ -235,11 +234,7 @@ pub fn objectives_complete(
         if objective.kind == objective_kind::REPUTATION {
             return reputation(objective.target_entry) >= objective.required_count as i32;
         }
-        let have = if objective.kind == objective_kind::COLLECT_ITEM {
-            carried_item_count(objective.target_entry)
-        } else {
-            counts.get(objective.index as usize).copied().unwrap_or(0)
-        };
+        let have = counts.get(objective.index as usize).copied().unwrap_or(0);
         have >= objective.required_count
     }) && (!requires_event_credit || has_event_credit)
 }
@@ -633,24 +628,21 @@ mod rule_tests {
         ];
         assert!(objectives_complete(
             objectives,
-            &[3, 0, 1],
-            |_| 2,
+            &[3, 2, 1],
             |_| 0,
             false,
             false
         ));
         assert!(!objectives_complete(
             objectives,
-            &[3, 99, 1],
-            |_| 1,
+            &[3, 1, 1],
             |_| 0,
             false,
             false
         ));
         assert!(!objectives_complete(
             objectives,
-            &[3, 99],
-            |_| 2,
+            &[3, 2],
             |_| 0,
             false,
             false
@@ -670,7 +662,6 @@ mod rule_tests {
                 objectives_complete(
                     [objective],
                     &[u32::MAX],
-                    |_| panic!("reputation is independent of inventory"),
                     |faction| {
                         assert_eq!(faction, 47);
                         standing
@@ -688,16 +679,16 @@ mod rule_tests {
 
     #[test]
     fn event_credit_is_required_even_when_no_ordinary_objectives_exist() {
-        assert!(!objectives_complete([], &[], |_| 0, |_| 0, true, false));
-        assert!(objectives_complete([], &[], |_| 0, |_| 0, true, true));
-        assert!(objectives_complete([], &[], |_| 0, |_| 0, false, false));
+        assert!(!objectives_complete([], &[], |_| 0, true, false));
+        assert!(objectives_complete([], &[], |_| 0, true, true));
+        assert!(objectives_complete([], &[], |_| 0, false, false));
         let kill = Objective {
             kind: 0,
             index: 0,
             target_entry: 80,
             required_count: 3,
         };
-        assert!(!objectives_complete([kill], &[2], |_| 0, |_| 0, true, true));
+        assert!(!objectives_complete([kill], &[2], |_| 0, true, true));
     }
 
     #[derive(Default)]

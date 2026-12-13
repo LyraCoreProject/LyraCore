@@ -235,7 +235,7 @@ fn split_item(
         } else {
             None
         };
-        inst.update(ctx);
+        inst.update_merged(ctx);
         ItemInstance::insert_split(ctx, equipped);
         if let Some(item) = off_hand {
             item.update(ctx);
@@ -264,7 +264,7 @@ fn split_item(
             inserts.push(split_stack(ctx, &inst, slot, amount)?);
         }
     }
-    inst.update(ctx);
+    inst.update_merged(ctx);
     for dst in updates {
         dst.update_merged(ctx);
     }
@@ -599,10 +599,10 @@ fn move_item(
                 dst.stack_count += moved;
                 dst.update_merged(ctx);
                 if emptied {
-                    crate::ItemInstance::delete(ctx, src.guid);
+                    let _ = ItemInstance::remove_stack(ctx, src.guid);
                 } else {
                     src.stack_count -= moved;
-                    src.update(ctx);
+                    src.update_merged(ctx);
                 }
             }
             if emptied && from_slot.slot <= equip_slot::END {

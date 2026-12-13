@@ -2,6 +2,7 @@ use lyracore_protocol::messages::vanilla::{NewItemChatAlert, NewItemCreationType
 use lyracore_shared::item::ItemSlot;
 use spacetimedb::{table, Identity, ReducerContext, Table, Timestamp};
 
+use crate::quest::{delivery_changed, DeliveryChange};
 use crate::{game_pending_cast, game_spell};
 
 // Playable class IDs skip 6 and 10; Druid is bit 10.
@@ -278,10 +279,16 @@ impl ItemInstance {
 
     /// Inserts a stack split off the character's own, without the item push or quest toast.
     pub(crate) fn insert_split(ctx: &ReducerContext, row: Self) -> Self {
-        Self::insert_as(ctx, row, None)
+        Self::insert_stack(ctx, row, None)
     }
 
     pub(super) fn insert_as(ctx: &ReducerContext, row: Self, source: Option<ItemPush>) -> Self {
+        let row = Self::insert_stack(ctx, row, source);
+        delivery_changed(ctx, &row, DeliveryChange::Added(row.stack_count));
+        row
+    }
+
+    fn insert_stack(ctx: &ReducerContext, row: Self, source: Option<ItemPush>) -> Self {
         let row = ctx.db.game_item_instance().insert(row);
         super::equipped::forget(row.owner_guid);
         crate::native::inventory::item_changed(ctx, None, Some(&row), source);
@@ -307,13 +314,9 @@ impl ItemInstance {
             }
         };
         if self.address() != slot {
-            let crossed_bank = super::is_bank_slot(self.slot) != super::is_bank_slot(slot.slot);
             self.relocate(slot);
             let row = ctx.db.game_item_instance().guid().update(self);
             super::equipped::forget(row.owner_guid);
-            if crossed_bank {
-                crate::native::inventory::bag_item_crossed_bank(ctx, row.owner_guid, row.entry);
-            }
         }
     }
 
@@ -321,19 +324,42 @@ impl ItemInstance {
         self.update_as(ctx, Some(ItemPush::LOOTED))
     }
 
-    /// Updates a stack merged from the character's own, without the item push or quest toast.
+    /// A split or merge redistributes an existing stack without changing delivery credit.
     pub(crate) fn update_merged(self, ctx: &ReducerContext) -> Self {
-        self.update_as(ctx, None)
+        self.update_stack(ctx, None).0
     }
 
     pub(super) fn update_as(self, ctx: &ReducerContext, source: Option<ItemPush>) -> Self {
+        let (row, previous) = self.update_stack(ctx, source);
+        if let Some(old) = previous {
+            if old.owner_guid != row.owner_guid || old.entry != row.entry {
+                delivery_changed(ctx, &old, DeliveryChange::Removed(old.stack_count));
+                delivery_changed(ctx, &row, DeliveryChange::Added(row.stack_count));
+            } else if old.stack_count > row.stack_count {
+                delivery_changed(
+                    ctx,
+                    &old,
+                    DeliveryChange::Removed(old.stack_count - row.stack_count),
+                );
+            } else if old.stack_count < row.stack_count {
+                delivery_changed(
+                    ctx,
+                    &row,
+                    DeliveryChange::Added(row.stack_count - old.stack_count),
+                );
+            }
+        }
+        row
+    }
+
+    fn update_stack(self, ctx: &ReducerContext, source: Option<ItemPush>) -> (Self, Option<Self>) {
         let items = ctx.db.game_item_instance();
         let previous = items.guid().find(self.guid);
         let row = items.guid().update(self);
         forget_owners(previous.as_ref(), &row);
         crate::native::inventory::item_changed(ctx, previous.as_ref(), Some(&row), source);
         written(ctx, previous.as_ref(), Some(&row));
-        row
+        (row, previous)
     }
 
     pub(super) fn sell(
@@ -353,13 +379,19 @@ impl ItemInstance {
         }
         // Sale preserves Petitions and pauses enchantments; see docs/schema.md when changing buyback.
         crate::native::inventory::item_sold(ctx, &self, remaining.as_ref(), sold, evicted);
+        let change = match &remaining {
+            Some(rest) => DeliveryChange::PartialSale(self.stack_count - rest.stack_count),
+            None => DeliveryChange::Removed(self.stack_count),
+        };
+        delivery_changed(ctx, &self, change);
         written(ctx, Some(&self), remaining.as_ref());
     }
 
     pub(super) fn insert_restored(self, ctx: &ReducerContext) {
         let row = ctx.db.game_item_instance().insert(self);
         super::equipped::forget(row.owner_guid);
-        crate::native::inventory::item_restored(ctx, &row, true);
+        crate::native::inventory::item_restored(ctx, &row, true, row.stack_count);
+        delivery_changed(ctx, &row, DeliveryChange::Added(row.stack_count));
         written(ctx, None, Some(&row));
     }
 
@@ -367,15 +399,28 @@ impl ItemInstance {
         let previous = ctx.db.game_item_instance().guid().find(self.guid);
         let row = ctx.db.game_item_instance().guid().update(self);
         forget_owners(previous.as_ref(), &row);
-        crate::native::inventory::item_restored(ctx, &row, false);
+        let count = row
+            .stack_count
+            .saturating_sub(previous.as_ref().map_or(0, |item| item.stack_count));
+        crate::native::inventory::item_restored(ctx, &row, false, count);
+        delivery_changed(ctx, &row, DeliveryChange::Added(count));
         written(ctx, previous.as_ref(), Some(&row));
     }
 
     /// Deleting a worn item rewrites its owner's Character row; re-read a row held across it.
     pub(crate) fn delete(ctx: &ReducerContext, guid: u64) -> bool {
+        let Some(row) = Self::remove_stack(ctx, guid) else {
+            return false;
+        };
+        delivery_changed(ctx, &row, DeliveryChange::Removed(row.stack_count));
+        true
+    }
+
+    /// A merge removes the emptied stack without taking its units from the owner.
+    pub(super) fn remove_stack(ctx: &ReducerContext, guid: u64) -> Option<Self> {
         let items = ctx.db.game_item_instance();
         let previous = items.guid().find(guid);
-        let removed = items.guid().delete(guid);
+        items.guid().delete(guid);
         if let Some(row) = &previous {
             super::equipped::forget(row.owner_guid);
         }
@@ -383,13 +428,13 @@ impl ItemInstance {
         super::spell_charges::forget_item(ctx, guid);
         super::dynflags::forget_item(ctx, guid);
         crate::loot::forget_item_loot(ctx, guid);
-        if let Some(row) = previous {
-            release_cast_item(ctx, &row);
-            crate::native::realm_petition::item_removed(ctx, &row);
-            crate::native::inventory::item_changed(ctx, Some(&row), None, None);
-            written(ctx, Some(&row), None);
+        if let Some(row) = &previous {
+            release_cast_item(ctx, row);
+            crate::native::realm_petition::item_removed(ctx, row);
+            crate::native::inventory::item_changed(ctx, Some(row), None, None);
+            written(ctx, Some(row), None);
         }
-        removed
+        previous
     }
 }
 
