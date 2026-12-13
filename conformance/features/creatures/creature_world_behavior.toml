@@ -43,6 +43,56 @@ source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52da
 
 [[tests]]
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "spawn_of_fankriss_enrages_once_without_speech"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons.rs"
+function = "only_the_true_prophet_suppresses_sentinel_and_eradicator_respawns"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ahnqiraj.rs"
+function = "death_callbacks_use_the_source_cast_mode_and_raid"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ahnqiraj.rs"
+function = "yauj_replaces_obstructed_points_until_ten_brood_can_spawn"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ahnqiraj.rs"
+function = "both_larva_positions_have_a_fixed_lifetime_even_in_combat"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "mind_blast_uses_the_highest_visible_player_in_range_and_retries"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "ayamiss_summons_one_larva_only_when_paralyze_starts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "moam_checks_mana_every_update_outside_stone_form"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "ossirian_rearms_strength_from_the_last_weakness_only"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "huhuran_emotes_on_transition_even_when_frenzy_fails"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "gordok_guards_call_once_below_half_even_when_enrage_fails"
 rung = "unit"
 
@@ -2097,18 +2147,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_sartura.cpp:610 `mob_vekniss_guardian` (GetAI_mob_vekniss_guardian). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15246 Qiraji Mindslayer: missing casts (Mind Blast and death Mana Burn); vmangos C++ AI `mob_qiraji_mindslayer`. Bucket 2: C++ script_name. Instance population 531, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp:937 `mob_qiraji_mindslayer` (GetAI_qirajiMindslayer). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15262 Obsidian Eradicator: missing presentation or state; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Instance population 531, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/temple_of_ahnqiraj.h:36 `NPC_OBSIDIAN_ERADICATOR`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15307 Earthen Templar: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -2131,12 +2169,6 @@ description = "Creature 15328 Steam Tonk: missing casts, speech; vmangos C++ AI 
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2301 `npc_steam_tonk` (GetAI_npc_steam_tonk). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15333 Silicate Feeder: missing casts; vmangos C++ AI `mob_silicate_feeder`. Bucket 2: C++ script_name. Instance population 509, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:1080 `mob_silicate_feeder` (GetAI_SilicateFeeder). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 15334 Giant Eye Tentacle: missing casts, movement or combat controls; vmangos C++ AI `mob_giant_eye_tentacle`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
@@ -2173,12 +2205,6 @@ description = "Creature 15392 Captain Tuubid: missing casts (Attack Order), phas
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:1105 `boss_tuubid` (GetAI_Tuubid). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15428 Sand Vortex: missing casts; vmangos C++ AI `mob_tornado_ossirian`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:1070 `mob_tornado_ossirian` (GetAI_OssirianTornado). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 15429 Disgusting Oozeling: missing casts; vmangos C++ AI `npc_oozeling_jubjub`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
@@ -2227,12 +2253,6 @@ description = "Creature 15625 Twilight Corrupter: missing non-player roll retrie
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:789 `npc_twilight_corrupter` (GetAI_npc_twilight_corrupter). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15630 Spawn of Fankriss: missing speech; vmangos C++ AI `creature_spawn_fankriss`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_fankriss.cpp:563 `creature_spawn_fankriss` (GetAI_creature_spawn_fankriss). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 15634 Priestess of the Moon: missing movement or combat controls; vmangos C++ AI `npc_priestess`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
@@ -3351,12 +3371,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/mulgore/mulgore.cpp:28-48 (npc_plains_vision). Patch 10 template 2983 has movement_type 0 and 19 script_waypoint rows."
 
 [[known_gaps]]
-description = "Ayamiss does not summon a Hive’Zara Larva after successfully casting Paralyze (25725)."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ayamiss.cpp:243-260 (boss_ayamiss)."
-
-[[known_gaps]]
 description = "Hive’Zara Larvae do not pursue a paralyzed player along the four scripted points and cast Feed (25721) at the last point while Paralyze is present."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -3379,12 +3393,6 @@ description = "Moam does not summon Mana Fiends and stop attacking in Stone Form
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_moam.cpp:154-190 (boss_moam)."
-
-[[known_gaps]]
-description = "A weakness spell hitting Ossirian does not remove Strength of Ossirian (25176) and delay its return for 45 seconds."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ossirian.cpp:145-160,241-249 (boss_ossirian)."
 
 [[known_gaps]]
 description = "Anubisath Guardians do not randomly choose a reflection for combat and an enrage or explosion response to damage below 10% health."
@@ -3435,24 +3443,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:447-465 (npc_creeping_doom)."
 
 [[known_gaps]]
-description = "Lord Kri does not cast Toxic Vapors (25786) on death."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_bug_trio.cpp:228-233 (boss_kri)."
-
-[[known_gaps]]
-description = "Princess Yauj does not summon ten Yauj Brood at random positions checked for line of sight on death."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_bug_trio.cpp:294-310 (boss_yauj)."
-
-[[known_gaps]]
-description = "Vem does not cast Vengeance (25790) to enrage the surviving bugs on death."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_bug_trio.cpp:384-389 (boss_vem)."
-
-[[known_gaps]]
 description = "The Eye of C’Thun does not interrupt its current cast, face a random attacker and trigger rotation (26137) for Dark Glare."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -3471,12 +3461,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ayamiss.cpp:195-210 (boss_ayamiss)."
 
 [[known_gaps]]
-description = "Outside Stone Form Moam does not attempt Arcane Eruption (25672) as soon as he has at least 25,000 mana."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_moam.cpp:171-177 (boss_moam)."
-
-[[known_gaps]]
 description = "When a member of the Bug Trio dies before the last kill, the Module does not clear the loot recipient, despawn the corpse after four seconds and send the survivors to devour it."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -3493,12 +3477,6 @@ description = "Vekniss Hatchlings (15962) lack the 2.5-second engagement delay t
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_fankriss.cpp:134-191 `creature_vekniss_hatchling` (binding at 568). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
-
-[[known_gaps]]
-description = "Princess Huhuran (15509) lacks the Berserk transition emote and the emote after a successful Frenzy cast."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_huhuran.cpp:91-160 `boss_huhuran` (binding at 204). The named rotation stops Wyvern Sting and maintains Berserk without emitting the scripted emotes."
 
 [[known_gaps]]
 description = "Ouro (15517) lacks the threat-clearing submerge that summons mounds and a trigger, then resurfaces at the trigger after 30 seconds and hits nearby threats with Ground Rupture."

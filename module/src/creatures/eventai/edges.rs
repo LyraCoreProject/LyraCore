@@ -110,6 +110,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     }
     let engaged = victim.is_some();
     if let Some(target) = victim {
+        crate::creatures::ahnqiraj::reset_boss_aura(ctx, &unit);
         if unit.map_id == 409 {
             crate::instance::molten_core::ragnaros::aggro(ctx, &unit, target);
             crate::instance::molten_core::reactions::aggro(ctx, &unit);
@@ -161,6 +162,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     if creature.map_id == 329 {
         crate::instance::stratholme::residents::reset(ctx, &creature, true);
     }
+    crate::creatures::ahnqiraj::created(ctx, &creature);
     // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
     if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {
         if spawn.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0
@@ -186,6 +188,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
 crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, payload) {
     dungeons::died(ctx, payload);
     crate::instance::stratholme::residents::died(ctx, payload);
+    crate::creatures::ahnqiraj::died(ctx, payload);
     crate::instance::molten_core::reactions::died(ctx, payload);
     if matches!(payload.entry, blackrock_depths::DOOMREL | blackrock_depths::MAGMUS | blackrock_depths::DOOMGRIP) {
         if let Some(unit) = ctx.db.game_world_entity().guid().find(payload.creature_guid) {
@@ -381,6 +384,7 @@ pub(crate) fn eventai_on_spell_hit(
         if spell_id == 17368 && target.map_id == 329 {
             crate::instance::stratholme::residents::blaster(ctx, &target, caster_guid);
         }
+        crate::creatures::ahnqiraj::spell_hit(ctx, &target, spell_id);
         if target.map_id == 409 && target.instance_id != 0 {
             crate::instance::molten_core::reactions::spell_hit(ctx, &target, spell_id);
         }

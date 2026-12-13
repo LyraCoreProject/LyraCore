@@ -109,6 +109,8 @@ pub(crate) trait SpellListSink {
     fn list_aura_stacks(&self, _guid: u64, _spell: u32) -> u8 {
         0
     }
+    fn list_text(&mut self, _guid: u64, _text: u32) {}
+    fn paralyzed(&mut self, _guid: u64) {}
     fn guard_enraged(&mut self, _caster: &ListCaster) {}
     fn stop_ice_locked_guard(&mut self, _guid: u64) {}
     fn check_observer(&mut self, _caster: &ListCaster) {}
@@ -313,6 +315,17 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
         SlotTarget::Victim => (caster.victim != 0).then_some(caster.victim),
         SlotTarget::SecondThreat { select_flags } => threat(select_flags, 1).first().map(guid_of),
         SlotTarget::LastThreat { select_flags } => threat(select_flags, 0).last().map(guid_of),
+        SlotTarget::RandomThreat { select_flags }
+            if caster.named.is_some_and(|ai| ai.mindslayer()) =>
+        {
+            let mut players = threat(select_flags, 0);
+            players.retain(|player| player.in_spell_range);
+            if slot.spell_id == 26048 {
+                players.first().map(guid_of)
+            } else {
+                pick(w, &players)
+            }
+        }
         SlotTarget::RandomThreat { select_flags } => pick(w, &threat(select_flags, 0)),
         SlotTarget::RandomThreatNotTop { select_flags } => pick(w, &threat(select_flags, 1)),
         SlotTarget::NearestThreat { select_flags } => nearest(threat(select_flags, 0).into_iter()),
@@ -546,6 +559,8 @@ mod tests {
         searched_radius: Cell<u32>,
         rolls: RefCell<VecDeque<u32>>,
         casts: Vec<(u64, u32, u64)>,
+        texts: Vec<(u64, u32)>,
+        larvae: Vec<u64>,
         guard_calls: Vec<(u64, u64)>,
         observer_checks: Vec<u64>,
         sunder_stacks: u8,
@@ -659,6 +674,12 @@ mod tests {
         }
         fn list_spell_range_yd(&self, spell_id: u32) -> u32 {
             self.ranges.get(&spell_id).copied().unwrap_or(0)
+        }
+        fn list_text(&mut self, guid: u64, text: u32) {
+            self.texts.push((guid, text));
+        }
+        fn paralyzed(&mut self, guid: u64) {
+            self.larvae.push(guid);
         }
         fn guard_enraged(&mut self, caster: &ListCaster) {
             self.guard_calls.push((caster.guid, caster.victim));
