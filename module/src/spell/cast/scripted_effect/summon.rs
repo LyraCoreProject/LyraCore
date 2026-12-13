@@ -361,7 +361,7 @@ pub(super) fn harvest_egg(ctx: &ReducerContext, caster: u64, effect: &SpellEffec
                     < (range + crate::combat::reach::bounding_radius(ctx, &other)).powi(2)
         });
     if hatch(nearby, |max| super::caster_roll(ctx, caster, max)) {
-        place(ctx, caster, effect, Summon::Wild(3503, None), None);
+        place(ctx, caster, caster, effect, Summon::Wild(3503, None), None);
     }
 }
 
