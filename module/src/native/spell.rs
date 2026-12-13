@@ -277,6 +277,31 @@ pub(crate) fn spell_cooldown(
     }
 }
 
+pub(crate) fn school_cooldown(ctx: &ReducerContext, caster: u64, ids: Vec<u32>, duration_ms: u32) {
+    deliver(
+        ctx,
+        caster,
+        EventAudience::Source,
+        school_cooldown_packet(caster, ids, duration_ms),
+    );
+}
+
+fn school_cooldown_packet(caster: u64, ids: Vec<u32>, duration_ms: u32) -> Packet {
+    use wow_world_messages::vanilla::{SpellCooldownStatus, SMSG_SPELL_COOLDOWN};
+
+    let cooldown_time = std::time::Duration::from_millis(u64::from(duration_ms));
+    let cooldowns = ids
+        .into_iter()
+        .map(|id| SpellCooldownStatus { id, cooldown_time })
+        .collect();
+    message(ServerOpcodeMessage::SMSG_SPELL_COOLDOWN(Box::new(
+        SMSG_SPELL_COOLDOWN {
+            guid: Guid::new(caster),
+            cooldowns,
+        },
+    )))
+}
+
 fn cooldown_message(caster_guid: u64, spell_id: u32, cooldown_ms: u32) -> Option<Packet> {
     // SMSG_SPELL_GO releases pending casts. A zero-duration cooldown can leave the button stuck.
     (cooldown_ms > 0).then(|| {
@@ -668,6 +693,21 @@ mod tests {
         assert!(chain_packet(caster, 15407, [caster].into_iter(), false).is_none());
         let item = chain_packet(caster, 15407, [caster].into_iter(), true).unwrap();
         assert_eq!(&item.body[16..], &caster.to_le_bytes());
+    }
+
+    #[test]
+    fn school_lockout_sends_one_duration_per_spell_after_the_full_guid() {
+        let caster = 0x1234_5678_9abc_def0u64;
+        let mut body = caster.to_le_bytes().to_vec();
+        assert_eq!(school_cooldown_packet(caster, vec![], 5000).body, body);
+        let ids = vec![133, 143, 145];
+        for id in &ids {
+            body.extend(u32::to_le_bytes(*id));
+            body.extend(5000u32.to_le_bytes());
+        }
+        let packet = school_cooldown_packet(caster, ids, 5000);
+        assert_eq!(packet.opcode, 0x0134);
+        assert_eq!(packet.body, body);
     }
 
     fn event() -> SpellCastEvent {

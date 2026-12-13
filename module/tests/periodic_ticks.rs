@@ -264,10 +264,21 @@ fn a_drain_life_channel_drains_the_tick_due_at_its_end_between_aura_passes() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_channel_whose_target_leaves_range_after_its_end_is_not_cancelled() {
-    let (shard, wolf) = stage("periodic-ended-channel-out-of-range");
+fn a_channel_checks_range_on_the_next_map_update_before_its_first_tick() {
+    let (shard, wolf) = stage("periodic-channel-range");
+    let interrupts = cast_ranged_drain(&shard, wolf);
+    move_out_of_range(&shard, wolf);
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
+    assert_eq!(auras(&shard, wolf, RANGED_DRAIN), 1, "only 50 ms elapsed");
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
+    assert_eq!(auras(&shard, wolf, RANGED_DRAIN), 0);
+    assert_eq!(event_count(&shard, &interrupts), 1);
+    assert_eq!(health(&shard, wolf), HEALTH);
+}
+
+fn cast_ranged_drain(shard: &Standalone, wolf: u64) -> TableSubscription {
     periodic_spell(
-        &shard,
+        shard,
         RANGED_DRAIN,
         CAST_FLAG_CHANNELED,
         A_PERIODIC_DAMAGE,
@@ -278,15 +289,13 @@ fn a_channel_whose_target_leaves_range_after_its_end_is_not_cancelled() {
         "UPDATE game_spell SET custom_flags = 0, range_yd = {RANGE_YD} \
          WHERE spell_id = {RANGED_DRAIN}"
     ));
-    let interrupts = spell_events(&shard, RANGED_DRAIN, INTERRUPT);
+    let interrupts = spell_events(shard, RANGED_DRAIN, INTERRUPT);
 
-    cast(&shard, CHARACTER, RANGED_DRAIN, wolf);
-    shard.assert_call("debug_advance_roll_batch", &[PAST_END]);
-    assert_eq!(
-        auras(&shard, wolf, RANGED_DRAIN),
-        1,
-        "no pass has shed the ended channel yet"
-    );
+    cast(shard, CHARACTER, RANGED_DRAIN, wolf);
+    interrupts
+}
+
+fn move_out_of_range(shard: &Standalone, wolf: u64) {
     let x: f32 = number(
         &shard
             .query_rows(&format!(
@@ -299,6 +308,20 @@ fn a_channel_whose_target_leaves_range_after_its_end_is_not_cancelled() {
         "UPDATE game_world_entity SET x = {} WHERE guid = {wolf}",
         x + 100.0
     ));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_channel_whose_target_leaves_range_after_its_end_is_not_cancelled() {
+    let (shard, wolf) = stage("periodic-ended-channel-out-of-range");
+    let interrupts = cast_ranged_drain(&shard, wolf);
+    shard.assert_call("debug_advance_roll_batch", &[PAST_END]);
+    assert_eq!(
+        auras(&shard, wolf, RANGED_DRAIN),
+        1,
+        "no pass has shed the ended channel yet"
+    );
+    move_out_of_range(&shard, wolf);
     shard.assert_call("debug_advance_roll_batch", &[PAST_NEXT_PASS]);
 
     assert_eq!(

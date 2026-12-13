@@ -2805,7 +2805,13 @@ impl GateCheck<'_> {
             {
                 allowance += 2.66;
             }
-            check_cast_range(RangeTarget::Unit, dist, hdr.range_yd, reach + allowance)?;
+            let range = crate::spell::source_behavior::modified_range(
+                ctx,
+                caster,
+                hdr,
+                hdr.range_yd as f32,
+            );
+            check_cast_range(RangeTarget::Unit, dist, range, reach + allowance)?;
         }
         if minimum {
             check_min_range("target", dist, hdr.min_range_yd, reach)?;
@@ -2826,7 +2832,13 @@ impl GateCheck<'_> {
         let radius = crate::combat::reach::bounding_radius(ctx, caster);
         if aims_at_ground_point {
             let allowance = range_leeway_yd(self.run.is_strict(), caster.is_player());
-            check_cast_range(RangeTarget::Point, dist, hdr.range_yd, radius + allowance)?;
+            let range = crate::spell::source_behavior::modified_range(
+                ctx,
+                caster,
+                hdr,
+                hdr.range_yd as f32,
+            );
+            check_cast_range(RangeTarget::Point, dist, range, radius + allowance)?;
         }
         if minimum {
             check_min_range("ground point", dist, hdr.min_range_yd, radius)?;
@@ -3698,10 +3710,10 @@ enum RangeTarget {
 fn check_cast_range(
     target: RangeTarget,
     dist: f32,
-    range_yd: u32,
+    range_yd: f32,
     leeway_yd: f32,
 ) -> Result<(), CastGateRefusal> {
-    let limit = range_yd as f32 + leeway_yd;
+    let limit = range_yd + leeway_yd;
     let (what, outside) = match target {
         RangeTarget::Unit => ("target", dist > limit),
         RangeTarget::Point => ("ground point", dist >= limit),
@@ -4014,7 +4026,7 @@ mod ground_point_tests {
         check_cast_range(
             RangeTarget::Point,
             dist,
-            30,
+            30.0,
             0.5 + range_leeway_yd(strict, caster_is_player),
         )
     }
@@ -4184,8 +4196,8 @@ mod ground_point_tests {
         }
         assert!(moving_fast(FORWARD | SWIMMING, || panic!(), || 5.0));
         let allowance = range_leeway_yd(true, true) + 1.5 + 5.0;
-        assert!(check_cast_range(RangeTarget::Unit, 37.75, 30, allowance).is_ok());
-        assert!(check_cast_range(RangeTarget::Unit, 37.76, 30, allowance).is_err());
+        assert!(check_cast_range(RangeTarget::Unit, 37.75, 30.0, allowance).is_ok());
+        assert!(check_cast_range(RangeTarget::Unit, 37.76, 30.0, allowance).is_err());
     }
 
     #[test]

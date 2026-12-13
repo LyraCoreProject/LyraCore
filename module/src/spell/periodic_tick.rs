@@ -4,23 +4,49 @@ use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use super::ground_area::{gave, PASS_MICROS as MAP_UPDATE_MICROS};
 use super::scheduler::{owes_last_tick, tick_due};
-use crate::{game_aura, Aura};
+use crate::{game_aura, game_spell, Aura};
 
-/// The one wake, on the first 100 ms map update at or after the earliest tick owed.
+/// The first 100 ms map update due for a periodic tick or channel range check.
 #[table(accessor = game_periodic_tick_schedule, scheduled(tick_periodic_effects))]
 pub struct PeriodicTickSchedule {
     #[primary_key]
     #[auto_inc]
     pub scheduled_id: u64,
     pub scheduled_at: ScheduleAt,
-    // The earliest tick owed, in Realm Clock microseconds, before rounding to the map update.
+    // Earliest work due in Realm Clock microseconds, before rounding to the map update.
     pub due_micros: i64,
 }
 
-crate::outside_table_catalog!(game_periodic_tick_schedule);
+// A channel needs a distance check on every map update, even between ticks.
+// Index the holder by Aura id so a recast cannot inherit a stale check.
+#[table(accessor = game_channel_range)]
+pub struct ChannelRange {
+    #[primary_key]
+    pub aura_id: u64,
+}
 
-/// Brings the wake forward to the Aura's next tick when that tick is owed and sooner.
+crate::outside_table_catalog!(game_periodic_tick_schedule, game_channel_range);
+
+/// Bring the wake forward for this Aura's next tick or channel range check.
 pub(crate) fn arm_for(ctx: &ReducerContext, aura: &Aura) {
+    if super::source_behavior::channel_range_target(aura)
+        .is_some_and(|target| target != aura.caster_guid)
+        && ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(aura.spell_id)
+            .is_some_and(|spell| {
+                spell.channelled()
+                    && spell.custom_flags & lyracore_shared::spell_custom::CHAN_NO_DIST_LIMIT == 0
+            })
+    {
+        let checks = ctx.db.game_channel_range();
+        if checks.aura_id().find(aura.id).is_none() {
+            checks.insert(ChannelRange { aura_id: aura.id });
+            arm(ctx, crate::time::now(ctx).to_micros_since_unix_epoch() + 1);
+        }
+    }
     if wakes_for(ctx, aura) {
         arm(ctx, aura.next_tick_micros);
     }
@@ -82,6 +108,7 @@ pub(crate) fn tick_periodic_effects(ctx: &ReducerContext, wake: PeriodicTickSche
 fn tick_in_scope(ctx: &ReducerContext, wake_due_micros: i64) {
     let now = crate::time::now(ctx);
     let now_micros = now.to_micros_since_unix_epoch();
+    check_channel_ranges(ctx, now);
     let auras = ctx.db.game_aura();
     let mut due: Vec<Aura> = auras
         .by_next_tick()
@@ -92,12 +119,44 @@ fn tick_in_scope(ctx: &ReducerContext, wake_due_micros: i64) {
         super::channel_cost::charge_per_second_costs(ctx, &mut due, now_micros);
         tick_due(ctx, due).apply(ctx);
     }
+    if ctx.db.game_channel_range().count() != 0 {
+        // Nothing can wake sooner than the next map update.
+        arm(ctx, now_micros + 1);
+        return;
+    }
     let next = auras
         .by_next_tick()
         .filter((now_micros + 1)..)
         .find(|aura| wakes_for(ctx, aura));
     if let Some(next) = next {
         arm(ctx, next.next_tick_micros);
+    }
+}
+
+fn check_channel_ranges(ctx: &ReducerContext, now: Timestamp) {
+    use super::scheduler::{channel_aims_an_aura_away, channel_target_gone};
+
+    let checks = ctx.db.game_channel_range();
+    let mut ids: Vec<_> = checks.iter().map(|row| row.aura_id).collect();
+    ids.sort_unstable();
+    for id in ids {
+        let Some(aura) = ctx
+            .db
+            .game_aura()
+            .id()
+            .find(id)
+            .filter(|aura| aura.expires_at > now)
+        else {
+            checks.aura_id().delete(id);
+            continue;
+        };
+        let spell = ctx.db.game_spell().spell_id().find(aura.spell_id);
+        if !super::source_behavior::channel_target_in_range(ctx, &aura, spell.as_ref())
+            && (!channel_target_gone(ctx, &aura) || channel_aims_an_aura_away(ctx, aura.spell_id))
+        {
+            checks.aura_id().delete(id);
+            super::control::end_channel(ctx, aura.caster_guid, aura.spell_id);
+        }
     }
 }
 

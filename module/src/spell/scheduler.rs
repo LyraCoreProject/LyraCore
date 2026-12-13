@@ -460,7 +460,7 @@ fn tick_hit(spell_id: u32) -> crate::combat::Hit {
 }
 
 /// Whether the unit a channel Aura aims at, other than its caster, is dead or gone.
-fn channel_target_gone(ctx: &ReducerContext, aura: &Aura) -> bool {
+pub(super) fn channel_target_gone(ctx: &ReducerContext, aura: &Aura) -> bool {
     aura.channel_target != 0
         && aura.channel_target != aura.caster_guid
         && ctx
@@ -484,7 +484,7 @@ fn next_tick_after(dealt_micros: i64, period_ms: u32, now_micros: i64) -> i64 {
 }
 
 /// Whether the spell applies an Aura to a unit other than its caster.
-fn channel_aims_an_aura_away(ctx: &ReducerContext, spell_id: u32) -> bool {
+pub(super) fn channel_aims_an_aura_away(ctx: &ReducerContext, spell_id: u32) -> bool {
     ctx.db
         .game_spell_effect()
         .by_spell()
