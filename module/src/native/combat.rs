@@ -11,37 +11,22 @@ use crate::{game_melee_attack, game_world_entity, CombatEvent, MeleeAttack};
 
 pub(super) fn attack(ctx: &ReducerContext, guid: u64, target: u64) -> Result<(), Rollback> {
     super::actor(ctx, guid)?;
-    let has_victim = ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(guid)
-        .is_some();
+    // ObjectGuid::IsUnit includes nonempty player GUIDs as well as creatures and pets.
+    if target == 0
+        || (lyracore_shared::guid::high(target) != 0 && !lyracore_shared::guid::is_unit(target))
+    {
+        return Ok(());
+    }
     // vmangos Unit::Attack returns false for the current melee victim, and
     // HandleAttackSwingOpcode then sends nothing.
-    crate::combat::start_melee_attack(ctx, guid, target).map_err(|refusal| {
-        let target_dead = || {
-            ctx.db
-                .game_world_entity()
-                .guid()
-                .find(target)
-                .is_some_and(|entity| entity.dead)
-        };
-        attack_rollback(refusal, guid, target, has_victim, target_dead)
-    })?;
+    crate::combat::start_melee_attack(ctx, guid, target)
+        .map_err(|refusal| attack_rollback(refusal, guid, target))?;
     Ok(())
 }
 
 /// vmangos HandleAttackSwingOpcode stops the client's attack with SMSG_ATTACKSTOP for a missing,
-/// friendly or dead target. SMSG_ATTACKSWING_DEADTARGET and _CANT_ATTACK come only from a swing.
-/// `target_dead` reads whether a friendly target is dead, which the stop reports.
-fn attack_rollback(
-    refusal: AttackRefusal,
-    guid: u64,
-    target: u64,
-    has_victim: bool,
-    target_dead: impl FnOnce() -> bool,
-) -> Rollback {
+/// friendly, unselectable or dead target. The swing errors come only from a swing.
+fn attack_rollback(refusal: AttackRefusal, guid: u64, target: u64) -> Rollback {
     let stop = |victim: u64, dead: bool, reason: &'static str| {
         let mut message = codec::build_attack_stop(guid, victim);
         message.unknown1 = u32::from(dead);
@@ -52,10 +37,10 @@ fn attack_rollback(
     };
     match refusal {
         AttackRefusal::DeadTarget => stop(target, true, "target is dead"),
-        AttackRefusal::FriendlyTarget => stop(target, target_dead(), "target is friendly"),
-        // vmangos HandleAttackSwingOpcode stops the client's attack only when there is no victim.
-        AttackRefusal::Evading if has_victim => Rollback::silent("target is evading"),
-        AttackRefusal::Evading => stop(target, false, "target is evading"),
+        AttackRefusal::FriendlyTarget => stop(target, false, "target is friendly"),
+        AttackRefusal::UnselectableTarget => stop(target, false, "target is not selectable"),
+        // HandleAttackSwingOpcode ignores Unit::Attack's return value.
+        AttackRefusal::Evading => Rollback::silent("target is evading"),
         // vmangos finds no unit on the Character's map and stops the attack with no victim.
         AttackRefusal::Refused(ActionRefusal {
             kind: ActionRefusalKind::MissingTarget | ActionRefusalKind::OtherPartition,
@@ -376,27 +361,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_attack_on_a_returning_creature_is_answered_with_an_attack_stop() {
-        let Rollback::Refusal { replies, .. } =
-            attack_rollback(AttackRefusal::Evading, 1, 2, false, || false)
-        else {
-            panic!("an evading target is a refusal, not a failure");
-        };
-        let stop = lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_ATTACKSTOP(
-            Box::new(codec::build_attack_stop(1, 2)),
-        ))
-        .unwrap();
-        assert_eq!(replies.len(), 1);
-        assert_eq!(
-            (replies[0].opcode, &replies[0].body),
-            (stop.opcode, &stop.body)
-        );
-    }
-
-    #[test]
-    fn an_attack_on_a_returning_creature_keeps_the_current_victim_without_a_stop() {
-        let Rollback::Refusal { replies, .. } =
-            attack_rollback(AttackRefusal::Evading, 1, 2, true, || false)
+    fn an_attack_on_a_returning_creature_is_silent() {
+        let Rollback::Refusal { replies, .. } = attack_rollback(AttackRefusal::Evading, 1, 2)
         else {
             panic!("an evading target is a refusal, not a failure");
         };

@@ -252,6 +252,16 @@ fn the_attack_request_answers_as_vmangos_handle_attack_swing_does() {
     };
     let wolf = fight.near[0];
 
+    for guid in [
+        0,
+        lyracore_shared::guid::compose(lyracore_shared::guid::GAMEOBJECT, 1),
+    ] {
+        assert!(receive(CMSG_ATTACKSWING, guid.to_le_bytes().to_vec())
+            .unwrap()
+            .is_empty());
+    }
+    assert_eq!(fight.attack_target(fight.warrior), None);
+
     let started = receive(CMSG_ATTACKSWING, wolf.to_le_bytes().to_vec()).unwrap();
     assert!(
         started
@@ -276,6 +286,20 @@ fn the_attack_request_answers_as_vmangos_handle_attack_swing_does() {
         attack_stop(0, 0),
         "vmangos SendAttackStop(nullptr) for a unit not on the map"
     );
+    assert_eq!(
+        receive(CMSG_ATTACKSWING, fight.warrior.to_le_bytes().to_vec()).unwrap_err(),
+        attack_stop(fight.warrior, 0)
+    );
+    let other = fight.near[1];
+    for flags in [0x0000_0002, unit_flags::NOT_SELECTABLE] {
+        fight.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET unit_flags = {flags} WHERE guid = {other}"
+        ));
+        assert_eq!(
+            receive(CMSG_ATTACKSWING, other.to_le_bytes().to_vec()).unwrap_err(),
+            attack_stop(other, 0)
+        );
+    }
     fight.shard.assert_sql(&format!(
         "UPDATE game_world_entity SET dead = true, health = 0 WHERE guid = {}",
         fight.near[1]

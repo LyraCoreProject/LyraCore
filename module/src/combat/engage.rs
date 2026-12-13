@@ -711,6 +711,12 @@ pub struct MeleeAttack {
     pub offhand_swing_interval_ms: u32,
 }
 
+// SpellShapeshiftForm.dbc 1.12 SHAPESHIFT_FLAG_DONT_USE_WEAPON (0x10).
+// Travel and Aquatic have the flag even though neither grants a natural attack.
+fn form_ignores_disarm(form_id: u32, natural_attack_ms: u32) -> bool {
+    natural_attack_ms != 0 || matches!(form_id, 3 | 4)
+}
+
 /// A Disarm Aura that lands restarts a Character's main hand, and the last one to end restarts each
 /// hand that holds a weapon; vmangos Aura::HandleAuraModDisarm. A Form without weapons is untouched.
 pub(crate) fn disarm_changed(
@@ -730,7 +736,10 @@ pub(crate) fn disarm_changed(
         (Some(guid), None) => (false, guid),
         _ => return,
     };
-    if !is_character(guid) || crate::form::combat_profile(ctx, guid).is_natural() {
+    if !is_character(guid)
+        || crate::form::active_form(ctx, guid)
+            .is_some_and(|form| form_ignores_disarm(form.form_id, form.natural_attack_ms))
+    {
         return;
     }
     if landed {
@@ -1001,6 +1010,7 @@ pub struct RangedImpactSchedule {
 pub(crate) enum AttackRefusal {
     DeadTarget,
     FriendlyTarget,
+    UnselectableTarget,
     /// The target creature is returning home.
     Evading,
     Refused(ActionRefusal),
@@ -1019,6 +1029,7 @@ impl From<AttackRefusal> for ActionRefusal {
                 ActionRefusal::new(ActionRefusalKind::DeadTarget, "target is dead")
             }
             AttackRefusal::FriendlyTarget => "target is friendly".to_string().into(),
+            AttackRefusal::UnselectableTarget => "target is not selectable".to_string().into(),
             AttackRefusal::Evading => "target is evading".to_string().into(),
             AttackRefusal::Refused(refusal) => refusal,
         }
@@ -1031,7 +1042,7 @@ pub(crate) fn validate_attack_target(
     attacker: &WorldEntity,
     target_guid: u64,
 ) -> Result<WorldEntity, ActionRefusal> {
-    attack_target(ctx, attacker, target_guid).map_err(Into::into)
+    melee_target(ctx, attacker, target_guid).map_err(Into::into)
 }
 
 fn attack_target(
@@ -1049,8 +1060,24 @@ fn attack_target(
     if target.dead {
         return Err(AttackRefusal::DeadTarget);
     }
-    if ctx.db.game_faction_template().count() > 0 && !may_harm(ctx, attacker, &target) {
+    if target_guid == attacker.guid
+        || (ctx.db.game_faction_template().count() > 0 && !may_harm(ctx, attacker, &target))
+    {
         return Err(AttackRefusal::FriendlyTarget);
+    }
+    Ok(target)
+}
+
+fn melee_target(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    target_guid: u64,
+) -> Result<WorldEntity, AttackRefusal> {
+    const SPAWNING: u32 = 0x0000_0002;
+    let target = attack_target(ctx, attacker, target_guid)?;
+    if target.unit_flags & (SPAWNING | lyracore_shared::constants::unit_flags::NOT_SELECTABLE) != 0
+    {
+        return Err(AttackRefusal::UnselectableTarget);
     }
     // vmangos `Unit::Attack` refuses an evading victim.
     if returning_home(ctx, target_guid) {
@@ -1163,13 +1190,14 @@ fn start_attack(
         )
         .into());
     }
-    if target_guid == attacker.guid {
-        return Err(ActionRefusal::from("cannot attack self".to_string()).into());
+    melee_target(ctx, &attacker, target_guid)?;
+    if attacker.is_player() && crate::mount::active_mount_spell(ctx, attacker.guid).is_some() {
+        return Err(ActionRefusal::new(
+            ActionRefusalKind::CannotAct,
+            "cannot attack while mounted",
+        )
+        .into());
     }
-    attack_target(ctx, &attacker, target_guid)?;
-
-    // Dismount only after the last attack Gate so a Refusal leaves the mount intact.
-    crate::mount::dismount(ctx, attacker.guid);
     let current = ctx
         .db
         .game_melee_attack()
@@ -1257,25 +1285,22 @@ pub(crate) fn apply_start_ranged_attack(
 
     let ranged_weapon = equipped_ranged_weapon(ctx, attacker.guid)
         .ok_or_else(|| "no ranged weapon equipped".to_string())?;
-    let target = match attack_target(ctx, &attacker, target_guid) {
-        // vmangos lets a shot go at an evading creature and shows the evade.
-        Err(AttackRefusal::Evading) => crate::helpers::live_entity(ctx, target_guid)
-            .map_err(|_| "no such target".to_string())?,
-        result => result.map_err(|refusal| {
-            let reason = match &refusal {
-                AttackRefusal::DeadTarget => Reason::TargetDead,
-                AttackRefusal::Refused(refusal)
-                    if refusal.kind == ActionRefusalKind::OtherPartition =>
-                {
-                    Reason::OutOfRange
-                }
-                AttackRefusal::FriendlyTarget
-                | AttackRefusal::Evading
-                | AttackRefusal::Refused(_) => Reason::Unreported,
-            };
-            CastGateRefusal::other(reason, ActionRefusal::from(refusal).detail)
-        })?,
-    };
+    // vmangos lets a shot go at an evading creature and shows the evade.
+    let target = attack_target(ctx, &attacker, target_guid).map_err(|refusal| {
+        let reason = match &refusal {
+            AttackRefusal::DeadTarget => Reason::TargetDead,
+            AttackRefusal::Refused(refusal)
+                if refusal.kind == ActionRefusalKind::OtherPartition =>
+            {
+                Reason::OutOfRange
+            }
+            AttackRefusal::FriendlyTarget
+            | AttackRefusal::UnselectableTarget
+            | AttackRefusal::Evading
+            | AttackRefusal::Refused(_) => Reason::Unreported,
+        };
+        CastGateRefusal::other(reason, ActionRefusal::from(refusal).detail)
+    })?;
     {
         let attacker_at = crate::world::position(ctx, &attacker);
         let target_at = crate::world::position(ctx, &target);
@@ -1371,6 +1396,18 @@ pub(crate) fn stop_attack_for(ctx: &ReducerContext, attacker_guid: u64) {
 #[cfg(test)]
 mod swing_input_tests {
     use super::MeleeAttack;
+
+    #[test]
+    fn disarm_spares_the_five_forms_that_set_weapons_aside() {
+        for form in lyracore_shared::form::FORM_FACTS {
+            assert_eq!(
+                super::form_ignores_disarm(form.form_id, form.natural_attack_ms),
+                matches!(form.form_id, 1 | 3 | 4 | 5 | 8),
+                "Form {}",
+                form.form_id
+            );
+        }
+    }
 
     fn attack() -> MeleeAttack {
         MeleeAttack {
