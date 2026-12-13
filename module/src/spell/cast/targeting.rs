@@ -257,21 +257,21 @@ pub(crate) fn faction_target_violation(
     None
 }
 
-// Build 5875 spell_script_target rows with one live creature and no condition.
+// Build 5875 spell_script_target rows for living creatures without conditions.
 // Spell::CheckScriptTargeting prefers a valid explicit unit over the nearest one.
 fn scripted_creature(
     ctx: &ReducerContext,
     caster: u64,
     explicit: u64,
-    entry: u32,
+    entries: &[u32],
     range: f32,
 ) -> Option<u64> {
     let units = ctx.db.game_world_entity();
     let caster = units.guid().find(caster)?;
     let reach = crate::combat::reach::combat_reach(ctx, &caster);
-    units
-        .by_entry()
-        .filter(entry)
+    let by_entry = units.by_entry();
+    let candidates = entries.iter().flat_map(|&entry| by_entry.filter(entry));
+    candidates
         .filter(|unit| {
             !unit.dead && crate::helpers::in_same_partition(unit, caster.map_id, caster.instance_id)
         })
@@ -309,16 +309,45 @@ pub(crate) fn select_targets(
     if crate::spell::ground_area::places_area(e) {
         return Vec::new();
     }
-    if e.effect_index == 0 && e.target == lyracore_shared::spell::taxonomy::T_SCRIPTED {
-        let entry = match e.spell_id {
-            9712 => Some(2726),
-            17190 => Some(10508), // Ras Frostwhisper
-            24322 | 24323 => Some(14834),
-            24731 => Some(15218),
-            _ => None,
+    // TARGET_ENUM_UNITS_SCRIPT_AOE_AT_SRC_LOC excludes the caster and bypasses faction
+    // selection. Apply spell_script_target before the existing per-cast target cap.
+    if let Some(entries) = super::scripted_effect::source_area(e.spell_id, e.effect_index) {
+        let Ok(caster) = crate::helpers::live_entity(ctx, caster_guid) else {
+            return Vec::new();
         };
-        if let Some(entry) = entry {
-            return scripted_creature(ctx, caster_guid, explicit, entry, hdr.range_yd as f32)
+        let center = crate::world::position(ctx, &caster);
+        let radius = area_radius(e);
+        return crate::helpers::area_candidates(
+            ctx,
+            caster.map_id,
+            caster.instance_id,
+            center.x,
+            center.y,
+            radius,
+        )
+        .into_iter()
+        .filter(|u| {
+            !u.dead && u.guid != caster_guid && (entries.is_empty() || entries.contains(&u.entry))
+        })
+        .filter(|u| {
+            let at = crate::world::position(ctx, u);
+            at.dist_sq(&center) <= radius * radius
+                && caster_sees(ctx, &caster, center.point(), u, at, hdr)
+        })
+        .map(|u| u.guid)
+        .collect();
+    }
+    if e.effect_index == 0 && e.target == lyracore_shared::spell::taxonomy::T_SCRIPTED {
+        let entries: &[u32] = match e.spell_id {
+            9712 => &[2726],
+            12709 => &[6218, 6219, 6220], // Collecting Fallout
+            17190 => &[10508],            // Ras Frostwhisper
+            24322 | 24323 => &[14834],
+            24731 => &[15218],
+            _ => &[],
+        };
+        if !entries.is_empty() {
+            return scripted_creature(ctx, caster_guid, explicit, entries, hdr.range_yd as f32)
                 .into_iter()
                 .collect();
         }
@@ -1733,6 +1762,8 @@ pub(crate) fn apply_effect(
         level,
         cast_item,
         item_target,
+        points,
+        dest,
     ) {
         return EffectHit::none();
     }

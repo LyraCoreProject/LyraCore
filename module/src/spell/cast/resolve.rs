@@ -1281,6 +1281,9 @@ fn run_spell_effects(
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     super::execute::on_cast(ctx, spell, request);
     super::scripted_effect::on_cast(ctx, request);
+    let selected_effect = super::scripted_effect::selected_effect(hdr.spell_id, |max| {
+        super::scripted_effect::caster_roll(ctx, caster_guid, max)
+    });
     let mut landed = Vec::new();
     if hdr.channelled() {
         if hdr.duration_ms != 0 && hdr.cast_flags & CAST_FLAG_CHANNEL_TARGETS != 0 {
@@ -1315,6 +1318,9 @@ fn run_spell_effects(
     let mut flights = SpellFlights::new(hdr, request, triggered);
     crate::native::aura::relay_scope(ctx, || {
         for e in effects {
+            if selected_effect.is_some_and(|index| e.effect_index != index) {
+                continue;
+            }
             let draw = crate::conformance_rolls::draw(
                 ctx,
                 crate::conformance_rolls::RollStream::Caster(caster_guid),
@@ -2019,8 +2025,11 @@ pub(crate) fn cast_chance_on_hit(
     cast_triggered_with_origin(ctx, &request, &spell, CastOrigin::ChanceOnHit).map_err(String::from)
 }
 
-/// Preserve an item's identity on a triggered spell without taking another charge.
-pub(super) fn cast_item_trigger(ctx: &ReducerContext, request: &CastRequest) -> Result<(), String> {
+/// Preserve a triggered spell's destination or cast item without taking another charge.
+pub(super) fn cast_trigger_request(
+    ctx: &ReducerContext,
+    request: &CastRequest,
+) -> Result<(), String> {
     let spell = LoadedSpell::load(ctx, request.spell_id)?;
     cast_triggered_with_origin(ctx, request, &spell, CastOrigin::Triggered).map_err(String::from)
 }

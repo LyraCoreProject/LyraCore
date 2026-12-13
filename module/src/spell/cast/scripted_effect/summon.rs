@@ -11,6 +11,7 @@ use crate::{game_spell, game_world_entity, SpellEffect, WorldEntity};
 pub(super) enum Summon {
     Object(u32),
     Wild(u32, Option<i8>),
+    ManaFiend,
     Infernal,
 }
 
@@ -30,6 +31,7 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
         ),
         27690..=27693 => Wild(16119, Some([0, 4, -2, 2][(spell - 27690) as usize])),
         27696..=27699 => Wild(16120, Some([1, -1, -3, 3][(spell - 27696) as usize])),
+        25681..=25683 => ManaFiend,
         28535 => Object(181247),
         _ => return None,
     })
@@ -86,7 +88,13 @@ fn offset(
     }
 }
 
-pub(super) fn place(ctx: &ReducerContext, caster: u64, effect: &SpellEffect, summon: Summon) {
+pub(super) fn place(
+    ctx: &ReducerContext,
+    caster: u64,
+    effect: &SpellEffect,
+    summon: Summon,
+    dest: Option<(f32, f32, f32)>,
+) {
     let Some(unit) = ctx.db.game_world_entity().guid().find(caster) else {
         return;
     };
@@ -127,6 +135,30 @@ pub(super) fn place(ctx: &ReducerContext, caster: u64, effect: &SpellEffect, sum
             }
             place_temporary_summon(ctx, &unit, entry, at).map(|_| ())
         }
+        Summon::ManaFiend => {
+            let count = ctx
+                .db
+                .game_world_entity()
+                .by_owner_guid()
+                .filter(caster)
+                .filter(|u| {
+                    u.entry == 15527
+                        && !u.dead
+                        && crate::creatures::guardian::is_guardian(ctx, u.guid)
+                })
+                .take(16)
+                .count();
+            if count > 15 {
+                return;
+            }
+            let mut at = location(ctx, &unit, duration, SummonDespawn::TimedOrCorpse);
+            if let Some((x, y, z)) = dest {
+                (at.x, at.y, at.z) = (x, y, z);
+                at.orientation = -at.orientation;
+            }
+            crate::creatures::eventai::place_guardian(ctx, &unit, 15527, at, ctx.random())
+                .map(|_| ())
+        }
         Summon::Infernal => {
             let lifetime = if duration == 0 { 3_600_000 } else { duration };
             let at = location(ctx, &unit, lifetime, SummonDespawn::TimedCombatOrDead);
@@ -140,6 +172,76 @@ pub(super) fn place(ctx: &ReducerContext, caster: u64, effect: &SpellEffect, sum
     };
     if let Err(err) = result {
         log::info!("spell {} summon failed: {err}", effect.spell_id);
+    }
+}
+
+pub(super) fn sand_trap(ctx: &ReducerContext, caster: u64) {
+    let Ok(unit) = crate::helpers::live_entity(ctx, caster) else {
+        return;
+    };
+    if unit.is_player() {
+        return;
+    }
+    let Some(target) = super::threat::random_attacker(ctx, caster, caster)
+        .and_then(|guid| ctx.db.game_world_entity().guid().find(guid))
+    else {
+        return;
+    };
+    let mut at = crate::world::position(ctx, &target);
+    at.orientation = 0.0;
+    let trap = ObjectSummon {
+        entry: 180647,
+        seconds: 0,
+        x_bits: 0,
+        y_bits: 0,
+        z_bits: 0,
+        orientation_bits: 0,
+    };
+    if let Err(err) = trap.place_at(ctx, (unit.map_id, unit.instance_id), at, caster, [0.0; 4]) {
+        log::info!("Sand Trap summon failed: {err}");
+    }
+}
+
+pub(super) const FIENDS: [(u32, i8); 3] = [(25681, 0), (25682, 2), (25683, -2)];
+
+pub(super) fn mana_fiends(ctx: &ReducerContext, caster: u64) {
+    let Ok(unit) = crate::helpers::live_entity(ctx, caster) else {
+        return;
+    };
+    for (id, turns) in FIENDS {
+        let mut at = location(ctx, &unit, 0, SummonDespawn::WithCorpse);
+        offset(ctx, &unit, &mut at, turns, 10.0);
+        let mut request = super::CastRequest::new(caster, id, unit.level as u8, caster);
+        request.dest = Some((at.x, at.y, at.z));
+        if let Err(err) = super::cast_trigger_request(ctx, &request) {
+            log::info!("Mana Fiend cast {id} failed: {err}");
+        }
+    }
+}
+
+pub(super) fn hatch(nearby: bool, roll: impl FnOnce(u32) -> u32) -> bool {
+    !nearby && roll(99) < 20
+}
+
+pub(super) fn harvest_egg(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) {
+    let Ok(unit) = crate::helpers::live_entity(ctx, caster) else {
+        return;
+    };
+    // Effect two must see any creature just summoned by effect one.
+    let range = 10.0 + crate::combat::reach::bounding_radius(ctx, &unit);
+    let nearby = ctx
+        .db
+        .game_world_entity()
+        .by_entry()
+        .filter(3503u32)
+        .any(|other| {
+            !other.dead
+                && crate::helpers::in_same_partition(&other, unit.map_id, unit.instance_id)
+                && crate::world::distance_sq(ctx, &unit, &other)
+                    < (range + crate::combat::reach::bounding_radius(ctx, &other)).powi(2)
+        });
+    if hatch(nearby, |max| super::caster_roll(ctx, caster, max)) {
+        place(ctx, caster, effect, Summon::Wild(3503, None), None);
     }
 }
 

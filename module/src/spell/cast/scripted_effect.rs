@@ -1,4 +1,7 @@
 //! vmangos Spell::EffectDummy, Spell::EffectScriptEffect and per-hit SpellScript hooks.
+mod custom;
+#[cfg(test)]
+mod exceptions_tests;
 mod holiday;
 mod summon;
 mod threat;
@@ -7,7 +10,7 @@ use lyracore_shared::packing::power_type;
 use lyracore_shared::spell::taxonomy::{A_FLAG, E_DAMAGE, E_RESURRECT, E_SCRIPTED, E_TRIGGER};
 use spacetimedb::{log, ReducerContext};
 
-use super::resolve::{apply_spell_auras, cast_item_trigger, CastRequest};
+use super::resolve::{apply_spell_auras, cast_trigger_request, CastRequest};
 use crate::conformance_rolls::{draw, RollStream};
 use crate::spell::{rolls::integer_candidate, SpellCastEventKind};
 use crate::{game_world_entity, SpellCastEvent, SpellEffect, WorldEntity};
@@ -15,6 +18,12 @@ use crate::{game_world_entity, SpellCastEvent, SpellEffect, WorldEntity};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Outcome {
     Continue,
+    Custom(custom::Effect),
+    SandTrap,
+    ManaFiends,
+    HarvestEgg,
+    DespawnTentacles,
+    WidowsEmbrace,
     Nothing,
     Cast(u32),
     SelfCast(u32),
@@ -76,8 +85,25 @@ fn outcome(
     player_gender: impl Fn(Participant) -> Option<u8>,
     mut roll: impl FnMut(u32) -> u32,
 ) -> Outcome {
+    use custom::{Effect, HealthBuff};
     use Outcome::*;
     match (spell, kind, index) {
+        (26524, E_SCRIPTED, 0) => SandTrap,
+        (28560, E_SCRIPTED, 0) => TargetSelfCast(28561),
+        (25684, E_SCRIPTED, 0) => ManaFiends,
+        (5166, E_SCRIPTED, 1 | 2) => HarvestEgg,
+        (5229, E_SCRIPTED, 1) => Custom(Effect::Enrage),
+        (12162, E_SCRIPTED, 0) => Custom(Effect::DeepWounds(1)),
+        (12850, E_SCRIPTED, 0) => Custom(Effect::DeepWounds(2)),
+        (12868, E_SCRIPTED, 0) => Custom(Effect::DeepWounds(3)),
+        (12975, E_SCRIPTED, 0) => Custom(Effect::Health(HealthBuff::LastStand)),
+        (23725, E_SCRIPTED, 0) => Custom(Effect::Health(HealthBuff::GiftOfLife)),
+        (20572, E_SCRIPTED, _) => Custom(Effect::BloodFury),
+        (20554 | 26296 | 26297, E_SCRIPTED, _) => Custom(Effect::Berserking),
+        (19593, E_SCRIPTED, 0) => Custom(Effect::EggExplosion),
+        (19593, E_SCRIPTED, 1) => Summon(summon::Summon::Wild(15964, None)),
+        (26399, E_SCRIPTED, _) => DespawnTentacles,
+        (28732, E_SCRIPTED, 1) => WidowsEmbrace,
         (18955 | 18993, E_SCRIPTED, _) => Clear(&[18953]),
         (26879, E_SCRIPTED, _) => Clear(&[26869]),
         (26899, E_SCRIPTED, _) => Bracelet,
@@ -410,6 +436,21 @@ fn candle(entry: u32, roll: impl FnOnce(u32) -> u32) -> u32 {
     }
 }
 
+// Some areas have no spell_script_target row. They still use script-area targeting.
+pub(super) fn source_area(spell: u32, index: u8) -> Option<&'static [u32]> {
+    match (spell, index) {
+        (10258, 0) => Some(&[10120]),
+        (28732, 0) => Some(&[15953]),
+        (19593, 0) | (26399, 0 | 1) => Some(&[]),
+        _ => None,
+    }
+}
+
+// Collecting Fallout picks one trigger for the whole cast, before iterating hit units.
+pub(super) fn selected_effect(spell: u32, roll: impl FnOnce(u32) -> u32) -> Option<u8> {
+    (spell == 12709).then(|| roll(1) as u8)
+}
+
 // Elune's Candle runs once at launch, independently of the dummy effect's hit.
 pub(super) fn on_cast(ctx: &ReducerContext, request: &CastRequest) {
     if request.spell_id != 26374 {
@@ -576,6 +617,7 @@ pub(in crate::spell) fn start_self(ctx: &ReducerContext, unit: &WorldEntity, id:
 }
 
 /// Returns whether the outcome replaces the base effect. Everlook still teleports on malfunction.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn apply(
     ctx: &ReducerContext,
     e: &SpellEffect,
@@ -584,6 +626,8 @@ pub(super) fn apply(
     level: u8,
     item: Option<u64>,
     item_target: Option<u64>,
+    points: i32,
+    dest: Option<(f32, f32, f32)>,
 ) -> bool {
     use Outcome::*;
     let participant_guid = |who| match who {
@@ -632,6 +676,50 @@ pub(super) fn apply(
     let (from, to, spell, cast_item) = match result {
         Continue => return false,
         Nothing => return !screecher,
+        Custom(effect) => {
+            if effect == custom::Effect::Enrage {
+                effect.apply(ctx, target, target, points);
+                return false;
+            }
+            effect.apply(ctx, caster, target, points);
+            return true;
+        }
+        DespawnTentacles => {
+            use crate::combat::{apply_hit, final_damage, Hit, HitSource};
+            if let Some(unit) = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target)
+                .filter(|u| !u.dead)
+            {
+                let damage = final_damage(ctx, target, unit.health);
+                apply_hit(
+                    ctx,
+                    caster,
+                    target,
+                    damage,
+                    Hit::spell(HitSource::Triggered, 0, false),
+                );
+            }
+            return true;
+        }
+        WidowsEmbrace => {
+            if let Some(unit) = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(caster)
+                .filter(|u| !u.dead)
+            {
+                if unit.is_player() {
+                    crate::combat::kill_player(ctx, caster, caster);
+                } else {
+                    crate::combat::force_creature_death(ctx, caster);
+                }
+            }
+            return true;
+        }
         Reindeer => {
             let mounts = mount_spells(ctx, caster);
             if mounts.is_empty() {
@@ -682,8 +770,20 @@ pub(super) fn apply(
             holiday::wondervolt(ctx, caster, target);
             return true;
         }
+        SandTrap => {
+            summon::sand_trap(ctx, caster);
+            return true;
+        }
+        ManaFiends => {
+            summon::mana_fiends(ctx, caster);
+            return false;
+        }
+        HarvestEgg => {
+            summon::harvest_egg(ctx, caster, e);
+            return true;
+        }
         Summon(child) => {
-            summon::place(ctx, caster, e, child);
+            summon::place(ctx, caster, e, child, dest);
             return true;
         }
         MergeOozes => {
@@ -885,7 +985,7 @@ pub(super) fn apply(
         cast_item,
         ..CastRequest::new(from, spell, level, to)
     };
-    if let Err(err) = cast_item_trigger(ctx, &request) {
+    if let Err(err) = cast_trigger_request(ctx, &request) {
         log::info!(
             "spell {} triggered {spell} which did not resolve: {err}",
             e.spell_id

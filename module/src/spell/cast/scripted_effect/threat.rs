@@ -37,7 +37,7 @@ pub(super) fn arcane_vacuum(ctx: &ReducerContext, caster: u64, target: u64, radi
     }
 }
 
-fn victim(ctx: &ReducerContext, caster: u64) -> Option<u64> {
+pub(super) fn victim(ctx: &ReducerContext, caster: u64) -> Option<u64> {
     ctx.db
         .game_melee_attack()
         .attacker_guid()
@@ -45,7 +45,7 @@ fn victim(ctx: &ReducerContext, caster: u64) -> Option<u64> {
         .map(|attack| attack.target_guid)
 }
 
-fn random_attacker(ctx: &ReducerContext, caster: u64, pool: u64) -> Option<u64> {
+pub(super) fn random_attacker(ctx: &ReducerContext, caster: u64, pool: u64) -> Option<u64> {
     // Creature::SelectAttackingTarget defaults to SELECT_FLAG_NO_TOTEM.
     let candidates: Vec<_> = crate::threat::ranked(ctx, pool)
         .into_iter()
