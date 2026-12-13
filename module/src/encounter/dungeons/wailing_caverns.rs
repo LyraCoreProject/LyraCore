@@ -1,4 +1,6 @@
 //! instance_wailing_caverns::SetData. The four Fanglords can die in any order.
+pub(crate) mod escort;
+
 use super::{dialogue, get_encounter_state, key, living, upsert_state_row, ENCOUNTER_DONE};
 use crate::encounter::{get_encounter_data, ENCOUNTER_NOT_STARTED};
 use crate::{game_creature_spawn, game_creature_template, game_world_entity, WorldEntity};

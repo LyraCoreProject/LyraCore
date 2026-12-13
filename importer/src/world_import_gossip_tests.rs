@@ -404,6 +404,23 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
 }
 
 #[test]
+fn disciple_imports_the_ready_menu_script_only_with_his_template() {
+    let source = source_with_scripts(&[([900, 2], 202)], &[]);
+    edit_source(
+        &source,
+        "UPDATE creature_template SET entry = 3678, gossip_menu_id = 201 WHERE entry = 100;
+         UPDATE gossip_menu_option SET menu_id = 202, action_menu_id = -1 WHERE menu_id = 900 AND id = 2;",
+    );
+    let roots = |entry| {
+        script_roots(&source, &std::collections::HashSet::from([entry]))
+            .unwrap()
+            .roots()
+    };
+    assert!(roots(101).is_empty());
+    assert_eq!(roots(3678), BTreeSet::from([(ScriptTable::Gossip, 202)]));
+}
+
+#[test]
 fn replacement_menus_retain_their_scripts_and_follow_only_gossip_links() {
     let source = source_with_scripts(&[([900, 2], 40)], &[([899, 73], 43)]);
     edit_source(&source, "

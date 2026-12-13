@@ -16,7 +16,7 @@ pub(crate) mod sunken_temple;
 pub(crate) mod temple;
 pub(crate) mod thermaplugg;
 pub(crate) mod uldaman;
-mod wailing_caverns;
+pub(crate) mod wailing_caverns;
 pub(crate) mod zulfarrak;
 pub(crate) mod zulgurub;
 
@@ -430,6 +430,9 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     }
     if matches!(death.entry, 8440 | 8443) && crate::instance::run_is_live(ctx, instance, TEMPLE) {
         return sunken_temple::hakkar::open_doors(ctx, instance);
+    }
+    if death.entry == 3678 {
+        return wailing_caverns::escort::died(ctx, death.creature_guid);
     }
     if matches!(death.entry, 4508 | 8516) {
         return razorfen::died(ctx, death.creature_guid);

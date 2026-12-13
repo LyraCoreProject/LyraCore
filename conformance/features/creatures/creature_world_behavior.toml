@@ -3854,11 +3854,26 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/wailing_caverns/wailing_caverns.cpp:620-700 `npc_evolving_ectoplasm` (binding at 719). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
-[[known_gaps]]
-description = "The Disciple of Naralex (3678) does not start the player-triggered escort when the instance marks it ready and summon Mutanus during the awakening ritual."
+# npc_disciple_of_naralexAI in wailing_caverns.cpp, gossip script 202 and script_waypoint 3678.
+[[tests]]
+path = "importer/src/world_import_gossip_tests.rs"
+function = "disciple_imports_the_ready_menu_script_only_with_his_template"
+rung = "unit"
+
+[[tests]]
 path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/wailing_caverns/wailing_caverns.cpp:416-417,471-516,597-611 `npc_disciple_of_naralex` (binding at 724). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+function = "escort_summons_stay_in_their_own_scope"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/wailing_caverns/escort.rs"
+function = "disciple_waits_for_raptors_then_for_the_cast_and_starter"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/wailing_caverns/escort.rs"
+function = "naralex_waves_overlap_until_mutanus_dies_then_both_druids_leave"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/thousand_needles.rs"

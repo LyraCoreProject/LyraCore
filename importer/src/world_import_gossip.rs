@@ -34,6 +34,10 @@ fn creature_menus(
     {
         let entry = creature.number::<u32>("entry")?;
         if entries.contains(&u64::from(entry)) {
+            // The fourth Fanglord switches the Disciple from 201 to 202.
+            if entry == 3678 {
+                menus.insert(202);
+            }
             if let Some(pair) = lyracore_shared::gossip::amorous_menus(entry) {
                 menus.extend(pair.map(u64::from));
             }

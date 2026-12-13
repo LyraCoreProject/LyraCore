@@ -421,6 +421,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (2983, "npc_plains_vision")
             | (3439, "npc_wizzlecranks_shredder")
             | (3465, "npc_gilthares")
+            | (3678, "npc_disciple_of_naralex")
             | (4276, "npc_piznik")
             | (4880, "npc_stinky_ignatz")
             | (6626, "npc_plucky_johnson")
@@ -1745,6 +1746,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&412) {
         entries.extend([1001, 1000, 1100, 1099, 1098, 1101, 1203, 1204]);
     }
+    if entries.contains(&3678) {
+        entries.extend([3636, 5755, 5762, 5763, 3654]);
+    }
     if entries.contains(&4508) {
         entries.insert(4514);
     }
@@ -2070,6 +2074,7 @@ pub(crate) mod tests {
                 11832,
                 HashSet::from([11832, 15362, 15491, 15629, 15633, 15634]),
             ),
+            (3678, HashSet::from([3678, 3636, 5755, 5762, 5763, 3654])),
             (4508, HashSet::from([4508, 4514])),
             (8516, HashSet::from([8516, 8611, 7333, 7329, 7335, 7356])),
         ] {
