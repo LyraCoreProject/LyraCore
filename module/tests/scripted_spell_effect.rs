@@ -528,6 +528,7 @@ fn dummy_auras_link_full_trinket_stacks_and_replace_transient_visuals() {
         shard.assert_call("debug_force_cast_at", &["1", &parent.to_string(), "1"]);
         assert_eq!(held(child), Some(cap));
         shard.assert_call("debug_shed_spell_auras", &["1", &parent.to_string()]);
+        assert_eq!(held(parent), None);
         assert_eq!(held(child), None);
     }
     for (parent, children, keep) in [
@@ -571,6 +572,9 @@ fn a_multi_effect_hex_fires_each_removal_spell_once() {
         2
     );
     shard.assert_call("debug_shed_spell_auras", &["1", "12479"]);
+    assert!(shard
+        .query_rows("SELECT id FROM game_aura WHERE spell_id = 12479")
+        .is_empty());
     for child in [12480, 12483] {
         let rows = shard.query_rows(&format!(
             "SELECT stacks FROM game_aura WHERE target_guid = 1 AND spell_id = {child}"
