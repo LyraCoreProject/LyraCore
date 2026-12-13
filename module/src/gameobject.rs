@@ -2509,6 +2509,9 @@ fn use_resolved_gameobject(
     let mut show_loot = false;
     let mut use_spell = 0;
     match tmpl.type_id {
+        go_type::QUESTGIVER if player => {
+            crate::native::gossip::open_object(ctx, &user, &go, tmpl.type_id)?;
+        }
         go_type::CHAIR => {
             if !player {
                 return Err("only a player can sit in a chair".into());
@@ -2577,10 +2580,12 @@ fn use_resolved_gameobject(
                     "go_resonite_cask" => named_use::resonite_cask(ctx, &go)?,
                     _ => {}
                 }
+                if settings.as_ref().is_some_and(|start| start.page_id != 0) {
+                    crate::native::object::page_text(ctx, caster_guid, go.guid);
+                } else {
+                    crate::native::gossip::open_object(ctx, &user, &go, tmpl.type_id)?;
+                }
                 if let Some(start) = settings.as_ref() {
-                    if start.page_id != 0 {
-                        crate::native::object::page_text(ctx, caster_guid, go.guid);
-                    }
                     if start.quest_id != 0
                         && !crate::quest::quest_is_incomplete(ctx, caster_guid, start.quest_id)
                     {

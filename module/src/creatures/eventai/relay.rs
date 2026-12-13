@@ -1951,13 +1951,16 @@ pub(crate) fn start_script(
         .guid()
         .find(source_guid)
         .is_some_and(|source| !source.is_player() || table.character_is_source())
-        || (table == lyracore_shared::eventai::ScriptTable::Generic
-            && ctx
-                .db
-                .game_gameobject()
-                .guid()
-                .find(source_guid)
-                .is_some_and(|object| !object.despawned));
+        || (matches!(
+            table,
+            lyracore_shared::eventai::ScriptTable::Generic
+                | lyracore_shared::eventai::ScriptTable::Gossip
+        ) && ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(source_guid)
+            .is_some_and(|object| !object.despawned));
     if !source_starts
         || !ctx
             .db

@@ -381,6 +381,8 @@ pub mod gossip_condition {
     /// value1 names a retained source row in game_gossip_condition.
     pub const REFERENCE: u32 = 7;
     pub const QUEST_NONE: u32 = 8;
+    /// A gossip line with an empty NPC mask. Only objects offer it, subject to condition value1.
+    pub const GAMEOBJECT: u32 = 9;
 }
 
 /// `game_realm.realm_type` values, as vmangos `RealmType` numbers them.

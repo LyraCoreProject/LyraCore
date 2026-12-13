@@ -78,7 +78,7 @@ pub(crate) struct Source {
 /// What the scoped import holds for a script to start from or name. The default holds nothing.
 #[derive(Default)]
 pub(crate) struct ScriptWorld {
-    /// The quest and gossip scripts an imported row starts with a creature as its source.
+    pub(crate) gossip: GossipScripts,
     pub(crate) roots: BTreeSet<(ScriptTable, u32)>,
     /// Each imported creature spawn's source guid and the entry its Shard guid packs.
     pub(crate) creature_spawns: BTreeMap<u32, u32>,
@@ -90,6 +90,24 @@ pub(crate) struct ScriptWorld {
     pub(crate) gameobject_templates: BTreeSet<u32>,
     /// Template entry to object type and trap spell, for scripted uses.
     pub(crate) object_types: BTreeMap<u32, (u8, u32)>,
+}
+
+#[derive(Default)]
+pub(crate) struct GossipScripts {
+    pub(crate) creature: BTreeSet<u32>,
+    pub(crate) object_greetings: BTreeSet<u32>,
+    pub(crate) object_options: BTreeSet<u32>,
+}
+
+impl GossipScripts {
+    pub(crate) fn roots(&self) -> BTreeSet<(ScriptTable, u32)> {
+        self.creature
+            .iter()
+            .chain(&self.object_greetings)
+            .chain(&self.object_options)
+            .map(|&id| (ScriptTable::Gossip, id))
+            .collect()
+    }
 }
 
 fn summon_row(
