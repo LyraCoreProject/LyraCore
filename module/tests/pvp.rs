@@ -61,6 +61,31 @@ const ARENA_PARTY: u64 = 5_091_416;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_missile_still_damages_a_hostile_character_whose_pvp_flag_dropped() {
+    let (shard, account) = realm("pvp-missile-in-flight");
+    let mage = character(&shard, &account, "Mage", HUMAN);
+    let rival = character(&shard, &account, "Rival", HUMAN);
+    for guid in [mage, rival] {
+        shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    }
+    hostile_factions(&shard, mage, rival);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    set_flagged(&shard, rival);
+    let before = health(&shard, rival);
+    shard.assert_call(
+        "debug_stage_virtual_spell_impact",
+        &[&mage.to_string(), &rival.to_string(), "5", "500000"],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {rival}",
+        flags(&shard, rival).0 & !unit_flags::PVP
+    ));
+    advance(&shard, 11);
+    assert_eq!(health(&shard, rival), before - 5);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_area_spell_hits_an_enemy_character_only_when_both_characters_are_flagged() {
     let (shard, account) = realm("pvp-area-spell");
     let mage = character(&shard, &account, "Mage", HUMAN);

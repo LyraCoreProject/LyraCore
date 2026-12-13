@@ -182,6 +182,8 @@ pub(crate) struct Hit {
     /// Direct spell damage before block, resist and absorb, for spell proc scripts.
     pub original_spell_damage: u32,
     pub periodic: bool,
+    /// The missile already passed its impact checks, including friendliness.
+    pub delayed: bool,
     /// A unit after the first that one cast reached, vmangos `m_targetNum > 1`.
     pub secondary_target: bool,
     /// The victim was a Character that did not stand when the hit struck.
@@ -205,6 +207,7 @@ impl Hit {
             blocked: false,
             original_spell_damage: 0,
             periodic: false,
+            delayed: false,
             secondary_target: false,
             seated_victim: false,
             raised_by_proc: false,
@@ -480,7 +483,7 @@ fn accepts_damage(
     if matches!(target.entry, 16136 | 16172) && !target.is_player() {
         return attacker.faction_template == target.faction_template;
     }
-    may_harm(ctx, attacker, target)
+    hit.delayed || may_harm(ctx, attacker, target)
 }
 
 pub(crate) fn apply_hit(

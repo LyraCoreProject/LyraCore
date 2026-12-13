@@ -790,13 +790,7 @@ fn rests_again(shard: &Standalone, wolf: u64) {
     assert_eq!(spells(&auras(shard, wolf)), [TEMPLATE_AURA]);
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_creature_that_kills_its_victim_walks_home_and_rests_again() {
-    let shard = stage("creature-rest-victim-dies");
-    shard.assert_sql("UPDATE game_world_entity SET godmode = false WHERE guid = 1");
-    let wolf = resting_wolf_in_a_fight(&shard);
-
+fn kill_victim_on_next_swing(shard: &Standalone, wolf: u64) {
     shard.assert_call("debug_set_health", &["1", "1"]);
     shard.assert_call(
         "debug_script_swing_draws",
@@ -804,13 +798,43 @@ fn a_creature_that_kills_its_victim_walks_home_and_rests_again() {
     );
     shard.force_melee_swing(wolf);
     shard.assert_call("debug_advance_roll_batch", &["4"]);
-    assert_eq!(entity(&shard, 1)["dead"], "true");
+    assert_eq!(entity(shard, 1)["dead"], "true");
     assert!(
-        returning_home(&shard, wolf),
+        returning_home(shard, wolf),
         "vmangos Creature::OnLeaveCombat evades a creature that has nobody left to fight"
     );
+}
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_that_kills_its_victim_walks_home_and_rests_again() {
+    let shard = stage("creature-rest-victim-dies");
+    shard.assert_sql("UPDATE game_world_entity SET godmode = false WHERE guid = 1");
+    let wolf = resting_wolf_in_a_fight(&shard);
+
+    kill_victim_on_next_swing(&shard, wolf);
     rests_again(&shard, wolf);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_evading_creature_logs_the_incoming_spell_as_absorbed() {
+    let shard = stage("creature-rest-evading-impact");
+    shard.assert_sql("UPDATE game_world_entity SET godmode = false WHERE guid = 1");
+    let wolf = resting_wolf_in_a_fight(&shard);
+    let events = subscribe_with_fence(&shard, &["SELECT * FROM game_spell_impact_event_live"]);
+    shard.assert_call(
+        "debug_stage_virtual_spell_impact",
+        &["1", &wolf.to_string(), "59", "500000"],
+    );
+    kill_victim_on_next_swing(&shard, wolf);
+    shard.assert_call("debug_advance_roll_batch", &["6"]);
+    fence_subscription(&shard, &events);
+    let logs = event_rows(&events, "game_spell_impact_event_live");
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0]["damage"], "0");
+    assert_eq!(logs[0]["absorbed"], "59");
+    assert!(returning_home(&shard, wolf));
 }
 
 #[test]

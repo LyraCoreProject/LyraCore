@@ -467,34 +467,16 @@ symbol = "ranged_impact"
 evidence = "Source reading, not measured. At d9173eca, Spell::CheckAtDelay (Spell.cpp:983-1007) marks a unit immune to a delayed spell before DoAllEffectOnTarget; ranged_impact lands the damage frozen at launch. land_spell_impact rechecks a travelling spell's immunity."
 
 [[known_gaps]]
-description = "A travelling spell lands on its explicit target when the caster can no longer see it. Its hit ends the stealth and non-passive invisibility the spell does not allow first, so this is a unit hidden in a way the hit keeps, such as a passive invisibility, or stealth under a spell that is allowed while stealthed or not an action. vmangos lets a delayed spell evade such a target."
+description = "A missile with both launch damage and Power Burn logs one combined hit but mitigates the two amounts separately. With partial resistance or block the total can differ."
 path = "module/src/spell/cast/impact.rs"
-symbol = "land_spell_impact"
-evidence = "Source reading, not measured. At d9173eca, Spell::DoSpellHitOnUnit (Spell.cpp:1626-1645) removes the stealth and invisibility, then sends SPELL_MISS_EVADE when m_delayed and the explicit target is not IsVisibleForOrDetect; land_spell_impact has no visibility check. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the latest build <= 5875 of each entry: 1 of 981 spells with a speed carries SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED or SPELL_ATTR_EX2_NOT_AN_ACTION, none SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE."
+symbol = "apply_impact_effects"
+evidence = "Source reading, not measured. SpellEffects.cpp EffectPowerBurn adds to m_damage before Spell.cpp DoAllEffectOnTarget calls CalculateAbsorbResistBlock once. LyraCore stores launch mitigation before the target's mana at impact is known. Wail of Souls (17631) has both effects in the latest spell_template build through 5875."
 
 [[known_gaps]]
 description = "A travelling spell adds its table threat, flags its caster for PvP and runs its weapon-roll reacts at launch. vmangos adds the threat when the spell first reaches a unit, flags for PvP when it hits, and runs the reacts and procs of an avoided hit at impact."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "run_spell_effects"
 evidence = "Source reading, not measured. At d9173eca, Spell::handle_delayed calls _handle_immediate_phase, which calls HandleThreatSpells, on its first run; DoSpellHitOnUnit flags the caster through SetInCombatWithVictim and UpdatePvP; DoAllEffectOnTarget raises the avoided hit's procs. run_spell_effects calls add_table_threat, pvp::spell_targeted and CastTargets::answer in the cast."
-
-[[known_gaps]]
-description = "A creature that is returning home when a travelling spell reaches it gets SMSG_SPELLLOGMISS with SPELL_MISS_EVADE and no damage log. vmangos sends the spell's damage log and deals no damage."
-path = "module/src/spell/cast/impact.rs"
-symbol = "impact_refusal"
-evidence = "Source reading, not measured. At d9173eca, Spell::CheckAtDelay sets SPELL_MISS_EVADE for a creature in evade mode, and DoAllEffectOnTarget still sends SendSpellNonMeleeDamageLog before DealSpellDamage, which deals nothing to an evading creature; land_spell_impact sends the evade miss and lands nothing."
-
-[[known_gaps]]
-description = "A harmful travelling spell evades a unit it may no longer harm by may_harm, such as a Character on a taxi or one whose PvP flag dropped in flight. vmangos evades only a unit the caster is friendly to, so such a spell lands there."
-path = "module/src/spell/cast/impact.rs"
-symbol = "impact_refusal"
-evidence = "Source reading, not measured. At d9173eca, Spell::DoSpellHitOnUnit (Spell.cpp:1697-1702) sends SPELL_MISS_EVADE for a delayed negative spell only when !IsFriendlyTo is false; impact_refusal asks combat::may_harm, which also refuses a flying target and a Character not flagged for PvP."
-
-[[known_gaps]]
-description = "An energize or power burn effect of a travelling spell sends no SMSG_SPELLENERGIZELOG when it lands. vmangos sends the log from the effect handler at impact."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "log_each"
-evidence = "Source reading, not measured. At d9173eca, Spell::EffectEnergize sends SendEnergizeSpellLog from DoSpellHitOnUnit; UnitLogs::log_each logs only damage and healing, and the ProcLog delivery in native/spell.rs sends no energize log."
 
 [[known_gaps]]
 description = "A queued strike refused as immune, like one that misses or is dodged or parried, sends no SMSG_ATTACKERSTATEUPDATE. vmangos sends the next-swing spell's attack state with the victim state of its miss."
@@ -587,6 +569,46 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/trigger_child_cast.rs"
 function = "vanish_purges_tracking_even_when_dispel_immunity_prevents_stealth"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pvp.rs"
+function = "a_missile_still_damages_a_hostile_character_whose_pvp_flag_dropped"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_flight.rs"
+function = "a_delayed_power_burn_joins_launch_damage_in_one_impact_log"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "an_evading_creature_logs_the_incoming_spell_as_absorbed"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_hit_stealth.rs"
+function = "a_delayed_mark_evades_passive_invisibility_above_the_casters_detection"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_hit_stealth.rs"
+function = "a_delayed_hostile_mark_evades_a_target_that_became_friendly"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_hit_stealth.rs"
+function = "a_delayed_mark_evades_an_explicit_target_still_hidden_after_reveal"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_flight.rs"
+function = "a_travelling_energize_logs_the_full_grant_once_at_impact"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_flight.rs"
+function = "boarding_a_taxi_absorbs_launch_damage_but_the_slow_lands"
 rung = "durable_module"
 
 [[tests]]

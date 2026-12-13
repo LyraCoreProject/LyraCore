@@ -4,8 +4,8 @@ use super::resolve::{engage_refusing_unit, CastRequest, LoadedSpell, UnitLogs};
 use super::targeting::{apply_effect, roll_spell_damage, SpellDamageRoll};
 use crate::geometry::projectile_travel_ms;
 use crate::spell::{
-    CAST_MISS_EVADE, E_DAMAGE, E_FINISHER_DAMAGE, E_HEAL, E_HEAL_MAX_HEALTH, E_JUDGEMENT,
-    E_WEAPON_STRIKE, KIND_AURA_BIT,
+    CAST_MISS_EVADE, E_DAMAGE, E_ENERGIZE, E_FINISHER_DAMAGE, E_HEAL, E_HEAL_MAX_HEALTH,
+    E_JUDGEMENT, E_POWER_BURN, E_WEAPON_STRIKE, KIND_AURA_BIT,
 };
 use crate::{
     game_pending_spell_impact, game_world_entity, PendingSpellImpact, Spell, SpellEffect,
@@ -60,11 +60,8 @@ impl<'a> SpellFlights<'a> {
         };
         if e.kind == E_DAMAGE {
             let roll = roll_spell_damage(ctx, e, hdr, caster_guid, unit, points, weapon_crit);
-            impact.carries_damage = true;
+            impact.add_damage(roll.after_resist, roll.resisted, roll.blocked);
             impact.is_crit |= roll.is_crit;
-            impact.after_resist = impact.after_resist.saturating_add(roll.after_resist);
-            impact.resisted = impact.resisted.saturating_add(roll.resisted);
-            impact.blocked = impact.blocked.saturating_add(roll.blocked);
         } else {
             impact.effect_mask |= 1 << e.effect_index;
             *impact.points_mut(e.effect_index) = points;
@@ -165,6 +162,13 @@ impl PendingSpellImpact {
         e.effect_index < IMPACT_EFFECTS && self.effect_mask & (1 << e.effect_index) != 0
     }
 
+    fn add_damage(&mut self, after_resist: i32, resisted: u32, blocked: u32) {
+        self.carries_damage = true;
+        self.after_resist = self.after_resist.saturating_add(after_resist);
+        self.resisted = self.resisted.saturating_add(resisted);
+        self.blocked = self.blocked.saturating_add(blocked);
+    }
+
     fn damage_roll(&self) -> SpellDamageRoll {
         SpellDamageRoll {
             is_crit: self.is_crit,
@@ -176,7 +180,7 @@ impl PendingSpellImpact {
 }
 
 /// Lands a travelling spell on its unit, as vmangos `CheckAtDelay` and `DoAllEffectOnTarget` do.
-pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpact) {
+pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellImpact) {
     let entities = ctx.db.game_world_entity();
     let Some(target) = entities.guid().find(impact.target_guid) else {
         return;
@@ -193,29 +197,27 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
         || spell
             .as_ref()
             .is_some_and(|spell| crate::spell::spell_is_harmful(&spell.header, &spell.effects));
-    match impact_refusal(
-        ctx,
-        impact,
-        &target,
-        caster.as_ref(),
-        spell.as_ref(),
-        harmful,
-    ) {
-        Some(ImpactRefusal::Evade) => {
-            crate::native::combat::spell_log_miss(
-                ctx,
-                impact.caster_guid,
-                impact.target_guid,
-                impact.spell_id,
-                CAST_MISS_EVADE,
-            );
+    // CheckAtDelay overrides immunity with evade. The launch damage still reaches
+    // DealDamageMods, which reports the remaining damage as absorbed.
+    if crate::creatures::eventai::movement::returning_home(ctx, target.guid) {
+        log_absorbed_impact(ctx, &impact);
+        return;
+    }
+    if let Some(LoadedSpell { header, effects }) = &spell {
+        if crate::spell::is_immune_to_spell(ctx, impact.caster_guid, target.guid, header, effects)
+            || crate::spell::school_refuses_spell(ctx, impact.caster_guid, &target, header, harmful)
+        {
+            answer_immune_impact(ctx, &impact, &target, harmful);
             return;
         }
-        Some(ImpactRefusal::Immune) => {
-            answer_immune_impact(ctx, impact, &target, harmful);
-            return;
-        }
-        None => {}
+    }
+    // DoSpellHitOnUnit tests friendliness, even if launch eligibility (PvP or taxi) changed.
+    let friendly = caster.as_ref().is_some_and(|caster| {
+        crate::combat::relation(ctx, caster, &target) == crate::combat::Relation::Friendly
+    });
+    if harmful && friendly {
+        log_evade(ctx, &impact);
+        return;
     }
     // DoSpellHitOnUnit checks launch damage before applying the impact's auras.
     if impact.carries_damage && !target.dead && impact.damage_roll().deals_damage() {
@@ -233,45 +235,25 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
             impact.target_guid,
         );
     }
-    let mut landed = impact.carries_damage;
+    if !friendly
+        && impact.cast_target_guid == target.guid
+        && caster
+            .as_ref()
+            .is_some_and(|caster| crate::spell::control::hidden_at_impact(ctx, caster, &target))
+    {
+        log_evade(ctx, &impact);
+        return;
+    }
     let mut logs = UnitLogs::default();
-    // vmangos DoSpellHitOnUnit applies the effects before DoAllEffectOnTarget deals the damage.
-    crate::native::aura::relay_scope(ctx, || {
-        if let Some(LoadedSpell { header, effects }) = &spell {
-            let mut dr =
-                crate::spell::stacking::DrHits::new(header, effects, impact.aura_triggered);
-            for e in effects.iter().filter(|e| impact.lands(e)) {
-                let (caster_guid, target_guid) = (impact.caster_guid, impact.target_guid);
-                if (target.dead && refused_by_dead_unit(e.kind))
-                    || crate::spell::is_immune_to_effect(ctx, caster_guid, &target, header, e)
-                {
-                    continue;
-                }
-                let points = impact.points(e.effect_index);
-                let hit = apply_effect(
-                    ctx,
-                    e,
-                    header,
-                    caster_guid,
-                    target_guid,
-                    impact.cast_target_guid,
-                    impact.level,
-                    points,
-                    None,
-                    impact.triggered,
-                    &mut dr,
-                    None,
-                    None,
-                    None,
-                    false,
-                );
-                logs.add(target_guid, &hit);
-                landed = true;
-            }
-        }
+    let landed = spell.as_ref().is_some_and(|spell| {
+        crate::native::aura::relay_scope(ctx, || {
+            apply_impact_effects(ctx, &mut impact, &target, spell, &mut logs)
+        })
     });
-    if impact.carries_damage && !target.dead {
-        deal_impact_damage(ctx, impact);
+    if target.dead || target.is_flying() {
+        log_absorbed_impact(ctx, &impact);
+    } else if impact.carries_damage {
+        deal_impact_damage(ctx, &impact);
     }
     if let Some(spell) = spell.as_ref().filter(|_| landed) {
         let hdr = &spell.header;
@@ -280,38 +262,113 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
     }
 }
 
-enum ImpactRefusal {
-    Evade,
-    Immune,
-}
-
-// vmangos runs every effect on a dead unit, but refuses its Auras, healing and damage.
-fn refused_by_dead_unit(kind: u8) -> bool {
-    kind & KIND_AURA_BIT != 0 || matches!(kind, E_HEAL | E_HEAL_MAX_HEALTH)
-}
-
-fn impact_refusal(
+/// DoSpellHitOnUnit applies the effects before DoAllEffectOnTarget deals the damage.
+fn apply_impact_effects(
     ctx: &ReducerContext,
-    impact: &PendingSpellImpact,
+    impact: &mut PendingSpellImpact,
     target: &WorldEntity,
-    caster: Option<&WorldEntity>,
-    spell: Option<&LoadedSpell>,
-    harmful: bool,
-) -> Option<ImpactRefusal> {
-    // vmangos Spell::CheckAtDelay tests evade again when the spell lands.
-    if crate::creatures::eventai::movement::returning_home(ctx, target.guid) {
-        return Some(ImpactRefusal::Evade);
+    LoadedSpell { header, effects }: &LoadedSpell,
+    logs: &mut UnitLogs,
+) -> bool {
+    let mut burn_damage = 0u32;
+    let mut landed = impact.carries_damage;
+    let mut dr = crate::spell::stacking::DrHits::new(header, effects, impact.aura_triggered);
+    for e in effects.iter().filter(|e| impact.lands(e)) {
+        let (caster_guid, target_guid) = (impact.caster_guid, impact.target_guid);
+        if (target.dead && refused_by_dead_unit(e.kind))
+            || crate::spell::is_immune_to_effect(ctx, caster_guid, target, header, e)
+        {
+            continue;
+        }
+        let points = impact.points(e.effect_index);
+        if e.kind == E_ENERGIZE {
+            super::targeting::energize(
+                ctx,
+                e,
+                caster_guid,
+                target_guid,
+                points,
+                |power, amount| {
+                    crate::native::spell::energize_at_impact(
+                        ctx,
+                        caster_guid,
+                        target_guid,
+                        header.spell_id,
+                        power,
+                        amount,
+                    );
+                },
+            );
+            landed = true;
+            continue;
+        }
+        // EffectPowerBurn adds damage at impact. It never sends an energize log.
+        if e.kind == E_POWER_BURN {
+            if let Some(burn) = super::targeting::burn_mana(ctx, target_guid, points, e.p1) {
+                burn_damage = burn_damage.saturating_add(burn);
+                landed = true;
+            }
+            continue;
+        }
+        let hit = apply_effect(
+            ctx,
+            e,
+            header,
+            caster_guid,
+            target_guid,
+            impact.cast_target_guid,
+            impact.level,
+            points,
+            None,
+            impact.triggered,
+            &mut dr,
+            None,
+            None,
+            None,
+            false,
+        );
+        logs.add(target_guid, &hit);
+        landed = true;
     }
-    // vmangos DoSpellHitOnUnit: a harmful travelling spell that reaches a friendly unit evades.
-    if harmful && caster.is_some_and(|caster| !crate::combat::may_harm(ctx, caster, target)) {
-        return Some(ImpactRefusal::Evade);
+
+    if burn_damage > 0 {
+        let burn = crate::spell::source_behavior::mitigate_spell(
+            ctx,
+            header,
+            impact.caster_guid,
+            target.guid,
+            burn_damage as f32,
+        );
+        impact.add_damage(burn.after_resist, burn.resisted, burn.blocked);
     }
-    let LoadedSpell { header, effects } = spell?;
-    let caster_guid = impact.caster_guid;
-    // vmangos CheckAtDelay marks a unit that became immune in flight as SPELL_MISS_IMMUNE.
-    (crate::spell::is_immune_to_spell(ctx, caster_guid, target.guid, header, effects)
-        || crate::spell::school_refuses_spell(ctx, caster_guid, target, header, harmful))
-    .then_some(ImpactRefusal::Immune)
+    landed
+}
+
+fn log_evade(ctx: &ReducerContext, impact: &PendingSpellImpact) {
+    crate::native::combat::spell_log_miss(
+        ctx,
+        impact.caster_guid,
+        impact.target_guid,
+        impact.spell_id,
+        CAST_MISS_EVADE,
+    );
+}
+
+fn log_absorbed_impact(ctx: &ReducerContext, impact: &PendingSpellImpact) {
+    if impact.carries_damage {
+        log_impact_damage(
+            ctx,
+            impact,
+            0,
+            impact.after_resist.max(0) as u32,
+            impact.resisted,
+        );
+    }
+}
+
+fn refused_by_dead_unit(kind: u8) -> bool {
+    kind & KIND_AURA_BIT != 0
+        || matches!(kind, E_HEAL | E_HEAL_MAX_HEALTH | E_ENERGIZE | E_POWER_BURN)
 }
 
 /// vmangos `DoAllEffectOnTarget` for an immune unit: no effect lands, the unit absorbs the damage
@@ -354,15 +411,18 @@ fn deal_impact_damage(ctx: &ReducerContext, impact: &PendingSpellImpact) {
             roll.after_resist,
             roll.blocked,
             crate::spell::spell_school_mask(ctx, impact.spell_id),
-            roll.attribute_damage(crate::combat::Hit::spell(
-                if impact.triggered {
-                    crate::combat::HitSource::Triggered
-                } else {
-                    crate::combat::HitSource::Spell
-                },
-                impact.spell_id,
-                roll.is_crit,
-            )),
+            roll.attribute_damage(crate::combat::Hit {
+                delayed: true,
+                ..crate::combat::Hit::spell(
+                    if impact.triggered {
+                        crate::combat::HitSource::Triggered
+                    } else {
+                        crate::combat::HitSource::Spell
+                    },
+                    impact.spell_id,
+                    roll.is_crit,
+                )
+            }),
         )
     } else {
         (0, 0)

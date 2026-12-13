@@ -2403,47 +2403,17 @@ fn apply_restore_effect(
             }
             EffectHit::none()
         }
-        E_ENERGIZE => {
-            let mut hit = EffectHit::none();
-            if let Some(mut t) = ctx.db.game_world_entity().guid().find(target_guid) {
-                if let Some(pool) = t.energized_pool(e.p0_kind, e.p0) {
-                    t.gain_power(pool.power_type, points.max(0) as u32);
-                    // vmangos `EnergizeBySpell` logs the full grant, not the gain.
-                    hit.energized = points.max(0) as u32;
-                    hit.power_type = pool.power_type;
-                    t.update(ctx);
-                }
-            }
-            if e.enters_combat {
-                crate::combat::enter_combat(ctx, caster_guid);
-            }
-            hit
-        }
+        E_ENERGIZE => energize(ctx, e, caster_guid, target_guid, points, |_, _| {}),
         E_CONVERT_RESOURCE => {
             convert_health_to_power(ctx, caster_guid, points);
             EffectHit::none()
         }
         E_POWER_BURN => {
-            let Some(mut t) = ctx.db.game_world_entity().guid().find(target_guid) else {
+            let Some(burn) = burn_mana(ctx, target_guid, points, e.p1) else {
                 return EffectHit::none();
             };
-            if ((t.unit_bytes_0 >> 24) & 0xFF) as u8 != lyracore_shared::packing::power_type::MANA {
-                return EffectHit::none();
-            }
-            let drained = mana_burn_drain(t.power, points);
-            if drained == 0 {
-                return EffectHit::none();
-            }
-            t.power -= drained;
-            t.update(ctx);
-            let damage = bonuses::spell_damage_done_float(
-                ctx,
-                hdr,
-                e,
-                caster_guid,
-                mana_burn_damage(drained, e.p1) as f32,
-                false,
-            );
+            let damage =
+                bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, burn as f32, false);
             let damage =
                 bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, damage, 1);
             let (dealt, absorbed) = crate::combat::deal_damage(
@@ -3147,6 +3117,54 @@ fn convert_health_to_power(ctx: &ReducerContext, caster_guid: u64, amount: i32) 
         c.power = energized_value(c.power, c.max_power, drain as i32);
         c.update(ctx);
     }
+}
+
+/// EnergizeBySpell reports the full grant before the power update. Immediate casts
+/// carry it on their cast event, while missiles send one packet per effect here.
+pub(super) fn energize(
+    ctx: &ReducerContext,
+    e: &SpellEffect,
+    caster_guid: u64,
+    target_guid: u64,
+    points: i32,
+    log: impl FnOnce(u8, u32),
+) -> EffectHit {
+    let mut hit = EffectHit::none();
+    if let Some(mut unit) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(target_guid)
+        .filter(|unit| !unit.dead)
+    {
+        if let (Some(pool), Ok(amount)) =
+            (unit.energized_pool(e.p0_kind, e.p0), u32::try_from(points))
+        {
+            log(pool.power_type, amount);
+            unit.gain_power(pool.power_type, amount);
+            hit.energized = amount;
+            hit.power_type = pool.power_type;
+            unit.update(ctx);
+        }
+    }
+    if e.enters_combat {
+        crate::combat::enter_combat(ctx, caster_guid);
+    }
+    hit
+}
+
+pub(super) fn burn_mana(ctx: &ReducerContext, target: u64, points: i32, ratio: i32) -> Option<u32> {
+    let mut unit = ctx.db.game_world_entity().guid().find(target)?;
+    if unit.dead || (unit.unit_bytes_0 >> 24) as u8 != lyracore_shared::packing::power_type::MANA {
+        return None;
+    }
+    let drained = mana_burn_drain(unit.power, points);
+    if drained == 0 {
+        return None;
+    }
+    unit.power -= drained;
+    unit.update(ctx);
+    Some(mana_burn_damage(drained, ratio))
 }
 
 fn mana_burn_drain(power: u32, points: i32) -> u32 {

@@ -525,16 +525,13 @@ fn cast_event_messages(
     if row.energized > 0 {
         out.push((
             EventAudience::Everyone,
-            Packet {
-                opcode: codec::SMSG_SPELLENERGIZELOG_OPCODE,
-                body: codec::build_spell_energize_log(
-                    row.target_guid,
-                    row.caster_guid,
-                    row.spell_id,
-                    row.power_type,
-                    row.energized,
-                ),
-            },
+            energize_packet(
+                row.caster_guid,
+                row.target_guid,
+                row.spell_id,
+                row.power_type,
+                row.energized,
+            ),
         ));
     }
 
@@ -542,6 +539,29 @@ fn cast_event_messages(
         out.push((EventAudience::Source, packet));
     }
     out
+}
+
+fn energize_packet(caster: u64, target: u64, spell: u32, power: u8, amount: u32) -> Packet {
+    Packet {
+        opcode: codec::SMSG_SPELLENERGIZELOG_OPCODE,
+        body: codec::build_spell_energize_log(target, caster, spell, power, amount),
+    }
+}
+
+pub(crate) fn energize_at_impact(
+    ctx: &ReducerContext,
+    caster: u64,
+    target: u64,
+    spell: u32,
+    power: u8,
+    amount: u32,
+) {
+    deliver(
+        ctx,
+        caster,
+        EventAudience::Everyone,
+        energize_packet(caster, target, spell, power, amount),
+    );
 }
 
 fn launch_messages(
