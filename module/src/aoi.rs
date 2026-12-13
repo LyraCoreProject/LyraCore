@@ -76,6 +76,7 @@ impl Concealment {
     pub(crate) fn of(ctx: &ReducerContext, entity: &WorldEntity) -> Self {
         Self {
             stealthed: crate::encounter::dungeons::scholomance::hidden(entity)
+                || crate::creatures::spirit_shade::hidden(ctx, entity)
                 || crate::creatures::viscidus::hidden(ctx, entity)
                 || crate::creatures::ouro::hidden(ctx, entity)
                 || crate::areatrigger::named::timed::hidden_murkdeep(entity)

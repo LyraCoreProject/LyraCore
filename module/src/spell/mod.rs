@@ -24,6 +24,7 @@ mod formulas;
 pub(crate) mod ground_area;
 mod immunity_purge;
 pub(crate) use immunity_purge::caster_is_blocked;
+mod death_triggers;
 pub(crate) mod knock_back;
 mod leech;
 mod power;

@@ -1261,7 +1261,10 @@ fn push_spell_effect_rows(
             None => (kind, p0, p0_kind),
         };
         let target = resolve_effect_target(s, i, kind, header);
-        let radius_yd = if spell_id == 29310 {
+        let radius_yd = if spell_id == 16602 && kind == E_SUMMON_GUARDIANS {
+            // A single guardian starts at the caster. Radius applies to additional summons.
+            0.0
+        } else if spell_id == 29310 {
             // HeiganManaBurnScript::OnSetTargetMap overrides SpellRadius.dbc row 20.
             28.0
         } else if s.effect_radius[i] > 0 {
@@ -2958,6 +2961,19 @@ pub(crate) mod tests {
              effectMiscValue1=0, effect2=0, script_name=''",
         );
         assert_eq!((command.kind, command.target), (E_SCRIPTED, T_SCRIPTED));
+    }
+
+    #[test]
+    fn shahram_uses_the_single_guardian_path_despite_the_scatter_radius() {
+        let effect = temporary_enchantment_effect(
+            "UPDATE spell_template SET entry=16602, effect1=42, effectMiscValue1=10718,
+             effectImplicitTargetA1=32, effectRadiusIndex1=15, effectBaseDice1=1, effectDieSides1=1,
+             effectRealPointsPerLevel1=0, effectBasePoints1=0, script_name='', effect2=0",
+        );
+        assert_eq!(
+            (effect.kind, effect.target, effect.p0, effect.radius_yd),
+            (E_SUMMON_GUARDIANS, T_SELF, 10718, 0.0)
+        );
     }
 
     #[test]

@@ -56,8 +56,14 @@ pub(crate) mod target_dummy;
 mod thousand_needles;
 pub(crate) mod twins;
 
+mod chicken;
+mod cleaner;
+mod jeevee;
+mod shahram;
+pub(crate) mod spirit_shade;
 pub(crate) mod tick;
 mod totem;
+pub(crate) mod triage;
 mod vaelastrasz;
 pub(crate) mod viscidus;
 

@@ -428,6 +428,13 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (4880, "npc_stinky_ignatz")
             | (6626, "npc_plucky_johnson")
             | (7780, "npc_rinji")
+            | (620, "npc_chicken_cluck")
+            | (14503, "npc_the_cleaner")
+            | (14500, "npc_j_eevee")
+            | (10718, "npc_shahram")
+            | (15261, "npc_spirit_shade")
+            | (12920 | 12939, "npc_doctor")
+            | (12923..=12925 | 12936..=12938, "npc_injured_patient")
             | (9033, "boss_general_angerforge")
             | (9520, "npc_grark_lorkrub")
             | (7850, "npc_kernobee")
@@ -1754,6 +1761,12 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&7780) {
         entries.extend([2691, 2694]);
     }
+    if entries.contains(&12920) {
+        entries.extend([12923, 12924, 12925]);
+    }
+    if entries.contains(&12939) {
+        entries.extend([12936, 12937, 12938]);
+    }
     if entries.contains(&10812) {
         entries.insert(10813);
     }
@@ -1827,7 +1840,10 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
                     if kind == 42 {
                         let spell = row.number("entry")?;
                         if crate::vmangos_spell::dummy_entry(spell) != Some(entry)
-                            && !matches!((spell, entry), (6918, 4781) | (15092..=15094, 8996))
+                            && !matches!(
+                                (spell, entry),
+                                (6918, 4781) | (16602, 10718) | (15092..=15094, 8996)
+                            )
                         {
                             continue;
                         }
@@ -2118,6 +2134,8 @@ pub(crate) mod tests {
             (1379, HashSet::from([1379, 2149])),
             (3439, HashSet::from([3439, 3282, 3451])),
             (8400, HashSet::from([8400, 8421, 8391])),
+            (12920, HashSet::from([12920, 12923, 12924, 12925])),
+            (12939, HashSet::from([12939, 12936, 12937, 12938])),
             (10812, HashSet::from([10812, 10813])),
             (9033, HashSet::from([9033, 8901, 8894])),
             (3465, HashSet::from([3465])),
@@ -2446,6 +2464,13 @@ pub(crate) mod tests {
             (7780, "npc_rinji", false),
             (7781, "npc_rinji", true),
             (7780, "npc_other", true),
+            (620, "npc_chicken_cluck", false),
+            (14503, "npc_the_cleaner", false),
+            (14500, "npc_j_eevee", false),
+            (10718, "npc_shahram", false),
+            (15261, "npc_spirit_shade", false),
+            (12920, "npc_doctor", false),
+            (12923, "npc_injured_patient", false),
             (9033, "boss_general_angerforge", false),
             (9034, "boss_general_angerforge", true),
             (9520, "npc_grark_lorkrub", false),

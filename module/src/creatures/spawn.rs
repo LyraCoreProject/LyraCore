@@ -611,10 +611,16 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
         super::event_data::worn_equipment(&worn),
     );
     crate::areatrigger::named::timed::prepare_murkdeep(&mut entity);
+    if entity.entry == super::chicken::ENTRY {
+        entity.npc_flags &= !lyracore_shared::constants::npc_flags::QUESTGIVER;
+    }
+    super::spirit_shade::prepare(ctx, &entity);
+    super::shahram::prepare(ctx, &mut entity);
     super::target_dummy::prepare(&mut entity);
     crate::game_events::war_effort::prepare_collector(ctx, &mut entity);
     let entity = entity.insert(ctx);
     super::rest::settle_at_spawn(ctx, &entity);
+    super::jeevee::on_spawn(ctx, &entity);
     super::target_dummy::on_spawn(ctx, &entity);
     super::event_data::cast_at_spawn(ctx, payload.guid, &worn);
     // Fire after insertion because handlers may resolve the creature by guid.

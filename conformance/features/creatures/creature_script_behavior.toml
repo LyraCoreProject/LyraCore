@@ -44,6 +44,23 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "module/tests/conformance/quest_turn_in.rs", function = "a_collector_counts_only_paid_supplies_and_cheers_after_the_completion_popup", rung = "durable_module" },
+    { path = "module/src/creatures/chicken.rs", function = "chicken_rolls_before_checking_for_an_absent_quest", rung = "unit" },
+    { path = "module/src/creatures/chicken.rs", function = "cheer_accepts_completed_and_rewarded_quests_without_a_roll", rung = "unit" },
+    { path = "module/src/creatures/cleaner.rs", function = "threat_checks_start_strictly_after_three_seconds_and_stay_due", rung = "unit" },
+    { path = "module/src/creatures/cleaner.rs", function = "a_zero_threat_reference_keeps_the_cleaner_alive_until_it_is_removed", rung = "unit" },
+    { path = "module/src/creatures/cleaner.rs", function = "both_resets_trigger_immunity_on_self_but_evade_despawns_immediately", rung = "unit" },
+    { path = "module/src/creatures/jeevee.rs", function = "dire_maul_casts_at_three_stops_then_teleports_without_credit", rung = "unit" },
+    { path = "module/src/creatures/jeevee.rs", function = "scholomance_credits_only_the_summoner_on_departure_from_the_last_workbench", rung = "unit" },
+    { path = "module/src/creatures/spirit_shade.rs", function = "reveal_uses_three_dimensions_and_both_radii_with_a_strict_boundary", rung = "unit" },
+    { path = "module/src/creatures/spirit_shade.rs", function = "crossing_five_yards_during_follow_is_not_movement_inform", rung = "unit" },
+    { path = "module/src/creatures/shahram.rs", function = "the_ten_yard_limit_is_strict_and_measured_between_model_edges", rung = "unit" },
+    { path = "module/src/creatures/shahram.rs", function = "only_the_debuff_needs_a_nearby_victim_and_failed_casts_retry", rung = "unit" },
+    { path = "module/src/creatures/shahram.rs", function = "losing_the_victim_pauses_combat_but_distance_does_not", rung = "unit" },
+    { path = "module/src/creatures/shahram.rs", function = "the_ten_second_limit_runs_after_the_last_pet_update", rung = "unit" },
+    { path = "module/src/creatures/triage.rs", function = "both_doctors_use_their_own_beds_and_severity_order", rung = "unit" },
+    { path = "module/src/creatures/triage.rs", function = "bleeding_truncates_per_tick_and_checks_the_remaining_health_again", rung = "unit" },
+    { path = "module/src/creatures/triage.rs", function = "only_the_owner_gets_credit_and_the_fifteenth_save_ends_the_event", rung = "unit" },
+    { path = "module/src/creatures/triage.rs", function = "strict_summon_deadline_and_doctor_end_conditions", rung = "unit" },
     { path = "module/src/creatures/dathrohan.rs", function = "requires_living_health_strictly_below_forty_percent", rung = "unit" },
     { path = "module/src/creatures/dathrohan.rs", function = "only_updates_with_a_victim_count_toward_the_yell", rung = "unit" },
     { path = "module/src/creatures/nefarian.rs", function = "missing_classes_stay_out_until_reset_and_matches_can_repeat", rung = "unit" },
@@ -1037,30 +1054,6 @@ symbol = "creature_ai_on_aggro"
 evidence = "vmangos d9173eca npc_precious_the_devourer at src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:453-482. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
-description = "Lethon’s Spirit Shades lack the delayed reveal and distance check that casts Dark Offering (24804) within five yards or follows Lethon from farther away."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_spirit_shade at src/scripts/world/dragons_of_nightmare/boss_lethon.cpp:94-128. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "J’eevee lacks the map-specific route that casts 23140 at three Dire Maul stops or grants the summoner credit for 14500 in Scholomance."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_j_eevee at src/scripts/world/npc_j_eevee.cpp:57-70,218-225,263-267. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Chickens lack the 20-second friendly questgiver window for quest 3861, triggered by a one-in-thirty /chicken roll before acceptance or /cheer at completion."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "eventai_on_receive_emote"
-evidence = "vmangos d9173eca npc_chicken_cluck at src/scripts/world/npcs_special.cpp:75-120. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Accepting Triage (6622 or 6624) does not start the bleeding patient waves that succeed after the accepting player saves 15 with spell 20804 or fail after six deaths."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_injured_patient, npc_doctor at src/scripts/world/npcs_special.cpp:261-349,375-423,449-514. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
 description = "Tonk mortars lack the 1.5-second fuse for explosion 27745 and the subsequent despawn timer."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -1079,12 +1072,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_arcanite_dragonling at src/scripts/world/npcs_special.cpp:796-839. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
-description = "The Cleaner lacks immunity spell 29230 on reset and does not despawn on evade or when its threat list is empty after the initial three seconds."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_the_cleaner at src/scripts/world/npcs_special.cpp:941-980. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
 description = "When a possessed Eye of Kilrogg or Dream Vision dies, charm cleanup does not remove the creating spell’s aura from the player controlling it."
 path = "module/src/spell/charm/mod.rs"
 symbol = "release_dying"
@@ -1095,12 +1082,6 @@ description = "Riggle Bassbait does not restrict questgiver availability to tour
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_riggle_bassbait at src/scripts/world/npcs_special.cpp:1280-1352. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Shahram lacks the sequence of a random debuff with a victim within ten yards, then a random buff, before unsummoning."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_shahram at src/scripts/world/npcs_special.cpp:1469-1586. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
 description = "Goblin Bomb Dispenser summons lack the passive 13260 on reset and the one-minute fallback explosion 13259."
