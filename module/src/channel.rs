@@ -179,14 +179,8 @@ pub(crate) fn apply_op(
     })
 }
 
-pub(crate) fn security(ctx: &ReducerContext, guid: u64) -> u8 {
-    crate::helpers::character_by_guid(ctx, guid).map_or(0, |character| {
-        crate::auth::gm_level(ctx, character.account_id)
-    })
-}
-
 fn channel_gm(ctx: &ReducerContext, guid: u64) -> bool {
-    security(ctx, guid) >= 3
+    crate::helpers::account_rank(ctx, guid) >= 3
 }
 
 fn can_moderate(ctx: &ReducerContext, member: &ChatChannelMember) -> bool {
@@ -236,7 +230,7 @@ fn join(
         "chatspam" => 1,
         _ => 0,
     };
-    if minimum_rank > 0 && security(ctx, joiner) < minimum_rank {
+    if minimum_rank > 0 && crate::helpers::account_rank(ctx, joiner) < minimum_rank {
         return Err(ChannelRefusal::WrongPassword);
     }
     let takes_ownership = channel.flags & channel_flag::CUSTOM != 0 && channel.owner_guid == 0;

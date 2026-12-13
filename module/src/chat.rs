@@ -385,15 +385,8 @@ pub(crate) struct ContactOwner {
 
 // Adding a contact and seeing their presence are separate Realm policies.
 fn allows_cross_faction_friend(ctx: &ReducerContext, guid: u64) -> bool {
-    use crate::package_config::game_package_config;
     crate::auth::is_game_master(ctx, guid)
-        || ctx
-            .db
-            .game_package_config()
-            .by_package_key()
-            .filter(("social", "AllowTwoSide.AddFriend"))
-            .next()
-            .is_some_and(|row| row.value == "1" || row.value.eq_ignore_ascii_case("true"))
+        || crate::package_config::enabled(ctx, "social", "AllowTwoSide.AddFriend")
 }
 
 pub(crate) fn insert_contact(

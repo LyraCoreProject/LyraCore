@@ -188,7 +188,7 @@ pub fn realm_whisper(
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     let speaker_guid = crate::account_ownership::require_actor(ctx, request_actor)?;
-    let lines = whisper_lines(speaker_guid, request)
+    let lines = whisper_lines(ctx, speaker_guid, request)
         .map_err(|refusal| refused_chat(refusal, speaker_guid))?;
     for line in lines {
         emit(ctx, line);
@@ -208,13 +208,28 @@ pub(crate) fn whisper_text(
 }
 
 pub(crate) fn whisper_lines(
+    ctx: &ReducerContext,
     speaker_guid: u64,
     request: WhisperRequest,
+) -> Result<Vec<RealmChatLine>, ChatRefusal> {
+    compose_whisper(speaker_guid, request, |target| {
+        crate::package_config::enabled(ctx, "chat", "AllowTwoSide.Interaction.Chat")
+            || crate::helpers::account_rank(ctx, speaker_guid) > 0
+            || crate::helpers::account_rank(ctx, target) > 0
+    })
+}
+
+fn compose_whisper(
+    speaker_guid: u64,
+    request: WhisperRequest,
+    allow_enemy: impl FnOnce(u64) -> bool,
 ) -> Result<Vec<RealmChatLine>, ChatRefusal> {
     let (message, universal) =
         whisper_text(&request.message, request.speaker.race, request.language)?;
     let target = request.target;
-    if !lyracore_shared::faction::same_team(request.speaker.race, target.race) {
+    if !lyracore_shared::faction::same_team(request.speaker.race, target.race)
+        && !allow_enemy(target.guid)
+    {
         return Err(ChatRefusal::WrongFaction);
     }
     let to = |recipient: u64, kind: u8, named: u64, tag: u8, text: String| RealmChatLine {
@@ -441,6 +456,13 @@ mod tests {
         );
     }
 
+    fn ordinary_whisper(
+        speaker: u64,
+        request: WhisperRequest,
+    ) -> Result<Vec<RealmChatLine>, ChatRefusal> {
+        compose_whisper(speaker, request, |_| false)
+    }
+
     const SPEAKER: u64 = 10;
     const TARGET: u64 = 20;
 
@@ -479,7 +501,7 @@ mod tests {
     #[test]
     fn a_whisper_is_the_incoming_line_then_the_echo() {
         assert_eq!(
-            whisper_lines(SPEAKER, whisper(3, 0, "")),
+            ordinary_whisper(SPEAKER, whisper(3, 0, "")),
             Ok(vec![
                 line(0x06, SPEAKER, 2, "meet me at the gate", TARGET),
                 line(0x07, TARGET, 0, "meet me at the gate", SPEAKER),
@@ -490,7 +512,7 @@ mod tests {
     #[test]
     fn an_afk_target_adds_its_auto_reply_after_the_echo() {
         assert_eq!(
-            whisper_lines(SPEAKER, whisper(1, 0x14, "brb food")),
+            ordinary_whisper(SPEAKER, whisper(1, 0x14, "brb food")),
             Ok(vec![
                 line(0x06, SPEAKER, 2, "meet me at the gate", TARGET),
                 line(0x07, TARGET, 1, "meet me at the gate", SPEAKER),
@@ -501,16 +523,16 @@ mod tests {
 
     #[test]
     fn an_away_target_without_text_sends_an_empty_reply() {
-        let lines = whisper_lines(SPEAKER, whisper(1, 0x14, "")).unwrap();
+        let lines = ordinary_whisper(SPEAKER, whisper(1, 0x14, "")).unwrap();
         assert_eq!(lines[2], line(0x14, TARGET, 0, "", SPEAKER));
-        let lines = whisper_lines(SPEAKER, whisper(1, 0x15, "")).unwrap();
+        let lines = ordinary_whisper(SPEAKER, whisper(1, 0x15, "")).unwrap();
         assert_eq!(lines[2], line(0x15, TARGET, 0, "", SPEAKER));
     }
 
     #[test]
     fn a_whisper_to_the_other_team_is_refused() {
         assert_eq!(
-            whisper_lines(SPEAKER, whisper(2, 0, "")),
+            ordinary_whisper(SPEAKER, whisper(2, 0, "")),
             Err(ChatRefusal::WrongFaction)
         );
     }
@@ -520,7 +542,7 @@ mod tests {
         let mut request = whisper(2, 0, "");
         request.message = "   ".to_string();
         assert_eq!(
-            whisper_lines(SPEAKER, request),
+            ordinary_whisper(SPEAKER, request),
             Err(ChatRefusal::EmptyMessage)
         );
     }
@@ -530,7 +552,7 @@ mod tests {
         let mut request = whisper(1, 0, "");
         request.language = 0xFFFF_FFFF;
         assert_eq!(
-            whisper_lines(SPEAKER, request),
+            ordinary_whisper(SPEAKER, request),
             Err(ChatRefusal::UnsupportedKind)
         );
     }
@@ -540,7 +562,7 @@ mod tests {
         let mut request = whisper(1, 0, "");
         request.target.guid = SPEAKER;
         assert_eq!(
-            whisper_lines(SPEAKER, request),
+            ordinary_whisper(SPEAKER, request),
             Ok(vec![
                 line(0x06, SPEAKER, 2, "meet me at the gate", SPEAKER),
                 line(0x07, SPEAKER, 0, "meet me at the gate", SPEAKER),

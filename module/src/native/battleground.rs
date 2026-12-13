@@ -291,9 +291,8 @@ pub(super) fn team_chat(
         ),
     )));
     for listener in audience {
-        if !super::chat::ignores(ctx, listener, guid) {
-            super::send_raw_to_character(ctx, listener, packet.opcode, packet.body.clone());
-        }
+        // Both team routes broadcast to the raid, including members who ignore the speaker.
+        super::send_raw_to_character(ctx, listener, packet.opcode, packet.body.clone());
     }
 }
 

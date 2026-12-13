@@ -10,6 +10,7 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/away_and_whisper.rs", function = "realm_whisper_writes_the_vanilla_lines", rung = "durable_module" },
     { path = "module/tests/chat_channel_moderation.rs", function = "gm_moderation_preserves_membership_flags_and_protects_the_owner", rung = "durable_module" },
     { path = "module/src/native/chat.rs", function = "player_abbreviations_stop_at_the_first_command_in_table_order", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "player_yell_scales_twice_before_the_floor_and_caps_only_player_say", rung = "unit" },
@@ -58,12 +59,6 @@ description = "A same-faction whisper to online staff goes through without check
 path = "module/src/native/chat.rs"
 symbol = "whisper"
 evidence = "Static comparison at e5550d70a module/src/native/chat.rs:290 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:408-415."
-
-[[known_gaps]]
-description = "An opposite-faction whisper always gets the wrong-faction response. vmangos applies that check only between ordinary players when two-side chat is disabled."
-path = "module/src/realm_chat.rs"
-symbol = "whisper_lines"
-evidence = "Static comparison at e5550d70a module/src/realm_chat.rs:213 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:430-436."
 
 [[known_gaps]]
 description = "A muted sender gets the wait notification before the whisper target is resolved. vmangos returns player-not-found for an offline target and exempts accepted whispers to staff from the ordinary recipient mute check."
@@ -136,9 +131,3 @@ description = "The Module silently drops ordinary addon messages sent to channel
 path = "module/src/native/world.rs"
 symbol = "receive"
 evidence = "Core c16fa4b8f module/src/native/world.rs:384-392 returns before chat dispatch for non-bridge addon traffic outside the four kinds in crates/lyracore-protocol/src/codec/addon.rs:47-52 typed_addon_chat_type. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:84-103,159-171,313,537-606 IsLanguageAllowedForChatType and HandleChatMessageOpcode."
-
-[[known_gaps]]
-description = "A battleground teammate who ignores the speaker receives no team or team leader chat packet in the Module. vmangos sends the packet to every connected member of the battleground raid, including a teammate who ignores the speaker."
-path = "module/src/native/battleground.rs"
-symbol = "team_chat"
-evidence = "Core c16fa4b8f filters listeners with chat::ignores at 293-296. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:579-607 HandleChatMessageOpcode calls BroadcastPacket with false on both routes. src/game/Group/Group.cpp:1485-1497 Group::BroadcastPacket sends to linked members without a social check."

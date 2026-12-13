@@ -202,13 +202,13 @@ fn roster(
         super::send_raw(ctx, connection, opcode, body, false);
         Ok(())
     } else {
-        let viewer = crate::channel::security(ctx, actor.guid);
+        let viewer = crate::helpers::account_rank(ctx, actor.guid);
         let mut members = crate::channel::members_in_join_order(ctx, channel.channel_id)
             .into_iter()
             .filter(|member| {
                 super::social::listed_for(
                     viewer,
-                    crate::channel::security(ctx, member.character_guid),
+                    crate::helpers::account_rank(ctx, member.character_guid),
                 )
             })
             .map(|member| (member.character_guid, member.member_flags))

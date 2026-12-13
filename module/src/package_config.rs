@@ -24,6 +24,11 @@ fn config_row(ctx: &ReducerContext, package_name: &str, key: &str) -> Option<Pac
         .next()
 }
 
+pub(crate) fn enabled(ctx: &ReducerContext, package: &str, key: &str) -> bool {
+    config_row(ctx, package, key)
+        .is_some_and(|row| row.value == "1" || row.value.eq_ignore_ascii_case("true"))
+}
+
 fn known_keys(ctx: &ReducerContext, package_name: &str) -> Vec<String> {
     let mut keys: Vec<String> = ctx
         .db
