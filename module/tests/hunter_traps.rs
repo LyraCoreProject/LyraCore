@@ -910,3 +910,123 @@ fn health(shard: &Standalone, guid: u64) -> u32 {
         "health",
     )
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn world_traps_respect_faction_detection_and_server_only() {
+    let (shard, _) = stage("world-trap-visibility");
+    insert_detect_traps(&shard, DETECT_TRAPS, &[("duration_ms", &600_000)]);
+    let (x, y, z) = position(&shard, CHARACTER);
+    let map = map_of(&shard, CHARACTER);
+    let place = |entry: u32, faction: u32, server_only: bool| {
+        shard.insert_row(
+            "game_gameobject_visibility",
+            &[
+                ("entry", &entry),
+                ("server_only", &server_only),
+                ("faction", &faction),
+            ],
+        );
+        shard.assert_call(
+            "debug_spawn_gameobject",
+            &[
+                &entry.to_string(),
+                "6",
+                "1",
+                "0",
+                &map.to_string(),
+                &x.to_string(),
+                &y.to_string(),
+                &z.to_string(),
+                "0",
+                "0",
+                "0",
+                "0",
+            ],
+        );
+        lyracore_package_delta::packed_gameobject_spawn_guid(entry)
+    };
+    let allied = place(5_124_020, CHARACTER_FACTION, false);
+    let wild = place(5_124_021, 0, false);
+    let hidden = place(5_124_022, CHARACTER_FACTION, true);
+    let friend = character_at(&shard, "Friend", CHARACTER_FACTION, (x, y));
+    let enemy = character_at(&shard, "Enemy", WOLF_FACTION, (x, y));
+    assert!(sees(&shard, friend, allied));
+    assert!(!sees(&shard, friend, wild));
+    assert!(!sees(&shard, friend, hidden));
+    assert!(!sees(&shard, enemy, allied));
+    let guid = enemy.to_string();
+    let detect = DETECT_TRAPS.to_string();
+    shard.assert_call("debug_force_cast_at", &[&guid, &detect, &guid]);
+    assert!(sees(&shard, enemy, allied));
+    assert!(sees(&shard, enemy, wild));
+    assert!(!sees(&shard, enemy, hidden));
+    shard.assert_call("debug_shed_spell_auras", &[&guid, &detect]);
+    assert!(!sees(&shard, enemy, allied));
+    assert!(!sees(&shard, enemy, wild));
+    let (gm, mut wire) = gm_in_world(&shard, "Watcher", (x, y));
+    assert!(!sees(&shard, gm, hidden));
+    say(&mut wire, ".god on");
+    assert!(sees(&shard, gm, hidden));
+    assert!(sees(&shard, gm, wild));
+    say(&mut wire, ".god off");
+    assert!(!sees(&shard, gm, hidden));
+    assert!(!sees(&shard, gm, wild));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_distant_spawn_enters_and_leaves_sight_inside_one_cell() {
+    let (shard, _) = stage("world-object-distance");
+    let (x, y, z) = position(&shard, CHARACTER);
+    let map = map_of(&shard, CHARACTER);
+    let entry = 5_124_023;
+    let guid = lyracore_package_delta::packed_gameobject_spawn_guid(entry);
+    shard.insert_row(
+        "game_gameobject_sight",
+        &[
+            ("go_guid", &guid),
+            ("map_id", &map),
+            ("distance_yd", &350.0),
+        ],
+    );
+    let step: f32 = if grid_cell(x, y) == grid_cell(x + 5.0, y) {
+        5.0
+    } else {
+        -5.0
+    };
+    let object_x = x - step.signum() * 349.0;
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            &entry.to_string(),
+            "5",
+            "1",
+            "0",
+            &map.to_string(),
+            &object_x.to_string(),
+            &y.to_string(),
+            &(z + 500.0).to_string(),
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    shard.assert_call("debug_register_aoi_viewer", &[&CHARACTER.to_string()]);
+    assert!(sees(&shard, CHARACTER, guid));
+    for (at, visible) in [(x + step, false), (x, true)] {
+        shard.assert_call(
+            "debug_teleport",
+            &[
+                &CHARACTER.to_string(),
+                &map.to_string(),
+                &at.to_string(),
+                &y.to_string(),
+                &z.to_string(),
+                "0",
+            ],
+        );
+        assert_eq!(sees(&shard, CHARACTER, guid), visible);
+    }
+}

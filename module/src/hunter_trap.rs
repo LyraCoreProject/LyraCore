@@ -317,26 +317,51 @@ fn remove(ctx: &ReducerContext, trap: &HunterTrap) {
     GameObject::delete(ctx, trap.go_guid);
 }
 
-/// vmangos `GameObject::IsVisibleForInState`: a stealthed trap hides from a unit hostile to its
-/// owner unless that unit detects traps. Every Hunter Trap template sets stealthed. A trap whose
-/// owner is gone hides, as vmangos removes it with its owner.
-pub(crate) fn shows_to(ctx: &ReducerContext, object_guid: u64, viewer_guid: u64) -> bool {
-    let Some(trap_id) = crate::gameobject::banded_local_id(HUNTER_TRAP_BAND, object_guid) else {
-        return true;
-    };
-    let entities = ctx.db.game_world_entity();
-    let owner = ctx
+/// Imported stealthed traps use the same detection aura as placed Hunter Traps.
+/// The latter also exist in fixtures without imported template restrictions.
+pub(crate) fn shows_to(ctx: &ReducerContext, object: &GameObject, viewer_guid: u64) -> bool {
+    use crate::gameobject::game_gameobject_visibility;
+    let trap_id = crate::gameobject::banded_local_id(HUNTER_TRAP_BAND, object.guid);
+    let rule = ctx
         .db
-        .game_hunter_trap()
-        .id()
-        .find(trap_id)
-        .and_then(|trap| entities.guid().find(trap.owner_guid));
-    let (Some(owner), Some(viewer)) = (owner, entities.guid().find(viewer_guid)) else {
+        .game_gameobject_visibility()
+        .entry()
+        .find(object.template_entry);
+    if trap_id.is_none() && rule.is_none() {
+        return true;
+    }
+    let entities = ctx.db.game_world_entity();
+    let Some(viewer) = entities.guid().find(viewer_guid) else {
         return false;
     };
-    viewer.godmode
-        || crate::combat::relation(ctx, &owner, &viewer) != crate::combat::Relation::Hostile
-        || crate::spell::auras_on(ctx, viewer_guid).any(|aura| detects_traps(&aura))
+    if viewer.godmode {
+        return true;
+    }
+    if rule.as_ref().is_some_and(|r| r.server_only) {
+        return false;
+    }
+    let owner = if let Some(id) = trap_id {
+        let Some(owner) = ctx
+            .db
+            .game_hunter_trap()
+            .id()
+            .find(id)
+            .and_then(|t| entities.guid().find(t.owner_guid))
+        else {
+            return false;
+        };
+        Some(owner)
+    } else {
+        let guid = crate::gameobject::script::creator(ctx, object.guid);
+        (guid != 0).then(|| entities.guid().find(guid)).flatten()
+    };
+    let hostile = match owner {
+        Some(owner) => {
+            crate::combat::relation(ctx, &owner, &viewer) == crate::combat::Relation::Hostile
+        }
+        None => rule.is_some_and(|r| crate::reputation::trap_is_hostile(ctx, r.faction, &viewer)),
+    };
+    !hostile || crate::spell::auras_on(ctx, viewer_guid).any(|aura| detects_traps(&aura))
 }
 
 fn detects_traps(aura: &Aura) -> bool {
@@ -348,7 +373,7 @@ fn detects_traps(aura: &Aura) -> bool {
 /// An AOI viewer that gains or loses Detect Traps sees each placed trap anew.
 pub(crate) fn aura_changed(ctx: &ReducerContext, aura: &Aura) {
     if detects_traps(aura) {
-        reaction_changed(ctx, aura.target_guid);
+        crate::aoi::object_reaction_changed(ctx, aura.target_guid);
     }
 }
 
@@ -362,24 +387,36 @@ pub(crate) fn character_changed(ctx: &ReducerContext, old: &WorldEntity, new: &W
     }
 }
 
-/// vmangos decides trap visibility again at each viewer's next visibility update: a Character
-/// whose reaction to others changed sees every placed trap anew, and every viewer sees its trap
-/// anew. Reads one count while no trap stands.
+/// Recheck nearby traps for this viewer and the audience of its own trap.
 pub(crate) fn reaction_changed(ctx: &ReducerContext, character_guid: u64) {
-    let traps = ctx.db.game_hunter_trap();
-    if traps.count() == 0 {
-        return;
-    }
-    let mut others = Vec::new();
-    for trap in traps.iter() {
-        let Some(object) = ctx.db.game_gameobject().guid().find(trap.go_guid) else {
-            continue;
-        };
-        if trap.owner_guid == character_guid {
-            crate::aoi::gameobject_changed(ctx, &object, false);
-        } else {
-            others.push(object);
+    use crate::gameobject::{game_gameobject_visibility, script::game_script_object};
+
+    crate::aoi::object_reaction_changed(ctx, character_guid);
+    for summon in ctx
+        .db
+        .game_script_object()
+        .by_owner()
+        .filter(character_guid)
+    {
+        if let Some(object) = ctx.db.game_gameobject().guid().find(summon.guid) {
+            if ctx
+                .db
+                .game_gameobject_visibility()
+                .entry()
+                .find(object.template_entry)
+                .is_some_and(|r| !r.server_only)
+            {
+                crate::aoi::gameobject_changed(ctx, &object, false);
+            }
         }
     }
-    crate::aoi::objects_changed_for(ctx, character_guid, &others);
+    if let Some(object) = ctx
+        .db
+        .game_hunter_trap()
+        .owner_guid()
+        .find(character_guid)
+        .and_then(|trap| ctx.db.game_gameobject().guid().find(trap.go_guid))
+    {
+        crate::aoi::gameobject_changed(ctx, &object, false);
+    }
 }

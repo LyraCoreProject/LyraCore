@@ -115,6 +115,63 @@ impl GameObjectCapturePoint {
     }
 }
 
+/// Only server-only templates and stealthed traps have a row. Server-only wins
+/// even if the trap is also stealthed and the viewer detects traps.
+#[table(accessor = game_gameobject_visibility)]
+pub struct GameObjectVisibility {
+    #[primary_key]
+    pub entry: u32,
+    pub server_only: bool,
+    pub faction: u32,
+}
+
+/// Positive gameobject.visibility_mod values, keyed by the world placement.
+#[table(accessor = game_gameobject_sight, index(accessor = by_map, btree(columns = [map_id])))]
+pub struct GameObjectSight {
+    #[primary_key]
+    pub go_guid: u64,
+    pub map_id: u32,
+    pub distance_yd: f32,
+}
+
+impl GameObjectSight {
+    pub(crate) fn object(&self, ctx: &ReducerContext, instance_id: u64) -> Option<GameObject> {
+        let guid = if let (Some(point), true) = (pool_point_id_of(self.go_guid), instance_id != 0) {
+            PoolScope::Instance {
+                instance_id,
+                map_id: self.map_id,
+            }
+            .active_guid(ctx, point)?
+        } else {
+            spawn_in(ctx, self.go_guid, instance_id)
+        };
+        ctx.db
+            .game_gameobject()
+            .guid()
+            .find(guid)
+            .filter(|o| o.map_id == self.map_id && o.instance_id == instance_id)
+    }
+}
+
+pub(crate) fn sight(ctx: &ReducerContext, object: &GameObject) -> Option<GameObjectSight> {
+    let guid = if let Some(id) = pool_copy_id_of(object.guid) {
+        pool_point_guid(
+            ctx.db
+                .game_gameobject_pool_copy()
+                .copy_id()
+                .find(id)?
+                .point_id,
+        )
+    } else {
+        spawn_guid_of(ctx, object)
+    };
+    ctx.db
+        .game_gameobject_sight()
+        .go_guid()
+        .find(guid)
+        .filter(|row| row.map_id == object.map_id)
+}
+
 /// The build 5875 icon and signed data words before gameplay-specific packing.
 #[table(accessor = game_gameobject_query)]
 pub struct GameObjectQuery {
@@ -361,13 +418,12 @@ impl GameObject {
             crate::go_collider::register(ctx, &object);
         }
         if old.as_ref().is_none_or(|old| {
-            (old.map_id, old.instance_id, old.cell, old.despawned)
-                != (
-                    object.map_id,
-                    object.instance_id,
-                    object.cell,
-                    object.despawned,
-                )
+            old.map_id != object.map_id
+                || old.instance_id != object.instance_id
+                || old.cell != object.cell
+                || old.despawned != object.despawned
+                || old.template_entry != object.template_entry
+                || ((old.x, old.y) != (object.x, object.y) && sight(ctx, &object).is_some())
         }) {
             crate::aoi::gameobject_changed(ctx, &object, old.is_none());
         }
@@ -559,6 +615,8 @@ crate::outside_table_catalog!(
     game_gameobject_copy,
     game_gameobject_pool_selection,
     game_gameobject_query,
+    game_gameobject_visibility,
+    game_gameobject_sight,
     game_gameobject_script_start,
     game_gameobject_summoned_spawn
 );
@@ -1869,6 +1927,9 @@ pub(crate) fn link_copy(ctx: &ReducerContext, copy: &GameObject, source_guid: u6
         source_guid,
         instance_id: copy.instance_id,
     });
+    if sight(ctx, copy).is_some() {
+        crate::aoi::gameobject_changed(ctx, copy, false);
+    }
 }
 
 pub(crate) fn unlink_copy(ctx: &ReducerContext, copy_guid: u64) {

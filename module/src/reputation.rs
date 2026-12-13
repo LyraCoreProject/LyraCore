@@ -427,6 +427,32 @@ fn npc_reaction_refuses(
     )
 }
 
+/// GameObject::IsHostileTo uses the trap's faction unless it has a unit owner.
+pub(crate) fn trap_is_hostile(
+    ctx: &ReducerContext,
+    faction: u32,
+    player: &crate::WorldEntity,
+) -> bool {
+    if faction == 0 {
+        return true;
+    }
+    let templates = ctx.db.game_faction_template();
+    let (Some(trap), Some(target)) = (
+        templates.id().find(faction),
+        templates.id().find(player.faction_template),
+    ) else {
+        return false;
+    };
+    if let Some(rank) = ashbringer::forced_rank(ctx, player.guid, trap.faction) {
+        return rank <= HOSTILE;
+    }
+    rank_refuses(
+        reputation(ctx, player.guid, trap.faction),
+        crate::faction::compute_hostile(&trap, &target),
+        HOSTILE,
+    )
+}
+
 /// vmangos `Unit::IsHostileTo` for the creature: Hostile or Hated, else hostile templates.
 pub(crate) fn npc_is_hostile(
     ctx: &ReducerContext,
@@ -787,6 +813,9 @@ fn write_standing(
         row.update(ctx);
     } else {
         PlayerReputation::insert(ctx, row);
+    }
+    if (reputation_rank(old) <= HOSTILE) != (reputation_rank(new) <= HOSTILE) {
+        crate::aoi::object_reaction_changed(ctx, character_guid);
     }
     crate::native::quest::reputation_changed(ctx, character_guid, faction_id, old, new);
     Some(sent)

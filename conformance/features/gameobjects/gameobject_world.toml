@@ -13,6 +13,11 @@ tests = [
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "nested_pools_keep_empty_children_and_unclaimed_chance", rung = "unit" },
     { path = "module/tests/gameobject_pools.rs", function = "a_nested_chest_without_a_free_sibling_stays_gone_until_reload", rung = "durable_module" },
     { path = "module/tests/gameobject_pools.rs", function = "an_empty_child_still_occupies_its_parents_only_slot", rung = "durable_module" },
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "visibility_rules_use_the_types_server_only_word_and_the_traps_faction", rung = "unit" },
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "visibility_distance_follows_each_static_or_pooled_placement", rung = "unit" },
+    { path = "module/src/aoi.rs", function = "object_distance_extends_the_map_range_without_extending_its_grey_distance", rung = "unit" },
+    { path = "module/tests/hunter_traps.rs", function = "world_traps_respect_faction_detection_and_server_only", rung = "durable_module" },
+    { path = "module/tests/hunter_traps.rs", function = "a_distant_spawn_enters_and_leaves_sight_inside_one_cell", rung = "durable_module" },
     { path = "module/src/gameobject/lifecycle.rs", function = "faire_music_rechecks_both_open_events_even_after_a_silent_pulse", rung = "unit" },
     { path = "module/src/gameobject/fishing.rs", function = "bite_starts_after_the_strict_second_boundary_and_ends_at_expiry", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_states", rung = "unit" },
@@ -95,24 +100,6 @@ description = "gameobjects.spawn-flags full-world 440, alliance-single 123: Acti
 path = "importer/src/world_import.rs"
 symbol = "collect_gameobject_spawns"
 evidence = "Compatibility Manifest gameobjects.spawn-flags; conformance/vmangos-port-census/gameobjects.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "gameobjects.visibility full-world 4, alliance-single 0: Per-spawn visibility distance is not represented."
-path = "importer/src/world_import.rs"
-symbol = "collect_gameobject_spawns"
-evidence = "Compatibility Manifest gameobjects.visibility; conformance/vmangos-port-census/gameobjects.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "A world trap whose template sets stealthed shows to every client. vmangos hides it from a unit hostile to it, by the object's faction or from every unit for faction 0, unless that unit detects traps. 615 spawns of 12 such templates, such as Stormpike Landmine (179325, 177 spawns), Frostwolf Landmine (179324, 175) and Blood of Heroes (176214, 88). The importer does not keep data9 (stealthed); only a placed Hunter Trap hides."
-path = "module/src/aoi.rs"
-symbol = "sees_object"
-evidence = "Source reading, not measured. At d9173eca, GameObject.cpp GameObject::IsVisibleForInState hides a GAMEOBJECT_TYPE_TRAP with trap.stealthed from a unit it IsHostileTo without bit 3 of m_detectInvisibilityMask, and GameObject::IsHostileTo is hostile to every unit for an ownerless object of faction 0. gameobject_template (highest patch) and gameobject (patch_min <= 10) at 464179081673cfd240f7ffe7f0daf96bca0b5a70: 29 type 6 templates set data9, 12 of them the Hunter Traps, and 12 others have spawns, 615 in all."
-
-[[known_gaps]]
-description = "Ordinary Characters can see server-only world objects. The importer drops the serverOnly setting on generic objects, traps, spell foci and aura generators."
-path = "importer/src/world_import.rs"
-symbol = "collect_gameobject_spawns"
-evidence = "LyraCore 867dc2487 world_import.rs:1887-1977 omits serverOnly and module/src/aoi.rs:304-306 only checks despawn and Hunter Trap visibility. vmangos d9173eca GameObjectDefines.h:725-736 and GameObject.cpp:1142-1155 hide server-only objects from non-GMs."
 
 [[known_gaps]]
 description = "When the hourly bells event activates, world bells do not play the local hour in four-second intervals. The dwarf horn and lighthouse foghorn should sound only once."

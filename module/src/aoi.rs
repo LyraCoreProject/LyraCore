@@ -4,12 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use lyracore_shared::constants::player_flags::GHOST;
 use lyracore_shared::spatial::{
-    grid_cell_id, grid_cell_of_id, near_cell, AOI_HYSTERESIS_YD, BOX_HALF_SPAN,
+    grid_cell_id, grid_cell_of_id, near_cell, AOI_HYSTERESIS_YD, BOX_HALF_SPAN, GRID_CELL_SIZE,
 };
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::corpse::{game_corpse, Corpse};
-use crate::gameobject::{game_gameobject, GameObject};
+use crate::gameobject::{game_gameobject, game_gameobject_sight, sight, GameObject};
 use crate::world::{game_world_entity, WorldEntity};
 use crate::{game_dynamic_object, DynamicObject};
 
@@ -260,6 +260,9 @@ pub(crate) fn entity_changed(
                     refresh_viewer(ctx, &viewer);
                 }
             }
+            if moved == viewer && old.is_none_or(|o| (o.x, o.y) != (entity.x, entity.y)) {
+                refresh_distant_objects(ctx, entity);
+            }
         } else {
             viewers.guid().delete(entity.guid);
             remove_viewer_grants(ctx, entity.guid);
@@ -387,40 +390,134 @@ pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newl
     if ctx.db.game_aoi_viewer().count() == 0 {
         return;
     }
-    let wanted = nearby_viewers(ctx, object.map_id, object.instance_id, object.cell)
-        .filter(|viewer| sees_object(ctx, viewer, object))
+    let distance = sight(ctx, object).map(|s| s.distance_yd);
+    let span = distance.map_or(BOX_HALF_SPAN, |yd| {
+        // Include the grey distance, both radii and cell hysteresis.
+        ((object_range(object.map_id, yd, true) + AOI_HYSTERESIS_YD) / GRID_CELL_SIZE).ceil() as i32
+            + 1
+    });
+    let wanted = cells_within(object.cell, span)
+        .flat_map(|cell| {
+            ctx.db
+                .game_aoi_viewer()
+                .by_cell()
+                .filter((object.map_id, object.instance_id, cell))
+        })
+        .filter(|viewer| {
+            if let Some(yd) = distance {
+                return ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(viewer.guid)
+                    .is_some_and(|unit| sees_distant(ctx, &unit, object, yd));
+            }
+            sees_object(ctx, viewer.guid, object)
+        })
         .map(|viewer| viewer.guid)
         .collect();
     replace_subject(ctx, GAME_OBJECT, object.guid, wanted, newly_added);
 }
 
-/// Decides `objects` again for one viewer alone: a held Grant it no longer sees goes, and an
-/// object in its AOI that it now sees is granted. Other viewers' Grants stay as they are.
-pub(crate) fn objects_changed_for(ctx: &ReducerContext, viewer_guid: u64, objects: &[GameObject]) {
-    let Some(viewer) = ctx.db.game_aoi_viewer().guid().find(viewer_guid) else {
-        return;
+fn sees_object(ctx: &ReducerContext, viewer: u64, object: &GameObject) -> bool {
+    !object.despawned && crate::hunter_trap::shows_to(ctx, object, viewer)
+}
+
+// GameObject::IsVisibleForInState takes the larger of the map distance (including
+// the 10-yard grey distance for a held grant) and the spawn's visibility_mod.
+fn object_range(map_id: u32, modifier: f32, held: bool) -> f32 {
+    let base = match map_id {
+        0 | 1 => 100.0,
+        30 | 489 | 529 => 180.0,
+        _ => 170.0,
     };
-    let grants = ctx.db.game_aoi_grant();
-    for object in objects {
-        let held = grants
-            .by_viewer()
-            .filter((viewer_guid, GAME_OBJECT, object.guid))
-            .next();
-        match held {
-            Some(held) if !sees_object(ctx, &viewer, object) => revoke(ctx, &held),
-            None if viewer.contains(object.map_id, object.instance_id, object.cell)
-                && sees_object(ctx, &viewer, object)
-                && !grant(ctx, viewer_guid, GAME_OBJECT, object.guid, false) =>
-            {
-                return;
-            }
-            _ => {}
+    modifier.max(if held { base + 10.0 } else { base })
+}
+
+fn in_object_range(dx: f32, dy: f32, distance: f32, radius: f32) -> bool {
+    let limit = distance + (0.389 + radius);
+    dx * dx + dy * dy < limit * limit
+}
+
+fn sees_distant(ctx: &ReducerContext, viewer: &WorldEntity, object: &GameObject, yd: f32) -> bool {
+    let held = yd < object_range(object.map_id, yd, true)
+        && object_grant(ctx, viewer.guid, object.guid).is_some();
+    let range = object_range(object.map_id, yd, held);
+    let (dx, dy) = (viewer.x - object.x, viewer.y - object.y);
+    // Skip display lookups for distant viewers, allowing a full extra cell for both radii.
+    dx.abs().max(dy.abs()) < range + GRID_CELL_SIZE
+        && in_object_range(
+            dx,
+            dy,
+            range,
+            crate::combat::reach::bounding_radius(ctx, viewer),
+        )
+        && sees_object(ctx, viewer.guid, object)
+}
+
+fn object_grant(ctx: &ReducerContext, viewer: u64, guid: u64) -> Option<AoiGrant> {
+    ctx.db
+        .game_aoi_grant()
+        .by_viewer()
+        .filter((viewer, GAME_OBJECT, guid))
+        .next()
+}
+
+fn reconcile_object(ctx: &ReducerContext, viewer: u64, guid: u64, visible: bool) -> bool {
+    match (object_grant(ctx, viewer, guid), visible) {
+        (Some(held), false) => revoke(ctx, &held),
+        (None, true) => return grant(ctx, viewer, GAME_OBJECT, guid, false),
+        _ => {}
+    }
+    true
+}
+
+// Only placements with a distance override take this path, including when a
+// viewer crosses the radius without changing cells.
+fn distant_objects<'a>(
+    ctx: &'a ReducerContext,
+    viewer: &'a WorldEntity,
+) -> impl Iterator<Item = (u64, bool)> + 'a {
+    ctx.db
+        .game_gameobject_sight()
+        .by_map()
+        .filter(viewer.map_id)
+        .filter_map(move |row| {
+            let object = row.object(ctx, viewer.instance_id)?;
+            Some((
+                object.guid,
+                sees_distant(ctx, viewer, &object, row.distance_yd),
+            ))
+        })
+}
+
+fn refresh_distant_objects(ctx: &ReducerContext, viewer: &WorldEntity) {
+    for (guid, visible) in distant_objects(ctx, viewer) {
+        if !reconcile_object(ctx, viewer.guid, guid, visible) {
+            return;
         }
     }
 }
 
-fn sees_object(ctx: &ReducerContext, viewer: &AoiViewer, object: &GameObject) -> bool {
-    !object.despawned && crate::hunter_trap::shows_to(ctx, object.guid, viewer.guid)
+pub(crate) fn object_reaction_changed(ctx: &ReducerContext, guid: u64) {
+    let Some(viewer) = ctx.db.game_aoi_viewer().guid().find(guid) else {
+        return;
+    };
+    for cell in cells_within(viewer.cell, KEEP_HALF_SPAN) {
+        let key = (viewer.map_id, viewer.instance_id, cell);
+        for object in ctx.db.game_gameobject().by_cell().filter(key) {
+            if sight(ctx, &object).is_none()
+                && (viewer.contains(object.map_id, object.instance_id, cell)
+                    || object_grant(ctx, guid, object.guid).is_some())
+                && !reconcile_object(ctx, guid, object.guid, sees_object(ctx, guid, &object))
+            {
+                return;
+            }
+        }
+    }
+    if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+        refresh_distant_objects(ctx, &unit);
+    }
 }
 
 pub(crate) fn corpse_changed(ctx: &ReducerContext, corpse: &Corpse, newly_added: bool) {
@@ -467,7 +564,9 @@ fn subjects_in(ctx: &ReducerContext, viewer: &AoiViewer, cell: i64, all: bool) -
         .game_gameobject()
         .by_cell()
         .filter(key)
-        .filter(|object| all || sees_object(ctx, viewer, object));
+        .filter(|object| {
+            sight(ctx, object).is_none() && (all || sees_object(ctx, viewer.guid, object))
+        });
     let corpses = ctx.db.game_corpse().by_cell().filter(key);
     let dynamic = ctx.db.game_dynamic_object().by_cell().filter(key);
     entities
@@ -502,6 +601,13 @@ fn refresh_viewer(ctx: &ReducerContext, viewer: &AoiViewer) {
     let mut wanted: BTreeSet<_> = cells(viewer.cell)
         .flat_map(|cell| subjects_in(ctx, viewer, cell, false))
         .collect();
+    if let Some(unit) = ctx.db.game_world_entity().guid().find(viewer.guid) {
+        for (guid, visible) in distant_objects(ctx, &unit) {
+            if visible {
+                wanted.insert((GAME_OBJECT, guid));
+            }
+        }
+    }
     for transport in crate::transport::visible_on(ctx, viewer.map_id, viewer.instance_id) {
         wanted.insert((TRANSPORT, transport));
     }
@@ -630,6 +736,17 @@ fn revoke(ctx: &ReducerContext, grant: &AoiGrant) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn object_distance_extends_the_map_range_without_extending_its_grey_distance() {
+        assert_eq!(object_range(1, 50.0, false), 100.0);
+        assert_eq!(object_range(1, 105.0, true), 110.0);
+        assert_eq!(object_range(1, 350.0, true), 350.0);
+        assert_eq!(object_range(33, 150.0, false), 170.0);
+        assert!(in_object_range(150.7, 0.0, 150.0, 0.389));
+        assert!(!in_object_range(150.0 + (0.389 + 0.389), 0.0, 150.0, 0.389));
+        assert!(!in_object_range(120.0, 100.0, 150.0, 0.389));
+    }
 
     fn viewer() -> AoiViewer {
         AoiViewer {
