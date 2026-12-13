@@ -440,7 +440,32 @@ pub(crate) fn set_react_state(
     Ok(())
 }
 
+/// CreatureAISelector gives explicit AI and guards precedence over CritterAI.
+pub(crate) fn ordinary_critter(ctx: &ReducerContext, guid: u64) -> bool {
+    crate::pass::unit(ctx, guid).is_some_and(|unit| {
+        !unit.is_player()
+            && unit.owner_guid == 0
+            && ctx
+                .db
+                .game_creature_template()
+                .entry()
+                .find(unit.entry)
+                .is_some_and(|t| {
+                    t.creature_type == crate::spell::CRITTER_TYPE
+                        && t.traits & lyracore_shared::constants::creature_traits::GUARD_AI == 0
+                })
+            && super::combat::definition_for(ctx, guid).rules.is_empty()
+    })
+}
+
 pub(crate) fn react_state(ctx: &ReducerContext, creature_guid: u64) -> CreatureReactState {
+    if ordinary_critter(ctx, creature_guid) {
+        return CreatureReactState::Passive;
+    }
+    scripted_react_state(ctx, creature_guid)
+}
+
+pub(crate) fn scripted_react_state(ctx: &ReducerContext, creature_guid: u64) -> CreatureReactState {
     match ctx
         .db
         .game_creature_ai_state()

@@ -115,7 +115,7 @@ pub(crate) fn evade_group_peers(ctx: &ReducerContext, member: &WorldEntity) {
     }
 }
 
-fn evade_one(ctx: &ReducerContext, creature: u64) {
+pub(crate) fn evade_one(ctx: &ReducerContext, creature: u64) {
     stop_casting_for_evade(ctx, creature);
     disengage(ctx, creature);
     let arrival = crate::creatures::eventai_on_evade(ctx, creature);

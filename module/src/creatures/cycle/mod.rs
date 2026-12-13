@@ -642,7 +642,8 @@ pub(crate) trait PursuitSink {
 pub(crate) struct Router {
     pub guid: u64,
     pub at: Point,
-    pub victim: u64,
+    // A critter runs from a source without acquiring a victim.
+    pub victim: Option<u64>,
     pub victim_at: Option<Point>,
     pub health: u32,
     pub max_health: u32,
@@ -2179,8 +2180,10 @@ fn rout<W: RoutSink + MotionSink + IdleSink + EngageSink>(w: &mut W, tick: &Tick
             continue;
         };
         // Refresh both combat deadlines mid-leg so a long rout cannot end the engagement.
-        w.enter_combat(c.guid);
-        w.enter_combat(c.victim);
+        if let Some(victim) = c.victim {
+            w.enter_combat(c.guid);
+            w.enter_combat(victim);
+        }
         if c.committed {
             continue;
         }

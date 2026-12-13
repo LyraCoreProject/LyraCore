@@ -548,10 +548,12 @@ fn remember_hit_target(
 }
 
 /// Spell::DoAllEffectOnTarget credits the cast once per hit unit before SpellHit.
-pub(super) fn on_unit_hit(ctx: &ReducerContext, caster: u64, target: u64, hdr: &Spell) {
+pub(super) fn on_unit_hit(ctx: &ReducerContext, caster: u64, target: u64, spell: &LoadedSpell) {
+    let hdr = &spell.header;
     if !hdr.channelled() && hdr.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT == 0 {
         crate::quest::on_creature_spell_hit(ctx, caster, target, hdr.spell_id);
     }
+    crate::creatures::tick::critter::spell_hit(ctx, caster, target, hdr, &spell.effects);
     crate::creatures::eventai_on_spell_hit(
         ctx,
         caster,
@@ -1485,7 +1487,7 @@ fn run_spell_effects(
     crate::threat::add_table_threat(ctx, caster_guid, hdr.spell_id, &landed);
     // A unit the spell is still flying to sees the hit when the impact lands.
     for &(target, _) in landed.iter().filter(|(unit, _)| !in_flight.contains(unit)) {
-        on_unit_hit(ctx, caster_guid, target, hdr);
+        on_unit_hit(ctx, caster_guid, target, spell);
     }
     if matches!(origin, CastOrigin::Unseen) {
         cast_follow_up(ctx, request, &landed);

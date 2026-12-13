@@ -532,6 +532,9 @@ pub(crate) fn apply_hit(
         }
         // vmangos `Unit::DealDamage` still breaks Auras and cancels casts under a hit absorbed whole.
         if damage.absorbed > 0 && !target.godmode {
+            if attacker.is_some() && !target.is_player() {
+                crate::creatures::tick::critter::hit(ctx, target_guid, attacker_guid);
+            }
             let periodic = is_periodic(ctx, hit);
             crate::spell::break_auras_on_absorbed_hit(
                 ctx,
@@ -659,6 +662,9 @@ pub(crate) fn apply_hit(
     // vmangos `Unit::DealDamage` neither delays nor cancels a cast or channel for DOT damage.
     if !periodic {
         crate::spell::pushback_on_damage(ctx, target_guid, attacker_guid);
+    }
+    if !target_is_player && attacker.is_some() {
+        crate::creatures::tick::critter::hit(ctx, target_guid, attacker_guid);
     }
     if accrues_threat {
         crate::threat::add_threat(

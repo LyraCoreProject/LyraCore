@@ -223,6 +223,53 @@ fn a_wounded_humanoid_without_a_flee_action_stays_in_melee() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_critter_flees_without_attacking_then_evades_after_the_last_hit() {
+    let mut shard = Standalone::start("critter-escape");
+    stage(&mut shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET creature_type = {} WHERE entry = {TEST_WOLF_ENTRY}",
+        lyracore_shared::spell::taxonomy::CRITTER_TYPE
+    ));
+    let critter = spawn_wolf(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET simulation_indexed = true WHERE guid = {critter}"
+    ));
+    judgement(
+        &shard,
+        JUDGEMENT_OF_LIGHT,
+        LIGHT_PROC_FLAGS,
+        LIGHT_INTERMEDIATE,
+    );
+    cast(&shard, PLAYER, JUDGEMENT_OF_LIGHT, critter);
+    advance_seconds(&shard, 3);
+    assert_eq!(health(&shard, critter), HEALTH);
+    assert!(wolf_distance(&shard, critter) > MELEE_YD);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {critter}"
+        ))
+        .is_empty());
+    let escape = || {
+        shard.query_rows(&format!(
+            "SELECT flee_until_ms, evade_at_ms FROM game_critter_escape \
+             WHERE creature_guid = {critter}"
+        ))
+    };
+    let first = escape();
+    strike(&shard, critter, PLAYER);
+    let refreshed = escape();
+    assert_eq!(first[0]["flee_until_ms"], refreshed[0]["flee_until_ms"]);
+    assert_ne!(first[0]["evade_at_ms"], refreshed[0]["evade_at_ms"]);
+    advance_seconds(&shard, 28);
+    assert_eq!(escape().len(), 1);
+    assert!(health(&shard, critter) < HEALTH);
+    advance_seconds(&shard, 3);
+    assert_eq!(escape()[0]["evade_at_ms"], "0");
+    assert_eq!(health(&shard, critter), HEALTH);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_wounded_humanoid_under_judgement_of_justice_fights_on_until_the_judgement_ends() {
     let mut shard = Standalone::start("judgement-of-justice-rout");
     stage(&mut shard);
