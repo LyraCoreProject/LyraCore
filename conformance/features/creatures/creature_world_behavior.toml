@@ -3585,17 +3585,15 @@ path = "module/src/spell/cast/scripted_effect/summon.rs"
 function = "zumrah_and_antusul_summon_distinct_guardians"
 rung = "unit"
 
-[[known_gaps]]
-description = "Belnistrasz’s quest 3525 escort does not run the idol shutdown defense, extinguish the fires and grant group credit."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/razorfen_downs/razorfen_downs.cpp:130-170,190-244,287-295 `npc_belnistrasz` (binding at 322). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+[[tests]]
+path = "module/src/encounter/dungeons/razorfen.rs"
+function = "belnistrasz_defends_the_idol_through_plaguemaw_and_the_final_warning"
+rung = "unit"
 
-[[known_gaps]]
-description = "Willix’s quest 1144 escort does not summon pairs of attacking boars at waypoints 14 and 44 and restore questgiver status with group credit at 45."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/razorfen_kraul/razorfen_kraul.cpp:99-141,152-160 `npc_willix_the_importer` (binding at 356). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+[[tests]]
+path = "module/src/encounter/dungeons/razorfen.rs"
+function = "willix_ambushes_precede_the_questgiver_stop"
+rung = "unit"
 
 [[known_gaps]]
 description = "Command 8283 does not send the selected Snufflenose Gopher (4781) to the nearest eligible Blueleaf Tuber (20920) within 60 yards and unlock it on arrival."

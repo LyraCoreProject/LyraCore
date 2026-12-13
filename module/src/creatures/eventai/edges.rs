@@ -115,6 +115,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
             crate::instance::molten_core::ragnaros::aggro(ctx, &unit, target);
             crate::instance::molten_core::reactions::aggro(ctx, &unit);
         }
+        dungeons::razorfen::aggro(ctx, &unit, target);
         dungeons::zulfarrak::assist(ctx, &unit, target);
         crate::gameobject::named_use::arlokk_engaged(ctx, &unit);
     } else {
