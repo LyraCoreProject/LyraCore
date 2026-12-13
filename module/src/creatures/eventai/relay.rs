@@ -6,7 +6,7 @@ use crate::creatures::tick::game_creature_spline;
 use crate::{
     game_creature_ai_broadcast_text, game_creature_ai_definition, game_creature_template,
     game_faction_template, game_gameobject, game_gameobject_template, game_gameobject_trap,
-    game_gossip_menu_profile, game_item_template, game_spell, game_world_entity,
+    game_gossip_menu_profile, game_item_template, game_melee_attack, game_spell, game_world_entity,
     game_world_state_name,
 };
 
@@ -38,6 +38,33 @@ pub enum RelaySubject {
     MapEventTarget(u32),
     MapEventSource(u32),
     MapEventExtraCreature(MapEventExtraCreature),
+    CreatureSearch(RelayEntrySearch),
+    ObjectSearch(RelayEntrySearch),
+    Victim(bool),
+    OwnerOrSelf(bool),
+    SelectedOwner,
+    PlayerSearch(RelayPlayerSearch),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RelayEntrySearch {
+    nearby: RelayNearby,
+    from_selected: bool,
+    random: bool,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RelayPlayerSearch {
+    radius: u32,
+    from_selected: bool,
+    filter: RelayPlayerFilter,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RelayPlayerFilter {
+    Alive,
+    Hostile,
+    Friendly,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1072,7 +1099,8 @@ fn validate_activation_dependency(
         step.participants.source
     };
     let entry = match object {
-        RelaySubject::NearbyGameObject(nearby) => nearby.entry,
+        RelaySubject::NearbyGameObject(nearby)
+        | RelaySubject::ObjectSearch(RelayEntrySearch { nearby, .. }) => nearby.entry,
         RelaySubject::GameObjectGuid(guid) => ctx
             .db
             .game_gameobject()
@@ -1144,6 +1172,10 @@ fn validate_subject_dependency(
 ) -> Result<(), String> {
     let (kind, entry, exists) = match subject {
         RelaySubject::NearbyCreature(RelayNearby { entry, .. })
+        | RelaySubject::CreatureSearch(RelayEntrySearch {
+            nearby: RelayNearby { entry, .. },
+            ..
+        })
         | RelaySubject::AllNearbyCreatures(RelayNearby { entry, .. })
         | RelaySubject::MapEventExtraCreature(MapEventExtraCreature { entry, .. }) => (
             "creature_template",
@@ -1154,7 +1186,8 @@ fn validate_subject_dependency(
                 .find(entry)
                 .is_some(),
         ),
-        RelaySubject::NearbyGameObject(nearby) => (
+        RelaySubject::NearbyGameObject(nearby)
+        | RelaySubject::ObjectSearch(RelayEntrySearch { nearby, .. }) => (
             "gameobject_template",
             nearby.entry,
             ctx.db
@@ -1406,11 +1439,18 @@ fn parse_step(encoded: &str) -> Result<RelayStep, String> {
 
 impl RelaySubject {
     pub(super) fn is_gameobject(self) -> bool {
-        matches!(self, Self::GameObjectGuid(_) | Self::NearbyGameObject(_))
+        matches!(
+            self,
+            Self::GameObjectGuid(_) | Self::NearbyGameObject(_) | Self::ObjectSearch(_)
+        )
     }
 }
 
 pub(super) fn parse_subject(encoded: &str) -> Result<RelaySubject, String> {
+    parse_selector(encoded, false)
+}
+
+fn parse_selector(encoded: &str, delayed: bool) -> Result<RelaySubject, String> {
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
         ["source"] => Ok(RelaySubject::Source),
@@ -1442,6 +1482,45 @@ pub(super) fn parse_subject(encoded: &str) -> Result<RelaySubject, String> {
                 radius_yd: parse_u32(radius)?,
             }))
         }
+        _ if !delayed => Err(format!("unknown relay subject: {encoded}")),
+        ["selected-owner"] => Ok(RelaySubject::SelectedOwner),
+        ["source-victim" | "selected-victim"] => {
+            Ok(RelaySubject::Victim(encoded.starts_with("selected-")))
+        }
+        ["source-owner-or-self" | "selected-owner-or-self"] => {
+            Ok(RelaySubject::OwnerOrSelf(encoded.starts_with("selected-")))
+        }
+        [name, radius] => {
+            let filter = match name.strip_prefix("selected-").unwrap_or(name) {
+                "nearest-player" => RelayPlayerFilter::Alive,
+                "nearest-hostile-player" => RelayPlayerFilter::Hostile,
+                "nearest-friendly-player" => RelayPlayerFilter::Friendly,
+                _ => return Err(format!("unknown relay subject: {encoded}")),
+            };
+            Ok(RelaySubject::PlayerSearch(RelayPlayerSearch {
+                radius: nonzero_u32(radius, "player radius")?,
+                from_selected: name.starts_with("selected-"),
+                filter,
+            }))
+        }
+        [name, entry, radius] => {
+            let search = RelayEntrySearch {
+                nearby: RelayNearby {
+                    entry: nonzero_u32(entry, "search entry")?,
+                    radius_yd: parse_u32(radius)?,
+                },
+                from_selected: name.starts_with("selected-"),
+                random: name
+                    .strip_prefix("selected-")
+                    .unwrap_or(name)
+                    .starts_with("random-"),
+            };
+            match name.strip_prefix("selected-").unwrap_or(name) {
+                "nearby-creature" | "random-creature" => Ok(RelaySubject::CreatureSearch(search)),
+                "nearby-gameobject" | "random-gameobject" => Ok(RelaySubject::ObjectSearch(search)),
+                _ => Err(format!("unknown relay subject: {encoded}")),
+            }
+        }
         _ => Err(format!("unknown relay subject: {encoded}")),
     }
 }
@@ -1451,8 +1530,8 @@ fn parse_participants(encoded: &str) -> Result<RelayParticipants, String> {
         return Err(format!("relay participants need source>target: {encoded}"));
     };
     Ok(RelayParticipants {
-        source: parse_subject(source)?,
-        target: parse_subject(target)?,
+        source: parse_selector(source, true)?,
+        target: parse_selector(target, true)?,
     })
 }
 
@@ -2208,13 +2287,15 @@ fn skip_unless(
         .id()
         .find(run_id)
         .ok_or_else(|| format!("relay run {run_id} disappeared"))?;
-    let (_, _, holds) = check_condition(ctx, &run, participants, condition_id)?;
-    if holds {
+    // Use the guarded command's cursor for its random lookup. Only persist the skip on failure.
+    run.next_step += 1;
+    let result = check_condition(ctx, &run, participants, condition_id);
+    if matches!(result, Ok((_, _, true))) {
         return Ok(());
     }
     let aborts = run.failure_policy == Some(RelayFailurePolicy::Abort);
-    run.next_step += 1;
     runs.id().update(run);
+    result?;
     if aborts {
         return Err(format!("condition {condition_id} failed"));
     }
@@ -3117,12 +3198,86 @@ fn relay_runs(ctx: &ReducerContext, guid: u64, movement: RelayForcedMovement) ->
     }
 }
 
+impl RelayEntrySearch {
+    fn pick(
+        self,
+        mut candidates: Vec<u64>,
+        excluded: Option<u64>,
+        run: u64,
+        step: u32,
+    ) -> Option<u64> {
+        if !self.random {
+            return candidates.first().copied();
+        }
+        // Creature searches exclude the searcher. GameObject searches can include it.
+        candidates.retain(|guid| Some(*guid) != excluded);
+        if !candidates.is_empty() {
+            let mut state = next_random(run).0 ^ u64::from(step);
+            return Some(choose(&candidates, &mut state));
+        }
+        None
+    }
+}
+
+fn find_player(
+    ctx: &ReducerContext,
+    run: &RelayRun,
+    search: RelayPlayerSearch,
+) -> Result<Vec<u64>, String> {
+    let guid = if search.from_selected {
+        run.selected_guid
+    } else {
+        run.source_guid
+    };
+    let center = search_center(ctx, run, guid)?;
+    let actor = live_unit_in_run(ctx, run, guid).ok();
+    let radius = search.radius as f32;
+    crate::helpers::area_candidates(
+        ctx,
+        run.map_id,
+        run.instance_id,
+        center.position.x,
+        center.position.y,
+        radius + center.radius + lyracore_shared::spatial::GRID_CELL_SIZE,
+    )
+    .into_iter()
+    .filter(|unit| unit.is_player() && unit.guid != guid)
+    .filter(|unit| match search.filter {
+        RelayPlayerFilter::Alive => !unit.dead && !unit.godmode,
+        RelayPlayerFilter::Hostile => {
+            !unit.dead
+                && actor.as_ref().is_some_and(|actor| {
+                    crate::combat::is_hostile_target(ctx, actor, unit)
+                        && crate::combat::valid_attack_target(ctx, actor, unit)
+                })
+        }
+        RelayPlayerFilter::Friendly => actor.as_ref().is_some_and(|actor| {
+            crate::combat::relation(ctx, actor, unit) == crate::combat::Relation::Friendly
+        }),
+    })
+    .filter_map(|unit| {
+        let point = crate::world::position(ctx, &unit).point();
+        let size = crate::combat::reach::bounding_radius(ctx, &unit);
+        Some((center.distance(point, size, radius)?, unit.guid))
+    })
+    .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+    .map(|(_, guid)| vec![guid])
+    .ok_or_else(|| "relay nearest player is missing".into())
+}
+
 fn resolve_subject(
     ctx: &ReducerContext,
     run: &RelayRun,
     subject: RelaySubject,
 ) -> Result<Vec<u64>, String> {
     use crate::map_event::Participant;
+    let origin = |selected| {
+        if selected {
+            run.selected_guid
+        } else {
+            run.source_guid
+        }
+    };
     let participant = |event, role| {
         crate::map_event::unit(ctx, run.map_id, run.instance_id, event, role)
             .map(|guid| vec![guid])
@@ -3143,12 +3298,45 @@ fn resolve_subject(
         RelaySubject::MapEventExtraCreature(extra) => {
             participant(extra.event, Participant::ExtraCreature(extra.entry))
         }
-        RelaySubject::SourceOwner => {
-            let source = live_unit_in_run(ctx, run, run.source_guid)?;
-            if source.owner_guid == 0 || crate::spell::charm::is_character_charm(&source) {
-                return Err("relay source has no owner".into());
+        RelaySubject::Victim(selected) => {
+            let actor = live_unit_in_run(ctx, run, origin(selected))?;
+            let fight = ctx
+                .db
+                .game_melee_attack()
+                .attacker_guid()
+                .find(actor.guid)
+                .ok_or("relay actor has no victim")?;
+            live_unit_in_run(ctx, run, fight.target_guid).map(|unit| vec![unit.guid])
+        }
+        RelaySubject::OwnerOrSelf(selected) => {
+            let actor = live_unit_in_run(ctx, run, origin(selected))?;
+            let controller = crate::spell::charm::held(ctx, actor.guid)
+                .map_or(actor.owner_guid, |charm| charm.charmer_guid);
+            let guid =
+                live_unit_in_run(ctx, run, controller).map_or(actor.guid, |owner| owner.guid);
+            Ok(vec![guid])
+        }
+        RelaySubject::SourceOwner | RelaySubject::SelectedOwner => {
+            let actor = live_unit_in_run(ctx, run, origin(subject == RelaySubject::SelectedOwner))?;
+            let (_, _, owner) = crate::spell::charm::create_fields(ctx, &actor);
+            if owner == 0 {
+                return Err("relay actor has no owner".into());
             }
-            live_unit_in_run(ctx, run, source.owner_guid).map(|owner| vec![owner.guid])
+            live_unit_in_run(ctx, run, owner).map(|owner| vec![owner.guid])
+        }
+        RelaySubject::PlayerSearch(search) => find_player(ctx, run, search),
+        RelaySubject::CreatureSearch(search) | RelaySubject::ObjectSearch(search) => {
+            let (guid, center) = entry_search_center(ctx, run, search.from_selected)?;
+            let creature = matches!(subject, RelaySubject::CreatureSearch(_));
+            let candidates = if creature {
+                creatures_in_range(ctx, run.map_id, run.instance_id, center, search.nearby)
+            } else {
+                objects_in_range(ctx, (run.map_id, run.instance_id), center, search.nearby)
+            };
+            search
+                .pick(candidates, creature.then_some(guid), run.id, run.next_step)
+                .map(|guid| vec![guid])
+                .ok_or_else(|| format!("relay nearby entry {} is missing", search.nearby.entry))
         }
         RelaySubject::Source => {
             live_participant_in_run(ctx, run, run.source_guid).map(|_| vec![run.source_guid])
@@ -3161,11 +3349,15 @@ fn resolve_subject(
             let guid = crate::gameobject::spawn_in(ctx, guid, run.instance_id);
             live_gameobject_in_run(ctx, run, guid).map(|_| vec![guid])
         }
-        RelaySubject::NearestPlayer(radius) => {
-            super::movement::nearest_player(ctx, run.source_guid, radius)
-                .map(|guid| vec![guid])
-                .ok_or_else(|| "relay nearest player is missing".to_owned())
-        }
+        RelaySubject::NearestPlayer(radius) => find_player(
+            ctx,
+            run,
+            RelayPlayerSearch {
+                radius,
+                from_selected: false,
+                filter: RelayPlayerFilter::Alive,
+            },
+        ),
         RelaySubject::NearbyCreature(nearby) => nearby_creatures(ctx, run, nearby)
             .into_iter()
             .next()
@@ -3174,7 +3366,7 @@ fn resolve_subject(
         RelaySubject::NearbyGameObject(nearby) => objects_in_range(
             ctx,
             (run.map_id, run.instance_id),
-            search_center(ctx, run)?,
+            entry_search_center(ctx, run, false)?.1,
             nearby,
         )
         .into_iter()
@@ -3196,6 +3388,9 @@ fn resolve_participants(
     participants: RelayParticipants,
 ) -> Result<Vec<(u64, u64)>, String> {
     let sources = resolve_subject(ctx, run, participants.source)?;
+    if participants.source == participants.target && sources.len() == 1 {
+        return Ok(vec![(sources[0], sources[0])]);
+    }
     let targets = resolve_subject(ctx, run, participants.target)?;
     if targets.len() != 1 {
         return Err("relay target resolved to more than one participant".to_string());
@@ -3274,11 +3469,11 @@ impl SearchCenter {
     }
 }
 
-fn search_center(ctx: &ReducerContext, run: &RelayRun) -> Result<SearchCenter, String> {
-    if let Ok(source) = live_unit_in_run(ctx, run, run.source_guid) {
+fn search_center(ctx: &ReducerContext, run: &RelayRun, guid: u64) -> Result<SearchCenter, String> {
+    if let Ok(source) = live_unit_in_run(ctx, run, guid) {
         return Ok(SearchCenter::unit(ctx, &source));
     }
-    live_gameobject_in_run(ctx, run, run.source_guid).map(|object| SearchCenter {
+    live_gameobject_in_run(ctx, run, guid).map(|object| SearchCenter {
         position: crate::world::Position {
             x: object.x,
             y: object.y,
@@ -3289,8 +3484,28 @@ fn search_center(ctx: &ReducerContext, run: &RelayRun) -> Result<SearchCenter, S
     })
 }
 
+// GetTargetByType falls back to the other initial party only for entry searches.
+fn entry_search_center(
+    ctx: &ReducerContext,
+    run: &RelayRun,
+    from_selected: bool,
+) -> Result<(u64, SearchCenter), String> {
+    let mut origins = [run.source_guid, run.selected_guid];
+    if from_selected {
+        origins.swap(0, 1);
+    }
+    origins
+        .into_iter()
+        .find_map(|guid| {
+            search_center(ctx, run, guid)
+                .ok()
+                .map(|center| (guid, center))
+        })
+        .ok_or_else(|| "relay search has no origin".into())
+}
+
 fn nearby_creatures(ctx: &ReducerContext, run: &RelayRun, nearby: RelayNearby) -> Vec<u64> {
-    let Ok(center) = search_center(ctx, run) else {
+    let Ok((_, center)) = entry_search_center(ctx, run, false) else {
         return Vec::new();
     };
     creatures_in_range(ctx, run.map_id, run.instance_id, center, nearby)
@@ -3306,17 +3521,24 @@ pub(super) fn creatures_in_range(
     let radius = nearby.radius_yd as f32;
     let at = &center.position;
     nearest_first(
-        crate::helpers::entities_near(ctx, map, instance, at.x, at.y, radius + center.radius)
-            .into_iter()
-            .filter(|candidate| {
-                !candidate.is_player() && candidate.entry == nearby.entry && !candidate.dead
-            })
-            .filter_map(|candidate| {
-                let point = crate::world::position(ctx, &candidate).point();
-                let size = crate::combat::reach::bounding_radius(ctx, &candidate);
-                Some((center.distance(point, size, radius)?, candidate.guid))
-            })
-            .collect(),
+        crate::helpers::area_candidates(
+            ctx,
+            map,
+            instance,
+            at.x,
+            at.y,
+            radius + center.radius + lyracore_shared::spatial::GRID_CELL_SIZE,
+        )
+        .into_iter()
+        .filter(|candidate| {
+            !candidate.is_player() && candidate.entry == nearby.entry && !candidate.dead
+        })
+        .filter_map(|candidate| {
+            let point = crate::world::position(ctx, &candidate).point();
+            let size = crate::combat::reach::bounding_radius(ctx, &candidate);
+            Some((center.distance(point, size, radius)?, candidate.guid))
+        })
+        .collect(),
     )
 }
 
@@ -4586,6 +4808,73 @@ mod tests {
         );
         assert!(parse_instruction("set-go-state:3").is_err());
         assert!(parse_instruction("load-gameobject:0").is_err());
+    }
+
+    fn parse_delayed(subject: &str) -> Result<RelaySubject, String> {
+        parse_participants(&format!("source>{subject}")).map(|pair| pair.target)
+    }
+
+    #[test]
+    fn delayed_entries_keep_the_search_origin_and_exclude_only_random_creature_self() {
+        let RelaySubject::CreatureSearch(search) =
+            parse_delayed("selected-random-creature:100:30").unwrap()
+        else {
+            panic!("expected creature search")
+        };
+        assert!(search.from_selected);
+        assert_eq!(search.nearby.entry, 100);
+        assert_eq!(search.nearby.radius_yd, 30);
+        assert_eq!(search.pick(vec![11], Some(11), 1, 4), None);
+        assert_eq!(search.pick(vec![11, 12], Some(11), 1, 4), Some(12));
+        let pick = |step| search.pick(vec![11, 12, 13], Some(11), 1, step);
+        let guarded = pick(4);
+        assert!(matches!(guarded, Some(12 | 13)));
+        assert!((5..32).any(|step| pick(step) != guarded));
+        assert_eq!(pick(4), guarded);
+        let RelaySubject::ObjectSearch(object) = parse_delayed("random-gameobject:180:20").unwrap()
+        else {
+            panic!("expected object search")
+        };
+        assert!(!object.from_selected);
+        assert_eq!(object.pick(vec![11], None, 1, 4), Some(11));
+        let nearest = RelayEntrySearch {
+            random: false,
+            ..search
+        };
+        assert_eq!(nearest.pick(vec![11, 12], Some(11), 1, 4), Some(11));
+        assert!(parse_delayed("selected-random-creature:0:10").is_err());
+        assert!(parse_subject("random-gameobject:180:20").is_err());
+    }
+
+    #[test]
+    fn delayed_unit_lookups_distinguish_the_initial_actor_and_player_filter() {
+        assert_eq!(
+            parse_delayed("selected-victim"),
+            Ok(RelaySubject::Victim(true))
+        );
+        assert_eq!(
+            parse_delayed("source-owner-or-self"),
+            Ok(RelaySubject::OwnerOrSelf(false))
+        );
+        assert_eq!(
+            parse_delayed("selected-owner"),
+            Ok(RelaySubject::SelectedOwner)
+        );
+        for (name, filter) in [
+            ("nearest-player", RelayPlayerFilter::Alive),
+            ("nearest-hostile-player", RelayPlayerFilter::Hostile),
+            ("nearest-friendly-player", RelayPlayerFilter::Friendly),
+        ] {
+            assert_eq!(
+                parse_delayed(&format!("selected-{name}:25")),
+                Ok(RelaySubject::PlayerSearch(RelayPlayerSearch {
+                    radius: 25,
+                    from_selected: true,
+                    filter
+                }))
+            );
+        }
+        assert!(parse_delayed("nearest-hostile-player:0").is_err());
     }
 
     #[test]
