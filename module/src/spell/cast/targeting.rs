@@ -1442,7 +1442,11 @@ pub(crate) fn place_aura(
     } = placement;
     let now = crate::time::now(ctx);
     // Channels without periodic effects still need the indexed cadence for range checks.
-    let period_ms = if e.period_ms == 0 && hdr.cast_flags & CAST_FLAG_CHANNELED != 0 {
+    let period_ms = if let Some(ms) =
+        crate::spell::scripted_aura::period(hdr.spell_id, e.kind, e.effect_index)
+    {
+        ms
+    } else if e.period_ms == 0 && hdr.cast_flags & CAST_FLAG_CHANNELED != 0 {
         100
     } else {
         e.period_ms
@@ -1655,6 +1659,9 @@ pub(crate) fn place_aura(
             modifier_mask_high: e.modifier_mask_high,
         }
         .insert_from_item(ctx, source_item);
+    }
+    if e.kind == lyracore_shared::spell::taxonomy::A_FLAG {
+        crate::spell::scripted_aura::applied(ctx, hdr.spell_id, caster_guid, target_guid);
     }
     // Discombobulate dismounts only after the transform has successfully landed.
     if hdr.spell_id == 4060 && e.effect_index == 0 {

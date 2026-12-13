@@ -24,6 +24,8 @@ enum Outcome {
     TeleportGroup,
     Despawn(u32),
     Transform(u32),
+    Reindeer,
+    BattleTank,
     Snowball,
     Wondervolt,
     Summon(summon::Summon),
@@ -79,6 +81,8 @@ fn outcome(
         (18955 | 18993, E_SCRIPTED, _) => Clear(&[18953]),
         (26879, E_SCRIPTED, _) => Clear(&[26869]),
         (26899, E_SCRIPTED, _) => Bracelet,
+        (25860, E_SCRIPTED, _) => Reindeer,
+        (26656, E_SCRIPTED, _) => BattleTank,
         (21343, E_SCRIPTED, _) => Snowball,
         (26275, E_SCRIPTED, 0) => Wondervolt,
         (25671 | 25755, E_SCRIPTED, 0) => DrainMana,
@@ -372,6 +376,32 @@ fn disguise(spell: u32, target: &WorldEntity, roll: impl FnOnce(u32) -> u32) -> 
     })
 }
 
+fn mount_spells(ctx: &ReducerContext, rider: u64) -> Vec<u32> {
+    crate::spell::auras_on(ctx, rider)
+        .filter(|a| a.eff_kind == crate::spell::A_MOUNTED)
+        .map(|a| a.spell_id)
+        .collect()
+}
+
+// MapEntry::IsMountAllowed excludes dungeons and raids except these four maps.
+fn battle_tank(map_id: u32, map_type: u32) -> u32 {
+    if matches!(map_type, 1 | crate::instance::MAP_TYPE_RAID)
+        && !matches!(map_id, 209 | 269 | 309 | 509)
+    {
+        25863
+    } else {
+        26655
+    }
+}
+
+fn reindeer(run_rate: f32) -> u32 {
+    if run_rate >= 2.0 {
+        25859
+    } else {
+        25858
+    }
+}
+
 fn candle(entry: u32, roll: impl FnOnce(u32) -> u32) -> u32 {
     match entry {
         15466 => 26624,
@@ -537,7 +567,7 @@ fn drain_mana(ctx: &ReducerContext, effect: &SpellEffect, caster: u64, target: u
     }
 }
 
-fn start_self(ctx: &ReducerContext, unit: &WorldEntity, id: u32) {
+pub(in crate::spell) fn start_self(ctx: &ReducerContext, unit: &WorldEntity, id: u32) {
     let request = CastRequest::new(unit.guid, id, unit.level as u8, unit.guid);
     if let Err(err) = super::begin_cast(ctx, &request, super::CreatureSpellCasterAdmission::Living)
     {
@@ -602,6 +632,29 @@ pub(super) fn apply(
     let (from, to, spell, cast_item) = match result {
         Continue => return false,
         Nothing => return !screecher,
+        Reindeer => {
+            let mounts = mount_spells(ctx, caster);
+            if mounts.is_empty() {
+                return true;
+            }
+            let rate = crate::modifiers::effective_move_speed(ctx, caster, 1.0);
+            clear(ctx, caster, &mounts);
+            (caster, caster, reindeer(rate), None)
+        }
+        BattleTank => {
+            use crate::game_map;
+            clear(ctx, target, &mount_spells(ctx, target));
+            let Some(map) = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target)
+                .and_then(|u| ctx.db.game_map().id().find(u.map_id))
+            else {
+                return true;
+            };
+            (target, target, battle_tank(map.id, map.map_type), item)
+        }
         Despawn(_) | Polly => {
             let delay = if let Despawn(delay) = result {
                 delay
@@ -844,7 +897,7 @@ pub(super) fn apply(
 #[cfg(test)]
 mod tests {
     use super::{
-        outcome,
+        outcome, reindeer,
         Outcome::{self, *},
         E_RESURRECT, E_SCRIPTED, E_TRIGGER,
     };
@@ -978,6 +1031,26 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn battle_tank_uses_the_outdoor_spell_on_mountable_instance_maps() {
+        use super::battle_tank;
+        assert_eq!(battle_tank(1, 0), 26655);
+        assert_eq!(battle_tank(30, 3), 26655);
+        assert_eq!(battle_tank(531, 2), 25863);
+        assert_eq!(battle_tank(33, 1), 25863);
+        for map in [209, 269, 309, 509] {
+            assert_eq!(battle_tank(map, 2), 26655);
+        }
+    }
+
+    #[test]
+    fn reindeer_uses_the_run_rate_before_dismounting() {
+        assert_eq!(reindeer(1.6), 25858);
+        assert_eq!(reindeer(1.999), 25858);
+        assert_eq!(reindeer(2.0), 25859);
+        assert_eq!(reindeer(2.1), 25859);
     }
 
     #[test]

@@ -1019,14 +1019,16 @@ pub(super) fn expire_auras(ctx: &ReducerContext, auras: Vec<Aura>) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Shed {
+pub(super) enum Shed {
     Removal,
+    Dispel,
+    Death,
     BeforeProjection,
     EndingChannel,
     Expiry,
 }
 
-fn shed(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
+pub(super) fn shed(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
     crate::native::aura::relay_scope(ctx, || {
         shed_in_scope(ctx, auras, cause);
     });
@@ -1046,6 +1048,7 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
             continue;
         };
         super::source_behavior::wyvern_sting_removed(ctx, &aura);
+        super::scripted_aura::removed(ctx, &aura, cause);
         if !copy && cause != Shed::EndingChannel {
             let loss = shed_spells
                 .entry((aura.caster_guid, aura.spell_id))

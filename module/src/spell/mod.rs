@@ -30,6 +30,7 @@ pub(crate) mod proc;
 mod resist;
 pub(crate) mod scheduler;
 mod school_immunity;
+mod scripted_aura;
 mod self_resurrect;
 pub(crate) mod send_event;
 mod shaman;
