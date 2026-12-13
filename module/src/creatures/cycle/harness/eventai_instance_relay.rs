@@ -328,7 +328,29 @@ fn object_commands_keep_the_creature_as_the_user_without_an_invoker() {
         .entry(CREATURE, ENTRY)
         .eventai_native_definition(definition(CreatureInstruction::Object(command)));
     fire(&mut world);
-    assert_eq!(world.eventai_door_commands, [(CREATURE, command)]);
+    assert_eq!(world.eventai_door_commands, [(CREATURE, 0, command)]);
+}
+
+#[test]
+fn inherited_object_uses_the_event_target_before_the_invoker() {
+    let command = ObjectCommand::Activate(relay::RelaySubject::Selected);
+    let mut world = Scenario::new(1_000_000)
+        .creature(
+            CREATURE,
+            Point {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        )
+        .entry(CREATURE, ENTRY)
+        .eventai_native_definition(definition(CreatureInstruction::Object(command)));
+    let object = crate::gameobject::gameobject_guid(55);
+    let mut context = EventContext::empty(EventKind::OnDeath, CREATURE, 1_000);
+    context.event_target_guid = Some(object);
+    context.invoker_guid = Some(CREATURE);
+    evaluate(&mut world, EventAiRequest::Edge(context));
+    assert_eq!(world.eventai_door_commands, [(CREATURE, object, command)]);
 }
 
 #[test]

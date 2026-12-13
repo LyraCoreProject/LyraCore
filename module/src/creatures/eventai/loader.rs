@@ -790,6 +790,15 @@ pub(super) fn parse_script_aura(spell: &str, permanent: &str) -> Result<super::S
     })
 }
 
+fn object_selector(fields: &[&str], inherited: bool) -> Result<super::relay::RelaySubject, String> {
+    let subject = super::relay::parse_subject(&fields.join(":"))?;
+    if subject.is_gameobject() || inherited && subject == super::relay::RelaySubject::Selected {
+        Ok(subject)
+    } else {
+        Err("expected a gameobject selector".into())
+    }
+}
+
 fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
     use super::model::{ExtraCreatureAction, ExtraCreatureInstruction};
     let Some(rest) = encoded.strip_prefix("as:") else {
@@ -978,25 +987,31 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 value: parse_u32(value)?,
             },
         )),
-        ["close-door", guid, secs] => Ok(CreatureInstruction::Object(
-            super::ObjectCommand::CloseDoor(super::relay::RelayObjectTimer {
+        ["close-door", guid, secs, selector @ ..] => {
+            let timer = super::relay::RelayObjectTimer {
                 gameobject_guid: parse_u64(guid)?,
                 secs: parse_u32(secs)?.max(3),
-            }),
-        )),
-        ["activate-object", "use", selector @ ..] | ["reset-door-or-button", selector @ ..] => {
-            let subject = super::relay::parse_subject(&selector.join(":"))?;
-            if !subject.is_gameobject() {
-                return Err("expected a gameobject selector".into());
-            }
-            Ok(CreatureInstruction::Object(
-                if fields[0] == "activate-object" {
-                    super::ObjectCommand::Activate(subject)
-                } else {
-                    super::ObjectCommand::Reset(subject)
-                },
-            ))
+            };
+            let command = if selector.is_empty() && timer.gameobject_guid != 0 {
+                super::ObjectCommand::CloseDoor(timer)
+            } else {
+                super::ObjectCommand::CloseSelectedDoor(super::model::SelectedDoor {
+                    timer,
+                    selector: if selector == ["source"] && timer.gameobject_guid != 0 {
+                        super::relay::RelaySubject::Source
+                    } else {
+                        object_selector(selector, true)?
+                    },
+                })
+            };
+            Ok(CreatureInstruction::Object(command))
         }
+        ["activate-object", "use", selector @ ..] => Ok(CreatureInstruction::Object(
+            super::ObjectCommand::Activate(object_selector(selector, true)?),
+        )),
+        ["reset-door-or-button", selector @ ..] => Ok(CreatureInstruction::Object(
+            super::ObjectCommand::Reset(object_selector(selector, false)?),
+        )),
         ["map-event", fields @ .., target] => {
             Ok(CreatureInstruction::MapEvent(super::MapEventInstruction {
                 command: parse_map_event(fields)?,
@@ -1995,7 +2010,7 @@ mod tests {
     }
 
     #[test]
-    fn object_commands_require_an_object_selector_or_a_named_door() {
+    fn object_commands_accept_named_and_inherited_objects() {
         use crate::creatures::eventai::{
             relay::{RelayNearby, RelayObjectTimer, RelaySubject},
             ObjectCommand,
@@ -2007,6 +2022,20 @@ mod tests {
                     gameobject_guid: 55,
                     secs: 3,
                 }),
+            ),
+            (
+                "close-door:0:1:selected",
+                ObjectCommand::CloseSelectedDoor(super::super::model::SelectedDoor {
+                    timer: RelayObjectTimer {
+                        gameobject_guid: 0,
+                        secs: 3,
+                    },
+                    selector: RelaySubject::Selected,
+                }),
+            ),
+            (
+                "activate-object:use:selected",
+                ObjectCommand::Activate(RelaySubject::Selected),
             ),
             (
                 "activate-object:use:gameobject-guid:55",
@@ -2025,6 +2054,8 @@ mod tests {
                 Ok(CreatureInstruction::Object(command))
             );
         }
+        assert!(parse_instruction("close-door:0:1").is_err());
+        assert!(parse_instruction("reset-door-or-button:selected").is_err());
         assert!(parse_instruction("activate-object:use:source").is_err());
         assert!(parse_instruction("reset-door-or-button:creature-guid:55").is_err());
     }

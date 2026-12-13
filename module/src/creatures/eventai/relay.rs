@@ -187,7 +187,7 @@ pub struct RelayCastSpell {
 pub struct RelayDelay {
     pub delay_ms: u32,
 }
-/// A world GameObject spawn a script names, and for how long the command holds it.
+/// A world spawn and duration. CloseDoor uses zero for a participant door.
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RelayObjectTimer {
     pub gameobject_guid: u64,
@@ -1093,11 +1093,25 @@ fn validate_definition_dependencies(
     Ok(())
 }
 
+impl RelayParticipants {
+    // The caller supplies both GUIDs. Only execution knows which one is a GameObject.
+    fn inherited_pair(self) -> bool {
+        use RelaySubject::{OptionalSelected, Selected, Source};
+        matches!(
+            (self.source, self.target),
+            (Source, Selected | OptionalSelected) | (Selected, Source)
+        )
+    }
+}
+
 fn validate_activation_dependency(
     ctx: &ReducerContext,
     definition: &RelayDefinition,
     step: &RelayStep,
 ) -> Result<(), String> {
+    if step.participants.inherited_pair() {
+        return Ok(());
+    }
     let object = if step.participants.target.is_gameobject() {
         step.participants.target
     } else {
@@ -1332,6 +1346,7 @@ fn validate_step_capability(relay_id: u32, step: &RelayStep) -> Result<(), Strin
             "relay {relay_id} step {} has no emote",
             step.source_order
         )),
+        RelayInstruction::ActivateObject(_) if step.participants.inherited_pair() => Ok(()),
         RelayInstruction::ActivateObject(_) | RelayInstruction::ResetDoorOrButton
             if !step.participants.target.is_gameobject()
                 && !step.participants.source.is_gameobject() =>
@@ -2889,13 +2904,12 @@ fn apply_leaf_for_pair(
                 change.operation,
             )
         }
-        RelayInstruction::CloseDoor(timer) => crate::gameobject::switch_door_from_relay(
+        RelayInstruction::CloseDoor(timer) => close_door(
             ctx,
             (run.map_id, run.instance_id),
-            timer.gameobject_guid,
-            timer.secs,
+            *timer,
+            guid,
             target_guid,
-            false,
         ),
         RelayInstruction::ActivateObject(_) | RelayInstruction::ResetDoorOrButton => {
             let (user, object) = if crate::gameobject::is_gameobject_guid(target_guid) {
@@ -3586,41 +3600,71 @@ fn nearest_first(mut candidates: Vec<(f32, u64)>) -> Vec<u64> {
     candidates.into_iter().map(|(_, guid)| guid).collect()
 }
 
+fn door_guid(timer: RelayObjectTimer, source: u64, target: u64) -> u64 {
+    if timer.gameobject_guid != 0 {
+        timer.gameobject_guid
+    } else if crate::gameobject::is_gameobject_guid(target) {
+        target
+    } else {
+        source
+    }
+}
+
+fn close_door(
+    ctx: &ReducerContext,
+    scope: (u32, u64),
+    timer: RelayObjectTimer,
+    source: u64,
+    target: u64,
+) -> Result<(), String> {
+    crate::gameobject::switch_door_from_relay(
+        ctx,
+        scope,
+        door_guid(timer, source, target),
+        timer.secs,
+        target,
+        false,
+    )
+}
+
 pub(super) fn direct_object_command(
     ctx: &ReducerContext,
     source: u64,
+    selected: u64,
     command: super::ObjectCommand,
 ) -> Result<(), String> {
     use super::ObjectCommand;
     let actor = crate::helpers::live_entity(ctx, source)?;
     let scope = (actor.map_id, actor.instance_id);
-    let selector = match command {
-        ObjectCommand::CloseDoor(timer) => {
-            return crate::gameobject::switch_door_from_relay(
-                ctx,
-                scope,
-                timer.gameobject_guid,
-                timer.secs,
-                0,
-                false,
-            );
+    let resolve = |selector| -> Result<u64, String> {
+        match selector {
+            RelaySubject::Source => Ok(source),
+            RelaySubject::Selected if crate::gameobject::is_gameobject_guid(selected) => {
+                Ok(selected)
+            }
+            RelaySubject::GameObjectGuid(spawn) => {
+                Ok(crate::gameobject::spawn_in(ctx, spawn, scope.1))
+            }
+            RelaySubject::NearbyGameObject(nearby) => {
+                objects_in_range(ctx, scope, SearchCenter::unit(ctx, &actor), nearby)
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| "missing nearby gameobject".into())
+            }
+            _ => Err("expected gameobject selector".into()),
         }
-        ObjectCommand::Activate(selector) | ObjectCommand::Reset(selector) => selector,
     };
-    let guid = match selector {
-        RelaySubject::GameObjectGuid(spawn) => crate::gameobject::spawn_in(ctx, spawn, scope.1),
-        RelaySubject::NearbyGameObject(nearby) => {
-            objects_in_range(ctx, scope, SearchCenter::unit(ctx, &actor), nearby)
-                .into_iter()
-                .next()
-                .ok_or("missing nearby gameobject")?
+    match command {
+        ObjectCommand::CloseDoor(timer) => close_door(ctx, scope, timer, source, selected),
+        ObjectCommand::CloseSelectedDoor(door) => {
+            close_door(ctx, scope, door.timer, source, resolve(door.selector)?)
         }
-        _ => return Err("expected gameobject selector".into()),
-    };
-    if matches!(command, ObjectCommand::Reset(_)) {
-        crate::gameobject::reset_from_relay_in(ctx, scope, guid)
-    } else {
-        crate::gameobject::activate_from_relay(ctx, source, guid)
+        ObjectCommand::Reset(selector) => {
+            crate::gameobject::reset_from_relay_in(ctx, scope, resolve(selector)?)
+        }
+        ObjectCommand::Activate(selector) => {
+            crate::gameobject::activate_from_relay(ctx, source, resolve(selector)?)
+        }
     }
 }
 
@@ -4387,6 +4431,20 @@ mod tests {
     }
 
     #[test]
+    fn close_door_prefers_the_named_spawn_then_the_target_then_the_source() {
+        let source = crate::gameobject::gameobject_guid(17);
+        let target = crate::gameobject::gameobject_guid(18);
+        let mut timer = RelayObjectTimer {
+            gameobject_guid: 0,
+            secs: 3,
+        };
+        assert_eq!(door_guid(timer, source, 0), source);
+        assert_eq!(door_guid(timer, source, target), target);
+        timer.gameobject_guid = crate::gameobject::gameobject_guid(19);
+        assert_eq!(door_guid(timer, source, target), timer.gameobject_guid);
+    }
+
+    #[test]
     fn object_steps_keep_the_timer_and_accept_a_final_swap() {
         assert_eq!(
             parse_instruction("close-door:55:7200"),
@@ -4397,9 +4455,28 @@ mod tests {
         );
         for wire in ["activate-object:use", "reset-door-or-button"] {
             let mut object = step(0, parse_instruction(wire).unwrap());
+            assert_eq!(
+                validate_step_capability(1, &object).is_ok(),
+                wire == "activate-object:use"
+            );
+            object.participants.target = RelaySubject::Source;
             assert!(validate_step_capability(1, &object).is_err());
             object.participants.source = RelaySubject::GameObjectGuid(55);
             assert!(validate_step_capability(1, &object).is_ok());
+        }
+    }
+
+    #[test]
+    fn area_child_activation_accepts_both_inherited_participant_orders() {
+        let start =
+            parse_step("4000,0,1,source>optional-selected,start-for-all:1589103:0:0:25").unwrap();
+        for pair in ["source>optional-selected", "selected>source"] {
+            let activate = parse_step(&format!("0,0,1,{pair},activate-object:use")).unwrap();
+            let graph = std::collections::BTreeMap::from([
+                (1589101, vec![start.clone()]),
+                (1589103, vec![activate]),
+            ]);
+            assert!(validate_definition_graph(&graph).is_ok());
         }
     }
 

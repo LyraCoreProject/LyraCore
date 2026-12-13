@@ -282,7 +282,7 @@ struct Scenario {
     eventai_encounter_notifications: RefCell<Vec<(u64, NotifyEncounterInstruction)>>,
     eventai_variables: Vec<crate::saved_variable::SavedVariable>,
     eventai_objects: Vec<(u64, CreatureInstruction)>,
-    eventai_door_commands: Vec<(u64, eventai::ObjectCommand)>,
+    eventai_door_commands: Vec<(u64, u64, eventai::ObjectCommand)>,
     eventai_map_events: Vec<(u64, u64, eventai::MapEventCommand)>,
     eventai_area_starts: RefCell<Vec<(u64, u64, eventai::relay::StartForAll, u64)>>,
     eventai_relay_starts: RefCell<Vec<(u32, u64, u64, u64)>>,
@@ -3008,8 +3008,13 @@ impl EventAiWorld for Scenario {
             .push((source, CreatureInstruction::CustomAnimation(anim)));
         true
     }
-    fn eventai_object(&mut self, source: u64, command: eventai::ObjectCommand) -> bool {
-        self.eventai_door_commands.push((source, command));
+    fn eventai_object(
+        &mut self,
+        source: u64,
+        selected: u64,
+        command: eventai::ObjectCommand,
+    ) -> bool {
+        self.eventai_door_commands.push((source, selected, command));
         true
     }
 

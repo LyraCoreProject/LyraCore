@@ -346,13 +346,13 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 10 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Both compilers translate command 12 for a named door. They cannot close a door supplied only as a participant. An already activated door stays in use until reset."
+description = "Command 12 prefers a named door, then the final GameObject target, then the source. An already activated door stays in use until reset."
 path = "module/src/gameobject.rs"
 symbol = "switch_door_from_relay"
 evidence = "World Source 46417908, patch 10. The sole row, gameobject_scripts 15351, names initially open spawn 15576 with a 7200 second delay. Template 157923 has zero auto-close time, so GameObject::Update does not reopen it. See vmangos d9173eca Map::ScriptCommand_CloseDoor and GameObject::UseDoorOrButton."
 
 [[known_gaps]]
-description = "Both compilers translate command 13 for doors, buttons, goobers and traps selected by spawn or nearby entry. Inherited object targets, linked objects and trap charge consumption remain unsupported. Trap uses retain the Module’s user-cast and cooldown rules."
+description = "Command 13 accepts inherited GameObjects as well as spawn and entry selectors for doors, buttons, goobers and traps. Linked objects and trap charge consumption remain unsupported. Trap uses retain the Module’s user-cast and cooldown rules."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "object_command"
 evidence = "World Source 46417908, patch 10. Of 200 rows, 189 target a spawn, eight search by entry and generic scripts 1589103, 1589203 and 175266 provide no selector. Movement script 1439202 swaps the final participants. See vmangos d9173eca Map::ScriptCommand_ActivateGameObject and GameObject::Use."
@@ -430,7 +430,7 @@ symbol = "apply"
 evidence = "World Source 46417908, patch 10. Movement script 56851 switches to eight-yard wandering and back to waypoints under condition 120. Creature AI scripts 1763503 and 1799503 force five-yard wandering and also require commands 68 and 79. See vmangos d9173eca Map::ScriptCommand_SetDefaultMovement and MotionMaster::InitializeNewDefault."
 
 [[known_gaps]]
-description = "Both compilers translate command 68 and queue a generic script for each matching object with the final target. A refused child still blocks its callers. Lunar Festival scripts 1589101 and 1589201 search for GameObjects, but their children use command 13 without an object selector."
+description = "Both compilers translate command 68 and queue a generic script for each matching object with the final target. A refused child still blocks its callers. Lunar Festival scripts 1589101 and 1589201 pass each matching GameObject as the child source. Condition 7779 filters firecrackers before command 13 uses the inherited target as the user."
 path = "module/src/creatures/eventai/relay/start_for_all.rs"
 symbol = "queue"
 evidence = "World Source 46417908, patch 10. Of 35 rows, 32 select creatures, two select GameObjects and Sethir 690902 selects players within 15 yards. Generic 48842 includes dead Incarcerators and movement 243501 searches 500 yards. See vmangos d9173eca Map::ScriptCommand_StartScriptForAll, AllWorldObjectsInRange and WorldObject::IsWithinDist."

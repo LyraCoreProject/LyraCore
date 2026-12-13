@@ -991,6 +991,13 @@ pub enum ObjectCommand {
     CloseDoor(super::relay::RelayObjectTimer),
     Activate(super::relay::RelaySubject),
     Reset(super::relay::RelaySubject),
+    CloseSelectedDoor(SelectedDoor),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SelectedDoor {
+    pub timer: super::relay::RelayObjectTimer,
+    pub selector: super::relay::RelaySubject,
 }
 
 /// One turn (command 35), independent of the persistent facing intent.

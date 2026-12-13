@@ -211,7 +211,8 @@ pub(crate) trait EventAiWorld {
         source: u64,
         anim: crate::gameobject::script::SpawnAnimation,
     ) -> bool;
-    fn eventai_object(&mut self, source: u64, command: super::ObjectCommand) -> bool;
+    fn eventai_object(&mut self, source: u64, selected: u64, command: super::ObjectCommand)
+        -> bool;
     fn eventai_map_event(
         &mut self,
         source: u64,
@@ -504,6 +505,7 @@ fn evaluate_rule<W: EventAiWorld>(
                             CreatureInstruction::Cast(_)
                                 | CreatureInstruction::ForcedCast(_)
                                 | CreatureInstruction::MapEvent(_)
+                                | CreatureInstruction::Object(_)
                                 | CreatureInstruction::AsExtraCreature(_)
                                 | CreatureInstruction::AsSelectedCreature(_)
                                 | CreatureInstruction::Speak(_)
@@ -932,11 +934,20 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             action_outcome(world.eventai_custom_animation(context.creature_guid, *anim))
         }
         CreatureInstruction::Object(command) => {
-            if world.eventai_object(context.creature_guid, *command) {
-                ActionResult::Applied
-            } else {
-                ActionResult::Refused
+            let selected = context
+                .event_target_guid
+                .or(context.invoker_guid)
+                .or(context.current_target_guid);
+            if condition != 0
+                && !world.eventai_condition_holds(context.creature_guid, selected, condition)
+            {
+                return ActionResult::Refused;
             }
+            action_outcome(world.eventai_object(
+                context.creature_guid,
+                selected.unwrap_or(0),
+                *command,
+            ))
         }
         CreatureInstruction::MapEvent(event) => {
             let Some((source, target)) = script_pair(event.target) else {
@@ -1809,6 +1820,9 @@ impl EventAiWorld for DatabaseWorld<'_> {
         use crate::condition::{Check, Party};
         let check = Check::new(self.ctx).source(Party::Unit(creature_guid));
         match target {
+            Some(target) if crate::gameobject::is_gameobject_guid(target) => {
+                check.target(Party::Object(target))
+            }
             Some(target) => check.target(Party::Unit(target)),
             None => check,
         }
@@ -2559,8 +2573,13 @@ impl EventAiWorld for DatabaseWorld<'_> {
     ) -> bool {
         anim.execute(self.ctx, source)
     }
-    fn eventai_object(&mut self, source: u64, command: super::ObjectCommand) -> bool {
-        super::relay::direct_object_command(self.ctx, source, command).is_ok()
+    fn eventai_object(
+        &mut self,
+        source: u64,
+        selected: u64,
+        command: super::ObjectCommand,
+    ) -> bool {
+        super::relay::direct_object_command(self.ctx, source, selected, command).is_ok()
     }
 
     fn eventai_map_event(
