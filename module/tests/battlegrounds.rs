@@ -1552,6 +1552,12 @@ fn login(shard: &Standalone, guid: u64) -> ReducerConnection {
 }
 
 fn logout_queued(shard: &Standalone, connection: ReducerConnection, guid: u64) {
+    // End the session before the invitation expires. The default disconnect
+    // grace period keeps the character in the world for two minutes.
+    shard.assert_call(
+        "native_set_world_settings",
+        &[r#""Welcome to LyraCore.""#, "false", "1", "false"],
+    );
     drop(connection);
     assert!(support::poll_until(support::POLL_TIMEOUT, || {
         let rows = shard.query_rows(&format!(
