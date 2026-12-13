@@ -2829,7 +2829,8 @@ template mask and damage immunity. A school immunity refuses a helpful Spell onl
 harmful or carries bit 0x100, and the cast refuses such a Spell before it charges its cost. A
 periodic damage tick takes the test on every tick, and a Ground Area gives an immune unit no Aura. A Spell with
 `SPELL_ATTR_NO_IMMUNITIES` or the ignore-restrictions attribute skips the test, and one with
-`SPELL_ATTR_EX2_NO_SCHOOL_IMMUNITIES` skips school immunity Auras. Shield damage still lands when
+`SPELL_ATTR_EX2_NO_SCHOOL_IMMUNITIES` skips school immunity Auras. A purging Spell also skips school
+immunity unless it is harmful and targets another unit. Shield damage still lands when
 the reflected swing ended a Duel.
 
 ### Environmental damage
@@ -3002,12 +3003,11 @@ proc event. A finisher refused whole keeps its combo points.
 
 An effect immunity (aura 37) or a state immunity (aura 38) imports as an `A_IMMUNITY` row with
 `p0_kind` `P_RAW`: `p0` is the Spell.dbc effect or aura type it names, and `p1` the source aura id.
-An effect lands on a unit that holds one naming its source, with the polarity rule of
-[mechanic numbering](#mechanic-numbering), as vmangos `IsImmuneToSpellEffect` decides. A row keeps
-its source effect only for a kind that one effect makes (`source_effect` in
-`module/src/spell/control.rs`), and its source aura type in `p1` for `A_CONTROL`, `A_FLAG` and
-`A_IMMUNITY`, or by kind for a periodic heal, a leech, Stealth and a transform. An immunity to any
-other source refuses nothing.
+An immunity naming the incoming effect or aura refuses it under the polarity rule of
+[mechanic numbering](#mechanic-numbering), as vmangos `IsImmuneToSpellEffect` decides.
+`source_effect` and `source_aura` in `module/src/spell/control.rs` read the source from the kind
+or its `p1`. In particular, `E_SCRIPTED` keeps 91 for Threat All and `A_PERIODIC_ENERGIZE` keeps
+24 for periodic energize. Minor Tremor therefore leaves percentage mana and mana drain alone.
 
 A creature's template adds the immunities vmangos `Creature::InitEntry` gives its type: a mechanical
 creature (9) refuses heals, periodic heals and periodic leeches, and with an elemental one (4) every
@@ -3050,6 +3050,10 @@ item's Aura.
 | School (39), on a helpful Spell only | Spell is harmful and its school is in the mask; a Spell with `SPELL_ATTR_NO_IMMUNITIES` stays |
 | State (38) | source aura type is the type, as [effect and state immunity](#effect-and-state-immunity) reads it |
 | Dispel (41) | Spell `dispel_type` is the type, or Magic, Curse, Disease or Poison for type 7 |
+
+Mechanic immunity to bandage (16), shield (19), mount (21) or invulnerability (25) imports as
+harmful. Divine Shield removes Weakened Soul because it covers Holy. Blessing of Protection covers
+only physical damage and leaves it in place.
 
 State and dispel purges spare no `SPELL_ATTR_NO_IMMUNITIES` Spell, as in vmangos.
 

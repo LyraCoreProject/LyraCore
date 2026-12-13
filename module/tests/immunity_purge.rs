@@ -3,8 +3,8 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, A_FLAG, A_IMMUNITY, A_MOD_DAMAGE_TAKEN, M_FEAR, P_FLAG, P_MECHANIC, P_RAW,
-    P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
+    A_CONTROL, A_FLAG, A_IMMUNITY, A_MOD_DAMAGE_TAKEN, A_PERIODIC_ENERGIZE, M_FEAR, P_FLAG,
+    P_MECHANIC, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
 };
 use support::Standalone;
 
@@ -172,6 +172,77 @@ fn a_state_immunity_removes_the_auras_of_its_aura_type_only() {
 
     assert_eq!(held(&standalone, SILENCE), 0);
     assert_eq!(held(&standalone, SHIELDED_DEBUFF), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn minor_tremor_purges_and_refuses_only_periodic_energize() {
+    let mut standalone = Standalone::start("immunity-purge-minor-tremor");
+    let wolf = stage(&mut standalone);
+    const ENERGIZE: u32 = 5_138_009;
+    const PERCENT_MANA: u32 = 5_138_010;
+    for (id, source) in [(ENERGIZE, 24), (PERCENT_MANA, 1)] {
+        insert_spell(
+            &standalone,
+            id,
+            &[],
+            &[(A_PERIODIC_ENERGIZE, T_SELF, 0, P_POWER_TYPE, source)],
+        );
+        cast(&standalone, PLAYER, id, PLAYER);
+        assert_eq!(held(&standalone, id), 1);
+    }
+    insert_spell(
+        &standalone,
+        WARD,
+        &[("attributes_ex", &PURGES_EFFECT)],
+        &[(A_IMMUNITY, T_TARGET_ENEMY, 24, P_RAW, AURA_STATE_IMMUNITY)],
+    );
+    cast(&standalone, wolf, WARD, PLAYER);
+    assert_eq!(held(&standalone, ENERGIZE), 0);
+    assert_eq!(held(&standalone, PERCENT_MANA), 1, "percent mana survives");
+    cast(&standalone, PLAYER, ENERGIZE, PLAYER);
+    assert_eq!(held(&standalone, ENERGIZE), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_purging_shield_lands_through_school_immunity_and_removes_weakened_soul() {
+    let mut standalone = Standalone::start("immunity-purge-weakened-soul");
+    let wolf = stage(&mut standalone);
+    insert_school_fixtures(&standalone, false);
+    insert_spell(
+        &standalone,
+        6788,
+        &[("school_mask", &HOLY), ("is_negative", &true)],
+        &[(
+            A_IMMUNITY,
+            T_SELF,
+            19,
+            P_MECHANIC,
+            AURA_MECHANIC_IMMUNITY | 0x100,
+        )],
+    );
+    insert_spell(
+        &standalone,
+        SHIELDED_DEBUFF,
+        &[("school_mask", &HOLY)],
+        &[(
+            A_IMMUNITY,
+            T_TARGET_ENEMY,
+            i32::from(HOLY),
+            P_SCHOOL_MASK,
+            AURA_SCHOOL_IMMUNITY,
+        )],
+    );
+    cast(&standalone, PLAYER, 6788, PLAYER);
+    cast(&standalone, wolf, SHIELDED_DEBUFF, PLAYER);
+    assert_eq!(held(&standalone, 6788), 1);
+    assert_eq!(held(&standalone, SHIELDED_DEBUFF), 1);
+
+    cast(&standalone, PLAYER, WARD, PLAYER);
+    assert_eq!(held(&standalone, WARD), 1);
+    assert_eq!(held(&standalone, 6788), 0);
+    assert_eq!(held(&standalone, SHIELDED_DEBUFF), 0);
 }
 
 #[test]

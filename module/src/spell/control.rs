@@ -1155,6 +1155,7 @@ const EFFECT_THREAT: i32 = 63;
 const EFFECT_HEAL_MAX_HEALTH: i32 = 67;
 const EFFECT_INTERRUPT_CAST: i32 = 68;
 const EFFECT_SUMMON_PLAYER: i32 = 85;
+const EFFECT_THREAT_ALL: i32 = 91;
 const EFFECT_ATTACK_ME: i32 = 114;
 const AURA_PERIODIC_HEAL: i32 = 8;
 const AURA_OBS_MOD_HEALTH: i32 = 20;
@@ -1163,6 +1164,7 @@ const AURA_MOD_STEALTH: i32 = 16;
 const AURA_MOD_INVISIBILITY: i32 = 18;
 const AURA_FEIGN_DEATH: i32 = 66;
 const AURA_MOD_UNATTACKABLE: i32 = 93;
+const AURA_PERIODIC_ENERGIZE: i32 = 24;
 const AURA_PERIODIC_LEECH: i32 = 53;
 const AURA_TRANSFORM: i32 = 56;
 
@@ -1171,9 +1173,10 @@ pub(crate) fn is_taunt_aura(kind: u8, p1: i32) -> bool {
     kind == A_FLAG && p1 & SOURCE_AURA_MASK == AURA_MOD_TAUNT
 }
 
-/// The Spell.dbc effect a row of `kind` comes from, for the kinds that only one effect makes.
-fn source_effect(kind: u8) -> Option<i32> {
+/// The Spell.dbc effect identified by this row for effect immunity.
+fn source_effect(kind: u8, p1: i32) -> Option<i32> {
     match kind {
+        E_SCRIPTED if p1 == EFFECT_THREAT_ALL => Some(p1),
         E_HEAL => Some(EFFECT_HEAL),
         E_THREAT => Some(EFFECT_THREAT),
         E_HEAL_MAX_HEALTH => Some(EFFECT_HEAL_MAX_HEALTH),
@@ -1189,6 +1192,7 @@ fn source_effect(kind: u8) -> Option<i32> {
 pub(super) fn source_aura(kind: u8, p1: i32) -> Option<i32> {
     match kind {
         A_CONTROL | A_FLAG | A_IMMUNITY => Some(p1 & SOURCE_AURA_MASK),
+        A_PERIODIC_ENERGIZE if p1 == AURA_PERIODIC_ENERGIZE => Some(p1),
         A_PERIODIC_HEAL if p1 == lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX => {
             Some(AURA_OBS_MOD_HEALTH)
         }
@@ -1214,7 +1218,7 @@ fn immunity_flag_of_dispel_type(dispel_type: u8) -> u32 {
 fn immunity_flag_of_effect(effect: &crate::SpellEffect) -> u32 {
     use lyracore_shared::constants::creature_immunity;
     match (
-        source_effect(effect.kind),
+        source_effect(effect.kind, effect.p1),
         source_aura(effect.kind, effect.p1),
     ) {
         (Some(EFFECT_ATTACK_ME), _) | (_, Some(AURA_MOD_TAUNT)) => creature_immunity::TAUNT,
@@ -1315,7 +1319,7 @@ fn is_immune_to_effect_or_aura_type(
     effect: &crate::SpellEffect,
     harmful: bool,
 ) -> bool {
-    let effect_type = source_effect(effect.kind);
+    let effect_type = source_effect(effect.kind, effect.p1);
     let aura_type = source_aura(effect.kind, effect.p1);
     (effect_type.is_some() || aura_type.is_some())
         && auras_on(ctx, unit_guid).any(|aura| {
@@ -2114,12 +2118,12 @@ mod tests {
 
     // Spell.dbc Effect 10 heal, 63 threat, 114 attack me; aura 12 stun, 53 leech, 56 transform.
     #[test]
-    fn a_row_names_its_source_effect_or_aura_type_only_where_one_source_makes_its_kind() {
+    fn immunity_matches_only_the_source_identified_by_the_effect_row() {
         use super::{source_aura, source_effect};
-        assert_eq!(source_effect(super::E_HEAL), Some(10));
-        assert_eq!(source_effect(super::E_THREAT), Some(63));
-        assert_eq!(source_effect(super::E_TAUNT), Some(114));
-        assert_eq!(source_effect(super::E_DAMAGE), None);
+        assert_eq!(source_effect(super::E_HEAL, 0), Some(10));
+        assert_eq!(source_effect(super::E_THREAT, 0), Some(63));
+        assert_eq!(source_effect(super::E_TAUNT, 0), Some(114));
+        assert_eq!(source_effect(super::E_DAMAGE, 0), None);
         assert_eq!(source_aura(super::A_CONTROL, 12), Some(12));
         assert_eq!(source_aura(super::A_IMMUNITY, 38 | 0x100), Some(38));
         assert_eq!(source_aura(super::A_PERIODIC_DAMAGE, 100), Some(53));
@@ -2127,6 +2131,10 @@ mod tests {
         assert_eq!(source_aura(super::A_PERIODIC_HEAL, 0), Some(8));
         assert_eq!(source_aura(super::A_PERIODIC_HEAL, 1), Some(20));
         assert_eq!(source_aura(super::A_TRANSFORM, 0), Some(56));
+        assert_eq!(source_effect(super::E_SCRIPTED, 91), Some(91));
+        assert_eq!(source_effect(super::E_SCRIPTED, 0), None);
+        assert_eq!(source_aura(super::A_PERIODIC_ENERGIZE, 24), Some(24));
+        assert_eq!(source_aura(super::A_PERIODIC_ENERGIZE, 1), None);
         assert_eq!(source_aura(super::A_PERIODIC_ENERGIZE, 0), None);
     }
 

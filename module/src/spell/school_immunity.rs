@@ -5,6 +5,7 @@ use super::control::{
     IMMUNE_TO_HOSTILE_AND_FRIENDLY, SOURCE_AURA_MASK, SPELL_ATTR_EX3_IGNORE_RESTRICTIONS,
     SPELL_ATTR_NO_IMMUNITIES,
 };
+use super::immunity_purge::SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT;
 use crate::{game_creature_template, game_spell, Aura, Spell, WorldEntity};
 
 pub(crate) const SCHOOL_MASK_PHYSICAL: u8 = 1;
@@ -92,7 +93,11 @@ pub(crate) fn school_refuses_spell(
         return false;
     }
     let on_self = unit.guid == caster_guid;
-    let skips_school_immunity = spell.attributes_ex_2 & SPELL_ATTR_EX2_NO_SCHOOL_IMMUNITIES != 0;
+    // IsImmuneToSpell skips a purging spell. IsImmuneToDamage still checks
+    // school immunity for a harmful spell on another unit.
+    let skips_school_immunity = spell.attributes_ex_2 & SPELL_ATTR_EX2_NO_SCHOOL_IMMUNITIES != 0
+        || ((!harmful || on_self)
+            && spell.attributes_ex & SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT != 0);
     (harmful && !on_self && template_immune_to_school(ctx, unit, spell.school_mask))
         || super::auras_on(ctx, unit.guid).any(|aura| {
             immunity_aura(ctx, &aura, spell.school_mask).is_some_and(|immunity| {
