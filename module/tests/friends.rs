@@ -15,6 +15,31 @@ fn gw_add_friend_needs_no_local_row_and_gates_self_enemy_duplicate_and_full() {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
+    // Tester is staff by default. Exercise both rank and Realm exceptions.
+    shard.assert_call("set_gm_level", &[r#""Tester""#, "1"]);
+    shard.assert_call("gw_add_friend", &[&actor("1"), "9002", ORC]);
+    shard.assert_call("gw_del_friend", &[&actor("1"), "9002"]);
+    shard.assert_call("set_gm_level", &[r#""Tester""#, "0"]);
+    shard.assert_call(
+        "set_package_config",
+        &[
+            r#""social""#,
+            r#""AllowTwoSide.AddFriend""#,
+            r#""true""#,
+            "true",
+        ],
+    );
+    shard.assert_call("gw_add_friend", &[&actor("1"), "9002", ORC]);
+    shard.assert_call("gw_del_friend", &[&actor("1"), "9002"]);
+    shard.assert_call(
+        "set_package_config",
+        &[
+            r#""social""#,
+            r#""AllowTwoSide.AddFriend""#,
+            r#""false""#,
+            "false",
+        ],
+    );
 
     shard.assert_call("gw_add_friend", &[&actor("1"), "9001", HUMAN]);
     let rows = shard.query_rows(CONTACT_ROWS);

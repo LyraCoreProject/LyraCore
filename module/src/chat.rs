@@ -333,7 +333,6 @@ crate::character_owned!(transfer, fn sweep_transfer_game_character_contact(ctx, 
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ContactRefusal {
-    ActorUnavailable,
     AddSelf,
     AlreadyOnList,
     ListFull,
@@ -344,7 +343,6 @@ pub(crate) enum ContactRefusal {
 impl ContactRefusal {
     pub(crate) fn as_tag(self) -> &'static str {
         match self {
-            Self::ActorUnavailable => "social:actor_unavailable",
             Self::AddSelf => "social:add_self",
             Self::AlreadyOnList => "social:already_on_list",
             Self::ListFull => "social:list_full",
@@ -385,6 +383,19 @@ pub(crate) struct ContactOwner {
     pub(crate) race: u8,
 }
 
+// Adding a contact and seeing their presence are separate Realm policies.
+fn allows_cross_faction_friend(ctx: &ReducerContext, guid: u64) -> bool {
+    use crate::package_config::game_package_config;
+    crate::auth::is_game_master(ctx, guid)
+        || ctx
+            .db
+            .game_package_config()
+            .by_package_key()
+            .filter(("social", "AllowTwoSide.AddFriend"))
+            .next()
+            .is_some_and(|row| row.value == "1" || row.value.eq_ignore_ascii_case("true"))
+}
+
 pub(crate) fn insert_contact(
     ctx: &ReducerContext,
     owner: ContactOwner,
@@ -397,7 +408,7 @@ pub(crate) fn insert_contact(
     }
     let refuses_enemy = !is_ignore
         && target_race.is_some_and(|race| !lyracore_shared::faction::same_team(owner.race, race));
-    if refuses_enemy {
+    if refuses_enemy && !allows_cross_faction_friend(ctx, owner.guid) {
         return Err(ContactRefusal::Enemy);
     }
     let contacts = ctx.db.game_character_contact();
