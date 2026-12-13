@@ -1313,6 +1313,10 @@ to its binding: that it was picked open, or that it is a gift, with the entry in
 it. No row means neither. A gift is the same Item under its gift entry until it is opened. Trade,
 buyback, Mail and the Auction House keep this state; only a trade renames the wrapper, to the giver.
 
+`game_gameobject_query` (`module/src/gameobject.rs`) stores the icon and 24 signed data words
+for each imported GameObject template. The `gameobjects` family populates this private table.
+Until reimport, queries reconstruct the available words from gameplay fields and use an empty icon.
+
 `game_gameobject_ritual` (`module/src/gameobject.rs`) holds a type-18 template's vmangos
 summoning-ritual data: the participants it needs, the spell its owner then casts, the channel spell
 of the other participants, and whether it persists and needs grouped participants. The

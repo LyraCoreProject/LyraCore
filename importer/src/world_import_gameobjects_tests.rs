@@ -11,6 +11,8 @@ fn gameobject_source() -> WorldSource {
         ("displayId", "INTEGER"),
         ("flags", "INTEGER DEFAULT 0"),
         ("name", "TEXT"),
+        ("icon", "TEXT"),
+        ("data23", "INTEGER DEFAULT 0"),
         ("data0", "INTEGER"),
         ("data1", "INTEGER"),
         ("data2", "INTEGER"),
@@ -238,6 +240,37 @@ fn vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_st
     assert!(sql.contains("(5090043,10,1,'Fixture goober',0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0)"));
     assert!(sql.contains("(1731,25,1,'Copper node',2770,1,186,300,100,0,1,0,0,0,0,0,0,0,0,0)"));
     assert!(sql.contains("(5090042,3,1,'Fixture mug',0,5090042,0,300,0,0,1,40,40,0,0,0,0,0,0,0)"));
+}
+
+#[test]
+fn gameobject_queries_keep_icons_and_signed_words_before_gameplay_packing() {
+    let source = gameobject_source();
+    edit_gameobject_source(&source,
+        "UPDATE gameobject_template SET icon='Interact',data3=1,data4=2,data5=4,data23=-1 WHERE entry=1731;
+         UPDATE gameobject_template SET type=7,data1=3 WHERE entry=7");
+    let plan = gameobject_plan(&source);
+    let queries = plan
+        .loads
+        .iter()
+        .find(|load| load.table == "game_gameobject_query")
+        .unwrap();
+    let query = |entry| {
+        queries
+            .rows
+            .iter()
+            .find(|row| row.get("entry") == Some(&Value::Int(entry)))
+            .unwrap()
+    };
+    assert_eq!(
+        query(1731).get("icon"),
+        Some(&Value::Text("Interact".into()))
+    );
+    let mut words = vec![0; 24];
+    words[3..6].copy_from_slice(&[1, 2, 4]);
+    words[23] = -1;
+    assert_eq!(query(1731).get("data"), Some(&Value::I32s(words)));
+    assert_eq!(query(7).get("data"), Some(&Value::I32s(vec![0; 24])));
+    assert_eq!(query(7).get("icon"), Some(&Value::Text(String::new())));
 }
 
 #[test]
@@ -607,6 +640,10 @@ fn malformed_gameobject_numbers_do_not_create_an_unusable_spawn() {
         (
             "UPDATE gameobject_template SET displayId = 4294967296 WHERE entry = 5090042",
             "displayId",
+        ),
+        (
+            "UPDATE gameobject_template SET data23 = 4294967296 WHERE entry = 1731",
+            "data23",
         ),
         (
             "UPDATE gameobject SET guid = -1 WHERE guid = 5090040",

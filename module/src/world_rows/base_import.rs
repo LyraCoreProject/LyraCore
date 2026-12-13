@@ -42,8 +42,9 @@ use crate::game_events::{
 };
 use crate::gameobject::{
     game_gameobject_capture_point, game_gameobject_pool, game_gameobject_pool_link,
-    game_gameobject_pool_member, game_gameobject_ritual, game_gameobject_script_start,
-    game_gameobject_summoned_spawn, game_gameobject_template, game_gameobject_trap,
+    game_gameobject_pool_member, game_gameobject_query, game_gameobject_ritual,
+    game_gameobject_script_start, game_gameobject_summoned_spawn, game_gameobject_template,
+    game_gameobject_trap,
 };
 use crate::gossip::{
     game_gossip_option_detail, game_gossip_script, game_gossip_spawn_greeting,
@@ -765,6 +766,10 @@ fn gameobject_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Res
                 game_gameobject_capture_point.entry,
                 |row| row.entry > 0
             )
+        }
+        "game_gameobject_query" => {
+            keyed!(db, mode, rows, game_gameobject_query.entry, |row| row.entry
+                > 0)
         }
         "game_gameobject_ritual" => {
             keyed!(db, mode, rows, game_gameobject_ritual.entry, |row| row

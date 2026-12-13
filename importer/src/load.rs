@@ -1127,6 +1127,7 @@ mod tests {
         ("gameobjects", "game_gameobject_pool"),
         ("gameobjects", "game_gameobject_pool_link"),
         ("gameobjects", "game_gameobject_pool_member"),
+        ("gameobjects", "game_gameobject_query"),
         ("gameobjects", "game_gameobject_ritual"),
         ("gameobjects", "game_gameobject_script_start"),
         ("gameobjects", "game_gameobject_summoned_spawn"),

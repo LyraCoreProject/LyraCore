@@ -112,6 +112,10 @@ pub(crate) struct Row {
 }
 
 impl Row {
+    pub(crate) fn has_column(&self, column: &str) -> bool {
+        self.columns.indices.contains_key(column)
+    }
+
     fn cell(&self, column: &str) -> Result<&StoredCell> {
         self.columns
             .indices
