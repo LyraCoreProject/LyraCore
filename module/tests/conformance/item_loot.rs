@@ -1174,6 +1174,7 @@ fn a_goober_casts_only_after_its_quest_gate_passes() {
         &[
             ("entry", &COIN_CHEST),
             ("quest_id", &7046),
+            ("page_id", &1234),
             ("goober_spell", &PREVENT_FLEEING_SELF),
         ],
     );
@@ -1181,7 +1182,8 @@ fn a_goober_casts_only_after_its_quest_gate_passes() {
         "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}",
         stage.character
     );
-    stage.use_chest(object);
+    let page = (0x1df, object.to_le_bytes().to_vec());
+    assert!(stage.use_chest(object).contains(&page));
     assert_eq!(stage.chest_row(object).0, "0");
     assert!(stage.shard.query_rows(&aura).is_empty());
     stage.shard.assert_sql(&format!(

@@ -7,6 +7,8 @@ pub enum ObjectAction {
     Despawn,
     Firecracker,
     Lightning(u32),
+    FirstAlarm,
+    SecondAlarm,
 }
 
 #[table(accessor = game_gameobject_ai_timer, index(accessor = by_due, btree(columns = [due_micros])))]
@@ -58,7 +60,7 @@ pub(super) fn cancel(ctx: &ReducerContext, guid: u64) {
     ctx.db.game_gameobject_ai_timer().go_guid().delete(guid);
 }
 
-fn schedule(ctx: &ReducerContext, guid: u64, action: ObjectAction, delay: u64) {
+pub(super) fn schedule(ctx: &ReducerContext, guid: u64, action: ObjectAction, delay: u64) {
     let due_micros = now_micros(ctx) + delay;
     let timers = ctx.db.game_gameobject_ai_timer();
     // Multiple firecracker uses can only bring the first pending despawn forward.
@@ -115,6 +117,9 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
             continue;
         };
         match action {
+            ObjectAction::FirstAlarm | ObjectAction::SecondAlarm => {
+                deadmines::alarm(ctx, &object, action == ObjectAction::FirstAlarm);
+            }
             ObjectAction::Delete => {
                 let _ = remove_from_script(ctx, &object);
             }

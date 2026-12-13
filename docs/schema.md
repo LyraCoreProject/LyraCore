@@ -1490,15 +1490,19 @@ A trap and its owner are on the Shard that holds the map, so a split Realm needs
 
 The `gameobjects` import stores per-template use settings in `game_gameobject_script_start`.
 Existing rows default to chest level zero, mounted use disabled, no named callback, no
-linked trap, no goober spell and no party restriction. Spellcasters store the spell and charge
+linked trap, no goober spell or page and no party restriction. Spellcasters store the spell and charge
 limit in template `data0` and `data1`. Reimport `gameobjects` to populate these fields. Refresh
 creature templates, quest requirements and EventAI scripts alongside them for summons,
 event credit and callbacks.
 
+A goober's `page_id` comes from `data7`. The client reads it from the template query when
+the use notification names the object. Type 29 stores its eight event slots from `data4`
+through `data11` in `game_gameobject_capture_point`. Reimport `gameobjects` for both.
+
 Linked traps use `game_gameobject.by_template_scope` to search the same map and Instance.
 The nearest spent trap blocks activation of a farther one. The private `game_gameobject_uses`
-table tracks partial use counts by placement GUID for multi-charge traps, spellcasters and the Sandworm
-Base. A missing row means zero uses. Reimport `gameobjects` for trap charges and named
+table tracks partial use counts by placement GUID for multi-charge traps, spellcasters, the Sandworm
+Base and the first use of Anub’Rekhan’s door. A missing row means zero uses. Reimport `gameobjects` for trap charges and named
 interactions. Existing placements start with no recorded uses.
 
 ### GameObject pools

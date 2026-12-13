@@ -559,6 +559,20 @@ impl Source {
                 );
             }
         }
+        // These lines are spoken by native GameObject handlers without a database talk command.
+        for (speaker, lines) in [
+            (646, &[1148, 1149][..]),
+            (15956, &[13004, 13006, 13007, 13008, 13009][..]),
+        ] {
+            if entries.contains(&speaker) {
+                used_texts.extend(
+                    lines
+                        .iter()
+                        .copied()
+                        .filter(|id| self.broadcasts.contains_key(id)),
+                );
+            }
+        }
         let mut summons = BTreeMap::new();
         let mut emitted = 0;
         let mut excluded = 0;
@@ -2511,6 +2525,25 @@ mod tests {
         let entries = HashSet::new();
         for (speaker, count) in [(14324, 1), (10440, 1), (16031, 3), (100, 0)] {
             let (plan, _) = source.assemble(&entries, &HashSet::from([speaker]));
+            assert_eq!(plan.broadcast_rows.len(), count);
+        }
+    }
+
+    #[test]
+    fn named_object_dialogue_loads_for_the_speakers_in_scope() {
+        let mut source = source();
+        for id in [1148u32, 1149, 13004, 13005, 13006, 13007, 13008, 13009] {
+            source.broadcasts.insert(
+                id,
+                Broadcast {
+                    row: crate::load::Row::new().with("id", id),
+                    supported: true,
+                },
+            );
+        }
+        for (speaker, count) in [(646, 2), (15956, 5), (634, 0)] {
+            let entries = HashSet::from([speaker]);
+            let (plan, _) = source.assemble(&entries, &entries);
             assert_eq!(plan.broadcast_rows.len(), count);
         }
     }

@@ -609,7 +609,11 @@ pub(super) fn receive(
             super::query::creature(ctx, request.creature)
         }
         ClientOpcodeMessage::CMSG_GAMEOBJECT_QUERY(request) => {
-            super::query::gameobject(ctx, request.entry_id)
+            return Ok(super::query::gameobject(
+                ctx,
+                connection.connection_id,
+                request.entry_id,
+            )?);
         }
         ClientOpcodeMessage::CMSG_ITEM_QUERY_SINGLE(request) => {
             super::query::item(ctx, request.item)

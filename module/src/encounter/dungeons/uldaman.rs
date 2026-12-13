@@ -149,6 +149,13 @@ fn engage(ctx: &ReducerContext, actor: &WorldEntity) -> bool {
         .any(|(_, target)| crate::combat::apply_start_attack(ctx, actor.guid, target).is_ok())
 }
 
+pub(crate) fn keystone_active(ctx: &ReducerContext, go: &GameObject) -> bool {
+    go.map_id == ULDAMAN
+        && go.instance_id != 0
+        && go.template_entry == 124371
+        && get_encounter_state(ctx, go.instance_id, SEAL) == ENCOUNTER_DONE
+}
+
 pub(crate) fn keystone(
     ctx: &ReducerContext,
     user: &WorldEntity,
@@ -157,11 +164,14 @@ pub(crate) fn keystone(
     if go.map_id != ULDAMAN || go.instance_id == 0 || go.template_entry != 124371 {
         return Ok(());
     }
-    if get_encounter_state(ctx, go.instance_id, SEAL) == ENCOUNTER_DONE {
+    if keystone_active(ctx, go) {
         return Err("the Keystone is already active".into());
     }
     let ironaya = living(ctx, user, 7228).ok_or("Ironaya is unavailable")?;
     upsert_state_row(ctx, go.instance_id, SEAL, ENCOUNTER_DONE, 0);
+    if crate::gameobject::door_or_button_active(ctx, go.guid) {
+        crate::native::object::flags_changed(ctx, go);
+    }
     let (delay, action) = seal_action(user.guid);
     arm(ctx, &ironaya, delay, action);
     Ok(())

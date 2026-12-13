@@ -88,6 +88,7 @@ pub mod go_type {
     // Source type 25 is FISHINGHOLE; import drops it before using GATHER.
     pub const GATHER: u8 = 25;
     pub const FLAG_DROP: u8 = 26;
+    pub const CAPTURE_POINT: u8 = 29;
 }
 
 // Door, button and goober templates store raw 16.16 auto-close time in data0 and

@@ -267,7 +267,7 @@ fn activation_keeps_fixed_point_time_separate_from_locks_and_goober_scripts() {
     let sql = loaded_tuples(&gameobject_plan(&source));
     assert!(sql.contains("(7,0,1,'Door',65537,8,0,0,0,42,"));
     assert!(sql.contains("(5090043,10,1,'Fixture goober',131072,7,0,0,0,0,"));
-    assert!(sql.contains("(5090043,77,0,0,false,'',0,0,false)"));
+    assert!(sql.contains("(5090043,77,0,0,false,'',0,0,false,0)"));
 }
 
 #[test]
@@ -279,8 +279,8 @@ fn named_object_uses_keep_the_script_and_chest_trap_entry() {
          UPDATE gameobject_template SET script_name='go_silithyste', data7=23 WHERE entry=5090043",
     );
     let rows = inserted_rows(&gameobject_plan(&source), "game_gameobject_script_start");
-    assert!(rows.contains("(5090042,0,0,0,false,'go_warpwood_pod',11,0,false)"));
-    assert!(rows.contains("(5090043,0,0,0,false,'go_silithyste',0,0,false)"));
+    assert!(rows.contains("(5090042,0,0,0,false,'go_warpwood_pod',11,0,false,0)"));
+    assert!(rows.contains("(5090043,0,0,0,false,'go_silithyste',0,0,false,23)"));
 }
 
 #[test]
@@ -322,10 +322,10 @@ fn linked_traps_use_the_column_for_each_source_type() {
     );
     let plan = gameobject_plan(&source);
     let rows = inserted_rows(&plan, "game_gameobject_script_start");
-    assert!(rows.contains("(7,0,0,0,false,'',11,0,false)"));
-    assert!(rows.contains("(5090042,0,0,0,false,'',12,0,false)"));
-    assert!(rows.contains("(5090043,0,0,0,false,'',13,0,false)"));
-    assert!(rows.contains("(1731,0,0,0,false,'',14,0,false)"));
+    assert!(rows.contains("(7,0,0,0,false,'',11,0,false,0)"));
+    assert!(rows.contains("(5090042,0,0,0,false,'',12,0,false,0)"));
+    assert!(rows.contains("(5090043,0,0,0,false,'',13,0,false,0)"));
+    assert!(rows.contains("(1731,0,0,0,false,'',14,0,false,0)"));
     assert!(loaded_tuples(&plan).contains("(36727,6,3071,'Summoning Portal',1,4,"));
     assert!(inserted_rows(&plan, "game_gameobject_trap").contains("(36727,99,4)"));
 }
@@ -340,9 +340,24 @@ fn use_spells_keep_goober_events_and_spellcaster_charges_separate() {
     );
     let plan = gameobject_plan(&source);
     let rows = inserted_rows(&plan, "game_gameobject_script_start");
-    assert!(rows.contains("(5090043,77,0,0,false,'',0,123,false)"));
-    assert!(rows.contains("(7,0,0,0,false,'',0,0,true)"));
+    assert!(rows.contains("(5090043,77,0,0,false,'',0,123,false,0)"));
+    assert!(rows.contains("(7,0,0,0,false,'',0,0,true,0)"));
     assert!(loaded_tuples(&plan).contains("(7,22,1,'Door',456,3,"));
+}
+
+#[test]
+fn capture_point_keeps_all_eight_event_slots_separate_from_other_uses() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET type=29,data4=10,data5=11,data6=12,data7=13,
+         data8=14,data9=15,data10=16,data11=17 WHERE entry=7",
+    );
+    let plan = gameobject_plan(&source);
+    assert_eq!(
+        inserted_rows(&plan, "game_gameobject_capture_point"),
+        "(7,10,11,12,13,14,15,16,17)"
+    );
 }
 
 #[test]
@@ -355,8 +370,8 @@ fn camera_events_survive_with_and_without_a_cinematic() {
     );
     let sql = loaded_tuples(&gameobject_plan(&source));
     assert!(sql.contains("(7,13,1,'Door',0,55,0,0,0,42,"));
-    assert!(sql.contains("(7,90,0,0,false,'',0,0,false)"));
-    assert!(sql.contains("(5090042,91,0,0,false,'',0,0,false)"));
+    assert!(sql.contains("(7,90,0,0,false,'',0,0,false,0)"));
+    assert!(sql.contains("(5090042,91,0,0,false,'',0,0,false,0)"));
 }
 
 #[test]
@@ -370,9 +385,9 @@ fn chest_level_and_mounted_permissions_use_type_specific_columns() {
          UPDATE gameobject_template SET type=22,data2=0,data3=1 WHERE entry=36727",
     );
     let sql = loaded_tuples(&gameobject_plan(&source));
-    assert!(sql.contains("(5090042,38,0,35,false,'',0,0,false)"));
+    assert!(sql.contains("(5090042,38,0,35,false,'',0,0,false,0)"));
     for entry in [7, 36727, 5090043] {
-        assert!(sql.contains(&format!("({entry},0,0,0,true,'',0,0,false)")));
+        assert!(sql.contains(&format!("({entry},0,0,0,true,'',0,0,false,0)")));
     }
 }
 
@@ -908,6 +923,7 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
         "INSERT INTO gameobject_template (entry,patch,type,displayId,name,data0,data1,data2,data3,data5,data6,size,script_name,mingold,maxgold)
          VALUES (5090060,0,6,1,'Fixture trap',0,0,0,1234,5,0,1,'',0,0),
                 (5090061,0,23,1,'Fixture stone',15,25,1581,0,0,0,1,'',0,0),
+                (5090063,0,29,1,'Fixture capture point',0,0,0,0,42,0,1,'',0,0),
                 (5090062,0,10,1,'Fixture goober',0,0,77,0,0,0,1,'',0,0);
          INSERT INTO gameobject (guid,id,map,position_x,position_y,position_z,orientation,rotation0,rotation1,rotation2,rotation3,state,spawn_flags,patch_min,patch_max,visibility_mod,spawntimesecsmin,spawntimesecsmax,animprogress)
          VALUES (5090060,5090060,0,0,0,0,0,0,0,0,0,1,0,0,10,0,300,300,100),

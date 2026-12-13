@@ -320,6 +320,9 @@ pub(crate) fn movement_inform(
     let Some(creature) = ctx.db.game_world_entity().guid().find(guid) else {
         return false;
     };
+    if let super::MovementInform::Point(point) = arrival {
+        crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
+    }
     let kind = EventKind::OnMovementInform(arrival);
     if creature.dead
         || !runs_eventai(ctx, &creature)

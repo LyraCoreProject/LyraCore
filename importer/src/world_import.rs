@@ -102,6 +102,7 @@ const GO_MEETINGSTONE: u8 = lyracore_shared::constants::go_type::MEETINGSTONE;
 const GO_SUMMONING_RITUAL: u8 = lyracore_shared::constants::go_type::SUMMONING_RITUAL;
 // Synthetic GATHER collides with vanilla FISHINGHOLE type 25; classify raw types first.
 const GO_GATHER: u8 = 25;
+const GO_CAPTURE_POINT: u8 = lyracore_shared::constants::go_type::CAPTURE_POINT;
 const VANILLA_FISHINGHOLE_TYPE: u32 = 25;
 
 pub(crate) fn classify_go_type(entry: u64, raw_type: u32) -> Option<u8> {
@@ -1884,6 +1885,7 @@ struct GoMeta {
     trap_cooldown_secs: u32,
     meeting_stone_area_id: u32,
     ritual: Option<GoRitual>,
+    capture_events: Option<[u32; 8]>,
     size: f32,
     money: (u32, u32),
     script_start: GoScriptStart,
@@ -1900,6 +1902,7 @@ struct GoScriptStart {
     linked_trap: u32,
     goober_spell: u32,
     party_only: bool,
+    page_id: u32,
 }
 
 // vmangos GameObjectInfo summoningRitual: data0, data1, data2, data3 and data6.
@@ -2132,7 +2135,26 @@ fn collect_gameobject_spawns(
             let positive = |column| -> Result<u32> {
                 Ok(u32::try_from(row.number::<i64>(column)?).unwrap_or(0))
             };
+            let capture_events = if stored_type == GO_CAPTURE_POINT {
+                Some([
+                    positive("data4")?,
+                    positive("data5")?,
+                    positive("data6")?,
+                    positive("data7")?,
+                    positive("data8")?,
+                    positive("data9")?,
+                    positive("data10")?,
+                    positive("data11")?,
+                ])
+            } else {
+                None
+            };
             let script_start = GoScriptStart {
+                page_id: if stored_type == GO_GOOBER {
+                    positive("data7")?
+                } else {
+                    0
+                },
                 script_name: row.text("script_name")?.trim().to_owned(),
                 goober_spell: if stored_type == GO_GOOBER {
                     positive("data10")?
@@ -2185,6 +2207,7 @@ fn collect_gameobject_spawns(
                     trap_cooldown_secs,
                     meeting_stone_area_id,
                     ritual,
+                    capture_events,
                     size,
                     money,
                     script_start,
@@ -2340,6 +2363,7 @@ fn gameobject_template_rows(
     let mut go_template_rows: Vec<Row> = Vec::new();
     let mut go_trap_rows: Vec<Row> = Vec::new();
     let mut go_meeting_stone_rows: Vec<Row> = Vec::new();
+    let mut capture_points = Vec::new();
     let mut go_ritual_rows: Vec<Row> = Vec::new();
     let mut go_script_start_rows: Vec<Row> = Vec::new();
     let mut go_type_histogram: std::collections::BTreeMap<u8, u32> =
@@ -2385,6 +2409,20 @@ fn gameobject_template_rows(
                     .with("casters_grouped", ritual.casters_grouped),
             );
         }
+        if let Some(events) = meta.capture_events {
+            capture_points.push(
+                Row::new()
+                    .with("entry", entry)
+                    .with("win_1", events[0])
+                    .with("win_2", events[1])
+                    .with("contested_1", events[2])
+                    .with("contested_2", events[3])
+                    .with("progress_1", events[4])
+                    .with("progress_2", events[5])
+                    .with("neutral_1", events[6])
+                    .with("neutral_2", events[7]),
+            );
+        }
         if meta.script_start != GoScriptStart::default() {
             go_script_start_rows.push(
                 Row::new()
@@ -2396,7 +2434,8 @@ fn gameobject_template_rows(
                     .with("script_name", meta.script_start.script_name.as_str())
                     .with("linked_trap", meta.script_start.linked_trap)
                     .with("goober_spell", meta.script_start.goober_spell)
-                    .with("party_only", meta.script_start.party_only),
+                    .with("party_only", meta.script_start.party_only)
+                    .with("page_id", meta.script_start.page_id),
             );
         }
     }
@@ -2405,6 +2444,7 @@ fn gameobject_template_rows(
         (GO_BUTTON, "BUTTON"),
         (GO_CHEST, "CHEST"),
         (GO_CAMERA, "CAMERA"),
+        (GO_CAPTURE_POINT, "CAPTURE_POINT"),
         (GO_GOOBER, "GOOBER"),
         (GO_GATHER, "GATHER"),
         (GO_SUMMONING_RITUAL, "RITUAL"),
@@ -2442,6 +2482,7 @@ fn gameobject_template_rows(
         templates: go_template_rows,
         traps: go_trap_rows,
         meeting_stones: go_meeting_stone_rows,
+        capture_points,
         rituals: go_ritual_rows,
         script_starts: go_script_start_rows,
     })
@@ -2698,6 +2739,7 @@ fn gameobject_loads(templates: GameobjectTemplateRows) -> Vec<TableLoad> {
         load("game_gameobject_template", templates.templates),
         load("game_gameobject_trap", templates.traps),
         load("game_meeting_stone", templates.meeting_stones),
+        load("game_gameobject_capture_point", templates.capture_points),
         load("game_gameobject_ritual", templates.rituals),
         load("game_gameobject_script_start", templates.script_starts),
     ]
@@ -2788,6 +2830,7 @@ fn vmangos_creature_entries(
         }
     }
     entries.extend([416, 1860, 1863, 5676, 5677, 12861]);
+    entries.insert(634); // Defias Gunpowder summons an Overseer.
     entries.extend([10441, 10461, 10536, 11876]); // Supply Crates and Hand of Iruxos
     entries.extend([10506, 10992, 14515]); // Kirtonos, Enraged Panther, Arlokk
     entries.extend([7276, 7286, 7899, 7901, 7902, 11920, 14748]); // Graves, Landmark, Cask and Picnic Basket
@@ -3111,7 +3154,12 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
                     | "go_scarlet_cannon"
                     | "go_brazier_herald"
                     | "go_viewing_room_door"
+                    | "go_anub_door"
+                    | "go_gnomeface_button"
+                    | "go_keystone_chamber"
                     | "go_herod_lever"
+                    | "go_defias_cannon"
+                    | "go_defias_gunpowder"
                     | "go_door_lever_dm"
                     | "go_shallow_grave"
                     | "go_inconspicuous_landmark"
@@ -3273,8 +3321,7 @@ fn movement_script_roots(dump: &impl TableRows) -> Result<Vec<(ScriptTable, u32)
     Ok(roots)
 }
 
-/// The `event_scripts` a use, a loot or a spell starts: a camera's, goober's or chest's event, and every
-/// spell's SEND_EVENT effect.
+/// Keep scripts reachable from a placed GameObject or a spell's SEND_EVENT effect.
 fn event_script_roots(
     dump: &impl TableRows,
     gameobjects: &GameobjectSpawns,
@@ -3283,7 +3330,10 @@ fn event_script_roots(
         .used_go
         .iter()
         .filter_map(|entry| gameobjects.go_meta.get(entry))
-        .map(|meta| meta.script_start.event_id)
+        .flat_map(|meta| {
+            std::iter::once(meta.script_start.event_id)
+                .chain(meta.capture_events.into_iter().flatten())
+        })
         .filter(|event| *event != 0)
         .map(|event| (ScriptTable::Event, event))
         .collect();
@@ -3840,6 +3890,7 @@ struct GameobjectTemplateRows {
     templates: Vec<Row>,
     traps: Vec<Row>,
     meeting_stones: Vec<Row>,
+    capture_points: Vec<Row>,
     rituals: Vec<Row>,
     script_starts: Vec<Row>,
 }
