@@ -291,7 +291,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     crate::creatures::twins::died(ctx, payload);
     crate::creatures::ruins::died(ctx, payload);
     crate::instance::molten_core::reactions::died(ctx, payload);
-    if matches!(payload.entry, blackrock_depths::DOOMREL | blackrock_depths::MAGMUS | blackrock_depths::DOOMGRIP) {
+    if matches!(payload.entry, blackrock_depths::DOOMREL | blackrock_depths::MAGMUS | blackrock_depths::DOOMGRIP | blackrock_depths::DAGRAN) {
         if let Some(unit) = ctx.db.game_world_entity().guid().find(payload.creature_guid) {
             blackrock_depths::boss_event(ctx, &unit, EncounterSignal::Complete);
         }

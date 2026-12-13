@@ -12,6 +12,9 @@ use super::{
 use crate::{game_creature_spawn, game_gameobject, game_world_entity, GameObject, WorldEntity};
 
 const MAP: u32 = 230;
+pub(crate) const DAGRAN: u32 = 9019;
+// DATA_PRINCESS keeps this spawn's GUID when Magmus's death changes her entry to 10076.
+const PRINCESS: u64 = lyracore_package_delta::packed_creature_spawn_guid(8929, 47217);
 pub(crate) const DOOMREL: u32 = 9039;
 const ENTRANCE: u32 = 170576;
 const EXIT: u32 = 170577;
@@ -83,7 +86,15 @@ pub(crate) fn boss_event(ctx: &ReducerContext, boss: &WorldEntity, signal: Encou
             golem_doors(ctx, instance, state != ENCOUNTER_IN_PROGRESS);
             if state == ENCOUNTER_DONE {
                 set_door(ctx, instance, THRONE, true);
-                replace_princess(ctx, instance);
+                replace_princess(ctx, boss);
+            }
+        }
+        DAGRAN
+            if signal == EncounterSignal::Complete
+                && crate::instance::run_is_live(ctx, instance, MAP) =>
+        {
+            if let Some(guid) = crate::creatures::patrol::living_peer(ctx, boss, PRINCESS) {
+                mourn_dagran(ctx, guid);
             }
         }
         DOOMGRIP
@@ -128,7 +139,18 @@ fn party_rewarded(
     present
 }
 
-fn replace_princess(ctx: &ReducerContext, instance: u64) {
+// boss_emperor_dagran_thaurissanAI::JustDied calls EnterEvadeMode even if she is idle.
+fn mourn_dagran(ctx: &ReducerContext, guid: u64) {
+    if let Err(error) = crate::creatures::presentation::apply_relay_faction(ctx, guid, 35, false) {
+        spacetimedb::log::warn!("Moira {guid}: {error}");
+        return;
+    }
+    crate::combat::swing::evade_one(ctx, guid);
+    super::dungeons::dialogue::say_by_guid(ctx, guid, 5429);
+}
+
+fn replace_princess(ctx: &ReducerContext, magmus: &WorldEntity) {
+    let instance = magmus.instance_id;
     let players = ctx
         .db
         .game_world_entity()
@@ -141,8 +163,8 @@ fn replace_princess(ctx: &ReducerContext, instance: u64) {
     }) {
         return;
     }
-    if let Some(moira) = living(ctx, instance, 8929) {
-        if let Err(error) = crate::creatures::presentation::update_entry(ctx, moira.guid, 10076) {
+    if let Some(guid) = crate::creatures::patrol::living_peer(ctx, magmus, PRINCESS) {
+        if let Err(error) = crate::creatures::presentation::update_entry(ctx, guid, 10076) {
             spacetimedb::log::warn!("Moira in instance {instance}: {error}");
         }
     }
