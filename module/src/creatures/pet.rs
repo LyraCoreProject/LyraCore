@@ -248,10 +248,7 @@ fn nearest_hostile_near(
     for target in
         crate::helpers::area_candidates(ctx, pet.map_id, pet.instance_id, at.x, at.y, search)
     {
-        if target.guid == pet.guid
-            || target.dead
-            || (!guardian && (target.owner_guid != 0 || target.is_player()))
-        {
+        if target.guid == pet.guid || target.guid == owner.guid || target.dead {
             continue;
         }
         let there = crate::world::position(ctx, &target);
@@ -265,10 +262,11 @@ fn nearest_hostile_near(
             }
         } else {
             if !crate::combat::is_hostile_target(ctx, owner, &target)
-                || templates
-                    .entry()
-                    .find(target.entry)
-                    .is_some_and(|t| t.civilian)
+                || (!target.is_player()
+                    && templates
+                        .entry()
+                        .find(target.entry)
+                        .is_some_and(|t| t.civilian))
             {
                 continue;
             }
@@ -466,6 +464,7 @@ pub(crate) fn command(
                     crate::spell::charm::command_attack(ctx, &pet, target_guid);
                 } else {
                     take_victim(ctx, pet.guid, target_guid);
+                    super::cycle::start_pet_chase(ctx, &pet, target_guid);
                 }
                 let summoned = !pet.is_player()
                     && !crate::spell::charm::is_charmed(ctx, pet.guid)
@@ -730,11 +729,16 @@ pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32) {
     }
 }
 
-pub(crate) fn owner_combat_target(ctx: &ReducerContext, owner: &WorldEntity) -> u64 {
+pub(crate) fn owner_combat_target(
+    ctx: &ReducerContext,
+    owner: &WorldEntity,
+    guardian: bool,
+) -> u64 {
     if let Some(row) = ctx.db.game_melee_attack().attacker_guid().find(owner.guid) {
         return row.target_guid;
     }
-    if owner.unit_flags & constants::unit_flags::IN_COMBAT != 0 {
+    if (guardian || !owner.is_player()) && owner.unit_flags & constants::unit_flags::IN_COMBAT != 0
+    {
         return owner.target_guid;
     }
     0

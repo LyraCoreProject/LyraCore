@@ -25,7 +25,7 @@ mod pet_autocast;
 mod spell_list;
 
 pub(crate) use ctx::{
-    character_arrived, home_of, leg_position, reselect_victim, run, start_follow,
+    character_arrived, home_of, leg_position, reselect_victim, run, start_follow, start_pet_chase,
     stop_on_stored_leg, unforced_cast_refused,
 };
 pub(crate) use pet_autocast::PetAutocastSink;
@@ -728,6 +728,7 @@ impl PetReact {
 pub(crate) trait PetSink {
     fn pets(&self, scope: &TickScope, candidates: &[u64]) -> Vec<Pet>;
     fn pet_may_attack(&self, pet: &Pet, target: u64) -> bool;
+    fn attacker_of(&self, pet: &Pet, defended: u64) -> Option<u64>;
     fn nearest_hostile_to(&self, pet: &Pet) -> Option<u64>;
     fn cancel_attack_order(&mut self, owner: u64);
     fn take_victim(&mut self, pet: u64, victim: u64);
@@ -1410,8 +1411,15 @@ fn pet_victim<W: PetSink>(w: &mut W, pet: &Pet, owner: &PetOwner) -> Option<u64>
     if pet.react == PetReact::Passive {
         return None;
     }
+    // PetAI::SelectNextTarget checks the pet's attackers before assisting its owner.
+    if let Some(attacker) = w.attacker_of(pet, pet.guid) {
+        return Some(attacker);
+    }
     if w.pet_may_attack(pet, owner.combat_target) {
         return Some(owner.combat_target);
+    }
+    if let Some(attacker) = w.attacker_of(pet, owner.guid) {
+        return Some(attacker);
     }
     match pet.react {
         PetReact::Aggressive => w.nearest_hostile_to(pet),
@@ -1697,66 +1705,71 @@ fn chase<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     pursuits.sort_unstable_by_key(|c| (c.leg.is_some(), c.guid));
     let visited = pursuits.len();
     for c in pursuits {
-        if c.routing || w.movement_suppressed(c.guid) || !w.combat_movement_enabled(c.guid) {
-            continue;
-        }
-        // vmangos clears a sessile creature's combat movement, and only chasing turns a creature.
-        if c.sessile {
-            continue;
-        }
-        if c.leg.as_ref().is_some_and(LegInFlight::distancing) {
-            continue;
-        }
-        // ChaseMovementGenerator::Update stops for casts from any source.
-        if w.holds_position(c.guid) || w.movement_ends_cast(c.guid) {
-            stand_and_face(w, &c);
-            continue;
-        }
-        let back_off_from = c.leg.as_ref().map_or(0, |leg| leg.back_off_from);
-        if back_off_from != 0 && (back_off_from != c.victim || w.casting(c.guid)) {
-            stand_and_face(w, &c);
-            continue;
-        }
-        let gap_sq = dist_sq(c.at, c.victim_at);
-        if gap_sq > CHASE_LEASH_SQ {
-            continue;
-        }
-        if c.chase_distance > 0.0 {
-            hold_at_chase_distance(w, &c, gap_sq);
-            continue;
-        }
-        let posture = w.authored_ranged_posture(c.guid);
-        if let Some(aim) = posture.and_then(|(distance, angle)| {
-            (distance > 0.0 && w.line_of_sight(c.guid, Some(c.at), c.victim_at))
-                .then(|| ranged_hold_point(&c, distance, angle))
-        }) {
-            if dist_sq(c.at, aim) <= RANGED_HOLD_ARRIVED_SQ {
-                stand_and_face(w, &c);
-            } else {
-                commit_chase_leg(w, &c, aim, 0.0);
-            }
-            continue;
-        }
-        let victim_moving = crate::combat::is_translating(c.victim_movement_flags);
-        let in_contact = gap_sq <= CHASE_CONTACT_YD * CHASE_CONTACT_YD;
-        if in_contact || (in_chase_reach(&c) && !victim_moving) {
-            if back_off_from == 0 && !back_off(w, tick, &c, gap_sq) {
-                stand_and_face(w, &c);
-            }
-            continue;
-        }
-        if posture.is_none() {
-            let hold = w.caster_hold_range(c.guid) * CASTER_HOLD_MARGIN;
-            if hold > 0.0
-                && gap_sq <= hold * hold
-                && w.line_of_sight(c.guid, Some(c.at), c.victim_at)
-            {
-                continue;
-            }
-        }
-        commit_chase_leg(w, &c, c.victim_at, CHASE_CONTACT_YD);
+        chase_one(w, tick.now_ms, c);
     }
     visited
+}
+
+fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
+    w: &mut W,
+    now_ms: u32,
+    c: Pursuit,
+) {
+    if c.routing || w.movement_suppressed(c.guid) || !w.combat_movement_enabled(c.guid) {
+        return;
+    }
+    // vmangos clears a sessile creature's combat movement, and only chasing turns a creature.
+    if c.sessile {
+        return;
+    }
+    if c.leg.as_ref().is_some_and(LegInFlight::distancing) {
+        return;
+    }
+    // Movement-sensitive casts can come from outside the Spell List.
+    if w.holds_position(c.guid) || w.movement_ends_cast(c.guid) {
+        stand_and_face(w, &c);
+        return;
+    }
+    let back_off_from = c.leg.as_ref().map_or(0, |leg| leg.back_off_from);
+    if back_off_from != 0 && (back_off_from != c.victim || w.casting(c.guid)) {
+        stand_and_face(w, &c);
+        return;
+    }
+    let gap_sq = dist_sq(c.at, c.victim_at);
+    if gap_sq > CHASE_LEASH_SQ {
+        return;
+    }
+    if c.chase_distance > 0.0 {
+        hold_at_chase_distance(w, &c, gap_sq);
+        return;
+    }
+    let posture = w.authored_ranged_posture(c.guid);
+    if let Some(aim) = posture.and_then(|(distance, angle)| {
+        (distance > 0.0 && w.line_of_sight(c.guid, Some(c.at), c.victim_at))
+            .then(|| ranged_hold_point(&c, distance, angle))
+    }) {
+        if dist_sq(c.at, aim) <= RANGED_HOLD_ARRIVED_SQ {
+            stand_and_face(w, &c);
+        } else {
+            commit_chase_leg(w, &c, aim, 0.0);
+        }
+        return;
+    }
+    let victim_moving = crate::combat::is_translating(c.victim_movement_flags);
+    let in_contact = gap_sq <= CHASE_CONTACT_YD * CHASE_CONTACT_YD;
+    if in_contact || (in_chase_reach(&c) && !victim_moving) {
+        if back_off_from == 0 && !back_off(w, now_ms, &c, gap_sq) {
+            stand_and_face(w, &c);
+        }
+        return;
+    }
+    if posture.is_none() {
+        let hold = w.caster_hold_range(c.guid) * CASTER_HOLD_MARGIN;
+        if hold > 0.0 && gap_sq <= hold * hold && w.line_of_sight(c.guid, Some(c.at), c.victim_at) {
+            return;
+        }
+    }
+    commit_chase_leg(w, &c, c.victim_at, CHASE_CONTACT_YD);
 }
 
 // vmangos `UpdateForCaster` stops a chaser in range; `GetMaxChaseDistance` adds both reaches.
@@ -1842,13 +1855,8 @@ fn commit_chase_leg<W: MotionSink + IdleSink + PursuitSink>(
 }
 
 // cmangos ChaseMovementGenerator::Backpedal, measured with our contact and overlap distances.
-fn back_off<W: IdleSink + PursuitSink>(
-    w: &mut W,
-    tick: &TickContext,
-    c: &Pursuit,
-    gap_sq: f32,
-) -> bool {
-    let still_ms = tick.now_ms.wrapping_sub(c.last_move_ms);
+fn back_off<W: IdleSink + PursuitSink>(w: &mut W, now_ms: u32, c: &Pursuit, gap_sq: f32) -> bool {
+    let still_ms = now_ms.wrapping_sub(c.last_move_ms);
     if !c.victim_is_character
         || c.leg.is_some()
         || still_ms < BACK_OFF_AFTER_STILL_MS

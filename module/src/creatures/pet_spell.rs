@@ -62,7 +62,8 @@ pub struct PetBar {
 /// The autocast due time of a pet in the world; docs/schema.md#pet-autocast says how it moves.
 #[table(
     accessor = game_pet_autocast,
-    index(accessor = by_due, btree(columns = [due_micros]))
+    index(accessor = by_due, btree(columns = [due_micros])),
+    index(accessor = by_allies_due, btree(columns = [allies_due_micros]))
 )]
 pub struct PetAutocast {
     #[primary_key]
@@ -1323,22 +1324,33 @@ fn ally_guids(ctx: &ReducerContext, pet: &WorldEntity, previous: Vec<u64>) -> Ve
     guids
 }
 
+/// PetAI::UpdateAI advances the ally timer even when no spell needs a friendly target.
+pub(crate) fn refresh_allies(ctx: &ReducerContext, scope: &super::TickScope, now: u64) {
+    let rows = ctx.db.game_pet_autocast();
+    let entities = ctx.db.game_world_entity();
+    for mut row in rows.by_allies_due().filter(..=now) {
+        let Some(pet) = entities.guid().find(row.pet_guid) else {
+            stop_autocast(ctx, row.pet_guid);
+            continue;
+        };
+        if !scope.covers(pet.instance_id) || pet.dead || crate::spell::cannot_react(ctx, pet.guid) {
+            continue;
+        }
+        let previous = row.ally_guids.take().unwrap_or_default();
+        row.ally_guids = Some(ally_guids(ctx, &pet, previous));
+        row.allies_due_micros = now + ALLY_REFRESH_MICROS;
+        rows.pet_guid().update(row);
+    }
+}
+
 /// Cache membership only. Each cast checks the unit's current life and location.
 fn allies(ctx: &ReducerContext, pet: &WorldEntity) -> Vec<u64> {
-    let rows = ctx.db.game_pet_autocast();
-    let Some(mut row) = rows.pet_guid().find(pet.guid) else {
-        return ally_guids(ctx, pet, Vec::new());
-    };
-    let now = crate::time::now_micros(ctx);
-    let previous = row.ally_guids.take().unwrap_or_default();
-    if now < row.allies_due_micros && !previous.is_empty() {
-        return previous;
-    }
-    let guids = ally_guids(ctx, pet, previous);
-    row.ally_guids = Some(guids.clone());
-    row.allies_due_micros = now + ALLY_REFRESH_MICROS;
-    rows.pet_guid().update(row);
-    guids
+    ctx.db
+        .game_pet_autocast()
+        .pet_guid()
+        .find(pet.guid)
+        .and_then(|row| row.ally_guids)
+        .unwrap_or_else(|| ally_guids(ctx, pet, Vec::new()))
 }
 
 fn autocast_target(

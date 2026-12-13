@@ -188,6 +188,15 @@ pub(crate) fn reselect_victim(ctx: &ReducerContext, guid: u64) {
     }
 }
 
+/// Unit::HandlePetCommand starts pursuit before the next movement tick.
+pub(crate) fn start_pet_chase(ctx: &ReducerContext, pet: &WorldEntity, target: u64) {
+    let mut world = CtxWorld::between_ticks(ctx);
+    if let Some(chase) = world.pursuit(&TickScope::Only(pet.instance_id), pet.guid, target) {
+        world.chase_expansions.set(CHASE_SEARCH_EXPANSIONS);
+        super::chase_one(&mut world, crate::time::now_ms_u32(ctx), chase);
+    }
+}
+
 /// Start Follow when the command arrives, without waiting for another sense tick.
 pub(crate) fn start_follow(ctx: &ReducerContext, guid: u64, instance_id: u64) {
     let mut world = CtxWorld::between_ticks(ctx);
@@ -205,6 +214,42 @@ pub(crate) fn start_follow(ctx: &ReducerContext, guid: u64, instance_id: u64) {
 }
 
 impl<'a> CtxWorld<'a> {
+    fn pursuit(&self, scope: &TickScope, guid: u64, target: u64) -> Option<Pursuit> {
+        let c = tick::movable_creature(self.ctx, guid, scope)?;
+        let victim = self.ctx.db.game_world_entity().guid().find(target)?;
+        let now_micros = crate::time::now_micros(self.ctx);
+        let leg = self.leg_of(&c);
+        let victim_leg = self.leg_of(&victim);
+        let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
+        let victim_at = crate::world::position_on_leg(&victim, victim_leg.as_ref(), now_micros);
+        Some(Pursuit {
+            guid: c.guid,
+            victim: target,
+            at: Point {
+                x: at.x,
+                y: at.y,
+                z: at.z,
+            },
+            orientation: at.orientation,
+            victim_at: Point {
+                x: victim_at.x,
+                y: victim_at.y,
+                z: victim_at.z,
+            },
+            victim_orientation: victim_at.orientation,
+            victim_movement_flags: translation_flags(&victim, victim_leg),
+            victim_is_character: victim.is_player(),
+            combat_reach: combat_reach(self.ctx, &c),
+            victim_combat_reach: combat_reach(self.ctx, &victim),
+            last_move_ms: c.last_move_ms,
+            routing: tick::creature_is_routing(self.ctx, &c),
+            leg: leg.map(|s| as_leg(s, false)),
+            sessile: c.has_trait(constants::creature_traits::SESSILE)
+                && !crate::spell::charm::runs_pet_ai(self.ctx, &c),
+            chase_distance: crate::creatures::pet_chase_distance(&c),
+        })
+    }
+
     fn between_ticks(ctx: &'a ReducerContext) -> Self {
         Self {
             ctx,
@@ -1843,46 +1888,10 @@ impl ThreatSink for CtxWorld<'_> {
 
 impl PursuitSink for CtxWorld<'_> {
     fn pursuits(&self, scope: &TickScope) -> Vec<Pursuit> {
-        let entities = self.ctx.db.game_world_entity();
         self.combat_rows
             .melee(self.ctx)
             .iter()
-            .filter_map(|row| {
-                let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
-                let victim = entities.guid().find(row.target_guid)?;
-                let now_micros = crate::time::now_micros(self.ctx);
-                let leg = self.leg_of(&c);
-                let victim_leg = self.leg_of(&victim);
-                let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
-                let victim_at =
-                    crate::world::position_on_leg(&victim, victim_leg.as_ref(), now_micros);
-                Some(Pursuit {
-                    guid: c.guid,
-                    victim: row.target_guid,
-                    at: Point {
-                        x: at.x,
-                        y: at.y,
-                        z: at.z,
-                    },
-                    orientation: at.orientation,
-                    victim_at: Point {
-                        x: victim_at.x,
-                        y: victim_at.y,
-                        z: victim_at.z,
-                    },
-                    victim_orientation: victim_at.orientation,
-                    victim_movement_flags: translation_flags(&victim, victim_leg),
-                    victim_is_character: victim.is_player(),
-                    combat_reach: combat_reach(self.ctx, &c),
-                    victim_combat_reach: combat_reach(self.ctx, &victim),
-                    last_move_ms: c.last_move_ms,
-                    routing: tick::creature_is_routing(self.ctx, &c),
-                    leg: leg.map(|s| as_leg(s, false)),
-                    sessile: c.has_trait(constants::creature_traits::SESSILE)
-                        && !crate::spell::charm::runs_pet_ai(self.ctx, &c),
-                    chase_distance: crate::creatures::pet_chase_distance(&c),
-                })
-            })
+            .filter_map(|row| self.pursuit(scope, row.attacker_guid, row.target_guid))
             .collect()
     }
     fn authored_ranged_posture(&self, guid: u64) -> Option<(f32, f32)> {
@@ -2098,7 +2107,7 @@ impl PetSink for CtxWorld<'_> {
                                 either_moving: moving || pet_moving,
                                 map_id: o.map_id,
                                 instance_id: o.instance_id,
-                                combat_target: pet::owner_combat_target(self.ctx, &o),
+                                combat_target: pet::owner_combat_target(self.ctx, &o, guardian),
                             })
                         }),
                     dead: p.dead,
@@ -2116,8 +2125,46 @@ impl PetSink for CtxWorld<'_> {
             .collect()
     }
     fn pet_may_attack(&self, pet: &Pet, target: u64) -> bool {
-        pet.owner
-            .is_some_and(|o| crate::creatures::pet::may_attack(self.ctx, o.guid, pet.guid, target))
+        let Some(owner) = pet.owner else { return false };
+        if target == 0 {
+            return false;
+        }
+        if target == pet.attack_target
+            || crate::creatures::guardian::is_guardian(self.ctx, pet.guid)
+        {
+            return pet::may_attack(self.ctx, owner.guid, pet.guid, target);
+        }
+        let entities = self.ctx.db.game_world_entity();
+        let (Some(unit), Some(owner), Some(victim)) = (
+            entities.guid().find(pet.guid),
+            entities.guid().find(owner.guid),
+            entities.guid().find(target),
+        ) else {
+            return false;
+        };
+        pet_spell::can_attack(self.ctx, &unit, &owner, &victim)
+    }
+    fn attacker_of(&self, pet: &Pet, defended: u64) -> Option<u64> {
+        let attacks = self.ctx.db.game_melee_attack();
+        let mut incoming = attacks.by_target().filter(&defended).peekable();
+        incoming.peek()?;
+        let entities = self.ctx.db.game_world_entity();
+        let owner = entities.guid().find(pet.owner?.guid)?;
+        if !owner.is_player()
+            || crate::creatures::guardian::is_guardian(self.ctx, pet.guid)
+            || (defended == owner.guid && owner.unit_flags & constants::unit_flags::IN_COMBAT == 0)
+        {
+            return None;
+        }
+        let unit = entities.guid().find(pet.guid)?;
+        incoming
+            .filter_map(|attack| entities.guid().find(attack.attacker_guid))
+            .filter(|attacker| {
+                attacker.unit_flags & constants::unit_flags::IN_COMBAT != 0
+                    && pet_spell::can_attack(self.ctx, &unit, &owner, attacker)
+            })
+            .map(|attacker| attacker.guid)
+            .min()
     }
     fn nearest_hostile_to(&self, pet: &Pet) -> Option<u64> {
         pet.owner
@@ -2162,6 +2209,7 @@ impl PetSink for CtxWorld<'_> {
 impl PetAutocastSink for CtxWorld<'_> {
     fn due_autocasters(&self, scope: &TickScope, now_micros: u64) -> Vec<u64> {
         let entities = self.ctx.db.game_world_entity();
+        pet_spell::refresh_allies(self.ctx, scope, now_micros);
         pet_spell::due_autocasts(self.ctx, now_micros)
             .into_iter()
             .filter(|guid| {
