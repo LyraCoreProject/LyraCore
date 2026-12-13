@@ -729,12 +729,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_kernobee src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp:780-799,857-890. Patch 10 creature_template 7850. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
 
 [[known_gaps]]
-description = "Watcher Selkin does not start running his escort route when summoned during the Stitches event."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca watcher_selkin src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:298-311,572-575. Patch 10 creature_template 1100. The importer has no script_waypoint reader for entry 1100. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
 description = "Watcher Blomberg does not mobilize Dodds and Paige for the Stitches event, temporarily removing Dodds's NPC services and immunity to NPCs."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
