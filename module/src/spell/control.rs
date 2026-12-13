@@ -418,7 +418,7 @@ pub(crate) fn break_auras_on_move(ctx: &ReducerContext, mover_guid: u64) {
 }
 
 // `game_spell.aura_interrupt` bits 3 to 7: docs/schema.md#aura-interrupt-bits.
-const BREAK_ON_MOUNT: u16 = 0x8;
+pub(super) const BREAK_ON_MOUNT: u16 = 0x8;
 const BREAK_ON_LEAVE_WORLD: u16 = 0x10;
 const BREAK_ON_STEALTH: u16 = 0x20;
 const BREAK_ON_INVULNERABILITY: u16 = 0x40;

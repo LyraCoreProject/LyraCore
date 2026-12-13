@@ -2130,6 +2130,22 @@ fn a_rogue_can_use_an_opener_only_in_stealth() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_self_cast_can_require_stealth_without_a_form_requirement() {
+    let (shard, _wire) = rogue_with_stealth("forms-stealth-attribute");
+    insert_spell(
+        &shard,
+        STEALTH_OPENER,
+        "Stealth only",
+        (0x0002_0000, 0, 0),
+        &[(A_MOD_STAT, 1, i32::from(STAT_STR), P_STAT_ID)],
+    );
+    assert!(!casts_succeed(&shard, STEALTH_OPENER));
+    enter(&shard, STEALTH);
+    assert!(casts_succeed(&shard, STEALTH_OPENER));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn publish_repair_ends_a_stealth_left_without_its_stealth_aura() {
     let (shard, _wire) = rogue_with_stealth("forms-stealth-remnant");
     enter(&shard, STEALTH);
