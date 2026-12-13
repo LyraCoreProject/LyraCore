@@ -205,6 +205,9 @@ pub(crate) fn start_follow(ctx: &ReducerContext, guid: u64, instance_id: u64) {
         return;
     };
     let Some(owner) = pet.owner else { return };
+    if pet.command_follow && super::at_owner(&pet, &owner) {
+        world.reached_owner(owner.guid);
+    }
     if pet.dead || pet.suppressed || pet.casting {
         return;
     }
@@ -765,6 +768,11 @@ impl IdleSink for CtxWorld<'_> {
         crate::combat::is_engaged(self.ctx, guid)
     }
     fn speed_of(&self, guid: u64, gait: Gait) -> f32 {
+        use lyracore_shared::guid;
+        if gait == Gait::Run && guid::high(guid) == guid::PET && guid & guid::CHARACTER_PET_TAG != 0
+        {
+            return pet::attack_run_speed(self.ctx, guid);
+        }
         crate::modifiers::effective_move_speed(
             self.ctx,
             guid,
@@ -2322,7 +2330,7 @@ impl PetSink for CtxWorld<'_> {
                     .attacker_guid()
                     .find(p.guid)
                     .map(|row| row.target_guid);
-                let (command, react, attack_target) = if guardian {
+                let (command, react, attack_target, command_follow) = if guardian {
                     let own_victim = crate::threat::top_threat_target(self.ctx, p.guid)
                         .or(victim)
                         .filter(|target| pet::may_attack(self.ctx, p.owner_guid, p.guid, *target));
@@ -2340,7 +2348,12 @@ impl PetSink for CtxWorld<'_> {
                     } else {
                         PetOrder::Follow
                     };
-                    (movement, PetReact::of(react), own_victim.unwrap_or(0))
+                    (
+                        movement,
+                        PetReact::of(react),
+                        own_victim.unwrap_or(0),
+                        false,
+                    )
                 } else {
                     let row = pet::current_orders(self.ctx, p.owner_guid);
                     let movement = if row.command == pet::CMD_STAY {
@@ -2355,7 +2368,12 @@ impl PetSink for CtxWorld<'_> {
                     } else {
                         PetOrder::Follow
                     };
-                    (movement, PetReact::of(row.react), row.command_target)
+                    (
+                        movement,
+                        PetReact::of(row.react),
+                        row.command_target,
+                        row.command_follow,
+                    )
                 };
                 Pet {
                     guid: p.guid,
@@ -2395,6 +2413,9 @@ impl PetSink for CtxWorld<'_> {
                         && crate::spell::is_non_melee_spell_casting(self.ctx, p.guid),
                     command,
                     attack_target,
+                    command_follow,
+                    player_pet: crate::creatures::pet_power::is_character_pet(&p),
+                    in_combat: p.unit_flags & constants::unit_flags::IN_COMBAT != 0,
                     react,
                     victim,
                 }
@@ -2406,7 +2427,9 @@ impl PetSink for CtxWorld<'_> {
         if target == 0 {
             return false;
         }
+        // PetAI::_needToStop checks validity, without the acquisition rules of CanAttack.
         if target == pet.attack_target
+            || (pet.player_pet && pet.victim == Some(target))
             || crate::creatures::guardian::is_guardian(self.ctx, pet.guid)
         {
             return pet::may_attack(self.ctx, owner.guid, pet.guid, target);
@@ -2446,6 +2469,9 @@ impl PetSink for CtxWorld<'_> {
     fn nearest_hostile_to(&self, pet: &Pet) -> Option<u64> {
         pet.owner
             .and_then(|o| crate::creatures::pet::nearest_hostile_for(self.ctx, o.guid, pet.guid))
+    }
+    fn reached_owner(&mut self, owner: u64) {
+        pet::reached_owner(self.ctx, owner);
     }
     fn cancel_attack_order(&mut self, owner: u64) {
         self.combat_rows.forget();

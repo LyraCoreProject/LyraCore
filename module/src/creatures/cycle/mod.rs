@@ -699,6 +699,9 @@ pub(crate) struct Pet {
     pub casting: bool,
     pub command: PetOrder,
     pub attack_target: u64,
+    pub player_pet: bool,
+    pub in_combat: bool,
+    pub command_follow: bool,
     pub react: PetReact,
     pub victim: Option<u64>,
 }
@@ -743,6 +746,7 @@ pub(crate) trait PetSink {
     fn pet_may_attack(&self, pet: &Pet, target: u64) -> bool;
     fn attacker_of(&self, pet: &Pet, defended: u64) -> Option<u64>;
     fn nearest_hostile_to(&self, pet: &Pet) -> Option<u64>;
+    fn reached_owner(&mut self, owner: u64);
     fn cancel_attack_order(&mut self, owner: u64);
     fn take_victim(&mut self, pet: u64, victim: u64);
     fn stand_down(&mut self, pet: u64);
@@ -1382,12 +1386,16 @@ fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates
             actions.push((pet.guid, PetAction::Despawn));
             continue;
         };
-        if let Some(victim) = pet_victim(w, pet, &owner) {
+        let next = pet_victim(w, pet, &owner);
+        // KilledUnit interrupts the old cast even when another victim is available.
+        // An explicit switch to a valid target leaves the current cast alone.
+        let replacing = pet.player_pet && pet.victim != next && next != Some(pet.attack_target);
+        if pet.victim.is_some() && (next.is_none() || replacing) {
+            actions.push((pet.guid, PetAction::StandDown));
+        }
+        if let Some(victim) = next {
             actions.push((pet.guid, PetAction::Engage(victim)));
             continue;
-        }
-        if pet.victim.is_some() {
-            actions.push((pet.guid, PetAction::StandDown));
         }
         if let Some(action) = follow(w, tick.sense_secs, pet, &owner) {
             actions.push((pet.guid, action));
@@ -1420,6 +1428,12 @@ fn pet_victim<W: PetSink>(w: &mut W, pet: &Pet, owner: &PetOwner) -> Option<u64>
         }
         w.cancel_attack_order(owner.guid);
     }
+    if pet.command_follow {
+        if !at_owner(pet, owner) {
+            return None;
+        }
+        w.reached_owner(owner.guid);
+    }
     if pet.react == PetReact::Passive {
         return None;
     }
@@ -1431,7 +1445,10 @@ fn pet_victim<W: PetSink>(w: &mut W, pet: &Pet, owner: &PetOwner) -> Option<u64>
     if let Some(attacker) = w.attacker_of(pet, pet.guid) {
         return Some(attacker);
     }
-    if w.pet_may_attack(pet, owner.combat_target) {
+    // OwnerAttacked skips an idle player pet. KilledUnit may still select a replacement.
+    if (!pet.player_pet || pet.in_combat || pet.victim.is_some() || target != 0)
+        && w.pet_may_attack(pet, owner.combat_target)
+    {
         return Some(owner.combat_target);
     }
     if let Some(attacker) = w.attacker_of(pet, owner.guid) {
@@ -1445,6 +1462,16 @@ fn pet_victim<W: PetSink>(w: &mut W, pet: &Pet, owner: &PetOwner) -> Option<u64>
 
 const PET_FOLLOW_DIST: f32 = 2.0;
 
+fn at_owner(pet: &Pet, owner: &PetOwner) -> bool {
+    pet.map_id == owner.map_id
+        && pet.instance_id == owner.instance_id
+        && dist_sq(pet.at, owner.at) < follow_hold_sq(owner.combined_radii)
+}
+
+fn follow_hold_sq(combined_radii: f32) -> f32 {
+    (1.4 * PET_FOLLOW_DIST + combined_radii).powi(2)
+}
+
 /// vmangos FollowMovementGenerator measures the offset from the edges of both models.
 /// PET_FOLLOW_ANGLE is a quarter turn to the owner's left.
 pub(crate) fn follow_aim(
@@ -1454,7 +1481,7 @@ pub(crate) fn follow_aim(
     combined_radii: f32,
     moving: bool,
 ) -> Option<(f32, f32)> {
-    if !moving && dist_sq(pet_at, owner_at) < (1.4 * PET_FOLLOW_DIST + combined_radii).powi(2) {
+    if !moving && dist_sq(pet_at, owner_at) < follow_hold_sq(combined_radii) {
         return None;
     }
     Some(pet_follow_point(
@@ -1504,7 +1531,12 @@ fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> O
     if aim == (pet.at.x, pet.at.y) {
         return None;
     }
-    let run = w.speed_of(pet.guid, Gait::Run);
+    let runner = if pet.player_pet && pet.command == PetOrder::Follow {
+        owner.guid
+    } else {
+        pet.guid
+    };
+    let run = w.speed_of(runner, Gait::Run);
     let step = w.navigate(pet.guid, aim, run * sense_secs, 0.0);
     let (x, y, dur_ms) = leg_toward((pet.at.x, pet.at.y), step, run)?;
     Some(PetAction::Follow(Leg {

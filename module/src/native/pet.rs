@@ -174,6 +174,14 @@ fn pet_reaction(pet: u64, summon_roll: Option<u32>, reason: PetTalkReason) -> Se
     }
 }
 
+pub(crate) fn speed_changed(ctx: &ReducerContext, pet: u64, run: f32, swim: f32) {
+    use codec::ObservedSpeed::{Run, Swim};
+    for (kind, speed) in [(Run, run), (Swim, swim)] {
+        let packet = super::bounded(codec::build_spline_speed(pet, kind, speed));
+        super::visibility::broadcast(ctx, pet, packet.opcode, packet.body, false);
+    }
+}
+
 pub(crate) fn attack_started(ctx: &ReducerContext, owner: u64, pet: u64, summoned: bool) {
     action_started(ctx, owner, pet, summoned, PetTalkReason::Attack);
 }

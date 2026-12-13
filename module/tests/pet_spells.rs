@@ -762,9 +762,21 @@ fn cmsg_pet_cast_spell_casts_a_known_spell_and_drops_an_unknown_one_unanswered()
         tail
     };
     let body = hunter.pet_request(&request(HOWL));
-    hunter
-        .send(CMSG_PET_CAST_SPELL, body)
+    let rows = hunter
+        .connection
+        .call("native_world_receive", json!([CMSG_PET_CAST_SPELL, body]))
         .expect("the pet casts its known spell on itself");
+    let packet_id = |opcode| {
+        rows.packets()
+            .iter()
+            .find(|packet| packet.opcode == Some(opcode))
+            .unwrap()
+            .id
+    };
+    assert!(
+        packet_id(0x013C) < packet_id(0x0131),
+        "AI reaction precedes SPELL_START"
+    );
     assert!(hunter.pet_holds(HOWL));
 
     let body = hunter.pet_request(&request(UNKNOWN));
@@ -1105,6 +1117,52 @@ fn a_refused_attack_preserves_the_victim_and_a_repeated_order_is_silent() {
         "the full action id matters"
     );
     assert_eq!(attack(&mut hunter, other).len(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn attack_and_follow_broadcast_the_pets_run_and_swim_speeds() {
+    let mut hunter = owner("pet-command-speed");
+    hunter.tame();
+    let boar = hunter.wild_boar_at(25);
+    let mut speeds = |command, target: u64| {
+        let mut tail = button(command, ACT_COMMAND).to_le_bytes().to_vec();
+        tail.extend_from_slice(&target.to_le_bytes());
+        let body = hunter.pet_request(&tail);
+        let rows = hunter
+            .connection
+            .call("native_world_receive", json!([CMSG_PET_ACTION, body]))
+            .unwrap();
+        rows.packets()
+            .iter()
+            .filter_map(|packet| {
+                let opcode = packet.opcode?;
+                matches!(opcode, 0x02FE | 0x0300).then(|| {
+                    let bytes = &packet.body[packet.body.len() - 4..];
+                    (opcode, f32::from_le_bytes(bytes.try_into().unwrap()))
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let attack = speeds(COMMAND_ATTACK, boar);
+    assert_eq!(attack.len(), 2);
+    assert_eq!((attack[0].0, attack[1].0), (0x02FE, 0x0300));
+    assert!((attack[0].1 - 8.00002).abs() < 0.00001);
+    assert!((attack[1].1 - 5.39684).abs() < 0.00001);
+    assert!(speeds(COMMAND_ATTACK, boar).is_empty());
+    let follow = speeds(COMMAND_FOLLOW, 0);
+    assert_eq!(follow.len(), 2);
+    assert_eq!(follow[0], (0x02FE, 7.0));
+    assert_eq!(follow[1].0, 0x0300);
+    assert!((follow[1].1 - 4.72222).abs() < 0.00001);
+    assert!(speeds(COMMAND_FOLLOW, 0).is_empty());
+    assert!(
+        distance(
+            hunter.pet_destination(),
+            hunter.stored_position(hunter.guid)
+        ) < 4.0,
+        "Follow cancels the outbound chase even when the pet is still beside its owner"
+    );
 }
 
 #[test]

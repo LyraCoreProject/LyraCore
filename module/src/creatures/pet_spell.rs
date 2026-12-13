@@ -1089,9 +1089,12 @@ pub(crate) fn cast_by_command(
         Some(unit) if hdr.custom_flags & FACE_TARGET != 0 => face(ctx, pet, unit),
         _ => pet,
     };
-    // An instant spell can consume the caster (Sacrifice). Capture its kind before the cast.
-    let reaction = (!by_button && super::pet_power::is_character_pet(&pet))
-        .then(|| super::live_pet_kind(ctx, pet.guid) == PetKind::Summoned);
+    // HandlePetCastSpellOpcode reacts before prepare. A failed begin_cast rolls back
+    // the native reducer, including this packet, and returns only the refusal replies.
+    if !by_button && super::pet_power::is_character_pet(&pet) {
+        let summoned = super::live_pet_kind(ctx, pet.guid) == PetKind::Summoned;
+        crate::native::pet::spell_started(ctx, owner.guid, pet.guid, summoned);
+    }
     let cast = CastRequest::new(
         pet.guid,
         spell_id,
@@ -1102,9 +1105,6 @@ pub(crate) fn cast_by_command(
         .map(|_| {
             super::pet_training::pet_cast(ctx, &pet, spell_id);
             start_charm_cooldown(ctx, &pet, spell_id);
-            if let Some(summoned) = reaction {
-                crate::native::pet::spell_started(ctx, owner.guid, pet.guid, summoned);
-            }
         })
         .map_err(PetCastRefusal::Gate)
 }
@@ -1184,12 +1184,13 @@ pub(super) fn can_attack(
     if !super::pet::is_valid_pet_target(ctx, owner, pet.guid, target) {
         return false;
     }
-    let (command, react, _) = super::pet::pet_command_state(ctx, owner.guid);
-    command == CMD_ATTACK
-        || (react != REACT_PASSIVE
+    let row = super::pet::current_orders(ctx, owner.guid);
+    row.command_target != 0
+        || (!row.command_follow
+            && row.react != REACT_PASSIVE
             && (crate::pvp::is_flagged(pet) || !crate::pvp::is_flagged(target))
             && !damage_breaks_its_control(ctx, target.guid)
-            && (command != CMD_STAY
+            && (row.command != CMD_STAY
                 || in_melee_reach(&MeleeBody::of(ctx, pet), &MeleeBody::of(ctx, target))))
 }
 
