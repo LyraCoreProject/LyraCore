@@ -909,6 +909,109 @@ fn attack_start_uses_the_map_event_source_instead_of_the_aggro_target() {
 }
 
 #[test]
+fn extra_creature_actions_use_the_first_matching_participant_and_never_the_caller() {
+    let extra = relay::MapEventExtraCreature {
+        event: 5944,
+        entry: 1840,
+    };
+    let action = |action| {
+        CreatureInstruction::AsExtraCreature(ExtraCreatureInstruction {
+            source: extra,
+            action,
+        })
+    };
+    let ai = definition(
+        EventAiSubject::Entry(ENTRY),
+        184204,
+        InstructionSelection::All,
+        vec![
+            action(ExtraCreatureAction::Phase(SetPhaseInstruction { phase: 1 })),
+            action(ExtraCreatureAction::AutoAttack(false)),
+            action(ExtraCreatureAction::SpellList(vec![0; 100])),
+        ],
+    );
+    let other = ALLY + 10;
+    for registered in [false, true] {
+        let mut scenario = world()
+            .creature(ALLY, point(30.0))
+            .entry(ALLY, 1840)
+            .creature(other, point(1.0))
+            .entry(other, 1840)
+            .rolls([0])
+            .eventai_native_definition(ai.clone());
+        let start = start_map_event();
+        assert!(scenario.eventai_map_event(CREATURE, TARGET, start));
+        if registered {
+            for guid in [ALLY, other] {
+                assert!(scenario.eventai_map_event(
+                    guid,
+                    CREATURE,
+                    MapEventCommand {
+                        command: 63,
+                        ..start
+                    }
+                ));
+            }
+        }
+        dispatch(&mut scenario, CREATURE);
+        assert_eq!(
+            scenario.eventai_creature_state(ALLY).phase,
+            u8::from(registered)
+        );
+        assert_eq!(
+            scenario.eventai_auto_attacks.borrow().get(&ALLY).copied(),
+            registered.then_some(false)
+        );
+        assert_eq!(
+            scenario.eventai_spell_lists.get(&ALLY).copied(),
+            registered.then_some(0)
+        );
+        for guid in [CREATURE, other] {
+            assert_eq!(scenario.eventai_creature_state(guid).phase, 0);
+            assert!(!scenario.eventai_auto_attacks.borrow().contains_key(&guid));
+            assert!(!scenario.eventai_spell_lists.contains_key(&guid));
+        }
+    }
+}
+
+#[test]
+fn end_event_guard_uses_the_map_target_even_when_the_invoker_differs() {
+    for allowed in [ALLY, TARGET] {
+        let mut ai = command_list_definition(false, vec![]);
+        let rule = &mut ai.rules[0];
+        rule.selection = InstructionSelection::GuardedLists(GuardedLists {
+            lists: CommandLists {
+                ends: vec![1],
+                abort_on_failure: vec![],
+                random: false,
+            },
+            conditions: vec![45203],
+        });
+        let start = start_map_event();
+        let end = MapEventCommand {
+            command: 62,
+            datalong2: 1,
+            ..start
+        };
+        rule.instructions = vec![CreatureInstruction::MapEvent(MapEventInstruction {
+            command: end,
+            target: InstructionTarget::MapEventTarget(5944),
+        })];
+        ai.revision = normalized_revision(ai.subject, &ai.rules);
+        let mut scenario = world()
+            .player(ALLY, point(3.0))
+            .eventai_condition_held(45203, Some(allowed))
+            .eventai_native_definition(ai);
+        assert!(scenario.eventai_map_event(CREATURE, ALLY, start));
+        dispatch(&mut scenario, CREATURE);
+        assert_eq!(
+            scenario.eventai_map_events.contains(&(CREATURE, ALLY, end)),
+            allowed == ALLY
+        );
+    }
+}
+
+#[test]
 fn missing_map_events_and_duplicate_starts_respect_the_list_abort_flag() {
     let start = start_map_event();
     for (started, command, abort, expected_emotes) in [

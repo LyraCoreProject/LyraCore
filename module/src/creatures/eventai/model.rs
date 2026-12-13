@@ -894,6 +894,23 @@ pub enum CreatureInstruction {
     CreateItem(CreateItemInstruction),
     SendNearbyEvent(NearbyEvent),
     MeetingStone(MeetingStoneInstruction),
+    AsExtraCreature(ExtraCreatureInstruction),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Debug, Eq, PartialEq)]
+pub struct ExtraCreatureInstruction {
+    pub source: super::relay::MapEventExtraCreature,
+    pub action: ExtraCreatureAction,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Debug, Eq, PartialEq)]
+pub enum ExtraCreatureAction {
+    Phase(SetPhaseInstruction),
+    Idle,
+    AutoAttack(bool),
+    SpellList(Vec<u32>),
+    Interrupt(u32),
+    CombatStop,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
