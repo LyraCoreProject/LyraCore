@@ -229,6 +229,7 @@ pub(crate) mod character_owned_tripwire {
                 "game_creature_targeted_emote",
                 "game_creature_quest_tap",
                 "game_creature_quest_tap_member",
+                "game_maleki",
                 "game_scarlet_trainee",
                 "game_zulian_prowler",
             ],
@@ -2791,6 +2792,23 @@ mod creature_teardown_architecture_test {
         (
             "game_quest_release",
             &[("module/src/creatures/quest_releases.rs", "forget")],
+        ),
+        (
+            "game_willey",
+            &[("module/src/creatures/willey.rs", "forget")],
+        ),
+        (
+            "game_maleki",
+            &[("module/src/creatures/maleki.rs", "forget")],
+        ),
+        (
+            "game_bat_rider",
+            &[("module/src/creatures/bat_rider.rs", "forget")],
+        ),
+        ("game_smite", &[("module/src/creatures/smite.rs", "forget")]),
+        (
+            "game_darkshore_follow",
+            &[("module/src/creatures/darkshore_follow.rs", "forget")],
         ),
         (
             "game_vaelastrasz",

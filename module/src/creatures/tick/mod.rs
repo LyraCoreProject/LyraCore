@@ -199,6 +199,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
         super::andorhal::update(ctx, &tick.scope);
         super::cauldron::update(ctx, &tick.scope);
     }
+    super::darkshore_follow::update(ctx, &tick.scope);
     super::kernobee::update(ctx, &tick.scope);
     super::obsidion::update(ctx, &tick.scope);
     super::piznik::update(ctx, &tick.scope);
@@ -211,6 +212,10 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::nefarian::update(ctx, &tick.scope);
     super::doan::update(ctx, &tick.scope);
     super::scarlet_trainees::update(ctx, &tick.scope);
+    super::willey::update(ctx, &tick.scope);
+    super::maleki::update(ctx, &tick.scope);
+    super::bat_rider::update(ctx, &tick.scope);
+    super::smite::update(ctx, &tick.scope);
     super::dathrohan::update(ctx, &tick.scope);
     super::cleaner::update(ctx, &tick.scope);
     super::spirit_shade::update(ctx, &tick.scope);

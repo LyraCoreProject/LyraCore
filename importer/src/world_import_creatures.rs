@@ -459,6 +459,14 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (11836, "npc_rabid_thistle_bear")
             | (6090, "npc_bartleby")
             | (4961, "npc_dashel_stonefist")
+            | (12277, "npc_melizza_brimbuzzle")
+            | (11218, "npc_kerlonian")
+            | (6669, "npc_threshwackonator")
+            | (10997, "boss_cannon_master_willey")
+            | (16365, "mob_craftsman_omarion")
+            | (10475, "npc_scholomance_student")
+            | (14750, "npc_guru_bat_rider")
+            | (646, "boss_mr_smite")
             | (9033, "boss_general_angerforge")
             | (9520, "npc_grark_lorkrub")
             | (7850, "npc_kernobee")
@@ -1851,6 +1859,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&15931) {
         entries.extend([16363]);
     }
+    if entries.contains(&12277) {
+        entries.extend([4659, 4660, 4655]);
+    }
     if entries.contains(&12858) {
         entries.extend([12860, 12896, 12897]);
     }
@@ -2256,6 +2267,7 @@ pub(crate) mod tests {
             (2164, HashSet::from([2164, 11836])),
             (4961, HashSet::from([4961, 4969])),
             (15931, HashSet::from([15931, 16363])),
+            (12277, HashSet::from([12277, 4659, 4660, 4655])),
             (12858, HashSet::from([12858, 12860, 12896, 12897])),
             (11152, HashSet::from([11152, 11075, 11076, 11077, 11078])),
             (14507, HashSet::from([14507, 14877, 14884])),
@@ -2620,6 +2632,14 @@ pub(crate) mod tests {
             (11836, "npc_rabid_thistle_bear", false),
             (6090, "npc_bartleby", false),
             (4961, "npc_dashel_stonefist", false),
+            (12277, "npc_melizza_brimbuzzle", false),
+            (11218, "npc_kerlonian", false),
+            (6669, "npc_threshwackonator", false),
+            (10997, "boss_cannon_master_willey", false),
+            (16365, "mob_craftsman_omarion", false),
+            (10475, "npc_scholomance_student", false),
+            (14750, "npc_guru_bat_rider", false),
+            (646, "boss_mr_smite", false),
             (9033, "boss_general_angerforge", false),
             (9034, "boss_general_angerforge", true),
             (9520, "npc_grark_lorkrub", false),

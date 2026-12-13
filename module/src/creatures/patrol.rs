@@ -200,6 +200,9 @@ pub(crate) fn group_peers(ctx: &ReducerContext, guid: u64, option: u32) -> Vec<u
             })
             .unwrap_or_default();
     };
+    if super::students::unlinked(ctx, &spawn) {
+        return Vec::new();
+    }
     let groups = ctx.db.game_creature_formation();
     let Some(slot) = groups.source_guid().find(super::source_of(&spawn)) else {
         return Vec::new();

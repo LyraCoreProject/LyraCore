@@ -1723,6 +1723,9 @@ pub(crate) fn accept_offered_quest(
     if let GiverKind::Creature(12920 | 12939) = giver {
         crate::creatures::triage::accept(ctx, giver_guid, player_guid, quest_entry);
     }
+    if let GiverKind::Creature(crate::creatures::darkshore_follow::KERLONIAN) = giver {
+        crate::creatures::darkshore_follow::accept(ctx, giver_guid, player_guid, quest_entry);
+    }
     if let GiverKind::Creature(crate::creatures::kernobee::ENTRY) = giver {
         crate::creatures::kernobee::accept(ctx, giver_guid, player_guid, quest_entry);
     }

@@ -879,7 +879,8 @@ fn composed_definition(ctx: &ReducerContext, creature_guid: u64) -> ComposedDefi
                 531,
                 crate::creatures::ouro::SCARAB | crate::creatures::ouro::MOUND
             )
-    ) || crate::creatures::cycle::aq_trash::scripted(&creature)
+    ) || crate::creatures::bat_rider::rider(&creature)
+        || crate::creatures::cycle::aq_trash::scripted(&creature)
         || !super::runs_eventai(ctx, &creature)
     {
         return ComposedDefinition::of(EventAiDefinition::empty(creature_guid));

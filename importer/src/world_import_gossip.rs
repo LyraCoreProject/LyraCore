@@ -688,6 +688,12 @@ fn plan_with_scripts(
         .chain(conditional.values().flatten().map(|&(text, _)| text))
         .filter(|id| *id != 0 && *id != DEFAULT_GREETING)
         .collect::<BTreeSet<_>>();
+    if entries.contains(&6669) {
+        needed.insert(718);
+    }
+    if entries.contains(&16365) {
+        needed.extend([8507, 8516]);
+    } // Text 8508 is absent from the source dump.
     if entries.contains(&6626) {
         needed.extend([720, 738]); // Plucky’s greeting and answer bypass gossip_menu.
     }

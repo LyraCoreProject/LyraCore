@@ -228,6 +228,7 @@ impl<'a> CtxWorld<'a> {
     fn pursuit(&self, scope: &TickScope, guid: u64, target: u64) -> Option<Pursuit> {
         let c = tick::movable_creature(self.ctx, guid, scope)?;
         if crate::instance::molten_core::core_hound::feigning(&c)
+            || crate::creatures::smite::holds_attacks(self.ctx, &c)
             || crate::creatures::onyxia::holds_attacks(self.ctx, &c)
             || crate::encounter::dungeons::maraudon::hidden(&c)
             || crate::encounter::dungeons::scholomance::paused(&c)
@@ -752,6 +753,7 @@ impl IdleSink for CtxWorld<'_> {
             return crate::creatures::spirit_shade::following(self.ctx, &creature);
         }
         if let Some(target) = crate::creatures::kernobee::following(self.ctx, &creature)
+            .or_else(|| crate::creatures::darkshore_follow::following(self.ctx, &creature))
             .or_else(|| crate::creatures::quest_releases::following(self.ctx, &creature))
         {
             use crate::combat::reach::bounding_radius;
@@ -1778,6 +1780,9 @@ impl SpellListSink for CtxWorld<'_> {
                     || crate::encounter::dungeons::scholomance::paused(&c)
                     || crate::creatures::renataki::hidden(&c)
                 {
+                    return None;
+                }
+                if crate::creatures::bat_rider::rider(&c) {
                     return None;
                 }
                 let state = states.creature_guid().find(c.guid);

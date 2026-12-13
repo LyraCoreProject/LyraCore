@@ -2864,6 +2864,9 @@ fn vmangos_creature_entries(
     entries.extend([10506, 10992, 14515, 15101]); // Kirtonos, Enraged Panther, Arlokk and prowlers
     entries.insert(14500); // J’eevee is summoned by events 8420 and 8438.
     entries.extend([7276, 7286, 7899, 7901, 7902, 11920, 14748]); // Graves, Landmark, Cask and Picnic Basket
+    if entries.contains(&10997) {
+        entries.insert(11054);
+    } // Willey summons Crimson Riflemen with EventAI.
     eventai::vmangos::include_required_templates(dump, &mut entries)?;
     vmangos_creatures::include_summoned_speakers(&mut entries);
     Ok(entries)

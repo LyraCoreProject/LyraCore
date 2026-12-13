@@ -155,7 +155,12 @@ pub(crate) fn add_charm_threat(
     }
 }
 
-fn credit_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amount: i64) {
+pub(crate) fn credit_threat(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    source_guid: u64,
+    amount: i64,
+) {
     let threats = ctx.db.game_threat();
     if let Some(mut row) = threats
         .by_creature()
