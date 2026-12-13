@@ -1,8 +1,9 @@
 //! vMaNGOS d9173eca instance_uldaman.cpp and boss_archaedas.cpp.
 //! Only active actors own timers. Removing an encounter cancels its pending wakes.
 use super::*;
-use crate::game_melee_attack;
+use crate::creatures::{eventai::mobility::set_react_state, CreatureReactState};
 use crate::spell::{CastRequest, CreatureSpellCasterAdmission};
+use crate::{game_creature_template, game_melee_attack};
 use spacetimedb::{reducer, table, ScheduleAt, SpacetimeType, TimeDuration};
 
 pub(super) const KEEPERS: u32 = key(ULDAMAN, 1);
@@ -23,6 +24,7 @@ pub enum UldamanAction {
     Engage,
     CheckRoom(ArchaedasRoom),
     Reconstruct,
+    AwaitAwakening,
 }
 
 #[table(accessor = game_uldaman_timer, scheduled(advance_uldaman))]
@@ -54,7 +56,7 @@ fn arm(ctx: &ReducerContext, actor: &WorldEntity, delay: u64, action: UldamanAct
     });
 }
 
-fn yell(ctx: &ReducerContext, guid: u64, text: u32) {
+pub(crate) fn yell(ctx: &ReducerContext, guid: u64, text: u32) {
     let Some(line) = ctx.db.game_creature_ai_broadcast_text().id().find(text) else {
         return;
     };
@@ -74,27 +76,29 @@ fn seal_action(player: u64) -> (u64, UldamanAction) {
     (27000, UldamanAction::OpenSeal(player))
 }
 
-pub(crate) fn knockaway(ctx: &ReducerContext, caster: &WorldEntity, victim: u64) {
-    if caster.map_id != ULDAMAN || caster.entry != 7228 || caster.instance_id == 0 {
-        return;
+// The first check runs on the respawn pass, after all instance copies exist.
+// Once Annora has entered the world a returning scorpion cannot hide her again.
+pub(crate) fn annora_blocked(ctx: &ReducerContext, spawn: &CreatureSpawn) -> bool {
+    if spawn.map_id != ULDAMAN || spawn.entry != 11073 || spawn.instance_id == 0 {
+        return false;
     }
-    crate::threat::scale_selected_threat(
-        ctx,
-        crate::threat::ScaleSelectedThreat {
-            creature_guid: caster.guid,
-            source_guid: victim,
-            percent: -100,
-        },
-    );
-    if let Some((target, _)) = crate::threat::ranked(ctx, caster.guid)
+    if crate::time::is_never(ctx, spawn.respawn_at) {
+        return true;
+    }
+    crate::helpers::area_candidates(ctx, ULDAMAN, spawn.instance_id, spawn.x, spawn.y, 30.0)
         .into_iter()
-        .find(|(guid, _)| *guid != victim)
-    {
-        let _ = crate::combat::apply_start_attack(ctx, caster.guid, target);
-    }
+        .filter(|u| u.entry == 7078 && !u.dead && u.health > 0)
+        .any(|u| {
+            let at = crate::world::position(ctx, &u);
+            scorpion_in_range(at.x - spawn.x, at.y - spawn.y, at.z - spawn.z)
+        })
 }
 
-fn in_room(x: f32, y: f32) -> bool {
+fn scorpion_in_range(dx: f32, dy: f32, dz: f32) -> bool {
+    dx * dx + dy * dy + dz * dz < 30.0 * 30.0
+}
+
+pub(super) fn in_room(x: f32, y: f32) -> bool {
     (x - 104.0).hypot(y - 272.0) < 35.0
 }
 
@@ -124,6 +128,12 @@ fn freeze(ctx: &ReducerContext, actor: &WorldEntity, frozen: bool) {
 
 pub(super) fn created(ctx: &ReducerContext, actor: &WorldEntity) {
     match actor.entry {
+        11073 => {
+            let _ = apply_relay_unit_flags(ctx, actor.guid, IMMUNE, RelayFlagOperation::Add);
+            let _ = crate::creatures::leg::move_to_point(
+                ctx, actor.guid, -164.3657, 210.7687, -49.572, false,
+            );
+        }
         7228 if get_encounter_state(ctx, actor.instance_id, SEAL) == ENCOUNTER_DONE => {
             freeze(ctx, actor, false);
             let _ = apply_relay_faction(ctx, actor.guid, 415, false);
@@ -208,9 +218,13 @@ pub(crate) fn altar(ctx: &ReducerContext, user: &WorldEntity, id: u32) -> Result
     } else {
         let boss = living(ctx, user, 2748).ok_or("Archaedas is unavailable")?;
         fight(ctx, &boss, ARCHAEDAS, ENCOUNTER_IN_PROGRESS);
-        let _ = crate::spell::cast_triggered(ctx, boss.guid, 10347, boss.level as u8, boss.guid);
-        yell(ctx, boss.guid, 3400);
-        arm(ctx, &boss, 4000, UldamanAction::Engage);
+        prepare_wake(ctx, &boss);
+        // A landed hit replaces this check with Engage. Cancellation must not
+        // strand a passive boss behind a closed temple door.
+        arm(ctx, &boss, 500, UldamanAction::AwaitAwakening);
+        if !cast(ctx, &boss, 10347, boss.guid) {
+            fight(ctx, &boss, ARCHAEDAS, ENCOUNTER_FAILED);
+        }
     }
     Ok(())
 }
@@ -269,6 +283,14 @@ fn fail_keepers(ctx: &ReducerContext, keeper: &WorldEntity) {
 
 fn reset_group(ctx: &ReducerContext, instance: u64, entries: &[u32], respawn: bool) {
     for mut spawn in group(ctx, instance, entries) {
+        // The two decorative warders reappear even after a successful kill.
+        if spawn.entry == 10120 && !in_room(spawn.x, spawn.y) {
+            if ctx.db.game_world_entity().guid().find(spawn.guid).is_none() {
+                spawn.respawn_at = crate::time::now(ctx);
+                ctx.db.game_creature_spawn().guid().update(spawn);
+            }
+            continue;
+        }
         ctx.db.game_uldaman_timer().actor().delete(spawn.guid);
         if ctx.db.game_world_entity().guid().find(spawn.guid).is_some() {
             crate::creatures::despawn_creature_entity(ctx, spawn.guid);
@@ -293,7 +315,10 @@ pub(super) fn finish(ctx: &ReducerContext, boss: &WorldEntity, state: u8) {
 
 pub(super) fn combat(ctx: &ReducerContext, actor: &WorldEntity, engaged: bool) {
     match (actor.entry, engaged) {
-        (7228, true) => yell(ctx, actor.guid, 3261),
+        (7228, true) => {
+            yell(ctx, actor.guid, 3261);
+            crate::creatures::eventai::start_zone_combat(ctx, actor.guid);
+        }
         (4857, false) => fail_keepers(ctx, actor),
         (2748, true)
             if ctx
@@ -335,37 +360,159 @@ fn wave(health: u32, max: u32, waves: u8) -> Option<(u32, u32, u8)> {
     }
 }
 
-fn wake_wave(ctx: &ReducerContext, boss: &WorldEntity, entry: u32) {
-    let warders = entry == 10120;
-    let mut remaining = if warders { 2 } else { 6 };
-    for spawn in group(ctx, boss.instance_id, &[entry]) {
-        if warders && !in_room(spawn.x, spawn.y) {
-            if ctx.db.game_world_entity().guid().find(spawn.guid).is_some() {
-                crate::creatures::despawn_creature_entity(ctx, spawn.guid);
-            }
+// The script clears immunity before some casts. MoveInLineOfSight must still
+// wait for the hit and the end of the animation, even if the cast is interrupted.
+fn prepare_wake(ctx: &ReducerContext, unit: &WorldEntity) {
+    let _ = set_react_state(ctx, unit.guid, CreatureReactState::Passive);
+    freeze(ctx, unit, false);
+}
+
+fn join_combat(ctx: &ReducerContext, unit: &WorldEntity) {
+    freeze(ctx, unit, false);
+    let _ = set_react_state(ctx, unit.guid, CreatureReactState::Aggressive);
+    if !engage(ctx, unit) && unit.entry == 2748 {
+        fight(ctx, unit, ARCHAEDAS, ENCOUNTER_FAILED);
+    } else if unit.entry == 7309 {
+        arm(
+            ctx,
+            unit,
+            4000 + ctx.random::<u64>() % 6001,
+            UldamanAction::Reconstruct,
+        );
+    }
+}
+
+fn prepare_warders(ctx: &ReducerContext, boss: &WorldEntity) {
+    for spawn in group(ctx, boss.instance_id, &[10120]) {
+        let Some(unit) = ctx.db.game_world_entity().guid().find(spawn.guid) else {
             continue;
+        };
+        if !in_room(spawn.x, spawn.y) {
+            crate::creatures::despawn_creature_entity(ctx, spawn.guid);
+        } else if !unit.dead {
+            // The visual precedes the five-second cast. Only SpellHit joins combat.
+            prepare_wake(ctx, &unit);
+            let _ = apply_relay_faction(ctx, unit.guid, 415, true);
+            cast(ctx, &unit, 10254, unit.guid);
         }
-        let Some(unit) = ctx
+    }
+}
+
+fn awakening(entry: u32, spell: u32) -> Option<(u64, UldamanAction)> {
+    match (entry, spell) {
+        (7076, 10252) | (7077 | 7309, 10259) => Some((1000, UldamanAction::Visual)),
+        (10120, 10258) => Some((0, UldamanAction::Engage)),
+        (2748, 10347) => Some((4000, UldamanAction::Engage)),
+        _ => None,
+    }
+}
+
+pub(crate) fn spell_hit(ctx: &ReducerContext, target: &WorldEntity, caster: u64, spell: u32) {
+    let Some((delay, action)) = awakening(target.entry, spell) else {
+        return;
+    };
+    if target.dead
+        || get_encounter_state(ctx, target.instance_id, ARCHAEDAS) != ENCOUNTER_IN_PROGRESS
+        || ctx
             .db
             .game_world_entity()
             .guid()
-            .find(spawn.guid)
-            .filter(|u| !u.dead && u.unit_flags & IMMUNE != 0)
-        else {
-            continue;
-        };
-        if remaining == 0 {
-            continue;
+            .find(caster)
+            .is_none_or(|boss| {
+                boss.entry != 2748
+                    || boss.dead
+                    || boss.map_id != ULDAMAN
+                    || boss.instance_id != target.instance_id
+            })
+    {
+        return;
+    }
+    if delay == 0 {
+        join_combat(ctx, target);
+    } else {
+        if target.entry == 2748 {
+            yell(ctx, target.guid, 3400);
         }
-        remaining -= 1;
-        if warders {
-            let _ = apply_relay_faction(ctx, unit.guid, 415, true);
-            cast(ctx, &unit, 10254, unit.guid);
-            arm(ctx, &unit, 5000, UldamanAction::Engage);
-        } else {
-            arm(ctx, &unit, 1000, UldamanAction::Visual);
+        arm(ctx, target, delay, action);
+    }
+}
+
+fn evade_target(
+    entry: u32,
+    nearest: Option<u64>,
+    victim: impl FnOnce() -> Option<u64>,
+) -> Option<u64> {
+    match entry {
+        7076 | 7077 | 7309 | 10120 => nearest.or_else(victim),
+        _ => nearest,
+    }
+}
+
+pub(crate) fn retarget_on_evade(ctx: &ReducerContext, actor: &WorldEntity) -> bool {
+    let encounter = match actor.entry {
+        4857 => KEEPERS,
+        2748 | 7076 | 7077 | 7309 | 10120 => ARCHAEDAS,
+        _ => return false,
+    };
+    if actor.instance_id == 0
+        || actor.dead
+        || actor.unit_flags & IMMUNE != 0
+        || get_encounter_state(ctx, actor.instance_id, encounter) != ENCOUNTER_IN_PROGRESS
+    {
+        return false;
+    }
+    let at = crate::world::position(ctx, actor);
+    let tuned = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(actor.entry)
+        .map_or(0, |t| t.aggro_range);
+    let search = crate::creatures::aggro_radius(25, 0, tuned, 0.0);
+    let nearest =
+        crate::helpers::area_candidates(ctx, ULDAMAN, actor.instance_id, at.x, at.y, search)
+            .into_iter()
+            .filter(|u| !u.dead && u.guid != actor.guid)
+            .filter_map(|u| {
+                let there = crate::world::position(ctx, &u);
+                let distance = there.dist_sq(&at);
+                let radius = crate::creatures::aggro_radius(actor.level, u.level, tuned, 0.0);
+                (distance < radius * radius
+                    && crate::combat::is_hostile_target(ctx, actor, &u)
+                    && crate::combat::valid_attack_target(ctx, actor, &u)
+                    && crate::nav::has_los(
+                        ctx,
+                        ULDAMAN,
+                        actor.instance_id,
+                        at.point(),
+                        there.point(),
+                    ))
+                .then_some((distance.to_bits(), u.guid))
+            })
+            .min()
+            .map(|(_, guid)| guid);
+    let target = evade_target(actor.entry, nearest, || {
+        let boss = living(ctx, actor, 2748)?;
+        ctx.db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(boss.guid)
+            .map(|attack| attack.target_guid)
+    });
+    let Some(guid) = target else { return false };
+    if actor.entry == 2748 {
+        let Some(home) = ctx.db.game_creature_spawn().guid().find(actor.guid) else {
+            return false;
+        };
+        let Some(victim) = ctx.db.game_world_entity().guid().find(guid) else {
+            return false;
+        };
+        let pos = crate::world::position(ctx, &victim);
+        if (pos.x - home.x).hypot(pos.y - home.y) >= 38.0 {
+            return false;
         }
     }
+    crate::combat::apply_start_attack(ctx, actor.guid, guid).is_ok()
 }
 
 fn wake_wall(ctx: &ReducerContext, boss: &WorldEntity) {
@@ -379,12 +526,8 @@ fn wake_wall(ctx: &ReducerContext, boss: &WorldEntity) {
         else {
             continue;
         };
-        freeze(ctx, &unit, false);
-        if cast(ctx, boss, 10259, unit.guid) {
-            arm(ctx, &unit, 1000, UldamanAction::Visual);
-        } else {
-            freeze(ctx, &unit, true);
-        }
+        prepare_wake(ctx, &unit);
+        cast(ctx, boss, 10259, unit.guid);
         break;
     }
 }
@@ -423,18 +566,18 @@ pub fn advance_uldaman(ctx: &ReducerContext, timer: UldamanTimer) {
     }
     match timer.action {
         OpenSeal(_) => unreachable!(),
+        AwaitAwakening => {
+            if crate::spell::pending_cast(ctx, unit.guid).is_some_and(|c| c.spell_id == 10347) {
+                arm(ctx, &unit, 500, AwaitAwakening);
+            } else {
+                fight(ctx, &unit, ARCHAEDAS, ENCOUNTER_FAILED);
+            }
+        }
         Visual => {
             cast(ctx, &unit, 10254, unit.guid);
             arm(ctx, &unit, 3000, Engage);
         }
-        Engage => {
-            freeze(ctx, &unit, false);
-            if !engage(ctx, &unit) && unit.entry == 2748 {
-                fight(ctx, &unit, ARCHAEDAS, ENCOUNTER_FAILED);
-            } else if unit.entry == 7309 {
-                arm(ctx, &unit, 4000 + ctx.random::<u64>() % 6001, Reconstruct);
-            }
-        }
+        Engage => join_combat(ctx, &unit),
         CheckRoom(mut room) => {
             let Some(victim) = ctx
                 .db
@@ -450,21 +593,24 @@ pub fn advance_uldaman(ctx: &ReducerContext, timer: UldamanTimer) {
                     let at = crate::world::position(ctx, actor);
                     (at.x - home.x).hypot(at.y - home.y) >= 38.0
                 }) {
+                    // Retargeting keeps the encounter running. A full reset cancels this timer.
+                    arm(ctx, &unit, 500, CheckRoom(room));
                     crate::combat::swing::evade(ctx, unit.guid);
                     return;
-                }
-            }
-            if let Some((entry, spell, next)) = wave(unit.health, unit.max_health, room.waves) {
-                if cast(ctx, &unit, spell, unit.guid) {
-                    wake_wave(ctx, &unit, entry);
-                    yell(ctx, unit.guid, if entry == 7076 { 6536 } else { 6537 });
-                    room.waves = next;
                 }
             }
             let now = crate::time::now_ms(ctx);
             if now >= room.next_wall_ms {
                 wake_wall(ctx, &unit);
                 room.next_wall_ms = now + 10000;
+            }
+            while let Some((entry, spell, next)) = wave(unit.health, unit.max_health, room.waves) {
+                if entry == 10120 {
+                    prepare_warders(ctx, &unit);
+                }
+                cast(ctx, &unit, spell, unit.guid);
+                yell(ctx, unit.guid, if entry == 7076 { 6536 } else { 6537 });
+                room.waves = next;
             }
             arm(ctx, &unit, 500, CheckRoom(room));
         }
@@ -482,6 +628,43 @@ pub fn advance_uldaman(ctx: &ReducerContext, timer: UldamanTimer) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_landed_awakening_for_each_minion_can_start_its_wake() {
+        use UldamanAction::*;
+        for (entry, spell) in [(7076, 10252), (7077, 10259), (7309, 10259), (10120, 10258)] {
+            assert_eq!(awakening(entry, 10254), None);
+            assert_eq!(
+                awakening(entry, spell),
+                Some(if entry == 10120 {
+                    (0, Engage)
+                } else {
+                    (1000, Visual)
+                })
+            );
+        }
+        assert_eq!(awakening(7076, 10258), None);
+        assert_eq!(awakening(2748, 10252), None);
+        assert_eq!(awakening(2748, 10347), Some((4000, Engage)));
+    }
+
+    #[test]
+    fn only_minions_fall_back_to_the_boss_victim_when_no_hostile_is_nearby() {
+        for entry in [7076, 7077, 7309, 10120] {
+            assert_eq!(evade_target(entry, Some(7), || unreachable!()), Some(7));
+            assert_eq!(evade_target(entry, None, || Some(9)), Some(9));
+        }
+        for entry in [2748, 4857] {
+            assert_eq!(evade_target(entry, None, || unreachable!()), None);
+        }
+    }
+
+    #[test]
+    fn annora_checks_three_dimensional_distance_from_her_hiding_place() {
+        assert!(scorpion_in_range(-6.302, 11.233, 1.687));
+        assert!(!scorpion_in_range(0.0, 29.0, 10.0));
+        assert!(!scorpion_in_range(0.0, 30.0, 0.0));
+    }
 
     #[test]
     fn archaedas_wakes_each_wave_once_even_when_damage_crosses_both_thresholds() {

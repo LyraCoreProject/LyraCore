@@ -46,6 +46,8 @@ tests = [
     { path = "module/src/encounter/dungeons/thermaplugg.rs", function = "thermaplugg_simultaneous_faces_share_the_cap_and_rearm_even_when_full", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "thermaplugg_retries_activation_and_keeps_phase_two_after_healing", rung = "unit" },
     { path = "module/src/spell/cast/scripted_effect.rs", function = "thermaplugg_activates_a_face_only_on_the_first_dummy_effect", rung = "unit" },
+    { path = "module/src/encounter/dungeons/uldaman.rs", function = "annora_checks_three_dimensional_distance_from_her_hiding_place", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "uldaman_threat_switches_on_refusal_and_only_slumber_repeats", rung = "unit" },
     { path = "module/tests/raid_lockout.rs", function = "blackwing_progress_survives_restart_until_raid_reset", rung = "durable_module" },
     { path = "module/src/instance/stratholme/residents.rs", function = "crystal_scans_take_two_seconds_and_blaster_tags_take_five", rung = "unit" },
     { path = "module/src/instance/stratholme/residents.rs", function = "only_the_first_eligible_blaster_hit_claims_a_soul", rung = "unit" },
@@ -882,18 +884,6 @@ description = "Scarlet Trainees (6575) lack the staggered approach along two rou
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca mob_scarlet_trainee src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_herod.cpp:259-365."
-
-[[known_gaps]]
-description = "Annora (11073) does not stay hidden until no living scorpion (7078) remains within 30 yards and then walk into position."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca mob_annora src/scripts/eastern_kingdoms/uldaman/uldaman.cpp:169-212."
-
-[[known_gaps]]
-description = "Jadespine Basilisks (4863) lack the threat wipe on their current victim and switch to another attacker after attempting Crystalline Slumber."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca mob_jadespine_basilisk src/scripts/eastern_kingdoms/uldaman/uldaman.cpp:132-157. Spell list 48630 includes 3636 but does not perform the threat change in UpdateAI."
 
 [[known_gaps]]
 description = "Sylvanas (10181) lacks the Fade sequence that follows her victim at 30 yards, resets her shot timers and pauses combat updates for five seconds."

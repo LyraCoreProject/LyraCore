@@ -298,6 +298,9 @@ crate::game_hook!(on_death, fn creature_ai_on_unit_death(ctx, payload) {
     let Some(killer) = ctx.db.game_world_entity().guid().find(payload.killer_guid) else {
         return;
     };
+    if killer.map_id == 70 && killer.entry == 2748 && killer.instance_id != 0 {
+        dungeons::uldaman::yell(ctx, killer.guid, 6215);
+    }
     if runs_eventai(ctx, &killer) {
         let mut context = edge_context(
             ctx,
@@ -398,6 +401,9 @@ pub(crate) fn eventai_on_spell_hit(
             crate::instance::stratholme::residents::blaster(ctx, &target, caster_guid);
         }
         crate::creatures::ahnqiraj::spell_hit(ctx, &target, spell_id);
+        if target.map_id == 70 && target.instance_id != 0 {
+            dungeons::uldaman::spell_hit(ctx, &target, caster_guid, spell_id);
+        }
         if target.map_id == 409 && target.instance_id != 0 {
             crate::instance::molten_core::reactions::spell_hit(ctx, &target, spell_id);
         }
@@ -423,9 +429,6 @@ pub(crate) fn eventai_on_spell_hit(
         }
         if spell_id == 28157 {
             dungeons::naxxramas::slime_spray(ctx, &caster, target_guid);
-        }
-        if spell_id == 10101 {
-            dungeons::uldaman::knockaway(ctx, &caster, target_guid);
         }
         if runs_eventai(ctx, &caster) {
             let mut context = edge_context(

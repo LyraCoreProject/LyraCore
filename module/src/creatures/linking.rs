@@ -17,6 +17,9 @@ crate::outside_table_catalog!(game_creature_spawn_link);
 /// CreatureLinkingHolder::IsRespawnReady checks persistent respawn state, even
 /// when no live master has been loaded. A missing copy has no pending respawn.
 pub(crate) fn can_spawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> bool {
+    if crate::encounter::dungeons::uldaman::annora_blocked(ctx, spawn) {
+        return false;
+    }
     let spawns = ctx.db.game_creature_spawn();
     allows(
         super::source_of(spawn),

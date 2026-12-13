@@ -28,6 +28,7 @@ fn fallout_selects_one_trigger_without_drawing_for_other_spells() {
 
 #[test]
 fn scripted_areas_exclude_unrelated_effects_before_target_capping() {
+    assert_eq!(source_area(10252, 0), Some([7076].as_slice()));
     assert_eq!(source_area(10258, 0), Some([10120].as_slice()));
     assert_eq!(source_area(28732, 0), Some([15953].as_slice()));
     assert_eq!(source_area(28732, 1), None);

@@ -291,10 +291,11 @@ impl Named {
                 timers.ready_ms[index] = ready.saturating_add(elapsed);
                 continue;
             }
-            // Malicia checks timer < diff, so equality leaves zero for the next update.
+            // Malicia and Jadespine check timer < diff. Equality leaves zero for the next update.
             if now < ready
                 || outside
-                || (action.condition == Condition::HealingTouch && now == ready)
+                || ((action.condition == Condition::HealingTouch || self.entry == 4863)
+                    && now == ready)
             {
                 continue;
             }
@@ -331,8 +332,19 @@ impl Named {
                     }
                 }
             }
-            // Krastinov resets Backhand on attempt and Frenzy only on success.
             match (self.entry, slot.spell_id) {
+                // Ironaya and Jadespine switch even if the attempted cast was refused.
+                (7228, 10101) | (4863, 3636) => {
+                    w.scale_victim_threat(caster, -100);
+                    if let Some(other) = w
+                        .list_threat(caster.guid, slot)
+                        .into_iter()
+                        .find(|u| u.guid != caster.victim && !u.dead && u.attackable)
+                    {
+                        w.list_attack_start(caster.guid, other.guid);
+                    }
+                }
+                // Krastinov resets Backhand on attempt and Frenzy only on success.
                 (11261, 18103) => w.scale_victim_threat(caster, -100),
                 (11261, 8269) => w.list_text(caster.guid, 7797),
                 _ => {}

@@ -111,6 +111,7 @@ pub(crate) trait SpellListSink {
     }
     fn list_text(&mut self, _guid: u64, _text: u32) {}
     fn paralyzed(&mut self, _guid: u64) {}
+    fn list_attack_start(&mut self, _caster: u64, _target: u64) {}
     fn scale_victim_threat(&mut self, _caster: &ListCaster, _percent: i32) {}
     fn summon_attacker(
         &mut self,
@@ -692,6 +693,13 @@ mod tests {
         }
         fn paralyzed(&mut self, guid: u64) {
             self.larvae.push(guid);
+        }
+        fn list_attack_start(&mut self, caster: u64, target: u64) {
+            self.casters
+                .iter_mut()
+                .find(|c| c.guid == caster)
+                .unwrap()
+                .victim = target;
         }
         fn scale_victim_threat(&mut self, caster: &ListCaster, percent: i32) {
             self.threat_changes

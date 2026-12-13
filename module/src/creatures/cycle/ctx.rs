@@ -1870,6 +1870,10 @@ impl SpellListSink for CtxWorld<'_> {
             .max()
             .unwrap_or(0)
     }
+    fn list_attack_start(&mut self, caster: u64, target: u64) {
+        self.combat_rows.forget();
+        let _ = crate::combat::apply_start_attack(self.ctx, caster, target);
+    }
     fn scale_victim_threat(&mut self, caster: &ListCaster, percent: i32) {
         crate::threat::scale_selected_threat(
             self.ctx,
