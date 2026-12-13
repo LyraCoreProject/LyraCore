@@ -415,6 +415,24 @@ fn wyvern_sting_removal_casts_the_matching_damage_aura_from_the_player() {
     assert!(damage_auras().is_empty());
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn zero_mana_full_health_sets_both_vitals_on_the_caster() {
+    let mut shard = Standalone::start("zero-mana-full-health");
+    shard.publish_module();
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    prevent_scheduled_regeneration(&shard, PLAYER);
+    give_mana_pool(&shard, PLAYER);
+    shard.assert_sql(
+        "UPDATE game_world_entity SET power = 750, health = 50, max_health = 900 WHERE guid = 1",
+    );
+    insert_spell(&shard, 23777, "Zero Mana/Full Health", 0);
+    insert_effect(&shard, 23777, 0, E_SCRIPTED.into(), 0, T_SELF.into(), 0);
+    shard.assert_call("debug_force_cast_at", &["1", "23777", "1"]);
+    assert_eq!(health(&shard, PLAYER), 900);
+    assert_eq!(power(&shard, PLAYER), 0);
+}
+
 fn insert_spell(standalone: &Standalone, spell_id: u32, name: &str, cost: u32) {
     standalone.insert_row(
         "game_spell",

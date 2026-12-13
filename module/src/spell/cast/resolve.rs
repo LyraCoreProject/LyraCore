@@ -1391,6 +1391,13 @@ fn run_spell_effects(
                     continue;
                 }
                 if e.kind == E_CREATE_ITEM {
+                    // Tanaris Field Sampling consumes the sample even when it yields no item.
+                    if matches!(hdr.spell_id, 11759..=11761)
+                        && e.effect_index == 0
+                        && super::scripted_effect::caster_roll(ctx, caster_guid, 99) >= 50
+                    {
+                        continue;
+                    }
                     created_items.push(e.p0.max(0) as u32);
                 }
                 let alive = is_alive(ctx, t);
@@ -2410,6 +2417,12 @@ fn check_cast_gates(
         target: target.as_ref(),
     };
     cast_gate_order(run).try_for_each(|gate| check.gate(gate))?;
+    check_quest_item_script(
+        request.spell_id,
+        caster.is_player(),
+        check.target.map(|unit| unit.entry),
+        |aura| crate::spell::has_aura(ctx, caster.guid, aura),
+    )?;
     if crate::spell::warlock::conflagrate(request.spell_id) {
         let unit = if request.target_guid == caster.guid {
             Some(caster)
@@ -2419,6 +2432,27 @@ fn check_cast_gates(
         crate::spell::warlock::check_conflagrate(ctx, caster.guid, unit.map(|u| u.guid))?;
     }
     Ok(())
+}
+
+// The quest items check again at completion, after the ordinary cast gates.
+fn check_quest_item_script(
+    spell: u32,
+    player: bool,
+    target_entry: Option<u32>,
+    has_aura: impl FnOnce(u32) -> bool,
+) -> Result<(), CastGateRefusal> {
+    match spell {
+        25720 if player && !has_aura(25688) => Err(CastGateRefusal::other(
+            CastRefusalReason::TargetAuraState,
+            "Place Loot requires Narain's Turban",
+        )),
+        21050 if target_entry != Some(13016) => Err(CastGateRefusal::new(
+            CastRefusalKind::BadTargets,
+            CastRefusalReason::BadTargets,
+            "Melodious Rapture requires a Deeprun Rat",
+        )),
+        _ => Ok(()),
+    }
 }
 
 fn terrain_refusal(attributes: u32, indoors: impl FnOnce() -> bool) -> Option<CastRefusalReason> {
@@ -3875,7 +3909,9 @@ pub(crate) fn begin_loaded_cast(
             .effects
             .iter()
             .any(|effect| effect.kind == E_TAME_CREATURE);
-    if !completed_channel && (cast_ms == 0 || hdr.cast_flags & CAST_FLAG_CHANNELED != 0) {
+    // InstantCastScript resets the timer for Big Bronze Bomb and Goblin Mortar on start.
+    let instant = cast_ms == 0 || matches!(spell_id, 4067 | 13237);
+    if !completed_channel && (instant || hdr.cast_flags & CAST_FLAG_CHANNELED != 0) {
         let result =
             resolve_loaded_cast(ctx, request, spell, CastPhase::Start, crate::time::now(ctx));
         clear_dead_callback_cast_admission(ctx, caster_guid, spell_id);
@@ -3929,6 +3965,25 @@ mod ground_point_tests {
             30,
             0.5 + range_leeway_yd(strict, caster_is_player),
         )
+    }
+
+    #[test]
+    fn quest_items_check_the_turban_on_players_and_the_flutes_selected_rat() {
+        let turban = |player, aura| check_quest_item_script(25720, player, None, |id| id == aura);
+        assert_eq!(
+            turban(true, 0).unwrap_err().reason,
+            CastRefusalReason::TargetAuraState
+        );
+        assert!(turban(true, 25688).is_ok());
+        assert!(turban(false, 0).is_ok());
+        let flute = |entry| check_quest_item_script(21050, true, entry, |_| panic!());
+        for entry in [None, Some(13015)] {
+            assert_eq!(
+                flute(entry).unwrap_err().reason,
+                CastRefusalReason::BadTargets
+            );
+        }
+        assert!(flute(Some(13016)).is_ok());
     }
 
     #[test]
