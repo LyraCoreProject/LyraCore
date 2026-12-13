@@ -259,13 +259,13 @@ function = "kneeling_and_the_highlords_walk_have_independent_deadlines"
 rung = "unit"
 
 [[known_gaps]]
-description = "Entering the Darkshore murloc camp with WANTED: Murkdeep! (4740) incomplete does not summon Murkdeep and start his event when no living Murkdeep is nearby."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_murloc_camp src/scripts/kalimdor/darkshore/darkshore.cpp:1211–1238."
+description = "Trigger 1966 starts three waves for WANTED: Murkdeep! (4740). During the first two waves a timer stands in for the invisible, immune Murkdeep, so the entrant summons the murlocs directly. Murkdeep appears with the hunter. His scripted Sunder Armor, Net and low-health flee are outside this trigger handler."
+path = "module/src/areatrigger/named/timed.rs"
+symbol = "advance_murloc_wave"
+evidence = "vmangos d9173eca src/scripts/kalimdor/darkshore/darkshore.cpp:998–1238 npc_murkdeepAI and at_murloc_camp. areatrigger_template 1966 and gameobject 48515 (61927)."
 
 [[known_gaps]]
-description = "Sentry Point summons a protected Tervosh and extends his wait for another eligible entrant. The teleport visuals and guard salutes are absent. During departure the replacement appears immediately and skips the three seconds of invisibility."
+description = "Sentry Point summons a protected Tervosh and extends his wait for another eligible entrant. He casts teleport visuals 7141 and 7077 and nearby idle guards face him and salute. During departure the replacement appears immediately and skips the three seconds of invisibility."
 path = "module/src/areatrigger/named.rs"
 symbol = "sentry_point"
 evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp AreaTrigger_at_sentry_point and npc_archmage_tervoshAI::UpdateAI."
@@ -294,10 +294,10 @@ symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_twiggy_flathead src/scripts/kalimdor/the_barrens/the_barrens.cpp:417–431, 259–266."
 
 [[known_gaps]]
-description = "The six Children’s Week sightseeing triggers do not grant the matching quest credit when the required orphan companion (14305 or 14444) is present."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_childrens_week_spot src/scripts/world/areatrigger_scripts.cpp:34–55."
+description = "The six Children’s Week sightseeing triggers require the matching owned orphan (14305 or 14444) in the same partition. The server lacks the dedicated mini-pet slot and orphan whistle summon path that populate GetMiniPet in vmangos."
+path = "module/src/areatrigger/named.rs"
+symbol = "run"
+evidence = "vmangos d9173eca at_childrens_week_spot src/scripts/world/areatrigger_scripts.cpp:34–55. spell_template 23012 and 23013 use effect 97 with entries 14444 and 14305 respectively."
 
 # vmangos d9173eca named scripts, dispatched by the build 5875 areatrigger_template IDs.
 
@@ -354,4 +354,19 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/ghost_instance_entry.rs"
 function = "a_ghost_whose_corpse_is_in_an_inner_dungeon_lands_at_its_entrance"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "only_the_entrants_matching_orphan_credits_each_sightseeing_quest"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "murkdeep_joins_the_last_wave_only_while_the_entrant_stays_by_the_fire"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "sentry_point_guards_salute_three_seconds_into_the_visit"
 rung = "durable_module"

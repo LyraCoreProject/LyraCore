@@ -1,4 +1,5 @@
 //! Named scripts keyed by the build 5875 areatrigger_template IDs.
+pub(crate) mod timed;
 use spacetimedb::ReducerContext;
 
 use crate::config::GameAreaTrigger;
@@ -8,6 +9,17 @@ use crate::quest::{
     character_quest_row, game_quest_template, quest_is_complete, quest_is_incomplete,
 };
 use crate::{game_creature_ai_summon_expiry, game_gameobject, game_world_entity, WorldEntity};
+
+// TriggerOrphanSpell in world/areatrigger_scripts.cpp. These six quests have
+// no areatrigger_involvedrelation, so the companion check owns their credit.
+pub(super) const CHILDRENS_WEEK: [(u32, u32, u32); 6] = [
+    (3546, 14305, 1479),
+    (3547, 14444, 1800),
+    (3548, 14305, 1558),
+    (3549, 14444, 911),
+    (3550, 14444, 910),
+    (3552, 14305, 1687),
+];
 
 struct Entrant<'a> {
     ctx: &'a ReducerContext,
@@ -179,6 +191,7 @@ impl Entrant<'_> {
         if let Some(mut mage) = ctx.db.game_world_entity().guid().find(guid) {
             mage.unit_flags |= NOT_ATTACKABLE_1 | IMMUNE_TO_NPC;
             mage.update(ctx);
+            timed::arrival(ctx, guid);
         }
         true
     }
@@ -286,6 +299,22 @@ pub(crate) fn darkmoon_chest(map: u32, entry: u32) -> bool {
 pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameAreaTrigger) -> bool {
     let entrant = Entrant { ctx, player };
     let guid = player.guid;
+    if let Some(&(_, orphan, quest)) = CHILDRENS_WEEK.iter().find(|&&(id, _, _)| id == trigger.id) {
+        let accompanied = ctx
+            .db
+            .game_world_entity()
+            .by_owner_guid()
+            .filter(guid)
+            .any(|pet| {
+                pet.entry == orphan
+                    && !pet.dead
+                    && crate::helpers::in_same_partition(&pet, player.map_id, player.instance_id)
+            });
+        if accompanied {
+            crate::quest::event_happened(ctx, guid, quest);
+        }
+        return accompanied;
+    }
     match trigger.id {
         962 => return entrant.zumrah(),
         4089 => {
@@ -305,6 +334,12 @@ pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameArea
                 120_000,
                 SummonDespawn::TimedOrDead,
             );
+        }
+        1966 if !player.dead
+            && !crate::auth::is_game_master(ctx, guid)
+            && quest_is_incomplete(ctx, guid, 4740) =>
+        {
+            timed::murloc_camp(&entrant)
         }
         2066 if !player.dead => {
             if let Some(beast) = entrant.creature(10430, None).filter(|c| !c.in_combat()) {

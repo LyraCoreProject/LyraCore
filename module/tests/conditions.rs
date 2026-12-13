@@ -1075,3 +1075,127 @@ fn sentry_point_extends_the_waiting_mages_visit_only_for_a_new_quest_entrant() {
     );
     assert_eq!(credits.len(), 2);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_the_entrants_matching_orphan_credits_each_sightseeing_quest() {
+    let shard = realm("trigger-orphans");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    for entry in [14305, 14444] {
+        trigger_creature(&shard, entry);
+        spawn_beside(&shard, entry);
+    }
+    for (id, orphan, quest) in [
+        (3546, 14305, 1479),
+        (3547, 14444, 1800),
+        (3548, 14305, 1558),
+        (3549, 14444, 911),
+        (3550, 14444, 910),
+        (3552, 14305, 1687),
+    ] {
+        named_trigger(&shard, id, [0.0; 3]);
+        trigger_quest(&shard, quest, false);
+        let enter = || shard.assert_call("debug_enter_areatrigger", &["1", &id.to_string()]);
+        let credits = || {
+            shard.query_rows(&format!("SELECT character_guid FROM game_character_quest_event_credit WHERE quest_entry = {quest}"))
+        };
+        let other = if orphan == 14305 { 14444 } else { 14305 };
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET owner_guid = 2 WHERE entry = {orphan}"
+        ));
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET owner_guid = 1 WHERE entry = {other}"
+        ));
+        enter();
+        assert!(credits().is_empty());
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET owner_guid = 1 WHERE entry = {orphan}"
+        ));
+        enter();
+        enter();
+        assert_eq!(credits().len(), 1);
+        assert_eq!(credits()[0]["character_guid"], "1");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn murkdeep_joins_the_last_wave_only_while_the_entrant_stays_by_the_fire() {
+    let shard = realm("trigger-murkdeep");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    for entry in [2202, 2205, 2206, 10323] {
+        trigger_creature(&shard, entry);
+    }
+    named_trigger(&shard, 1966, [4988.97, 547.002, 5.37929]);
+    let move_to = |x: &str| shard.assert_call("debug_teleport", &["1", "0", x, "547", "5", "0"]);
+    move_to("4989");
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            "61927", "5", "0", "0", "0", "4988.28", "547.688", "5.11441", "0", "0", "0", "0",
+        ],
+    );
+    let enter = || shard.assert_call("debug_enter_areatrigger", &["1", "1966"]);
+    let tick = |ticks: &str| shard.assert_call("debug_advance_roll_batch", &[ticks]);
+    let count = |entry: u32| {
+        shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_world_entity WHERE entry = {entry}"
+            ))
+            .len()
+    };
+    enter();
+    tick("20");
+    assert_eq!(count(2202), 0);
+    trigger_quest(&shard, 4740, true);
+    enter();
+    move_to("5100");
+    tick("20");
+    assert_eq!(count(2202), 0);
+    move_to("4989");
+    enter();
+    enter();
+    shard.assert_sql(
+        "UPDATE game_world_entity SET health = 100000, max_health = 100000 WHERE guid = 1",
+    );
+    tick("19");
+    assert_eq!(count(2202), 0);
+    tick("1");
+    assert_eq!(count(2202), 3);
+    assert_eq!(count(2205), 0);
+    enter();
+    tick("600");
+    assert_eq!(count(2205), 2);
+    assert_eq!(count(10323), 0);
+    tick("600");
+    assert_eq!(count(2206), 1);
+    assert_eq!(count(10323), 1);
+    enter();
+    tick("20");
+    assert_eq!(count(2202), 3);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn sentry_point_guards_salute_three_seconds_into_the_visit() {
+    let shard = realm("trigger-salute");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    for entry in [4967, 5085] {
+        trigger_creature(&shard, entry);
+    }
+    named_trigger(&shard, 1667, [-3477.0, -4107.0, 17.0]);
+    shard.assert_call("debug_teleport", &["1", "0", "-3477", "-4107", "17", "0"]);
+    let guard = spawn_beside(&shard, 5085);
+    shard.assert_call("debug_spawn_at_feet", &["1", "5085", "25.0"]);
+    trigger_quest(&shard, 1265, false);
+    let events = support::subscribe_with_fence(&shard, &["SELECT * FROM game_emote_event_live"]);
+    shard.assert_call("debug_enter_areatrigger", &["1", "1667"]);
+    shard.assert_call("debug_advance_roll_batch", &["60"]);
+    support::fence_subscription(&shard, &events);
+    let salutes: Vec<_> = support::event_rows(&events, "game_emote_event_live")
+        .into_iter()
+        .filter(|row| row["emote_anim"] == "66")
+        .collect();
+    assert_eq!(salutes.len(), 1);
+    assert_eq!(salutes[0]["sender_guid"], guard.to_string());
+}
