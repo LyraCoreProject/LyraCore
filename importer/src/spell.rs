@@ -497,7 +497,9 @@ fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
         E_ENERGIZE => ((misc & 0xFF) as i32, P_POWER_TYPE),
         E_DISPEL => (misc as i32, P_SCHOOL_MASK),
         E_CREATE_ITEM => (item_type, P_ITEM_ENTRY),
-        E_SUMMON_PET | E_SUMMON_GUARDIANS | E_SUMMON_TOTEM => (misc as i32, P_ENTRY),
+        E_SUMMON_PET | E_SUMMON_GUARDIANS | E_SUMMON_TOTEM | E_SUMMON_HOSTILE => {
+            (misc as i32, P_ENTRY)
+        }
         E_DUEL | E_SUMMON_OBJECT | E_PLACE_TRAP => (misc as i32, P_GAMEOBJECT_ENTRY),
         E_SELF_RESURRECT => (misc as i32, P_FLAT_MANA),
         E_ENCHANT_ITEM_TEMPORARY => (misc as i32, P_ENCHANT_ID),
@@ -1462,6 +1464,22 @@ fn spell_bonus_coefficient(s: &Spell, dbc: &SpellTables, index: usize, kind: u8)
     bonus_time as f32 / 3500.0 * dot_factor * level_penalty
 }
 
+pub(crate) fn festival_focus(entry: u32) -> Option<u32> {
+    match entry {
+        15879..=15890 => Some(1351),
+        15872..=15877 | 15911..=15916 | 15918 => Some(1352),
+        _ => None,
+    }
+}
+
+fn festival_summon(effect: i32, entry: u32, focus: u32) -> Option<u8> {
+    match (effect, entry, focus) {
+        (41, _, _) if festival_focus(entry) == Some(focus) => Some(E_SUMMON_HOSTILE),
+        (76, 180851 | 180854..=180858 | 180860..=180865, 1351 | 1352) => Some(E_SUMMON_OBJECT),
+        _ => None,
+    }
+}
+
 fn resolve_effect_kind(
     s: &Spell,
     i: usize,
@@ -1519,6 +1537,10 @@ fn resolve_effect_kind(
     } else {
         let k = if i == 0 && s.npc_guardian_entry.is_some() {
             E_SUMMON_GUARDIANS
+        } else if let Some(kind) =
+            festival_summon(effect_id, s.effect_misc_value[i], s.requires_spell_focus)
+        {
+            kind
         } else if effect_id == 5 && (s.implicit_target_a[i] == 9 || s.implicit_target_b[i] == 9) {
             E_RECALL_HOME
         } else if effect_id == 5 && s.implicit_target_b[i] == 17 {
@@ -6491,6 +6513,24 @@ mod binding_tests {
             bytes[20 + column * 4..24 + column * 4].copy_from_slice(&value.to_le_bytes());
         }
         read_spells(&bytes).unwrap().remove(0)
+    }
+
+    #[test]
+    fn festival_summons_require_the_correct_launcher_and_effect() {
+        let mut count = 0;
+        for entry in 15872..=15918 {
+            let Some(focus) = festival_focus(entry) else {
+                continue;
+            };
+            count += 1;
+            assert_eq!(festival_summon(41, entry, focus), Some(E_SUMMON_HOSTILE));
+            assert_eq!(festival_summon(41, entry, 2703 - focus), None);
+            assert_eq!(festival_summon(76, entry, focus), None);
+        }
+        assert_eq!(count, 25);
+        assert_eq!(festival_summon(76, 180851, 1352), Some(E_SUMMON_OBJECT));
+        assert_eq!(festival_summon(76, 180859, 1352), None);
+        assert_eq!(festival_summon(76, 180851, 0), None);
     }
 
     #[test]

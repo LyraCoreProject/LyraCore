@@ -41,6 +41,22 @@ result = "A creature that takes a pool place comes up as soon as the place is it
 reason = "The Module has no unloaded areas, so a replacement has one timing: the one a Character who is there sees."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
+[[tests]]
+path = "module/src/creatures/festival.rs"
+function = "festival_displays_cover_the_twenty_five_summons_once"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "festival_summons_require_the_correct_launcher_and_effect"
+rung = "unit"
+
+[[known_gaps]]
+description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement. The nearby Omen launcher does not yet advance the boss event."
+path = "module/src/creatures/festival.rs"
+symbol = "on_spawn"
+evidence = "vmangos d9173eca src/scripts/world/npcs_special.cpp:1191-1206 checks the nearby launcher on the first AI update."
+
 [[known_gaps]]
 description = "An Operator Content API waypoint edit writes points a patrol walks through: WaypointPoint carries no wait, facing, wander distance or script, so an edited route loses them."
 path = "module/src/operator_content.rs"
@@ -2262,160 +2278,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/world_event_wareffort.cpp:1576 `npc_ironforge_infantry` (GetAI_npc_ironforge_infantry). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15872 Pat's Firework Cluster Guy (BLUE): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15873 Pat's Firework Cluster Guy (RED): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15874 Pat's Firework Cluster Guy (GREEN): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15875 Pat's Firework Cluster Guy (PURPLE): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15876 Pat's Firework Cluster Guy (WHITE): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15877 Pat's Firework Cluster Guy (YELLOW): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15878 Warcaller Finster: missing speech; vmangos C++ AI `npc_aqwar_ch_attack`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/world_event_wareffort.cpp:1601 `npc_aqwar_ch_attack` (GetAI_npc_aqwar_cenarionhold_attack). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15879 Pat's Firework Guy - BLUE: missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15880 Pat's Firework Guy - GREEN: missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15881 Pat's Firework Guy - PURPLE: missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15882 Pat's Firework Guy - RED: missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15883 Pat's Firework Guy - YELLOW: missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15884 Pat's Firework Guy - WHITE: missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15885 Pat's Firework Guy - BLUE BIG: missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15886 Pat's Firework Guy - GREEN BIG: missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15887 Pat's Firework Guy - PURPLE BIG: missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15888 Pat's Firework Guy - RED BIG: missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15889 Pat's Firework Guy - WHITE BIG: missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15890 Pat's Firework Guy - YELLOW BIG: missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15911 Pat's Firework Cluster Guy (BLUE BIG): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15912 Pat's Firework Cluster Guy (GREEN BIG): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15913 Pat's Firework Cluster Guy (PURPLE BIG): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15914 Pat's Firework Cluster Guy (RED BIG): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15915 Pat's Firework Cluster Guy (WHITE BIG): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15916 Pat's Firework Cluster Guy (YELLOW BIG): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15918 Pat's Firework Cluster Guy (ELUNE): missing casts; vmangos C++ AI `npc_pats_firework_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2336 `npc_pats_firework_guy` (GetAI_npc_pats_firework_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 15963 The Master's Eye: missing despawn or emote, speech; vmangos C++ AI `NullAI`. Bucket 2: C++ names the entry. Instance population 531, encounter support unverified."
