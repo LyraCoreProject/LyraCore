@@ -88,7 +88,6 @@ pub struct BattlegroundText {
 
 /// Shard-wide Operator settings. An absent row uses the reference server defaults.
 #[table(accessor = game_battleground_queue_settings)]
-#[derive(Default)]
 pub struct BattlegroundQueueSettings {
     #[primary_key]
     pub id: u8,
@@ -96,6 +95,19 @@ pub struct BattlegroundQueueSettings {
     pub testing: bool,
     #[default(false)]
     pub balanced_invitations: bool,
+}
+
+// Deriving Default conflicts with the table column's migration default.
+#[allow(clippy::derivable_impls)]
+impl Default for BattlegroundQueueSettings {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            randomize: false,
+            testing: false,
+            balanced_invitations: false,
+        }
+    }
 }
 
 pub(super) fn queue_settings(ctx: &ReducerContext) -> BattlegroundQueueSettings {

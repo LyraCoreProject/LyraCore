@@ -49,7 +49,7 @@ pub(super) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
 
 pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
     match unit.entry {
-        JINDO if engaged => dialogue::say(ctx, unit.clone(), 10449),
+        JINDO if engaged => dialogue::say_by_guid(ctx, unit.guid, 10449),
         14510 => eggs(ctx, unit, engaged),
         _ => {}
     }
@@ -87,7 +87,7 @@ fn eggs(ctx: &ReducerContext, boss: &WorldEntity, engaged: bool) {
         }
         return;
     }
-    dialogue::say(ctx, boss.clone(), 10448);
+    dialogue::say_by_guid(ctx, boss.guid, 10448);
     let request = CastRequest::new(boss.guid, 24083, boss.level as u8, boss.guid);
     let _ = spell::begin_cast(ctx, &request, CreatureSpellCasterAdmission::Living);
     let mut attackers = threat::ranked(ctx, boss.guid);

@@ -22,6 +22,12 @@ pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
     ctx.db.game_dungeon_speech().by_instance().delete(instance);
 }
 
+pub(crate) fn say_by_guid(ctx: &ReducerContext, guid: u64, text: u32) {
+    if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+        say(ctx, unit, text);
+    }
+}
+
 pub(crate) fn say(ctx: &ReducerContext, unit: WorldEntity, text: u32) {
     say_to(ctx, unit, text, 0);
 }
