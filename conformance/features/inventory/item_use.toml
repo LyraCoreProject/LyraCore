@@ -14,6 +14,7 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/item_equip.rs", function = "bank_bag_use_requires_a_carried_copy_and_spends_the_selected_stack", rung = "durable_module" },
     { path = "module/src/items/ops.rs", function = "a_client_point_cannot_redirect_an_area_anchored_at_the_user", rung = "unit" },
     { path = "module/tests/conformance/item_equip.rs", function = "a_later_script_sees_the_casting_item_after_its_last_charge", rung = "durable_module" },
     { path = "module/tests/conformance/item_equip.rs", function = "a_later_opener_uses_the_selected_lockbox_and_the_consumed_key", rung = "durable_module" },

@@ -579,6 +579,9 @@ pub(crate) fn killer_needs_item(ctx: &ReducerContext, killer: Option<u64>, item:
         .filter((killer_guid, false, false))
         .map(|quest| quest.quest_entry)
         .collect();
+    if active.is_empty() {
+        return false;
+    }
     let objectives = active.iter().flat_map(|quest_entry| {
         let quest_type = crate::quest::quest_type_of(ctx, *quest_entry);
         let quest_flags = crate::quest::quest_flags(ctx, *quest_entry);
@@ -600,7 +603,7 @@ pub(crate) fn killer_needs_item(ctx: &ReducerContext, killer: Option<u64>, item:
         &active,
         objectives,
         item,
-        crate::items::item_count(ctx, killer_guid, item),
+        crate::quest::delivery_count(ctx, killer_guid, item),
     )
 }
 

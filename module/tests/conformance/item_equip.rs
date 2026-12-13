@@ -1400,6 +1400,48 @@ fn targeted_use_frame(
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn bank_bag_use_requires_a_carried_copy_and_spends_the_selected_stack() {
+    let (shard, mut connection, guid, _) = fixture("item-use-bank-bag");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET bonding = 3, spellid_1 = {USE}, spelltrigger_1 = 0, spellcharges_1 = -1, spellcategory_1 = 0 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    let (_, banked) = super::buy_in_slot::grant_in_bank_bag(&shard, guid, FIXTURE_JERKY, 2);
+    let mut frame = use_item_frame(35, 0);
+    frame[0] = 63;
+    let state = |item: u64| {
+        shard.query_rows(&format!(
+            "SELECT soulbound, stack_count FROM game_item_instance WHERE guid = {item}"
+        ))
+    };
+    let mut invalid = frame.clone();
+    invalid[2] = 5;
+    let mut missing = vec![0x17]; // EQUIP_ERR_ITEM_NOT_FOUND names the selected stack.
+    missing.extend(banked.to_le_bytes());
+    missing.extend([0; 9]);
+    assert_eq!(request(&mut connection, 0xab, invalid), [(0x112, missing)]);
+    assert_eq!(state(banked)[0]["soulbound"], "false");
+
+    let refused = request(&mut connection, 0xab, frame.clone());
+    assert!(
+        refused.contains(&(
+            0x130,
+            lyracore_protocol::codec::build_cast_result_failed(USE, 0x28)
+        )),
+        "{refused:?}"
+    );
+    assert_eq!(state(banked)[0]["soulbound"], "true");
+    assert_eq!(state(banked)[0]["stack_count"], "2");
+
+    let carried = grant(&shard, guid, FIXTURE_JERKY, 1, 23);
+    let cast = request(&mut connection, 0xab, frame);
+    assert!(cast.iter().any(|(opcode, _)| *opcode == 0x132), "{cast:?}");
+    assert_eq!(state(banked)[0]["stack_count"], "1");
+    assert_eq!(state(carried)[0]["stack_count"], "1");
+    assert_eq!(state(carried)[0]["soulbound"], "false");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn item_use_checks_equipment_and_spell_slot_before_reporting_the_required_level() {
     let (shard, mut connection, guid, _) = fixture("item-use-eligibility");
     let ring = grant(&shard, guid, ITEM, 1, 23);

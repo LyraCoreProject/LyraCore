@@ -3,7 +3,7 @@ use spacetimedb::ReducerContext;
 
 use lyracore_package_delta::packed_race_class_id;
 use lyracore_shared::constants::starter_item;
-use lyracore_shared::item::{is_equipment_slot, ItemRefusal};
+use lyracore_shared::item::{is_equipment_slot, ItemRefusal, ItemSlot};
 
 use super::{next_item_guid, refuse, select_property};
 use crate::game_character;
@@ -11,7 +11,7 @@ use crate::game_spell;
 use crate::game_start_item;
 use crate::game_world_entity;
 
-use super::inventory::{free_slot_for, is_bank_slot, is_carried_slot};
+use super::inventory::{free_slot_for, is_carried_slot};
 use super::rules::{
     binds_on_grant, equip_slot, meets_required_level, meets_required_reputation,
     resolve_equip_slot, template_stat, EquipStat,
@@ -471,21 +471,6 @@ pub(crate) fn remove_items(
     Ok(())
 }
 
-/// Includes worn and banked copies; a Trade Session offering one is reset.
-pub(crate) fn destroy_all_copies(ctx: &ReducerContext, owner_guid: u64, item_entry: u32) {
-    let copies: Vec<u64> = ctx
-        .db
-        .game_item_instance()
-        .by_owner_guid()
-        .filter(&owner_guid)
-        .filter(|i| i.entry == item_entry && (is_carried_slot(i.slot) || is_bank_slot(i.slot)))
-        .map(|i| i.guid)
-        .collect();
-    for guid in copies {
-        crate::ItemInstance::delete(ctx, guid);
-    }
-}
-
 // HandleUseItemOpcode validates the client's index, then CastItemUseSpell starts
 // with the first on-use spell in template order. Internal callers have no index.
 fn use_spell_for(tmpl: &ItemTemplate, spell_index: Option<u8>) -> Option<u32> {
@@ -606,7 +591,7 @@ impl ItemUseTarget {
 pub(crate) fn apply_item_use_on(
     ctx: &ReducerContext,
     player_guid: u64,
-    slot: u8,
+    slot: impl Into<ItemSlot>,
     spell_index: Option<u8>,
     target: ItemUseTarget,
 ) -> Result<ItemUseOutcome, ItemRefusal> {
@@ -615,14 +600,13 @@ pub(crate) fn apply_item_use_on(
         .guid()
         .find(player_guid)
         .ok_or_else(|| refuse(ItemRefusal::Internal, "user not in world"))?;
-    let mut inst = item_in_slot(ctx, player_guid, slot)
-        .ok_or_else(|| refuse(ItemRefusal::ItemNotFound, format!("no item in slot {slot}")))?;
-    if !is_carried_slot(inst.slot) {
-        return Err(refuse(
-            ItemRefusal::ItemNotUsable,
-            "cannot use a banked item",
-        ));
-    }
+    let slot = slot.into();
+    let mut inst = item_in_slot(ctx, player_guid, slot).ok_or_else(|| {
+        refuse(
+            ItemRefusal::ItemNotFound,
+            format!("no item in slot {slot:?}"),
+        )
+    })?;
     let tmpl = ctx
         .db
         .game_item_template()
@@ -778,9 +762,9 @@ fn cast_item_spells(
         };
         let refusal = match detail.reason {
             R::NoChargesRemain => ItemRefusal::NoChargesRemain(spell_id),
-            // A key or other opener names why the lock stays shut, a mount why not here, and a dispel
-            // item that nothing is left to remove from says so.
-            R::AlreadyOpen
+            // The client reports these failures against the spell on the item.
+            R::ItemNotReady
+            | R::AlreadyOpen
             | R::LowCastLevel
             | R::MountIndoors
             | R::NoMountsAllowed

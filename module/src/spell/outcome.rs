@@ -127,6 +127,7 @@ cast_refusal_reasons! {
     Moving = 59,
     CasterNotInFront = 60,
     TargetAffectingCombat = 61,
+    ItemNotReady = 62,
 }
 
 impl CastRefusalReason {

@@ -1,7 +1,7 @@
 schema_version = 1
 id = "quest_log"
 system = "quests"
-scope = "A Character can reorder and abandon quests in its quest log. Abandonment keeps a matching starter, skips removal below the required quantity and replaces a distinct source item with its starter. Separate cleanup removes every carried, worn or banked copy of each quest-bonded required item."
+scope = "A Character can reorder and abandon quests in its quest log. Abandonment keeps a matching starter, skips removal below the required quantity and replaces a distinct source item with its starter. Cleanup removes quest-bonded required items from equipment, carried storage, base bank slots and bank bag contents. Mounted bank bags stay in place."
 requests = ["0x0193", "0x0194"]
 replies = []
 dependencies = []

@@ -601,10 +601,9 @@ pub(super) fn receive(
             codec::inventory_address(c.source_bag, c.source_slot),
             codec::inventory_address(c.destination_bag, c.destionation_slot),
         ],
-        ClientOpcodeMessage::CMSG_USE_ITEM(c) => [
-            codec::inventory_slot(c.bag_index, c.bag_slot).map(Into::into),
-            None,
-        ],
+        ClientOpcodeMessage::CMSG_USE_ITEM(c) => {
+            [codec::inventory_address(c.bag_index, c.bag_slot), None]
+        }
         ClientOpcodeMessage::CMSG_READ_ITEM(c) => {
             return Ok(read_item(
                 ctx,
@@ -725,7 +724,9 @@ pub(super) fn receive(
                 slots[1].ok_or(ItemRefusal::WrongSlot)?,
             ),
             ClientOpcodeMessage::CMSG_USE_ITEM(c) => {
-                if let Some(item) = item_in_slot(ctx, guid, source) {
+                if let Some(item) = item_in_slot(ctx, guid, source)
+                    .filter(|item| crate::items::is_carried_slot(item.slot))
+                {
                     if let Some(template) = ctx
                         .db
                         .game_item_template()
@@ -769,7 +770,7 @@ pub(super) fn receive(
                 let outcome = crate::items::apply_item_use_on(
                     ctx,
                     guid,
-                    source.slot,
+                    source,
                     Some(c.spell_index),
                     target,
                 )?;

@@ -471,3 +471,9 @@ description = "Draw Water Sample (19565) does not summon the three Burning Blade
 path = "module/src/spell/send_event.rs"
 symbol = "send"
 evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:730–774 event_the_principle_source. Event 5246 has no event_scripts rows at patch 10."
+
+[[known_gaps]]
+description = "Removing a carried item can leave a delivery objective complete here when enough copies remain in the bank. For an already full counter, vmangos recounts only carried copies before subtracting the removal. That can reopen the objective and make its quest loot eligible again until the next bank-inclusive recount."
+path = "module/src/quest.rs"
+symbol = "delivery_count"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13819-13834 AdjustQuestReqItemCount includes bank storage, 13949-13988 ItemRemovedQuestCheck uses GetItemCount(entry, false) for a full counter, and 14267-14296 HasQuestForItem checks the stored counter. LyraCore recomputes delivery progress and loot eligibility from current ownership."

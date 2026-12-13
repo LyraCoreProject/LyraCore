@@ -23,8 +23,6 @@ use crate::{game_creature_template, game_gameobject, game_world_entity};
 /// vmangos `CONDITION_AD_COMMISSION_AURA`: `SPELL_ATTR_IS_ABILITY` or `SPELL_ATTR_CASTABLE_WHILE_MOUNTED`.
 const COMMISSION_ATTRIBUTES: u32 = 0x10 | 0x0100_0000;
 const COMMISSION_VISUAL: u32 = 3580;
-/// vmangos `BANK_SLOT_BAG_START` to `BANK_SLOT_BAG_END`; the Module keeps no item inside a bank bag.
-const BANK_BAG_SLOTS: std::ops::RangeInclusive<u8> = 63..=68;
 
 pub(crate) fn stored(ctx: &ReducerContext, id: u32) -> Option<Condition> {
     ctx.db
@@ -741,9 +739,7 @@ impl ConditionFacts for Check<'_> {
                 .filter(|&&(slot, entry, _)| {
                     entry == item
                         && (crate::items::is_carried_slot(slot)
-                            || with_bank
-                                && (crate::items::is_bank_slot(slot)
-                                    || BANK_BAG_SLOTS.contains(&slot)))
+                            || with_bank && crate::items::is_bank_slot(slot))
                 })
                 .map(|&(_, _, count)| count)
                 .sum(),
