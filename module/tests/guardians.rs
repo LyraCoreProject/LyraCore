@@ -183,3 +183,110 @@ fn a_guardian_leaves_a_non_lootable_corpse_for_fifteen_seconds() {
         ))
         .is_empty()));
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
+fn a_placed_dummy_keeps_its_passive_and_expires_as_a_guardian_corpse() {
+    use lyracore_shared::constants::unit_flags;
+    use lyracore_shared::spell::taxonomy::{
+        A_FLAG, A_PERIODIC_TRIGGER, E_SUMMON_GUARDIANS, E_THREAT, P_ENTRY, T_AREA_ENEMY, T_SELF,
+    };
+
+    let mut shard = Standalone::start("target-dummy");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let player = shard
+        .query_rows("SELECT x, y, z, faction_template FROM game_world_entity WHERE guid = 1")
+        .remove(0);
+    let (x, y, z) = support::position(&player);
+    shard.insert_row(
+        "game_creature_template",
+        &[
+            ("entry", &2673),
+            ("name", &"Target Dummy"),
+            ("level", &20),
+            ("max_level", &20),
+            ("health", &100),
+            ("max_level_health", &100),
+            ("scale", &1),
+            ("faction_template", &14),
+            ("base_attack_time_ms", &2000),
+        ],
+    );
+    for (id, kind, target, duration) in [
+        (4071, E_SUMMON_GUARDIANS, T_SELF, 0),
+        (4044, A_PERIODIC_TRIGGER, T_SELF, 0),
+        (4507, A_FLAG, T_AREA_ENEMY, 5000),
+        (4045, E_THREAT, T_AREA_ENEMY, 0),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &"Target Dummy"),
+                ("range_yd", &10),
+                ("duration_ms", &duration),
+                ("max_duration_ms", &duration),
+                ("school_mask", &1),
+            ],
+        );
+        let (entry, param, aura, period, trigger) = match id {
+            4071 => (2673, P_ENTRY, 0, 0, 0),
+            4044 => (0, 0, 0, 3000, 4045),
+            4507 => (0, 0, 11, 0, 0),
+            _ => (0, 0, 0, 0, 0),
+        };
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &kind),
+                ("target", &target),
+                ("base_points", &1),
+                ("die_sides", &1),
+                ("p_0", &entry),
+                ("p_0_kind", &param),
+                ("p_1", &aura),
+                ("period_ms", &period),
+                ("trigger_spell", &trigger),
+            ],
+        );
+    }
+    shard.assert_call(
+        "debug_cast_spell_at",
+        &[
+            "1",
+            "4071",
+            "0",
+            &(x + 2.).to_string(),
+            &y.to_string(),
+            &z.to_string(),
+        ],
+    );
+    let dummy = shard.query_rows("SELECT guid, x, y, z, faction_template, unit_flags FROM game_world_entity WHERE entry = 2673 AND owner_guid = 1").remove(0);
+    assert_eq!(dummy["faction_template"], player["faction_template"]);
+    assert_eq!(
+        support::number::<u32>(&dummy, "unit_flags"),
+        unit_flags::PLAYER_CONTROLLED
+    );
+    assert!((support::position(&dummy).0 - x - 2.).abs() < 0.01);
+    let guid = &dummy["guid"];
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = 4044"
+            ))
+            .len(),
+        1
+    );
+    assert!(poll_until(Duration::from_secs(18), || {
+        shard
+            .query_rows(&format!(
+                "SELECT dead FROM game_world_entity WHERE guid = {guid}"
+            ))
+            .first()
+            .is_some_and(|row| row["dead"] == "true")
+    }));
+}

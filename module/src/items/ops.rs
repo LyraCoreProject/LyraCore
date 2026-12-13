@@ -537,10 +537,24 @@ pub(crate) fn apply_item_use(
 #[derive(Clone, Copy)]
 pub(crate) enum ItemUseTarget {
     User,
+    Ground(f32, f32, f32),
     Unit(u64),
     /// Another of the user's items, such as a weapon for a poison.
     Item(u64),
     GameObject(u64),
+}
+
+impl ItemUseTarget {
+    fn destination(self, spell_id: u32) -> Option<(f32, f32, f32)> {
+        let Self::Ground(x, y, z) = self else {
+            return None;
+        };
+        crate::creatures::target_dummy::summon_entry(spell_id)?;
+        [x, y, z]
+            .into_iter()
+            .all(f32::is_finite)
+            .then_some((x, y, z))
+    }
 }
 
 pub(crate) fn apply_item_use_on(
@@ -677,13 +691,16 @@ pub(crate) fn apply_item_use_on(
         {
             (player_guid, Some(guid))
         }
-        ItemUseTarget::User | ItemUseTarget::GameObject(_) => (player_guid, None),
+        ItemUseTarget::User | ItemUseTarget::Ground(..) | ItemUseTarget::GameObject(_) => {
+            (player_guid, None)
+        }
         ItemUseTarget::Unit(unit_guid) => (unit_guid, None),
     };
     crate::spell::begin_cast(
         ctx,
         &crate::spell::CastRequest {
             item_target,
+            dest: target.destination(spell_id),
             cast_item: Some(inst.guid),
             cooldown_category: Some(super::equip::use_category(&tmpl, spell_id)),
             ..crate::spell::CastRequest::new(player_guid, spell_id, player.level as u8, unit_guid)
@@ -904,6 +921,16 @@ fn lose_durability(
 #[cfg(test)]
 mod tests {
     use super::{durability_loss, profile_item_target_admitted, use_spell_for};
+
+    #[test]
+    fn an_item_supplies_only_a_finite_point_to_a_dummy_spell() {
+        use super::ItemUseTarget::{Ground, User};
+        let ground = Ground(10., -3., 0.);
+        assert_eq!(ground.destination(4071), Some((10., -3., 0.)));
+        assert_eq!(ground.destination(5200), None);
+        assert_eq!(Ground(f32::NAN, 1., 1.).destination(4071), None);
+        assert_eq!(User.destination(4071), None);
+    }
 
     #[test]
     fn profile_item_target_refuses_zero_and_over_limit_counts() {

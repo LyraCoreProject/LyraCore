@@ -605,8 +605,10 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
         &entity,
         super::event_data::worn_equipment(&worn),
     );
+    super::target_dummy::prepare(&mut entity);
     let entity = entity.insert(ctx);
     super::rest::settle_at_spawn(ctx, &entity);
+    super::target_dummy::on_spawn(ctx, &entity);
     super::event_data::cast_at_spawn(ctx, payload.guid, &worn);
     // Fire after insertion because handlers may resolve the creature by guid.
     crate::hooks::fire_on_creature_spawn(ctx, &payload);

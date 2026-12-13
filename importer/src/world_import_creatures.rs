@@ -399,11 +399,9 @@ const IMMUNITY_FLAGS_READ: u32 = CREATURE_IMMUNITY_AOE
 
 fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findings) -> Result<()> {
     let extra = row.number::<u32>("flags_extra")?;
-    if !row
-        .optional_text("script_name")?
-        .unwrap_or_default()
-        .is_empty()
-    {
+    let script = row.optional_text("script_name")?.unwrap_or_default();
+    let dummy = script == "npc_target_dummy" && matches!(entry, 2673 | 2674 | 12426 | 16111);
+    if !script.is_empty() && !dummy {
         finding(findings, "creatures.script", entry);
     }
     if row.number::<u32>("static_flags1")? & 0x60 & !restored != 0 {
@@ -1597,7 +1595,7 @@ fn formations(
     ))
 }
 
-/// Totems and festival displays can be summoned without a world spawn in the slice.
+/// Totems, target dummies and festival displays can be summoned without a world spawn in the slice.
 fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
     let columns = [
         "effect1",
@@ -1606,13 +1604,19 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
         "effectMiscValue1",
         "effectMiscValue2",
         "effectMiscValue3",
+        "entry",
     ];
     for row in dump.columns("spell_template", &columns)?.iter() {
-        for (effect, misc) in columns[..3].iter().zip(&columns[3..]) {
+        for (effect, misc) in columns[..3].iter().zip(&columns[3..6]) {
             let kind = row.number::<u32>(effect)?;
-            if matches!(kind, 41 | 87..=90) {
+            if matches!(kind, 41 | 42 | 87..=90) {
                 if let Ok(entry @ 1..) = u32::try_from(row.number::<i64>(misc)?) {
                     if kind == 41 && crate::spell::festival_focus(entry).is_none() {
+                        continue;
+                    }
+                    if kind == 42
+                        && crate::vmangos_spell::dummy_entry(row.number("entry")?) != Some(entry)
+                    {
                         continue;
                     }
                     entries.insert(u64::from(entry));
@@ -1755,11 +1759,11 @@ pub(crate) mod tests {
              effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
              effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));
              INSERT INTO spell_template VALUES (1,5875,87,88,89,2523,3579,3527),
-             (2,5875,90,74,0,6112,22,33);",
+             (2,5875,90,74,0,6112,22,33), (4071,5875,42,0,0,2673,0,0), (5200,5875,42,0,0,636,0,0);",
         );
         let mut entries = HashSet::from([416]);
         include_summon_templates(&source, &mut entries).unwrap();
-        assert_eq!(entries, HashSet::from([416, 2523, 3579, 3527, 6112]));
+        assert_eq!(entries, HashSet::from([416, 2523, 3579, 3527, 6112, 2673]));
     }
 
     #[test]

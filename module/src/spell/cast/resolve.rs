@@ -3599,10 +3599,13 @@ fn check_ground_point_los(
     Ok(())
 }
 
-/// A Distract needs a ground point; a Ground Area is checked only when its cast names one.
+/// Distract and target dummies require a point. Ground areas can also target a unit.
 fn checks_ground_point(effects: &[SpellEffect], dest: Option<(f32, f32, f32)>) -> bool {
-    effects.iter().any(|effect| effect.kind == E_DISTRACT)
-        || (effects.iter().any(ground_area::places_area) && dest.is_some())
+    effects.iter().any(|effect| {
+        effect.kind == E_DISTRACT
+            || (effect.kind == E_SUMMON_GUARDIANS
+                && crate::creatures::target_dummy::summon_entry(effect.spell_id).is_some())
+    }) || (effects.iter().any(ground_area::places_area) && dest.is_some())
 }
 
 fn ground_point(dest: Option<(f32, f32, f32)>) -> Result<(f32, f32, f32), CastGateRefusal> {
@@ -3999,6 +4002,18 @@ mod ground_point_tests {
             terrain_refusal(SPELL_ATTR_ONLY_OUTDOORS, || true),
             Some(CastRefusalReason::MountIndoors)
         );
+    }
+
+    #[test]
+    fn only_target_dummy_guardians_require_a_ground_point() {
+        let mut summon = effects(E_SUMMON_GUARDIANS);
+        summon[0].spell_id = 5200;
+        assert!(!checks_ground_point(&summon, None));
+        for id in [4071, 4072, 19805, 27661] {
+            summon[0].spell_id = id;
+            assert!(checks_ground_point(&summon, None));
+            assert!(checks_ground_point(&summon, Some((1., 2., 3.))));
+        }
     }
 
     #[test]

@@ -22,7 +22,8 @@ pub(crate) fn check(
     caster: &WorldEntity,
     effect: &SpellEffect,
 ) -> Result<(), CastGateRefusal> {
-    if caster.is_player()
+    if (caster.is_player()
+        && super::target_dummy::summon_entry(effect.spell_id) != Some(effect.p0 as u32))
         || effect.p0_kind != P_ENTRY
         || effect.p0 <= 0
         || effect.radius_yd != 0.0
@@ -68,10 +69,44 @@ pub(crate) fn summon(
     spell: &Spell,
     effect: &SpellEffect,
     points: i32,
+    dest: Option<(f32, f32, f32)>,
+    triggered: bool,
 ) -> Result<(), String> {
     let caster = crate::helpers::live_entity(ctx, caster_guid)?;
     check(ctx, &caster, effect)?;
-    let count = guardians_of(ctx, caster_guid, effect.p0 as u32).count();
+    let entry = effect.p0 as u32;
+    if super::target_dummy::summon_entry(spell.spell_id) == Some(entry) {
+        let (x, y, z) = dest.ok_or("target dummy needs a destination")?;
+        // All four item spells have category zero. A second direct use dismisses
+        // the old guardian instead of placing another one.
+        if caster.is_player() && !triggered {
+            let old: Vec<_> = guardians_of(ctx, caster_guid, entry)
+                .map(|g| g.guid)
+                .collect();
+            if !old.is_empty() {
+                for guid in old {
+                    super::despawn_creature_entity(ctx, guid);
+                }
+                return Ok(());
+            }
+        }
+        super::eventai::place_guardian(
+            ctx,
+            &caster,
+            entry,
+            super::SummonLocation {
+                x,
+                y,
+                z,
+                orientation: -crate::world::position(ctx, &caster).orientation,
+                lifetime_ms: super::target_dummy::DEATH_MS,
+                despawn: super::eventai::mobility::SummonDespawn::TimedDeath,
+            },
+            ctx.random(),
+        )?;
+        return Ok(());
+    }
+    let count = guardians_of(ctx, caster_guid, entry).count();
     if count > 15 {
         return Ok(());
     }
@@ -82,7 +117,7 @@ pub(crate) fn summon(
         super::eventai::place_guardian(
             ctx,
             &caster,
-            effect.p0 as u32,
+            entry,
             super::SummonLocation {
                 x: at.x,
                 y: at.y,
@@ -117,6 +152,9 @@ pub(crate) fn die(ctx: &ReducerContext, guid: u64) -> bool {
     entity.health = 0;
     entity.dead = true;
     entity.dynamic_flags = 0;
+    if super::target_dummy::is_dummy(entity.entry) {
+        entity.unit_flags |= lyracore_shared::constants::unit_flags::STUNNED;
+    }
     entity = entity.update(ctx);
     expiry.remaining_ms = 15_000;
     expiry.last_checked_ms = crate::time::now_ms(ctx);
