@@ -1886,6 +1886,7 @@ impl SpellListSink for CtxWorld<'_> {
         );
     }
     fn flee_with_emote(&mut self, guid: u64) {
+        self.combat_rows.forget();
         eventai::flee_with_emote(self.ctx, guid);
     }
     fn list_text(&mut self, guid: u64, text: u32) {
