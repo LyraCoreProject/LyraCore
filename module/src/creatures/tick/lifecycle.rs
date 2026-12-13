@@ -158,6 +158,7 @@ pub(crate) fn corpse_remaining_ms(ctx: &ReducerContext, guid: u64) -> u32 {
 pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::instance::stratholme::residents::forget(ctx, guid);
     crate::creatures::demetria::forget(ctx, guid);
+    crate::creatures::darkshore_follow::forget(ctx, guid);
     crate::creatures::kernobee::forget(ctx, guid);
     crate::creatures::obsidion::forget(ctx, guid);
     crate::creatures::piznik::forget(ctx, guid);
@@ -169,6 +170,10 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::creatures::brood_afflictions::forget(ctx, guid);
     crate::creatures::nefarian::forget(ctx, guid);
     crate::creatures::doan::forget(ctx, guid);
+    crate::creatures::willey::forget(ctx, guid);
+    crate::creatures::maleki::forget(ctx, guid);
+    crate::creatures::bat_rider::forget(ctx, guid);
+    crate::creatures::smite::forget(ctx, guid);
     crate::creatures::dathrohan::forget(ctx, guid);
     crate::creatures::cleaner::forget(ctx, guid);
     crate::creatures::spirit_shade::forget(ctx, guid);

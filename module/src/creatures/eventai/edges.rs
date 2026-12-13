@@ -9,8 +9,9 @@ use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
 use crate::creatures::{
-    ame, ashenvale_escorts, barrens_escorts, daphne, demetria, erland, grark, ignatz, kernobee,
-    miran, obsidion, piznik, quest_escorts, remtravel, rinji, tapoke, thousand_needles, volcor,
+    ame, ashenvale_escorts, barrens_escorts, daphne, darkshore_follow, demetria, erland, grark,
+    ignatz, kernobee, miran, obsidion, piznik, quest_escorts, remtravel, rinji, tapoke,
+    thousand_needles, volcor,
 };
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
 use crate::{
@@ -152,6 +153,11 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::brood_afflictions::aggro(ctx, &unit);
         crate::creatures::nefarian::aggro(ctx, &unit);
         crate::creatures::doan::aggro(ctx, &unit);
+        crate::creatures::willey::aggro(ctx, &unit);
+        crate::creatures::maleki::aggro(ctx, &unit);
+        crate::creatures::bat_rider::aggro(ctx, &unit);
+        crate::creatures::smite::aggro(ctx, &unit);
+        crate::creatures::students::aggro(ctx, &unit);
         crate::creatures::dathrohan::aggro(ctx, &unit);
         crate::creatures::wing_buffet::aggro(ctx, &unit);
         crate::creatures::renataki::aggro(ctx, &unit);
@@ -222,6 +228,11 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         crate::creatures::triage::forget(ctx, payload.guid);
     }
     crate::creatures::doan::reset(ctx, &creature);
+    crate::creatures::willey::reset(ctx, &creature);
+    crate::creatures::maleki::reset(ctx, &creature);
+    crate::creatures::bat_rider::reset(ctx, &creature);
+    crate::creatures::smite::reset(ctx, &creature);
+    crate::creatures::students::reset(ctx, &creature);
     crate::creatures::dathrohan::reset(ctx, &creature);
     crate::creatures::onyxia::reset(ctx, &creature);
     if crate::creatures::ouro::reset(ctx, &creature) {
@@ -274,6 +285,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     if creature.entry == barrens_escorts::GILTHARES {
         barrens_escorts::spawn(ctx, creature.guid);
     }
+    if creature.entry == darkshore_follow::KERLONIAN {
+        darkshore_follow::spawn(ctx,creature.guid);
+    }
     if creature.entry == kernobee::ENTRY {
         kernobee::spawn(ctx, creature.guid);
     }
@@ -316,6 +330,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         ashenvale_escorts::FEERO | ashenvale_escorts::RUUL |
         quest_escorts::GALEN | quest_escorts::THERYLUNE | quest_escorts::DALINDA |
         daphne::ENTRY |
+        crate::creatures::melizza::ENTRY |
         remtravel::ENTRY |
         tapoke::ENTRY |
         volcor::ENTRY |
@@ -324,6 +339,9 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     ) {
         if payload.entry == tapoke::ENTRY {tapoke::dismiss(ctx, payload.creature_guid);}
         ignatz::died(ctx, payload.creature_guid);
+    }
+    if matches!(payload.entry, darkshore_follow::KERLONIAN | darkshore_follow::THRESHWACKONATOR) {
+        darkshore_follow::died(ctx,payload.creature_guid);
     }
     if payload.entry == kernobee::ENTRY {
         kernobee::died(ctx, payload.creature_guid);
@@ -348,7 +366,12 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     crate::creatures::ruins::died(ctx, payload);
     crate::creatures::doan::died(ctx, payload);
     crate::creatures::scarlet_trainees::died(ctx, payload);
-crate::creatures::dathrohan::died(ctx, payload);
+    crate::creatures::willey::died(ctx, payload);
+    crate::creatures::maleki::died(ctx, payload);
+    crate::creatures::bat_rider::died(ctx, payload);
+    crate::creatures::smite::died(ctx, payload);
+    crate::creatures::students::died(ctx, payload);
+    crate::creatures::dathrohan::died(ctx, payload);
     crate::creatures::wing_buffet::died(ctx, payload);
     crate::creatures::renataki::died(ctx, payload);
     crate::creatures::mandokir::died(ctx, payload);
@@ -384,6 +407,9 @@ fn notify_group_death(ctx: &ReducerContext, victim: u64, entry: u32) {
         return;
     };
     let source = crate::creatures::source_of(&spawn);
+    if crate::creatures::students::unlinked(ctx, &spawn) {
+        return;
+    }
     let groups = ctx.db.game_creature_formation();
     let slot = groups.source_guid().find(source);
     let leader = slot.as_ref().map_or(source, |row| row.leader_guid);
@@ -659,6 +685,8 @@ pub(crate) fn eventai_on_spell_hit(
     crate::creatures::ouro::hit(ctx, caster_guid, target_guid, spell_id);
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
         crate::creatures::wing_buffet::hit(ctx, caster_guid, &target, spell_id);
+        crate::creatures::students::spell_hit(ctx, &target, spell_id);
+        darkshore_follow::spell_hit(ctx, &target, spell_id);
         crate::creatures::quest_releases::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::faulk::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::triage::spell_hit(ctx, &target, caster_guid, spell_id);
@@ -885,6 +913,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     if creature.entry == rinji::ENTRY {
         rinji::evade(ctx, creature_guid);
     }
+    darkshore_follow::evade(ctx, &creature);
     crate::creatures::quest_releases::evade(ctx, &creature);
     crate::creatures::stormwind_duels::reset(ctx, &creature);
     if crate::creatures::faulk::reset(ctx, &creature) {
@@ -906,6 +935,11 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::creatures::brood_afflictions::reset(ctx, &creature);
     crate::creatures::nefarian::reset(ctx, &creature);
     crate::creatures::doan::reset(ctx, &creature);
+    crate::creatures::willey::evade(ctx, &creature);
+    crate::creatures::maleki::reset(ctx, &creature);
+    crate::creatures::bat_rider::reset(ctx, &creature);
+    crate::creatures::smite::reset(ctx, &creature);
+    crate::creatures::students::reset(ctx, &creature);
     crate::creatures::dathrohan::reset(ctx, &creature);
     crate::creatures::wing_buffet::reset(ctx, &creature);
     crate::creatures::renataki::reset(ctx, &creature);
@@ -974,6 +1008,10 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
     crate::creatures::stormwind_duels::reset(ctx, creature);
     crate::creatures::nefarian::reset(ctx, creature);
     crate::creatures::doan::reset(ctx, creature);
+    crate::creatures::willey::reset(ctx, creature);
+    crate::creatures::maleki::reset(ctx, creature);
+    crate::creatures::bat_rider::reset(ctx, creature);
+    crate::creatures::smite::reset(ctx, creature);
     crate::creatures::dathrohan::reset(ctx, creature);
     crate::creatures::chicken::reset(ctx, creature);
     crate::creatures::wing_buffet::reset(ctx, creature);

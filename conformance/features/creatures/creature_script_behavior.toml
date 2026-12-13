@@ -140,6 +140,29 @@ tests = [
     { path = "module/src/creatures/cycle/spell_list/named/depths.rs", function = "gerstahn_resets_even_when_a_random_target_is_missing", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/named/depths.rs", function = "magmus_pauses_only_war_stomp_at_51_percent", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/named/depths.rs", function = "plugger_retries_until_success_and_filters_only_the_random_casts", rung = "unit" },
+    { path = "module/src/creatures/darkshore_follow.rs", function = "only_an_incomplete_visitor_can_start_an_idle_first_mate", rung = "unit" },
+    { path = "module/src/creatures/darkshore_follow.rs", function = "sleeping_holds_position_and_preserves_the_next_sleep_interval", rung = "unit" },
+    { path = "module/src/creatures/darkshore_follow.rs", function = "a_completed_follower_waits_for_the_next_idle_leader_check", rung = "unit" },
+    { path = "module/src/creatures/darkshore_follow.rs", function = "the_first_mate_never_sleeps_and_only_looks_for_gelkak", rung = "unit" },
+    { path = "module/src/creatures/melizza.rs", function = "melizza_starts_in_her_own_faction_and_runs_after_credit", rung = "unit" },
+    { path = "module/src/creatures/melizza.rs", function = "melizza_summons_two_pairs_then_three_mixed_pairs", rung = "unit" },
+    { path = "module/src/creatures/melizza.rs", function = "melizza_reuses_the_finish_timer_at_horniz", rung = "unit" },
+    { path = "module/src/creatures/maleki.rs", function = "ice_tomb_pauses_without_a_victim_and_retries_refused_casts", rung = "unit" },
+    { path = "module/src/creatures/maleki.rs", function = "only_the_iced_victim_loses_threat_and_the_original_amount_returns_once", rung = "unit" },
+    { path = "module/src/creatures/maleki.rs", function = "missing_player_or_pet_drops_the_saved_amount", rung = "unit" },
+    { path = "module/src/creatures/willey.rs", function = "each_wave_skips_one_post_and_wraps", rung = "unit" },
+    { path = "module/src/creatures/willey.rs", function = "exact_deadline_waits_and_a_refused_cast_can_retry", rung = "unit" },
+    { path = "module/src/creatures/willey.rs", function = "visible_ranged_band_includes_both_edges", rung = "unit" },
+    { path = "module/src/creatures/students.rs", function = "aggro_includes_all_students_but_only_the_nearest_of_each_boss", rung = "unit" },
+    { path = "module/src/creatures/students.rs", function = "only_a_transformed_last_death_breaks_an_existing_shared_group", rung = "unit" },
+    { path = "module/src/creatures/bat_rider.rs", function = "explosion_is_strict_once_and_precedes_the_rotation_even_when_refused", rung = "unit" },
+    { path = "module/src/creatures/bat_rider.rs", function = "successful_casts_restart_only_their_own_timers", rung = "unit" },
+    { path = "module/src/creatures/smite.rs", function = "stomp_requires_strict_health_and_a_successful_cast", rung = "unit" },
+    { path = "module/src/creatures/smite.rs", function = "thrash_precedes_the_second_stomp_and_pauses_while_equipping", rung = "unit" },
+    { path = "module/src/creatures/smite.rs", function = "burst_damage_skips_axes_and_slam_only_rearms_on_success", rung = "unit" },
+    { path = "module/src/creatures/omarion.rs", function = "intro_preserves_filtered_positions_and_always_offers_the_book", rung = "unit" },
+    { path = "module/src/creatures/omarion.rs", function = "displayed_tiers_and_teaching_spells_follow_menu_order", rung = "unit" },
+    { path = "module/src/creatures/omarion.rs", function = "learning_rechecks_current_rank_skill_and_recipe_knowledge", rung = "unit" },
     { path = "module/src/creatures/dathrohan.rs", function = "requires_living_health_strictly_below_forty_percent", rung = "unit" },
     { path = "module/src/creatures/dathrohan.rs", function = "only_updates_with_a_victim_count_toward_the_yell", rung = "unit" },
     { path = "module/src/creatures/nefarian.rs", function = "missing_classes_stay_out_until_reset_and_matches_can_repeat", rung = "unit" },
@@ -791,28 +814,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:1760-1793 dark_touched_warriorAI (16156). EventAI 1615601 only clears threat. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
-description = "Omarion’s gossip does not teach unknown frost resistance recipes according to profession skill 300 and Argent Dawn rank (Revered or Exalted)."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:1865-1887,1967-2037 mob_craftsman_omarion (16365). For example, 28212 teaches 28205. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
 description = "Baroness Anastari lacks the possession cycle that makes her untargetable and restores a surviving player’s saved health percentage when health drops below 25% or possession ends."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_baroness_anastari.cpp:116-137,200-221 boss_baroness_anastari (10436). Possess 17244. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Cannon Master Willey does not summon three Crimson Riflemen per wave, engage them in combat and despawn nearby riflemen on evade."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_cannon_master_willey.cpp:144-157,183-236 boss_cannon_master_willey (10997). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Maleki does not clear his victim’s threat on Ice Tomb and add the saved threat back when the player loses the aura."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_maleki_the_pallid.cpp:79-94,106-119 boss_maleki_the_pallid (10438). Ice Tomb 16869. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
 description = "Squire Rowe lacks the quest-gated readiness option that launches a flare and summons mounted Windsor for the requesting player."
@@ -827,28 +832,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stormwind_city/quest_stormwind_rendezvous.cpp:83-100,595-655,733-741,801-846 npc_reginald_windsor (12580). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
-description = "Gurubashi Bat Riders lack the one-time fear immunity and explosion sequence below 40% health."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_jeklik.cpp:519-527 npc_guru_bat_rider (14750). EventAI 1475005 instead triggers 24024 and 23968 at 50% without granting fear immunity. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
 description = "Sylvanas (10181) lacks the Fade sequence that follows her victim at 30 yards, resets her shot timers and pauses combat updates for five seconds."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_lady_sylvanas_windrunner src/scripts/eastern_kingdoms/undercity/undercity.cpp:70-136. UpdateAI handles successful spell 20672."
-
-[[known_gaps]]
-description = "Attacking a Scholomance Student (10475) does not turn nearby students, Marduk and Vectus hostile or unlink the bosses when the last student dies transformed."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_scholomance_student src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_vectus.cpp:247-290."
-
-[[known_gaps]]
-description = "Mr. Smite (646) lacks the combat pauses after Stomp below 66% and 33% health to visit chest 144111, change equipment and resume attacking the highest-threat target."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_mr_smite src/scripts/eastern_kingdoms/westfall/deadmines/boss_mr_smite.cpp:140-206,239-293. EventAI 64605 and 64606 include Stomp but omit the chest sequence."
 
 [[known_gaps]]
 description = "Idle Enraged Foulweald (12921) do not approach Karang’s Banner to attack it or end the mound event when hit by 20783."
@@ -863,28 +850,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca mob_maws src/scripts/kalimdor/azshara/azshara.cpp:118-136,177-205. EventAI 1557101-1557107 cover combat phases and spells without this reset."
 
 [[known_gaps]]
-description = "Kerlonian (11218) lacks the follow pauses for sleep, awakening by spell 17536 and group credit for quest 5321 on reaching Liladris."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_kerlonian src/scripts/kalimdor/darkshore/darkshore.cpp:82-179."
-
-[[known_gaps]]
-description = "For quest 2078, inserting the key through gossip does not start the Threshwackonator following the player and turning on them within ten yards of Gelkak."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_threshwackonator src/scripts/kalimdor/darkshore/darkshore.cpp:368-420."
-
-[[known_gaps]]
 description = "Terenthis summons Selarin or suppresses the duplicate reward script. Script 994 still lacks its waypoint movement and follow-up dialogue."
 path = "module/src/creatures/terenthis.rs"
 symbol = "suppress_end_script"
 evidence = "Quest 994 and 995 use end script 994. Its initial type 2 movement is rejected by idle_movement."
-
-[[known_gaps]]
-description = "Melizza’s escort for quest 6132 lacks the Maraudine ambushes at waypoints 4 and 9 and the paused dialogue that grants group credit."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_melizza_brimbuzzle src/scripts/kalimdor/desolace/desolace.cpp:120-159,196-205."
 
 [[known_gaps]]
 description = "Magrami Spectres (11560) lack the approach to the Ghost Magnet and the change from blue to hostile green on arrival."

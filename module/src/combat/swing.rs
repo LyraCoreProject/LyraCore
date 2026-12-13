@@ -409,6 +409,7 @@ fn resolve_attack(
         && (!crate::creatures::melee_enabled(ctx, attacker.guid)
             || crate::creatures::obsidion::holds_attacks(ctx, &attacker)
             || crate::creatures::doan::holds_attacks(ctx, &attacker)
+            || crate::creatures::smite::holds_attacks(ctx, &attacker)
             || crate::creatures::onyxia::holds_attacks(ctx, &attacker)
             || crate::creatures::ouro::submerged(&attacker)
             || crate::instance::molten_core::core_hound::feigning(&attacker)

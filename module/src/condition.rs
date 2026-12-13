@@ -183,6 +183,7 @@ impl<'a> Check<'a> {
             .game_creature_spawn()
             .guid()
             .find(guid)
+            .filter(|spawn| !crate::creatures::students::unlinked(self.ctx, spawn))
             .and_then(|spawn| {
                 self.ctx
                     .db

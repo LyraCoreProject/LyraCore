@@ -364,6 +364,7 @@ pub(crate) fn select_targets(
             10259 => &[7077, 7309],
             12709 => &[6218, 6219, 6220], // Collecting Fallout
             14250 => &[crate::creatures::grark::ENTRY],
+            17536 => &[11218],
             17190 => &[10508], // Ras Frostwhisper
             23019 => &[12396], // Crystal Prison
             24322 | 24323 => &[14834],

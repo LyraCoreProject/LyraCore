@@ -4,7 +4,7 @@ use super::{
     eventai::{self, RelayFlagOperation},
     grark,
     leg::ScriptedMove,
-    miran,
+    melizza, miran,
     presentation::{apply_relay_faction, apply_relay_npc_flags, apply_relay_stand_state},
     quest_escorts, remtravel, rinji, tapoke, thousand_needles,
     tick::game_creature_spline,
@@ -96,6 +96,7 @@ fn route(entry: u32, quest: u32) -> Option<(Route, Option<u32>)> {
             .or_else(|| ashenvale_escorts::route(entry, quest))
             .or_else(|| quest_escorts::route(entry, quest))
             .or_else(|| daphne::route(entry, quest))
+            .or_else(|| melizza::route(entry, quest))
             .or_else(|| remtravel::route(entry, quest))
             .or_else(|| tapoke::route(entry, quest))
             .or_else(|| volcor::route(entry, quest))
@@ -141,6 +142,8 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         quest_escorts::start(ctx, &unit, player);
     } else if entry == daphne::ENTRY {
         daphne::start(ctx, actor);
+    } else if entry == melizza::ENTRY {
+        melizza::start(ctx, &unit);
     } else if entry == remtravel::ENTRY {
         remtravel::start(ctx, actor, player);
     } else if entry == tapoke::ENTRY {
@@ -345,6 +348,8 @@ fn reached(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) {
         quest_escorts::reached(ctx, unit, row.player, point);
     } else if unit.entry == daphne::ENTRY {
         daphne::reached(ctx, unit, row.player, point);
+    } else if unit.entry == melizza::ENTRY {
+        melizza::reached(ctx, unit, row);
     } else if unit.entry == remtravel::ENTRY {
         remtravel::reached(ctx, unit, row.player, point);
     } else if unit.entry == tapoke::ENTRY {
@@ -458,6 +463,7 @@ fn advance(
             to,
             run: unit.entry == torek::ENTRY
                 || unit.entry == ashenvale_escorts::FEERO
+                || melizza::running(unit.entry, row.next)
                 || quest_escorts::running(unit.entry, row.next)
                 || volcor::running(unit.entry, row.quest)
                 || daphne::running(unit.entry, row.next)
@@ -549,6 +555,7 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
         daphne::shoot(ctx, &unit);
     }
     let pause = match unit.entry {
+        melizza::ENTRY => melizza::pause(ctx, &unit, &mut row, delta),
         volcor::ENTRY => volcor::pause(ctx, &unit, &mut row, delta),
         tapoke::ENTRY => tapoke::pause(ctx, &unit, &mut row, delta),
         _ => grark::pause(ctx, &unit, &mut row, delta),

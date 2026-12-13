@@ -86,14 +86,19 @@ impl QuestRelease {
     }
 }
 
-fn leader_in_range(ctx: &ReducerContext, bear: &WorldEntity, player: u64) -> Option<u64> {
+pub(super) fn leader_in_range(
+    ctx: &ReducerContext,
+    follower: &WorldEntity,
+    player: u64,
+) -> Option<u64> {
     let entities = ctx.db.game_world_entity();
-    let local =
-        |u: &WorldEntity| crate::helpers::in_same_partition(u, bear.map_id, bear.instance_id);
+    let local = |u: &WorldEntity| {
+        crate::helpers::in_same_partition(u, follower.map_id, follower.instance_id)
+    };
     let owner = entities.guid().find(player).filter(local)?;
-    let range = 100. + combat::reach::bounding_radius(ctx, bear);
+    let range = 100. + combat::reach::bounding_radius(ctx, follower);
     let near = |u: &WorldEntity| {
-        crate::world::distance_sq(ctx, bear, u)
+        crate::world::distance_sq(ctx, follower, u)
             < (range + combat::reach::bounding_radius(ctx, u)).powi(2)
     };
     if !owner.dead && near(&owner) {
