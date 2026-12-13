@@ -81,7 +81,7 @@ impl ScriptTable {
     pub const fn character_is_source(self) -> bool {
         matches!(
             self,
-            Self::Generic | Self::Event | Self::GameObject | Self::AreaTrigger
+            Self::Generic | Self::Event | Self::GameObject | Self::AreaTrigger | Self::Gossip
         )
     }
 }

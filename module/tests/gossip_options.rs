@@ -678,3 +678,175 @@ fn vendor_menu_masks_select_direct_or_template_inventory() {
         assert_eq!(items, expected, "vendor inventory mask {mask}");
     }
 }
+
+fn gossip_object(shard: &Standalone, entry: u32, kind: u8, word: usize) -> u64 {
+    shard.insert_row(
+        "game_gameobject_template",
+        &[("entry", &entry), ("type_id", &kind), ("name", &"Tablet")],
+    );
+    let mut data = vec![0_i32; 24];
+    data[word] = MENU as i32;
+    shard.assert_load_rows(
+        "gameobjects",
+        "game_gameobject_query",
+        "insert",
+        &spacetimedb::sats::bsatn::to_vec(&vec![(entry, String::new(), data)]).unwrap(),
+    );
+    shard.assert_call(
+        "debug_spawn_gameobject_at_feet",
+        &["1", &entry.to_string(), "1"],
+    );
+    lyracore_package_delta::packed_gameobject_spawn_guid(entry)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn object_gossip_filters_services_and_reverses_script_parties_on_selection() {
+    use lyracore_shared::eventai::ScriptTable;
+    const USE: u32 = 0x0b1;
+    let (shard, mut wire, _) = stage("object-gossip");
+    let giver = gossip_object(&shard, 5_130_031, 2, 3);
+    let tablet = gossip_object(&shard, 5_130_032, 10, 19);
+    menu_with_option(&shard, MENU, "Read", NEXT_MENU);
+    shard.assert_sql(&format!(
+        "UPDATE game_gossip_menu_profile_option SET option_index = 1, cond_type = {} WHERE row_id = {PROFILE_OPTION}",
+        gossip_condition::GAMEOBJECT
+    ));
+    shard.insert_row(
+        "game_gossip_menu_profile_option",
+        &[
+            ("row_id", &5_130_033),
+            ("menu_id", &MENU),
+            ("action", &gossip_option::VENDOR),
+            ("text", &"Shop"),
+        ],
+    );
+    shard.insert_row(
+        "game_gossip_menu_profile",
+        &[("menu_id", &NEXT_MENU), ("text_id", &2)],
+    );
+    shard.insert_row(
+        "game_gossip_menu_profile_option",
+        &[
+            ("row_id", &5_130_034),
+            ("menu_id", &NEXT_MENU),
+            ("action", &gossip_option::GOSSIP),
+            ("text", &"Done"),
+            ("action_menu_id", &gossip_option::CLOSE_MENU),
+        ],
+    );
+    let table = ScriptTable::Gossip;
+    let mut scripts = Vec::new();
+    for (id, scope, owner, text) in [
+        (41_u32, gossip_script_scope::PROFILE_GREETING, MENU, 1),
+        (42, gossip_script_scope::PROFILE_OPTION, PROFILE_OPTION, 0),
+    ] {
+        shard.insert_row(
+            "game_gossip_script",
+            &[
+                ("id", &id),
+                ("scope", &scope),
+                ("owner", &owner),
+                ("text_id", &text),
+                ("script_id", &id),
+            ],
+        );
+        scripts.push(format!(
+            "{},{id};60000,0,0,source>source,failure-policy:continue",
+            table as u8
+        ));
+    }
+    shard.assert_call(
+        "debug_load_scripts",
+        &[&format!("{:?}", scripts.join("\n"))],
+    );
+    assert_eq!(
+        first_label(&gossip_packets(
+            &mut wire,
+            USE,
+            giver.to_le_bytes().to_vec()
+        )),
+        "Read"
+    );
+    assert!(choose_first(&mut wire, tablet).is_empty());
+    assert_eq!(
+        first_label(&gossip_packets(
+            &mut wire,
+            USE,
+            tablet.to_le_bytes().to_vec()
+        )),
+        "Read"
+    );
+    assert!(choose_first(&mut wire, giver).is_empty());
+    let x = shard.query_rows("SELECT x FROM game_world_entity WHERE guid = 1")[0]["x"]
+        .parse::<f32>()
+        .unwrap();
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {} WHERE guid = 1",
+        x + 30.0
+    ));
+    assert!(choose_first(&mut wire, tablet).is_empty());
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {x} WHERE guid = 1"
+    ));
+    assert_eq!(first_label(&choose_first(&mut wire, tablet)), "Done");
+    assert_eq!(opcodes(&choose_first(&mut wire, tablet)), [GOSSIP_COMPLETE]);
+    assert!(choose_first(&mut wire, tablet).is_empty());
+    for (script, source, target) in [(41, tablet, 1), (42, 1, tablet)] {
+        let rows = shard.query_rows(&format!(
+            "SELECT selected_guid FROM game_creature_ai_relay_run WHERE relay_id = {} AND source_guid = {source}",
+            table.relay_id(script).unwrap()
+        ));
+        assert_eq!(rows[0]["selected_guid"], target.to_string());
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn object_quest_list_uses_the_default_option_condition_and_the_objects_greeting() {
+    let (shard, mut wire, _) = stage("object-quest-list");
+    let entry = 5_130_031;
+    let giver = gossip_object(&shard, entry, 2, 3);
+    shard.insert_row(
+        "game_gossip_menu_profile",
+        &[("menu_id", &MENU), ("text_id", &17)],
+    );
+    shard.insert_row(
+        "game_gossip_menu_profile_option",
+        &[
+            ("row_id", &PROFILE_OPTION),
+            ("menu_id", &0),
+            ("action", &gossip_option::QUESTGIVER),
+            ("cond_type", &gossip_condition::LEVEL),
+            ("cond_value_1", &10),
+            ("cond_value_2", &1),
+        ],
+    );
+    let quest = 5_130_104;
+    shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &quest),
+            ("quest_level", &10),
+            ("title", &"An errand"),
+        ],
+    );
+    shard.insert_row(
+        "game_gameobject_quest",
+        &[
+            ("id", &quest),
+            ("go_entry", &entry),
+            ("quest_entry", &quest),
+            ("role", &0),
+        ],
+    );
+    for (level, quests) in [(9, 0u32), (10, 1)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET level = {level} WHERE guid = 1"
+        ));
+        let packets = gossip_packets(&mut wire, 0x0b1, giver.to_le_bytes().to_vec());
+        empty_options(&packets);
+        assert_eq!(&packets[0].1[8..12], &17u32.to_le_bytes());
+        assert_eq!(&packets[0].1[16..20], &quests.to_le_bytes());
+    }
+}

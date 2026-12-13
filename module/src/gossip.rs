@@ -201,8 +201,8 @@ crate::outside_table_catalog!(
     game_gossip_option_detail
 );
 
-fn option_scope(menu_id: u32) -> u8 {
-    if menu_id == 0 {
+fn option_scope(guid: u64, menu_id: u32) -> u8 {
+    if menu_id == 0 && !lyracore_shared::guid::is_gameobject(guid) {
         gossip_script_scope::ENTRY_OPTION
     } else {
         gossip_script_scope::PROFILE_OPTION
@@ -212,31 +212,32 @@ fn option_scope(menu_id: u32) -> u8 {
 /// `menu_id` is 0 for the creature entry menu, as in `Selection`.
 pub(crate) fn option_detail(
     ctx: &ReducerContext,
+    guid: u64,
     menu_id: u32,
     row_id: u32,
 ) -> Option<GossipOptionDetail> {
     ctx.db
         .game_gossip_option_detail()
         .by_owner()
-        .filter((option_scope(menu_id), row_id))
+        .filter((option_scope(guid, menu_id), row_id))
         .next()
 }
 
 pub(crate) fn option_point_of_interest(
     ctx: &ReducerContext,
+    guid: u64,
     menu_id: u32,
     row_id: u32,
 ) -> Option<PointOfInterest> {
-    let detail = option_detail(ctx, menu_id, row_id)?;
+    let detail = option_detail(ctx, guid, menu_id, row_id)?;
     ctx.db.game_point_of_interest().entry().find(detail.poi_id)
 }
 
-/// The creature is source and the Character target, as vmangos `Player::OnGossipSelect` has them.
-fn start_script(
+pub(crate) fn start_script(
     ctx: &ReducerContext,
     (scope, owner, text_id): (u8, u32, u32),
-    npc_guid: u64,
-    character_guid: u64,
+    source_guid: u64,
+    target_guid: u64,
 ) {
     let Some(script) = ctx
         .db
@@ -251,8 +252,8 @@ fn start_script(
         ctx,
         ScriptTable::Gossip,
         script.script_id,
-        npc_guid,
-        character_guid,
+        source_guid,
+        target_guid,
     );
 }
 
@@ -329,7 +330,7 @@ pub(crate) fn select_gate(
     }
     let (action, target_menu, kind, value1, value2) = if source_menu_id != 0 {
         if matches!(source, OptionSource::Unchecked)
-            && option_detail(ctx, source_menu_id, option_row_id).is_some_and(|detail| {
+            && option_detail(ctx, npc.guid, source_menu_id, option_row_id).is_some_and(|detail| {
                 detail.npc_flags != 0 && detail.npc_flags & npc.npc_flags == 0
             })
         {
@@ -497,13 +498,10 @@ pub(crate) fn condition_gate(
 
 /// vmangos `Player::GetGossipTextId`: highest satisfied condition id wins, the earlier row on a tie.
 fn winning_greeting(
-    ctx: &ReducerContext,
-    actor: &crate::WorldEntity,
-    npc: &crate::WorldEntity,
+    mut check: crate::condition::Check<'_>,
     fallback: u32,
     rows: impl Iterator<Item = (u32, u32, u32)>,
 ) -> u32 {
-    let mut check = condition_check(ctx, actor, npc);
     rows.filter(|&(_, _, condition_id)| check.evaluate(condition_id) == Ok(true))
         .min_by_key(|&(row_id, _, condition_id)| (std::cmp::Reverse(condition_id), row_id))
         .map_or(fallback, |(_, text_id, _)| text_id)
@@ -533,9 +531,7 @@ fn entry_greeting(
         .unwrap_or(DEFAULT_GOSSIP_MESSAGE);
     let rows = ctx.db.game_gossip_greeting().by_entry().filter(&npc.entry);
     winning_greeting(
-        ctx,
-        actor,
-        npc,
+        condition_check(ctx, actor, npc),
         fallback,
         rows.map(|row| (row.row_id, row.text_id, row.condition_id)),
     )
@@ -557,39 +553,33 @@ pub(crate) fn open_entry_greeting(
     text_id
 }
 
-fn menu_greeting(
+pub(crate) fn open_menu_greeting(
     ctx: &ReducerContext,
-    actor: &crate::WorldEntity,
-    npc: &crate::WorldEntity,
+    character: u64,
+    source: u64,
     menu: &GossipMenuProfile,
 ) -> u32 {
+    use crate::condition::Party;
+    let party = if lyracore_shared::guid::is_gameobject(source) {
+        Party::Object(source)
+    } else {
+        Party::Unit(source)
+    };
     let rows = ctx
         .db
         .game_gossip_menu_profile_greeting()
         .by_menu()
-        .filter(&menu.menu_id);
-    winning_greeting(
-        ctx,
-        actor,
-        npc,
+        .filter(menu.menu_id);
+    let text_id = winning_greeting(
+        crate::condition::Check::for_character(ctx, character).source(party),
         menu.text_id,
         rows.map(|row| (row.row_id, row.text_id, row.condition_id)),
-    )
-}
-
-/// The greeting `npc` opens `menu` with for `actor`; starts that greeting's script.
-pub(crate) fn open_menu_greeting(
-    ctx: &ReducerContext,
-    actor: &crate::WorldEntity,
-    npc: &crate::WorldEntity,
-    menu: &GossipMenuProfile,
-) -> u32 {
-    let text_id = menu_greeting(ctx, actor, npc, menu);
+    );
     start_script(
         ctx,
         (gossip_script_scope::PROFILE_GREETING, menu.menu_id, text_id),
-        npc.guid,
-        actor.guid,
+        source,
+        character,
     );
     text_id
 }
@@ -752,7 +742,7 @@ pub(crate) fn apply_selection(
     );
     // u32::MAX denotes a synthesized service line, which has no source option.
     if selection.row_id != u32::MAX {
-        let scope = option_scope(selection.menu_id);
+        let scope = option_scope(npc_guid, selection.menu_id);
         start_script(ctx, (scope, selection.row_id, 0), npc_guid, character_guid);
     }
     Ok(target_menu)

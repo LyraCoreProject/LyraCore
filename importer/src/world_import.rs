@@ -3249,7 +3249,8 @@ fn script_world(
     entries: &std::collections::HashSet<u64>,
 ) -> Result<eventai::vmangos::ScriptWorld> {
     let mut roots = vmangos_quests::script_roots(dump, args)?;
-    roots.extend(vmangos_gossip::script_roots(dump, entries)?);
+    let gossip = vmangos_gossip::script_roots(dump, entries)?;
+    roots.extend(gossip.roots());
     let mut creature_spawns = std::collections::BTreeMap::new();
     for row in dump.rows("creature")?.iter() {
         let entry = row.number::<u32>("id")?;
@@ -3301,6 +3302,7 @@ fn script_world(
         }
     }
     Ok(eventai::vmangos::ScriptWorld {
+        gossip,
         roots,
         creature_spawns,
         // vmangos `ScriptCommand_RespawnGameObject` refuses a door or a fishing node.

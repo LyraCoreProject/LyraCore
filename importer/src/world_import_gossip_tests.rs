@@ -361,6 +361,19 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
             rows: &[&point_row()],
         },
         FixtureTable {
+            name: "gameobject_template",
+            columns: &[
+                ("entry", "INTEGER"),
+                ("patch", "INTEGER"),
+                ("type", "INTEGER"),
+                ("data3", "INTEGER"),
+                ("data7", "INTEGER"),
+                ("data19", "INTEGER"),
+            ],
+            key: &["entry", "patch"],
+            rows: &[],
+        },
+        FixtureTable {
             name: "creature_template",
             columns: &[
                 ("entry", "INTEGER"),
@@ -404,7 +417,7 @@ fn replacement_menus_retain_their_scripts_and_follow_only_gossip_links() {
         BTreeSet::from([0, 6957, 6958, 900])
     );
     assert_eq!(
-        script_roots(&source, &entries).unwrap(),
+        script_roots(&source, &entries).unwrap().roots(),
         BTreeSet::from([(ScriptTable::Gossip, 40)])
     );
     edit_source(
@@ -412,7 +425,7 @@ fn replacement_menus_retain_their_scripts_and_follow_only_gossip_links() {
         "INSERT INTO creature_movement_scripts VALUES (1, 84, 899)",
     );
     assert_eq!(
-        script_roots(&source, &entries).unwrap(),
+        script_roots(&source, &entries).unwrap().roots(),
         BTreeSet::from([(ScriptTable::Gossip, 40), (ScriptTable::Gossip, 43)])
     );
 }
@@ -623,7 +636,7 @@ fn a_kept_script_writes_its_row_and_a_script_that_cannot_start_is_a_finding() {
     );
     let entries = std::collections::HashSet::from([100, 101]);
     assert_eq!(
-        script_roots(&source, &entries).unwrap(),
+        script_roots(&source, &entries).unwrap().roots(),
         BTreeSet::from([40, 41, 42].map(|script| (ScriptTable::Gossip, script)))
     );
     // No creature opens menu 899, so its accepted script 43 cannot start.
@@ -743,9 +756,49 @@ fn profile_masks_survive_even_without_a_point_or_female_label() {
     assert!(options
         .last()
         .unwrap()
-        .contains("action=1,action_menu_id=0,cond_type=3,"));
+        .contains("action=1,action_menu_id=0,cond_type=9,"));
     let details = crate::load::loaded_text(&loads, "game_gossip_option_detail");
     assert!(details.iter().any(|detail| detail.ends_with(
         "scope=1,owner=5,poi_id=0,male_text='',female_text='',npc_flags=64,coded=false"
     )));
+}
+
+#[test]
+fn object_menus_follow_submenus_and_skip_goobers_with_pages() {
+    let source = source_with_scripts(&[([901, 7], 45)], &[([899, 73], 43), ([901, 70], 44)]);
+    edit_source(
+        &source,
+        "
+        INSERT INTO gameobject_template VALUES (11,10,10,0,1,901),(12,10,2,899,0,0);
+        UPDATE gossip_menu_option SET action_menu_id=899 WHERE menu_id=901 AND id=7;
+    ",
+    );
+    let entries = std::collections::HashSet::new();
+    let scripts = script_roots(&source, &entries).unwrap();
+    assert_eq!(scripts.object_greetings, BTreeSet::from([43]));
+    assert!(scripts.object_options.is_empty());
+    edit_source(
+        &source,
+        "
+        DELETE FROM gameobject_template WHERE entry=12;
+        UPDATE gameobject_template SET data7=0 WHERE entry=11;
+    ",
+    );
+    let scripts = script_roots(&source, &entries).unwrap();
+    assert_eq!(scripts.object_greetings, BTreeSet::from([43, 44]));
+    assert_eq!(scripts.object_options, BTreeSet::from([45]));
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    let plan = plan_with_scripts(&source, &args, &scripts.roots()).unwrap();
+    let rows = crate::load::loaded_text(&plan.loads, "game_gossip_script");
+    assert_eq!(rows.len(), 3);
+    assert!(rows
+        .iter()
+        .any(|row| row.contains("scope=1,") && row.ends_with("script_id=45")));
 }

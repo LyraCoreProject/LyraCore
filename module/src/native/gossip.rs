@@ -3,16 +3,17 @@ use lyracore_protocol::{
     messages::{
         vanilla::{
             opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
-            BuyResult, MSG_TABARDVENDOR_ACTIVATE,
+            BuyResult, QuestItem, MSG_TABARDVENDOR_ACTIVATE,
         },
         Guid,
     },
     world::Packet,
 };
-use lyracore_shared::constants::{gossip_option, npc_flags, player_flags};
+use lyracore_shared::constants::{go_type, gossip_option, npc_flags, player_flags};
 use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType};
 
 use super::{game_native_player, Rollback, Unhandled};
+use crate::gameobject::{game_gameobject_query, GameObject};
 use crate::gossip::OptionSource;
 use crate::talent::ResetOutcome;
 use crate::{game_gossip_menu_profile_option, game_gossip_option, Refusal};
@@ -111,10 +112,151 @@ pub(super) fn prepare(
     let menu = crate::gossip::active_menu(ctx, npc);
     let source = menu.as_ref().map_or(0, |menu| menu.menu_id);
     let greeting = || match &menu {
-        Some(menu) => crate::gossip::open_menu_greeting(ctx, actor, npc, menu),
+        Some(menu) => crate::gossip::open_menu_greeting(ctx, actor.guid, npc.guid, menu),
         None => crate::gossip::open_entry_greeting(ctx, actor, npc),
     };
     send_menu(ctx, connection, guid, npc, source, source, greeting)
+}
+
+fn profile_options(ctx: &ReducerContext, source: u32) -> Vec<(u32, codec::GossipOptionView)> {
+    ctx.db
+        .game_gossip_menu_profile_option()
+        .by_menu()
+        .filter(source)
+        .map(|row| {
+            (
+                row.option_index,
+                codec::GossipOptionView {
+                    row_id: row.row_id,
+                    icon: row.icon,
+                    text: row.text,
+                    action: row.action,
+                    action_menu_id: row.action_menu_id,
+                    cond_type: row.cond_type,
+                    cond_value1: row.cond_value1,
+                    cond_value2: row.cond_value2,
+                },
+            )
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+struct Menu {
+    guid: u64,
+    source: u32,
+    root: u32,
+}
+
+fn object_root(ctx: &ReducerContext, object: &GameObject, kind: u8) -> Option<u32> {
+    let word = match kind {
+        go_type::QUESTGIVER => 3,
+        go_type::GOOBER => 19,
+        _ => return None,
+    };
+    let id = ctx
+        .db
+        .game_gameobject_query()
+        .entry()
+        .find(object.template_entry)
+        .and_then(|row| row.data.get(word).copied())
+        .unwrap_or_default() as u32;
+    (kind == go_type::QUESTGIVER || id != 0).then_some(id)
+}
+
+pub(crate) fn open_object(
+    ctx: &ReducerContext,
+    actor: &crate::WorldEntity,
+    object: &GameObject,
+    kind: u8,
+) -> Result<(), String> {
+    let guid = actor.guid;
+    let Some(root) = object_root(ctx, object, kind) else {
+        return Ok(());
+    };
+    if actor.dead || actor.health == 0 || crate::spell::cannot_react(ctx, guid) {
+        return Ok(());
+    }
+    let Some(player) = super::world_session(ctx, guid) else {
+        return Ok(());
+    };
+    object_menu(
+        ctx,
+        player.connection_id,
+        guid,
+        kind,
+        Menu {
+            guid: object.guid,
+            source: root,
+            root,
+        },
+    )?;
+    Ok(())
+}
+
+fn object_menu(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    kind: u8,
+    menu: Menu,
+) -> Result<(), Refusal> {
+    use crate::game_gossip_menu_profile;
+    use crate::gossip::DEFAULT_GOSSIP_MESSAGE;
+    let mut check = crate::condition::Check::for_character(ctx, guid)
+        .source(crate::condition::Party::Object(menu.guid));
+    let mut show_quests = kind == go_type::QUESTGIVER && menu.source == menu.root;
+    let mut rows = profile_options(ctx, menu.source);
+    let mut displayed = menu;
+    if rows.is_empty() && menu.source != 0 && menu.source == menu.root {
+        displayed.source = 0;
+        rows = profile_options(ctx, 0);
+    }
+    rows.sort_by_key(|(index, option)| (*index, option.row_id));
+    let options: Vec<_> = rows
+        .into_iter()
+        .filter_map(|(_, option)| {
+            let allowed =
+                check.evaluate_option((option.cond_type, option.cond_value1, option.cond_value2))
+                    == Ok(true);
+            match option.action {
+                gossip_option::QUESTGIVER => {
+                    show_quests &= allowed;
+                    None
+                }
+                gossip_option::GOSSIP if allowed => Some(option),
+                _ => None,
+            }
+        })
+        .collect();
+    let evals = if show_quests {
+        super::quest::evaluations(ctx, menu.guid, guid)
+    } else {
+        Vec::new()
+    };
+    let quests = codec::quest_menu_items(&evals);
+    if menu.source == 0 && !quests.is_empty() {
+        clear_menu(ctx, connection)?;
+        for packet in super::quest::menu(ctx, menu.guid, guid, &evals, DEFAULT_GOSSIP_MESSAGE)? {
+            super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+        }
+        return Ok(());
+    }
+    let text = if menu.source == 0 {
+        DEFAULT_GOSSIP_MESSAGE
+    } else {
+        ctx.db
+            .game_gossip_menu_profile()
+            .menu_id()
+            .find(menu.source)
+            .map_or(DEFAULT_GOSSIP_MESSAGE, |profile| {
+                crate::gossip::open_menu_greeting(ctx, guid, menu.guid, &profile)
+            })
+    };
+    if text == DEFAULT_GOSSIP_MESSAGE && quests.is_empty() && options.is_empty() {
+        return clear_menu(ctx, connection);
+    }
+    publish(ctx, connection, guid, displayed, text, quests, &options)
 }
 
 fn send_menu(
@@ -148,26 +290,7 @@ fn send_menu(
             })
             .collect()
     } else {
-        ctx.db
-            .game_gossip_menu_profile_option()
-            .by_menu()
-            .filter(source)
-            .map(|row| {
-                (
-                    row.option_index,
-                    codec::GossipOptionView {
-                        row_id: row.row_id,
-                        icon: row.icon,
-                        text: row.text,
-                        action: row.action,
-                        action_menu_id: row.action_menu_id,
-                        cond_type: row.cond_type,
-                        cond_value1: row.cond_value1,
-                        cond_value2: row.cond_value2,
-                    },
-                )
-            })
-            .collect()
+        profile_options(ctx, source)
     };
     options.sort_by_key(|(index, option)| (*index, option.row_id));
     // Quests and the synthesized service options belong to the menu the creature opens with.
@@ -242,11 +365,37 @@ fn send_menu(
         return Ok(());
     }
     let text = greeting();
-    let mut message = codec::build_gossip_message(npc.guid, text, quests, &options);
+    publish(
+        ctx,
+        connection,
+        guid,
+        Menu {
+            guid: npc.guid,
+            source,
+            root,
+        },
+        text,
+        quests,
+        &options,
+    )
+}
+
+fn publish(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    menu: Menu,
+    text: u32,
+    quests: Vec<QuestItem>,
+    options: &[codec::GossipOptionView],
+) -> Result<(), Refusal> {
+    let mut message = codec::build_gossip_message(menu.guid, text, quests, options);
     let female =
         crate::helpers::character_by_guid(ctx, guid).is_some_and(|character| character.gender == 1);
-    for (item, option) in message.gossips.iter_mut().zip(&options) {
-        if let Some(detail) = crate::gossip::option_detail(ctx, source, option.row_id) {
+    for (item, option) in message.gossips.iter_mut().zip(options) {
+        if let Some(detail) =
+            crate::gossip::option_detail(ctx, menu.guid, menu.source, option.row_id)
+        {
             item.coded = detail.coded;
             if female && !detail.female_text.is_empty() && detail.male_text == item.message {
                 item.message = detail.female_text;
@@ -260,10 +409,10 @@ fn send_menu(
         .find(connection)
         .ok_or("gossip Character is unavailable")?;
     // A filtered list position must retain its meaning until the next menu.
-    player.gossip_root_menu_id = root;
+    player.gossip_root_menu_id = menu.root;
     player.gossip_menu = Some(NativeGossipMenu {
-        npc_guid: npc.guid,
-        source_menu_id: source,
+        npc_guid: menu.guid,
+        source_menu_id: menu.source,
         options: options
             .iter()
             .map(|option| NativeGossipOption {
@@ -298,10 +447,11 @@ fn clear_menu(ctx: &ReducerContext, connection: ConnectionId) -> Result<(), Refu
 fn mark_point_of_interest(
     ctx: &ReducerContext,
     connection: ConnectionId,
+    npc: u64,
     source: u32,
     row_id: u32,
 ) -> Result<(), String> {
-    let Some(point) = crate::gossip::option_point_of_interest(ctx, source, row_id) else {
+    let Some(point) = crate::gossip::option_point_of_interest(ctx, npc, source, row_id) else {
         return Ok(());
     };
     super::send(
@@ -316,6 +466,61 @@ fn mark_point_of_interest(
         ))),
         false,
     )
+}
+
+fn select_object(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    menu: Menu,
+    row_id: u32,
+) -> Result<(), String> {
+    let Ok((object, template)) = crate::gameobject::usable_go(ctx, guid, menu.guid) else {
+        return Ok(());
+    };
+    if object_root(ctx, &object, template.type_id) != Some(menu.root) {
+        return Ok(());
+    }
+    let Some(option) = ctx
+        .db
+        .game_gossip_menu_profile_option()
+        .row_id()
+        .find(row_id)
+        .filter(|row| {
+            row.menu_id == menu.source
+                && row.action == gossip_option::GOSSIP
+                && row.cond_type != lyracore_shared::constants::gossip_condition::NEVER
+        })
+    else {
+        return Ok(());
+    };
+    mark_point_of_interest(ctx, connection, menu.guid, menu.source, row_id)?;
+    match option.action_menu_id {
+        0 => {}
+        gossip_option::CLOSE_MENU => {
+            clear_menu(ctx, connection)?;
+            complete(ctx, connection)?;
+        }
+        source => object_menu(
+            ctx,
+            connection,
+            guid,
+            template.type_id,
+            Menu { source, ..menu },
+        )?,
+    }
+    // Player::OnGossipSelect queues the option script after the new greeting.
+    crate::gossip::start_script(
+        ctx,
+        (
+            lyracore_shared::eventai::gossip_script_scope::PROFILE_OPTION,
+            row_id,
+            0,
+        ),
+        guid,
+        menu.guid,
+    );
+    Ok(())
 }
 
 fn select(
@@ -343,7 +548,7 @@ fn select(
         });
     // HandleGossipSelectOptionOpcode rejects an empty answer before interrupting auras.
     let coded = clicked.is_some_and(|(row, _, source)| {
-        crate::gossip::option_detail(ctx, source, row).is_some_and(|detail| detail.coded)
+        crate::gossip::option_detail(ctx, npc, source, row).is_some_and(|detail| detail.coded)
     });
     if coded && code.is_empty() {
         return Ok(());
@@ -353,7 +558,23 @@ fn select(
     let Some((row_id, action, source)) = clicked else {
         return Ok(());
     };
-    super::actor(ctx, guid)?;
+    let actor = super::actor(ctx, guid)?;
+    if lyracore_shared::guid::is_gameobject(npc) {
+        if actor.dead || actor.health == 0 || crate::spell::cannot_react(ctx, guid) {
+            return Ok(());
+        }
+        return select_object(
+            ctx,
+            connection,
+            guid,
+            Menu {
+                guid: npc,
+                source,
+                root: player.gossip_root_menu_id,
+            },
+            row_id,
+        );
+    }
     // A failed interaction leaves the displayed menu alone. Keep the aura interruption
     // above, which HandleGossipSelectOptionOpcode performs before checking the creature.
     let Ok((actor, target)) = crate::gossip::interaction(ctx, guid, npc, action) else {
@@ -375,7 +596,7 @@ fn select(
     )?;
     // vmangos `Player::OnGossipSelect` marks the point before the next menu, for this action only.
     if action == gossip_option::GOSSIP {
-        mark_point_of_interest(ctx, connection, source, row_id)?;
+        mark_point_of_interest(ctx, connection, npc, source, row_id)?;
     }
     match action {
         gossip_option::GOSSIP if target_menu == 0 => Ok(()),
@@ -404,7 +625,7 @@ fn select(
                 &npc,
                 menu.menu_id,
                 player.gossip_root_menu_id,
-                || crate::gossip::open_menu_greeting(ctx, &actor, &npc, &menu),
+                || crate::gossip::open_menu_greeting(ctx, actor.guid, npc.guid, &menu),
             )
             .map_err(|reason| reason.to_string())
         }

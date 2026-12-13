@@ -18,6 +18,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/gossip_options.rs", function = "object_gossip_filters_services_and_reverses_script_parties_on_selection", rung = "durable_module" },
     { path = "module/src/native/object.rs", function = "anub_adds_no_interact_and_the_keystone_replaces_flags_before_activation", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "named_object_dialogue_loads_for_the_speakers_in_scope", rung = "unit" },
     { path = "module/src/gameobject/deadmines.rs", function = "smite_only_calls_the_nearby_alarm_patrol", rung = "unit" },
@@ -101,22 +102,10 @@ symbol = "reachable_go"
 evidence = "reachable_go uses LOS_EYE_HEIGHT for static sight checks. vmangos d9173eca GameObject.cpp:1441-1449,1515-1533 calls IsWithinLOSInMap for levers and chairs."
 
 [[known_gaps]]
-description = "Using a goober with no page and a configured gossip menu does not open the menu."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca GameObject.cpp:1541-1562 opens gossip when pageId is zero and gossipID is set. The Module sends the page notification before the quest gate but does not dispatch goober gossip."
-
-[[known_gaps]]
 description = "Linked traps, goobers and spellcasters use triggered casts through the user. Object attribution, cast times and owner-dependent effects can differ. Party-only spellcasters cannot recover a departed owner’s saved group."
 path = "module/src/gameobject.rs"
 symbol = "cast_object_spell"
 evidence = "vmangos d9173eca GameObject.cpp:1284-1319,1487-1514 selects the nearest trap and casts through the owner or object, counting uses against GetCharges(). GameObject.cpp:1798-1835,1987-2026 also casts from the object and checks the saved group. cast_object_spell sets the destination and uses the interacting unit as caster."
-
-[[known_gaps]]
-description = "Using a questgiver GameObject does not open its gossip menu."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "LyraCore 867dc2487 gameobject.rs:1791-1871 has no questgiver arm. vmangos d9173eca GameObject.cpp:1457-1471 prepares and sends the type 2 menu when no script handles the greeting."
 
 [[known_gaps]]
 description = "Using a fishing bobber (type 17) never resolves the catch or opens fishing loot."

@@ -131,9 +131,11 @@ in vmangos. The manifest counts each quest whose `StartScript` or `CompleteScrip
 not keep; [script tables](#script-tables) has the rules.
 
 The gossip reader imports all source menus as profiles. Accepted EventAI command lists can select
-these profiles. An option's script and a greeting's script start as [script tables](#script-tables)
-describes; `game_gossip_script` names them. A text input option is unavailable because the Module
-cannot ask for a code. The 1.12.1 gossip menu carries no confirmation text or price, so the import
+these profiles. Questgiver GameObjects use `data3` and goobers without a page use `data19`.
+The Module reads both from the original template words in `game_gameobject_query`. GameObjects
+ignore NPC flag masks and offer only gossip lines. The [script tables](#script-tables) section
+describes how `game_gossip_script` starts each script. Coded options require a nonempty answer.
+The 1.12.1 gossip menu carries no confirmation text or price, so the import
 ignores `box_text`, `box_broadcast_text` and `box_money`, as vmangos shows none of them. At hello the Module shows the satisfied conditional greeting
 row with the highest condition id, the earlier row on a tie; an unavailable condition never
 satisfies.
@@ -671,7 +673,7 @@ three bits and its own id below them (`ScriptTable::relay_id` in `lyracore-share
 script keeps its id, which is what START_SCRIPT and a summon's script name. An id above 536,870,911
 has no Relay Definition id; the largest at the pin is 13,491,002.
 
-The Module starts a script in four places, each with a creature as its source and the Character
+For creature interactions, the Module starts scripts with the creature as source and the Character
 as its target, as `Player::AddQuest`, `Player::RewardQuest`, `Player::OnGossipSelect` and
 `Player::GetGossipTextId` do at vmangos
 [`d9173eca`](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp):
@@ -681,7 +683,11 @@ as its target, as `Player::AddQuest`, `Player::RewardQuest`, `Player::OnGossipSe
 - a gossip option's `action_script_id` when the Character chooses the option;
 - a `gossip_menu` row's `script_id` when a menu opens with that row's greeting.
 
-It starts movement, object and event scripts as vmangos `WaypointMovementGenerator::OnArrived`,
+For GameObject gossip, the object starts the greeting script with the Character as target.
+The Character starts an option script with the object as target. A shared script must compile
+to the same instructions for each starting pair.
+
+The Module starts movement, object and event scripts as vmangos `WaypointMovementGenerator::OnArrived`,
 `GameObject::Use`, `DoLootRelease` and `Spell::EffectSendEvent` do:
 
 - a waypoint's `creature_movement_scripts` script when a patrol arrives there, from the creature
@@ -696,21 +702,20 @@ As in vmangos `Map::StartAreaTriggerScript`, the script condition is checked bef
 The cooldown in seconds belongs to the trigger in that map instance. It applies even if the script
 finds no nearby creature. Quest exploration, taverns and portals still work during the cooldown.
 
-A goober that names a quest starts its script only while the Character's quest is incomplete. A
+A goober opens its page or gossip before it checks the quest. It starts its use script only when
+the required quest is incomplete. A
 script started from a Character or a caster keeps only commands that need no creature to act:
 Respawn GameObject and Open Door, which name their spawn, a summon, and commands whose target type
-finds a creature to act. Capture points, battleground flag drops, camera events and taxi nodes
-start no script. A quest a GameObject gives, a shared quest and a GameObject's gossip start no
-script either. vmangos starts none for a quest an item gives.
+finds a creature to act. A quest a GameObject gives and a shared quest start no quest script.
+vmangos starts none for a quest an item gives.
 A `game_quest_script` row marks a quest whose event credit comes from its own acceptance script,
 and the Module refuses to share that quest: its receiver could not complete it.
 
 `game_quest_script` and `game_gossip_script` hold the references. The `quests` and `gossip`
 families write a row only for a script the `creature-ai` catalogue carries, and that catalogue
-carries a quest or gossip script only when a row of this import can start it from a creature: a
-quest a creature placed in the import's scope starts or ends, or an option or greeting of a menu a
-creature opens. Such a menu is an imported creature template's `gossip_menu_id`, menu 0 for default
-options, or a submenu an option of those leads to. So a quest never waits for credit from a script
+retains scripts for quests that creatures in scope start or end and for menus that creatures
+or GameObjects can open. Menu discovery follows submenu links and includes default options,
+replacement menus and menus assigned by command 84. So a quest never waits for credit from a script
 that cannot start. The three families share one compile. A `creature-ai` import writes the
 `quests` and `gossip` families in the same run and replays their Package Deltas, so a quest event
 requirement never names a script that no row starts. A `quests` or `gossip` import alone writes no

@@ -536,6 +536,19 @@ pub fn evaluate_option(
         encoded::TEAM => ConditionKind::Team,
         encoded::RACE_CLASS => ConditionKind::RaceClass,
         encoded::QUEST_NONE => ConditionKind::QuestAbsent,
+        encoded::GAMEOBJECT => {
+            if !facts
+                .subject(Subject::Source)
+                .is_some_and(|s| s.kind == ObjectKind::GameObject)
+            {
+                return Ok(false);
+            }
+            return if value1 == 0 {
+                Ok(true)
+            } else {
+                evaluate(value1, facts, condition)
+            };
+        }
         encoded::REFERENCE => return evaluate(value1, facts, condition),
         _ => return Err(Unavailable::Unsupported(kind as i32)),
     };

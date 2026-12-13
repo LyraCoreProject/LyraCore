@@ -517,6 +517,51 @@ fn compile_script(
     if id == 0 || super::super::fixture_id(id) {
         return Err("script-id".into());
     }
+    let compile = |pair| compile_with_roles(source, imported, table, id, commands, pair);
+    if table != ScriptTable::Gossip {
+        return compile(roles(table));
+    }
+    // One relay definition serves every caller of a script id. Check each starting pair.
+    let gossip = &source.world.gossip;
+    let greeting = gossip.object_greetings.contains(&id);
+    let option = gossip.object_options.contains(&id);
+    let mut compiled = None;
+    for (used, pair) in [
+        (
+            gossip.creature.contains(&id) || !(greeting || option),
+            roles(table),
+        ),
+        (
+            greeting,
+            (
+                Party::Source(Kind::GameObject),
+                Party::Target(Kind::Character),
+            ),
+        ),
+        (option, roles(ScriptTable::GameObject)),
+    ] {
+        if used {
+            let script = compile(pair)?;
+            if compiled
+                .as_ref()
+                .is_some_and(|prior: &Script| prior.steps != script.steps)
+            {
+                return Err("gossip-incompatible-participants".into());
+            }
+            compiled = Some(script);
+        }
+    }
+    compiled.ok_or_else(|| "gossip-missing-participants".into())
+}
+
+fn compile_with_roles(
+    source: &Source,
+    imported: &HashSet<u64>,
+    table: ScriptTable,
+    id: u32,
+    commands: &[Command],
+    roles: (Party, Party),
+) -> Result<Script, String> {
     let mut script = Script::default();
     let mut policy = None;
     for (order, command) in commands.iter().enumerate() {
@@ -2139,6 +2184,18 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("~")
         })
+    }
+
+    #[test]
+    fn gameobject_gossip_compiles_for_each_starting_pair() {
+        let mut source = source();
+        let credit = step(8, [15664, 0, 0, 0]);
+        source.world.gossip.object_options.insert(5);
+        assert!(compiled_for(&source, ScriptTable::Gossip, credit.clone()).is_ok());
+        // The same script cannot grant kill credit from a GameObject greeting.
+        source.world.gossip.object_greetings.insert(5);
+        assert!(compiled_for(&source, ScriptTable::Gossip, credit).is_err());
+        assert!(compiled_for(&source, ScriptTable::Gossip, step(54, [1, 2, 0, 0])).is_ok());
     }
 
     #[test]

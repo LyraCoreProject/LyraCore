@@ -50,18 +50,52 @@ fn creature_menus(
             }
         }
     }
+    follow_links(dump, menus, false)
+}
+
+fn object_menus(dump: &impl TableRows) -> Result<BTreeSet<u64>> {
+    let mut roots = BTreeSet::new();
+    for row in dump.rows("gameobject_template")?.iter() {
+        match row.number::<u8>("type")? {
+            GO_QUESTGIVER => {
+                roots.insert(row.number("data3")?);
+            }
+            GO_GOOBER if row.has_column("data19") && row.number::<i64>("data7")? <= 0 => {
+                let menu = row.number::<u64>("data19")?;
+                if menu != 0 {
+                    roots.insert(menu);
+                }
+            }
+            _ => {}
+        }
+    }
+    follow_links(dump, roots, true)
+}
+
+fn follow_links(
+    dump: &impl TableRows,
+    mut menus: BTreeSet<u64>,
+    object: bool,
+) -> Result<BTreeSet<u64>> {
+    if menus.is_empty() {
+        return Ok(menus);
+    }
     let mut submenus: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
     for option in dump.rows("gossip_menu_option")?.iter() {
+        let links = submenus.entry(option.number("menu_id")?).or_default();
         // Vendor actions use this column for an inventory mask.
-        if option.number::<u32>("option_id")? != gossip_option::GOSSIP {
+        if option.number::<u32>("option_id")? != gossip_option::GOSSIP
+            || (!object && option.number::<u32>("npc_option_npcflag")? == 0)
+        {
             continue;
         }
-        if let Ok(submenu) = u64::try_from(option.number::<i64>("action_menu_id")?) {
-            submenus
-                .entry(option.number("menu_id")?)
-                .or_default()
-                .insert(submenu);
+        let submenu = option.number::<i64>("action_menu_id")?;
+        if submenu > 0 {
+            links.insert(submenu as u64);
         }
+    }
+    if object && menus.iter().any(|menu| !submenus.contains_key(menu)) {
+        menus.insert(0);
     }
     let mut pending: Vec<u64> = menus.iter().copied().collect();
     while let Some(menu) = pending.pop() {
@@ -74,30 +108,39 @@ fn creature_menus(
     Ok(menus)
 }
 
-/// The scripts a creature starts: vmangos `Player::OnGossipSelect` and `Player::GetGossipTextId`.
+/// GameObject greetings start from the object. Clicks start from the Character.
 pub(super) fn script_roots(
     dump: &impl TableRows,
     entries: &std::collections::HashSet<u64>,
-) -> Result<BTreeSet<(ScriptTable, u32)>> {
-    let menus = creature_menus(dump, entries)?;
-    let mut roots = BTreeSet::new();
+) -> Result<eventai::vmangos::GossipScripts> {
+    let creatures = creature_menus(dump, entries)?;
+    let objects = object_menus(dump)?;
+    let mut scripts = eventai::vmangos::GossipScripts::default();
     for option in dump.rows("gossip_menu_option")?.iter() {
         let script = option.number::<u32>("action_script_id")?;
-        // A quest-giver condition gates the quest list without a selectable option.
-        if script != 0
-            && option.number::<u32>("option_id")? != gossip_option::QUESTGIVER
-            && menus.contains(&option.number::<u64>("menu_id")?)
-        {
-            roots.insert((ScriptTable::Gossip, script));
+        let action = option.number::<u32>("option_id")?;
+        if script == 0 || action == gossip_option::QUESTGIVER {
+            continue;
+        }
+        let menu = option.number::<u64>("menu_id")?;
+        if creatures.contains(&menu) && option.number::<u32>("npc_option_npcflag")? != 0 {
+            scripts.creature.insert(script);
+        }
+        if objects.contains(&menu) && action == gossip_option::GOSSIP {
+            scripts.object_options.insert(script);
         }
     }
     for greeting in dump.rows("gossip_menu")?.iter() {
         let script = greeting.number::<u32>("script_id")?;
-        if script != 0 && menus.contains(&greeting.number::<u64>("entry")?) {
-            roots.insert((ScriptTable::Gossip, script));
+        let menu = greeting.number::<u64>("entry")?;
+        if script != 0 && creatures.contains(&menu) {
+            scripts.creature.insert(script);
+        }
+        if script != 0 && menu != 0 && objects.contains(&menu) {
+            scripts.object_greetings.insert(script);
         }
     }
-    Ok(roots)
+    Ok(scripts)
 }
 
 #[derive(Default)]
@@ -284,12 +327,13 @@ fn condition_unavailable(id: u32, conditions: &conditions::Conditions) -> bool {
     conditions::unavailable(id, conditions).is_some()
 }
 
-/// `runs` tells whether a menu's script starts from a creature and the import kept it.
+/// `runs` tells whether a menu's script is reachable and the import kept it.
 fn options(
     dump: &impl TableRows,
     broadcast: &Broadcast,
     conditions: &conditions::Conditions,
     runs: &dyn Fn(u64, u32) -> bool,
+    objects: &BTreeSet<u64>,
     points: &BTreeMap<u32, NamedRow>,
     findings: &mut Findings,
 ) -> Result<BTreeMap<u64, Vec<OptionRow>>> {
@@ -309,8 +353,8 @@ fn options(
         menus.entry(menu).or_default();
         let action = row.number::<u32>("option_id")?;
         let condition = row.number::<u32>("condition_id")?;
-        // Only a failed quest-giver condition affects the menu. The row is never clickable.
-        if action == gossip_option::QUESTGIVER && condition == 0 {
+        // Even an unconditional quest row prevents an object root from falling back to menu zero.
+        if action == gossip_option::QUESTGIVER && condition == 0 && !objects.contains(&menu) {
             continue;
         }
         let key = format!("{menu}:{id}");
@@ -350,7 +394,9 @@ fn options(
             row.number::<u32>("npc_option_npcflag")?
         };
         // No creature can match an empty source mask. Zero in a legacy detail means unrestricted.
-        if npc_flags == 0 {
+        if npc_flags == 0 && action == gossip_option::GOSSIP {
+            (kind, a, b) = (gossip_condition::GAMEOBJECT, condition, 0);
+        } else if npc_flags == 0 {
             (kind, a, b) = (gossip_condition::NEVER, 0, 0);
         }
         menus.entry(menu).or_default().push(OptionRow {
@@ -444,10 +490,12 @@ fn plan_with_scripts(
     accepted: &BTreeSet<(ScriptTable, u32)>,
 ) -> Result<DumpPlan> {
     let entries = vmangos_creature_entries(dump, args)?;
-    let creature_menus = creature_menus(dump, &entries)?;
+    let objects = object_menus(dump)?;
+    let mut reachable = creature_menus(dump, &entries)?;
+    reachable.extend(&objects);
     let runs = |menu: u64, script: u32| {
         script != 0
-            && creature_menus.contains(&menu)
+            && reachable.contains(&menu)
             && accepted.contains(&(ScriptTable::Gossip, script))
     };
     let mut side = SideRows::default();
@@ -457,7 +505,15 @@ fn plan_with_scripts(
     let conditions = conditions::read(dump)?;
     condition_findings(&conditions, &mut findings);
     let points = points_of_interest(dump)?;
-    let options = options(dump, &broadcast, &conditions, &runs, &points, &mut findings)?;
+    let options = options(
+        dump,
+        &broadcast,
+        &conditions,
+        &runs,
+        &objects,
+        &points,
+        &mut findings,
+    )?;
     let mut menus = BTreeMap::new();
     let rows = dump.rows("gossip_menu")?;
     let mut greetings = rows
@@ -571,6 +627,13 @@ fn plan_with_scripts(
             }
         }
     }
+    // Object menus may have options without a greeting. Menu zero supplies default options.
+    for &menu in &objects {
+        if menu == 0 {
+            continue;
+        }
+        menus.entry(menu).or_insert(DEFAULT_GREETING);
+    }
     for (&menu, &text) in &menus {
         gossip
             .profile_rows
@@ -585,6 +648,13 @@ fn plan_with_scripts(
             side.scripts
                 .push(gossip_script_scope::PROFILE_GREETING, menu, text, script);
         }
+    }
+    // Profile zero has no greeting row. Its options are the fallback for object roots.
+    for menu in menus
+        .keys()
+        .copied()
+        .chain((objects.contains(&0) && !menus.contains_key(&0)).then_some(0))
+    {
         if let Some(options) = options.get(&menu) {
             for (index, option) in options.iter().enumerate() {
                 side.push_option(
