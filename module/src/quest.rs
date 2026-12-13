@@ -1706,6 +1706,9 @@ pub(crate) fn accept_offered_quest(
         quest_entry,
         ScriptTable::QuestStart,
     );
+    if let GiverKind::Creature(crate::creatures::ignatz::ENTRY) = giver {
+        crate::creatures::ignatz::accept(ctx, giver_guid, player_guid, quest_entry);
+    }
     if let GiverKind::Creature(4508 | 8516) = giver {
         crate::encounter::dungeons::razorfen::accept(ctx, giver_guid, player_guid, quest_entry);
     }

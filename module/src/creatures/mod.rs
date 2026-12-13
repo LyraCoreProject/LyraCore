@@ -14,6 +14,7 @@ pub(crate) mod guardian;
 mod hostile_summon;
 pub(crate) mod hunter_pet;
 mod hunter_pet_aura;
+pub(crate) mod ignatz;
 pub(crate) mod leg;
 pub(crate) mod linking;
 pub(crate) mod mini_pet;

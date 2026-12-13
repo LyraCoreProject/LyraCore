@@ -2953,7 +2953,7 @@ fn use_resolved_gameobject(
 
 /// GameObject::TriggerLinkedGameObject checks the nearest matching placement, even
 /// when it is hidden. A spent trap does not redirect its link to a more distant one.
-fn nearest_object(
+pub(crate) fn nearest_object(
     objects: impl Iterator<Item = GameObject>,
     [x, y, z]: [f32; 3],
     radius: f32,

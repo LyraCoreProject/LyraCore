@@ -3576,11 +3576,15 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/durotar/durotar.cpp:76-86,108-144,175-183 (LazyPeons). Patch 10 quest 5441 requires five credits for 10556 with ReqSpellCast1 = 0."
 
-[[known_gaps]]
-description = "Stinky Ignatz does not start the escort for quest 1222 or 1270 and grant group credit at waypoint 24."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp:487-516,584-593 (npc_stinky_ignatz)."
+[[tests]]
+path = "module/src/creatures/ignatz.rs"
+function = "ignatz_credits_only_the_first_incomplete_escape_at_the_last_stop"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ignatz.rs"
+function = "ignatz_spots_the_plant_before_departing_and_finishes_picking_before_walking"
+rung = "unit"
 
 [[known_gaps]]
 description = "The quest 5203 escort does not change Captured Arko’narin into her armed form, summon three legionnaires and Trey’s spirit, then grant group credit."

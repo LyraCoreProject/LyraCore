@@ -103,6 +103,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
+    if let (crate::creatures::ignatz::ENTRY, Some(target)) = (unit.entry, victim) {
+        crate::creatures::ignatz::aggro(ctx, &unit, target);
+    }
     if let (Some(target), Some(range)) = (victim, aggro_help_range(unit.entry)) {
         crate::creatures::call_for_help(ctx, guid, target, Some(range));
     }
@@ -221,6 +224,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
 crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, payload) {
     if payload.entry == demetria::DEMETRIA {
         demetria::forget(ctx, payload.creature_guid);
+    }
+    if payload.entry == crate::creatures::ignatz::ENTRY {
+        crate::creatures::ignatz::died(ctx, payload.creature_guid);
     }
     super::scourge::died(ctx, payload);
     dungeons::died(ctx, payload);
