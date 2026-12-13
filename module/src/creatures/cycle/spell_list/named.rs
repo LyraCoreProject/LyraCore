@@ -1,5 +1,6 @@
 //! ScriptedAI combat casts reuse the engagement's slot timers and spell gates.
 //! UpdateAI runs on each creature update, without the Spell List's 1200 ms head start.
+mod kalimdor;
 mod rotations;
 
 use super::{
@@ -92,7 +93,7 @@ impl Named {
         max_health: u32,
         distance: impl FnOnce() -> f32,
     ) -> Option<Self> {
-        let actions = rotations::actions(entry)?;
+        let actions = rotations::actions(entry).or_else(|| kalimdor::actions(entry))?;
         let victim_distance = if actions.iter().any(|a| a.within_yd.is_some()) {
             distance()
         } else {
