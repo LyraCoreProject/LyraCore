@@ -665,7 +665,7 @@ fn finish(ctx: &ReducerContext, unit: &WorldEntity, row: &RazorfenEscort) {
     ) {
         spacetimedb::log::warn!("Belnistrasz brazier: {error}");
     }
-    for entry in [151951, 151973, 151952] {
+    for entry in [151951u32, 151973, 151952] {
         let fires =
             ctx.db
                 .game_gameobject()
