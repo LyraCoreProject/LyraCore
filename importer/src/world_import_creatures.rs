@@ -427,6 +427,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (4880, "npc_stinky_ignatz")
             | (6626, "npc_plucky_johnson")
             | (7780, "npc_rinji")
+            | (9520, "npc_grark_lorkrub")
             | (9598, "npc_arei")
             | (9623, "npc_ame01")
             | (10427, "npc_paoka_swiftmountain")
@@ -1730,6 +1731,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&10427) {
         entries.insert(4107);
     }
+    if entries.contains(&9520) {
+        entries.extend([9522, 9605, 7042, 7046, 9538, 9539]);
+    }
     if entries.contains(&9598) {
         entries.extend([7138, 7139]);
     }
@@ -1971,6 +1975,21 @@ pub(crate) mod tests {
             HashSet::from([
                 416, 2523, 3579, 3527, 6112, 2673, 8996, 14444, 14305, 16085, 16421, 16995
             ])
+        );
+    }
+
+    #[test]
+    fn grark_imports_three_ambushes_and_both_outro_speakers() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
+             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
+             effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
+        );
+        let mut entries = HashSet::from([9520]);
+        include_summon_templates(&source, &mut entries).unwrap();
+        assert_eq!(
+            entries,
+            HashSet::from([9520, 9522, 9605, 7042, 7046, 9538, 9539])
         );
     }
 
@@ -2397,6 +2416,9 @@ pub(crate) mod tests {
             (7780, "npc_rinji", false),
             (7781, "npc_rinji", true),
             (7780, "npc_other", true),
+            (9520, "npc_grark_lorkrub", false),
+            (9522, "npc_grark_lorkrub", true),
+            (9520, "npc_other", true),
             (9623, "npc_ame01", false),
             (9618, "npc_ame01", true),
             (9623, "npc_other", true),

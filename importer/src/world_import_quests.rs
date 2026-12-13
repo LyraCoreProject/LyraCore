@@ -246,6 +246,7 @@ fn with_module_credit_quests(
     sources.insert(1090); // Piznik's defense.
     sources.extend([1144, 3525]); // Razorfen escorts Willix and Belnistrasz.
     sources.extend([1222, 1270]); // Stinky’s Escape, both factions.
+    sources.insert(4121); // Grark’s execution at the end of the escort.
     sources.insert(4245); // A-Me 01 reaches home at waypoint 37.
     sources.insert(1950); // Plucky gives the phrase through gossip.
     sources.insert(2742); // Rin'ji grants group credit on reaching the road.

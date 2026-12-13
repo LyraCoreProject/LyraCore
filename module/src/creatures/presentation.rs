@@ -376,6 +376,13 @@ pub(crate) fn apply_eventai_instruction(
     let mut display = None;
     match instruction {
         CreaturePresentationInstruction::SetFaction { faction_template } => {
+            // Grark's two-minute EventAI reset must not turn him hostile mid-escort.
+            if entity.entry == super::grark::ENTRY
+                && faction_template == 29
+                && super::grark::escorting(ctx, creature_guid)
+            {
+                return true;
+            }
             state.faction_template_override = faction_template;
             state.has_faction_template_override = true;
         }

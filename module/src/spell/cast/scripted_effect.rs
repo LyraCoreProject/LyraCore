@@ -20,6 +20,7 @@ enum Outcome {
     Continue,
     Custom(custom::Effect),
     ActivateBombFace,
+    CaptureGrark,
     DimensionalPortal,
     SandTrap,
     ManaFiends,
@@ -99,6 +100,7 @@ fn outcome(
     use custom::{Effect, HealthBuff};
     use Outcome::*;
     match (spell, kind, index) {
+        (14250, E_SCRIPTED, 0) => CaptureGrark,
         (6700, E_SCRIPTED, 0) => DimensionalPortal,
         (11511 | 11795, E_SCRIPTED, 0) => ActivateBombFace,
         (26524, E_SCRIPTED, 0) => SandTrap,
@@ -813,6 +815,7 @@ pub(super) fn apply(
         DimensionalPortal => {
             return crate::encounter::dungeons::shadowfang::portal(ctx, target);
         }
+        CaptureGrark => return crate::creatures::grark::capture(ctx, target),
         ActivateBombFace => {
             return crate::encounter::dungeons::thermaplugg::activate(ctx, target);
         }
@@ -1113,6 +1116,17 @@ mod tests {
         Outcome::{self, *},
         E_RESURRECT, E_SCRIPTED, E_TRIGGER,
     };
+
+    #[test]
+    fn capture_grark_only_handles_the_first_dummy_effect() {
+        distribution(14250, E_SCRIPTED, &[(1, CaptureGrark)]);
+        for (kind, index) in [(E_SCRIPTED, 1), (E_TRIGGER, 0)] {
+            assert_eq!(
+                outcome(14250, kind, index, false, || false, |_| None, |_| panic!()),
+                Continue
+            );
+        }
+    }
 
     #[test]
     fn remulos_conjure_rift_handles_only_the_first_dummy_effect() {

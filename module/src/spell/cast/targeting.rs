@@ -361,8 +361,9 @@ pub(crate) fn select_targets(
             9712 => &[2726],
             10259 => &[7077, 7309],
             12709 => &[6218, 6219, 6220], // Collecting Fallout
-            17190 => &[10508],            // Ras Frostwhisper
-            23019 => &[12396],            // Crystal Prison
+            14250 => &[crate::creatures::grark::ENTRY],
+            17190 => &[10508], // Ras Frostwhisper
+            23019 => &[12396], // Crystal Prison
             24322 | 24323 => &[14834],
             24731 => &[15218],
             27892 | 27893 | 27928 | 27929 | 27935 | 27936 => &[16137], // Gothik anchors
