@@ -12,7 +12,12 @@ const CAMP_DEATH: u32 = 28351;
 const DESPAWN: u32 = 28349;
 const ZAP: u32 = 28386;
 
-fn nearby(ctx: &ReducerContext, unit: &WorldEntity, entry: u32, radius_yd: u32) -> Vec<u64> {
+pub(crate) fn nearby(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    entry: u32,
+    radius_yd: u32,
+) -> Vec<u64> {
     relay::creatures_in_range(
         ctx,
         unit.map_id,
@@ -35,7 +40,7 @@ fn hide_objects(ctx: &ReducerContext, unit: &WorldEntity, entries: &[u32], radiu
     }
 }
 
-fn death_cast(ctx: &ReducerContext, unit: &WorldEntity, id: u32, target: u64) {
+pub(crate) fn death_cast(ctx: &ReducerContext, unit: &WorldEntity, id: u32, target: u64) {
     let _ = spell::start_creature_spell(
         ctx,
         spell::CreatureSpellStart {
@@ -103,7 +108,12 @@ fn death_spell(entry: u32) -> Option<u32> {
 
 pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
     let id = death_spell(death.entry);
-    if id.is_none() && !matches!(death.entry, SHARD | DAMAGED | HEALTH | 16230) {
+    if id.is_none()
+        && !matches!(
+            death.entry,
+            SHARD | DAMAGED | HEALTH | 16230 | 16382 | 16394
+        )
+    {
         return;
     }
     let Some(unit) = ctx.db.game_world_entity().guid().find(death.creature_guid) else {
@@ -114,6 +124,7 @@ pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         return;
     }
     match death.entry {
+        16382 | 16394 => crate::game_events::scourge::cities::died(ctx, &unit),
         HEALTH => {
             if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(unit.guid) {
                 crate::game_events::scourge::necropolis_destroyed(

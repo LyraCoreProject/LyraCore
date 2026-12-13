@@ -205,6 +205,12 @@ pub(crate) fn formation(
     member: &crate::WorldEntity,
 ) -> Option<(CreatureFormation, Option<u64>)> {
     let spawns = ctx.db.game_creature_spawn();
+    if member.entry == 16383 {
+        if let Some(slot) = crate::game_events::scourge::cities::formation(ctx, member.guid) {
+            let leader = slot.leader_guid;
+            return Some((slot, Some(leader)));
+        }
+    }
     if matches!(member.entry, 17647 | 17996) {
         if let Some((slot, _)) = crate::pvp::plaguelands::eastwall_squad(ctx, member.guid) {
             let leader = living_peer(ctx, member, slot.leader_guid);
