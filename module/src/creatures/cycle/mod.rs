@@ -24,6 +24,7 @@ mod harness;
 mod pet_autocast;
 mod spell_list;
 
+pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;
 pub(crate) use ctx::{
     character_arrived, home_of, leg_position, reselect_victim, run, start_follow, start_pet_chase,
     stop_on_stored_leg, unforced_cast_refused,

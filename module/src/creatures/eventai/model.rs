@@ -912,6 +912,8 @@ pub struct DirectStartForAll {
 /// Store coordinates as IEEE bits like HomePose so authored rules retain exact equality.
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PointMove {
+    pub coordinates: super::relay::MoveCoordinates,
+    pub target: super::relay::RelaySubject,
     pub movement: super::relay::RelayForcedMovement,
     pub x: u32,
     pub y: u32,

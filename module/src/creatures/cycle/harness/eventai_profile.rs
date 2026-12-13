@@ -933,6 +933,8 @@ fn attack_start_uses_the_map_event_source_instead_of_the_aggro_target() {
 #[test]
 fn a_direct_move_only_overrides_a_root_when_forced() {
     let step = PointMove {
+        coordinates: eventai::relay::MoveCoordinates::Fixed,
+        target: eventai::relay::RelaySubject::Selected,
         movement: RelayForcedMovement::Run,
         x: 1.0_f32.to_bits(),
         y: 2.0_f32.to_bits(),

@@ -2263,7 +2263,13 @@ impl EventAiWorld for Scenario {
         )
     }
 
-    fn eventai_move_to(&mut self, guid: u64, step: eventai::PointMove) -> bool {
+    fn eventai_move_to(&mut self, guid: u64, selected: u64, step: eventai::PointMove) -> bool {
+        if step.coordinates.needs_target()
+            && step.target == eventai::relay::RelaySubject::Selected
+            && selected == 0
+        {
+            return false;
+        }
         if !step.forced && self.movement_blocked(guid) {
             return false;
         }

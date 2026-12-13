@@ -1,4 +1,6 @@
+mod point;
 mod start_for_all;
+pub use point::MoveCoordinates;
 pub use start_for_all::StartForAll;
 
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
@@ -47,6 +49,7 @@ pub enum RelaySubject {
     OwnerOrSelf(bool),
     SelectedOwner,
     PlayerSearch(RelayPlayerSearch),
+    InstanceCreature(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -333,6 +336,8 @@ pub struct RelayChoices {
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
 pub struct RelayMove {
+    pub coordinates: MoveCoordinates,
+    pub forced: bool,
     pub movement: RelayForcedMovement,
     pub x: f32,
     pub y: f32,
@@ -367,53 +372,6 @@ pub struct RelaySummon {
 pub struct RelayMoveInform {
     pub point: u32,
     pub movement: RelayMove,
-}
-
-impl RelayMove {
-    pub(super) fn start(
-        self,
-        ctx: &ReducerContext,
-        guid: u64,
-        inform_point: Option<u32>,
-    ) -> Result<(), String> {
-        crate::creatures::leg::ScriptedMove {
-            to: (self.x, self.y, self.z),
-            run: relay_runs(ctx, guid, self.movement),
-            travel_ms: self.travel_ms,
-            pathfinding: self.pathfinding,
-            inform_point,
-        }
-        .start(ctx, guid)?;
-        match self.facing {
-            Some(facing) => super::movement::apply_relay_orientation(ctx, guid, facing),
-            None => Ok(()),
-        }
-    }
-
-    pub(super) fn parse(fields: &[&str]) -> Result<Self, String> {
-        let [movement, x, y, z, facing, travel_ms, route] = fields else {
-            return Err(format!(
-                "relay move needs a gait, a point, a facing, a travel time and a route: {}",
-                fields.join(":")
-            ));
-        };
-        Ok(Self {
-            movement: parse_forced_movement(movement)?,
-            x: parse_f32(x)?,
-            y: parse_f32(y)?,
-            z: parse_f32(z)?,
-            facing: match *facing {
-                "none" => None,
-                facing => Some(parse_f32(facing)?),
-            },
-            travel_ms: parse_u32(travel_ms)?,
-            pathfinding: match *route {
-                "path" => true,
-                "straight" => false,
-                route => return Err(format!("unknown relay move route: {route}")),
-            },
-        })
-    }
 }
 
 impl RelaySummon {
@@ -1488,6 +1446,7 @@ fn parse_selector(encoded: &str, delayed: bool) -> Result<RelaySubject, String> 
         ["source-owner"] => Ok(RelaySubject::SourceOwner),
         ["selected"] => Ok(RelaySubject::Selected),
         ["optional-selected"] => Ok(RelaySubject::OptionalSelected),
+        ["instance-creature", key] => Ok(RelaySubject::InstanceCreature(parse_u32(key)?)),
         ["creature-guid", guid] => Ok(RelaySubject::CreatureGuid(parse_u64(guid)?)),
         ["gameobject-guid", guid] => Ok(RelaySubject::GameObjectGuid(parse_u64(guid)?)),
         ["nearest-player", radius] => Ok(RelaySubject::NearestPlayer(parse_u32(radius)?)),
@@ -2539,8 +2498,16 @@ fn apply_leaf_for_pair(
                 super::movement::turn(ctx, guid, orientation, false)
             }
         },
-        RelayInstruction::Move(movement) => movement.start(ctx, guid, None),
-        RelayInstruction::MoveInform(step) => step.movement.start(ctx, guid, Some(step.point)),
+        RelayInstruction::Move(movement) => {
+            movement.start(ctx, guid, target_guid, None, &mut run.saved_random_state)
+        }
+        RelayInstruction::MoveInform(step) => step.movement.start(
+            ctx,
+            guid,
+            target_guid,
+            Some(step.point),
+            &mut run.saved_random_state,
+        ),
         RelayInstruction::SpawnCreature(spawn) => place_summon(
             ctx,
             guid,
@@ -3326,6 +3293,26 @@ fn find_player(
     .ok_or_else(|| "relay nearest player is missing".into())
 }
 
+fn instance_creature(ctx: &ReducerContext, actor: &crate::WorldEntity, key: u32) -> Option<u64> {
+    let entities = ctx.db.game_world_entity();
+    crate::creatures::cycle::instance_creature(actor, key, |entry| {
+        entities.by_entry().filter(entry)
+    })
+}
+
+fn local_creature(ctx: &ReducerContext, scope: (u32, u64), guid: u64) -> u64 {
+    use crate::game_creature_spawn;
+    if scope.1 == 0 {
+        return guid;
+    }
+    ctx.db
+        .game_creature_spawn()
+        .by_source_guid()
+        .filter(guid)
+        .find(|spawn| (spawn.map_id, spawn.instance_id) == scope)
+        .map_or(guid, |spawn| spawn.guid)
+}
+
 fn resolve_subject(
     ctx: &ReducerContext,
     run: &RelayRun,
@@ -3405,7 +3392,16 @@ fn resolve_subject(
         RelaySubject::Selected => {
             live_participant_in_run(ctx, run, run.selected_guid).map(|_| vec![run.selected_guid])
         }
-        RelaySubject::CreatureGuid(guid) => live_unit_in_run(ctx, run, guid).map(|_| vec![guid]),
+        RelaySubject::InstanceCreature(key) => {
+            let actor = live_unit_in_run(ctx, run, run.source_guid)?;
+            instance_creature(ctx, &actor, key)
+                .map(|guid| vec![guid])
+                .ok_or_else(|| format!("missing instance creature {key}"))
+        }
+        RelaySubject::CreatureGuid(guid) => {
+            let local = local_creature(ctx, (run.map_id, run.instance_id), guid);
+            live_unit_in_run(ctx, run, local).map(|_| vec![local])
+        }
         RelaySubject::GameObjectGuid(guid) => {
             let guid = crate::gameobject::spawn_in(ctx, guid, run.instance_id);
             live_gameobject_in_run(ctx, run, guid).map(|_| vec![guid])
@@ -4640,6 +4636,8 @@ mod tests {
         assert_eq!(
             parse_instruction("move:run:1:2:3:none:1800:path").unwrap(),
             RelayInstruction::Move(RelayMove {
+                coordinates: MoveCoordinates::Fixed,
+                forced: false,
                 movement: RelayForcedMovement::Run,
                 x: 1.0,
                 y: 2.0,
@@ -4652,6 +4650,8 @@ mod tests {
         assert_eq!(
             parse_instruction("move:inherit:1:2:3:4.5:0:straight").unwrap(),
             RelayInstruction::Move(RelayMove {
+                coordinates: MoveCoordinates::Fixed,
+                forced: false,
                 movement: RelayForcedMovement::Inherit,
                 x: 1.0,
                 y: 2.0,

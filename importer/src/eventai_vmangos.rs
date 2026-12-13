@@ -1137,6 +1137,9 @@ impl Source {
         if c.flags & !31 != 0 {
             return Err("command-flags".into());
         }
+        if c.kind == 3 && c.flags & 3 == 0 {
+            return delayed::direct_move(self, templates, c);
+        }
         if c.kind == 85 && c.target == 10 && c.flags & 7 == 2 {
             let [entry, radius] = c.target_params;
             if radius == 0 || !templates.contains(&u64::from(entry)) {
@@ -1287,7 +1290,6 @@ impl Source {
                 (37, 0) => Ok("virtual-main-hand:clear".into()),
                 _ => Err(unsupported()),
             },
-            3 if actor => Ok(format!("point-move:{}:{}", e & 1, c.move_to()?)),
             4 if actor && a == 147 && b != 0 && b & !3 == 0 && d <= 2 => Ok(format!(
                 "npc-flags:{b}:{}",
                 ["toggle", "add", "remove"][d as usize]

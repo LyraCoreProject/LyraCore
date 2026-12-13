@@ -189,7 +189,17 @@ pub(crate) fn move_to_point(
     z: f32,
     run: bool,
 ) -> Result<(), String> {
-    if let Some(PointMover { mover, speed, flat }) = point_mover(ctx, creature_guid, (x, y), run)? {
+    if let Some(PointMover {
+        mut mover,
+        speed,
+        flat,
+    }) = point_mover(ctx, creature_guid, (x, y), run)?
+    {
+        if flat <= f32::EPSILON {
+            stop(ctx, &mut mover);
+            mover.update(ctx);
+            return Ok(());
+        }
         let duration_ms = ((flat / speed) * 1000.0) as u32;
         start(ctx, mover, Course::straight((x, y, z), duration_ms, run));
     }
@@ -203,7 +213,7 @@ struct PointMover {
     flat: f32,
 }
 
-/// The creature a point move sends, placed where drawn; `None` if it cannot move or is there.
+/// The creature a point move sends, placed where drawn; `None` if it cannot move.
 fn point_mover(
     ctx: &ReducerContext,
     creature_guid: u64,
@@ -231,11 +241,6 @@ fn point_mover(
     }
     place_where_rendered(ctx, &mut mover);
     let flat = (x - mover.x).hypot(y - mover.y);
-    if flat <= f32::EPSILON {
-        stop(ctx, &mut mover);
-        mover.update(ctx);
-        return Ok(None);
-    }
     Ok(Some(PointMover { mover, speed, flat }))
 }
 
@@ -252,23 +257,32 @@ pub(crate) struct ScriptedMove {
 
 impl ScriptedMove {
     pub(crate) fn start(&self, ctx: &ReducerContext, creature_guid: u64) -> Result<(), String> {
+        self.start_facing(ctx, creature_guid, None)
+    }
+
+    pub(super) fn start_facing(
+        &self,
+        ctx: &ReducerContext,
+        creature_guid: u64,
+        facing: Option<f32>,
+    ) -> Result<(), String> {
         use lyracore_shared::movement_path;
-        let (x, y, _) = self.to;
+        let (x, y, z) = self.to;
         let Some(PointMover { mover, speed, flat }) =
             point_mover(ctx, creature_guid, (x, y), self.run)?
         else {
             return Ok(());
         };
         let from = (mover.x, mover.y, mover.z);
-        let route = self
-            .pathfinding
+        let distance = flat.hypot(z - mover.z);
+        let route = (self.pathfinding && flat > f32::EPSILON)
             .then(|| route_to(ctx, &mover, self.to))
             .flatten();
         // vmangos turns the travel time into a speed, so a path longer than the line takes longer.
         let duration_ms = scripted_duration_ms(
             self.travel_ms,
             speed,
-            flat,
+            distance,
             route
                 .as_ref()
                 .map(|points| movement_path::length(from, points)),
@@ -278,7 +292,11 @@ impl ScriptedMove {
             None => Course::straight(self.to, duration_ms, self.run),
         };
         course.inform_point = self.inform_point;
-        start(ctx, mover, course.held_until_landed(true));
+        start(
+            ctx,
+            mover,
+            course.final_facing(facing).held_until_landed(true),
+        );
         Ok(())
     }
 }
@@ -380,15 +398,24 @@ pub(super) fn distance_from(ctx: &ReducerContext, guid: u64, target: u64, yards:
     true
 }
 
-/// `travel_ms` covers the straight distance `flat`; a longer route takes its share more.
-fn scripted_duration_ms(travel_ms: u32, speed: f32, flat: f32, route_length: Option<f32>) -> u32 {
-    let length = route_length.unwrap_or(flat);
+/// `travel_ms` covers the straight distance `distance`; a longer route takes its share more.
+fn scripted_duration_ms(
+    travel_ms: u32,
+    speed: f32,
+    distance: f32,
+    route_length: Option<f32>,
+) -> u32 {
+    // Even a coincident MovePoint must land through the spline writer to report its ID.
+    if distance <= f32::EPSILON {
+        return 1;
+    }
+    let length = route_length.unwrap_or(distance);
     let ms = if travel_ms == 0 {
         length / speed * 1000.0
     } else {
-        travel_ms as f32 * (length / flat)
+        travel_ms as f32 * (length / distance)
     };
-    ms as u32
+    (ms as u32).max(1)
 }
 
 /// The Route Path from the mover to `to`, when navigation finds one that arrives there.
@@ -668,6 +695,8 @@ mod tests {
 
     #[test]
     fn a_scripted_moves_travel_time_covers_the_straight_distance_and_a_route_takes_longer() {
+        assert_eq!(scripted_duration_ms(4_000, 7.0, 0.0, None), 1);
+        assert_eq!(scripted_duration_ms(0, 7.0, 0.0, None), 1);
         // 10 yd in 4 s; a 15 yd route at that speed takes 6 s.
         assert_eq!(scripted_duration_ms(4_000, 7.0, 10.0, None), 4_000);
         assert_eq!(scripted_duration_ms(4_000, 7.0, 10.0, Some(15.0)), 6_000);

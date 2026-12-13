@@ -873,13 +873,41 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
     let fields: Vec<&str> = encoded.split(':').collect();
     match fields.as_slice() {
         ["point-move", forced, rest @ ..] => {
+            use super::relay::RelaySubject::*;
+            let (target, rest) = match rest {
+                ["at", selector, fields @ ..] => {
+                    let target = super::relay::parse_subject(&selector.replace('.', ":"))?;
+                    let valid = match target {
+                        Source
+                        | InstanceCreature(_)
+                        | MapEventSource(_)
+                        | MapEventTarget(_)
+                        | MapEventExtraCreature(_) => true,
+                        CreatureGuid(guid) | GameObjectGuid(guid) => guid != 0,
+                        NearbyCreature(search) | NearbyGameObject(search) => {
+                            search.entry != 0 && search.radius_yd != 0
+                        }
+                        _ => false,
+                    };
+                    if !valid {
+                        return Err("invalid point move target".into());
+                    }
+                    (target, fields)
+                }
+                _ => (Selected, rest),
+            };
             let (inform_point, fields) = match rest {
                 ["move", fields @ ..] => (None, fields),
                 ["move-inform", point, fields @ ..] => (Some(parse_u32(point)?), fields),
                 _ => return Err("invalid point move".into()),
             };
             let movement = super::relay::RelayMove::parse(fields)?;
+            if movement.forced {
+                return Err("duplicate point move force flag".into());
+            }
             Ok(CreatureInstruction::MoveTo(super::model::PointMove {
+                coordinates: movement.coordinates,
+                target,
                 movement: movement.movement,
                 x: movement.x.to_bits(),
                 y: movement.y.to_bits(),
@@ -2083,6 +2111,24 @@ mod tests {
         assert_eq!(step.inform_point, Some(7));
         assert!(step.forced && step.pathfinding);
         assert_eq!(step.travel_ms, 500);
+        assert!(parse_instruction(
+            "point-move:1:at:creature-guid.0:move:around:run:2:0:0:none:0:path"
+        )
+        .is_err());
+        let CreatureInstruction::MoveTo(step) = parse_instruction(
+            "point-move:1:at:nearby-gameobject.152620.80:move-inform:1:around:run:2:0:0:none:0:path"
+        ).unwrap() else { panic!("expected a point move") };
+        assert_eq!(
+            step.target,
+            crate::creatures::eventai::relay::RelaySubject::NearbyGameObject(
+                crate::creatures::eventai::relay::RelayNearby {
+                    entry: 152620,
+                    radius_yd: 80
+                }
+            )
+        );
+        assert_eq!(step.inform_point, Some(1));
+        assert!(step.forced && step.pathfinding);
         for wire in [
             "as:provided:speak:say:provided:6532",
             "as:provided:combat-movement:1",
