@@ -42,10 +42,18 @@ pub struct MemberEntity {
     x: f32,
     y: f32,
     dead: bool,
-    pvp: bool,
     player_flags: u32,
     auras: Vec<MemberAura>,
     pet: Option<MemberPet>,
+}
+
+// This snapshot is persisted in both party tables and exchanged between shards.
+// Reserve an unused bit here only. Old snapshots have it clear, even when the
+// player requested PvP but the unit was not yet flagged.
+const SNAPSHOT_PVP: u32 = 1 << 31;
+
+fn snapshot_flags(flags: u32, pvp: bool) -> u32 {
+    (flags & !SNAPSHOT_PVP) | if pvp { SNAPSHOT_PVP } else { 0 }
 }
 
 impl MemberEntity {
@@ -160,8 +168,7 @@ fn presence(ctx: &ReducerContext, guid: u64) -> Presence {
             x: at.x,
             y: at.y,
             dead: entity.dead,
-            pvp: crate::pvp::is_flagged(&entity),
-            player_flags: entity.player_flags,
+            player_flags: snapshot_flags(entity.player_flags, crate::pvp::is_flagged(&entity)),
             auras: auras(ctx, guid),
             pet: pet(ctx, guid),
         }),
@@ -260,8 +267,8 @@ impl MemberEntity {
             x: self.x,
             y: self.y,
             dead: self.dead,
-            pvp: self.pvp,
-            player_flags: self.player_flags,
+            pvp: self.player_flags & SNAPSHOT_PVP != 0,
+            player_flags: self.player_flags & !SNAPSHOT_PVP,
             auras: auras(&self.auras),
             pet: self.pet.as_ref().map(|pet| codec::MemberPetEntity {
                 guid: pet.guid,
@@ -420,5 +427,21 @@ pub fn tick_native_member_stats(ctx: &ReducerContext, record: NativeMemberStats)
     }
     if changed {
         ctx.db.game_native_member_stats().id().update(record);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lyracore_shared::constants::player_flags;
+
+    #[test]
+    fn snapshot_pvp_is_independent_of_desired_and_ffa_flags() {
+        let flags = player_flags::PVP_DESIRED | player_flags::FFA_PVP;
+        assert_eq!(snapshot_flags(flags, false), flags);
+        let active = snapshot_flags(flags, true);
+        assert_eq!(active & !SNAPSHOT_PVP, flags);
+        assert_ne!(active & SNAPSHOT_PVP, 0);
+        assert_eq!(snapshot_flags(active, false), flags);
     }
 }
