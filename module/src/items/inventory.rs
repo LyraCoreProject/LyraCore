@@ -699,7 +699,7 @@ fn check_one_quiver(
 pub(super) fn has_proficiency(
     ctx: &ReducerContext,
     character: &crate::WorldEntity,
-    template: &ItemTemplate,
+    template: &crate::ItemTemplate,
 ) -> bool {
     use lyracore_shared::item::item_class::{ARMOR, WEAPON};
     if template.inventory_type == invtype::RELIC || !matches!(template.class, ARMOR | WEAPON) {
