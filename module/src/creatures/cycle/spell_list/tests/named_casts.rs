@@ -702,25 +702,22 @@ fn gordok_guards_call_once_below_half_even_when_enrage_fails() {
 #[test]
 fn guards_charge_the_farthest_eligible_player_and_wait_for_a_cast_to_bash() {
     let mut f = fight(14321, 100, 2.0);
+    let at = |guid, distance_yd| ListUnit {
+        distance_yd,
+        combat_distance_yd: distance_yd - 3.0,
+        ..unit(guid)
+    };
     f.threat = vec![
         unit(VICTIM),
+        at(HEALER, 12.0),
         ListUnit {
-            distance_yd: 12.0,
-            ..unit(HEALER)
-        },
-        ListUnit {
-            distance_yd: 15.0,
             is_character: false,
-            ..unit(31)
+            ..at(31, 15.0)
         },
+        at(32, 18.0),
         ListUnit {
-            distance_yd: 18.0,
-            ..unit(32)
-        },
-        ListUnit {
-            distance_yd: 50.0,
             in_spell_range: false,
-            ..unit(33)
+            ..at(33, 50.0)
         },
     ];
     f.blind.insert(32);

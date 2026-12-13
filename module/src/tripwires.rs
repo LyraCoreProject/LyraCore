@@ -2953,6 +2953,7 @@ mod combat_rows_forget_tripwire {
         "face",
         "follow_leg",
         "halt",
+        "list_text", // Dialogue sends a message without changing combat.
         "note_spread",
         "patrol_step",
         "reached_owner", // Only clears command_follow on game_pet_command.
