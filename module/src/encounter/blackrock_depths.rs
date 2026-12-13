@@ -20,6 +20,7 @@ const CHEST_SECONDS: u32 = 3600 * 1000;
 
 // Above the 24-bit creature entries used by the reserved HP keys.
 const BRD: u32 = RESERVED_ENCOUNTER_ID_BIT | (1 << 24) | (MAP << 8);
+const VAULT: u32 = BRD | 1;
 const TOMB: u32 = BRD | 3;
 const LYCEUM: u32 = BRD | 4;
 const IRON_HALL: u32 = BRD | 5;
@@ -187,6 +188,59 @@ fn complete_lyceum(ctx: &ReducerContext, instance: u64) {
         }
     }
 }
+
+// go_dark_keeper_portrait pairs each keeper with a different hint at the vault.
+fn dark_keeper(state: u8, roll: u32) -> Option<(u32, u32, [f32; 4])> {
+    if state == ENCOUNTER_DONE {
+        return None;
+    }
+    let choices = [
+        (9437, 164820, [815.60, -168.54, -49.75, 5.97]),
+        (9438, 164821, [846.66, -317.18, -50.29, 3.90]),
+        (9439, 164822, [963.27, -343.73, -71.74, 2.22]),
+        (9441, 164823, [545.49, -162.49, -35.46, 5.86]),
+        (9442, 164824, [681.52, -11.55, -60.06, 1.98]),
+        (9443, 164825, [803.64, -248.00, -43.30, 2.60]),
+    ];
+    Some(choices[roll as usize % choices.len()])
+}
+
+crate::game_hook!(on_go_used, fn dark_keeper_portrait(ctx, payload) {
+    let instance = payload.instance_id;
+    if payload.go_entry != 164819 || instance == 0 || !crate::instance::run_is_live(ctx, instance, MAP) {
+        return;
+    }
+    let Some(user) = ctx.db.game_world_entity().guid().find(payload.user_guid)
+        .filter(|u| u.is_player() && u.map_id == MAP && u.instance_id == instance)
+    else {
+        return;
+    };
+    let Some((keeper, entry, [x, y, z, orientation])) =
+        dark_keeper(get_encounter_state(ctx, instance, VAULT), ctx.random())
+    else {
+        return;
+    };
+    upsert_state_row(ctx, instance, VAULT, ENCOUNTER_DONE, keeper);
+    if let Err(error) = crate::creatures::place_temporary_summon(ctx, &user, keeper,
+        crate::creatures::SummonLocation {
+            x, y, z, orientation, lifetime_ms: 0,
+            despawn: crate::creatures::eventai::mobility::SummonDespawn::WithCorpse,
+        })
+    {
+        spacetimedb::log::warn!("Dark Keeper {keeper}: {error}");
+    }
+    let portrait = crate::gameobject::script::ObjectSummon {
+        entry,
+        seconds: 0,
+        x_bits: 831.54f32.to_bits(),
+        y_bits: (-339.529f32).to_bits(),
+        z_bits: (-46.682f32).to_bits(),
+        orientation_bits: 0.802851f32.to_bits(),
+    };
+    if let Err(error) = portrait.place(ctx, user.guid) {
+        spacetimedb::log::warn!("Dark Keeper portrait {entry}: {error}");
+    }
+});
 
 pub(crate) fn object_used(
     ctx: &ReducerContext,
@@ -363,6 +417,16 @@ pub(crate) fn restore_door(ctx: &ReducerContext, door: &mut GameObject) {
 mod tests {
     use super::*;
     use EncounterSignal::*;
+
+    #[test]
+    fn vault_roll_pairs_each_keeper_once_and_never_rerolls() {
+        for (i, entry) in [9437, 9438, 9439, 9441, 9442, 9443].into_iter().enumerate() {
+            let roll = i as u32;
+            let (keeper, portrait, _) = dark_keeper(ENCOUNTER_NOT_STARTED, roll).unwrap();
+            assert_eq!((keeper, portrait), (entry, 164820 + roll));
+            assert_eq!(dark_keeper(ENCOUNTER_DONE, roll), None);
+        }
+    }
 
     #[test]
     fn the_twelfth_coffer_alone_calls_doomgrip() {

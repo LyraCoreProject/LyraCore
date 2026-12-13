@@ -11,6 +11,7 @@ use crate::creatures::{
     presentation::apply_relay_npc_flags,
     SummonLocation,
 };
+use crate::encounter::dungeons::dialogue;
 use crate::encounter::{
     get_encounter_state, set_encounter_state, ENCOUNTER_DONE, ENCOUNTER_FAILED,
     ENCOUNTER_IN_PROGRESS, ENCOUNTER_NOT_STARTED,
@@ -105,7 +106,44 @@ fn summon_ysida(ctx: &ReducerContext, instance: u64) -> u64 {
     })
 }
 
+fn warning_line(spell: u32) -> Option<u32> {
+    match spell {
+        27861 => Some(11812),
+        27863 => Some(11813),
+        27864 => Some(11815),
+        _ => None,
+    }
+}
+
+fn baron_yell(ctx: &ReducerContext, instance: u64, text: u32) {
+    if let Some(baron) = ctx
+        .db
+        .game_world_entity()
+        .by_entry()
+        .filter(BARON)
+        .find(|u| u.map_id == MAP && u.instance_id == instance)
+    {
+        dialogue::say(ctx, baron, text);
+    }
+}
+
+fn ysida(ctx: &ReducerContext, timer: &StratholmeUltimatum) -> Option<crate::WorldEntity> {
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(timer.ysida_guid)
+        .filter(|unit| {
+            unit.entry == YSIDA
+                && unit.map_id == MAP
+                && unit.instance_id == timer.instance_id
+                && !unit.dead
+        })
+}
+
 fn warn_players(ctx: &ReducerContext, instance: u64, spell_id: u32) {
+    if let Some(text) = warning_line(spell_id) {
+        baron_yell(ctx, instance, text);
+    }
     for guid in players_in(ctx, MAP, instance) {
         if spell::has_aura(ctx, guid, spell_id) {
             continue;
@@ -193,6 +231,11 @@ fn advance(ctx: &ReducerContext, timer: StratholmeUltimatum, baron_dead: bool) {
         Step::Warn(spell_id, next) => {
             schedule(ctx, instance, timer.ysida_guid, timer.deadline_micros, next);
             warn_players(ctx, instance, spell_id);
+            if spell_id == ULTIMATUM[2] {
+                if let Some(unit) = ysida(ctx, &timer) {
+                    dialogue::after(ctx, &unit, 11816, 3);
+                }
+            }
             return;
         }
         Step::Rescue => true,
@@ -225,24 +268,28 @@ fn advance(ctx: &ReducerContext, timer: StratholmeUltimatum, baron_dead: bool) {
             }
         }
     }
-    let guid = timer.ysida_guid;
-    if guid == 0
-        || !ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(guid)
-            .is_some_and(|unit| unit.entry == YSIDA && unit.instance_id == instance && !unit.dead)
-    {
-        return;
+    if !rescued {
+        baron_yell(ctx, instance, 11814);
     }
+    let Some(unit) = ysida(ctx, &timer) else {
+        return;
+    };
+    let guid = unit.guid;
     if rescued {
+        dialogue::after(ctx, &unit, 11931, 5);
         if let Err(error) = free_ysida(ctx, guid) {
             log::warn!("Stratholme {instance} could not free Ysida: {error}");
         }
     } else {
-        // Deathtouch (5) is a self-kill with no player kill rewards.
-        crate::combat::force_creature_death(ctx, guid);
+        let level = unit.level as u8;
+        dialogue::say(ctx, unit, 11817);
+        if let Err(error) = spell::cast_triggered(ctx, guid, 5, level, guid) {
+            log::warn!("Stratholme {instance} Deathtouch: {error}");
+        }
+        // A world without the instant-kill effect must still resolve the timeout.
+        if ysida(ctx, &timer).is_some() {
+            crate::combat::force_creature_death(ctx, guid);
+        }
     }
 }
 
@@ -266,6 +313,14 @@ fn free_ysida(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn baron_is_silent_at_the_one_minute_warning() {
+        assert_eq!(
+            ULTIMATUM.map(warning_line),
+            [Some(11812), Some(11813), Some(11815), None]
+        );
+    }
 
     #[test]
     fn gauntlet_gate_starts_one_forty_five_minute_run() {

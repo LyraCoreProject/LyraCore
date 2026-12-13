@@ -1,5 +1,9 @@
 //! Instance death and home transitions from vMaNGOS d9173eca. Field numbers
 //! are local to each map, as in the corresponding instance script headers.
+mod deadmines;
+pub(crate) mod dialogue;
+pub(crate) mod dire_maul;
+mod scholomance;
 pub(crate) mod uldaman;
 
 use spacetimedb::{ReducerContext, Table};
@@ -29,6 +33,7 @@ const THERMAPLUGG: u32 = key(GNOMEREGAN, 1);
 const ARCHAEDAS: u32 = key(ULDAMAN, 2);
 const PROTECTORS: u32 = key(TEMPLE, 5);
 const IMMOL_THAR: u32 = key(DIRE_MAUL, 2);
+const KING_GORDOK: u32 = key(DIRE_MAUL, 0);
 const CELEBRAS: u32 = key(MARAUDON, 1);
 const SKERAM: u32 = key(AQ, 0);
 const HUHURAN: u32 = key(AQ, 3);
@@ -49,6 +54,9 @@ pub(crate) fn locked(ctx: &ReducerContext, go: &GameObject) -> bool {
 
 fn gate(map: u32, entry: u32) -> Option<u32> {
     match (map, entry) {
+        (deadmines::MAP, 13965) => Some(deadmines::RHAHK),
+        (deadmines::MAP, 16400) => Some(deadmines::SNEED),
+        (deadmines::MAP, 16399) => Some(deadmines::GILNID),
         (TEMPLE, 149431) => Some(PROTECTORS),
         (ULDAMAN, 124367) => Some(uldaman::KEEPERS),
         (ULDAMAN, 124372) => Some(uldaman::SEAL),
@@ -180,6 +188,9 @@ fn hidden_by(map: u32, entry: u32, done: impl FnOnce(u32) -> bool) -> bool {
 }
 
 pub(crate) fn hidden(ctx: &ReducerContext, spawn: &CreatureSpawn) -> bool {
+    if spawn.map_id == deadmines::MAP && spawn.instance_id != 0 {
+        return deadmines::hidden(ctx, spawn);
+    }
     spawn.instance_id != 0
         && hidden_by(spawn.map_id, spawn.entry, |id| {
             get_encounter_state(ctx, spawn.instance_id, id) == ENCOUNTER_DONE
@@ -196,6 +207,9 @@ fn remove_immunity(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
+    if unit.map_id == deadmines::MAP && unit.instance_id != 0 {
+        deadmines::created(ctx, unit);
+    }
     if unit.map_id == ULDAMAN && unit.instance_id != 0 {
         uldaman::created(ctx, unit);
     }
@@ -253,6 +267,11 @@ fn release_priests(ctx: &ReducerContext, boss: &WorldEntity) {
 
 fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)> {
     match entry {
+        644 => Some((deadmines::MAP, deadmines::RHAHK)),
+        643 => Some((deadmines::MAP, deadmines::SNEED)),
+        1763 => Some((deadmines::MAP, deadmines::GILNID)),
+        14326 => Some((DIRE_MAUL, dire_maul::MOLDAR)),
+        11501 => Some((DIRE_MAUL, KING_GORDOK)),
         7800 => Some((GNOMEREGAN, THERMAPLUGG)),
         4857 => Some((ULDAMAN, uldaman::KEEPERS)),
         2748 => Some((ULDAMAN, ARCHAEDAS)),
@@ -262,9 +281,29 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         // Skeram's images share his entry but have no authored spawn.
         15263 => authored().then_some((AQ, SKERAM)),
         15509 => Some((AQ, HUHURAN)),
-        _ => None,
+        _ => scholomance::encounter(entry).map(|id| (scholomance::MAP, id)),
     }
 }
+
+fn player_arrived(ctx: &ReducerContext, guid: u64) {
+    let unit = ctx.db.game_world_entity().guid().find(guid);
+    dire_maul::arrived(ctx, guid, unit.as_ref());
+    if let Some(player) = unit.filter(|u| {
+        u.map_id == scholomance::MAP
+            && u.instance_id != 0
+            && crate::instance::run_is_live(ctx, u.instance_id, scholomance::MAP)
+    }) {
+        scholomance::restore(ctx, &player);
+    }
+}
+
+crate::game_hook!(on_login, fn dungeon_login(ctx, payload) {
+    player_arrived(ctx, payload.character_guid);
+});
+
+crate::game_hook!(on_character_relocated, fn dungeon_relocation(ctx, payload) {
+    player_arrived(ctx, payload.character_guid);
+});
 
 pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
     let instance = death.instance_id;
@@ -287,6 +326,10 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         return;
     };
     match id {
+        _ if map == scholomance::MAP => scholomance::died(ctx, &boss, id),
+        _ if map == deadmines::MAP => deadmines::died(ctx, &boss, id),
+        dire_maul::MOLDAR => upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0),
+        KING_GORDOK => dire_maul::king_died(ctx, &boss),
         uldaman::KEEPERS => uldaman::next_keeper(ctx, &boss),
         THERMAPLUGG | ARCHAEDAS => fight(ctx, &boss, id, ENCOUNTER_DONE),
         PROTECTORS => release_priests(ctx, &boss),
@@ -365,6 +408,17 @@ mod tests {
         }
         assert!(last_protector(|entry| matches!(entry, 5710 | 5711)));
         assert_eq!(gate(TEMPLE, 149431), Some(PROTECTORS));
+    }
+
+    #[test]
+    fn dire_maul_north_distinguishes_moldar_from_the_king_and_observer() {
+        assert_eq!(
+            death_event(14326, || true),
+            Some((DIRE_MAUL, dire_maul::MOLDAR))
+        );
+        assert_eq!(death_event(11501, || true), Some((DIRE_MAUL, KING_GORDOK)));
+        assert_eq!(death_event(14324, || true), None);
+        assert_eq!(death_event(14353, || true), None);
     }
 
     #[test]
