@@ -1,12 +1,13 @@
 use spacetimedb::ReducerContext;
 
 use crate::game_aura;
+use crate::game_player_spell;
 use crate::game_spell;
 use crate::game_world_entity;
-use crate::spell::tables::SPELL_ATTR_ONLY_OUTDOORS;
+use crate::spell::tables::{game_spell_form, SPELL_ATTR_ONLY_OUTDOORS};
 use crate::spell::{CastGateRefusal, CastRefusalReason, A_MOD_SPEED, A_MOUNTED, SPEED_MOUNTED};
 use crate::transport::{game_transport, TransportPassenger};
-use crate::SpellEffect;
+use crate::Spell;
 use crate::WorldEntity;
 
 pub(crate) fn mount_aura_moves_mount(eff_kind: u8, eff_p0: i32) -> bool {
@@ -143,28 +144,85 @@ fn is_off_mount_spot(ctx: &ReducerContext, passenger: &TransportPassenger) -> bo
         })
 }
 
-/// Takes a rider off where its mount is not allowed. A dungeon or raid map does so only at a far
-/// teleport, as vmangos `HandleMoveWorldportAck`. Aboard a Transport, its mounting spots are the
-/// outdoors, as in `Player::CheckAreaExploreAndOutdoor`.
-pub(crate) fn dismount_where_refused(
+/// Aboard a moving Transport only its mounting spots count as outdoors.
+fn indoors(ctx: &ReducerContext, guid: u64, map_id: u32, [x, y, z]: [f32; 3]) -> bool {
+    match crate::transport::passenger(ctx, guid) {
+        Some(passenger) => is_off_mount_spot(ctx, &passenger),
+        None => crate::vmap::is_indoor(ctx, map_id, x, y, z),
+    }
+}
+
+/// Passive grants on learning, equipping and Form entry bypass Spell::CheckCast.
+pub(crate) fn indoors_for_passive(ctx: &ReducerContext, guid: u64) -> bool {
+    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+        return false;
+    };
+    if !unit.is_player() {
+        return false;
+    }
+    let at = crate::world::position(ctx, &unit);
+    indoors(ctx, guid, unit.map_id, [at.x, at.y, at.z]) && !crate::auth::is_game_master(ctx, guid)
+}
+
+/// vmangos Player::CheckAreaExploreAndOutdoor runs even in an already explored area.
+/// Dungeon restrictions apply independently on a far teleport, including during world transfer.
+pub(crate) fn check_area_auras(
     ctx: &ReducerContext,
     guid: u64,
     map_id: u32,
     position: [f32; 3],
     far_teleport: bool,
 ) {
-    let Some(spell_id) = active_mount_spell(ctx, guid) else {
-        return;
-    };
-    let [x, y, z] = position;
-    let indoors = || match crate::transport::passenger(ctx, guid) {
-        Some(passenger) => is_off_mount_spot(ctx, &passenger),
-        None => crate::vmap::is_indoor(ctx, map_id, x, y, z),
-    };
-    if (is_outdoors_only(ctx, spell_id) && indoors())
-        || place_refuses_mount(ctx, spell_id, !far_teleport, map_id, position)
+    let unit = ctx.db.game_world_entity().guid().find(guid);
+    if unit.as_ref().is_none_or(|unit| unit.mount_display_id != 0)
+        && active_mount_spell(ctx, guid)
+            .is_some_and(|id| place_refuses_mount(ctx, id, !far_teleport, map_id, position))
     {
         dismount(ctx, guid);
+    }
+    if unit
+        .as_ref()
+        .is_some_and(|unit| unit.dead || unit.is_flying())
+    {
+        return;
+    }
+    if indoors(ctx, guid, map_id, position) {
+        if !crate::auth::is_game_master(ctx, guid) {
+            let ended = crate::spell::auras_on(ctx, guid)
+                .filter(|aura| is_outdoors_only(ctx, aura.spell_id))
+                .collect();
+            crate::spell::shed_auras(ctx, ended);
+        }
+    } else if let Some(unit) = unit {
+        restore_outdoor_passives(ctx, &unit);
+    }
+}
+
+fn restore_outdoor_passives(ctx: &ReducerContext, unit: &WorldEntity) {
+    let guid = unit.guid;
+    let known = ctx.db.game_player_spell().by_character().filter(guid);
+    let sets = crate::items::worn_set_spells(ctx, guid);
+    for id in known.map(|row| row.spell_id).chain(sets) {
+        let Some(spell) = ctx.db.game_spell().spell_id().find(id) else {
+            continue;
+        };
+        if !spell.outdoor_passive() || crate::spell::has_aura(ctx, guid, id) {
+            continue;
+        }
+        if ctx
+            .db
+            .game_spell_form()
+            .by_spell()
+            .filter(id)
+            .next()
+            .is_some()
+        {
+            let form = crate::form::active_form(ctx, guid).map(|form| form.form_id);
+            if !spell.applies_on_form_entry(crate::spell::FormRequirement::of(ctx, id, form)) {
+                continue;
+            }
+        }
+        crate::spell::cast::resolve::apply_outdoor_passive(ctx, spell, unit);
     }
 }
 
@@ -179,11 +237,10 @@ fn is_submerged_here(ctx: &ReducerContext, entity: &WorldEntity) -> bool {
 pub(crate) fn check_mount_cast(
     ctx: &ReducerContext,
     caster: &WorldEntity,
-    spell_id: u32,
+    spell: &Spell,
     triggered: bool,
-    effects: &[SpellEffect],
 ) -> Result<(), CastGateRefusal> {
-    if !effects.iter().any(|e| e.kind == A_MOUNTED) || !caster.is_player() {
+    if !caster.is_player() {
         return Ok(());
     }
     if caster.dead || caster.player_flags & lyracore_shared::constants::player_flags::GHOST != 0 {
@@ -199,8 +256,9 @@ pub(crate) fn check_mount_cast(
         ));
     }
     let at = crate::world::position(ctx, caster);
-    if is_outdoors_only(ctx, spell_id)
+    if spell.attributes & SPELL_ATTR_ONLY_OUTDOORS != 0
         && crate::vmap::is_indoor(ctx, caster.map_id, at.x, at.y, at.z)
+        && !crate::auth::is_game_master(ctx, caster.guid)
     {
         return Err(CastGateRefusal::other(
             CastRefusalReason::MountIndoors,
@@ -210,7 +268,13 @@ pub(crate) fn check_mount_cast(
     let off_mount_spot = crate::transport::passenger(ctx, caster.guid)
         .is_some_and(|passenger| is_off_mount_spot(ctx, &passenger));
     if off_mount_spot
-        || place_refuses_mount(ctx, spell_id, triggered, caster.map_id, [at.x, at.y, at.z])
+        || place_refuses_mount(
+            ctx,
+            spell.spell_id,
+            triggered,
+            caster.map_id,
+            [at.x, at.y, at.z],
+        )
     {
         return Err(CastGateRefusal::other(
             CastRefusalReason::NoMountsAllowed,

@@ -10,6 +10,8 @@ scenarios = ["area_discovery"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/spell/tests.rs", function = "only_passive_outdoor_spells_return_without_a_cast", rung = "unit" },
+    { path = "module/tests/vmap_generation_removal.rs", function = "indoor_checks_strip_outdoor_auras_and_restore_only_eligible_passives", rung = "durable_module" },
     { path = "module/src/xp.rs", function = "explore_xp_scales_off_area_level_and_caps", rung = "unit" },
 ]
 
@@ -20,12 +22,6 @@ symbol = "Player::CheckAreaExploreAndOutdoor"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Indoor movement checks dismount a rider but do not remove other outdoor-only Auras. With indoor checks enabled, vmangos removes outdoor-only Auras from non-GMs indoors and reapplies eligible passive spells and item set bonuses outdoors. Four spells in build 5875 have both the passive and outdoor-only flags."
-path = "module/src/mount.rs"
-symbol = "dismount_where_refused"
-evidence = "vmangos d9173eca Player.cpp CheckAreaExploreAndOutdoor and SpellEntry.h IsNeedCastSpellAtOutdoor. World Source 46417908 spells 17002, 24866, 23218 and 19596. LyraCore 9b976670f checks SPELL_ATTR_ONLY_OUTDOORS in mount.rs."
 
 [[known_gaps]]
 description = "A living Character crossing a cell boundary during cinematic playback can discover an area and earn exploration XP before playback ends. vmangos defers exploration until the cinematic ends and then checks the current area."

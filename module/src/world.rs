@@ -843,7 +843,7 @@ fn relocate(
         e.update(ctx);
     }
 
-    crate::mount::dismount_where_refused(ctx, player_guid, map_id, [x, y, z], cross_map);
+    crate::mount::check_area_auras(ctx, player_guid, map_id, [x, y, z], cross_map);
 
     let chars = ctx.db.game_character();
     if let Some(mut c) = chars.guid().find(player_guid) {
@@ -1052,9 +1052,8 @@ fn apply_movement(
     {
         crate::breath::update_environment(ctx, &mover);
     }
-    let mount_check_due = mover.is_player()
-        && mover.mount_display_id != 0
-        && crate::mount::place_check_is_due(old_move_ms, move_time_ms);
+    let area_check_due =
+        mover.is_player() && crate::mount::place_check_is_due(old_move_ms, move_time_ms);
     let drift_sq = (x - old_x).powi(2) + (y - old_y).powi(2) + (z - old_z).powi(2);
     let delta = MovementDelta {
         opcode,
@@ -1108,9 +1107,9 @@ fn apply_movement(
         crate::combat::wear_for_environmental_damage(ctx, mover_guid, 1);
     }
 
-    // Dismount after the entity write so its projection cannot be overwritten by the old snapshot.
-    if mount_check_due {
-        crate::mount::dismount_where_refused(ctx, mover_guid, map_id, [x, y, z], false);
+    // Aura changes project onto the stored entity, so apply them after the snapshot write.
+    if area_check_due {
+        crate::mount::check_area_auras(ctx, mover_guid, map_id, [x, y, z], false);
     }
 
     if moved {
