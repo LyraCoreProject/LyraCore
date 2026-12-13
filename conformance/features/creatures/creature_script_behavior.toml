@@ -1184,18 +1184,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_dathrohan_balnazzar.cpp:144-145,218-245 boss_dathrohan_balnazzarAI (10812). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
 
 [[known_gaps]]
-description = "Jandice Barov does not hide for three seconds, cut her victim’s threat by 99% and attempt ten illusion summons against random attackers. After reappearing she should dismiss the illusions once accumulated damage exceeds 500, and also clear them on death."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_jandice_barov.cpp:55-127,145-169 boss_jandicebarovAI (10503). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
-
-[[known_gaps]]
-description = "From patch 1.9 onward Jandice Barov does not trigger Drop Journal (26096) on death."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_jandice_barov.cpp:31,89-97 boss_jandicebarovAI::JustDied (10503). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
-
-[[known_gaps]]
 description = "A quest escort lacks the periodic group distance check. When out of combat and not returning, an escort with a distance limit that loses the entire group should reset and, if the quest taker is available, fail the incomplete quest for the group regardless of distance."
 path = "module/src/creatures/cycle/mod.rs"
 symbol = "run_cycle"

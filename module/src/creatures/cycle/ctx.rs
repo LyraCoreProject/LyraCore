@@ -230,6 +230,7 @@ impl<'a> CtxWorld<'a> {
         if crate::instance::molten_core::core_hound::feigning(&c)
             || crate::creatures::onyxia::holds_attacks(self.ctx, &c)
             || crate::encounter::dungeons::maraudon::hidden(&c)
+            || crate::encounter::dungeons::scholomance::paused(&c)
         {
             return None;
         }
@@ -292,6 +293,7 @@ impl<'a> CtxWorld<'a> {
         let c = tick::movable_creature(self.ctx, guid, scope)?;
         if crate::encounter::dungeons::maraudon::hidden(&c)
             || crate::creatures::blackwing::shared_victim(self.ctx, &c).is_some()
+            || crate::encounter::dungeons::scholomance::paused(&c)
         {
             return None;
         }
@@ -1716,6 +1718,7 @@ impl SpellListSink for CtxWorld<'_> {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
                 if crate::instance::molten_core::core_hound::feigning(&c)
                     || crate::encounter::dungeons::maraudon::hidden(&c)
+                    || crate::encounter::dungeons::scholomance::paused(&c)
                 {
                     return None;
                 }
@@ -1746,7 +1749,9 @@ impl SpellListSink for CtxWorld<'_> {
                             - crate::combat::reach::bounding_radius(self.ctx, &victim)
                     },
                 );
-                if c.entry == 13282 && (c.map_id != 349 || c.instance_id == 0) {
+                if (c.entry == 13282 && (c.map_id != 349 || c.instance_id == 0))
+                    || (matches!(c.entry, 10503 | 11439) && (c.map_id != 289 || c.instance_id == 0))
+                {
                     named = None;
                 }
                 if let Some(moam) = named.as_mut().filter(|_| c.entry == 15340) {
@@ -1979,6 +1984,10 @@ impl SpellListSink for CtxWorld<'_> {
         if let Some(guard) = self.ctx.db.game_world_entity().guid().find(guid) {
             crate::combat::engage::script_combat_stop(self.ctx, &guard);
         }
+    }
+    fn jandice_split(&mut self, guid: u64, victim: u64) {
+        self.combat_rows.forget();
+        crate::encounter::dungeons::scholomance::split(self.ctx, guid, victim);
     }
     fn noxxion_split(&mut self, guid: u64, victim: u64) {
         self.combat_rows.forget();
@@ -2825,6 +2834,10 @@ impl CreatureWorld for CtxWorld<'_> {
             (
                 "core_hound*",
                 crate::instance::molten_core::core_hound::due(self.ctx) as u64,
+            ),
+            (
+                "scholomance*",
+                crate::encounter::dungeons::scholomance::due(self.ctx) as u64,
             ),
             ("decay*", tick::pass_decay(self.ctx) as u64),
             ("respawn*", tick::pass_respawn(self.ctx) as u64),

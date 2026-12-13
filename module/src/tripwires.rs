@@ -2705,6 +2705,10 @@ mod creature_teardown_architecture_test {
         ),
         ("game_creature_corpse_timer", &[]),
         (
+            "game_scholomance_phase",
+            &[("module/src/encounter/dungeons/scholomance.rs", "forget")],
+        ),
+        (
             "game_core_hound_revival",
             &[("module/src/instance/molten_core/core_hound.rs", "forget")],
         ),

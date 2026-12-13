@@ -182,7 +182,9 @@ impl Named {
             .timers
             .clone()
             .unwrap_or_else(|| super::armed(w, &[], now));
-        if self.entry == 13282 {
+        if self.entry == 10503 {
+            self.update_jandice(w, caster, &mut timers, now);
+        } else if self.entry == 13282 {
             noxxion::update(w, caster, &mut timers, now);
         } else if self.entry == 7800 {
             thermaplugg::update(self, w, caster, &mut timers, now);
@@ -210,6 +212,34 @@ impl Named {
         }
         if caster.timers.as_ref() != Some(&timers) {
             w.store_list_timers(caster, timers);
+        }
+    }
+
+    fn update_jandice<W: SpellListSink>(
+        self,
+        w: &mut W,
+        caster: &ListCaster,
+        timers: &mut ListTimers,
+        now: u64,
+    ) {
+        let curse = self.actions[0];
+        if timers.ready_ms.len() != 2 {
+            timers.ready_ms = vec![now + u64::from(curse.slot.initial_ms.0), now + 15000];
+        }
+        if now > timers.ready_ms[0] {
+            cast(w, caster, curse, timers, now);
+            timers.ready_ms[0] = now + u64::from(curse.slot.repeat_ms.0);
+        }
+        if now > timers.ready_ms[1] {
+            let pause = crate::encounter::dungeons::scholomance::HIDDEN_MS;
+            timers.ready_ms[0] += pause;
+            timers.ready_ms[1] = now + pause + 25000;
+            timers.next_pass_ms = now + pause;
+            timers.cast_spell_id = 0;
+            timers.cast_ends_ms = 0;
+            w.interrupt_list_caster(caster.guid);
+            w.scale_victim_threat(caster, -99);
+            w.jandice_split(caster.guid, caster.victim);
         }
     }
 
@@ -299,7 +329,7 @@ impl Named {
             }
             // Scripts using timer < diff leave zero for the next update on equality.
             let strict = match self.entry {
-                4863 | 12225 => true,
+                4863 | 11439 | 12225 => true,
                 // Dispel starts ready. Shadowform and Psychic Scream have no countdown.
                 12339 => {
                     action.slot.initial_ms.0 != 0

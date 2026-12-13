@@ -384,7 +384,9 @@ fn resolve_attack(
         return None;
     };
 
-    if crate::encounter::dungeons::maraudon::hidden(&attacker) {
+    if crate::encounter::dungeons::maraudon::hidden(&attacker)
+        || crate::encounter::dungeons::scholomance::paused(&attacker)
+    {
         return Some(attacker);
     }
     if attacker.dead
