@@ -2693,6 +2693,16 @@ mod creature_teardown_architecture_test {
             ],
         ),
         (
+            "game_ruins_callback",
+            &[
+                (
+                    "module/src/creatures/eventai/edges.rs",
+                    "reset_creature_lifecycle",
+                ),
+                ("module/src/creatures/ruins.rs", "forget"),
+            ],
+        ),
+        (
             "game_viscidus",
             &[
                 (

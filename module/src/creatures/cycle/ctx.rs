@@ -2193,6 +2193,9 @@ impl SpellListSink for CtxWorld<'_> {
             pass_ms,
         )
         .ok()?;
+        if unit.map_id == 509 && caster.named.is_some() {
+            crate::creatures::ruins::cast_started(self.ctx, &unit, slot.spell_id);
+        }
         if unit.map_id == 309 && caster.named.is_some() {
             crate::encounter::dungeons::zulgurub::creatures::cast_started(
                 self.ctx,

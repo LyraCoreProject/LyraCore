@@ -114,6 +114,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::cycle::gargoyle::aggro(ctx, &unit);
         crate::creatures::ahnqiraj::reset_boss_aura(ctx, &unit, Some(target));
         crate::creatures::anubisath::aggro(ctx, &unit, target);
+        crate::creatures::ruins::aggro(ctx, &unit);
         if unit.map_id == 409 {
             crate::instance::molten_core::ragnaros::aggro(ctx, &unit, target);
             crate::instance::molten_core::reactions::aggro(ctx, &unit);
@@ -208,6 +209,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         None,
         false,
     );
+    crate::creatures::ruins::reset(ctx, &creature);
 });
 
 crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, payload) {
@@ -220,6 +222,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     crate::creatures::ahnqiraj::died(ctx, payload);
     crate::creatures::anubisath::died(ctx, payload);
     crate::creatures::twins::died(ctx, payload);
+    crate::creatures::ruins::died(ctx, payload);
     crate::instance::molten_core::reactions::died(ctx, payload);
     if matches!(payload.entry, blackrock_depths::DOOMREL | blackrock_depths::MAGMUS | blackrock_depths::DOOMGRIP) {
         if let Some(unit) = ctx.db.game_world_entity().guid().find(payload.creature_guid) {
@@ -659,6 +662,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::creatures::anubisath::reset(ctx, &creature);
     crate::creatures::viscidus::reset(ctx, &creature);
     crate::creatures::twins::reset(ctx, &creature);
+    crate::creatures::ruins::reset(ctx, &creature);
     if creature.dead || !runs_eventai(ctx, &creature) {
         return None;
     }
@@ -706,6 +710,7 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
     crate::creatures::anubisath::reset(ctx, creature);
     crate::creatures::viscidus::reset(ctx, creature);
     crate::creatures::twins::reset(ctx, creature);
+    crate::creatures::ruins::reset(ctx, creature);
     if creature.dead || !runs_eventai(ctx, creature) {
         return;
     }
@@ -1054,6 +1059,7 @@ fn beneficiary_guid(ctx: &ReducerContext, guid: u64) -> Option<u64> {
 pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64) {
     crate::creatures::anubisath::forget(ctx, creature_guid);
     crate::creatures::viscidus::forget(ctx, creature_guid);
+    crate::creatures::ruins::forget(ctx, creature_guid);
     crate::creatures::presentation::clear_eventai_presentation(ctx, creature_guid);
     crate::creatures::distraction::clear(ctx, creature_guid);
     crate::creatures::distraction::clear_alert(ctx, creature_guid);
