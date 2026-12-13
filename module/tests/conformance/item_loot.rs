@@ -2156,3 +2156,133 @@ fn a_gameobject_reimport_clears_every_picked_lock() {
         .query_rows("SELECT go_guid FROM game_gameobject_unlocked")
         .is_empty());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn using_the_unforged_seal_deletes_it_and_cancels_its_timer() {
+    let mut stage = stage("item-loot-seals");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    for (entry, script) in [(175321, "go_unforged_seal"), (175322, "go_forged_seal")] {
+        stage.shard.insert_row(
+            "game_gameobject_script_start",
+            &[("entry", &entry), ("script_name", &script)],
+        );
+        let guid = stage.spawn_chest(entry, &[]);
+        stage.shard.assert_sql(&format!(
+            "UPDATE game_gameobject_template SET type_id = 8 WHERE entry = {entry}"
+        ));
+        let timer =
+            format!("SELECT due_micros FROM game_gameobject_ai_timer WHERE go_guid = {guid}");
+        assert_eq!(stage.shard.query_rows(&timer).len(), 1);
+        stage.use_chest(guid);
+        let remaining = usize::from(entry == 175322);
+        assert_eq!(stage.shard.query_rows(&timer).len(), remaining);
+        assert_eq!(
+            stage
+                .shard
+                .query_rows(&format!(
+                    "SELECT guid FROM game_gameobject WHERE guid = {guid}"
+                ))
+                .len(),
+            remaining
+        );
+    }
+    stage
+        .shard
+        .assert_call("debug_advance_roll_batch", &["3800"]);
+    assert!(stage
+        .shard
+        .query_rows("SELECT guid FROM game_gameobject WHERE template_entry = 175322")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn firecracker_use_advances_despawn_and_respawn_restores_the_button() {
+    let mut stage = stage("item-loot-firecracker");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[
+            ("entry", &180763),
+            ("script_name", &"go_lunar_festival_firecracker"),
+        ],
+    );
+    let guid = stage.spawn_chest(180763, &[("respawn_secs", &300)]);
+    stage
+        .shard
+        .assert_sql("UPDATE game_gameobject_template SET type_id = 1 WHERE entry = 180763");
+    let timer = format!("SELECT due_micros FROM game_gameobject_ai_timer WHERE go_guid = {guid}");
+    let start = VIRTUAL_START_MICROS.parse::<u64>().unwrap();
+    let deadline = |shard: &Standalone| {
+        shard.query_rows(&timer)[0]["due_micros"]
+            .parse::<u64>()
+            .unwrap()
+            - start
+    };
+    assert!((30_000_000..=60_000_000).contains(&deadline(&stage.shard)));
+    stage.use_chest(guid);
+    let due = deadline(&stage.shard);
+    assert!(due <= 2_000_000);
+    stage.use_chest(guid);
+    assert!(deadline(&stage.shard) <= due);
+    stage
+        .shard
+        .assert_call("debug_advance_roll_batch", &["1000"]);
+    assert!(stage.despawned(guid));
+    assert!(stage.shard.query_rows(&timer).is_empty());
+    stage.force_due(guid);
+    assert!(!stage.despawned(guid));
+    assert_eq!(stage.chest_row(guid), ("0".to_string(), 0));
+    assert!(stage.shard.query_rows(&timer).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn rockets_and_coffers_wait_for_respawn_but_a_putrid_mushroom_is_deleted() {
+    let stage = stage("item-loot-object-lifetimes");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    let spawn = |entry: u32, script: &str| {
+        stage.shard.insert_row(
+            "game_gameobject_script_start",
+            &[("entry", &entry), ("script_name", &script)],
+        );
+        stage.spawn_chest(entry, &[("respawn_secs", &300)])
+    };
+    let rocket = spawn(180851, "go_firework_rocket");
+    let coffer = spawn(COIN_CHEST, "go_containment_coffer");
+    let mushroom = spawn(180517, "go_putrid_shroom");
+    let present = || {
+        !stage
+            .shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_gameobject WHERE guid = {mushroom}"
+            ))
+            .is_empty()
+    };
+    assert!(!stage.despawned(rocket));
+    stage
+        .shard
+        .assert_call("debug_advance_roll_batch", &["200"]);
+    assert!(stage.despawned(rocket));
+    assert!(!stage.despawned(coffer));
+    stage
+        .shard
+        .assert_call("debug_advance_roll_batch", &["400"]);
+    assert!(stage.despawned(coffer));
+    assert!(present());
+    stage
+        .shard
+        .assert_call("debug_advance_roll_batch", &["2000"]);
+    assert!(!present());
+    stage.force_due(rocket);
+    stage.force_due(coffer);
+    assert!(!stage.despawned(rocket));
+    assert!(!stage.despawned(coffer));
+}

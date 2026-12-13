@@ -403,7 +403,7 @@ pub(crate) fn pass_gameobject_respawn(ctx: &ReducerContext) -> usize {
     for guid in due {
         crate::gameobject::respawn_timer_elapsed(ctx, guid);
     }
-    visited
+    visited + crate::gameobject::lifecycle::advance(ctx, now)
 }
 
 #[cfg(test)]
