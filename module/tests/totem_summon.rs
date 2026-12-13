@@ -53,8 +53,16 @@ fn a_totem_replaces_only_its_owners_element_and_expires_independently() {
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET creature_type = {TOTEM_TYPE} WHERE entry = {TEST_WOLF_ENTRY}"
     ));
-    for owner in ["1", "2"] {
-        shard.assert_call("debug_spawn_player_entity", &[owner]);
+    shard.assert_call(
+        "debug_create_package_character",
+        &[r#""totem-test""#, r#""Totemist""#, "1", "1"],
+    );
+    let other: u64 = shard
+        .query_rows("SELECT guid FROM game_character WHERE name = 'Totemist'")[0]["guid"]
+        .parse()
+        .unwrap();
+    for owner in [1, other] {
+        shard.assert_call("debug_spawn_player_entity", &[&owner.to_string()]);
         shard.assert_sql(&format!(
             "UPDATE game_world_entity SET level = 37, faction_template = 1 WHERE guid = {owner}"
         ));
@@ -72,9 +80,9 @@ fn a_totem_replaces_only_its_owners_element_and_expires_independently() {
     }
     cast(&shard, 1, FIRE);
     cast(&shard, 1, EARTH);
-    cast(&shard, 2, FIRE);
+    cast(&shard, other, FIRE);
     let first = occupants(&shard, 1);
-    let second = occupants(&shard, 2);
+    let second = occupants(&shard, other);
     assert_eq!(first.len(), 2);
     assert_eq!((first[0].0, first[1].0), (5, 50));
     assert_eq!(second.len(), 1);
@@ -88,10 +96,12 @@ fn a_totem_replaces_only_its_owners_element_and_expires_independently() {
     assert_removed(&shard, first[0].1);
     assert!(poll_until(POLL_TIMEOUT, || occupants(&shard, 1) == [first[1]]));
     assert_removed(&shard, replaced[0].1);
-    assert_eq!(occupants(&shard, 2), second);
+    assert_eq!(occupants(&shard, other), second);
 
-    shard.assert_sql("UPDATE game_world_entity SET dead = true, health = 0 WHERE guid = 2");
-    assert!(poll_until(POLL_TIMEOUT, || occupants(&shard, 2).is_empty()));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = true, health = 0 WHERE guid = {other}"
+    ));
+    assert!(poll_until(POLL_TIMEOUT, || occupants(&shard, other).is_empty()));
     assert_removed(&shard, second[0].1);
 }
 
