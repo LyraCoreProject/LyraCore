@@ -3,7 +3,8 @@ use spacetimedb::ReducerContext;
 
 use crate::conformance_rolls::{draw, RollStream};
 use crate::{
-    game_creature_template, game_spell, game_world_entity, Spell, SpellEffect, WorldEntity,
+    game_creature_template, game_spell, game_spell_effect, game_world_entity, Spell, SpellEffect,
+    WorldEntity,
 };
 
 use super::folds::{
@@ -468,15 +469,13 @@ pub(crate) fn attack_table_for(
             parry,
             block,
             crit,
-            crushing: if !attacker.is_player()
-                && !crate::creatures::pet_power::is_character_pet(attacker)
-                && !attacker
-                    .has_trait(lyracore_shared::constants::creature_traits::NO_CRUSHING_BLOWS)
-            {
-                crushing_chance_bp(maximum as i32, defense, defense_maximum)
-            } else {
-                0
-            },
+            crushing: creature_crushing_bp(
+                attacker,
+                maximum as i32,
+                defense,
+                defense_maximum,
+                || crate::creatures::guardian::is_guardian(ctx, attacker.guid),
+            ),
         },
         hit_bonus: crate::modifiers::combat_field_bonus(
             ctx,
@@ -516,27 +515,54 @@ fn character_controls(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
                 .is_some_and(|owner| owner.is_player())
 }
 
-fn fold_band(
-    ctx: &ReducerContext,
-    target_guid: u64,
-    base: u32,
-    field: u8,
-    gear: crate::items::EquipStat,
+fn creature_crushing_bp(
+    attacker: &WorldEntity,
+    maximum: i32,
+    defense: i32,
+    defense_maximum: i32,
+    guardian: impl FnOnce() -> bool,
 ) -> u32 {
-    (i64::from(base)
-        + i64::from(crate::modifiers::combat_field_bonus(
-            ctx,
-            target_guid,
-            field,
-        ))
-        + i64::from(crate::items::equipped_stat_bonus(ctx, target_guid, gear)))
-    .clamp(0, 10_000) as u32
+    use lyracore_shared::constants::creature_traits::{ALWAYS_CRUSH, NO_CRUSHING_BLOWS};
+
+    if attacker.is_player()
+        || attacker.has_trait(NO_CRUSHING_BLOWS)
+        || crate::creatures::pet::is_pet(attacker.guid, attacker.owner_guid, guardian)
+    {
+        0
+    } else if attacker.has_trait(ALWAYS_CRUSH) {
+        // Crushing is the last band, after crit and all active defenses.
+        10_000
+    } else {
+        crushing_chance_bp(maximum, defense, defense_maximum)
+    }
+}
+
+fn learned_defense(ctx: &ReducerContext, guid: u64, kind: u8) -> bool {
+    ctx.db
+        .game_spell_effect()
+        .by_kind()
+        .filter(kind)
+        .any(|effect| crate::spell::knows_active_spell(ctx, guid, effect.spell_id))
+}
+
+fn has_parry_weapon(ctx: &ReducerContext, guid: u64) -> bool {
+    use crate::spell::chance_on_hit::{holds_weapon, weapon_in_slot};
+    use lyracore_shared::constants::starter_item::MAINHAND_SLOT;
+
+    let profile = crate::form::combat_profile(ctx, guid);
+    [MAINHAND_SLOT, crate::items::equip_slot::OFFHAND]
+        .into_iter()
+        .any(|slot| {
+            holds_weapon(profile, slot, || crate::spell::is_disarmed(ctx, guid))
+                && weapon_in_slot(ctx, guid, slot).is_some()
+        })
 }
 
 // vmangos GetUnitDodgeChance, GetUnitParryChance and GetUnitBlockChance.
 fn defense_chances(ctx: &ReducerContext, target: &WorldEntity) -> (u32, u32, u32) {
     use crate::items::EquipStat;
     use crate::spell::{COMBAT_BLOCK, COMBAT_DODGE, COMBAT_PARRY};
+    use lyracore_shared::spell::taxonomy::{E_BLOCK, E_PARRY};
 
     let target_is_character = target.is_player();
     let totem = !target_is_character
@@ -554,34 +580,49 @@ fn defense_chances(ctx: &ReducerContext, target: &WorldEntity) -> (u32, u32, u32
     {
         return (0, 0, 0);
     }
-    let base_dodge = if target_is_character {
-        dodge_chance_bp(crate::modifiers::effective_stat(
-            ctx,
-            target,
-            crate::spell::STAT_AGI,
-        ))
-    } else {
-        500
+    let bonus = |field, gear| {
+        crate::modifiers::combat_field_bonus(ctx, target.guid, field)
+            .saturating_add(crate::items::equipped_stat_bonus(ctx, target.guid, gear))
     };
-    let dodge = fold_band(ctx, target.guid, base_dodge, COMBAT_DODGE, EquipStat::Dodge);
-    let parry = fold_band(ctx, target.guid, PARRY_BP, COMBAT_PARRY, EquipStat::Parry);
-    let can_block = !target_is_character
-        || (target.unit_bytes_2 as u8 != lyracore_shared::constants::sheath_state::UNARMED
-            && equipped_shield_block(ctx, target) > 0);
-    let block = fold_band(ctx, target.guid, BLOCK_BP, COMBAT_BLOCK, EquipStat::Block);
-    let defense_bonus = if target_is_character {
-        (i64::from(crate::skill::effective_defense_skill(ctx, target))
-            - i64::from(crate::skill::skill_cap_for_level(target.level)))
-            * 4
+    let defense_delta = if target_is_character {
+        i64::from(crate::skill::effective_defense_skill(ctx, target))
+            - i64::from(crate::skill::skill_cap_for_level(target.level))
     } else {
         0
     };
-    let with_defense = |chance| (i64::from(chance) + defense_bonus).clamp(0, 10_000) as u32;
-    (
-        with_defense(dodge),
-        with_defense(parry),
-        if can_block { with_defense(block) } else { 0 },
-    )
+    let band = |base: u32, bonus: i32| {
+        (i64::from(base) + i64::from(bonus) + defense_delta * 4).clamp(0, 10_000) as u32
+    };
+    let dodge_bonus = bonus(COMBAT_DODGE, EquipStat::Dodge);
+    let dodge = if target_is_character {
+        dodge_chance_bp(
+            crate::modifiers::effective_stat(ctx, target, crate::spell::STAT_AGI),
+            target.class(),
+            crate::stats::dodge_per_agility_for(ctx, target.class(), target.level),
+            defense_delta,
+            dodge_bonus,
+        )
+    } else {
+        band(500, dodge_bonus)
+    };
+    let parry = if !target_is_character
+        || (learned_defense(ctx, target.guid, E_PARRY) && has_parry_weapon(ctx, target.guid))
+    {
+        band(PARRY_BP, bonus(COMBAT_PARRY, EquipStat::Parry))
+    } else {
+        0
+    };
+    let block = if !target_is_character
+        || (target.unit_bytes_2 as u8 != lyracore_shared::constants::sheath_state::UNARMED
+            && learned_defense(ctx, target.guid, E_BLOCK)
+            && !crate::form::combat_profile(ctx, target.guid).is_natural()
+            && equipped_shield_block(ctx, target) > 0)
+    {
+        band(BLOCK_BP, bonus(COMBAT_BLOCK, EquipStat::Block))
+    } else {
+        0
+    };
+    (dodge, parry, block)
 }
 
 fn defense_skill(
@@ -1089,6 +1130,38 @@ mod tests {
         assert_eq!(attack_table(&swing).block, 0);
         swing.spell = Some(QUEUED);
         assert_eq!(attack_table(&swing).partial_block, 500);
+    }
+
+    #[test]
+    fn always_crush_takes_only_the_remaining_eligible_swing_rolls() {
+        use lyracore_shared::constants::creature_traits::{ALWAYS_CRUSH, NO_CRUSHING_BLOWS};
+
+        let mut creature = WorldEntity::blank(2, 0, 0, [0.0; 4]);
+        creature.traits = ALWAYS_CRUSH;
+        let mut swing = level_60();
+        swing.attacker_can_glance = false;
+        swing.base.crushing = creature_crushing_bp(&creature, 300, 300, 300, || false);
+        let table = attack_table(&swing);
+        assert_eq!(table.outcome(0), AttackOutcome::Miss);
+        assert_eq!(table.outcome(1999), AttackOutcome::Block);
+        assert_eq!(table.outcome(2499), AttackOutcome::Crit);
+        assert_eq!(table.outcome(2500), AttackOutcome::Crushing);
+        assert_eq!(table.outcome(9999), AttackOutcome::Crushing);
+        swing.spell = Some(QUEUED);
+        assert_eq!(attack_table(&swing).outcome(9999), AttackOutcome::Crushing);
+        swing.spell = Some(CAST);
+        assert_eq!(attack_table(&swing).crushing, 0);
+        swing.spell = None;
+        swing.attack_type = AttackType::Ranged;
+        assert_eq!(attack_table(&swing).crushing, 0);
+        creature.owner_guid = 1;
+        assert_eq!(creature_crushing_bp(&creature, 315, 300, 300, || true), 0);
+        assert_eq!(
+            creature_crushing_bp(&creature, 315, 300, 300, || false),
+            10_000
+        );
+        creature.traits |= NO_CRUSHING_BLOWS;
+        assert_eq!(creature_crushing_bp(&creature, 315, 300, 300, || false), 0);
     }
 
     #[test]

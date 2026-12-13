@@ -154,6 +154,7 @@ pub mod creature_traits {
     pub const NO_BACKING: u32 = 1 << 28;
     pub const NO_ASSIST: u32 = 1 << 29;
     pub const NO_WOUNDED_SLOWDOWN: u32 = 1 << 30;
+    pub const ALWAYS_CRUSH: u32 = 1 << 31;
     /// The template bits a creature copies onto its unit row.
     pub const ON_UNIT: u32 = UNKILLABLE
         | NO_ASSIST
@@ -164,6 +165,7 @@ pub mod creature_traits {
         | DESPAWNS_INSTANTLY
         | NO_MELEE
         | NO_CRUSHING_BLOWS
+        | ALWAYS_CRUSH
         | KEEPS_POSITIVE_AURAS
         | WIELDS_LOOT;
 }

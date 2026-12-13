@@ -13,6 +13,24 @@ pub struct CritPerAgility {
     pub rate: f32,
 }
 
+#[table(accessor = game_dodge_per_agility, public)]
+pub struct DodgePerAgility {
+    #[primary_key]
+    pub class_level: u32,
+    pub class: u8,
+    pub level: u32,
+    pub rate: f32,
+}
+
+pub(crate) fn dodge_per_agility_for(ctx: &ReducerContext, class: u8, level: u32) -> Option<f32> {
+    ctx.db
+        .game_dodge_per_agility()
+        .class_level()
+        .find(class_level_key(class, level.clamp(1, crate::xp::LEVEL_CAP)))
+        .map(|row| row.rate)
+        .filter(|rate| rate.is_finite() && *rate > 0.0)
+}
+
 #[table(accessor = game_missing_crit_catalogue)]
 pub struct MissingCritCatalogue {
     #[primary_key]
@@ -21,7 +39,11 @@ pub struct MissingCritCatalogue {
     pub level: u32,
 }
 
-crate::outside_table_catalog!(game_crit_per_agility, game_missing_crit_catalogue);
+crate::outside_table_catalog!(
+    game_crit_per_agility,
+    game_dodge_per_agility,
+    game_missing_crit_catalogue
+);
 
 pub(crate) fn crit_per_agility_for(ctx: &ReducerContext, class: u8, level: u32) -> Option<f32> {
     let level = level.clamp(1, crate::xp::LEVEL_CAP);

@@ -13,6 +13,8 @@ pub fn instant_effect_to_kind(effect_id: i32) -> u8 {
         64 => E_TRIGGER,
         63 => E_THREAT,
         114 => E_TAUNT,
+        22 => E_PARRY,
+        23 => E_BLOCK,
         24 => E_CREATE_ITEM,
         68 => E_INTERRUPT,
         55 => E_TAME_CREATURE,
@@ -272,6 +274,12 @@ pub fn supported_effect(name: &str, slot: &EffectSlot) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{supported_effect, EffectSlot};
+
+    #[test]
+    fn learned_defenses_have_distinct_effects() {
+        assert_eq!(super::instant_effect_to_kind(22), super::E_PARRY);
+        assert_eq!(super::instant_effect_to_kind(23), super::E_BLOCK);
+    }
 
     fn slot(effect: i32, aura: u32, target_b: i32, misc: i32) -> EffectSlot {
         EffectSlot {

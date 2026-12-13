@@ -85,7 +85,7 @@ const CURATED_SEEDS: &[CuratedSeed] = &[
     real(SPELL_FAMILY, crate::talent::seed_talents),
     // The spell import writes only school modifier groups, so imported Realms need these rows too.
     always(seed_spell_groups),
-    real(GLOBALS_FAMILY, seed_crit_rates),
+    real(GLOBALS_FAMILY, seed_agility_rates),
 ];
 
 const fn real(family: &'static str, write: fn(&ReducerContext)) -> CuratedSeed {
@@ -115,25 +115,32 @@ pub(crate) fn seed_curated_content(ctx: &ReducerContext) {
     }
 }
 
-fn seed_crit_rates(ctx: &ReducerContext) {
-    use crate::stats::{game_crit_per_agility, CritPerAgility};
+fn seed_agility_rates(ctx: &ReducerContext) {
+    use crate::stats::{
+        game_crit_per_agility, game_dodge_per_agility, CritPerAgility, DodgePerAgility,
+    };
+
+    // The pinned warrior endpoints coincide in the two World Source tables.
+    let crit = ctx.db.game_crit_per_agility();
+    let dodge = ctx.db.game_dodge_per_agility();
     for (level, rate) in [(1, 4.0), (60, 20.0)] {
-        let key = crate::stats::class_level_key(1, level);
-        if ctx
-            .db
-            .game_crit_per_agility()
-            .class_level()
-            .find(key)
-            .is_some()
-        {
-            continue;
+        let class_level = crate::stats::class_level_key(1, level);
+        if crit.class_level().find(class_level).is_none() {
+            crit.insert(CritPerAgility {
+                class_level,
+                class: 1,
+                level,
+                rate,
+            });
         }
-        ctx.db.game_crit_per_agility().insert(CritPerAgility {
-            class_level: key,
-            class: 1,
-            level,
-            rate,
-        });
+        if dodge.class_level().find(class_level).is_none() {
+            dodge.insert(DodgePerAgility {
+                class_level,
+                class: 1,
+                level,
+                rate,
+            });
+        }
     }
 }
 

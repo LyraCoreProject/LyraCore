@@ -23,6 +23,12 @@ pub(crate) fn pet_guid_for(owner_guid: u64) -> u64 {
     }
 }
 
+// DoSummonGuardian creates a Pet(GUARDIAN_PET). A totem or a charmed creature
+// also has an owner but lacks both the owner's pet guid and a guardian record.
+pub(crate) fn is_pet(guid: u64, owner: u64, guardian: impl FnOnce() -> bool) -> bool {
+    owner != 0 && (guid == pet_guid_for(owner) || guardian())
+}
+
 #[table(accessor = game_pet_command)]
 pub struct PetCommand {
     #[primary_key]

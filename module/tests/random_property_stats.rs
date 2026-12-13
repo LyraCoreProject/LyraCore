@@ -186,7 +186,13 @@ fn direct_pools_and_regeneration_follow_working_equipment() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn defenses_and_each_magic_resistance_reach_combat_callers() {
+    use lyracore_package_delta::fixture_ids::FIXTURE_BLADE;
+    use lyracore_shared::spell::taxonomy::{E_BLOCK, E_PARRY};
+
     let shard = fixture("property-stat-defense", 1);
+    support::learn_defense(&shard, 1, E_PARRY);
+    support::learn_defense(&shard, 1, E_BLOCK);
+    shard.assert_call("debug_equip_weapon", &["1", &FIXTURE_BLADE.to_string()]);
     shard.assert_call("debug_set_skill", &["1", "95", "5"]);
     enchantments(
         &shard,

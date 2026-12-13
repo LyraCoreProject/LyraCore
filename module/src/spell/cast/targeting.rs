@@ -1888,8 +1888,10 @@ pub(crate) fn apply_effect(
         | EffectKind::Reputation => {
             apply_character_effect(ctx, e, hdr, caster_guid, target_guid, points)
         }
-        // vmangos `Spell::EffectSkill` does nothing; learning the spell sets the skill.
-        EffectKind::SetStance | EffectKind::Skill => EffectHit::none(),
+        // Learning sets skills. The attack table reads Parry and Block from the active spellbook.
+        EffectKind::SetStance | EffectKind::Skill | EffectKind::Parry | EffectKind::Block => {
+            EffectHit::none()
+        }
         EffectKind::Trigger | EffectKind::Scripted | EffectKind::CastFriendOrFoe => {
             apply_delegating_effect(ctx, e, caster_guid, target_guid, level)
         }

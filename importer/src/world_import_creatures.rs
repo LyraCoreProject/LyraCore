@@ -355,11 +355,12 @@ const STATIC_FLAGS_2_TRAITS: [(u32, u32); 3] = [
     (0x0000_0040, creature_traits::NO_WOUNDED_SLOWDOWN),
 ];
 /// vmangos `CreatureFlagsExtra` bits and their imported traits.
-const EXTRA_FLAGS_TRAITS: [(u32, u32); 8] = [
+const EXTRA_FLAGS_TRAITS: [(u32, u32); 9] = [
     (0x0000_0002, creature_traits::NO_PROXIMITY),
     (0x0000_0400, creature_traits::GUARD),
     (0x0000_0800, creature_traits::NO_THREAT_LIST),
     (0x0000_1000, creature_traits::KEEPS_POSITIVE_AURAS),
+    (0x0000_2000, creature_traits::ALWAYS_CRUSH),
     (0x0000_4000, creature_traits::APPEARS_DEAD),
     (0x0000_8000, creature_traits::NO_BACKING),
     (0x0001_0000, creature_traits::NO_ASSIST),
@@ -2046,7 +2047,7 @@ pub(crate) mod tests {
             .execute(
                 "UPDATE creature_template SET auras = '11966 3616', mount_display_id = 2404, \
                  damage_school = 2, pet_spell_list_id = 5800, immunity_flags = 115, spawn_spell_id = 12980, totem_spell_id = 8188, \
-                 flags_extra = 20502, static_flags1 = 33554439",
+                 flags_extra = 28694, static_flags1 = 33554439",
                 [],
             )
             .unwrap();
@@ -2085,6 +2086,7 @@ pub(crate) mod tests {
             | creature_traits::IGNORES_SIGHT
             | creature_traits::NO_PROXIMITY
             | creature_traits::KEEPS_POSITIVE_AURAS
+            | creature_traits::ALWAYS_CRUSH
             | creature_traits::APPEARS_DEAD;
         assert_eq!(
             named("traits"),
@@ -2323,7 +2325,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_immunity_or_extra_flag_the_module_does_not_read_stays_a_finding() {
-        for unread in ["immunity_flags = 128", "flags_extra = 8192"] {
+        for unread in ["immunity_flags = 128", "flags_extra = 64"] {
             let source = template_source();
             source
                 .fixture_connection()

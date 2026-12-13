@@ -178,7 +178,7 @@ pub(crate) fn holds_weapon(
     !profile.is_natural() && (slot != MAINHAND_SLOT || !disarmed())
 }
 
-fn weapon_in_slot(
+pub(crate) fn weapon_in_slot(
     ctx: &ReducerContext,
     player_guid: u64,
     slot: u8,

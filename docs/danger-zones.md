@@ -1534,6 +1534,12 @@ sharpening stones, weapon oils and shaman weapon spells put nothing on the weapo
 60 only on a Shard that never imported `globals`; missing crit rates use the previous crit
 calculation, with one warning per Shard.
 
+Reimport `globals` for the class and level dodge rates in `game_dodge_per_agility`. Curated seeds
+provide the same two warrior levels as crit. Missing rows retain the previous dodge formula.
+Reimport `spell` to identify learned Parry and Block effects.
+Until then Characters cannot parry or block. Reimport `creatures` for ALWAYS_CRUSH and respawn
+affected creatures to copy the trait onto their unit rows.
+
 ### Starting stack migration
 
 `game_start_item.count` defaults to one. Until you reimport the `globals` family, a new Character
