@@ -1,6 +1,7 @@
 mod ahnqiraj;
 mod ai;
 pub(crate) mod assistance;
+pub(crate) mod blackwing;
 pub(crate) mod catalogue;
 pub(crate) mod cycle;
 pub(crate) mod distraction;

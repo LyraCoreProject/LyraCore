@@ -584,6 +584,9 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
         return;
     };
     start_trigger_script(ctx, &player, trigger_id);
+    if trigger_id == 3626 {
+        crate::creatures::blackwing::enter_vael_room(ctx, &player);
+    }
     let dead = player.dead;
     // vmangos credits an exploration objective to a living Character only.
     if !dead {

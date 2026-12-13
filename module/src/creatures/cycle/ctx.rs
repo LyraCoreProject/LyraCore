@@ -191,6 +191,11 @@ pub(crate) fn reselect_victim(ctx: &ReducerContext, guid: u64) {
     }
 }
 
+/// A scripted AttackStart switches the current victim without restarting the swing timer.
+pub(crate) fn direct_attack(ctx: &ReducerContext, guid: u64, victim: u64) {
+    CtxWorld::between_ticks(ctx).retarget(guid, victim);
+}
+
 /// Unit::HandlePetCommand starts pursuit before the next movement tick.
 pub(crate) fn start_pet_chase(ctx: &ReducerContext, pet: &WorldEntity, target: u64) {
     let mut world = CtxWorld::between_ticks(ctx);
@@ -285,7 +290,9 @@ impl<'a> CtxWorld<'a> {
     /// A creature the threat pass picks a victim for: one that moves by itself and is not passive.
     fn fighter(&self, guid: u64, scope: &TickScope) -> Option<Fighter> {
         let c = tick::movable_creature(self.ctx, guid, scope)?;
-        if crate::encounter::dungeons::maraudon::hidden(&c) {
+        if crate::encounter::dungeons::maraudon::hidden(&c)
+            || crate::creatures::blackwing::shared_victim(self.ctx, &c).is_some()
+        {
             return None;
         }
         (crate::creatures::react_state(self.ctx, guid)
@@ -1005,6 +1012,7 @@ impl EngageSink for CtxWorld<'_> {
             .iter()
             .filter_map(|guid| crate::pass::unit(self.ctx, *guid))
             .filter(|c| !c.is_player() && !c.dead && c.owner_guid == 0)
+            .filter(|c| !crate::creatures::blackwing::ignores_sight(self.ctx, c))
             .filter_map(|c| {
                 let victim = melee
                     .attacker_guid()

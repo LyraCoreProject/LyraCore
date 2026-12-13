@@ -126,6 +126,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::gameobject::named_use::boss_reset(ctx, &unit, true);
     }
     crate::instance::blackwing_lair::combat(ctx, &unit, engaged);
+    crate::creatures::blackwing::combat_changed(ctx, &unit, engaged);
     dungeons::combat(ctx, &unit, engaged);
     blackrock_depths::boss_event(
         ctx,
@@ -168,6 +169,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     }
     reset_creature_lifecycle(ctx, payload.guid);
     crate::creatures::onyxia::reset(ctx, &creature);
+    if crate::creatures::blackwing::reset(ctx, &creature) {
+        return;
+    }
     dungeons::created(ctx, &creature);
     blackrock_depths::seven::created(ctx, &creature);
     if creature.map_id == 329 {
@@ -635,6 +639,9 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     dungeons::scholomance::reset(ctx, &creature);
     crate::gameobject::named_use::boss_reset(ctx, &creature, false);
     crate::creatures::onyxia::evade(ctx, &creature);
+    if crate::creatures::blackwing::reset(ctx, &creature) {
+        return None;
+    }
     crate::instance::blackwing_lair::evade(ctx, &creature);
     dungeons::naxxramas::evade(ctx, &creature);
     if creature.map_id == 329 {

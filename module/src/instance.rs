@@ -1259,6 +1259,7 @@ pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, de
     crate::map_event::clear_instance(ctx, instance_id);
     stratholme::clear_instance(ctx, instance_id);
     crate::creatures::onyxia::clear(ctx, instance_id);
+    crate::creatures::blackwing::clear(ctx, instance_id);
     molten_core::ragnaros::clear_instance(ctx, instance_id);
     crate::encounter::dungeons::naxxramas::clear(ctx, instance_id);
     let doomed: Vec<u64> = entities

@@ -3,6 +3,8 @@
 
 use spacetimedb::ReducerContext;
 
+use crate::creatures::blackwing;
+
 use super::{game_creature_spawn, game_gameobject, game_instance, live_instance_for};
 use crate::encounter::{
     get_encounter_state, set_encounter_state, ENCOUNTER_DONE, ENCOUNTER_FAILED,
@@ -91,6 +93,10 @@ pub(crate) fn use_egg(ctx: &ReducerContext, egg: &mut GameObject) -> bool {
         egg.state = 1;
         egg.despawned = true;
         egg.respawn_at_micros = 0;
+        // The caller persists this egg after the use callback.
+        if destroyed_eggs(ctx, egg.instance_id).count() + 1 == EGGS_COUNT {
+            blackwing::retreat(ctx, egg.instance_id);
+        }
     }
     true
 }
@@ -125,6 +131,7 @@ fn record(ctx: &ReducerContext, instance: u64, entry: u32, state: u8) {
 
 fn fail_razorgore(ctx: &ReducerContext, unit: &WorldEntity) {
     let instance = unit.instance_id;
+    blackwing::stop_waves(ctx, instance);
     if unit.dead {
         // MortPhaseUn: each living player casts Explosion on themselves.
         for guid in super::players_in(ctx, MAP, instance) {
@@ -263,6 +270,9 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
         }
     }
     if unit.entry == 12435 {
+        if destroyed_eggs(ctx, unit.instance_id).count() < EGGS_COUNT {
+            blackwing::start_waves(ctx, unit);
+        }
         crate::creatures::eventai::start_zone_combat(ctx, unit.guid);
     }
 }
@@ -290,6 +300,10 @@ pub(crate) fn creature_died(ctx: &ReducerContext, map: u32, instance: u64, entry
     record(ctx, instance, entry, ENCOUNTER_DONE);
     run.blackwing_done |= killed;
     ctx.db.game_instance().instance_id().update(run);
+    if killed == RAZORGORE {
+        blackwing::stop_waves(ctx, instance);
+        blackwing::release(ctx, instance);
+    }
     set_doors(ctx, instance, doors_on_death(killed), true);
 }
 
