@@ -109,6 +109,7 @@ pub fn debug_stage_meeting_stone_character(
         .ok_or("the seeded Tester is the fixture template")?;
     character.guid = guid;
     character.name = format!("Seeker{guid}");
+    crate::character::index_character_name(ctx, guid, &character.name);
     character.race = race;
     character.class = class;
     character.level = level;

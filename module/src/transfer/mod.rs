@@ -729,6 +729,7 @@ impl ImportSink for CtxShard<'_> {
         cascade_for_transfer(self.ctx, guid, listing_holds);
     }
     fn insert_character(&mut self, c: crate::character::Character) {
+        crate::character::index_character_name(self.ctx, c.guid, &c.name);
         self.ctx.db.game_character().insert(c);
     }
     fn import_rows(&mut self, guid: u64, payload: &[TableRows]) -> Result<(), String> {

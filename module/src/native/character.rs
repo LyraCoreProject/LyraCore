@@ -5,6 +5,7 @@ use spacetimedb::ReducerContext;
 
 use super::{name_policy, Rollback};
 use crate::character::{Appearance, CreateCharacterRefusal};
+use crate::game_character;
 
 // ObjectMgr.cpp normalizePlayerName, before lookup or reporting a missing player.
 pub(super) fn player_name(name: &str) -> Option<String> {
@@ -62,14 +63,20 @@ pub(super) fn validate_creation(
     account_id: u64,
     request: &CMSG_CHAR_CREATE,
 ) -> Result<(String, Appearance), Rollback> {
-    validate_request(request, |name| {
-        name_policy::check(
-            ctx,
-            name,
-            name_policy::Usage::Create,
-            crate::auth::gm_level(ctx, account_id),
-        )
-    })
+    validate_request(request, |name| check_new_name(ctx, account_id, name))
+}
+
+fn check_new_name(
+    ctx: &ReducerContext,
+    account_id: u64,
+    name: &str,
+) -> Result<(), codec::CharCreateOutcome> {
+    name_policy::check(
+        ctx,
+        name,
+        name_policy::Usage::Create,
+        crate::auth::gm_level(ctx, account_id),
+    )
 }
 
 fn checked_name(
@@ -141,6 +148,36 @@ pub(super) fn create_outcome(refusal: &CreateCharacterRefusal) -> codec::CharCre
             codec::CharCreateOutcome::Failed
         }
     }
+}
+
+pub(super) fn rename(
+    ctx: &ReducerContext,
+    account_id: u64,
+    guid: u64,
+    raw: &str,
+) -> ServerOpcodeMessage {
+    let result = checked_name(raw, |name| check_new_name(ctx, account_id, name)).and_then(|name| {
+        // A split Realm needs a Realm reservation before the World can change its row.
+        if crate::peer::role(ctx).is_some() {
+            return Err(codec::CharCreateOutcome::Failed);
+        }
+        let mut character = crate::helpers::character_by_guid(ctx, guid)
+            .filter(|c| c.account_id == account_id && c.rename_required && !c.online)
+            .ok_or(codec::CharCreateOutcome::Failed)?;
+        if crate::character::name_in_use(ctx, &name) {
+            return Err(codec::CharCreateOutcome::NameInUse);
+        }
+        character.name.clone_from(&name);
+        character.rename_required = false;
+        ctx.db.game_character().guid().update(character);
+        crate::character::index_character_name(ctx, guid, &name);
+        if let Some(mut member) = crate::guild::member(ctx, guid) {
+            member.name.clone_from(&name);
+            member.update(ctx);
+        }
+        Ok(name)
+    });
+    ServerOpcodeMessage::SMSG_CHAR_RENAME(Box::new(codec::build_char_rename_response(guid, result)))
 }
 
 pub(super) fn delete(

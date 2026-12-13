@@ -885,8 +885,8 @@ fn selection_reply(
         ClientOpcodeMessage::CMSG_CHAR_DELETE(request) => {
             character::delete(ctx, account_id, request.guid.guid())?
         }
-        ClientOpcodeMessage::CMSG_CHAR_RENAME(_) => {
-            ServerOpcodeMessage::SMSG_CHAR_RENAME(Box::new(codec::build_char_rename_refusal()))
+        ClientOpcodeMessage::CMSG_CHAR_RENAME(request) => {
+            character::rename(ctx, account_id, request.character.guid(), &request.new_name)
         }
         _ => return Ok(None),
     }))

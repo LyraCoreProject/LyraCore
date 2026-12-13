@@ -267,6 +267,11 @@ Session on a World Shard, and `sent`, on `game_world_session_owed_end`, is the i
 counts. `game_native_handed_off` holds one row per connection whose Handoff marker this Shard wrote,
 until the connection closes here or this Shard adopts it again.
 
+`game_local_character_name` indexes lowercased names by Character GUID on the Shard holding the
+Character. Creation and rename check this index, including Characters in escrow. The first check
+after an upgrade fills missing rows from the local Characters. Transfer rebuilds the destination
+entry from the arriving Character and removes the source entry on deletion.
+
 `game_character_name` is a private Realm table keyed by the lowercased name. A pending row has guid
 zero. Its selection id is nonzero for native creation and zero for Package creation; a completed row
 has its Character guid and selection id zero. The Account and World identify the creator. Confirmed

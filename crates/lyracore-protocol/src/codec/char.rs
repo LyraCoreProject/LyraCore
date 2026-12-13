@@ -241,9 +241,27 @@ pub fn logout_denied_in_combat() -> SMSG_LOGOUT_RESPONSE {
     }
 }
 
-/// The client shows CHAR_RENAME_FAILED for any result except 0 and 0x31.
-pub fn build_char_rename_refusal() -> SMSG_CHAR_RENAME {
-    SMSG_CHAR_RENAME::CharCreateError
+pub fn build_char_rename_response(
+    guid: u64,
+    result: Result<String, CharCreateOutcome>,
+) -> SMSG_CHAR_RENAME {
+    use CharCreateOutcome as Outcome;
+    use SMSG_CHAR_RENAME as Reply;
+    match result {
+        Ok(new_name) => Reply::ResponseSuccess {
+            character: Guid::new(guid),
+            new_name,
+        },
+        Err(Outcome::NoName) => Reply::CharNameNoName,
+        Err(Outcome::TooShort) => Reply::CharNameTooShort,
+        Err(Outcome::TooLong) => Reply::CharNameTooLong,
+        Err(Outcome::Profane) => Reply::CharNameProfane,
+        Err(Outcome::Reserved) => Reply::CharNameReserved,
+        Err(Outcome::MixedLanguages) => Reply::CharNameMixedLanguages,
+        Err(Outcome::ThreeConsecutive) => Reply::CharNameThreeConsecutive,
+        // vmangos uses the same error for a taken name and a failed ownership or flag check.
+        Err(_) => Reply::CharCreateError,
+    }
 }
 
 pub fn build_character_login_failed() -> SMSG_CHARACTER_LOGIN_FAILED {
@@ -488,10 +506,27 @@ mod tests {
     }
 
     #[test]
-    fn rename_refusal_is_the_char_create_error_byte() {
+    fn rename_only_sends_the_guid_and_name_on_success() {
+        use CharCreateOutcome as Reason;
+        for (reason, code) in [
+            (Reason::Failed, 0x2f),
+            (Reason::NameInUse, 0x2f),
+            (Reason::NoName, 0x45),
+            (Reason::TooShort, 0x46),
+            (Reason::TooLong, 0x47),
+            (Reason::MixedLanguages, 0x49),
+            (Reason::Profane, 0x4a),
+            (Reason::Reserved, 0x4b),
+            (Reason::ThreeConsecutive, 0x4e),
+        ] {
+            assert_eq!(
+                typed_frame(&build_char_rename_response(42, Err(reason))),
+                [0, 3, 0xc8, 2, code]
+            );
+        }
         assert_eq!(
-            typed_frame(&build_char_rename_refusal()),
-            [0x00, 0x03, 0xc8, 0x02, 0x2f]
+            typed_frame(&build_char_rename_response(42, Ok("Ada".into()))),
+            [0, 15, 0xc8, 2, 0, 42, 0, 0, 0, 0, 0, 0, 0, b'A', b'd', b'a', 0]
         );
     }
 

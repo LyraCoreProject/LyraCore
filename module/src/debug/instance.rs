@@ -878,6 +878,7 @@ pub fn debug_stage_instance_removal_fixture(
             .ok_or("the seeded Tester is the fixture template")?;
         character.guid = guid;
         character.name = name.to_string();
+        crate::character::index_character_name(ctx, guid, &character.name);
         character.account_id = guid;
         crate::auth::ensure_shadow_account(ctx, guid);
         let accounts = ctx.db.game_account();

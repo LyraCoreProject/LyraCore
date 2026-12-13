@@ -199,6 +199,42 @@ impl From<CreateCharacterRefusal> for String {
     }
 }
 
+// A Shard-local index. Realm reservations have a different lifetime: they survive Transfer.
+#[table(accessor = game_local_character_name, index(accessor = by_name, btree(columns = [folded])))]
+pub struct LocalCharacterName {
+    #[primary_key]
+    pub character_guid: u64,
+    pub folded: String,
+}
+
+crate::outside_table_catalog!(game_local_character_name);
+crate::character_owned!(delete, fn sweep_delete_game_local_character_name(ctx, character_guid) {
+    ctx.db.game_local_character_name().character_guid().delete(character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_local_character_name());
+
+pub(crate) fn index_character_name(ctx: &ReducerContext, guid: u64, name: &str) {
+    let names = ctx.db.game_local_character_name();
+    names.character_guid().delete(guid);
+    names.insert(LocalCharacterName {
+        character_guid: guid,
+        folded: name.to_lowercase(),
+    });
+}
+
+pub(crate) fn name_in_use(ctx: &ReducerContext, name: &str) -> bool {
+    let names = ctx.db.game_local_character_name();
+    let characters = ctx.db.game_character();
+    // Existing Shards predate this index. Include escrowed Characters and preserve every
+    // legacy spelling even if two old rows fold to the same key.
+    if names.count() != characters.count() {
+        for character in characters.iter() {
+            index_character_name(ctx, character.guid, &character.name);
+        }
+    }
+    names.by_name().filter(name.to_lowercase()).next().is_some()
+}
+
 pub(crate) fn check_new_character(
     ctx: &ReducerContext,
     name: &str,
@@ -213,13 +249,7 @@ pub(crate) fn check_new_character(
             .to_string()
             .into());
     }
-    let folded = name.to_lowercase();
-    if ctx
-        .db
-        .game_character()
-        .iter()
-        .any(|character| character.name.to_lowercase() == folded)
-    {
+    if name_in_use(ctx, name) {
         return Err(CreateCharacterRefusal::NameInUse);
     }
     let cbi = ctx.db.game_char_base_info();
@@ -357,6 +387,7 @@ fn insert_with_start(
             Err("character create failed".to_string().into())
         };
     }
+    index_character_name(ctx, next_guid, &name);
     crate::spell::spellbook::grant_createinfo_spells(
         ctx,
         next_guid,

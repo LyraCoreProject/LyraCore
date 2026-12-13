@@ -231,7 +231,7 @@ fn seed_production_core(ctx: &ReducerContext) {
         gm_level: 3,
     });
 
-    ctx.db.game_character().insert(Character {
+    let tester = ctx.db.game_character().insert(Character {
         guid: 1,
         account_id: account.id,
         owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
@@ -288,6 +288,7 @@ fn seed_production_core(ctx: &ReducerContext) {
         form_power: 0,
         level_played_start_secs: 0,
     });
+    crate::character::index_character_name(ctx, tester.guid, &tester.name);
     crate::creatures::seed_on_aggro_fixtures(ctx);
 }
 
