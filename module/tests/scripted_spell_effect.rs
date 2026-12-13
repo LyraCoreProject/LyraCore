@@ -778,6 +778,69 @@ fn wild_ice_block_is_unowned_and_placed_at_the_caster() {
     assert_eq!(owners[0]["owner_guid"], "0");
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn crystal_prison_replaces_only_the_creature_and_keeps_its_pose_and_caster() {
+    let mut shard = Standalone::start("crystal-prison");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let wolf = spawn_wolf(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET simulation_indexed = false WHERE guid = {wolf}"
+    ));
+    let before = entity(&shard, wolf);
+    insert_spell(&shard, 23019, "Crystal Prison", 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET range_yd = 30, cast_flags = {} WHERE spell_id = 23019",
+        lyracore_shared::spell::taxonomy::CAST_FLAG_IGNORE_RESISTANCES
+    ));
+    // Supply the resolved unit directly so the fixture can exercise the hit
+    // without importing the Doomguard and its spell_script_target row.
+    insert_effect(
+        &shard,
+        23019,
+        0,
+        E_SCRIPTED.into(),
+        0,
+        T_TARGET_ANY.into(),
+        0,
+    );
+    shard.assert_call("debug_force_cast_at", &["1", "23019", "1"]);
+    let prisons = "SELECT * FROM game_gameobject WHERE template_entry = 179644";
+    assert!(shard.query_rows(prisons).is_empty());
+    shard.assert_call("debug_force_cast_at", &["1", "23019", &wolf.to_string()]);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE guid = {wolf}"
+        ))
+        .is_empty());
+    let rows = shard.query_rows(prisons);
+    assert_eq!(rows.len(), 1);
+    let prison = &rows[0];
+    for field in ["map_id", "instance_id", "x", "y", "z", "orientation"] {
+        assert_eq!(prison[field], before[field], "{field}");
+    }
+    // debug_spawn_at_feet arms a 60-second delay for this spawn.
+    let micros = |value: &str| {
+        spacetimedb::Timestamp::parse_from_rfc3339(value)
+            .unwrap()
+            .to_micros_since_unix_epoch()
+    };
+    let expiry = prison["respawn_at_micros"].parse::<i64>().unwrap();
+    assert_eq!(expiry - micros(&prison["created_at"]), 60_000_000);
+    let spawns = shard.query_rows(&format!(
+        "SELECT respawn_at FROM game_creature_spawn WHERE guid = {wolf}"
+    ));
+    assert_eq!(micros(&spawns[0]["respawn_at"]), expiry);
+    let owners = shard.query_rows(&format!(
+        "SELECT owner_guid FROM game_script_object WHERE guid = {}",
+        prison["guid"]
+    ));
+    assert_eq!(owners[0]["owner_guid"], "1");
+}
+
 fn insert_spell(standalone: &Standalone, spell_id: u32, name: &str, cost: u32) {
     standalone.insert_row(
         "game_spell",

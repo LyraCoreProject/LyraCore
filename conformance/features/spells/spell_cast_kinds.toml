@@ -173,6 +173,21 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/src/spell/cast/scripted_effect.rs"
+function = "brazier_trap_selects_only_muglash_on_its_dummy_slot"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "tower_capture_chains_credit_only_through_players"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "crystal_prison_replaces_only_the_creature_and_keeps_its_pose_and_caster"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
 function = "quest_despawns_distinguish_dead_creatures_from_live_captures"
 rung = "unit"
 
@@ -2241,10 +2256,10 @@ symbol = "tick_sobering"
 evidence = "At d9173eca, Objects/Player.cpp:1277-1283 calls HandleSobering once if more than ten seconds have accumulated and :777-783 resets the counter to zero. At c16fa4b8f, drunk.rs tick_sobering subtracts 256 for every overdue interval, including intervals while a WorldPort has removed the online Character's entity. Player::Update at :1112-1117 returns outside the world."
 
 [[known_gaps]]
-description = "Muglash’s Brazier Trap (20863) neither sets the creature target to phase 2 nor disables interaction with brazier 178247 within 30 yards of the caster."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 340. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
+description = "Muglash’s Brazier Trap (20863) sets Muglash to phase 2 but does not restore the no-interaction flag on the nearest Naga Brazier within 30 yards of the caster."
+path = "module/src/spell/cast/scripted_effect.rs"
+symbol = "apply"
+evidence = "vmangos d9173eca SpellEffects.cpp:340-357 sets GO_FLAG_NO_INTERACT on 178247. The build 5875 template starts with flag 16. The hit updates EventAI state only."
 
 [[known_gaps]]
 description = "Coarse Dynamite (9009) does not schedule a random non-triggered self-cast of 9002, 9003 or 9004 after 1 ms."
@@ -2283,10 +2298,10 @@ symbol = "apply"
 evidence = "vmangos d9173eca SpellEffects.cpp:946 uses m_originalCaster. CastRequest in resolve.rs has no separate original caster."
 
 [[known_gaps]]
-description = "Crystal Prison (23019) does not replace a living non-pet creature with GameObject 179644 at its position and orientation, carrying caster ownership, world mask and the creature’s remaining respawn time."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1001. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
+description = "Crystal Prison (23019) lacks the caster’s world mask, creating spell ID and spawn animation. When no respawn is armed, the prison and creature use the spawn delay or the default creature respawn delay."
+path = "module/src/spell/cast/scripted_effect/summon.rs"
+symbol = "crystal_prison"
+evidence = "vmangos d9173eca SpellEffects.cpp:1001-1037 reads GetRespawnTime before ForcedDespawn, sets the spell ID and world mask and sends the spawn animation. ObjectSummon carries ownership through place_at but has no fields for the mask or spell. Living LyraCore spawns normally have their respawn timer disabled."
 
 [[known_gaps]]
 description = "Stinger Charge children 25190 and 25191 lack their charge movement."
@@ -2341,12 +2356,6 @@ description = "Dimensional Portal (6700) does not hide the creature target or se
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 453 and Spell::EffectScriptEffect lines 3835. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Tower Capture Test (30882) does not select living friendly outdoor PvP participants within normal visibility for self-cast 31929. That spell skips 32061, which in turn omits kill credit for the targeted creature entry."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 413 and Spell::EffectScriptEffect lines 4413, 4429. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Berserking (20554, 26296, 26297) casts 26635 with matching base points but does not set the Berserking aura state."
