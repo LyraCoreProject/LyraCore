@@ -16,6 +16,108 @@ const AREA_TEAM_HORDE: u32 = 4;
 pub(crate) const SPELL_ATTR_EX_NO_THREAT: u32 = 0x0000_0400;
 const SPELL_ATTR_EX2_NO_INITIAL_THREAT: u32 = 0x0040_0000;
 
+// Player::UpdatePvPContested counts only time outside PvP combat.
+const CONTESTED_MS: u64 = 30_000;
+
+#[table(accessor = game_contested_pvp_timer, scheduled(expire_contested_pvp))]
+pub struct ContestedPvpTimer {
+    #[primary_key]
+    #[auto_inc]
+    pub scheduled_id: u64,
+    #[unique]
+    pub character_guid: u64,
+    pub scheduled_at: ScheduleAt,
+    pub paused_ms: Option<u64>,
+}
+
+crate::outside_table_catalog!(game_contested_pvp_timer);
+crate::character_owned!(delete, fn sweep_delete_game_contested_pvp_timer(ctx, character_guid) {
+    forget_contested(ctx, character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_contested_pvp_timer());
+
+pub(crate) fn forget_contested(ctx: &ReducerContext, guid: u64) {
+    ctx.db
+        .game_contested_pvp_timer()
+        .character_guid()
+        .delete(guid);
+}
+
+fn arm_contested(ctx: &ReducerContext, guid: u64, remaining_ms: u64, paused: bool) {
+    forget_contested(ctx, guid);
+    let due = if paused {
+        crate::time::timer_never(ctx)
+    } else {
+        after_ms(ctx, remaining_ms)
+    };
+    ctx.db.game_contested_pvp_timer().insert(ContestedPvpTimer {
+        scheduled_id: 0,
+        character_guid: guid,
+        scheduled_at: crate::time::schedule_time(ctx, due),
+        paused_ms: paused.then_some(remaining_ms),
+    });
+}
+
+fn after_ms(ctx: &ReducerContext, ms: u64) -> Timestamp {
+    let micros = crate::time::now_micros(ctx).saturating_add(ms.saturating_mul(1000));
+    Timestamp::from_micros_since_unix_epoch(micros.min(i64::MAX as u64) as i64)
+}
+
+fn pause_contested(ctx: &ReducerContext, guid: u64) {
+    let Some(timer) = ctx
+        .db
+        .game_contested_pvp_timer()
+        .character_guid()
+        .find(guid)
+    else {
+        return;
+    };
+    if timer.paused_ms.is_none() {
+        let ScheduleAt::Time(at) = timer.scheduled_at else {
+            return;
+        };
+        let due = crate::time::scheduled_time(ctx, at).to_micros_since_unix_epoch();
+        let remaining = (due.max(0) as u64 / 1000).saturating_sub(crate::time::now_ms(ctx));
+        arm_contested(ctx, guid, remaining, true);
+    }
+}
+
+/// Combat can start before or after the pulse. A later PvE fight must not pause the timer.
+pub(crate) fn update_contested(ctx: &ReducerContext, old: &WorldEntity, new: &mut WorldEntity) {
+    if new.player_flags & player_flags::CONTESTED_PVP == 0 {
+        return;
+    }
+    if new.dead || new.godmode || old.map_id != new.map_id || old.instance_id != new.instance_id {
+        forget_contested(ctx, new.guid);
+        new.player_flags &= !player_flags::CONTESTED_PVP;
+    } else if old.in_combat() && !new.in_combat() {
+        if let Some(ms) = ctx
+            .db
+            .game_contested_pvp_timer()
+            .character_guid()
+            .find(new.guid)
+            .and_then(|timer| timer.paused_ms)
+        {
+            arm_contested(ctx, new.guid, ms, false);
+        }
+    }
+}
+
+#[spacetimedb::reducer]
+pub fn expire_contested_pvp(ctx: &ReducerContext, timer: ContestedPvpTimer) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
+    ctx.db
+        .game_contested_pvp_timer()
+        .scheduled_id()
+        .delete(timer.scheduled_id);
+    if let Some(mut character) = ctx.db.game_world_entity().guid().find(timer.character_guid) {
+        character.player_flags &= !player_flags::CONTESTED_PVP;
+        character.update(ctx);
+    }
+}
+
 /// The countdown that drops a Character's PvP Flag; [`expire_pvp_flag`] re-arms a held one.
 #[table(accessor = game_pvp_flag_timer, scheduled(expire_pvp_flag))]
 pub struct PvpFlagTimer {
@@ -83,10 +185,15 @@ fn is_ffa(character: &WorldEntity) -> bool {
 /// vmangos `Unit::SetPvP`: sets or clears the flag on `character`, and on every unit it owns (Hunter
 /// pets, demons, guardians). The caller saves `character`.
 fn set_flag(ctx: &ReducerContext, character: &mut WorldEntity, flagged: bool) {
+    let changed = flagged != is_flagged(character);
     if flagged {
         character.unit_flags |= unit_flags::PVP;
     } else {
         character.unit_flags &= !unit_flags::PVP;
+    }
+    if changed && is_ffa_realm(ctx) {
+        let area = area_at(ctx, character);
+        update_area(ctx, character, area.as_ref());
     }
     let owned: Vec<WorldEntity> = ctx
         .db
@@ -117,7 +224,7 @@ pub(crate) struct Combatant {
 }
 
 impl Combatant {
-    /// vmangos `IsFFAPvP() && IsFFAPvP()`: both Characters stand in an arena area.
+    /// vmangos `IsFFAPvP() && IsFFAPvP()` on the two controlling Characters.
     pub(crate) fn both_ffa(self, other: Self) -> bool {
         self.ffa && other.ffa
     }
@@ -158,20 +265,13 @@ pub(crate) fn ffa_rivals(ctx: &ReducerContext, by: Combatant, of: Combatant) -> 
     by.both_ffa(of) && by.guid != of.guid && !crate::group::same_group(ctx, by.guid, of.guid)
 }
 
-/// [`ffa_rivals`] for two units; a field compare unless both may act for an FFA PvP Character.
+/// Resolve both controllers before comparing FFA flags. A charmed player can be outside the arena.
 pub(crate) fn ffa_rival_units(
     ctx: &ReducerContext,
     unit: &WorldEntity,
     other: &WorldEntity,
 ) -> bool {
-    let may_be_ffa = |unit: &WorldEntity| {
-        if unit.is_player() {
-            is_ffa(unit)
-        } else {
-            unit.owner_guid != 0
-        }
-    };
-    if !may_be_ffa(unit) || !may_be_ffa(other) {
+    if !other.is_player() && other.owner_guid == 0 {
         return false;
     }
     let Some(by) = affecting_character(ctx, unit).filter(|by| by.ffa) else {
@@ -180,11 +280,18 @@ pub(crate) fn ffa_rival_units(
     affecting_character(ctx, other).is_some_and(|of| ffa_rivals(ctx, by, of))
 }
 
-/// vmangos `Player::UpdateArea`: an arena area makes a Character outside godmode FFA PvP and any
-/// other area ends it. The caller saves `character`.
-pub(crate) fn update_area(character: &mut WorldEntity, area: Option<&GameArea>) {
+/// Arena areas grant FFA independently of ordinary PvP. On an FFA realm the zone
+/// check also grants it to flagged players outside rest areas.
+pub(crate) fn update_area(
+    ctx: &ReducerContext,
+    character: &mut WorldEntity,
+    area: Option<&GameArea>,
+) {
     let arena = area.is_some_and(|area| area.flags & AREA_FLAG_ARENA != 0);
-    if arena && !character.godmode {
+    let realm_ffa = is_flagged(character)
+        && character.player_flags & player_flags::RESTING == 0
+        && is_ffa_realm(ctx);
+    if !character.godmode && (arena || realm_ffa) {
         character.player_flags |= player_flags::FFA_PVP;
     } else {
         character.player_flags &= !player_flags::FFA_PVP;
@@ -365,7 +472,7 @@ pub(crate) fn recheck_zone(ctx: &ReducerContext, character_guid: u64) {
         .as_ref()
         .and_then(|area| ctx.db.game_area().id().find(crate::terrain::zone_of(area)));
     update_zone(ctx, &mut character, zone.as_ref());
-    update_area(&mut character, area.as_ref());
+    update_area(ctx, &mut character, area.as_ref());
     if (character.unit_flags, character.player_flags) != flags {
         character.update(ctx);
     }
@@ -405,6 +512,13 @@ fn in_enforced_area(ctx: &ReducerContext, character: &WorldEntity) -> bool {
     zone_at(ctx, character).is_some_and(|zone| in_enforced_zone(ctx, character, &zone))
 }
 
+pub(crate) fn is_ffa_realm(ctx: &ReducerContext) -> bool {
+    ctx.db
+        .game_realm()
+        .iter()
+        .any(|realm| realm.realm_type == realm_type::FFA_PVP)
+}
+
 fn is_pvp_realm(ctx: &ReducerContext) -> bool {
     ctx.db.game_realm().iter().any(|realm| {
         matches!(
@@ -429,12 +543,12 @@ pub(crate) fn harmed(ctx: &ReducerContext, attacker: &WorldEntity, victim: &Worl
     if let Some(by) = by {
         let victim_flagged = is_flagged(victim) || of.is_some_and(|of| of.flagged);
         if victim_flagged && of.is_none_or(|of| rivals(by, of)) {
-            pulse(ctx, by.guid, true);
+            pulse(ctx, by.guid, true, of.is_some());
         }
     }
     if let (Some(by), Some(of)) = (by, of) {
         if (is_flagged(attacker) || by.flagged) && rivals(by, of) {
-            pulse(ctx, of.guid, true);
+            pulse(ctx, of.guid, true, false);
         }
     }
 }
@@ -452,10 +566,24 @@ fn helped(ctx: &ReducerContext, helper: &WorldEntity, target: &WorldEntity, assi
     }
     if assist {
         if by.guid != of.guid {
-            pulse(ctx, by.guid, hold(ctx, of.guid).last_pvp_pulse_ms.is_some());
+            let contested = if of.guid == target.guid {
+                target.player_flags & player_flags::CONTESTED_PVP != 0
+            } else {
+                ctx.db
+                    .game_world_entity()
+                    .guid()
+                    .find(of.guid)
+                    .is_some_and(|owner| owner.player_flags & player_flags::CONTESTED_PVP != 0)
+            };
+            pulse(
+                ctx,
+                by.guid,
+                hold(ctx, of.guid).last_pvp_pulse_ms.is_some(),
+                contested,
+            );
         }
     } else if of.guid != helper.guid {
-        pulse(ctx, by.guid, false);
+        pulse(ctx, by.guid, false, false);
     }
 }
 
@@ -500,10 +628,11 @@ pub(crate) fn combat_began(ctx: &ReducerContext, character_guid: u64) {
     let Some(mut timer) = timers.character_guid().find(character_guid) else {
         return;
     };
-    if timer
-        .last_pvp_pulse_ms
-        .is_none_or(|pulse_ms| pulse_ms >= crate::time::now_ms(ctx))
-    {
+    let Some(pulse_ms) = timer.last_pvp_pulse_ms else {
+        return;
+    };
+    if pulse_ms >= crate::time::now_ms(ctx) {
+        pause_contested(ctx, character_guid);
         return;
     }
     timer.last_pvp_pulse_ms = None;
@@ -553,20 +682,34 @@ pub fn expire_pvp_flag(ctx: &ReducerContext, timer: PvpFlagTimer) {
 
 /// Player::AddQuest refreshes the PvP flag without starting PvP combat.
 pub(crate) fn accepted_pvp_quest(ctx: &ReducerContext, character_guid: u64) {
-    pulse(ctx, character_guid, false);
+    pulse(ctx, character_guid, false, false);
 }
 
-fn pulse(ctx: &ReducerContext, character_guid: u64, pvp_combat: bool) {
+fn pulse(ctx: &ReducerContext, character_guid: u64, pvp_combat: bool, contested: bool) {
     let Some(mut character) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return;
     };
-    let was_flagged = is_flagged(&character);
+    let previous = (character.unit_flags, character.player_flags);
     let mut held = hold(ctx, character_guid);
     if pvp_combat {
         held.last_pvp_pulse_ms = Some(crate::time::now_ms(ctx));
     }
+    if contested && !character.dead && !character.godmode {
+        character.player_flags |= player_flags::CONTESTED_PVP;
+        arm_contested(
+            ctx,
+            character_guid,
+            CONTESTED_MS,
+            character.in_combat() && held.last_pvp_pulse_ms.is_some(),
+        );
+    } else if pvp_combat
+        && character.in_combat()
+        && character.player_flags & player_flags::CONTESTED_PVP != 0
+    {
+        pause_contested(ctx, character_guid);
+    }
     refresh(ctx, &mut character, held);
-    if !was_flagged {
+    if previous != (character.unit_flags, character.player_flags) {
         character.update(ctx);
     }
 }

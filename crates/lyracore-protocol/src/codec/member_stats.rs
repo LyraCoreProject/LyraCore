@@ -10,6 +10,7 @@ pub const SMSG_PARTY_MEMBER_STATS_FULL_OPCODE: u16 = 0x02F2;
 pub mod member_status {
     pub const OFFLINE: u8 = 0x00;
     pub const ONLINE: u8 = 0x01;
+    pub const PVP: u8 = 0x02;
     pub const DEAD: u8 = 0x04;
     pub const GHOST: u8 = 0x08;
     pub const PVP_FFA: u8 = 0x10;
@@ -117,6 +118,7 @@ pub struct MemberEntity {
     pub x: f32,
     pub y: f32,
     pub dead: bool,
+    pub pvp: bool,
     pub player_flags: u32,
     pub auras: Vec<MemberAuraSlot>,
     pub pet: Option<MemberPetEntity>,
@@ -199,6 +201,9 @@ impl MemberStats {
     pub fn from_entity(entity: &MemberEntity) -> Self {
         let narrow = |value: u32| u16::try_from(value).unwrap_or(u16::MAX);
         let mut status = member_status::ONLINE;
+        if entity.pvp {
+            status |= member_status::PVP;
+        }
         if entity.dead {
             status |= member_status::DEAD;
         }
@@ -1126,6 +1131,19 @@ mod tests {
         assert_eq!((stats.current_power, stats.max_power), (65535, 65535));
         assert_eq!(stats.position_x, 0xFFFF);
         assert_eq!(stats.position_y, 0x8000);
+    }
+
+    #[test]
+    fn ordinary_pvp_changes_only_member_status_and_combines_with_ffa() {
+        let mut member = caster_entity();
+        member.player_flags = player_flags::FFA_PVP | player_flags::PVP_DESIRED;
+        let before = MemberStats::from_entity(&member);
+        assert_eq!(before.status, 0x11);
+        member.pvp = true;
+        let after = MemberStats::from_entity(&member);
+        assert_eq!(after.status, 0x13);
+        assert_eq!(stats_delta(Some(&before), &after), GroupUpdateMask::STATUS);
+        assert_eq!(stats_delta(Some(&after), &before), GroupUpdateMask::STATUS);
     }
 
     #[test]

@@ -42,6 +42,7 @@ pub struct MemberEntity {
     x: f32,
     y: f32,
     dead: bool,
+    pvp: bool,
     player_flags: u32,
     auras: Vec<MemberAura>,
     pet: Option<MemberPet>,
@@ -159,6 +160,7 @@ fn presence(ctx: &ReducerContext, guid: u64) -> Presence {
             x: at.x,
             y: at.y,
             dead: entity.dead,
+            pvp: crate::pvp::is_flagged(&entity),
             player_flags: entity.player_flags,
             auras: auras(ctx, guid),
             pet: pet(ctx, guid),
@@ -258,6 +260,7 @@ impl MemberEntity {
             x: self.x,
             y: self.y,
             dead: self.dead,
+            pvp: self.pvp,
             player_flags: self.player_flags,
             auras: auras(&self.auras),
             pet: self.pet.as_ref().map(|pet| codec::MemberPetEntity {

@@ -270,7 +270,7 @@ pub(crate) fn apply_gm_command(
             // vmangos `Player::SetGameMaster` ends FFA PvP, and its end runs `UpdateArea` again.
             let at = crate::world::position(ctx, &caller);
             let area = crate::terrain::area_at(ctx, caller.map_id, at.x, at.y);
-            crate::pvp::update_area(&mut caller, area.as_ref());
+            crate::pvp::update_area(ctx, &mut caller, area.as_ref());
             caller.update(ctx);
         }
         GmCommand::XpRate(mult) => {
