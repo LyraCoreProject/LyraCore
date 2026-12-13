@@ -72,7 +72,7 @@ pub(super) fn view(
         z: object.z,
         orientation: object.orientation,
         state,
-        type_id: template.type_id,
+        type_id: crate::gameobject::client_type(template.type_id, template.gather_skill_line),
         display_id: template.display_id,
         rotation_0: object.rotation_0,
         rotation_1: object.rotation_1,
@@ -202,6 +202,15 @@ pub(crate) fn banner_art(ctx: &ReducerContext, guid: u64, art: u32, animation: u
         .set_u32(idx::GAMEOBJECT_ANIMPROGRESS, 100);
     broadcast(ctx, guid, codec::build_values_update_raw(guid, &fields));
     custom_anim(ctx, guid, animation);
+}
+
+pub(crate) fn fish_missed(ctx: &ReducerContext, owner: u64, escaped: bool) {
+    let packet = if escaped {
+        ServerOpcodeMessage::SMSG_FISH_ESCAPED
+    } else {
+        ServerOpcodeMessage::SMSG_FISH_NOT_HOOKED
+    };
+    super::send_to_character(ctx, owner, packet, super::EncodeFailure::Panic);
 }
 
 pub(crate) fn custom_anim(ctx: &ReducerContext, guid: u64, animation_id: u32) {

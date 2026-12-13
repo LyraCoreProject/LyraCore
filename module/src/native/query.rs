@@ -71,7 +71,7 @@ pub(super) fn gameobject(
             .find(entry)
             .map(|row| {
                 let mut view = codec::GameObjectTemplateView {
-                    type_id: row.type_id,
+                    type_id: crate::gameobject::client_type(row.type_id, row.gather_skill_line),
                     display_id: row.display_id,
                     name: row.name,
                     ..Default::default()
@@ -83,7 +83,8 @@ pub(super) fn gameobject(
                 let (data0, data1, data2) = match row.type_id {
                     go_type::CHEST => Some((row.lock_id, row.data1, 0)),
                     // The stored pair is an item and a skill requirement, not a lock and loot ID.
-                    go_type::GATHER => Some((0, 0, 0)),
+                    go_type::GATHER if row.gather_skill_line != 0 => Some((0, 0, 0)),
+                    go_type::FISHING_HOLE => Some((row.data0, row.data1, 0)),
                     go_type::DOOR | go_type::BUTTON => Some((
                         u32::from(
                             row.data1 & lyracore_shared::constants::go_activation::START_OPEN != 0,
@@ -154,10 +155,7 @@ fn gameobject_details(view: &mut codec::GameObjectTemplateView, details: Option<
             *word = value as u32;
         }
     }
-    // GATHER is the module's internal classification for a subset of chests.
-    if view.type_id == go_type::GATHER {
-        view.type_id = go_type::CHEST;
-    } else if view.type_id >= 31 {
+    if view.type_id >= 31 {
         // ObjectMgr replaces invalid client types with an empty generic object.
         view.type_id = go_type::GENERIC;
         view.data.fill(0);
@@ -417,8 +415,12 @@ mod tests {
 
     #[test]
     fn gameobject_query_restores_gathering_chests_and_sanitizes_invalid_types() {
+        assert_eq!(
+            crate::gameobject::client_type(go_type::GATHER, 186),
+            go_type::CHEST
+        );
         let mut view = codec::GameObjectTemplateView {
-            type_id: go_type::GATHER,
+            type_id: crate::gameobject::client_type(go_type::FISHING_HOLE, 0),
             ..Default::default()
         };
         let mut data = vec![0; 24];
@@ -432,7 +434,7 @@ mod tests {
                 data,
             }),
         );
-        assert_eq!(view.type_id, go_type::CHEST);
+        assert_eq!(view.type_id, go_type::FISHING_HOLE);
         assert_eq!(view.icon, "Interact");
         assert_eq!(&view.data[3..6], &[1, 2, 4]);
         assert_eq!(view.data[23], u32::MAX);

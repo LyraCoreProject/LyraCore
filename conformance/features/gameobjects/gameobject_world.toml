@@ -9,6 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
+    { path = "module/src/gameobject/fishing.rs", function = "bite_starts_after_the_strict_second_boundary_and_ends_at_expiry", rung = "unit" },
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_states", rung = "unit" },
+    { path = "module/src/native/query.rs", function = "gameobject_query_restores_gathering_chests_and_sanitizes_invalid_types", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_vein_guarantees_its_minimum_and_never_exceeds_its_maximum", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_restocking_chest_stays_visible_and_refuses_use_until_ready", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_reopened_chest_expires_even_with_its_second_window_open", rung = "durable_module" },
@@ -87,18 +90,6 @@ id = "nested_pool_without_another_free_place"
 result = "When a looted or gathered object of a nested pool leaves and its parent pool has no other child pool free, the same child pool rolls a replacement after its respawn delay. A child pool with no placement never takes one of its parent's places. The Reference Server leaves that place empty until the pool is loaded again in both cases."
 reason = "A place that never refills shrinks the pool for the life of the Realm; LyraCore keeps the pool's count instead."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
-
-[[known_gaps]]
-description = "gameobjects.fishinghole full-world 24, alliance-single 24: Real type 25 conflicts with the Module's synthetic gather type and is omitted."
-path = "importer/src/world_import.rs"
-symbol = "collect_gameobject_spawns"
-evidence = "Compatibility Manifest gameobjects.fishinghole; conformance/vmangos-port-census/gameobjects.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "gameobjects.gather-loot full-world 8, alliance-single 8: Authored gather nodes keep their fixed primary item."
-path = "importer/src/world_import.rs"
-symbol = "collect_gameobject_spawns"
-evidence = "Compatibility Manifest gameobjects.gather-loot; conformance/vmangos-port-census/gameobjects.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "The importer keeps script names. Unhandled names fall back to ordinary type dispatch. The gameobjects.script finding also counts the named lifecycle handlers for the seals, mushroom, coffer, rockets, firecrackers and Bay of Storms."
@@ -201,12 +192,6 @@ description = "An ordinary environmental trap such as Campfire (2061) does not c
 path = "module/src/gameobject.rs"
 symbol = "GameObjectTrap"
 evidence = "Source reading at c16fa4b8f. GameObjectTrap stores spell and cooldown but no radius. activate_trap_from_relay needs a script, module/src/hunter_trap.rs run_pass scans HunterTrap rows and module/src/battleground/battle.rs take_buffs handles battleground buffs. vmangos d9173eca src/game/Objects/GameObject.cpp GameObject::Update GO_READY uses AnyPlayerInObjectRangeCheck for environmental traps. The immutable patch-10 gameobject_template and gameobject dump has a placed entry 2061 with data2 2, data3 7897 and data4 0."
-
-[[known_gaps]]
-description = "A fishing bobber lacks its timed bite and missed-catch notifications. vmangos activates the bobber, plays sound 3355 and sends its animation. If it expires unused, the owner’s channel ends and the owner receives SMSG_FISH_NOT_HOOKED."
-path = "module/src/gameobject.rs"
-symbol = "respawn_timer_elapsed"
-evidence = "Source reading at c16fa4b8f. respawn_timer_elapsed handles spawn visibility, temporary objects, chests and respawn without a fishing timer or owner notification. vmangos d9173eca src/game/Objects/GameObject.cpp GameObject::Update lines 359–382 and 414–426 handle GAMEOBJECT_TYPE_FISHINGNODE before any use request."
 
 [[known_gaps]]
 description = "Observers miss SMSG_GAMEOBJECT_RESET_STATE when a default spawn with a slow-open lock returns."

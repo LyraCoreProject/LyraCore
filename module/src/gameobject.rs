@@ -1,5 +1,6 @@
 mod chest;
 pub(crate) mod deadmines;
+pub(crate) mod fishing;
 pub(crate) mod lifecycle;
 pub(crate) mod named_use;
 pub(crate) mod razorfen_downs;
@@ -11,6 +12,7 @@ use lyracore_shared::constants::{go_activation, go_type};
 use lyracore_shared::eventai::ScriptTable;
 use spacetimedb::{reducer, table, ReducerContext, Table, TimeDuration, Timestamp};
 
+use self::fishing::game_fishing_channel;
 use crate::game_corpse_loot;
 use crate::game_corpse_loot_eligible;
 use crate::game_creature_spawn_map;
@@ -270,6 +272,20 @@ pub struct GameObject {
     pub animation_progress: u32,
 }
 
+impl GameObjectTemplate {
+    fn is_fishing_hole(&self) -> bool {
+        self.type_id == go_type::FISHING_HOLE && self.gather_skill_line == 0
+    }
+}
+
+pub(crate) fn client_type(kind: u8, gather_skill_line: u32) -> u8 {
+    if kind == go_type::GATHER && gather_skill_line != 0 {
+        go_type::CHEST
+    } else {
+        kind
+    }
+}
+
 impl GameObject {
     fn stamp_cell(&mut self) {
         let (grid_x, grid_y) = lyracore_shared::spatial::grid_cell(self.x, self.y);
@@ -373,6 +389,9 @@ impl GameObject {
         let guid = *guid.borrow();
         lifecycle::cancel(ctx, guid);
         chest::clear(ctx, guid);
+        if script::is_summon(guid) {
+            fishing::finish(ctx, guid);
+        }
         script::forget(ctx, guid);
         ctx.db.game_gameobject_uses().guid().delete(guid);
         ctx.db.game_active_door_or_button().guid().delete(guid);
@@ -877,7 +896,9 @@ fn replacement_respawn_at(
         ctx.random(),
     );
     let now = now_micros(ctx);
-    if template.is_some_and(|template| template.type_id == go_type::CHEST) {
+    if template
+        .is_some_and(|template| template.type_id == go_type::CHEST || template.is_fishing_hole())
+    {
         chest_respawn_at(now, delay, instance_id).unwrap_or(0)
     } else {
         now + respawn_window_micros(delay)
@@ -1400,6 +1421,24 @@ pub(crate) fn chest_loot_released(ctx: &ReducerContext, looter_guid: u64, go_gui
     else {
         return;
     };
+    if template.type_id == go_type::FISHING_NODE {
+        if script::creator(ctx, go_guid) == looter_guid {
+            let _ = despawn_from_relay(ctx, go_guid);
+        }
+        return;
+    }
+    if template.is_fishing_hole() {
+        if ctx
+            .db
+            .game_corpse_loot_eligible()
+            .by_corpse()
+            .filter(go_guid)
+            .any(|row| row.eligible_guid == looter_guid)
+        {
+            fishing::release_hole(ctx, chest, &template);
+        }
+        return;
+    }
     if template.type_id != go_type::CHEST
         || chest::restocking(ctx, go_guid)
         || chest_phase(chest.state, chest.respawn_at_micros, chest.despawned) != ChestPhase::Opened
@@ -1555,6 +1594,15 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
         .game_gameobject_template()
         .entry()
         .find(object.template_entry);
+    if template
+        .as_ref()
+        .is_some_and(|row| row.type_id == go_type::FISHING_NODE)
+    {
+        if let Some(cast) = ctx.db.game_fishing_channel().bobber().find(go_guid) {
+            fishing::elapsed(ctx, object, cast);
+            return;
+        }
+    }
     if let Some(template) = template.as_ref().filter(|template| {
         !object.despawned
             && match template.type_id {
@@ -2132,9 +2180,9 @@ impl From<ReachRefusal> for crate::actor::ActionRefusal {
 fn interaction_radius(kind: u8) -> f32 {
     match kind {
         go_type::QUESTGIVER | 9 | go_type::FLAG_STAND | go_type::FLAG_DROP | 27 => 5.55556,
-        4 => 10.0,                    // binder
-        go_type::CHAIR | 17 => 100.0, // chair and fishing node
-        12 => 0.0,                    // area damage
+        4 => 10.0,                                       // binder
+        go_type::CHAIR | go_type::FISHING_NODE => 100.0, // chair and fishing node
+        12 => 0.0,                                       // area damage
         _ => 5.0,
     }
 }
@@ -2618,6 +2666,18 @@ fn use_resolved_gameobject(
                 }
                 go.update(ctx);
             }
+        }
+        go_type::FISHING_NODE => {
+            if player {
+                fishing::reel(ctx, &user, go);
+            }
+            return Ok(false);
+        }
+        go_type::FISHING_HOLE if tmpl.is_fishing_hole() => {
+            if player {
+                fishing::open_hole(ctx, caster_guid, go, &tmpl);
+            }
+            return Ok(false);
         }
         go_type::GATHER => {
             if go.state != 0 {

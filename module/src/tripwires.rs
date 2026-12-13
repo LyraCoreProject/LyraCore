@@ -18,8 +18,8 @@ pub(crate) mod character_owned_tripwire {
 
     const NOT_CHARACTER_OWNED: &[(&[&str], &str)] = &[
         (
-            &["game_script_object"],
-            "The guid identifies a temporary GameObject. WorldEntity::delete calls remove_owned when the summoning world entity leaves.",
+            &["game_script_object", "game_fishing_channel"],
+            "WorldEntity::delete removes temporary objects owned by the departing unit. GameObject::delete ends the associated fishing channel.",
         ),
         (
             &["game_event_mailing"],
