@@ -43,6 +43,10 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/stitches/selkin.rs", function = "waits_five_minutes_on_the_road_then_finishes_at_point_24", rung = "unit" },
+    { path = "module/src/creatures/stitches/selkin.rs", function = "three_watchers_keep_their_spawn_bearings_at_four_yards", rung = "unit" },
+    { path = "module/src/creatures/stitches/blomberg.rs", function = "blomberg_chooses_the_nearest_watcher_strictly_inside_200_yards", rung = "unit" },
+    { path = "module/src/creatures/stitches/blomberg.rs", function = "only_mobilized_dodds_loses_his_combat_faction_on_return_home", rung = "unit" },
     { path = "module/src/creatures/eventai/relay/point.rs", function = "offsets_and_near_points_use_the_current_target_and_only_its_radius", rung = "unit" },
     { path = "module/src/creatures/eventai/relay/point.rs", function = "random_point_uses_orientation_as_radius_and_keeps_the_authored_center", rung = "unit" },
     { path = "module/src/encounter/dungeons/thermaplugg.rs", function = "thermaplugg_simultaneous_faces_share_the_cap_and_rearm_even_when_full", rung = "unit" },
@@ -727,12 +731,6 @@ description = "Kernobee does not follow the quest taker and award group credit f
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_kernobee src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp:780-799,857-890. Patch 10 creature_template 7850. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Watcher Blomberg does not mobilize Dodds and Paige for the Stitches event, temporarily removing Dodds's NPC services and immunity to NPCs."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca watcher_blomberg src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:234-280. Patch 10 creature_template 1000. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
 
 [[known_gaps]]
 description = "A Dark Touched Warrior below half health does not try once to flee to the nearest living 16067 within 100 yards."

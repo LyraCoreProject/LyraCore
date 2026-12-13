@@ -390,6 +390,9 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
     let Some(unit) = entities.guid().find(summon) else {
         return;
     };
+    if unit.entry == 1000 && kind == EventKind::OnSummonedDespawn {
+        crate::creatures::stitches::blomberg::removed(ctx, summon);
+    }
     if unit.entry == 412
         && matches!(
             kind,
@@ -823,6 +826,7 @@ pub(crate) fn eventai_arrived_home(
     crate::creatures::patrol::resume(ctx, creature_guid);
     // vmangos `HomeMovementGenerator::Finalize` restores the rest state before `JustReachedHome`.
     crate::creatures::rest::take_back(ctx, creature_guid);
+    crate::creatures::stitches::blomberg::reached_home(ctx, creature_guid);
     encounter_combat(ctx, creature_guid, None);
     fire_reached_home(ctx, creature_guid);
 }

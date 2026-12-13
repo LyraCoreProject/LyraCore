@@ -1,4 +1,5 @@
 //! duskwood.cpp — Sirra Von'Indi and the watchmen on Stitches' road to Darkshire.
+pub(crate) mod blomberg;
 pub(super) mod selkin;
 
 use super::{
@@ -234,6 +235,9 @@ fn summon_watchmen(ctx: &ReducerContext, actor: &crate::WorldEntity, point: u8) 
             stitches: actor.guid,
         });
         let _ = mobility::set_active_object(ctx, guid, true);
+        if entry == blomberg::ENTRY {
+            blomberg::summoned(ctx, guid, life);
+        }
         if entry == selkin::ENTRY {
             start_escort(ctx, guid, life);
         } else if let Some((x, y, z)) = guard_post(entry) {

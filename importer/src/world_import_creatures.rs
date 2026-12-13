@@ -416,6 +416,8 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
         (entry, script),
         (268, "npc_sirra_vonindi")
             | (412, "npc_stitches")
+            | (1000, "watcher_blomberg")
+            | (1100, "watcher_selkin")
             | (2983, "npc_plains_vision")
             | (3439, "npc_wizzlecranks_shredder")
             | (3465, "npc_gilthares")
