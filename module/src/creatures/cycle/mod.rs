@@ -22,7 +22,7 @@ mod ctx;
 #[cfg(test)]
 mod harness;
 mod pet_autocast;
-mod spell_list;
+pub(crate) mod spell_list;
 pub(in crate::creatures) use spell_list::named::{aq_trash, gargoyle};
 
 pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;

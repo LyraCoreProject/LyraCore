@@ -1,6 +1,6 @@
 //! The Spell List pass. Before changing it, read docs/schema.md#creature-spell-lists.
 
-pub(super) mod named;
+pub(crate) mod named;
 
 use lyracore_shared::creature_spell_list::{
     cast_flag, select_flag, PlayerTarget, SlotTarget, PASS_INTERVAL_MS,
