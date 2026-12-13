@@ -65,26 +65,6 @@ pub(crate) fn go_guid(db_guid: u32) -> u64 {
     packed_gameobject_spawn_guid(db_guid)
 }
 
-const GATHER_RESPAWN_SECS: u32 = 300;
-
-const GATHER_NODES: &[(u64, u32, u32, u32, u32)] = &[
-    (1731, 186, 2770, 1, 100),
-    (1732, 186, 2771, 65, 140),
-    (1617, 182, 765, 1, 75),
-    (1618, 182, 2447, 1, 75),
-    (1619, 182, 2449, 15, 90),
-    (1620, 182, 785, 50, 125),
-    (1621, 182, 2450, 70, 145),
-    (1622, 182, 2453, 100, 175),
-];
-
-pub(crate) fn gather_node(entry: u64) -> Option<(u32, u32, u32, u32)> {
-    GATHER_NODES
-        .iter()
-        .find(|n| n.0 == entry)
-        .map(|n| (n.1, n.2, n.3, n.4))
-}
-
 pub(crate) const GO_DOOR: u8 = 0;
 pub(crate) const GO_BUTTON: u8 = 1;
 const GO_QUESTGIVER: u8 = lyracore_shared::constants::go_type::QUESTGIVER;
@@ -100,19 +80,8 @@ const GO_SPELLCASTER: u8 = lyracore_shared::constants::go_type::SPELLCASTER;
 const GO_MINI_GAME: u8 = 27;
 const GO_MEETINGSTONE: u8 = lyracore_shared::constants::go_type::MEETINGSTONE;
 const GO_SUMMONING_RITUAL: u8 = lyracore_shared::constants::go_type::SUMMONING_RITUAL;
-// Synthetic GATHER collides with vanilla FISHINGHOLE type 25; classify raw types first.
-const GO_GATHER: u8 = 25;
+const GO_FISHINGHOLE: u8 = lyracore_shared::constants::go_type::FISHING_HOLE;
 const GO_CAPTURE_POINT: u8 = lyracore_shared::constants::go_type::CAPTURE_POINT;
-const VANILLA_FISHINGHOLE_TYPE: u32 = 25;
-
-pub(crate) fn classify_go_type(entry: u64, raw_type: u32) -> Option<u8> {
-    match raw_type {
-        3 if gather_node(entry).is_some() => Some(GO_GATHER),
-        VANILLA_FISHINGHOLE_TYPE => None,
-        t if t <= u8::MAX as u32 => Some(t as u8),
-        _ => None,
-    }
-}
 
 fn go_template_row(
     entry: u64,
@@ -129,22 +98,18 @@ fn go_template_row(
         money: (money_min, money_max),
         ..
     } = *meta;
-    let (stored_data0, stored_data1, skill, respawn_secs, gray, lock_id) = match stored_type {
-        GO_GATHER => {
-            let (skill, item, req, gray) = gather_node(entry)
-                .expect("classify_go_type only returns GO_GATHER for a GATHER_NODES entry");
-            (item, req, skill, GATHER_RESPAWN_SECS, gray, 0)
-        }
-        GO_TRAP => (meta.trap_charges, meta.activation, 0, 0, 0, 0),
-        GO_CHEST => (0, data1, 0, chest_respawn_secs, 0, data0),
-        GO_GOOBER => (meta.auto_close, meta.activation, 0, 0, 0, data0),
-        GO_DOOR | GO_BUTTON => (meta.auto_close, meta.activation, 0, 0, 0, data1),
-        GO_CAMERA => (0, data1, 0, 0, 0, data0),
+    let (stored_data0, stored_data1, respawn_secs, lock_id) = match stored_type {
+        GO_TRAP => (meta.trap_charges, meta.activation, 0, 0),
+        GO_FISHINGHOLE => (data0, data1, chest_respawn_secs, 0),
+        GO_CHEST => (0, data1, chest_respawn_secs, data0),
+        GO_GOOBER => (meta.auto_close, meta.activation, 0, data0),
+        GO_DOOR | GO_BUTTON => (meta.auto_close, meta.activation, 0, data1),
+        GO_CAMERA => (0, data1, 0, data0),
         // OutdoorPvPEP measures participation from the banner using capturePoint.radius.
-        GO_CAPTURE_POINT if matches!(entry, 181899 | 182096..=182098) => (data0, 0, 0, 0, 0, 0),
+        GO_CAPTURE_POINT if matches!(entry, 181899 | 182096..=182098) => (data0, 0, 0, 0),
         GO_CHAIR | GO_SPELL_FOCUS | GO_AUCTIONHOUSE | GO_GUARDPOST | GO_MINI_GAME
-        | GO_SPELLCASTER => (data0, data1, 0, 0, 0, 0),
-        _ => (0, 0, 0, 0, 0, 0),
+        | GO_SPELLCASTER => (data0, data1, 0, 0),
+        _ => (0, 0, 0, 0),
     };
     Row::new()
         .with("entry", entry)
@@ -153,9 +118,9 @@ fn go_template_row(
         .with("name", meta.name.as_str())
         .with("data_0", stored_data0)
         .with("data_1", stored_data1)
-        .with("gather_skill_line", skill)
+        .with("gather_skill_line", 0u32)
         .with("respawn_secs", respawn_secs)
-        .with("gather_gray", gray)
+        .with("gather_gray", 0u32)
         .with("lock_id", lock_id)
         .with("size", size)
         .with("money_min", money_min)
@@ -753,13 +718,12 @@ fn gameobject_loot_item_set(
     dump: &(impl crate::dump::TableRows + ?Sized),
     used_go: &std::collections::HashSet<u64>,
 ) -> Result<std::collections::HashSet<u64>> {
-    const GO_TYPE_CHEST: u64 = 3;
     let loot = vmangos_loot::parse(dump, "gameobject_loot_template")?;
     let mut set = std::collections::HashSet::new();
     for row in parse_table(dump, "gameobject_template")?.iter() {
         let entry: u64 = row.number(got::ENTRY)?;
         let ty: u64 = row.number(got::TYPE)?;
-        if ty != GO_TYPE_CHEST || !used_go.contains(&entry) {
+        if !matches!(ty, 3 | 25) || !used_go.contains(&entry) {
             continue;
         }
         let lootid: u64 = row.number(got::DATA1)?;
@@ -1979,7 +1943,6 @@ impl GoPlacement {
 
 struct GameobjectSpawns {
     go_meta: std::collections::HashMap<u64, GoMeta>,
-    dropped_type25: Vec<u64>,
     goober_entries: std::collections::HashSet<u64>,
     placements: Vec<GoPlacement>,
     used_go: std::collections::HashSet<u64>,
@@ -2048,25 +2011,20 @@ fn collect_gameobject_spawns(
 ) -> Result<GameobjectSpawns> {
     let go_tmpls = parse_table(dump, "gameobject_template")?;
     let data_columns: [String; 24] = std::array::from_fn(|i| format!("data{i}"));
-    let mut dropped_type25: Vec<u64> = Vec::new();
     let go_meta: std::collections::HashMap<u64, GoMeta> = go_tmpls
         .iter()
         .map(|row| -> Result<_> {
             let entry: u64 = row.number(got::ENTRY)?;
             let raw_type: u32 = row.number(got::TYPE)?;
-            let stored_type = match classify_go_type(entry, raw_type) {
-                Some(t) => t,
-                None => {
-                    dropped_type25.push(entry);
-                    return Ok(None);
-                }
+            let Ok(stored_type) = u8::try_from(raw_type) else {
+                return Ok(None);
             };
             let disp: u32 = row.number(got::DISPLAY_ID)?;
             let name = row.text(got::NAME)?.trim().to_string();
             let data0: u32 = row.number(got::DATA0)?;
             let data1 = match stored_type {
-                GO_CHEST | GO_DOOR | GO_BUTTON | GO_MEETINGSTONE | GO_CAMERA | GO_GUARDPOST
-                | GO_SPELL_FOCUS | GO_SPELLCASTER => row.number(got::DATA1)?,
+                GO_CHEST | GO_FISHINGHOLE | GO_DOOR | GO_BUTTON | GO_MEETINGSTONE | GO_CAMERA
+                | GO_GUARDPOST | GO_SPELL_FOCUS | GO_SPELLCASTER => row.number(got::DATA1)?,
                 // ObjectMgr::CheckAndFixGOChairHeightId defaults invalid heights to low.
                 GO_CHAIR => match row.number::<i64>(got::DATA1)? {
                     height @ 0..=2 => height as u32,
@@ -2181,7 +2139,7 @@ fn collect_gameobject_spawns(
                 party_only: stored_type == GO_SPELLCASTER && positive(got::DATA2)? != 0,
                 linked_trap: match stored_type {
                     GO_BUTTON => positive(got::DATA3)?,
-                    GO_CHEST | GO_GATHER => positive("data7")?,
+                    GO_CHEST => positive("data7")?,
                     GO_SPELL_FOCUS => positive(got::DATA2)?,
                     GO_GOOBER => positive("data12")?,
                     _ => 0,
@@ -2344,7 +2302,6 @@ fn collect_gameobject_spawns(
 
     Ok(GameobjectSpawns {
         go_meta,
-        dropped_type25,
         goober_entries,
         placements,
         used_go,
@@ -2394,7 +2351,6 @@ fn gameobject_template_rows(
     }
     let GameobjectSpawns {
         go_meta,
-        dropped_type25,
         placements,
         respawn_secs,
         ..
@@ -2492,7 +2448,8 @@ fn gameobject_template_rows(
         (GO_CAMERA, "CAMERA"),
         (GO_CAPTURE_POINT, "CAPTURE_POINT"),
         (GO_GOOBER, "GOOBER"),
-        (GO_GATHER, "GATHER"),
+        (GO_FISHINGHOLE, "FISHINGHOLE"),
+        (17, "FISHINGNODE"),
         (GO_SUMMONING_RITUAL, "RITUAL"),
     ];
     eprintln!(
@@ -2516,14 +2473,6 @@ fn gameobject_template_rows(
             None => eprintln!("  type {type_id:>2} (unhandled) {count} INERT — use() no-ops"),
         }
     }
-    if !dropped_type25.is_empty() {
-        eprintln!(
-            "  TYPE-25 COLLISION GUARD: dropped {} source FISHINGHOLE (type 25) template(s) from \
-             import entirely (entries {:?}) — module type 25 is reserved for the synthetic GATHER marker",
-            dropped_type25.len(), dropped_type25
-        );
-    }
-
     Ok(GameobjectTemplateRows {
         templates: go_template_rows,
         queries,
@@ -2549,7 +2498,7 @@ fn build_loot_family_rows(
     dump: &(impl crate::dump::TableRows + ?Sized),
     creature_pickpocket_ids: &std::collections::HashMap<u64, u64>,
     creature_skin_ids: &std::collections::HashMap<u64, u64>,
-    chest_loot_ids_used: &[u32],
+    object_loot_ids_used: &[u32],
 ) -> Result<LootFamilyRows> {
     let drops_by_pickpocketid = vmangos_loot::parse(dump, "pickpocketing_loot_template")?;
     let mut pickpocket_rows: Vec<Row> = Vec::new();
@@ -2584,7 +2533,7 @@ fn build_loot_family_rows(
     }
 
     let drops_by_goloot = vmangos_loot::parse(dump, "gameobject_loot_template")?;
-    let mut go_loot_ids_used: Vec<u32> = chest_loot_ids_used.to_vec();
+    let mut go_loot_ids_used: Vec<u32> = object_loot_ids_used.to_vec();
     go_loot_ids_used.sort_unstable();
     go_loot_ids_used.dedup();
     let mut gameobject_loot_rows: Vec<Row> = Vec::new();
@@ -2653,7 +2602,7 @@ fn build_loot_family_rows(
 
     eprintln!(
         "mapped: {} pickpocket_loot rows ({} creatures), {} skinning_loot rows ({} skin tables), \
-         {} gameobject_loot rows ({} chest loot ids), {} fishing_loot rows ({} zones), \
+         {} gameobject_loot rows ({} object loot ids), {} fishing_loot rows ({} zones), \
          {} item_loot rows ({} lootable items)",
         pickpocket_rows.len(),
         creature_pickpocket_ids.len(),
@@ -2663,7 +2612,7 @@ fn build_loot_family_rows(
             .collect::<std::collections::HashSet<_>>()
             .len(),
         gameobject_loot_rows.len(),
-        chest_loot_ids_used.len(),
+        object_loot_ids_used.len(),
         fishing_rows.len(),
         drops_by_zone.len(),
         item_loot_rows.len(),
@@ -3019,15 +2968,15 @@ fn vmangos_loot_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Du
             }
         }
     }
-    let mut chest_ids = Vec::new();
+    let mut object_loot_ids = Vec::new();
     for row in dump
-        .columns("gameobject_template", &["entry", "type", "data1"])?
+        .columns("gameobject_template", &["type", "data1"])?
         .iter()
     {
-        if classify_go_type(row.number("entry")?, row.number("type")?) == Some(GO_CHEST) {
+        if matches!(row.number::<u32>("type")?, 3 | 25) {
             let id = row.number::<u32>("data1")?;
             if id != 0 {
-                chest_ids.push(id);
+                object_loot_ids.push(id);
             }
         }
     }
@@ -3035,7 +2984,7 @@ fn vmangos_loot_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Du
         dump,
         &pickpocket,
         &skinning,
-        &chest_ids,
+        &object_loot_ids,
     )?);
     Ok(DumpPlan {
         stamps: vec![(
@@ -3175,9 +3124,6 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
         );
     }
     for row in dump.rows("gameobject_template")?.iter() {
-        let entry = row.number::<u64>("entry")?;
-        add("gameobjects.fishinghole", row.number::<u32>("type")? == 25);
-        add("gameobjects.gather-loot", gather_node(entry).is_some());
         add(
             "gameobjects.script",
             !matches!(

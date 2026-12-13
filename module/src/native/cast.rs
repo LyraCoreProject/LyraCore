@@ -265,9 +265,10 @@ pub(super) fn receive(
         .iter()
         .any(|row| row.kind == crate::spell::E_FEED_PET);
     let mut picked = None;
-    if matches!(route, Route::Ordinary)
-        && header.as_ref().is_none_or(|row| row.cast_time_ms == 0)
-        && !effects.iter().any(|row| row.kind == E_NEXT_SWING)
+    if matches!(route, Route::Fish)
+        || matches!(route, Route::Ordinary)
+            && header.as_ref().is_none_or(|row| row.cast_time_ms == 0)
+            && !effects.iter().any(|row| row.kind == E_NEXT_SWING)
     {
         // vmangos SendSpellStart echoes the unit the client named.
         let start = dest.map_or_else(
@@ -281,8 +282,8 @@ pub(super) fn receive(
                 body: codec::build_cast_result_ok(spell),
             },
         ];
-        // A resolved cast sends its GO after the hit roll; an item-target spell has no cast event.
-        if targets_item {
+        // A resolved cast sends its GO after the hit roll; item-target spells and fishing have no cast event.
+        if targets_item || matches!(route, Route::Fish) {
             let go = codec::build_spell_go(guid, spell, target, None);
             prelude.push(packet(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go)))?);
         }
@@ -306,7 +307,30 @@ pub(super) fn receive(
                 guid,
                 item_slot(ctx, guid, request)?,
             )?),
-            Route::Fish => Ok(crate::professions::apply_fish(ctx, guid)?),
+            Route::Fish => {
+                let row = header.as_ref().ok_or_else(|| {
+                    CastGateRefusal::other(
+                        CastRefusalReason::Unreported,
+                        "missing fishing spell".to_string(),
+                    )
+                })?;
+                if let Some(bobber) = crate::gameobject::fishing::cast(ctx, &caster, row)? {
+                    super::aura::channel_started(ctx, guid, spell, row.duration_ms);
+                    super::aura::channel_values(ctx, guid, Some(bobber), spell);
+                } else {
+                    // EffectTransmitted reports NOT_FISHABLE after the cast completes.
+                    const NOT_FISHABLE: u8 = 52;
+                    super::send_raw(
+                        ctx,
+                        connection,
+                        codec::SMSG_CAST_RESULT_OPCODE,
+                        codec::build_cast_result_failed(spell, NOT_FISHABLE),
+                        false,
+                    );
+                    super::aura::channel_ended(ctx, guid);
+                }
+                Ok(())
+            }
             Route::OpenLock => {
                 open_lock(ctx, &caster, spell, &request.targets).map(|object| picked = object)
             }
@@ -368,7 +392,7 @@ pub(super) fn receive(
         return Err(Rollback::replies(replies, refusal));
     }
     match route {
-        Route::Ordinary => {}
+        Route::Ordinary | Route::Fish => {}
         // The timed cast's own events send its START, and its GO when it completes.
         Route::OpenLock if picked.is_none() => {}
         Route::Ranged => {

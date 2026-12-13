@@ -1654,6 +1654,7 @@ pub(crate) fn break_channel(ctx: &ReducerContext, caster_guid: u64) -> bool {
     let spell_ids: std::collections::BTreeSet<u32> = channel_auras(ctx, caster_guid)
         .map(|aura| aura.spell_id)
         .chain(channelled_areas(ctx, caster_guid).map(|area| area.spell_id))
+        .chain(crate::gameobject::fishing::channel(ctx, caster_guid).map(|cast| cast.spell_id))
         .collect();
     ctx.db
         .game_channel_delay()
@@ -1701,7 +1702,8 @@ pub(super) fn close_channel(ctx: &ReducerContext, caster_guid: u64, spell_id: u3
     let areas: Vec<GroundArea> = channelled_areas(ctx, caster_guid)
         .filter(|area| area.spell_id == spell_id)
         .collect();
-    let ended = !auras.is_empty() || !areas.is_empty();
+    let fishing = crate::gameobject::fishing::cancel(ctx, caster_guid, spell_id);
+    let ended = fishing || !auras.is_empty() || !areas.is_empty();
     ctx.db
         .game_channel_delay()
         .caster_guid()
@@ -1827,6 +1829,7 @@ pub(super) fn channel_spell_ids(ctx: &ReducerContext, unit_guid: u64) -> Vec<u32
     let mut spell_ids: Vec<u32> = channel_auras(ctx, unit_guid)
         .map(|aura| aura.spell_id)
         .chain(channelled_areas(ctx, unit_guid).map(|area| area.spell_id))
+        .chain(crate::gameobject::fishing::channel(ctx, unit_guid).map(|cast| cast.spell_id))
         .chain(crate::summoning_ritual::channel_spell(ctx, unit_guid))
         .collect();
     spell_ids.sort_unstable();

@@ -372,7 +372,7 @@ pub const SOULSTONE_OPTIONS: &[(u32, i32)] = &[
 ];
 
 /// Spells whose effect 0 is the fishing marker.
-pub const FISHING_MARKERS: &[u32] = &[7620, 7731, 7732];
+pub const FISHING_MARKERS: &[u32] = &[7620, 7731, 7732, 18248];
 
 /// Spells that roll as binary whatever their effects.
 pub const BINARY_SPELLS: &[u32] = &[26143, 26478];

@@ -233,28 +233,37 @@ fn open_item(
         )
     })?;
     if opened == OpenedItem::Loot {
-        show_item_window(ctx, connection, guid, item_guid, codec::LOOT_TYPE_CORPSE);
+        show_source_window(ctx, connection, guid, item_guid, codec::LOOT_TYPE_CORPSE);
     }
     Ok(())
 }
 
-fn show_item_window(
+fn show_source_window(
     ctx: &ReducerContext,
     connection: ConnectionId,
     guid: u64,
-    item_guid: u64,
+    source: u64,
     loot_type: u8,
 ) {
-    let money = crate::loot::purse(ctx, item_guid);
+    let money = crate::loot::purse(ctx, source);
     show(
         ctx,
         connection,
         guid,
-        item_guid,
+        source,
         loot_type,
         money,
-        &items(ctx, item_guid, guid),
+        &items(ctx, source, guid),
     );
+}
+
+pub(crate) fn show_fishing(ctx: &ReducerContext, guid: u64, source: u64) -> bool {
+    let Some(player) = super::world_session(ctx, guid) else {
+        return false;
+    };
+    const LOOT_FISHING: u8 = 3;
+    show_source_window(ctx, player.connection_id, guid, source, LOOT_FISHING);
+    true
 }
 
 pub(crate) fn show_disenchant(ctx: &ReducerContext, guid: u64, item_guid: u64) -> bool {
@@ -262,7 +271,7 @@ pub(crate) fn show_disenchant(ctx: &ReducerContext, guid: u64, item_guid: u64) -
         return false;
     };
     const LOOT_DISENCHANTING: u8 = 4;
-    show_item_window(
+    show_source_window(
         ctx,
         player.connection_id,
         guid,
@@ -275,7 +284,7 @@ pub(crate) fn show_disenchant(ctx: &ReducerContext, guid: u64, item_guid: u64) -
 pub(crate) fn show_item(ctx: &ReducerContext, guid: u64, item_guid: u64) {
     if let Some(player) = super::world_session(ctx, guid) {
         let loot_type = codec::LOOT_TYPE_PICKPOCKETING;
-        show_item_window(ctx, player.connection_id, guid, item_guid, loot_type);
+        show_source_window(ctx, player.connection_id, guid, item_guid, loot_type);
     }
 }
 

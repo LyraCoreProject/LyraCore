@@ -98,6 +98,12 @@ pub(super) fn channel_view(ctx: &ReducerContext, caster_guid: u64) -> Option<cod
     if !super::has_world_session(ctx, caster_guid) {
         return None;
     }
+    if let Some(cast) = crate::gameobject::fishing::channel(ctx, caster_guid) {
+        return Some(codec::ChannelView {
+            object: Some(cast.bobber),
+            spell_id: cast.spell_id,
+        });
+    }
     let aura = first_channel_aura(ctx, caster_guid)?;
     if crate::spell::ground_area::holds_channelled_area(ctx, caster_guid, aura.spell_id) {
         return None;
@@ -137,7 +143,12 @@ fn channel(ctx: &ReducerContext, aura: &Aura, removed: bool) {
     }
 }
 
-fn channel_values(ctx: &ReducerContext, caster_guid: u64, object: Option<u64>, spell_id: u32) {
+pub(crate) fn channel_values(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    object: Option<u64>,
+    spell_id: u32,
+) {
     let (opcode, body) = codec::build_channel_values(caster_guid, object, spell_id);
     super::visibility::broadcast(ctx, caster_guid, opcode, body, false);
 }

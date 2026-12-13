@@ -219,6 +219,12 @@ fn gameobject_plan(source: &WorldSource) -> DumpPlan {
 #[test]
 fn vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_states() {
     let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET data0=38,data1=1502 WHERE entry=1731;
+         UPDATE gameobject_template SET data0=4,data1=17440,data2=2,data3=6 WHERE entry=8",
+    );
+
     let plan = gameobject_plan(&source);
     let rows: Vec<_> = plan
         .placements
@@ -228,17 +234,18 @@ fn vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_st
         .iter()
         .map(placement)
         .collect();
-    assert_eq!(rows.len(), 5);
+    assert_eq!(rows.len(), 6);
     let guid = |db_guid| i128::from(go_guid(db_guid));
     assert_eq!(rows[0], [guid(1), 7, 0, 0, 300, 300]);
     assert_eq!(rows[1], [guid(2), 7, 0, 1, 300, 300]);
-    assert_eq!(rows[2], [guid(6), 1731, 0, 0, 300, 300]);
-    assert_eq!(rows[3], [guid(7), 7, 0, 2, 300, 300]);
+    assert_eq!(rows[2], [guid(5), 8, 0, 0, 300, 300]);
+    assert_eq!(rows[3], [guid(6), 1731, 0, 0, 300, 300]);
+    assert_eq!(rows[4], [guid(7), 7, 0, 2, 300, 300]);
     let sql = loaded_tuples(&plan);
     assert!(!sql.contains("Old door"));
-    assert!(!sql.contains("Fishing hole"));
+    assert!(sql.contains("(8,25,1,'Fishing hole',4,17440,0,300,"));
     assert!(sql.contains("(5090043,10,1,'Fixture goober',0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0)"));
-    assert!(sql.contains("(1731,25,1,'Copper node',2770,1,186,300,100,0,1,0,0,0,0,0,0,0,0,0)"));
+    assert!(sql.contains("(1731,3,1,'Copper node',0,1502,0,300,0,38,1,0,0,0,0,0,0,0,0,0)"));
     assert!(sql.contains("(5090042,3,1,'Fixture mug',0,5090042,0,300,0,0,1,40,40,0,0,0,0,0,0,0)"));
 }
 

@@ -85,7 +85,9 @@ pub mod go_type {
     // Meeting Stones send CMSG_MEETINGSTONE_JOIN, not CMSG_GAMEOBJ_USE.
     pub const MEETINGSTONE: u8 = 23;
     pub const FLAG_STAND: u8 = 24;
-    // Source type 25 is FISHINGHOLE; import drops it before using GATHER.
+    pub const FISHING_NODE: u8 = 17;
+    pub const FISHING_HOLE: u8 = 25;
+    // Legacy imports and fixtures mark gathering chests with type 25 and a skill line.
     pub const GATHER: u8 = 25;
     pub const FLAG_DROP: u8 = 26;
     pub const CAPTURE_POINT: u8 = 29;

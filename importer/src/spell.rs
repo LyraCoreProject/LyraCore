@@ -6501,7 +6501,10 @@ pub(crate) mod tests {
                 .collect::<Vec<_>>()
         };
         let spell = |id: u32| Some(crate::load::Value::from(id));
-        assert_eq!(markers(&[]), [spell(7620), spell(7731), spell(7732)]);
+        assert_eq!(
+            markers(&[]),
+            [spell(7620), spell(7731), spell(7732), spell(18248)]
+        );
         assert_eq!(markers(&[7620]), [spell(7620)]);
         assert!(markers(&[133]).is_empty());
     }

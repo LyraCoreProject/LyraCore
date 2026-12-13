@@ -80,7 +80,7 @@ fn door_templates(
         .map(|row| -> anyhow::Result<_> {
             let entry: u64 = row.number(got::ENTRY)?;
             let raw_type: u32 = row.number(got::TYPE)?;
-            let Some(stored_type) = crate::world_import::classify_go_type(entry, raw_type) else {
+            let Ok(stored_type) = u8::try_from(raw_type) else {
                 return Ok(None);
             };
             if stored_type != GO_DOOR && stored_type != GO_BUTTON {

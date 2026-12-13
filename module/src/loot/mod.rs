@@ -1181,9 +1181,11 @@ fn reach_through(
             let max = standing_reach_yd(combat_reach(ctx, &looter), combat_reach(ctx, corpse));
             distance_sq < max * max
         }
-        LootSource::GameObject | LootSource::Item => {
+        LootSource::GameObject => {
             distance_sq <= crate::npc_interaction::INTERACTION_RANGE_SQ
+                || crate::gameobject::fishing::remote_loot(ctx, looter_guid, source_guid)
         }
+        LootSource::Item => distance_sq <= crate::npc_interaction::INTERACTION_RANGE_SQ,
     };
     if !in_reach {
         return Err(refuse(
