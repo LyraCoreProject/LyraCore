@@ -35,6 +35,7 @@ pub(crate) mod piznik;
 pub(crate) mod plains_vision;
 pub(crate) mod population;
 pub(crate) mod presentation;
+pub(crate) mod remulos;
 pub(crate) mod rest;
 pub(crate) mod ruins;
 pub(crate) mod spawn;

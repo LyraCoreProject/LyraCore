@@ -169,7 +169,7 @@ fn bogbean(ctx: &ReducerContext, unit: &WorldEntity, reveal: bool) {
     }
 }
 
-fn party_in_range(ctx: &ReducerContext, unit: &WorldEntity, player: u64) -> bool {
+pub(super) fn party_in_range(ctx: &ReducerContext, unit: &WorldEntity, player: u64) -> bool {
     let entities = ctx.db.game_world_entity();
     let local = |member: &WorldEntity| {
         crate::helpers::in_same_partition(member, unit.map_id, unit.instance_id)
@@ -195,7 +195,7 @@ fn party_in_range(ctx: &ReducerContext, unit: &WorldEntity, player: u64) -> bool
     })
 }
 
-fn disappear(ctx: &ReducerContext, actor: u64) {
+pub(super) fn disappear(ctx: &ReducerContext, actor: u64) {
     super::despawn_creature_entity(ctx, actor);
     let spawns = ctx.db.game_creature_spawn();
     if let Some(mut spawn) = spawns.guid().find(actor) {
