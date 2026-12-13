@@ -8,7 +8,7 @@ use super::{EventAiRequest, EventCondition, EventContext, EventKind};
 use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
-use crate::creatures::{demetria, piznik};
+use crate::creatures::{barrens_escorts, demetria, ignatz, piznik};
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
 use crate::{
     game_creature_ai_rule_state, game_creature_ai_state, game_creature_spawn, game_melee_attack,
@@ -103,8 +103,10 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
-    if let (crate::creatures::ignatz::ENTRY, Some(target)) = (unit.entry, victim) {
-        crate::creatures::ignatz::aggro(ctx, &unit, target);
+    match (unit.entry, victim) {
+        (ignatz::ENTRY, Some(target)) => ignatz::aggro(ctx, &unit, target),
+        (barrens_escorts::GILTHARES, Some(target)) => barrens_escorts::aggro(ctx, &unit, target),
+        _ => {}
     }
     if let (Some(target), Some(range)) = (victim, aggro_help_range(unit.entry)) {
         crate::creatures::call_for_help(ctx, guid, target, Some(range));
@@ -213,6 +215,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         crate::creatures::felwood::respawn(ctx, creature.guid);
     }
     demetria::reset(ctx, &creature, true);
+    if creature.entry == barrens_escorts::GILTHARES {
+        barrens_escorts::spawn(ctx, creature.guid);
+    }
     if creature.entry == piznik::PIZNIK {
         piznik::spawn(ctx, creature.guid);
     }
@@ -234,8 +239,11 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     if payload.entry == demetria::DEMETRIA {
         demetria::forget(ctx, payload.creature_guid);
     }
-    if payload.entry == crate::creatures::ignatz::ENTRY {
-        crate::creatures::ignatz::died(ctx, payload.creature_guid);
+    if matches!(
+        payload.entry,
+        ignatz::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
+    ) {
+        ignatz::died(ctx, payload.creature_guid);
     }
     if payload.entry == piznik::PIZNIK {
         piznik::died(ctx, payload.creature_guid, payload.instance_id);

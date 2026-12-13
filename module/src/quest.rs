@@ -1706,8 +1706,8 @@ pub(crate) fn accept_offered_quest(
         quest_entry,
         ScriptTable::QuestStart,
     );
-    if let GiverKind::Creature(crate::creatures::ignatz::ENTRY) = giver {
-        crate::creatures::ignatz::accept(ctx, giver_guid, player_guid, quest_entry);
+    if let GiverKind::Creature(entry) = giver {
+        crate::creatures::ignatz::accept(ctx, giver_guid, player_guid, entry, quest_entry);
     }
     if let GiverKind::Creature(crate::creatures::piznik::PIZNIK) = giver {
         crate::creatures::piznik::accept(ctx, giver_guid, player_guid, quest_entry);

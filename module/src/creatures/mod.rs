@@ -2,6 +2,7 @@ mod ahnqiraj;
 mod ai;
 pub(crate) mod anubisath;
 pub(crate) mod assistance;
+mod barrens_escorts;
 pub(crate) mod blackwing;
 pub(crate) mod catalogue;
 pub(crate) mod cycle;
