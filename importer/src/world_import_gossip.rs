@@ -684,6 +684,9 @@ fn plan_with_scripts(
         .chain(conditional.values().flatten().map(|&(text, _)| text))
         .filter(|id| *id != 0 && *id != DEFAULT_GREETING)
         .collect::<BTreeSet<_>>();
+    if entries.contains(&6626) {
+        needed.extend([720, 738]); // Plucky’s greeting and answer bypass gossip_menu.
+    }
     // Collector greetings are chosen by the event script, outside gossip_menu.
     for &entry in &entries {
         if let Some((_, ids)) = lyracore_shared::gossip::collector(u32::try_from(entry)?) {

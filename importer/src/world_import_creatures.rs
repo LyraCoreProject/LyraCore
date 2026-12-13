@@ -423,6 +423,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (3465, "npc_gilthares")
             | (4276, "npc_piznik")
             | (4880, "npc_stinky_ignatz")
+            | (6626, "npc_plucky_johnson")
             | (9598, "npc_arei")
             | (9623, "npc_ame01")
             | (10427, "npc_paoka_swiftmountain")

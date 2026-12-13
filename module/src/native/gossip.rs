@@ -13,6 +13,7 @@ use lyracore_shared::constants::{go_type, gossip_option, npc_flags, player_flags
 use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType};
 
 use super::{game_native_player, Rollback, Unhandled};
+use crate::creatures::plucky;
 use crate::encounter::dungeons::zulfarrak;
 use crate::gameobject::{game_gameobject_query, GameObject};
 use crate::gossip::OptionSource;
@@ -116,7 +117,9 @@ pub(super) fn prepare(
 ) -> Result<(), Refusal> {
     let guid = actor.guid;
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
-    if let Some((text, line)) = zulfarrak::greeting(ctx, npc) {
+    if let Some((text, line)) =
+        zulfarrak::greeting(ctx, npc).or_else(|| plucky::greeting(ctx, npc, guid))
+    {
         let options: Vec<_> = line
             .into_iter()
             .map(|text| codec::GossipOptionView {
@@ -631,6 +634,28 @@ fn select(
         clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
         zulfarrak::select(ctx, &target, guid);
         return complete(ctx, connection);
+    }
+    if row_id == codec::SYNTHESIZED_ROW_ID
+        && action == gossip_option::GOSSIP
+        && target.entry == plucky::ENTRY
+    {
+        if let Some((_, Some(_))) = plucky::greeting(ctx, &target, guid) {
+            let message = codec::build_gossip_message(npc, plucky::ANSWER, Vec::new(), &[]);
+            display(
+                ctx,
+                connection,
+                Menu {
+                    guid: npc,
+                    source: 0,
+                    root: 0,
+                },
+                &[],
+                message,
+            )
+            .map_err(|reason| reason.to_string())?;
+            crate::quest::event_happened(ctx, guid, plucky::QUEST);
+        }
+        return Ok(());
     }
     let target_menu = crate::gossip::apply_selection(
         ctx,

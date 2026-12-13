@@ -452,6 +452,31 @@ fn a_collector_imports_its_scripted_text_without_a_menu_reference() {
         .any(|row| row.contains("text_id=7824,slot_index=3,")));
 }
 
+#[test]
+fn plucky_imports_both_phrase_texts_without_a_menu_or_npc_flags() {
+    let source = source();
+    edit_source(&source, "
+        INSERT INTO creature_template (entry, gossip_menu_id, patch, npc_flags) VALUES (6626, 0, 10, 0);
+        UPDATE npc_text SET ID = 720 WHERE ID = 68;
+        UPDATE npc_text SET ID = 738 WHERE ID = 70;
+    ");
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    let plan = plan_with_scripts(&source, &args, &BTreeSet::new()).unwrap();
+    let slots = crate::load::loaded_text(&plan.loads, "game_npc_text_slot");
+    for text in [720, 738] {
+        assert!(slots
+            .iter()
+            .any(|row| row.contains(&format!("text_id={text},slot_index=3,"))));
+    }
+}
+
 /// A Character whose quests are all complete while Game Event 12 runs.
 struct CompleteQuests;
 
