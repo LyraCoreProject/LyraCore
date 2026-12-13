@@ -116,7 +116,7 @@ pub struct ItemTemplate {
     // Zero means no pet food; 1..=8 select a bit in pet_food_mask.
     #[default(0)]
     pub food_type: u8,
-    // Import maps the source -1 sentinel to playable masks; durable zero remains restrictive.
+    // Imported -1 preserves every bit for item queries. Zero remains restrictive.
     #[default(ALL_PLAYABLE_CLASS_MASK)]
     pub allowed_class: u32,
     #[default(ALL_PLAYABLE_RACE_MASK)]

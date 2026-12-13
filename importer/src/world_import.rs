@@ -55,7 +55,6 @@ pub(crate) struct WorldImportArgs {
     pub(crate) shard: Shard,
 }
 
-const ALL_PLAYABLE_CLASS_MASK: u32 = 0x5df;
 const ALL_PLAYABLE_RACE_MASK: u32 = 0xff;
 
 pub(crate) fn world_guid(entry: u64, db_guid: u64) -> u64 {
@@ -167,10 +166,10 @@ fn go_template_row(
         .with("bound_max_z", max_z)
 }
 
-// -1 means every playable class or race.
-fn normalize_item_mask(source: i64, unrestricted: u32) -> Result<u32> {
+// Item queries distinguish unrestricted (-1) from explicit playable masks.
+fn normalize_item_mask(source: i64) -> Result<u32> {
     if source == -1 {
-        Ok(unrestricted)
+        Ok(u32::MAX)
     } else {
         u32::try_from(source).context("item_template: invalid class or race mask")
     }
@@ -1393,10 +1392,8 @@ fn build_items_and_loot_with_spells(
             }
         }
         let stack: u32 = row.number::<u32>(it::STACKABLE)?.max(1);
-        let allowed_class =
-            normalize_item_mask(row.number(it::ALLOWED_CLASS)?, ALL_PLAYABLE_CLASS_MASK)?;
-        let allowed_race =
-            normalize_item_mask(row.number(it::ALLOWED_RACE)?, ALL_PLAYABLE_RACE_MASK)?;
+        let allowed_class = normalize_item_mask(row.number(it::ALLOWED_CLASS)?)?;
+        let allowed_race = normalize_item_mask(row.number(it::ALLOWED_RACE)?)?;
         let holy: i32 = row.number(it::HOLY_RES)?;
         let fire: i32 = row.number(it::FIRE_RES)?;
         let nature: i32 = row.number(it::NATURE_RES)?;

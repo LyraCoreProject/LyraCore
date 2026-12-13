@@ -218,6 +218,17 @@ pub fn build_item_enchant_time_update(
     }
 }
 
+// The gameplay template stores the weapon subclass but drops range_mod.
+// World Source 46417908 uses 100 for ranged weapons and 3 for fishing poles.
+fn range_modifier(class: u8, subclass: u8) -> f32 {
+    use lyracore_shared::item::{item_class::WEAPON, weapon_subclass::*};
+    match (class, subclass) {
+        (WEAPON, BOW | CROSSBOW | GUN | THROWN | WAND) => 100.0,
+        (WEAPON, FISHING_POLE) => 3.0,
+        _ => 0.0,
+    }
+}
+
 pub fn build_item_query_response(
     item: u32,
     t: Option<&ItemTemplateView>,
@@ -340,8 +351,7 @@ pub fn build_item_query_response(
             lock_id: t.lock_id,
             max_durability: t.max_durability,
             bag_family: BagFamily::try_from(t.bag_family).unwrap_or_default(),
-            // RangedModRange is percent of base range; zero makes every ranged target out of range.
-            ranged_range_modification: 100.0,
+            ranged_range_modification: range_modifier(t.class, t.subclass),
             random_property: t.random_property,
             item_set: ItemSet::try_from(t.item_set).unwrap_or_default(),
             ..Default::default()

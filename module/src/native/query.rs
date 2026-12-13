@@ -3,13 +3,12 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::game_native_world_connection;
 use crate::game_hunter_pet_protocol;
-use crate::game_item_template;
 use crate::gameobject::{game_gameobject_ritual, game_gameobject_template};
 use crate::items::tables::game_page_text;
 use crate::transport::game_transport;
 use crate::{
-    game_creature_template, game_meeting_stone, game_npc_text, game_npc_text_slot,
-    game_world_entity,
+    game_creature_template, game_item_template, game_meeting_stone, game_npc_text,
+    game_npc_text_slot, game_spell, game_world_entity,
 };
 
 pub(super) fn creature(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
@@ -124,9 +123,36 @@ pub(super) fn item(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
         .map(|template| {
             super::view::item_template(template, crate::items::item_set_of(ctx, entry))
         });
-    ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(Box::new(
-        codec::build_item_query_response(entry, view.as_ref()),
-    ))
+    let mut response = codec::build_item_query_response(entry, view.as_ref());
+    if let Some(found) = &mut response.found {
+        item_cooldowns(&mut found.spells, |id| {
+            ctx.db.game_spell().spell_id().find(id)
+        });
+    }
+    ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(Box::new(response))
+}
+
+// vmangos ItemHandler.cpp uses spell defaults in the absence of item overrides.
+// ItemTemplate retains the category override but not the two cooldown columns.
+fn item_cooldowns(
+    slots: &mut [lyracore_protocol::messages::vanilla::ItemSpells],
+    mut lookup: impl FnMut(u32) -> Option<crate::Spell>,
+) {
+    for slot in slots {
+        if slot.spell == 0 || slot.spell_category != 0 {
+            continue;
+        }
+        let Some(spell) = lookup(slot.spell) else {
+            continue;
+        };
+        slot.spell_category = spell.category;
+        slot.spell_category_cooldown = spell.category_cooldown_ms as i32;
+        // The imported cooldown is max(RecoveryTime, CategoryRecoveryTime).
+        // A longer timer must be the spell’s own recovery time.
+        if spell.cooldown_ms > spell.category_cooldown_ms {
+            slot.spell_cooldown = spell.cooldown_ms as i32;
+        }
+    }
 }
 
 pub(crate) fn broadcast_item_query(ctx: &ReducerContext, entry: u32) -> Result<(), String> {
@@ -278,4 +304,56 @@ pub(super) fn page_text(
         next_page = following;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn item_spells_use_separate_recovery_and_category_timers() {
+        let template = codec::ItemTemplateView {
+            entry: 6948,
+            spellid_1: 8690,
+            spellid_2: 42,
+            spellid_3: 43,
+            spellid_5: 44,
+            spell_categories: [0, 9, 0, 0, 0],
+            ..Default::default()
+        };
+        let mut slots = codec::build_item_query_response(template.entry, Some(&template))
+            .found
+            .unwrap()
+            .spells;
+        item_cooldowns(&mut slots, |id| match id {
+            8690 => Some(crate::Spell {
+                category: 89,
+                cooldown_ms: 3_600_000,
+                category_cooldown_ms: 3_600_000,
+                ..crate::Spell::blank(id, "Hearthstone")
+            }),
+            43 => None,
+            44 => Some(crate::Spell {
+                category: 7,
+                cooldown_ms: 120_000,
+                category_cooldown_ms: 30_000,
+                ..crate::Spell::blank(id, "Independent recovery")
+            }),
+            _ => panic!("empty and overridden slots need no spell lookup"),
+        });
+        assert_eq!(
+            slots.map(|s| (
+                s.spell_category,
+                s.spell_cooldown,
+                s.spell_category_cooldown
+            )),
+            [
+                (89, 0, 3_600_000),
+                (9, 0, 0),
+                (0, 0, 0),
+                (0, -1, -1),
+                (7, 120_000, 30_000),
+            ]
+        );
+    }
 }
