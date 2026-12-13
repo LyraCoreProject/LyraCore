@@ -621,6 +621,7 @@ impl Source {
                     11323, 11324, 11326, 11327, 11329,
                 ],
             ),
+            (14720, &[11525, 11526, 11529]),
             (14887, &[10880, 10881][..]),
             (14888, &[10883, 10882]),
             (14889, &[10885, 10884]),
@@ -2928,6 +2929,25 @@ mod tests {
         assert!(plan.definition_rows.is_empty());
         assert_eq!(manifest["summon_commands"][0]["supported"], false);
         assert_eq!(manifest["summon_commands"][0]["reason"], "target:10");
+    }
+
+    #[test]
+    fn saurfang_imports_the_frenzy_emote_and_both_replies() {
+        let mut source = source();
+        for id in [11525u32, 11526, 11529] {
+            source.broadcasts.insert(
+                id,
+                Broadcast {
+                    row: crate::load::Row::new().with("id", id),
+                    supported: true,
+                },
+            );
+        }
+        let entries = HashSet::from([15855]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert!(plan.broadcast_rows.is_empty());
+        let (plan, _) = source.assemble(&entries, &HashSet::from([15855, 14720]));
+        assert_eq!(plan.broadcast_rows.len(), 3);
     }
 
     #[test]
