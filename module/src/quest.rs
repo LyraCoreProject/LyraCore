@@ -1715,6 +1715,9 @@ pub(crate) fn accept_offered_quest(
     if let GiverKind::Creature(4508 | 8516) = giver {
         crate::encounter::dungeons::razorfen::accept(ctx, giver_guid, player_guid, quest_entry);
     }
+    if let GiverKind::Creature(9598 | 11016) = giver {
+        crate::creatures::felwood::accept(ctx, giver_guid, player_guid, quest_entry);
+    }
     share::offer_to_party(ctx, player_guid, &tmpl);
     cast_start_spell(ctx, player_guid, quest_entry);
     Ok(())

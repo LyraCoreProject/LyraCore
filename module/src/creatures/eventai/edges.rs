@@ -209,6 +209,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     if creature.entry == 268 {
         crate::creatures::stitches::reset(ctx, creature.guid);
     }
+    if creature.entry == 11016 && creature.map_id == 1 {
+        crate::creatures::felwood::respawn(ctx, creature.guid);
+    }
     demetria::reset(ctx, &creature, true);
     if creature.entry == piznik::PIZNIK {
         piznik::spawn(ctx, creature.guid);
@@ -237,6 +240,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     if payload.entry == piznik::PIZNIK {
         piznik::died(ctx, payload.creature_guid, payload.instance_id);
     }
+    crate::creatures::felwood::died(ctx, payload.entry, payload.creature_guid);
     super::scourge::died(ctx, payload);
     dungeons::died(ctx, payload);
     crate::instance::stratholme::residents::died(ctx, payload);
@@ -388,6 +392,9 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
     }
     if unit.entry == 4781 && kind == EventKind::OnSummonedDespawn {
         dungeons::razorfen::gopher::forget(ctx, summon);
+    }
+    if kind == EventKind::OnSummonedDeath && matches!(unit.entry, 7138 | 7139) {
+        crate::creatures::felwood::irontree_died(ctx, summoner, summon);
     }
     // A player or GameObject can also own a temporary summon.
     let Some(owner) = entities.guid().find(summoner) else {
