@@ -134,7 +134,12 @@ pub(crate) trait EventAiWorld {
         summoner: &EventAiUnit,
     );
     fn eventai_engage_summon(&mut self, summon_guid: u64, target_guid: u64);
-    fn eventai_map_target(&self, actor: &EventAiUnit, event: u32) -> Option<u64>;
+    fn eventai_map_unit(
+        &self,
+        actor: &EventAiUnit,
+        event: u32,
+        role: crate::map_event::Participant,
+    ) -> Option<u64>;
     fn eventai_first_attacker(&self, guid: u64) -> Option<u64>;
     fn eventai_valid_attack(
         &self,
@@ -200,7 +205,12 @@ pub(crate) trait EventAiWorld {
         anim: crate::gameobject::script::SpawnAnimation,
     ) -> bool;
     fn eventai_object(&mut self, source: u64, command: super::ObjectCommand) -> bool;
-    fn eventai_map_event(&mut self, source: u64, target: u64, command: super::MapEventCommand);
+    fn eventai_map_event(
+        &mut self,
+        source: u64,
+        target: u64,
+        command: super::MapEventCommand,
+    ) -> bool;
     fn eventai_start_relay(
         &mut self,
         relay_id: u32,
@@ -892,8 +902,7 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             let Some(target) = script_target(event.target) else {
                 return ActionResult::Refused;
             };
-            world.eventai_map_event(context.creature_guid, target, event.command);
-            ActionResult::Applied
+            action_outcome(world.eventai_map_event(context.creature_guid, target, event.command))
         }
         CreatureInstruction::StartRelay(start) => {
             let Some(selected) = script_target(start.target) else {
@@ -2056,8 +2065,13 @@ impl EventAiWorld for DatabaseWorld<'_> {
         super::mobility::engage_summon(self.ctx, summon_guid, target_guid)
     }
 
-    fn eventai_map_target(&self, actor: &EventAiUnit, event: u32) -> Option<u64> {
-        crate::map_event::main_target(self.ctx, actor.map_id, actor.instance_id, event)
+    fn eventai_map_unit(
+        &self,
+        actor: &EventAiUnit,
+        event: u32,
+        role: crate::map_event::Participant,
+    ) -> Option<u64> {
+        crate::map_event::unit(self.ctx, actor.map_id, actor.instance_id, event, role)
     }
 
     fn eventai_first_attacker(&self, guid: u64) -> Option<u64> {
@@ -2334,8 +2348,13 @@ impl EventAiWorld for DatabaseWorld<'_> {
         super::relay::direct_object_command(self.ctx, source, command).is_ok()
     }
 
-    fn eventai_map_event(&mut self, source: u64, target: u64, command: super::MapEventCommand) {
-        command.execute(self.ctx, source, target);
+    fn eventai_map_event(
+        &mut self,
+        source: u64,
+        target: u64,
+        command: super::MapEventCommand,
+    ) -> bool {
+        command.execute(self.ctx, source, target)
     }
 
     fn eventai_start_relay(

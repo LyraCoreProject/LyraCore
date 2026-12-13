@@ -1069,16 +1069,18 @@ impl Source {
                 _ => Err(unsupported()),
             };
         }
-        // SELECT_FLAG_IN_LOS is already part of direct spell candidate selection.
-        let target = if c.kind == 15
+        let target = if matches!(c.kind, 0 | 26) && matches!(c.target, 22 | 23) {
+            c.map_event_unit()?
+        } else if c.kind == 15
             && c.target == 7
             && c.target_params == [1, 0]
             && c.flags & 7 == 0
             && b & 2 == 0
         {
-            "farthest-hostile"
+            // SELECT_FLAG_IN_LOS is already part of direct spell candidate selection.
+            "farthest-hostile".to_owned()
         } else {
-            c.target()?
+            c.target()?.to_owned()
         };
         let actor = c.target == 0 && c.flags & 3 == 0;
         let no_extra = d == 0 && e == 0;
@@ -1487,6 +1489,19 @@ impl Command {
         Ok(format!("custom-anim:{id}"))
     }
 
+    fn map_event_unit(&self) -> std::result::Result<String, String> {
+        let role = match self.target {
+            22 => "source",
+            23 => "target",
+            other => return Err(format!("target:{other}")),
+        };
+        let [event, unused] = self.target_params;
+        if event == 0 || unused != 0 || self.flags & 7 != 0 {
+            return Err(format!("target:{}:parameters", self.target));
+        }
+        Ok(format!("map-event-{role}.{event}"))
+    }
+
     fn relay_target(&self) -> std::result::Result<String, String> {
         // TARGET_T_RANDOM_CREATURE_WITH_ENTRY followed by SWAP_FINAL_TARGETS.
         if self.target == 28 && self.flags & !(8 | 16) == 2 {
@@ -1497,6 +1512,9 @@ impl Command {
         }
         if self.flags & !(4 | 8 | 16) != 0 {
             return Err("start-script-source-target-swap".into());
+        }
+        if matches!(self.target, 22 | 23) {
+            return self.map_event_unit();
         }
         self.target().map(str::to_owned)
     }
@@ -1821,6 +1839,21 @@ mod tests {
         assist.target_params = [0, 0];
         assert!(compile(&assist).is_err());
         assert_eq!(compile(&step(75, [0; 4])).unwrap(), "add-threat:provided");
+        let mut attack = step(26, [0; 4]);
+        attack.target = 22;
+        attack.target_params = [1273, 0];
+        assert_eq!(
+            compile(&attack).unwrap(),
+            "attack-start:map-event-source.1273"
+        );
+        attack.target = 23;
+        assert_eq!(
+            compile(&attack).unwrap(),
+            "attack-start:map-event-target.1273"
+        );
+        assert_eq!(attack.relay_target().unwrap(), "map-event-target.1273");
+        attack.flags = 4;
+        assert!(compile(&attack).is_err());
     }
 
     #[test]

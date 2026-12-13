@@ -1,4 +1,4 @@
-//! vmangos Map::UpdateScriptedEvents and script commands 61–65, 69.
+//! vmangos Map::UpdateScriptedEvents and script commands 61–66, 69.
 
 use lyracore_shared::eventai::ScriptTable;
 use spacetimedb::{table, ReducerContext, SpacetimeType, Table};
@@ -222,9 +222,9 @@ pub(crate) fn execute(
     command: u32,
     data: [u32; 4],
     params: [i32; 4],
-) {
+) -> bool {
     let Some((map_id, instance_id, _)) = locate(ctx, source).or_else(|| locate(ctx, target)) else {
-        return;
+        return false;
     };
     let [event, arg, value, mode] = data;
     let key = key(map_id, instance_id, event);
@@ -244,7 +244,7 @@ pub(crate) fn execute(
                 values: Vec::new(),
             });
         }
-        return;
+        return command == 61;
     };
     match command {
         62 => {
@@ -253,6 +253,7 @@ pub(crate) fn execute(
             row.ended = true;
         }
         63 if row.party(ctx, source).is_some() => row.add(source, MapEventRules::new(params)),
+        64 if (value == 0 && source == 0) || (matches!(value, 1 | 2) && arg == 0) => return false,
         64 => {
             // Remove checks the candidate as condition source and the caller as target.
             let caller = row.party(ctx, source);
@@ -283,12 +284,13 @@ pub(crate) fn execute(
                 }
                 stack.borrow_mut().pop();
             });
-            return;
+            return true;
         }
         69 => row.rules.edit(params),
-        _ => return,
+        _ => return false,
     }
     events.key().update(row);
+    true
 }
 
 pub(crate) fn tick(ctx: &ReducerContext, covers: impl Fn(u64) -> bool) {
@@ -337,19 +339,52 @@ pub(crate) fn data(ctx: &ReducerContext, map: u32, instance: u64, event: u32, in
         .map_or(0, |row| row.value(index))
 }
 
-/// Script target 23 names the main target, never one of the extra targets.
-pub(crate) fn main_target(
+/// Unit selectors 22 through 24 from vmangos GetTargetByType.
+#[derive(Clone, Copy)]
+pub(crate) enum Participant {
+    Source,
+    Target,
+    ExtraCreature(u32),
+}
+
+impl ScriptedMapEvent {
+    fn select_unit(
+        &self,
+        role: Participant,
+        mut entry: impl FnMut(u64) -> Option<u32>,
+    ) -> Option<u64> {
+        match role {
+            Participant::Source => entry(self.source).map(|_| self.source),
+            Participant::Target => entry(self.target).map(|_| self.target),
+            Participant::ExtraCreature(wanted) => self
+                .extras
+                .iter()
+                .map(|extra| extra.guid)
+                .find(|&guid| entry(guid) == Some(wanted)),
+        }
+    }
+}
+
+pub(crate) fn unit(
     ctx: &ReducerContext,
     map: u32,
     instance: u64,
     event: u32,
+    role: Participant,
 ) -> Option<u64> {
     let row = ctx
         .db
         .game_scripted_map_event()
         .key()
         .find(key(map, instance, event))?;
-    row.party(ctx, row.target).map(|_| row.target)
+    row.select_unit(role, |guid| {
+        ctx.db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .filter(|unit| unit.map_id == map && unit.instance_id == instance)
+            .map(|unit| unit.entry)
+    })
 }
 
 pub(crate) fn targets(ctx: &ReducerContext, map: u32, instance: u64, event: u32) -> Vec<u64> {
@@ -385,6 +420,29 @@ mod tests {
             extras: Vec::new(),
             values: Vec::new(),
         }
+    }
+
+    #[test]
+    fn participant_selection_skips_missing_units_and_keeps_extra_target_order() {
+        let mut row = event();
+        row.source = 1;
+        row.target = 2;
+        for guid in [3, 4, 6, 5] {
+            row.add(guid, MapEventRules::new([0; 4]));
+        }
+        let entry = |guid| match guid {
+            3 => None,
+            4 => Some(100),
+            _ => Some(1840),
+        };
+        assert_eq!(row.select_unit(Participant::Source, entry), Some(1));
+        assert_eq!(row.select_unit(Participant::Target, entry), Some(2));
+        assert_eq!(row.select_unit(Participant::Target, |_| None), None);
+        assert_eq!(
+            row.select_unit(Participant::ExtraCreature(1840), entry),
+            Some(6)
+        );
+        assert_eq!(row.select_unit(Participant::ExtraCreature(99), entry), None);
     }
 
     #[test]
