@@ -2662,7 +2662,6 @@ mod tests {
             ([1, 1, 0, 0], 2.5),
             ([1, 2, 0, 0], 3.0),
             ([0, 0, 0, 2], 0.0),
-            ([2, 0, 12, 0], 0.0),
             ([19, 0, 101, 0], 15.0),
         ] {
             let mut command = step(20, args);
@@ -2670,7 +2669,13 @@ mod tests {
             assert!(compile(&command).is_err());
             assert!(compiled(&source, &[command]).is_err());
         }
-        // Distancing needs the EventAI target. Delayed scripts only implement idle motion.
+        let midway = step(20, [2, 0, 12, 0]);
+        assert_eq!(compile(&midway).unwrap(), "start-waypoints:0:12:0:0:0:0");
+        assert_eq!(
+            compiled(&source, &[midway]).unwrap(),
+            ["source>optional-selected,start-waypoints:0:12:0:0:0:0"]
+        );
+        // Distancing needs the EventAI target.
         let mut distancing = step(20, [19, 0, 20, 0]);
         distancing.position[0] = 15.0;
         assert_eq!(compile(&distancing).unwrap(), "distance-from-target:15:20");
