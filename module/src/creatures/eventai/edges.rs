@@ -157,6 +157,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     }
     reset_creature_lifecycle(ctx, payload.guid);
     dungeons::created(ctx, &creature);
+    blackrock_depths::seven::created(ctx, &creature);
     // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
     if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {
         if spawn.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0

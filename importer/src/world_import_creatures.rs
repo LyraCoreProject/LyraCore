@@ -1692,10 +1692,13 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
                     if kind == 41 && crate::spell::festival_focus(entry).is_none() {
                         continue;
                     }
-                    if kind == 42
-                        && crate::vmangos_spell::dummy_entry(row.number("entry")?) != Some(entry)
-                    {
-                        continue;
+                    if kind == 42 {
+                        let spell = row.number("entry")?;
+                        if crate::vmangos_spell::dummy_entry(spell) != Some(entry)
+                            && !matches!((spell, entry), (15092..=15094, 8996))
+                        {
+                            continue;
+                        }
                     }
                     entries.insert(u64::from(entry));
                 }
@@ -1837,11 +1840,12 @@ pub(crate) mod tests {
              effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
              effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));
              INSERT INTO spell_template VALUES (1,5875,87,88,89,2523,3579,3527),
-             (2,5875,90,74,0,6112,22,33), (4071,5875,42,0,0,2673,0,0), (5200,5875,42,0,0,636,0,0);",
+             (2,5875,90,74,0,6112,22,33), (4071,5875,42,0,0,2673,0,0), (5200,5875,42,0,0,636,0,0),
+             (15092,5875,42,64,64,8996,0,0);",
         );
         let mut entries = HashSet::from([416]);
         include_summon_templates(&source, &mut entries).unwrap();
-        assert_eq!(entries, HashSet::from([416, 2523, 3579, 3527, 6112, 2673]));
+        assert_eq!(entries, HashSet::from([416, 2523, 3579, 3527, 6112, 2673, 8996]));
     }
 
     #[test]

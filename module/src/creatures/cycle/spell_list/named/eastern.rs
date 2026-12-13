@@ -1,6 +1,6 @@
 //! Eastern Kingdoms ScriptedAI combat timers in UpdateAI order, in milliseconds.
 //! Spawn, death and encounter callbacks are separate from these engagement timers.
-use super::{fixed, retry, Action};
+use super::{fixed, retry, Action, Condition};
 use lyracore_shared::creature_spell_list::{
     cast_flag::{AURA_NOT_PRESENT, TRIGGERED},
     select_flag::PLAYER,
@@ -57,7 +57,9 @@ const DOOMREL: &[Action] = &[
     fixed(12742, RANDOM, 18000, 25000),
     fixed(12493, Victim, 5000, 45000),
     fixed(13787, Caster, 16000, 300000),
-    fixed(15092, Caster, 0, 0).below(51).flags(TRIGGERED),
+    fixed(15092, Caster, 0, 0)
+        .when(Condition::HealthAtMost(50))
+        .flags(TRIGGERED),
 ];
 const OMOKK: &[Action] = &[
     fixed(24375, Caster, 15000, 14000),
@@ -367,7 +369,6 @@ mod tests {
     fn eastern_one_shots_distinguish_attempts_from_successful_casts() {
         for (action, threshold, reset) in [
             (rotation(4542)[1], 26, Reset::OnAttempt),
-            (rotation(9039)[4], 51, Reset::OnAttempt),
             (rotation(16573)[0], 51, Reset::OnSuccess),
         ] {
             assert_eq!(action.slot.target, Caster);
@@ -375,7 +376,10 @@ mod tests {
             assert_eq!(action.reset, reset);
             assert_eq!(action.slot.repeat_ms, (0, 0));
         }
-        assert_eq!(rotation(9039)[4].slot.cast_flags, TRIGGERED);
+        let summon = rotation(9039)[4];
+        assert_eq!(summon.slot.cast_flags, TRIGGERED);
+        assert_eq!(summon.reset, Reset::OnAttempt);
+        assert_eq!(summon.slot.repeat_ms, (0, 0));
         for (action, delay) in [
             (rotation(9237)[5], 1000),
             (rotation(9237)[6], 9000),

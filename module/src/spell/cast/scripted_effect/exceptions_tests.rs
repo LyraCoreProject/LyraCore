@@ -59,7 +59,16 @@ fn summons_keep_the_parent_and_child_roles_distinct() {
     assert_eq!(script(25684, 0), Outcome::ManaFiends);
     assert_eq!(summon::FIENDS, [(25681, 0), (25682, 2), (25683, -2)]);
     for id in 25681..=25683 {
-        assert_eq!(script(id, 0), Outcome::Summon(summon::Summon::ManaFiend));
+        assert_eq!(
+            script(id, 0),
+            Outcome::Summon(summon::Summon::Guardian(15527))
+        );
+    }
+    for id in 15092..=15094 {
+        assert_eq!(
+            script(id, 0),
+            Outcome::Summon(summon::Summon::Guardian(8996))
+        );
     }
     assert_eq!(script(5166, 0), Outcome::Continue);
     assert_eq!(script(5166, 1), Outcome::HarvestEgg);

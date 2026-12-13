@@ -19,6 +19,16 @@ symbol = "instance_blackwing_lair::Load"
 status = "unverified"
 
 [[tests]]
+path = "module/src/encounter/blackrock_depths/seven.rs"
+function = "tomb_calls_every_thirty_seconds_and_stops_checking_at_doomrel"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths/seven.rs"
+function = "only_a_living_dwarf_without_a_victim_fails_the_tomb"
+rung = "unit"
+
+[[tests]]
 path = "module/src/encounter/blackrock_depths.rs"
 function = "tomb_failure_reopens_only_an_active_attempt"
 rung = "unit"
@@ -345,12 +355,6 @@ description = "Summon Xorothian Dreadsteed (23152) lacks the ritual phase check.
 path = "module/src/spell/send_event.rs"
 symbol = "send"
 evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/dreadsteed_ritual.cpp:144–164,800–810 event_dreadsteed_ritual_second_part. The handler overrides the two phase-independent event_scripts rows for event 8428."
-
-[[known_gaps]]
-description = "Doom'rel's challenge closes the entrance, but the Tomb still lacks the timed sequence that calls each dwarf into combat, checks for a wipe and restores all seven dwarves after failure."
-path = "module/src/encounter/blackrock_depths.rs"
-symbol = "apply"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_tomb_of_seven.cpp:95-185. Doom'rel returning home or dying drives the doors and chest. The six EventAI home scripts write Lyceum field 4, separate from Tomb field 3 in blackrock_depths.h:13-14 and instance_blackrock_depths.cpp:779-815."
 
 [[known_gaps]]
 description = "An evading summoned stadium opponent in Upper Blackrock Spire does not fail the event, dismiss the spectators and bosses or reset the wave counters and timer."

@@ -11,7 +11,7 @@ use crate::{game_spell, game_world_entity, SpellEffect, WorldEntity};
 pub(super) enum Summon {
     Object(u32),
     Wild(u32, Option<i8>),
-    ManaFiend,
+    Guardian(u32),
     Infernal,
 }
 
@@ -21,6 +21,9 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
     use Summon::*;
     Some(match spell {
         9998 => Wild(7168, None),
+        // Summon Voidwalkers triggers the other two spells itself. All three
+        // summon a single guardian at radius zero.
+        15092..=15094 => Guardian(8996),
         20494 | 20495 => Object(177704),
         23419 => Wild(14662, Some(1)),
         23426 => Infernal,
@@ -31,7 +34,7 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
         ),
         27690..=27693 => Wild(16119, Some([0, 4, -2, 2][(spell - 27690) as usize])),
         27696..=27699 => Wild(16120, Some([1, -1, -3, 3][(spell - 27696) as usize])),
-        25681..=25683 => ManaFiend,
+        25681..=25683 => Guardian(15527),
         28535 => Object(181247),
         _ => return None,
     })
@@ -135,14 +138,14 @@ pub(super) fn place(
             }
             place_temporary_summon(ctx, &unit, entry, at).map(|_| ())
         }
-        Summon::ManaFiend => {
+        Summon::Guardian(entry) => {
             let count = ctx
                 .db
                 .game_world_entity()
                 .by_owner_guid()
                 .filter(caster)
                 .filter(|u| {
-                    u.entry == 15527
+                    u.entry == entry
                         && !u.dead
                         && crate::creatures::guardian::is_guardian(ctx, u.guid)
                 })
@@ -156,8 +159,19 @@ pub(super) fn place(
                 (at.x, at.y, at.z) = (x, y, z);
                 at.orientation = -at.orientation;
             }
-            crate::creatures::eventai::place_guardian(ctx, &unit, 15527, at, ctx.random())
-                .map(|_| ())
+            if entry == 8996 && dest.is_none() {
+                at.orientation = -at.orientation;
+            }
+            crate::creatures::eventai::place_guardian(ctx, &unit, entry, at, ctx.random()).map(
+                |guid| {
+                    // boss_doomrelAI::JustSummoned draws independently for each guardian.
+                    if unit.entry == crate::encounter::blackrock_depths::DOOMREL && entry == 8996 {
+                        if let Some(target) = super::threat::random_attacker(ctx, caster, caster) {
+                            crate::combat::arm_creature_engagement(ctx, guid, target, true);
+                        }
+                    }
+                },
+            )
         }
         Summon::Infernal => {
             let lifetime = if duration == 0 { 3_600_000 } else { duration };

@@ -77,6 +77,16 @@ function = "dungeon_speech_follows_speaker_templates_without_an_eventai_command"
 rung = "unit"
 
 [[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "doomrel_summons_once_at_half_health_even_between_whole_percentages"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect/exceptions_tests.rs"
+function = "summons_keep_the_parent_and_child_roles_distinct"
+rung = "unit"
+
+[[tests]]
 path = "importer/src/eventai_vmangos.rs"
 function = "deadwood_avenger_death_signals_a_nearby_avenger_to_enrage_and_speak"
 rung = "unit"
@@ -1197,46 +1207,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_grizzle.cpp:87 `boss_grizzle` (GetAI_boss_grizzle). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9034 Hate'rel: missing presentation or state. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:74 `NPC_HATEREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9035 Anger'rel: missing presentation or state. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:75 `NPC_ANGERREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9036 Vile'rel: missing phase or HP rules, presentation or state. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
+description = "Creature 9036 Vile'rel: missing phase or HP rules. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:76 `NPC_VILEREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9037 Gloom'rel: missing presentation or state. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:77 `NPC_GLOOMREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9038 Seeth'rel: Tomb challenge presentation and timed activation remain incomplete. Instance population 230."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:78 `NPC_SEETHREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9039 Doom'rel: missing timed dwarf activation, wipe checks, exact 50% threshold and voidwalker attack targeting from vmangos C++ AI `boss_doomrel`. Bucket 2: C++ script_name. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_tomb_of_seven.cpp:250 `boss_doomrel` (GetAI_boss_doomrel). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9040 Dope'rel: missing presentation or state. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:80 `NPC_DOPEREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 9097 Scarshield Legionnaire: missing presentation or state; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_addon display or equipment. Instance population 229, encounter support unverified."

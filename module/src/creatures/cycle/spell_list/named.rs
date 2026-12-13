@@ -25,6 +25,7 @@ enum Reset {
 enum Condition {
     Always,
     HealthBelow(u32),
+    HealthAtMost(u32),
     PauseOutsideRange,
     Melee,
     Unreachable,
@@ -230,6 +231,13 @@ impl Named {
                         timers.ready_ms[index] = now;
                     }
                     continue;
+                }
+                Condition::HealthAtMost(pct)
+                    if self.health == 0
+                        || u64::from(self.health) * 100
+                            > u64::from(self.max_health) * u64::from(pct) =>
+                {
+                    continue
                 }
                 Condition::HealthBelow(pct)
                     if !crate::creatures::ai::hp_pct_below(self.health, self.max_health, pct) =>
