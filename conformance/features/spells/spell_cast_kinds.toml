@@ -2488,11 +2488,30 @@ path = "module/src/spell/proc.rs"
 symbol = "fire_procs_for_bits"
 evidence = "Core c16fa4b8f module/src/combat/damage.rs:586 and spell/proc.rs:431-446,596-689 collect victim holders and call fire_holder synchronously. vmangos d9173eca src/game/Objects/SpellCaster.cpp:250-329 UpdatePendingProcs, ProcDamageAndSpell_delayed and ProcDamageAndSpell_real exclude the victim from the instant pass. src/mangosd/mangosd.conf.dist.in:1353 sets Spell.ProcDelay to 800, overriding the 400 fallback at src/game/World.cpp:998."
 
-[[known_gaps]]
-description = "Consume 25371 omits the target self-cast of 25373 for 10% of maximum health with original caster attribution."
-path = "module/src/spell/scheduler.rs"
-symbol = "tick_due"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1260-1266. The relevant aura 23 has trigger zero in spell_template at build 5875. vmangos enters the missing-trigger branch at 1118-1147. Core c16fa4b8f importer/src/spell.rs:1177-1187,1540-1555 supplies no replacement and module/src/spell/scheduler.rs:791-816,868-879 skips zero channel children. For ordinary E_TRIGGER, targeting.rs:2457-2472 also requires a nonzero child."
+[[tests]]
+path = "importer/src/spell.rs"
+function = "consume_schedules_only_the_holder_and_leaves_the_hunters_cast_inert"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/periodic_child.rs"
+function = "consume_holder_casts_on_itself_with_the_aura_casters_damage_credit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "consume_reports_damage_once_under_the_original_caster"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "consume_leech_caps_overkill_before_doubling_the_holders_heal"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "flesh_hunter_retries_ticks_on_the_saved_top_threat_target_and_spits_once"
+rung = "unit"
 
 [[known_gaps]]
 description = "Stoned 10255 does not root the creature caster and make it unselectable until removal."

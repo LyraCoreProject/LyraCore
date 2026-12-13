@@ -1708,6 +1708,7 @@ fn resolve_effect_kind(
                     | 24834
                     | 25026
                     | 25027
+                    | 25371
                     | 26009
                     | 26136
                     | 27746
@@ -4918,6 +4919,42 @@ pub(crate) mod tests {
             (effect.kind, effect.target, effect.period_ms),
             (A_PERIODIC_SELF_TRIGGER, T_GROUND_AREA, 1000)
         );
+    }
+
+    #[test]
+    fn consume_schedules_only_the_holder_and_leaves_the_hunters_cast_inert() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![
+            Spell {
+                id: 25371,
+                duration: 1,
+                effect: [5, 6, 6],
+                effect_aura: [0, 12, 23],
+                effect_amplitude: [0, 0, 1000],
+                implicit_target_a: [6; 3],
+                implicit_target_b: [48, 0, 0],
+                ..Default::default()
+            },
+            Spell {
+                id: 25373,
+                effect: [9, 0, 0],
+                implicit_target_a: [6, 0, 0],
+                effect_multiple_values: [2.0, 0.0, 0.0],
+                ..Default::default()
+            },
+        ];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let tick = rows
+            .effects
+            .iter()
+            .find(|e| e.spell_id == 25371 && e.effect_index == 2)
+            .unwrap();
+        assert_eq!(
+            (tick.kind, tick.target, tick.period_ms, tick.trigger_spell),
+            (A_PERIODIC_SELF_TRIGGER, T_TARGET_ENEMY, 1000, 0)
+        );
+        let child = rows.effects.iter().find(|e| e.spell_id == 25373).unwrap();
+        assert_eq!(child.kind, E_SCRIPTED);
     }
 
     #[test]

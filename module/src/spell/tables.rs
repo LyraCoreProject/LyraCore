@@ -1687,6 +1687,7 @@ impl PendingCast {
             cast_item: (self.cast_item_guid != 0).then_some(self.cast_item_guid),
             cooldown_category: self.cooldown_category,
             list_pass_ms: None,
+            original_caster: None,
         }
     }
 }

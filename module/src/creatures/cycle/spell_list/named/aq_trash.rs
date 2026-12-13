@@ -146,6 +146,8 @@ fn consume<W: SpellListSink>(w: &mut W, caster: &ListCaster, timers: &mut ListTi
         return;
     }
     if w.list_unit_has_aura(aimed.victim, CONSUME) {
+        // This plain 25373 gates UpdateAI's SetHealth. Only the holder's separate
+        // Aura::TriggerSpell cast supplies leech damage (spell/periodic_child.rs).
         if now > timers.ready_ms[4] && cast(w, &aimed, fixed(25373, Victim, 0, 0), timers, now) {
             timers.ready_ms[4] = now + 1000;
             timers.ready_ms[5] = 1;
