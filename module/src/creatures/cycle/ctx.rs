@@ -2013,6 +2013,7 @@ impl SpellListSink for CtxWorld<'_> {
         ) else {
             return false;
         };
+        self.combat_rows.forget();
         // Casting 25681 would summon a Mana Fiend. Tendris sends only its GO.
         crate::native::spell::send_spell_go(self.ctx, boss.guid, 25681, victim.guid);
         if victim.is_player() {
