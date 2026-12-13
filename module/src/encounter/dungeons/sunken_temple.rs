@@ -1,5 +1,7 @@
 //! instance_sunken_temple.cpp and creature_ai_scripts 570901, 571001-2.
 //! The importer refuses these whole rules at their Set Instance Data command.
+pub(crate) mod hakkar;
+
 use super::*;
 use crate::creatures::presentation::apply_relay_stand_state;
 use crate::game_creature_template;

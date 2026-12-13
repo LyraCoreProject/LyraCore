@@ -368,7 +368,7 @@ pub(crate) fn change_state(
 
 /// Command 27 keeps the original AI, including when a delayed script changes the entry.
 /// Record it before the template reload can dispatch another event through an aura.
-pub(super) fn script_update_entry(
+pub(crate) fn script_update_entry(
     ctx: &ReducerContext,
     guid: u64,
     entry: u32,

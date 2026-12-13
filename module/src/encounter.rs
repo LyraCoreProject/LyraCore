@@ -680,6 +680,7 @@ fn despawn_tracked(ctx: &ReducerContext, tracked: &[EncounterSpawn]) {
 // Delete tracked spawn rows too so Instance teardown cannot respawn them in the open world.
 pub(crate) fn sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) {
     dungeons::blackfathom::clear(ctx, instance_id);
+    dungeons::sunken_temple::hakkar::clear(ctx, instance_id);
     dungeons::dialogue::clear(ctx, instance_id);
     dungeons::maraudon::clear(ctx, instance_id);
     dungeons::thermaplugg::clear(ctx, instance_id);

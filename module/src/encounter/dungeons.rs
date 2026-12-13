@@ -12,7 +12,7 @@ mod razorfen_kraul;
 pub(crate) mod scarlet_monastery;
 pub(crate) mod scholomance;
 pub(crate) mod shadowfang;
-mod sunken_temple;
+pub(crate) mod sunken_temple;
 pub(crate) mod temple;
 pub(crate) mod thermaplugg;
 pub(crate) mod uldaman;
@@ -424,6 +424,12 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     }
     if matches!(death.entry, 15263 | 15589) {
         temple::forget(ctx, death.creature_guid);
+    }
+    if death.entry == 8497 && crate::instance::run_is_live(ctx, instance, TEMPLE) {
+        return sunken_temple::hakkar::suppressor_died(ctx, instance, death.creature_guid);
+    }
+    if matches!(death.entry, 8440 | 8443) && crate::instance::run_is_live(ctx, instance, TEMPLE) {
+        return sunken_temple::hakkar::open_doors(ctx, instance);
     }
     if matches!(death.entry, 4508 | 8516) {
         return razorfen::died(ctx, death.creature_guid);

@@ -82,6 +82,21 @@ function = "sandstalker_burrow_resets_all_threat_only_for_the_scripted_slot"
 rung = "unit"
 
 [[tests]]
+path = "module/src/encounter/dungeons/sunken_temple/hakkar.rs"
+function = "only_an_unstarted_ritual_arms_eight_circles_and_two_independent_timers"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/sunken_temple/hakkar.rs"
+function = "flames_in_any_order_overlap_once_then_cancel_waves_and_release_the_avatar"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/sunken_temple/hakkar.rs"
+function = "three_active_suppressions_advance_the_timer_and_only_registered_deaths_reset_route_three"
+rung = "unit"
+
+[[tests]]
 path = "module/src/encounter/dungeons/scholomance.rs"
 function = "reanimation_keeps_the_unit_alive_and_preserves_unrelated_pose_bits"
 rung = "unit"
@@ -1582,24 +1597,6 @@ description = "Creature 8400 Obsidion: missing presentation or state; vmangos C+
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/searing_gorge/searing_gorge.cpp:233 `npc_obsidion` (GetAI_npc_dorius). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 8437 Hakkari Minion: missing movement or combat controls; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/sunken_temple.h:60 `NPC_HAKKARI_MINION`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 8440 Shade of Hakkar: missing encounter or AI notification; Refused translation: `eventai.command-condition:8509`, `eventai.command:10:source-target-swap`, `eventai.command:62:parameters`, `eventai.command:80:source-target-swap`. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, generic_scripts the importer refuses: creature_ai_scripts 844001 command 62, rule 844001, refused eventai.command:62:parameters; generic_scripts 850200 command 37, refused command:61:parameters; generic_scripts 850200 command 61, refused command:61:parameters; generic_scripts 850219 command 62, refused command:16:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 8443 Avatar of Hakkar: missing flee or help, movement or combat controls, speech; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/sunken_temple.h:45 `NPC_AVATAR_OF_HAKKAR`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 8497 Nightmare Suppressor: missing speech; Refused translation: `eventai.condition:8512`, `eventai.event:29:parameters`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
