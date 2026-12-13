@@ -13,6 +13,9 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/ghost.rs", function = "an_outdoor_death_sends_the_release_timer_and_a_dungeon_death_clears_it", rung = "durable_module" },
+    { path = "importer/src/spell.rs", function = "twisting_nether_grants_its_dummy_aura_on_equip", rung = "unit" },
+    { path = "module/tests/self_resurrection.rs", function = "twisting_nether_rolls_at_death_and_a_miss_keeps_the_soulstone", rung = "durable_module" },
     { path = "module/src/corpse.rs", function = "waiting_to_release_or_reclaim_drops_each_elapsed_period", rung = "unit" },
     { path = "module/src/corpse.rs", function = "death_restarts_the_streak_with_at_most_three_periods", rung = "unit" },
     { path = "module/tests/ghost.rs", function = "ghost_speed_changes_precede_water_walking_and_only_release_unroots", rung = "durable_module" },
@@ -104,12 +107,6 @@ symbol = "remove_live_character"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/WorldSession.cpp"
 
 [[known_gaps]]
-description = "The client receives no release timer flag when a Character dies in the open world or logs in as a ghost with an outdoor corpse."
-path = "module/src/native/logout.rs"
-symbol = "player_field_bytes"
-evidence = "LyraCore 867dc2487 native/logout.rs:175-201 and codec/values.rs::PlayerFieldBytes omit PLAYER_FIELD_BYTE_RELEASE_TIMER. vmangos d9173eca Player.cpp:4705,15434 sets it in PLAYER_FIELD_BYTES (field 1222). See fall_land in https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/death_and_resurrection.toml"
-
-[[known_gaps]]
 description = "The Realm always escalates both PvE and PvP corpse reclaim delays. Operators cannot disable escalation separately."
 path = "module/src/corpse.rs"
 symbol = "death_expiry"
@@ -120,9 +117,3 @@ description = "Ghost speed changes still carry counter zero. Water walking and r
 path = "crates/lyracore-protocol/src/codec/movement.rs"
 symbol = "build_move_water_walk"
 evidence = "Observed on the modified branch at 1429fc0c2 (GitHub run 48946053991). codec/movement.rs hardcodes zero for force speed changes. native/aura.rs issues root and water walking orders through movement_orders. vmangos d9173eca MovementPacketSender.cpp:73,195,250,327 calls GetMovementCounterAndInc. https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/death_and_resurrection.toml"
-
-[[known_gaps]]
-description = "Twisting Nether gives no chance to self-resurrect. vmangos rolls a 10% chance for passive 23701 to grant self-resurrection spell 23700."
-path = "module/src/spell/self_resurrect.rs"
-symbol = "record_self_resurrect_option"
-evidence = "LyraCore 9b976670f importer/src/spell_overrides.rs:175 maps Soulstone Resurrection to A_SELF_RESURRECT and module/src/spell/self_resurrect.rs:14-21 selects that Aura or Reincarnation without a roll. vmangos d9173eca Player.cpp:19880-19881,19923-19930 rolls for Twisting Nether in SelectResurrectionSpellId."

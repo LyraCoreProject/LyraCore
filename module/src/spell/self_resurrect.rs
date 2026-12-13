@@ -7,16 +7,30 @@ use crate::{
     game_self_resurrect_option, game_spell, game_spell_cd, game_spell_effect, SelfResurrectOption,
 };
 
+const TWISTING_NETHER_PASSIVE: u32 = 23701;
+const TWISTING_NETHER: u32 = 23700;
 const REINCARNATION_PASSIVE: u32 = 20608;
 const REINCARNATION: u32 = 21169;
 
 // Record the option before death removes the Soulstone aura.
 pub(crate) fn record_self_resurrect_option(ctx: &ReducerContext, character_guid: u64) {
-    let chosen = auras_on(ctx, character_guid)
-        .filter(|a| a.eff_kind == A_SELF_RESURRECT && a.eff_p0 > 0)
-        .map(|a| a.eff_p0 as u32)
-        .max()
-        .or_else(|| reincarnation_ready(ctx, character_guid).then_some(REINCARNATION));
+    let mut chosen = None;
+    for aura in auras_on(ctx, character_guid) {
+        // Player::SelectResurrectionSpellId lets a successful roll replace a
+        // Soulstone and skips later Soulstones once Twisting Nether wins.
+        if aura.spell_id == TWISTING_NETHER_PASSIVE
+            && aura.eff_kind == super::A_FLAG
+            && super::rolls::integer_roll(ctx, character_guid, 99) < 10
+        {
+            chosen = Some(TWISTING_NETHER);
+            break;
+        }
+        if aura.eff_kind == A_SELF_RESURRECT && aura.eff_p0 > 0 {
+            chosen = chosen.max(Some(aura.eff_p0 as u32));
+        }
+    }
+    let chosen =
+        chosen.or_else(|| reincarnation_ready(ctx, character_guid).then_some(REINCARNATION));
     SelfResurrectOption::set(ctx, character_guid, chosen);
 }
 

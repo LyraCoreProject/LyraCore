@@ -1,7 +1,7 @@
 use super::opcodes::{MSG_INSPECT_HONOR_STATS_OPCODE, SMSG_PVP_CREDIT_OPCODE};
 use super::update_mask::{idx, UpdateMaskValues};
 use super::update_object::ObjectCreate;
-use super::values::build_values_update_raw;
+use super::values::{build_values_update_raw, set_player_field_bytes, PlayerFieldBytes};
 
 /// A Character's honor as the Honor tab shows it; vmangos `HonorMgr::Update` writes these fields.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,31 +31,14 @@ impl HonorView {
     }
 }
 
-/// PLAYER_FIELD_BYTES is one word: byte 0 the flags, byte 1 the combo points, byte 2 the action
-/// bar toggles, byte 3 the highest Honor Rank.
-pub(super) fn set_player_field_bytes(
-    fields: &mut UpdateMaskValues,
-    flags: u8,
-    combo_points: u8,
-    action_bars: u8,
-    highest_honor_rank: u8,
-) {
-    fields.set_bytes(
-        idx::PLAYER_FIELD_BYTES,
-        flags,
-        combo_points,
-        action_bars,
-        highest_honor_rank,
-    );
-}
-
-fn set_honor(fields: &mut UpdateMaskValues, honor: &HonorView, combo_points: u8) {
+fn set_honor(fields: &mut UpdateMaskValues, honor: &HonorView, bytes: PlayerFieldBytes) {
     set_player_field_bytes(
         fields,
-        0,
-        combo_points,
-        honor.action_bars,
-        honor.highest_rank,
+        PlayerFieldBytes {
+            highest_honor_rank: honor.highest_rank,
+            action_bars: honor.action_bars,
+            ..bytes
+        },
     );
     fields
         .set_u32(idx::PLAYER_FIELD_SESSION_KILLS, honor.session_kills())
@@ -92,15 +75,15 @@ fn set_honor(fields: &mut UpdateMaskValues, honor: &HonorView, combo_points: u8)
         .set_bytes(idx::PLAYER_FIELD_BYTES2, honor.rank_progress, 0, 0, 0);
 }
 
-/// The owner-only honor fields; `combo_points` shares PLAYER_FIELD_BYTES with the highest rank.
-pub fn build_honor_values(guid: u64, honor: &HonorView, combo_points: u8) -> (u16, Vec<u8>) {
+/// The owner-only honor fields share a word with the current flags and combo points.
+pub fn build_honor_values(guid: u64, honor: &HonorView, bytes: PlayerFieldBytes) -> (u16, Vec<u8>) {
     let mut fields = UpdateMaskValues::new();
-    set_honor(&mut fields, honor, combo_points);
+    set_honor(&mut fields, honor, bytes);
     build_values_update_raw(guid, &fields)
 }
 
-pub fn set_create_honor(create: &mut ObjectCreate, honor: &HonorView) {
-    set_honor(create.fields_mut(), honor, 0);
+pub fn set_create_honor(create: &mut ObjectCreate, honor: &HonorView, bytes: PlayerFieldBytes) {
+    set_honor(create.fields_mut(), honor, bytes);
 }
 
 /// SMSG_PVP_CREDIT, raw because gtker's `PvpRank` cannot hold 19, vmangos's racial leader rank.
@@ -167,11 +150,19 @@ mod tests {
 
     #[test]
     fn honor_values_write_the_build_5875_fields() {
-        let update = sent_raw(&build_honor_values(9, &honor(), 4));
+        let update = sent_raw(&build_honor_values(
+            9,
+            &honor(),
+            PlayerFieldBytes {
+                combo_points: 4,
+                release_timer: true,
+                ..Default::default()
+            },
+        ));
         assert_eq!(update.guid, 9);
         // PLAYER_FIELD_BYTES 0x4C6: combo points in byte 1, the action bars in byte 2, the highest
         // rank in byte 3.
-        assert_eq!(update.field(1222), Some(0x0803_0400));
+        assert_eq!(update.field(1222), Some(0x0803_0408));
         // PLAYER_FIELD_SESSION_KILLS 0x4E2: honorable kills low, dishonorable kills high.
         assert_eq!(update.field(1250), Some(0x0001_0003));
         assert_eq!(update.field(1251), Some(7));

@@ -410,6 +410,9 @@ pub struct NativePlayer {
     pub movement_orders: Option<movement_orders::MovementOrders>,
     #[default(0u64)]
     pub current_banker_guid: u64,
+    // Player::KillPlayer and login set this bit. Resurrection leaves it alone.
+    #[default(false)]
+    pub release_timer: bool,
 }
 
 pub(crate) fn group_event(

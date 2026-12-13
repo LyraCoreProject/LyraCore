@@ -277,7 +277,7 @@ fn show_logging_out(
         pose = Some((entity.unit_flags, bytes_1));
     }
 
-    let own = player_field_bytes(ctx, guid, logging_out);
+    let own = player_field_bytes(ctx, guid, Some(logging_out));
     let (opcode, body) = codec::build_logout_values(guid, pose, Some(own));
     super::send_raw(ctx, connection_id, opcode, body, false);
     if pose.is_some() {
@@ -290,10 +290,16 @@ fn show_logging_out(
 fn player_field_bytes(
     ctx: &ReducerContext,
     guid: u64,
-    logging_out: bool,
+    logging_out: Option<bool>,
 ) -> codec::PlayerFieldBytes {
+    let session = super::world_session(ctx, guid);
     codec::PlayerFieldBytes {
-        logging_out,
+        logging_out: logging_out.unwrap_or_else(|| {
+            session
+                .as_ref()
+                .is_some_and(|owner| pending(ctx, owner.connection_id))
+        }),
+        release_timer: session.is_some_and(|owner| owner.release_timer),
         combo_points: crate::combo::held_points(ctx, guid).min(crate::combo::MAX_COMBO) as u8,
         action_bars: crate::client_state::action_bars(ctx, guid),
         highest_honor_rank: crate::honor::highest_rank(ctx, guid),
@@ -302,17 +308,19 @@ fn player_field_bytes(
 
 /// PLAYER_FIELD_BYTES as the Character's own client holds it now.
 pub(super) fn held_player_field_bytes(ctx: &ReducerContext, guid: u64) -> codec::PlayerFieldBytes {
-    player_field_bytes(ctx, guid, is_logging_out(ctx, guid))
+    player_field_bytes(ctx, guid, None)
 }
 
 pub(crate) fn is_logging_out(ctx: &ReducerContext, guid: u64) -> bool {
-    super::world_session(ctx, guid).is_some_and(|session| {
-        ctx.db
-            .game_native_logout()
-            .connection_id()
-            .find(session.connection_id)
-            .is_some()
-    })
+    super::world_session(ctx, guid).is_some_and(|session| pending(ctx, session.connection_id))
+}
+
+fn pending(ctx: &ReducerContext, connection: ConnectionId) -> bool {
+    ctx.db
+        .game_native_logout()
+        .connection_id()
+        .find(connection)
+        .is_some()
 }
 
 /// Sends the Character's own client PLAYER_FIELD_BYTES, which keeps the bit of a pending logout.
