@@ -2,6 +2,7 @@ use spacetimedb::{table, ReducerContext, Table};
 
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::corpse::game_corpse;
+use crate::quest::game_quest_template;
 use crate::WorldEntity;
 use crate::{
     game_character_quest, game_creature_template, game_gameobject, game_item_instance,
@@ -477,23 +478,54 @@ impl CorpseLoot {
                     && killer_needs_item(ctx, Some(viewer_guid), self.item_entry));
             listed.then_some(LootRowListing::Take)
         } else {
-            group_loot_listing(
+            let listing = group_loot_listing(
                 self.withheld,
                 self.reserved_for,
                 self.master_only,
                 self.designated_looter_guid,
                 viewer_guid,
-            )
+            )?;
+            let item = ctx.db.game_item_template().entry().find(self.item_entry)?;
+            allows_quest_starter(ctx, viewer_guid, &item).then_some(listing)
         }
     }
 
     /// vmangos `LootItem::AllowedForPlayer` asks for the quest again at the take.
     pub(crate) fn takeable_by(&self, ctx: &ReducerContext, taker_guid: u64) -> bool {
         self.listed_for(ctx, taker_guid) == Some(LootRowListing::Take)
+            && self.in_window(ctx, taker_guid)
             && (!self.quest_only
                 || self.reserved_for == 0
                 || killer_needs_item(ctx, Some(taker_guid), self.item_entry))
     }
+
+    // The native window shows the first 16 listed slots. A later quest candidate can fit
+    // when some earlier candidates were for other looters.
+    fn in_window(&self, ctx: &ReducerContext, viewer: u64) -> bool {
+        usize::from(self.slot) < MAX_LOOT_ITEMS
+            || ctx
+                .db
+                .game_corpse_loot()
+                .by_corpse()
+                .filter(self.corpse_guid)
+                .filter(|row| row.slot < self.slot && row.listed_for(ctx, viewer).is_some())
+                .nth(MAX_LOOT_ITEMS - 1)
+                .is_none()
+    }
+}
+
+// LootItem::AllowedForPlayer checks ordinary quest starters even after the loot was filled.
+fn allows_quest_starter(ctx: &ReducerContext, viewer: u64, item: &crate::ItemTemplate) -> bool {
+    let quest = item.start_quest;
+    quest == 0
+        || crate::quest::character_quest_row(ctx, viewer, quest).is_none()
+        || ctx
+            .db
+            .game_quest_template()
+            .entry()
+            .find(quest)
+            .is_none_or(|q| q.repeatable)
+        || killer_needs_item(ctx, Some(viewer), item.entry)
 }
 
 pub(crate) fn killer_needs_item(ctx: &ReducerContext, killer: Option<u64>, item: u32) -> bool {
@@ -628,10 +660,20 @@ pub(crate) enum UnneededQuestDrop {
     KeepShared,
 }
 
-/// Each needer in `looters` gets a reserved copy of a party-loot quest drop; every other drop is
-/// one shared row. A drop whose condition holds for no looter is left out, one that holds for a
-/// single looter of several is reserved for that looter, and a fill with no looters keeps the
-/// condition on the row.
+// Loot::AddItem keeps separate lists before checking which quest drops a player needs.
+pub(crate) const MAX_LOOT_ITEMS: usize = 16;
+const MAX_QUEST_ITEMS: usize = 32;
+
+fn loot_candidates(winners: Vec<LootDrop>) -> (Vec<LootDrop>, Vec<LootDrop>) {
+    let (mut quests, mut ordinary): (Vec<_>, Vec<_>) =
+        winners.into_iter().partition(|drop| drop.quest_only);
+    ordinary.truncate(MAX_LOOT_ITEMS);
+    quests.truncate(MAX_QUEST_ITEMS);
+    (ordinary, quests)
+}
+
+/// One slot per drop. Party members have independent claims on the same slot, so even a
+/// full raid can claim every party drop without exhausting the one-byte slot number.
 pub(crate) fn insert_corpse_rows(
     ctx: &ReducerContext,
     corpse_guid: u64,
@@ -640,14 +682,16 @@ pub(crate) fn insert_corpse_rows(
     unneeded: UnneededQuestDrop,
     conditions: &mut LootConditions,
 ) -> bool {
-    let (mut shared, mut reserved) = (Vec::new(), Vec::new());
-    for winner in winners {
+    let (ordinary, quests) = loot_candidates(winners);
+    let mut quest_space = vec![MAX_LOOT_ITEMS - ordinary.len(); looters.len()];
+    let mut inserted = false;
+    for (slot, winner) in ordinary.into_iter().chain(quests).enumerate() {
         let item_entry = winner.item_entry;
         let viewers = conditions.viewers(winner.condition_id);
         if viewers == conditions::Viewers::Nobody {
             continue;
         }
-        let copies = reservations(ctx, winner, looters, unneeded, &viewers);
+        let copies = reservations(ctx, winner, looters, unneeded, &viewers, &mut quest_space);
         if copies.is_empty() {
             continue;
         }
@@ -670,7 +714,7 @@ pub(crate) fn insert_corpse_rows(
             let row = CorpseLoot {
                 id: 0,
                 corpse_guid,
-                slot: 0,
+                slot: slot as u8,
                 item_entry,
                 count: winner.count,
                 quest_only: winner.quest_only,
@@ -681,64 +725,57 @@ pub(crate) fn insert_corpse_rows(
                 random_property_id,
                 condition_id,
             };
-            if reserved_for == 0 {
-                shared.push(row);
-            } else {
-                reserved.push(row);
-            }
+            ctx.db.game_corpse_loot().insert(row);
+            inserted = true;
         }
-    }
-    // Shared rows take the low slots, so every Loot Window lists regular loot without gaps.
-    let rows = shared.into_iter().chain(reserved);
-    let mut inserted = false;
-    for (slot, row) in (0..=u8::MAX).zip(rows) {
-        ctx.db.game_corpse_loot().insert(CorpseLoot { slot, ..row });
-        inserted = true;
     }
     inserted
 }
 
-// vmangos Loot::FillQuestLoot offers a quest-only drop only to looters who need it at fill and
-// whom its condition allows.
+// Loot::FillFFALoot gives each eligible looter a claim, even without a quest.
+// Loot::FillQuestLoot spends only that looter's remaining slots on needed quest items.
 fn reservations(
     ctx: &ReducerContext,
     winner: LootDrop,
     looters: &[u64],
     unneeded: UnneededQuestDrop,
     viewers: &conditions::Viewers,
+    quest_space: &mut [usize],
 ) -> Vec<u64> {
-    if !winner.quest_only {
+    if looters.is_empty() {
+        return if !winner.quest_only || unneeded == UnneededQuestDrop::KeepShared {
+            vec![0]
+        } else {
+            Vec::new()
+        };
+    }
+    let Some(item) = ctx.db.game_item_template().entry().find(winner.item_entry) else {
+        return Vec::new();
+    };
+    let personal = item.item_flags & ITEM_FLAG_PARTY_LOOT != 0;
+    if !winner.quest_only && !personal {
         return vec![0];
     }
-    let needers: Vec<u64> = looters
-        .iter()
-        .copied()
-        .filter(|looter| match viewers {
-            conditions::Viewers::Only(only) => only.contains(looter),
-            conditions::Viewers::All | conditions::Viewers::Nobody | conditions::Viewers::Each => {
-                true
-            }
-        })
-        .filter(|&looter| killer_needs_item(ctx, Some(looter), winner.item_entry))
-        .collect();
-    if needers.is_empty() {
-        match unneeded {
-            UnneededQuestDrop::Drop => Vec::new(),
-            UnneededQuestDrop::KeepShared => vec![0],
+    let mut claims = Vec::new();
+    for (&looter, space) in looters.iter().zip(quest_space) {
+        if matches!(viewers, conditions::Viewers::Only(only) if !only.contains(&looter)) {
+            continue;
         }
-    } else if looters.len() == 1 || is_party_loot(ctx, winner.item_entry) {
-        needers
-    } else {
-        vec![0]
+        if winner.quest_only {
+            if *space == 0 || !killer_needs_item(ctx, Some(looter), winner.item_entry) {
+                continue;
+            }
+            *space -= 1;
+        } else if !allows_quest_starter(ctx, looter, &item) {
+            continue;
+        }
+        claims.push(looter);
     }
-}
-
-fn is_party_loot(ctx: &ReducerContext, item_entry: u32) -> bool {
-    ctx.db
-        .game_item_template()
-        .entry()
-        .find(item_entry)
-        .is_some_and(|template| template.item_flags & ITEM_FLAG_PARTY_LOOT != 0)
+    if !personal && looters.len() > 1 && !claims.is_empty() {
+        vec![0]
+    } else {
+        claims
+    }
 }
 
 fn creature_loot_rows(
@@ -1462,6 +1499,23 @@ pub(crate) fn refresh_lootable(ctx: &ReducerContext, corpse_guid: u64) {
 mod tests {
     use super::*;
     use crate::world::Position;
+
+    #[test]
+    fn ordinary_and_quest_candidates_have_independent_limits_in_drop_order() {
+        let drops = (0..80)
+            .map(|item_entry| LootDrop {
+                item_entry,
+                count: 1,
+                quest_only: item_entry % 2 == 0,
+                condition_id: 0,
+            })
+            .collect();
+        let (ordinary, quests) = loot_candidates(drops);
+        assert_eq!(ordinary.len(), 16);
+        assert_eq!(ordinary[15].item_entry, 31);
+        assert_eq!(quests.len(), 32);
+        assert_eq!(quests[31].item_entry, 62);
+    }
 
     #[test]
     fn group_pick_is_one_weighted_band() {

@@ -161,16 +161,13 @@ pub(crate) fn disenchant(
         .find(item.entry)
         .filter(|link| link.disenchant_id != 0)
         .ok_or("item has no disenchant ID")?;
-    let mut rows = ctx
+    let rows = ctx
         .db
         .game_disenchant_loot()
         .by_disenchant()
         .filter(link.disenchant_id)
-        .map(LootRow::from)
-        .peekable();
-    if rows.peek().is_none() {
-        return Err("missing disenchant loot template".into());
-    }
+        .map(LootRow::from);
+    // Player::SendLoot opens even an empty disenchant table. Release consumes the source.
     let source = item.guid;
     item.soulbound = true;
     item.update_merged(ctx);

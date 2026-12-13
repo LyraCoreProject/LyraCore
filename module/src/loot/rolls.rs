@@ -218,15 +218,17 @@ pub(crate) fn apply_group_loot_rules(
         .collect();
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     for mut row in rows {
-        // A quest drop and a drop one looter's condition reserved for them stay out of the rules.
+        // Quest drops and personal claims stay out of the group distribution rules.
         if row.quest_only || row.reserved_for != 0 {
             continue;
         }
         let condition_id = row.condition_id;
-        let allowed =
-            move |guid: &u64| super::conditions::holds_for(ctx, corpse_guid, *guid, condition_id);
         let Some(item) = templates.entry().find(row.item_entry) else {
             continue;
+        };
+        let allowed = |guid: &u64| {
+            super::conditions::holds_for(ctx, corpse_guid, *guid, condition_id)
+                && super::allows_quest_starter(ctx, *guid, &item)
         };
         match group_loot_decision_for_row(group.loot_method, item.quality, group.loot_threshold) {
             GroupLootDecision::Ffa => continue,
