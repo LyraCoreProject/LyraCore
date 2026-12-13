@@ -257,6 +257,43 @@ pub(crate) fn faction_target_violation(
     None
 }
 
+// Build 5875 spell_script_target rows with one live creature and no condition.
+// Spell::CheckScriptTargeting prefers a valid explicit unit over the nearest one.
+fn scripted_creature(
+    ctx: &ReducerContext,
+    caster: u64,
+    explicit: u64,
+    entry: u32,
+    range: f32,
+) -> Option<u64> {
+    let units = ctx.db.game_world_entity();
+    let caster = units.guid().find(caster)?;
+    let reach = crate::combat::reach::combat_reach(ctx, &caster);
+    units
+        .by_entry()
+        .filter(entry)
+        .filter(|unit| {
+            !unit.dead && crate::helpers::in_same_partition(unit, caster.map_id, caster.instance_id)
+        })
+        .filter_map(|unit| {
+            let distance = crate::world::distance_sq(ctx, &caster, &unit);
+            let limit = if unit.guid == explicit {
+                range
+                    + crate::combat::reach::bounding_radius(ctx, &caster)
+                    + crate::combat::reach::bounding_radius(ctx, &unit)
+            } else {
+                range + reach + crate::combat::reach::combat_reach(ctx, &unit)
+            };
+            (distance < limit * limit).then_some((
+                unit.guid != explicit,
+                distance.to_bits(),
+                unit.guid,
+            ))
+        })
+        .min()
+        .map(|(_, _, guid)| guid)
+}
+
 /// `sight_from_dest` checks an area's line of sight from `dest`, as vmangos does from the trap
 /// that casts a Hunter Trap's spell.
 pub(crate) fn select_targets(
@@ -271,6 +308,19 @@ pub(crate) fn select_targets(
     // A Ground Area reaches its units through its own pass: see `spell::ground_area`.
     if crate::spell::ground_area::places_area(e) {
         return Vec::new();
+    }
+    if e.effect_index == 0 && e.target == lyracore_shared::spell::taxonomy::T_SCRIPTED {
+        let entry = match e.spell_id {
+            9712 => Some(2726),
+            24322 | 24323 => Some(14834),
+            24731 => Some(15218),
+            _ => None,
+        };
+        if let Some(entry) = entry {
+            return scripted_creature(ctx, caster_guid, explicit, entry, hdr.range_yd as f32)
+                .into_iter()
+                .collect();
+        }
     }
     let one = if explicit == 0 { caster_guid } else { explicit };
     match e.target {
@@ -1633,7 +1683,15 @@ pub(crate) fn apply_effect(
     if e.effect_index == 0 && crate::spell::warlock::conflagrate(e.spell_id) {
         crate::spell::warlock::consume_immolate(ctx, caster_guid, target_guid);
     }
-    if super::random_item::apply(ctx, e, caster_guid, target_guid, level, cast_item) {
+    if super::scripted_effect::apply(
+        ctx,
+        e,
+        caster_guid,
+        target_guid,
+        level,
+        cast_item,
+        item_target,
+    ) {
         return EffectHit::none();
     }
     let kind = match EffectKind::try_from(e.kind) {

@@ -1295,6 +1295,7 @@ fn run_spell_effects(
     let (level, dest) = (request.level, request.dest);
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     super::execute::on_cast(ctx, spell, request);
+    super::scripted_effect::on_cast(ctx, request);
     let mut landed = Vec::new();
     if hdr.channelled() {
         if hdr.duration_ms != 0 && hdr.cast_flags & CAST_FLAG_CHANNEL_TARGETS != 0 {
@@ -1611,6 +1612,13 @@ impl Drop for FollowUpInProgress {
 // Read docs/schema.md#follow-up-casts for its timing and its loop limit.
 fn cast_follow_up(ctx: &ReducerContext, request: &CastRequest, landed: &[(u64, u8)]) {
     crate::spell::priest::finish_holy_nova(ctx, request);
+    // WolfsheadHelmScript::OnSuccessfulFinish runs even without a landed unit.
+    if request.spell_id == 17770 {
+        let caster = request.caster_guid;
+        if let Err(err) = cast_triggered(ctx, caster, 29940, request.level, caster) {
+            log::info!("Wolfshead Helm could not grant energy: {err}");
+        }
+    }
     let (spell_id, caster_guid, level) = (request.spell_id, request.caster_guid, request.level);
     if landed.is_empty() {
         return;

@@ -1053,6 +1053,11 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         let Some(mut a2) = auras.id().find(a.id) else {
             continue;
         };
+        // Keep the last child on the aura so a late scheduler pass advances by one
+        // actual tick, even when it drops several periods of backlog.
+        if a2.spell_id == 24834 && a2.eff_kind == A_PERIODIC_SELF_TRIGGER {
+            a2.eff_p1 = next_whirl_child(a2.eff_p1);
+        }
         a2.next_tick_micros = next_tick_after(a2.next_tick_micros, a2.period_ms, now_micros);
         a2.update(ctx);
     }
@@ -1108,6 +1113,21 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     }
 }
 
+// Aura::TriggerSpell indexes Shadow Bolt Whirl by GetAuraTicks() % 8. The
+// counter includes this tick, so the first pulse uses slot one.
+fn next_whirl_child(previous: i32) -> i32 {
+    match previous {
+        24820..=24822 | 24835..=24837 => previous + 1,
+        24823 => 24835,
+        24838 => 24820,
+        _ => 24821,
+    }
+}
+
+fn bronze_stuns(roll: impl FnOnce(u32) -> u32) -> bool {
+    roll(3) == 0
+}
+
 const FROST_TRAP_AURA: u32 = 13810;
 
 /// vmangos `Aura::TriggerSpell` for a persistent area Aura: the unit holding the Aura casts the
@@ -1128,6 +1148,19 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
     }
     if super::shaman::missing_trigger(ctx, aura.spell_id, trigger_spell, unit.guid) {
         return;
+    }
+    if aura.spell_id == 23170
+        && !bronze_stuns(|max| super::rolls::integer_roll(ctx, unit.guid, max))
+    {
+        return;
+    }
+    if aura.spell_id == 28522 {
+        if has_aura(ctx, unit.guid, 31800) {
+            return;
+        }
+        if let Err(err) = cast_triggered(ctx, unit.guid, 31800, unit.level as u8, unit.guid) {
+            log::info!("Icebolt immunity failed for {}: {err}", unit.guid);
+        }
     }
     if aura.spell_id == FROST_TRAP_AURA {
         super::proc::run_trap_activation_proc_pass(ctx, aura.caster_guid, unit.guid, aura.spell_id);
@@ -1330,6 +1363,26 @@ mod expiry_tests {
             proc_icd_ms: 0,
             proc_ready_micros: 0,
             modifier_mask_high: 0,
+        }
+    }
+
+    #[test]
+    fn whirl_wraps_after_eight_pulses_and_bronze_rolls_on_each_tick() {
+        let mut last = 0;
+        for expected in [
+            24821, 24822, 24823, 24835, 24836, 24837, 24838, 24820, 24821,
+        ] {
+            last = next_whirl_child(last);
+            assert_eq!(last, expected);
+        }
+        for roll in 0..=3 {
+            assert_eq!(
+                bronze_stuns(|max| {
+                    assert_eq!(max, 3);
+                    roll
+                }),
+                roll == 0
+            );
         }
     }
 
