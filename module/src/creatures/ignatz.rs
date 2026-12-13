@@ -4,6 +4,7 @@ use super::{
     eventai::{self, RelayFlagOperation},
     grark,
     leg::ScriptedMove,
+    miran,
     presentation::{apply_relay_faction, apply_relay_npc_flags, apply_relay_stand_state},
     rinji, thousand_needles,
     tick::game_creature_spline,
@@ -66,6 +67,8 @@ pub struct IgnatzEscort {
     pub rinji_interrupted: bool,
     #[default(None::<Vec<u64>>)]
     pub summons: Option<Vec<u64>>,
+    #[default(0u8)]
+    pub remaining_summons: u8,
 }
 crate::outside_table_catalog!(game_ignatz_escort);
 
@@ -76,9 +79,12 @@ fn schedule(ctx: &ReducerContext, delay_ms: u64) -> ScheduleAt {
     )
 }
 
-fn route(entry: u32, quest: u32) -> Option<(Route, u32)> {
+fn route(entry: u32, quest: u32) -> Option<(Route, Option<u32>)> {
+    if (entry, quest) == (miran::ENTRY, miran::QUEST) {
+        return Some((miran::PATH, None));
+    }
     if entry == ENTRY && QUESTS.contains(&quest) {
-        Some((PATH, 113))
+        Some((PATH, Some(113)))
     } else {
         ame::route(entry, quest)
             .or_else(|| erland::route(entry, quest))
@@ -86,6 +92,7 @@ fn route(entry: u32, quest: u32) -> Option<(Route, u32)> {
             .or_else(|| grark::route(entry, quest))
             .or_else(|| barrens_escorts::route(entry, quest))
             .or_else(|| thousand_needles::escort(entry, quest).map(|e| (e.path, e.faction)))
+            .map(|(path, faction)| (path, (faction != 0).then_some(faction)))
     }
 }
 
@@ -110,8 +117,7 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
     else {
         return;
     };
-    // Grark keeps the faction he acquired on submission.
-    if faction != 0 {
+    if let Some(faction) = faction {
         let _ = apply_relay_faction(ctx, actor, faction, false);
     }
     if entry == ENTRY {
@@ -126,7 +132,10 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         grark::start(ctx, actor);
     } else if let Some(escort) = thousand_needles::escort(entry, quest) {
         escort.start(ctx, unit, player);
-    } else {
+    } else if matches!(
+        entry,
+        barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
+    ) {
         barrens_escorts::start(ctx, actor, player, quest);
     }
     let _ = apply_relay_npc_flags(ctx, actor, u32::MAX, RelayFlagOperation::Remove);
@@ -143,6 +152,7 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         last_ms: crate::time::now_ms(ctx),
         outrunner_spoke: false,
         rinji_interrupted: false,
+        remaining_summons: 0,
     });
 }
 
@@ -251,6 +261,8 @@ fn reached(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) {
         rinji::reached(ctx, unit, row.player, point);
     } else if unit.entry == grark::ENTRY {
         grark::reached(ctx, unit, row);
+    } else if unit.entry == miran::ENTRY {
+        miran::reached(ctx, unit, row);
     } else if matches!(
         unit.entry,
         thousand_needles::LAKOTA | thousand_needles::PAOKA

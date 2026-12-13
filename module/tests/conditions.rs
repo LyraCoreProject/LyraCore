@@ -1034,6 +1034,65 @@ fn excavation_credit_precedes_the_ambush_and_saean_attacks_miran() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn escorting_miran_prevents_the_excavation_ambush_but_keeps_credit() {
+    let shard = realm("trigger-miran");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    named_trigger(&shard, 171, [-5759.0, -3441.0, 305.0]);
+    shard.assert_call("debug_teleport", &["1", "0", "-5759", "-3441", "305", "0"]);
+    trigger_quest(&shard, 273, false);
+    for entry in [2057, 1379, 1380, 1981] {
+        trigger_creature(&shard, entry);
+    }
+    spawn_beside(&shard, 2057);
+    let miran = spawn_beside(&shard, 1379);
+    let saean = spawn_beside(&shard, 1380);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {miran}",
+        lyracore_shared::constants::npc_flags::QUESTGIVER
+    ));
+    shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &309),
+            ("quest_level", &15),
+            ("title", &"Protecting the Shipment"),
+        ],
+    );
+    shard.insert_row(
+        "game_creature_quest",
+        &[
+            ("id", &309),
+            ("creature_entry", &1379),
+            ("quest_entry", &309),
+        ],
+    );
+    shard.assert_call("debug_accept_quest", &["1", &miran.to_string(), "309"]);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT quest FROM game_ignatz_escort WHERE actor = {miran}"
+        ))[0]["quest"],
+        "309"
+    );
+    shard.assert_call("debug_enter_areatrigger", &["1", "171"]);
+    assert_eq!(
+        shard.query_rows(
+            "SELECT character_guid FROM game_character_quest_event_credit WHERE quest_entry = 273"
+        )[0]["character_guid"],
+        "1"
+    );
+    assert!(shard
+        .query_rows("SELECT guid FROM game_world_entity WHERE entry = 1981")
+        .is_empty());
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT faction_template FROM game_world_entity WHERE guid = {saean}"
+        ))[0]["faction_template"],
+        "35"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn sentry_point_extends_the_waiting_mages_visit_only_for_a_new_quest_entrant() {
     let shard = realm("trigger-sentry");
     let visitor = provision_second(&shard, 1).to_string();

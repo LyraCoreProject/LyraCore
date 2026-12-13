@@ -56,6 +56,7 @@ tests = [
     { path = "module/src/creatures/cycle/harness.rs", function = "kernobee_runs_to_the_follow_offset_and_walks_short_adjustments", rung = "unit" },
     { path = "module/src/creatures/kernobee.rs", function = "kernobee_requires_the_hall_before_the_exit", rung = "unit" },
     { path = "module/src/creatures/kernobee.rs", function = "kernobee_waits_for_the_bomb_then_switches_to_the_short_countdown", rung = "unit" },
+    { path = "module/src/creatures/miran.rs", function = "miran_waits_after_delivery_before_walking_the_last_leg", rung = "unit" },
     { path = "module/src/creatures/stitches.rs", function = "selkin_wait_excludes_combat_and_return_time", rung = "unit" },
     { path = "module/src/creatures/stitches/selkin.rs", function = "waits_five_minutes_on_the_road_then_finishes_at_point_24", rung = "unit" },
     { path = "module/src/creatures/stitches/selkin.rs", function = "three_watchers_keep_their_spawn_bearings_at_four_yards", rung = "unit" },
@@ -769,12 +770,6 @@ description = "Spell 8593 does not bring Henze Faulk out of his apparent death f
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/elwynn_forest/elwynn_forest.cpp:45-76 npc_henze_faulk (6172). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Accepting quest 309 does not start Miran’s escort with two Dark Iron Raiders at waypoint 19 and group credit at waypoint 23."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/loch_modan/loch_modan.cpp:70-81,95-114 npc_miran (1379). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
 description = "Accepting quest 3566 from the Dying Archaeologist does not start the nearby idle Obsidion event and register the player and group."
