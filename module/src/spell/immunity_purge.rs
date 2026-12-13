@@ -17,7 +17,7 @@ use super::school_immunity::SOURCE_SCHOOL_IMMUNITY;
 use super::{auras_on, is_action_blocked, shed_auras};
 use crate::{game_spell, game_spell_effect, Aura, Spell, SpellEffect};
 
-const SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT: u32 = 0x8000;
+pub(super) const SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT: u32 = 0x8000;
 const SOURCE_DISPEL_IMMUNITY: i32 = 41;
 
 enum Purge {

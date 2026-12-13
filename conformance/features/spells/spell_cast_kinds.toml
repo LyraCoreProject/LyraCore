@@ -425,18 +425,6 @@ symbol = "read"
 evidence = "Compatibility Manifest spells.script; conformance/vmangos-port-census/spell.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "An effect or state immunity that names a source no row keeps refuses and purges nothing. Of the 27 spells with an aura 37 or 38 effect, two do: Minor Tremor 10455 names periodic energize (aura 24), and an A_PERIODIC_ENERGIZE row comes from aura 24, 62 or 64 and keeps no source aura; zzOLDPlayer Immunities 8597 names effect 91, which imports as E_SCRIPTED because vmangos runs EffectUnused for it."
-path = "module/src/spell/control.rs"
-symbol = "source_aura"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::IsImmuneToSpellEffect refuses an effect whose EffectApplyAuraName is in m_spellImmune[IMMUNITY_STATE], and SpellAuras.cpp Aura::HandleAuraModStateImmunity purges every Aura of the type. The counts are the newest spell_template row through build 5875 in the vmangos 4641790 snapshot."
-
-[[known_gaps]]
-description = "The school purge of an immunity, and every school immunity check, call a Spell harmful by the importer's negative flag. vmangos IsPositiveEffect also treats a mechanic immunity to 16, 19, 21 and 25 as harmful, so Divine Shield, Ice Block and Blessing of Protection keep Weakened Soul 6788 where vmangos removes it."
-path = "module/src/spell/school_immunity.rs"
-symbol = "school_refuses_spell"
-evidence = "Source reading, not measured. At d9173eca, SpellEntry.cpp:974-986 IsPositiveEffect returns false for SPELL_AURA_MECHANIC_IMMUNITY with misc 16, 19, 21 or 25, and Aura::HandleAuraModSchoolImmunity removes the Auras of a school that SpellAuraHolder::IsPositive calls harmful."
-
-[[known_gaps]]
 description = "The PvP trinkets are unverified as immunity Auras: Insignia of the Alliance and Horde and Escape Artist may be Dispel Mechanic effects in vmangos, which this change does not touch."
 path = "module/src/spell/control.rs"
 symbol = "is_immune_to_mechanic"
@@ -491,10 +479,10 @@ symbol = "direct_spell_crit_chance"
 evidence = "Source reading, not measured. At d9173eca, Unit::GetSpellCritChance (Unit.cpp:5242-5243) returns 0 for SPELL_DAMAGE_CLASS_NONE."
 
 [[known_gaps]]
-description = "A helpful spell with SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT is still refused by a school immunity of the other polarity, and a refused harmful spell with SPELL_ATTR_EX_NO_THREAT still draws the creature into combat. game_spell.attributes_ex holds AttributesEx, and no code reads these two attributes."
-path = "module/src/spell/school_immunity.rs"
-symbol = "school_refuses_spell"
-evidence = "Source reading, not measured. At d9173eca, Unit::IsImmuneToSpell and Unit::IsImmuneToSchool skip school immunity for SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT (0x8000), and Spell::DoAllEffectOnTarget skips the engagement for SPELL_ATTR_EX_NO_THREAT; school_refuses_spell and the engagement read neither bit of attributes_ex."
+description = "A refused harmful spell with SPELL_ATTR_EX_NO_THREAT still draws the creature into combat."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "answer_whole_refusals"
+evidence = "Source reading, not measured. Spell.cpp Spell::DoAllEffectOnTarget skips engagement for SPELL_ATTR_EX_NO_THREAT unless failure breaks stealth. answer_whole_refusals engages without checking that attribute."
 
 [[known_gaps]]
 description = "A queued strike refused as immune, like one that misses or is dodged or parried, sends no SMSG_ATTACKERSTATEUPDATE. vmangos sends the next-swing spell's attack state with the victim state of its miss."
@@ -1455,6 +1443,31 @@ rung = "durable_module"
 path = "module/src/native/spell.rs"
 function = "a_leech_tick_logs_its_damage_on_the_target_and_its_heal_on_the_caster"
 rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "immunity_preserves_the_named_source_among_shared_effect_kinds"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "mechanic_lockouts_are_harmful_even_on_friendly_targets"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "immunity_matches_only_the_source_identified_by_the_effect_row"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/immunity_purge.rs"
+function = "minor_tremor_purges_and_refuses_only_periodic_energize"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/immunity_purge.rs"
+function = "a_purging_shield_lands_through_school_immunity_and_removes_weakened_soul"
+rung = "durable_module"
 
 [[tests]]
 path = "module/tests/immunity_purge.rs"

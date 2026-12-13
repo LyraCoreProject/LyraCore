@@ -1112,6 +1112,14 @@ fn spell_is_negative(s: &Spell) -> bool {
     let mut is_negative = false;
     for i in 0..3 {
         let eff = s.effect[i];
+        // SpellEntry::IsPositiveEffect treats bandage, shield, mount and
+        // invulnerability lockouts as debuffs even on friendly targets.
+        if is_aura_effect(eff)
+            && s.effect_aura[i] == AuraMod::MechanicImmunity as u32
+            && matches!(s.effect_misc_value[i], 16 | 19 | 21 | 25)
+        {
+            return true;
+        }
         if eff == 0 || (s.implicit_target_a[i] == 1 && s.implicit_target_b[i] == 0) {
             continue;
         }
@@ -1278,7 +1286,12 @@ fn push_spell_effect_rows(
             } else {
                 effect_id - 87
             }
+        } else if kind == E_SCRIPTED && effect_id == 91 {
+            // EffectUnused still participates in effect immunity (zzOLDBrainwash).
+            effect_id
         } else if matches!(kind, A_FLAG | A_CONTROL)
+            // Minor Tremor names this source, not every kind of power tick.
+            || (kind == A_PERIODIC_ENERGIZE && s.effect_aura[i] == AuraMod::PeriodicEnergize as u32)
             || (kind == A_MOD_SPEED && s.effect_aura[i] == AuraMod::ModDecreaseSpeed as u32)
         {
             // Vanish needs the source type too. A negative ModIncreaseSpeed (Tendon Slice)
@@ -1758,6 +1771,14 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         | E_SUMMON_OBJECT
         | E_PLACE_TRAP
         | E_SEND_EVENT => T_SELF,
+        // Weakened Soul is harmful but follows a shield onto a friendly unit.
+        A_IMMUNITY
+            if target_a == 25
+                && s.effect_aura[i] == AuraMod::MechanicImmunity as u32
+                && s.effect_misc_value[i] == 19 =>
+        {
+            T_TARGET_ANY
+        }
         E_DUEL | E_CAST_FRIEND_OR_FOE => T_TARGET_ANY,
         _ => target,
     };
@@ -2571,6 +2592,68 @@ pub(crate) mod tests {
             spell_bonus_coefficient(&spell(7), &dbc, 0, E_DAMAGE),
             1500.0 / 3500.0
         );
+    }
+
+    #[test]
+    fn immunity_preserves_the_named_source_among_shared_effect_kinds() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![
+            Spell {
+                id: 8127,
+                effect: [91, 3, 0],
+                implicit_target_a: [6, 6, 0],
+                ..Default::default()
+            },
+            Spell {
+                id: 90001,
+                effect: [6, 6, 6],
+                effect_aura: [24, 21, 64],
+                implicit_target_a: [1, 1, 6],
+                ..Default::default()
+            },
+        ];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let sources = |id| {
+            rows.effects
+                .iter()
+                .filter(|e| e.spell_id == id)
+                .map(|e| (e.kind, e.p1))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(sources(8127), [(E_SCRIPTED, 91), (E_SCRIPTED, 0)]);
+        assert_eq!(
+            sources(90001),
+            [
+                (A_PERIODIC_ENERGIZE, 24),
+                (A_PERIODIC_ENERGIZE, PERIODIC_PERCENT_OF_MAX),
+                (A_PERIODIC_ENERGIZE, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn mechanic_lockouts_are_harmful_even_on_friendly_targets() {
+        let mut dbc = fixture_tables();
+        for mechanic in [16, 19, 21, 25, 5] {
+            dbc.spells = vec![Spell {
+                id: 90002,
+                effect: [6, 0, 0],
+                effect_aura: [77, 0, 0],
+                effect_misc_value: [mechanic, 0, 0],
+                implicit_target_a: [if mechanic == 19 { 25 } else { 21 }, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            assert_eq!(rows.headers[0].is_negative, mechanic != 5);
+            assert_eq!(
+                rows.effects[0].target,
+                if mechanic == 19 {
+                    T_TARGET_ANY
+                } else {
+                    T_TARGET_ALLY
+                }
+            );
+        }
     }
 
     #[test]
