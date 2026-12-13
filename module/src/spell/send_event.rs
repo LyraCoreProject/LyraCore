@@ -11,7 +11,7 @@ use crate::{game_world_entity, GameObject, SpellEffect, WorldEntity};
 const FOCUS_REACH_YD: f32 = 10.0;
 
 /// The spell focus the effect's `p1` names, near the caster; `Ok(None)` when it names none.
-fn focus_of(
+pub(crate) fn focus_of(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     effect: &SpellEffect,
