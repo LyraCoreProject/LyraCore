@@ -293,8 +293,11 @@ fn vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_off
     assert_eq!(int(named(items, "Fixture broth"), "spellid_1"), 500);
     assert_eq!(int(named(items, "Fixture broth"), "duration_secs"), 90);
     assert_eq!(int(named(items, "Ordinary Water"), "duration_secs"), 0);
+    let stock = loaded(&plan, "game_npc_vendor");
+    assert_eq!(stock[0].get("from_template"), Some(&Value::Bool(false)));
+    assert_eq!(stock[1].get("from_template"), Some(&Value::Bool(true)));
     assert_eq!(
-        offers(loaded(&plan, "game_npc_vendor")),
+        offers(stock),
         [[1, 100, 1001, 1, 0, 0, 0], [2, 100, 1000, 2, 0, 0, 0]]
     );
     assert!(loaded(&plan, "game_creature_loot").is_empty());

@@ -30,12 +30,20 @@ pub(super) fn vendor(
     connection: ConnectionId,
     guid: u64,
     npc: u64,
+    menu_mask: u32,
 ) -> Result<(), Refusal> {
     const MAX_VENDOR_ITEMS: usize = 128;
     let (character, npc) = interaction(ctx, guid, npc, NpcService::Vendor)?;
     crate::spell::remove_feign_death(ctx, guid);
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
+    // Player::OnGossipSelect treats a zero mask as VENDOR_MENU_ALL.
+    const NORMAL: u32 = 1;
+    const TEMPLATE: u32 = 2;
     let items = crate::items::vendor_offers(ctx, &character, &npc)
+        .filter(|(row, _)| {
+            let source = if row.from_template { TEMPLATE } else { NORMAL };
+            menu_mask == 0 || menu_mask & source != 0
+        })
         .take(MAX_VENDOR_ITEMS)
         .map(|(row, item)| codec::VendorItemView {
             item_entry: item.entry,
@@ -282,7 +290,7 @@ pub(super) fn receive(
 ) -> Result<(), Unhandled> {
     let handled: Result<(), Rollback> = match message {
         ClientOpcodeMessage::CMSG_LIST_INVENTORY(c) => {
-            Ok(vendor(ctx, connection, guid, c.guid.guid())?)
+            Ok(vendor(ctx, connection, guid, c.guid.guid(), 0)?)
         }
         ClientOpcodeMessage::CMSG_BANKER_ACTIVATE(c) => {
             Ok(bank(ctx, connection, guid, c.guid.guid())?)

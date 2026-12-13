@@ -1333,6 +1333,7 @@ fn build_items_and_loot_with_spells(
             slot,
             (max_count, restock_seconds, stock_flags),
             condition,
+            false,
         )?);
         vendor_id += 1;
     }
@@ -1377,7 +1378,7 @@ fn build_items_and_loot_with_spells(
             }
             item_ids.insert(item);
             vendor_rows.push(vendor_offer(
-                vendor_id, entry, item, slot, stock, condition,
+                vendor_id, entry, item, slot, stock, condition, true,
             )?);
             vendor_id += 1;
         }
@@ -1664,6 +1665,7 @@ fn vendor_offer(
     slot: u32,
     (max_count, restock_seconds, stock_flags): (u32, u32, u32),
     condition: u32,
+    from_template: bool,
 ) -> Result<Row> {
     below_operator_templates("npc_vendor", creature_entry, item_entry)?;
     Ok(Row::new()
@@ -1674,7 +1676,8 @@ fn vendor_offer(
         .with("max_count", max_count)
         .with("restock_seconds", restock_seconds)
         .with("stock_flags", stock_flags)
-        .with("condition_id", condition))
+        .with("condition_id", condition)
+        .with("from_template", from_template))
 }
 
 /// The Module refuses a base loot or vendor row that names an Operator template, so the import

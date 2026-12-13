@@ -408,9 +408,13 @@ fn select(
             )
             .map_err(|reason| reason.to_string())
         }
-        gossip_option::VENDOR | gossip_option::ARMORER => {
-            Ok(super::economy::vendor(ctx, connection, guid, npc)?)
-        }
+        gossip_option::VENDOR | gossip_option::ARMORER => Ok(super::economy::vendor(
+            ctx,
+            connection,
+            guid,
+            npc,
+            target_menu,
+        )?),
         gossip_option::TRAINER => Ok(super::trainer::list(ctx, connection, guid, npc)?),
         gossip_option::BANKER => Ok(super::economy::bank(ctx, connection, guid, npc)?),
         gossip_option::TAXI => Ok(super::taxi::open_menu(ctx, connection, guid, npc)?),
