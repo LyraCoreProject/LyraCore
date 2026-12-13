@@ -111,6 +111,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         (412 | crate::creatures::stitches::selkin::ENTRY, _) => {
             crate::creatures::stitches::combat(ctx, guid, victim.is_some())
         }
+        (crate::creatures::maws::ENTRY, Some(_)) => crate::creatures::maws::aggro(ctx, &unit),
         (grark::ENTRY, Some(_)) => grark::aggro(ctx, guid),
         (ame::ENTRY, target) => ame::combat_changed(ctx, &unit, target),
         (erland::ENTRY, Some(target)) => erland::aggro(ctx, guid, target),
@@ -155,6 +156,8 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::doan::aggro(ctx, &unit);
         crate::creatures::willey::aggro(ctx, &unit);
         crate::creatures::maleki::aggro(ctx, &unit);
+        crate::creatures::dark_touched::aggro(ctx, &unit);
+        crate::creatures::wyrmthalak::aggro(ctx, &unit, target);
         crate::creatures::bat_rider::aggro(ctx, &unit);
         crate::creatures::smite::aggro(ctx, &unit);
         crate::creatures::students::aggro(ctx, &unit);
@@ -219,6 +222,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         return;
     }
     reset_creature_lifecycle(ctx, payload.guid);
+    crate::game_events::scourge::capital_spawn(ctx, &creature);
+    crate::creatures::maws::spawn(ctx, &creature);
+    crate::creatures::plugger::reset(ctx, &creature);
     if creature.entry == crate::creatures::cleaner::ENTRY {
         crate::creatures::cleaner::reset(ctx, &creature, false);
     }
@@ -230,6 +236,8 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     crate::creatures::doan::reset(ctx, &creature);
     crate::creatures::willey::reset(ctx, &creature);
     crate::creatures::maleki::reset(ctx, &creature);
+    crate::creatures::dark_touched::reset(ctx, &creature);
+    crate::creatures::wyrmthalak::reset(ctx, &creature);
     crate::creatures::bat_rider::reset(ctx, &creature);
     crate::creatures::smite::reset(ctx, &creature);
     crate::creatures::students::reset(ctx, &creature);
@@ -313,6 +321,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
 
 crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, payload) {
     match payload.entry {
+        crate::creatures::clockwork::MORTAR | crate::creatures::clockwork::BOMB => crate::creatures::clockwork::forget(ctx, payload.creature_guid),
         crate::creatures::cleaner::ENTRY => crate::creatures::cleaner::forget(ctx, payload.creature_guid),
         12920 | 12939 => crate::creatures::triage::forget(ctx, payload.creature_guid),
         crate::creatures::torek::ENTRY => crate::creatures::torek::died(ctx, payload.creature_guid),
@@ -368,11 +377,15 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     crate::creatures::scarlet_trainees::died(ctx, payload);
     crate::creatures::willey::died(ctx, payload);
     crate::creatures::maleki::died(ctx, payload);
+    crate::creatures::dark_touched::died(ctx, payload);
+    crate::creatures::wyrmthalak::died(ctx, payload);
     crate::creatures::bat_rider::died(ctx, payload);
     crate::creatures::smite::died(ctx, payload);
     crate::creatures::students::died(ctx, payload);
     crate::creatures::dathrohan::died(ctx, payload);
     crate::creatures::wing_buffet::died(ctx, payload);
+    crate::creatures::maws::died(ctx, payload);
+    crate::creatures::magrami::died(ctx, payload);
     crate::creatures::renataki::died(ctx, payload);
     crate::creatures::mandokir::died(ctx, payload);
     crate::creatures::arlokk::died(ctx, payload);
@@ -645,6 +658,8 @@ pub(crate) fn movement_inform(
         }
         dungeons::maraudon::arrived(ctx, &creature, point);
         crate::creatures::scarlet_trainees::arrived(ctx, &creature, point);
+        crate::creatures::maws::arrived(ctx, &creature, point);
+        crate::creatures::magrami::arrived(ctx, &creature, point);
         crate::creatures::mandokir::arrived(ctx, &creature, point);
         piznik::arrived(ctx, &creature, point);
         crate::creatures::festival::arrived(ctx, &creature, point);
@@ -688,6 +703,7 @@ pub(crate) fn eventai_on_spell_hit(
         crate::creatures::students::spell_hit(ctx, &target, spell_id);
         darkshore_follow::spell_hit(ctx, &target, spell_id);
         crate::creatures::quest_releases::spell_hit(ctx, &target, caster_guid, spell_id);
+        crate::creatures::plugger::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::faulk::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::triage::spell_hit(ctx, &target, caster_guid, spell_id);
         // Owned totems also receive their named SpellHit callback.
@@ -942,6 +958,13 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::creatures::students::reset(ctx, &creature);
     crate::creatures::dathrohan::reset(ctx, &creature);
     crate::creatures::wing_buffet::reset(ctx, &creature);
+    crate::creatures::plugger::reset(ctx, &creature);
+    crate::creatures::dark_touched::reset(ctx, &creature);
+    crate::creatures::wyrmthalak::reset(ctx, &creature);
+    crate::creatures::clockwork::on_evade(ctx, &creature);
+    if crate::creatures::maws::reset(ctx, &creature) {
+        return None;
+    }
     crate::creatures::renataki::reset(ctx, &creature);
     crate::creatures::mandokir::reset(ctx, &creature);
     crate::creatures::arlokk::reset(ctx, &creature);
@@ -1010,11 +1033,16 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
     crate::creatures::doan::reset(ctx, creature);
     crate::creatures::willey::reset(ctx, creature);
     crate::creatures::maleki::reset(ctx, creature);
+    crate::creatures::dark_touched::reset(ctx, creature);
+    crate::creatures::wyrmthalak::reset(ctx, creature);
     crate::creatures::bat_rider::reset(ctx, creature);
     crate::creatures::smite::reset(ctx, creature);
     crate::creatures::dathrohan::reset(ctx, creature);
     crate::creatures::chicken::reset(ctx, creature);
     crate::creatures::wing_buffet::reset(ctx, creature);
+    if crate::creatures::maws::reset(ctx, creature) {
+        return;
+    }
     crate::creatures::renataki::reset(ctx, creature);
     crate::creatures::mandokir::reset(ctx, creature);
     crate::creatures::arlokk::reset(ctx, creature);
@@ -1067,6 +1095,7 @@ pub(crate) fn eventai_arrived_home(
     crate::creatures::patrol::resume(ctx, creature_guid);
     // vmangos `HomeMovementGenerator::Finalize` restores the rest state before `JustReachedHome`.
     crate::creatures::rest::take_back(ctx, creature_guid);
+    crate::creatures::magrami::reached_home(ctx, creature_guid);
     crate::creatures::stormwind_duels::reached_home(ctx, creature_guid);
     crate::creatures::stitches::blomberg::reached_home(ctx, creature_guid);
     encounter_combat(ctx, creature_guid, None);
@@ -1371,10 +1400,12 @@ fn beneficiary_guid(ctx: &ReducerContext, guid: u64) -> Option<u64> {
 }
 
 pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64) {
+    crate::game_events::scourge::forget_capital(ctx, creature_guid);
     crate::creatures::scarlet_trainees::forget(ctx, creature_guid);
     crate::creatures::anubisath::forget(ctx, creature_guid);
     crate::creatures::viscidus::forget(ctx, creature_guid);
     crate::creatures::wing_buffet::forget(ctx, creature_guid);
+    crate::creatures::maws::forget(ctx, creature_guid);
     crate::creatures::renataki::forget(ctx, creature_guid);
     crate::creatures::mandokir::forget(ctx, creature_guid);
     crate::creatures::arlokk::forget(ctx, creature_guid);

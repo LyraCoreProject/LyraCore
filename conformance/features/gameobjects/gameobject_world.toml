@@ -9,6 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/magrami.rs", function = "eight_timed_spectres_then_only_replacements_until_expiry", rung = "unit" },
+    { path = "module/src/creatures/magrami.rs", function = "simultaneous_deaths_do_not_spend_the_regular_spawn_budget", rung = "unit" },
+    { path = "importer/src/spell.rs", function = "ghost_magnet_cast_places_the_scripted_object", rung = "unit" },
     { path = "module/src/pool.rs", function = "a_nested_roll_can_miss_or_pass_a_held_share_to_the_next_child", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "nested_pools_keep_empty_children_and_unclaimed_chance", rung = "unit" },
     { path = "module/tests/gameobject_pools.rs", function = "a_nested_chest_without_a_free_sibling_stays_gone_until_reload", rung = "durable_module" },
@@ -118,12 +121,6 @@ description = "The Transpolyporters lack the proximity trigger that casts 11362 
 path = "module/src/gameobject.rs"
 symbol = "activate_trap_from_relay"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/stranglethorn_vale.cpp:140-153 go_transpolyporter. vmangos GameObject.cpp:524-537 checks OnUse before the environmental trap cast. LyraCore daa2fe6e9 importer/src/world_import.rs:1916-1925 keeps trap spell and cooldown, but relay activation has no item check and spring_hunter_traps only scans placed Hunter Traps."
-
-[[known_gaps]]
-description = "A Ghost Magnet with no active magnet aura within 30 yards does not create the two-minute aura, summon eight Magrami Spectres and replace slain spectres while active."
-path = "module/src/gameobject.rs"
-symbol = "respawn_timer_elapsed"
-evidence = "vmangos d9173eca src/scripts/kalimdor/desolace/desolace.cpp:317-386 go_ghost_magnet. LyraCore daa2fe6e9 Spell 19588 names 177746. Object timers have no aura exclusion or timed and death-triggered summons of 11560."
 
 [[known_gaps]]
 description = "The Fixed Trap does not stop Guard Slip’kik within two yards, clear his threat, make him immune to players and NPCs, apply Ice Lock and delete itself."

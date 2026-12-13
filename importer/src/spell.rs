@@ -1261,7 +1261,7 @@ fn push_spell_effect_rows(
             None => (kind, p0, p0_kind),
         };
         let target = resolve_effect_target(s, i, kind, header);
-        let radius_yd = if spell_id == 16602 && kind == E_SUMMON_GUARDIANS {
+        let radius_yd = if matches!(spell_id, 14642 | 16602) && kind == E_SUMMON_GUARDIANS {
             // A single guardian starts at the caster. Radius applies to additional summons.
             0.0
         } else if spell_id == 29310 {
@@ -1289,7 +1289,7 @@ fn push_spell_effect_rows(
         };
         let mut modifier_mask_high = 0;
         let p1 = if kind == E_SUMMON_TOTEM {
-            // Ward of Zum’rah uses TOTEM_SLOT_NONE and never replaces an elemental totem.
+            // Effect 74 uses TOTEM_SLOT_NONE and never replaces an elemental totem.
             if effect_id == 74 {
                 4
             } else {
@@ -1599,12 +1599,17 @@ fn resolve_effect_kind(
     } else {
         let k = if i == 0 && s.npc_guardian_entry.is_some() {
             E_SUMMON_GUARDIANS
-        } else if (s.id, effect_id, s.effect_misc_value[i]) == (11086, 74, 7785) {
+        } else if effect_id == 74
+            && lyracore_shared::spell::unslotted_totem(s.id) == Some(s.effect_misc_value[i])
+        {
             E_SUMMON_TOTEM
         } else if effect_id == 97 {
             // Resolve before parameter extraction so the whistle keeps its creature entry.
             effect_kind_by_misc_value(effect_id, s.effect_misc_value[i]).unwrap_or(E_SCRIPTED)
-        } else if (s.id, effect_id, s.effect_misc_value[i]) == (29533, 76, 181597) {
+        } else if matches!(
+            (s.id, effect_id, s.effect_misc_value[i]),
+            (29533, 76, 181597) | (19588, 76, 177746)
+        ) {
             E_SUMMON_OBJECT
         } else if (
             s.id,
@@ -1825,6 +1830,7 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         {
             T_TARGET_ANY
         }
+        E_SCRIPTED if s.id == 25003 && s.effect[i] == 41 && target_a == 47 => T_SELF,
         E_SCRIPTED if s.id == 27662 && i == 0 && target_a == 25 => T_TARGET_ANY,
         E_DUEL | E_CAST_FRIEND_OR_FOE => T_TARGET_ANY,
         _ => target,
@@ -2886,6 +2892,63 @@ pub(crate) mod tests {
         let lure = temporary_enchantment_effect("UPDATE spell_template SET effect1=54, effectApplyAuraName1=0, effectBasePoints1=0, effectBaseDice1=1, effectDieSides1=1, effectMiscValue1=263, spellFamilyName=0, effect2=0 WHERE build=5875");
         assert_eq!((poison.base_points, poison.p0), (1800, 323));
         assert_eq!((lure.base_points, lure.p0), (3600, 263));
+    }
+
+    #[test]
+    fn standards_are_unslotted_and_require_the_matching_template() {
+        for (id, entry) in [
+            (23034, 14465),
+            (23035, 14466),
+            (23538, 14751),
+            (23539, 14752),
+        ] {
+            let summon = |npc: u32| {
+                temporary_enchantment_effect(&format!(
+                    "UPDATE spell_template SET entry={id}, effect1=74, effectBasePoints1=1499,
+                 effectBaseDice1=1, effectDieSides1=1, effectRealPointsPerLevel1=0,
+                 effectMiscValue1={npc}, effectImplicitTargetA1=47, effect2=0"
+                ))
+            };
+            let e = summon(entry);
+            assert_eq!(
+                (e.kind, e.p0, e.p1, e.target, e.base_points),
+                (E_SUMMON_TOTEM, entry as i32, 4, T_SELF, 1500)
+            );
+            assert_ne!(summon(entry + 1).kind, E_SUMMON_TOTEM);
+        }
+    }
+
+    #[test]
+    fn scripted_minions_require_their_own_entry_and_summon_shape() {
+        for (id, entry, target, radius, multiplier) in [
+            (8176, 10656, 32, 0, 0),
+            (14642, 9556, 32, 8, 100_000_000),
+            (13258, 8937, 18, 0, 0),
+            (19802, 12473, 18, 0, 0),
+            (19804, 12473, 18, 0, 0),
+            (27602, 12473, 18, 0, 0),
+        ] {
+            let summon = |npc: i32| {
+                temporary_enchantment_effect(&format!(
+                "UPDATE spell_template SET entry={id}, effect1=42, effectMiscValue1={npc},
+                 effectImplicitTargetA1={target}, effectRadiusIndex1={radius}, effectMultipleValue1={multiplier},
+                 effectBaseDice1=1, effectDieSides1=1, effectRealPointsPerLevel1=0,
+                 effectBasePoints1=0, script_name='', effect2=0"
+            ))
+            };
+            let e = summon(entry);
+            assert_eq!(
+                (e.kind, e.target, e.p0, e.radius_yd),
+                (E_SUMMON_GUARDIANS, T_SELF, entry, 0.0)
+            );
+            assert_ne!(summon(entry + 1).kind, E_SUMMON_GUARDIANS);
+        }
+    }
+
+    #[test]
+    fn ghost_magnet_cast_places_the_scripted_object() {
+        let e=temporary_enchantment_effect("UPDATE spell_template SET entry=19588,effect1=76,effectMiscValue1=177746,effectImplicitTargetA1=47,effect2=0");
+        assert_eq!((e.kind, e.target, e.p0), (E_SUMMON_OBJECT, T_SELF, 177746));
     }
 
     #[test]

@@ -101,21 +101,25 @@ fn mouth(ctx: &ReducerContext, entry: u32) -> Option<InvasionMouth> {
     ctx.db.game_invasion_mouth().event_entry().find(entry)
 }
 
-fn schedule_yell(ctx: &ReducerContext, event_entry: u32, creature_guid: u64) {
+fn next_yell(ctx: &ReducerContext) -> ScheduleAt {
     let delay_ms = ctx.rng().gen_range(150_000i64..=3_600_000);
     let now = crate::time::now(ctx);
     let due = now
         .checked_add(TimeDuration::from_micros(delay_ms * 1000))
         .unwrap_or(now);
+    crate::time::schedule_time(ctx, due)
+}
+
+fn schedule_yell(ctx: &ReducerContext, event_entry: u32, creature_guid: u64) {
     ctx.db.game_invasion_mouth().insert(InvasionMouth {
         scheduled_id: 0,
-        scheduled_at: crate::time::schedule_time(ctx, due),
+        scheduled_at: next_yell(ctx),
         event_entry,
         creature_guid,
     });
 }
 
-fn yell(ctx: &ReducerContext, guid: u64, lines: &[u32]) {
+fn yell(ctx: &ReducerContext, guid: u64, lines: &[u32]) -> bool {
     if let Some(unit) = ctx
         .db
         .game_world_entity()
@@ -125,7 +129,9 @@ fn yell(ctx: &ReducerContext, guid: u64, lines: &[u32]) {
     {
         let text = lines[ctx.rng().gen_range(0..lines.len())];
         crate::encounter::dungeons::dialogue::zone_yell(ctx, unit, text);
+        return true;
     }
+    false
 }
 
 #[reducer]
@@ -143,6 +149,74 @@ pub fn invasion_yell(ctx: &ReducerContext, timer: InvasionMouth) {
     }
     yell(ctx, timer.creature_guid, PERIODIC);
     schedule_yell(ctx, timer.event_entry, timer.creature_guid);
+}
+
+// City placements share event 17. They have independent clocks and never
+// count as outdoor attacks or issue the zone start and victory messages.
+#[table(accessor = game_capital_mouth, scheduled(capital_yell))]
+pub struct CapitalMouth {
+    #[primary_key]
+    #[auto_inc]
+    pub scheduled_id: u64,
+    pub scheduled_at: ScheduleAt,
+    #[unique]
+    pub creature_guid: u64,
+}
+crate::outside_table_catalog!(game_capital_mouth);
+
+fn capital_link(entry: u32, inactive: bool) -> bool {
+    entry == INVASION && !inactive
+}
+
+pub(crate) fn capital_spawn(ctx: &ReducerContext, unit: &crate::WorldEntity) {
+    if unit.entry == MOUTH
+        && !unit.dead
+        && unit.instance_id == 0
+        && ctx
+            .db
+            .game_event_link()
+            .by_spawn()
+            .filter(unit.guid)
+            .any(|link| capital_link(link.event_entry, link.while_inactive))
+    {
+        schedule_capital(ctx, unit.guid);
+    }
+}
+
+fn schedule_capital(ctx: &ReducerContext, creature_guid: u64) {
+    ctx.db.game_capital_mouth().insert(CapitalMouth {
+        scheduled_id: 0,
+        scheduled_at: next_yell(ctx),
+        creature_guid,
+    });
+}
+
+pub(crate) fn forget_capital(ctx: &ReducerContext, guid: u64) {
+    ctx.db.game_capital_mouth().creature_guid().delete(guid);
+}
+
+#[reducer]
+pub fn capital_yell(ctx: &ReducerContext, timer: CapitalMouth) {
+    if !crate::time::scheduler_authorized(ctx)
+        || !ctx
+            .db
+            .game_capital_mouth()
+            .scheduled_id()
+            .delete(timer.scheduled_id)
+        || !super::running(ctx, INVASION)
+    {
+        return;
+    }
+    if yell(ctx, timer.creature_guid, PERIODIC) {
+        schedule_capital(ctx, timer.creature_guid);
+    }
+}
+
+#[test]
+fn capital_mouths_only_announce_for_positive_invasion_links() {
+    assert!(capital_link(17, false));
+    assert!(!capital_link(17, true));
+    assert!(!(90..=95).any(|event| capital_link(event, false)));
 }
 
 fn summon(ctx: &ReducerContext, entry: u32) -> bool {

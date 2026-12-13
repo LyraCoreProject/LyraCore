@@ -32,6 +32,9 @@ fn prepare_pulses(effects: &mut [SpellEffect]) {
 }
 
 pub(super) fn activate(ctx: &ReducerContext, unit: &WorldEntity, template: &CreatureTemplate) {
+    if super::battle_standards::on_spawn(ctx, unit, template.totem_spell_id) {
+        return;
+    }
     if crate::encounter::dungeons::zulfarrak::ward(ctx, unit) {
         return;
     }

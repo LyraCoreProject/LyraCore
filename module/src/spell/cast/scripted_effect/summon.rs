@@ -20,6 +20,7 @@ pub(super) enum Summon {
 pub(super) fn child(spell: u32) -> Option<Summon> {
     use Summon::*;
     Some(match spell {
+        25003 => Wild(16121, Some(0)),
         28240 => Wild(16363, None),
         9998 => Wild(7168, None),
         11088 => Guardian(7786),

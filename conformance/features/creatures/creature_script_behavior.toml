@@ -43,6 +43,25 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/battle_standards.rs", function = "standards_keep_owner_flags_and_cast_the_captured_template_spell_after_the_visual", rung = "unit" },
+    { path = "module/src/creatures/battle_standards.rs", function = "ordinary_totems_and_dead_or_replaced_standards_do_not_cast", rung = "unit" },
+    { path = "module/src/creatures/clockwork.rs", function = "mortar_despawn_counts_from_the_actual_explosion_tick", rung = "unit" },
+    { path = "module/src/creatures/clockwork.rs", function = "bomb_fallback_is_due_at_one_minute_without_a_mortar_despawn", rung = "unit" },
+    { path = "module/src/creatures/dark_touched.rs", function = "only_the_first_tick_below_half_with_a_victim_attempts_to_flee", rung = "unit" },
+    { path = "module/src/creatures/dark_touched.rs", function = "nearest_living_steed_uses_three_dimensions_and_both_model_radii", rung = "unit" },
+    { path = "module/src/creatures/maws.rs", function = "only_incoming_damage_extends_an_existing_fight", rung = "unit" },
+    { path = "module/src/creatures/maws.rs", function = "combat_remembers_the_landing_without_starting_another_leg", rung = "unit" },
+    { path = "module/src/creatures/minion_casts.rs", function = "both_felhounds_pause_when_idle_and_consume_skipped_and_failed_burns", rung = "unit" },
+    { path = "module/src/creatures/minion_casts.rs", function = "dragonling_checks_buffet_first_and_only_rearms_successful_casts", rung = "unit" },
+    { path = "module/src/creatures/plugger.rs", function = "only_player_pick_pocket_hits_arm_living_plugger", rung = "unit" },
+    { path = "module/src/creatures/plugger.rs", function = "pick_pocket_restarts_five_seconds_and_pauses_with_a_victim", rung = "unit" },
+    { path = "module/src/creatures/wyrmthalak.rs", function = "wyrmthalak_remembers_an_unseen_owner_until_the_first_strict_check", rung = "unit" },
+    { path = "module/src/creatures/wyrmthalak.rs", function = "wyrmthalak_pauses_without_a_victim_and_samples_height_every_3500_ms", rung = "unit" },
+    { path = "module/src/creatures/magrami.rs", function = "only_a_living_spectre_turns_green_at_point_two_or_home", rung = "unit" },
+    { path = "module/src/creatures/magrami.rs", function = "contact_stops_one_yard_outside_both_models_without_backtracking", rung = "unit" },
+    { path = "importer/src/spell.rs", function = "standards_are_unslotted_and_require_the_matching_template", rung = "unit" },
+    { path = "importer/src/spell.rs", function = "scripted_minions_require_their_own_entry_and_summon_shape", rung = "unit" },
+    { path = "module/src/game_events/scourge.rs", function = "capital_mouths_only_announce_for_positive_invasion_links", rung = "unit" },
     { path = "module/tests/conformance/quest_turn_in.rs", function = "a_collector_counts_only_paid_supplies_and_cheers_after_the_completion_popup", rung = "durable_module" },
     { path = "module/src/creatures/arlokk.rs", function = "refused_mark_keeps_the_guid_and_deadline_but_an_unowned_attacker_clears_it", rung = "unit" },
     { path = "module/src/creatures/arlokk.rs", function = "the_first_mark_precedes_vanish_and_pairs_continue_until_the_cap", rung = "unit" },
@@ -760,12 +779,6 @@ symbol = "Scripts::compile"
 evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 by query. vmangos d9173eca ScriptMgr::LoadSpellScripts and Spell::EffectScriptEffect."
 
 [[known_gaps]]
-description = "Battle standards 14465, 14466, 14751 and 14752 lack their first-update initialization that grants NPC immunity, stops movement and casts both the spawn effect 23235 and the faction buff from totem_spell_id."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_etendard, src/scripts/battlegrounds/battleground.cpp:151-175."
-
-[[known_gaps]]
 description = "Theldren lacks Charge against the first eligible player outside eight yards in the horizontal plane. Mortal Strike and Intimidating Shout use the native rotation."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -776,18 +789,6 @@ description = "Va’jashni lacks Flash Heal, Shield and Renew. With a victim, sh
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_va_jashni, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:131-160 and src/game/Objects/Unit.cpp:9570-9607."
-
-[[known_gaps]]
-description = "Pick Pocket (921) on Plugger Spazzring does not trigger his delayed switch to the Dark Iron faction after five seconds out of combat."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_plugger_spazzring, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1576-1582, 1662-1675."
-
-[[known_gaps]]
-description = "Overlord Wyrmthalak lacks the periodic evade check for a pull by a pet whose owner was out of sight or for moving above Z 100."
-path = "module/src/creatures/cycle/spell_list/named/blackrock_spire.rs"
-symbol = "update"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_overlord_wyrmthalak.cpp:83-115. Entry 9568 now casts all four spells and summons 9216 and 9268 once below 51% health."
 
 [[known_gaps]]
 description = "When the eggs are gone, the Orb of Command trigger does not reset Razorgore's threat and give the recorded controller one million threat if present."
@@ -806,12 +807,6 @@ description = "Blastmaster Emi Shortfuse's gossip does not start or restart the 
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_blastmaster_emi_shortfuse src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp:165-174,265-270,411-463,630-645. Patch 10 creature_template 7998. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "A Dark Touched Warrior below half health does not try once to flee to the nearest living 16067 within 100 yards."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:1760-1793 dark_touched_warriorAI (16156). EventAI 1615601 only clears threat. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
 description = "Baroness Anastari lacks the possession cycle that makes her untargetable and restores a surviving player’s saved health percentage when health drops below 25% or possession ends."
@@ -844,22 +839,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_enraged_foulweald src/scripts/kalimdor/ashenvale/ashenvale.cpp:596-676. EventAI 1292102 casts 20786 on spell hit 20746 but omits the approach and mound callback."
 
 [[known_gaps]]
-description = "Maws (15571) lacks the 30-second combat timeout that incoming damage refreshes and that restores patrol and clears threat on expiry."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca mob_maws src/scripts/kalimdor/azshara/azshara.cpp:118-136,177-205. EventAI 1557101-1557107 cover combat phases and spells without this reset."
-
-[[known_gaps]]
 description = "Terenthis summons Selarin or suppresses the duplicate reward script. Script 994 still lacks its waypoint movement and follow-up dialogue."
 path = "module/src/creatures/terenthis.rs"
 symbol = "suppress_end_script"
 evidence = "Quest 994 and 995 use end script 994. Its initial type 2 movement is rejected by idle_movement."
-
-[[known_gaps]]
-description = "Magrami Spectres (11560) lack the approach to the Ghost Magnet and the change from blue to hostile green on arrival."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_magrami_spetre src/scripts/kalimdor/desolace/desolace.cpp:413-435,455-483. Spell list 115600 supplies the curse but omits the movement and faction transition."
 
 [[known_gaps]]
 description = "Accepting Cork’s quest 5821 or Rigger’s quest 5943 does not resume Cork’s caravan for the player, trigger the route’s ambushes and award group credit within 100 yards at completion."
@@ -880,40 +863,10 @@ symbol = "creature_ai_on_aggro"
 evidence = "vmangos d9173eca npc_precious_the_devourer at src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:453-482. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
-description = "Tonk mortars lack the 1.5-second fuse for explosion 27745 and the subsequent despawn timer."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_tonk_mortar at src/scripts/world/npcs_special.cpp:581-613. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Felhound minions do not check for a mana-using victim and cast Mana Burn (15980) after 1–2.5 seconds and every 9.8–15.2 seconds thereafter."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_felhound_minion at src/scripts/world/npcs_special.cpp:664-696. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Arcanite Dragonlings lack the separate Flame Buffet (9658) and Flame Breath (8873) timers, with repeat intervals of 22.5 seconds and 10–60 seconds respectively."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_arcanite_dragonling at src/scripts/world/npcs_special.cpp:796-839. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
 description = "When a possessed Eye of Kilrogg or Dream Vision dies, charm cleanup does not remove the creating spell’s aura from the player controlling it."
 path = "module/src/spell/charm/mod.rs"
 symbol = "release_dying"
 evidence = "vmangos d9173eca npc_summon_possessed at src/scripts/world/npcs_special.cpp:1226-1241. release_dying calls release_quietly, which strips charm auras on the dying unit. The spell effect 73 gap covers creation."
-
-[[known_gaps]]
-description = "Goblin Bomb Dispenser summons lack the passive 13260 on reset and the one-minute fallback explosion 13259."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_goblin_bomb_dispenser at src/scripts/world/npcs_special.cpp:1819-1876. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "The six capital city placements of the Mouth of Kel’Thuzad linked to event 17 lack the periodic zone yells delivered by outdoor invasion summons."
-path = "module/src/game_events/scourge.rs"
-symbol = "schedule_yell"
-evidence = "vmangos d9173eca scourge_invasion.cpp:296-345 MouthAI and HardcodedEvents.cpp:1116-1143 SummonMouth. World Source creature 16995 has event 17 placements 67196, 67197, 67207, 67218, 67222 and 67228."
 
 [[known_gaps]]
 description = "Camp finders summon the trap helpers directly and check nearby minions by center distance. Spawner summons lack the one-yard wander override. Cultists apply the shard aura without the channel fields. Event 7166 handles the rune exchange but lacks the summoned boss dialogue and player spell visual."

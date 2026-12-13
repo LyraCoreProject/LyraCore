@@ -1047,7 +1047,8 @@ pub(crate) fn summon_totem(
     effect: &crate::SpellEffect,
     points: i32,
 ) -> Result<(), String> {
-    let unslotted = (spell.spell_id, effect.p0, effect.p1) == (11086, 7785, 4);
+    let unslotted = effect.p1 == i32::from(NO_TOTEM_SLOT)
+        && lyracore_shared::spell::unslotted_totem(spell.spell_id) == Some(effect.p0 as u32);
     if effect.p0_kind != crate::spell::P_ENTRY || (!unslotted && !(0..4).contains(&effect.p1)) {
         return Err("invalid totem definition".to_string());
     }

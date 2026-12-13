@@ -82,11 +82,18 @@ mod willey;
 mod wing_buffet;
 
 mod arlokk;
+mod battle_standards;
 mod cauldron;
 pub(crate) mod chicken;
 mod cleaner;
+mod clockwork;
+mod dark_touched;
 mod faulk;
 pub(crate) mod jeevee;
+pub(crate) mod magrami;
+pub(crate) mod maws;
+mod minion_casts;
+mod plugger;
 pub(crate) mod riggle;
 mod shahram;
 pub(crate) mod spirit_shade;
@@ -98,6 +105,7 @@ pub(crate) mod triage;
 mod vaelastrasz;
 mod venoxis;
 pub(crate) mod viscidus;
+mod wyrmthalak;
 
 pub(crate) use ai::{
     aggro_radius, combat_active_radius, rout_window_open, wounded_slow_factor, ROUT_SPENT_MS,

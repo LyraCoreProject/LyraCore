@@ -177,6 +177,12 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::creatures::dathrohan::forget(ctx, guid);
     crate::creatures::cleaner::forget(ctx, guid);
     crate::creatures::spirit_shade::forget(ctx, guid);
+    crate::creatures::battle_standards::forget(ctx, guid);
+    crate::creatures::clockwork::forget(ctx, guid);
+    crate::creatures::dark_touched::forget(ctx, guid);
+    crate::creatures::minion_casts::forget(ctx, guid);
+    crate::creatures::plugger::forget(ctx, guid);
+    crate::creatures::wyrmthalak::forget(ctx, guid);
     crate::creatures::shahram::forget(ctx, guid);
     crate::creatures::triage::forget(ctx, guid);
     crate::creatures::venoxis::forget(ctx, guid);
