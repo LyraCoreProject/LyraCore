@@ -1,4 +1,6 @@
 //! vmangos Spell::EffectDummy, Spell::EffectScriptEffect and per-hit SpellScript hooks.
+mod threat;
+
 use lyracore_shared::packing::power_type;
 use lyracore_shared::spell::taxonomy::{A_FLAG, E_DAMAGE, E_RESURRECT, E_SCRIPTED, E_TRIGGER};
 use spacetimedb::{log, ReducerContext};
@@ -18,6 +20,12 @@ enum Outcome {
     TargetSelfCast(u32),
     TargetCasts(&'static [u32]),
     TeleportGroup,
+    ResetThreat(Option<u32>),
+    ArcaneVacuum,
+    DreamFog,
+    RandomAggro,
+    Chains,
+    Tesla { aura: u32, chain: u32 },
     ExtraCast(u32),
     Clear(&'static [u32]),
     Reverse(u32),
@@ -53,6 +61,23 @@ fn outcome(
 ) -> Outcome {
     use Outcome::*;
     match (spell, kind, index) {
+        (9204, E_SCRIPTED, 0) | (10101, E_SCRIPTED, 2) => ResetThreat(None),
+        (17950, E_SCRIPTED, 0) => ResetThreat(Some(
+            [17863, 17939, 17943, 17944, 17946, 17948][roll(5) as usize],
+        )),
+        (21147, E_SCRIPTED, 0) => ResetThreat(Some(21150)),
+        (21150, E_SCRIPTED, 0) => ArcaneVacuum,
+        (24781, E_SCRIPTED, 0) => DreamFog,
+        (25680, E_SCRIPTED, 0) => RandomAggro,
+        (28408, E_SCRIPTED, 0) => Chains,
+        (28098, E_SCRIPTED, 0) => Tesla {
+            aura: 28097,
+            chain: 28096,
+        },
+        (28110, E_SCRIPTED, 0) => Tesla {
+            aura: 28109,
+            chain: 28111,
+        },
         (23777, E_SCRIPTED, 0) => RestoreCaster,
         (17190, E_SCRIPTED, 0) => RestoreRas,
         (6655, E_SCRIPTED, 0) => Emote(Participant::Target, 2),
@@ -434,6 +459,36 @@ pub(super) fn apply(
         Continue => return false,
         Nothing => return true,
         Cast(id) | ExtraCast(id) => (caster, target, id, None),
+        ResetThreat(child) => {
+            crate::threat::scale_selected_threat(
+                ctx,
+                crate::threat::ScaleSelectedThreat {
+                    creature_guid: caster,
+                    source_guid: target,
+                    percent: -100,
+                },
+            );
+            let Some(id) = child else {
+                return true;
+            };
+            (caster, target, id, None)
+        }
+        ArcaneVacuum => {
+            threat::arcane_vacuum(ctx, caster, target, e.radius_yd);
+            return true;
+        }
+        DreamFog | RandomAggro => {
+            threat::attack(ctx, caster, (result == DreamFog).then_some(target));
+            return true;
+        }
+        Chains => {
+            threat::chains(ctx, caster, level);
+            return true;
+        }
+        Tesla { aura, chain } => {
+            threat::tesla(ctx, caster, target, aura, chain);
+            return true;
+        }
         Emote(who, animation) => {
             let guid = participant_guid(who);
             if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
@@ -711,6 +766,49 @@ mod tests {
                 Nothing
             );
         }
+    }
+
+    #[test]
+    fn encounter_scripts_reset_only_the_hit_target_and_cast_the_matching_child() {
+        let hit = |id, index| {
+            outcome(
+                id,
+                E_SCRIPTED,
+                index,
+                false,
+                || false,
+                |_| None,
+                |_| panic!(),
+            )
+        };
+        assert_eq!(hit(9204, 0), ResetThreat(None));
+        assert_eq!(hit(10101, 0), Continue);
+        assert_eq!(hit(10101, 1), Continue);
+        assert_eq!(hit(10101, 2), ResetThreat(None));
+        assert_eq!(hit(21147, 0), ResetThreat(Some(21150)));
+        assert_eq!(hit(21150, 0), ArcaneVacuum);
+        assert_eq!(
+            hit(28098, 0),
+            Tesla {
+                aura: 28097,
+                chain: 28096
+            }
+        );
+        assert_eq!(
+            hit(28110, 0),
+            Tesla {
+                aura: 28109,
+                chain: 28111
+            }
+        );
+        assert_eq!(hit(24781, 0), DreamFog);
+        assert_eq!(hit(25680, 0), RandomAggro);
+        assert_eq!(hit(28408, 0), Chains);
+        distribution(
+            17950,
+            E_SCRIPTED,
+            &[17863, 17939, 17943, 17944, 17946, 17948].map(|id| (1, ResetThreat(Some(id)))),
+        );
     }
 
     #[test]
