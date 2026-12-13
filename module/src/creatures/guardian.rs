@@ -23,7 +23,10 @@ pub(crate) fn check(
     effect: &SpellEffect,
 ) -> Result<(), CastGateRefusal> {
     if (caster.is_player()
-        && !matches!((effect.spell_id, effect.p0), (15647 | 16502, 9937))
+        && !matches!(
+            (effect.spell_id, effect.p0),
+            (6918, 4781) | (15647 | 16502, 9937)
+        )
         && super::target_dummy::summon_entry(effect.spell_id) != Some(effect.p0 as u32))
         || effect.p0_kind != P_ENTRY
         || effect.p0 <= 0
@@ -82,7 +85,7 @@ pub(crate) fn summon(
     } else {
         None
     };
-    // Both the dummies and Common Kitten have category zero. A second direct
+    // The dummies, Common Kitten and Snufflenose have category zero. A second direct
     // cast dismisses all guardians still using the summoned entry.
     if caster.is_player() && !triggered {
         let old: Vec<_> = guardians_of(ctx, caster_guid, entry)

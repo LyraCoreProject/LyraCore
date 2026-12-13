@@ -120,6 +120,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         dungeons::zulfarrak::assist(ctx, &unit, target);
         crate::gameobject::named_use::arlokk_engaged(ctx, &unit);
     } else {
+        if unit.entry == 8516 {
+            dungeons::razorfen::stop_casting(ctx, unit.guid);
+        }
         crate::gameobject::named_use::boss_reset(ctx, &unit, true);
     }
     crate::instance::blackwing_lair::combat(ctx, &unit, engaged);
@@ -328,6 +331,9 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
     let Some(unit) = entities.guid().find(summon) else {
         return;
     };
+    if unit.entry == 4781 && kind == EventKind::OnSummonedDespawn {
+        dungeons::razorfen::gopher::forget(ctx, summon);
+    }
     // A player or GameObject can also own a temporary summon.
     let Some(owner) = entities.guid().find(summoner) else {
         return;
@@ -368,6 +374,9 @@ pub(crate) fn movement_inform(
     };
     if let super::MovementInform::Point(point) = arrival {
         dungeons::naxxramas::sapphiron::arrived(ctx, &creature, point);
+        if creature.entry == 4781 && point == 1 {
+            dungeons::razorfen::gopher::arrived(ctx, &creature);
+        }
         dungeons::thermaplugg::landed(ctx, &creature, point);
         dungeons::zulfarrak::arrived(ctx, &creature, point);
         dungeons::maraudon::arrived(ctx, &creature, point);

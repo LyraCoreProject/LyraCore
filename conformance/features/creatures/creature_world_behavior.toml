@@ -3647,11 +3647,25 @@ path = "module/src/encounter/dungeons/razorfen.rs"
 function = "willix_ambushes_precede_the_questgiver_stop"
 rung = "unit"
 
-[[known_gaps]]
-description = "Command 8283 does not send the selected Snufflenose Gopher (4781) to the nearest eligible Blueleaf Tuber (20920) within 60 yards and unlock it on arrival."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/razorfen_kraul/razorfen_kraul.cpp:215-288,311-341 `npc_snufflenose_gopher` (binding at 362). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+[[tests]]
+path = "module/src/encounter/dungeons/razorfen.rs"
+function = "belnistrasz_rearms_both_attempts_in_fireball_first_order"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/razorfen/gopher.rs"
+function = "snufflenose_checks_visibility_and_height_from_owner_but_distance_from_gopher"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "snufflenose_command_only_handles_the_first_dummy_slot"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "snufflenose_summons_a_guardian_and_commands_a_scripted_target"
+rung = "unit"
 
 [[known_gaps]]
 description = "Accepting quest 898 does not start Gilthares’s escort and award group credit at waypoint 53."

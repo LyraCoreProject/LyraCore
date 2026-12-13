@@ -2886,6 +2886,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn snufflenose_summons_a_guardian_and_commands_a_scripted_target() {
+        let summon = temporary_enchantment_effect(
+            "UPDATE spell_template SET entry=6918, effect1=42, effectMiscValue1=4781,
+             effectImplicitTargetA1=32, effectBaseDice1=1, effectDieSides1=1,
+             effectRealPointsPerLevel1=0, effectBasePoints1=0, script_name='', effect2=0",
+        );
+        assert_eq!(
+            (
+                summon.kind,
+                summon.target,
+                summon.p0_kind,
+                summon.p0,
+                summon.base_points
+            ),
+            (E_SUMMON_GUARDIANS, T_SELF, P_ENTRY, 4781, 1)
+        );
+        let command = temporary_enchantment_effect(
+            "UPDATE spell_template SET entry=8283, effect1=3, effectImplicitTargetA1=38,
+             effectMiscValue1=0, effect2=0, script_name=''",
+        );
+        assert_eq!((command.kind, command.target), (E_SCRIPTED, T_SCRIPTED));
+    }
+
+    #[test]
     fn common_kitten_spells_summon_one_guardian_at_the_caster() {
         for (id, target) in [(15647, 32), (16502, 47)] {
             let effect = temporary_enchantment_effect(&format!(
