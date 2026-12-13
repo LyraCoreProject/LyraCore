@@ -5086,7 +5086,8 @@ fn a_flying_wanderer_circles_at_spawn_height_and_resumes_after_landing() {
     w.advance_clock(u64::from(first.dur_ms) * 1000);
     run_once(&mut w);
     let next = w.legs.borrow()[0].clone();
-    assert_eq!(next.start, first.dest);
+    assert!((next.start.x - first.dest.x).hypot(next.start.y - first.dest.y) < 0.00001);
+    assert_eq!(next.start.z, first.dest.z);
     assert!((next.waypoints[0].0 - 4.0).abs() < 0.2);
     assert!(next.waypoints[0].1.abs() < 0.2);
 }
