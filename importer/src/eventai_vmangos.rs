@@ -2,6 +2,7 @@ use super::{encode_definition, pack_definition_batches, EventAiPlan};
 use crate::dump::TableRows;
 use crate::world_source::Row;
 use anyhow::{ensure, Context, Result};
+use lyracore_shared::constants::unit_flags::SCRIPT_UNIT_FLAGS;
 use lyracore_shared::eventai::ScriptTable;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -11,7 +12,6 @@ const CARRIED_CAST_FLAGS: u32 = 1 | 2 | 4 | 32 | 256;
 
 #[path = "eventai_vmangos_scripts.rs"]
 mod delayed;
-const SCRIPT_UNIT_FLAGS: u32 = 0x0200_0302;
 
 #[derive(Clone)]
 struct Event {
@@ -2554,6 +2554,25 @@ mod tests {
         source.scripts.insert(id, commands);
         let scripts = delayed::Scripts::compile(&source, &templates);
         source.compile_event(&signal, &templates, &scripts).unwrap()
+    }
+
+    #[test]
+    fn isillien_and_crimson_elite_drop_protection_before_attacking_taelan() {
+        for (id, mask) in [(184002, 642), (1212801, 898)] {
+            let mut attack = step(26, [0; 4]);
+            attack.priority = 1;
+            attack.target = 22;
+            attack.target_params = [5944, 0];
+            let (_, compiled) =
+                compile_script_attack(id, 5944, 0, vec![step(4, [46, mask, 2, 0]), attack]);
+            assert_eq!(
+                compiled.instructions,
+                [
+                    format!("modify-unit-flags:{mask}:remove"),
+                    "attack-start:map-event-source.5944".to_string(),
+                ]
+            );
+        }
     }
 
     #[test]

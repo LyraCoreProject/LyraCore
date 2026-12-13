@@ -159,6 +159,9 @@ tests = [
     { path = "module/src/map_event.rs", function = "event_data_defaults_to_zero_wraps_on_add_and_floors_on_subtract", rung = "unit" },
     { path = "module/src/map_event.rs", function = "target_updates_preserve_order_for_first_match_and_all_removal_modes", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "script_event_filters_on_both_id_and_data_without_a_timer", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "isillien_and_crimson_elite_drop_protection_before_attacking_taelan", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_faction_or_flag_the_module_does_not_name_refuses_the_script", rung = "unit" },
+    { path = "module/src/creatures/presentation.rs", function = "in_dreams_protection_survives_projection_until_each_guard_attacks", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "scarlet_cavalier_attacks_the_event_source_and_receives_its_knockdown", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "script_events_match_both_fields_before_spending_once_or_repeat_rules", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_map_event_operands_and_final_participants", rung = "unit" },
@@ -260,10 +263,10 @@ symbol = "CreatureAI::UpdateAI"
 status = "unverified"
 
 [[known_gaps]]
-description = "eventai.command full-world at most 456, alliance-single at most 107: source commands cannot be translated"
+description = "eventai.command full-world at most 456, alliance-single at most 107: source commands cannot be translated. Command 4 now supports UNIT_FLAG_NOT_ATTACKABLE_1. Isillien’s return-home rule still requires PACIFIED."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
-evidence = "Compatibility Manifest eventai.command, 467 full-world in conformance/vmangos-port-census/creature-ai.md, less the 11 rules a model of the compiler keeps since emote 0 and every TempSummonType translate; the next manifest confirms it. vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Compatibility Manifest eventai.command, 467 full-world in conformance/vmangos-port-census/creature-ai.md, less the 11 rules a model of the compiler keeps since emote 0 and every TempSummonType translate; the next manifest confirms it. In vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70, generic_scripts 6601 and 6602 add mask 898. On event 5944 data 1, creature_ai_scripts 184002 and 1212801 remove masks 642 and 898 before attacking Taelan. Row 184004 removes mask 131970, including PACIFIED."
 
 [[known_gaps]]
 description = "Direct casts, speech, script starts and selected creature actions evaluate command conditions on the resolved participants. Retargeted or swapped commands of other kinds and predicates unavailable to the shared evaluator still prevent translation."

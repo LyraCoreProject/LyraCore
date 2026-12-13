@@ -202,8 +202,12 @@ pub mod emote {
 }
 
 pub mod unit_flags {
+    pub const SPAWNING: u32 = 0x0000_0002;
     pub const REMOVE_CLIENT_CONTROL: u32 = 0x0000_0004;
     pub const PLAYER_CONTROLLED: u32 = 0x0000_0008;
+    pub const NOT_ATTACKABLE_1: u32 = 0x0000_0080;
+    pub const IMMUNE_TO_PLAYER: u32 = 0x0000_0100;
+    pub const IMMUNE_TO_NPC: u32 = 0x0000_0200;
     /// vmangos `UNIT_FLAG_LOOTING`: a Character with a corpse's Loot Window open.
     pub const LOOTING: u32 = 0x0000_0400;
     pub const PVP: u32 = 0x0000_1000;
@@ -213,6 +217,10 @@ pub mod unit_flags {
     pub const POSSESSED: u32 = 0x0100_0000;
     pub const IN_COMBAT: u32 = 0x0008_0000;
     pub const TAXI_FLIGHT: u32 = 0x0010_0000;
+
+    /// Command 4 can override spawning, attack protection, both immunities and selection.
+    pub const SCRIPT_UNIT_FLAGS: u32 =
+        SPAWNING | NOT_ATTACKABLE_1 | IMMUNE_TO_PLAYER | IMMUNE_TO_NPC | NOT_SELECTABLE;
 }
 
 pub mod tracer_spell {
