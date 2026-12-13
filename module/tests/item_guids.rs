@@ -98,14 +98,14 @@ fn split_and_debug_equipment_allocate_distinct_items_after_slot_moves() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn trade_remints_for_each_recipient_before_deleting_outgoing_items() {
+fn trade_swaps_existing_items_without_allocating_guids() {
     let shard = fixture("item-guid-trade");
     shard.assert_call("debug_grant_item", &["1", &FIXTURE_BLADE.to_string(), "1"]);
     shard.assert_call(
         "debug_grant_item",
         &["16777217", &FIXTURE_JERKY.to_string(), "5"],
     );
-    let before = shard.query_rows("SELECT guid FROM game_item_instance");
+    let before = shard.query_rows("SELECT * FROM game_item_instance");
     shard.assert_sql("UPDATE game_world_entity SET x = 100, y = 100, z = 100 WHERE guid = 1");
     shard
         .assert_sql("UPDATE game_world_entity SET x = 100, y = 100, z = 100 WHERE guid = 16777217");
@@ -117,47 +117,23 @@ fn trade_remints_for_each_recipient_before_deleting_outgoing_items() {
     shard.assert_call("gw_set_trade_item", &[second, "0", "23"]);
     support::expire_trade_delay(&shard);
     shard.assert_call("gw_accept_trade", &[first]);
-    let items_before = shard.query_rows("SELECT * FROM game_item_instance");
-    let session_before = shard.query_rows("SELECT * FROM game_trade_session");
-    let mark =
-        shard.query_rows("SELECT high_water FROM game_guid_allocator")[0]["high_water"].clone();
     shard.assert_sql("UPDATE game_guid_allocator SET high_water = 999999998 WHERE id = 0");
-    assert!(!shard.call("gw_accept_trade", &[second]).status.success());
-    assert_eq!(
-        shard.query_rows("SELECT * FROM game_item_instance"),
-        items_before
-    );
-    assert_eq!(
-        shard.query_rows("SELECT * FROM game_trade_session"),
-        session_before
-    );
+    shard.assert_call("gw_accept_trade", &[second]);
     assert_eq!(
         shard.query_rows("SELECT high_water FROM game_guid_allocator")[0]["high_water"],
         "999999998"
     );
-    shard.assert_sql(&format!(
-        "UPDATE game_guid_allocator SET high_water = {mark} WHERE id = 0"
-    ));
-    shard.assert_call("gw_accept_trade", &[second]);
-    let after = shard.query_rows("SELECT guid,owner_guid,entry FROM game_item_instance");
+    let after = shard.query_rows("SELECT * FROM game_item_instance");
     assert_eq!(after.len(), 2);
-    for row in &after {
-        assert!(!before.iter().any(|old| old["guid"] == row["guid"]));
-        let guid: u64 = row["guid"].parse().unwrap();
-        let owner: u64 = row["owner_guid"].parse().unwrap();
-        assert_eq!(guid >> 47, 0x8001);
-        assert_eq!(
-            row["entry"],
-            if owner == 1 {
-                FIXTURE_JERKY.to_string()
-            } else {
-                FIXTURE_BLADE.to_string()
-            }
-        );
+    for mut item in before {
+        let recipient = if item["owner_guid"] == "1" {
+            "16777217"
+        } else {
+            "1"
+        };
+        item.insert("owner_guid".into(), recipient.into());
+        assert!(after.contains(&item), "{item:?}");
     }
-    shard.assert_call("debug_grant_item", &["1", &FIXTURE_BLADE.to_string(), "1"]);
-    let items = shard.query_rows("SELECT guid FROM game_item_instance");
-    assert_eq!(items.len(), 3);
 }
 
 fn freeze(shard: &Standalone, id: &str) -> String {

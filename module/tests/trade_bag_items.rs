@@ -293,11 +293,12 @@ fn an_item_from_a_bag_is_shown_to_the_partner_and_moves_to_them() {
         ))
         .is_empty());
     let received = f.shard.query_rows(&format!(
-        "SELECT stack_count, slot FROM game_item_instance \
+        "SELECT guid, stack_count FROM game_item_instance \
          WHERE owner_guid = {} AND entry = {FIXTURE_JERKY}",
         f.other
     ));
     assert_eq!(received.len(), 1);
+    assert_eq!(received[0]["guid"], item);
     assert_eq!(received[0]["stack_count"], "5");
     for guid in ["1", f.other.as_str()] {
         assert_eq!(f.events(guid, event_kind::TRADE_COMPLETE).len(), 1);
@@ -306,6 +307,112 @@ fn an_item_from_a_bag_is_shown_to_the_partner_and_moves_to_them() {
         .shard
         .query_rows("SELECT * FROM game_trade_session")
         .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_full_backpack_can_receive_a_whole_stack_once_in_its_last_partial_stack() {
+    let f = fixture("trade-full-merge");
+    f.shard.assert_call(
+        "debug_grant_item",
+        &[&f.other, &FIXTURE_JERKY.to_string(), "315"],
+    );
+    let partial = f
+        .shard
+        .query_rows("SELECT guid FROM game_item_instance WHERE stack_count = 15")[0]["guid"]
+        .clone();
+    f.grant_at(FIXTURE_JERKY, 10, "23", false);
+    f.shard
+        .assert_call("gw_split_item", &[ACTOR, "23", "24", "5"]);
+    f.open_trade();
+    for (slot, source) in [("0", "23"), ("1", "24")] {
+        f.shard
+            .assert_call("gw_set_trade_item", &[ACTOR, slot, source]);
+    }
+    f.accept_both();
+    assert_eq!(f.events(&f.other, event_kind::INV_FULL_SELF).len(), 1);
+    assert_eq!(f.offered_rows().len(), 2);
+    f.shard.assert_call("gw_clear_trade_item", &[ACTOR, "1"]);
+    f.accept_both();
+    assert_eq!(f.events(&f.other, event_kind::TRADE_COMPLETE).len(), 1);
+    let received = f.shard.query_rows(&format!(
+        "SELECT guid, stack_count FROM game_item_instance WHERE owner_guid = {}",
+        f.other
+    ));
+    assert_eq!(received.len(), 16);
+    assert!(received.iter().all(|row| row["stack_count"] == "20"));
+    assert!(received.iter().any(|row| row["guid"] == partial));
+    let left = f
+        .shard
+        .query_rows("SELECT slot, stack_count FROM game_item_instance WHERE owner_guid = 1");
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0]["slot"], "24");
+    assert_eq!(left[0]["stack_count"], "5");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_trade_tops_up_partial_stacks_and_keeps_the_offered_guid_on_the_remainder() {
+    let f = fixture("trade-remainder");
+    f.shard.assert_call(
+        "debug_grant_item",
+        &[&f.other, &FIXTURE_JERKY.to_string(), "18"],
+    );
+    let partial = f.shard.query_rows("SELECT guid FROM game_item_instance")[0]["guid"].clone();
+    f.grant_at(FIXTURE_JERKY, 5, "23", false);
+    f.open_trade();
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "0", "23"]);
+    let offered = f.offered_rows()[0]["item_guid"].clone();
+    f.accept_both();
+    let rows = f
+        .shard
+        .query_rows("SELECT guid, owner_guid, stack_count FROM game_item_instance");
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row["owner_guid"] == f.other));
+    for (guid, count) in [(partial, "20"), (offered, "3")] {
+        assert!(rows
+            .iter()
+            .any(|row| row["guid"] == guid && row["stack_count"] == count));
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_trade_counts_banked_items_and_the_whole_offer_against_the_unique_limit() {
+    let f = fixture("trade-unique");
+    f.shard.assert_call(
+        "debug_grant_item",
+        &[&f.other, &FIXTURE_JERKY.to_string(), "1"],
+    );
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = {BANK_SLOT} WHERE owner_guid = {}",
+        f.other
+    ));
+    f.grant_at(FIXTURE_JERKY, 2, "23", false);
+    f.shard
+        .assert_call("gw_split_item", &[ACTOR, "23", "24", "1"]);
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_count = 2 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    f.open_trade();
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "0", "23"]);
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "1", "24"]);
+    f.accept_both();
+    assert_eq!(f.events(&f.other, event_kind::INV_FULL_SELF).len(), 1);
+    assert_eq!(f.offered_rows().len(), 2);
+    f.shard.assert_call("gw_clear_trade_item", &[ACTOR, "1"]);
+    f.accept_both();
+    assert_eq!(f.events(&f.other, event_kind::TRADE_COMPLETE).len(), 1);
+    let rows = f.shard.query_rows(&format!(
+        "SELECT slot, stack_count FROM game_item_instance WHERE owner_guid = {}",
+        f.other
+    ));
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row["stack_count"] == "1"));
+    assert!(rows.iter().any(|row| row["slot"] == BANK_SLOT));
 }
 
 #[test]
@@ -577,7 +684,7 @@ fn a_traded_weapon_keeps_its_temporary_enchantment_and_the_time_left_on_it() {
     ));
     assert_eq!(received.len(), 1);
     assert_eq!(carried[0]["item_guid"], received[0]["guid"]);
-    assert_ne!(carried[0]["item_guid"], coated[0]["item_guid"]);
+    assert_eq!(carried[0]["item_guid"], coated[0]["item_guid"]);
     assert_eq!(carried[0]["enchant_id"], POISON_ENCHANTMENT.to_string());
     assert_eq!(carried[0]["charges"], POISON_CHARGES.to_string());
     assert_eq!(
