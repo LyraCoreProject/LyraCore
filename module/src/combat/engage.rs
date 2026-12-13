@@ -79,6 +79,8 @@ pub(crate) fn enter_combat(ctx: &ReducerContext, guid: u64) {
     if !already {
         if is_player {
             crate::pvp::combat_began(ctx, guid);
+        } else {
+            crate::creatures::tick::critter::enter_combat(ctx, guid);
         }
         interrupt_non_combat_cast(ctx, guid);
     }
@@ -446,6 +448,7 @@ fn disengage_with_combat_check(
             crate::loot::tag::clear(ctx, g);
         }
         crate::creatures::spell_list::end_engagement(ctx, g);
+        crate::creatures::tick::critter::leave_combat(ctx, g);
         crate::creatures::eventai::edges::on_combat_stop(ctx, g);
         crate::creatures::reset_engagement(ctx, g);
         if let Some(mut e) = entities.guid().find(g) {
@@ -557,6 +560,7 @@ fn stop_combat(ctx: &ReducerContext, guid: u64) {
         clear_target(ctx, attacker_guid);
     }
     crate::creatures::spell_list::end_engagement(ctx, guid);
+    crate::creatures::tick::critter::leave_combat(ctx, guid);
     crate::creatures::eventai::edges::on_combat_stop(ctx, guid);
     let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;

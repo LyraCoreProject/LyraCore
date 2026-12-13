@@ -10,6 +10,7 @@ use super::*;
 use crate::game_creature_template;
 
 pub(crate) mod cadence;
+pub(crate) mod critter;
 mod lifecycle;
 
 pub(crate) use lifecycle::{pass_decay, pass_gameobject_respawn, pass_respawn};
@@ -185,6 +186,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     };
     let scope_label = scope_label(&tick.scope);
 
+    critter::update(ctx, &tick.scope);
     super::totem::update(ctx, &tick.scope);
     let outcome = crate::creatures::cycle::run(ctx, tick);
 
@@ -432,6 +434,7 @@ pub(crate) fn end_rout_on_landing(ctx: &ReducerContext, effect: &crate::SpellEff
     if !crate::spell::prevents_fleeing_effect(effect.kind, effect.p1) {
         return;
     }
+    critter::cancel_flight(ctx, guid);
     let fights = ctx.db.game_melee_attack();
     let Some(mut fight) = fights.attacker_guid().find(guid) else {
         return;

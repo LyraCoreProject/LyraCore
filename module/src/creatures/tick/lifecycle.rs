@@ -54,6 +54,7 @@ impl CreatureCorpseTimer {
 }
 
 pub(crate) fn arm_corpse(ctx: &ReducerContext, creature: &WorldEntity) {
+    super::critter::forget(ctx, creature.guid);
     let now = crate::time::now(ctx);
     let rank = ctx
         .db
@@ -127,6 +128,7 @@ pub(crate) fn corpse_remaining_ms(ctx: &ReducerContext, guid: u64) -> u32 {
 /// Removes a creature, pet or other owned unit from the world with every row kept for its life.
 /// Every removal path calls this; `creature_teardown_architecture_test` names the rows it clears.
 pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
+    super::critter::forget(ctx, guid);
     if ctx.db.game_creature_spawn().guid().find(guid).is_none() {
         crate::items::vendor_stock::forget(ctx, guid);
     }

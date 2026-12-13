@@ -25,6 +25,7 @@ use crate::creatures::leg;
 use crate::creatures::pet;
 use crate::creatures::pet_spell::{self, AutocastState, Autocasts};
 use crate::creatures::spell_list::{self, game_creature_spell_list_state, CreatureSpellListState};
+use crate::creatures::tick::critter::game_critter_escape;
 use crate::creatures::tick::{self, CreatureSpline, TickSweep};
 use crate::creatures::TickScope;
 use crate::threat::ThreatEntry;
@@ -603,8 +604,18 @@ impl IdleSink for CtxWorld<'_> {
     }
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature> {
         let waypoints = self.ctx.db.game_creature_waypoint();
+        // A no-threat spell can start flight without creating a combat reference.
+        let fleeing: HashSet<_> = self
+            .ctx
+            .db
+            .game_critter_escape()
+            .by_flight()
+            .filter((crate::time::now_ms(self.ctx) + 1)..)
+            .map(|row| row.creature_guid)
+            .collect();
         active
             .iter()
+            .filter(|guid| !fleeing.contains(*guid))
             .filter_map(|guid| crate::pass::unit(self.ctx, *guid))
             .filter(|c| !c.is_player() && !c.dead)
             .map(|c| {
@@ -937,6 +948,13 @@ impl EngageSink for CtxWorld<'_> {
                 let guard = template
                     .as_ref()
                     .is_some_and(|t| t.traits & constants::creature_traits::GUARD_AI != 0);
+                if template
+                    .as_ref()
+                    .is_some_and(|t| t.creature_type == crate::spell::CRITTER_TYPE)
+                    && eventai::mobility::ordinary_critter(self.ctx, c.guid)
+                {
+                    return None;
+                }
                 if guard && victim.is_some() {
                     return None;
                 }
@@ -976,7 +994,7 @@ impl EngageSink for CtxWorld<'_> {
                     detect_range_mod,
                     detect_bonus,
                     cannot_act: crate::spell::is_action_blocked(self.ctx, c.guid),
-                    react_state: crate::creatures::react_state(self.ctx, c.guid),
+                    react_state: eventai::mobility::scripted_react_state(self.ctx, c.guid),
                 })
             })
             .collect()
@@ -1079,10 +1097,12 @@ impl EngageSink for CtxWorld<'_> {
     }
     fn flagged_in_combat(&self, candidates: &[u64]) -> Vec<Combatant> {
         let entities = self.ctx.db.game_world_entity();
+        let escapes = self.ctx.db.game_critter_escape();
         candidates
             .iter()
             .filter_map(|guid| entities.guid().find(guid))
             .filter(|e| e.unit_flags & constants::unit_flags::IN_COMBAT != 0)
+            .filter(|e| e.is_player() || escapes.creature_guid().find(e.guid).is_none())
             .map(|e| Combatant {
                 guid: e.guid,
                 combat_until_ms: e.combat_until_ms,
@@ -1988,7 +2008,7 @@ impl RoutSink for CtxWorld<'_> {
                 Some(Router {
                     guid: c.guid,
                     at: self.point_of(&c),
-                    victim: row.target_guid,
+                    victim: Some(row.target_guid),
                     victim_at: entities
                         .guid()
                         .find(row.target_guid)
@@ -2000,6 +2020,31 @@ impl RoutSink for CtxWorld<'_> {
                     committed: splines.guid().find(c.guid).is_some(),
                 })
             })
+            .chain(
+                self.ctx
+                    .db
+                    .game_critter_escape()
+                    .by_flight()
+                    .filter((crate::time::now_ms(self.ctx) + 1)..)
+                    .filter_map(|row| {
+                        let c = tick::movable_creature(self.ctx, row.creature_guid, scope)?;
+                        let source = entities.guid().find(row.source)?;
+                        if !crate::helpers::in_same_partition(&source, c.map_id, c.instance_id) {
+                            return None;
+                        }
+                        Some(Router {
+                            guid: c.guid,
+                            at: self.point_of(&c),
+                            victim: None,
+                            victim_at: Some(self.point_of(&source)),
+                            health: c.health,
+                            max_health: c.max_health,
+                            rout_ends_ms: row.flee_until_ms as u32,
+                            routing: !crate::spell::prevents_fleeing(self.ctx, c.guid),
+                            committed: splines.guid().find(c.guid).is_some(),
+                        })
+                    }),
+            )
             .collect()
     }
 }

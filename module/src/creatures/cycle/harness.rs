@@ -3990,7 +3990,7 @@ impl RoutSink for Scenario {
                 scope.covers(c.instance_id).then_some(Router {
                     guid: f.attacker,
                     at: self.drawn_of(f.attacker, c),
-                    victim: f.victim,
+                    victim: Some(f.victim),
                     victim_at: self.unit(f.victim).map(|(at, _)| at),
                     health: c.health,
                     max_health: c.max_health,

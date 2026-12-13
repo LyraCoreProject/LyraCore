@@ -261,7 +261,7 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
     }
     if let Some(spell) = spell.as_ref().filter(|_| landed) {
         let hdr = &spell.header;
-        super::resolve::on_unit_hit(ctx, impact.caster_guid, impact.target_guid, hdr);
+        super::resolve::on_unit_hit(ctx, impact.caster_guid, impact.target_guid, spell);
         logs.log_each(ctx, impact.caster_guid, hdr);
     }
 }
