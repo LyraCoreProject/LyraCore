@@ -672,6 +672,9 @@ pub(super) fn apply(
     dest: Option<(f32, f32, f32)>,
 ) -> bool {
     use Outcome::*;
+    if crate::spell::winter_veil::apply(ctx, e, caster) {
+        return true;
+    }
     let participant_guid = |who| match who {
         Participant::Caster => caster,
         Participant::Target => target,

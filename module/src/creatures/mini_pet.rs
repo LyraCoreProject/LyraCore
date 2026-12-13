@@ -41,7 +41,12 @@ pub(crate) fn remove(ctx: &ReducerContext, owner: u64) {
 /// Spell::EffectSummonCritter checks the template before dismissing the previous occupant.
 pub(crate) fn summon(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) {
     let Some(guid) = slot(caster) else { return };
-    if effect.p0_kind != crate::spell::P_ENTRY || !matches!(effect.p0, 14305 | 14444 | 16085) {
+    if effect.p0_kind != crate::spell::P_ENTRY
+        || !matches!(
+            effect.p0,
+            14305 | 14444 | 15698 | 15705 | 15706 | 15710 | 16085
+        )
+    {
         return;
     }
     let entities = ctx.db.game_world_entity();

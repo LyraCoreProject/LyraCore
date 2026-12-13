@@ -42,6 +42,7 @@ pub(crate) mod stacking;
 pub(crate) mod tables;
 mod taxonomy;
 pub(crate) mod warlock;
+mod winter_veil;
 
 #[cfg(test)]
 mod tests;
