@@ -111,6 +111,7 @@ pub(crate) trait SpellListSink {
     }
     fn flee_with_emote(&mut self, _guid: u64) {}
     fn list_text(&mut self, _guid: u64, _text: u32) {}
+    fn resume_moam(&mut self, _guid: u64, _victim: u64) {}
     fn paralyzed(&mut self, _guid: u64) {}
     fn summon_druid(&mut self, _guid: u64, _target: Option<u64>) {}
     fn taerar_banish(&mut self, _guid: u64, _active: bool) {}
@@ -727,6 +728,10 @@ mod tests {
         fn taerar_leash(&mut self, guid: u64) {
             assert_eq!(guid, CREATURE);
             self.leash_extensions += 1;
+        }
+        fn resume_moam(&mut self, guid: u64, victim: u64) {
+            self.auras.remove(&(guid, 25685));
+            self.list_attack_start(guid, victim);
         }
         fn paralyzed(&mut self, guid: u64) {
             self.larvae.push(guid);

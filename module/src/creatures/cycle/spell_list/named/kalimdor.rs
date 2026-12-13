@@ -157,7 +157,9 @@ const OSSIRIAN: &[Action] = &[
     retry(25189, Victim, (20000, 20000), (15000, 15000)),
 ];
 const MOAM: &[Action] = &[
-    retry(25672, Victim, (0, 0), (1, 1)).when(Condition::ManaAtLeast(25000)),
+    fixed(25672, Victim, 0, 0),
+    fixed(25684, Caster, 0, 0).flags(TRIGGERED),
+    fixed(25685, Caster, 0, 0),
     retry(15550, Victim, (11000, 13000), (11000, 13000)),
     retry(18941, Caster, (8000, 13000), (8000, 13000)),
     fixed(25754, Caster, 6000, 6000),
@@ -346,11 +348,64 @@ impl super::Named {
         self.entry == 15246
     }
 
-    pub(super) fn rotation_paused<W: super::SpellListSink>(self, w: &W, guid: u64) -> bool {
-        match self.entry {
-            11489 => w.list_caster_is_casting(guid),
-            15340 => w.list_unit_has_aura(guid, 25685),
-            _ => false,
+    pub(super) fn update_moam<W: super::SpellListSink>(
+        self,
+        w: &mut W,
+        caster: &super::ListCaster,
+        timers: &mut super::ListTimers,
+        now: u64,
+    ) {
+        use crate::creatures::ahnqiraj::{leave_stone, ENERGIZE, STONE_MS};
+        let attacks = &MOAM[3..];
+        if timers.ready_ms.len() != 5 {
+            timers.ready_ms = vec![now + STONE_MS, 0];
+            timers.ready_ms.extend(
+                attacks
+                    .iter()
+                    .map(|a| now + super::rolled(w, a.slot.initial_ms)),
+            );
+        }
+        // Keep the entry time while stunned so a death callback between
+        // passes can shift all three deadlines once, by the exact pause.
+        // Energize's stun suspends swings and movement while the engagement
+        // remains indexed for updates. Its aura may expire before this pass.
+        let stone = w.list_unit_has_aura(caster.guid, ENERGIZE);
+        if stone && self.mana < self.max_mana && now < timers.ready_ms[0] {
+            return;
+        }
+        if stone || timers.ready_ms[1] != 0 {
+            if let Some(victim) = leave_stone(&mut timers.ready_ms, timers.next_pass_ms, now) {
+                w.resume_moam(caster.guid, victim);
+            }
+            return;
+        }
+        if self.mana >= 25000 && super::cast(w, caster, MOAM[0], timers, now) {
+            w.list_text(caster.guid, 11473);
+        }
+        if now >= timers.ready_ms[0] {
+            let summoned = super::cast(w, caster, MOAM[1], timers, now);
+            let energized = super::cast(w, caster, MOAM[2], timers, now);
+            if energized {
+                timers.next_pass_ms = now;
+                timers.ready_ms[0] = now + STONE_MS;
+                timers.ready_ms[1] = caster.victim;
+                if summoned {
+                    w.list_text(caster.guid, 11474);
+                }
+                // Drain Mana consumes its timer even when the stun blocks it.
+                if now > timers.ready_ms[4] {
+                    timers.ready_ms[4] = now + 6000;
+                }
+                return;
+            }
+        }
+        for (i, action) in attacks.iter().enumerate() {
+            if now > timers.ready_ms[i + 2]
+                && (super::cast(w, caster, *action, timers, now)
+                    || action.reset == Reset::OnAttempt)
+            {
+                timers.ready_ms[i + 2] = now + super::rolled(w, action.slot.repeat_ms);
+            }
         }
     }
 
@@ -358,7 +413,6 @@ impl super::Named {
         match (self.entry, spell) {
             (15233, 8599) => w.list_text(guid, 10645),
             (15509, 26051) => w.list_text(guid, 7797),
-            (15340, 25672) => w.list_text(guid, 11473),
             (15369, 25725) => w.paralyzed(guid),
             _ => {}
         }
@@ -402,7 +456,7 @@ mod tests {
             (15324, &[5568, 10966]),
             (15335, &[25424, 3391]),
             (15339, &[25195, 25176, 25188, 25189]),
-            (15340, &[25672, 15550, 18941, 25754]),
+            (15340, &[25672, 25684, 25685, 15550, 18941, 25754]),
             (15344, &[20684]),
             (15348, &[25646, 26524, 25814, 3391]),
             (15369, &[25725, 25749]),

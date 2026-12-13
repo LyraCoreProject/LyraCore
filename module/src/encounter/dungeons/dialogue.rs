@@ -36,6 +36,13 @@ pub(crate) fn say_to(ctx: &ReducerContext, unit: WorldEntity, text: u32, target:
     speak(ctx, unit, text, target, None);
 }
 
+pub(crate) fn zone_emote(ctx: &ReducerContext, guid: u64, text: u32, target: u64) {
+    use lyracore_shared::chat::broadcast_chat::CREATURE_ZONE_EMOTE;
+    if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+        speak(ctx, unit, text, target, Some(CREATURE_ZONE_EMOTE));
+    }
+}
+
 pub(crate) fn zone_yell(ctx: &ReducerContext, unit: WorldEntity, text: u32) {
     use lyracore_shared::chat::broadcast_chat::CREATURE_ZONE_YELL;
     speak(ctx, unit, text, 0, Some(CREATURE_ZONE_YELL));

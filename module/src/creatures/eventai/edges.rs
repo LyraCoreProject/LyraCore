@@ -112,7 +112,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     let engaged = victim.is_some();
     if let Some(target) = victim {
         crate::creatures::cycle::gargoyle::aggro(ctx, &unit);
-        crate::creatures::ahnqiraj::reset_boss_aura(ctx, &unit);
+        crate::creatures::ahnqiraj::reset_boss_aura(ctx, &unit, Some(target));
         crate::creatures::anubisath::aggro(ctx, &unit, target);
         if unit.map_id == 409 {
             crate::instance::molten_core::ragnaros::aggro(ctx, &unit, target);
@@ -123,6 +123,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         dungeons::zulfarrak::assist(ctx, &unit, target);
         crate::gameobject::named_use::arlokk_engaged(ctx, &unit);
     } else {
+        crate::creatures::ahnqiraj::reset_moam(ctx, &unit);
         if unit.entry == 8516 {
             dungeons::razorfen::stop_casting(ctx, unit.guid);
         }
@@ -359,6 +360,12 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
         || (owner.map_id, owner.instance_id) != (unit.map_id, unit.instance_id)
     {
         return;
+    }
+    if kind == EventKind::OnSummonedDeath
+        && unit.entry == crate::creatures::ahnqiraj::MANA_FIEND
+        && unit.owner_guid == summoner
+    {
+        crate::creatures::ahnqiraj::fiend_died(ctx, &owner);
     }
     if kind == EventKind::OnSummonedDeath
         && owner.entry == 14890
@@ -653,6 +660,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
         crate::creatures::nightmare::evade(ctx, &creature);
     }
     demetria::reset(ctx, &creature, false);
+    crate::creatures::ahnqiraj::reset_moam(ctx, &creature);
     dungeons::scholomance::reset(ctx, &creature);
     crate::gameobject::named_use::boss_reset(ctx, &creature, false);
     crate::creatures::onyxia::evade(ctx, &creature);
@@ -869,6 +877,9 @@ pub(crate) fn eventai_on_summoned(
     summon_guid: u64,
     summon_entry: u32,
 ) {
+    if summon_entry == crate::creatures::ahnqiraj::MANA_FIEND {
+        crate::creatures::ahnqiraj::fiend_summoned(ctx, summoner_guid, summon_guid);
+    }
     if summon_entry == 12265 {
         crate::instance::molten_core::reactions::lava_spawn(ctx, summoner_guid, summon_guid);
     }
