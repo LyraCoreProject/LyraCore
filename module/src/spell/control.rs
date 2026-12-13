@@ -590,7 +590,7 @@ pub(crate) fn break_auras_on_standing(ctx: &ReducerContext, unit_guid: u64) {
 
 /// The unit leaves its partition or the world.
 pub(crate) fn break_auras_on_leaving(ctx: &ReducerContext, unit_guid: u64) {
-    break_flagged_auras(ctx, unit_guid, 0, |spell| {
+    break_matching_auras(ctx, auras_on(ctx, unit_guid), 0, |spell| {
         spell.aura_interrupt & BREAK_ON_LEAVE_WORLD != 0
     });
 }
@@ -640,6 +640,48 @@ fn feign_death_resisted(ctx: &ReducerContext, target_guid: u64, spell: &crate::S
         })
 }
 
+/// Aura::HandleAuraModEffectImmunity checks possession separately from ordinary charm.
+fn flag_effect(ctx: &ReducerContext, aura: &Aura) -> bool {
+    aura.eff_kind == A_IMMUNITY
+        && aura.eff_p1 & SOURCE_AURA_MASK == SOURCE_EFFECT_IMMUNITY
+        && ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(aura.spell_id)
+            .is_some_and(|spell| spell.aura_interrupt & BREAK_ON_INVULNERABILITY != 0)
+}
+
+fn possessed(ctx: &ReducerContext, guid: u64) -> bool {
+    const MOD_POSSESS: i32 = 2;
+    auras_on(ctx, guid)
+        .any(|a| a.eff_kind == A_CONTROL && a.eff_p1 & SOURCE_AURA_MASK == MOD_POSSESS)
+}
+
+/// A flag may predate the PvP timer, including on arrival after a Transfer.
+pub(crate) fn carries_flag(ctx: &ReducerContext, guid: u64) -> bool {
+    auras_on(ctx, guid).any(|a| flag_effect(ctx, &a)) && !possessed(ctx, guid)
+}
+
+pub(super) fn flag_effect_changed(ctx: &ReducerContext, aura: &Aura, applied: bool) {
+    let guid = aura.target_guid;
+    if !flag_effect(ctx, aura)
+        || possessed(ctx, guid)
+        || !ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .is_some_and(|unit| unit.is_player())
+    {
+        return;
+    }
+    crate::pvp::carrier_changed(ctx, guid, applied);
+    if !applied {
+        crate::battleground::flag_removed(ctx, guid);
+    }
+}
+
 /// A landing Aura ends the Auras whose interrupt bit names it: docs/schema.md#aura-interrupt-bits.
 pub(crate) fn break_auras_on_aura_landed(
     ctx: &ReducerContext,
@@ -679,7 +721,8 @@ pub(crate) fn break_auras_on_aura_landed(
     {
         crate::pvp::silithyst::drop_resource(ctx, target_guid);
     }
-    break_flagged_auras(ctx, target_guid, spell.spell_id, breaks);
+    // A flag picked up earlier in the same clock tick is already interruptible.
+    break_matching_auras(ctx, auras_on(ctx, target_guid), spell.spell_id, breaks);
 }
 
 /// vmangos `RemoveSpellsCausingAura(SPELL_AURA_FEIGN_DEATH)`: an NPC window ends every Feign
@@ -703,7 +746,7 @@ pub(crate) fn break_auras_on_take_off(ctx: &ReducerContext, unit_guid: u64) {
         )
     });
     shed_auras(ctx, grounded);
-    break_flagged_auras(ctx, unit_guid, 0, |spell| {
+    break_matching_auras(ctx, auras_on(ctx, unit_guid), 0, |spell| {
         spell.aura_interrupt & BREAK_ON_MOUNT != 0
     });
 }

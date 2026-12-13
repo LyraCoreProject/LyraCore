@@ -15,7 +15,7 @@ mod rules;
 pub(crate) mod tables;
 mod warsong;
 
-pub(crate) use battle::{leave, Departure};
+pub(crate) use battle::{leave, resurrection_declined, Departure};
 pub(crate) use opening::{complete as complete_opening, start as start_opening};
 pub(crate) use queue::{JoinRefusal, JoinSource};
 pub(crate) use tables::{
@@ -282,19 +282,12 @@ pub(crate) fn area_trigger_entered(
         .is_some_and(|rules| rules.area_trigger(ctx, &battleground, &player, trigger_id))
 }
 
-pub(crate) fn aura_removed(ctx: &ReducerContext, target_guid: u64, spell_id: u32) {
-    if spell_id == shared::WAITING_TO_RESURRECT_SPELL {
-        battle::resurrection_declined(ctx, target_guid);
-        return;
-    }
-    if !rules::watches_aura(spell_id) {
-        return;
-    }
+pub(crate) fn flag_removed(ctx: &ReducerContext, target_guid: u64) {
     let Some((battleground, player)) = participation(ctx, target_guid) else {
         return;
     };
     if let Some(rules) = rules::of(battleground.kind) {
-        rules.aura_removed(ctx, &battleground, &player, spell_id);
+        rules.flag_removed(ctx, &battleground, &player);
     }
 }
 

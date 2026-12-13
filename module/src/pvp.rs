@@ -64,6 +64,33 @@ fn after_ms(ctx: &ReducerContext, ms: u64) -> Timestamp {
     Timestamp::from_micros_since_unix_epoch(micros.min(i64::MAX as u64) as i64)
 }
 
+/// Unit::SetPvPContested sets the bit directly. The next player update clears
+/// it if no earlier combat timer is still running.
+pub(crate) fn mark_contested(ctx: &ReducerContext, guid: u64) {
+    let Some(mut player) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|u| u.is_player())
+    else {
+        return;
+    };
+    if player.player_flags & player_flags::CONTESTED_PVP == 0 {
+        player.player_flags |= player_flags::CONTESTED_PVP;
+        player.update(ctx);
+        if ctx
+            .db
+            .game_contested_pvp_timer()
+            .character_guid()
+            .find(guid)
+            .is_none()
+        {
+            arm_contested(ctx, guid, 0, false);
+        }
+    }
+}
+
 fn pause_contested(ctx: &ReducerContext, guid: u64) {
     let Some(timer) = ctx
         .db
@@ -136,6 +163,9 @@ pub struct PvpFlagTimer {
     pub last_pvp_pulse_ms: Option<u64>,
     /// Whether the last zone check held the flag: a PvP-enforced zone outside a taxi flight.
     pub in_enforced_zone: bool,
+    /// Frozen remainder while carrying a flag. The scheduled wakeup only renews the hold.
+    #[default(None::<u64>)]
+    pub carrier_remaining_ms: Option<u64>,
 }
 
 /// The countdown time left while a far teleport or a Transfer keeps the Character out of the world.
@@ -166,6 +196,47 @@ crate::character_owned!(transfer, fn sweep_transfer_game_pvp_countdown_pause(ctx
 struct Hold {
     last_pvp_pulse_ms: Option<u64>,
     in_enforced_zone: bool,
+    carrier_remaining_ms: Option<u64>,
+}
+
+impl PvpFlagTimer {
+    fn hold(&self) -> Hold {
+        Hold {
+            last_pvp_pulse_ms: self.last_pvp_pulse_ms,
+            in_enforced_zone: self.in_enforced_zone,
+            carrier_remaining_ms: self.carrier_remaining_ms,
+        }
+    }
+
+    fn remaining_ms(&self, ctx: &ReducerContext) -> u64 {
+        if self.in_enforced_zone {
+            return PVP_FLAG_MS;
+        }
+        if let Some(remaining) = self.carrier_remaining_ms {
+            return remaining;
+        }
+        let ScheduleAt::Time(at) = self.scheduled_at else {
+            return PVP_FLAG_MS;
+        };
+        let due = crate::time::scheduled_time(ctx, at).to_micros_since_unix_epoch();
+        (due.max(0) as u64 / 1000)
+            .saturating_sub(crate::time::now_ms(ctx))
+            .min(PVP_FLAG_MS)
+    }
+}
+
+/// HandleAuraModEffectImmunity freezes a running timer without enabling PvP.
+pub(crate) fn carrier_changed(ctx: &ReducerContext, guid: u64, applied: bool) {
+    let Some(timer) = ctx.db.game_pvp_flag_timer().character_guid().find(guid) else {
+        return;
+    };
+    if applied == timer.carrier_remaining_ms.is_some() {
+        return;
+    }
+    let remaining = timer.remaining_ms(ctx);
+    let mut held = timer.hold();
+    held.carrier_remaining_ms = applied.then_some(remaining);
+    schedule(ctx, guid, remaining, held);
 }
 
 fn hold(ctx: &ReducerContext, character_guid: u64) -> Hold {
@@ -173,10 +244,7 @@ fn hold(ctx: &ReducerContext, character_guid: u64) -> Hold {
         .game_pvp_flag_timer()
         .character_guid()
         .find(character_guid)
-        .map_or_else(Hold::default, |timer| Hold {
-            last_pvp_pulse_ms: timer.last_pvp_pulse_ms,
-            in_enforced_zone: timer.in_enforced_zone,
-        })
+        .map_or_else(Hold::default, |timer| timer.hold())
 }
 
 pub(crate) fn is_flagged(unit: &WorldEntity) -> bool {
@@ -383,11 +451,14 @@ pub(crate) fn enter_world(
     }
     if saved.pvp_flagged {
         set_flag(ctx, character, true);
-        if let Some(paused) = paused {
-            let due_ms = crate::time::now_ms(ctx).saturating_add(paused.remaining_ms);
-            schedule(ctx, character.guid, due_ms, Hold::default());
-        } else if timers.character_guid().find(character.guid).is_none() {
-            arm(ctx, character, Hold::default());
+        if paused.is_some() || timers.character_guid().find(character.guid).is_none() {
+            let remaining = paused.map_or(PVP_FLAG_MS, |pause| pause.remaining_ms);
+            let held = Hold {
+                carrier_remaining_ms: crate::spell::carries_flag(ctx, character.guid)
+                    .then_some(remaining),
+                ..Hold::default()
+            };
+            schedule(ctx, character.guid, remaining, held);
         }
     }
     let zone = zone_at(ctx, character);
@@ -407,18 +478,7 @@ pub(crate) fn pause_countdown(ctx: &ReducerContext, character_guid: u64) {
     let Some(timer) = timers.character_guid().find(character_guid) else {
         return;
     };
-    let ScheduleAt::Time(at) = timer.scheduled_at else {
-        return;
-    };
-    let due = crate::time::scheduled_time(ctx, at).to_micros_since_unix_epoch();
-    // A PvP-enforced zone keeps the countdown whole.
-    let remaining_ms = if timer.in_enforced_zone {
-        PVP_FLAG_MS
-    } else {
-        (due.max(0) as u64 / 1000)
-            .saturating_sub(crate::time::now_ms(ctx))
-            .min(PVP_FLAG_MS)
-    };
+    let remaining_ms = timer.remaining_ms(ctx);
     timers.scheduled_id().delete(timer.scheduled_id);
     let pauses = ctx.db.game_pvp_countdown_pause();
     pauses.character_guid().delete(character_guid);
@@ -645,7 +705,7 @@ pub(crate) fn combat_began(ctx: &ReducerContext, character_guid: u64) {
 }
 
 /// vmangos `Player::UpdatePvPFlagTimer`: the flag drops when the countdown ends, unless the
-/// Character wants PvP, fights in PvP combat or stands in a PvP-enforced zone.
+/// Character carries a flag, wants PvP, fights in PvP combat or stands in a PvP-enforced zone.
 #[spacetimedb::reducer]
 pub fn expire_pvp_flag(ctx: &ReducerContext, timer: PvpFlagTimer) {
     if !crate::time::scheduler_authorized(ctx) {
@@ -661,10 +721,7 @@ pub fn expire_pvp_flag(ctx: &ReducerContext, timer: PvpFlagTimer) {
     if !is_flagged(&character) {
         return;
     }
-    let held = Hold {
-        last_pvp_pulse_ms: timer.last_pvp_pulse_ms,
-        in_enforced_zone: timer.in_enforced_zone,
-    };
+    let held = timer.hold();
     // A teleport or a death can leave the zone with no zone check; that counts as leaving now.
     if held.in_enforced_zone && (character.is_flying() || !in_enforced_area(ctx, &character)) {
         let held = Hold {
@@ -672,6 +729,10 @@ pub fn expire_pvp_flag(ctx: &ReducerContext, timer: PvpFlagTimer) {
             ..held
         };
         arm(ctx, &character, held);
+        return;
+    }
+    if held.carrier_remaining_ms.is_some() {
+        schedule(ctx, character.guid, PVP_FLAG_MS, held);
         return;
     }
     let frozen = (held.last_pvp_pulse_ms.is_some() && character.in_combat())
@@ -721,33 +782,45 @@ fn pulse(ctx: &ReducerContext, character_guid: u64, pvp_combat: bool, contested:
 
 /// vmangos `Player::UpdatePvP(true)`: flags `character` and restarts its countdown; the caller
 /// saves `character`.
-fn refresh(ctx: &ReducerContext, character: &mut WorldEntity, held: Hold) {
+fn refresh(ctx: &ReducerContext, character: &mut WorldEntity, mut held: Hold) {
+    if !is_flagged(character) && crate::spell::carries_flag(ctx, character.guid) {
+        held.carrier_remaining_ms = Some(PVP_FLAG_MS);
+    }
     set_flag(ctx, character, true);
     arm(ctx, character, held);
 }
 
-fn arm(ctx: &ReducerContext, character: &WorldEntity, held: Hold) {
+fn arm(ctx: &ReducerContext, character: &WorldEntity, mut held: Hold) {
+    held.carrier_remaining_ms = held.carrier_remaining_ms.map(|_| PVP_FLAG_MS);
+    let now_ms = crate::time::now_ms(ctx);
     let start_ms = countdown_start_ms(
-        crate::time::now_ms(ctx),
+        now_ms,
         held.last_pvp_pulse_ms,
         character.in_combat(),
         character.combat_until_ms,
     );
-    let due_ms = start_ms.saturating_add(PVP_FLAG_MS);
-    schedule(ctx, character.guid, due_ms, held);
+    let delay_ms = start_ms.saturating_sub(now_ms).saturating_add(PVP_FLAG_MS);
+    schedule(ctx, character.guid, delay_ms, held);
 }
 
-fn schedule(ctx: &ReducerContext, character_guid: u64, due_ms: u64, held: Hold) {
+fn schedule(ctx: &ReducerContext, character_guid: u64, delay_ms: u64, held: Hold) {
     let timers = ctx.db.game_pvp_flag_timer();
     timers.character_guid().delete(character_guid);
-    let due_micros = due_ms.saturating_mul(1000);
-    let due = Timestamp::from_micros_since_unix_epoch(due_micros.min(i64::MAX as u64) as i64);
+    let due = after_ms(
+        ctx,
+        if held.carrier_remaining_ms.is_some() {
+            PVP_FLAG_MS
+        } else {
+            delay_ms
+        },
+    );
     timers.insert(PvpFlagTimer {
         scheduled_id: 0,
         character_guid,
         scheduled_at: crate::time::schedule_time(ctx, due),
         last_pvp_pulse_ms: held.last_pvp_pulse_ms,
         in_enforced_zone: held.in_enforced_zone,
+        carrier_remaining_ms: held.carrier_remaining_ms,
     });
 }
 

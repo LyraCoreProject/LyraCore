@@ -1,7 +1,7 @@
 schema_version = 1
 id = "spell_cast_kinds"
 system = "spells"
-scope = "A cast applies its source effect and custom flag behavior. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect."
+scope = "A cast applies its source effect and custom flag behavior. Silithus Flag Click makes the recipient cast Silithyst and sets contested PvP without refreshing the combat timer. Helpful school immunity spares flag Auras on charmed Characters. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect."
 requests = []
 replies = []
 dependencies = []
@@ -70,6 +70,11 @@ symbol = "Spell::cast"
 
 [real_client]
 status = "unverified"
+
+[[tests]]
+path = "module/tests/pvp.rs"
+function = "silithus_flag_click_marks_the_recipient_contested_without_starting_combat"
+rung = "durable_module"
 
 [[tests]]
 path = "module/src/spell/scheduler.rs"
@@ -1926,12 +1931,6 @@ symbol = "place_aura"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:6965 SpellAuraHolder::SetStackAmount calls CalculateSpellEffectValue. The Module skips updating amount when the caster differs."
 
 [[known_gaps]]
-description = "Helpful school immunity removes Auras flagged to break on invulnerability even on a charmed Character. vmangos exempts charmed players from this removal."
-path = "module/src/spell/control.rs"
-symbol = "break_auras_on_aura_landed"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:4107 Aura::HandleAuraModSchoolImmunity checks !target->IsCharmed(). The Module checks only polarity and player type."
-
-[[known_gaps]]
 description = "Mana Drain Trigger (27522) lacks the paired mana gain and drain. vmangos casts 29471 on the living carrier and 27526 on the living victim independently."
 path = "module/src/spell/proc.rs"
 symbol = "fire_proc"
@@ -2333,12 +2332,6 @@ description = "Tower Capture Test (30882) does not select living friendly outdoo
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 413 and Spell::EffectScriptEffect lines 4413, 4429. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Silithus Flag Click (29518) does not set contested PvP on the recipient alongside the Silithyst aura."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1404. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Berserking (20554, 26296, 26297) casts 26635 with matching base points but does not set the Berserking aura state."

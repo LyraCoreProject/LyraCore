@@ -1,13 +1,18 @@
 schema_version = 1
 id = "pvp_flags_and_honor"
 system = "pvp"
-scope = "A Character can toggle its PvP flag and inspect honor statistics. Honorable kills and quest reward spells earn honor. Dishonorable Kills cost rank points. Weekly standing determines Honor Rank."
+scope = "A Character can toggle its PvP flag and inspect honor statistics. Carrying a flag freezes the remaining PvP countdown even outside enforced territory. Honorable kills and quest reward spells earn honor. Dishonorable Kills cost rank points. Weekly standing determines Honor Rank."
 requests = ["0x0253", "0x02D6"]
 replies = ["0x028C", "0x02D6"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["pvp_flags_and_honor"]
 prerequisites = []
+
+[[tests]]
+path = "module/tests/pvp.rs"
+function = "a_flag_effect_freezes_only_the_remaining_pvp_countdown"
+rung = "durable_module"
 
 [[tests]]
 path = "module/tests/pvp.rs"
@@ -642,12 +647,6 @@ description = "The pvp_flags_and_honor scenario does not cover the honorable kil
 path = "module/src/native/pvp.rs"
 symbol = "receive"
 evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:962 HandleInspectHonorStatsOpcode"
-
-[[known_gaps]]
-description = "Outside enforced PvP, carrying a qualifying flag Aura alone does not hold the PvP countdown. vmangos freezes the timer while an unpossessed player carries an effect immunity Aura interrupted by invulnerability."
-path = "module/src/pvp.rs"
-symbol = "expire_pvp_flag"
-evidence = "LyraCore e5550d70a pvp.rs:516-551 checks combat, enforced territory and PVP_DESIRED only. vmangos d9173eca src/game/Spells/SpellAuras.cpp:4064-4081 Aura::HandleAuraModEffectImmunity sets isPvPFlagCarrier and Objects/Player.cpp:17199-17206 Player::UpdatePvPFlagTimer checks it."
 
 [[known_gaps]]
 description = "The guard and PvP-enabling death alert requires a terrain area ID. Missing terrain suppresses the alert. The per-area cooldown persists across Module restarts and applies within one database. Tap selection follows the Module Loot Tag and killer controller without the separate loot-for-creator override."
