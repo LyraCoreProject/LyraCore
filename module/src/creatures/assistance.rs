@@ -113,7 +113,11 @@ pub(crate) fn call_assistance(ctx: &ReducerContext, caller_guid: u64, victim_gui
     ) else {
         return;
     };
-    if caller.is_player() || caller.owner_guid != 0 || call_for_help_range(ctx, &caller) <= 0.0 {
+    if caller.is_player()
+        || caller.owner_guid != 0
+        || (caller.map_id == 409 && caller.entry == 11673)
+        || call_for_help_range(ctx, &caller) <= 0.0
+    {
         return;
     }
     let mut assistant_guids: Vec<u64> = called_neighbours(

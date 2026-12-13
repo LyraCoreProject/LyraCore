@@ -110,6 +110,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     }
     let engaged = victim.is_some();
     if engaged {
+        if unit.map_id == 409 {
+            crate::instance::molten_core::reactions::aggro(ctx, &unit);
+        }
         crate::gameobject::named_use::arlokk_engaged(ctx, &unit);
     } else {
         crate::gameobject::named_use::boss_reset(ctx, &unit, true);
@@ -177,6 +180,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
 
 crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, payload) {
     dungeons::died(ctx, payload);
+    crate::instance::molten_core::reactions::died(ctx, payload);
     if matches!(payload.entry, blackrock_depths::DOOMREL | blackrock_depths::MAGMUS | blackrock_depths::DOOMGRIP) {
         if let Some(unit) = ctx.db.game_world_entity().guid().find(payload.creature_guid) {
             blackrock_depths::boss_event(ctx, &unit, EncounterSignal::Complete);
@@ -307,6 +311,14 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
     {
         return;
     }
+    if kind == EventKind::OnSummonedDeath
+        && owner.map_id == 409
+        && owner.entry == 12018
+        && !owner.dead
+        && matches!(unit.entry, 11663 | 11664)
+    {
+        crate::instance::molten_core::reactions::guard_died(ctx, &owner);
+    }
     let mut context = edge_context(ctx, kind, summoner, Some(summon), None, None, false);
     context.creature_entry = Some(unit.entry);
     super::evaluate_context(ctx, EventAiRequest::Edge(context));
@@ -360,6 +372,9 @@ pub(crate) fn eventai_on_spell_hit(
         // Owned totems also receive their named SpellHit callback.
         super::spell_hit::on_hit(ctx, &target, spell_id);
         crate::creatures::festival::spell_hit(ctx, &target, spell_id);
+        if target.map_id == 409 && target.instance_id != 0 {
+            crate::instance::molten_core::reactions::spell_hit(ctx, &target, spell_id);
+        }
         if runs_eventai(ctx, &target) {
             let mut context = edge_context(
                 ctx,
@@ -734,6 +749,9 @@ pub(crate) fn eventai_on_summoned(
     summon_guid: u64,
     summon_entry: u32,
 ) {
+    if summon_entry == 12265 {
+        crate::instance::molten_core::reactions::lava_spawn(ctx, summoner_guid, summon_guid);
+    }
     let mut context = edge_context(
         ctx,
         EventKind::OnSummoned,

@@ -187,7 +187,7 @@ const FIRELORD: &[Action] = &[
     retry(19393, RANDOM_PLAYER, (4000, 6000), (3000, 4000)).flags(TRIGGERED),
 ];
 const CORE_HOUND: &[Action] = &[retry(19771, Victim, (4000, 7000), (4000, 7000))];
-const ANCIENT_CORE_HOUND: &[Action] = &[on_attempt(19630, Caster, (4000, 7000), (6000, 8000))];
+
 const TALON_CLEAVE: Action = retry(15284, Victim, (5000, 9000), (5000, 9000));
 const WYRMGUARD: &[Action] = &[
     TALON_CLEAVE,
@@ -260,7 +260,6 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         11439 => ILLUSION,
         11668 => FIRELORD,
         11671 => CORE_HOUND,
-        11673 => ANCIENT_CORE_HOUND,
         12460 => WYRMGUARD,
         12461 => OVERSEER,
         12464 => SEETHER,
@@ -317,7 +316,6 @@ mod tests {
             (11439, &[15584]),
             (11668, &[19396, 19569, 19393]),
             (11671, &[19771]),
-            (11673, &[19630]),
             (12460, &[15284, 24375]),
             (12461, &[15284, 20623]),
             (12464, &[22428]),
@@ -349,10 +347,6 @@ mod tests {
             assert_eq!(action.slot.initial_ms, action.slot.repeat_ms);
             assert_eq!(action.reset, Reset::OnAttempt);
         }
-        let cone = rotation(11673)[0];
-        assert_eq!(cone.reset, Reset::OnAttempt);
-        assert_eq!(cone.slot.initial_ms, (4000, 7000));
-        assert_eq!(cone.slot.repeat_ms, (6000, 8000));
         for (heal, delay) in rotation(10505)[3..6].iter().zip([22000, 27000, 32000]) {
             assert_eq!(heal.slot.initial_ms, (delay, delay));
             assert_eq!(heal.slot.repeat_ms, (40000, 40000));

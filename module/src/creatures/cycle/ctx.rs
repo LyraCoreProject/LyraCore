@@ -1691,7 +1691,7 @@ impl SpellListSink for CtxWorld<'_> {
                 {
                     return None;
                 }
-                let named = super::spell_list::named::Named::for_entry(
+                let mut named = super::spell_list::named::Named::for_entry(
                     c.entry,
                     c.health,
                     c.max_health,
@@ -1708,6 +1708,9 @@ impl SpellListSink for CtxWorld<'_> {
                             - crate::combat::reach::bounding_radius(self.ctx, &victim)
                     },
                 );
+                if let Some(surger) = named.as_mut().filter(|_| c.entry == 12101) {
+                    surger.stunned = crate::spell::holds_stun_aura(self.ctx, c.guid);
+                }
                 let list_id = spell_list::list_of(self.ctx, &c, state.as_ref(), named.is_some())?;
                 let (slots, named) = if list_id == 0 {
                     if row.target_guid == 0 {
@@ -1813,6 +1816,19 @@ impl SpellListSink for CtxWorld<'_> {
         ) else {
             return false;
         };
+        // Lava Surger measures horizontal surface distance only after picking the farthest player.
+        if unit.entry == 12101 && slot.spell_id == 19196 && caster.named.is_some() {
+            let minimum = 7.0
+                + crate::combat::reach::bounding_radius(ctx, &unit)
+                + crate::combat::reach::bounding_radius(ctx, &aimed_at);
+            if self
+                .position_of(&unit)
+                .dist_2d_sq(&self.position_of(&aimed_at))
+                <= minimum * minimum
+            {
+                return false;
+            }
+        }
         let has = |flag: u16| slot.cast_flags & flag != 0;
         if (has(cast_flag::AURA_NOT_PRESENT) && crate::spell::has_aura(ctx, target, slot.spell_id))
             || (has(cast_flag::TARGET_CASTING)
@@ -1883,6 +1899,13 @@ impl SpellListSink for CtxWorld<'_> {
             pass_ms,
         )
         .ok()?;
+        if unit.map_id == 409
+            && unit.entry == 12264
+            && slot.spell_id == 23138
+            && caster.named.is_some()
+        {
+            crate::instance::molten_core::reactions::gate(self.ctx, unit.guid);
+        }
         Some(if triggered {
             0
         } else {

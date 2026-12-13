@@ -559,6 +559,9 @@ pub(crate) fn apply_hit(
         commit_death_prevention(ctx, target_guid, attacker_guid);
         return miss;
     }
+    if crate::instance::molten_core::reactions::prevent_damage(ctx, &mut target, dmg) {
+        return miss;
+    }
     if !target_is_player {
         crate::loot::tag::record_first_threat(ctx, target_guid, attacker_guid);
     }

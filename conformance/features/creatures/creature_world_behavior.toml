@@ -48,6 +48,21 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "lava_surger_pauses_during_banish_then_picks_the_farthest_visible_player_in_range"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "ancient_core_hound_keeps_one_debuff_per_engagement_and_resets_cone_on_attempt"
+rung = "unit"
+
+[[tests]]
+path = "module/src/instance/molten_core/reactions.rs"
+function = "firelord_can_send_a_spawn_to_a_lower_ranked_attacker"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "nightmare_dragons_filter_random_players_and_keep_both_fog_casts"
 rung = "unit"
 
@@ -1615,22 +1630,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/boss_gordok_king.cpp:513 `boss_king_gordok` (GetAI_boss_king_gordok). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 11668 Firelord: missing movement or combat controls; vmangos C++ AI `mob_firelord`. Bucket 2: C++ script_name. Instance population 409, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/molten_core/molten_core.cpp:576 `mob_firelord` (GetAI_mob_firelord). JustSummoned directs the Lava Spawn to attack a random attacker. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 11671 Core Hound: missing casts; vmangos C++ AI `mob_core_hound`. Bucket 2: C++ script_name. Instance population 409, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/molten_core/molten_core.cpp:566 `mob_core_hound` (GetAI_mob_core_hound). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11673 Ancient Core Hound: missing per-reset debuff choice, melee Bite and swing-triggered Vicious Bite, phase or HP rules; vmangos C++ AI `mob_ancient_core_hound`. Bucket 2: C++ script_name. Instance population 409, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/molten_core/molten_core.cpp:561 `mob_ancient_core_hound` (GetAI_mob_ancient_core_hound). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 11711 Sentinel Aynasha: missing flee or help, movement or combat controls, speech; Refused translation: `eventai.command:16:parameters`. Bucket 1: EventAI rule LyraCore refuses; the spawn does not start its template path; extra flag CAN_ASSIST; quest_start_scripts the importer refuses. Alliance starter profile."
@@ -1667,12 +1670,6 @@ description = "Creature 11949 Captain Balinda Stonehearth: missing Arcane Explos
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4945 `npc_Balinda` (GetAI_npc_Balinda). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 12101 Lava Surger: missing casts; vmangos C++ AI `mob_lava_surger`. Bucket 2: C++ script_name. Instance population 409, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/molten_core/molten_core.cpp:571 `mob_lava_surger` (GetAI_mob_lava_surger). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 12143 Son of Flame: missing casts; Refused translation: `eventai.command-condition:84`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
