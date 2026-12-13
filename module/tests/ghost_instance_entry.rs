@@ -256,6 +256,67 @@ fn a_corpse_query_marks_the_dungeon_entrance_when_terrain_is_available() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn portal_requirements_refuse_before_revival_and_send_the_selected_message() {
+    let shard = realm("portal-requirements");
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([DEADMINES_GHOST]))
+        .unwrap();
+    let health = release_with_corpse_on(&shard, DEADMINES_GHOST, DEADMINES);
+    let level = number::<u32>(&entity(&shard, DEADMINES_GHOST), "level");
+    shard.insert_row(
+        "game_gossip_condition",
+        &[
+            ("condition_id", &HORDE_ONLY),
+            ("kind", &ConditionKind::Team.code()),
+            ("value_1", &TEAM_HORDE),
+        ],
+    );
+    let mut attempt = |minimum: u32, condition: u32, text: &str| {
+        shard.assert_sql(&format!(
+            "UPDATE game_areatrigger_teleport SET required_level = {minimum}, condition_id = {condition}, message = '{text}' WHERE trigger_id = {TO_DEADMINES}"
+        ));
+        wire.call(
+            "debug_enter_areatrigger",
+            json!([DEADMINES_GHOST, TO_DEADMINES]),
+        )
+        .unwrap()
+        .packets()
+        .iter()
+        .filter(|packet| packet.opcode == Some(AREA_TRIGGER_MESSAGE))
+        .map(|packet| packet.body.clone())
+        .collect::<Vec<_>>()
+    };
+    let message = |text: &str| {
+        let mut body = (text.len() as u32 + 1).to_le_bytes().to_vec();
+        body.extend_from_slice(text.as_bytes());
+        body.push(0);
+        [body]
+    };
+    assert_eq!(
+        attempt(level + 1, 0, ""),
+        message(&format!(
+            "You must be at least level {} to enter.",
+            level + 1
+        ))
+    );
+    assert_eq!(
+        attempt(level + 1, HORDE_ONLY, "Keep out."),
+        message("Keep out.")
+    );
+    assert_eq!(
+        attempt(level, HORDE_ONLY, "Horde only."),
+        message("Horde only.")
+    );
+    assert!(attempt(level, HORDE_ONLY, "").is_empty());
+    assert!(has_resurrectable_corpse(&shard, DEADMINES_GHOST));
+    assert!(dungeon_runs(&shard).is_empty());
+    assert!(attempt(level, 0, "").is_empty());
+    assert_revived_inside_deadmines(&shard, DEADMINES_GHOST, health);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_ghost_whose_corpse_is_outside_is_refused_the_dungeon_with_a_message() {
     let shard = realm("ghost-refused-dungeon");
     let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
@@ -612,6 +673,58 @@ fn the_orb_of_command_revives_only_an_attuned_ghost_with_a_blackwing_corpse() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_full_dungeon_interrupts_a_turn_sensitive_channel_but_spares_an_animation_channel() {
+    const CHANNEL: u32 = 5_340_301;
+    let shard = realm("portal-channel");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_sql("UPDATE game_map SET player_limit = 0 WHERE id = 36");
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &CHANNEL),
+            ("name", &"Portal channel"),
+            ("duration_ms", &60_000),
+            ("range_yd", &30),
+            ("gcd_ms", &0),
+            ("channel_interrupt_flags", &0x20),
+            ("cast_flags", &CAST_FLAG_CHANNELED),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(CHANNEL, 0),
+            ),
+            ("spell_id", &CHANNEL),
+            ("kind", &A_MOD_HEALTH_REGEN_PCT),
+            ("target", &T_SELF),
+            ("period_ms", &1_000),
+        ],
+    );
+    let channeling = || {
+        !shard
+            .query_rows(&format!(
+                "SELECT spell_id FROM game_aura WHERE target_guid = 1 AND spell_id = {CHANNEL}"
+            ))
+            .is_empty()
+    };
+    shard.assert_call("debug_force_cast", &["1", &CHANNEL.to_string()]);
+    assert!(channeling());
+    enter_trigger(&shard, 1, TO_DEADMINES);
+    assert!(channeling());
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET channel_interrupt_flags = 16 WHERE spell_id = {CHANNEL}"
+    ));
+    enter_trigger(&shard, 1, TO_DEADMINES);
+    assert!(!channeling());
+    assert!(dungeon_runs(&shard).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_zero_limit_refuses_the_first_entrant_before_creating_a_run_except_for_a_gm() {
     let shard = realm("zero-limit");
     shard.insert_row(
@@ -626,6 +739,9 @@ fn a_zero_limit_refuses_the_first_entrant_before_creating_a_run_except_for_a_gm(
         .query_rows("SELECT instance_id FROM game_instance WHERE map_id = 269")
         .is_empty());
     shard.assert_call("set_gm_level", &["\"Tester\"", "3"]);
+    shard.assert_sql(
+        "UPDATE game_areatrigger_teleport SET required_level = 61 WHERE trigger_id = 5340999",
+    );
     enter_trigger(&shard, 1, 5340999);
     assert_eq!(character(&shard, 1)["map_id"], "269");
     assert_eq!(

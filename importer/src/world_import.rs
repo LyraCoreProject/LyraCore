@@ -330,7 +330,9 @@ fn build_areatrigger_teleport(dump: &(impl crate::dump::TableRows + ?Sized)) -> 
                 .with("z", r.number::<f32>(at::TARGET_Z)?)
                 .with("o", r.number::<f32>(at::TARGET_O)?)
                 .with("name", r.text(at::NAME)?.trim())
-                .with("condition_id", r.number::<u32>(at::REQUIRED_CONDITION)?))
+                .with("condition_id", r.number::<u32>(at::REQUIRED_CONDITION)?)
+                .with("required_level", r.number::<u32>(at::REQUIRED_LEVEL)?)
+                .with("message", r.text(at::MESSAGE)?))
         })
         .collect::<Result<_>>()?;
     eprintln!("areatrigger_teleport: {} portal rows", rows.len());

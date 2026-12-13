@@ -347,3 +347,8 @@ rung = "durable_module"
 path = "module/tests/conditions.rs"
 function = "sartura_engages_the_zone_on_a_living_non_gm_visit"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/ghost_instance_entry.rs"
+function = "a_ghost_whose_corpse_is_in_an_inner_dungeon_lands_at_its_entrance"
+rung = "durable_module"

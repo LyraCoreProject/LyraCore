@@ -527,6 +527,34 @@ fn a_duelist_teleporting_to_another_map_flees_and_the_opponent_wins() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_full_dungeon_still_ends_the_cross_map_duel_before_refusing_entry() {
+    let mut staged = stage_duel("duel-full-dungeon", ACTIVE);
+    let shard = &staged.standalone;
+    shard.insert_row(
+        "game_map",
+        &[("id", &269), ("map_type", &1), ("player_limit", &0)],
+    );
+    shard.insert_row(
+        "game_areatrigger_teleport",
+        &[
+            ("trigger_id", &5340999),
+            ("target_map", &269),
+            ("name", &"Full dungeon"),
+        ],
+    );
+    shard.assert_call(
+        "debug_enter_areatrigger",
+        &[&staged.rival.to_string(), "5340999"],
+    );
+    assert!(shard
+        .query_rows("SELECT instance_id FROM game_instance WHERE map_id = 269")
+        .is_empty());
+    assert!(!duel_exists(shard));
+    assert_player_beat_rival(&mut staged, FLED);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_duelist_entering_another_instance_flees_and_the_opponent_wins() {
     let mut staged = stage_duel("duel-instance-move-flees", ACTIVE);
 

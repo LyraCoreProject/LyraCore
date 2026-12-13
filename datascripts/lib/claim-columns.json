@@ -442,7 +442,9 @@
         {"column":"z","type":"f32"},
         {"column":"o","type":"f32"},
         {"column":"name","type":"string"},
-        {"column":"condition_id","defaultValue":0,"type":"u32"}
+        {"column":"condition_id","defaultValue":0,"type":"u32"},
+        {"column":"required_level","defaultValue":0,"type":"u32"},
+        {"column":"message","defaultValue":"","type":"string"}
       ]
     },
     "game_createinfo_spell": {

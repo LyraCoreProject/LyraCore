@@ -439,6 +439,8 @@ const GAME_AREATRIGGER_TELEPORT: &[Column] = &[
     Column { name: "o", ty: FieldType::F32, has_default: false },
     Column { name: "name", ty: FieldType::Str, has_default: false },
     Column { name: "condition_id", ty: FieldType::U32, has_default: true },
+    Column { name: "required_level", ty: FieldType::U32, has_default: true },
+    Column { name: "message", ty: FieldType::Str, has_default: true },
 ];
 
 const GAME_CREATEINFO_SPELL: &[Column] = &[

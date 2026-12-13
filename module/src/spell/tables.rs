@@ -24,6 +24,7 @@ const INTERRUPT_FLAG_DAMAGE_CANCELS: u32 = 0x10;
 const CHANNEL_INTERRUPT_DAMAGE_CANCELS: u32 = 0x02;
 const CHANNEL_INTERRUPT_ACTION_CANCELS: u32 = 0x04;
 const CHANNEL_INTERRUPT_MOVING_CANCELS: u32 = 0x08;
+const CHANNEL_INTERRUPT_TURNING_CANCELS: u32 = 0x10;
 const CHANNEL_INTERRUPT_ANIM_CANCELS: u32 = 0x20;
 const CHANNEL_INTERRUPT_INTERACTING_CANCELS: u32 = 0x400;
 const CHANNEL_INTERRUPT_DAMAGE_DELAYS: u32 = 0x4000;
@@ -187,6 +188,12 @@ impl Spell {
     pub(crate) fn channel_ends_on_movement(&self) -> bool {
         self.cast_ends_on_movement()
             || self.channel_interrupt_flags & CHANNEL_INTERRUPT_MOVING_CANCELS != 0
+    }
+
+    pub(crate) fn channel_ends_on_teleport(&self) -> bool {
+        self.channel_interrupt_flags
+            & (CHANNEL_INTERRUPT_MOVING_CANCELS | CHANNEL_INTERRUPT_TURNING_CANCELS)
+            != 0
     }
 
     pub(crate) fn channel_ends_on_animation(&self) -> bool {
@@ -1848,6 +1855,13 @@ mod interrupt_flag_tests {
             cast_flags: crate::spell::CAST_FLAG_CHANNELED,
             ..spell(interrupt_flags, channel_interrupt_flags, prevention_type)
         }
+    }
+
+    #[test]
+    fn teleport_interrupts_only_channels_cancelled_by_movement_or_turning() {
+        assert!(channel(0, 0x08, 0).channel_ends_on_teleport());
+        assert!(channel(0, 0x10, 0).channel_ends_on_teleport());
+        assert!(!channel(0x01, 0x20, 0).channel_ends_on_teleport());
     }
 
     #[test]
