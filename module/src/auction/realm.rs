@@ -94,7 +94,6 @@ pub(crate) fn return_listing(
             house: listing.request.house.id,
             action: AuctionMailAction::Cancelled,
             item_entry: listing.snapshot.entry,
-            random_property_id: listing.snapshot.random_property_id,
             money: 0,
             attached_item: listing.snapshot,
             counterparty_guid: 0,
