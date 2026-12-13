@@ -382,7 +382,7 @@ fn source_mails(dump: &(impl TableRows + ?Sized)) -> Result<Vec<EventMail>> {
 fn unscripted_events(scripted: Vec<u32>) -> Vec<u32> {
     scripted
         .into_iter()
-        .filter(|entry| !DARKMOON_FAIRE_EVENTS.contains(entry) && !matches!(*entry, 6 | 39))
+        .filter(|entry| !DARKMOON_FAIRE_EVENTS.contains(entry) && !matches!(*entry, 6 | 39 | 43))
         .collect()
 }
 
@@ -782,10 +782,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_faire_fireworks_and_goblets_leave_the_scripted_finding() {
+    fn the_faire_fireworks_goblets_and_omen_minions_leave_the_scripted_finding() {
         assert_eq!(
             unscripted_events(vec![4, 5, 6, 13, 23, 24, 39, 43, 66]),
-            [13, 43, 66]
+            [13, 66]
         );
     }
 

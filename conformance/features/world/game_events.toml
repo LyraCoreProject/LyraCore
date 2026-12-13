@@ -35,7 +35,7 @@ tests = [
     { path = "module/tests/game_events.rs", function = "the_last_elemental_loot_delay_resets_all_four_rifts_for_the_next_invasion", rung = "durable_module" },
     { path = "module/tests/game_events.rs", function = "event_announcements_default_off_and_send_once_per_start", rung = "durable_module" },
     { path = "module/src/game_events/invasions.rs", function = "each_dragon_uses_its_original_slot_in_the_saved_permutation", rung = "unit" },
-    { path = "importer/src/world_import_game_events.rs", function = "the_faire_fireworks_and_goblets_leave_the_scripted_finding", rung = "unit" },
+    { path = "importer/src/world_import_game_events.rs", function = "the_faire_fireworks_goblets_and_omen_minions_leave_the_scripted_finding", rung = "unit" },
     { path = "module/src/game_events.rs", function = "fireworks_yield_to_new_year_goblets_only_during_night_hours", rung = "unit" },
     { path = "module/src/game_events/invasions.rs", function = "a_defeated_boss_outlasts_its_rift_only_during_loot_delay", rung = "unit" },
     { path = "module/src/game_events/war_effort.rs", function = "both_factions_must_finish_before_the_five_transport_days", rung = "unit" },
