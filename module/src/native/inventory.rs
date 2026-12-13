@@ -712,7 +712,13 @@ pub(super) fn receive(
                         Some(GoTarget::ObjectUnk { object_unk }) => {
                             ItemUseTarget::GameObject(object_unk.guid())
                         }
-                        None => ItemUseTarget::User,
+                        None => c.targets.target_flags.get_dest_location().map_or(
+                            ItemUseTarget::User,
+                            |point| {
+                                let point = &point.destination;
+                                ItemUseTarget::Ground(point.x, point.y, point.z)
+                            },
+                        ),
                     },
                 };
                 crate::items::apply_item_use_on(ctx, guid, source, Some(c.spell_index), target)

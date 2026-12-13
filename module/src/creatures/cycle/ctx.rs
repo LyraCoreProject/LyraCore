@@ -2013,6 +2013,8 @@ impl PetSink for CtxWorld<'_> {
             .iter()
             .filter_map(|guid| entities.guid().find(guid))
             .filter(|p| scope.owns(p.guid, p.instance_id))
+            // npc_target_dummyAI never follows the owner or starts an attack.
+            .filter(|p| !crate::creatures::target_dummy::is_dummy(p.entry))
             // Totem::Update keeps an elemental totem idle even while its owner moves.
             .filter(|p| crate::creatures::eventai::mobility::totem_slot(self.ctx, p.guid).is_none())
             .filter(|p| !p.dead || !crate::creatures::guardian::is_guardian(self.ctx, p.guid))

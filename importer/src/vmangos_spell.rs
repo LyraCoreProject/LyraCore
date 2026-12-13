@@ -45,7 +45,7 @@ fn source_spell(row: &Row, script_name: &str) -> Result<Spell> {
     };
 
     let spell = Spell {
-        npc_guardian_entry: npc_guardian_entry(row)?,
+        npc_guardian_entry: guardian_entry(row)?,
         follow_up_spell: lyracore_importer::spell_overrides::script_follow_up(script_name),
         data_script: lyracore_importer::spell_overrides::data_script(script_name),
         icon_id: icon,
@@ -176,12 +176,51 @@ pub(crate) fn npc_guardian_entry(row: &Row) -> Result<Option<u32>> {
     if row.number::<u32>("entry")? != 5200 {
         return Ok(None);
     }
+    guardian_entry(row)
+}
+
+// Player item spells use a destination and one fixed guardian. EventAI's dependency
+// walker still asks only for the NPC summon, which targets the caster's location.
+pub(crate) fn dummy_entry(spell: u32) -> Option<u32> {
+    Some(match spell {
+        4071 => 2673,
+        4072 => 2674,
+        19805 => 12426,
+        27661 => 16111,
+        _ => return None,
+    })
+}
+
+fn guardian_entry(row: &Row) -> Result<Option<u32>> {
+    let spell = row.number::<u32>("entry")?;
+    let (target, script) = if let Some(entry) = dummy_entry(spell) {
+        if row.number::<u32>("effectMiscValue1")? != entry
+            || row.number::<u32>("targets")? != 64
+            || row.number::<u32>("category")? != 0
+            || row.number::<u32>("durationIndex")? != 21
+            || row.number::<i32>("effectBasePoints1")? != 0
+        {
+            return Ok(None);
+        }
+        (
+            0,
+            if spell == 27661 {
+                ""
+            } else {
+                "spell_target_dummy"
+            },
+        )
+    } else if spell == 5200 {
+        (32, "")
+    } else {
+        return Ok(None);
+    };
     let entry = row.number::<u32>("effectMiscValue1")?;
-    Ok((row.text("script_name")?.is_empty()
+    Ok((row.text("script_name")? == script
         && row.number::<u32>("effect1")? == 42
         && row.number::<u32>("effect2")? == 0
         && row.number::<u32>("effect3")? == 0
-        && row.number::<u32>("effectImplicitTargetA1")? == 32
+        && row.number::<u32>("effectImplicitTargetA1")? == target
         && row.number::<u32>("effectImplicitTargetB1")? == 0
         && row.number::<u32>("effectRadiusIndex1")? == 0
         && row.number::<f32>("effectMultipleValue1")? > 0.0
@@ -333,7 +372,9 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
     for row in source.columns("spell_template", &columns)?.iter() {
         let script_name = row.optional_text("script_name")?.unwrap_or_default();
         let spell = source_spell(row, script_name)?;
-        if spell.id == 5200 && spell.npc_guardian_entry.is_none() {
+        if (spell.id == 5200 || dummy_entry(spell.id).is_some())
+            && spell.npc_guardian_entry.is_none()
+        {
             guardian_shapes.push(spell.id);
         }
         ensure!(
@@ -351,6 +392,7 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
         if spell.follow_up_spell.is_none()
             && spell.data_script.is_none()
             && !script_name.is_empty()
+            && spell.npc_guardian_entry.is_none()
             && !(script_name == "spell_rogue_vanish"
                 && matches!(spell.id, 1856 | 1857 | 27617)
                 && spell.effect[1] == 64
@@ -488,6 +530,44 @@ mod tests {
         };
         assert_eq!(finding("spell_paladin_holy_shock"), serde_json::json!([]));
         assert_eq!(finding("spell_paladin_other"), serde_json::json!([20473]));
+    }
+
+    #[test]
+    fn item_guardians_require_the_matching_dummy_spell_script_and_destination() {
+        for (id, entry, script) in [
+            (4071, 2673, "spell_target_dummy"),
+            (4072, 2674, "spell_target_dummy"),
+            (19805, 12426, "spell_target_dummy"),
+            (27661, 16111, ""),
+        ] {
+            let source = guardian_fixture();
+            let db = source.fixture_connection();
+            db.execute_batch(&format!(
+                "UPDATE spell_template SET entry={id}, effectMiscValue1={entry},
+                 effectImplicitTargetA1=0, targets=64, durationIndex=21, effectBasePoints1=0, script_name='{script}' WHERE entry=5200"
+            )).unwrap();
+            let summon = || {
+                read(&source)
+                    .unwrap()
+                    .0
+                    .into_iter()
+                    .find(|s| s.id == id)
+                    .unwrap()
+                    .npc_guardian_entry
+            };
+            assert_eq!(summon(), Some(entry));
+            for change in [
+                "targets=0",
+                "targets=64,script_name='unknown'",
+                "effectMiscValue1=636,script_name=''",
+            ] {
+                db.execute_batch(&format!(
+                    "UPDATE spell_template SET {change} WHERE entry={id}"
+                ))
+                .unwrap();
+                assert_eq!(summon(), None);
+            }
+        }
     }
 
     #[test]

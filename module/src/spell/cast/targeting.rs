@@ -1762,8 +1762,15 @@ pub(crate) fn apply_effect(
             EffectHit::none()
         }
         EffectKind::SummonGuardians => {
-            if let Err(error) = crate::creatures::guardian::summon(ctx, caster_guid, hdr, e, points)
-            {
+            if let Err(error) = crate::creatures::guardian::summon(
+                ctx,
+                caster_guid,
+                hdr,
+                e,
+                points,
+                dest,
+                triggered,
+            ) {
                 spacetimedb::log::warn!("guardian summon refused: {error}");
             }
             EffectHit::none()

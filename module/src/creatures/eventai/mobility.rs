@@ -1144,7 +1144,11 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
     let engaged = !totem
         && expiry.guardian_faction.is_none()
         && crate::combat::is_engaged(ctx, expiry.creature_guid);
-    let fate = if expiry.guardian_faction.is_none() {
+    // A live target dummy uses TimedDeath even in combat. Guardian death
+    // replaces this timer with the independent pet corpse clock below.
+    let fate = if expiry.guardian_faction.is_none()
+        || (!creature.dead && expiry.despawn == SummonDespawn::TimedDeath)
+    {
         expiry.despawn.after(SummonCheck {
             dead: creature.dead,
             engaged,
@@ -1434,6 +1438,23 @@ mod tests {
             ..died
         };
         assert_eq!(WithCorpse.after(no_corpse), Some((Corpse, 1)));
+    }
+
+    #[test]
+    fn a_target_dummy_survives_the_exact_fifteen_second_boundary() {
+        use SummonDespawn::TimedDeath;
+        let dummy = SummonCheck {
+            elapsed_ms: 15_000,
+            ..check(false, false, crate::creatures::target_dummy::DEATH_MS)
+        };
+        assert_eq!(TimedDeath.after(dummy), Some((TimedDeath, 1)));
+        assert_eq!(
+            TimedDeath.after(SummonCheck {
+                elapsed_ms: 15_001,
+                ..dummy
+            }),
+            Some((TimedDeath, 0))
+        );
     }
 
     #[test]
