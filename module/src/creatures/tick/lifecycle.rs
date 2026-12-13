@@ -7,6 +7,7 @@ use super::*;
 use crate::creatures::patrol::{
     self, game_creature_formation, CreatureFormation, RESPAWN_TOGETHER,
 };
+use crate::creatures::stitches;
 use crate::{game_creature_spawn, game_creature_template, CreatureSpawn};
 
 /// Keep the death's roll separate from the mutable loot deadline. The spawn's respawn index
@@ -38,6 +39,27 @@ fn after_ms(now: Timestamp, ms: i64) -> Timestamp {
 }
 
 impl CreatureCorpseTimer {
+    fn new(
+        creature_guid: u64,
+        now: Timestamp,
+        rank_secs: u32,
+        base_secs: u32,
+        instant: bool,
+    ) -> Self {
+        let decay_ms = if instant {
+            1
+        } else {
+            i64::from(rank_secs) * 1_000
+        };
+        Self {
+            creature_guid,
+            rank_secs,
+            base_secs,
+            respawn_at: after_ms(now, i64::from(base_secs) * 1_000),
+            decay_at: after_ms(now, decay_ms),
+        }
+    }
+
     // Creature::AllLootRemovedFromCorpse with Rate.Corpse.Decay.Looted = 0.
     fn loot(&mut self, now: Timestamp, skinned: bool) {
         let delay_ms = i64::from(self.base_secs) * 1_000 / 3;
@@ -65,24 +87,19 @@ pub(crate) fn arm_corpse(ctx: &ReducerContext, creature: &WorldEntity) {
         .entry()
         .find(creature.entry)
         .map_or(0, |t| t.rank);
-    let rank_secs = match creature.entry {
-        16382 | 16394 => 10, // PallidHorrorAI::SetCorpseDelay
-        _ => corpse_delay_secs(rank),
+    // Creature defaults to a 25-second respawn delay until a spawn or script overrides it.
+    let (rank_secs, base_secs) = match creature.entry {
+        16382 | 16394 => (10, 25), // PallidHorrorAI::SetCorpseDelay
+        entry if stitches::is_watchman(ctx, creature.guid, entry) => stitches::WATCHMAN_DELAYS_SECS,
+        _ => (corpse_delay_secs(rank), 25),
     };
-    let decay_ms =
-        if creature.has_trait(lyracore_shared::constants::creature_traits::DESPAWNS_INSTANTLY) {
-            1
-        } else {
-            i64::from(rank_secs) * 1_000
-        };
-    // Creature's constructor defaults to 25 seconds. A summon has no DB respawn cutoff.
-    let mut timer = CreatureCorpseTimer {
-        creature_guid: creature.guid,
+    let mut timer = CreatureCorpseTimer::new(
+        creature.guid,
+        now,
         rank_secs,
-        base_secs: 25,
-        respawn_at: after_ms(now, 25_000),
-        decay_at: after_ms(now, decay_ms),
-    };
+        base_secs,
+        creature.has_trait(lyracore_shared::constants::creature_traits::DESPAWNS_INSTANTLY),
+    );
     let spawns = ctx.db.game_creature_spawn();
     if let Some(mut spawn) = spawns.guid().find(creature.guid) {
         let (base, adjusted) = spawn.respawn_delays(ctx.random(), ctx.random());
@@ -110,11 +127,16 @@ pub(crate) fn corpse_looted(ctx: &ReducerContext, guid: u64) {
     {
         return;
     }
+    let previous = timer.decay_at;
     timer.loot(crate::time::now(ctx), corpse.skinned);
     let spawns = ctx.db.game_creature_spawn();
     if let Some(mut spawn) = spawns.guid().find(guid) {
         spawn.despawn_at = timer.spawn_deadline();
         spawns.guid().update(spawn);
+    } else if timer.decay_at > previous
+        && (timer.rank_secs, timer.base_secs) == stitches::WATCHMAN_DELAYS_SECS
+    {
+        stitches::refresh_watchman_decay(ctx, guid);
     }
     timers.creature_guid().update(timer);
 }
@@ -597,13 +619,18 @@ mod tests {
     }
 
     fn normal(base_secs: u32) -> CreatureCorpseTimer {
-        CreatureCorpseTimer {
-            creature_guid: 1,
-            rank_secs: 300,
-            base_secs,
-            respawn_at: at(i64::from(base_secs) * 1_000),
-            decay_at: at(300_000),
-        }
+        CreatureCorpseTimer::new(1, at(0), 300, base_secs, false)
+    }
+
+    #[test]
+    fn stitches_watchman_decays_in_an_hour_and_loot_uses_a_week() {
+        let (corpse, respawn) = stitches::WATCHMAN_DELAYS_SECS;
+        let mut timer = CreatureCorpseTimer::new(1, at(5000), corpse, respawn, false);
+        assert_eq!(timer.decay_at, at(3_605_000));
+        assert_eq!(timer.respawn_at, at(604_805_000));
+        timer.loot(at(60_000), false);
+        assert_eq!(timer.decay_at, at(201_660_000));
+        assert_eq!(timer.respawn_at, at(604_805_000));
     }
 
     #[test]
