@@ -2526,16 +2526,85 @@ mod tests {
         assert!(event.compile().is_err());
     }
 
+    fn compile_script_attack(
+        id: u32,
+        event_id: u32,
+        flags: u32,
+        mut commands: Vec<Command>,
+    ) -> (String, Compiled) {
+        let mut source = source();
+        source.spells.insert(13360);
+        let mut signal = event([id, 0, 0]);
+        signal.id = u64::from(id);
+        signal.entry = id / 100;
+        signal.kind = 31;
+        signal.flags = flags;
+        signal.params = [event_id, 1, 0, 0];
+        let mut templates = HashSet::from([u64::from(signal.entry)]);
+        for command in &mut commands {
+            command.id = id;
+            if command.target == 10 {
+                templates.insert(u64::from(command.target_params[0]));
+            }
+        }
+        source.scripts.insert(id, commands);
+        let scripts = delayed::Scripts::compile(&source, &templates);
+        source.compile_event(&signal, &templates, &scripts).unwrap()
+    }
+
+    #[test]
+    fn scarlet_cavalier_attacks_the_event_source_and_receives_its_knockdown() {
+        let mut attack = step(26, [0; 4]);
+        attack.target = 22;
+        attack.target_params = [5862, 0];
+        let knockdown = Command {
+            kind: 15,
+            longs: [13360, 2, 0, 0],
+            flags: 2,
+            ..attack.clone()
+        };
+        let (rule, compiled) = compile_script_attack(183602, 5862, 0, vec![attack, knockdown]);
+        assert!(rule.starts_with("183602,script-event:5862:1,100,4294967295,once,"));
+        assert_eq!(
+            compiled.instructions,
+            [
+                "attack-start:map-event-source.5862",
+                "cast:13360:map-event-source.5862:0:triggered:selected:actor:0:0:0:0:0:0",
+            ]
+        );
+    }
+
     #[test]
     fn script_event_filters_on_both_id_and_data_without_a_timer() {
-        let mut event = event([492201, 0, 0]);
-        event.kind = 31;
-        event.flags = 1;
-        event.params = [4400, 1, 0, 0];
-        assert_eq!(
-            event.compile().unwrap(),
-            ("script-event:4400:1".into(), "repeat-event".into())
-        );
+        for (id, opponent, event_id) in [
+            (492201, 4923, 4400),
+            (509201, 5091, 4401),
+            (509401, 5093, 4402),
+        ] {
+            let mut attack = step(26, [0; 4]);
+            attack.target = 10;
+            attack.target_params = [opponent, 30];
+            let (rule, compiled) = compile_script_attack(id, event_id, 1, vec![attack]);
+            assert!(rule.contains(&format!(
+                ",script-event:{event_id}:1,100,4294967295,repeat-event,"
+            )));
+            assert_eq!(
+                compiled.instructions,
+                [format!("attack-start:target.nearby-creature.{opponent}.30")]
+            );
+        }
+        for id in [504401, 504501, 504602] {
+            let mut attack = step(26, [0; 4]);
+            attack.target = 22;
+            attack.target_params = [1273, 0];
+            let (rule, compiled) =
+                compile_script_attack(id, 1273, 0, vec![step(22, [151, 0, 0, 0]), attack]);
+            assert!(rule.contains(",script-event:1273:1,100,4294967295,once,"));
+            assert_eq!(
+                compiled.instructions,
+                ["faction:151", "attack-start:map-event-source.1273"]
+            );
+        }
     }
 
     #[test]

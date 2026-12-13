@@ -276,7 +276,7 @@ impl EventCondition {
             Self::OnSummoned(_) => EventKind::OnSummoned,
             Self::TargetPower(_) => EventKind::TargetPower,
             Self::OnReachedHome => EventKind::OnReachedHome,
-            Self::OnScriptEvent(_) => EventKind::OnScriptEvent,
+            Self::OnScriptEvent(event) => EventKind::OnScriptEvent(event),
             Self::OnReceiveEmote(_) => EventKind::OnReceiveEmote,
             Self::CreatureAura(_) => EventKind::CreatureAura,
             Self::TargetAura(_) => EventKind::TargetAura,
@@ -1134,7 +1134,7 @@ pub(crate) enum EventKind {
     OnSummoned,
     TargetPower,
     OnReachedHome,
-    OnScriptEvent,
+    OnScriptEvent(ScriptEventCondition),
     OnReceiveEmote,
     CreatureAura,
     TargetAura,
@@ -1160,7 +1160,7 @@ impl EventKind {
             self,
             Self::OnAggro
                 | Self::OnGroupMemberDied(_)
-                | Self::OnScriptEvent
+                | Self::OnScriptEvent(_)
                 | Self::OnDeath
                 | Self::OnEvade
                 | Self::OnLeaveCombat
@@ -1273,7 +1273,6 @@ pub(crate) struct EventContext {
     pub current_target_guid: Option<u64>,
     pub spell_id: Option<u32>,
     pub spell_school_mask: u32,
-    pub script_event: Option<(u32, u32)>,
     pub emote_id: Option<u32>,
     pub creature_entry: Option<u32>,
     pub ai_event: Option<AiEventKind>,
@@ -1296,7 +1295,6 @@ impl EventContext {
             current_target_guid: None,
             spell_id: None,
             spell_school_mask: 0,
-            script_event: None,
             emote_id: None,
             creature_entry: None,
             ai_event: None,
