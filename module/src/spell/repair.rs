@@ -175,11 +175,12 @@ pub(crate) fn repair_cast_auras(ctx: &ReducerContext) {
         {
             aura.amount = aura.amount * 3 / 5;
         }
-        if effect.kind != A_ABSORB {
-            aura.amount_remaining = 0;
-        } else if aura.eff_kind != A_ABSORB {
-            aura.amount_remaining = aura.amount.max(0);
-        }
+        aura.amount_remaining = match (effect.kind, aura.eff_kind) {
+            (A_ABSORB, A_ABSORB) | (A_PERIODIC_DAMAGE, A_PERIODIC_DAMAGE) => aura.amount_remaining,
+            (A_ABSORB, _) => aura.amount.max(0),
+            (A_PERIODIC_DAMAGE, _) => super::scheduler::progressive_ticks(&header),
+            _ => 0,
+        };
         if aura.period_ms != period_ms {
             aura.next_tick_micros = if period_ms == 0 {
                 0
