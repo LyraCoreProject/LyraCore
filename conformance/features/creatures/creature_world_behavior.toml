@@ -63,6 +63,11 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/stitches.rs"
+function = "stitches_calls_eight_watchmen_in_three_waves"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/stitches.rs"
 function = "walk_waits_at_spawn_and_ends_in_darkshire_without_looping"
 rung = "unit"
 
@@ -3478,10 +3483,10 @@ symbol = "leash_pass"
 evidence = "Source comparison with vmangos d9173eca Objects/Creature.cpp:2796–2818 IsOutOfThreatArea. See module/src/combat/engage.rs:258–275 refresh_leash and module/src/combat/tables.rs:10–12."
 
 [[known_gaps]]
-description = "Stitches does not summon watchmen along his route into Darkshire at waypoints 31, 39 and 61."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:584-644 npc_stitches. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+description = "Stitches’ watchmen use the normal corpse and respawn delays. Gelwin, Merant and Thayer do not join Selkin’s formation for movement, aggro and evade."
+path = "module/src/creatures/stitches.rs"
+symbol = "summon_watchmen"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:532-555,625-632 sets a one-hour corpse delay and one-week respawn delay and groups the three followers four yards from Selkin. The Module summons each independently with WithCorpse and uses the default summon timers in creatures/tick/lifecycle.rs arm_corpse."
 
 [[known_gaps]]
 description = "Accepting quest 7622 does not start Eris Havenfire’s rescue event, which grants credit at 50 survivors and fails at 15 deaths."
