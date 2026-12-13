@@ -182,6 +182,12 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
             .unwrap()
             .1 = value;
     }
+    let mut spawn_text = npc.clone();
+    spawn_text
+        .iter_mut()
+        .find(|(name, _)| *name == "ID")
+        .unwrap()
+        .1 = N(68);
     let mut option_columns = [
         "menu_id",
         "id",
@@ -238,7 +244,42 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
             name: "npc_gossip",
             columns: &[("npc_guid", "INTEGER"), ("textid", "INTEGER")],
             key: &["npc_guid"],
-            rows: &[],
+            rows: &[
+                &[("npc_guid", N(10)), ("textid", N(70))],
+                &[("npc_guid", N(11)), ("textid", N(68))],
+                &[("npc_guid", N(12)), ("textid", N(99))],
+                &[("npc_guid", N(13)), ("textid", N(70))],
+            ],
+        },
+        FixtureTable {
+            name: "creature",
+            columns: &[
+                ("guid", "INTEGER"),
+                ("id", "INTEGER"),
+                ("patch_min", "INTEGER"),
+                ("patch_max", "INTEGER"),
+            ],
+            key: &["guid"],
+            rows: &[
+                &[
+                    ("guid", N(10)),
+                    ("id", N(100)),
+                    ("patch_min", N(0)),
+                    ("patch_max", N(10)),
+                ],
+                &[
+                    ("guid", N(11)),
+                    ("id", N(101)),
+                    ("patch_min", N(0)),
+                    ("patch_max", N(10)),
+                ],
+                &[
+                    ("guid", N(12)),
+                    ("id", N(101)),
+                    ("patch_min", N(0)),
+                    ("patch_max", N(10)),
+                ],
+            ],
         },
         FixtureTable {
             name: "broadcast_text",
@@ -250,7 +291,7 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
             name: "npc_text",
             columns: &npc_columns,
             key: &["ID"],
-            rows: &[&npc],
+            rows: &[&npc, &spawn_text],
         },
         FixtureTable {
             name: "conditions",
@@ -303,6 +344,7 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
                 &option(901, 4, 13, 0, 1, 4096, 0, 0),
                 &option(901, 5, 14, 0, 1, 8192, 0, 0),
                 &option(901, 6, 15, 0, 1, 16384, 0, 0),
+                &option(901, 7, 1, 0, 0, 0, 0, 0),
             ],
         },
         FixtureTable {
@@ -393,7 +435,7 @@ fn named_gossip_rows_preserve_slots_literal_text_flags_and_default_options() {
     );
     assert_eq!(
         tail("game_npc_text_slot", 1),
-        ["id=1,text_id=70,slot_index=3,text_male='雪''s greeting',text_female='NULL',probability=0.75,language_id=7,emote_delay_1=0,emote_id_1=0,emote_delay_2=400,emote_id_2=5,emote_delay_3=0,emote_id_3=0"]
+        ["id=2,text_id=70,slot_index=3,text_male='雪''s greeting',text_female='NULL',probability=0.75,language_id=7,emote_delay_1=0,emote_id_1=0,emote_delay_2=400,emote_id_2=5,emote_delay_3=0,emote_id_3=0"]
     );
     assert_eq!(
         tail("game_gossip_option", 3),
@@ -433,11 +475,11 @@ fn an_option_keeps_its_point_of_interest_and_female_label_beside_its_row() {
     );
     // Option 900:2 is entry 100's first row and menu 900's first; 900:7 has a female label.
     assert_eq!(
-        rows("game_gossip_option_detail"),
+        &rows("game_gossip_option_detail")[..3],
         [
-            "id=1,scope=0,owner=1,poi_id=600,male_text='',female_text=''",
-            "id=2,scope=1,owner=1,poi_id=600,male_text='',female_text=''",
-            "id=3,scope=1,owner=2,poi_id=0,male_text='雪''s greeting',female_text='NULL'",
+            "id=1,scope=0,owner=1,poi_id=600,male_text='',female_text='',npc_flags=0",
+            "id=2,scope=1,owner=1,poi_id=600,male_text='',female_text='',npc_flags=1",
+            "id=3,scope=1,owner=2,poi_id=0,male_text='雪''s greeting',female_text='NULL',npc_flags=4",
         ]
     );
     let manifest: serde_json::Value =
@@ -596,6 +638,11 @@ fn service_options_and_the_quest_list_keep_their_source_conditions() {
         "full-world",
     ]);
     let plan = plan_with_scripts(&source(), &args, &BTreeSet::new()).unwrap();
+    assert!(!plan
+        .world_source_manifest
+        .as_deref()
+        .unwrap()
+        .contains("gossip.option-action"));
     let rows = crate::load::loaded_text(&plan.loads, "game_gossip_menu_profile_option");
     for (action, condition) in [(2, 7), (7, 1), (12, 1), (13, 1), (14, 1)] {
         assert!(
@@ -608,4 +655,29 @@ fn service_options_and_the_quest_list_keep_their_source_conditions() {
     assert!(rows
         .iter()
         .any(|row| row.contains("action=15,action_menu_id=0,cond_type=3,")));
+}
+
+#[test]
+fn spawn_greetings_require_a_known_text_and_a_spawn_without_a_menu() {
+    let loads = sample_loads();
+    assert!(crate::load::loaded_text(&loads, "game_npc_text_slot")
+        .iter()
+        .any(|slot| slot.contains("text_id=68,slot_index=3,")));
+    assert_eq!(
+        crate::load::loaded_text(&loads, "game_gossip_spawn_greeting"),
+        [format!("guid={},text_id=68", world_guid(101, 11))]
+    );
+}
+
+#[test]
+fn profile_masks_survive_even_without_a_point_or_female_label() {
+    let loads = sample_loads();
+    let options = crate::load::loaded_text(&loads, "game_gossip_menu_profile_option");
+    assert!(options
+        .last()
+        .unwrap()
+        .contains("action=1,action_menu_id=0,cond_type=3,"));
+    let details = crate::load::loaded_text(&loads, "game_gossip_option_detail");
+    assert!(details.iter().any(|detail| detail
+        .ends_with("scope=1,owner=5,poi_id=0,male_text='',female_text='',npc_flags=64")));
 }

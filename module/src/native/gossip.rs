@@ -15,7 +15,7 @@ use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType};
 use super::{game_native_player, Rollback, Unhandled};
 use crate::gossip::OptionSource;
 use crate::talent::ResetOutcome;
-use crate::{game_gossip_menu, game_gossip_menu_profile_option, game_gossip_option, Refusal};
+use crate::{game_gossip_menu_profile_option, game_gossip_option, Refusal};
 
 #[derive(SpacetimeType)]
 pub struct NativeGossipMenu {
@@ -64,13 +64,7 @@ fn hello(
     let greeting = || match &menu {
         Some(menu) => crate::gossip::open_menu_greeting(ctx, &actor, &npc, menu),
         None => {
-            let fallback = ctx
-                .db
-                .game_gossip_menu()
-                .entry()
-                .find(npc.entry)
-                .map_or(codec::GOSSIP_GREETING_TEXT_ID, |row| row.text_id);
-            crate::gossip::open_entry_greeting(ctx, &actor, &npc, fallback)
+            crate::gossip::open_entry_greeting(ctx, &actor, &npc, codec::GOSSIP_GREETING_TEXT_ID)
         }
     };
     send_menu(ctx, connection, guid, &npc, source, source, greeting)
@@ -347,7 +341,9 @@ fn select(
             )
             .map_err(|reason| reason.to_string())
         }
-        gossip_option::VENDOR => Ok(super::economy::vendor(ctx, connection, guid, npc)?),
+        gossip_option::VENDOR | gossip_option::ARMORER => {
+            Ok(super::economy::vendor(ctx, connection, guid, npc)?)
+        }
         gossip_option::TRAINER => Ok(super::trainer::list(ctx, connection, guid, npc)?),
         gossip_option::BANKER => Ok(super::economy::bank(ctx, connection, guid, npc)?),
         gossip_option::TAXI => Ok(super::taxi::open_menu(ctx, connection, guid, npc)?),
