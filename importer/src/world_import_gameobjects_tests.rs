@@ -10,6 +10,7 @@ fn gameobject_source() -> WorldSource {
         ("type", "INTEGER"),
         ("displayId", "INTEGER"),
         ("flags", "INTEGER DEFAULT 0"),
+        ("faction", "INTEGER DEFAULT 0"),
         ("name", "TEXT"),
         ("icon", "TEXT"),
         ("data23", "INTEGER DEFAULT 0"),
@@ -1031,6 +1032,11 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
                 (5090061,5090061,0,0,0,0,0,0,0,0,0,1,0,0,10,0,300,300,100),
                 (5090062,5090062,0,0,0,0,0,0,0,0,0,1,0,0,10,0,-60,-60,100)",
     );
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject SET visibility_mod=350 WHERE guid=5090060;
+        UPDATE gameobject_template SET data9=1, faction=14 WHERE entry=5090060",
+    );
     let plan = gameobject_plan(&source);
     plan.loads.into_iter().chain(plan.placements).collect()
 }
@@ -1045,4 +1051,45 @@ fn plaguewood_banner_retains_its_capture_radius() {
     );
     let plan = gameobject_plan(&source);
     assert!(inserted_rows(&plan, "game_gameobject_template").contains("(182098,29,1,'Door',47,0,"));
+}
+
+#[test]
+fn visibility_rules_use_the_types_server_only_word_and_the_traps_faction() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET type=5,data2=1 WHERE entry=7;
+         UPDATE gameobject_template SET type=6,data8=1 WHERE entry=8;
+         UPDATE gameobject_template SET type=8,data3=1 WHERE entry=1731;
+         UPDATE gameobject_template SET type=30,data6=1 WHERE entry=5090042;
+         UPDATE gameobject_template SET type=6,data9=1,faction=85 WHERE entry=5090043;
+         UPDATE gameobject_template SET data9=1 WHERE entry=36727",
+    );
+    assert_eq!(
+        inserted_rows(&gameobject_plan(&source), "game_gameobject_visibility"),
+        "(7,true,0),(8,true,0),(1731,true,0),(5090042,true,0),(5090043,false,85)"
+    );
+}
+
+#[test]
+fn visibility_distance_follows_each_static_or_pooled_placement() {
+    let source = pooled_chest_source(
+        "INSERT INTO pool_template VALUES (900,1,0,0,10);
+         INSERT INTO pool_gameobject VALUES (5090050,900,0,0,0,10);
+         UPDATE gameobject SET visibility_mod=150 WHERE guid IN (3,5090040);
+         UPDATE gameobject SET visibility_mod=350 WHERE guid=5090050",
+    );
+    let plan = gameobject_plan(&source);
+    assert_eq!(
+        inserted_rows(&plan, "game_gameobject_sight"),
+        format!(
+            "({},0,150),({},0,350)",
+            go_guid(5_090_040),
+            gameobject_pools::point_guid(5_090_050)
+        )
+    );
+    assert!(!plan
+        .world_source_manifest
+        .unwrap()
+        .contains("gameobjects.visibility"));
 }

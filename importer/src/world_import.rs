@@ -1852,6 +1852,7 @@ pub(crate) type CreatureSpawnRow = (u64, u64, f64, f64, f64, f64, u8, u32, i64);
 struct GoMeta {
     icon: String,
     query_data: [i32; 24],
+    faction: u32,
     flags: u32,
     stored_type: u8,
     disp: u32,
@@ -1902,6 +1903,7 @@ struct GoPlacement {
     position: [f64; 4],
     initial_state: u8,
     animation_progress: u32,
+    visibility_yd: f32,
     rotation: [f64; 4],
     respawn: (u32, u32),
     /// vmangos `spawntimesecsmin` below 0: the spawn shows only while a script summons it.
@@ -2191,6 +2193,11 @@ fn collect_gameobject_spawns(
                 GoMeta {
                     icon,
                     query_data,
+                    faction: if row.has_column("faction") {
+                        row.number("faction")?
+                    } else {
+                        0
+                    },
                     flags: row.number(got::FLAGS)?,
                     stored_type,
                     disp,
@@ -2267,6 +2274,7 @@ fn collect_gameobject_spawns(
             position: [x, y, z, o],
             initial_state,
             animation_progress: row.number("animprogress")?,
+            visibility_yd: row.number("visibility_mod")?,
             rotation: [rot0, rot1, rot2, rot3],
             respawn: (respawn_min, respawn_max),
             summoned_only: spawn_secs < 0 && !load_only,
@@ -2357,6 +2365,7 @@ fn gameobject_template_rows(
     } = spawns;
     let mut go_template_rows: Vec<Row> = Vec::new();
     let mut queries = Vec::new();
+    let mut visibility = Vec::new();
     let mut go_trap_rows: Vec<Row> = Vec::new();
     let mut go_meeting_stone_rows: Vec<Row> = Vec::new();
     let mut capture_points = Vec::new();
@@ -2383,6 +2392,23 @@ fn gameobject_template_rows(
                 .with("data", Value::I32s(meta.query_data.to_vec())),
         );
         go_template_rows.push(go_template_row(entry, meta, chest_respawn_secs, bounds));
+        // GameObjectInfo::IsServerOnly reads a different word for each type.
+        let server_only = match meta.stored_type {
+            lyracore_shared::constants::go_type::GENERIC => meta.query_data[2],
+            GO_TRAP => meta.query_data[8],
+            GO_SPELL_FOCUS => meta.query_data[3],
+            30 => meta.query_data[6], // aura generator
+            _ => 0,
+        } != 0;
+        let stealthed = meta.stored_type == GO_TRAP && meta.query_data[9] != 0;
+        if server_only || stealthed {
+            visibility.push(
+                Row::new()
+                    .with("entry", entry)
+                    .with("server_only", server_only)
+                    .with("faction", meta.faction),
+            );
+        }
         if meta.trap_spell_id != 0 {
             go_trap_rows.push(
                 Row::new()
@@ -2476,6 +2502,7 @@ fn gameobject_template_rows(
     Ok(GameobjectTemplateRows {
         templates: go_template_rows,
         queries,
+        visibility,
         traps: go_trap_rows,
         meeting_stones: go_meeting_stone_rows,
         capture_points,
@@ -2731,6 +2758,7 @@ fn gameobject_loads(templates: GameobjectTemplateRows) -> Vec<TableLoad> {
     vec![
         load("game_gameobject_template", templates.templates),
         load("game_gameobject_query", templates.queries),
+        load("game_gameobject_visibility", templates.visibility),
         load("game_gameobject_trap", templates.traps),
         load("game_meeting_stone", templates.meeting_stones),
         load("game_gameobject_capture_point", templates.capture_points),
@@ -3071,6 +3099,26 @@ fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Re
             })
             .collect(),
     ));
+    loads.push(TableLoad::new(
+        lyracore_package_delta::GAMEOBJECT_FAMILY,
+        "game_gameobject_sight",
+        spawns
+            .placements
+            .iter()
+            .filter(|p| p.visibility_yd > 0.0)
+            .map(|p| {
+                let spawn_guid = if pools.owns(p.db_guid) {
+                    gameobject_pools::point_guid(p.db_guid)
+                } else {
+                    go_guid(p.db_guid)
+                };
+                Row::new()
+                    .with("go_guid", spawn_guid)
+                    .with("map_id", p.map)
+                    .with("distance_yd", p.visibility_yd)
+            })
+            .collect(),
+    ));
     loads.extend(pools.loads());
     loads.extend(transport_load(dump, args.dbc.as_deref())?);
     // The first batch clears the old objects, so it goes even when every placement is pooled.
@@ -3119,10 +3167,6 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
             continue;
         }
         add("gameobjects.spawn-flags", flags & !2 != 0);
-        add(
-            "gameobjects.visibility",
-            row.number::<f32>("visibility_mod")? != 0.0,
-        );
     }
     for row in dump.rows("gameobject_template")?.iter() {
         add(
@@ -3878,6 +3922,7 @@ pub(crate) mod loot_tests;
 pub(crate) mod items_tests;
 
 struct GameobjectTemplateRows {
+    visibility: Vec<Row>,
     queries: Vec<Row>,
     templates: Vec<Row>,
     traps: Vec<Row>,

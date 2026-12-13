@@ -18,6 +18,14 @@ pub(crate) fn rank(ctx: &ReducerContext, guid: u64) -> Option<u8> {
         .then_some(RANK)
 }
 
+pub(crate) fn forced_rank(ctx: &ReducerContext, guid: u64, faction: u32) -> Option<u8> {
+    if faction == SCARLET_CRUSADE {
+        rank(ctx, guid)
+    } else {
+        None
+    }
+}
+
 fn scarlet(ctx: &ReducerContext, template: u32) -> bool {
     ctx.db
         .game_faction_template()
@@ -56,6 +64,7 @@ pub(crate) fn changed(ctx: &ReducerContext, aura: &crate::Aura) {
     {
         return;
     }
+    crate::aoi::object_reaction_changed(ctx, guid);
     let forced = rank(ctx, guid);
     crate::native::reputation::forced_reactions(ctx, guid, forced);
     if !stop_required(forced, super::reputation(ctx, guid, SCARLET_CRUSADE)) {
