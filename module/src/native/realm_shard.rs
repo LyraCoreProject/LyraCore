@@ -938,14 +938,11 @@ pub(super) fn route_selection(
             )?
         }
         ClientOpcodeMessage::CMSG_CHAR_DELETE(request) => {
-            directory::character_world(ctx, account_id, request.guid.guid()).ok_or_else(|| {
-                Rollback::reply(
-                    ServerOpcodeMessage::SMSG_CHAR_DELETE(codec::build_char_delete_response(
-                        codec::CharDeleteOutcome::Failed,
-                    )),
-                    "Character directory has no Character for this Account",
-                )
-            })?
+            let Some(world) = directory::character_world(ctx, account_id, request.guid.guid())
+            else {
+                return Ok(());
+            };
+            world
         }
         _ => return Ok(()),
     };

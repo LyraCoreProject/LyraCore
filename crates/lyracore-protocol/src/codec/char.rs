@@ -9,6 +9,13 @@ use wow_world_messages::vanilla::{
 };
 use wow_world_messages::Guid;
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SelectionPet {
+    pub display_id: u32,
+    pub level: u8,
+    pub family: u8,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct CharacterView {
     pub guid: u64,
@@ -27,7 +34,7 @@ pub struct CharacterView {
     pub x: f32,
     pub y: f32,
     pub z: f32,
-    pub first_login: bool,
+    pub current_pet: Option<SelectionPet>,
     pub equipment: [CharacterGear; 19],
     /// Whole seconds excluding the current World Session.
     pub played_total_secs: u32,
@@ -127,13 +134,20 @@ pub fn build_char_delete_response(outcome: CharDeleteOutcome) -> SMSG_CHAR_DELET
 pub fn build_char_enum(chars: &[CharacterView]) -> Result<SMSG_CHAR_ENUM> {
     let mut ordered: Vec<&CharacterView> = chars.iter().collect();
     ordered.sort_unstable_by_key(|c| c.guid);
+    // HandleCharEnumOpcode limits the query to the ten slots the client accepts.
+    ordered.truncate(10);
     let mut characters = Vec::with_capacity(ordered.len());
     for c in ordered {
+        let class = Class::try_from(c.class).map_err(|_| anyhow!("invalid class {}", c.class))?;
+        let pet = c
+            .current_pet
+            .filter(|_| !c.ghost && matches!(class, Class::Hunter | Class::Warlock))
+            .unwrap_or_default();
         characters.push(Character {
             guid: Guid::new(c.guid),
             name: c.name.clone(),
             race: Race::try_from(c.race).map_err(|_| anyhow!("invalid race {}", c.race))?,
-            class: Class::try_from(c.class).map_err(|_| anyhow!("invalid class {}", c.class))?,
+            class,
             gender: Gender::try_from(c.gender)
                 .map_err(|_| anyhow!("invalid gender {}", c.gender))?,
             skin: c.skin,
@@ -151,10 +165,10 @@ pub fn build_char_enum(chars: &[CharacterView]) -> Result<SMSG_CHAR_ENUM> {
             },
             guild_id: c.guild_id,
             flags: character_flags(c),
-            first_login: c.first_login,
-            pet_display_id: 0,
-            pet_level: Level::new(0),
-            pet_family: CreatureFamily::default(),
+            first_login: c.played_total_secs == 0,
+            pet_display_id: pet.display_id,
+            pet_level: Level::new(pet.level),
+            pet_family: CreatureFamily::try_from(pet.family).unwrap_or_default(),
             equipment: c.equipment,
         });
     }
@@ -745,6 +759,56 @@ mod tests {
         };
         let flags = build_char_enum(&[view]).unwrap().characters[0].flags;
         assert_eq!(flags.as_int(), 0x1_2042);
+    }
+
+    #[test]
+    fn char_enum_shows_current_pets_only_for_non_ghost_hunters_and_warlocks() {
+        let pet = SelectionPet {
+            display_id: 123,
+            level: 17,
+            family: 1,
+        };
+        let preview = |class, ghost, current_pet| {
+            let view = CharacterView {
+                race: 2,
+                class,
+                ghost,
+                current_pet,
+                ..Default::default()
+            };
+            let msg = build_char_enum(&[view]).unwrap();
+            let c = &msg.characters[0];
+            (
+                c.pet_display_id,
+                c.pet_level.as_int(),
+                c.pet_family.as_int(),
+            )
+        };
+        for class in [3, 9] {
+            assert_eq!(preview(class, false, Some(pet)), (123, 17, 1));
+            assert_eq!(preview(class, true, Some(pet)), (0, 0, 0));
+            assert_eq!(preview(class, false, None), (0, 0, 0));
+        }
+        assert_eq!(preview(1, false, Some(pet)), (0, 0, 0));
+    }
+
+    #[test]
+    fn char_enum_limits_rows_after_sorting_and_marks_zero_played_time() {
+        let views = (1..=11)
+            .rev()
+            .map(|guid| CharacterView {
+                guid,
+                race: 1,
+                class: 1,
+                played_total_secs: guid as u32 - 1,
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
+        let rows = build_char_enum(&views).unwrap().characters;
+        assert_eq!(rows.len(), 10);
+        assert_eq!(rows[9].guid.guid(), 10);
+        assert!(rows[0].first_login);
+        assert!(!rows[1].first_login);
     }
 
     #[test]

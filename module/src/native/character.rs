@@ -149,22 +149,44 @@ pub(super) fn delete(
     account_id: u64,
     guid: u64,
 ) -> Result<ServerOpcodeMessage, Rollback> {
-    crate::character::apply_delete_character(ctx, account_id, guid).map_err(|cause| {
-        Rollback::reply(
-            ServerOpcodeMessage::SMSG_CHAR_DELETE(codec::build_char_delete_response(
-                codec::CharDeleteOutcome::Failed,
-            )),
-            cause,
-        )
-    })?;
+    crate::character::apply_delete_character(ctx, account_id, guid).map_err(deletion_refusal)?;
     Ok(ServerOpcodeMessage::SMSG_CHAR_DELETE(
         codec::build_char_delete_response(codec::CharDeleteOutcome::Success),
     ))
 }
 
+fn deletion_refusal(cause: String) -> Rollback {
+    match cause.as_str() {
+        crate::character::NO_SUCH_CHAR | crate::character::NOT_OWNER => Rollback::silent(cause),
+        _ => Rollback::reply(
+            ServerOpcodeMessage::SMSG_CHAR_DELETE(codec::build_char_delete_response(
+                codec::CharDeleteOutcome::Failed,
+            )),
+            cause,
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deletion_is_silent_for_missing_and_unowned_characters_but_refuses_leaders() {
+        for cause in ["NO_SUCH_CHAR", "NOT_OWNER"] {
+            assert!(matches!(
+                deletion_refusal(cause.into()),
+                Rollback::Refusal { replies, .. } if replies.is_empty()
+            ));
+        }
+        assert!(matches!(
+            deletion_refusal("Guild Leader cannot delete their Character".into()),
+            Rollback::Refusal { replies, .. }
+                if replies.len() == 1
+                    && replies[0].opcode == codec::SMSG_CHAR_DELETE_OPCODE
+                    && replies[0].body == [0x3a]
+        ));
+    }
 
     #[test]
     fn creation_normalizes_before_checking_for_repeated_letters() {

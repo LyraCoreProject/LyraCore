@@ -14,6 +14,12 @@ tests = [
     { path = "module/src/native/character.rs", function = "creation_checks_length_before_repetition_and_script", rung = "unit" },
     { path = "module/src/native/character.rs", function = "appearance_checks_all_sections_and_facial_style_exceptions", rung = "unit" },
     { path = "module/src/native/character.rs", function = "invalid_appearance_precedes_name_checks_and_returns_create_failed", rung = "unit" },
+    { path = "module/src/character.rs", function = "missing_race_class_start_refuses_creation_without_trying_human_warrior", rung = "unit" },
+    { path = "module/src/native/character.rs", function = "every_create_character_refusal_reports_its_smsg_char_create_result", rung = "unit" },
+    { path = "module/src/native/character.rs", function = "deletion_is_silent_for_missing_and_unowned_characters_but_refuses_leaders", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/world.rs", function = "character_enumeration_ignores_unread_bytes", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/char.rs", function = "char_enum_shows_current_pets_only_for_non_ghost_hunters_and_warlocks", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/char.rs", function = "char_enum_limits_rows_after_sorting_and_marks_zero_played_time", rung = "unit" },
 ]
 
 [vmangos]
@@ -61,16 +67,10 @@ symbol = "insert_new_character"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:16216-16220 SaveNewPlayer and World.cpp:639-640. Module initializes both values in character.rs:275-288."
 
 [[known_gaps]]
-description = "When the race and class have no starting position, the Module can place the Character at the Human Warrior start. vmangos fails creation if the pair has no PlayerInfo."
-path = "module/src/character.rs"
-symbol = "insert_new_character"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:16170-16177 SaveNewPlayer and Handlers/CharacterHandler.cpp:311-322. Module falls back to race 1 and class 1 in character.rs:247-254."
-
-[[known_gaps]]
-description = "Character selection shows no current pet for a living Hunter or Warlock. vmangos includes the current pet display, level and family when its creature template exists."
-path = "crates/lyracore-protocol/src/codec/char.rs"
-symbol = "build_char_enum"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:168-182 HandleCharEnumOpcode and Objects/Player.cpp:1688-1710 BuildEnumData. The codec fixes all three pet fields to empty values at char.rs:144-146."
+description = "Character selection still lacks a saved current pet for Warlocks. The Module reads the Hunter current slot, while summoned pets only have a live kind."
+path = "module/src/native/view.rs"
+symbol = "selection_pet"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:168-182 and Objects/Player.cpp:1688-1710 include a current pet for both non-ghost Hunters and Warlocks. Module creatures/hunter_pet.rs hunter_pet_for_owner reads game_hunter_pet and mark_summoned_pet records only a live association."
 
 [[known_gaps]]
 description = "The single-world Character list sorts by GUID alone. When GUID order differs from creation order, vmangos lists the older Character first and uses GUID only to break ties."
@@ -85,12 +85,6 @@ symbol = "selection_reply"
 evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:763-840 HandleCharRenameOpcode and HandleChangePlayerNameOpcodeCallBack. Module discards the request at native/mod.rs:868-870."
 
 [[known_gaps]]
-description = "On a single-world Realm, requesting deletion of a Character that no longer exists sends CHAR_DELETE_FAILED. vmangos silently returns when the Character is absent from its cache."
-path = "module/src/native/character.rs"
-symbol = "delete"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:345-351 HandleCharDeleteOpcode. Module maps NO_SUCH_CHAR from character.rs:355-360 to the failure reply at native/character.rs:54-65."
-
-[[known_gaps]]
 description = "A starting item quantity larger than one stack is truncated to one stack. vmangos tries to equip the requested copies and stores the remainder in available inventory slots when there is room."
 path = "module/src/items/ops.rs"
 symbol = "grant_starter_item"
@@ -101,9 +95,3 @@ description = "Other players in the world receive no SMSG_INVALIDATE_PLAYER for 
 path = "module/src/native/mod.rs"
 symbol = "selection_reply"
 evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp HandleChangePlayerNameOpcodeCallBack calls World.cpp:3092 InvalidatePlayerDataToAllClient, whose SendGlobalMessage visits in-world sessions across teams and maps. LyraCore c16fa4b8f native/mod.rs:868-870 builds only a refusal for the requester and has no observer invalidation path."
-
-[[known_gaps]]
-description = "A Character list request with trailing bytes fails decoding on a single Shard. vmangos logs the unread bytes and still processes CMSG_CHAR_ENUM."
-path = "module/src/native/mod.rs"
-symbol = "selection_reply"
-evidence = "vmangos d9173eca src/game/Server/Packet.h:56-65 NullClientPacket reads only the opcode. Server/WorldSession.h:476-481 returns the packet after WorldSession.cpp:208-218 logs the size mismatch. Handlers/CharacterHandler.cpp:168-171 queries the account. Core c16fa4b8f module/src/native/mod.rs:817-850 calls crates/lyracore-protocol/src/world.rs:111-118 decode before enumeration. Cargo.lock pins wow_world_messages 260dc92, whose src/world/vanilla/opcodes.rs:335 calls src/util/functions/shared.rs:185-200 assert_empty for 0x0037 and rejects a nonzero body size."
