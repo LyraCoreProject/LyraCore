@@ -85,6 +85,8 @@ pub(crate) use model::{
     DirectStartForAll, ExtraCreatureAction, ExtraCreatureInstruction, GuardedLists, PointMove,
     RespawnInstruction, ScriptEventCondition, SelectedCreatureInstruction, TerminateCondition,
 };
+#[cfg(test)]
+pub(crate) use model::{LimitedSummon, RunningSummon};
 pub(crate) use presentation::{
     CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride, ScriptDisplay,
     ScriptDisplayAction,

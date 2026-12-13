@@ -449,11 +449,28 @@ path = "module/tests/bag_families.rs"
 function = "auto_equip_finds_room_outside_a_bag_that_rejects_the_displaced_item"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "The weapon switch timer and global cooldown both use the imported spell's full recovery time. Player::AddGCD adjusts the global cooldown for spell modifiers, eligible haste and the map update interval. The switch timer itself uses the full duration."
-path = "module/src/items/equip.rs"
-symbol = "weapon_switch"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:10347-10370,22097-22134 and SharedDefines.h weapon switch spells 6119 and 6123."
+# Player::AddGCD adjusts global recovery independently of the full weapon switch timer.
+[[tests]]
+path = "module/src/spell/cast/cooldown.rs"
+function = "player_global_recovery_scales_before_the_map_interval"
+rung = "unit"
+
+# Player::CanUseItem and Player::SendEquipError. The Shoveler (9391) requires a level 32 Warrior.
+[[tests]]
+path = "module/src/items/inventory.rs"
+function = "equipment_refusals_distinguish_class_skill_and_level"
+rung = "unit"
+
+# HandleSwapInvItemOpcode, HandleSwapItem and Player::SwapItem.
+[[tests]]
+path = "module/src/native/inventory.rs"
+function = "swaps_validate_source_then_destination_before_identifying_items"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/inventory.rs"
+function = "wrong_bag_names_the_rejected_item_and_the_container"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/bag_families.rs"
@@ -489,3 +506,9 @@ rung = "durable_module"
 path = "module/tests/bag_families.rs"
 function = "full_bank_and_full_bags_identify_the_unmoved_item"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "When the displaced item cannot be equipped in the source slot, the swap error still names the original source item first. Bag family errors already name the refused item first."
+path = "module/src/native/inventory.rs"
+symbol = "swap"
+evidence = "vmangos d9173eca Objects/Player.cpp Player::SwapItem reverses the two GUIDs if the return move fails CanEquipItem. The Module returns an ItemRefusal without the direction of the failing equip check."

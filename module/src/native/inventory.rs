@@ -8,7 +8,7 @@ use lyracore_protocol::{
     },
     world::Packet,
 };
-use lyracore_shared::item::ItemRefusal;
+use lyracore_shared::item::{ItemRefusal, ItemSlot};
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::{bounded as packet, game_native_player, Rollback, Unhandled};
@@ -466,6 +466,39 @@ pub(crate) fn spell_charges_changed(
     }
 }
 
+// Player::SendEnchantmentLog and WorldPackets::Item::EnchantmentLog::AppendBodyTo.
+// Temporary enchant targets currently belong to the caster.
+fn enchantment_messages(
+    owner: u64,
+    entry: u32,
+    old: u32,
+    new: u32,
+) -> impl Iterator<Item = (bool, Vec<u8>)> {
+    [(0, old, false), (owner, new, false), (owner, new, true)]
+        .into_iter()
+        .filter(|&(_, enchant, _)| enchant != 0)
+        .map(move |(caster, enchant, peers)| {
+            let mut body = Vec::with_capacity(25);
+            body.extend(caster.to_le_bytes());
+            body.extend(owner.to_le_bytes());
+            body.extend(entry.to_le_bytes());
+            body.extend(enchant.to_le_bytes());
+            body.push(u8::from(peers));
+            (peers, body)
+        })
+}
+
+pub(crate) fn enchantment_log(ctx: &ReducerContext, item: &ItemInstance, old: u32, new: u32) {
+    const SMSG_ENCHANTMENTLOG: u16 = 471;
+    for (peers, body) in enchantment_messages(item.owner_guid, item.entry, old, new) {
+        if peers {
+            super::visibility::broadcast(ctx, item.owner_guid, SMSG_ENCHANTMENTLOG, body, true);
+        } else {
+            super::send_raw_to_character(ctx, item.owner_guid, SMSG_ENCHANTMENTLOG, body);
+        }
+    }
+}
+
 pub(crate) fn temporary_enchantment_changed(ctx: &ReducerContext, item: &ItemInstance) {
     if !super::has_world_session(ctx, item.owner_guid) {
         return;
@@ -489,7 +522,7 @@ fn read_item(
     ctx: &ReducerContext,
     connection: ConnectionId,
     guid: u64,
-    slot: Option<lyracore_shared::item::ItemSlot>,
+    slot: Option<ItemSlot>,
 ) -> Result<(), Rollback> {
     let missing = || {
         Rollback::replies(
@@ -524,6 +557,94 @@ fn read_item(
     let (opcode, body) = codec::build_read_item_ok_raw(item.guid);
     super::send_raw(ctx, connection, opcode, body, false);
     Ok(())
+}
+
+// Both swap handlers validate positions before looking up either item. An empty
+// source is a no-op only after the destination and bank access have passed.
+fn swap_positions(
+    from: (u8, u8),
+    to: (u8, u8),
+    valid: impl Fn(ItemSlot) -> bool,
+) -> Result<Option<[ItemSlot; 2]>, ItemRefusal> {
+    if from == to {
+        return Ok(None);
+    }
+    let address = |(bag, slot)| codec::inventory_address(bag, slot).filter(|&pos| valid(pos));
+    let src = address(from).ok_or(ItemRefusal::ItemNotFound)?;
+    let dst = address(to).ok_or(ItemRefusal::WrongSlot)?;
+    Ok(Some([src, dst]))
+}
+
+// Player::SwapItem identifies the item refused by the bag first, even when
+// the displaced item couldn't go back into the source slot.
+fn wrong_bag_reply(
+    items: [u64; 2],
+    destination: ItemSlot,
+    reversed: bool,
+) -> lyracore_protocol::messages::vanilla::SMSG_INVENTORY_CHANGE_FAILURE {
+    use lyracore_protocol::messages::{vanilla::SMSG_INVENTORY_CHANGE_FAILURE, Guid};
+    let [first, second] = items;
+    let (first, second) = if reversed {
+        (second, first)
+    } else {
+        (first, second)
+    };
+    SMSG_INVENTORY_CHANGE_FAILURE::ItemDoesntGoIntoBag2 {
+        item1: Guid::new(first),
+        item2: Guid::new(second),
+        bag_type_subclass: destination.container().map_or(u8::MAX, |(bag, _)| bag),
+    }
+}
+
+fn position_refusal(reason: ItemRefusal) -> Rollback {
+    Rollback::replies(vec![item_refusal_packet(reason)], reason.as_tag())
+}
+
+fn swap(ctx: &ReducerContext, guid: u64, from: (u8, u8), to: (u8, u8)) -> Result<(), Rollback> {
+    let Some([source, destination]) = swap_positions(from, to, |slot| {
+        crate::items::validate_bag_dest_slot(ctx, guid, slot).is_ok()
+    })
+    .map_err(position_refusal)?
+    else {
+        return Ok(());
+    };
+    let Some(item) = item_in_slot(ctx, guid, source) else {
+        if crate::items::is_bank_slot(source.slot) || crate::items::is_bank_slot(destination.slot) {
+            crate::items::bank_access(ctx, guid).map_err(position_refusal)?;
+        }
+        return Ok(());
+    };
+    let other = item_in_slot(ctx, guid, destination).map_or(0, |item| item.guid);
+    super::actor(ctx, guid)
+        .map_err(|_| ItemRefusal::NotRightNow)
+        .and_then(|_| crate::items::apply_item_move(ctx, guid, source, destination))
+        .map_err(|reason| {
+            let failure = match reason {
+                ItemRefusal::BankUnavailable => return position_refusal(reason),
+                ItemRefusal::WrongBag => {
+                    let reversed = other != 0
+                        && crate::items::check_slot_family(ctx, guid, item.entry, destination)
+                            .is_ok();
+                    wrong_bag_reply(
+                        [item.guid, other],
+                        if reversed { source } else { destination },
+                        reversed,
+                    )
+                }
+                ItemRefusal::BagInBag
+                    if source
+                        .container()
+                        .is_some_and(|(bag, _)| ItemSlot::from(bag) == destination) =>
+                {
+                    codec::build_inventory_refusal(reason, other, item.guid)
+                }
+                _ => codec::build_inventory_refusal(reason, item.guid, other),
+            };
+            Rollback::reply(
+                ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(failure)),
+                reason.as_tag(),
+            )
+        })
 }
 
 pub(super) fn receive(
@@ -566,14 +687,22 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(c) => {
             [codec::inventory_address(c.source_bag, c.source_slot), None]
         }
-        ClientOpcodeMessage::CMSG_SWAP_INV_ITEM(c) => [
-            codec::inventory_address(u8::MAX, c.source_slot.as_int()),
-            codec::inventory_address(u8::MAX, c.destination_slot.as_int()),
-        ],
-        ClientOpcodeMessage::CMSG_SWAP_ITEM(c) => [
-            codec::inventory_address(c.source_bag, c.source_slot),
-            codec::inventory_address(c.destination_bag, c.destionation_slot),
-        ],
+        ClientOpcodeMessage::CMSG_SWAP_INV_ITEM(c) => {
+            return Ok(swap(
+                ctx,
+                guid,
+                (u8::MAX, c.source_slot.as_int()),
+                (u8::MAX, c.destination_slot.as_int()),
+            )?)
+        }
+        ClientOpcodeMessage::CMSG_SWAP_ITEM(c) => {
+            return Ok(swap(
+                ctx,
+                guid,
+                (c.source_bag, c.source_slot),
+                (c.destination_bag, c.destionation_slot),
+            )?)
+        }
         ClientOpcodeMessage::CMSG_USE_ITEM(c) => {
             [codec::inventory_address(c.bag_index, c.bag_slot), None]
         }
@@ -630,6 +759,9 @@ pub(super) fn receive(
                 body: codec::build_cast_result_failed(spell, failure),
             };
         }
+        if reason == ItemRefusal::Indestructible {
+            return item_refusal_packet(reason);
+        }
         let failure = match refusal_bag {
             Some(bag) => codec::build_autostore_refusal(reason, item_guids[0], bag),
             None => codec::build_inventory_refusal(reason, item_guids[0], item_guids[1]),
@@ -641,9 +773,9 @@ pub(super) fn receive(
     let result = (|| {
         super::actor(ctx, guid).map_err(|_| ItemRefusal::NotRightNow)?;
         let source = slots[0].ok_or(match &message {
-            ClientOpcodeMessage::CMSG_SPLIT_ITEM(_) | ClientOpcodeMessage::CMSG_USE_ITEM(_) => {
-                ItemRefusal::ItemNotFound
-            }
+            ClientOpcodeMessage::CMSG_SPLIT_ITEM(_)
+            | ClientOpcodeMessage::CMSG_DESTROYITEM(_)
+            | ClientOpcodeMessage::CMSG_USE_ITEM(_) => ItemRefusal::ItemNotFound,
             _ => ItemRefusal::WrongSlot,
         })?;
         match message {
@@ -688,9 +820,7 @@ pub(super) fn receive(
                 }
                 Ok(())
             }
-            ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM_SLOT(_)
-            | ClientOpcodeMessage::CMSG_SWAP_INV_ITEM(_)
-            | ClientOpcodeMessage::CMSG_SWAP_ITEM(_) => crate::items::apply_item_move(
+            ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM_SLOT(_) => crate::items::apply_item_move(
                 ctx,
                 guid,
                 source,
@@ -777,4 +907,80 @@ pub(super) fn receive(
     let handled =
         result.map_err(|reason| Rollback::replies(vec![refusal_packet(reason)], reason.as_tag()));
     Ok(handled?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swaps_validate_source_then_destination_before_identifying_items() {
+        let backpack = (255, 23);
+        let missing_bag = (19, 0);
+        let invalid = (255, 70);
+        let valid = |pos: ItemSlot| pos.container().is_none();
+        assert_eq!(swap_positions(invalid, invalid, valid), Ok(None));
+        assert_eq!(
+            swap_positions(invalid, backpack, valid),
+            Err(ItemRefusal::ItemNotFound)
+        );
+        assert_eq!(
+            swap_positions(missing_bag, invalid, valid),
+            Err(ItemRefusal::ItemNotFound)
+        );
+        assert_eq!(
+            swap_positions(backpack, missing_bag, valid),
+            Err(ItemRefusal::WrongSlot)
+        );
+        assert_eq!(
+            swap_positions(backpack, (255, 24), valid),
+            Ok(Some([23.into(), 24.into()]))
+        );
+    }
+
+    #[test]
+    fn wrong_bag_names_the_rejected_item_and_the_container() {
+        use lyracore_protocol::messages::vanilla::SMSG_INVENTORY_CHANGE_FAILURE::ItemDoesntGoIntoBag2;
+        for (slot, reversed, expected) in [
+            (ItemSlot::in_bag(19, 0).unwrap(), false, (7, 9, 19)),
+            (ItemSlot::in_bag(68, 1).unwrap(), true, (9, 7, 68)),
+            (81.into(), false, (7, 9, 255)),
+        ] {
+            let ItemDoesntGoIntoBag2 {
+                item1,
+                item2,
+                bag_type_subclass,
+            } = wrong_bag_reply([7, 9], slot, reversed)
+            else {
+                panic!("wrong failure")
+            };
+            assert_eq!((item1.guid(), item2.guid(), bag_type_subclass), expected);
+        }
+    }
+
+    #[test]
+    fn sharpening_logs_the_enchant_to_owner_and_observers() {
+        let messages: Vec<_> = enchantment_messages(7, 25, 0, 40).collect();
+        let mut body = vec![
+            7, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 25, 0, 0, 0, 40, 0, 0, 0, 0,
+        ];
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0], (false, body.clone()));
+        body[24] = 1;
+        assert_eq!(messages[1], (true, body));
+    }
+
+    #[test]
+    fn replacing_an_enchant_first_reports_the_fade_only_to_the_owner() {
+        let mut messages = enchantment_messages(7, 25, 40, 41);
+        assert_eq!(
+            messages.next(),
+            Some((
+                false,
+                vec![0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 25, 0, 0, 0, 40, 0, 0, 0, 0]
+            ))
+        );
+        assert!(messages.eq(enchantment_messages(7, 25, 0, 41)));
+        assert_eq!(enchantment_messages(7, 25, 40, 0).count(), 1);
+    }
 }

@@ -850,6 +850,8 @@ impl Compiling<'_> {
             17 => source.create_item(c),
             18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
             19 => source.equipment(c),
+            // ScriptCommand_Movement requests targeted home motion without evading.
+            20 if c.longs == [7, 0, 0, 0] => Ok("move-home".into()),
             20 => Ok(format!("set-movement:{}:inherit", c.idle_movement()?)),
             21 if a <= 1 => Ok(format!("set-active:{a}")),
             // vmangos TemporaryFactionFlags: 1 restores at respawn, 2 when combat stops.
@@ -894,6 +896,7 @@ impl Compiling<'_> {
                 ))
             }
             32 => source.terminate_condition(c),
+            33 if c.longs == [0; 4] => Ok("evade:0".into()),
             35 if a == 0 => Ok("turn-to-target".into()),
             35 if a == 1 => Ok(format!("face-orientation:{}", c.position[3])),
             42 if a <= 1 => Ok(format!("creature-control:melee:{a}")),
@@ -977,7 +980,8 @@ impl Compiling<'_> {
             // Object commands check their own participants. Termination accepts any source.
             9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 68 | 69 | 76 | 80..=82 | 87 | 89 => {}
             41 => {}
-            34 if self.target.kind() == Kind::Creature => {}
+            33 | 34 if self.target.kind() == Kind::Creature => {}
+            20 if a == 7 && self.target.kind() == Kind::Creature => {}
             // Sethir's generic script swaps the original speaker back from the target slot.
             0 if matches!(self.actor, Party::Target(Kind::Unit)) => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
@@ -1430,6 +1434,322 @@ mod tests {
             compiled.instructions,
             ["map-event:63:5944:0:0:0:0:0:0:0:source.map-event-extra-creature.5944.1840"]
         );
+    }
+
+    fn script_conditions(source: &mut Source, rows: &str) {
+        let db = crate::world_source::fixture_sql(&format!(
+            "CREATE TABLE conditions (condition_entry INTEGER PRIMARY KEY, type INTEGER,
+             value1 INTEGER, value2 INTEGER, value3 INTEGER, value4 INTEGER, flags INTEGER);
+             INSERT INTO conditions VALUES {rows};"
+        ));
+        (source.predicates, source.evaluable) = super::super::predicates(&db).unwrap();
+    }
+
+    fn launch_script(id: u32) -> Command {
+        let mut start = step(39, [id, 0, 0, 0]);
+        start.ints[0] = 100;
+        start
+    }
+
+    #[test]
+    fn the_binding_registers_the_summoned_felhunter_before_turning_hostile() {
+        let mut source = source();
+        script_conditions(&mut source, "(121,46,0,0,0,0,1)");
+        source.factions.insert(14);
+        let mut summon = step(10, [6268, 120000, 0, 0]);
+        summon.position = [-768.601, -3721.96, 42.4778, 2.79253];
+        summon.ints = [0, 17952, -1, 1];
+        start_from(&mut source, ScriptTable::Event, 1449, vec![summon]);
+        let mut add = step(63, [1795, 0, 0, 0]);
+        add.ints = [121, 0, 0, 3];
+        let mut hostile = step(22, [14, 0, 0, 0]);
+        hostile.delay = 2;
+        source.delayed.insert(
+            "generic_scripts",
+            BTreeMap::from([(17952, vec![add, hostile]), (3, vec![step(18, [0; 4])])]),
+        );
+        let scripts = Scripts::compile(&source, &HashSet::from([6268]));
+        let root = ScriptTable::Event.relay_id(1449).unwrap();
+        assert_eq!(
+            scripts.closure([root]).unwrap(),
+            BTreeSet::from([root, 17952, 3])
+        );
+        let steps = &scripts.definitions[&17952].steps;
+        assert!(steps[1].ends_with("map-event:63:1795:0:0:0:121:0:0:3"));
+        assert_eq!(
+            steps[2],
+            "2000,0,3,source>optional-selected,set-faction:14:permanent"
+        );
+    }
+
+    #[test]
+    fn scarlet_subterfuge_registers_all_four_speakers_with_taelan() {
+        let mut source = source();
+        script_conditions(
+            &mut source,
+            "(116,46,0,0,0,0,0),(117,43,0,0,0,0,1),(118,-1,116,117,0,0,2),
+            (121,46,0,0,0,0,1),(6301,47,5862,121,0,0,0)",
+        );
+        let mut quest = vec![step(61, [5862, 120, 0, 0])];
+        let mut children =
+            BTreeMap::from([(5862, vec![step(4, [147, 2, 1, 0]), step(44, [1, 0, 0, 0])])]);
+        let speakers = [(48188, 7319), (48190, 7321), (49594, 7323), (52005, 7322)];
+        for (spawn, text) in speakers {
+            source.world.creature_spawns.insert(spawn, 1836);
+            quest.push(Command {
+                target: 11,
+                target_params: [spawn, 0],
+                flags: SWAP_FINAL,
+                condition: 118,
+                ..launch_script(spawn)
+            });
+            spoken(&mut source, text);
+            let mut say = step(0, [0; 4]);
+            say.ints[0] = text as i32;
+            let mut add = step(63, [5862, 0, 0, 0]);
+            add.delay = 2;
+            let mut approach = aimed(3, [2, 2000, 2, 0], (10, [1842, 20]), 0);
+            approach.delay = 3;
+            approach.position = [1.5, 0., 0., -1.];
+            children.insert(spawn, vec![say, add, approach]);
+        }
+        let mut edit = step(69, [5862, 0, 0, 0]);
+        edit.ints = [0, 0, 6301, 5862];
+        quest.push(edit);
+        source.delayed.insert("generic_scripts", children);
+        start_from(&mut source, ScriptTable::QuestEnd, 5862, quest);
+        let scripts = Scripts::compile(&source, &HashSet::from([1836, 1842]));
+        let root = ScriptTable::QuestEnd.relay_id(5862).unwrap();
+        let included = scripts.closure([root]).unwrap();
+        assert!(included.contains(&5862));
+        for (spawn, text) in speakers {
+            assert!(included.contains(&spawn));
+            let child = &scripts.definitions[&spawn];
+            assert!(child.texts.contains(&text));
+            assert!(child.steps[2].ends_with("map-event:63:5862:0:0:0:0:0:0:0"));
+        }
+    }
+
+    #[test]
+    fn practicing_guard_stops_both_combatants_before_resting() {
+        let mut source = source();
+        script_conditions(&mut source, "(6567,20,4952,5,0,0,2)");
+        source.scripts.insert(
+            495102,
+            vec![
+                aimed(26, [0; 4], (10, [4952, 5]), 0),
+                step(44, [1, 0, 0, 0]),
+            ],
+        );
+        source.scripts.insert(
+            495103,
+            vec![
+                launch_script(495103),
+                step(44, [2, 0, 0, 0]),
+                step(73, [0; 4]),
+                aimed(73, [0; 4], (0, [0; 2]), SWAP_INITIAL),
+            ],
+        );
+        let rest = [(2, 28, 1), (30, 28, 0), (32, 44, 0)]
+            .into_iter()
+            .map(|(delay, kind, value)| Command {
+                delay,
+                ..step(kind, [value, 0, 0, 0])
+            })
+            .collect();
+        source
+            .delayed
+            .entry("generic_scripts")
+            .or_default()
+            .insert(495103, rest);
+        let entries = HashSet::from([4951, 4952]);
+        let scripts = Scripts::compile(&source, &entries);
+        let mut practice = event([495102, 0, 0]);
+        practice.entry = 4951;
+        practice.kind = 1;
+        practice.condition = 6567;
+        practice.params = [1000; 4];
+        practice.flags = 1;
+        let (rule, start) = source.compile_event(&practice, &entries, &scripts).unwrap();
+        assert!(rule.contains("condition.6567"));
+        assert_eq!(
+            start.instructions,
+            ["attack-start:target.nearby-creature.4952.5", "phase:1"]
+        );
+        let mut stop = event([495103, 0, 0]);
+        stop.entry = 4951;
+        stop.kind = 0;
+        stop.params = [120000, 120000, 0, 0];
+        let (_, end) = source.compile_event(&stop, &entries, &scripts).unwrap();
+        assert_eq!(
+            end.instructions[2..],
+            ["combat-stop:self", "combat-stop:provided"]
+        );
+        assert_eq!(end.relays, BTreeSet::from([495103]));
+        assert!(scripts.definitions[&495103].steps[3].starts_with("32000,"));
+    }
+
+    #[test]
+    fn amnennars_death_targets_only_nearby_frost_spectres() {
+        let mut source = source();
+        source
+            .scripts
+            .insert(735807, vec![step(68, [8585, 2, 8585, 50])]);
+        source.delayed.entry("generic_scripts").or_default().insert(
+            8585,
+            vec![aimed(48, [100, 1, 0, 0], (0, [0; 2]), TARGET_SELF)],
+        );
+        let mut death = event([735807, 0, 0]);
+        death.entry = 7358;
+        death.kind = 6;
+        let entries = HashSet::from([7358, 8585]);
+        let scripts = Scripts::compile(&source, &entries);
+        let (_, kill) = source.compile_event(&death, &entries, &scripts).unwrap();
+        assert_eq!(kill.relays, BTreeSet::from([8585]));
+        assert!(kill.instructions[0].starts_with("start-for-all:8585:2:8585:50:provided:"));
+        assert!(scripts.definitions[&8585].steps[1]
+            .ends_with("source>source,creature-control:lethal-self-damage"));
+    }
+
+    #[test]
+    fn krangs_lesson_keeps_the_novices_and_both_named_fighters() {
+        let mut source = source();
+        source
+            .world
+            .creature_spawns
+            .extend([(24781, 10599), (24784, 10600)]);
+        source.scripts.insert(306301, vec![launch_script(306301)]);
+        let mut lesson = Vec::new();
+        let scripts = source.delayed.entry("generic_scripts").or_default();
+        for (id, delay, kind, value) in [
+            (1072101, 0, 28, 0),
+            (1072103, 36, 44, 1),
+            (1072104, 70, 44, 0),
+            (1072102, 71, 28, 1),
+        ] {
+            lesson.push(Command {
+                delay,
+                ..step(68, [id, 2, 10721, 100])
+            });
+            scripts.insert(id, vec![step(kind, [value, 0, 0, 0])]);
+        }
+        for (spawn, opponent, id) in [(24781, 24784, 2478101), (24784, 24781, 2478401)] {
+            lesson.push(Command {
+                delay: 38,
+                target: 11,
+                target_params: [spawn, 0],
+                flags: SWAP_FINAL,
+                ..launch_script(id)
+            });
+            scripts.insert(id, vec![aimed(26, [0; 4], (11, [opponent, 0]), 0)]);
+        }
+        lesson.push(Command {
+            delay: 3,
+            ints: [6005, 0, 0, 0],
+            ..step(0, [0; 4])
+        });
+        lesson.sort_by_key(|step| step.delay);
+        scripts.insert(306301, lesson);
+        spoken(&mut source, 6005);
+        let entries = HashSet::from([3063, 10599, 10600, 10721]);
+        let scripts = Scripts::compile(&source, &entries);
+        let mut intro = event([306301, 0, 0]);
+        intro.entry = 3063;
+        intro.kind = 1;
+        intro.flags = 1;
+        intro.params = [60000, 60000, 360000, 360000];
+        let (_, compiled) = source.compile_event(&intro, &entries, &scripts).unwrap();
+        assert_eq!(
+            compiled.relays,
+            BTreeSet::from([306301, 1072101, 1072102, 1072103, 1072104, 2478101, 2478401])
+        );
+        assert!(scripts.definitions[&306301].texts.contains(&6005));
+        for (id, entry, spawn) in [(2478101, 10600, 24784), (2478401, 10599, 24781)] {
+            let opponent = crate::world_import::world_guid(entry, spawn);
+            assert!(scripts.definitions[&id].steps[1]
+                .ends_with(&format!("source>creature-guid:{opponent},attack-start")));
+        }
+    }
+
+    #[test]
+    fn critons_three_duels_keep_the_winner_guards_evade_and_return_home() {
+        let mut source = source();
+        let entries = HashSet::from([4922, 4923, 4924, 5090, 5091, 5092, 5093, 5094, 5096]);
+        for text in [1771, 1794, 1795] {
+            spoken(&mut source, text);
+        }
+        script_conditions(
+            &mut source,
+            "(4403,36,4403,0,0,0,0),(4404,36,4404,0,0,0,0),
+        (4405,36,4405,0,0,0,0),(4406,36,4406,0,0,0,0),
+        (4407,36,4407,0,0,0,0),(4408,36,4408,0,0,0,0)",
+        );
+        let mut opening = aimed(0, [0; 4], (10, [5093, 30]), 0);
+        opening.ints[0] = 1771;
+        source
+            .scripts
+            .insert(492402, vec![opening, launch_script(492402)]);
+
+        // The two outcomes share a callback. The winner's active event selects
+        // Szigeti's line there. Each fighter also has an individual reset.
+        let scripts = source.delayed.entry("generic_scripts").or_default();
+        for (id, fight, next, fighters) in [
+            (492402, 4400, 44400, [(4922, 44403), (4923, 44402)]),
+            (44400, 4401, 44401, [(5091, 44407), (5092, 44406)]),
+            (44401, 4402, 44414, [(5093, 44409), (5094, 44408)]),
+        ] {
+            let mut start = step(61, [fight, 120, 0, 0]);
+            start.flags = ABORT_ON_FAILURE;
+            start.ints = [0, next, 0, next];
+            let commands = scripts.entry(id).or_default();
+            commands.push(start);
+            for (guard, reset) in fighters {
+                let mut register = aimed(63, [fight, 0, 0, 0], (10, [guard, 30]), SWAP_FINAL);
+                register.ints = [0, reset, 0, reset];
+                commands.push(register);
+            }
+            commands.push(step(66, [fight, 1, 1, 0]));
+            for (offset, text) in [(0, 1795), (1, 1794)] {
+                let mut line = aimed(0, [0; 4], (10, [5090, 30]), SWAP_FINAL);
+                line.condition = 4403 + (fight - 4400) * 2 + offset;
+                line.ints[0] = text;
+                scripts.entry(next as u32).or_default().push(line);
+            }
+            for (_, reset) in fighters {
+                scripts.insert(reset as u32, vec![step(33, [0; 4]), step(44, [0; 4])]);
+            }
+        }
+        let mut home = aimed(20, [7, 0, 0, 0], (10, [5096, 30]), SWAP_FINAL);
+        home.delay = 25;
+        scripts.get_mut(&44414).unwrap().push(home);
+        let scripts = Scripts::compile(&source, &entries);
+        let mut duel = event([492402, 0, 0]);
+        duel.entry = 4924;
+        duel.kind = 1;
+        duel.flags = 1;
+        duel.params = [60000, 60000, 900000, 900000];
+        let (_, compiled) = source.compile_event(&duel, &entries, &scripts).unwrap();
+        assert_eq!(
+            compiled.relays,
+            BTreeSet::from([492402, 44400, 44401, 44402, 44403, 44406, 44407, 44408, 44409, 44414])
+        );
+        assert!(compiled.instructions[0].contains("target.nearby-creature.5093.30"));
+        for reset in [44402, 44403, 44406, 44407, 44408, 44409] {
+            assert!(
+                scripts.definitions[&reset].steps[1].ends_with("source>optional-selected,evade:0")
+            );
+        }
+        for (id, condition) in [(44400, 4403), (44401, 4405), (44414, 4407)] {
+            assert!(scripts.definitions[&id]
+                .steps
+                .iter()
+                .any(|step| step.ends_with(&format!(
+                    "nearby-creature:5090:30>source,skip-unless:{condition}"
+                ))));
+        }
+        let home = scripts.definitions[&44414].steps.last().unwrap();
+        assert!(home.starts_with("25000,0,"));
+        assert!(home.ends_with("nearby-creature:5096:30>source,move-home"));
     }
 
     #[test]
@@ -2408,7 +2728,7 @@ mod tests {
     }
 
     #[test]
-    fn only_set_home_can_fall_back_to_the_creature_target() {
+    fn home_and_evade_can_fall_back_to_the_creature_target() {
         let source = source();
         let mut command = step(34, [1, 0, 0, 0]);
         command.flags = SWAP_FINAL;
@@ -2418,6 +2738,14 @@ mod tests {
         );
         command.kind = 67;
         assert!(compiled_for(&source, ScriptTable::Gossip, command).is_err());
+        for (kind, data, action) in [(33, 0, "evade:0"), (20, 7, "move-home")] {
+            let command = aimed(kind, [data, 0, 0, 0], (0, [0; 2]), SWAP_FINAL);
+            assert_eq!(
+                compiled_for(&source, ScriptTable::Gossip, command.clone()).unwrap(),
+                format!("selected>source,{action}")
+            );
+            assert!(compiled_for(&source, ScriptTable::AreaTrigger, command).is_err());
+        }
     }
 
     #[test]

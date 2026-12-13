@@ -148,6 +148,18 @@ fn encounter_owned_rows(ctx: &ReducerContext) -> BTreeMap<OwnedRow, EncounterOwn
                 CreatureInstruction::Summon(summon) => {
                     owned.insert(OwnedRow::Summon(summon.summon_location_id), owner.clone());
                 }
+                CreatureInstruction::LimitedSummon(rule) => {
+                    owned.insert(
+                        OwnedRow::Summon(rule.summon.summon_location_id),
+                        owner.clone(),
+                    );
+                }
+                CreatureInstruction::RunningSummon(rule) => {
+                    owned.insert(
+                        OwnedRow::Summon(rule.summon.summon_location_id),
+                        owner.clone(),
+                    );
+                }
                 CreatureInstruction::RuledSummon(summon) => {
                     owned.insert(OwnedRow::Summon(summon.summon_location_id), owner.clone());
                 }

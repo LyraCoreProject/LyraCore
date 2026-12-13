@@ -700,78 +700,6 @@ fn parse_creature_drops(
     vmangos_loot::parse(dump, "creature_loot_template")
 }
 
-fn creature_drop_item_set(
-    dump: &(impl crate::dump::TableRows + ?Sized),
-    creature_loot_ids: &std::collections::HashMap<u64, u64>,
-) -> Result<std::collections::HashSet<u64>> {
-    let drops_by_lootid = parse_creature_drops(dump)?;
-    let mut set = std::collections::HashSet::new();
-    for lootid in creature_loot_ids.values() {
-        if let Some(drops) = drops_by_lootid.get(lootid) {
-            set.extend(drops.iter().map(|drop| drop.item));
-        }
-    }
-    Ok(set)
-}
-
-fn gameobject_loot_item_set(
-    dump: &(impl crate::dump::TableRows + ?Sized),
-    used_go: &std::collections::HashSet<u64>,
-) -> Result<std::collections::HashSet<u64>> {
-    let loot = vmangos_loot::parse(dump, "gameobject_loot_template")?;
-    let mut set = std::collections::HashSet::new();
-    for row in parse_table(dump, "gameobject_template")?.iter() {
-        let entry: u64 = row.number(got::ENTRY)?;
-        let ty: u64 = row.number(got::TYPE)?;
-        if !matches!(ty, 3 | 25) || !used_go.contains(&entry) {
-            continue;
-        }
-        let lootid: u64 = row.number(got::DATA1)?;
-        if let Some(drops) = loot.get(&lootid) {
-            set.extend(drops.iter().map(|drop| drop.item));
-        }
-    }
-    Ok(set)
-}
-
-fn vendor_stock_item_set(
-    dump: &(impl crate::dump::TableRows + ?Sized),
-    local_creatures: &std::collections::HashSet<u64>,
-) -> Result<std::collections::HashSet<u64>> {
-    let (entry_column, vendor_column) = ("entry", "vendor_id");
-    let mut set = std::collections::HashSet::new();
-    for row in parse_table(dump, "npc_vendor")?.iter() {
-        let entry: u64 = row.number(nv::ENTRY)?;
-        if local_creatures.contains(&entry) {
-            let item: u64 = row.number(nv::ITEM)?;
-            if item > 0 {
-                set.insert(item);
-            }
-        }
-    }
-    let mut tmpl_items: std::collections::HashMap<u64, Vec<u64>> = std::collections::HashMap::new();
-    for row in parse_table(dump, "npc_vendor_template")?.iter() {
-        let t: u64 = row.number("entry")?;
-        let item: u64 = row.number("item")?;
-        if t > 0 && item > 0 {
-            tmpl_items.entry(t).or_default().push(item);
-        }
-    }
-    for row in parse_table(dump, "creature_template")?.iter() {
-        let entry: u64 = row.number(entry_column)?;
-        if !local_creatures.contains(&entry) {
-            continue;
-        }
-        let vt: u64 = row.number(vendor_column)?;
-        if let Some(items) = tmpl_items.get(&vt) {
-            set.extend(items.iter().copied());
-        }
-    }
-    let forbidden = forbidden_items(dump)?;
-    set.retain(|item| !forbidden.contains(item));
-    Ok(set)
-}
-
 fn quest_relations(
     dump: &(impl TableRows + ?Sized),
     table: &str,
@@ -794,7 +722,7 @@ fn build_quests(
     catalogue_creatures: &std::collections::HashSet<u64>,
     catalogue_gameobjects: &std::collections::HashSet<u64>,
     goobers: &std::collections::HashSet<u64>,
-    obtainable_items: &std::collections::HashSet<u64>,
+    item_templates: &std::collections::HashSet<u64>,
     local_givers: Option<(
         &std::collections::HashSet<u64>,
         &std::collections::HashSet<u64>,
@@ -1036,9 +964,7 @@ fn build_quests(
         for i in 0..4 {
             let item: i64 = row.number(&format!("ReqItemId{}", i + 1))?;
             let count: u32 = row.number(&format!("ReqItemCount{}", i + 1))?;
-            let obtainable =
-                item > 0 && (obtainable_items.contains(&(item as u64)) || item as u64 == src_item);
-            if obtainable && count > 0 {
+            if item > 0 && count > 0 && item_templates.contains(&(item as u64)) {
                 objective_rows.push(objective(obj_id, entry, obj_index, 1, item, count));
                 obj_id += 1;
                 obj_index += 1;

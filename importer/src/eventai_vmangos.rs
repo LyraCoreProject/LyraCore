@@ -1529,6 +1529,31 @@ impl Source {
                 };
                 Ok(format!("kill-credit:{a}:{policy}"))
             }
+            // Fixed-position summons with no attack target. UNIQUE_TEMP counts
+            // living temporary creatures. SET_RUN starts a script on the new unit.
+            10 if actor
+                && a != 0
+                && c.flags & 7 == 0
+                && c.position[..3] != [0.0; 3]
+                && templates.contains(&u64::from(a))
+                && !super::fixture_id(a)
+                && matches!(c.ints, [8, 0, -1, 1] | [1, 1.., -1, 10]) =>
+            {
+                let suffix = match c.ints {
+                    [8, 0, -1, 1] if e > 0 => format!("limit:{}:{e}", d.max(1)),
+                    [1, id, -1, 10]
+                        if no_extra && ScriptTable::Generic.relay_id(id as u32).is_some() =>
+                    {
+                        compiled.relays.insert(id as u32);
+                        format!(
+                            "run-script:{id}:{}",
+                            super::RELAY_CATALOGUE_VERSION_PLACEHOLDER
+                        )
+                    }
+                    _ => return Err(unsupported()),
+                };
+                Ok(format!("{}:{suffix}", compile_summon(c, compiled)?))
+            }
             10 if actor
                 && a != 0
                 && no_extra
@@ -3346,6 +3371,68 @@ mod tests {
         assert!(plan.definition_rows[0].ends_with("flee:1150"));
         assert_eq!(manifest["limitations"], serde_json::json!([]));
         assert_eq!(plan.broadcast_rows.len(), 1);
+    }
+
+    #[test]
+    fn rot_hide_and_sethir_limit_living_temporary_summons() {
+        let mut source = source();
+        source.events.push(event([10, 0, 0]));
+        for (entry, count) in [(1983, 1), (6911, 6)] {
+            let mut summon = step(10, [entry, 150000, count, 100]);
+            summon.position = [1073.84, 1543.37, 28.6752, 0.174533];
+            summon.ints = [8, 0, -1, 1];
+            source.scripts.insert(10, vec![summon]);
+            let (plan, _) = source.assemble(
+                &HashSet::from([100]),
+                &HashSet::from([100, u64::from(entry)]),
+            );
+            assert!(plan.definition_rows[0].ends_with(&format!(
+                "summon:{entry}:1:self:timed-or-dead:limit:{count}:100"
+            )));
+        }
+    }
+
+    #[test]
+    fn muigin_requires_the_bloodpetal_pest_route_and_pins_its_version() {
+        let mut source = source();
+        source.events.push(event([10, 0, 0]));
+        let mut summon = step(10, [9157, 660000, 0, 0]);
+        summon.ints = [1, 915701, -1, 10];
+        summon.position = [-6213.66, -1056.38, -197.906, 0.0];
+        source.scripts.insert(10, vec![summon]);
+        let entries = HashSet::from([100, 9157]);
+        assert!(source
+            .assemble(&entries, &entries)
+            .0
+            .definition_rows
+            .is_empty());
+        source.evaluable.insert(117);
+        let mut route = vec![step(59, [0; 4])];
+        for (delay, position) in [
+            (3, [-6190.68, -1099.47, -215.189, 0.]),
+            (9, [-6202.63, -1114.64, -220.1, 0.]),
+            (12, [15., 0., 0., 0.]),
+        ] {
+            let mut c = if delay == 12 {
+                step(20, [1, 1, 0, 1])
+            } else {
+                step(3, [0, 0, 5, 2])
+            };
+            c.delay = delay;
+            c.flags = 4;
+            c.condition = 117;
+            c.position = position;
+            route.push(c);
+        }
+        source
+            .delayed
+            .insert("generic_scripts", BTreeMap::from([(915701, route)]));
+        let (plan, _) = source.assemble(&entries, &entries);
+        let version = crate::eventai::encoded_catalogue_version(&plan.relay_definition_rows);
+        assert!(plan.definition_rows[0].ends_with(&format!(
+            "summon:9157:1:self:timed-combat-or-corpse:run-script:915701:{version}"
+        )));
+        assert!(plan.relay_definition_rows[0].contains("random-current:15"));
     }
 
     #[test]

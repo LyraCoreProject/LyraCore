@@ -129,8 +129,11 @@ fn weapon_damage_mods(ctx: &ReducerContext, unit: &crate::WorldEntity, slot: u8)
     (flat, multiplier)
 }
 
-fn is_judgement_of_command(hdr: &Spell) -> bool {
-    hdr.cast_flags & CAST_FLAG_JUDGEMENT_OF_COMMAND != 0
+// Hammer of Wrath and Judgement of Command run SpellDamageBonusDone/Taken
+// in OnEffectExecute before the ordinary weapon-class bonus pass.
+fn scripted_spell_bonus(hdr: &Spell) -> bool {
+    matches!(hdr.spell_id, 24239 | 24274 | 24275)
+        || hdr.cast_flags & CAST_FLAG_JUDGEMENT_OF_COMMAND != 0
 }
 
 pub(crate) fn spell_damage_done_float(
@@ -141,13 +144,13 @@ pub(crate) fn spell_damage_done_float(
     points: f32,
     periodic: bool,
 ) -> f32 {
-    // vmangos gives Judgement of Command a magic Spell's bonuses first, in its SpellScript.
-    let melee_bonuses = matches!(hdr.damage_class, 2 | 3) && !is_judgement_of_command(hdr);
+    // Both Paladin scripts apply spell bonuses first.
+    let melee_bonuses = matches!(hdr.damage_class, 2 | 3) && !scripted_spell_bonus(hdr);
     damage_done(ctx, hdr, effect, caster, points, periodic, melee_bonuses)
 }
 
-/// vmangos `CalculateSpellDamage` then gives Judgement of Command its melee bonuses as well.
-pub(crate) fn command_melee_bonuses(
+/// vmangos `CalculateSpellDamage` then gives the attack its melee bonuses as well.
+pub(crate) fn scripted_melee_bonuses(
     ctx: &ReducerContext,
     hdr: &Spell,
     effect: &SpellEffect,
@@ -155,7 +158,7 @@ pub(crate) fn command_melee_bonuses(
     target: u64,
     damage: f32,
 ) -> f32 {
-    if !is_judgement_of_command(hdr) {
+    if !scripted_spell_bonus(hdr) {
         return damage;
     }
     let done = damage_done(ctx, hdr, effect, caster, damage, false, true);
@@ -288,7 +291,7 @@ pub(crate) fn spell_damage_taken(
         return damage;
     }
     let mut bonus = taken_flat_bonus(ctx, hdr, effect, caster, target, stacks);
-    if !matches!(hdr.damage_class, 2 | 3) || is_judgement_of_command(hdr) {
+    if !matches!(hdr.damage_class, 2 | 3) || scripted_spell_bonus(hdr) {
         bonus = bonus.max(-(damage / 2.0));
     }
     ((damage + bonus) * damage_taken_multiplier(ctx, target, hdr.school_mask)).max(0.0)
@@ -491,4 +494,16 @@ pub(crate) fn spell_coefficient(
         };
     let (flat, percent) = spell_mod(ctx, modifier, 24, hdr);
     (coefficient * 100.0 + flat as f32) * (100 + percent) as f32 / 10000.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn hammer_of_wrath_ranks_take_spell_bonuses_before_weapon_bonuses() {
+        for id in [24239, 24274, 24275] {
+            assert!(scripted_spell_bonus(&Spell::blank(id, "Hammer of Wrath")));
+        }
+        assert!(!scripted_spell_bonus(&Spell::blank(24276, "other")));
+    }
 }

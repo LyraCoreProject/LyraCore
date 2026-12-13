@@ -755,6 +755,8 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         }
         CreatureInstruction::Summon(_)
         | CreatureInstruction::SpawnAtActor(_)
+        | CreatureInstruction::LimitedSummon(_)
+        | CreatureInstruction::RunningSummon(_)
         | CreatureInstruction::RuledSummon(_)
         | CreatureInstruction::RuledSpawnAtActor(_)
         | CreatureInstruction::SetRangedPosture(_)
@@ -1374,7 +1376,8 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
             random_target(start.target)
                 || matches!(start.target, super::InstructionTarget::NearbyRelaySource(_))
         }
-        CreatureInstruction::StartRelay(_) => true,
+        CreatureInstruction::StartRelay(_) | CreatureInstruction::RunningSummon(_) => true,
+        CreatureInstruction::LimitedSummon(_) => false,
         CreatureInstruction::FleeForAssist
         | CreatureInstruction::FleeWithText(_)
         | CreatureInstruction::CallForHelp(_)
@@ -2193,13 +2196,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
                 true
             }
             super::MovementOperation::Evade(evade) => {
-                crate::combat::swing::stop_casting_for_evade(self.ctx, creature_guid);
-                crate::combat::disengage(self.ctx, creature_guid);
-                if !evade.combat_only {
-                    if let Some(arrival) = super::eventai_on_evade(self.ctx, creature_guid) {
-                        super::eventai_arrived_home(self.ctx, creature_guid, arrival);
-                    }
-                }
+                super::edges::script_evade(self.ctx, creature_guid, evade.combat_only);
                 true
             }
             operation => super::movement::apply(

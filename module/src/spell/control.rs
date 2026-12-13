@@ -1154,7 +1154,7 @@ fn dispel_immunity_refuses(
     dispel_type != 0
         && aura.eff_kind == A_FLAG
         && aura.eff_p1 & SOURCE_AURA_MASK == AURA_DISPEL_IMMUNITY
-        && aura.eff_p0 == i32::from(dispel_type)
+        && (aura.eff_p0 == i32::from(dispel_type) || (aura.spell_id == 20594 && dispel_type == 3))
         && ctx
             .db
             .game_spell()

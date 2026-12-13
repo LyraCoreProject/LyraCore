@@ -1802,7 +1802,7 @@ fn cast_start_spell(ctx: &ReducerContext, character_guid: u64, quest_entry: u32)
     }
 }
 
-/// vmangos `AddQuest` and `RewardQuest`: a creature giver is the source, the Character the target.
+/// vmangos `AddQuest` and `RewardQuest`: a creature or GameObject giver is the source, the Character the target.
 fn start_giver_script(
     ctx: &ReducerContext,
     giver: &GiverKind,
@@ -1811,7 +1811,7 @@ fn start_giver_script(
     quest_entry: u32,
     table: ScriptTable,
 ) {
-    if !matches!(giver, GiverKind::Creature(_)) {
+    if !matches!(giver, GiverKind::Creature(_) | GiverKind::GameObject(_)) {
         return;
     }
     // Sirra suppresses the database end script if the summon fails. Reward spells still run.

@@ -39,21 +39,24 @@ pub(crate) fn knock_back(
     ctx: &ReducerContext,
     source_guid: u64,
     target_guid: u64,
-    horizontal_tenths: i32,
+    effect: &crate::SpellEffect,
     vertical_tenths: i32,
 ) {
     let entities = ctx.db.game_world_entity();
     let Some(target) = entities.guid().find(target_guid) else {
         return;
     };
-    if target.is_player() && crate::taxi::is_in_flight(ctx, target_guid) {
-        return;
-    }
-    let sleep: Vec<_> = crate::spell::auras_on(ctx, target_guid)
-        .filter(|aura| aura.spell_id == DREAM_FOG_SLEEP)
-        .collect();
-    if !sleep.is_empty() {
-        crate::spell::shed_auras(ctx, sleep);
+    let pull = matches!(effect.spell_id, 28337 | 28434) && effect.effect_index == 0;
+    if !pull {
+        if target.is_player() && crate::taxi::is_in_flight(ctx, target_guid) {
+            return;
+        }
+        let sleep: Vec<_> = crate::spell::auras_on(ctx, target_guid)
+            .filter(|aura| aura.spell_id == DREAM_FOG_SLEEP)
+            .collect();
+        if !sleep.is_empty() {
+            crate::spell::shed_auras(ctx, sleep);
+        }
     }
     // vmangos `Unit::KnockBackFrom` refuses only a stunned or rooted unit.
     if crate::spell::is_stunned(ctx, target_guid)
@@ -77,18 +80,44 @@ pub(crate) fn knock_back(
         return;
     }
     let source = entities.guid().find(source_guid);
-    let angle = launch_angle(
-        ctx,
-        source.as_ref().filter(|s| s.guid != target_guid),
-        &target,
-    );
-    // vmangos `Spell::EffectKnockBack` divides the vertical speed as integers.
-    let vertical_speed = (vertical_tenths / 10) as f32;
+    let (angle, horizontal_speed, vertical_speed) = if pull {
+        let Some(source) = source else { return };
+        let from = crate::world::position(ctx, &source);
+        let to = crate::world::position(ctx, &target);
+        let dx = from.x - to.x;
+        let dy = from.y - to.y;
+        if effect.spell_id == 28434 {
+            spider_web(dx, dy, from.z - to.z)
+        } else {
+            use crate::combat::reach::bounding_radius;
+            let distance = (crate::world::distance_sq(ctx, &source, &target).sqrt()
+                - bounding_radius(ctx, &source)
+                - bounding_radius(ctx, &target))
+            .max(0.);
+            let (horizontal, vertical) = magnetic_pull(effect.p0, distance);
+            (
+                launch_angle(ctx, Some(&source), &target),
+                horizontal,
+                vertical,
+            )
+        }
+    } else {
+        // EffectKnockBack divides the vertical speed as integers.
+        (
+            launch_angle(
+                ctx,
+                source.as_ref().filter(|s| s.guid != target_guid),
+                &target,
+            ),
+            effect.p0 as f32 / 10.,
+            (vertical_tenths / 10) as f32,
+        )
+    };
     crate::native::spell::knock_back(
         ctx,
         target_guid,
         (angle.cos(), angle.sin()),
-        horizontal_tenths as f32 / 10.0,
+        horizontal_speed,
         // vmangos `Unit::KnockBack` sends the 1.12 client the vertical speed negated.
         -vertical_speed,
     );
@@ -105,6 +134,26 @@ pub(crate) fn knock_back(
     } else {
         flights.insert(flight);
     }
+}
+
+fn spider_web(dx: f32, dy: f32, dz: f32) -> (f32, f32, f32) {
+    (
+        dy.atan2(dx),
+        (dx * dx + dy * dy).sqrt() / 1.5,
+        12. + dz * 0.5,
+    )
+}
+
+fn magnetic_pull(tenths: i32, distance: f32) -> (f32, f32) {
+    let speed = tenths as f32 * 0.1;
+    (
+        -speed,
+        if speed > 0. {
+            distance / speed * 10.
+        } else {
+            0.
+        },
+    )
 }
 
 /// vmangos `WorldObject::GetAngle` from the source to the target; a unit that throws itself flies
@@ -153,5 +202,19 @@ pub(crate) fn landed(ctx: &ReducerContext, character_guid: u64, opcode: u16, fla
         matches!(u32::from(opcode), MSG_MOVE_FALL_LAND | MSG_MOVE_START_SWIM) || flags & ROOT != 0;
     if ends && flights.count() != 0 {
         flights.character_guid().delete(character_guid);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn web_aims_at_the_caster_while_magnetic_pull_reverses_the_outward_speed() {
+        assert_eq!(
+            spider_web(0., 15., -6.),
+            (std::f32::consts::FRAC_PI_2, 10., 9.)
+        );
+        assert_eq!(spider_web(9., 12., 8.).1, 10.);
+        assert_eq!(magnetic_pull(300, 45.), (-30., 15.));
     }
 }

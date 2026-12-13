@@ -20,6 +20,10 @@ pub(super) fn pay_ten_mana(ctx: &ReducerContext, aura: &Aura, mut unit: WorldEnt
     true
 }
 
+fn frost_blast(maximum: u32) -> i32 {
+    (u64::from(maximum) * 26 / 100) as i32
+}
+
 fn tank_refill(mana: u32) -> u32 {
     100u32.saturating_sub(mana).min(10)
 }
@@ -124,6 +128,7 @@ pub(super) fn missing_child(ctx: &ReducerContext, aura: &Aura, mut unit: WorldEn
             }
             return;
         }
+        27808 => (29879, frost_blast(unit.max_health)),
         27819 => {
             let burned = unit.spendable_power(MANA) / 2;
             unit.spend_power(MANA, burned);
@@ -132,7 +137,10 @@ pub(super) fn missing_child(ctx: &ReducerContext, aura: &Aura, mut unit: WorldEn
         }
         _ => return,
     };
-    let request = CastRequest::new(guid, child, level, guid);
+    let mut request = CastRequest::new(guid, child, level, guid);
+    if aura.spell_id == 27808 && aura.caster_guid != 0 {
+        request.original_caster = Some(aura.caster_guid);
+    }
     let origin = CastOrigin::AuraTriggered {
         source_spell: aura.spell_id,
         raising_spell: 0,
@@ -164,6 +172,11 @@ mod tests {
         }
     }
 
+    #[test]
+    fn frost_blast_rounds_down_after_scaling_maximum_health() {
+        assert_eq!(frost_blast(199), 51);
+        assert_eq!(frost_blast(u32::MAX), 1_116_691_496);
+    }
     #[test]
     fn steam_tank_never_drains_or_refills_past_one_hundred() {
         for (mana, gain) in [(0, 10), (90, 10), (91, 9), (99, 1), (100, 0), (120, 0)] {

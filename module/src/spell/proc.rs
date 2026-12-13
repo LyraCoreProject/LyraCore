@@ -1794,6 +1794,15 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, hit: &Pro
                     }
                     18093
                 }
+                28200
+                    if triggering_spell(ctx, raising_spell).is_some_and(|s| {
+                        s.cast_flags
+                            & lyracore_shared::spell::taxonomy::CAST_FLAG_EXCLUDES_ASCENDANCE
+                            != 0
+                    }) =>
+                {
+                    return false
+                }
                 28845 => {
                     // Direct damage has already been committed when victim procs run.
                     if !ctx

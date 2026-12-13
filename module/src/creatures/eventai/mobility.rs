@@ -7,7 +7,7 @@ use super::{
     ActionResult, CreatureInstruction, CreatureReactState, EventAiUnit, EventContext,
     InstructionTarget, RuledSpawnAtActorInstruction, RuledSummonInstruction, SummonLocation,
 };
-use crate::{game_creature_ai_state, game_creature_template, game_world_entity};
+use crate::{game_creature_ai_state, game_creature_template, game_gameobject, game_world_entity};
 
 const SUMMON_CHECK_MS: u32 = 500;
 use crate::creatures::population::SUMMON_LOW_BAND;
@@ -187,9 +187,38 @@ pub(super) fn execute<W: EventAiWorld>(
                 despawn: SummonDespawn::TimedOrCorpse,
             },
             choice,
+            None,
         ),
+        CreatureInstruction::LimitedSummon(rule) => {
+            let Some(actor) = world.eventai_unit(context.creature_guid) else {
+                return ActionResult::Refused;
+            };
+            let radius = rule.radius as f32;
+            let count = world
+                .eventai_units_near(&actor, radius)
+                .into_iter()
+                .filter(|other| {
+                    !other.is_player
+                        && !other.dead
+                        && other.entry == rule.summon.creature_entry
+                        && (other.x - actor.x).powi(2)
+                            + (other.y - actor.y).powi(2)
+                            + (other.z - actor.z).powi(2)
+                            <= radius * radius
+                        && world.eventai_spawner_guid(other.guid).is_some()
+                })
+                .take(rule.count as usize)
+                .count();
+            if count >= rule.count as usize {
+                return ActionResult::Refused;
+            }
+            summon(world, context, rule.summon, choice, None)
+        }
+        CreatureInstruction::RunningSummon(rule) => {
+            summon(world, context, rule.summon, choice, Some(rule))
+        }
         CreatureInstruction::RuledSummon(instruction) => {
-            summon(world, context, *instruction, choice)
+            summon(world, context, *instruction, choice, None)
         }
         CreatureInstruction::SpawnAtActor(spawn) => spawn_at_actor(
             world,
@@ -658,6 +687,7 @@ fn summon<W: EventAiWorld>(
     context: &EventContext,
     instruction: RuledSummonInstruction,
     choice: u64,
+    running: Option<&super::model::RunningSummon>,
 ) -> ActionResult {
     let RuledSummonInstruction {
         creature_entry,
@@ -693,6 +723,27 @@ fn summon<W: EventAiWorld>(
         return ActionResult::Refused;
     }
     world.eventai_place_summon(sequence, guid, creature_entry, &location, &summoner);
+    if let Some(script) = running {
+        world.apply_eventai_movement(
+            guid,
+            super::MovementOperation::SetWalking(super::model::WalkingMode::RunByDefault),
+        );
+        let provided = super::combat::unit_target(
+            world,
+            context,
+            InstructionTarget::ProvidedTarget,
+            None,
+            choice,
+        )
+        .unwrap_or(0);
+        return applied(world.eventai_start_relay(
+            script.relay_id,
+            guid,
+            provided,
+            choice,
+            script.catalogue_version,
+        ));
+    }
 
     if target != InstructionTarget::SelfActor {
         if let Some(target_guid) = selected_target {
@@ -926,7 +977,7 @@ pub(super) fn place_relay_summon(
     active: bool,
     run_by_default: bool,
 ) -> Result<u64, String> {
-    let summoner = ctx
+    let guid = if let Some(summoner) = ctx
         .db
         .game_world_entity()
         .guid()
@@ -934,9 +985,18 @@ pub(super) fn place_relay_summon(
         .filter(|unit| {
             !unit.dead
                 || crate::encounter::dungeons::shadowfang::summons_voidwalker(relay_id, unit, entry)
-        })
-        .ok_or_else(|| format!("relay summoner {summoner_guid} is unavailable"))?;
-    let guid = place_temporary_summon(ctx, &summoner, entry, location)?;
+        }) {
+        place_temporary_summon(ctx, &summoner, entry, location)?
+    } else {
+        let object = ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(summoner_guid)
+            .filter(|object| !object.despawned)
+            .ok_or_else(|| format!("relay summoner {summoner_guid} is unavailable"))?;
+        place_object_summon(ctx, &object, entry, location)?
+    };
     if active {
         set_active_object(ctx, guid, true)?;
     }

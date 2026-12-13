@@ -184,6 +184,7 @@ pub mod cast_failure {
     pub const NOTHING_TO_DISPEL: u8 = 0x4E;
     pub const ONLY_ABOVEWATER: u8 = 0x50;
     pub const ONLY_INDOORS: u8 = 0x52;
+    pub const ONLY_MOUNTED: u8 = 0x53;
     pub const ONLY_OUTDOORS: u8 = 0x55;
     pub const ONLY_SHAPESHIFT: u8 = 0x56;
     pub const ONLY_STEALTHED: u8 = 0x57;

@@ -900,6 +900,22 @@ pub enum CreatureInstruction {
     MoveTo(PointMove),
     LethalSelfDamage,
     StartForAll(DirectStartForAll),
+    LimitedSummon(LimitedSummon),
+    RunningSummon(RunningSummon),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LimitedSummon {
+    pub summon: RuledSummonInstruction,
+    pub count: u32,
+    pub radius: u32,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RunningSummon {
+    pub summon: RuledSummonInstruction,
+    pub relay_id: u32,
+    pub catalogue_version: u64,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
