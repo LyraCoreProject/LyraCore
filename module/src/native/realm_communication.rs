@@ -131,42 +131,59 @@ pub(super) fn who(
     connection: ConnectionId,
     filter: &WhoFilter<'_>,
 ) -> Result<bool, Rollback> {
-    submit(
-        ctx,
-        connection,
-        Command::Who(Who {
-            team: filter.requester_team,
-            min_level: filter.min_level,
-            max_level: filter.max_level,
-            name: filter.name.to_string(),
-            guild: filter.guild_name.to_string(),
-            races: filter.race_mask,
-            classes: filter.class_mask,
-            zones: filter.zones.to_vec(),
-            search: filter.search_strings.to_vec(),
-        }),
-    )
+    submit(ctx, connection, |actor| {
+        Message::Request(Request {
+            actor,
+            command: Command::Who(Who {
+                team: filter.requester_team,
+                min_level: filter.min_level,
+                max_level: filter.max_level,
+                name: filter.name.to_string(),
+                guild: filter.guild_name.to_string(),
+                races: filter.race_mask,
+                classes: filter.class_mask,
+                zones: filter.zones.to_vec(),
+                search: filter.search_strings.to_vec(),
+            }),
+        })
+    })
 }
 
 pub(super) fn whisper(
     ctx: &ReducerContext,
     connection: ConnectionId,
     request: Whisper,
+    mute: Option<i64>,
 ) -> Result<bool, Rollback> {
-    submit(ctx, connection, Command::Whisper(request))
+    submit(ctx, connection, |actor| {
+        whisper_message(actor, request, mute)
+    })
+}
+
+fn whisper_message(actor: Participant, request: Whisper, mute: Option<i64>) -> Message {
+    match mute {
+        Some(seconds) => Message::MutedWhisper(MutedWhisper {
+            actor,
+            request,
+            seconds,
+        }),
+        None => Message::Request(Request {
+            actor,
+            command: Command::Whisper(request),
+        }),
+    }
 }
 
 fn submit(
     ctx: &ReducerContext,
     connection: ConnectionId,
-    command: Command,
+    message: impl FnOnce(Participant) -> Message,
 ) -> Result<bool, Rollback> {
     let Some(realm) = realm_shard(ctx) else {
         return Ok(false);
     };
     let actor = local_participant(ctx, connection).ok_or("Character is not in the world")?;
-    peer_call::try_send(ctx, realm, &Message::Request(Request { actor, command }))
-        .map_err(String::from)?;
+    peer_call::try_send(ctx, realm, &message(actor)).map_err(String::from)?;
     Ok(true)
 }
 
@@ -183,6 +200,15 @@ pub enum Message {
     /// A Fan-out line its World Shard could not send to one recipient in transit, by the Fan-out's
     /// row id; the Realm Shard sends its own copy on.
     HandBack(HandBackCall),
+    // Appended so queued kind 9 requests and queries retain their wire layout.
+    MutedWhisper(MutedWhisper),
+}
+
+#[derive(SpacetimeType)]
+pub struct MutedWhisper {
+    actor: Participant,
+    request: Whisper,
+    seconds: i64,
 }
 
 #[derive(SpacetimeType)]
@@ -212,6 +238,7 @@ impl peer_call::Call for Message {
     fn subject(&self) -> String {
         match self {
             Self::Request(request) => format!("request of Character {}", request.actor.guid),
+            Self::MutedWhisper(call) => format!("muted whisper of Character {}", call.actor.guid),
             Self::Query(call) => format!("query {}", call.query_id),
             Self::Answer(call) => format!("answer to query {}", call.query_id),
             Self::HandBack(call) => {
@@ -254,6 +281,8 @@ pub struct RealmQueryTally {
     pub query_id: u64,
     pub answered: u32,
     pub unlisted: u32,
+    #[default(0)]
+    pub mute_seconds: i64,
 }
 
 #[derive(SpacetimeType, Clone)]
@@ -286,7 +315,20 @@ pub struct WorldQueryAnswer {
 
 pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
     match message {
-        Message::Request(request) => start_query(ctx, request),
+        Message::Request(request) => start_query(ctx, request, 0),
+        Message::MutedWhisper(call) => {
+            if call.seconds <= 0 {
+                return Err("invalid whisper mute".into());
+            }
+            start_query(
+                ctx,
+                Request {
+                    actor: call.actor,
+                    command: Command::Whisper(call.request),
+                },
+                call.seconds,
+            )
+        }
         Message::Query(call) => answer_query(ctx, call.query_id, call.request),
         Message::Answer(call) => fold_answer(ctx, call.query_id, call.characters, call.matched),
         Message::HandBack(call) => handed_back(ctx, call),
@@ -305,6 +347,7 @@ pub(super) fn answered(
     }
     match message {
         Message::Request(request) => tell_unavailable(ctx, &request.actor),
+        Message::MutedWhisper(call) => tell_unavailable(ctx, &call.actor),
         Message::Query(call) => shard_failed(ctx, call.query_id, target),
         // The Realm Shard's deadline settles the query without this part.
         Message::Answer(_) => {}
@@ -314,7 +357,7 @@ pub(super) fn answered(
     Answer::Settled
 }
 
-fn start_query(ctx: &ReducerContext, request: Request) -> Result<(), String> {
+fn start_query(ctx: &ReducerContext, request: Request, mute_seconds: i64) -> Result<(), String> {
     directory::require_world(ctx)?;
     if current_world(ctx, &request.actor) != Some(ctx.sender()) {
         return Err("World Shard no longer holds this Character's World Session".into());
@@ -344,6 +387,14 @@ fn start_query(ctx: &ReducerContext, request: Request) -> Result<(), String> {
         remaining,
         answers: Vec::new(),
     });
+    if mute_seconds > 0 {
+        ctx.db.game_realm_query_tally().insert(RealmQueryTally {
+            query_id: query.id,
+            answered: 0,
+            unlisted: 0,
+            mute_seconds,
+        });
+    }
     if query.remaining.is_empty() {
         settle(ctx, query);
         return Ok(());
@@ -533,6 +584,7 @@ fn tally(ctx: &ReducerContext, query_id: u64) -> RealmQueryTally {
             query_id,
             answered: 0,
             unlisted: 0,
+            mute_seconds: 0,
         })
 }
 
@@ -563,11 +615,11 @@ fn settle(ctx: &ReducerContext, query: RealmQuery) {
     if tally.answered == 0 {
         fail_query(ctx, query);
     } else {
-        finish(ctx, query, tally.unlisted);
+        finish(ctx, query, tally);
     }
 }
 
-fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
+fn finish(ctx: &ReducerContext, query: RealmQuery, tally: RealmQueryTally) {
     let query_id = query.id;
     let actor = query.request.actor;
     if current_world(ctx, &actor).is_none() {
@@ -595,7 +647,7 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
                     zone_id: character.zone,
                 })
                 .collect::<Vec<_>>();
-            let matched = (views.len() as u32).saturating_add(unlisted);
+            let matched = (views.len() as u32).saturating_add(tally.unlisted);
             let (opcode, body) = codec::build_who_response_counted(&views, matched);
             #[cfg(feature = "package_test_fixture")]
             super::peer_call::fixture::who_settled(ctx, query_id, actor.guid, &body);
@@ -613,6 +665,23 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
                 return;
             }
             let target = characters.pop().expect("one whisper target");
+            let mute = (tally.mute_seconds > 0).then_some(tally.mute_seconds);
+            // current_world verified both account ids against the Realm directory
+            // and away sessions. Profiles may still be in flight.
+            let ranks = crate::realm_chat::WhisperRanks {
+                speaker: crate::auth::gm_level(ctx, actor.account_id),
+                target: crate::auth::gm_level(ctx, target.participant.account_id),
+            };
+            match ranks.whisper_access(ctx, actor.guid, target.participant.guid, mute) {
+                super::chat::WhisperAccess::Hidden => {
+                    return not_found(ctx, query_id, actor, request.target_name)
+                }
+                super::chat::WhisperAccess::Muted(seconds) => {
+                    record(ctx, query_id, actor.guid, "muted");
+                    return deliver_message(ctx, actor, super::chat_flood::wait_notice(seconds));
+                }
+                super::chat::WhisperAccess::Allowed => {}
+            }
             let lines = crate::realm_chat::routed_whisper_lines(
                 ctx,
                 actor.guid,
@@ -629,6 +698,7 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
                     },
                 },
                 target.ignores_speaker,
+                ranks,
             );
             record(
                 ctx,
@@ -638,6 +708,7 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
             );
             match lines {
                 Ok(lines) => {
+                    ranks.remember_whisper(ctx, actor.guid, target.participant.guid, &lines);
                     let mut replies = Vec::new();
                     for line in lines {
                         if let Some(message) = codec::build_realm_chat_line(
@@ -761,6 +832,7 @@ pub fn idc_realm_communication(ctx: &ReducerContext, request: Vec<u8>) -> Result
     start_query(
         ctx,
         bsatn::from_slice(&request).map_err(|error| error.to_string())?,
+        0,
     )
 }
 
@@ -1978,10 +2050,14 @@ pub(super) mod fixture_parts {
         }
     }
 
-    pub(in crate::native) fn whisper(actor: u64, target_name: String) -> Request {
-        Request {
-            actor: participant(actor),
-            command: Command::Whisper(Whisper {
+    pub(in crate::native) fn whisper(
+        actor: u64,
+        target_name: String,
+        mute: Option<i64>,
+    ) -> super::Message {
+        super::whisper_message(
+            participant(actor),
+            Whisper {
                 speaker: crate::realm_chat::SpeakerFacts {
                     race: 1,
                     chat_tag: 0,
@@ -1989,8 +2065,9 @@ pub(super) mod fixture_parts {
                 language: 7,
                 message: "hello".into(),
                 target_name,
-            }),
-        }
+            },
+            mute,
+        )
     }
 
     pub(in crate::native) fn crowd(guid: u64) -> OnlineCharacter {

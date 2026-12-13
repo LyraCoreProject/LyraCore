@@ -383,6 +383,7 @@ fn give_up(ctx: &ReducerContext, away: &NativeAway) {
         "Account {} stops waiting for its away World Session to end",
         away.account_id
     );
+    super::chat::end_whispers(ctx, away.character_guid);
     crate::meeting_stone::remove_solo_seeker(ctx, away.character_guid);
     ctx.db
         .game_native_away()

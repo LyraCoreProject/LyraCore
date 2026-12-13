@@ -513,6 +513,7 @@ pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: Cha
     if departure == CharacterDeparture::Transfer {
         super::realm_party::transferred(ctx, guid);
     } else {
+        super::chat::end_whispers(ctx, guid);
         super::realm_party::presence(ctx, guid, false);
     }
     super::clear_audience(ctx, connection_id);

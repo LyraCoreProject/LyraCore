@@ -16,6 +16,7 @@ pub struct ChatFlood {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Rule {
     Counted,
+    Whisper,
     RefusedWhileMuted,
     Free,
 }
@@ -33,6 +34,8 @@ fn rule(message: &ClientOpcodeMessage, race: u8) -> Rule {
                 })
             {
                 Rule::Free
+            } else if matches!(chat.chat_type, CMSG_MESSAGECHAT_ChatType::Whisper { .. }) {
+                Rule::Whisper
             } else {
                 Rule::Counted
             }
@@ -54,15 +57,19 @@ impl ChatFlood {
         if rule == Rule::Free {
             return None;
         }
-        if let Some(seconds) = self.remaining(now_micros) {
-            return Some(seconds);
+        // Whisper checks the mute after UpdateSpeakTime, even during a mute.
+        if rule != Rule::Whisper {
+            if let Some(seconds) = self.remaining(now_micros) {
+                return Some(seconds);
+            }
         }
-        if rule == Rule::Counted {
+        if matches!(rule, Rule::Counted | Rule::Whisper) {
             if now_micros < self.fast_until_micros {
                 self.fast_lines += 1;
                 if self.fast_lines >= 10 {
                     if !exempt() {
-                        self.muted_until_micros = now_micros + 10_000_000;
+                        self.muted_until_micros =
+                            self.muted_until_micros.max(now_micros + 10_000_000);
                     }
                     self.fast_lines = 0;
                 }
@@ -70,6 +77,9 @@ impl ChatFlood {
                 self.fast_lines = 0;
             }
             self.fast_until_micros = now_micros + 1_000_000;
+        }
+        if rule == Rule::Whisper {
+            return self.remaining(now_micros);
         }
         None
     }
@@ -80,7 +90,7 @@ pub(super) fn judge(
     mut connection: NativeWorldConnection,
     speaker: &crate::WorldEntity,
     message: &ClientOpcodeMessage,
-) -> Option<ServerOpcodeMessage> {
+) -> Option<i64> {
     let rule = rule(message, speaker.race());
     if rule == Rule::Free {
         return None;
@@ -91,28 +101,20 @@ pub(super) fn judge(
         crate::helpers::character_by_guid(ctx, speaker.guid)
             .is_some_and(|c| crate::auth::gm_level(ctx, c.account_id) != 0)
     });
-    // HandleChatMessageOpcode checks whisper mutes after UpdateSpeakTime.
-    // The line arming a mute can itself be a refused whisper.
-    let notice = match message {
-        ClientOpcodeMessage::CMSG_MESSAGECHAT(chat)
-            if matches!(chat.chat_type, CMSG_MESSAGECHAT_ChatType::Whisper { .. }) =>
-        {
-            flood.remaining(now)
-        }
-        _ => seconds,
-    };
-    if rule == Rule::Counted && seconds.is_none() {
+    if rule == Rule::Whisper || (rule == Rule::Counted && seconds.is_none()) {
         // The limiter belongs to the TCP connection and survives Character logout.
         ctx.db
             .game_native_world_connection()
             .connection_id()
             .update(connection);
     }
-    notice.map(|seconds| {
-        ServerOpcodeMessage::SMSG_NOTIFICATION(Box::new(SMSG_NOTIFICATION {
-            notification: format!("You must wait {seconds} Second(s). before speaking again."),
-        }))
-    })
+    seconds
+}
+
+pub(super) fn wait_notice(seconds: i64) -> ServerOpcodeMessage {
+    ServerOpcodeMessage::SMSG_NOTIFICATION(Box::new(SMSG_NOTIFICATION {
+        notification: format!("You must wait {seconds} Second(s). before speaking again."),
+    }))
 }
 
 #[cfg(test)]
@@ -131,6 +133,22 @@ mod tests {
             Some(1)
         );
         assert_eq!(flood.admit(Rule::Counted, 10_100_000, || false), None);
+    }
+
+    #[test]
+    fn a_whisper_checks_the_mute_after_counting_even_during_a_mute() {
+        let mut flood = ChatFlood::default();
+        for i in 0..10 {
+            assert_eq!(flood.admit(Rule::Whisper, i * 100_000, || false), None);
+        }
+        assert_eq!(flood.admit(Rule::Whisper, 1_000_000, || false), Some(10));
+        for i in 1..10 {
+            assert!(flood
+                .admit(Rule::Whisper, 1_000_000 + i * 200_000, || false)
+                .is_some());
+        }
+        assert_eq!(flood.admit(Rule::Whisper, 3_000_000, || false), Some(10));
+        assert_eq!(flood.admit(Rule::Counted, 11_000_000, || false), Some(2));
     }
 
     #[test]

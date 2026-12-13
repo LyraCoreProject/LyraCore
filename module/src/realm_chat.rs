@@ -282,13 +282,23 @@ pub(crate) fn speaker_level(ctx: &ReducerContext, guid: u64) -> u32 {
         .unwrap_or_default()
 }
 
-pub(crate) fn whisper_lines(
+#[derive(Clone, Copy)]
+pub(crate) struct WhisperRanks {
+    pub speaker: u8,
+    pub target: u8,
+}
+
+fn whisper_lines(
     ctx: &ReducerContext,
     speaker_guid: u64,
     request: WhisperRequest,
 ) -> Result<Vec<RealmChatLine>, ChatRefusal> {
     let restricted = restricts_stranger(ctx, request.target.guid, speaker_guid);
-    routed_whisper_lines(ctx, speaker_guid, request, restricted)
+    let ranks = WhisperRanks {
+        speaker: crate::helpers::account_rank(ctx, speaker_guid),
+        target: crate::helpers::account_rank(ctx, request.target.guid),
+    };
+    routed_whisper_lines(ctx, speaker_guid, request, restricted, ranks)
 }
 
 pub(crate) fn routed_whisper_lines(
@@ -296,18 +306,17 @@ pub(crate) fn routed_whisper_lines(
     speaker_guid: u64,
     request: WhisperRequest,
     restricted: bool,
+    ranks: WhisperRanks,
 ) -> Result<Vec<RealmChatLine>, ChatRefusal> {
     let target = request.target.guid;
-    let lines = compose_whisper(speaker_guid, request, |target, same_team| {
+    let lines = compose_whisper(speaker_guid, request, |same_team| {
+        if ranks.speaker > 0 || ranks.target > 0 {
+            return Ok(());
+        }
         let minimum = level_setting(ctx, "WhisperDiffZone.MinLevel", 0);
         let wrong_faction = !same_team
             && !crate::package_config::enabled(ctx, "chat", "AllowTwoSide.Interaction.Chat");
         if !wrong_faction && minimum == 0 {
-            return Ok(());
-        }
-        if crate::helpers::account_rank(ctx, speaker_guid) > 0
-            || crate::helpers::account_rank(ctx, target) > 0
-        {
             return Ok(());
         }
         if wrong_faction {
@@ -322,8 +331,7 @@ pub(crate) fn routed_whisper_lines(
     // silently suppresses all three lines, including the echo and away reply.
     if restricted
         && crate::package_config::enabled(ctx, "chat", "WhisperRestriction")
-        && !(level_setting(ctx, "GM.LoginState", 2) == 1
-            && crate::helpers::account_rank(ctx, speaker_guid) > 0)
+        && !(level_setting(ctx, "GM.LoginState", 2) == 1 && ranks.speaker > 0)
         && !crate::group::same_group(ctx, target, speaker_guid)
         && !crate::guild::member(ctx, target).is_some_and(|recipient| {
             crate::guild::member(ctx, speaker_guid)
@@ -338,15 +346,15 @@ pub(crate) fn routed_whisper_lines(
 fn compose_whisper(
     speaker_guid: u64,
     request: WhisperRequest,
-    admit: impl FnOnce(u64, bool) -> Result<(), ChatRefusal>,
+    admit: impl FnOnce(bool) -> Result<(), ChatRefusal>,
 ) -> Result<Vec<RealmChatLine>, ChatRefusal> {
     let (message, universal) =
         whisper_text(&request.message, request.speaker.race, request.language)?;
     let target = request.target;
-    admit(
-        target.guid,
-        lyracore_shared::faction::same_team(request.speaker.race, target.race),
-    )?;
+    admit(lyracore_shared::faction::same_team(
+        request.speaker.race,
+        target.race,
+    ))?;
     let to = |recipient: u64, kind: u8, named: u64, tag: u8, text: String| RealmChatLine {
         kind,
         speaker_guid: named,
@@ -575,7 +583,7 @@ mod tests {
         speaker: u64,
         request: WhisperRequest,
     ) -> Result<Vec<RealmChatLine>, ChatRefusal> {
-        compose_whisper(speaker, request, |_, same_team| {
+        compose_whisper(speaker, request, |same_team| {
             same_team.then_some(()).ok_or(ChatRefusal::WrongFaction)
         })
     }

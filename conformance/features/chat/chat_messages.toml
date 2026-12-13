@@ -1,7 +1,7 @@
 schema_version = 1
 id = "chat_messages"
 system = "chat"
-scope = "Characters can send 1.12.1 chat messages and report ignored chat. Local speech and text emotes use strict three-dimensional distance plus both model radii. At zero range speech reaches the cells touched by the speaker radius while text emotes still test both radii. The chat package takes ListenRange.Say, ListenRange.TextEmote and ListenRange.Yell in yards. Defaults follow the reference distribution at 40, 40 and 300 yards. For Characters, YellRange.LinearScale.MaxLevel and YellRange.QuadraticScale.MaxLevel scale Yell before YellRange.Min applies. Say cannot carry farther than that Character’s Yell. Creature speech uses unscaled ranges and boss emotes use Yell range. Player commands accept the prefixes .a, .sa and .dis through their full names, also with ! and in mixed case. .account cleardata (shortest .a cl) clears global and per-Character settings on this World Shard. The chat package supports WhisperDiffZone.MinLevel even within a zone, WorldChan.MinLevel for built-ins, World and China, and PublicChansMute.BypassLevel for the highest local account level (defaults 0, 0 and 61). On split Realms whisper checks use the reported level and the Realm Shard chat config. Ordinary addon payloads retain LANG_ADDON on the nine authorized group and channel routes. The chat package supports WowPatch for .server motd (default 10), GM.AllowPublicChannels (default off) and WhisperRestriction (default off). The .wr preference follows a Character across transfers. When enabled, it admits self, recipient friends, group and guild members. Local whispers resolve the recipient before the mute notice and exempt staff recipients."
+scope = "Characters can send 1.12.1 chat messages and report ignored chat. Local speech and text emotes use strict three-dimensional distance plus both model radii. At zero range speech reaches the cells touched by the speaker radius while text emotes still test both radii. The chat package takes ListenRange.Say, ListenRange.TextEmote and ListenRange.Yell in yards. Defaults follow the reference distribution at 40, 40 and 300 yards. For Characters, YellRange.LinearScale.MaxLevel and YellRange.QuadraticScale.MaxLevel scale Yell before YellRange.Min applies. Say cannot carry farther than that Character’s Yell. Creature speech uses unscaled ranges and boss emotes use Yell range. Player commands accept the prefixes .a, .sa and .dis through their full names, also with ! and in mixed case. .account cleardata (shortest .a cl) clears global and per-Character settings on this World Shard. The chat package supports WhisperDiffZone.MinLevel even within a zone, WorldChan.MinLevel for built-ins, World and China, and PublicChansMute.BypassLevel for the highest local account level (defaults 0, 0 and 61). On split Realms whisper checks use the reported level and the Realm Shard chat config. Ordinary addon payloads retain LANG_ADDON on the nine authorized group and channel routes. The chat package supports WowPatch for .server motd (default 10), GM.AllowPublicChannels (default off) and WhisperRestriction (default off). The .wr preference follows a Character across transfers. When enabled, it admits self, recipient friends, group and guild members. Local and split Realm whispers resolve the recipient before the mute notice. Staff recipients are exempt from the mute. Ordinary senders see player-not-found for staff unless GM.WhisperingTo is 1 or the staff member has whispered them during this World Session. Rapid whispers count toward the flood limit even during a mute."
 requests = ["0x0095", "0x0225", "0x0331"]
 replies = []
 dependencies = []
@@ -10,6 +10,10 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/chat_flood.rs", function = "a_whisper_checks_the_mute_after_counting_even_during_a_mute", rung = "unit" },
+    { path = "module/tests/conformance/chat_emotes.rs", function = "staff_whispers_allow_configured_contact_and_clear_replies_on_replacement", rung = "durable_module" },
+    { path = "module/tests/peer_communication.rs", function = "a_muted_whisper_checks_the_online_targets_realm_rank_and_acceptance", rung = "durable_module" },
+    { path = "module/tests/peer_communication.rs", function = "a_whisper_to_a_known_character_that_is_offline_asks_no_world_shard", rung = "durable_module" },
     { path = "module/src/native/chat.rs", function = "zero_listen_range_visits_only_cells_touched_by_the_speaker", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "motd_announces_the_configured_patch_up_to_drums_of_war", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "whisper_restriction_uses_the_first_literal_on_or_off_argument", rung = "unit" },
@@ -60,22 +64,16 @@ symbol = "fan_out"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
-description = "A same-faction whisper to online staff goes through without checking whether the recipient accepts whispers. vmangos answers an ordinary sender with player-not-found when the staff recipient declines whispers from that sender."
+description = "GM.WhisperingTo uses the current chat setting. Mode 2 defaults to declining whispers and does not restore a saved staff preference. Staff cannot toggle acceptance with .whispers."
 path = "module/src/native/chat.rs"
-symbol = "whisper"
-evidence = "Static comparison at e5550d70a module/src/native/chat.rs:290 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:408-415."
-
-[[known_gaps]]
-description = "On split Realms a muted sender receives the wait notification before target lookup, including for offline names and staff recipients."
-path = "module/src/native/chat.rs"
-symbol = "admit"
-evidence = "admit defers the connection mute only for local whispers. Peer Call kind 9 has no sender mute field. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:408-428 resolves the target before checking the mute."
+symbol = "accepts_whispers"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:15132-15144 restores PLAYER_EXTRA_ACCEPT_WHISPERS at login. src/game/Commands/CharacterCommands.cpp:1283-1314 changes acceptance and clears allowed senders when disabled."
 
 [[known_gaps]]
 description = "A trial-restricted sender can whisper a same-faction player without being on the recipient’s allowed list. vmangos sends the friends-only notification and withholds the whisper for an ordinary trial sender and recipient."
 path = "module/src/native/chat.rs"
 symbol = "whisper"
-evidence = "Static comparison at e5550d70a module/src/native/chat.rs:290 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:444-458."
+evidence = "Core Account has no verified email flag. vmangos d9173eca src/game/Server/WorldSession.cpp:372-375 checks verification and RestrictUnverifiedAccounts before src/game/Handlers/ChatHandler.cpp:444-458 applies the recipient allowed list."
 
 [[known_gaps]]
 description = "The public channel gate checks staff access but lacks trial restrictions for unverified accounts."

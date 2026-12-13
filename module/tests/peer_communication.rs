@@ -267,7 +267,7 @@ fn a_whisper_to_a_name_no_world_shard_reported_asks_none_and_finds_no_such_playe
     realm.call(
         &realm.first,
         "debug_submit_whisper",
-        &[&ACTOR.to_string(), r#""Faraway""#],
+        &[&ACTOR.to_string(), r#""Faraway""#, "0"],
     );
     realm.settles(("not found", 0, 0));
     assert!(realm.answers().is_empty(), "a World Shard was asked");
@@ -285,7 +285,7 @@ fn a_whisper_to_an_unknown_name_asks_every_shard_while_one_has_not_reported_its_
     realm.call(
         &realm.first,
         "debug_submit_whisper",
-        &[&ACTOR.to_string(), r#""Faraway""#],
+        &[&ACTOR.to_string(), r#""Faraway""#, "0"],
     );
     realm.settles(("not found", 0, 0));
     assert_eq!(realm.answers().len(), 2, "not every World Shard was asked");
@@ -391,7 +391,7 @@ fn a_whisper_asks_only_its_known_targets_shard_and_is_unavailable_when_that_shar
     realm.call(
         &realm.first,
         "debug_submit_whisper",
-        &[&ACTOR.to_string(), r#""Faraway""#],
+        &[&ACTOR.to_string(), r#""Faraway""#, "0"],
     );
     realm.query_id();
     // Routed: the query waits for the target's Shard alone, and the first Shard is never asked.
@@ -431,6 +431,56 @@ fn a_whisper_asks_only_its_known_targets_shard_and_is_unavailable_when_that_shar
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_muted_whisper_checks_the_online_targets_realm_rank_and_acceptance() {
+    for (name, staff, accepts, outcome) in [
+        ("whisper-muted", false, false, "muted"),
+        ("whisper-hidden", true, false, "not found"),
+        ("whisper-open", true, true, "whisper"),
+    ] {
+        let realm = Realm::start(name);
+        let target = if staff {
+            // Fixture Participants use their Account id as their Character guid.
+            realm.shard.query_database_rows(
+                &realm.realm,
+                "SELECT id FROM game_account WHERE username = 'TEST'",
+            )[0]["id"]
+                .parse::<u64>()
+                .unwrap()
+        } else {
+            9700
+        };
+        if accepts {
+            realm.call(
+                &realm.realm,
+                "set_package_config",
+                &[r#""chat""#, r#""GM.WhisperingTo""#, r#""1""#, "true"],
+            );
+        }
+        realm.seat(target, 1, &realm.second);
+        let target_name = format!(r#""Crowd{target}""#);
+        realm.call(
+            &realm.realm,
+            "debug_name_character",
+            &[&target.to_string(), &target_name],
+        );
+        realm.call(&realm.second, "debug_withhold_answers", &["true"]);
+        realm.call(
+            &realm.first,
+            "debug_submit_whisper",
+            &[&ACTOR.to_string(), &target_name, "8"],
+        );
+        let query = realm.query_id();
+        realm.call(
+            &realm.second,
+            "debug_answer_whisper",
+            &[&query, &target.to_string()],
+        );
+        realm.settles((outcome, 0, 0));
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_whisper_to_a_known_character_that_is_offline_asks_no_world_shard() {
     let realm = Realm::start("whisper-offline");
     realm.call(
@@ -441,7 +491,7 @@ fn a_whisper_to_a_known_character_that_is_offline_asks_no_world_shard() {
     realm.call(
         &realm.first,
         "debug_submit_whisper",
-        &[&ACTOR.to_string(), r#""Sleeper""#],
+        &[&ACTOR.to_string(), r#""Sleeper""#, "10"],
     );
     realm.settles(("not found", 0, 0));
     assert!(
