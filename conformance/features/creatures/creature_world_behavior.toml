@@ -3720,11 +3720,20 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_fankriss.cpp:134-191 `creature_vekniss_hatchling` (binding at 568). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
-[[known_gaps]]
-description = "Dirt Mounds (15712) lack the player pursuit that rechecks targets immediately on death or Nature immunity and switches to random movement without a queued player."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp:504-535 `npc_dirt_mound` (binding at 637), src/game/AI/CreatureAISelector.cpp:43-46 selects scripted AI first. LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+[[tests]]
+path = "module/src/creatures/ouro.rs"
+function = "mound_keeps_the_first_sighting_until_a_strict_timeout_or_forced_change"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ouro.rs"
+function = "mound_wanders_without_a_player_and_retries_an_unresolved_queue"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "ouro_mound_queues_only_visible_players_in_its_run_and_follows_to_zero_gap"
+rung = "unit"
 
 [[tests]]
 path = "module/src/encounter/dungeons/temple.rs"
