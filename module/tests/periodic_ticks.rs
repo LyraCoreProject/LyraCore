@@ -467,6 +467,34 @@ fn an_arcane_missiles_channel_casts_each_trigger_when_it_falls_due() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_projectile_spares_the_hostile_action_aura_it_applies_on_impact() {
+    let (shard, wolf) = stage("hostile-action-own-aura");
+    dot(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET speed_yps = 20.0, aura_interrupt = {BREAKS_ON_HOSTILE_ACTION} \
+         WHERE spell_id = {DOT}"
+    ));
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(DOT, 1)),
+            ("spell_id", &DOT),
+            ("effect_index", &1u8),
+            ("kind", &E_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+            ("base_points", &STRIKE_DAMAGE),
+        ],
+    );
+    let before = health(&shard, wolf);
+    cast(&shard, CHARACTER, DOT, wolf);
+    assert_eq!(auras(&shard, wolf, DOT), 0);
+    shard.assert_call("debug_advance_roll_batch", &["10"]);
+    assert!(health(&shard, wolf) < before);
+    assert_eq!(auras(&shard, wolf, DOT), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_damaging_spell_hit_ends_the_auras_a_hostile_action_cancels_and_a_tick_does_not() {
     let (shard, wolf) = stage("hostile-action-cancels");
     dot(&shard);

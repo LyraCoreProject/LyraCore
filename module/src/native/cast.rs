@@ -39,6 +39,25 @@ fn failure(spell: u32, reason: CastRefusalReason) -> Packet {
     }
 }
 
+// Spell::CheckCast calls SendInterrupted before reporting either positional error.
+fn append_cast_failure(
+    replies: &mut Vec<Packet>,
+    guid: u64,
+    spell: u32,
+    reason: CastRefusalReason,
+) -> Result<(), String> {
+    if matches!(
+        reason,
+        CastRefusalReason::NotBehind | CastRefusalReason::CasterNotInFront
+    ) {
+        replies.push(packet(ServerOpcodeMessage::SMSG_SPELL_FAILED_OTHER(
+            Box::new(codec::build_spell_failed_other(guid, spell)),
+        ))?);
+    }
+    replies.push(failure(spell, reason));
+    Ok(())
+}
+
 pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
     use codec::cast_failure as code;
     use CastRefusalReason as R;
@@ -72,6 +91,9 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::MountWhileDead => code::CASTER_DEAD,
         R::AffectingCombat => code::AFFECTING_COMBAT,
         R::OnlyIndoors => code::ONLY_INDOORS,
+        R::Moving => code::MOVING,
+        R::CasterNotInFront => code::NOT_INFRONT,
+        R::TargetAffectingCombat => code::TARGET_AFFECTING_COMBAT,
         R::TargetInCombat => code::TARGET_IN_COMBAT,
         R::MountIndoors => code::ONLY_OUTDOORS,
         R::MountInDeepWater => code::ONLY_ABOVEWATER,
@@ -372,8 +394,8 @@ pub(super) fn receive(
         }
     })();
     if let Err(refusal) = result {
-        let response = failure(spell, refusal.reason);
         if matches!(route, Route::Ranged) {
+            let response = failure(spell, refusal.reason);
             // Ranged Gates precede all writes; a refused retarget still cancels the old repeat loop.
             crate::spell::scheduler::cancel_repeat(ctx, guid, 0);
             super::send_raw(ctx, connection, response.opcode, response.body, false);
@@ -388,7 +410,7 @@ pub(super) fn receive(
         if let Some(pet_refusal) = refusal.pet_refusal {
             replies.push(super::pet::tame_failure_packet(pet_refusal));
         }
-        replies.push(response);
+        append_cast_failure(&mut replies, guid, spell, refusal.reason)?;
         return Err(Rollback::replies(replies, refusal));
     }
     match route {
@@ -491,6 +513,9 @@ mod tests {
             (R::MountWhileDead, 0x13),
             (R::AffectingCombat, 0x00),
             (R::OnlyIndoors, 0x52),
+            (R::Moving, 0x2E),
+            (R::CasterNotInFront, 0x36),
+            (R::TargetAffectingCombat, 0x66),
             (R::TargetInCombat, 0x6C),
             (R::MountIndoors, 0x55),
             (R::MountInDeepWater, 0x50),
@@ -559,6 +584,27 @@ mod tests {
             ),
         };
         assert_eq!(selected_unit(&unit, 7), 8);
+    }
+
+    #[test]
+    fn only_target_relative_position_errors_interrupt_before_the_cast_result() {
+        use CastRefusalReason as R;
+        for (reason, code) in [(R::NotBehind, 0x33), (R::CasterNotInFront, 0x36)] {
+            let mut replies = Vec::new();
+            append_cast_failure(&mut replies, 7, 1776, reason).unwrap();
+            assert_eq!(replies.len(), 2);
+            assert_eq!(replies[0].opcode, 0x02A6);
+            assert_eq!(
+                replies[0].body,
+                [&7u64.to_le_bytes()[..], &1776u32.to_le_bytes()].concat()
+            );
+            assert_eq!(replies[1].opcode, 0x0130);
+            assert_eq!(replies[1].body.last(), Some(&code));
+        }
+        let mut replies = Vec::new();
+        append_cast_failure(&mut replies, 7, 1776, R::NotInFront).unwrap();
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0].opcode, 0x0130);
     }
 
     #[test]

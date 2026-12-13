@@ -1,7 +1,7 @@
 schema_version = 1
 id = "cast_and_interrupt"
 system = "spells"
-scope = "At cast start the stealth-only attribute requires stealth even for a self-cast, and a player-only spell refuses a creature selected as its single target unless the creature is the caster. A mounted unit refuses a single-target Aura that mounting cancels, including on completion and triggered casts. Mongoose Bite and Counterattack require the attacker that opened the Hunter’s four-second defense or parry window respectively. Feral shapeshifting preserves icon-15 slows with dispel type zero and no snare mechanic. A Character can cast and interrupt spells and cancel active auras. At cast start and completion a different unit below the spell's minimum combat distance is too close. A destination alone with three nonzero coordinates checks the minimum from the caster's bounding radius. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura. A spell that lands on a unit its caster is not friendly to, a Hunter Trap's spell as its owner's, ends the unit's stealth and non-passive invisibility unless the spell is allowed while stealthed, allowed while invisible or not an action. A cast spares stealth by attribute or icon. At cast start and completion, a Character casting a spell with the Sap icon rolls separately for Improved Sap at 30, 60 or 90 percent by rank."
+scope = "Moving Characters cannot cast Auras that standing cancels, including Food and Drink. At cast start a spell requiring peaceful targets, including Duel and Sap, refuses another selected unit in combat with result 0x66. Summon Player bypasses the taxi target refusal. Gouge requires its caster in the target’s forward half-circle, including its boundary. A failed Gouge or behind requirement sends the caster SMSG_SPELL_FAILED_OTHER before the cast result. Queuing a next-swing strike leaves a channel running. A projectile ends an unfriendly unit’s hostile-action Auras once at launch even on an immune miss. A damaging impact checks again before applying its own Auras. At cast start the stealth-only attribute requires stealth even for a self-cast, and a player-only spell refuses a creature selected as its single target unless the creature is the caster. A mounted unit refuses a single-target Aura that mounting cancels, including on completion and triggered casts. Mongoose Bite and Counterattack require the attacker that opened the Hunter’s four-second defense or parry window respectively. Feral shapeshifting preserves icon-15 slows with dispel type zero and no snare mechanic. A Character can cast and interrupt spells and cancel active auras. At cast start and completion a different unit below the spell's minimum combat distance is too close. A destination alone with three nonzero coordinates checks the minimum from the caster's bounding radius. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura. A spell that lands on a unit its caster is not friendly to, a Hunter Trap's spell as its owner's, ends the unit's stealth and non-passive invisibility unless the spell is allowed while stealthed, allowed while invisible or not an action. A cast spares stealth by attribute or icon. At cast start and completion, a Character casting a spell with the Sap icon rolls separately for Improved Sap at 30, 60 or 90 percent by rank."
 requests = ["0x012E", "0x012F", "0x0136", "0x013B", "0x026D", "0x029B"]
 replies = ["0x0131", "0x0134", "0x02A6", "0x0130", "0x0132", "0x0166", "0x024C", "0x0250"]
 dependencies = []
@@ -15,6 +15,55 @@ deliberate_deviations = [
   { id = "a_ground_area_keeps_its_last_tick", result = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end: Consecration 8 of 8 and the burn of Flamestrike 4 of 4. vmangos gives a Character, or a creature in the grid cell of the DynamicObject, one tick less: 7 of 8 and 3 of 4.", reason = "vmangos DynamicObject::Update takes the time of each update from m_aliveDuration (DynamicObject.cpp 190) and deletes an object that is not channelled when none is left (194). The Aura of a unit starts at the first update of the object, and a Character or a creature of the cell updates before the DynamicObject (GridDefines.h 64), so the object is gone one update before the last tick is due and PersistentAreaAura::Update removes the Aura without that tick (SpellAuras.cpp 900-916). The vmangos comment at DynamicObject.cpp 185-187 names this lost tick and keeps the object only for a channelled spell. A burn that deals one tick less than its duration holds makes no sense, so the Module keeps every tick for both.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/DynamicObject.cpp#L185-L195" },
 ]
 prerequisites = []
+
+# vmangos d9173eca Spell.cpp:5390-5405, 5476-5488, 5638-5650 and 7607-7616,
+# SpellCaster.cpp:1917-1982. Build 5875 selects Food 433, Duel 7266 and Gouge 1776.
+# Spell.cpp:1162,1196-1208,1624-1625,1758-1808,1895-1898 checks hostile action
+# before applying the hit's own Auras. A delayed launch checks before the miss branch.
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "standing_cancelled_auras_refuse_moving_players_in_every_cast_phase"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "peaceful_targets_use_the_attribute_only_at_start_and_skip_caster_only_effects"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "summon_player_bypasses_the_taxi_target_refusal_even_as_a_later_effect"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "gouge_checks_the_targets_inclusive_front_arc_even_at_close_range"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/cast.rs"
+function = "every_cast_refusal_reason_reports_its_1_12_1_cast_result"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/cast.rs"
+function = "only_target_relative_position_errors_interrupt_before_the_cast_result"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "queuing_a_next_swing_strike_preserves_the_active_channel"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "an_immune_miss_breaks_hostile_action_auras_at_projectile_launch"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/periodic_ticks.rs"
+function = "a_projectile_spares_the_hostile_action_aura_it_applies_on_impact"
+rung = "durable_module"
 
 [[tests]]
 path = "module/src/spell/control.rs"
@@ -1674,10 +1723,10 @@ symbol = "build_creature_from_template"
 evidence = "Source reading, not measured. At d9173eca, Creature.cpp Creature::SetInitCreaturePowerType sets POWER_ENERGY for CLASS_ROGUE and POWER_RAGE otherwise when the class level stats hold no mana; Spell.cpp Spell::CheckPower passes a creature that is not a pet for any power type but mana, and Spell::TakePower charges every caster unit."
 
 [[known_gaps]]
-description = "A travelling spell launched at a unit that is immune to it leaves the unit's Auras with AURA_INTERRUPT_HOSTILE_ACTION_RECEIVED_CANCELS (0x1) in place, and an Aura of the hitting spell that the same hit applied survives its damage. vmangos ends them at the launch whatever the miss, and ends every such Aura at a damaging hit."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "resolve_in_pass"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::HandleDelayedSpellLaunch (1896) calls RemoveAurasWithInterruptFlags(AURA_INTERRUPT_HOSTILE_ACTION_RECEIVED_CANCELS) for every target of a delayed spell before it reads the miss, and Spell::DoSpellHitOnUnit (1624-1625) does it with no exception. resolve_in_pass reaches break_auras_on_hostile_action only for a unit that targets.admit admits, which refuses an immune unit, and break_flagged_auras spares an Aura applied in the same Durable Request."
+description = "When a positional check refuses a cast at start, the caster receives SMSG_SPELL_FAILED_OTHER but nearby observers do not."
+path = "module/src/native/cast.rs"
+symbol = "append_cast_failure"
+evidence = "vmangos d9173eca Spell.cpp:5638-5650 calls SendInterrupted, which broadcasts to the caster and observers at 4681-4689. The Module returns the packets through Rollback::replies to the requesting connection."
 
 [[known_gaps]]
 description = "Every Hunter Trap reaches 2.5 yd and finds units within 10 yd of its centre. vmangos gives 2.5 yd only to the 12 Hunter Trap templates and the template's radius to any other: of the 15 spells with SPELL_EFFECT_SUMMON_OBJECT_SLOT1 (104), only zzOLDFreezing Trap (TEST) (21750) places another, 178744 with radius 5. A unit whose bounding radius is above 7.1 yd stays out of reach; 15 of 10,534 creature displays are. Every placed trap hides from units hostile to its owner, where 178744 does not set stealthed (data9 0) and vmangos shows it to them."

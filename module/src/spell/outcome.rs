@@ -124,6 +124,9 @@ cast_refusal_reasons! {
     BadImplicitTargets = 56,
     OnlyIndoors = 57,
     TargetInCombat = 58,
+    Moving = 59,
+    CasterNotInFront = 60,
+    TargetAffectingCombat = 61,
 }
 
 impl CastRefusalReason {

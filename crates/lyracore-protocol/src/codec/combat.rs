@@ -164,9 +164,11 @@ pub mod cast_failure {
     pub const LOW_LEVEL: u8 = 0x2b;
     pub const LINE_OF_SIGHT: u8 = 0x2A;
     pub const LOW_CASTLEVEL: u8 = 0x2C;
+    pub const MOVING: u8 = 0x2E;
     pub const NEED_EXOTIC_AMMO: u8 = 0x31;
     pub const NOT_BEHIND: u8 = 0x33;
     pub const NOT_HERE: u8 = 0x35;
+    pub const NOT_INFRONT: u8 = 0x36;
     pub const NOT_KNOWN: u8 = 0x38;
     pub const NOT_ON_TRANSPORT: u8 = 0x3B;
     pub const NOT_READY: u8 = 0x3C;
@@ -188,6 +190,7 @@ pub mod cast_failure {
     pub const OUT_OF_RANGE: u8 = 0x59;
     pub const SPELL_IN_PROGRESS: u8 = 0x61;
     pub const STUNNED: u8 = 0x64;
+    pub const TARGET_AFFECTING_COMBAT: u8 = 0x66;
     pub const TARGET_AURASTATE: u8 = 0x67;
     pub const TARGETS_DEAD: u8 = 0x65;
     pub const TARGET_DUELING: u8 = 0x68;
