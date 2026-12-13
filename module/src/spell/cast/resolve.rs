@@ -411,7 +411,7 @@ impl CastOrigin {
         }
     }
 
-    // Simplifies vmangos Spell::m_canTrigger; see the ledger gap in spell_cast_kinds.toml.
+    // Eligibility for trap damage and activation.
     fn can_trigger(self, hdr: &Spell) -> bool {
         match self {
             Self::AuraTriggered { .. } => false,
@@ -873,19 +873,37 @@ fn spell_starts_combat(hdr: &Spell, miss: u8, origin: CastOrigin) -> bool {
 
 // The immune proc pass is independent of whether the unit enters combat.
 fn answer_whole_refusals(
-    ctx: &ReducerContext,
     targets: &CastTargets,
-    caster_guid: u64,
-    origin: CastOrigin,
-    spell: &LoadedSpell,
+    item: bool,
+    landed: &[(u64, u8)],
+    in_flight: &[u64],
 ) {
-    let (hdr, effects) = (&spell.header, spell.effects.as_slice());
-    if !crate::spell::spell_is_harmful(hdr, effects) {
-        return;
-    }
+    use crate::spell::proc;
+    let (ctx, caster_guid, origin, spell) = (
+        targets.ctx,
+        targets.caster_guid,
+        targets.origin,
+        targets.spell,
+    );
+    let hdr = &spell.header;
+    // The landed list combines effects, so a multi-effect fear raises one event per unit.
+    let harmful = crate::spell::spell_is_harmful(hdr, &spell.effects);
+    let can_trigger = proc::cast_can_trigger(origin, item, hdr, harmful);
+    let raise = |target, result| {
+        if can_trigger {
+            proc::run_no_damage_cast_pass(
+                ctx,
+                (caster_guid, target),
+                spell,
+                harmful,
+                targets.is_secondary(target),
+                result,
+            );
+        }
+    };
     let answer = |t| {
         let miss = targets.miss_info(t);
-        if t == caster_guid || !spell_starts_combat(hdr, miss, origin) {
+        if !harmful || t == caster_guid || !spell_starts_combat(hdr, miss, origin) {
             return;
         }
         if hdr.attributes_ex & SPELL_ATTR_EX_FAILURE_BREAKS_STEALTH != 0 {
@@ -894,16 +912,20 @@ fn answer_whole_refusals(
         engage_refusing_unit(ctx, caster_guid, t);
     };
     for t in targets.immunity.whole_refusals() {
-        if origin.can_trigger(hdr) {
-            // vmangos swaps a later unit's melee flag before it handles an immunity.
-            let secondary = targets.is_secondary(t);
-            crate::spell::proc::run_immune_proc_pass(ctx, caster_guid, t, hdr.spell_id, secondary);
-        }
+        raise(t, proc::PROC_EX_IMMUNE);
         answer(t);
     }
     for &t in &targets.rolled {
         if targets.roll(t).refuses_spell() && !targets.immunity.refused_whole(t) {
             answer(t);
+        }
+    }
+    for &(target, mask) in landed {
+        if target != caster_guid
+            && proc::non_damaging_fear(spell, mask)
+            && !in_flight.contains(&target)
+        {
+            raise(target, proc::PROC_EX_NORMAL_HIT);
         }
     }
 }
@@ -1498,7 +1520,7 @@ fn run_spell_effects(
     let in_flight = flights.launch(ctx);
     targets.answer_rest();
     targets.refund_avoided_cost();
-    answer_whole_refusals(ctx, &targets, caster_guid, origin, spell);
+    answer_whole_refusals(&targets, request.is_item_cast(), &landed, &in_flight);
     raise_trap_activation_on_landing(ctx, origin, spell, caster_guid, &landed);
     // Spend after every effect has read the points; vmangos keeps them when a finisher misses.
     if hdr.cast_flags & CAST_FLAG_COMBO_FINISHER != 0

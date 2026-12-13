@@ -521,28 +521,16 @@ symbol = "cast_follow_up"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp runs a spell script's OnAfterHit from DoAllEffectOnTarget, at impact for a spell with speed; run_spell_effects calls cast_follow_up for every hit target before a scheduled impact lands."
 
 [[known_gaps]]
-description = "The immune proc pass simplifies vmangos Spell::m_canTrigger: it skips only a cast an Aura started, and runs for a harmful item spell. Missing are the SPELL_ATTR_EX3_NOT_A_PROC and family exceptions (Arcane Missiles, Blizzard, Rain of Fire, Hellfire, the trap effects, Seal of Command), the SUPPRESS_CASTER_PROCS and SUPPRESS_TARGET_PROCS pair, and the rule that a helpful item spell cannot trigger."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "CastOrigin"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::prepareDataForTriggerSystem sets m_canTrigger from those rules; no shipped spell is known to reach them through an immune refusal."
+description = "A projectile first refused as immune at impact skips helpful and triggered casts and ignores the two proc suppression flags."
+path = "module/src/spell/cast/impact.rs"
+symbol = "answer_immune_impact"
+evidence = "Source reading, not measured. At d9173eca, Spell.cpp prepareDataForTriggerSystem selects eligible casts and DoAllEffectOnTarget masks each side separately. answer_immune_impact checks only harmful and triggered before calling run_immune_proc_pass."
 
 [[known_gaps]]
-description = "A refused helpful spell raises no proc event: the immune proc pass runs only for a harmful spell, because the Module has no proc bits for a helpful spell."
-path = "module/src/spell/proc.rs"
-symbol = "run_immune_proc_pass"
-evidence = "Source reading, not measured. At d9173eca, Unit::ProcDamageAndSpell runs for any refused spell with the proc flags its polarity gives."
-
-[[known_gaps]]
-description = "A fear that lands deals no damage, so it runs no proc pass and does not use up Fear Ward. In vmangos a landed fear still procs the ward, which needs a landed fear to get past the immunity first, as with a SPELL_ATTR_NO_IMMUNITIES fear."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "run_spell_effects"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::DoSpellHitOnUnit runs ProcDamageAndSpell for a landed aura spell, and IsTriggeredAtSpellProcEvent returns SPELL_PROC_TRIGGER_OK for 6346 on a spell of mechanic fear."
-
-[[known_gaps]]
-description = "An Auto Shot that misses or is dodged runs no proc pass, so a ranged Aura with PROC_EX_TRIGGER_ALWAYS or a named avoidance result does not count it."
-path = "module/src/combat/swing.rs"
-symbol = "fire_ranged_shot"
-evidence = "Source reading, not measured. At d9173eca, Unit::ProcDamageAndSpell runs for an avoided ranged attack with PROC_EX_MISS or PROC_EX_DODGE; fire_ranged_shot schedules an impact only for damage, and ranged_impact returns before the pass when the shot's damage is zero."
+description = "A non-damaging fear that lands at projectile impact skips the proc pass that can consume Fear Ward."
+path = "module/src/spell/cast/impact.rs"
+symbol = "land_spell_impact"
+evidence = "Source reading, not measured. At d9173eca, Spell.cpp DoAllEffectOnTarget runs ProcDamageAndSpell for landed control and UnitAuraProcHandler.cpp accepts mechanic 5 for 6346. Build 5875 Flash Bomb spells 5134 and 29419 have mechanic 5 and speed 14. land_spell_impact applies their auras without raising a landed proc event."
 
 [[known_gaps]]
 description = "Lucifron's Curse (19703) imports as a helpful spell (is_negative = false): spell_is_negative reads effects and aura types but not targets, and its one effect is an aura 72 on an enemy area. vmangos makes a spell with no positive target harmful."
