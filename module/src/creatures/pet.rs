@@ -33,6 +33,9 @@ pub struct PetCommand {
     pub command_target: u64,
     #[default(None::<PetStayPosition>)]
     pub stay: Option<PetStayPosition>,
+    /// An explicit Follow suppresses retaliation until the pet reaches its owner.
+    #[default(false)]
+    pub command_follow: bool,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy)]
@@ -86,6 +89,7 @@ pub(crate) fn current_orders(ctx: &ReducerContext, owner_guid: u64) -> PetComman
             react: REACT_DEFENSIVE,
             command_target: 0,
             stay: None,
+            command_follow: false,
         });
     // Older rows stored Attack in place of the movement command.
     if row.command != CMD_STAY {
@@ -114,6 +118,7 @@ pub(crate) fn give_orders(ctx: &ReducerContext, owner_guid: u64, command: u8, re
             react,
             command_target: 0,
             stay: None,
+            command_follow: false,
         },
     );
 }
@@ -368,14 +373,60 @@ pub(crate) fn script_command(ctx: &ReducerContext, guid: u64, state: ScriptPetCo
     true
 }
 
+/// Unit::UpdateSpeed normalizes a player pet's combat speed after patch 1.9.
+const PET_RUN_RATE: f32 = 1.14286;
+
+pub(super) fn attack_run_speed(ctx: &ReducerContext, guid: u64) -> f32 {
+    crate::modifiers::effective_move_speed(ctx, guid, constants::speeds::RUN) * PET_RUN_RATE
+}
+
+fn change_speed(ctx: &ReducerContext, pet: &WorldEntity, following: bool) {
+    use crate::modifiers::{aura_amounts, effective_move_speed, swim_speed};
+    use constants::speeds::{RUN, SWIM};
+
+    let (run, swim) = if following {
+        (
+            effective_move_speed(ctx, pet.owner_guid, RUN),
+            swim_speed(SWIM, aura_amounts(ctx, pet.owner_guid)),
+        )
+    } else {
+        (
+            attack_run_speed(ctx, pet.guid),
+            swim_speed(SWIM, aura_amounts(ctx, pet.guid)) * PET_RUN_RATE,
+        )
+    };
+    crate::native::pet::speed_changed(ctx, pet.guid, run, swim);
+}
+
+pub(super) fn reached_owner(ctx: &ReducerContext, owner_guid: u64) {
+    let mut row = current_orders(ctx, owner_guid);
+    if row.command_follow {
+        row.command_follow = false;
+        set_pet_command(ctx, row);
+    }
+}
+
 fn movement_order(ctx: &ReducerContext, mut pet: WorldEntity, id: u8, orders: Option<PetCommand>) {
     let possessed = pet.unit_flags & constants::unit_flags::POSSESSED != 0;
-    if id == CMD_STAY && !possessed && super::leg::place_where_rendered(ctx, &mut pet) {
+    let player_pet = super::pet_power::is_character_pet(&pet);
+    // Follow can already be within the hold radius. Stop the old chase even if no leg replaces it.
+    if (id == CMD_STAY || player_pet)
+        && !possessed
+        && super::leg::place_where_rendered(ctx, &mut pet)
+    {
         pet.leg_ends_ms = 0;
         super::leg::halt(ctx, &pet);
         pet = pet.update(ctx);
     }
     if let Some(mut row) = orders {
+        if id == CMD_FOLLOW
+            && player_pet
+            && !possessed
+            && (row.command_target != 0 || pet.target_guid != 0 || row.command != CMD_FOLLOW)
+        {
+            change_speed(ctx, &pet, true);
+        }
+        row.command_follow = id == CMD_FOLLOW && player_pet && !possessed;
         row.command = id;
         row.command_target = 0;
         row.stay = (id == CMD_STAY).then_some(PetStayPosition {
@@ -456,6 +507,7 @@ pub(crate) fn command(
                 {
                     return;
                 }
+                row.command_follow = false;
                 row.command_target = target_guid;
                 set_pet_command(ctx, row);
                 if pet.is_player() {
@@ -790,7 +842,9 @@ pub(crate) fn take_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
         return;
     }
     let melee = ctx.db.game_melee_attack();
-    match melee.attacker_guid().find(guid) {
+    let previous = melee.attacker_guid().find(guid);
+    let starting = previous.is_none();
+    match previous {
         Some(mut row) => {
             if row.target_guid != victim {
                 row.target_guid = victim;
@@ -820,6 +874,9 @@ pub(crate) fn take_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
     }
     let entities = ctx.db.game_world_entity();
     if let Some(mut pet) = entities.guid().find(guid) {
+        if starting && super::pet_power::is_character_pet(&pet) {
+            change_speed(ctx, &pet, false);
+        }
         if pet.target_guid != victim {
             pet.target_guid = victim;
             pet.update(ctx);

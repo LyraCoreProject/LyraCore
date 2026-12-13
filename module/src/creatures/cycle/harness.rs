@@ -4192,6 +4192,9 @@ impl PetSink for Scenario {
                         .copied()
                         .unwrap_or(command),
                     attack_target,
+                    player_pet: self.players.borrow().iter().any(|p| p.guid == owner_guid),
+                    in_combat: self.in_combat(*guid),
+                    command_follow: false,
                     react,
                     victim: self
                         .fights
@@ -4212,6 +4215,7 @@ impl PetSink for Scenario {
         }
         self.creatures.borrow().get(&target).is_some_and(|unit| {
             target == pet.attack_target
+                || (pet.player_pet && pet.victim == Some(target))
                 || !matches!(pet.command, PetOrder::Stay(_))
                 || dist_sq(pet.at, self.drawn_of(target, unit)) <= MELEE_REACH_FLOOR_YD.powi(2)
         }) && !self.corpses.borrow().contains(&target)
@@ -4241,6 +4245,7 @@ impl PetSink for Scenario {
             })
             .map(|(guid, _)| *guid)
     }
+    fn reached_owner(&mut self, _owner: u64) {}
     fn cancel_attack_order(&mut self, owner: u64) {
         self.pet_effects
             .borrow_mut()
@@ -7912,9 +7917,49 @@ fn warlock_and_imp(imp_at: Point) -> Scenario {
 }
 
 #[test]
+fn an_explicit_follow_holds_off_attackers_until_the_pet_reaches_its_owner() {
+    let mut w = warlock_and_imp(p(20.0, 0.0, 10.0))
+        .creature(WOLF, p(19.0, 0.0, 10.0))
+        .attacking(WOLF, IMP);
+    let mut pet = w.pets(&catch_all(), &[IMP]).pop().unwrap();
+    let owner = pet.owner.unwrap();
+    assert_eq!(pet_victim(&mut w, &pet, &owner), Some(WOLF));
+    pet.command_follow = true;
+    assert_eq!(pet_victim(&mut w, &pet, &owner), None);
+    pet.at = owner.at;
+    assert_eq!(pet_victim(&mut w, &pet, &owner), Some(WOLF));
+}
+
+#[test]
+fn an_idle_defensive_pet_waits_for_an_attacker_before_assisting() {
+    let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
+        .creature(WOLF, p(20.0, 0.0, 10.0))
+        .attacking(HUNTER, WOLF);
+    let pet = w.pets(&catch_all(), &[IMP]).pop().unwrap();
+    assert_eq!(pet_victim(&mut w, &pet, &pet.owner.unwrap()), None);
+    w = w.attacking(WOLF, HUNTER);
+    assert_eq!(pet_victim(&mut w, &pet, &pet.owner.unwrap()), Some(WOLF));
+}
+
+#[test]
+fn stay_limits_new_targets_but_keeps_a_living_victim_outside_melee_reach() {
+    let at = p(0.0, 0.0, 10.0);
+    let mut w = warlock_and_imp(at)
+        .pet_bar(HUNTER, PetOrder::Stay(at), PetReact::Defensive)
+        .creature(WOLF, p(20.0, 0.0, 10.0))
+        .attacking(WOLF, IMP);
+    let pet = w.pets(&catch_all(), &[IMP]).pop().unwrap();
+    assert_eq!(pet_victim(&mut w, &pet, &pet.owner.unwrap()), None);
+    w = w.attacking(IMP, WOLF);
+    let pet = w.pets(&catch_all(), &[IMP]).pop().unwrap();
+    assert_eq!(pet_victim(&mut w, &pet, &pet.owner.unwrap()), Some(WOLF));
+}
+
+#[test]
 fn a_pet_takes_its_owners_foe_and_closes_on_it_in_the_same_cycle() {
     let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
         .creature(WOLF, p(20.0, 0.0, 10.0))
+        .in_combat_until(IMP, u64::MAX)
         .attacking(HUNTER, WOLF);
     let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
@@ -7951,7 +7996,9 @@ fn a_defensive_pet_checks_its_attackers_then_the_owners_victim_then_the_owners_a
             w = w.attacking(FAR_MATE, IMP);
         }
         if assisting {
-            w = w.attacking(HUNTER, PACK_MATE);
+            w = w
+                .in_combat_until(IMP, u64::MAX)
+                .attacking(HUNTER, PACK_MATE);
         }
         let pet = w.pets(&catch_all(), &[IMP]).pop().unwrap();
         assert_eq!(
@@ -7970,6 +8017,7 @@ fn only_a_pet_left_off_passive_assists_its_owner() {
     ] {
         let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
             .creature(WOLF, p(20.0, 0.0, 10.0))
+            .in_combat_until(IMP, u64::MAX)
             .attacking(HUNTER, WOLF)
             .pet_bar(HUNTER, PetOrder::Follow, react);
         let tick = w.tick(true, catch_all());
@@ -8145,6 +8193,7 @@ fn a_pet_told_to_stay_stops_trailing_its_owner_but_still_fights() {
         let mut w = stay(
             warlock_and_imp(p(-20.0, 0.0, 10.0))
                 .creature(WOLF, p(x, 0.0, 10.0))
+                .in_combat_until(IMP, u64::MAX)
                 .attacking(HUNTER, WOLF),
         );
         let tick = w.tick(true, catch_all());
@@ -8197,6 +8246,7 @@ fn a_wounded_pet_armed_this_firing_closes_instead_of_routing() {
     let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
         .hurt(IMP, 10)
         .creature(WOLF, p(20.0, 0.0, 10.0))
+        .in_combat_until(IMP, u64::MAX)
         .attacking(HUNTER, WOLF);
     let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
@@ -8376,7 +8426,7 @@ fn a_pet_whose_spells_all_need_a_victim_is_parked_until_it_takes_one() {
     assert_eq!(w.pet_bar_reads(), [SETTLED], "one read parks the pet");
     assert_eq!(w.autocast_due(IMP), NEVER_DUE);
 
-    w = w.attacking(HUNTER, WOLF);
+    w = w.in_combat_until(IMP, u64::MAX).attacking(HUNTER, WOLF);
     run_sliced_firings(&mut w, 9..33);
     let sensed = SETTLED + 4_000_000;
     assert_eq!(
@@ -8512,6 +8562,23 @@ fn a_casting_pet_takes_a_new_attack_order_at_the_next_sense_tick() {
         [PetEffect::Took(IMP, PACK_MATE)],
         "a cast holds a pet's movement, not its orders"
     );
+}
+
+#[test]
+fn a_pet_interrupts_its_old_cast_before_taking_a_dead_victims_replacement() {
+    let mut w = casting_imp(p(0.0, 0.0, 10.0))
+        .creature(WOLF, p(20.0, 0.0, 10.0))
+        .creature(PACK_MATE, p(5.0, 0.0, 10.0))
+        .attacking(IMP, WOLF)
+        .attacking(PACK_MATE, IMP)
+        .slain(WOLF);
+    let tick = w.tick(true, catch_all());
+    pet_behavior(&mut w, &tick, &[IMP]);
+    assert_eq!(
+        w.pet_effects(),
+        [PetEffect::StoodDown(IMP), PetEffect::Took(IMP, PACK_MATE)]
+    );
+    assert!(!w.pet_is_casting(IMP));
 }
 
 #[test]
