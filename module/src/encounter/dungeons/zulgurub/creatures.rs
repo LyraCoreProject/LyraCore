@@ -62,7 +62,7 @@ fn eggs(ctx: &ReducerContext, boss: &WorldEntity, engaged: bool) {
         .db
         .game_gameobject()
         .by_template_scope()
-        .filter((179985, MAP, boss.instance_id))
+        .filter((179985u32, MAP, boss.instance_id))
         .filter(|egg| egg.state == u8::from(engaged))
         .filter_map(|egg| {
             let distance = (egg.x - at.x).powi(2) + (egg.y - at.y).powi(2) + (egg.z - at.z).powi(2);
