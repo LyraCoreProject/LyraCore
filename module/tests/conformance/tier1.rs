@@ -924,7 +924,19 @@ fn seed_corpse_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
     Ok(())
 }
 
+// These traces log in races outside the minimal start-position fixture.
+// Give home-bind validation the same continent metadata as the reference.
+fn seed_home_continents(shard: &Standalone) {
+    for (id, name) in [(0, "Eastern Kingdoms"), (1, "Kalimdor")] {
+        shard.insert_row(
+            "game_map",
+            &[("id", &id), ("map_type", &0), ("name", &name)],
+        );
+    }
+}
+
 fn seed_barrens_quest_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_home_continents(shard);
     seed_statements(shard, super::barrens_quest_world::STATEMENTS)?;
     seed_warrior_racial(
         shard,
@@ -999,6 +1011,7 @@ fn seed_spell_cast_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
 ) -> Result<()> {
+    seed_home_continents(shard);
     seed_transaction_world(shard, scenario)?;
     seed_statements(shard, super::spell_cast_world::STATEMENTS)
 }
