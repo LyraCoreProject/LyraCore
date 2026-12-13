@@ -4,11 +4,11 @@ use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::corpse::game_corpse;
 use crate::quest::game_quest_template;
 use crate::WorldEntity;
-use crate::{
-    game_character_quest, game_creature_template, game_gameobject, game_item_instance,
-    game_item_template, game_quest_objective, game_world_entity,
-};
 use crate::{game_corpse_loot_eligible, game_loot_roll, game_loot_roll_vote};
+use crate::{
+    game_creature_template, game_gameobject, game_item_instance, game_item_template,
+    game_world_entity,
+};
 use lyracore_shared::loot_roll::event_kind as roll_event_kind;
 
 pub(crate) mod rolls;
@@ -572,69 +572,31 @@ pub(crate) fn killer_needs_item(ctx: &ReducerContext, killer: Option<u64>, item:
         return false;
     };
     let in_raid = crate::group::in_raid(ctx, killer_guid);
-    let active: Vec<u32> = ctx
-        .db
-        .game_character_quest()
-        .by_character_active()
-        .filter((killer_guid, false, false))
-        .map(|quest| quest.quest_entry)
-        .collect();
-    if active.is_empty() {
-        return false;
-    }
-    let objectives = active.iter().flat_map(|quest_entry| {
-        let quest_type = crate::quest::quest_type_of(ctx, *quest_entry);
-        let quest_flags = crate::quest::quest_flags(ctx, *quest_entry);
-        ctx.db
-            .game_quest_objective()
-            .by_quest()
-            .filter(quest_entry)
-            .map(move |objective| QuestItemObjective {
-                quest_entry: objective.quest_entry,
-                quest_type,
-                quest_flags,
-                kind: objective.kind,
-                target_entry: objective.target_entry,
-                required_count: objective.required_count,
-            })
-    });
-    needs_quest_item(
-        in_raid,
-        &active,
-        objectives,
-        item,
-        crate::quest::delivery_count(ctx, killer_guid, item),
-    )
-}
-
-#[derive(Clone, Copy)]
-struct QuestItemObjective {
-    quest_entry: u32,
-    quest_type: u32,
-    quest_flags: u32,
-    kind: u8,
-    target_entry: u32,
-    required_count: u32,
+    crate::quest::deliveries_for_item(ctx, killer_guid, item).any(|(quest, objective)| {
+        let held = quest
+            .counts
+            .get(usize::from(objective.obj_index))
+            .copied()
+            .unwrap_or(0);
+        needs_quest_item(
+            in_raid,
+            crate::quest::quest_type_of(ctx, quest.quest_entry),
+            crate::quest::quest_flags(ctx, quest.quest_entry),
+            objective.required_count,
+            held,
+        )
+    })
 }
 
 fn needs_quest_item(
     in_raid: bool,
-    active_quests: &[u32],
-    objectives: impl IntoIterator<Item = QuestItemObjective>,
-    item: u32,
+    quest_type: u32,
+    quest_flags: u32,
+    required: u32,
     held: u32,
 ) -> bool {
-    objectives.into_iter().any(|objective| {
-        objective.kind == crate::quest::objective_kind::COLLECT_ITEM
-            && active_quests.contains(&objective.quest_entry)
-            && objective.target_entry == item
-            && held < objective.required_count.max(1)
-            && lyracore_shared::quest::quest_progresses_for_raid(
-                in_raid,
-                objective.quest_type,
-                objective.quest_flags,
-            )
-    })
+    held < required.max(1)
+        && lyracore_shared::quest::quest_progresses_for_raid(in_raid, quest_type, quest_flags)
 }
 
 // Purge pickpocket residue before death loot reuses the same guid and slot numbers.
@@ -1751,44 +1713,14 @@ mod tests {
 
     #[test]
     fn collect_need_respects_raid_type_quantity_and_the_minimum_requirement() {
-        let collect = |quest_type, target_entry, required_count| QuestItemObjective {
-            quest_entry: 100,
-            quest_type,
-            quest_flags: 0,
-            kind: crate::quest::objective_kind::COLLECT_ITEM,
-            target_entry,
-            required_count,
-        };
-        assert!(needs_quest_item(false, &[100], [collect(0, 55, 10)], 55, 9));
-        assert!(!needs_quest_item(
-            false,
-            &[100],
-            [collect(0, 55, 10)],
-            55,
-            10
-        ));
-        assert!(!needs_quest_item(true, &[100], [collect(0, 55, 10)], 55, 0));
-        assert!(needs_quest_item(true, &[100], [collect(62, 55, 10)], 55, 0));
-        let raid_flagged = QuestItemObjective {
-            quest_flags: lyracore_shared::quest::QUEST_FLAG_RAID,
-            ..collect(0, 55, 10)
-        };
-        assert!(needs_quest_item(true, &[100], [raid_flagged], 55, 0));
-        assert!(needs_quest_item(false, &[100], [collect(0, 55, 0)], 55, 0));
-        assert!(!needs_quest_item(false, &[100], [collect(0, 55, 0)], 55, 1));
-        assert!(!needs_quest_item(
-            false,
-            &[100],
-            [collect(0, 56, 10)],
-            55,
-            0
-        ));
-        assert!(!needs_quest_item(false, &[], [collect(0, 55, 10)], 55, 0));
-        let kill = QuestItemObjective {
-            kind: crate::quest::objective_kind::KILL_CREATURE,
-            ..collect(0, 55, 10)
-        };
-        assert!(!needs_quest_item(false, &[100], [kill], 55, 0));
+        let raid = lyracore_shared::quest::QUEST_FLAG_RAID;
+        assert!(needs_quest_item(false, 0, 0, 10, 9));
+        assert!(!needs_quest_item(false, 0, 0, 10, 10));
+        assert!(!needs_quest_item(true, 0, 0, 10, 0));
+        assert!(needs_quest_item(true, 62, 0, 10, 0));
+        assert!(needs_quest_item(true, 0, raid, 10, 0));
+        assert!(needs_quest_item(false, 0, 0, 0, 0));
+        assert!(!needs_quest_item(false, 0, 0, 0, 1));
     }
 
     #[test]

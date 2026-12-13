@@ -927,7 +927,7 @@ pub(crate) fn changed(
             // AddQuest initializes the log before AdjustQuestReqItemCount. Existing
             // items can complete the quest without firing SendQuestUpdateAddItem.
             if !old.is_some_and(CharacterQuest::is_active) && row.is_active() {
-                log.counts.clone_from(&row.counts);
+                log.counts.fill(0);
             }
             log
         })
@@ -1116,11 +1116,6 @@ fn confirm_prompt(ctx: &ReducerContext, starter: u64, quest: u32) -> Vec<Packet>
     .into()
 }
 
-pub(super) fn item_changed(ctx: &ReducerContext, guid: u64, entry: u32) {
-    let quests: Vec<_> = quests_collecting(ctx, guid, entry).collect();
-    refresh_states(ctx, guid, &quests);
-}
-
 /// Player::ReputationChanged checks both gains and losses against the full standing.
 pub(crate) fn reputation_changed(
     ctx: &ReducerContext,
@@ -1172,54 +1167,18 @@ pub(super) fn money_changed(ctx: &ReducerContext, guid: u64, old_money: u32, new
     refresh_states(ctx, guid, &crossed);
 }
 
-fn quests_collecting<'a>(
-    ctx: &'a ReducerContext,
-    guid: u64,
-    entry: u32,
-) -> impl Iterator<Item = u32> + 'a {
-    ctx.db
-        .game_character_quest()
-        .by_character_active()
-        .filter((guid, false, false))
-        .filter(move |quest| quest_collects(ctx, quest.quest_entry, entry))
-        .map(|quest| quest.quest_entry)
-}
-
 // Player::ItemAddedQuestCheck sends a separate delta for each matching quest.
-pub(super) fn item_gains(
-    ctx: &ReducerContext,
-    guid: u64,
-    entry: u32,
-    gained: u32,
-    already_stored: u32,
-) -> Vec<u32> {
+pub(super) fn item_gains(ctx: &ReducerContext, guid: u64, entry: u32, gained: u32) -> Vec<u32> {
     let mut updates = Vec::new();
-    let mut owned = None;
-    for quest in ctx
-        .db
-        .game_character_quest()
-        .by_character_active()
-        .filter((guid, false, false))
-    {
-        let Some(objective) = ctx
-            .db
-            .game_quest_objective()
-            .by_quest()
-            .filter(quest.quest_entry)
-            .filter(|o| o.kind == objective_kind::COLLECT_ITEM && o.target_entry == entry)
-            .min_by_key(|o| o.obj_index)
-        else {
+    for (quest, objective) in deliveries_for_item(ctx, guid, entry) {
+        let Some(&previous) = quest.counts.get(usize::from(objective.obj_index)) else {
             continue;
         };
-        let Some(template) = ctx.db.game_quest_template().entry().find(quest.quest_entry) else {
-            continue;
-        };
-        let total = *owned.get_or_insert_with(|| delivery_count(ctx, guid, entry));
         updates.extend(item_batches(
             objective.required_count,
-            total.saturating_sub(already_stored),
+            previous,
             gained,
-            template.src_item == entry,
+            source_item(ctx, quest.quest_entry) == entry,
         ));
     }
     updates

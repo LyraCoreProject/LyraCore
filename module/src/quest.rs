@@ -461,7 +461,10 @@ impl CharacterQuest {
         self.rewarded || CharacterQuestRetake::held(ctx, self.character_guid, self.quest_entry)
     }
 
-    pub(crate) fn insert(ctx: &ReducerContext, row: Self) -> Self {
+    pub(crate) fn insert(ctx: &ReducerContext, mut row: Self) -> Self {
+        if row.is_active() {
+            recount_deliveries(ctx, row.character_guid, row.quest_entry, &mut row.counts);
+        }
         let slot = set_quest_log_entry(ctx, row.character_guid, row.quest_entry, !row.rewarded);
         let row = ctx.db.game_character_quest().insert(row);
         crate::native::quest::changed(ctx, None, Some(&row), slot, 0);
@@ -684,7 +687,7 @@ fn holds_required_money(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
             .is_some_and(|entity| entity.money >= required)
 }
 
-pub(crate) fn quest_collects(ctx: &ReducerContext, quest_entry: u32, entry: u32) -> bool {
+fn quest_collects(ctx: &ReducerContext, quest_entry: u32, entry: u32) -> bool {
     ctx.db
         .game_quest_objective()
         .by_quest()
@@ -693,7 +696,7 @@ pub(crate) fn quest_collects(ctx: &ReducerContext, quest_entry: u32, entry: u32)
 }
 
 /// Player::AdjustQuestReqItemCount includes bank storage in delivery progress.
-pub(crate) fn delivery_count(ctx: &ReducerContext, guid: u64, entry: u32) -> u32 {
+fn delivery_count(ctx: &ReducerContext, guid: u64, entry: u32) -> u32 {
     ctx.db
         .game_item_instance()
         .by_owner_guid()
@@ -705,6 +708,116 @@ pub(crate) fn delivery_count(ctx: &ReducerContext, guid: u64, entry: u32) -> u32
         })
         .map(|item| item.stack_count)
         .fold(0, u32::saturating_add)
+}
+
+// AdjustQuestReqItemCount runs on accept and login. Between recounts, bank
+// transfers leave each quest's own delivery counter alone.
+fn recount_deliveries(ctx: &ReducerContext, guid: u64, quest: u32, counts: &mut Vec<u32>) -> bool {
+    let mut changed = false;
+    for objective in ctx
+        .db
+        .game_quest_objective()
+        .by_quest()
+        .filter(quest)
+        .filter(|o| o.kind == objective_kind::COLLECT_ITEM)
+    {
+        let index = usize::from(objective.obj_index);
+        if index >= counts.len() {
+            counts.resize(index + 1, 0);
+            changed = true;
+        }
+        let count = delivery_count(ctx, guid, objective.target_entry).min(objective.required_count);
+        changed |= counts[index] != count;
+        counts[index] = count;
+    }
+    changed
+}
+
+pub(crate) fn recount_deliveries_at_login(ctx: &ReducerContext, guid: u64) {
+    let quests = ctx.db.game_character_quest();
+    for mut quest in quests.by_character_active().filter((guid, false, false)) {
+        if recount_deliveries(ctx, guid, quest.quest_entry, &mut quest.counts) {
+            quests.id().update(quest);
+        }
+    }
+}
+
+pub(crate) fn deliveries_for_item(
+    ctx: &ReducerContext,
+    guid: u64,
+    entry: u32,
+) -> impl Iterator<Item = (CharacterQuest, QuestObjective)> + '_ {
+    ctx.db
+        .game_character_quest()
+        .by_character_active()
+        .filter((guid, false, false))
+        .filter_map(move |quest| {
+            let objective = ctx
+                .db
+                .game_quest_objective()
+                .by_quest()
+                .filter(quest.quest_entry)
+                .filter(|o| o.kind == objective_kind::COLLECT_ITEM && o.target_entry == entry)
+                .min_by_key(|o| o.obj_index)?;
+            Some((quest, objective))
+        })
+}
+
+pub(crate) enum DeliveryChange {
+    Added(u32),
+    Removed(u32),
+    // HandleSellItemOpcode shrinks a partial stack before ItemRemovedQuestCheck.
+    PartialSale(u32),
+}
+
+impl DeliveryChange {
+    fn apply(
+        &self,
+        previous: u32,
+        required: u32,
+        carried_after: impl FnOnce() -> u32,
+        banked: bool,
+    ) -> u32 {
+        match *self {
+            Self::Added(count) => previous.saturating_add(count),
+            Self::Removed(count) | Self::PartialSale(count) if previous < required => {
+                previous.saturating_sub(count)
+            }
+            Self::Removed(count) if banked => carried_after().saturating_sub(count),
+            Self::PartialSale(count) => carried_after().saturating_sub(count),
+            Self::Removed(_) => carried_after(),
+        }
+        .min(required)
+    }
+}
+
+pub(crate) fn delivery_changed(
+    ctx: &ReducerContext,
+    item: &crate::ItemInstance,
+    change: DeliveryChange,
+) {
+    // The stack write has landed. A full counter uses the remaining carried
+    // quantity directly unless the debit was from the bank or a partial sale.
+    let mut carried = None;
+    for (mut quest, objective) in deliveries_for_item(ctx, item.owner_guid, item.entry) {
+        let Some(count) = quest.counts.get_mut(usize::from(objective.obj_index)) else {
+            continue;
+        };
+        let next = change.apply(
+            *count,
+            objective.required_count,
+            || {
+                *carried.get_or_insert_with(|| {
+                    crate::items::item_count(ctx, item.owner_guid, item.entry)
+                })
+            },
+            crate::items::is_bank_slot(item.slot),
+        );
+        if next != *count {
+            *count = next;
+            quest.update(ctx);
+        }
+    }
 }
 
 pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
@@ -743,7 +856,6 @@ pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bo
                 required_count: obj.required_count,
             }),
         &cq.counts,
-        |entry| delivery_count(ctx, cq.character_guid, entry),
         |faction| crate::reputation::reputation(ctx, cq.character_guid, faction).unwrap_or(0),
         requires_event_credit,
         has_event_credit,
@@ -1717,7 +1829,7 @@ fn apply_accept_effects(
         .filter(&quest_entry)
         .count()
         .min(MAX_OBJECTIVES);
-    let counts = vec![0u32; num_objectives];
+    let mut counts = vec![0u32; num_objectives];
     let event_credits = ctx.db.game_character_quest_event_credit();
     for credit in event_credits
         .by_character()
@@ -1732,6 +1844,7 @@ fn apply_accept_effects(
             if row.rewarded {
                 CharacterQuestRetake::record(ctx, character_guid, quest_entry);
             }
+            recount_deliveries(ctx, character_guid, quest_entry, &mut counts);
             row.counts = counts;
             row.rewarded = false;
             row.failed = false;
@@ -3038,12 +3151,17 @@ fn destroy_quest_bonded_required_items(ctx: &ReducerContext, player_guid: u64, q
     if quest_bonded.is_empty() {
         return;
     }
+    let offered = crate::trade::offered_items(ctx, player_guid);
     let copies: Vec<u64> = ctx
         .db
         .game_item_instance()
         .by_owner_guid()
         .filter(player_guid)
-        .filter(|item| quest_bonded.contains(&item.entry) && quest_item_position(item))
+        .filter(|item| {
+            quest_bonded.contains(&item.entry)
+                && quest_item_position(item)
+                && !offered.contains(&item.guid)
+        })
         .map(|item| item.guid)
         .collect();
     for guid in copies {
@@ -3191,6 +3309,22 @@ mod tests {
         eventai_credit_recipient_set, pick_choice_reward, quest_payout, EventAiQuestCreditContext,
         QuestCreditRecipientPolicy, QuestPayout,
     };
+
+    #[test]
+    fn full_delivery_removals_recount_carried_items_and_partial_ones_keep_their_credit() {
+        use super::DeliveryChange::{Added, PartialSale, Removed};
+
+        assert_eq!(Removed(1).apply(5, 5, || 7, false), 5);
+        assert_eq!(Removed(1).apply(5, 5, || 2, false), 2);
+        assert_eq!(
+            Removed(1).apply(4, 5, || panic!("partial counter"), false),
+            3
+        );
+        assert_eq!(Removed(4).apply(3, 5, || 7, false), 0);
+        assert_eq!(Added(2).apply(2, 5, || 7, false), 4);
+        assert_eq!(PartialSale(1).apply(5, 5, || 4, false), 3);
+        assert_eq!(Removed(2).apply(5, 5, || 4, true), 2);
+    }
 
     fn quest_credit_context() -> EventAiQuestCreditContext {
         EventAiQuestCreditContext {

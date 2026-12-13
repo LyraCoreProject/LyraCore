@@ -974,6 +974,23 @@ fn a_full_loot_window_hides_and_refuses_a_seventeenth_quest_candidate() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_carried_removal_restores_quest_loot_eligibility_despite_a_banked_copy() {
+    let mut stage = stage("loot-quest-carried-loss");
+    let guid = stage.character;
+    super::buy_in_slot::grant(&stage.shard, guid, FIXTURE_JERKY, 1, 39);
+    super::buy_in_slot::grant(&stage.shard, guid, FIXTURE_JERKY, 1, 23);
+    give_jerky_quest(&stage.shard, &[guid]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET start_quest = {JERKY_QUEST} WHERE entry = {FIXTURE_JERKY}"
+    ));
+    assert!(stage.open_corpse().is_empty());
+    request(&mut stage.connection, 0x111, vec![255, 23, 0, 0, 0, 0]);
+    assert_eq!(stage.open_corpse(), [0]);
+    assert!(stage.take(0).contains(&(SMSG_LOOT_REMOVED, vec![0])));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_quest_starter_rechecks_status_and_collect_need_on_view_and_take() {
     let mut stage = stage("loot-quest-starter");
     insert_jerky_quest(&stage.shard);

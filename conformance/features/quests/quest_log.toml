@@ -13,6 +13,7 @@ tests = [
     { path = "module/tests/conformance/quest_availability.rs", function = "abandoning_replaces_a_different_source_item_with_the_consumed_starter", rung = "durable_module" },
     { path = "module/tests/conformance/quest_availability.rs", function = "a_flying_character_can_move_and_abandon_a_quest", rung = "durable_module" },
     { path = "module/tests/conformance/quest_availability.rs", function = "abandoning_keeps_the_starter_when_it_is_the_source_item", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_turn_in.rs", function = "abandoning_a_source_item_quest_reopens_another_delivery_despite_banked_copies", rung = "durable_module" },
     { path = "module/tests/conformance/quest_turn_in.rs", function = "abandoning_counts_banked_source_items_but_removes_only_carried_copies", rung = "durable_module" },
     { path = "module/tests/native_conformance.rs", function = "quest_slots_survive_reconnect_and_reuse_only_the_abandoned_slot", rung = "durable_module" },
     { path = "module/tests/conformance/quest_turn_in.rs", function = "abandoning_a_quest_whose_source_item_is_worn_removes_the_item_and_its_stats", rung = "durable_module" },

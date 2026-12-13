@@ -319,6 +319,27 @@ path = "importer/src/spell.rs"
 function = "actual_taming_rods_charm_the_beast_and_complete_their_quest_when_the_channel_ends"
 rung = "unit"
 
+# Player::AdjustQuestReqItemCount, ItemRemovedQuestCheck, ItemAddedQuestCheck and HasQuestForItem.
+[[tests]]
+path = "module/src/quest.rs"
+function = "full_delivery_removals_recount_carried_items_and_partial_ones_keep_their_credit"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "losing_carried_items_reopens_delivery_and_bank_transfers_preserve_the_shortfall"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "abandoning_a_source_item_quest_reopens_another_delivery_despite_banked_copies"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/loot_refusals.rs"
+function = "a_carried_removal_restores_quest_loot_eligibility_despite_a_banked_copy"
+rung = "durable_module"
+
 [[tests]]
 path = "module/tests/conformance/quest_turn_in.rs"
 function = "delivery_updates_credit_only_the_remainder_after_banked_items"
@@ -473,7 +494,7 @@ symbol = "send"
 evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:730–774 event_the_principle_source. Event 5246 has no event_scripts rows at patch 10."
 
 [[known_gaps]]
-description = "Removing a carried item can leave a delivery objective complete here when enough copies remain in the bank. For an already full counter, vmangos recounts only carried copies before subtracting the removal. That can reopen the objective and make its quest loot eligible again until the next bank-inclusive recount."
-path = "module/src/quest.rs"
-symbol = "delivery_count"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13819-13834 AdjustQuestReqItemCount includes bank storage, 13949-13988 ItemRemovedQuestCheck uses GetItemCount(entry, false) for a full counter, and 14267-14296 HasQuestForItem checks the stored counter. LyraCore recomputes delivery progress and loot eligibility from current ownership."
+description = "After a carried removal reopens a delivery quest, both servers recount banked copies at login. LyraCore derives completion from the recounted objectives, so it can immediately show the quest complete again. The Reference Server reloads the saved incomplete status and the recount alone does not change it. LyraCore also projects the current delivery quantity into the log on removal and login. The Reference Server clears the completion bit on removal and writes delivery quantities on gains."
+path = "module/src/native/view.rs"
+symbol = "quest_slot"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13023–13032 IncompleteQuest, 13819–13834 AdjustQuestReqItemCount, 13949–13988 ItemRemovedQuestCheck, 14443–14467 SendQuestUpdateAddItem, 14984–15005 LoadFromDB and 15708–15805 _LoadQuestStatus."

@@ -463,7 +463,7 @@ pub(super) fn receive(
             crate::loot::take_item(ctx, guid, current, c.item_slot, |taken| {
                 let count = taken.count.max(1);
                 for toast in
-                    super::inventory::quest_item_packets(ctx, guid, taken.item_entry, count, 0)
+                    super::inventory::quest_item_packets(ctx, guid, taken.item_entry, count)
                 {
                     super::send_raw(ctx, connection, toast.opcode, toast.body, false);
                 }

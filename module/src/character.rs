@@ -675,6 +675,7 @@ pub(crate) fn apply_player_login(
         character = crate::helpers::character_by_guid(ctx, character_guid).unwrap_or(character);
     }
     if entry == WorldEntry::Login {
+        crate::quest::recount_deliveries_at_login(ctx, character_guid);
         crate::battleground::restore_at_login(ctx, &mut character);
     }
     restore_reaped_instance(ctx, &mut character)?;
