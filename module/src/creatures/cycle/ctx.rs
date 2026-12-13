@@ -460,6 +460,16 @@ impl MotionSink for CtxWorld<'_> {
             return None;
         }
         let current = self.ctx.db.game_creature_spline().guid().find(leg.guid)?;
+        // Held paths are idle flight arcs. Ground walkability does not constrain them.
+        if current.run
+            && current.back_off_from == 0
+            && self.can_fly(leg.guid)
+            && crate::pass::unit(self.ctx, leg.guid).is_some_and(|unit| {
+                unit.leg_ends_ms == ((leg.started_micros / 1000) as u32).wrapping_add(leg.dur_ms)
+            })
+        {
+            return None;
+        }
         if current
             .path
             .is_some_and(|path| path.navigation != crate::nav::inputs(self.ctx, leg.map_id))
@@ -504,8 +514,11 @@ impl MotionSink for CtxWorld<'_> {
         legs
     }
     fn movement_blocked(&self, guid: u64) -> bool {
-        crate::spell::is_movement_blocked(self.ctx, guid)
-            || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
+        // Confusion blocks voluntary movement, but its own walks can advance.
+        crate::spell::auras_on(self.ctx, guid).any(|a| {
+            crate::modifiers::holds_in_place(a.eff_kind, a.eff_p0)
+                && !crate::spell::flees_or_confuses(a.eff_kind, a.eff_p0, a.eff_p1)
+        }) || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
     }
     fn movement_suppressed(&self, guid: u64) -> bool {
         crate::spell::is_self_movement_suppressed(self.ctx, guid)
@@ -715,6 +728,18 @@ impl IdleSink for CtxWorld<'_> {
             distraction::end_expired(self.ctx, guid);
         }
     }
+    fn can_fly(&self, guid: u64) -> bool {
+        crate::pass::unit(self.ctx, guid)
+            .filter(|unit| unit.owner_guid == 0)
+            .and_then(|unit| {
+                self.ctx
+                    .db
+                    .game_creature_template()
+                    .entry()
+                    .find(unit.entry)
+            })
+            .is_some_and(|template| template.traits & constants::creature_traits::CAN_FLY != 0)
+    }
     fn idle_gait(&self, guid: u64, default: Gait) -> Gait {
         match eventai::movement::intent(self.ctx, guid).map(|intent| intent.walking) {
             Some(AuthoredWalkingMode::RunByDefault) if default == Gait::Walk => Gait::Run,
@@ -844,6 +869,20 @@ impl IdleSink for CtxWorld<'_> {
             y: at.y,
             z: at.z,
         })
+    }
+    fn commit_path(
+        &mut self,
+        guid: u64,
+        points: &[(f32, f32, f32)],
+        dur_ms: u32,
+        gait: Gait,
+        held: bool,
+    ) {
+        if let Some(e) = self.ctx.db.game_world_entity().guid().find(guid) {
+            let course = leg::path_course(self.ctx, e.map_id, points, dur_ms, gait == Gait::Run)
+                .held_until_landed(held);
+            leg::start(self.ctx, e, course);
+        }
     }
     fn commit_oriented_leg(&mut self, guid: u64, planned: Leg, final_facing: Option<f32>) {
         if let Some(e) = self.ctx.db.game_world_entity().guid().find(guid) {
@@ -2049,31 +2088,98 @@ impl RoutSink for CtxWorld<'_> {
     }
 }
 
+// One movement generator per control aura. Its anchor survives completed walks.
+#[spacetimedb::table(accessor = game_creature_control_motion)]
+pub struct CreatureControlMotion {
+    #[primary_key]
+    pub aura_id: u64,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub retry_micros: u64,
+}
+
+crate::outside_table_catalog!(game_creature_control_motion);
+
 impl FearSink for CtxWorld<'_> {
     fn panicked(&self, scope: &TickScope) -> Vec<Panicked> {
+        use crate::spell::{A_CONTROL, M_FEAR, M_POLY};
+
         let entities = self.ctx.db.game_world_entity();
         let legs = self.ctx.db.game_creature_spline();
-        self.ctx
-            .db
-            .game_aura()
+        let auras = self.ctx.db.game_aura();
+        let motions = self.ctx.db.game_creature_control_motion();
+        if scope.runs_global_passes() {
+            for state in motions.iter() {
+                if auras.id().find(state.aura_id).is_none() {
+                    motions.aura_id().delete(state.aura_id);
+                }
+            }
+        }
+        let now = crate::time::now_micros(self.ctx);
+        auras
             .by_kind_param()
-            .filter((crate::spell::A_CONTROL, crate::spell::M_FEAR))
+            .filter((A_CONTROL, M_FEAR))
+            .chain(auras.by_kind_param().filter((A_CONTROL, M_POLY)))
+            .filter(|a| crate::spell::flees_or_confuses(a.eff_kind, a.eff_p0, a.eff_p1))
             .filter_map(|a| {
                 let c = tick::feared_creature(self.ctx, a.target_guid, scope)?;
-                if crate::spell::prevents_fleeing(self.ctx, c.guid) {
+                let confused = a.eff_p0 == M_POLY;
+                if !confused && crate::spell::prevents_fleeing(self.ctx, c.guid) {
                     return None;
                 }
-                let at = entities.guid().find(a.caster_guid);
+                let at = self.point_of(&c);
+                let state = motions.aura_id().find(a.id).unwrap_or_else(|| {
+                    motions.insert(CreatureControlMotion {
+                        aura_id: a.id,
+                        x: at.x,
+                        y: at.y,
+                        z: at.z,
+                        retry_micros: 0,
+                    })
+                });
                 Some(Panicked {
+                    aura_id: a.id,
                     guid: c.guid,
-                    at: self.point_of(&c),
-                    source_at: at.map(|s| self.point_of(&s)),
+                    at,
+                    source_at: entities
+                        .guid()
+                        .find(a.caster_guid)
+                        .map(|s| self.point_of(&s)),
+                    confusion_origin: confused.then_some(Point {
+                        x: state.x,
+                        y: state.y,
+                        z: state.z,
+                    }),
                     applied_micros: a.applied_at.to_micros_since_unix_epoch().max(0) as u64,
                     leg_started_micros: legs.guid().find(c.guid).map(|leg| leg.start_micros),
-                    frozen: self.movement_blocked(c.guid),
+                    frozen: now < state.retry_micros || self.movement_blocked(c.guid),
                 })
             })
             .collect()
+    }
+
+    fn escape_path(&self, c: &Panicked, target: (f32, f32)) -> Vec<(f32, f32, f32)> {
+        let Some(unit) = self.ctx.db.game_world_entity().guid().find(c.guid) else {
+            return Vec::new();
+        };
+        crate::nav::route_path(
+            self.ctx,
+            unit.map_id,
+            unit.instance_id,
+            (c.at.x, c.at.y, c.at.z),
+            (target.0, target.1, c.confusion_origin.unwrap_or(c.at).z),
+            0.0,
+        )
+        .points
+    }
+
+    fn retry_escape_at(&mut self, aura_id: u64, micros: u64) {
+        let motions = self.ctx.db.game_creature_control_motion();
+        if let Some(mut state) = motions.aura_id().find(aura_id) {
+            state.retry_micros = micros;
+            motions.aura_id().update(state);
+        }
     }
 }
 

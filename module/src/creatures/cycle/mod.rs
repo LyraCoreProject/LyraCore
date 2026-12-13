@@ -387,6 +387,7 @@ pub(crate) trait IdleSink {
         None
     }
     fn clear_pending_facing(&mut self, _guid: u64) {}
+    fn can_fly(&self, guid: u64) -> bool;
     fn idle_gait(&self, _guid: u64, default: Gait) -> Gait {
         default
     }
@@ -417,6 +418,14 @@ pub(crate) trait IdleSink {
     }
     fn teleport_facing(&mut self, guid: u64, at: Point, facing: Option<f32>);
     fn leg_parked(&self, guid: u64) -> bool;
+    fn commit_path(
+        &mut self,
+        guid: u64,
+        points: &[(f32, f32, f32)],
+        dur_ms: u32,
+        gait: Gait,
+        held: bool,
+    );
     fn commit_leg(&mut self, guid: u64, leg: Leg) {
         self.commit_oriented_leg(guid, leg, None);
     }
@@ -658,9 +667,11 @@ pub(crate) trait RoutSink {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Panicked {
+    pub aura_id: u64,
     pub guid: u64,
     pub at: Point,
     pub source_at: Option<Point>,
+    pub confusion_origin: Option<Point>,
     pub applied_micros: u64,
     pub leg_started_micros: Option<u64>,
     pub frozen: bool,
@@ -668,6 +679,8 @@ pub(crate) struct Panicked {
 
 pub(crate) trait FearSink {
     fn panicked(&self, scope: &TickScope) -> Vec<Panicked>;
+    fn escape_path(&self, c: &Panicked, target: (f32, f32)) -> Vec<(f32, f32, f32)>;
+    fn retry_escape_at(&mut self, aura_id: u64, micros: u64);
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -2114,8 +2127,52 @@ fn walk_home<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, home:
     true
 }
 
+// RandomMovementGenerator samples twice per yard of radius. Split large circles
+// at a vertex so the next packet can resume there without a stored cursor.
+fn flight_arc(at: Point, home: Home) -> Vec<(f32, f32, f32)> {
+    use lyracore_shared::movement_path::{self, MAX_DISTANCE, MAX_POINTS};
+
+    let radius = home.wander_yd;
+    let count = (radius * 2.0).ceil().max(3.0);
+    let turn = std::f32::consts::TAU / count;
+    let (dx, dy) = (at.x - home.at.x, at.y - home.at.y);
+    let start = if (dx.hypot(dy) - radius).abs() < 0.01 {
+        (dy.atan2(dx) / turn).round() + 1.0
+    } else {
+        0.0
+    };
+    let mut points = Vec::new();
+    let mut from = (at.x, at.y, at.z);
+    let mut remaining = MAX_DISTANCE;
+    for i in 0..MAX_POINTS.min(count as usize) {
+        let (sin, cos) = ((start + i as f32) * turn).sin_cos();
+        let to = (
+            home.at.x + radius * cos,
+            home.at.y + radius * sin,
+            home.at.z,
+        );
+        let length = movement_path::distance(from, to);
+        if !points.is_empty() && length > remaining {
+            break;
+        }
+        points.push(to);
+        remaining -= length;
+        from = to;
+    }
+    movement_path::wire_points(&points).unwrap_or_default()
+}
+
 fn loiter<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, home: Home) {
     if !home.wanders || leg_in_flight(tick.now_ms, c.leg_ends_ms) {
+        return;
+    }
+    if home.wander_yd > 0.0 && w.can_fly(c.guid) {
+        let points = flight_arc(c.at, home);
+        let length = lyracore_shared::movement_path::length((c.at.x, c.at.y, c.at.z), &points);
+        if length > 0.0 {
+            let dur_ms = (length / w.speed_of(c.guid, Gait::Run) * 1000.0).ceil() as u32;
+            w.commit_path(c.guid, &points, dur_ms, Gait::Run, true);
+        }
         return;
     }
     if w.roll() % 100 >= WANDER_CHANCE_PCT {
@@ -2234,30 +2291,38 @@ fn fear<W: FearSink + IdleSink>(w: &mut W, tick: &TickContext) -> usize {
         {
             continue;
         }
-        let from = (c.at.x, c.at.y);
-        let target = feared_flee_step(
-            from,
-            c.source_at.map(|s| (s.x, s.y)),
-            tick.now_micros.saturating_sub(c.applied_micros),
-            w.roll(),
-            w.roll(),
-        );
-        let step = w.navigate(c.guid, target, 45.0, 0.0);
-        let Some((x, y, dur_ms)) = leg_toward(from, step, w.speed_of(c.guid, Gait::Run)) else {
+        let (target, gait) = match c.confusion_origin {
+            Some(origin) => (
+                wander_point(origin.x, origin.y, w.roll(), w.roll(), 4.0),
+                Gait::Walk,
+            ),
+            None => (
+                feared_flee_step(
+                    (c.at.x, c.at.y),
+                    c.source_at.map(|s| (s.x, s.y)),
+                    tick.now_micros.saturating_sub(c.applied_micros),
+                    w.roll(),
+                    w.roll(),
+                ),
+                Gait::Run,
+            ),
+        };
+        let points = w.escape_path(&c, target);
+        let length = lyracore_shared::movement_path::length((c.at.x, c.at.y, c.at.z), &points);
+        let limit = if gait == Gait::Walk { 4.0 } else { 45.0 };
+        if !length.is_finite() || length <= 0.0 || length > limit {
             if c.leg_started_micros.is_some() {
                 // Park at the drawn position so a blocked escape still interrupts the old leg.
                 w.teleport(c.guid, c.at);
             }
+            if gait == Gait::Run {
+                let delay_ms = 1000 + w.roll() % 501;
+                w.retry_escape_at(c.aura_id, tick.now_micros + u64::from(delay_ms) * 1000);
+            }
             continue;
-        };
-        let leg = Leg {
-            to: (x, y),
-            z_fallback: c.at.z,
-            dur_ms,
-            gait: Gait::Run,
-            hold_until_landed: false,
-        };
-        w.commit_leg(c.guid, leg);
+        }
+        let dur_ms = (length / w.speed_of(c.guid, gait) * 1000.0) as u32;
+        w.commit_path(c.guid, &points, dur_ms, gait, false);
     }
     visited
 }

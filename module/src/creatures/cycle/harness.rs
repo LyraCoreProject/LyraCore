@@ -173,6 +173,9 @@ struct Scenario {
     walls: RefCell<Vec<(Point, Point)>>,
     frozen: RefCell<HashSet<u64>>,
     fears: RefCell<Vec<(u64, u64, u64)>>,
+    flyers: HashSet<u64>,
+    confusion_origins: HashMap<u64, Point>,
+    escape_retries: HashMap<u64, u64>,
     engaged: RefCell<HashSet<u64>>,
     formations: HashMap<u64, (u64, f32, f32)>,
     formation_resets: HashMap<u64, Point>,
@@ -3164,6 +3167,9 @@ impl IdleSink for Scenario {
             intent.facing = None;
         }
     }
+    fn can_fly(&self, guid: u64) -> bool {
+        self.flyers.contains(&guid)
+    }
     fn idle_gait(&self, guid: u64, default: Gait) -> Gait {
         match self.movement_intent(guid).and_then(|intent| intent.walking) {
             Some(WalkingMode::RunByDefault) if default == Gait::Walk => Gait::Run,
@@ -3284,6 +3290,34 @@ impl IdleSink for Scenario {
         );
     }
     // As production `leg::begin`: the leg starts where the client draws the creature.
+    fn commit_path(
+        &mut self,
+        guid: u64,
+        points: &[(f32, f32, f32)],
+        dur_ms: u32,
+        gait: Gait,
+        held: bool,
+    ) {
+        let &(x, y, z) = points.last().unwrap();
+        let ground = self.ground.take();
+        self.commit_leg(
+            guid,
+            Leg {
+                to: (x, y),
+                z_fallback: z,
+                dur_ms,
+                gait,
+                hold_until_landed: held,
+            },
+        );
+        self.ground.set(ground);
+        self.legs
+            .borrow_mut()
+            .iter_mut()
+            .find(|leg| leg.guid == guid)
+            .unwrap()
+            .waypoints = points.to_vec();
+    }
     fn commit_oriented_leg(&mut self, guid: u64, leg: Leg, final_facing: Option<f32>) {
         if !self.creatures.borrow().contains_key(&guid) {
             return;
@@ -4016,6 +4050,8 @@ impl FearSink for Scenario {
             .filter_map(|&(guid, caster, applied_micros)| {
                 let c = creatures.get(&guid)?;
                 scope.covers(c.instance_id).then_some(Panicked {
+                    aura_id: guid,
+                    confusion_origin: self.confusion_origins.get(&guid).copied(),
                     guid,
                     at: self.drawn_of(guid, c),
                     source_at: self.unit(caster).map(|(at, _)| at),
@@ -4026,10 +4062,23 @@ impl FearSink for Scenario {
                         .iter()
                         .find(|leg| leg.guid == guid)
                         .map(|leg| leg.started_micros),
-                    frozen: self.movement_blocked(guid),
+                    frozen: self.movement_blocked(guid)
+                        || self
+                            .escape_retries
+                            .get(&guid)
+                            .is_some_and(|&until| self.now_micros.get() < until),
                 })
             })
             .collect()
+    }
+
+    fn escape_path(&self, c: &Panicked, target: (f32, f32)) -> Vec<(f32, f32, f32)> {
+        let (x, y) = self.navigate(c.guid, target, 45.0, 0.0);
+        vec![(x, y, c.at.z)]
+    }
+
+    fn retry_escape_at(&mut self, aura_id: u64, micros: u64) {
+        self.escape_retries.insert(aura_id, micros);
     }
 }
 
@@ -4977,6 +5026,31 @@ fn an_idle_creature_that_holds_its_post_never_loiters() {
         w.effects().is_empty(),
         "an IDLE-movement creature stays on its post"
     );
+}
+
+#[test]
+fn a_flying_wanderer_circles_at_spawn_height_and_resumes_after_landing() {
+    let mut w = idle_wolf(p(0.0, 0.0, 10.0), true)
+        .wander_distance(WOLF, 4.0)
+        .ground(-2.0);
+    w.flyers.insert(WOLF);
+    run_once(&mut w);
+    let first = w.legs.borrow()[0].clone();
+    assert!(first.run);
+    assert_eq!(first.waypoints.len(), 8);
+    for &(x, y, z) in &first.waypoints {
+        assert_eq!(z, 10.0);
+        assert!((x.hypot(y) - 4.0).abs() < 0.2);
+    }
+    w.advance_clock(500_000);
+    run_once(&mut w);
+    assert_eq!(w.effects().len(), 1);
+    w.advance_clock(u64::from(first.dur_ms) * 1000);
+    run_once(&mut w);
+    let next = w.legs.borrow()[0].clone();
+    assert_eq!(next.start, first.dest);
+    assert!((next.waypoints[0].0 - 4.0).abs() < 0.2);
+    assert!(next.waypoints[0].1.abs() < 0.2);
 }
 
 #[test]
@@ -7576,15 +7650,57 @@ fn fear_replaces_a_voluntary_leg_once_then_can_turn_back_after_landing() {
 }
 
 #[test]
+fn a_door_closing_across_a_fear_path_stops_the_runner() {
+    let mut w = wolf_fighting(p(15.0, 0.0, 10.0))
+        .feared_by(WOLF, HUNTER)
+        .rolls([u32::MAX / 2, 0]);
+    run_once(&mut w);
+    w.walls
+        .borrow_mut()
+        .push((p(-1.0, -2.0, 10.0), p(-1.0, 2.0, 10.0)));
+    w.advance_clock(500_000);
+    let tick = w.tick(false, catch_all());
+    advance_legs(&mut w, &tick);
+    assert_eq!(w.effects()[1].dest, p(0.0, 0.0, 10.0));
+    assert_eq!(w.effects()[1].dur_ms, 0);
+}
+
+#[test]
 fn a_blocked_escape_stops_the_previous_leg_where_the_creature_is_drawn() {
     let mut w = wolf_mid_flight(HALF_WAY)
         .feared_by(WOLF, HUNTER)
         .detour(WOLF, (5.0, 0.0))
-        .rolls([0, 0]);
+        .rolls([0, 0, 500, 0, 0]);
     run_once(&mut w);
     assert_eq!(w.effects().len(), 1);
     assert_eq!(w.effects()[0].dest, p(5.0, 0.0, 10.0));
     assert_eq!(w.effects()[0].dur_ms, 0);
+
+    w.detours.borrow_mut().remove(&WOLF);
+    w.advance_clock(1_499_000);
+    run_once(&mut w);
+    assert_eq!(w.effects().len(), 1);
+    w.advance_clock(1_000);
+    run_once(&mut w);
+    assert!(w.effects()[1].run);
+}
+
+#[test]
+fn confusion_walks_again_from_the_original_center_after_landing() {
+    let mut w = wolf_fighting(p(15.0, 0.0, 10.0))
+        .feared_by(WOLF, HUNTER)
+        .rolls([0, u32::MAX, 0, u32::MAX / 2]);
+    w.confusion_origins.insert(WOLF, p(0.0, 0.0, 10.0));
+    run_once(&mut w);
+    assert_eq!(w.effects()[0].dest, p(4.0, 0.0, 10.0));
+    assert!(!w.effects()[0].run);
+    w.advance_clock(500_000);
+    run_once(&mut w);
+    assert_eq!(w.effects().len(), 1);
+    w.advance_clock(2_000_000);
+    run_once(&mut w);
+    assert_eq!(w.effects()[1].dest, p(2.0, 0.0, 10.0));
+    assert!(!w.effects()[1].run);
 }
 
 #[test]
