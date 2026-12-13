@@ -118,6 +118,41 @@ path = "module/src/gameobject/razorfen_downs.rs"
 function = "gong_reopens_only_after_eight_fiends_then_four_reavers"
 rung = "unit"
 
+[[tests]]
+path = "module/src/encounter/dungeons.rs"
+function = "thermaplugg_resets_all_six_faces_on_both_exits"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons.rs"
+function = "archaedas_wipe_reopens_only_the_entrance"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons.rs"
+function = "any_living_protector_keeps_the_priests_immune"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons.rs"
+function = "only_immol_thar_releases_the_prince_in_dire_maul"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons.rs"
+function = "redeemed_celebras_waits_for_the_cursed_form"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons.rs"
+function = "only_the_true_prophet_suppresses_sentinel_and_eradicator_respawns"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons.rs"
+function = "huhuran_opens_only_the_twin_entrance"
+rung = "unit"
+
 [[known_gaps]]
 description = "Dire Maul does not count surviving guards for Gordok Tribute or record the final count when the tribute chest appears."
 path = "module/src/instance.rs"
@@ -287,24 +322,6 @@ symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:379-409,500-515 instance_blackrock_spire. The Module has no Blackrock Spire stadium state. vmangos excludes permanent spawns from the evade check."
 
 [[known_gaps]]
-description = "In Gnomeregan, ending the Thermaplugg fight in victory or failure does not reopen the final chamber and deactivate all remaining bomb faces."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/instance_gnomeregan.cpp:183-213 instance_gnomeregan. The Module has no Gnomeregan encounter cleanup binding."
-
-[[known_gaps]]
-description = "Defeating the last protector in the Sunken Temple does not open the barrier or remove player immunity from Jammalan and Ogom."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/instance_sunken_temple.cpp:375-406 instance_sunken_temple. The Sunken Temple binding covers the Avatar event only. The barrier is GameObject 149431."
-
-[[known_gaps]]
-description = "Defeating Archaedas in Uldaman does not reopen the entrance, open the Ancient Vault and summon Ancient Treasure. A wipe should reopen only the entrance."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/uldaman/instance_uldaman.cpp:367-384,460-488 instance_uldaman. The Module has no Uldaman encounter binding for the vault door 124369 or treasure 141979."
-
-[[known_gaps]]
 description = "The Deadmines patrols do not stay hidden and neutral until 60 seconds after Rhahk’Zor dies and 30 seconds after Gilnid dies, respectively."
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
@@ -315,12 +332,6 @@ description = "Blackfathom Deeps lacks the rule that opens the main door once Ke
 path = "module/src/encounter.rs"
 symbol = "notify_from_eventai"
 evidence = "vmangos d9173eca src/scripts/kalimdor/ashenvale/blackfathom_deeps/instance_blackfathom_deeps.cpp:168-192,324-364 instance_blackfathom_deeps. The Kelris signal in importer/src/eventai_vmangos.rs:730 has no bundled handler that combines the two encounter states."
-
-[[known_gaps]]
-description = "Maraudon does not hide Celebras the Redeemed until the Celebras encounter is complete, then reveal him to the party."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/kalimdor/desolace/maraudon/instance_maraudon.cpp:42-47,134-140 instance_maraudon. The Module has no Maraudon encounter binding for creature 13716."
 
 [[known_gaps]]
 description = "The Ruins of Ahn’Qiraj encounter does not disable General Andorov’s vendor service during the battle or switch him to his completed menu and supply sales after Rajaxx falls."
@@ -365,12 +376,6 @@ symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/instance_zulgurub.cpp:46-84,104-130,159-188 UpdateHakkarPowerStacks, OnCreatureCreate and SetData, zulgurub.h:13. LyraCore c16fa4b8f binds only Ohgan in Zul’Gurub."
 
 [[known_gaps]]
-description = "Killing Immol’thar does not remove Prince Tortheldrin’s player immunity and set him to hostile faction 14 until respawn."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/boss_immol_thar.cpp:46-49 boss_immol_tharAI::JustDied and instance_dire_maul.cpp:289-303 instance_dire_maul::SetData. Only Alzzin has a Dire Maul binding. LyraCore c16fa4b8f The Module has no binding for this encounter transition."
-
-[[known_gaps]]
 description = "Entering Dire Maul before Guard Moldar is defeated does not destroy one carried Gordok Inner Door Key (18268)."
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
@@ -411,18 +416,6 @@ description = "During the invulnerable and weakened phases, when C’Thun finds 
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:1602-1610,1713-1716 CheckIfAllDead and instance_temple_of_ahnqiraj.cpp:661-682 KillPlayersInStomach. LyraCore c16fa4b8f The Module has no binding for this encounter transition."
-
-[[known_gaps]]
-description = "Defeating Princess Huhuran does not open the Twin Emperors’ entrance door."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_huhuran.cpp:85-88 boss_huhuranAI::JustDied and instance_temple_of_ahnqiraj.cpp:351-358 SetData(TYPE_HUHURAN, DONE). LyraCore c16fa4b8f The Module has no binding for this encounter transition."
-
-[[known_gaps]]
-description = "Defeating the Prophet Skeram does not open his gate or suppress Anubisath Sentinels and Obsidian Eradicators on subsequent creation or respawn."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_skeram.cpp:142-158 boss_skeramAI::JustDied and instance_temple_of_ahnqiraj.cpp:219-227,319-331 OnCreatureRespawn, OnCreatureCreate and SetData. LyraCore c16fa4b8f The Module has no binding for this encounter transition."
 
 [[known_gaps]]
 description = "Mutanus’s defeat does not despawn tracked Wailing Caverns creatures that are alive or have empty loot. Corpses with loot remain, and the tracking list excludes critters, faction 35 and Kresh (3653)."

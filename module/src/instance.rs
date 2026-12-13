@@ -997,8 +997,10 @@ pub(crate) fn create_instance(
         copy.life_seq = 1;
         copy.respawn_at = crate::time::timer_never(ctx);
         copy.despawn_at = crate::time::timer_never(ctx);
-        // A copy whose Game Events hide it waits with its respawn off until they show it.
-        let entity = if !crate::game_events::spawn_shows(ctx, spawn.guid) {
+        // A hidden copy waits with its respawn off until its event or encounter reveals it.
+        let entity = if !crate::game_events::spawn_shows(ctx, spawn.guid)
+            || crate::encounter::dungeons::hidden(ctx, &copy)
+        {
             None
         } else if !crate::creatures::linking::can_spawn(ctx, &copy) {
             copy.life_seq = 0;

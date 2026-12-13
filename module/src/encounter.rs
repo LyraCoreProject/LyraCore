@@ -1,5 +1,6 @@
 pub(crate) mod blackrock_depths;
 pub(crate) mod conditions;
+pub(crate) mod dungeons;
 
 use spacetimedb::{table, ReducerContext, Table};
 

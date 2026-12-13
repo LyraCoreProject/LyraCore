@@ -237,7 +237,8 @@ impl GameObject {
     /// Inserts the object with its grid address stamped from its position and registers its
     /// collider; `Err` on a guid already in use.
     pub(crate) fn try_insert(mut self, ctx: &ReducerContext) -> Result<Self, String> {
-        let reopen = named_use::viewing_room_open(ctx, &self);
+        let reopen = named_use::viewing_room_open(ctx, &self)
+            || crate::encounter::dungeons::reopen(ctx, &self);
         if reopen {
             self.state = 1;
             self.respawn_at_micros = 0;
@@ -2546,10 +2547,11 @@ fn use_resolved_gameobject(
             }
         }
         go_type::DOOR | go_type::BUTTON => {
-            if !scripted
-                && locked_shut(ctx, go.guid, tmpl.lock_id)
-                && (tmpl.type_id != go_type::DOOR
-                    || !carries_door_keys(ctx, caster_guid, tmpl.lock_id))
+            if crate::encounter::dungeons::locked(ctx, &go)
+                || (!scripted
+                    && locked_shut(ctx, go.guid, tmpl.lock_id)
+                    && (tmpl.type_id != go_type::DOOR
+                        || !carries_door_keys(ctx, caster_guid, tmpl.lock_id)))
             {
                 return Err("it is locked".to_string());
             }
