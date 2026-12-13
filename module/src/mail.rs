@@ -616,6 +616,43 @@ pub(crate) struct OutgoingMail {
     pub(crate) item_guid: u64,
 }
 
+fn tag_cod_subject(subject: String, threshold: u32, levels: impl Iterator<Item = u8>) -> String {
+    match levels.max() {
+        Some(highest) if u32::from(highest) < threshold => format!("(COD) {subject}"),
+        _ => subject,
+    }
+}
+
+fn delivery_subject(ctx: &ReducerContext, sender_guid: u64, cod: u32, subject: String) -> String {
+    use crate::{game_character, package_config::game_package_config};
+    if cod == 0 {
+        return subject;
+    }
+    let Some(threshold) = ctx
+        .db
+        .game_package_config()
+        .by_package_key()
+        .filter(("mail", "Mails.COD.ForceTag.MaxLevel"))
+        .next()
+        .and_then(|row| row.value.parse::<u32>().ok())
+        .filter(|level| *level != 0)
+    else {
+        return subject;
+    };
+    let Some(sender) = crate::helpers::character_by_guid(ctx, sender_guid) else {
+        return subject;
+    };
+    let characters = ctx.db.game_character();
+    tag_cod_subject(
+        subject,
+        threshold,
+        characters
+            .by_account()
+            .filter(sender.account_id)
+            .map(|c| c.level),
+    )
+}
+
 pub(crate) fn apply_send(
     ctx: &ReducerContext,
     sender_guid: u64,
@@ -654,7 +691,8 @@ pub(crate) fn apply_send(
         Letter::from_character(
             sender_guid,
             mail.recipient_guid,
-            mail.subject,
+            // The client length limit applies before the server adds the tag.
+            delivery_subject(ctx, sender_guid, mail.cod, mail.subject),
             mail.body,
             mail.money,
             lyracore_shared::mail::cod_at_send(mail.cod, !item.is_empty()),
@@ -1259,6 +1297,27 @@ mod tests {
             0,
             "a character letter arrives at once"
         );
+    }
+
+    #[test]
+    fn cod_tag_uses_the_highest_account_level_and_a_strict_threshold() {
+        let subject = "x".repeat(64);
+        for (threshold, levels, tagged) in [
+            (0, [1, 2], false),
+            (10, [9, 1], true),
+            (10, [1, 10], false),
+            (10, [60, 1], false),
+        ] {
+            let expected = if tagged {
+                format!("(COD) {subject}")
+            } else {
+                subject.clone()
+            };
+            assert_eq!(
+                tag_cod_subject(subject.clone(), threshold, levels.into_iter()),
+                expected
+            );
+        }
     }
 
     #[test]
