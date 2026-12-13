@@ -942,8 +942,12 @@ pub(super) fn return_from_reaped(
         orientation: character.orientation,
     };
     let mut character = character;
-    crate::character::restore_reaped_instance(ctx, &mut character);
-    if character.map_id != origin.map_id
+    crate::character::restore_reaped_instance(ctx, &mut character)?;
+    // An unbound dungeon visitor can already have an exit on another Shard saved at logout.
+    let saved_exit = entry == crate::character::WorldEntry::Login
+        && character.pending_instance_id == 0
+        && !directory::owns_map(ctx, character.map_id);
+    if (character.map_id != origin.map_id || saved_exit)
         && directory::transfer_target(ctx, character.map_id).is_some()
     {
         ctx.db.game_character().guid().update(character);
