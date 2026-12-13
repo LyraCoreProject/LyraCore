@@ -65,21 +65,27 @@ pub(crate) const CORPSE_EXPIRY_MICROS: i64 = 3 * 24 * 3600 * 1_000_000;
 // vmangos Bones.ExpireMinutes.
 pub(crate) const BONES_EXPIRY_MICROS: i64 = 60 * 60 * 1_000_000;
 
-pub(crate) fn escalated_reclaim(streak_deadline_micros: i64, now_micros: i64) -> (i64, i64) {
-    let credit_remaining = streak_deadline_micros - now_micros;
-    let deadline = if credit_remaining <= 0 {
-        now_micros + STREAK_RUNG_MICROS
-    } else if credit_remaining / STREAK_RUNG_MICROS < MAX_STREAK_RUNGS {
-        streak_deadline_micros + STREAK_RUNG_MICROS
+// vmangos compares time_t values. A release in the same second as death
+// still sees the full first period, even if the reducers ran milliseconds apart.
+pub(crate) fn reclaim_time(at: Timestamp) -> i64 {
+    at.to_micros_since_unix_epoch().div_euclid(1_000_000) * 1_000_000
+}
+
+// Player::UpdateCorpseReclaimDelay counts even a partial period and starts
+// the new streak at death. Both PvE and PvP escalation default to enabled.
+pub(crate) fn death_expiry(previous: i64, now: i64) -> i64 {
+    let periods = if previous > now {
+        ((previous - now) / STREAK_RUNG_MICROS + 2).min(MAX_STREAK_RUNGS)
     } else {
-        now_micros + MAX_STREAK_RUNGS * STREAK_RUNG_MICROS
+        1
     };
-    let rung = ((deadline - now_micros + STREAK_RUNG_MICROS - 1) / STREAK_RUNG_MICROS)
-        .clamp(1, MAX_STREAK_RUNGS);
-    (
-        deadline,
-        CORPSE_RECLAIM_DELAY_SECS[rung as usize - 1] * 1_000_000,
-    )
+    now + periods * STREAK_RUNG_MICROS
+}
+
+// Player::GetCorpseReclaimDelay counts only full periods still outstanding.
+pub(crate) fn reclaim_delay(expiry: i64, now: i64) -> i64 {
+    let rung = ((expiry - now) / STREAK_RUNG_MICROS).clamp(0, MAX_STREAK_RUNGS - 1);
+    CORPSE_RECLAIM_DELAY_SECS[rung as usize] * 1_000_000
 }
 
 // CORPSE_FIELD_BYTES_1 packs race<<8, gender<<16 and skin<<24, unlike PLAYER_BYTES.
@@ -156,7 +162,6 @@ impl Corpse {
         #[cfg(feature = "conformance_test_fixture")]
         crate::native::debug::record_birth(ctx, row.guid, row.map_id, row.instance_id, row.cell);
         crate::aoi::corpse_changed(ctx, &row, true);
-        crate::native::death::corpse_created(ctx, &row);
         row
     }
 
@@ -217,9 +222,11 @@ pub(crate) fn apply_reclaim_corpse(
     if !within_reclaim_range(dx * dx + dy * dy + dz * dz, radius) {
         return Err("too far from corpse".into());
     }
-    let elapsed = crate::time::now(ctx).to_micros_since_unix_epoch()
-        - corpse.created_at.to_micros_since_unix_epoch();
-    if elapsed < corpse.reclaim_delay_micros {
+    let now = reclaim_time(crate::time::now(ctx));
+    let elapsed = now - reclaim_time(corpse.created_at);
+    // The delay advertised on release is an upper bound as the streak decays.
+    let delay = reclaim_delay(player.death_expire_micros, now).min(corpse.reclaim_delay_micros);
+    if elapsed < delay {
         return Err("corpse reclaim delay not elapsed".into());
     }
 
@@ -332,7 +339,7 @@ pub(crate) fn sweep_corpse_expiry(ctx: &ReducerContext) {
 #[cfg(test)]
 mod tests {
     use super::{
-        corpse_appearance_bytes, corpse_guid_for, escalated_reclaim, guid, MAX_STREAK_RUNGS,
+        corpse_appearance_bytes, corpse_guid_for, death_expiry, guid, reclaim_delay,
         STREAK_RUNG_MICROS,
     };
 
@@ -375,73 +382,26 @@ mod tests {
     }
 
     #[test]
-    fn escalated_reclaim_climbs_the_ladder_then_caps_then_resets_past_expiry() {
-        let now: i64 = 1_800_000_000_000_000;
+    fn death_restarts_the_streak_with_at_most_three_periods() {
         let step = STREAK_RUNG_MICROS;
-
-        let (expire1, delay1) = escalated_reclaim(0, now);
-        assert_eq!(delay1, 30_000_000, "first death is the 30s base");
-        assert_eq!(expire1, now + step);
-
-        let now2 = now + 1_000_000;
-        let (expire2, delay2) = escalated_reclaim(expire1, now2);
-        assert_eq!(delay2, 60_000_000, "second quick death escalates to 60s");
-
-        let now3 = now2 + 1_000_000;
-        let (expire3, delay3) = escalated_reclaim(expire2, now3);
-        assert_eq!(
-            delay3, 120_000_000,
-            "third quick death reaches the 120s cap"
-        );
-
-        let now4 = now3 + 1_000_000;
-        let (_expire4, delay4) = escalated_reclaim(expire3, now4);
-        assert_eq!(
-            delay4, 120_000_000,
-            "a fourth quick death stays capped at 120s, not beyond"
-        );
-
-        let now_later = expire3 + step + 1;
-        let (expire_reset, delay_reset) = escalated_reclaim(expire3, now_later);
-        assert_eq!(
-            delay_reset, 30_000_000,
-            "decay past expiry resets to the 30s base"
-        );
-        assert_eq!(expire_reset, now_later + step);
+        let first = death_expiry(0, 1);
+        assert_eq!(first, 1 + step);
+        let second = death_expiry(first, step);
+        assert_eq!(second, 3 * step);
+        let third = death_expiry(second, step + 1);
+        assert_eq!(third, 4 * step + 1);
+        assert_eq!(death_expiry(third, step + 2), 4 * step + 2);
+        assert_eq!(death_expiry(third, third), third + step);
     }
 
     #[test]
-    fn escalated_reclaim_saturates_and_never_leaves_the_ladder() {
+    fn waiting_to_release_or_reclaim_drops_each_elapsed_period() {
         let step = STREAK_RUNG_MICROS;
-        let ladder_top =
-            super::CORPSE_RECLAIM_DELAY_SECS[super::CORPSE_RECLAIM_DELAY_SECS.len() - 1];
-        let mut deadline = 0i64;
-        let mut t: i64 = 1_800_000_000_000_000;
-        for i in 0..500i64 {
-            t += (i * 37_000_000) % (step * 2);
-            let (next, delay) = escalated_reclaim(deadline, t);
-            assert!(
-                super::CORPSE_RECLAIM_DELAY_SECS.contains(&(delay / 1_000_000)),
-                "death {i}: delay {delay} is not a ladder value"
-            );
-            assert!(
-                delay <= ladder_top * 1_000_000,
-                "death {i}: delay ran past the ceiling"
-            );
-            assert!(
-                next > t,
-                "death {i}: the streak deadline must sit ahead of the death"
-            );
-            assert!(
-                next - t <= (MAX_STREAK_RUNGS + 1) * step,
-                "death {i}: the deadline grew past the re-pin bound"
-            );
-            deadline = next;
-        }
-        let (_, after_a_long_quiet) = escalated_reclaim(deadline, deadline + 1);
-        assert_eq!(
-            after_a_long_quiet, 30_000_000,
-            "a lapsed streak is back to the base delay"
-        );
+        let expiry = 3 * step;
+        assert_eq!(reclaim_delay(expiry, step), 120_000_000);
+        assert_eq!(reclaim_delay(expiry, step + 1), 60_000_000);
+        assert_eq!(reclaim_delay(expiry, 2 * step), 60_000_000);
+        assert_eq!(reclaim_delay(expiry, 2 * step + 1), 30_000_000);
+        assert_eq!(reclaim_delay(expiry, 4 * step), 30_000_000);
     }
 }

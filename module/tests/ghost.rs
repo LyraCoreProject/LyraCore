@@ -136,6 +136,107 @@ fn assert_alive(shard: &Standalone) {
         .all(|a| a["spell_id"] != "8326" && a["spell_id"] != "20584"));
 }
 
+const RELEASE_TIMERS: &str =
+    "SELECT scheduled_id FROM game_spirit_release_timer WHERE character_guid = 1";
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_outdoor_death_releases_once_after_six_minutes() {
+    let shard = fixture("ghost-automatic-release", 1);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.assert_call("debug_set_health", &["1", "0"]);
+    assert_eq!(shard.query_rows(RELEASE_TIMERS).len(), 1);
+    // Bring only this six-minute wakeup into the next tick, leaving periodic
+    // world schedules alone.
+    let due =
+        "SELECT parked_micros FROM game_conformance_arming WHERE due_micros = 1800000360000000";
+    assert_eq!(shard.query_rows(due).len(), 1);
+    shard.assert_sql("UPDATE game_conformance_arming SET due_micros = 1800000000050000 WHERE due_micros = 1800000360000000");
+    shard.assert_call("debug_advance_virtual_clock", &["49999"]);
+    assert_eq!(
+        number::<u32>(&entity(&shard), "player_flags") & player_flags::GHOST,
+        0
+    );
+    shard.assert_call("debug_advance_virtual_clock", &["1"]);
+    assert_ghost(&shard, false);
+    assert!(shard.query_rows(RELEASE_TIMERS).is_empty());
+    assert_eq!(corpse_is_bones(&shard), "false");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn resurrection_cancels_release_and_the_streak_decays_while_dead() {
+    let shard = fixture("ghost-streak", 1);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.assert_call("debug_set_health", &["1", "0"]);
+    assert_eq!(entity(&shard)["death_expire_micros"], "1800000300000000");
+    shard.assert_call("debug_set_health", &["1", "1"]);
+    assert!(shard.query_rows(RELEASE_TIMERS).is_empty());
+    shard
+        .assert_sql("UPDATE game_conformance_clock SET now_micros = 1800000001000000 WHERE id = 0");
+    shard.assert_call("debug_set_health", &["1", "0"]);
+    assert_eq!(entity(&shard)["death_expire_micros"], "1800000601000000");
+    // Release 280 seconds into the second death. One full period remains.
+    shard
+        .assert_sql("UPDATE game_conformance_clock SET now_micros = 1800000281000000 WHERE id = 0");
+    shard.assert_call("debug_repop", &["1"]);
+    assert!(shard.query_rows(RELEASE_TIMERS).is_empty());
+    assert_eq!(
+        shard.query_rows("SELECT reclaim_delay_micros FROM game_corpse WHERE owner_guid = 1")[0]
+            ["reclaim_delay_micros"],
+        "60000000"
+    );
+    let ghost = entity(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_corpse SET x = {}, y = {}, z = {} WHERE owner_guid = 1",
+        ghost["x"], ghost["y"], ghost["z"]
+    ));
+    shard
+        .assert_sql("UPDATE game_conformance_clock SET now_micros = 1800000310000000 WHERE id = 0");
+    support::refused(
+        &shard,
+        "gw_reclaim_corpse",
+        &[&actor("1"), "1"],
+        "delay not elapsed",
+    );
+    shard
+        .assert_sql("UPDATE game_conformance_clock SET now_micros = 1800000311000000 WHERE id = 0");
+    shard.assert_call("gw_reclaim_corpse", &[&actor("1"), "1"]);
+    assert_alive(&shard);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn ghost_speed_changes_precede_water_walking_and_only_release_unroots() {
+    const RUN: u16 = 0xe2;
+    const SWIM: u16 = 0xe6;
+    const WATER: u16 = 0xde;
+    const LAND: u16 = 0xdf;
+    const UNROOT: u16 = 0xea;
+    let movement = |packets: &[NativePacket]| {
+        packets
+            .iter()
+            .filter_map(|packet| packet.opcode)
+            .filter(|&opcode| {
+                matches!(
+                    opcode,
+                    RUN | SWIM | WATER | LAND | UNROOT | SMSG_CORPSE_RECLAIM_DELAY
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let shard = fixture("ghost-movement-orders", 1);
+    let (guid, mut wire) = enter_viewer(&shard, "Walker");
+    shard.assert_call("debug_set_health", &[&guid.to_string(), "0"]);
+    let released = wire.call("debug_repop", json!([guid])).unwrap();
+    assert_eq!(
+        movement(released.packets()),
+        [RUN, SWIM, WATER, UNROOT, SMSG_CORPSE_RECLAIM_DELAY]
+    );
+    let revived = wire.call("debug_spirit_healer_res", json!([guid])).unwrap();
+    assert_eq!(movement(revived.packets()), [RUN, SWIM, LAND]);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn night_elf_release_applies_wisp_and_spirit_healer_restores_native_form() {

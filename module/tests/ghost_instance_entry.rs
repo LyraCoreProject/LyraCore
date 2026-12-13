@@ -510,6 +510,12 @@ fn a_character_that_logs_out_dead_in_a_dungeon_leaves_its_corpse_there_and_retur
     assert_eq!(inside["map_id"], DEADMINES.to_string());
     shard.assert_call("debug_set_health", &[&sleeper.to_string(), "0"]);
 
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT scheduled_id FROM game_spirit_release_timer WHERE character_guid = {sleeper}"
+        ))
+        .is_empty());
+
     // Resting, the logout is instant.
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET player_flags = 32 WHERE guid = {sleeper}"
