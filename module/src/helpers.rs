@@ -19,7 +19,7 @@ pub(crate) fn character_by_guid(ctx: &ReducerContext, guid: u64) -> Option<Chara
     gate_by_guid(ctx, ctx.db.game_character().guid().find(guid), |c| c.guid)
 }
 
-fn character_account(ctx: &ReducerContext, guid: u64) -> Option<u64> {
+pub(crate) fn character_account(ctx: &ReducerContext, guid: u64) -> Option<u64> {
     use crate::native::directory::game_character_profile;
     crate::helpers::character_by_guid(ctx, guid)
         .map(|character| character.account_id)

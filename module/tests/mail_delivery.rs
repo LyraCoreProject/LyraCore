@@ -432,3 +432,148 @@ fn taking_an_item_tops_up_a_partial_stack_when_no_slot_is_empty() {
         standalone.query_rows(&format!("SELECT item_entry FROM game_mail WHERE id = {id}"));
     assert_eq!(attached[0]["item_entry"], "0");
 }
+
+fn configure_mail(shard: &Standalone, key: &str, value: &str) {
+    shard.assert_call(
+        "set_package_config",
+        &["\"mail\"", &quoted(key), &quoted(value), "true"],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn mail_spam_counts_accounts_and_drops_a_new_recipient_before_charging() {
+    let shard = tester_with_purse("mail-spam");
+    let first = provision(&shard, "FIRSTMAIL");
+    let one = create(&shard, &first, "Firstmail");
+    let alt = create(&shard, &first, "Othermail");
+    let two = create(&shard, &provision(&shard, "NEXTMAIL"), "Nextmail");
+    let three = create(&shard, &provision(&shard, "LASTMAIL"), "Lastmail");
+    configure_mail(&shard, "MailSpam.ExpireSecs", "3600");
+    configure_mail(&shard, "MailSpam.MaxMails", "2");
+    configure_mail(&shard, "MailSpam.Level", "100");
+    configure_mail(&shard, "MailSpam.Money", "10");
+    configure_mail(&shard, "MailSpam.Item", "1");
+    let tester = actor(TESTER);
+    support::refused(
+        &shard,
+        "realm_mail_send",
+        &[&tester, &one, "\"Thin\"", "\"\"", "9", "0", "0", "false"],
+        "low level sender",
+    );
+    assert!(shard
+        .query_rows("SELECT id FROM game_mail_contact")
+        .is_empty());
+    let send = |to: &str, subject: &str, money: &str, item: &str| {
+        shard.assert_call(
+            "realm_mail_send",
+            &[
+                &tester,
+                to,
+                &quoted(subject),
+                "\"\"",
+                money,
+                "0",
+                item,
+                "false",
+            ],
+        );
+    };
+    send(&one, "First", "10", "0");
+    send(&two, "Second", "10", "0");
+    send(&alt, "Repeat", "10", "0");
+    assert_eq!(letter(&shard, &alt, "Repeat")["money"], "10");
+    let purse = || shard.query_rows("SELECT money FROM game_world_entity WHERE guid = 1");
+    let before = purse();
+    shard.assert_call("debug_grant_item", &[TESTER, BLADE, "1"]);
+    let sword = blades(&shard).pop().unwrap();
+    send(&three, "Blocked", "0", &sword);
+    assert_eq!(purse(), before);
+    assert!(blades(&shard).contains(&sword));
+    assert!(shard
+        .query_rows("SELECT id FROM game_mail WHERE subject = 'Blocked'")
+        .is_empty());
+    assert_eq!(
+        shard.query_rows("SELECT id FROM game_mail_contact").len(),
+        2
+    );
+    shard.assert_sql("UPDATE game_mail_contact SET sent_secs = 0 WHERE sent_secs > 0");
+    send(&three, "Allowed", "0", &sword);
+    assert_eq!(letter(&shard, &three, "Allowed")["item_entry"], BLADE);
+    assert!(shard
+        .query_rows("SELECT id FROM game_mail_transaction")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn mail_logs_gifts_at_send_and_cod_at_collection_without_extending_expiry() {
+    let shard = tester_with_purse("mail-transactions");
+    let buyer = create(&shard, &provision(&shard, "BUYER"), "Buyer");
+    shard.assert_call("debug_spawn_player_entity", &[&buyer]);
+    shard.assert_call("debug_set_money", &[&buyer, "250"]);
+    configure_mail(&shard, "LogsDB.Transactions", "true");
+    let tester = actor(TESTER);
+    let send = |subject: &str, money: &str, cod: &str| {
+        shard.assert_call("debug_grant_item", &[TESTER, BLADE, "1"]);
+        let sword = blades(&shard).pop().unwrap();
+        shard.assert_call(
+            "realm_mail_send",
+            &[
+                &tester,
+                &buyer,
+                &quoted(subject),
+                "\"\"",
+                money,
+                cod,
+                &sword,
+                "false",
+            ],
+        );
+        sword
+    };
+    let gift = send("Gift", "17", "0");
+    let sale = send("timer: sale", "0", "250");
+    let records = || {
+        shard.query_rows("SELECT sender_guid, recipient_guid, item_guid, item_entry, item_count, money, cod FROM game_mail_transaction")
+    };
+    let sent = records();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["item_guid"], gift);
+    assert_eq!(sent[0]["money"], "17");
+    assert_eq!(sent[0]["cod"], "0");
+
+    let id = letter(&shard, &buyer, "timer: sale")["id"].clone();
+    shard.assert_sql(&format!(
+        "UPDATE game_mail SET deliver_micros = 0 WHERE id = {id}"
+    ));
+    shard.assert_call(
+        "debug_age_mail_fixture",
+        &[&buyer, "\"timer: sale\"", "86400"],
+    );
+    let timer = || {
+        shard.query_rows(&format!(
+            "SELECT scheduled_at FROM game_mail_timer WHERE mail_id = {id}"
+        ))
+    };
+    let due = timer();
+    assert_eq!(due.len(), 1);
+    shard.assert_call("realm_mail_take_item", &[&actor(&buyer), &id]);
+    assert_eq!(timer(), due);
+    // Reading a day-old letter after paying must not start a fresh three-day clock.
+    shard.assert_call("realm_mail_mark_read", &[&actor(&buyer), &id]);
+    assert_eq!(timer(), due);
+    assert_eq!(letter(&shard, &buyer, "timer: sale")["cod"], "0");
+    assert_eq!(letter(&shard, TESTER, "timer: sale")["money"], "250");
+    let settled = records();
+    assert_eq!(settled.len(), 2);
+    for row in &settled {
+        assert_eq!(row["sender_guid"], TESTER);
+        assert_eq!(row["recipient_guid"], buyer);
+        assert_eq!(row["item_entry"], BLADE);
+        assert_eq!(row["item_count"], "1");
+    }
+    let paid = settled.iter().find(|row| row["item_guid"] == sale).unwrap();
+    assert_eq!(paid["money"], "0");
+    assert_eq!(paid["cod"], "250");
+}
