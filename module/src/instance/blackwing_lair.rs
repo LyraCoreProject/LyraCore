@@ -3,7 +3,7 @@
 
 use spacetimedb::ReducerContext;
 
-use super::{game_gameobject, game_instance, game_world_entity, live_instance_for};
+use super::{game_creature_spawn, game_gameobject, game_instance, live_instance_for};
 use crate::{CreatureSpawn, GameObject, WorldEntity};
 
 const MAP: u32 = 469;
@@ -104,22 +104,49 @@ fn fail_razorgore(ctx: &ReducerContext, instance_id: u64) {
     set_doors(ctx, instance_id, &[ENTRANCE], true);
 }
 
-pub(crate) fn razorgore_combat(ctx: &ReducerContext, guid: u64, engaged: bool) {
-    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+// Victor starts the final encounter. His temporary copy in Vaelastrasz's
+// introduction is unrelated. Nefarian himself reopens the door on evade.
+fn entrance(entry: u32) -> Option<(u8, u32)> {
+    match entry {
+        12435 => Some((RAZORGORE, ENTRANCE)),
+        13020 => Some((VAELASTRASZ, 176965)),
+        10162 => Some((NEFARIAN, 176966)),
+        _ => None,
+    }
+}
+
+pub(crate) fn evade(ctx: &ReducerContext, unit: &WorldEntity) {
+    if unit.map_id == MAP
+        && unit.entry == 11583
+        && unit.instance_id != 0
+        && super::run_is_live(ctx, unit.instance_id, MAP)
+    {
+        set_doors(ctx, unit.instance_id, &[176966], true);
+    }
+}
+
+pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
+    let Some((encounter, door)) = entrance(unit.entry) else {
         return;
     };
     if unit.map_id != MAP
         || unit.instance_id == 0
-        || boss(unit.entry) != RAZORGORE
         || live_instance_for(ctx, unit.instance_id, MAP)
-            .is_none_or(|run| run.blackwing_done & RAZORGORE != 0)
+            .is_none_or(|run| run.blackwing_done & encounter != 0)
+        || (encounter == NEFARIAN
+            && ctx
+                .db
+                .game_creature_spawn()
+                .guid()
+                .find(unit.guid)
+                .is_none_or(|spawn| spawn.source_guid == 0))
     {
         return;
     }
-    if engaged {
-        set_doors(ctx, unit.instance_id, &[ENTRANCE], false);
-    } else {
+    if !engaged && encounter == RAZORGORE {
         fail_razorgore(ctx, unit.instance_id);
+    } else {
+        set_doors(ctx, unit.instance_id, &[door], !engaged);
     }
 }
 
@@ -159,7 +186,7 @@ pub(crate) fn restore_object(ctx: &ReducerContext, object: &mut GameObject) {
         && live_instance_for(ctx, object.instance_id, MAP)
             .is_some_and(|run| run.blackwing_done & required != 0)
     {
-        if hide {
+        if hide || required == LASHLAYER {
             object.despawned = true;
         } else {
             object.state = 1;
@@ -220,6 +247,16 @@ mod tests {
         for entry in [12557, 14456] {
             assert!(defeated(RAZORGORE, entry));
             assert!(!defeated(VAELASTRASZ, entry));
+        }
+    }
+
+    #[test]
+    fn only_encounter_starters_control_their_entrances() {
+        assert_eq!(entrance(12435), Some((RAZORGORE, 176964)));
+        assert_eq!(entrance(13020), Some((VAELASTRASZ, 176965)));
+        assert_eq!(entrance(10162), Some((NEFARIAN, 176966)));
+        for entry in [11583, 12017, 11983, 14601, 11981, 14020] {
+            assert_eq!(entrance(entry), None);
         }
     }
 

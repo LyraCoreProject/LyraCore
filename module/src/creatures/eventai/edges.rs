@@ -71,8 +71,27 @@ pub(crate) fn finish_death_dispatch(
     }
 }
 
+fn encounter_combat(ctx: &ReducerContext, guid: u64, engaged: bool) {
+    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    if unit.instance_id == 0 {
+        return;
+    }
+    crate::instance::blackwing_lair::combat(ctx, &unit, engaged);
+    blackrock_depths::boss_event(
+        ctx,
+        &unit,
+        if engaged {
+            EncounterSignal::Begin
+        } else {
+            EncounterSignal::Fail
+        },
+    );
+}
+
 crate::game_hook!(on_aggro, fn creature_ai_on_aggro(ctx, payload) {
-    crate::instance::blackwing_lair::razorgore_combat(ctx, payload.creature_guid, true);
+    encounter_combat(ctx, payload.creature_guid, true);
     evaluate_edge(
         ctx,
         EventKind::OnAggro,
@@ -119,8 +138,10 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
 });
 
 crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, payload) {
-    if payload.entry == blackrock_depths::DOOMREL {
-        blackrock_depths::boss_event(ctx, payload.creature_guid, EncounterSignal::Complete);
+    if matches!(payload.entry, blackrock_depths::DOOMREL | blackrock_depths::MAGMUS | blackrock_depths::DOOMGRIP) {
+        if let Some(unit) = ctx.db.game_world_entity().guid().find(payload.creature_guid) {
+            blackrock_depths::boss_event(ctx, &unit, EncounterSignal::Complete);
+        }
     }
     evaluate_edge(
         ctx,
@@ -459,6 +480,10 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     if creature.dead || !runs_eventai(ctx, &creature) {
         return None;
     }
+    crate::instance::blackwing_lair::evade(ctx, &creature);
+    if creature.entry == blackrock_depths::MAGMUS {
+        blackrock_depths::boss_event(ctx, &creature, EncounterSignal::Fail);
+    }
     evaluate_edge(
         ctx,
         EventKind::OnEvade,
@@ -524,8 +549,7 @@ pub(crate) fn eventai_arrived_home(
     crate::creatures::patrol::resume(ctx, creature_guid);
     // vmangos `HomeMovementGenerator::Finalize` restores the rest state before `JustReachedHome`.
     crate::creatures::rest::take_back(ctx, creature_guid);
-    crate::instance::blackwing_lair::razorgore_combat(ctx, creature_guid, false);
-    blackrock_depths::boss_event(ctx, creature_guid, EncounterSignal::Fail);
+    encounter_combat(ctx, creature_guid, false);
     fire_reached_home(ctx, creature_guid);
 }
 

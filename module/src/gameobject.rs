@@ -243,7 +243,7 @@ impl GameObject {
         }
         crate::instance::blackwing_lair::restore_object(ctx, &mut self);
         crate::instance::molten_core::restore(ctx, &mut self);
-        crate::encounter::blackrock_depths::restore_exit(ctx, &mut self);
+        crate::encounter::blackrock_depths::restore_door(ctx, &mut self);
         self.stamp_cell();
         let object = ctx.db.game_gameobject().try_insert(self)?;
         if reopen {
@@ -2544,6 +2544,12 @@ fn use_resolved_gameobject(
                     go.template_entry,
                     crate::encounter::ENCOUNTER_DONE,
                 )?;
+            }
+            if player
+                && matches!(name, "go_shadowforge_brazier" | "go_relic_coffer_door")
+                && !door_or_button_active(ctx, go.guid)
+            {
+                crate::encounter::blackrock_depths::object_used(ctx, &user, &go, name);
             }
             if player && name == "go_panther_cage" {
                 named_use::panther_cage(ctx, &user, &go)?;
