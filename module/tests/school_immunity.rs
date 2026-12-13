@@ -283,6 +283,96 @@ fn a_refused_harmful_spell_draws_the_creature_into_combat() {
     }
 }
 
+fn assert_no_engagement(standalone: &Standalone, wolf: u64) {
+    assert_eq!(threat(standalone, wolf), None);
+    assert!(standalone
+        .query_rows(&format!(
+            "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {wolf}"
+        ))
+        .is_empty());
+    for unit in [PLAYER, wolf] {
+        let flags: u32 = standalone.query_rows(&format!(
+            "SELECT unit_flags FROM game_world_entity WHERE guid = {unit}"
+        ))[0]["unit_flags"]
+            .parse()
+            .unwrap();
+        assert_eq!(flags & IN_COMBAT, 0, "unit {unit} stayed out of combat");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_no_threat_debuff_neither_engages_on_immunity_nor_on_landing() {
+    let mut standalone = Standalone::start("school-immunity-no-threat");
+    let wolf = stage(&mut standalone);
+    // Hunter's Mark 1130 has NO_THREAT. Use a frost debuff to exercise both paths.
+    insert_spell(
+        &standalone,
+        DEBUFF_FIXTURE,
+        &[
+            ("school_mask", &FROST),
+            ("range_yd", &30),
+            ("is_negative", &true),
+            ("attributes_ex", &SPELL_ATTR_EX_NO_THREAT),
+            ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
+            ("duration_ms", &600_000),
+        ],
+        &[
+            ("kind", &A_MOD_DAMAGE_TAKEN),
+            ("base_points", &20),
+            ("target", &T_TARGET_ENEMY),
+            ("p_0", &(FROST as i32)),
+            ("p_0_kind", &P_SCHOOL_MASK),
+        ],
+    );
+    set_template_school_immunity(&standalone, FROST);
+    assert_eq!(
+        cast_go(&standalone, DEBUFF_FIXTURE, wolf)["miss_info"],
+        MISS_IMMUNE
+    );
+    assert_no_engagement(&standalone, wolf);
+
+    set_template_school_immunity(&standalone, 0);
+    assert_eq!(
+        cast_go(&standalone, DEBUFF_FIXTURE, wolf)["miss_info"],
+        MISS_NONE
+    );
+    assert_eq!(auras(&standalone, wolf, DEBUFF_FIXTURE).len(), 1);
+    assert_no_engagement(&standalone, wolf);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn failure_breaks_stealth_overrides_no_threat_on_immunity() {
+    use lyracore_shared::spell::taxonomy::A_STEALTH;
+    const STEALTH: u32 = 5_117_298;
+    const FAILURE_BREAKS_STEALTH: u32 = 0x1000;
+    const ALLOW_WHILE_STEALTHED: u32 = 0x20;
+    let mut standalone = Standalone::start("school-immunity-break-stealth");
+    let wolf = stage(&mut standalone);
+    insert_spell(
+        &standalone,
+        STEALTH,
+        &[("duration_ms", &600_000)],
+        &[("kind", &A_STEALTH), ("target", &T_SELF)],
+    );
+    standalone.assert_call("debug_force_cast", &["1", &STEALTH.to_string()]);
+    assert_eq!(auras(&standalone, PLAYER, STEALTH).len(), 1);
+
+    insert_frostbolt(&standalone);
+    let flags = SPELL_ATTR_EX_NO_THREAT | FAILURE_BREAKS_STEALTH | ALLOW_WHILE_STEALTHED;
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell SET attributes_ex = {flags} WHERE spell_id = {FROSTBOLT_FIXTURE}"
+    ));
+    set_template_school_immunity(&standalone, FROST);
+    assert_eq!(
+        cast_go(&standalone, FROSTBOLT_FIXTURE, wolf)["miss_info"],
+        MISS_IMMUNE
+    );
+    assert!(auras(&standalone, PLAYER, STEALTH).is_empty());
+    assert_eq!(threat(&standalone, wolf), Some(0));
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_periodic_damage_tick_on_a_creature_that_became_immune_deals_nothing() {
@@ -673,11 +763,7 @@ fn an_effect_immunity_aura_refuses_the_effect_it_names() {
 
     let go = cast_go(&standalone, THREAT_FIXTURE, wolf);
     assert_eq!(go["miss_info"], MISS_IMMUNE2);
-    assert_eq!(
-        threat(&standalone, wolf).unwrap_or(0),
-        0,
-        "the immunity refuses the threat"
-    );
+    assert_no_engagement(&standalone, wolf);
 
     standalone.assert_sql(&format!(
         "UPDATE game_aura SET eff_p_0 = {EFFECT_HEAL_MAX_HEALTH} \

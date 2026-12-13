@@ -1741,7 +1741,7 @@ fn place_aura_with_dr(
 
     crate::spell::AuraProjections::of(hdr.spell_id, e.kind, e.p0).refresh(ctx, target_guid);
 
-    if hdr.negative() {
+    if hdr.negative() && hdr.allows_initial_threat() {
         let entities = ctx.db.game_world_entity();
         let caster_is_player = entities
             .guid()
@@ -2536,7 +2536,7 @@ fn apply_threat_effect(
                     target_guid,
                     caster_guid,
                     i64::from(points),
-                    hdr.attributes_ex & crate::pvp::SPELL_ATTR_EX_NO_THREAT == 0,
+                    hdr.attributes_ex & crate::spell::tables::SPELL_ATTR_EX_NO_THREAT == 0,
                 );
             }
             EffectHit::none()

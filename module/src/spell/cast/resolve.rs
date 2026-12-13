@@ -16,7 +16,8 @@ use super::targeting::{
 use crate::combat::AttackOutcome;
 use crate::geometry::{distance_3d, is_behind, is_facing};
 use crate::spell::tables::{
-    SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT, SPELL_ATTR_EX3_ONLY_ON_PLAYER, SPELL_ATTR_ONLY_INDOORS,
+    SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT, SPELL_ATTR_EX3_ONLY_ON_PLAYER,
+    SPELL_ATTR_EX_FAILURE_BREAKS_STEALTH, SPELL_ATTR_EX_NO_THREAT, SPELL_ATTR_ONLY_INDOORS,
     SPELL_ATTR_ONLY_OUTDOORS,
 };
 use crate::{game_creature_template, game_world_entity, WorldEntity};
@@ -283,6 +284,7 @@ fn resolve_in_pass(
         crate::spell::control::break_auras_on_cast_completion(ctx, caster_guid, hdr);
     }
 
+    let target_miss = launched.row.miss_info;
     run_spell_effects(
         ctx,
         spell,
@@ -323,7 +325,11 @@ fn resolve_in_pass(
     }
     // A charmed target fights for its caster, so a charm arms no retaliation, as it adds no threat.
     let charms = effects.iter().any(crate::spell::charm::is_charm_effect);
-    if caster_is_player && cast_hits_enemy && !charms {
+    if caster_is_player
+        && cast_hits_enemy
+        && !charms
+        && spell_starts_combat(hdr, target_miss, CastOrigin::Direct(phase))
+    {
         crate::spell::effects::arm_spell_retaliation(ctx, caster_guid, target_guid);
     }
 
@@ -846,7 +852,26 @@ fn raise_trap_activation_on_landing(
     }
 }
 
-// vmangos Spell::DoAllEffectOnTarget: a refused harmful spell still procs and draws the unit in.
+// vmangos checks NO_INITIAL_THREAT and THREAT_ONLY_ON_MISS on hit only (DoSpellHitOnUnit).
+// A refusal of every effect (IMMUNE2) and an evade never provoke a counterattack.
+fn spell_starts_combat(hdr: &Spell, miss: u8, origin: CastOrigin) -> bool {
+    match miss {
+        crate::spell::CAST_MISS_NONE => hdr.allows_initial_threat(),
+        crate::spell::CAST_MISS_MISS
+        | crate::spell::CAST_MISS_RESIST
+        | crate::spell::CAST_MISS_DODGE
+        | crate::spell::CAST_MISS_PARRY
+        | crate::spell::CAST_MISS_BLOCK
+        | crate::spell::CAST_MISS_IMMUNE => {
+            hdr.attributes_ex & SPELL_ATTR_EX_FAILURE_BREAKS_STEALTH != 0
+                || (hdr.attributes_ex & SPELL_ATTR_EX_NO_THREAT == 0
+                    && (!matches!(origin, CastOrigin::AuraTriggered { .. }) || hdr.speed_yps > 0.0))
+        }
+        _ => false,
+    }
+}
+
+// The immune proc pass is independent of whether the unit enters combat.
 fn answer_whole_refusals(
     ctx: &ReducerContext,
     targets: &CastTargets,
@@ -858,14 +883,27 @@ fn answer_whole_refusals(
     if !crate::spell::spell_is_harmful(hdr, effects) {
         return;
     }
+    let answer = |t| {
+        let miss = targets.miss_info(t);
+        if t == caster_guid || !spell_starts_combat(hdr, miss, origin) {
+            return;
+        }
+        if hdr.attributes_ex & SPELL_ATTR_EX_FAILURE_BREAKS_STEALTH != 0 {
+            crate::spell::break_stealth(ctx, caster_guid);
+        }
+        engage_refusing_unit(ctx, caster_guid, t);
+    };
     for t in targets.immunity.whole_refusals() {
         if origin.can_trigger(hdr) {
             // vmangos swaps a later unit's melee flag before it handles an immunity.
             let secondary = targets.is_secondary(t);
             crate::spell::proc::run_immune_proc_pass(ctx, caster_guid, t, hdr.spell_id, secondary);
         }
-        if t != caster_guid && !matches!(origin, CastOrigin::AuraTriggered { .. }) {
-            engage_refusing_unit(ctx, caster_guid, t);
+        answer(t);
+    }
+    for &t in &targets.rolled {
+        if targets.roll(t).refuses_spell() && !targets.immunity.refused_whole(t) {
+            answer(t);
         }
     }
 }
@@ -5048,6 +5086,29 @@ mod eventai_hit_tests {
 #[cfg(test)]
 mod cast_miss_tests {
     use super::*;
+
+    #[test]
+    fn initial_threat_flags_apply_only_on_hit_and_aura_refusals_need_speed() {
+        use crate::spell::{CAST_MISS_IMMUNE, CAST_MISS_NONE};
+        let direct = CastOrigin::Direct(CastPhase::Start);
+        let aura = CastOrigin::AuraTriggered {
+            source_spell: 1,
+            raising_spell: 0,
+            added_points: 0,
+        };
+        let mut spell = Spell::blank(10797, "Starshards");
+        spell.attributes_ex_2 = 0x0048_0000;
+        assert!(!spell_starts_combat(&spell, CAST_MISS_NONE, direct));
+        assert!(spell_starts_combat(&spell, CAST_MISS_IMMUNE, direct));
+        assert!(!spell_starts_combat(&spell, CAST_MISS_IMMUNE, aura));
+        spell.speed_yps = 5.0;
+        assert!(spell_starts_combat(&spell, CAST_MISS_IMMUNE, aura));
+
+        let mut pick = Spell::blank(921, "Pick Pocket");
+        pick.attributes_ex = 0x0022_1020;
+        assert!(!spell_starts_combat(&pick, CAST_MISS_NONE, direct));
+        assert!(spell_starts_combat(&pick, CAST_MISS_IMMUNE, direct));
+    }
 
     fn refunding(power_type: u8, cost: u32) -> Spell {
         Spell {

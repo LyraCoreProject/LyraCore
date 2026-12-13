@@ -10,6 +10,10 @@ pub(crate) const SPELL_ATTR_ONLY_INDOORS: u32 = 0x4000;
 pub(crate) const SPELL_ATTR_ONLY_OUTDOORS: u32 = 0x8000;
 const SPELL_ATTR_NOT_SHAPESHIFT: u32 = 0x10000;
 pub(crate) const SPELL_ATTR_NOT_IN_COMBAT_ONLY_PEACEFUL: u32 = 0x1000_0000;
+pub(crate) const SPELL_ATTR_EX_NO_THREAT: u32 = 0x0000_0400;
+pub(crate) const SPELL_ATTR_EX_FAILURE_BREAKS_STEALTH: u32 = 0x0000_1000;
+const SPELL_ATTR_EX_THREAT_ONLY_ON_MISS: u32 = 0x0020_0000;
+pub(crate) const SPELL_ATTR_EX2_NO_INITIAL_THREAT: u32 = 0x0040_0000;
 const SPELL_ATTR_EX2_ALLOW_WHILE_NOT_SHAPESHIFTED: u32 = 0x80000;
 pub(crate) const SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT: u32 = 0x4;
 pub(crate) const SPELL_ATTR_EX3_ONLY_ON_PLAYER: u32 = 0x100;
@@ -173,6 +177,13 @@ impl Spell {
 
     pub(crate) fn negative(&self) -> bool {
         lyracore_shared::spell_custom::is_negative(self.custom_flags, self.is_negative)
+    }
+
+    /// vmangos DoSpellHitOnUnit checks these before the initial hostile reference.
+    /// Damage and explicit threat effects have their own rules.
+    pub(crate) fn allows_initial_threat(&self) -> bool {
+        self.attributes_ex & (SPELL_ATTR_EX_NO_THREAT | SPELL_ATTR_EX_THREAT_ONLY_ON_MISS) == 0
+            && self.attributes_ex_2 & SPELL_ATTR_EX2_NO_INITIAL_THREAT == 0
     }
 
     pub(crate) fn channelled(&self) -> bool {

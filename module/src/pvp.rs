@@ -5,6 +5,7 @@ use lyracore_shared::constants::{player_flags, realm_type, unit_flags};
 use lyracore_shared::faction;
 use spacetimedb::{table, ReducerContext, ScheduleAt, Table, Timestamp};
 
+use crate::spell::tables::{SPELL_ATTR_EX2_NO_INITIAL_THREAT, SPELL_ATTR_EX_NO_THREAT};
 use crate::{game_area, game_realm, game_world_entity, Character, GameArea, WorldEntity};
 
 // vmangos Player::UpdatePvP restarts the countdown at 300 000 ms.
@@ -15,9 +16,6 @@ pub(crate) const AREA_FLAG_CAPITAL: u32 = 0x0000_0100;
 const AREA_TEAM_NONE: u32 = 0;
 const AREA_TEAM_ALLIANCE: u32 = 2;
 const AREA_TEAM_HORDE: u32 = 4;
-// vmangos SpellDefines.h SPELL_ATTR_EX_NO_THREAT and SPELL_ATTR_EX2_NO_INITIAL_THREAT.
-pub(crate) const SPELL_ATTR_EX_NO_THREAT: u32 = 0x0000_0400;
-const SPELL_ATTR_EX2_NO_INITIAL_THREAT: u32 = 0x0040_0000;
 
 // Player::UpdatePvPContested counts only time outside PvP combat.
 const CONTESTED_MS: u64 = 30_000;
