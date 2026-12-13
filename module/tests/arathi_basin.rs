@@ -660,7 +660,8 @@ fn two_thousand_resources_win_and_marks_that_do_not_fit_come_by_mail() {
     assert_eq!(marks(ALLIANCE), 0, "the winner's bags are full");
     assert_eq!(marks(HORDE), 1, "the loser's Mark");
     let mail = shard.query_rows(&format!(
-        "SELECT item_entry, item_stack_count, sender_entry, subject FROM game_mail \
+        "SELECT id, item_entry, item_stack_count, sender_entry, subject, created_at, deliver_micros \
+         FROM game_mail \
          WHERE recipient_guid = {ALLIANCE}"
     ));
     assert_eq!(mail.len(), 1, "one letter: {mail:?}");
@@ -673,6 +674,19 @@ fn two_thousand_resources_win_and_marks_that_do_not_fit_come_by_mail() {
         ),
         (MARK, 3, AB_BATTLEMASTER, "Arathi Basin Mark of Honor")
     );
+    let deadline = shard.query_rows(&format!(
+        "SELECT expires FROM game_mail_read_deadline WHERE mail_id = {}",
+        mail[0]["id"]
+    ));
+    assert_eq!(deadline.len(), 1);
+    let micros = |value: &str| {
+        spacetimedb::Timestamp::parse_from_rfc3339(value)
+            .unwrap()
+            .to_micros_since_unix_epoch()
+    };
+    let delivery = number::<i64>(&mail[0], "deliver_micros");
+    assert_eq!(delivery - micros(&mail[0]["created_at"]), 900_000_000);
+    assert_eq!(micros(&deadline[0]["expires"]) - delivery, 86_400_000_000);
     let frozen = shard.query_rows("SELECT character_guid FROM game_battleground_score");
     assert_eq!(frozen.len(), 2, "the scoreboard of the end is kept");
 }
@@ -754,6 +768,22 @@ fn each_node_shows_one_of_three_buffs_and_a_taken_buff_comes_back_in_three_minut
         .filter(|row| row["despawned"] == "false")
         .count();
     assert_eq!(standing, 5, "one buff a node");
+
+    // The trap measures the gap between bounding radii, including height.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = 1185.566, y = 1184.629, z = -52.0 WHERE guid = {ALLIANCE}"
+    ));
+    advance(&shard, 1);
+    assert_eq!(
+        buffs(&shard)
+            .iter()
+            .filter(|row| row["despawned"] == "false")
+            .count(),
+        5
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET z = -52.9 WHERE guid = {ALLIANCE}"
+    ));
 
     advance(&shard, 1);
     let stables: Vec<Row> = buffs(&shard)

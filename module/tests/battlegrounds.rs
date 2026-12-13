@@ -778,6 +778,72 @@ fn a_carrier_that_turns_invisible_feigns_death_or_becomes_unattackable_drops_the
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_nearby_creature_can_resist_feign_death_and_spare_the_carried_flag() {
+    let (shard, instance_id) = carrying("battleground-feign-resist");
+    let (spell, source) = HIDING_FIXTURES[1];
+    aura_spell(
+        &shard,
+        spell,
+        0,
+        &[
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_0_kind", &P_FLAG),
+            ("p_1", &source),
+        ],
+    );
+    let creature = guid::creature(PET_ENTRY, 1);
+    let (_, _, [x, y, z]) = place(&shard, FILLED);
+    shard.insert_row(
+        "game_world_entity",
+        &[
+            ("guid", &creature),
+            ("owner_identity", &format!("0x{}", "00".repeat(32))),
+            ("map_id", &WARSONG_GULCH),
+            ("instance_id", &instance_id),
+            ("x", &(x + 2.0)),
+            ("y", &y),
+            ("z", &z),
+            (
+                "type_mask",
+                &lyracore_shared::constants::type_mask::CREATURE,
+            ),
+            ("entry", &PET_ENTRY),
+            ("level", &60),
+            ("health", &100),
+            ("max_health", &100),
+        ],
+    );
+    shard.insert_row(
+        "game_threat",
+        &[
+            ("creature_guid", &creature),
+            ("source_guid", &FILLED),
+            ("threat", &10),
+        ],
+    );
+    shard.insert_row(
+        "game_conformance_held_spell_draw",
+        &[
+            ("caster_guid", &u64::MAX),
+            ("target_guid", &creature),
+            ("draw", &1u32),
+        ],
+    );
+    shard.assert_call(
+        "debug_force_cast",
+        &[&FILLED.to_string(), &spell.to_string()],
+    );
+    assert_eq!(auras(&shard, FILLED, spell), 1);
+    assert_eq!(auras(&shard, FILLED, WARSONG_FLAG_AURA), 1);
+    assert_eq!(
+        warsong_flag(&shard, instance_id, 1)["carrier"],
+        FILLED.to_string()
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_protection_aimed_at_a_flag_carrier_is_refused_and_the_flag_stays() {
     let shard = warsong("battleground-flag-protection", 1);
     flag_aura(&shard, WARSONG_FLAG_AURA, FLAG_AURA_INTERRUPT);
@@ -826,6 +892,32 @@ fn a_protection_aimed_at_a_flag_carrier_is_refused_and_the_flag_stays() {
         1,
         "a teammate without a flag takes it"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn arcane_protection_lands_on_a_carrier_and_drops_the_flag() {
+    const ARCANE_PROTECTION: u32 = 21892;
+    let (shard, instance_id) = carrying("battleground-arcane-protection");
+    aura_spell(
+        &shard,
+        ARCANE_PROTECTION,
+        0,
+        &[
+            ("kind", &A_IMMUNITY),
+            ("target", &T_TARGET_ALLY),
+            ("p_0", &0x40),
+            ("p_0_kind", &P_SCHOOL_MASK),
+            ("p_1", &SOURCE_SCHOOL_IMMUNITY),
+        ],
+    );
+    let carrier = FILLED.to_string();
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[&carrier, &ARCANE_PROTECTION.to_string(), &carrier],
+    );
+    assert_eq!(auras(&shard, FILLED, ARCANE_PROTECTION), 1);
+    assert_flag_dropped(&shard, instance_id);
 }
 
 fn standing(shard: &Standalone, guid: u64) -> i32 {
