@@ -309,13 +309,21 @@ pub(crate) fn select_targets(
     if crate::spell::ground_area::places_area(e) {
         return Vec::new();
     }
+    // Tower Capture Test enumerates eligible players itself. Run that script
+    // once, even when the imported friendly area contains several allies.
+    if e.spell_id == 30882 && e.effect_index == 0 {
+        return vec![caster_guid];
+    }
     // TARGET_ENUM_UNITS_SCRIPT_AOE_AT_SRC_LOC excludes the caster and bypasses faction
     // selection. Apply spell_script_target before the existing per-cast target cap.
     if let Some(entries) = super::scripted_effect::source_area(e.spell_id, e.effect_index) {
         let Ok(caster) = crate::helpers::live_entity(ctx, caster_guid) else {
             return Vec::new();
         };
-        let center = crate::world::position(ctx, &caster);
+        let mut center = crate::world::position(ctx, &caster);
+        if let Some(point) = dest.filter(|_| e.spell_id == 20863 && selection.sight_from_dest) {
+            (center.x, center.y, center.z) = point;
+        }
         let radius = area_radius(e);
         return crate::helpers::area_candidates(
             ctx,
@@ -352,8 +360,10 @@ pub(crate) fn select_targets(
             10259 => &[7077, 7309],
             12709 => &[6218, 6219, 6220], // Collecting Fallout
             17190 => &[10508],            // Ras Frostwhisper
+            23019 => &[12396],            // Crystal Prison
             24322 | 24323 => &[14834],
             24731 => &[15218],
+            32061 => &[17689, 17690, 17696, 17698],
             _ => &[],
         };
         if !entries.is_empty() {

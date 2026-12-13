@@ -5,7 +5,7 @@ use spacetimedb::{log, ReducerContext};
 
 use crate::creatures::{eventai::mobility::SummonDespawn, place_temporary_summon, SummonLocation};
 use crate::gameobject::script::ObjectSummon;
-use crate::{game_spell, game_world_entity, SpellEffect, WorldEntity};
+use crate::{game_creature_spawn, game_spell, game_world_entity, SpellEffect, WorldEntity};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Summon {
@@ -188,6 +188,66 @@ pub(super) fn place(
     };
     if let Err(err) = result {
         log::info!("spell {} summon failed: {err}", effect.spell_id);
+    }
+}
+
+pub(super) fn crystal_prison(ctx: &ReducerContext, caster: u64, target: u64) {
+    let Ok(unit) = crate::helpers::live_entity(ctx, target) else {
+        return;
+    };
+    if unit.dead
+        || unit.is_player()
+        || crate::creatures::pet::is_pet(target, unit.owner_guid, || {
+            crate::creatures::guardian::is_guardian(ctx, target)
+        })
+    {
+        return;
+    }
+
+    // Living spawns normally have no armed respawn timer. Use one roll for
+    // both the prison's expiry and the captured creature's return.
+    let spawns = ctx.db.game_creature_spawn();
+    let spawn = spawns.guid().find(target);
+    let now = crate::time::now(ctx);
+    let seconds = match &spawn {
+        Some(row) if row.respawn_at > now && !crate::time::is_never(ctx, row.respawn_at) => {
+            let remaining =
+                row.respawn_at.to_micros_since_unix_epoch() - now.to_micros_since_unix_epoch();
+            ((remaining + 999_999) / 1_000_000) as u32
+        }
+        Some(row) if row.respawn_secs != 0 || row.respawn_max_secs != 0 => {
+            row.respawn_delays(ctx.random(), ctx.random()).1.max(1)
+        }
+        _ => (crate::combat::RESPAWN_MICROS / 1_000_000) as u32,
+    };
+    let prison = ObjectSummon {
+        entry: 179644,
+        seconds,
+        x_bits: 0,
+        y_bits: 0,
+        z_bits: 0,
+        orientation_bits: 0,
+    };
+    let object = match prison.place_at(
+        ctx,
+        (unit.map_id, unit.instance_id),
+        crate::world::position(ctx, &unit),
+        caster,
+        [0.; 4],
+    ) {
+        Ok(object) => object,
+        Err(err) => {
+            log::info!("Crystal Prison could not replace {target}: {err}");
+            return;
+        }
+    };
+    crate::creatures::despawn_creature_entity(ctx, target);
+    if let Some(mut row) = spawn {
+        row.respawn_at =
+            spacetimedb::Timestamp::from_micros_since_unix_epoch(object.respawn_at_micros as i64);
+        row.despawn_at = crate::time::timer_never(ctx);
+        crate::creatures::population::reroll_dead_members_place(ctx, &mut row);
+        spawns.guid().update(row);
     }
 }
 

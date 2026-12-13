@@ -49,6 +49,9 @@ enum Outcome {
     Bracelet,
     SilithusFlagClick,
     TowerCapture,
+    TowerCredit,
+    Muglash,
+    CrystalPrison,
     ResetThreat(Option<u32>),
     ArcaneVacuum,
     DreamFog,
@@ -112,8 +115,17 @@ fn outcome(
         (26879, E_SCRIPTED, _) => Clear(&[26869]),
         (26899, E_SCRIPTED, _) => Bracelet,
         (29518, E_SCRIPTED, _) => SilithusFlagClick,
-        (30882, E_SCRIPTED, _) => TowerCapture,
-        (31929, E_SCRIPTED, _) => {
+        (20863, E_SCRIPTED, 0) => Muglash,
+        (23019, E_SCRIPTED, 0) => CrystalPrison,
+        (32061, E_SCRIPTED, 0) => {
+            if player_gender(Participant::Caster).is_some() {
+                TowerCredit
+            } else {
+                Nothing
+            }
+        }
+        (30882, E_SCRIPTED, 0) => TowerCapture,
+        (31929, E_SCRIPTED, 1) => {
             if player_gender(Participant::Target).is_some() {
                 TargetSelfCast(32061)
             } else {
@@ -455,6 +467,7 @@ pub(super) fn source_area(spell: u32, index: u8) -> Option<&'static [u32]> {
         (10252, 0) => Some(&[7076]),
         (10258, 0) => Some(&[10120]),
         (28441, 0) => Some(crate::encounter::dungeons::scarlet_monastery::ashbringer::REACTORS),
+        (20863, 0) => Some(&[12717]),
         (28732, 0) => Some(&[15953]),
         (19593, 0) | (26399, 0 | 1) => Some(&[]),
         _ => None,
@@ -830,6 +843,36 @@ pub(super) fn apply(
             }
             return true;
         }
+        Muglash => {
+            if ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target)
+                .is_some_and(|u| !u.is_player() && u.entry == 12717)
+            {
+                crate::creatures::eventai::mobility::change_state(ctx, target, |state| {
+                    state.phase = 2
+                });
+            }
+            return true;
+        }
+        CrystalPrison => {
+            summon::crystal_prison(ctx, caster, target);
+            return true;
+        }
+        TowerCredit => {
+            if let Some(unit) = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target)
+                .filter(|u| !u.is_player())
+            {
+                crate::quest::on_creature_killed(ctx, caster, unit.entry);
+            }
+            return true;
+        }
         TowerCapture => {
             crate::pvp::plaguelands::capture_credit(ctx, caster);
             return true;
@@ -1067,11 +1110,33 @@ mod tests {
     #[test]
     fn tower_capture_chains_credit_only_through_players() {
         distribution(30882, E_SCRIPTED, &[(1, TowerCapture)]);
-        distribution(31929, E_SCRIPTED, &[(1, TargetSelfCast(32061))]);
-        assert_eq!(
-            outcome(31929, E_SCRIPTED, 0, false, || false, |_| None, |_| 0),
-            Nothing
-        );
+        let hit = |spell, index, caster, target| {
+            outcome(
+                spell,
+                E_SCRIPTED,
+                index,
+                false,
+                || false,
+                |who| match who {
+                    super::Participant::Caster => caster,
+                    super::Participant::Target => target,
+                },
+                |_| panic!(),
+            )
+        };
+        // The first slot awards honor. Only the second slot casts the credit spell.
+        assert_eq!(hit(31929, 0, Some(0), Some(0)), Continue);
+        assert_eq!(hit(31929, 1, None, Some(0)), TargetSelfCast(32061));
+        assert_eq!(hit(31929, 1, Some(0), None), Nothing);
+        assert_eq!(hit(32061, 0, Some(0), None), TowerCredit);
+        assert_eq!(hit(32061, 0, None, Some(0)), Nothing);
+    }
+
+    #[test]
+    fn brazier_trap_selects_only_muglash_on_its_dummy_slot() {
+        assert_eq!(super::source_area(20863, 0), Some([12717].as_slice()));
+        assert_eq!(super::source_area(20863, 1), None);
+        distribution(20863, E_SCRIPTED, &[(1, Muglash)]);
     }
 
     #[test]
