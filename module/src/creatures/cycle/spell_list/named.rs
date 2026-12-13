@@ -5,9 +5,7 @@ mod kalimdor;
 mod rotations;
 mod uldaman;
 
-use super::{
-    attempt, rolled, Attempt, ListCaster, ListSlot, ListTimers, SpellListSink, INTERRUPTING,
-};
+use super::{attempt, rolled, Attempt, ListCaster, ListSlot, SpellListSink, INTERRUPTING};
 use lyracore_shared::creature_spell_list::{cast_flag, SlotTarget};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
