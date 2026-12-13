@@ -185,35 +185,78 @@ pub fn native_logon_receive(
                     .filter(account_id)
                     .count()
                     .min(255) as u8;
-                for realm in ctx.db.game_realm().iter() {
-                    realms.push(Realm {
-                        realm_type: match realm.realm_type {
-                            realm_type::PVP => RealmType::PlayerVsPlayer,
-                            realm_type::RP => RealmType::Roleplaying,
-                            realm_type::RP_PVP => RealmType::RoleplayingPlayerVsPlayer,
-                            _ => RealmType::PlayerVsEnvironment,
-                        },
-                        flag: RealmFlag::empty(),
-                        name: realm.name,
-                        address: realm.address,
-                        population: realm.population.into(),
-                        number_of_characters_on_realm: count,
-                        category: RealmCategory::Default,
-                        realm_id: realm.id,
-                    });
-                }
+                realms = classic_realms(ctx.db.game_realm().iter(), count);
             }
-            send(
-                ctx,
-                connection_id,
-                CMD_REALM_LIST_Server { realms },
-                false,
-                0,
-                false,
-            )
+            let body = realm_list_body(realms)?;
+            enqueue(ctx, connection_id, body, false, 0, false)
         }
         _ => Err("unsupported native logon request".into()),
     }
+}
+
+fn classic_category(zone: u8) -> RealmCategory {
+    match zone {
+        3 | 11 => RealmCategory::Five,
+        9 | 19 => RealmCategory::Two,
+        10 | 23 => RealmCategory::Three,
+        1..=37 => RealmCategory::One,
+        _ => RealmCategory::Default,
+    }
+}
+
+fn classic_realms(rows: impl Iterator<Item = crate::config::Realm>, count: u8) -> Vec<Realm> {
+    // Classic lists are keyed by the undecorated name. Resolve ties by ID
+    // so the result does not depend on SpacetimeDB iteration order.
+    let mut rows: Vec<_> = rows.filter(|r| r.flags & RealmFlag::INVALID == 0).collect();
+    rows.sort_unstable_by(|a, b| a.name.cmp(&b.name).then(b.id.cmp(&a.id)));
+    rows.dedup_by(|a, b| a.name == b.name);
+    rows.into_iter()
+        .map(|realm| {
+            let mut name = realm.name;
+            // The logon challenge accepts only build 5875.
+            if realm.flags & 0x04 != 0 {
+                name.push_str(" (1,12,1)");
+            }
+            Realm {
+                realm_type: match realm.realm_type {
+                    realm_type::PVP => RealmType::PlayerVsPlayer,
+                    realm_type::RP => RealmType::Roleplaying,
+                    realm_type::RP_PVP => RealmType::RoleplayingPlayerVsPlayer,
+                    _ => RealmType::PlayerVsEnvironment,
+                },
+                flag: RealmFlag::new(realm.flags),
+                name,
+                address: realm.address,
+                population: realm.population.into(),
+                number_of_characters_on_realm: count,
+                category: classic_category(realm.timezone),
+                realm_id: 0,
+            }
+        })
+        .collect()
+}
+
+fn realm_list_body(realms: Vec<Realm>) -> Result<Vec<u8>, String> {
+    if realms.len() > u8::MAX as usize {
+        return Err("too many Classic Realms".into());
+    }
+    if realms
+        .iter()
+        .any(|r| r.name.contains('\0') || r.address.contains('\0'))
+    {
+        return Err("invalid Classic Realm string".into());
+    }
+    let mut body = Vec::new();
+    CMD_REALM_LIST_Server { realms }
+        .write(&mut body)
+        .map_err(|e| e.to_string())?;
+    if body.len() - 3 > u16::MAX as usize {
+        return Err("Classic Realm list exceeds its packet length".into());
+    }
+    // The codec writes zero padding here. Classic AuthSocket sends uint16(2).
+    let footer = body.len() - 2;
+    body[footer..].copy_from_slice(&2u16.to_le_bytes());
+    Ok(body)
 }
 
 fn send(
@@ -228,6 +271,24 @@ fn send(
     message
         .write(&mut body)
         .map_err(|error| error.to_string())?;
+    enqueue(
+        ctx,
+        connection_id,
+        body,
+        close_after,
+        delay_micros,
+        authentication_complete,
+    )
+}
+
+fn enqueue(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    body: Vec<u8>,
+    close_after: bool,
+    delay_micros: i64,
+    authentication_complete: bool,
+) -> Result<(), String> {
     ctx.db.game_native_packet().insert(NativePacket {
         id: 0,
         audience: NativeAudience::Connection(connection_id),
@@ -472,4 +533,59 @@ pub fn native_reap_logon_addresses(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod realm_tests {
+    use super::*;
+
+    #[test]
+    fn classic_realm_categories_use_the_client_zone_table() {
+        let expected = [
+            0, 1, 1, 5, 1, 1, 1, 1, 1, 2, 3, 5, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 3, 1, 1, 1, 1, 1,
+            1, 1, 1, 1, 1, 1, 1, 1, 1,
+        ];
+        for zone in 0..=u8::MAX {
+            let id = expected.get(zone as usize).copied().unwrap_or(0u8);
+            assert_eq!(classic_category(zone), RealmCategory::try_from(id).unwrap());
+        }
+    }
+
+    #[test]
+    fn classic_realms_are_unique_sorted_and_have_the_reference_footer() {
+        let row = |id, name: &str, flags| crate::config::Realm {
+            id,
+            name: name.into(),
+            address: format!("realm{id}:8085"),
+            flags,
+            realm_type: realm_type::PVP,
+            timezone: 9,
+            population: 0.5,
+        };
+        let realms = classic_realms(
+            [
+                row(3, "Zulu", 6),
+                row(2, "Alpha", 0),
+                row(1, "Zulu", 0),
+                row(4, "Hidden", 1),
+            ]
+            .into_iter(),
+            7,
+        );
+        assert_eq!(realms.len(), 2);
+        assert_eq!(realms[0].name, "Alpha");
+        assert_eq!(realms[1].name, "Zulu (1,12,1)");
+        assert!(realms[1].flag.is_offline());
+        assert_eq!(realms[1].address, "realm3:8085");
+        let bytes = realm_list_body(realms).unwrap();
+        assert_eq!(bytes[7], 2);
+        assert_eq!(&bytes[bytes.len() - 5..], &[7, 2, 0, 2, 0]);
+        assert_eq!(
+            realm_list_body(vec![]).unwrap(),
+            [0x10, 7, 0, 0, 0, 0, 0, 0, 2, 0]
+        );
+        for name in ["bad\0name".to_string(), "a".repeat(65535)] {
+            assert!(realm_list_body(classic_realms([row(1, &name, 0)].into_iter(), 0)).is_err());
+        }
+    }
 }
