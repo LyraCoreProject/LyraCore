@@ -44,6 +44,10 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "module/tests/raid_lockout.rs", function = "blackwing_progress_survives_restart_until_raid_reset", rung = "durable_module" },
+    { path = "module/src/instance/stratholme/residents.rs", function = "crystal_scans_take_two_seconds_and_blaster_tags_take_five", rung = "unit" },
+    { path = "module/src/instance/stratholme/residents.rs", function = "only_the_first_eligible_blaster_hit_claims_a_soul", rung = "unit" },
+    { path = "module/src/instance/stratholme/residents.rs", function = "a_tagged_citizen_rolls_four_independent_souls", rung = "unit" },
+    { path = "module/src/instance/stratholme/residents.rs", function = "only_original_acolytes_protect_the_crystal_after_discovery", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "lucifron_retries_doom_after_100_ms_then_repeats_from_success", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "gehennas_retries_only_the_refused_shadow_bolt", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "geddon_interrupts_and_holds_position_once_strictly_below_five_percent", rung = "unit" },
@@ -746,24 +750,6 @@ description = "Maleki does not clear his victim’s threat on Ice Tomb and add t
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_maleki_the_pallid.cpp:79-94,106-119 boss_maleki_the_pallid (10438). Ice Tomb 16869. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Hitting a Restless Soul with Egan’s Blaster during quest 5282 does not award delayed kill credit to the first eligible caster and release a Freed Soul that follows them."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp:115-158 mob_restless_soul (11122). Spell 17368 tags the soul for five seconds. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Spectral and Ghostly Citizens hit by Egan’s Blaster do not die after five seconds and spawn one to four Restless Souls."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp:196-226 mobs_spectral_ghostly_citizen (10384/10385). Spell 17368 marks the citizen. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Ash’ari Crystals do not destroy themselves once all tracked nearby acolytes are dead and report the destruction to the Stratholme instance."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp:297-340 mobs_cristal_zuggurat (10415). The scan tracks entry 10399 within 50 yards. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
 description = "Spell 8593 does not bring Henze Faulk out of his apparent death for two minutes before he resets."
