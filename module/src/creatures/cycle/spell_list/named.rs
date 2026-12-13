@@ -1,7 +1,7 @@
 //! ScriptedAI combat casts reuse the engagement's slot timers and spell gates.
 //! UpdateAI runs on each creature update, without the Spell List's 1200 ms head start.
 mod alterac;
-pub(in crate::creatures) mod aq_trash;
+pub(crate) mod aq_trash;
 mod blackrock_spire;
 mod dire_maul;
 mod eastern;
@@ -397,7 +397,7 @@ impl Named {
                 (7228, 10101) | (4863, 3636) => {
                     w.scale_victim_threat(caster, -100);
                     if let Some(other) = w
-                        .list_threat(caster.guid, slot)
+                        .list_threat(caster.guid, &slot)
                         .into_iter()
                         .find(|u| u.guid != caster.victim && !u.dead && u.attackable)
                     {
