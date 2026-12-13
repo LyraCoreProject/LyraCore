@@ -67,7 +67,7 @@ pub(crate) use control::{
     break_auras_on_damage, break_auras_on_gameobject_use, break_auras_on_leaving,
     break_auras_on_melee_swing, break_auras_on_move, break_auras_on_standing,
     break_auras_on_take_off, break_channel, buff_status, cancel_cast_attempt, cannot_react,
-    casting_ms, channel_auras, channel_cancelled, control_status, effect_is_harmful,
+    carries_flag, casting_ms, channel_auras, channel_cancelled, control_status, effect_is_harmful,
     end_feign_death, end_stealth_of_attacker, expire_cast_attempt, fear_source, feigns_death,
     fleeing_or_confused_by, flees_or_confuses, has_aura, interrupt_cast, interrupt_cast_and_lock,
     interrupt_on_absorbed_hit, interrupt_on_animation, interrupt_on_npc_interaction,

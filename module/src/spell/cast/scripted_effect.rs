@@ -46,6 +46,7 @@ enum Outcome {
     ValentineTimer(u32),
     ValentineEnd,
     Bracelet,
+    SilithusFlagClick,
     ResetThreat(Option<u32>),
     ArcaneVacuum,
     DreamFog,
@@ -107,6 +108,7 @@ fn outcome(
         (18955 | 18993, E_SCRIPTED, _) => Clear(&[18953]),
         (26879, E_SCRIPTED, _) => Clear(&[26869]),
         (26899, E_SCRIPTED, _) => Bracelet,
+        (29518, E_SCRIPTED, _) => SilithusFlagClick,
         (25860, E_SCRIPTED, _) => Reindeer,
         (26656, E_SCRIPTED, _) => BattleTank,
         (21343, E_SCRIPTED, _) => Snowball,
@@ -810,6 +812,11 @@ pub(super) fn apply(
             if !crate::game_events::running(ctx, 8) {
                 clear(ctx, caster, &[26870, 27742, 26869, 27654, 27741]);
             }
+            return true;
+        }
+        SilithusFlagClick => {
+            trigger_self(ctx, target, crate::pvp::silithyst::CARRY);
+            crate::pvp::mark_contested(ctx, target);
             return true;
         }
         Bracelet => {

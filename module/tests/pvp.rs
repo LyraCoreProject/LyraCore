@@ -533,6 +533,98 @@ fn toggling_pvp_flags_at_once_and_the_flag_drops_five_minutes_after_desire_clear
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_flag_effect_freezes_only_the_remaining_pvp_countdown() {
+    use lyracore_shared::spell::taxonomy::{A_IMMUNITY, P_RAW};
+    const FLAG: u32 = 5_091_417;
+    let (shard, account) = realm("pvp-carrier");
+    shard.clear_schedule("game_creature_move_schedule");
+    let guid = character(&shard, &account, "Carrier", HUMAN);
+    let mut connection = enter(&shard, guid);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &FLAG),
+            ("name", &"Flag fixture"),
+            ("duration_ms", &900_000),
+            ("spell_level", &1),
+            ("aura_interrupt", &0x40),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(FLAG, 0)),
+            ("spell_id", &FLAG),
+            ("kind", &A_IMMUNITY),
+            ("target", &T_SELF),
+            ("p_0_kind", &P_RAW),
+            ("p_1", &37),
+        ],
+    );
+    toggle(&mut connection, &[1]);
+    toggle(&mut connection, &[0]);
+    advance(&shard, PVP_FLAG_TICKS - 20);
+    help(&shard, guid, guid, FLAG);
+    advance(&shard, PVP_FLAG_TICKS + 1);
+    assert!(helper_flagged(&shard, guid));
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&guid.to_string(), &FLAG.to_string()],
+    );
+    advance(&shard, 19);
+    assert!(helper_flagged(&shard, guid));
+    advance(&shard, 1);
+    assert!(!helper_flagged(&shard, guid));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn silithus_flag_click_marks_the_recipient_contested_without_starting_combat() {
+    use lyracore_shared::spell::taxonomy::{A_FLAG, E_SCRIPTED};
+    let (shard, account) = realm("pvp-silithus");
+    let caster = character(&shard, &account, "Caster", HUMAN);
+    let target = character(&shard, &account, "Carrier", HUMAN);
+    for guid in [caster, target] {
+        shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    }
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    for (id, kind, aim) in [(29518, E_SCRIPTED, T_TARGET_ALLY), (29519, A_FLAG, T_SELF)] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &"Silithus fixture"),
+                ("duration_ms", &60_000),
+                ("spell_level", &1),
+                ("range_yd", &30),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &kind),
+                ("target", &aim),
+            ],
+        );
+    }
+    help(&shard, caster, target, 29518);
+    let carried = shard.query_rows(&format!(
+        "SELECT spell_id FROM game_aura WHERE target_guid = {target} \
+         AND caster_guid = {target} AND spell_id = 29519"
+    ));
+    assert_eq!(carried.len(), 1);
+    assert_eq!(flags(&shard, target).0 & unit_flags::IN_COMBAT, 0);
+    assert_eq!(flags(&shard, caster).1 & player_flags::CONTESTED_PVP, 0);
+    assert_ne!(flags(&shard, target).1 & player_flags::CONTESTED_PVP, 0);
+    advance(&shard, 1);
+    assert_eq!(flags(&shard, target).1 & player_flags::CONTESTED_PVP, 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_pvp_flag_and_pvp_desired_survive_logout_and_login_restarts_the_countdown() {
     let (shard, account) = realm("pvp-relog");
     shard.clear_schedule("game_creature_move_schedule");

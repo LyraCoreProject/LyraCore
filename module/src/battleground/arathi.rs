@@ -489,7 +489,7 @@ impl Rules for Arathi {
 
     fn player_left(&self, _: &ReducerContext, _: &Battleground, _: &BattlegroundPlayer) {}
 
-    fn aura_removed(&self, _: &ReducerContext, _: &Battleground, _: &BattlegroundPlayer, _: u32) {}
+    fn flag_removed(&self, _: &ReducerContext, _: &Battleground, _: &BattlegroundPlayer) {}
 
     fn world_states(&self, ctx: &ReducerContext, battleground: &Battleground) -> Vec<(u32, i32)> {
         let held = states(ctx, battleground.instance_id);

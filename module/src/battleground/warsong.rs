@@ -22,10 +22,6 @@ const HORDE_SPIRIT_GUIDE: u32 = 13117;
 /// GameObject identities of dropped flags: this bit, then `instance_id * 2 + side`.
 const DROPPED_FLAG_BAND: u64 = 1 << 43;
 
-pub(super) fn is_flag_spell(spell_id: u32) -> bool {
-    matches!(spell_id, ws::WARSONG_FLAG_SPELL | ws::SILVERWING_FLAG_SPELL)
-}
-
 /// What differs between the Alliance flag and the Horde flag.
 struct FlagData {
     /// The Aura its carrier holds.
@@ -624,16 +620,13 @@ impl Rules for Warsong {
         drop_carried(ctx, battleground, player);
     }
 
-    fn aura_removed(
+    fn flag_removed(
         &self,
         ctx: &ReducerContext,
         battleground: &Battleground,
         player: &BattlegroundPlayer,
-        spell_id: u32,
     ) {
-        if data(player_side(player).other()).carrier_spell == spell_id {
-            drop_carried(ctx, battleground, player);
-        }
+        drop_carried(ctx, battleground, player);
     }
 
     fn world_states(&self, ctx: &ReducerContext, battleground: &Battleground) -> Vec<(u32, i32)> {
@@ -764,10 +757,6 @@ mod tests {
     fn a_side_captures_at_its_own_flag_and_leaves_by_its_own_tunnel() {
         assert_eq!(data(Side::Alliance).spawn_trigger, 3646);
         assert_eq!(data(Side::Horde).spawn_trigger, 3647);
-        assert!(is_flag_spell(23333) && is_flag_spell(23335));
-        assert!(!is_flag_spell(
-            lyracore_shared::battleground::DESERTER_SPELL
-        ));
     }
 
     #[test]

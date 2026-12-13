@@ -8,7 +8,7 @@ use lyracore_shared::constants::{player_flags, unit_flags};
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
     A_FLAG, A_IMMUNITY, A_MOUNTED, E_BLINK, E_DAMAGE, E_SUMMON_PET, E_SUMMON_PLAYER, P_DISPLAY_ID,
-    P_ENTRY, P_FLAG, P_SCHOOL_MASK, T_SELF, T_TARGET_ALLY, T_TARGET_ENEMY,
+    P_ENTRY, P_FLAG, P_RAW, P_SCHOOL_MASK, T_SELF, T_TARGET_ALLY, T_TARGET_ENEMY,
 };
 use lyracore_test_support::ReducerConnection;
 use serde_json::json;
@@ -669,12 +669,17 @@ fn aura_spell(shard: &Standalone, spell_id: u32, aura_interrupt: u16, effect: &[
     shard.insert_row("game_spell_effect", &fields);
 }
 
-fn flag_aura(shard: &Standalone, spell_id: u32, aura_interrupt: u16) {
+fn warsong_aura(shard: &Standalone) {
     aura_spell(
         shard,
-        spell_id,
-        aura_interrupt,
-        &[("kind", &A_FLAG), ("target", &T_SELF)],
+        WARSONG_FLAG_AURA,
+        FLAG_AURA_INTERRUPT,
+        &[
+            ("kind", &A_IMMUNITY),
+            ("target", &T_SELF),
+            ("p_0_kind", &P_RAW),
+            ("p_1", &37),
+        ],
     );
 }
 
@@ -686,20 +691,13 @@ fn auras(shard: &Standalone, guid: u64, spell_id: u32) -> usize {
         .len()
 }
 
-/// The first Alliance test Character carries the Horde flag under its Aura, one second ago.
+/// The first Alliance test Character has just picked up the Horde flag.
 fn carrying(name: &str) -> (Standalone, u64) {
-    let shard = warsong(name, 1);
-    flag_aura(&shard, WARSONG_FLAG_AURA, FLAG_AURA_INTERRUPT);
-    fill(&shard, 1, 1);
-    shard.assert_call("debug_accept_battleground_invitations", &[]);
-    let instance_id = instance(&shard);
-    shard.assert_call(
-        "debug_skip_battleground_preparation",
-        &[&instance_id.to_string()],
-    );
+    let shard = warsong_at(name, 1, ALLIANCE_START);
+    warsong_aura(&shard);
+    let (shard, instance_id) = start_warsong(shard);
     take_horde_flag(&shard, instance_id);
     assert_eq!(auras(&shard, FILLED, WARSONG_FLAG_AURA), 1);
-    advance(&shard, 1);
     (shard, instance_id)
 }
 
@@ -730,6 +728,66 @@ fn a_carrier_that_mounts_drops_the_flag() {
 
     assert_eq!(auras(&shard, FILLED, MOUNT_FIXTURE), 1, "it is mounted");
     assert_flag_dropped(&shard, instance_id);
+}
+
+fn control_carrier(shard: &Standalone, source: i32) {
+    use lyracore_shared::spell::taxonomy::{A_CONTROL, M_CHARM, P_MECHANIC, T_TARGET_ANY};
+    const CHARM: u32 = 5_489_012;
+    aura_spell(
+        shard,
+        CHARM,
+        0,
+        &[
+            ("kind", &A_CONTROL),
+            ("target", &T_TARGET_ANY),
+            ("p_0", &M_CHARM),
+            ("p_0_kind", &P_MECHANIC),
+            ("p_1", &source),
+            ("base_points", &60),
+        ],
+    );
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &(FILLED + 1).to_string(),
+            &CHARM.to_string(),
+            &FILLED.to_string(),
+        ],
+    );
+    assert_eq!(auras(shard, FILLED, CHARM), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn possession_suppresses_the_flag_drop_on_effect_removal() {
+    let (shard, instance_id) = carrying("battleground-flag-possess");
+    control_carrier(&shard, 2);
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&FILLED.to_string(), &WARSONG_FLAG_AURA.to_string()],
+    );
+    assert_eq!(auras(&shard, FILLED, WARSONG_FLAG_AURA), 0);
+    assert_eq!(
+        warsong_flag(&shard, instance_id, 1)["carrier"],
+        FILLED.to_string()
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_charmed_carrier_keeps_the_flag_under_school_immunity() {
+    let (shard, instance_id) = carrying("battleground-flag-charm");
+    control_carrier(&shard, 6);
+    let carrier = FILLED.to_string();
+    let charmer = (FILLED + 1).to_string();
+    arcane_protection(&shard);
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[&charmer, &ARCANE_PROTECTION.to_string(), &carrier],
+    );
+    assert_eq!(auras(&shard, FILLED, ARCANE_PROTECTION), 1);
+    assert_eq!(auras(&shard, FILLED, WARSONG_FLAG_AURA), 1);
+    assert_eq!(warsong_flag(&shard, instance_id, 1)["carrier"], carrier);
 }
 
 #[test]
@@ -868,7 +926,7 @@ fn a_nearby_creature_can_resist_feign_death_and_spare_the_carried_flag() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_protection_aimed_at_a_flag_carrier_is_refused_and_the_flag_stays() {
     let shard = warsong("battleground-flag-protection", 1);
-    flag_aura(&shard, WARSONG_FLAG_AURA, FLAG_AURA_INTERRUPT);
+    warsong_aura(&shard);
     aura_spell(
         &shard,
         PROTECTION_FIXTURE,
@@ -916,13 +974,11 @@ fn a_protection_aimed_at_a_flag_carrier_is_refused_and_the_flag_stays() {
     );
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn arcane_protection_lands_on_a_carrier_and_drops_the_flag() {
-    const ARCANE_PROTECTION: u32 = 21892;
-    let (shard, instance_id) = carrying("battleground-arcane-protection");
+const ARCANE_PROTECTION: u32 = 21892;
+
+fn arcane_protection(shard: &Standalone) {
     aura_spell(
-        &shard,
+        shard,
         ARCANE_PROTECTION,
         0,
         &[
@@ -933,6 +989,13 @@ fn arcane_protection_lands_on_a_carrier_and_drops_the_flag() {
             ("p_1", &SOURCE_SCHOOL_IMMUNITY),
         ],
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn arcane_protection_lands_on_a_carrier_and_drops_the_flag() {
+    let (shard, instance_id) = carrying("battleground-arcane-protection");
+    arcane_protection(&shard);
     let carrier = FILLED.to_string();
     shard.assert_call(
         "debug_force_cast_at",
@@ -1450,7 +1513,12 @@ fn a_battleground_enforces_pvp_on_a_normal_realm() {
 }
 
 fn deserter_spell(shard: &Standalone) {
-    flag_aura(shard, DESERTER, 0);
+    aura_spell(
+        shard,
+        DESERTER,
+        0,
+        &[("kind", &A_FLAG), ("target", &T_SELF)],
+    );
 }
 
 /// The status ids of the SMSG_BATTLEFIELD_STATUS packets a call delivered, 0 for an empty slot.

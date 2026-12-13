@@ -812,6 +812,7 @@ impl Aura {
         if aura.spell_id == crate::gossip::AMOROUS {
             crate::gossip::amorous_changed(ctx, aura.target_guid, true);
         }
+        super::control::flag_effect_changed(ctx, &aura, true);
         aura.update_animation_flag(ctx, true);
         crate::hunter_trap::aura_changed(ctx, &aura);
         crate::skill::aura_changed(ctx, None, Some(&aura));
@@ -956,7 +957,10 @@ impl Aura {
             super::area_aura::deleted(ctx, aura);
             super::ground_area::aura_deleted(ctx, aura);
             super::cast::cooldown::aura_removed(ctx, aura);
-            crate::battleground::aura_removed(ctx, aura.target_guid, aura.spell_id);
+            super::control::flag_effect_changed(ctx, aura, false);
+            if aura.spell_id == lyracore_shared::battleground::WAITING_TO_RESURRECT_SPELL {
+                crate::battleground::resurrection_declined(ctx, aura.target_guid);
+            }
             // vmangos Aura::HandlePreventFleeing gives a held fear back, which releases loot.
             if super::prevents_fleeing_aura(aura)
                 && super::control::is_feared(ctx, aura.target_guid)

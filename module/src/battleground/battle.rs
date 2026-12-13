@@ -1227,7 +1227,7 @@ pub(super) fn await_resurrection(ctx: &ReducerContext, character_guid: u64) {
 }
 
 /// The Waiting to Resurrect Aura left the Character, so it waits for no resurrection.
-pub(super) fn resurrection_declined(ctx: &ReducerContext, character_guid: u64) {
+pub(crate) fn resurrection_declined(ctx: &ReducerContext, character_guid: u64) {
     if super::player(ctx, character_guid).is_some_and(|player| player.awaits_resurrection) {
         score(ctx, character_guid, |row| row.awaits_resurrection = false);
     }

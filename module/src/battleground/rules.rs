@@ -53,13 +53,12 @@ pub(super) trait Rules {
         battleground: &Battleground,
         player: &BattlegroundPlayer,
     );
-    /// An Aura of a spell `watches_aura` names left `player`.
-    fn aura_removed(
+    /// A flag effect immunity left the player.
+    fn flag_removed(
         &self,
         ctx: &ReducerContext,
         battleground: &Battleground,
         player: &BattlegroundPlayer,
-        spell_id: u32,
     );
     /// The world states a Character entering the battleground sees.
     fn world_states(&self, ctx: &ReducerContext, battleground: &Battleground) -> Vec<(u32, i32)>;
@@ -93,9 +92,4 @@ pub(super) fn of(kind: u8) -> Option<&'static dyn Rules> {
         shared::ARATHI_BASIN => Some(&super::arathi::Arathi),
         _ => None,
     }
-}
-
-/// Whether a battleground's rules hang on Auras of this spell.
-pub(super) fn watches_aura(spell_id: u32) -> bool {
-    super::warsong::is_flag_spell(spell_id)
 }
