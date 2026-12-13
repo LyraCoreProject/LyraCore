@@ -6,7 +6,7 @@ use crate::creatures::{
     self,
     eventai::{
         self,
-        mobility::{self, SummonDespawn},
+        mobility::{self, game_creature_ai_summon_origin, SummonDespawn},
         MovementOperation, RelayFlagOperation,
     },
     leg::{self, ScriptedMove},
