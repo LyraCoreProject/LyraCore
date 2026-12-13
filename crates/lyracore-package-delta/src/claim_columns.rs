@@ -212,6 +212,7 @@ const GAME_ITEM_TEMPLATE: &[Column] = &[
     Column { name: "required_spell", ty: FieldType::U32, has_default: true },
     Column { name: "required_honor_rank", ty: FieldType::U32, has_default: true },
     Column { name: "duration_secs", ty: FieldType::U32, has_default: true },
+    Column { name: "extra_flags", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_QUEST_TEMPLATE: &[Column] = &[
@@ -292,6 +293,7 @@ const GAME_PICKPOCKET_LOOT: &[Column] = &[
     Column { name: "quest_only", ty: FieldType::Bool, has_default: false },
     Column { name: "min_count", ty: FieldType::U32, has_default: true },
     Column { name: "condition_id", ty: FieldType::U32, has_default: true },
+    Column { name: "equal_chance", ty: FieldType::Bool, has_default: true },
 ];
 
 const GAME_GAMEOBJECT_LOOT: &[Column] = &[
@@ -303,6 +305,7 @@ const GAME_GAMEOBJECT_LOOT: &[Column] = &[
     Column { name: "quest_only", ty: FieldType::Bool, has_default: false },
     Column { name: "min_count", ty: FieldType::U32, has_default: true },
     Column { name: "condition_id", ty: FieldType::U32, has_default: true },
+    Column { name: "equal_chance", ty: FieldType::Bool, has_default: true },
 ];
 
 const GAME_SKINNING_LOOT: &[Column] = &[
@@ -313,6 +316,8 @@ const GAME_SKINNING_LOOT: &[Column] = &[
     Column { name: "group_id", ty: FieldType::U32, has_default: false },
     Column { name: "min_count", ty: FieldType::U32, has_default: true },
     Column { name: "condition_id", ty: FieldType::U32, has_default: true },
+    Column { name: "quest_only", ty: FieldType::Bool, has_default: true },
+    Column { name: "equal_chance", ty: FieldType::Bool, has_default: true },
 ];
 
 const GAME_FISHING_LOOT: &[Column] = &[
@@ -326,6 +331,7 @@ const GAME_FISHING_LOOT: &[Column] = &[
     Column { name: "event_reversed", ty: FieldType::Bool, has_default: true },
     Column { name: "equal_chance", ty: FieldType::Bool, has_default: true },
     Column { name: "condition_id", ty: FieldType::U32, has_default: true },
+    Column { name: "quest_only", ty: FieldType::Bool, has_default: true },
 ];
 
 const GAME_CREATURE_CAST: &[Column] = &[
