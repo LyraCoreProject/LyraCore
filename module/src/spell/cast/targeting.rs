@@ -6,9 +6,10 @@ use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
-    E_ADD_HONOR, E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_KNOCK_BACK,
-    E_PLACE_TRAP, E_QUEST_COMPLETE, E_REPUTATION, E_REVIVE_PET, E_SEND_EVENT, E_TELEPORT_UNITS,
-    E_THREAT, P_FLAT_MANA, SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
+    E_ADD_HONOR, E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_DRAIN_MANA,
+    E_KNOCK_BACK, E_PLACE_TRAP, E_QUEST_COMPLETE, E_REPUTATION, E_REVIVE_PET, E_SEND_EVENT,
+    E_TELEPORT_UNITS, E_THREAT, P_FLAT_MANA, SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER,
+    T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -1652,7 +1653,19 @@ fn place_aura_with_dr(
         } else {
             0
         };
-    let eff_p1 = frozen_eff_p1(e);
+    let eff_p1 = if hdr.spell_id == 29266
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(target_guid)
+            .is_some_and(|unit| !unit.is_player())
+    {
+        // The permanent dummy aura grants the same state as SPELL_AURA_FEIGN_DEATH.
+        66
+    } else {
+        frozen_eff_p1(e)
+    };
     // Refreshing refills proc charges but preserves any running internal cooldown.
     let proc = crate::spell::proc::freeze_profile(ctx, hdr, caster_guid);
     let refreshing = existing.is_some();
@@ -1837,6 +1850,9 @@ fn place_aura_with_dr(
     if e.kind == lyracore_shared::spell::taxonomy::A_FLAG {
         crate::spell::scripted_aura::applied(ctx, hdr.spell_id, caster_guid, target_guid);
     }
+    if e.effect_index == 0 {
+        crate::spell::scripted_aura::linked_on_land(ctx, hdr, e, caster_guid, target_guid, points);
+    }
     // Discombobulate dismounts only after the transform has successfully landed.
     if hdr.spell_id == 4060 && e.effect_index == 0 {
         crate::mount::dismount(ctx, target_guid);
@@ -1882,7 +1898,7 @@ pub(crate) fn apply_effect(
     ctx: &ReducerContext,
     e: &SpellEffect,
     hdr: &Spell,
-    caster_guid: u64,
+    (immediate_caster, caster_guid): (u64, u64),
     target_guid: u64,
     cast_target_guid: u64,
     level: u8,
@@ -1904,7 +1920,7 @@ pub(crate) fn apply_effect(
     if super::scripted_effect::apply(
         ctx,
         e,
-        caster_guid,
+        (immediate_caster, caster_guid),
         target_guid,
         level,
         cast_item,
@@ -2007,6 +2023,7 @@ pub(crate) fn apply_effect(
         | EffectKind::HealMaxHealth
         | EffectKind::Energize
         | EffectKind::ConvertResource
+        | EffectKind::DrainMana
         | EffectKind::DrainHappiness
         | EffectKind::AddCombo => {
             apply_restore_effect(ctx, e, hdr, caster_guid, target_guid, points, triggered)
@@ -2566,6 +2583,10 @@ fn apply_restore_effect(
             convert_health_to_power(ctx, caster_guid, points);
             EffectHit::none()
         }
+        E_DRAIN_MANA => {
+            drain_mana(ctx, hdr, e, caster_guid, target_guid, points);
+            EffectHit::none()
+        }
         E_DRAIN_HAPPINESS => {
             drain_happiness(ctx, hdr, e, caster_guid, target_guid, points);
             EffectHit::none()
@@ -2614,6 +2635,48 @@ fn drain_happiness(
     let amount = bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, amount, 1);
     let amount = bonuses::round_damage(ctx, target_guid, amount);
     crate::creatures::drain_pet_happiness(ctx, target_guid, amount);
+}
+
+fn mana_return(drained: u32, multiplier: i32, flat: i32, pct: i32) -> f32 {
+    let base = if multiplier == 0 {
+        1.
+    } else {
+        multiplier as f32 / 100.
+    };
+    drained as f32 * (base + flat as f32) * (100. + pct as f32) / 100.
+}
+
+// Mana Drain Trigger uses a separate energize spell. Effect 8 also
+// restores the drained mana to the caster unless draining itself.
+fn drain_mana(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    e: &SpellEffect,
+    caster: u64,
+    target: u64,
+    points: i32,
+) {
+    if points < 0 {
+        return;
+    }
+    let damage = bonuses::spell_damage_done_float(ctx, hdr, e, caster, points as f32, false);
+    let damage = bonuses::spell_damage_taken(ctx, hdr, e, caster, target, damage, 1);
+    let Some(drained) = burn_mana(ctx, target, damage as i32, 100) else {
+        return;
+    };
+    if target == caster {
+        return;
+    }
+    let Some(mut unit) = ctx.db.game_world_entity().guid().find(caster) else {
+        return;
+    };
+    let (flat, pct) = crate::spell::spell_mod(ctx, caster, 27, hdr);
+    let gain = bonuses::round_damage(ctx, caster, mana_return(drained, e.p1, flat, pct));
+    unit.gain_power(
+        lyracore_shared::packing::power_type::MANA,
+        gain.max(0) as u32,
+    );
+    unit.update(ctx);
 }
 
 fn apply_threat_effect(
@@ -3657,6 +3720,12 @@ mod effect_handler_tests {
         assert_eq!(super::pickpocket_copper(0), 1);
     }
 
+    #[test]
+    fn mana_drain_defaults_to_one_and_modifies_the_return_after_capping() {
+        assert_eq!(super::mana_return(8, 0, 0, 0), 8.);
+        assert_eq!(super::mana_return(8, 50, 0, 0), 4.);
+        assert_eq!(super::mana_return(8, 200, 0, 25), 20.);
+    }
     #[test]
     fn mana_burn_drain_caps_at_current_power() {
         assert_eq!(super::mana_burn_drain(204, 100), 100);

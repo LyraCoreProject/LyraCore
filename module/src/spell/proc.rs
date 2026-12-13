@@ -130,7 +130,9 @@ pub(crate) struct ProcHit {
     pub spell: Option<TriggeringSpell>,
     /// The PROC_EX_* result bits of the hit.
     pub result: u32,
-    /// Direct damage after absorbs. Other events use 1 for a successful effect and 0 for none.
+    /// A tick records the crossing before the batch commits later hits and heals.
+    tick_crossing: Option<bool>,
+    /// Damage after absorbs. Other events use 1 for a successful effect and 0 for none.
     pub amount: u32,
     /// A direct spell roll before block, resist and absorb. Zero for other events.
     pub original_spell_damage: u32,
@@ -568,7 +570,7 @@ pub(crate) fn run_proc_pass(
         target_guid,
         hit,
         (landed_result(hit, absorbed), dealt),
-        target_survived,
+        Victim::direct(target_survived),
     );
 }
 
@@ -584,7 +586,14 @@ pub(crate) fn run_unlanded_proc_pass(
     (dealt, absorbed): (u32, u32),
 ) {
     if let Some(result) = unlanded_result(outcome, hit, dealt, absorbed) {
-        fire_aura_procs(ctx, attacker_guid, target_guid, hit, (result, 0), true);
+        fire_aura_procs(
+            ctx,
+            attacker_guid,
+            target_guid,
+            hit,
+            (result, 0),
+            Victim::Alive,
+        );
     }
 }
 
@@ -700,7 +709,7 @@ pub(super) fn run_no_damage_cast_pass(
             Some(TriggeringSpell::of(&spell.header)),
             bits,
             (result, 0),
-            true,
+            Victim::Alive,
         );
     }
 }
@@ -723,18 +732,34 @@ pub(crate) fn run_trap_activation_proc_pass(
             .map(TriggeringSpell::of),
         (PROC_FLAG_ON_TRAP_ACTIVATION, 0),
         (PROC_EX_NORMAL_HIT, 1),
-        true,
+        Victim::Alive,
     );
 }
 
 /// The periodic damage ticks of one Aura pass, whose procs fire once the pass has dealt them all.
 pub(crate) struct PeriodicHits(Vec<PeriodicHit>);
 
+enum Victim {
+    Dead,
+    Alive,
+    Tick { crossing: bool },
+}
+impl Victim {
+    fn direct(alive: bool) -> Self {
+        if alive {
+            Self::Alive
+        } else {
+            Self::Dead
+        }
+    }
+}
+
 struct PeriodicHit {
     caster_guid: u64,
     target_guid: u64,
     hit: Hit,
-    dealt_damage: bool,
+    damage: u32,
+    crossing: bool,
 }
 
 impl PeriodicHits {
@@ -742,19 +767,22 @@ impl PeriodicHits {
         Self(Vec::new())
     }
 
-    /// `dealt_damage` is whether damage remained after the absorb.
+    /// Sample health at this tick, before any other tick acts on the same unit.
     pub(crate) fn note(
         &mut self,
         caster_guid: u64,
         target_guid: u64,
         hit: Hit,
-        dealt_damage: bool,
+        damage: u32,
+        health: u32,
+        maximum: u32,
     ) {
         self.0.push(PeriodicHit {
             caster_guid,
             target_guid,
             hit,
-            dealt_damage,
+            damage,
+            crossing: crosses_fifth(health.saturating_sub(damage), maximum, damage.min(health)),
         });
     }
 
@@ -770,7 +798,7 @@ impl PeriodicHits {
         };
         for tick in self.0 {
             let (dealer_bits, victim_bits) = hit_bits(&tick.hit);
-            let outcome = (PROC_EX_NORMAL_HIT, u32::from(tick.dealt_damage));
+            let outcome = (PROC_EX_NORMAL_HIT, tick.damage);
             let victim_bits = taken_damage_bits(&tick.hit, victim_bits, outcome);
             if proc_flags_on(tick.caster_guid) & dealer_bits == 0
                 && proc_flags_on(tick.target_guid) & victim_bits == 0
@@ -783,7 +811,13 @@ impl PeriodicHits {
                 tick.target_guid,
                 &tick.hit,
                 outcome,
-                !killed(tick.target_guid),
+                if killed(tick.target_guid) {
+                    Victim::Dead
+                } else {
+                    Victim::Tick {
+                        crossing: tick.crossing,
+                    }
+                },
             );
         }
     }
@@ -810,7 +844,7 @@ fn fire_aura_procs(
     target_guid: u64,
     hit: &Hit,
     outcome: (u32, u32),
-    target_survived: bool,
+    victim: Victim,
 ) {
     let base = hit_bits(hit);
     if base == (0, 0) {
@@ -827,7 +861,7 @@ fn fire_aura_procs(
         spell.as_ref().map(TriggeringSpell::of),
         (dealer_bits, victim_bits),
         outcome,
-        target_survived,
+        victim,
     );
 }
 
@@ -838,7 +872,7 @@ fn fire_procs_for_bits(
     spell: Option<TriggeringSpell>,
     (dealer_bits, victim_bits): (u32, u32),
     (result, amount): (u32, u32),
-    target_survived: bool,
+    victim: Victim,
 ) {
     // Triggered Casts can change aura rows, so snapshot all candidates before firing any.
     let mut candidates: Vec<(Vec<Aura>, ProcSide, u64)> = Vec::new();
@@ -848,7 +882,7 @@ fn fire_procs_for_bits(
             candidates.push((holder, ProcSide::Dealer, target_guid));
         }
     }
-    if target_survived && in_world(ctx, attacker_guid) {
+    if !matches!(victim, Victim::Dead) && in_world(ctx, attacker_guid) {
         for holder in proc_holders(ctx, target_guid, victim_bits) {
             candidates.push((holder, ProcSide::Victim, attacker_guid));
         }
@@ -863,6 +897,7 @@ fn fire_procs_for_bits(
         spell,
         result,
         amount,
+        tick_crossing: None,
         original_spell_damage: hit.original_spell_damage,
         attack_slot: match attack {
             HitSource::OffHand => equip_slot::OFFHAND,
@@ -877,6 +912,10 @@ fn fire_procs_for_bits(
             .map_or(0, |a| crate::combat::attack_time(ctx, &a, attack)),
     };
     let victim_hit = ProcHit {
+        tick_crossing: match victim {
+            Victim::Tick { crossing } => Some(crossing),
+            _ => None,
+        },
         result: victim_result(hit, result),
         ..proc_hit
     };
@@ -1617,6 +1656,7 @@ pub(super) fn shaman_heal(
             PROC_EX_NORMAL_HIT
         },
         amount: amount.max(0) as u32,
+        tick_crossing: None,
         original_spell_damage: 0,
         attack_slot: equip_slot::MAINHAND,
         attack_time_ms: 0,
@@ -1805,13 +1845,15 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, hit: &Pro
                 }
                 28845 => {
                     // Direct damage has already been committed when victim procs run.
-                    if !ctx
-                        .db
-                        .game_world_entity()
-                        .guid()
-                        .find(owner)
-                        .is_some_and(|unit| crosses_fifth(unit.health, unit.max_health, hit.amount))
-                    {
+                    if !hit.tick_crossing.unwrap_or_else(|| {
+                        ctx.db
+                            .game_world_entity()
+                            .guid()
+                            .find(owner)
+                            .is_some_and(|unit| {
+                                crosses_fifth(unit.health, unit.max_health, hit.amount)
+                            })
+                    }) {
                         return false;
                     }
                     row.eff_p1.max(0) as u32
@@ -2192,6 +2234,28 @@ mod tests {
     }
 
     #[test]
+    fn cheat_death_keeps_the_crossing_tick_when_later_damage_changes_health() {
+        let mut hits = PeriodicHits::new();
+        for (health, damage) in [(35, 0), (35, 19), (16, 2)] {
+            hits.note(
+                1,
+                2,
+                Hit::spell(HitSource::Spell, 42, false),
+                damage,
+                health,
+                100,
+            );
+        }
+        assert_eq!(
+            hits.0
+                .iter()
+                .map(|t| (t.damage, t.crossing))
+                .collect::<Vec<_>>(),
+            [(0, false), (19, true), (2, false)]
+        );
+    }
+
+    #[test]
     fn cheat_death_requires_crossing_below_one_fifth() {
         assert!(crosses_fifth(19, 104, 1));
         assert!(crosses_fifth(2, 100, 80));
@@ -2307,6 +2371,7 @@ mod tests {
             spell: None,
             result: PROC_EX_NORMAL_HIT,
             amount: 1,
+            tick_crossing: None,
             original_spell_damage: 0,
             attack_slot: equip_slot::MAINHAND,
             attack_time_ms: 2000,
@@ -2607,6 +2672,7 @@ mod tests {
             spell: Some(spell_facts()),
             result: PROC_EX_NORMAL_HIT,
             amount: 0,
+            tick_crossing: None,
             original_spell_damage: 0,
             attack_slot: equip_slot::MAINHAND,
             attack_time_ms: 2000,

@@ -359,7 +359,7 @@ fn apply_impact_effects(
             ctx,
             e,
             header,
-            caster_guid,
+            (caster_guid, caster_guid),
             target_guid,
             impact.cast_target_guid,
             impact.level,

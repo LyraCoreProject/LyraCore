@@ -656,7 +656,9 @@ fn deserts(ctx: &ReducerContext, battleground: &Battleground, character_guid: u6
         u32::from(battleground.status),
         status::WAIT_JOIN | status::IN_PROGRESS
     );
-    in_play && !crate::auth::is_game_master(ctx, character_guid)
+    in_play
+        && !crate::auth::is_game_master(ctx, character_guid)
+        && queue::setting(ctx, "Battleground.CastDeserter", 1) != 0
 }
 
 pub(crate) fn leave(ctx: &ReducerContext, character_guid: u64, departure: Departure) {
@@ -1532,7 +1534,7 @@ fn announce_short_handed(ctx: &ReducerContext, instance_id: u64, before: u32, le
     }
 }
 
-/// Returns whether it ended the battleground: vmangos allows five minutes below the minimum.
+/// Returns whether it ended the battleground: the default grace period is five minutes.
 fn check_short_handed(
     ctx: &ReducerContext,
     battleground: &mut Battleground,
@@ -1541,29 +1543,34 @@ fn check_short_handed(
 ) -> bool {
     let counts = entered_counts(ctx, battleground.instance_id);
     let holds = |side: Side| counts[usize::from(side.index())] >= template.min_players_per_team;
-    if holds(Side::Alliance) && holds(Side::Horde) {
+    let limit = queue::setting(
+        ctx,
+        "BattleGround.PrematureFinishTimer",
+        shared::PREMATURE_FINISH_MS,
+    );
+    if limit == 0 || (holds(Side::Alliance) && holds(Side::Horde)) {
         battleground.short_handed_micros = 0;
         battleground.short_handed_left_ms = 0;
         return false;
     }
     if battleground.short_handed_micros == 0 {
         battleground.short_handed_micros = now;
-        battleground.short_handed_left_ms = shared::PREMATURE_FINISH_MS;
+        battleground.short_handed_left_ms = limit;
         return false;
     }
     if cfg!(feature = "debug_reducers") && super::tables::queue_settings(ctx).testing {
         // BattleGround::Update freezes the remaining time, even for a match already in play.
-        let spent = shared::PREMATURE_FINISH_MS - battleground.short_handed_left_ms;
+        let spent = limit.saturating_sub(battleground.short_handed_left_ms);
         battleground.short_handed_micros = now - i64::from(spent) * 1000;
         return false;
     }
     let waited = elapsed_ms(battleground.short_handed_micros, now);
-    if waited > shared::PREMATURE_FINISH_MS {
+    if waited > limit {
         let winner = Side::BOTH.into_iter().find(|side| holds(*side));
         end(ctx, battleground, winner);
         return true;
     }
-    let left_ms = shared::PREMATURE_FINISH_MS - waited;
+    let left_ms = limit - waited;
     announce_short_handed(
         ctx,
         battleground.instance_id,
@@ -1618,6 +1625,21 @@ fn start(ctx: &ReducerContext, battleground: &mut Battleground, now: i64) {
         rules.text(Announcement::Begun),
     );
     play_sound(ctx, instance_id, sound::START);
+    if queue::setting(ctx, "Battleground.QueueAnnouncer.Start", 0) != 0 {
+        if let Some(template) = super::template(ctx, battleground.kind) {
+            let (low, high) = shared::bracket_levels(
+                template.min_level,
+                template.max_level,
+                battleground.bracket,
+            );
+            let name = shared::name_of(battleground.kind);
+            notify::announce(
+                ctx,
+                None,
+                &format!("|cffff0000[BG Queue Announcer]:|r {name} -- [{low}-{high}] Started!|r"),
+            );
+        }
+    }
 }
 
 #[cfg_attr(not(feature = "debug_reducers"), allow(dead_code))]
@@ -1662,6 +1684,12 @@ fn prepare(ctx: &ReducerContext, battleground: &mut Battleground, now: i64) {
     );
 }
 
+fn gates_due(battleground: &Battleground, now: i64) -> bool {
+    battleground.progress & progress::GATES_GONE == 0
+        && elapsed_ms(battleground.prepared_micros, now)
+            > shared::PREPARATION_MS + shared::GATE_DESPAWN_MS
+}
+
 /// vmangos `BattleGround::Update`, once a second.
 pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i64) {
     let instance_id = battleground.instance_id;
@@ -1695,9 +1723,7 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
             if check_short_handed(ctx, &mut battleground, &template, now) {
                 return;
             }
-            if battleground.progress & progress::GATES_GONE == 0
-                && elapsed_ms(battleground.started_micros, now) >= shared::GATE_DESPAWN_MS
-            {
+            if gates_due(&battleground, now) {
                 show_event(ctx, instance_id, event::DOOR, 0, false);
                 battleground.progress |= progress::GATES_GONE;
             }
@@ -1874,6 +1900,17 @@ mod tests {
             return_o: 0.0,
             spirit_heal_pet_id: 0,
         }
+    }
+
+    #[test]
+    fn gates_despawn_once_after_three_minutes_from_preparation() {
+        let mut battle = battleground(status::IN_PROGRESS);
+        battle.started_micros = battle.prepared_micros + 128_000_000;
+        let threshold = battle.prepared_micros + 180_000_000;
+        assert!(!gates_due(&battle, threshold));
+        assert!(gates_due(&battle, threshold + 1000));
+        battle.progress |= progress::GATES_GONE;
+        assert!(!gates_due(&battle, threshold + 2000));
     }
 
     #[test]

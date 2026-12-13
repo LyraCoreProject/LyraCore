@@ -164,16 +164,22 @@ struct PartyKill {
     shares: Vec<u32>,
 }
 
-fn party_kill(levels: &[u32], rules: &KillXpRules) -> Option<PartyKill> {
-    let top_level = levels.iter().copied().max()?;
-    let non_grey_top_level = levels
-        .iter()
-        .copied()
+fn party_kill(
+    levels: &[u32],
+    fallen_tagger: Option<u32>,
+    rules: &KillXpRules,
+) -> Option<PartyKill> {
+    // Group::GetDataForXPAtKill counts the tagger even when dead. Only the
+    // living receive a share, including for their pets.
+    let counted = levels.iter().copied().chain(fallen_tagger);
+    let top_level = counted.clone().max()?;
+    let non_grey_top_level = counted
+        .clone()
         .filter(|&level| !is_grey_kill(level, rules.mob_level))
         .max()?;
     let xp = kill_xp(non_grey_top_level, rules) as f32;
-    let group_rate = group_xp_rate(levels.len() as u32);
-    let sum_level = levels.iter().sum::<u32>() as f32;
+    let group_rate = group_xp_rate(counted.clone().count() as u32);
+    let sum_level = counted.sum::<u32>() as f32;
     let shares = levels
         .iter()
         .map(|&level| {
@@ -354,12 +360,13 @@ pub(crate) fn award_kill_xp(
     target: &WorldEntity,
     rank: u8,
     gives_xp: bool,
-    in_party: bool,
-    recipients: &[u64],
+    entitlement: &crate::loot::tag::DeathEntitlement,
 ) {
+    let in_party = entitlement.group_id.is_some();
     let entities = ctx.db.game_world_entity();
     // vmangos `Player::GiveXP` pays only the living.
-    let members: Vec<(u64, u32)> = recipients
+    let members: Vec<(u64, u32)> = entitlement
+        .recipients
         .iter()
         .filter_map(|guid| entities.guid().find(*guid))
         .filter(|character| !character.dead)
@@ -367,7 +374,19 @@ pub(crate) fn award_kill_xp(
         .collect();
     let levels: Vec<u32> = members.iter().map(|(_, level)| *level).collect();
     let rules = KillXpRules::new(ctx, target, rank, gives_xp);
-    let Some(kill) = party_kill(&levels, &rules) else {
+    let fallen_tagger = if in_party
+        && entitlement
+            .fallen_guids()
+            .any(|guid| guid == entitlement.tagger_guid)
+    {
+        entities
+            .guid()
+            .find(entitlement.tagger_guid)
+            .map(|tagger| tagger.level)
+    } else {
+        None
+    };
+    let Some(kill) = party_kill(&levels, fallen_tagger, &rules) else {
         return;
     };
     for ((recipient, level), share) in members.iter().zip(kill.shares) {
@@ -631,7 +650,7 @@ mod tests {
     }
 
     fn paid_shares(levels: &[u32], rules: &KillXpRules) -> Vec<u32> {
-        party_kill(levels, rules).map_or_else(
+        party_kill(levels, None, rules).map_or_else(
             || vec![0; levels.len()],
             |kill| {
                 levels
@@ -703,6 +722,16 @@ mod tests {
     }
 
     #[test]
+    fn a_fallen_tagger_counts_toward_the_split_but_receives_no_share() {
+        let kill = party_kill(&[20, 20], Some(30), &rules(27, 0)).unwrap();
+        assert_eq!(kill.non_grey_top_level, 30);
+        assert_eq!(kill.shares, [48, 48]);
+        let grey = party_kill(&[20, 20], Some(30), &rules(20, 0)).unwrap();
+        assert_eq!(grey.non_grey_top_level, 20);
+        assert_eq!(grey.shares, [25, 25]);
+    }
+
+    #[test]
     fn a_full_party_adds_the_group_bonus() {
         assert_eq!(paid_shares(&[60; 5], &rules(60, 0)), [96; 5]);
     }
@@ -714,15 +743,15 @@ mod tests {
 
     #[test]
     fn a_member_above_the_non_grey_top_still_has_a_share_for_a_pet() {
-        let kill = party_kill(&[60, 40], &rules(45, 0)).unwrap();
+        let kill = party_kill(&[60, 40], None, &rules(45, 0)).unwrap();
         assert_eq!(kill.non_grey_top_level, 40);
         assert_eq!(kill.shares, [89, 59]);
     }
 
     #[test]
     fn a_kill_grey_to_every_member_pays_nobody() {
-        assert!(party_kill(&[60, 55], &rules(40, 0)).is_none());
-        assert!(party_kill(&[], &rules(40, 0)).is_none());
+        assert!(party_kill(&[60, 55], None, &rules(40, 0)).is_none());
+        assert!(party_kill(&[], None, &rules(40, 0)).is_none());
     }
 
     #[test]

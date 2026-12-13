@@ -18,6 +18,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/silithus_summons.rs", function = "every_wind_stone_choice_stays_in_its_rank_and_uses_the_source_element_order", rung = "unit" },
+    { path = "module/src/creatures/silithus_summons.rs", function = "only_dukes_use_fixed_wind_stone_positions", rung = "unit" },
     # GameObject.cpp:2512-2535,2611-2641. spell_template entries 1804, 2366
     # and 2575 use OPEN_LOCK effect slot zero with lock types 1, 2 and 3.
     { path = "module/src/gameobject.rs", function = "unlocking_effects_match_their_own_lock_slot_and_skill_line", rung = "unit" },
@@ -161,12 +163,6 @@ description = "Using an unused Ossirian Crystal does not spawn replacement cryst
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ossirian.cpp:345-390 ossirian_crystal. LyraCore daa2fe6e9 has no trigger 15590 proximity guard or encounter action for goober 180619."
-
-[[known_gaps]]
-description = "Spell activation of a Wind Stone does not summon the specified or random Templar, Duke or Royal, despawn the stone and have the summon attack the caster after eight seconds."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:67-160 go_wind_stone. LyraCore daa2fe6e9 has no Wind Stone activation handler mapping spells such as 24734, 24763 and 24784 to the three summon pools."
 
 [[known_gaps]]
 description = "Accepting A Pawn on the Eternal Board at the Crystalline Tear does not summon Anachronos the Ancient and start the scene for the accepting Character when no controller is within 180 yards."

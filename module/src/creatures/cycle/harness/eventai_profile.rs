@@ -94,6 +94,7 @@ fn summon_limit_counts_only_temporary_neighbors_and_the_child_runs_its_own_route
         .eventai_template(GUARDIAN_ENTRY)
         .eventai_template(OTHER_GUARDIAN_ENTRY)
         .eventai_summon(7, point(2.), 0., 150_000)
+        .rolls([0])
         .eventai_native_definition(rules);
     dispatch(&mut scenario, CREATURE);
     let summoned = scenario.eventai_summoned_guids();

@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "selarin_walks_and_speaks_to_terenthis_on_both_escort_rewards", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "falfindel_walks_once_and_the_forest_spirits_repeat_the_default_path", rung = "unit" },
     { path = "module/src/creatures/battle_standards.rs", function = "standards_keep_owner_flags_and_cast_the_captured_template_spell_after_the_visual", rung = "unit" },
     { path = "module/src/creatures/battle_standards.rs", function = "ordinary_totems_and_dead_or_replaced_standards_do_not_cast", rung = "unit" },
     { path = "module/src/creatures/clockwork.rs", function = "mortar_despawn_counts_from_the_actual_explosion_tick", rung = "unit" },
@@ -587,7 +589,7 @@ symbol = "apply_equipment"
 evidence = "World Source 46417908, patch 10. Of 55 rows, 12 reset to template equipment, 9 keep at least one slot and 34 replace or clear all three slots. All 26 positive item IDs exist. Other commands, selectors or conditions may still block the enclosing script. vmangos d9173eca Map::ScriptCommand_SetEquipment, Creature::SetVirtualItem and ScriptMgr.cpp."
 
 [[known_gaps]]
-description = "Both compilers translate command 20 (SCRIPT_COMMAND_MOVEMENT) for idle and random movement with a whole-yard or default radius. EventAI also supports distancing against the supplied target. Delayed distancing, waypoint, chase, home and follow motions remain unsupported. The Module keeps one idle motion, so it cannot restore a previous motion from the Reference Server’s stack when clear is unset."
+description = "Both compilers translate command 20 (SCRIPT_COMMAND_MOVEMENT) for idle and random movement with a whole-yard or default radius. EventAI also supports distancing against the supplied target. Both compilers start waypoint paths. Delayed scripts also support targeted home motion. Delayed distancing, chase and follow motions remain unsupported. The Module keeps one idle motion, so it cannot restore a previous motion from the Reference Server’s stack when clear is unset."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. Of 218 rows in the eleven tables in conformance/script_breadth.py, 73 request idle, 48 random with an explicit radius, 2 random with the default radius, 36 waypoint, 2 chase, 7 home, 10 follow and 40 distancing. Targets, conditions and other commands can still block a script. vmangos d9173eca Map::ScriptCommand_SetMovementType, RandomMovementGenerator.h, Creature::GetRespawnCoord and WorldObject::GetRandomPoint. Quest end scripts 857 and 4505 use spawn distances 0 and 12. Spell 9079 starts event 1653, whose 23 summons each start generic script 6550 with condition 117 and radius 8. See importer/src/eventai_vmangos.rs idle_movement."
@@ -837,12 +839,6 @@ description = "Idle Enraged Foulweald (12921) do not approach Karang’s Banner 
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_enraged_foulweald src/scripts/kalimdor/ashenvale/ashenvale.cpp:596-676. EventAI 1292102 casts 20786 on spell hit 20746 but omits the approach and mound callback."
-
-[[known_gaps]]
-description = "Terenthis summons Selarin or suppresses the duplicate reward script. Script 994 still lacks its waypoint movement and follow-up dialogue."
-path = "module/src/creatures/terenthis.rs"
-symbol = "suppress_end_script"
-evidence = "Quest 994 and 995 use end script 994. Its initial type 2 movement is rejected by idle_movement."
 
 [[known_gaps]]
 description = "Accepting Cork’s quest 5821 or Rigger’s quest 5943 does not resume Cork’s caravan for the player, trigger the route’s ambushes and award group credit within 100 yards at completion."

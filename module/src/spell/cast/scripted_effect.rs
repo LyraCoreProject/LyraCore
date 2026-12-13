@@ -663,7 +663,7 @@ pub(in crate::spell) fn start_self(ctx: &ReducerContext, unit: &WorldEntity, id:
 pub(super) fn apply(
     ctx: &ReducerContext,
     e: &SpellEffect,
-    caster: u64,
+    (immediate, original): (u64, u64),
     target: u64,
     level: u8,
     item: Option<u64>,
@@ -672,6 +672,7 @@ pub(super) fn apply(
     dest: Option<(f32, f32, f32)>,
 ) -> bool {
     use Outcome::*;
+    let caster = script_caster(e.spell_id, e.effect_index, immediate, original);
     if crate::spell::winter_veil::apply(ctx, e, caster) {
         return true;
     }
@@ -837,7 +838,7 @@ pub(super) fn apply(
             return true;
         }
         Summon(child) => {
-            summon::place(ctx, caster, e, child, dest);
+            summon::place(ctx, caster, original, e, child, dest);
             return true;
         }
         MergeOozes => {
@@ -1101,6 +1102,7 @@ pub(super) fn apply(
     };
     let request = CastRequest {
         cast_item,
+        original_caster: child_credit(e.spell_id, immediate, original),
         ..CastRequest::new(from, spell, level, to)
     };
     if let Err(err) = cast_trigger_request(ctx, &request) {
@@ -1112,8 +1114,35 @@ pub(super) fn apply(
     !matches!(result, ExtraSelfCast(_) | ExtraCast(_))
 }
 
+// Voodoo forwards original credit. Blizzard starts from the selected unit
+// with the parent's immediate caster credited. Egg Explosion's damage child
+// originates at the credited unit while the summon remains at the egg.
+fn script_caster(spell: u32, index: u8, immediate: u64, original: u64) -> u64 {
+    match (spell, index) {
+        (17009 | 28560 | 28561, _) | (19593, 1) => immediate,
+        _ => original,
+    }
+}
+fn child_credit(spell: u32, immediate: u64, original: u64) -> Option<u64> {
+    match spell {
+        17009 => Some(original),
+        28560 => Some(immediate),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn voodoo_blizzard_and_egg_explosion_distinguish_launch_from_credit() {
+        assert_eq!(super::script_caster(17009, 0, 7, 42), 7);
+        assert_eq!(super::child_credit(17009, 7, 42), Some(42));
+        assert_eq!(super::child_credit(28560, 7, 42), Some(7));
+        assert_eq!(super::script_caster(28561, 0, 11, 7), 11);
+        assert_eq!(super::script_caster(19593, 0, 7, 42), 42);
+        assert_eq!(super::script_caster(19593, 1, 7, 42), 7);
+    }
+
     use super::{
         outcome, reindeer,
         Outcome::{self, *},

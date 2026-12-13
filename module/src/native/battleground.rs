@@ -30,11 +30,14 @@ fn unavailable() -> Packet {
     system_line("Battlegrounds are not available on this realm.")
 }
 
-#[cfg(feature = "debug_reducers")]
-pub(crate) fn announce_testing(ctx: &ReducerContext, line: &str) {
-    let packet = system_line(line);
-    for guid in super::world_session_characters(ctx) {
-        super::send_raw_to_character(ctx, guid, packet.opcode, packet.body.clone());
+pub(crate) fn announce(ctx: &ReducerContext, recipient: Option<u64>, message: &str) {
+    let recipients =
+        recipient.map_or_else(|| super::world_session_characters(ctx), |guid| vec![guid]);
+    for line in message.lines() {
+        let packet = system_line(line);
+        for &guid in &recipients {
+            super::send_raw_to_character(ctx, guid, packet.opcode, packet.body.clone());
+        }
     }
 }
 
@@ -190,12 +193,18 @@ pub(super) fn hello(
     Ok(())
 }
 
-fn invalid_battleground_map(message: &ClientOpcodeMessage) -> bool {
+fn ignored_battleground_request(message: &ClientOpcodeMessage) -> bool {
     // Invalid maps are ignored. A known map without playable rules still gets the
     // Shard's unavailable response.
     let map = match message {
         ClientOpcodeMessage::CMSG_BATTLEFIELD_LIST(request) => request.map.as_int(),
-        ClientOpcodeMessage::CMSG_BATTLEMASTER_JOIN(request) => request.map.as_int(),
+        ClientOpcodeMessage::CMSG_BATTLEMASTER_JOIN(request) => {
+            let map = request.map.as_int();
+            if request.join_as_group && shared::kind_of_map(map) == Some(shared::ALTERAC_VALLEY) {
+                return true;
+            }
+            map
+        }
         ClientOpcodeMessage::CMSG_BATTLEFIELD_PORT(request) => request.map.as_int(),
         _ => return false,
     };
@@ -215,7 +224,7 @@ pub(super) fn receive(
         send_all(ctx, connection, unoffered);
         return Ok(());
     }
-    if invalid_battleground_map(&message) {
+    if ignored_battleground_request(&message) {
         return Ok(());
     }
     match message {
@@ -472,6 +481,13 @@ mod tests {
             (529, false),
         ] {
             let map = id.try_into().unwrap();
+            let group =
+                ClientOpcodeMessage::CMSG_BATTLEMASTER_JOIN(Box::new(CMSG_BATTLEMASTER_JOIN {
+                    map,
+                    join_as_group: true,
+                    ..Default::default()
+                }));
+            assert_eq!(ignored_battleground_request(&group), invalid || id == 30);
             for request in [
                 ClientOpcodeMessage::CMSG_BATTLEFIELD_LIST(CMSG_BATTLEFIELD_LIST { map }),
                 ClientOpcodeMessage::CMSG_BATTLEFIELD_PORT(CMSG_BATTLEFIELD_PORT {
@@ -483,10 +499,10 @@ mod tests {
                     ..Default::default()
                 })),
             ] {
-                assert_eq!(invalid_battleground_map(&request), invalid);
+                assert_eq!(ignored_battleground_request(&request), invalid);
             }
         }
-        assert!(!invalid_battleground_map(
+        assert!(!ignored_battleground_request(
             &ClientOpcodeMessage::CMSG_BATTLEFIELD_STATUS
         ));
     }

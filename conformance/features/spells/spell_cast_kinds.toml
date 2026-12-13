@@ -1,7 +1,7 @@
 schema_version = 1
 id = "spell_cast_kinds"
 system = "spells"
-scope = "Ascendance excludes area spells and first-slot script effects. Spider Web and Magnetic Pull launch their victims toward the caster. Stoneform blocks disease and poison. Create Healthstone uses Improved Healthstone for storage and creation. Reindeer Transformation requires a mount. Dispel Mechanic checks active effects and the holder spell. Mortal Strike checks its current victim against the child range. Frost Blast deals 26 percent of maximum health under the original caster. Possession of an Understudy ends with Mind Exhaustion. Ashbringer forces Scarlet Crusade rank 7 while effect zero is active and stops attacks when the resulting rank is friendly. A cast applies its source effect and custom flag behavior. Ward talents set reflection chance on application. Anubisath reflects both listed schools. A reflected spell returns once to its caster and adds half the outbound travel time. Ignite shares one burn across mages and adds each fire crit’s contribution before mitigation up to five stacks. Silithus Flag Click makes the recipient cast Silithyst and sets contested PvP without refreshing the combat timer. Helpful school immunity spares flag Auras on charmed Characters. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect. Improved Drain Mana deals 15% or 30% of the mana drained as periodic damage. Mark of Kazzak ends at zero mana and makes its victim cast 21058."
+scope = "Cheat Death checks the health crossing on each damaging tick. Direct mana drains cap at available mana and return the configured multiple to a different caster. Healing taken combines the strongest percentage of each sign. Shadowmeld links Elusiveness on players. Bestial Wrath maintains four caster-specific immunities. Improved Scorpid Sting links the Stamina penalty to the Strength reduction. Voodoo, Egg Explosion and Summon Blizzard retain the source of delegated casts. Ascendance excludes area spells and first-slot script effects. Spider Web and Magnetic Pull launch their victims toward the caster. Stoneform blocks disease and poison. Create Healthstone uses Improved Healthstone for storage and creation. Reindeer Transformation requires a mount. Dispel Mechanic checks active effects and the holder spell. Mortal Strike checks its current victim against the child range. Frost Blast deals 26 percent of maximum health under the original caster. Possession of an Understudy ends with Mind Exhaustion. Ashbringer forces Scarlet Crusade rank 7 while effect zero is active and stops attacks when the resulting rank is friendly. A cast applies its source effect and custom flag behavior. Ward talents set reflection chance on application. Anubisath reflects both listed schools. A reflected spell returns once to its caster and adds half the outbound travel time. Ignite shares one burn across mages and adds each fire crit’s contribution before mitigation up to five stacks. Silithus Flag Click makes the recipient cast Silithyst and sets contested PvP without refreshing the combat timer. Helpful school immunity spares flag Auras on charmed Characters. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect. Improved Drain Mana deals 15% or 30% of the mana drained as periodic damage. Mark of Kazzak ends at zero mana and makes its victim cast 21058."
 requests = []
 replies = []
 dependencies = []
@@ -649,6 +649,59 @@ path = "module/src/spell/immunity_purge.rs"
 function = "stoneform_purges_disease_and_poison_but_other_poison_immunities_do_not"
 rung = "unit"
 
+# vmangos d9173eca SpellEffects.cpp:648,946,4285 and EffectPowerDrain,
+# SpellAuras.cpp:2103,4651,7156, spell_special.cpp:476, UnitAuraProcHandler.cpp:1264
+# and Unit::SpellHealingBonusTaken. Build 5875 selects 27526 and scripts 2388–2390.
+[[tests]]
+path = "importer/src/spell.rs"
+function = "power_drains_distinguish_mana_from_happiness"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "healing_percent_and_scorpid_scripts_keep_their_complete_source_parameters"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "mana_drain_defaults_to_one_and_modifies_the_return_after_capping"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/bonuses.rs"
+function = "healing_taken_multiplies_only_the_extreme_modifiers_of_each_sign"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "cheat_death_keeps_the_crossing_tick_when_later_damage_changes_health"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "shadowmeld_links_elusiveness_only_for_a_player"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "bestial_wrath_immunities_coexist_with_the_parent_and_each_other"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "scorpid_stamina_scales_the_signed_strength_penalty_by_talent_rank"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "permanent_feign_sets_and_clears_the_dead_display_without_killing_the_creature"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "voodoo_blizzard_and_egg_explosion_distinguish_launch_from_credit"
+rung = "unit"
+
 [[known_gaps]]
 description = "Nature and Frost marks persist with the original caster, but applying them directly skips the child spell cast presentation."
 path = "module/src/spell/death_triggers.rs"
@@ -726,12 +779,6 @@ description = "Nightfall and Improved Blizzard now handle qualifying periodic ev
 path = "module/src/spell/proc.rs"
 symbol = "aura_proc"
 evidence = "Source reading, not measured. A damaging tick also raises PROC_FLAG_TAKEN_ANY_DAMAGE, which 18 more such Auras match: the 12 Engineering bomb and grenade stuns (4064 to 4069, 12421, 12543, 12562, 13808, 19769, 19784), Wyvern Sting (19386, 24132, 24133), Battlegear of Might (21838), Reactive Mana (21334) and Drowning Death (16563). At d9173eca, UnitAuraProcHandler.cpp HandleOverrideClassScriptAuraProc casts 17941 for script 4309 (Nightfall), 12484 to 12486 for Improved Blizzard and 24406 for Improved Mend Pet; HandleDummyAuraProc case 15286 heals the party; SpellAuras.cpp Aura::PeriodicTick raises the periodic flags for heal (6067-6084) and Power Burn (6348-6352) ticks. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry, with procFlags or a nonzero spell_proc_event override & 0xC0000; the 7 have Aura 42 or 43 or procCharges above zero."
-
-[[known_gaps]]
-description = "Cheat Death (28845) checks the one-fifth health crossing on direct damage. Periodic ticks supply only a damage flag and cannot determine that crossing."
-path = "module/src/spell/proc.rs"
-symbol = "aura_proc"
-evidence = "Source reading, not measured. At d9173eca, UnitAuraProcHandler.cpp HandleProcTriggerSpellAuraProc rolls Pyroclasm by SpellIconID 1137 and sets trigger_spell_id 18093, and checks Cheat Death 28845 against 20% of maximum health. Both are Aura 42 in spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70; 18073 takes 18096's spell_proc_event row as its first rank."
 
 [[known_gaps]]
 description = "Furor's form-entry spell has no triggering spell, so it never carries reagents. No 1.12 spell data differs today."
@@ -2148,12 +2195,6 @@ symbol = "instant_effect_to_kind"
 evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:133 maps it to Spell::EffectSummonPossessed (:2916)."
 
 [[known_gaps]]
-description = "Aura type 118 (SPELL_AURA_MOD_HEALING_PCT) imports as A_INERT, so Hex of Weakness does not reduce the healing its target receives."
-path = "importer/src/spell_kind.rs"
-symbol = "aura_mod_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:183 (Aura::HandleNoImmediateEffect); src/game/Objects/Unit.cpp Unit::SpellHealingBonusTaken reads it."
-
-[[known_gaps]]
 description = "Aura type 113 (SPELL_AURA_MOD_RANGED_DAMAGE_TAKEN) imports as A_INERT, so Elune's Grace does not reduce the ranged damage its target takes."
 path = "importer/src/spell_kind.rs"
 symbol = "aura_mod_to_kind"
@@ -2250,12 +2291,6 @@ description = "A dispel sends neither SMSG_SPELLDISPELLOG for successes nor SMSG
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_dispel"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDispel at 2575–2604 sends each nonempty result list to nearby clients."
-
-[[known_gaps]]
-description = "Mana Drain Trigger (27522) dispatches both spells independently. Spell 27526 still imports effect 8 as E_SCRIPTED without removing mana."
-path = "module/src/spell/proc.rs"
-symbol = "fire_proc"
-evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpellAuraProc at 1186. The Module dispatches only the configured trigger outside its Judgement overrides."
 
 [[known_gaps]]
 description = "Five Fat Finger Exploding Heart Technique (27673) never checks movement on its ticks. At five stacks, moving at least five yards from the initial position should trigger Exploding Heart (27676) and end the Aura."
@@ -2397,12 +2432,6 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:409 spell_warlock_curse_of_idiocy. OnPeriodicTrigger suppresses self-caster recursion and stops at the dual cap. The nonchanneled third effect imports as E_TRIGGER, whose dispatch skips the same spell ID."
 
 [[known_gaps]]
-description = "Shadowmeld (20580) does not apply and remove the player’s stealth level modifier 21009 with the main Aura."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:476 spell_shadowmeld casts 21009 on application and removes it on exit. Its Aura 154 contributes to stealth skill in src/game/Objects/Unit.cpp:6595. The Module has no linked Aura for 20580."
-
-[[known_gaps]]
 description = "The Stuck effect (84) has no built-in return to the last safe position. When unstuck is enabled, vmangos teleports a player with a valid saved position who is not on a taxi."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
@@ -2433,12 +2462,6 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 475. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Voodoo (17009) chooses its seven player-only outcomes but cannot carry a distinct original caster through a delegated cast."
-path = "module/src/spell/cast/scripted_effect.rs"
-symbol = "apply"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:648-656 passes m_originalCasterGUID. CastRequest carries only the immediate caster."
-
-[[known_gaps]]
 description = "Arcane Vacuum’s summon (21150) uses the first ground-adjusted point in front of Azuregos even when another unit occupies it or line of sight is blocked."
 path = "module/src/spell/cast/scripted_effect/threat.rs"
 symbol = "arcane_vacuum"
@@ -2449,12 +2472,6 @@ description = "Deep Wounds (12162, 12850, 12868) compares the active attack time
 path = "module/src/spell/cast/scripted_effect/custom.rs"
 symbol = "weapon_range"
 evidence = "vmangos d9173eca SpellEffects.cpp:742 compares both attack timers. The Module uses the active melee row. combat/swing_clock.rs also carries hand timers across changes of victim."
-
-[[known_gaps]]
-description = "Egg Explosion (19593) uses the current caster for 5255 and combat distance when a delegated cast has a different original caster."
-path = "module/src/spell/cast/scripted_effect/custom.rs"
-symbol = "apply"
-evidence = "vmangos d9173eca SpellEffects.cpp:946 uses m_originalCaster. CastRequest in resolve.rs has no separate original caster."
 
 [[known_gaps]]
 description = "Crystal Prison (23019) lacks the caster’s world mask, creating spell ID and spawn animation. When no respawn is armed, the prison and creature use the spawn delay or the default creature respawn delay."
@@ -2495,12 +2512,6 @@ description = "Dark Iron Drunk Mug (14813) and Attract Jubjub (23845) omit walki
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1377, 1394. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Summon Blizzard (28560) makes the target self-cast 28561 but cannot credit the original caster."
-path = "module/src/spell/cast/scripted_effect.rs"
-symbol = "apply"
-evidence = "vmangos d9173eca SpellEffects.cpp:4285 passes the original caster. The Module’s TargetSelfCast uses the target as caster without a separate credit field."
 
 [[tests]]
 path = "module/src/spell/scripted_aura.rs"
@@ -2609,10 +2620,10 @@ symbol = "place_aura"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2065-2088. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
 
 [[known_gaps]]
-description = "Permanent Feign Death 29266 does not toggle feign death on a creature target as the dummy Aura starts and ends."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2103-2114. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
+description = "Permanent Feign Death 29266 now stops creature movement and combat, clears threat and toggles the feigned state and dead display. It does not interrupt incoming casts or explicitly restore movement when removed."
+path = "module/src/spell/scripted_aura.rs"
+symbol = "permanent_feign"
+evidence = "vmangos d9173eca SpellAuras.cpp:2103 and Unit::SetFeignDeath interrupt spells cast at the target and call RestoreMovement on exit. scripted_aura.rs updates the target and its own cast."
 
 [[known_gaps]]
 description = "Sentry Totem 6495 does not switch the player camera to the air totem on application or reset it on removal."
@@ -2656,22 +2667,10 @@ symbol = "transform_template"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2644-2700. At build 5875 its transform has misc value zero. Core c16fa4b8f importer/src/spell.rs:437 treats it as a creature entry and presentation.rs:24-65 looks up a template without this selection."
 
 [[known_gaps]]
-description = "Bestial Wrath 19574 lacks four linked target self-casts 24395, 24396, 24397 and 26592 credited to the original caster, and their caster-specific removal."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:7156-7197. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action. Core targeting.rs:1536 onward has no corresponding apply hook."
-
-[[known_gaps]]
 description = "The Last Stand 12976 and Gift of Life 23782 child Auras lack their matching current health gain and loss, leaving a living target at least one health on removal. Gift of Life also omits the 23783 heal for 15% of the increased maximum."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "place_aura"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:4874-4893. See also 4914-4936. Independent of the parent casts, Core c16fa4b8f importer/src/spell_kind.rs:121 maps aura 34 to A_MOD_HEALTH_POWER. targeting.rs:1752 stores it and tables.rs:815-826 plus modifiers/stats.rs:127-131 do not project that kind into vitals."
-
-[[known_gaps]]
-description = "Improved Scorpid Sting class scripts 2388, 2389 and 2390 omit child 19486 for 10%, 20% or 30% of the Strength modifier and its removal with the parent."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:4651-4679. Core c16fa4b8f importer/src/spell.rs:1405-1412 handles retained rage as a class script. targeting.rs:1536 onward and tables.rs:883-936 lack this stat child lifecycle."
 
 [[tests]]
 path = "module/src/gameobject/lifecycle.rs"

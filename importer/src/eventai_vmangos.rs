@@ -1537,7 +1537,7 @@ impl Source {
                 && c.position[..3] != [0.0; 3]
                 && templates.contains(&u64::from(a))
                 && !super::fixture_id(a)
-                && matches!(c.ints, [8, 0, -1, 1] | [1, 1.., -1, 10]) =>
+                && matches!(c.ints, [8, 0, -1, 1] | [1, 1..=i32::MAX, -1, 10]) =>
             {
                 let suffix = match c.ints {
                     [8, 0, -1, 1] if e > 0 => format!("limit:{}:{e}", d.max(1)),
@@ -1605,8 +1605,9 @@ impl Source {
                 }
                 Ok(format!("distance-from-target:{yards}:{d}"))
             }
+            20 if actor && a == 2 => Ok(c.movement_waypoints()),
             20 if actor => Ok(format!("idle:{}", c.idle_movement()?)),
-            22 if actor && a != 0 && b == 0 && no_extra => Ok(format!("faction:{a}")),
+            22 if actor && a != 0 && b <= 1 && no_extra => Ok(format!("faction:{a}")),
             23 | 24 if actor => {
                 let (instruction, entry) = c.display_change(templates)?;
                 compiled.templates.extend(entry);
@@ -1824,6 +1825,13 @@ impl Command {
             }
             _ => Err(format!("command:{}:parameters", self.kind)),
         }
+    }
+
+    // ScriptCommand_SetMovementType calls MoveWaypoint(intParam, 0, 0, 0, 0, boolParam).
+    // The default path searches by spawn first and then by creature entry.
+    fn movement_waypoints(&self) -> String {
+        let [_, repeat, point, _] = self.longs;
+        format!("start-waypoints:0:{point}:0:{}:0:0", u8::from(repeat != 0))
     }
 
     fn start_waypoints(&self) -> std::result::Result<String, String> {

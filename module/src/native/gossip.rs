@@ -295,12 +295,21 @@ fn object_menu(
         rows = profile_options(ctx, 0);
     }
     rows.sort_by_key(|(index, option)| (*index, option.row_id));
+    let stone =
+        crate::creatures::silithus_summons::StoneMenu::for_player(ctx, guid, displayed.source);
     let options: Vec<_> = rows
         .into_iter()
-        .filter_map(|(_, option)| {
-            let allowed =
-                check.evaluate_option((option.cond_type, option.cond_value1, option.cond_value2))
-                    == Ok(true);
+        .filter_map(|(index, option)| {
+            let allowed = match &stone {
+                Some(stone) => stone.trigger(ctx, guid, index).is_some(),
+                None => {
+                    check.evaluate_option((
+                        option.cond_type,
+                        option.cond_value1,
+                        option.cond_value2,
+                    )) == Ok(true)
+                }
+            };
             match option.action {
                 gossip_option::QUESTGIVER => {
                     show_quests &= allowed;
@@ -600,6 +609,17 @@ fn select_object(
             template.type_id,
             Menu { source, ..menu },
         )?,
+    }
+    // The Wind Stone's gossip script casts from an object onto the selecting
+    // player. Its periodic child resolves the stone and pays the reagents.
+    if let Some(stone) =
+        crate::creatures::silithus_summons::StoneMenu::for_player(ctx, guid, menu.source)
+    {
+        if let Some(spell) = stone.trigger(ctx, guid, option.option_index) {
+            let actor = crate::helpers::live_entity(ctx, guid)?;
+            crate::spell::cast_triggered(ctx, guid, spell, actor.level as u8, guid)?;
+        }
+        return Ok(());
     }
     // Player::OnGossipSelect queues the option script after the new greeting.
     crate::gossip::start_script(

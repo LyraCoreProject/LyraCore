@@ -751,7 +751,14 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 // DealDamageMods zeroes an evade tick, but PeriodicTick still raises both
                 // harmful periodic flags without PROC_FLAG_TAKEN_ANY_DAMAGE.
                 if crate::creatures::eventai::movement::returning_home(ctx, a.target_guid) {
-                    periodic_hits.note(a.caster_guid, a.target_guid, tick_hit(a.spell_id), false);
+                    periodic_hits.note(
+                        a.caster_guid,
+                        a.target_guid,
+                        tick_hit(a.spell_id),
+                        0,
+                        target.health,
+                        target.max_health,
+                    );
                     continue;
                 }
                 let cur = pending
@@ -853,7 +860,9 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     a.caster_guid,
                     a.target_guid,
                     tick_hit(a.spell_id),
-                    amount > 0,
+                    amount,
+                    cur,
+                    target.max_health,
                 );
                 if amount > 0 {
                     dot_damaged.note(a.target_guid, a.spell_id);
@@ -1246,6 +1255,11 @@ fn next_whirl_child(previous: i32) -> i32 {
     }
 }
 
+// SPELL_ATTR_WEARER_CASTS_PROC_TRIGGER transfers credit to the holder.
+fn periodic_credit(attributes: u32, caster: u64) -> Option<u64> {
+    (attributes & 0x800 == 0).then_some(caster)
+}
+
 fn mortal_strike_in_range(distance_sq: f32, range: u32, radii: f32) -> bool {
     let reach = range as f32 + radii;
     distance_sq < reach * reach
@@ -1362,7 +1376,17 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
             ..CastRequest::new(victim.guid, trigger_spell, victim.level as u8, victim.guid)
         }
     } else {
-        CastRequest::new(holder, trigger_spell, level, holder)
+        let mut request = CastRequest::new(holder, trigger_spell, level, holder);
+        if aura.caster_guid != holder && aura.caster_guid != 0 {
+            let attributes = ctx
+                .db
+                .game_spell()
+                .spell_id()
+                .find(aura.spell_id)
+                .map_or(0, |s| s.attributes);
+            request.original_caster = periodic_credit(attributes, aura.caster_guid);
+        }
+        request
     };
     if matches!(aura.spell_id, 25026 | 25027)
         && !super::periodic_child::pay_ten_mana(ctx, aura, unit)
@@ -1714,6 +1738,11 @@ mod expiry_tests {
         assert!(choices.eq((7038..=7051).chain([7053])));
     }
 
+    #[test]
+    fn ground_area_children_keep_source_credit_unless_the_wearer_owns_the_trigger() {
+        assert_eq!(periodic_credit(0, 42), Some(42));
+        assert_eq!(periodic_credit(0x800, 42), None);
+    }
     #[test]
     fn mortal_strike_uses_child_range_plus_both_radii_with_an_open_boundary() {
         assert!(mortal_strike_in_range(35., 5, 1.));
