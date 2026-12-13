@@ -129,6 +129,21 @@ pub(crate) fn place_mound(ctx: &ReducerContext, guid: u64, duration_ms: u32) {
     }
 }
 
+/// SetupZoneScript restores only the resource target on a new world runtime.
+pub(crate) fn reset(ctx: &ReducerContext) {
+    ctx.db.game_silithyst_control().map_id().delete(1);
+    for (side, variable_id) in SIDES.iter().zip(SCORE_IDS) {
+        if crate::saved_variable::get(ctx, variable_id) != 0 {
+            SavedVariable {
+                variable_id,
+                value: 0,
+            }
+            .save(ctx);
+        }
+        dust_bags(ctx, side, 0);
+    }
+}
+
 fn scores(ctx: &ReducerContext) -> [u32; 3] {
     SCORE_IDS.map(|id| {
         ctx.db

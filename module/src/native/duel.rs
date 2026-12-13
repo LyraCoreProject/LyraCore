@@ -101,6 +101,7 @@ fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent, 
                 rotation_2: 0.0,
                 rotation_3: 0.0,
                 animation_progress: None,
+                art_kit: 0,
                 size: 1.0,
             };
             let create = codec::build_gameobject_create_object(&flag).packet();

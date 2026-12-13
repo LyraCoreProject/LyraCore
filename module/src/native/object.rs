@@ -79,6 +79,7 @@ pub(super) fn view(
         rotation_2: object.rotation_2,
         rotation_3: object.rotation_3,
         animation_progress: Some(object.animation_progress),
+        art_kit: crate::pvp::plaguelands::banner_art(ctx, object),
         size: template.size,
     })
 }
@@ -143,17 +144,7 @@ fn projected(object: &GameObject) -> (u32, u8, u32, [f32; 8]) {
 /// Encounter changes can alter interaction flags without changing the pose.
 pub(crate) fn flags_changed(ctx: &ReducerContext, object: &GameObject) {
     let Ok(view) = view(ctx, object) else { return };
-    let (opcode, body) = codec::build_door_state_values(&view);
-    super::visibility::broadcast_aoi(
-        ctx,
-        super::NativeAoi {
-            layer: crate::aoi::GAME_OBJECT,
-            entity_guid: object.guid,
-            exclude_connection: None,
-        },
-        opcode,
-        body,
-    );
+    broadcast(ctx, object.guid, codec::build_door_state_values(&view));
 }
 
 pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObject) {
@@ -181,18 +172,36 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
         codec::build_gameobject_values(&view)
     };
     let rotation = (!state_only).then(|| codec::build_gameobject_rotation_values(&view));
-    for (opcode, body) in std::iter::once(values).chain(rotation) {
-        super::visibility::broadcast_aoi(
-            ctx,
-            super::NativeAoi {
-                layer: crate::aoi::GAME_OBJECT,
-                entity_guid: object.guid,
-                exclude_connection: None,
-            },
-            opcode,
-            body,
-        );
+    for packet in std::iter::once(values).chain(rotation) {
+        broadcast(ctx, object.guid, packet);
     }
+}
+
+fn broadcast(ctx: &ReducerContext, guid: u64, (opcode, body): (u16, Vec<u8>)) {
+    super::visibility::broadcast_aoi(
+        ctx,
+        super::NativeAoi {
+            layer: crate::aoi::GAME_OBJECT,
+            entity_guid: guid,
+            exclude_connection: None,
+        },
+        opcode,
+        body,
+    );
+}
+
+pub(crate) fn sound(ctx: &ReducerContext, guid: u64, id: u32) {
+    broadcast(ctx, guid, codec::build_play_sound(id));
+}
+
+pub(crate) fn banner_art(ctx: &ReducerContext, guid: u64, art: u32, animation: u32) {
+    use codec::update_mask::{idx, UpdateMaskValues};
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_u32(idx::GAMEOBJECT_ARTKIT, art)
+        .set_u32(idx::GAMEOBJECT_ANIMPROGRESS, 100);
+    broadcast(ctx, guid, codec::build_values_update_raw(guid, &fields));
+    custom_anim(ctx, guid, animation);
 }
 
 pub(crate) fn custom_anim(ctx: &ReducerContext, guid: u64, animation_id: u32) {
@@ -218,16 +227,7 @@ pub(crate) fn despawn_anim(ctx: &ReducerContext, guid: u64) {
 
 fn animation(ctx: &ReducerContext, guid: u64, message: ServerOpcodeMessage) {
     match lyracore_protocol::world::encode(&message) {
-        Ok(packet) => super::visibility::broadcast_aoi(
-            ctx,
-            super::NativeAoi {
-                layer: crate::aoi::GAME_OBJECT,
-                entity_guid: guid,
-                exclude_connection: None,
-            },
-            packet.opcode,
-            packet.body,
-        ),
+        Ok(packet) => broadcast(ctx, guid, (packet.opcode, packet.body)),
         Err(error) => spacetimedb::log::error!("GameObject {guid} animation failed: {error}"),
     }
 }

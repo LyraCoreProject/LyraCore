@@ -10,6 +10,7 @@ scenarios = ["silithyst_competition"]
 deliberate_deviations = []
 prerequisites = ["The matching OutdoorPvP zone script is enabled at patch 1.12."]
 tests = [
+    { path = "module/tests/conformance/item_loot.rs", function = "a_new_runtime_resets_silithyst_control_and_scores_but_keeps_the_target", rung = "durable_module" },
     { path = "module/src/pvp/silithyst.rs", function = "both_collectors_announce_in_order_and_reset_both_scores", rung = "unit" },
     { path = "module/src/pvp/silithyst.rs", function = "odd_targets_round_the_last_quarter_up", rung = "unit" },
     { path = "module/src/pvp/silithyst.rs", function = "drops_use_three_dimensions_and_the_carriers_bounding_radius", rung = "unit" },
@@ -33,9 +34,3 @@ description = "Victory lacks the separate localized zone-wide capture message. T
 path = "module/src/pvp/silithyst.rs"
 symbol = "collect"
 evidence = "vmangos d9173eca OutdoorPvPSI.cpp HandleAreaTrigger sends LANG_OPVP_SI_CAPTURE_A or LANG_OPVP_SI_CAPTURE_H in zone 1377 in addition to the milestone yell. LyraCore imports the NPC lines and sends the scores without this system message."
-
-[[known_gaps]]
-description = "Reopening a persistent world keeps the previous scores and controller instead of starting a fresh competition."
-path = "module/src/pvp/silithyst.rs"
-symbol = "scores"
-evidence = "vmangos d9173eca OutdoorPvPSI.cpp constructs a neutral controller and SetupZoneScript reads only the target from saved variables. LyraCore reads all three saved variables and retains game_silithyst_control across restarts."

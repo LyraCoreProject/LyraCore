@@ -1458,6 +1458,117 @@ fn a_silithyst_carrier_leaves_the_next_mound_untouched() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
+    let (shard, guid, _) = fixture("northpass-tower");
+    shard.assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    shard.assert_call("native_vendor_stock_runtime", &["123"]);
+    for (entry, kind) in [
+        (181899, 29),
+        (182106, 5),
+        (181682, 3),
+        (180100, 5),
+        (181852, 5),
+    ] {
+        shard.insert_row(
+            "game_gameobject_template",
+            &[
+                ("entry", &entry),
+                ("type_id", &kind),
+                ("name", &"Northpass"),
+            ],
+        );
+    }
+    let mut data = vec![0_i32; 24];
+    data[0] = 47;
+    data[12] = 50;
+    data[17] = 2;
+    let query = (181899u32, String::new(), data);
+    shard.assert_load_rows(
+        "gameobjects",
+        "game_gameobject_query",
+        "insert",
+        &spacetimedb::sats::bsatn::to_vec(&vec![query]).unwrap(),
+    );
+    shard.assert_sql(&format!("UPDATE game_character SET map_id = 0, zone_id = 139, x = 3181.08, y = -4379.36, z = 174.123 WHERE guid = {guid}"));
+    let _connection = enter(&shard, guid);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = 512 WHERE guid = {guid}"
+    ));
+    let objects = |entry: u32| {
+        shard.query_rows(&format!(
+            "SELECT guid FROM game_gameobject WHERE template_entry = {entry}"
+        ))
+    };
+    let tick = || shard.assert_call("debug_advance_virtual_clock", &["1000000"]);
+    assert_eq!(objects(182106).len(), 2);
+    tick();
+    let first = objects(181682);
+    assert_eq!(first.len(), 1);
+    assert!(objects(181852).is_empty());
+    assert_eq!(
+        shard.query_rows("SELECT alliance FROM game_plaguelands_runtime")[0]["alliance"],
+        "0"
+    );
+    tick();
+    assert_eq!(
+        shard.query_rows("SELECT alliance FROM game_plaguelands_runtime")[0]["alliance"],
+        "1"
+    );
+    assert_eq!(objects(181682).len(), 1);
+    assert_ne!(objects(181682), first);
+    assert_eq!(objects(181852).len(), 1);
+    assert_eq!(
+        shard
+            .query_rows("SELECT guid FROM game_plaguelands_banner WHERE art = 2")
+            .len(),
+        3
+    );
+    shard.assert_call("native_vendor_stock_runtime", &["124"]);
+    for entry in [181899, 182106, 181682, 180100, 181852] {
+        assert!(objects(entry).is_empty());
+    }
+    assert!(shard
+        .query_rows("SELECT entry FROM game_plaguelands_tower")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_new_runtime_resets_silithyst_control_and_scores_but_keeps_the_target() {
+    let stage = stage("silithyst-runtime");
+    let shard = &stage.shard;
+    shard.assert_call("native_vendor_stock_runtime", &["123"]);
+    for (id, value) in [(2313, 17), (2314, 31), (2317, 80)] {
+        shard.insert_row(
+            "game_saved_variable",
+            &[("variable_id", &id), ("value", &value)],
+        );
+    }
+    shard.insert_row("game_silithyst_control", &[("map_id", &1), ("team", &469)]);
+    let scores = || {
+        [2313, 2314, 2317].map(|id| {
+            shard.query_rows(&format!(
+                "SELECT value FROM game_saved_variable WHERE variable_id = {id}"
+            ))[0]["value"]
+                .parse::<u32>()
+                .unwrap()
+        })
+    };
+    let controlled = || {
+        !shard
+            .query_rows("SELECT team FROM game_silithyst_control WHERE map_id = 1")
+            .is_empty()
+    };
+    shard.assert_call("native_vendor_stock_runtime", &["123"]);
+    assert_eq!(scores(), [17, 31, 80]);
+    assert!(controlled());
+    shard.assert_call("native_vendor_stock_runtime", &["124"]);
+    assert_eq!(scores(), [0, 0, 80]);
+    assert!(!controlled());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_the_home_collector_consumes_silithyst_and_awards_victory_once() {
     let stage = stage("silithyst-collector");
     let shard = &stage.shard;
