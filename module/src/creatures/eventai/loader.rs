@@ -1143,6 +1143,10 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
             spell, permanent,
         )?)),
         ["interrupt-casts", spell] => Ok(CreatureInstruction::InterruptCasts(parse_u32(spell)?)),
+        ["remove-all-auras"] => Ok(CreatureInstruction::RemoveAura(RemoveAuraInstruction {
+            spell_id: 0,
+            target: InstructionTarget::SelfActor,
+        })),
         ["remove-aura", spell, target] => {
             Ok(CreatureInstruction::RemoveAura(RemoveAuraInstruction {
                 spell_id: nonzero_u32(spell, "removed aura spell")?,
@@ -1608,6 +1612,7 @@ fn parse_encounter_binding(value: &str) -> Result<crate::encounter::EncounterBin
         "ruins-of-ahnqiraj-andorov" => Ok(RuinsOfAhnQirajAndorov),
         "stratholme-baron" => Ok(StratholmeBaron),
         "stratholme-aurius" => Ok(StratholmeAurius),
+        "scarlet-monastery-mograine" => Ok(ScarletMonasteryMograine),
         "zul-farrak-zumrah" => Ok(ZulFarrakZumrah),
         "zul-gurub-ohgan" => Ok(ZulGurubOhgan),
         "ruins-of-ahnqiraj-rajaxx" => Ok(RuinsOfAhnQirajRajaxx),
@@ -1618,6 +1623,9 @@ fn parse_encounter_binding(value: &str) -> Result<crate::encounter::EncounterBin
 fn parse_encounter_signal(value: &str) -> Result<crate::encounter::EncounterSignal, String> {
     use crate::encounter::EncounterSignal::*;
     match value {
+        "mograine-fell" => Ok(MograineFell),
+        "approach-mograine" => Ok(ApproachMograine),
+        "mograine-revived" => Ok(MograineRevived),
         "record-time" => Ok(RecordTime),
         "reset" => Ok(Reset),
         "begin" => Ok(Begin),

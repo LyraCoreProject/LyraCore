@@ -67,6 +67,13 @@ tests = [
     { path = "module/src/instance/molten_core/reactions.rs", function = "majordomo_encourages_all_then_grants_missing_immunity_at_four", rung = "unit" },
     { path = "module/src/instance/molten_core/reactions.rs", function = "only_the_trigger_landing_on_living_garr_grants_a_stack", rung = "unit" },
     { path = "module/src/instance/molten_core/reactions.rs", function = "rager_checks_post_hit_health_strictly_including_overkill", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "scarlet_resurrection_keeps_both_spell_lists_and_the_delayed_revival", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "whitemane_approaches_only_the_bound_instance_creature", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "mograines_first_death_is_not_a_failure_and_revival_is_not_completion", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "mograines_first_fall_strips_only_his_own_auras", rung = "unit" },
+    { path = "module/src/encounter/dungeons/scarlet_monastery.rs", function = "evade_only_respawns_whitemane_during_the_first_fall", rung = "unit" },
+    { path = "module/src/encounter/dungeons/scarlet_monastery.rs", function = "resurrection_and_lay_on_hands_have_opposite_recipients", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "the_resurrection_relay_only_accepts_revival", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "direct_swaps_keep_whitemane_and_the_mirage_racers_as_actors", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "lethal_damage_requires_the_same_creature_on_both_sides", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "direct_point_moves_keep_the_force_bit_and_arrival_id", rung = "unit" },
@@ -307,7 +314,7 @@ symbol = "advance_run"
 evidence = "Source reading, not measured. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Map.cpp Map::FindScriptInitialTargets resolves a guid still in the map, and Creature::ForcedDespawn keeps the object."
 
 [[known_gaps]]
-description = "Direct EventAI still refuses instance data selectors, initial swaps for script starts and creature swaps for attack starts. Named creatures must be present in the same instance and generally alive. Nearest selection breaks distance ties by GUID and can miss a large creature beyond the searched cells."
+description = "Outside Whitemane’s approach to Mograine, direct EventAI still refuses instance data selectors, initial swaps for script starts and creature swaps for attack starts. Named creatures must be present in the same instance and generally alive. Nearest selection breaks distance ties by GUID and can miss a large creature beyond the searched cells."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "World Source 46417908 creature_ai_scripts has 15 speech, 7 attack and 12 start rows using selectors 10, 11 or 24. All 16 swapped script starts use final swaps with selectors 10, 11, 24 or 28, including swap then self in 1486701 and condition 3756 in 1044001. Other commands, conditions and child scripts can still block their rules. vmangos d9173eca Map::FindScriptFinalTargets, ScriptMgr.cpp GetTargetByType and GridNotifiers.h NearestCreatureEntryWithLiveStateInObjectRangeCheck."
@@ -413,12 +420,6 @@ description = "Delayed script command 41 removes the final object or creature so
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 57 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "EventAI command 55 accepts initial and final creature swaps. Mograine’s resurrection rule 397606 still loses Whitemane’s Spell List change because its child script 9232 needs the Scarlet Monastery encounter update."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "World Source 46417908, patch 10. Of 14 creature_ai_scripts rows for command 55, 184204 swaps the final parties and 397606 swaps the initial parties. Rule 397606 starts generic_scripts 9232, whose command 37 writes field 1 to state 3. The delayed compiler has no binding for this write. See vmangos d9173eca Map::ScriptCommand_CreatureSpells and Map::FindScriptFinalTargets."
 
 [[known_gaps]]
 description = "Both compilers translate command 60 for creature actors. A one-shot route stops at the final waypoint and retains that point for combat returns. The Module does not restart the default movement generator there. Script routes use ordinary patrol navigation even for special paths and omit nested splines. Missing routes leave the previous movement intact. EventAI accepts named, nearby and supplied creature actors."

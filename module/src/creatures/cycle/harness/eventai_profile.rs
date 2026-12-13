@@ -211,6 +211,28 @@ fn hendel_respawns_only_the_named_sentry_and_respects_even_alive() {
 }
 
 #[test]
+fn mograines_first_fall_strips_only_his_own_auras() {
+    let rule = definition(
+        EventAiSubject::Entry(ENTRY),
+        397605,
+        InstructionSelection::All,
+        vec![CreatureInstruction::RemoveAura(RemoveAuraInstruction {
+            spell_id: 0,
+            target: InstructionTarget::SelfActor,
+        })],
+    );
+    let mut scenario = world().eventai_native_definition(rule);
+    scenario
+        .auras
+        .borrow_mut()
+        .extend([(CREATURE, 8990), (CREATURE, 42), (TARGET, 42)]);
+    dispatch(&mut scenario, CREATURE);
+    assert!(!scenario.eventai_has_aura(CREATURE, 8990));
+    assert!(!scenario.eventai_has_aura(CREATURE, 42));
+    assert!(scenario.eventai_has_aura(TARGET, 42));
+}
+
+#[test]
 fn lumbering_horror_gains_aura_of_fear_without_interrupting_or_casting_at_its_victim() {
     let rule = definition(
         EventAiSubject::Entry(ENTRY),

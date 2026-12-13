@@ -17,6 +17,7 @@ fn field(binding: EncounterBinding) -> Option<u32> {
         StratholmeBaron => 5,
         StratholmeAurius => 7,
         ZulFarrakZumrah => 4,
+        ScarletMonasteryMograine => 1,
         _ => return None,
     })
 }
@@ -62,6 +63,10 @@ pub(crate) fn data(ctx: &ReducerContext, map: u32, instance: u64, f: u32) -> Opt
     }
     if map == 429 && matches!(f, 6 | 15) {
         return super::dungeons::dire_maul::tribute::data(ctx, instance, f);
+    }
+    if map == super::dungeons::scarlet_monastery::MAP && f == 2 {
+        return (instance != 0 && crate::instance::run_is_live(ctx, instance, map))
+            .then(|| super::get_encounter_data(ctx, instance, key(map, f)));
     }
     let binding = EncounterBinding::ALL
         .into_iter()

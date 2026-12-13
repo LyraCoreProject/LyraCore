@@ -248,11 +248,15 @@ path = "module/tests/conditions.rs"
 function = "excavation_credit_precedes_the_ambush_and_saean_attacks_miran"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Entering the Scarlet Monastery cathedral with the Ashbringer aura does not start the Ashbringer event or prompt Mograine to address the player."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_cathedral_entrance src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/instance_scarlet_monastery.cpp:508–525."
+[[tests]]
+path = "module/src/encounter/dungeons/scarlet_monastery/ashbringer.rs"
+function = "the_cathedral_only_opens_once_for_an_ashbringer_wielder"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/scarlet_monastery/ashbringer.rs"
+function = "kneeling_and_the_highlords_walk_have_independent_deadlines"
+rung = "unit"
 
 [[known_gaps]]
 description = "Entering the Darkshore murloc camp with WANTED: Murkdeep! (4740) incomplete does not summon Murkdeep and start his event when no living Murkdeep is nearby."

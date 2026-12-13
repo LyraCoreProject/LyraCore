@@ -453,6 +453,7 @@ fn candle(entry: u32, roll: impl FnOnce(u32) -> u32) -> u32 {
 pub(super) fn source_area(spell: u32, index: u8) -> Option<&'static [u32]> {
     match (spell, index) {
         (10258, 0) => Some(&[10120]),
+        (28441, 0) => Some(crate::encounter::dungeons::scarlet_monastery::ashbringer::REACTORS),
         (28732, 0) => Some(&[15953]),
         (19593, 0) | (26399, 0 | 1) => Some(&[]),
         _ => None,

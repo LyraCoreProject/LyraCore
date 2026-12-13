@@ -288,6 +288,9 @@ pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameArea
     let guid = player.guid;
     match trigger.id {
         962 => return entrant.zumrah(),
+        4089 => {
+            return crate::encounter::dungeons::scarlet_monastery::ashbringer::enter(ctx, player)
+        }
         // at_scent_larkorwi uses "previous + 60 < now", in whole seconds.
         1726..=1740 | 1766
             if !player.dead

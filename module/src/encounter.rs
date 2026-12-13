@@ -42,13 +42,14 @@ pub enum EncounterBinding {
     StratholmeBaron,
     StratholmeAurius,
     ZulFarrakZumrah,
+    ScarletMonasteryMograine,
 }
 
 pub(crate) type EncounterPackageHandler =
     fn(&ReducerContext, u64, EncounterSignal) -> Result<(), String>;
 
 impl EncounterBinding {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::BlackfathomDeepsKelris,
         Self::BlackrockDepthsTombOfSeven,
         Self::DireMaulAlzzin,
@@ -72,6 +73,7 @@ impl EncounterBinding {
         Self::StratholmeBaron,
         Self::StratholmeAurius,
         Self::ZulFarrakZumrah,
+        Self::ScarletMonasteryMograine,
     ];
 
     pub(crate) fn map_id(self) -> u32 {
@@ -95,6 +97,7 @@ impl EncounterBinding {
             | Self::ZulGurubRezTime => 309,
             Self::StratholmeBaron | Self::StratholmeAurius => 329,
             Self::ZulFarrakZumrah => 209,
+            Self::ScarletMonasteryMograine => dungeons::scarlet_monastery::MAP,
             Self::RuinsOfAhnQirajRajaxx | Self::RuinsOfAhnQirajAndorov => 509,
         }
     }
@@ -110,6 +113,9 @@ pub enum EncounterSignal {
     SendMandokirDownstairs,
     Reset,
     RecordTime,
+    MograineFell,
+    ApproachMograine,
+    MograineRevived,
 }
 
 pub(crate) fn notify_from_eventai(
@@ -177,6 +183,9 @@ fn notify(
 
     if instance.reset_requested {
         return Err("instance is resetting".into());
+    }
+    if binding == EncounterBinding::ScarletMonasteryMograine {
+        return dungeons::scarlet_monastery::apply(ctx, source, signal);
     }
     if conditions::record(ctx, source.instance_id, binding, signal) {
         return Ok(());
@@ -652,6 +661,7 @@ fn despawn_tracked(ctx: &ReducerContext, tracked: &[EncounterSpawn]) {
 pub(crate) fn sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) {
     dungeons::dialogue::clear(ctx, instance_id);
     dungeons::thermaplugg::clear(ctx, instance_id);
+    dungeons::scarlet_monastery::ashbringer::clear(ctx, instance_id);
     dungeons::dire_maul::clear(ctx, instance_id);
     let tracked: Vec<EncounterSpawn> = ctx
         .db

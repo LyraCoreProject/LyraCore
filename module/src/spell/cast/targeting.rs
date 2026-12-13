@@ -337,6 +337,15 @@ pub(crate) fn select_targets(
         .map(|u| u.guid)
         .collect();
     }
+    if e.target == lyracore_shared::spell::taxonomy::T_SCRIPTED {
+        // Both the heal and energize effects share the same scripted recipient.
+        if let Some(entry) = crate::encounter::dungeons::scarlet_monastery::spell_target(e.spell_id)
+        {
+            return scripted_creature(ctx, caster_guid, explicit, &[entry], hdr.range_yd as f32)
+                .into_iter()
+                .collect();
+        }
+    }
     if e.effect_index == 0 && e.target == lyracore_shared::spell::taxonomy::T_SCRIPTED {
         let entries: &[u32] = match e.spell_id {
             9712 => &[2726],
