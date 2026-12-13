@@ -195,6 +195,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::onyxia::update(ctx, &tick.scope);
     super::viscidus::update(ctx, &tick.scope);
     super::ruins::update(ctx, &tick.scope);
+    super::ouro::update(ctx, &tick.scope);
     super::blackwing::update(ctx, &tick.scope);
     critter::update(ctx, &tick.scope);
     super::totem::update(ctx, &tick.scope);

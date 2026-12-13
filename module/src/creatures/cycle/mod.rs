@@ -512,6 +512,8 @@ pub(crate) trait EngageSink {
     fn sensor_radius(&self, creature: u64) -> f32;
     fn in_stoneform(&self, creature: u64) -> bool;
     fn can_wake_gargoyle(&self, player: u64) -> bool;
+    fn can_spawn_ouro(&self, player: u64) -> bool;
+    fn spawn_ouro(&mut self, spawner: u64);
     fn alert(&mut self, creature: u64, invoker: u64, target: Point);
     fn engage(&mut self, creature: u64, victim: u64, pull: Pull);
     fn engagements(&self) -> Vec<Engagement>;
@@ -1245,7 +1247,21 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
     let sensors = sensing_order(w, active);
     let mut pulls = Vec::new();
     let mut additional = Vec::new();
+    let mut spawners = Vec::new();
     for s in &sensors {
+        if s.map_id == 531
+            && s.instance_id != 0
+            && matches!(s.entry, super::ouro::SPAWNER | super::ouro::SCARAB)
+        {
+            if let Some(player) = super::ouro::notice(w, s, targets) {
+                if s.entry == super::ouro::SPAWNER {
+                    spawners.push(s.guid);
+                } else {
+                    pulls.push((s.guid, player));
+                }
+            }
+            continue;
+        }
         if w.returning_home(s.guid)
             || s.cannot_act
             || s.react_state == crate::creatures::CreatureReactState::Passive
@@ -1264,6 +1280,9 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
         if !noticed.is_empty() {
             additional.push((s.guid, noticed));
         }
+    }
+    for guid in spawners {
+        w.spawn_ouro(guid);
     }
     for &(creature, victim) in &pulls {
         w.engage(creature, victim, Pull::Noticed);
@@ -1371,7 +1390,7 @@ fn nearest_noticed<W: EngageSink>(
         .map(|(_, _, notice)| notice)
 }
 
-fn dist_sq(a: Point, b: Point) -> f32 {
+pub(super) fn dist_sq(a: Point, b: Point) -> f32 {
     let (dx, dy, dz) = (a.x - b.x, a.y - b.y, a.z - b.z);
     dx * dx + dy * dy + dz * dz
 }

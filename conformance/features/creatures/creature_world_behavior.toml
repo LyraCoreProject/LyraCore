@@ -42,6 +42,41 @@ reason = "The Module has no unloaded areas, so a replacement has one timing: the
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
 [[tests]]
+path = "module/src/creatures/ouro.rs"
+function = "sight_checks_include_model_edges_and_only_one_scarab_roll_in_six"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ouro.rs"
+function = "first_pull_and_reemergence_have_different_melee_grace"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ouro.rs"
+function = "tank_contact_refreshes_melee_grace_and_sand_blast_pauses_only_that_clock"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ouro.rs"
+function = "submerge_hides_after_two_seconds_and_emerges_after_thirty"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ouro.rs"
+function = "rupture_uses_strict_horizontal_distance_between_model_edges"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "ouro_spawner_ignores_gms_and_other_runs_and_fires_once_without_attacking"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "ouro_scarab_rolls_only_for_visible_players_until_it_has_a_victim"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/twins.rs"
 function = "mirror_scales_the_incoming_amount_then_clamps_at_the_brothers_limits"
 rung = "unit"
@@ -3667,28 +3702,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_fankriss.cpp:134-191 `creature_vekniss_hatchling` (binding at 568). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
 [[known_gaps]]
-description = "Ouro (15517) lacks the threat-clearing submerge that summons mounds and a trigger, then resurfaces at the trigger after 30 seconds and hits nearby threats with Ground Rupture."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp:197-225,351-393 `boss_ouro` (binding at 627). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
-
-[[known_gaps]]
-description = "Ouro Spawner (15957) does not summon Ouro once when a non-GM player comes within 25 yards, put him in combat with the zone and despawn."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp:447-469 `npc_ouro_spawner` (binding at 632). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
-
-[[known_gaps]]
 description = "Dirt Mounds (15712) lack the player pursuit that rechecks targets immediately on death or Nature immunity and switches to random movement without a queued player."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp:504-535 `npc_dirt_mound` (binding at 637), src/game/AI/CreatureAISelector.cpp:43-46 selects scripted AI first. LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
-
-[[known_gaps]]
-description = "An idle Ouro Scarab (15718) lacks the one-in-six chance to attack a player on each line-of-sight check."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp:560-582 `npc_ouro_scarab` (binding at 642), src/game/AI/CreatureAISelector.cpp:43-46 selects scripted AI first. LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
 [[tests]]
 path = "module/src/encounter/dungeons/temple.rs"

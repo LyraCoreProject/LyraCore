@@ -1128,6 +1128,13 @@ impl EngageSink for CtxWorld<'_> {
     fn can_wake_gargoyle(&self, player: u64) -> bool {
         super::gargoyle::can_wake(self.ctx, player)
     }
+    fn can_spawn_ouro(&self, player: u64) -> bool {
+        !crate::auth::is_game_master(self.ctx, player)
+    }
+    fn spawn_ouro(&mut self, spawner: u64) {
+        self.combat_rows.forget();
+        crate::creatures::ouro::spawn(self.ctx, spawner);
+    }
     fn sensor_radius(&self, creature: u64) -> f32 {
         crate::pass::unit(self.ctx, creature).map_or(0.0, |unit| {
             crate::combat::reach::bounding_radius(self.ctx, &unit)

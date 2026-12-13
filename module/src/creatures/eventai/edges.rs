@@ -122,6 +122,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         }
         dungeons::razorfen::aggro(ctx, &unit, target);
         crate::creatures::onyxia::aggro(ctx, &unit);
+        crate::creatures::ouro::aggro(ctx, &unit);
         dungeons::zulfarrak::assist(ctx, &unit, target);
         crate::gameobject::named_use::arlokk_engaged(ctx, &unit);
     } else {
@@ -176,6 +177,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     }
     reset_creature_lifecycle(ctx, payload.guid);
     crate::creatures::onyxia::reset(ctx, &creature);
+    if crate::creatures::ouro::reset(ctx, &creature) {
+        return;
+    }
     if crate::creatures::blackwing::reset(ctx, &creature) {
         return;
     }
@@ -473,6 +477,7 @@ pub(crate) fn eventai_on_spell_hit(
     spell_id: u32,
     school_mask: u32,
 ) {
+    crate::creatures::ouro::hit(ctx, caster_guid, target_guid, spell_id);
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
         // Owned totems also receive their named SpellHit callback.
         super::spell_hit::on_hit(ctx, &target, caster_guid, spell_id);
@@ -697,6 +702,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     dungeons::scholomance::reset(ctx, &creature);
     crate::gameobject::named_use::boss_reset(ctx, &creature, false);
     crate::creatures::onyxia::evade(ctx, &creature);
+    crate::creatures::ouro::evade(ctx, &creature);
     if crate::creatures::blackwing::reset(ctx, &creature) {
         return None;
     }
