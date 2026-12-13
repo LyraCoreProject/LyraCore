@@ -248,6 +248,29 @@ const ABORT_ON_FAILURE: u32 = 8;
 // Map::FindScriptFinalTargets suppresses a diagnostic only. A failed lookup still fails the step.
 const SKIP_MISSING_TARGETS: u32 = 16;
 
+pub(super) fn direct_move(
+    source: &Source,
+    imported: &HashSet<u64>,
+    command: &Command,
+) -> Result<String, String> {
+    if !matches!(command.target, 0 | 10..=14 | 22..=24) {
+        return Err(format!("target:{}", command.target));
+    }
+    if matches!(command.target, 10 | 13) && command.target_params.contains(&0) {
+        return Err(format!("target:{}:parameters", command.target));
+    }
+    let (_, target) = parties(source, imported, None, command)?;
+    let selector = match target {
+        Party::Target(_) => String::new(),
+        _ => format!("at:{}:", target.acts().replace(':', ".")),
+    };
+    Ok(format!(
+        "point-move:{}:{selector}{}",
+        command.longs[3] & 1,
+        command.move_to()?
+    ))
+}
+
 /// Direct EventAI selects one creature before applying the final swap and self flag.
 pub(super) fn creature_selection(
     source: &Source,
@@ -367,6 +390,13 @@ fn parties(
             unused(second)?;
             target = Party::Found {
                 subject: format!("creature-guid:{}", source.script_creature_guid(first)?),
+                kind: Kind::Creature,
+            };
+        }
+        12 if command.kind == 3 => {
+            unused(second)?;
+            target = Party::Found {
+                subject: format!("instance-creature:{first}"),
                 kind: Kind::Creature,
             };
         }
@@ -752,7 +782,14 @@ impl Compiling<'_> {
                 let count = 1 + c.longs[1..].iter().take_while(|id| **id != 0).count();
                 Ok(format!("emote:{}", joined(&c.longs[..count])))
             }
-            3 => c.move_to(),
+            3 => {
+                let movement = c.move_to()?;
+                Ok(if e & 1 != 0 {
+                    format!("{movement}:forced")
+                } else {
+                    movement
+                })
+            }
             4 if d <= 2 => {
                 let (field, named) = match a {
                     46 => ("unit", super::SCRIPT_UNIT_FLAGS),
@@ -1046,10 +1083,16 @@ impl Command {
         const FORCE_DESTINATION: u32 = 0x40;
         let [coordinates, travel_ms, options, flags] = self.longs;
         let [point_id, unused @ ..] = self.ints;
-        if coordinates != 0 {
+        if coordinates > 3 {
             return Err("command:3:coordinates-type".into());
         }
-        if options & !(PATHFINDING | WALK | RUN | FORCE_DESTINATION) != 0 {
+        // MoveSplineInit::MoveTo only reads these modifiers when it builds a path.
+        let route_modifiers = if options & PATHFINDING == 0 {
+            0x80 | 0x100
+        } else {
+            0
+        };
+        if options & !(PATHFINDING | WALK | RUN | FORCE_DESTINATION | route_modifiers) != 0 {
             return Err("command:3:movement-options".into());
         }
         // SF_MOVETO_FORCED and SF_MOVETO_POINT_MOVEGEN.
@@ -1064,7 +1107,17 @@ impl Command {
             "inherit"
         };
         let [x, y, z, o] = self.position;
-        let facing = if o > 0.0 {
+        if !self.position.into_iter().all(f32::is_finite) {
+            return Err("command:3:position".into());
+        }
+        let mode = match coordinates {
+            1 => "offset:",
+            2 if o < 0.0 => "toward:",
+            2 => "around:",
+            3 => "random:",
+            _ => "",
+        };
+        let facing = if coordinates == 3 || o > 0.0 {
             o.to_string()
         } else {
             "none".into()
@@ -1081,7 +1134,7 @@ impl Command {
             "move".into()
         };
         Ok(format!(
-            "{command}:{movement}:{x}:{y}:{z}:{facing}:{travel_ms}:{route}"
+            "{command}:{mode}{movement}:{x}:{y}:{z}:{facing}:{travel_ms}:{route}"
         ))
     }
 }
@@ -2714,7 +2767,11 @@ mod tests {
         );
         movement.target_params[0] = 3;
         source.scripts.insert(397702, vec![movement]);
-        assert!(source.compile_event(&trigger, &imported, &scripts).is_err());
+        let (_, rule) = source.compile_event(&trigger, &imported, &scripts).unwrap();
+        assert_eq!(
+            rule.instructions,
+            ["point-move:0:at:instance-creature.3:move-inform:101:around:run:3:0:0:none:0:path"]
+        );
     }
 
     #[test]
@@ -2785,6 +2842,36 @@ mod tests {
             "point-move:1:move-inform:1:run:-219.311:2147.68:80.9921:3.63082:0:straight"
         );
         command.longs[0] = 2;
+        command.target = 22;
+        command.target_params = [3367, 0];
+        command.position = [3.0, 0.0, 0.0, -1.0];
+        assert_eq!(
+            source
+                .compile_command(&command, &mut Default::default(), &HashSet::new())
+                .unwrap(),
+            "point-move:1:at:map-event-source.3367:move-inform:1:toward:run:3:0:0:none:0:straight"
+        );
+        command.target = 0;
+        command.target_params = [0; 2];
+        command.longs = [3, 0, 4, 2];
+        command.ints[0] = 3;
+        command.position = [4012.0, -3418.92, 117.294, 5.0];
+        assert_eq!(
+            source
+                .compile_command(&command, &mut Default::default(), &HashSet::new())
+                .unwrap(),
+            "point-move:0:move-inform:3:random:run:4012:-3418.92:117.294:5:0:straight"
+        );
+        let mut whitemane = aimed(3, [2, 0, 69, 2], (12, [2, 0]), 0);
+        whitemane.position = [3.0, 0.0, 0.0, 0.0];
+        whitemane.ints[0] = 101;
+        assert_eq!(
+            source
+                .compile_command(&whitemane, &mut Default::default(), &HashSet::new())
+                .unwrap(),
+            "point-move:0:at:instance-creature.2:move-inform:101:around:run:3:0:0:none:0:path"
+        );
+        command.longs[0] = 4;
         assert!(source
             .compile_command(&command, &mut Default::default(), &HashSet::new())
             .is_err());
@@ -3161,7 +3248,22 @@ mod tests {
             (
                 [0, 0, 0, 1],
                 0.0,
-                "move:inherit:10.5:-20.25:3:none:0:straight",
+                "move:inherit:10.5:-20.25:3:none:0:straight:forced",
+            ),
+            (
+                [1, 0, 1, 2],
+                0.0,
+                "move-inform:0:offset:inherit:10.5:-20.25:3:none:0:path",
+            ),
+            (
+                [2, 0, 5, 0],
+                1.5,
+                "move:around:run:10.5:-20.25:3:1.5:0:path",
+            ),
+            (
+                [3, 0, 322, 0],
+                5.0,
+                "move:random:walk:10.5:-20.25:3:5:0:straight",
             ),
         ] {
             assert_eq!(
@@ -3170,10 +3272,10 @@ mod tests {
             );
         }
         assert_eq!(
-            moved([2, 0, 0, 0], 0.0).unwrap_err(),
+            moved([4, 0, 0, 0], 0.0).unwrap_err(),
             "command:3:coordinates-type"
         );
-        for options in [0x8, 0x101] {
+        for options in [0x8, 0x85, 0x101] {
             assert_eq!(
                 moved([0, 0, options, 0], 0.0).unwrap_err(),
                 "command:3:movement-options"

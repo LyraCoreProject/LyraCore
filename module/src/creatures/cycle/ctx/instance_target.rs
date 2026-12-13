@@ -77,7 +77,7 @@ fn creature_entry(map: u32, key: u32) -> Option<u32> {
     })
 }
 
-pub(super) fn resolve<I: Iterator<Item = WorldEntity>>(
+pub(in crate::creatures) fn resolve<I: Iterator<Item = WorldEntity>>(
     caster: &WorldEntity,
     key: u32,
     by_entry: impl FnOnce(u32) -> I,
@@ -108,6 +108,7 @@ mod tests {
         assert_eq!(creature_entry(509, 0), Some(15348));
         assert_eq!(creature_entry(209, 7607), Some(7607));
         assert_eq!(creature_entry(409, 12098), None);
+        assert_eq!(creature_entry(189, 2), Some(3976)); // Mograine
         assert_eq!(creature_entry(189, 4), None); // Whitemane's door
         assert_eq!(creature_entry(533, 11), None);
     }

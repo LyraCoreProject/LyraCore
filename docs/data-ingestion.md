@@ -733,6 +733,12 @@ once. A failed command is skipped, or ends the script when it carries abort-on-f
 [`Map::ScriptsProcess`](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp#L2641-L2686)
 does.
 
+Command 3 samples its destination when the step runs. Type 1 adds world offsets to the target.
+Type 2 measures X yards from the target’s edge toward the mover for a negative orientation and
+in a random direction otherwise. Type 3 uses orientation as a random ground radius around XYZ.
+Only point movement reports the authored point ID on landing. A forced move bypasses the root
+and stun check. Reimport the creature AI catalogue to retain that flag on delayed moves.
+
 A script outlives its source's death: a command the dead creature can still run, such as talk,
 runs, and one that needs a living creature fails. Once the corpse is removed every command that
 names the source fails, where vmangos still runs talk and summons from the unseen creature. A

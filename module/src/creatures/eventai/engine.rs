@@ -122,7 +122,7 @@ pub(crate) trait EventAiWorld {
         creature_guid: u64,
         operation: super::MovementOperation,
     ) -> bool;
-    fn eventai_move_to(&mut self, guid: u64, step: super::model::PointMove) -> bool;
+    fn eventai_move_to(&mut self, guid: u64, selected: u64, step: super::model::PointMove) -> bool;
     fn eventai_change_npc_flags(&mut self, guid: u64, change: super::RelayFlagChange) -> bool;
     fn eventai_nearest_player(&self, guid: u64, radius: u32) -> Option<u64>;
     fn eventai_turn(&mut self, guid: u64, angle: f32, only_stopped: bool) -> bool;
@@ -672,7 +672,12 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             action_outcome(world.eventai_lethal_self_damage(context.creature_guid))
         }
         CreatureInstruction::MoveTo(step) => {
-            action_outcome(world.eventai_move_to(context.creature_guid, *step))
+            let selected = context
+                .event_target_guid
+                .or(context.invoker_guid)
+                .or(context.current_target_guid)
+                .unwrap_or(0);
+            action_outcome(world.eventai_move_to(context.creature_guid, selected, *step))
         }
         CreatureInstruction::FleeWithText(text) => {
             flee_with_text(world, context, *text, linked_choice)
@@ -2160,28 +2165,8 @@ impl EventAiWorld for DatabaseWorld<'_> {
         .is_ok()
     }
 
-    fn eventai_move_to(&mut self, guid: u64, step: super::model::PointMove) -> bool {
-        if !step.forced
-            && (crate::spell::auras_on(self.ctx, guid).any(|a| {
-                crate::modifiers::holds_in_place(a.eff_kind, a.eff_p0)
-                    && !crate::spell::flees_or_confuses(a.eff_kind, a.eff_p0, a.eff_p1)
-            }) || super::movement::intent(self.ctx, guid)
-                .is_some_and(|intent| intent.immobilized))
-        {
-            return false;
-        }
-        let [x, y, z] = [step.x, step.y, step.z].map(f32::from_bits);
-        super::relay::RelayMove {
-            movement: step.movement,
-            x,
-            y,
-            z,
-            facing: step.facing.map(f32::from_bits),
-            travel_ms: step.travel_ms,
-            pathfinding: step.pathfinding,
-        }
-        .start(self.ctx, guid, step.inform_point)
-        .is_ok()
+    fn eventai_move_to(&mut self, guid: u64, selected: u64, step: super::model::PointMove) -> bool {
+        step.start(self.ctx, guid, selected).is_ok()
     }
 
     fn apply_eventai_movement(

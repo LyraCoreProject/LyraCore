@@ -1,4 +1,4 @@
-mod instance_target;
+pub(super) mod instance_target;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
