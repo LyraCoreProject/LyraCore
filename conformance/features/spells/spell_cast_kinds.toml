@@ -456,12 +456,6 @@ symbol = "direct_spell_crit_chance"
 evidence = "Source reading, not measured. At d9173eca, Unit::GetSpellCritChance (Unit.cpp:5242-5243) returns 0 for SPELL_DAMAGE_CLASS_NONE."
 
 [[known_gaps]]
-description = "The holy portion that Seal of Righteousness adds to a landed white swing ignores a target immune to holy damage. vmangos deals that portion as a separate holy spell, which a holy immunity refuses."
-path = "module/src/combat/folds.rs"
-symbol = "seal_holy_on_swing"
-evidence = "Source reading, not measured. At d9173eca, UnitAuraProcHandler.cpp casts spell 25742 for the Seal of Righteousness melee proc, and its hit goes through Spell::SpellHitResult; seal_holy_on_swing adds the portion to the swing damage without an immunity test."
-
-[[known_gaps]]
 description = "A helpful spell with SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT is still refused by a school immunity of the other polarity, and a refused harmful spell with SPELL_ATTR_EX_NO_THREAT still draws the creature into combat. game_spell.attributes_ex holds AttributesEx, and no code reads these two attributes."
 path = "module/src/spell/school_immunity.rs"
 symbol = "school_refuses_spell"
@@ -544,12 +538,6 @@ description = "Pyroclasm (18073, 18096) never stuns: its Proc names Dummy Trigge
 path = "module/src/spell/proc.rs"
 symbol = "aura_proc"
 evidence = "Source reading, not measured. At d9173eca, UnitAuraProcHandler.cpp HandleProcTriggerSpellAuraProc rolls Pyroclasm by SpellIconID 1137 and sets trigger_spell_id 18093, and checks Cheat Death 28845 against 20% of maximum health. Both are Aura 42 in spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70; 18073 takes 18096's spell_proc_event row as its first rank."
-
-[[known_gaps]]
-description = "A melee swing folds its Seal's holy portion through absorbs as physical damage, so a Mana Shield takes it and a holy absorb does not. vmangos absorbs the Seal's holy damage as its own Spell hit."
-path = "module/src/combat/swing.rs"
-symbol = "fire_melee_swing"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::CalculateDamageAbsorbAndResist runs per damage instance with that instance's school; the Module adds the Seal portion to the swing's rolled damage before resolve_damage."
 
 [[known_gaps]]
 description = "A Triggered Cast refused for missing reagents sends its caster no cast-failed message. vmangos sends SPELL_FAILED_ITEM_NOT_READY."
@@ -882,6 +870,11 @@ rung = "unit"
 path = "module/src/spell/proc.rs"
 function = "each_equipped_item_of_one_spell_is_its_own_holder"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "a_seal_checks_holy_absorbs_and_immunity_separately_from_the_swing"
+rung = "durable_module"
 
 [[tests]]
 path = "module/tests/aura_charges.rs"

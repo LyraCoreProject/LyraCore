@@ -94,6 +94,87 @@ const RANGED_SLOT: u8 = 17;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_seal_checks_holy_absorbs_and_immunity_separately_from_the_swing() {
+    use lyracore_shared::spell::taxonomy::{A_ABSORB, A_SEAL, CAST_FLAG_RIGHTEOUSNESS};
+
+    const SEAL: u32 = 21084;
+    const PROC: u32 = 25742;
+    const WARD: u32 = 5_117_216;
+    let mut standalone = Standalone::start("school-immunity-seal");
+    let wolf = stage(&mut standalone);
+    insert_spell(
+        &standalone,
+        SEAL,
+        &[
+            ("school_mask", &HOLY),
+            ("duration_ms", &600_000),
+            ("cast_flags", &CAST_FLAG_RIGHTEOUSNESS),
+        ],
+        &[
+            ("kind", &A_SEAL),
+            ("base_points", &1000),
+            ("target", &T_SELF),
+        ],
+    );
+    insert_spell(
+        &standalone,
+        PROC,
+        &[("school_mask", &HOLY), ("is_negative", &true)],
+        &[("kind", &E_DAMAGE), ("target", &T_TARGET_ENEMY)],
+    );
+    insert_spell(
+        &standalone,
+        WARD,
+        &[("school_mask", &HOLY), ("duration_ms", &600_000)],
+        &[
+            ("kind", &A_ABSORB),
+            ("base_points", &100_000),
+            ("target", &T_SELF),
+            ("p_0", &PHYSICAL),
+            ("p_0_kind", &P_SCHOOL_MASK),
+        ],
+    );
+    standalone.assert_call("debug_force_cast", &["1", &SEAL.to_string()]);
+    standalone.assert_call(
+        "debug_force_cast_at",
+        &[&wolf.to_string(), &WARD.to_string(), &wolf.to_string()],
+    );
+    let events = subscribe_with_fence(
+        &standalone,
+        &[
+            SWING_EVENTS,
+            &format!("SELECT * FROM game_spell_cast_event_live WHERE spell_id = {PROC}"),
+        ],
+    );
+    standalone.assert_call("debug_engage", &["1", &wolf.to_string()]);
+    swing(&standalone);
+    fence_subscription(&standalone, &events);
+    let logs = event_rows(&events, "game_spell_cast_event_live");
+    assert_eq!(player_swings(&events)[0]["damage"], "0");
+    let holy = logs[0]["damage"].parse::<u32>().unwrap();
+    assert!(holy > 0);
+    assert_eq!(logs[0]["absorbed"], "0");
+    assert_eq!(health(&standalone, wolf), WOLF_HEALTH - holy);
+
+    standalone.assert_sql(&format!(
+        "UPDATE game_aura SET eff_p0 = {HOLY} WHERE spell_id = {WARD}"
+    ));
+    swing(&standalone);
+    fence_subscription(&standalone, &events);
+    let logs = event_rows(&events, "game_spell_cast_event_live");
+    assert!(player_swings(&events)[1]["damage"].parse::<u32>().unwrap() > 0);
+    assert_eq!(logs[1]["damage"], "0");
+    assert!(logs[1]["absorbed"].parse::<u32>().unwrap() > 0);
+
+    set_template_school_immunity(&standalone, HOLY);
+    swing(&standalone);
+    fence_subscription(&standalone, &events);
+    assert!(player_swings(&events)[2]["damage"].parse::<u32>().unwrap() > 0);
+    assert_eq!(event_rows(&events, "game_spell_cast_event_live").len(), 2);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_whose_template_is_immune_to_physical_takes_no_white_swing_damage() {
     let mut standalone = Standalone::start("school-immunity-white-swing");
     let wolf = stage(&mut standalone);
