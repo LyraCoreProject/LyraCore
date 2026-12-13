@@ -1076,13 +1076,13 @@ fn sentry_point_extends_the_waiting_mages_visit_only_for_a_new_quest_entrant() {
     assert_eq!(credits.len(), 2);
 }
 
-fn orphan_spell(shard: &Standalone, spell: u32, orphan: u32, kind: u8) {
+fn summon_spell(shard: &Standalone, spell: u32, entry: u32, kind: u8) {
     use lyracore_shared::spell::taxonomy::{P_ENTRY, T_SELF};
     shard.insert_row(
         "game_spell",
         &[
             ("spell_id", &spell),
-            ("name", &"Summon Orphan"),
+            ("name", &"Summon companion"),
             ("spell_level", &1),
         ],
     );
@@ -1096,7 +1096,7 @@ fn orphan_spell(shard: &Standalone, spell: u32, orphan: u32, kind: u8) {
             ("spell_id", &spell),
             ("kind", &kind),
             ("target", &T_SELF),
-            ("p_0", &orphan),
+            ("p_0", &entry),
             ("p_0_kind", &P_ENTRY),
         ],
     );
@@ -1105,7 +1105,7 @@ fn orphan_spell(shard: &Standalone, spell: u32, orphan: u32, kind: u8) {
 fn orphan_whistle(shard: &Standalone, item: u32, spell: u32, orphan: u32) -> String {
     use lyracore_shared::spell::taxonomy::E_SUMMON_CRITTER;
     trigger_creature(shard, orphan);
-    orphan_spell(shard, spell, orphan, E_SUMMON_CRITTER);
+    summon_spell(shard, spell, orphan, E_SUMMON_CRITTER);
     shard.insert_row(
         "game_item_template",
         &[
@@ -1120,6 +1120,91 @@ fn orphan_whistle(shard: &Standalone, item: u32, spell: u32, orphan: u32) -> Str
         "SELECT slot FROM game_item_instance WHERE owner_guid = 1 AND entry = {item}"
     ))[0]["slot"]
         .clone()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn cupids_dart_checks_the_targets_mini_pet_and_leaves_guardians_alone() {
+    use lyracore_shared::spell::taxonomy::{
+        E_SCRIPTED, E_SUMMON_CRITTER, E_SUMMON_GUARDIANS, T_TARGET_ANY,
+    };
+    let shard = realm("cupids-dart");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let recipient = provision_second(&shard, 1).to_string();
+    for player in ["1", recipient.as_str()] {
+        shard.assert_call("debug_teleport", &[player, "0", "10", "20", "30", "0"]);
+    }
+    let whistle = orphan_whistle(&shard, 18598, 23013, 14305);
+    shard.assert_call("debug_use_item", &["1", &whistle]);
+    trigger_creature(&shard, 16085);
+    summon_spell(&shard, 27570, 16085, E_SUMMON_CRITTER);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &27662),
+            ("name", &"Throw Cupid's Dart"),
+            ("range_yd", &30),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(27662, 0),
+            ),
+            ("spell_id", &27662),
+            ("kind", &E_SCRIPTED),
+            ("target", &T_TARGET_ANY),
+        ],
+    );
+
+    trigger_creature(&shard, 9937);
+    let rules =
+        "993701,spawn,100,4294967295,once,all,ordinary,set-react-state:passive+command-state:stay";
+    shard.assert_call(
+        "import_creature_ai_definitions",
+        &[
+            &serde_json::to_string(&lyracore_shared::eventai::encode_definition(
+                "entry:9937",
+                rules,
+            ))
+            .unwrap(),
+        ],
+    );
+    for spell in [15647, 16502] {
+        summon_spell(&shard, spell, 9937, E_SUMMON_GUARDIANS);
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET duration_ms = 60000, max_duration_ms = 60000 WHERE spell_id = {spell}"
+        ));
+    }
+    let cast = |from: &str, spell: &str, to: &str| {
+        shard.assert_call("debug_force_cast_at", &[from, spell, to])
+    };
+    let owned = |owner: &str, entry: u32| {
+        shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE owner_guid = {owner} AND entry = {entry}"
+        ))
+    };
+    cast(&recipient, "16502", &recipient);
+    let kitten = owned(&recipient, 9937)[0]["guid"].clone();
+    let staying = shard.query_rows(&format!(
+        "SELECT creature_guid FROM game_creature_ai_state WHERE creature_guid = {kitten} AND guardian_stay = true"
+    ));
+    assert_eq!(staying.len(), 1);
+    cast("1", "27662", &kitten);
+    assert!(owned(&recipient, 16085).is_empty());
+    for _ in 0..2 {
+        cast("1", "27662", &recipient);
+        assert_eq!(owned(&recipient, 16085).len(), 1);
+        assert_eq!(owned(&recipient, 9937)[0]["guid"], kitten);
+        assert_eq!(owned("1", 14305).len(), 1);
+    }
+    cast(&recipient, "27662", "1");
+    assert_eq!(owned("1", 14305).len(), 1);
+    cast(&recipient, "15647", &recipient);
+    assert!(owned(&recipient, 9937).is_empty());
+    assert_eq!(owned(&recipient, 16085).len(), 1);
 }
 
 #[test]
@@ -1165,7 +1250,7 @@ fn only_the_entrants_matching_orphan_credits_each_sightseeing_quest() {
     let human = orphan_whistle(&shard, 18598, 23013, 14305);
     let orc = orphan_whistle(&shard, 18597, 23012, 14444);
     // Neither a combat pet nor an arbitrary owned creature may stand in for the mini-pet.
-    orphan_spell(
+    summon_spell(
         &shard,
         931002,
         14305,

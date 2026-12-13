@@ -426,6 +426,16 @@ path = "importer/src/spell_editor.rs"
 function = "editor_starts_from_effective_values_and_keeps_edits"
 rung = "unit"
 
+[[tests]]
+path = "importer/src/spell.rs"
+function = "cupids_dart_selects_the_hit_unit_and_peddlefeet_summons_on_self"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "cupids_dart_checks_the_targets_mini_pet_and_leaves_guardians_alone"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "spells.custom-flags: SEND_CHANNEL_VISUAL is held on 17 spells."
 path = "importer/src/vmangos_spell.rs"
@@ -2353,12 +2363,6 @@ description = "Forgiveness (28697) omits the delayed kill after rechecking caste
 path = "module/src/spell/cast/scripted_effect.rs"
 symbol = "outcome"
 evidence = "vmangos d9173eca SpellEffects.cpp:1329 schedules the kill after BATCHING_INTERVAL. The Module has no delayed kill for 28697."
-
-[[known_gaps]]
-description = "Cupid’s Dart (27662) omits 27570 on a player without a mini-pet."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy line 1368. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Dark Iron Drunk Mug (14813) and Attract Jubjub (23845) omit walking to the original mug or nearby 165578 respectively. The former also skips spawning 165738 for 30 seconds when the target lacks 14823."
