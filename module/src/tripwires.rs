@@ -38,6 +38,10 @@ pub(crate) mod character_owned_tripwire {
             "The map and Instance own the pending visit. The summoner identifies who triggered it.",
         ),
         (
+            &["game_sandstalker_attack"],
+            "The scheduled attack belongs to a Sandstalker and checks its creature life sequence before attacking.",
+        ),
+        (
             &["game_sapphiron_blizzard"],
             "The guid identifies a summoned blizzard. Instance cleanup removes its steering timer.",
         ),

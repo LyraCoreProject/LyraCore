@@ -1,6 +1,7 @@
 //! ScriptedAI combat casts reuse the engagement's slot timers and spell gates.
 //! UpdateAI runs on each creature update, without the Spell List's 1200 ms head start.
 mod alterac;
+pub(in crate::creatures) mod aq_trash;
 mod blackrock_spire;
 mod dire_maul;
 mod eastern;
@@ -189,6 +190,8 @@ impl Named {
             noxxion::update(w, caster, &mut timers, now);
         } else if self.entry == 7800 {
             thermaplugg::update(self, w, caster, &mut timers, now);
+        } else if matches!(self.entry, 15324 | 15335) {
+            aq_trash::update(self, w, caster, &mut timers, now);
         } else if self.entry == crate::creatures::ahnqiraj::MOAM {
             self.update_moam(w, caster, &mut timers, now);
         } else if self.entry == 10323 {

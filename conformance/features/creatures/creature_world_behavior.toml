@@ -53,7 +53,32 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "gladiator_retries_vengeance_before_attacks_and_enrages_once_without_speech"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "emperors_retry_until_a_bug_is_available_then_restart_the_countdown"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "flesh_hunter_retries_ticks_on_the_saved_top_threat_target_and_spits_once"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/named/aq_trash.rs"
+function = "a_new_pull_cancels_pending_vengeance_but_cannot_rearm_an_enraged_peer"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/named/aq_trash.rs"
+function = "consume_subtracts_a_tenth_of_maximum_and_truncates_the_result"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/named/aq_trash.rs"
+function = "sandstalker_burrow_resets_all_threat_only_for_the_scripted_slot"
 rung = "unit"
 
 [[tests]]
@@ -842,7 +867,7 @@ symbol = "spawn_rests"
 evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature.spawn_flags grouped over 65969 retained patch 10 spawns. Flags 1 (311) and 5 (6) are fully read. Flags 8 (20), 24 (2), 33 (4), 64 (4) and 128 (2) retain unsupported bits. vmangos ObjectDefines.h SpawnFlags."
 
 [[known_gaps]]
-description = "creatures.spell-slot-script full-world 12: a Spell List slot's creature_spells_scripts script does not run after its cast. creature_spells_scripts is none of the seven script tables the Relay compiler numbers (ScriptTable), and its ids are their own, so no Relay Definition carries these scripts; the slot still casts."
+description = "creatures.spell-slot-script full-world 12: the importer flags all 12 scripted slots. Hive'Zara Sandstalker's Burrow (list 153230, script 26381) runs its commands natively after a successful cast. The Relay compiler still omits creature_spells_scripts."
 path = "importer/src/world_import_creatures.rs"
 symbol = "spell_list_slot"
 evidence = "Compatibility Manifest creatures.spell-slot-script; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_spells scriptId_1 to scriptId_8 (lists 40640, 42750, 44620, 44630, 57640, 61090, 103180, 104400, 118780, 128560, 153230); vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureAI::DoSpellsListCasts starts sCreatureSpellScripts after SPELL_CAST_OK."
@@ -2418,18 +2443,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/silithus.cpp:43 `case 15307`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15323 Hive'Zara Sandstalker: missing threat; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_spells_scripts. Instance population 509, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_spells_scripts: creature_spells_scripts 26381 command 29. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15324 Qiraji Gladiator: missing casts (Vengeance), phase or HP rules, speech; vmangos C++ AI `mob_qiraji_gladiator`. Bucket 2: C++ script_name. Instance population 509, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:1075 `mob_qiraji_gladiator` (GetAI_QirajiGladiator). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15328 Steam Tonk: missing casts, speech; vmangos C++ AI `npc_steam_tonk`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -3590,12 +3603,6 @@ description = "The Plains Vision does not automatically start its 19-point walki
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/mulgore/mulgore.cpp:28-48 (npc_plains_vision). Patch 10 template 2983 has movement_type 0 and 19 script_waypoint rows."
-
-[[known_gaps]]
-description = "Flesh Hunter does not track the consumed victim and, on each successful Consume damage cast, clear that victim’s threat and subtract 10% of maximum health."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:318-350 (mob_flesh_hunter). src/game/AI/CreatureAISelector.cpp:43-52 selects scripted AI first. EventAI scripts 1533504-1533506 lack the per-tick threat and health changes."
 
 [[known_gaps]]
 description = "Qiraji Warriors do not switch to Captain Tuubid’s marked target and resume normal threat selection when their captain is gone."

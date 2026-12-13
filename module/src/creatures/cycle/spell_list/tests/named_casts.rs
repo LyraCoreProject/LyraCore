@@ -1512,3 +1512,48 @@ fn emperors_retry_until_a_bug_is_available_then_restart_the_countdown() {
         assert!(f.casts.is_empty());
     }
 }
+
+#[test]
+fn flesh_hunter_retries_ticks_on_the_saved_top_threat_target_and_spits_once() {
+    let mut f = fight(15335, 100, 4.0);
+    f.passes([T0, T0 + 3000]);
+    assert!(f.casts.is_empty());
+    f.pass(T0 + 3001);
+    assert_eq!(
+        f.casts,
+        [(CREATURE, 25424, HEALER), (CREATURE, 25371, HEALER)]
+    );
+    f.auras.insert((HEALER, 25371));
+    f.threat = vec![unit(VICTIM)];
+    f.pass(T0 + 4001);
+    assert!(f.threat_changes.is_empty());
+    f.refused.borrow_mut().insert(25373);
+    f.pass(T0 + 4002);
+    assert!(f.threat_changes.is_empty());
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 4003, T0 + 5003, T0 + 5004]);
+    assert_eq!(f.threat_changes, [(CREATURE, HEALER, -100); 2]);
+    assert_eq!(f.consume_ticks, [(CREATURE, HEALER); 2]);
+    f.auras.clear();
+    f.refused.borrow_mut().insert(25383);
+    f.pass(T0 + 5005);
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 5006, T0 + 5007]);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 25383, HEALER)));
+    assert_eq!(f.cast_spells(), [25424, 25371, 25373, 3391, 25373, 25383]);
+}
+
+#[test]
+fn gladiator_retries_vengeance_before_attacks_and_enrages_once_without_speech() {
+    let mut f = fight(15324, 100, 4.0);
+    f.passes([T0, T0 + 4000]);
+    assert!(f.casts.is_empty());
+    f.timers.borrow_mut().get_mut(&CREATURE).unwrap().ready_ms[2] = 1;
+    f.refused.borrow_mut().insert(25164);
+    f.pass(T0 + 4001);
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 4002, T0 + 9000, T0 + 9001]);
+    assert_eq!(f.cast_spells(), [5568, 25164, 5568, 10966]);
+    assert_eq!(f.casts[1], (CREATURE, 25164, CREATURE));
+    assert!(f.texts.is_empty());
+}

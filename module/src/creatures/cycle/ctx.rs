@@ -1747,7 +1747,8 @@ impl SpellListSink for CtxWorld<'_> {
                             - crate::combat::reach::bounding_radius(self.ctx, &victim)
                     },
                 );
-                if (c.entry == 13282 && (c.map_id != 349 || c.instance_id == 0))
+                if (matches!(c.entry, 15324 | 15335) && !super::aq_trash::scripted(&c))
+                    || (c.entry == 13282 && (c.map_id != 349 || c.instance_id == 0))
                     || (matches!(c.entry, 10503 | 11439) && (c.map_id != 289 || c.instance_id == 0))
                     || (c.entry == 11489 && (c.map_id != 429 || c.instance_id == 0))
                 {
@@ -1925,6 +1926,10 @@ impl SpellListSink for CtxWorld<'_> {
     fn handle_twins_bug(&mut self, guid: u64, spell: u32) -> bool {
         self.combat_rows.forget();
         crate::creatures::twins::handle_bug(self.ctx, guid, spell)
+    }
+    fn consume_health(&mut self, hunter: u64, victim: u64) {
+        self.combat_rows.forget();
+        super::aq_trash::consume_health(self.ctx, hunter, victim);
     }
     fn resume_moam(&mut self, guid: u64, victim: u64) {
         self.combat_rows.forget();
@@ -2195,6 +2200,9 @@ impl SpellListSink for CtxWorld<'_> {
         .ok()?;
         if unit.map_id == 509 && caster.named.is_some() {
             crate::creatures::ruins::cast_started(self.ctx, &unit, slot.spell_id);
+        }
+        if slot.spell_id == 26381 {
+            super::aq_trash::burrowed(self.ctx, &unit, caster.list_id, target);
         }
         if unit.map_id == 309 && caster.named.is_some() {
             crate::encounter::dungeons::zulgurub::creatures::cast_started(
