@@ -10,6 +10,7 @@ scenarios = ["channel_settings"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/chat_channel_moderation.rs", function = "gm_moderation_preserves_membership_flags_and_protects_the_owner", rung = "durable_module" },
     { path = "module/src/channel.rs", function = "the_lowest_guid_succeeds_regardless_of_join_order_or_moderator_status", rung = "unit" },
     { path = "module/tests/chat_channels.rs", function = "a_custom_channel_announces_names_an_owner_and_hands_ownership_on", rung = "durable_module" },
     { path = "module/tests/chat_channel_moderation.rs", function = "moderator_rights_gate_ownership_and_moderator_changes", rung = "durable_module" },
@@ -29,36 +30,6 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "A GM who belongs to a custom channel but does not own it gets NotOwner when assigning ownership. vmangos allows the GM to transfer ownership to another member."
-path = "module/src/channel.rs"
-symbol = "set_owner"
-evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:423-479 Channel::SetOwner"
-
-[[known_gaps]]
-description = "A GM without the channel moderator flag cannot kick or ban a member in the Module. vmangos allows a GM in the channel to remove even the owner."
-path = "module/src/channel.rs"
-symbol = "kick_or_ban"
-evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:195-246 Channel::KickOrBan"
-
-[[known_gaps]]
-description = "A GM in a custom channel without moderator status cannot change the password. vmangos accepts the change and announces it to the channel."
-path = "module/src/channel.rs"
-symbol = "set_password"
-evidence = "Static comparison at e5550d70a module/src/channel.rs:265 with vmangos d9173eca src/game/Chat/Channel.cpp:317-346."
-
-[[known_gaps]]
-description = "The Module requires the moderator flag even for a GM changing another ordinary member’s mute or moderator flag in a custom channel. vmangos permits a GM member to make those changes."
-path = "module/src/channel.rs"
-symbol = "set_mode_flag"
-evidence = "Static comparison at e5550d70a module/src/channel.rs:309 with vmangos d9173eca src/game/Chat/Channel.cpp:348-370, src/game/Chat/Channel.cpp:402-421."
-
-[[known_gaps]]
-description = "A GM member without the moderator flag gets NotModerator when toggling announcements or moderation. vmangos allows either toggle."
-path = "module/src/channel.rs"
-symbol = "toggle"
-evidence = "Static comparison at e5550d70a module/src/channel.rs:473 with vmangos d9173eca src/game/Chat/Channel.cpp:559-590, src/game/Chat/Channel.cpp:594-625."
 
 [[known_gaps]]
 description = "When the owner kicks or bans themselves, LyraCore keeps them out and prefers a remaining moderator. vmangos can reinsert the departing owner."
