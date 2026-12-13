@@ -219,6 +219,14 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::dathrohan::update(ctx, &tick.scope);
     super::cleaner::update(ctx, &tick.scope);
     super::spirit_shade::update(ctx, &tick.scope);
+    super::battle_standards::update(ctx, &tick.scope);
+    super::clockwork::update(ctx, &tick.scope);
+    super::dark_touched::update(ctx, &tick.scope);
+    super::maws::update(ctx, &tick.scope);
+    super::minion_casts::update(ctx, &tick.scope);
+    super::plugger::update(ctx, &tick.scope);
+    super::wyrmthalak::update(ctx, &tick.scope);
+    super::magrami::update(ctx, &tick.scope);
     super::shahram::update(ctx, &tick.scope);
     super::triage::update(ctx, &tick.scope);
     super::wing_buffet::update(ctx, &tick.scope);

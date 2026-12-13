@@ -616,6 +616,7 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
     }
     super::spirit_shade::prepare(ctx, &entity);
     super::malfurion::prepare(ctx, &mut entity);
+    super::minion_casts::prepare(ctx, &entity);
     super::shahram::prepare(ctx, &mut entity);
     super::brood_afflictions::prepare(ctx, &mut entity);
     super::target_dummy::prepare(&mut entity);
@@ -625,6 +626,7 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
     super::riggle::on_spawn(ctx, &entity);
     super::malfurion::on_spawn(ctx, &entity);
     super::jeevee::on_spawn(ctx, &entity);
+    super::clockwork::on_spawn(ctx, &entity);
     super::target_dummy::on_spawn(ctx, &entity);
     super::event_data::cast_at_spawn(ctx, payload.guid, &worn);
     // Fire after insertion because handlers may resolve the creature by guid.

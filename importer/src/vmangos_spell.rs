@@ -203,7 +203,7 @@ pub(crate) fn dummy_entry(spell: u32) -> Option<u32> {
 
 fn guardian_entry(row: &SpellRow<'_>) -> Result<Option<u32>> {
     let spell = row.number::<u32>("entry")?;
-    let companion = matches!(spell, 6918 | 15647 | 16502 | 16602);
+    let companion = lyracore_shared::spell::companion_entry(spell);
     let (target, script) = if let Some(entry) = dummy_entry(spell) {
         if row.number::<u32>("effectMiscValue1")? != entry
             || row.number::<u32>("targets")? != 64
@@ -221,21 +221,24 @@ fn guardian_entry(row: &SpellRow<'_>) -> Result<Option<u32>> {
                 "spell_target_dummy"
             },
         )
-    } else if companion {
-        let expected = match spell {
-            6918 => 4781,
-            16602 => 10718,
-            _ => 9937,
-        };
+    } else if let Some(expected) = companion {
         if row.number::<u32>("effectMiscValue1")? != expected
             || row.number::<u32>("targets")? != 0
             || row.number::<u32>("category")? != 0
             || row.number::<i32>("effectBasePoints1")? != 0
-            || row.number::<f32>("effectMultipleValue1")? != 0.0
+            || row.number::<f32>("effectMultipleValue1")?
+                != (if spell == 14642 { 100_000_000.0 } else { 0.0 })
         {
             return Ok(None);
         }
-        (if spell == 16502 { 47 } else { 32 }, "")
+        (
+            match spell {
+                16502 => 47,
+                13258 | 19802 | 19804 | 27602 => 18,
+                _ => 32,
+            },
+            "",
+        )
     } else if spell == 5200 {
         (32, "")
     } else {
@@ -248,8 +251,13 @@ fn guardian_entry(row: &SpellRow<'_>) -> Result<Option<u32>> {
         && row.number::<u32>("effect3")? == 0
         && row.number::<u32>("effectImplicitTargetA1")? == target
         && row.number::<u32>("effectImplicitTargetB1")? == 0
-        && row.number::<u32>("effectRadiusIndex1")? == (if spell == 16602 { 15 } else { 0 })
-        && (companion || row.number::<f32>("effectMultipleValue1")? > 0.0)
+        && row.number::<u32>("effectRadiusIndex1")?
+            == (match spell {
+                16602 => 15,
+                14642 => 8,
+                _ => 0,
+            })
+        && (companion.is_some() || row.number::<f32>("effectMultipleValue1")? > 0.0)
         && (0..16).contains(&row.number::<i32>("effectBasePoints1")?)
         && row.number::<u32>("effectBaseDice1")? == 1
         && row.number::<u32>("effectDieSides1")? == 1
@@ -405,7 +413,8 @@ pub(crate) fn read_with_mods(
     for row in source.columns("spell_template", &columns)?.iter() {
         let script_name = row.optional_text("script_name")?.unwrap_or_default();
         let spell = source_spell(&mods.apply(row)?, script_name)?;
-        if (matches!(spell.id, 5200 | 6918 | 15647 | 16502 | 16602)
+        if (spell.id == 5200
+            || lyracore_shared::spell::companion_entry(spell.id).is_some()
             || dummy_entry(spell.id).is_some())
             && spell.npc_guardian_entry.is_none()
         {

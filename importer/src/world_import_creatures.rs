@@ -431,6 +431,14 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (620, "npc_chicken_cluck")
             | (14503, "npc_the_cleaner")
             | (14500, "npc_j_eevee")
+            | (14465 | 14466 | 14751 | 14752, "npc_etendard")
+            | (9556 | 10656, "npc_felhound_minion")
+            | (12473, "npc_arcanite_dragonling")
+            | (16121, "npc_tonk_mortar")
+            | (8937, "npc_goblin_bomb_dispenser")
+            | (16156, "dark_touched_warriorAI")
+            | (11560, "npc_magrami_spetre")
+            | (16995, "scourge_invasion_mouth")
             | (10718, "npc_shahram")
             | (15261, "npc_spirit_shade")
             | (12920 | 12939, "npc_doctor")
@@ -1927,8 +1935,20 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     for row in dump.columns("spell_template", &columns)?.iter() {
         for (effect, misc) in columns[..3].iter().zip(&columns[3..6]) {
             let kind = row.number::<u32>(effect)?;
-            if matches!(kind, 41 | 42 | 87..=90 | 97) {
+            if matches!(kind, 41 | 42 | 74 | 76 | 87..=90 | 97) {
                 if let Ok(entry @ 1..) = u32::try_from(row.number::<i64>(misc)?) {
+                    if kind == 76 {
+                        if (row.number::<u32>("entry")?, entry) == (19588, 177746) {
+                            entries.insert(11560);
+                        }
+                        continue;
+                    }
+                    if kind == 74
+                        && lyracore_shared::spell::unslotted_totem(row.number("entry")?)
+                            != Some(entry)
+                    {
+                        continue;
+                    }
                     if kind == 97
                         && lyracore_importer::spell_kind::effect_kind_by_misc_value(97, entry)
                             .is_none()
@@ -1937,17 +1957,18 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
                     }
                     if kind == 41
                         && crate::spell::festival_focus(entry).is_none()
-                        && (row.number::<u32>("entry")?, entry) != (4981, 2983)
+                        && !matches!(
+                            (row.number::<u32>("entry")?, entry),
+                            (4981, 2983) | (25003, 16121)
+                        )
                     {
                         continue;
                     }
                     if kind == 42 {
                         let spell = row.number("entry")?;
                         if crate::vmangos_spell::dummy_entry(spell) != Some(entry)
-                            && !matches!(
-                                (spell, entry),
-                                (6918, 4781) | (16602, 10718) | (15092..=15094, 8996)
-                            )
+                            && lyracore_shared::spell::companion_entry(spell) != Some(entry)
+                            && !matches!((spell, entry), (15092..=15094, 8996))
                         {
                             continue;
                         }
@@ -2602,6 +2623,18 @@ pub(crate) mod tests {
             (620, "npc_chicken_cluck", false),
             (14503, "npc_the_cleaner", false),
             (14500, "npc_j_eevee", false),
+            (14465, "npc_etendard", false),
+            (14466, "npc_etendard", false),
+            (14751, "npc_etendard", false),
+            (14752, "npc_etendard", false),
+            (9556, "npc_felhound_minion", false),
+            (10656, "npc_felhound_minion", false),
+            (12473, "npc_arcanite_dragonling", false),
+            (16121, "npc_tonk_mortar", false),
+            (8937, "npc_goblin_bomb_dispenser", false),
+            (16156, "dark_touched_warriorAI", false),
+            (11560, "npc_magrami_spetre", false),
+            (16995, "scourge_invasion_mouth", false),
             (10718, "npc_shahram", false),
             (15261, "npc_spirit_shade", false),
             (12920, "npc_doctor", false),

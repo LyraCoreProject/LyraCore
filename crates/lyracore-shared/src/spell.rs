@@ -2,6 +2,32 @@ pub mod taxonomy;
 
 pub use taxonomy::CAST_FLAG_CHANNELED;
 
+/// Creature templates for single guardians summoned by players.
+pub const fn companion_entry(spell: u32) -> Option<u32> {
+    Some(match spell {
+        6918 => 4781,
+        8176 => 10656,
+        13258 => 8937,
+        14642 => 9556,
+        15647 | 16502 => 9937,
+        16602 => 10718,
+        19802 | 19804 | 27602 => 12473,
+        _ => return None,
+    })
+}
+
+/// Effect 74 leaves all four elemental slots intact.
+pub const fn unslotted_totem(spell: u32) -> Option<u32> {
+    Some(match spell {
+        11086 => 7785,
+        23034 => 14465,
+        23035 => 14466,
+        23538 => 14751,
+        23539 => 14752,
+        _ => return None,
+    })
+}
+
 // Periodic triggers preserve legacy channel behavior when the header has no flag.
 pub fn is_channel_aura(effect_kind: u8, cast_flags: u32) -> bool {
     effect_kind == taxonomy::A_PERIODIC_TRIGGER || cast_flags & CAST_FLAG_CHANNELED != 0

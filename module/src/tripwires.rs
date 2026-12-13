@@ -30,6 +30,10 @@ pub(crate) mod character_owned_tripwire {
             "GameObject spawns, Instance copies, activation and use counts refer to object guids. Object deletion clears activation and uses.",
         ),
         (
+            &["game_ghost_magnet"],
+            "The field is keyed by GameObject GUID and expires with the magnet aura.",
+        ),
+        (
             &["game_plaguelands_banner"],
             "The banner guid identifies a GameObject whose art reflects control of the tower.",
         ),
@@ -2738,6 +2742,31 @@ mod creature_teardown_architecture_test {
         (
             "game_spirit_shade",
             &[("module/src/creatures/spirit_shade.rs", "forget")],
+        ),
+        (
+            "game_pending_battle_standard",
+            &[("module/src/creatures/battle_standards.rs", "forget")],
+        ),
+        (
+            "game_clockwork",
+            &[("module/src/creatures/clockwork.rs", "forget")],
+        ),
+        (
+            "game_dark_touched",
+            &[("module/src/creatures/dark_touched.rs", "forget")],
+        ),
+        ("game_maws", &[("module/src/creatures/maws.rs", "forget")]),
+        (
+            "game_minion_casts",
+            &[("module/src/creatures/minion_casts.rs", "forget")],
+        ),
+        (
+            "game_plugger",
+            &[("module/src/creatures/plugger.rs", "forget")],
+        ),
+        (
+            "game_wyrmthalak",
+            &[("module/src/creatures/wyrmthalak.rs", "forget")],
         ),
         (
             "game_shahram",

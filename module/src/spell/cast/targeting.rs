@@ -2984,7 +2984,10 @@ fn apply_character_effect(
             crate::pvp::silithyst::place_mound(ctx, caster_guid, hdr.duration_ms);
             EffectHit::none()
         }
-        E_SUMMON_OBJECT if matches!(e.p0, 180851 | 180854..=180858 | 180860..=180865) => {
+        E_SUMMON_OBJECT
+            if (e.spell_id, e.p0) == (19588, 177746)
+                || matches!(e.p0, 180851 | 180854..=180858 | 180860..=180865) =>
+        {
             let seconds = hdr.duration_ms / 1_000;
             if seconds > 0 {
                 let visual = crate::gameobject::script::ObjectSummon {
@@ -2996,7 +2999,7 @@ fn apply_character_effect(
                     orientation_bits: 0,
                 };
                 if let Err(error) = visual.place(ctx, caster_guid) {
-                    spacetimedb::log::warn!("festival display failed: {error}");
+                    spacetimedb::log::warn!("object summon failed: {error}");
                 }
             }
             EffectHit::none()

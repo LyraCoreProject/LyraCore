@@ -23,10 +23,7 @@ pub(crate) fn check(
     effect: &SpellEffect,
 ) -> Result<(), CastGateRefusal> {
     if (caster.is_player()
-        && !matches!(
-            (effect.spell_id, effect.p0),
-            (6918, 4781) | (15647 | 16502, 9937) | (16602, 10718)
-        )
+        && lyracore_shared::spell::companion_entry(effect.spell_id) != Some(effect.p0 as u32)
         && super::target_dummy::summon_entry(effect.spell_id) != Some(effect.p0 as u32))
         || effect.p0_kind != P_ENTRY
         || effect.p0 <= 0
