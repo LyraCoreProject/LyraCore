@@ -21,13 +21,6 @@ pub(super) const BLOCK_BP: u32 = 500;
 const BASE_DODGE_BP: u32 = 500;
 const DODGE_BP_PER_AGILITY: u32 = 5;
 const MAX_DODGE_BP: u32 = 3000;
-pub(crate) const GLANCING_DAMAGE_PCT: u32 = 70;
-
-const CRUSH_MIN_LEVEL_DIFF: u32 = 3;
-const CRUSH_BP_PER_LEVEL: u32 = 1000;
-const MAX_CRUSH_BP: u32 = 5000;
-pub(crate) const CRUSH_DAMAGE_PCT: u32 = 150;
-
 const UNARMED_BASE_MIN: u32 = 1;
 const UNARMED_BASE_MAX: u32 = 3;
 const AP_PER_DPS: u32 = 14;
@@ -36,12 +29,25 @@ pub(crate) fn dodge_chance_bp(agility: u32) -> u32 {
     (BASE_DODGE_BP + agility * DODGE_BP_PER_AGILITY).min(MAX_DODGE_BP)
 }
 
-pub(crate) fn crushing_chance_bp(attacker_level: u32, target_level: u32) -> u32 {
-    let diff = attacker_level.saturating_sub(target_level);
-    if diff < CRUSH_MIN_LEVEL_DIFF {
+pub(super) fn crushing_chance_bp(maximum: i32, defense: i32, defense_maximum: i32) -> u32 {
+    let difference = maximum - defense.min(defense_maximum);
+    if difference < 15 {
         return 0;
     }
-    ((diff - CRUSH_MIN_LEVEL_DIFF + 1) * CRUSH_BP_PER_LEVEL).min(MAX_CRUSH_BP)
+    (difference * 200 - 1500) as u32
+}
+
+/// Unit::GetGlancingBlowDamageMultiplier uses uncapped weapon skill for damage.
+pub(super) fn glancing_multiplier(difference: i32, wand_user: bool, draw: u32) -> f32 {
+    let mut low = 1.3 - 0.05 * difference as f32;
+    let mut high = 1.2 - 0.03 * difference as f32;
+    if wand_user {
+        low -= 0.7;
+        high -= 0.3;
+    }
+    let low = low.clamp(0.01, if wand_user { 0.6 } else { 0.91 });
+    let high = high.clamp(0.2, 0.99);
+    low + (high - low) * (draw as f32 / u32::MAX as f32)
 }
 
 pub(super) fn sheet_crit_bp(
@@ -246,6 +252,20 @@ pub(crate) fn scale_swing_for_attack_power_multiplier(
     (apply(min), apply(max))
 }
 
+/// SpellCaster::CalcArmorReducedDamage keeps the fractional rate through subtraction.
+pub(super) fn armor_reduction(armor: u32, attacker_level: u32) -> f32 {
+    let ratio = 0.1 * armor as f32 / (8.5 * attacker_level as f32 + 40.0);
+    (ratio / (1.0 + ratio)).min(0.75)
+}
+
+pub(super) fn after_armor(damage: u32, reduction: f32) -> u32 {
+    if damage == 0 || reduction == 0.0 {
+        return damage;
+    }
+    let damage = damage as f32;
+    ((damage - damage * reduction) as u32).max(1)
+}
+
 pub(crate) fn armor_mitigation_pct(armor: u32, attacker_level: u32) -> u32 {
     if armor == 0 {
         return 0;
@@ -278,13 +298,13 @@ pub(crate) fn swing_profile(
     target_armor: u32,
     attacker_level: u32,
 ) -> SwingProfile {
-    let mitigation_pct = armor_mitigation_pct(target_armor, attacker_level);
+    let reduction = armor_reduction(target_armor, attacker_level);
     SwingProfile {
         base_min,
         base_max,
-        mitigation_pct,
-        final_min: armor_mitigated(base_min, mitigation_pct),
-        final_max: armor_mitigated(base_max, mitigation_pct),
+        mitigation_pct: armor_mitigation_pct(target_armor, attacker_level),
+        final_min: after_armor(base_min, reduction),
+        final_max: after_armor(base_max, reduction),
     }
 }
 
@@ -888,14 +908,26 @@ mod tests {
     }
 
     #[test]
-    fn crushing_blows_arm_only_three_levels_above_and_cap() {
-        assert_eq!(crushing_chance_bp(10, 10), 0);
-        assert_eq!(crushing_chance_bp(10, 13), 0);
-        assert_eq!(crushing_chance_bp(12, 10), 0);
-        assert_eq!(crushing_chance_bp(13, 10), 1000);
-        assert_eq!(crushing_chance_bp(14, 10), 2000);
-        assert!(crushing_chance_bp(15, 10) > crushing_chance_bp(14, 10));
-        assert_eq!(crushing_chance_bp(60, 1), 5000);
+    fn crushing_uses_defense_capped_at_the_victims_level() {
+        assert_eq!(crushing_chance_bp(300, 286, 300), 0);
+        assert_eq!(crushing_chance_bp(300, 285, 300), 1500);
+        assert_eq!(crushing_chance_bp(315, 310, 300), 1500);
+        assert_eq!(crushing_chance_bp(320, 300, 300), 2500);
+        assert_eq!(crushing_chance_bp(335, 300, 300), 5500);
+    }
+
+    #[test]
+    fn glancing_damage_bounds_follow_skill_and_wand_class() {
+        for (difference, wand, low, high) in [
+            (0, false, 0.91, 0.99),
+            (0, true, 0.60, 0.90),
+            (15, false, 0.55, 0.75),
+            (15, true, 0.01, 0.45),
+            (50, false, 0.01, 0.20),
+        ] {
+            assert!((glancing_multiplier(difference, wand, 0) - low).abs() < 1e-6);
+            assert!((glancing_multiplier(difference, wand, u32::MAX) - high).abs() < 1e-6);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -6,7 +6,10 @@ use crate::{
 };
 
 use super::queued_strike::{QueuedStrike, QueuedStrikeDamage};
-use super::tables::{ammunition_damage, scale_swing_for_attack_power_multiplier};
+use super::tables::{
+    after_armor, ammunition_damage, armor_reduction, glancing_multiplier,
+    scale_swing_for_attack_power_multiplier,
+};
 use super::*;
 use crate::form::CombatProfile;
 use crate::spell::SCHOOL_MASK_PHYSICAL;
@@ -153,7 +156,7 @@ impl ReactKind {
     }
 }
 
-fn effective_block_value(ctx: &ReducerContext, defender: &WorldEntity) -> u32 {
+pub(super) fn equipped_shield_block(ctx: &ReducerContext, defender: &WorldEntity) -> u32 {
     let Some(equipped) =
         crate::items::equipped_in_slot(ctx, defender.guid, crate::items::equip_slot::OFFHAND)
     else {
@@ -165,9 +168,7 @@ fn effective_block_value(ctx: &ReducerContext, defender: &WorldEntity) -> u32 {
     {
         return 0;
     }
-    let from_strength =
-        crate::modifiers::effective_stat(ctx, defender, crate::spell::STAT_STR) / 20;
-    (tmpl.block_value.max(0) as u32).saturating_add(from_strength)
+    tmpl.block_value.max(0) as u32
 }
 
 pub(crate) fn effective_crit_bp(ctx: &ReducerContext, attacker: &WorldEntity) -> u32 {
@@ -862,13 +863,22 @@ pub(crate) fn roll_swing(
         attacker.guid,
         swing_range_ctx(ctx, attacker),
     );
-    roll_swing_with_range(ctx, attacker, target, range, strike, target_faces_attacker)
+    roll_swing_with_range(
+        ctx,
+        attacker,
+        target,
+        AttackType::Melee,
+        range,
+        strike,
+        target_faces_attacker,
+    )
 }
 
 pub(crate) fn roll_swing_with_range(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
     target: &WorldEntity,
+    attack_type: AttackType,
     range: (u32, u32),
     strike: Option<QueuedStrike>,
     target_faces_attacker: bool,
@@ -886,7 +896,7 @@ pub(crate) fn roll_swing_with_range(
         ctx,
         attacker,
         target,
-        AttackType::Melee,
+        attack_type,
         strike.map(|strike| strike.spell),
         target_faces_attacker,
     );
@@ -894,18 +904,27 @@ pub(crate) fn roll_swing_with_range(
     let rolls = SwingRolls {
         weapon: crate::conformance_rolls::draw(ctx, stream),
         block: crate::conformance_rolls::draw(ctx, stream) % 10_000,
+        glancing: if outcome == AttackOutcome::Glancing {
+            glancing_multiplier(
+                table.glancing_difference,
+                is_wand_user(attacker.class()),
+                crate::conformance_rolls::draw(ctx, stream),
+            )
+        } else {
+            1.0
+        },
     };
-    let armor_pct = if school_mask == SCHOOL_MASK_PHYSICAL {
-        armor_mitigation_pct(
+    let reduction = if school_mask == SCHOOL_MASK_PHYSICAL {
+        armor_reduction(
             crate::modifiers::effective_armor(ctx, target),
             attacker.level,
         )
     } else {
-        0
+        0.0
     };
     let defender = Defender {
         taken: crate::spell::bonuses::WeaponDamageTaken::of(ctx, target.guid, school_mask),
-        armor_pct,
+        reduction,
         block_value: defender_block_value(ctx, target),
     };
     resolve_swing(
@@ -918,9 +937,19 @@ pub(crate) fn roll_swing_with_range(
     )
 }
 
+fn effective_block_value(shield: u32, strength: u32) -> u32 {
+    if shield == 0 {
+        return 0;
+    }
+    (shield + strength / 20).saturating_sub(1)
+}
+
 pub(crate) fn defender_block_value(ctx: &ReducerContext, target: &WorldEntity) -> u32 {
     if target.is_player() {
-        effective_block_value(ctx, target)
+        effective_block_value(
+            equipped_shield_block(ctx, target),
+            crate::modifiers::effective_stat(ctx, target, crate::spell::STAT_STR),
+        )
     } else {
         target.level / 2
             + crate::modifiers::effective_stat(ctx, target, crate::spell::STAT_STR) / 20
@@ -929,12 +958,13 @@ pub(crate) fn defender_block_value(ctx: &ReducerContext, target: &WorldEntity) -
 
 struct SwingRolls {
     weapon: u32,
+    glancing: f32,
     block: u32,
 }
 
 struct Defender {
     taken: crate::spell::bonuses::WeaponDamageTaken,
-    armor_pct: u32,
+    reduction: f32,
     block_value: u32,
 }
 
@@ -955,7 +985,7 @@ fn resolve_swing(
         )
     });
     let base = defender.taken.apply(base);
-    let pre_mit = match outcome {
+    let dmg = match outcome {
         AttackOutcome::Dodge | AttackOutcome::Parry => {
             return SwingRoll {
                 avoided: if strike.is_none() { base } else { 0 },
@@ -965,13 +995,23 @@ fn resolve_swing(
         AttackOutcome::Miss | AttackOutcome::Immune | AttackOutcome::Evade => {
             return SwingRoll::zero(outcome);
         }
-        AttackOutcome::Crit => base * CRIT_MULT,
-        AttackOutcome::Glancing if base > 0 => (base * GLANCING_DAMAGE_PCT / 100).max(1),
-        AttackOutcome::Glancing => 0,
-        AttackOutcome::Crushing => base * CRUSH_DAMAGE_PCT / 100,
-        AttackOutcome::Normal | AttackOutcome::Block => base,
+        // CalculateSpellDamage doubles a queued crit before armor. CalculateMeleeDamage
+        // truncates the armored white hit before applying its outcome.
+        AttackOutcome::Crit if strike.is_some() => {
+            after_armor(base.saturating_mul(CRIT_MULT), defender.reduction)
+        }
+        AttackOutcome::Crit => after_armor(base, defender.reduction).saturating_mul(CRIT_MULT),
+        AttackOutcome::Glancing => {
+            let damage = after_armor(base, defender.reduction);
+            let glanced = (damage as f32 * rolls.glancing) as u32;
+            glanced.max(u32::from(strike.is_some() && damage > 0))
+        }
+        AttackOutcome::Crushing => {
+            let damage = after_armor(base, defender.reduction);
+            damage.saturating_add(damage / 2)
+        }
+        AttackOutcome::Normal | AttackOutcome::Block => after_armor(base, defender.reduction),
     };
-    let dmg = armor_mitigated(pre_mit, defender.armor_pct);
     // vmangos rolls a queued strike's partial block after the table; it keeps its table outcome.
     let blocks = match strike {
         Some(_) => rolls.block < partial_block_bp,
@@ -1301,7 +1341,7 @@ mod queued_strike_tests {
             strike,
             super::Defender {
                 taken: crate::spell::bonuses::WeaponDamageTaken::NONE,
-                armor_pct,
+                reduction: armor_pct as f32 / 100.0,
                 block_value,
             },
         );
@@ -1309,7 +1349,11 @@ mod queued_strike_tests {
     }
 
     fn rolls(block: u32) -> SwingRolls {
-        SwingRolls { weapon: 0, block }
+        SwingRolls {
+            weapon: 0,
+            glancing: 0.91,
+            block,
+        }
     }
 
     fn heroic_strike(bonus: u32) -> Option<QueuedStrikeDamage> {
@@ -1327,13 +1371,14 @@ mod queued_strike_tests {
                 0,
                 SwingRolls {
                     weapon: 7,
+                    glancing: 1.0,
                     block: 0,
                 },
                 (100, 110),
                 strike,
                 super::Defender {
                     taken: crate::spell::bonuses::WeaponDamageTaken::NONE,
-                    armor_pct: 50,
+                    reduction: 0.5,
                     block_value: 200,
                 },
             )
@@ -1355,6 +1400,40 @@ mod queued_strike_tests {
     }
 
     #[test]
+    fn a_shield_adds_one_block_value_per_twenty_strength_after_the_first_twenty() {
+        assert_eq!(super::effective_block_value(0, 100), 0);
+        assert_eq!(super::effective_block_value(20, 19), 19);
+        assert_eq!(super::effective_block_value(20, 20), 20);
+        assert_eq!(super::effective_block_value(20, 40), 21);
+    }
+
+    #[test]
+    fn white_outcomes_multiply_the_truncated_armor_result() {
+        let hit = |outcome, base, strike| {
+            super::resolve_swing(
+                outcome,
+                0,
+                rolls(0),
+                (base, base),
+                strike,
+                super::Defender {
+                    taken: crate::spell::bonuses::WeaponDamageTaken::NONE,
+                    reduction: super::armor_reduction(100, 10),
+                    block_value: 0,
+                },
+            )
+            .rolled
+        };
+        assert_eq!(hit(AttackOutcome::Normal, 100, None), 92);
+        assert_eq!(hit(AttackOutcome::Crit, 100, None), 184);
+        assert_eq!(hit(AttackOutcome::Crit, 100, heroic_strike(0)), 185);
+        assert_eq!(hit(AttackOutcome::Crushing, 100, None), 138);
+        assert_eq!(hit(AttackOutcome::Glancing, 100, None), 83);
+        assert_eq!(hit(AttackOutcome::Glancing, 1, None), 0);
+        assert_eq!(hit(AttackOutcome::Glancing, 1, heroic_strike(0)), 1);
+    }
+
+    #[test]
     fn a_queued_strike_can_crit_and_be_blocked() {
         // (100 + 11) doubled by the crit, halved by armor, then 30 blocked.
         assert_eq!(
@@ -1373,7 +1452,7 @@ mod queued_strike_tests {
 
     #[test]
     fn a_blocked_queued_strike_keeps_its_glancing_outcome() {
-        // (100 + 11) glances to 77, then 30 of it is blocked.
+        // (100 + 11) glances to 101, then 30 of it is blocked.
         assert_eq!(
             resolve_swing(
                 AttackOutcome::Glancing,
@@ -1384,7 +1463,7 @@ mod queued_strike_tests {
                 0,
                 30
             ),
-            (47, AttackOutcome::Glancing, 30)
+            (71, AttackOutcome::Glancing, 30)
         );
     }
 
@@ -1445,7 +1524,7 @@ mod queued_strike_tests {
                 0,
                 0
             ),
-            (140, AttackOutcome::Glancing, 0)
+            (182, AttackOutcome::Glancing, 0)
         );
     }
 }
