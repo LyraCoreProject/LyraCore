@@ -9,7 +9,8 @@ use lyracore_shared::constants::player_flags::{HIDE_CLOAK, HIDE_HELM};
 use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::Unhandled;
-use crate::{game_corpse, Corpse};
+use crate::corpse::reclaim_time;
+use crate::{game_corpse, game_world_entity, Corpse};
 use crate::{game_resurrect_request, game_self_resurrect_option, ResurrectRequest};
 
 pub(super) fn receive(
@@ -129,9 +130,8 @@ pub(crate) fn corpse_created(ctx: &ReducerContext, corpse: &Corpse) {
     if corpse.is_bones {
         return;
     }
-    let elapsed = crate::time::now(ctx)
-        .to_micros_since_unix_epoch()
-        .saturating_sub(corpse.created_at.to_micros_since_unix_epoch())
+    let elapsed = reclaim_time(crate::time::now(ctx))
+        .saturating_sub(reclaim_time(corpse.created_at))
         .max(0);
     let remaining = corpse.reclaim_delay_micros.saturating_sub(elapsed);
     if remaining <= 0 {
@@ -170,7 +170,17 @@ pub(super) fn replay(ctx: &ReducerContext, guid: u64) {
         .guid()
         .find(crate::corpse::corpse_guid_for(guid))
     {
-        corpse_created(ctx, &corpse);
+        // Player::SendCorpseReclaimDelay(load) skips a body released after
+        // the death streak expired, even if release itself was recent.
+        if ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .is_some_and(|player| reclaim_time(corpse.created_at) <= player.death_expire_micros)
+        {
+            corpse_created(ctx, &corpse);
+        }
     }
 
     if let Some(offer) = ctx.db.game_resurrect_request().target_guid().find(guid) {

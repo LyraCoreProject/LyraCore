@@ -438,6 +438,7 @@ fn kill_character(
     };
     victim.health = 0;
     victim.dead = true;
+    crate::ghost::died(ctx, &mut victim);
     crate::drunk::sober_on_death(&mut victim);
     super::queued_strike::forget(&mut victim);
     victim.combat_until_ms = crate::time::now_ms(ctx);

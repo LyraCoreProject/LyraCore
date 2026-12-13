@@ -314,10 +314,6 @@ pub(super) fn life_changed(
     let held = crate::spell::auras_on(ctx, new.guid)
         .any(|aura| crate::modifiers::holds_in_place(aura.eff_kind, aura.eff_p0));
     let rooted = (new.dead && !ghost) || held;
-    if old.dead != new.dead || ((old.dead && !was_ghost) || held) != rooted {
-        let (opcode, body) = super::movement_orders::force_root(ctx, new.guid, new.guid, rooted);
-        super::send_raw_to_character(ctx, new.guid, opcode, body);
-    }
     if was_ghost != ghost {
         super::send_to_character(
             ctx,
@@ -325,6 +321,10 @@ pub(super) fn life_changed(
             water_walk(ctx, new.guid, ghost),
             super::EncodeFailure::Panic,
         );
+    }
+    if ((old.dead && !was_ghost) || held) != rooted {
+        let (opcode, body) = super::movement_orders::force_root(ctx, new.guid, new.guid, rooted);
+        super::send_raw_to_character(ctx, new.guid, opcode, body);
     }
 }
 

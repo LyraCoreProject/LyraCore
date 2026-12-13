@@ -1,4 +1,4 @@
-use spacetimedb::ReducerContext;
+use spacetimedb::{table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use crate::graveyard;
 use crate::world::teleport;
@@ -9,6 +9,62 @@ use lyracore_shared::constants::{npc_flags, player_flags, unit_vis_flags};
 const GHOST: u32 = 8326;
 const WISP_SPIRIT: u32 = 20584;
 const NIGHT_ELF: u8 = 4;
+
+#[table(accessor = game_spirit_release_timer, scheduled(release_spirit))]
+pub struct SpiritReleaseTimer {
+    #[primary_key]
+    #[auto_inc]
+    pub scheduled_id: u64,
+    #[unique]
+    pub character_guid: u64,
+    pub scheduled_at: ScheduleAt,
+}
+
+crate::outside_table_catalog!(game_spirit_release_timer);
+crate::character_owned!(delete, fn sweep_delete_game_spirit_release_timer(ctx, character_guid) {
+    cancel_release(ctx, character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_spirit_release_timer());
+
+pub(crate) fn cancel_release(ctx: &ReducerContext, guid: u64) {
+    ctx.db
+        .game_spirit_release_timer()
+        .character_guid()
+        .delete(guid);
+}
+
+pub(crate) fn died(ctx: &ReducerContext, player: &mut WorldEntity) {
+    let now = crate::time::now(ctx);
+    player.death_expire_micros =
+        crate::corpse::death_expiry(player.death_expire_micros, crate::corpse::reclaim_time(now));
+    if !crate::instance::is_instanceable(ctx, player.map_id) {
+        let due = now + TimeDuration::from_micros(6 * 60 * 1_000_000);
+        ctx.db
+            .game_spirit_release_timer()
+            .insert(SpiritReleaseTimer {
+                scheduled_id: 0,
+                character_guid: player.guid,
+                scheduled_at: crate::time::schedule_time(ctx, due),
+            });
+    }
+}
+
+#[spacetimedb::reducer]
+pub fn release_spirit(ctx: &ReducerContext, timer: SpiritReleaseTimer) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
+    ctx.db
+        .game_spirit_release_timer()
+        .scheduled_id()
+        .delete(timer.scheduled_id);
+    if let Err(refusal) = do_repop(ctx, timer.character_guid) {
+        spacetimedb::log::warn!(
+            "automatic spirit release for {}: {refusal}",
+            timer.character_guid
+        );
+    }
+}
 
 pub(crate) fn spirit_healer_gate(
     ctx: &ReducerContext,
@@ -55,14 +111,29 @@ pub(crate) fn restore(ctx: &ReducerContext, guid: u64) {
     if !character.dead || character.player_flags & player_flags::GHOST == 0 {
         return;
     }
-    crate::spell::apply_spell_auras(ctx, GHOST, guid, character.level as u8, 1);
+    apply_ghost_form(ctx, &character);
+}
+
+fn apply_ghost_form(ctx: &ReducerContext, character: &WorldEntity) {
+    let guid = character.guid;
     if character.race() == NIGHT_ELF {
         crate::spell::apply_spell_auras(ctx, WISP_SPIRIT, guid, character.level as u8, 1);
     }
+    crate::spell::apply_spell_auras(ctx, GHOST, guid, character.level as u8, 1);
     crate::spell::recompute_display(ctx, guid);
 }
 
 pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
+    cancel_release(ctx, guid);
+    let auras = ctx
+        .db
+        .game_aura()
+        .by_target()
+        .filter(&guid)
+        .filter(|a| is_ghost_spell(a.spell_id))
+        .collect();
+    crate::spell::shed_auras(ctx, auras);
+    crate::spell::recompute_display(ctx, guid);
     if let Some(mut character) = ctx.db.game_world_entity().guid().find(guid) {
         character.dead = false;
         character.player_flags &= !player_flags::GHOST;
@@ -73,23 +144,13 @@ pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
         crate::pvp::update_area(ctx, &mut character, area.as_ref());
         character.update(ctx);
     }
-    let auras = ctx
-        .db
-        .game_aura()
-        .by_target()
-        .filter(&guid)
-        .filter(|a| is_ghost_spell(a.spell_id))
-        .collect();
-    crate::spell::shed_auras(ctx, auras);
-    crate::spell::recompute_display(ctx, guid);
     crate::corpse::convert_to_bones(ctx, crate::corpse::corpse_guid_for(guid));
     crate::spell::clear_resurrect_request_and_option(ctx, guid);
 }
 
 pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Refusal> {
-    use lyracore_shared::constants::{player_flags, unit_vis_flags};
     let entities = ctx.db.game_world_entity();
-    let mut player = entities
+    let player = entities
         .guid()
         .find(guid)
         .ok_or_else(|| "caller not in world".to_string())?;
@@ -105,15 +166,15 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
         player.player_bytes,
         player.player_bytes_2,
     );
-    let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
-    let (new_expire, delay_micros) =
-        crate::corpse::escalated_reclaim(player.death_expire_micros, now_micros);
+    let now_micros = crate::corpse::reclaim_time(crate::time::now(ctx));
+    cancel_release(ctx, guid);
+    let delay_micros = crate::corpse::reclaim_delay(player.death_expire_micros, now_micros);
 
     let (guild_id, hide_equipment_flags, worn_items) = crate::corpse::corpse_dress(ctx, &player);
     let corpse_guid = crate::corpse::corpse_guid_for(player.guid);
     crate::Corpse::delete(ctx, corpse_guid);
     let died_at = crate::world::position(ctx, &player);
-    crate::Corpse {
+    let corpse = crate::Corpse {
         guid: corpse_guid,
         owner_guid: player.guid,
         map_id: player.map_id,
@@ -135,12 +196,15 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
     }
     .insert(ctx);
 
+    // ApplyGhostForm changes speed before the life transition sends water
+    // walking and unroot. The Wisp transform can rewrite the entity.
+    apply_ghost_form(ctx, &player);
+    let mut player = crate::helpers::live_entity(ctx, guid)?;
     player.health = 1;
     player.player_flags |= player_flags::GHOST;
     player.unit_bytes_1 |= unit_vis_flags::GHOST;
-    player.death_expire_micros = new_expire;
     let player = player.update(ctx);
-    restore(ctx, guid);
+    crate::native::death::corpse_created(ctx, &corpse);
     crate::creatures::despawn_pets(ctx, guid);
 
     let destination = crate::battleground::release_graveyard(ctx, guid).or_else(|| {

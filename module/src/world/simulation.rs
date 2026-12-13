@@ -10,6 +10,7 @@ impl WorldEntity {
         crate::gameobject::script::remove_owned(ctx, guid);
         if lyracore_shared::guid::high(guid) == 0 {
             crate::pvp::forget_contested(ctx, guid);
+            crate::ghost::cancel_release(ctx, guid);
         }
         let removed = ctx.db.game_world_entity().guid().delete(guid);
         crate::pass::forget_unit(guid);
