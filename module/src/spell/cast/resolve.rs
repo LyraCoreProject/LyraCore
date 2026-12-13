@@ -2828,6 +2828,17 @@ impl GateCheck<'_> {
                         format!("caster {} cannot act (stun/poly/fear)", caster.guid),
                     ));
                 }
+                if crate::spell::immunity_purge::pacification_blocks(
+                    caster.unit_flags,
+                    hdr,
+                    effects,
+                ) {
+                    return Err(CastGateRefusal::new(
+                        CastRefusalKind::CannotAct,
+                        CastRefusalReason::Pacified,
+                        format!("caster {} is pacified", caster.guid),
+                    ));
+                }
                 Ok(())
             }
             // vmangos checks a tame and a charm in one switch of `Spell::CheckCast`.

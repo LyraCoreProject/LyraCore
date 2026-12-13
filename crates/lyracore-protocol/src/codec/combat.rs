@@ -188,6 +188,7 @@ pub mod cast_failure {
     pub const ONLY_SHAPESHIFT: u8 = 0x56;
     pub const ONLY_STEALTHED: u8 = 0x57;
     pub const OUT_OF_RANGE: u8 = 0x59;
+    pub const PACIFIED: u8 = 0x5A;
     pub const SPELL_IN_PROGRESS: u8 = 0x61;
     pub const STUNNED: u8 = 0x64;
     pub const TARGET_AFFECTING_COMBAT: u8 = 0x66;

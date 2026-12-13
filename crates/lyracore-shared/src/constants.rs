@@ -211,6 +211,7 @@ pub mod unit_flags {
     /// vmangos `UNIT_FLAG_LOOTING`: a Character with a corpse's Loot Window open.
     pub const LOOTING: u32 = 0x0000_0400;
     pub const PVP: u32 = 0x0000_1000;
+    pub const PACIFIED: u32 = 0x0002_0000;
     pub const STUNNED: u32 = 0x0004_0000;
     pub const NOT_SELECTABLE: u32 = 0x0200_0000;
     /// vmangos `UNIT_FLAG_POSSESSED`: a Character's client moves the unit.
@@ -218,9 +219,9 @@ pub mod unit_flags {
     pub const IN_COMBAT: u32 = 0x0008_0000;
     pub const TAXI_FLIGHT: u32 = 0x0010_0000;
 
-    /// Command 4 can override spawning, attack protection, both immunities and selection.
+    /// Command 4 can override spawning, attack protection, both immunities, pacification and selection.
     pub const SCRIPT_UNIT_FLAGS: u32 =
-        SPAWNING | NOT_ATTACKABLE_1 | IMMUNE_TO_PLAYER | IMMUNE_TO_NPC | NOT_SELECTABLE;
+        SPAWNING | NOT_ATTACKABLE_1 | IMMUNE_TO_PLAYER | IMMUNE_TO_NPC | PACIFIED | NOT_SELECTABLE;
 }
 
 pub mod tracer_spell {

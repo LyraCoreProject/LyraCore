@@ -366,6 +366,11 @@ fn resolve_swing(ctx: &ReducerContext) {
     }
 }
 
+// Unit::CanAutoAttackTarget holds both hands and extra attacks without dropping the victim.
+fn pacified_melee(unit_flags: u32, ranged_spell_id: u32) -> bool {
+    ranged_spell_id == 0 && unit_flags & lyracore_shared::constants::unit_flags::PACIFIED != 0
+}
+
 // Returns the attacker while its row may remain, for the next swing check.
 fn resolve_attack(
     ctx: &ReducerContext,
@@ -407,7 +412,9 @@ fn resolve_attack(
     {
         return Some(attacker);
     }
-    if crate::spell::is_action_blocked(ctx, atk.attacker_guid) {
+    if pacified_melee(attacker.unit_flags, atk.ranged_spell_id)
+        || crate::spell::is_action_blocked(ctx, atk.attacker_guid)
+    {
         return Some(attacker);
     }
 
@@ -1803,6 +1810,14 @@ mod swing_check_tests {
             swing_interval_ms: 0,
             offhand_swing_interval_ms: 0,
         }
+    }
+
+    #[test]
+    fn pacification_holds_melee_without_confusing_it_with_attack_protection() {
+        use lyracore_shared::constants::unit_flags::{NOT_ATTACKABLE_1, PACIFIED};
+        assert!(super::pacified_melee(PACIFIED, 0));
+        assert!(!super::pacified_melee(NOT_ATTACKABLE_1, 0));
+        assert!(!super::pacified_melee(PACIFIED, 75));
     }
 
     #[test]

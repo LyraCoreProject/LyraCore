@@ -13,7 +13,7 @@ use crate::{
 };
 pub(crate) use lyracore_shared::constants::unit_flags::SCRIPT_UNIT_FLAGS;
 use lyracore_shared::constants::unit_flags::{
-    IMMUNE_TO_NPC, IMMUNE_TO_PLAYER, NOT_ATTACKABLE_1, NOT_SELECTABLE, SPAWNING,
+    IMMUNE_TO_NPC, IMMUNE_TO_PLAYER, NOT_ATTACKABLE_1, NOT_SELECTABLE, PACIFIED, SPAWNING,
 };
 use lyracore_shared::item::item_class;
 
@@ -314,6 +314,8 @@ pub struct CreaturePresentation {
     pub default_mount_override: Option<u32>,
     #[default(FlagOverride::Base)]
     pub not_attackable_1: FlagOverride,
+    #[default(FlagOverride::Base)]
+    pub pacified: FlagOverride,
 }
 
 #[table(accessor = game_creature_relay_temporary_faction)]
@@ -369,6 +371,7 @@ pub(crate) fn apply_eventai_instruction(
             npc_flags_override: None,
             default_mount_override: None,
             not_attackable_1: FlagOverride::Base,
+            pacified: FlagOverride::Base,
         });
     let mut display = None;
     match instruction {
@@ -856,6 +859,7 @@ fn modify_unit_flags(
         (NOT_ATTACKABLE_1, &mut state.not_attackable_1),
         (IMMUNE_TO_PLAYER, &mut state.immune_to_players),
         (IMMUNE_TO_NPC, &mut state.immune_to_creatures),
+        (PACIFIED, &mut state.pacified),
         (NOT_SELECTABLE, &mut state.not_selectable),
     ] {
         if flags & bit != 0 {
@@ -953,6 +957,7 @@ fn project_unit_flags(current: u32, base: u32, state: &CreaturePresentation) -> 
     flags = apply_flag_override(flags, NOT_ATTACKABLE_1, state.not_attackable_1);
     flags = apply_flag_override(flags, IMMUNE_TO_PLAYER, state.immune_to_players);
     flags = apply_flag_override(flags, IMMUNE_TO_NPC, state.immune_to_creatures);
+    flags = apply_flag_override(flags, PACIFIED, state.pacified);
     flags = apply_flag_override(flags, NOT_SELECTABLE, state.not_selectable);
     if state.rajaxx_client_projection {
         flags |= RAJAXX_CLIENT_PROJECTION;
@@ -1067,6 +1072,7 @@ mod tests {
             npc_flags_override: None,
             default_mount_override: None,
             not_attackable_1: FlagOverride::Base,
+            pacified: FlagOverride::Base,
         }
     }
 
@@ -1168,6 +1174,19 @@ mod tests {
         assert!(!crate::combat::targetable_by((0, true), (isillien, false)));
         modify_unit_flags(&mut state, protected, 898, RelayFlagOperation::Remove);
         assert_eq!(project_unit_flags(protected, 898, &state), combat);
+    }
+
+    #[test]
+    fn isillien_clears_pacification_and_both_immunities_on_return_home() {
+        use lyracore_shared::constants::unit_flags::IN_COMBAT;
+        let mut state = presentation();
+        let current = IN_COMBAT | IMMUNE_TO_PLAYER;
+        modify_unit_flags(&mut state, current, 131584, RelayFlagOperation::Add);
+        let held = project_unit_flags(current, IMMUNE_TO_PLAYER, &state);
+        assert_eq!(held, current | IMMUNE_TO_NPC | PACIFIED);
+        assert!(crate::combat::targetable_by((0, true), (PACIFIED, false)));
+        modify_unit_flags(&mut state, held, 131970, RelayFlagOperation::Remove);
+        assert_eq!(project_unit_flags(held, 131970, &state), IN_COMBAT);
     }
 
     #[test]

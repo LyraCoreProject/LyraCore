@@ -195,3 +195,42 @@ pub(crate) fn caster_is_blocked(
                 .is_some_and(|held| covered.covers(ctx, &aura, &held))
         })
 }
+
+// A script-set flag has no blocking aura left to check when the cast grants immunity.
+pub(super) fn pacification_blocks(flags: u32, spell: &Spell, effects: &[SpellEffect]) -> bool {
+    const PREVENTION_TYPE_PACIFY: u8 = 2;
+    const SPELL_ATTR_EX_IGNORE_RESTRICTIONS: u32 = 0x0080_0000;
+    flags & lyracore_shared::constants::unit_flags::PACIFIED != 0
+        && spell.prevention_type == PREVENTION_TYPE_PACIFY
+        && spell.attributes_ex & SPELL_ATTR_EX_IGNORE_RESTRICTIONS == 0
+        && spell.attributes_ex_3 & super::control::SPELL_ATTR_EX3_IGNORE_RESTRICTIONS == 0
+        && Covered::of(spell, effects).is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lyracore_shared::constants::unit_flags::PACIFIED;
+
+    #[test]
+    fn pacification_only_stops_spells_with_pacify_prevention() {
+        let mut spell = Spell::blank(1, "Pacification");
+        for prevention in [0, 1, 2] {
+            spell.prevention_type = prevention;
+            assert_eq!(pacification_blocks(PACIFIED, &spell, &[]), prevention == 2);
+        }
+        assert!(!pacification_blocks(0, &spell, &[]));
+        let immunity = SpellEffect {
+            kind: A_IMMUNITY,
+            p0_kind: P_SCHOOL_MASK,
+            p0: 1,
+            p1: SOURCE_SCHOOL_IMMUNITY,
+            ..SpellEffect::blank(1, 0)
+        };
+        spell.attributes_ex = SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT;
+        assert!(!pacification_blocks(PACIFIED, &spell, &[immunity]));
+        spell.attributes_ex = 0;
+        spell.attributes_ex_3 = crate::spell::control::SPELL_ATTR_EX3_IGNORE_RESTRICTIONS;
+        assert!(!pacification_blocks(PACIFIED, &spell, &[]));
+    }
+}

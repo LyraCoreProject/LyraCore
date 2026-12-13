@@ -128,6 +128,7 @@ cast_refusal_reasons! {
     CasterNotInFront = 60,
     TargetAffectingCombat = 61,
     ItemNotReady = 62,
+    Pacified = 63,
 }
 
 impl CastRefusalReason {
