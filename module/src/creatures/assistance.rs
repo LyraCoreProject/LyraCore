@@ -7,7 +7,6 @@ use crate::{game_creature_template, game_faction_template, game_world_entity, Wo
 const ASSISTANCE_DELAY_MICROS: i64 = 1_500_000;
 // vmangos `MoveAwayFromTarget(pEnemy, 10.0f)`, and the distance inside which a creature flees.
 const FLEE_DISTANCE_YD: f32 = 10.0;
-const MOVE_AWAY_CLIMB_YD: f32 = 10.0;
 
 #[table(
     accessor = game_creature_assistance_call,
@@ -177,7 +176,7 @@ pub(crate) fn call_for_help(
             &victim,
             super::cycle::home_of(ctx, neighbour.guid).is_some_and(|home| home.wanders),
         ) {
-            move_away_from(ctx, neighbour, &victim);
+            super::leg::distance_from(ctx, neighbour.guid, victim.guid, FLEE_DISTANCE_YD);
         }
     }
 }
@@ -262,11 +261,13 @@ fn called_by_state(
 
 /// vmangos `Creature::CanRespondToCallForHelpAgainst`.
 fn answers_against(ctx: &ReducerContext, neighbour: &WorldEntity) -> bool {
-    ctx.db
-        .game_faction_template()
-        .id()
-        .find(neighbour.faction_template)
-        .is_some_and(|template| template.answers_call_for_help())
+    !neighbour.has_trait(lyracore_shared::constants::creature_traits::NO_ASSIST)
+        && ctx
+            .db
+            .game_faction_template()
+            .id()
+            .find(neighbour.faction_template)
+            .is_some_and(|template| template.answers_call_for_help())
         && super::react_state(ctx, neighbour.guid) != super::CreatureReactState::Passive
         && !super::eventai::movement::returning_home(ctx, neighbour.guid)
 }
@@ -293,46 +294,4 @@ fn flees_from(
             bounding_radius(ctx, neighbour),
             bounding_radius(ctx, victim),
         )
-}
-
-/// vmangos `MoveDistance`: to the point 10 yd from `threat` on the mover's side.
-fn move_away_from(ctx: &ReducerContext, mover: WorldEntity, threat: &WorldEntity) {
-    let threat = crate::world::position(ctx, threat);
-    // The leg starts where the client draws the mover.
-    let from = crate::world::position(ctx, &mover);
-    let (x, y) =
-        super::leg::distancing_point((from.x, from.y), (threat.x, threat.y), FLEE_DISTANCE_YD);
-    let z = crate::terrain::snap_z(ctx, mover.map_id, mover.instance_id, x, y, from.z);
-    if z > from.z + MOVE_AWAY_CLIMB_YD
-        || !crate::nav::has_los(
-            ctx,
-            mover.map_id,
-            mover.instance_id,
-            threat.point(),
-            (x, y, z),
-        )
-    {
-        return;
-    }
-    let run = crate::modifiers::effective_move_speed(
-        ctx,
-        mover.guid,
-        crate::modifiers::creature_run_speed(ctx, mover.entry),
-    );
-    let step = crate::nav::nav_step(
-        ctx,
-        mover.map_id,
-        mover.instance_id,
-        (from.x, from.y),
-        (x, y),
-        FLEE_DISTANCE_YD,
-        0.0,
-        from.z,
-    );
-    let Some((x, y, duration_ms)) = super::ai::leg_toward((from.x, from.y), step, run) else {
-        return;
-    };
-    let course = super::leg::Course::on_ground(ctx, &mover, (x, y), z, duration_ms, true)
-        .held_until_landed(true);
-    super::leg::start(ctx, mover, course);
 }
