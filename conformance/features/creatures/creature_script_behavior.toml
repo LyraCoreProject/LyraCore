@@ -59,6 +59,10 @@ tests = [
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_speech_overrides_and_stop_at_the_first_empty_slot", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_speech_override_changes_only_that_delivery_of_a_shared_line", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "a_reveler_starts_the_relay_from_another_living_reveler_in_its_instance", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "direct_creature_selectors_keep_the_final_pair_and_guard", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "direct_creature_selectors_reject_empty_searches_and_invalid_swaps", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "named_speaker_checks_the_final_target_and_never_falls_back_to_the_caller", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "nearest_creature_becomes_both_relay_participants_after_swap_and_self", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "reveler_relay_selects_a_nearby_source_before_swapping", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_reveler_can_emote_from_the_original_relay_target", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "a_charge_condition_checks_the_selected_enemy_instead_of_the_current_victim", rung = "unit" },
@@ -195,7 +199,7 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.command, 467 full-world in conformance/vmangos-port-census/creature-ai.md, less the 11 rules a model of the compiler keeps since emote 0 and every TempSummonType translate; the next manifest confirms it. vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "EventAI command predicates on retargeted non-cast commands or swapped commands and predicates unavailable to the shared evaluator still prevent translation."
+description = "Direct casts, speech and script starts evaluate command conditions on the resolved participants. Retargeted or swapped commands of other kinds and predicates unavailable to the shared evaluator still prevent translation."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.command-condition; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -255,22 +259,16 @@ symbol = "advance_run"
 evidence = "Source reading, not measured. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Map.cpp Map::FindScriptInitialTargets resolves a guid still in the map, and Creature::ForcedDespawn keeps the object."
 
 [[known_gaps]]
-description = "A script's nearest-creature and nearest-GameObject targets measure between centres within the radius. vmangos FindNearestCreature and FindNearestGameObject use IsWithinDistInMap, which subtracts both bounding radii."
+description = "Delayed scripts measure nearest-creature and nearest-GameObject distances between centres. vmangos FindNearestCreature and FindNearestGameObject use IsWithinDistInMap, which subtracts both bounding radii."
 path = "module/src/creatures/eventai/relay.rs"
 symbol = "nearby_creatures"
 evidence = "Source reading, not measured. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ScriptMgr.cpp GetTargetByType."
 
 [[known_gaps]]
-description = "eventai.start-script-source-target-swap full-world 2, alliance-single 0: source and target swap in start scripts is absent"
+description = "Direct EventAI still refuses instance data selectors, initial swaps for script starts and creature swaps for attack starts. Named creatures must be present in the same instance and generally alive. Nearest selection breaks distance ties by GUID and can miss a large creature beyond the searched cells."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
-evidence = "Compatibility Manifest eventai.start-script-source-target-swap; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Direct EventAI can select a map event’s source or target for attacks, speech and script starts. It still refuses extra-creature source swaps and instance data selectors. The earlier eventai.target count of 28 full-world refusals predates these changes."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_event"
-evidence = "Compatibility Manifest eventai.target; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "World Source 46417908 creature_ai_scripts has 15 speech, 7 attack and 12 start rows using selectors 10, 11 or 24. All 16 swapped script starts use final swaps with selectors 10, 11, 24 or 28, including swap then self in 1486701 and condition 3756 in 1044001. Other commands, conditions and child scripts can still block their rules. vmangos d9173eca Map::FindScriptFinalTargets, ScriptMgr.cpp GetTargetByType and GridNotifiers.h NearestCreatureEntryWithLiveStateInObjectRangeCheck."
 
 [[known_gaps]]
 description = "Guardian creator GUID and creator spell fields are absent from client packets."

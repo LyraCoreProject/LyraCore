@@ -809,7 +809,7 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 },
                 broadcast_ids,
                 legacy_text: String::new(),
-                target: parse_target(target)?,
+                target: parse_script_target(target, true)?,
             }))
         }
         ["cast", spell, target, interrupt, triggered, aura_absent, character, casting] => {
@@ -970,7 +970,9 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 CreatureInstruction::AddThreat(target)
             })
         }
-        ["attack-start", target] => Ok(CreatureInstruction::AttackStart(parse_target(target)?)),
+        ["attack-start", target] => Ok(CreatureInstruction::AttackStart(parse_script_target(
+            target, false,
+        )?)),
         ["flee", text] => Ok(CreatureInstruction::FleeWithText(parse_u32(text)?)),
         ["flee"] => Ok(CreatureInstruction::FleeForAssist),
         ["help", radius] => Ok(CreatureInstruction::CallForHelp(CallForHelpInstruction {
@@ -1400,7 +1402,7 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                     radius_yd: nonzero_u32(radius, "relay search radius")?,
                 })
             } else {
-                parse_target(target)?
+                parse_script_target(target, true)?
             };
             Ok(CreatureInstruction::StartRelay(StartRelayInstruction {
                 relay_ids,
@@ -1509,6 +1511,29 @@ fn parse_encounter_signal(value: &str) -> Result<crate::encounter::EncounterSign
         "interrupt-avatar-suppression" => Ok(InterruptAvatarSuppression),
         "send-mandokir-downstairs" => Ok(SendMandokirDownstairs),
         _ => Err(format!("unknown encounter signal: {value}")),
+    }
+}
+
+fn parse_script_target(value: &str, allow_swap: bool) -> Result<InstructionTarget, String> {
+    use super::relay::{parse_subject, RelaySubject};
+    let Some((role @ ("target" | "source" | "self"), encoded)) = value.split_once('.') else {
+        return parse_target(value);
+    };
+    let subject = parse_subject(&encoded.replace('.', ":"))?;
+    let valid = match subject {
+        RelaySubject::CreatureGuid(guid) => guid != 0,
+        RelaySubject::NearbyCreature(search) => search.entry != 0 && search.radius_yd != 0,
+        RelaySubject::MapEventExtraCreature(_) => true,
+        _ => false,
+    };
+    if !valid {
+        return Err(format!("invalid creature selector: {value}"));
+    }
+    match role {
+        "target" => Ok(InstructionTarget::CreatureTarget(subject)),
+        "source" if allow_swap => Ok(InstructionTarget::CreatureSource(subject)),
+        "self" if allow_swap => Ok(InstructionTarget::CreatureSelf(subject)),
+        _ => Err(format!("unsupported creature swap: {value}")),
     }
 }
 
@@ -2227,6 +2252,23 @@ mod tests {
             CreatureInstruction::ScaleAllThreat(ScaleAllThreatInstruction { percent: -100 })
         ));
         assert!(parse_instruction("threat-all:-101").is_err());
+    }
+
+    #[test]
+    fn direct_creature_selectors_reject_empty_searches_and_invalid_swaps() {
+        assert!(parse_instruction("start-script:7:self.nearby-creature.14871.30:17").is_ok());
+        assert!(
+            parse_instruction("speak:say:source.map-event-extra-creature.5944.1840:7381").is_ok()
+        );
+        assert!(parse_instruction("attack-start:target.nearby-creature.5652.3").is_ok());
+        for invalid in [
+            "attack-start:source.creature-guid.900",
+            "speak:say:source.creature-guid.0:123",
+            "speak:say:source.nearby-creature.100.0:123",
+            "start-script:7:source.gameobject-guid.1:17",
+        ] {
+            assert!(parse_instruction(invalid).is_err(), "{invalid}");
+        }
     }
 
     #[test]

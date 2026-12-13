@@ -389,6 +389,9 @@ pub enum InstructionTarget {
     MapEventTarget(u32),
     NearbyRelaySource(super::relay::RelayNearby),
     MapEventSource(u32),
+    CreatureTarget(super::relay::RelaySubject),
+    CreatureSource(super::relay::RelaySubject),
+    CreatureSelf(super::relay::RelaySubject),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

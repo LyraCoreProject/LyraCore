@@ -42,8 +42,8 @@ pub enum RelaySubject {
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MapEventExtraCreature {
-    event: u32,
-    entry: u32,
+    pub(super) event: u32,
+    pub(super) entry: u32,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
