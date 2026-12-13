@@ -1120,6 +1120,12 @@ impl EngageSink for CtxWorld<'_> {
                 )
             })
     }
+    fn in_stoneform(&self, creature: u64) -> bool {
+        super::gargoyle::in_stoneform(self.ctx, creature)
+    }
+    fn can_wake_gargoyle(&self, player: u64) -> bool {
+        super::gargoyle::can_wake(self.ctx, player)
+    }
     fn sensor_radius(&self, creature: u64) -> f32 {
         crate::pass::unit(self.ctx, creature).map_or(0.0, |unit| {
             crate::combat::reach::bounding_radius(self.ctx, &unit)
@@ -1920,6 +1926,18 @@ impl SpellListSink for CtxWorld<'_> {
     fn taerar_banish(&mut self, guid: u64, active: bool) {
         self.combat_rows.forget();
         crate::creatures::nightmare::banish(self.ctx, guid, active);
+    }
+    fn evade_outside_plague_wing(&mut self, guid: u64) -> bool {
+        let Some(unit) = crate::pass::unit(self.ctx, guid) else {
+            return true;
+        };
+        let at = self.position_of(&unit);
+        if super::gargoyle::inside_wing(at.x, at.y) {
+            return false;
+        }
+        self.combat_rows.forget();
+        crate::combat::swing::evade(self.ctx, guid);
+        true
     }
     fn taerar_leash(&mut self, guid: u64) {
         self.combat_rows.forget();

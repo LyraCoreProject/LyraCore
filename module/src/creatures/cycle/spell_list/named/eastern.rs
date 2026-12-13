@@ -251,9 +251,6 @@ const GROBBULUS: &[Action] = &[
     },
 ];
 const SPIRIT: &[Action] = &[retry(28599, Caster, (6000, 6000), (10000, 10000))];
-const GARGOYLE: &[Action] = &[retry(28995, Caster, (0, 0), NEXT_UPDATE)
-    .below(30)
-    .flags(AURA_NOT_PRESENT)];
 const EYE_STALK: &[Action] = &[retry(29407, Victim, (0, 0), NEXT_UPDATE).within(35)];
 const CRYPT_GUARD: &[Action] = &[
     retry(28747, Caster, (0, 0), (0, 0)).below(51),
@@ -306,7 +303,6 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         15625 => CORRUPTER,
         15931 => GROBBULUS,
         16164 | 16449 => SPIRIT,
-        16168 | 16446 => GARGOYLE,
         16236 => EYE_STALK,
         16573 => CRYPT_GUARD,
         _ => return None,
@@ -363,9 +359,9 @@ mod tests {
             (15625, &[25805, 25806]),
             (15931, &[28157, 26662]),
             (16164, &[28599]),
-            (16168, &[28995]),
+            (16168, &[28995, 29325]),
             (16236, &[29407]),
-            (16446, &[28995]),
+            (16446, &[28995, 29325]),
             (16449, &[28599]),
             (16573, &[28747, 28991, 26350, 28969]),
         ];

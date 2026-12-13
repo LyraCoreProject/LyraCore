@@ -42,6 +42,36 @@ reason = "The Module has no unloaded areas, so a replacement has one timing: the
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
 [[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "stoneform_wakes_for_a_visible_player_inside_seventeen_yards_from_the_model_edges"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/named/gargoyle.rs"
+function = "only_idle_stoneskins_sleep_and_detection_is_spawn_only"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/named/gargoyle.rs"
+function = "the_entrance_line_and_the_far_side_are_outside"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "gargoyles_trigger_stoneskin_and_emote_only_after_a_successful_start"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "acid_volley_skips_only_the_instance_copy_of_spawn_88095"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "acid_volley_countdown_wraps_when_it_expires_during_a_cast"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/blackwing.rs"
 function = "lashlayer_locks_warlocks_and_the_three_neighboring_guard_types"
 rung = "unit"
@@ -2495,12 +2525,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:2143 `spirit_of_naxxramas_ai` (GetAI_mob_spiritOfNaxxramas). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 16168 Stoneskin Gargoyle: missing spawn detection, stoneform visual, triggered Stoneskin follow-up, speech, plague wing leash and Acid Volley with its spawn exception; vmangos C++ AI `naxxramas_gargoyle_ai`. Bucket 2: C++ script_name. Instance population 533, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:2148 `naxxramas_gargoyle_ai` (GetAI_mob_naxxramasGargoyle). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 16232 Caravan Mule: missing casts; vmangos C++ AI `npc_caravan_mule`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -2553,12 +2577,6 @@ description = "Creature 16432 Undercity Elite Guardian: missing phase or HP rule
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/world/scourge_invasion.h:233 `NPC_UNDERCITY_ELITE_GUARDIAN`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16446 Plagued Gargoyle: missing spawn detection, stoneform visual, triggered Stoneskin follow-up, speech, plague wing leash and Acid Volley with its spawn exception; vmangos C++ AI `naxxramas_gargoyle_ai`. Bucket 2: C++ script_name. Instance population 533, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:2148 `naxxramas_gargoyle_ai` (GetAI_mob_naxxramasGargoyle). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 16449 Spirit of Naxxramas: missing spawn stealth detection and Portal of Shadows summon, visual and cleanup; vmangos C++ AI `spirit_of_naxxramas_ai`. Bucket 2: C++ script_name. Instance population 533, encounter support unverified."

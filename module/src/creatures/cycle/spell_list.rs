@@ -114,6 +114,9 @@ pub(crate) trait SpellListSink {
     fn paralyzed(&mut self, _guid: u64) {}
     fn summon_druid(&mut self, _guid: u64, _target: Option<u64>) {}
     fn taerar_banish(&mut self, _guid: u64, _active: bool) {}
+    fn evade_outside_plague_wing(&mut self, _guid: u64) -> bool {
+        false
+    }
     fn taerar_leash(&mut self, _guid: u64) {}
     fn list_attack_start(&mut self, _caster: u64, _target: u64) {}
     fn scale_victim_threat(&mut self, _caster: &ListCaster, _percent: i32) {}
@@ -581,6 +584,7 @@ mod tests {
         druids: Vec<Option<u64>>,
         banishments: Vec<bool>,
         leash_extensions: usize,
+        source_spawn: Option<u64>,
         threat_changes: Vec<(u64, u64, i32)>,
         reinforcements: Vec<(u64, u32, crate::creatures::SummonLocation, u64)>,
         guard_calls: Vec<(u64, u64)>,
@@ -671,6 +675,9 @@ mod tests {
                 .collect()
         }
         fn list_spawn(&self, caster: u64, source: u64) -> Option<u64> {
+            if self.source_spawn == Some(source) {
+                return Some(caster);
+            }
             (caster == CREATURE && source == lyracore_shared::guid::creature(101, 77))
                 .then_some(FRIEND)
         }
