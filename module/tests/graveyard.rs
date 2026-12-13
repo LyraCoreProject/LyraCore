@@ -76,12 +76,12 @@ fn area_graveyards_take_priority_and_unusable_links_fall_back_to_the_zone() {
             (900.0, 900.0),
         ),
         (
-            Some("UPDATE game_graveyard SET map_id = 1 WHERE id = 5099001"),
+            Some("DELETE FROM game_graveyard_zone WHERE row_id = 5099001"),
             (110.0, 200.0),
         ),
         (
-            Some("DELETE FROM game_graveyard_zone WHERE row_id = 5099001"),
-            (110.0, 200.0),
+            Some("UPDATE game_graveyard_zone SET faction = 67 WHERE row_id = 5099000"),
+            (100.0, 200.0),
         ),
     ] {
         if let Some(sql) = change {
@@ -103,4 +103,13 @@ fn area_graveyards_take_priority_and_unusable_links_fall_back_to_the_zone() {
         );
         shard.assert_call("debug_spirit_healer_res", &["1"]);
     }
+
+    // ObjectMgr::GetClosestGraveYardForArea also accepts links to another continent.
+    shard.assert_sql("UPDATE game_graveyard_zone SET faction = 0 WHERE row_id = 5099000");
+    shard.assert_sql("UPDATE game_graveyard SET map_id = 1 WHERE id = 5099000");
+    shard.assert_call("debug_teleport", &["1", "0", "100", "200", "30", "0"]);
+    shard.assert_call("debug_set_health", &["1", "0"]);
+    shard.assert_call("debug_repop", &["1"]);
+    let ghost = shard.query_rows("SELECT map_id FROM game_character WHERE guid = 1");
+    assert_eq!(ghost[0]["map_id"], "1");
 }

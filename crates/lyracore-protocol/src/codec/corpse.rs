@@ -29,14 +29,15 @@ const CORPSE_FLAG_HIDE_CLOAK: u32 = 0x10;
 const EQUIPMENT_SLOTS: usize = 19;
 
 pub fn build_corpse_query_response(
-    loc: Option<(u32, f32, f32, f32)>,
+    loc: Option<(u32, [f32; 3], u32)>,
 ) -> Result<MSG_CORPSE_QUERY_Server> {
     match loc {
         None => Ok(MSG_CORPSE_QUERY_Server::NotFound),
-        Some((map_id, x, y, z)) => {
-            let map = Map::try_from(map_id).map_err(|_| anyhow!("invalid corpse map {map_id}"))?;
+        Some((map_id, [x, y, z], corpse_map_id)) => {
+            let map = Map::try_from(map_id).map_err(|_| anyhow!("invalid marker map {map_id}"))?;
             Ok(MSG_CORPSE_QUERY_Server::Found {
-                corpse_map: map,
+                corpse_map: Map::try_from(corpse_map_id)
+                    .map_err(|_| anyhow!("invalid corpse map {corpse_map_id}"))?,
                 map,
                 position: Vector3d { x, y, z },
             })
@@ -225,9 +226,15 @@ mod tests {
     }
 
     #[test]
-    fn corpse_query_found_carries_position_else_not_found() {
-        match build_corpse_query_response(Some((0, -8949.0, -132.0, 83.0))).unwrap() {
-            MSG_CORPSE_QUERY_Server::Found { position, .. } => {
+    fn corpse_query_distinguishes_the_entrance_from_the_corpse_map() {
+        match build_corpse_query_response(Some((0, [-8949.0, -132.0, 83.0], 36))).unwrap() {
+            MSG_CORPSE_QUERY_Server::Found {
+                map,
+                position,
+                corpse_map,
+            } => {
+                assert_eq!(map, Map::try_from(0_u32).unwrap());
+                assert_eq!(corpse_map, Map::try_from(36_u32).unwrap());
                 assert_eq!(position.x, -8949.0);
             }
             other => panic!("expected Found, got {other:?}"),
