@@ -246,6 +246,16 @@ path = "module/src/spell/cast/targeting.rs"
 function = "trinket_auras_start_full_and_ordinary_auras_start_at_one"
 rung = "unit"
 
+[[tests]]
+path = "importer/src/vmangos_spell.rs"
+function = "item_guardians_require_the_matching_dummy_spell_script_and_destination"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/target_dummy.rs"
+function = "the_love_fool_gets_the_basic_dummys_spells_but_keeps_its_flags"
+rung = "unit"
+
 [[known_gaps]]
 description = "spells.custom-flags: SEND_CHANNEL_VISUAL is held on 17 spells."
 path = "importer/src/vmangos_spell.rs"
@@ -1984,12 +1994,6 @@ description = "Gnomish Death Ray (13278) fails to start 13493, which rolls 100â€
 path = "importer/src/spell.rs"
 symbol = "push_spell_effect_rows"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_gdr_channel at 259 (GDRChannelScript), spell_gdr_periodic at 274 (GDRPeriodicDamageScript). The channel retains trigger 13280 and an unbound dummy effect. The periodic damage row has no channel accumulator or expiry cast."
-
-[[known_gaps]]
-description = "Target Dummy spells 4071, 4072 and 19805 fail to summon 2673, 2674 and 12426 with the casterâ€™s faction and UNIT_FLAG_PLAYER_CONTROLLED."
-path = "importer/src/vmangos_spell.rs"
-symbol = "npc_guardian_entry"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_target_dummy at 311 (TargetDummyScript). The importer maps guardian effect 42 only for spell 5200."
 
 [[known_gaps]]
 description = "Release Umi's Yeti (17166) omits the chase in which the yeti follows nearby Quixxil, Sprinkle or Legacki by area and the NPC runs its waypoint path."
