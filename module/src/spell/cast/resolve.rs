@@ -2505,7 +2505,10 @@ impl GateCheck<'_> {
             CastGate::SpellReady => check_spell_ready(ctx, caster.guid, hdr, request, self.run),
             CastGate::CasterAlive => self.check_caster_alive(),
             CastGate::CasterLevel => {
-                if level_gate_blocks(caster.is_player(), hdr.spell_level, request.level) {
+                // HandleUseItemOpcode checks the item's required level before starting its spell.
+                if request.cast_item.is_none()
+                    && level_gate_blocks(caster.is_player(), hdr.spell_level, request.level)
+                {
                     return Err(CastGateRefusal::other(
                         CastRefusalReason::LevelTooLow,
                         format!(

@@ -531,7 +531,22 @@ pub(crate) fn apply_item_use(
     player_guid: u64,
     slot: u8,
 ) -> Result<(), ItemRefusal> {
-    apply_item_use_on(ctx, player_guid, slot, None, ItemUseTarget::User)
+    apply_item_use_on(ctx, player_guid, slot, None, ItemUseTarget::User)?.into_result()
+}
+
+/// A form refusal commits the binding even though the spell never starts.
+pub(crate) enum ItemUseOutcome {
+    Cast,
+    Shapeshifted(u32),
+}
+
+impl ItemUseOutcome {
+    pub(crate) fn into_result(self) -> Result<(), ItemRefusal> {
+        match self {
+            Self::Cast => Ok(()),
+            Self::Shapeshifted(_) => Err(ItemRefusal::NotRightNow),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -563,13 +578,13 @@ pub(crate) fn apply_item_use_on(
     slot: u8,
     spell_index: Option<u8>,
     target: ItemUseTarget,
-) -> Result<(), ItemRefusal> {
+) -> Result<ItemUseOutcome, ItemRefusal> {
     let entities = ctx.db.game_world_entity();
     let player = entities
         .guid()
         .find(player_guid)
         .ok_or_else(|| refuse(ItemRefusal::Internal, "user not in world"))?;
-    let inst = item_in_slot(ctx, player_guid, slot)
+    let mut inst = item_in_slot(ctx, player_guid, slot)
         .ok_or_else(|| refuse(ItemRefusal::ItemNotFound, format!("no item in slot {slot}")))?;
     if !is_carried_slot(inst.slot) {
         return Err(refuse(
@@ -644,6 +659,21 @@ pub(crate) fn apply_item_use_on(
             format!("item {} cannot be used in combat", inst.entry),
         ));
     }
+    if !inst.soulbound
+        && (tmpl.bonding == super::rules::bonding::BIND_ON_USE || binds_on_grant(tmpl.bonding))
+    {
+        inst.soulbound = true;
+        inst = inst.update(ctx);
+    }
+    if !is_equipment_slot(inst.slot)
+        && crate::form::active_form(ctx, player_guid).is_some_and(|form| form.acts_as_shapeshifted)
+    {
+        // The client grays the requested slot, even if a different spell would cast first.
+        let requested = spell_index
+            .map(|index| super::equip::spells(&tmpl)[usize::from(index)].0)
+            .unwrap_or(spell_id);
+        return Ok(ItemUseOutcome::Shapeshifted(requested));
+    }
     // Energize restores rage or energy on non-mana classes, allowing out-of-combat preloading.
     if spell_restores_power(ctx, spell_id) && !is_mana_class(ctx, player_guid) {
         return Err(refuse(
@@ -707,7 +737,7 @@ pub(crate) fn apply_item_use_on(
         },
         crate::spell::CreatureSpellCasterAdmission::Living,
     )
-    .map(|_| ())
+    .map(|_| ItemUseOutcome::Cast)
     .map_err(|detail| {
         use crate::spell::CastRefusalReason as R;
         let cast_result = ItemRefusal::CastRefused {

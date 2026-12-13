@@ -618,6 +618,12 @@ pub(super) fn receive(
         slot.and_then(|slot| item_in_slot(ctx, guid, slot))
             .map_or(0, |item| item.guid)
     });
+    let send_unchanged = || {
+        let unchanged = packet(ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(
+            Box::new(codec::build_inventory_unchanged(item_guids[0])),
+        ));
+        super::send_raw(ctx, connection, unchanged.opcode, unchanged.body, false);
+    };
     let autostore_bag = match &message {
         ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(_)
         | ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM(_)
@@ -664,10 +670,7 @@ pub(super) fn receive(
             }
             ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(c) => {
                 if !crate::items::apply_autostore_item(ctx, guid, source, c.destination_bag)? {
-                    let unchanged = packet(ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(
-                        Box::new(codec::build_inventory_unchanged(item_guids[0])),
-                    ));
-                    super::send_raw(ctx, connection, unchanged.opcode, unchanged.body, false);
+                    send_unchanged();
                 }
                 Ok(())
             }
@@ -721,7 +724,29 @@ pub(super) fn receive(
                         ),
                     },
                 };
-                crate::items::apply_item_use_on(ctx, guid, source, Some(c.spell_index), target)
+                let outcome = crate::items::apply_item_use_on(
+                    ctx,
+                    guid,
+                    source,
+                    Some(c.spell_index),
+                    target,
+                )?;
+                if let crate::items::ItemUseOutcome::Shapeshifted(spell) = outcome {
+                    send_unchanged();
+                    if ctx.db.game_spell().spell_id().find(spell).is_some() {
+                        super::send_raw(
+                            ctx,
+                            connection,
+                            codec::SMSG_CAST_RESULT_OPCODE,
+                            codec::build_cast_result_failed(
+                                spell,
+                                codec::cast_failure::NO_ITEMS_WHILE_SHAPESHIFTED,
+                            ),
+                            false,
+                        );
+                    }
+                }
+                Ok(())
             }
             _ => Err(ItemRefusal::Internal),
         }

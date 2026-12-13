@@ -518,6 +518,23 @@ fn login_reconnect_and_resurrection_rebuild_equip_auras_once_without_a_new_coold
     assert_effect(&shard, guid, 1);
 }
 
+fn enter_fixture_form(shard: &Standalone, guid: u64, form: u32) {
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&guid.to_string(), &FORM.to_string()],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p0 = {form}, p0_kind = 19 WHERE spell_id = {FORM}"
+    ));
+    shard.assert_sql(&format!(
+        "DELETE FROM game_global_cooldown WHERE caster_guid = {guid}"
+    ));
+    shard.assert_call(
+        "debug_cast_spell",
+        &[&guid.to_string(), &FORM.to_string(), &guid.to_string()],
+    );
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn equip_spells_follow_form_exclusions_requirements_and_unshifted_exemption() {
@@ -527,22 +544,7 @@ fn equip_spells_follow_form_exclusions_requirements_and_unshifted_exemption() {
     shard.assert_sql(&format!(
         "UPDATE game_spell SET duration_ms = 4294967295 WHERE spell_id = {FORM}"
     ));
-    let enter_form = |form: u32| {
-        shard.assert_call(
-            "debug_shed_spell_auras",
-            &[&guid.to_string(), &FORM.to_string()],
-        );
-        shard.assert_sql(&format!(
-            "UPDATE game_spell_effect SET p0 = {form}, p0_kind = 19 WHERE spell_id = {FORM}"
-        ));
-        shard.assert_sql(&format!(
-            "DELETE FROM game_global_cooldown WHERE caster_guid = {guid}"
-        ));
-        shard.assert_call(
-            "debug_cast_spell",
-            &[&guid.to_string(), &FORM.to_string(), &guid.to_string()],
-        );
-    };
+    let enter_form = |form| enter_fixture_form(&shard, guid, form);
     let leave_form = || {
         shard.assert_call(
             "debug_shed_spell_auras",
@@ -1450,4 +1452,97 @@ fn an_item_use_with_no_charges_left_answers_no_charges_remain_and_the_client_see
             lyracore_protocol::codec::build_cast_result_failed(USE, 0x44)
         )]
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_level_one_warrior_drinks_one_elixir_and_gains_its_level_seven_buff() {
+    let (shard, mut connection, guid, _) = stage("item-use-elixir");
+    for statement in super::inventory_world::STATEMENTS {
+        shard.assert_sql(statement);
+    }
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT level FROM game_world_entity WHERE guid = {guid}"
+        ))[0]["level"],
+        "1"
+    );
+    let item = grant(&shard, guid, 2454, 2, 23);
+    let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE guid = {item}"
+        ))[0]["stack_count"],
+        "1",
+        "{packets:?}"
+    );
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = 2367"
+            ))
+            .len(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_shapeshifted_user_binds_but_cannot_use_a_bag_item_and_can_use_an_equipped_ring() {
+    let (shard, mut connection, guid, _) = fixture("item-use-form");
+    shard.assert_call("debug_seed_druid_forms", &[]);
+    shard.assert_call("debug_learn_spell", &[&guid.to_string(), &FORM.to_string()]);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET bonding = 3 WHERE entry = {ITEM}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET bonding = 3, spellid_1 = {USE}, spelltrigger_1 = 0, spellcharges_1 = -1, spellid_2 = {FORM}, spelltrigger_2 = 0 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    let ring = grant(&shard, guid, ITEM, 1, 23);
+    equip(&mut connection, 23);
+    let jerky = grant(&shard, guid, FIXTURE_JERKY, 1, 23);
+    let bound = |item: u64| {
+        shard.query_rows(&format!(
+            "SELECT soulbound FROM game_item_instance WHERE guid = {item}"
+        ))[0]["soulbound"]
+            == "true"
+    };
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET duration_ms = 4294967295 WHERE spell_id = {FORM}"
+    ));
+    advance(&shard, 30000);
+    enter_fixture_form(&shard, guid, 1);
+    advance(&shard, 2000);
+    assert!(!bound(ring));
+    request(&mut connection, 0xab, use_item_frame(23, 5));
+    assert!(
+        !bound(jerky),
+        "an invalid spell slot must not bind the item"
+    );
+    let packets = request(&mut connection, 0xab, use_item_frame(23, 1));
+    let mut unchanged = vec![0x3b]; // EQUIP_ERR_NONE
+    unchanged.extend(jerky.to_le_bytes());
+    unchanged.extend([0; 9]);
+    assert_eq!(
+        packets
+            .iter()
+            .filter(|(opcode, _)| *opcode == 0x112 || *opcode == 0x130)
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec![
+            (0x112, unchanged),
+            (
+                0x130,
+                lyracore_protocol::codec::build_cast_result_failed(FORM, 0x4a)
+            )
+        ]
+    );
+    assert!(bound(jerky));
+    assert!(!packets.iter().any(|(opcode, _)| *opcode == 0x132));
+    let packets = request(&mut connection, 0xab, use_item_frame(10, 4));
+    assert!(
+        packets.iter().any(|(opcode, _)| *opcode == 0x132),
+        "{packets:?}"
+    );
+    assert!(bound(ring));
 }

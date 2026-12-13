@@ -75,6 +75,7 @@ pub mod bonding {
     pub const NONE: u8 = 0;
     pub const BIND_ON_PICKUP: u8 = 1;
     pub const BIND_ON_EQUIP: u8 = 2;
+    pub const BIND_ON_USE: u8 = 3;
     pub const BIND_QUEST_ITEM: u8 = 4;
     // Bonding 5 is "not used in game" in vmangos and binds nothing, but quest abandon destroys it.
     pub const BIND_QUEST_ITEM1: u8 = 5;
@@ -326,7 +327,12 @@ pub(crate) mod tests {
     fn pickup_and_quest_bonding_bind_on_grant_and_quest_item1_binds_nothing() {
         assert!(binds_on_grant(bonding::BIND_ON_PICKUP));
         assert!(binds_on_grant(bonding::BIND_QUEST_ITEM));
-        for other in [bonding::NONE, bonding::BIND_ON_EQUIP, 3, 5] {
+        for other in [
+            bonding::NONE,
+            bonding::BIND_ON_EQUIP,
+            bonding::BIND_ON_USE,
+            bonding::BIND_QUEST_ITEM1,
+        ] {
             assert!(!binds_on_grant(other), "bonding {other}");
         }
     }
