@@ -1489,13 +1489,13 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2350 `npc_alzzins_minion` (GetAI_npc_alzzins_minion). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 11480 Arcane Aberration: missing casts, movement or combat controls; vmangos C++ AI `npc_arcane_aberration`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
+description = "Creature 11480 Arcane Aberration: missing casts (Mana Burn on damage), movement or combat controls; vmangos C++ AI `npc_arcane_aberration`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2278 `npc_arcane_aberration` (GetAI_npc_arcane_aberration). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 11483 Mana Remnant: missing casts; vmangos C++ AI `npc_reste_mana`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
+description = "Creature 11483 Mana Remnant: missing timer pauses while casting and early return after Blink; vmangos C++ AI `npc_reste_mana`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2273 `npc_reste_mana` (GetAI_npc_reste_mana). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -1525,7 +1525,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/boss_tendris_warpwood.cpp:147 `boss_tendris_warpwood` (GetAI_boss_tendris_warpwood). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 11490 Zevrim Thornhoof: missing casts; vmangos C++ AI `boss_zevrim`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
+description = "Creature 11490 Zevrim Thornhoof: missing casts (Sacrifice); vmangos C++ AI `boss_zevrim`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/boss_zevrim.cpp:78 `boss_zevrim` (GetAI_boss_zevrim). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -1537,7 +1537,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2345 `boss_alzzin_the_wildshaper` (GetAI_boss_alzzin_the_wildshaper). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 11496 Immol'thar: missing casts, phase or HP rules; vmangos C++ AI `boss_immol_thar`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
+description = "Creature 11496 Immol'thar: missing casts (maintaining Enrage after 50 seconds), phase or HP rules; vmangos C++ AI `boss_immol_thar`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/boss_immol_thar.cpp:151 `boss_immol_thar` (GetAI_boss_immol_thar). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -2035,7 +2035,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/dragons_of_nightmare/boss_dragon_of_nightmare.cpp:276 `npc_dream_fog` (GetAI_npc_dream_fog). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15233 Vekniss Guardian: missing casts, phase or HP rules, speech; vmangos C++ AI `mob_vekniss_guardian`. Bucket 2: C++ script_name. Instance population 531, encounter support unverified."
+description = "Creature 15233 Vekniss Guardian: missing casts (Impale), phase or HP rules, speech; vmangos C++ AI `mob_vekniss_guardian`. Bucket 2: C++ script_name. Instance population 531, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_sartura.cpp:610 `mob_vekniss_guardian` (GetAI_mob_vekniss_guardian). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -2167,7 +2167,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/silithus.cpp:2307 `NPC_ORGRIMMAR_LEGION_GRUNT`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15620 Hive'Regal Hunter-Killer: missing casts, despawn or emote, encounter or AI notification; vmangos C++ AI `mob_HiveRegal_HunterKiller`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
+description = "Creature 15620 Hive'Regal Hunter-Killer: missing casts (Charge), despawn or emote, encounter or AI notification; vmangos C++ AI `mob_HiveRegal_HunterKiller`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/silithus.cpp:2917 `mob_HiveRegal_HunterKiller` (GetAI_mob_HiveRegal_HunterKiller). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -2251,7 +2251,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/temple_of_ahnqiraj.h:72 `NPC_MASTERS_EYE`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15984 Sartura's Royal Guard: missing casts; vmangos C++ AI `mob_sartura_royal_guard`. Bucket 2: C++ script_name. Instance population 531, encounter support unverified."
+description = "Creature 15984 Sartura's Royal Guard: missing casts (Knockback outside Whirlwind and threat switches during Whirlwind); vmangos C++ AI `mob_sartura_royal_guard`. Bucket 2: C++ script_name. Instance population 531, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_sartura.cpp:605 `mob_sartura_royal_guard` (GetAI_mob_sartura_royal_guard). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -3285,7 +3285,7 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/mulgore/mulgore.cpp:28-48 (npc_plains_vision). Patch 10 template 2983 has movement_type 0 and 19 script_waypoint rows."
 
 [[known_gaps]]
-description = "Ayamiss does not paralyze a random attacker and summon a Hive’Zara Larva on a successful cast."
+description = "Ayamiss does not summon a Hive’Zara Larva after successfully casting Paralyze (25725)."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ayamiss.cpp:243-260 (boss_ayamiss)."
@@ -3303,10 +3303,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_buru.cpp:344-367 (mob_buru_egg)."
 
 [[known_gaps]]
-description = "Kurinnaxx does not repeat Summon Sand Trap (26524) eight seconds after a successful cast and clear an untriggered trap after five seconds."
+description = "Kurinnaxx lacks random attacker placement for Summon Sand Trap (26524) and cleanup of an untriggered trap five seconds after a successful cast."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_kurinnaxx.cpp:81-95,120-130 (boss_kurinnaxx)."
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_kurinnaxx.cpp:81-95,120-130,155-174 (boss_kurinnaxx)."
 
 [[known_gaps]]
 description = "Moam does not summon Mana Fiends and stop attacking in Stone Form until mana fills or 90 seconds elapse."

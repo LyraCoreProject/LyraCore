@@ -1,5 +1,5 @@
 //! Independent combat timers from vmangos src/scripts/kalimdor, in UpdateAI order.
-use super::{fixed, retry, Action};
+use super::{fixed, retry, Action, Reset};
 use lyracore_shared::creature_spell_list::{
     cast_flag::{AURA_NOT_PRESENT, INTERRUPT_PREVIOUS, TRIGGERED},
     select_flag::{IN_LOS, PLAYER},
@@ -13,6 +13,19 @@ const OTHER_PLAYER: SlotTarget = RandomThreatNotTop {
 const VISIBLE_PLAYER: SlotTarget = RandomThreat {
     select_flags: PLAYER | IN_LOS,
 };
+
+// ManageTimer and unconditional timer assignments consume even a refused cast.
+const fn on_attempt(
+    spell: u32,
+    target: SlotTarget,
+    initial: (u32, u32),
+    repeat: (u32, u32),
+) -> Action {
+    Action {
+        reset: Reset::OnAttempt,
+        ..retry(spell, target, initial, repeat)
+    }
+}
 
 // The Barrens, Felwood, Zul'Farrak, Dustwallow Marsh and Darkshore.
 const SARILUS: &[Action] = &[
@@ -54,12 +67,43 @@ const SKARR: &[Action] = &[
 ];
 
 // Dire Maul and Maraudon.
+// DamageTaken handles the aberration's Mana Burn. The monstrosity summons on death.
+// These three AIs also pause their timers while casting and return after one attempt.
+const ARCANE_ABERRATION: &[Action] = &[on_attempt(15979, Victim, (0, 400), (2400, 3800))];
+const MANA_REMNANT: &[Action] = &[
+    on_attempt(14514, Victim, (12000, 23000), (6000, 6000)),
+    on_attempt(15659, Victim, (2000, 6000), (6000, 6000)),
+];
+const RESIDUAL_MONSTROSITY: &[Action] = &[
+    on_attempt(13748, Victim, (0, 400), (2400, 3800)),
+    on_attempt(22940, Caster, (1000, 2500), (3800, 5200)),
+];
+// Thrash runs at reset. Whirlwind checks all attackers, Counterspell checks
+// a selected mana user's cast and Arcane Blast also clears threat.
+const TORTHELDRIN: &[Action] = &[
+    retry(22995, Victim, (0, 3000), (13000, 20000)),
+    retry(22920, Victim, (15000, 20000), (10000, 15000)),
+];
 const KALENDRIS: &[Action] = &[
     retry(17146, Victim, (5000, 10000), (9000, 11000)).flags(AURA_NOT_PRESENT),
     retry(22919, Victim, (10000, 20000), (18000, 23000)),
     // Mind Blast's cooldown depends on the AI's melee movement state.
     retry(7645, OTHER_PLAYER, (20000, 30000), (25000, 35000)),
     retry(22917, Caster, (0, 0), (0, 0)).below(50),
+];
+const TRAMPLE: Action = on_attempt(5568, Caster, (5000, 9000), (9000, 14000));
+// Tendris invokes distant victims. Both bosses maintain Enrage while eligible.
+const TENDRIS: &[Action] = &[
+    TRAMPLE,
+    on_attempt(22916, Victim, (2000, 4000), (12000, 15000)),
+    on_attempt(22924, Caster, (9000, 12000), (17000, 22000)),
+];
+// Sacrifice excludes totems before selection and rejects pets afterwards.
+const ZEVRIM: &[Action] = &[on_attempt(22478, Caster, (5000, 9000), (20000, 26000))];
+// The eye summon and portal teleport use SendSpellGo.
+const IMMOL_THAR: &[Action] = &[
+    TRAMPLE,
+    on_attempt(16128, Victim, (2000, 4000), (8000, 12000)),
 ];
 const GORDOK: &[Action] = &[
     // Sunder Armor changes cooldown at five stacks.
@@ -80,10 +124,19 @@ const KROMCRUSH: &[Action] = &[
 
 // Silithus and Ahn'Qiraj.
 const ROMANKHAN: &[Action] = &[retry(23772, Caster, (3000, 5000), (3000, 5000))];
+// Impale depends on nearby guardians answering the call for help.
+const VEKNISS_GUARDIAN: &[Action] = &[retry(8599, Caster, (0, 0), (0, 0)).below(30)];
 // Mind Blast needs the highest-threat visible player. The death cast uses proximity.
 const MINDSLAYER: &[Action] = &[
     retry(26044, VISIBLE_PLAYER, (12000, 15000), (12000, 15000)),
     retry(26079, VISIBLE_PLAYER, (10000, 10000), (10000, 10000)),
+];
+// The twins also coordinate teleports, mutation and combat pauses. Uppercut
+// selects the last melee attacker and Double Attack needs aura maintenance.
+const VEKNILASH: &[Action] = &[retry(26613, Victim, (8000, 18000), (8000, 18000))];
+const TWINS_BUG: &[Action] = &[
+    retry(6016, Victim, (5000, 5000), (5000, 9000)),
+    retry(26050, Victim, (6000, 6000), (6000, 12000)),
 ];
 // Vengeance depends on the other gladiator's death.
 const GLADIATOR: &[Action] = &[
@@ -91,10 +144,68 @@ const GLADIATOR: &[Action] = &[
     retry(10966, Victim, (9000, 9000), (10000, 15000)),
 ];
 const NEEDLER: &[Action] = &[retry(20684, Victim, (6000, 12000), (8000, 8000))];
+// Consume tracks a victim across damage, healing and release.
+const FLESH_HUNTER: &[Action] = &[
+    retry(25424, RANDOM, (3000, 3000), (3000, 3000)),
+    retry(3391, Victim, (5000, 5000), (5000, 6999)),
+];
+// Weakness hits control Strength of Ossirian. The random delays use rand() % 10000.
+const OSSIRIAN: &[Action] = &[
+    retry(25195, Victim, (30000, 30000), (10000, 19999)),
+    retry(25188, Caster, (25000, 25000), (25000, 34999)),
+    retry(25189, Victim, (20000, 20000), (15000, 15000)),
+];
+// Trap placement and cleanup need the encounter object. Enrage uses inclusive <= 30%.
+const KURINNAXX: &[Action] = &[
+    retry(25646, Victim, (8000, 8000), (8000, 8000)),
+    retry(26524, Caster, (8000, 8000), (8000, 8000)).flags(TRIGGERED),
+    retry(25814, Caster, (11000, 11000), (11000, 11000)),
+    retry(3391, Caster, (16000, 16000), (16000, 16000)),
+];
+// Both phases use Stinger Spray. The larva summon follows a successful Paralyze.
+// Poison Stinger, Lash and Thrash are phase-specific. Frenzy uses inclusive <= 20%.
+const AYAMISS: &[Action] = &[
+    retry(25725, RANDOM, (10000, 10000), (15000, 15000)),
+    retry(25749, Victim, (10000, 10000), (10000, 15000)),
+];
+// Thunderclap checks distance to self. Enrage runs on damage and Tuubid controls targeting.
+const QIRAJI_WARRIOR: &[Action] = &[
+    retry(15588, Victim, (6000, 12000), (6000, 6000)),
+    retry(10966, Victim, (10000, 15000), (10000, 10000)),
+];
 // Attack Order also clears the previous mark and directs the group.
 const TUUBID: &[Action] = &[
     retry(26350, Victim, (8000, 8000), (10000, 10000)),
     retry(24317, Caster, (6000, 6000), (15000, 15000)),
+];
+// Wyvern Sting stops when the health or time limit activates Berserk.
+const HUHURAN: &[Action] = &[
+    retry(26051, Caster, (25000, 35000), (25000, 35000)).flags(AURA_NOT_PRESENT),
+    retry(26050, Victim, (8000, 8000), (5000, 10000)),
+    retry(26053, RANDOM, (10000, 20000), (12000, 24000)),
+];
+// Web and worm waves use coordinated timers.
+const FANKRISS: &[Action] = &[retry(25646, Victim, (4000, 8000), (4000, 8000))];
+// Devouring another bug and death effects need the trio's encounter state.
+const KRI: &[Action] = &[
+    retry(19983, Victim, (4000, 8000), (5000, 12000)),
+    retry(25812, Caster, (8000, 10000), (8000, 14000)),
+    retry(3391, Caster, (4000, 7000), (2000, 8000)),
+];
+// Include the full whirlwind duration before the next cooldown. Threat switches,
+// Cleave and the guard's Knockback depend on the active phase.
+const SARTURA: &[Action] = &[retry(26083, Caster, (8000, 12000), (20000, 25000))];
+const ROYAL_GUARD: &[Action] = &[retry(26038, Caster, (8000, 10000), (10000, 14000))];
+// Fear also wipes threat. Heal chooses between Yauj and injured allies.
+const YAUJ: &[Action] = &[
+    retry(19408, Caster, (10000, 20000), (20000, 20000)),
+    retry(24213, Victim, (4000, 9000), (12000, 20000)),
+];
+// At camp, Charge picks the first player in threat order between 5 and 30 yards.
+const HUNTER_KILLER: &[Action] = &[
+    fixed(15588, Victim, 17000, 20000),
+    on_attempt(11427, Victim, (4000, 8000), (5000, 12000)),
+    on_attempt(25815, Victim, (5000, 10000), (58000, 63000)),
 ];
 // Patch 1.10 and later.
 const SPAWN_OF_FANKRISS: &[Action] = &[fixed(26662, Caster, 10000, 0).flags(TRIGGERED)];
@@ -109,25 +220,47 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         10321 => EMBERSTRIFE,
         10323 => MURKDEEP,
         11447 => MUSHGOG,
+        11480 => ARCANE_ABERRATION,
+        11483 => MANA_REMNANT,
+        11484 => RESIDUAL_MONSTROSITY,
+        11486 => TORTHELDRIN,
         11487 => KALENDRIS,
+        11489 => TENDRIS,
+        11490 => ZEVRIM,
+        11496 => IMMOL_THAR,
         11497 => RAZZA,
         11498 => SKARR,
         11501 => GORDOK,
         12225 => CELEBRAS,
         14325 => KROMCRUSH,
         14862 => ROMANKHAN,
+        15233 => VEKNISS_GUARDIAN,
         15246 => MINDSLAYER,
+        15275 => VEKNILASH,
+        15316 | 15317 => TWINS_BUG,
         15324 => GLADIATOR,
+        15335 => FLESH_HUNTER,
+        15339 => OSSIRIAN,
         15344 => NEEDLER,
+        15348 => KURINNAXX,
+        15369 => AYAMISS,
+        15387 => QIRAJI_WARRIOR,
         15392 => TUUBID,
+        15509 => HUHURAN,
+        15510 => FANKRISS,
+        15511 => KRI,
+        15516 => SARTURA,
+        15543 => YAUJ,
+        15620 => HUNTER_KILLER,
         15630 => SPAWN_OF_FANKRISS,
+        15984 => ROYAL_GUARD,
         _ => return None,
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::Reset;
+    use super::super::Named;
     use super::*;
 
     #[test]
@@ -141,21 +274,44 @@ mod tests {
             (10321, &[19983, 9573, 8269]),
             (10323, &[6533]),
             (11447, &[22948, 12747, 21748, 8599]),
+            (11480, &[15979]),
+            (11483, &[14514, 15659]),
+            (11484, &[13748, 22940]),
+            (11486, &[22995, 22920]),
             (11487, &[17146, 22919, 7645, 22917]),
+            (11489, &[5568, 22916, 22924]),
+            (11490, &[22478]),
+            (11496, &[5568, 16128]),
             (11497, &[22937, 16033]),
             (11498, &[15496, 15708, 16033]),
             (11501, &[15708, 16727, 22886]),
             (12225, &[21807, 12747, 21968]),
             (14325, &[22859, 19134, 22857]),
             (14862, &[23772]),
+            (15233, &[8599]),
             (15246, &[26044, 26079]),
+            (15275, &[26613]),
+            (15316, &[6016, 26050]),
+            (15317, &[6016, 26050]),
             (15324, &[5568, 10966]),
+            (15335, &[25424, 3391]),
+            (15339, &[25195, 25188, 25189]),
             (15344, &[20684]),
+            (15348, &[25646, 26524, 25814, 3391]),
+            (15369, &[25725, 25749]),
+            (15387, &[15588, 10966]),
             (15392, &[26350, 24317]),
+            (15509, &[26051, 26050, 26053]),
+            (15510, &[25646]),
+            (15511, &[19983, 25812, 3391]),
+            (15516, &[26083]),
+            (15543, &[19408, 24213]),
+            (15620, &[15588, 11427, 25815]),
             (15630, &[26662]),
+            (15984, &[26038]),
         ];
         for &(entry, spells) in cases {
-            let rotation = actions(entry).unwrap();
+            let rotation = Named::for_entry(entry, 100, 100, || 4.0).unwrap().actions;
             assert!(
                 rotation
                     .iter()
@@ -177,6 +333,7 @@ mod tests {
             (11447, 20, Reset::OnAttempt),
             (11487, 50, Reset::OnSuccess),
             (14325, 25, Reset::OnAttempt),
+            (15233, 30, Reset::OnSuccess),
         ] {
             let action = actions(entry).unwrap().last().unwrap();
             assert_eq!(action.below_pct, Some(threshold));
@@ -184,6 +341,24 @@ mod tests {
             assert_eq!(action.slot.target, Caster);
             assert_eq!(action.slot.repeat_ms, (0, 0));
         }
+        for entry in [11480, 11483, 11484, 11489, 11490, 11496, 15620] {
+            for action in actions(entry).unwrap() {
+                assert_eq!(action.reset, Reset::OnAttempt, "{entry}");
+            }
+        }
+        for (entry, first, repeat) in [
+            (15516, (8000, 12000), (20000, 25000)),
+            (15984, (8000, 10000), (10000, 14000)),
+        ] {
+            let whirlwind = actions(entry).unwrap()[0];
+            assert_eq!(whirlwind.reset, Reset::OnSuccess);
+            assert_eq!(whirlwind.slot.initial_ms, first);
+            assert_eq!(whirlwind.slot.repeat_ms, repeat);
+        }
+        let trap = actions(15348).unwrap()[1];
+        assert_eq!(trap.reset, Reset::OnSuccess);
+        assert_eq!(trap.slot.cast_flags, TRIGGERED);
+        assert_eq!(trap.slot.repeat_ms, (8000, 8000));
         let enrage = &actions(15630).unwrap()[0].slot;
         assert_eq!(enrage.initial_ms, (10000, 10000));
         assert_eq!(enrage.repeat_ms, (0, 0));
@@ -192,6 +367,16 @@ mod tests {
 
     #[test]
     fn kalimdor_casts_distinguish_threat_filters_and_self_targets() {
+        assert_eq!(actions(11483).unwrap()[0].slot.target, Victim);
+        assert_eq!(actions(11490).unwrap()[0].slot.target, Caster);
+        assert_eq!(actions(15339).unwrap()[1].slot.repeat_ms, (25000, 34999));
+        let paralyze = actions(15369).unwrap()[0];
+        assert_eq!(paralyze.slot.target, RandomThreat { select_flags: 0 });
+        assert_eq!(paralyze.reset, Reset::OnSuccess);
+        assert_eq!(paralyze.slot.repeat_ms, (15000, 15000));
+        let huhuran = actions(15509).unwrap();
+        assert_eq!(huhuran[0].slot.cast_flags, AURA_NOT_PRESENT);
+        assert_eq!(huhuran[2].slot.target, RandomThreat { select_flags: 0 });
         let celebras = actions(12225).unwrap();
         assert_eq!(celebras[0].slot.target, RandomThreat { select_flags: 0 });
         assert_eq!(celebras[1].slot.target, Victim);
