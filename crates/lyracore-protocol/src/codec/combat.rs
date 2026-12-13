@@ -180,6 +180,7 @@ pub mod cast_failure {
     pub const NO_POWER: u8 = 0x4D;
     pub const NOTHING_TO_DISPEL: u8 = 0x4E;
     pub const ONLY_ABOVEWATER: u8 = 0x50;
+    pub const ONLY_INDOORS: u8 = 0x52;
     pub const ONLY_OUTDOORS: u8 = 0x55;
     pub const ONLY_SHAPESHIFT: u8 = 0x56;
     pub const ONLY_STEALTHED: u8 = 0x57;
@@ -189,6 +190,7 @@ pub mod cast_failure {
     pub const TARGET_AURASTATE: u8 = 0x67;
     pub const TARGETS_DEAD: u8 = 0x65;
     pub const TARGET_DUELING: u8 = 0x68;
+    pub const TARGET_IN_COMBAT: u8 = 0x6C;
     pub const TARGET_NOT_IN_INSTANCE: u8 = 0x7F;
     pub const TOO_CLOSE: u8 = 0x76;
     pub const TOO_MANY_SKILLS: u8 = 0x89;

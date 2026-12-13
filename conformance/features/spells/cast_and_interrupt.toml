@@ -1539,6 +1539,31 @@ symbol = "WorldSession::HandleCastSpellOpcode"
 [real_client]
 status = "unverified"
 
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "terrain_restrictions_only_query_the_map_for_restricted_spells"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "spell_range_uses_combat_reach_and_movement_above_the_speed_threshold"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "immolation_trap_is_due_on_the_first_pass_in_every_rank"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/summoning_ritual.rs"
+function = "a_target_outside_the_warlocks_group_is_refused_before_the_ritual_spell_starts"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/summoning_ritual.rs"
+function = "a_ritual_refuses_a_group_member_in_combat_before_placing_the_portal"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "Percentage health and mana costs use pool maxima for creatures and for Characters missing class-level stats. The maximum can differ from the creation value."
 path = "module/src/spell/spell_modifier.rs"
@@ -1737,28 +1762,10 @@ symbol = "check_cast_gates"
 evidence = "vmangos d9173eca spell_hunter_mongoose_bite src/scripts/spells/spell_hunter.cpp:106, spell_hunter_counterattack src/scripts/spells/spell_hunter.cpp:122. Both scripts return SPELL_FAILED_BAD_TARGETS for a mismatched GUID. The cast gates do not compare either reactive target."
 
 [[known_gaps]]
-description = "Ritual of Summoning can place a portal without first checking that the selected player is a different group member outside combat, in the same dungeon instance when applicable, or that the caster is outside battlegrounds."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_summon_target"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:371 spell_warlock_ritual_of_summoning. OnCheckCast validates the selection for 698. The summon gate checks E_SUMMON_PLAYER only, while 698 imports as E_SUMMON_OBJECT and place stores caster.target_guid."
-
-[[known_gaps]]
-description = "Non-mount spells ignore indoor-only and outdoor-only cast restrictions. With indoor and line-of-sight checks enabled, vmangos refuses a non-GM Character in the wrong environment with ONLY_INDOORS or ONLY_OUTDOORS."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:5378 Spell::CheckCast tests both attributes against terrain. The Module delegates location checks to mount.rs check_mount_cast, which exits for spells without A_MOUNTED."
-
-[[known_gaps]]
 description = "A unit under a casting speed Aura appears with the normal 1.0 casting speed in CREATE. vmangos sends the modified speed to viewers."
 path = "crates/lyracore-protocol/src/codec/entity.rs"
 symbol = "build_unit_create_object"
 evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:9702-9731 Unit::UpdateCastSpeed combines applied casting speed modifiers. Objects/UpdateFields_1_12_1.cpp:85 makes UNIT_MOD_CAST_SPEED public and Objects/Object.cpp:892-900 serializes the multiplier with a near-zero cutoff. Core c16fa4b8f codec/entity.rs:422 always inserts 1.0."
-
-[[known_gaps]]
-description = "The maximum range of an ordinary Character spell still uses a fixed allowance for both units and ground points. A stationary cast can reach too far and a cast at a large unit can fall short."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "range_leeway_yd"
-evidence = "range_leeway_yd adds 2 + 8/3 yards at start and 5 more at completion. vmangos d9173eca Spells/Spell.cpp:6905-6952 adds 1.25 or 6.25 yards, checks unit combat distance and destination bounding radius, and adds movement leeway only when both units exceed the speed threshold (Objects/Object.cpp:1890-1909)."
 
 [[known_gaps]]
 description = "A mount cast checks active Forms but omits the transformed display check. With no blocking Form, vmangos still returns SPELL_FAILED_NOT_SHAPESHIFT for a changed display with no extended display record, or when both the model and race disallow mounting."
@@ -1789,12 +1796,6 @@ description = "Core sums surviving flat stat bonuses even when only the stronges
 path = "module/src/modifiers/stats.rs"
 symbol = "flat_and_percent"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:8247-8248. Lines 8177-8246 exempt 54 other IDs. Lines 8337-8430 compare nonpassive exclusive effects by aura type, misc value, item type and sign and restore suppressed effects. At build 5875, 17538 and 8115 both have aura 29, misc 1 and item type 0 in effect zero. 17538 has no active spell_group membership. Core c16fa4b8f spell/stacking.rs:389-462 resolves whole group conflicts and stats.rs:79-98 adds both amounts."
-
-[[known_gaps]]
-description = "All five Immolation Trap Effect ranks wait three seconds for their first periodic damage instead of ticking on the first eligible update."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:8100-8104. Lines 264,557-566 and 8053-8110 leave the initial timer at zero for 13797 and 14298 through 14301. Each has aura 3 and amplitude 3000 at build 5875. Core c16fa4b8f targeting.rs:1332-1339 schedules now plus the period."
 
 [[known_gaps]]
 description = "At the positive Aura limit Core refuses each new distinct visible buff. vmangos can evict a lower-priority buff, scoring permanent buffs above externally cast buffs, self-cast item buffs and other self buffs in that order."

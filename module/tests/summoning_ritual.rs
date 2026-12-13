@@ -6,9 +6,7 @@ use lyracore_shared::spell::taxonomy::{
     CAST_FLAG_CHANNELED, E_SUMMON_OBJECT, E_SUMMON_PLAYER, P_GAMEOBJECT_ENTRY, T_SELF,
     T_TARGET_ALLY,
 };
-use support::{
-    distance, event_rows, number, poll_until, position, stage_group, Row, Standalone, POLL_TIMEOUT,
-};
+use support::{distance, number, poll_until, position, stage_group, Row, Standalone, POLL_TIMEOUT};
 
 const WARLOCK: u64 = 509_4101;
 const PARTICIPANT_A: u64 = 509_4102;
@@ -30,8 +28,6 @@ const RITUAL_EFFECT_CAST_MS: u32 = 5_000;
 const ALTAR: (f32, f32, f32) = (-8949.95, -132.493, 83.5312);
 // The ritual spell's cast time, with a margin for the scheduler.
 const PAST_THE_RITUAL_CAST: std::time::Duration = std::time::Duration::from_secs(7);
-// Module state 1 is the client's GO_STATE_ACTIVE.
-const PORTAL_ACTIVE: u8 = 1;
 
 fn start(name: &str) -> Standalone {
     let mut realm = Standalone::start(name);
@@ -161,7 +157,7 @@ fn summon_offers(realm: &Standalone) -> Vec<Row> {
 
 fn entity(realm: &Standalone, guid: u64) -> Row {
     realm.query_rows(&format!(
-        "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}"
+        "SELECT map_id, x, y, z, unit_flags FROM game_world_entity WHERE guid = {guid}"
     ))[0]
         .clone()
 }
@@ -245,29 +241,33 @@ fn two_participants_complete_the_ritual_and_the_accepted_target_lands_at_the_por
 fn a_target_outside_the_warlocks_group_is_refused_before_the_ritual_spell_starts() {
     let realm = start("summoning-ritual-ungrouped-target");
     stage_group(&realm, WARLOCK, &[PARTICIPANT_A, PARTICIPANT_B]);
-    let casts = realm.subscribe(&[&format!(
-        "SELECT * FROM game_spell_cast_event_live WHERE caster_guid = {WARLOCK}"
-    )]);
-    let portal_guid = open_ritual(&realm);
+    assert_no_portal(&realm);
+}
 
-    assist(&realm, &portal_guid);
-    std::thread::sleep(PAST_THE_RITUAL_CAST);
-
-    assert!(
-        event_rows(&casts, "game_spell_cast_event_live")
-            .iter()
-            .all(|row| row["spell_id"] != RITUAL_OF_SUMMONING_EFFECT.to_string()),
-        "a refused ritual spell starts no cast bar and never completes"
+fn assert_no_portal(realm: &Standalone) {
+    let refused = realm.call(
+        "debug_cast_spell",
+        &[&WARLOCK.to_string(), &RITUAL_OF_SUMMONING.to_string(), "0"],
     );
     assert!(
-        summon_offers(&realm).is_empty(),
-        "a refused ritual offers no summon"
+        !refused.status.success(),
+        "the portal cast itself must fail"
     );
-    assert_eq!(
-        portal(&realm).map(|portal| portal["state"].clone()),
-        Some(PORTAL_ACTIVE.to_string()),
-        "as in vmangos, the spent portal stays active while the Warlock channels"
-    );
+    assert!(portal(realm).is_none());
+    assert!(summon_offers(realm).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ritual_refuses_a_group_member_in_combat_before_placing_the_portal() {
+    let realm = start("summoning-ritual-target-combat");
+    stage_group(&realm, WARLOCK, &[PARTICIPANT_A, PARTICIPANT_B, TARGET]);
+    let flags: u32 = number(&entity(&realm, TARGET), "unit_flags");
+    let combat = flags | lyracore_shared::constants::unit_flags::IN_COMBAT;
+    realm.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {combat} WHERE guid = {TARGET}"
+    ));
+    assert_no_portal(&realm);
 }
 
 #[test]
