@@ -269,6 +269,16 @@ function = "heigan_sweeps_both_ways_and_restarts_at_each_phase_change"
 rung = "unit"
 
 [[tests]]
+path = "module/src/encounter/dungeons/naxxramas/gothik.rs"
+function = "gothik_checks_the_room_split_and_descends_after_all_eighteen_waves"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/gothik.rs"
+function = "gothik_descent_does_not_count_toward_the_four_switch_gate_limit"
+rung = "unit"
+
+[[tests]]
 path = "importer/src/eventai_vmangos.rs"
 function = "deadwood_avenger_death_signals_a_nearby_avenger_to_enrage_and_speak"
 rung = "unit"
@@ -3282,12 +3292,6 @@ description = "The Four Horsemen do not repeat their individual Marks every 12 s
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_four_horsemen.cpp:375-390,398,506,609,712 boss_lady_blaumeux, boss_highlord_mograine, boss_thane_korthazz, boss_sir_zeliek. The shared AI applies the threat change after Marks 28832–28835. The spirit EventAI rows only control movement and combat pulses."
-
-[[known_gaps]]
-description = "Gothik does not alternate sides until the gate opens below 30% health, when a side empties or after the fourth successful side switch."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_gothik.cpp:515-542 boss_gothik. LyraCore daa2fe6e9 records creatures.script without installing the callback."
 
 [[known_gaps]]
 description = "Shackling a fourth Guardian of Icecrown does not break Shackle Undead on all guardians within 130 yards."

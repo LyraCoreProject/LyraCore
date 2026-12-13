@@ -307,6 +307,9 @@ crate::game_hook!(on_death, fn creature_ai_on_unit_death(ctx, payload) {
         return;
     };
     crate::creatures::onyxia::slay(ctx, &killer);
+    if killer.map_id == 533 && killer.entry == dungeons::naxxramas::gothik::ENTRY {
+        dungeons::dialogue::say_by_guid(ctx, killer.guid, 13027);
+    }
     if killer.map_id == 70 && killer.entry == 2748 && killer.instance_id != 0 {
         dungeons::uldaman::yell(ctx, killer.guid, 6215);
     }
@@ -349,6 +352,12 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
         && unit.entry == 15302
     {
         crate::creatures::nightmare::shade_died(ctx, owner.guid);
+    }
+    if kind == EventKind::OnSummonedDeath
+        && owner.map_id == 533
+        && owner.entry == dungeons::naxxramas::gothik::ENTRY
+    {
+        dungeons::naxxramas::gothik::summon_died(ctx, &owner, &unit);
     }
     if kind == EventKind::OnSummonedDeath
         && owner.map_id == 409
@@ -419,6 +428,9 @@ pub(crate) fn eventai_on_spell_hit(
         super::spell_hit::on_hit(ctx, &target, caster_guid, spell_id);
         if spell_id == 24811 {
             crate::creatures::nightmare::draw_spirit(ctx, caster_guid, &target);
+        }
+        if target.map_id == 533 && target.entry == dungeons::naxxramas::gothik::TRIGGER {
+            dungeons::naxxramas::gothik::anchor_hit(ctx, &target, spell_id);
         }
         if spell_id == 28441 {
             dungeons::scarlet_monastery::ashbringer::hit(ctx, &target, caster_guid);

@@ -85,6 +85,7 @@ fn gate(map: u32, entry: u32) -> Option<u32> {
         (ULDAMAN, 124367) => Some(uldaman::KEEPERS),
         (ULDAMAN, 124372) => Some(uldaman::SEAL),
         (ULDAMAN, 124369) => Some(ARCHAEDAS),
+        (naxxramas::MAP, 181125) => Some(naxxramas::gothik::ID),
         (naxxramas::MAP, 181201 | 181202) => Some(naxxramas::NOTH),
         (naxxramas::MAP, 181241 | 181496) => Some(naxxramas::HEIGAN),
         (AQ, 180636) => Some(SKERAM),
@@ -200,6 +201,9 @@ fn fight(ctx: &ReducerContext, boss: &WorldEntity, id: u32, state: u8) {
 pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
     if unit.map_id == naxxramas::MAP && unit.entry == naxxramas::sapphiron::ENTRY {
         naxxramas::sapphiron::combat(ctx, unit, engaged);
+    }
+    if unit.map_id == naxxramas::MAP && unit.entry == naxxramas::gothik::ENTRY {
+        return naxxramas::gothik::combat(ctx, unit, engaged);
     }
     if unit.map_id == naxxramas::MAP && unit.entry == naxxramas::HEIGAN_ENTRY {
         naxxramas::combat(ctx, unit, engaged);
@@ -377,6 +381,7 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         15509 => Some((AQ, HUHURAN)),
         15954 => Some((naxxramas::MAP, naxxramas::NOTH)),
         naxxramas::sapphiron::ENTRY => Some((naxxramas::MAP, naxxramas::sapphiron::ID)),
+        naxxramas::gothik::ENTRY => Some((naxxramas::MAP, naxxramas::gothik::ID)),
         naxxramas::HEIGAN_ENTRY => Some((naxxramas::MAP, naxxramas::HEIGAN)),
         _ => scholomance::encounter(entry)
             .map(|id| (scholomance::MAP, id))
@@ -440,6 +445,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     };
     match id {
         naxxramas::sapphiron::ID => naxxramas::sapphiron::died(ctx, &boss),
+        naxxramas::gothik::ID => naxxramas::gothik::died(ctx, &boss),
         _ if map == naxxramas::MAP => naxxramas::died(ctx, &boss, id),
         _ if map == blackrock_spire::MAP => blackrock_spire::halycon_died(ctx, boss),
         _ if map == wailing_caverns::MAP => wailing_caverns::died(ctx, &boss, id),
