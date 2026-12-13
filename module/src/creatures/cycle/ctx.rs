@@ -282,6 +282,7 @@ impl<'a> CtxWorld<'a> {
             != crate::creatures::CreatureReactState::Passive)
             .then(|| Fighter {
                 guid: c.guid,
+                entry: c.entry,
                 body: self.melee_body(&c),
                 victim: self
                     .ctx
@@ -1025,6 +1026,7 @@ impl EngageSink for CtxWorld<'_> {
                     c.level,
                 );
                 Some(Sensor {
+                    entry: c.entry,
                     victim,
                     dungeon: dungeon && !guard,
                     guid: c.guid,

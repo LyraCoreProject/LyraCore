@@ -414,6 +414,20 @@ fn nightmare_dragons_filter_random_players_and_keep_both_fog_casts() {
 }
 
 #[test]
+fn grobbulus_retries_slime_spray_after_100_ms_before_starting_the_repeat_timer() {
+    let mut f = fight(15931, 100, 0.);
+    f.refused.borrow_mut().insert(28157);
+    f.passes([T0, T0 + 20000]);
+    assert_eq!(f.timers().ready_ms[0], T0 + 20100);
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 20099);
+    assert!(f.casts.is_empty());
+    f.pass(T0 + 20100);
+    assert_eq!(f.casts, [(CREATURE, 28157, VICTIM)]);
+    assert_eq!(f.timers().ready_ms[0], T0 + 50100);
+}
+
+#[test]
 fn lucifron_retries_doom_after_100_ms_then_repeats_from_success() {
     let mut f = fight(12118, 100, 0.);
     f.refused.borrow_mut().insert(19702);

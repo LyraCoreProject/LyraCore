@@ -455,6 +455,7 @@ pub(crate) struct AggroTarget {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Sensor {
+    pub entry: u32,
     pub victim: Option<u64>,
     pub dungeon: bool,
     pub guid: u64,
@@ -584,6 +585,7 @@ pub(crate) trait CastSink {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Fighter {
     pub guid: u64,
+    pub entry: u32,
     pub body: MeleeBody,
     pub victim: u64,
     pub serves_character: bool,
@@ -1287,6 +1289,10 @@ fn nearest_noticed<W: EngageSink>(
             p.map_id == s.map_id && p.instance_id == s.instance_id && Some(p.guid) != s.victim
         })
         .filter_map(|p| {
+            // boss_heiganAI::MoveInLineOfSight ignores units beyond the room entrance.
+            if s.entry == crate::encounter::dungeons::naxxramas::HEIGAN_ENTRY && p.at.x > 2825.0 {
+                return None;
+            }
             let d2 = dist_sq(s.at, p.at);
             let response = p.stealth.map_or(StealthResponse::Detect, |skill| {
                 let (sin, cos) = s.orientation.sin_cos();
@@ -1634,9 +1640,9 @@ fn choose_victim<W: ThreatSink>(w: &W, f: &Fighter) -> Option<VictimChoice> {
         return (pinned != f.victim).then_some(VictimChoice::Switch(pinned));
     }
     let held_in_place = w.held_in_place(f.guid);
-    let contenders: Vec<Contender> = w
-        .threat_sources(f.guid)
-        .into_iter()
+    let sources = w.threat_sources(f.guid);
+    let contenders: Vec<Contender> = sources
+        .iter()
         .map(|source| {
             let in_melee_reach = in_melee_reach(&f.body, &source.body);
             // vmangos: a creature that cannot move ranks a source out of its melee reach low.
@@ -1654,7 +1660,9 @@ fn choose_victim<W: ThreatSink>(w: &W, f: &Fighter) -> Option<VictimChoice> {
             }
         })
         .collect();
-    match select_victim(f.victim, &contenders) {
+    let selected = select_victim(f.victim, &contenders)
+        .map(|victim| crate::encounter::dungeons::naxxramas::melee_victim(f, &sources, victim));
+    match selected {
         Some(victim) if victim != f.victim => Some(VictimChoice::Switch(victim)),
         None if evades_without_source(w, f, &contenders) => Some(VictimChoice::Evade),
         _ => None,

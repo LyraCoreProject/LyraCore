@@ -1704,7 +1704,7 @@ pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
 }
 
 /// The world spawn `object` stands for: itself, or the spawn an Instance copied it from.
-fn spawn_guid_of(ctx: &ReducerContext, object: &GameObject) -> u64 {
+pub(crate) fn spawn_guid_of(ctx: &ReducerContext, object: &GameObject) -> u64 {
     if object.instance_id == 0 {
         return object.guid;
     }
@@ -2810,6 +2810,30 @@ fn cast_object_spell(
     if let Err(reason) = crate::spell::cast_from_trap(ctx, &request) {
         spacetimedb::log::info!("gameobject {guid} spell {spell_id}: {reason}");
     }
+}
+
+pub(crate) fn use_scripted_trap(
+    ctx: &ReducerContext,
+    user: &crate::WorldEntity,
+    object: GameObject,
+) {
+    let entry = object.template_entry;
+    let Some(template) = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(entry)
+        .filter(|t| t.type_id == go_type::TRAP && !object.despawned)
+    else {
+        return;
+    };
+    let trap = ctx.db.game_gameobject_trap().entry().find(entry);
+    let spell = trap
+        .as_ref()
+        .and_then(|t| ctx.db.game_spell().spell_id().find(t.spell_id));
+    let guid = object.guid;
+    trigger_trap(ctx, user, object, &template, trap, spell);
+    crate::native::object::custom_anim(ctx, guid, 0);
 }
 
 fn trigger_trap(

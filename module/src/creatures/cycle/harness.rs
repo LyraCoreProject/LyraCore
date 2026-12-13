@@ -3519,6 +3519,7 @@ impl EngageSink for Scenario {
                     return None;
                 }
                 Some(Sensor {
+                    entry: c.entry,
                     victim,
                     dungeon,
                     guid,
@@ -3896,6 +3897,7 @@ impl ThreatSink for Scenario {
                 let c = creatures.get(&f.attacker)?;
                 scope.covers(c.instance_id).then(|| Fighter {
                     guid: f.attacker,
+                    entry: c.entry,
                     body: self
                         .melee_body(f.attacker)
                         .expect("a fighter is a creature"),
@@ -5610,6 +5612,21 @@ fn a_pet_sent_ahead_draws_aggro_at_its_owners_level() {
         aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
         assert_eq!(w.pulls() == [(WOLF, IMP, Pull::Noticed)], expected);
     }
+}
+
+#[test]
+fn heigan_ignores_players_beyond_the_room_entrance() {
+    let mut w = Scenario::new(HALF_WAY)
+        .creature(WOLF, p(2824.0, 0.0, 10.0))
+        .entry(WOLF, 15936)
+        .awake([WOLF])
+        .at_war(BEASTS, ALLIANCE)
+        .player(HUNTER, p(2826.0, 0.0, 10.0));
+    aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+    assert!(w.pulls().is_empty());
+    let mut w = w.player(RANGER, p(2825.0, 0.0, 10.0));
+    aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+    assert_eq!(w.pulls(), [(WOLF, RANGER, Pull::Noticed)]);
 }
 
 #[test]
@@ -7379,6 +7396,28 @@ fn a_large_creature_stops_its_chase_at_its_own_melee_reach() {
         &[p(7.0 - CONTACT_YD, 0.0, 10.0)],
         "a normal wolf closes from 7 yd",
     );
+}
+
+#[test]
+fn kelthuzad_adds_switch_only_when_the_selected_victim_is_out_of_reach() {
+    for (entry, range, expected) in [
+        (16427, 20.0, MAGE),
+        (16429, 20.0, MAGE),
+        (16427, 4.0, HUNTER),
+        (16428, 20.0, HUNTER),
+    ] {
+        let mut w = wolf_fighting(p(range, 0.0, 10.0))
+            .entry(WOLF, entry)
+            .player(RANGER, p(3.0, 0.0, 10.0))
+            .player(MAGE, p(2.0, 0.0, 10.0))
+            .attacking(WOLF, HUNTER)
+            .threat(WOLF, HUNTER, 100)
+            .threat(WOLF, RANGER, 50)
+            .threat(WOLF, MAGE, 1);
+        let tick = w.tick(true, catch_all());
+        run_cycle(&mut w, tick);
+        assert_eq!(w.victims(), [(WOLF, expected)]);
+    }
 }
 
 #[test]

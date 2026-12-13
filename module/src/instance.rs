@@ -1049,6 +1049,7 @@ pub(crate) fn create_instance(
                 && (crate::gameobject::starts_hidden(ctx, g.guid)
                     || crate::areatrigger::darkmoon_chest(map_id, g.template_entry)
                     || molten_core::is_rune_object(map_id, g.template_entry)
+                    || crate::encounter::dungeons::naxxramas::is_fissure(g)
                     || ctx
                         .db
                         .game_gameobject_template()
@@ -1258,6 +1259,7 @@ pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, de
     crate::map_event::clear_instance(ctx, instance_id);
     stratholme::clear_instance(ctx, instance_id);
     molten_core::ragnaros::clear_instance(ctx, instance_id);
+    crate::encounter::dungeons::naxxramas::clear(ctx, instance_id);
     let doomed: Vec<u64> = entities
         .iter()
         .filter(|e| e.instance_id == instance_id && !e.is_player())
