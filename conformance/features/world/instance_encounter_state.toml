@@ -386,11 +386,20 @@ path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:379-409,500-515 instance_blackrock_spire. The Module has no Blackrock Spire stadium state. vmangos excludes permanent spawns from the evade check."
 
-[[known_gaps]]
-description = "Blackfathom Deeps lacks the rule that opens the main door once Kelris is defeated and all four shrine waves are complete. The shrine event should finish only after all four fires are lit and no summoned attacker remains alive."
-path = "module/src/encounter.rs"
-symbol = "notify_from_eventai"
-evidence = "vmangos d9173eca src/scripts/kalimdor/ashenvale/blackfathom_deeps/instance_blackfathom_deeps.cpp:168-192,324-364 instance_blackfathom_deeps. The Kelris signal in importer/src/eventai_vmangos.rs:730 has no bundled handler that combines the two encounter states."
+[[tests]]
+path = "module/src/encounter/dungeons/blackfathom.rs"
+function = "portal_requires_kelris_and_the_last_shrine_attacker"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/blackfathom.rs"
+function = "shrine_waves_use_the_scripted_positions_and_split_softshell_pairs"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "kelris_imports_all_four_shrine_waves_without_static_spawns"
+rung = "unit"
 
 [[known_gaps]]
 description = "The Ruins of Ahn’Qiraj encounter does not disable General Andorov’s vendor service during the battle or switch him to his completed menu and supply sales after Rajaxx falls."

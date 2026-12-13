@@ -1,5 +1,6 @@
 //! Instance death and home transitions from vMaNGOS d9173eca. Field numbers
 //! are local to each map, as in the corresponding instance script headers.
+pub(crate) mod blackfathom;
 mod blackrock_spire;
 mod deadmines;
 pub(crate) mod dialogue;
@@ -89,6 +90,9 @@ fn gate(map: u32, entry: u32) -> Option<u32> {
 }
 
 pub(crate) fn reopen(ctx: &ReducerContext, go: &GameObject) -> bool {
+    if go.map_id == blackfathom::MAP && go.instance_id != 0 {
+        return blackfathom::reopen(ctx, go);
+    }
     go.instance_id != 0
         && gate(go.map_id, go.template_entry)
             .or_else(|| entrance(go.map_id, go.template_entry))
@@ -103,12 +107,16 @@ pub(crate) fn open_slaughter_square(ctx: &ReducerContext, crystal: &WorldEntity)
 }
 
 fn set_object(ctx: &ReducerContext, boss: &WorldEntity, entry: u32, active: bool) {
+    set_object_in(ctx, boss.map_id, boss.instance_id, entry, active);
+}
+
+fn set_object_in(ctx: &ReducerContext, map: u32, instance: u64, entry: u32, active: bool) {
     let activations = ctx.db.game_active_door_or_button();
-    for mut go in
-        ctx.db
-            .game_gameobject()
-            .by_template_scope()
-            .filter((entry, boss.map_id, boss.instance_id))
+    for mut go in ctx
+        .db
+        .game_gameobject()
+        .by_template_scope()
+        .filter((entry, map, instance))
     {
         if !active {
             activations.guid().delete(go.guid);
@@ -322,6 +330,7 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         scarlet_monastery::MOGRAINE | scarlet_monastery::WHITEMANE => {
             Some((scarlet_monastery::MAP, scarlet_monastery::PAIR))
         }
+        12876 => Some((blackfathom::MAP, blackfathom::AQUANIS)),
         3914 => Some((SHADOWFANG, RETHILGORE)),
         4274 => Some((SHADOWFANG, FENRUS)),
         3927 => Some((SHADOWFANG, NANDOS)),
@@ -403,6 +412,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         _ if map == blackrock_spire::MAP => blackrock_spire::halycon_died(ctx, boss),
         _ if map == wailing_caverns::MAP => wailing_caverns::died(ctx, &boss, id),
         _ if map == zulgurub::MAP => zulgurub::died(ctx, &boss, id),
+        blackfathom::AQUANIS => upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 3),
         scarlet_monastery::PAIR => scarlet_monastery::died(ctx, &boss),
         razorfen_kraul::AGATHELOS => razorfen_kraul::died(ctx, &boss),
         RETHILGORE | FENRUS | NANDOS => {

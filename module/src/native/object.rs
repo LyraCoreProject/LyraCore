@@ -47,7 +47,8 @@ pub(super) fn view(
     let flags = interaction_flags(
         template.flags,
         crate::gameobject::razorfen_downs::locked(ctx, object)
-            || crate::gameobject::named_use::anub_door_used(ctx, object),
+            || crate::gameobject::named_use::anub_door_used(ctx, object)
+            || crate::encounter::dungeons::blackfathom::lit(ctx, object),
         crate::encounter::dungeons::uldaman::keystone_active(ctx, object),
     );
     let (state, flags) = activation_fields(

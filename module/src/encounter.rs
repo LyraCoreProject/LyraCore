@@ -190,6 +190,11 @@ fn notify(
         return dungeons::scarlet_monastery::apply(ctx, source, signal);
     }
     if conditions::record(ctx, source.instance_id, binding, signal) {
+        if binding == EncounterBinding::BlackfathomDeepsKelris
+            && signal == EncounterSignal::Complete
+        {
+            dungeons::blackfathom::open_if_ready(ctx, source.instance_id);
+        }
         return Ok(());
     }
     spacetimedb::log::warn!(
@@ -661,6 +666,7 @@ fn despawn_tracked(ctx: &ReducerContext, tracked: &[EncounterSpawn]) {
 
 // Delete tracked spawn rows too so Instance teardown cannot respawn them in the open world.
 pub(crate) fn sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) {
+    dungeons::blackfathom::clear(ctx, instance_id);
     dungeons::dialogue::clear(ctx, instance_id);
     dungeons::thermaplugg::clear(ctx, instance_id);
     dungeons::scarlet_monastery::ashbringer::clear(ctx, instance_id);

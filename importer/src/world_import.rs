@@ -3135,6 +3135,7 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
                     | "go_relic_coffer_door"
                     | "go_panther_cage"
                     | "go_troll_cage"
+                    | "go_fire_of_akumai"
                     | "go_stone_of_binding"
                     | "go_gong"
                     | "go_gong_of_bethekk"
