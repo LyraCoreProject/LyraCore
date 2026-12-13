@@ -1662,18 +1662,6 @@ symbol = "plan"
 evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 336702 command 15, refused no-translated-event-starts-script; generic_scripts 336702 command 0, refused no-translated-event-starts-script. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 8391 Lathoric the Black: missing despawn or emote, speech; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/searing_gorge/searing_gorge.cpp:50 `NPC_LATHORIC_THE_BLACK`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 8400 Obsidion: missing presentation or state; vmangos C++ AI `npc_obsidion`. Bucket 2: C++ script_name. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/searing_gorge/searing_gorge.cpp:233 `npc_obsidion` (GetAI_npc_dorius). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 8497 Nightmare Suppressor: missing speech; Refused translation: `eventai.condition:8512`, `eventai.event:29:parameters`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"

@@ -1715,6 +1715,14 @@ pub(crate) fn accept_offered_quest(
     if let GiverKind::Creature(crate::creatures::kernobee::ENTRY) = giver {
         crate::creatures::kernobee::accept(ctx, giver_guid, player_guid, quest_entry);
     }
+    if quest_entry == crate::creatures::obsidion::QUEST
+        && matches!(
+            giver,
+            GiverKind::Creature(crate::creatures::obsidion::ARCHAEOLOGIST)
+        )
+    {
+        crate::creatures::obsidion::accept(ctx, giver_guid, player_guid);
+    }
     if let GiverKind::Creature(crate::creatures::piznik::PIZNIK) = giver {
         crate::creatures::piznik::accept(ctx, giver_guid, player_guid, quest_entry);
     }

@@ -193,6 +193,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     crate::instance::molten_core::ragnaros::update(ctx, &tick.scope);
     super::demetria::update(ctx, &tick.scope);
     super::kernobee::update(ctx, &tick.scope);
+    super::obsidion::update(ctx, &tick.scope);
     super::piznik::update(ctx, &tick.scope);
     super::onyxia::update(ctx, &tick.scope);
     super::viscidus::update(ctx, &tick.scope);

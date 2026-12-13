@@ -2729,6 +2729,10 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/kernobee.rs", "forget")],
         ),
         (
+            "game_obsidion_event",
+            &[("module/src/creatures/obsidion.rs", "forget")],
+        ),
+        (
             "game_piznik_defense",
             &[("module/src/creatures/piznik.rs", "forget")],
         ),

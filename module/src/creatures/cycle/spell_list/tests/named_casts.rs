@@ -1557,3 +1557,20 @@ fn gladiator_retries_vengeance_before_attacks_and_enrages_once_without_speech() 
     assert_eq!(f.casts[1], (CREATURE, 25164, CREATURE));
     assert!(f.texts.is_empty());
 }
+
+#[test]
+fn obsidion_retries_ground_smash_without_delaying_knock_away() {
+    let mut f = fight(8400, 100, 4.0);
+    f.passes([T0, T0 + 8000]);
+    assert!(f.casts.is_empty());
+    f.refused.borrow_mut().insert(12734);
+    f.pass(T0 + 8001);
+    assert!(f.casts.is_empty());
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 8002, T0 + 12000]);
+    assert_eq!(f.casts, [(CREATURE, 12734, VICTIM)]);
+    f.passes([T0 + 12001, T0 + 16002]);
+    assert_eq!(f.cast_spells(), [12734, 10101]);
+    f.pass(T0 + 16003);
+    assert_eq!(f.cast_spells(), [12734, 10101, 12734]);
+}

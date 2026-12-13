@@ -26,6 +26,7 @@ pub(crate) mod linking;
 pub(crate) mod mini_pet;
 pub(crate) mod miran;
 mod nightmare;
+pub(crate) mod obsidion;
 pub(crate) mod onyxia;
 pub(crate) mod ouro;
 pub(crate) mod patrol;

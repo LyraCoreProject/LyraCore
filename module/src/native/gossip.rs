@@ -13,7 +13,7 @@ use lyracore_shared::constants::{go_type, gossip_option, npc_flags, player_flags
 use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType};
 
 use super::{game_native_player, Rollback, Unhandled};
-use crate::creatures::plucky;
+use crate::creatures::{obsidion, plucky};
 use crate::encounter::dungeons::zulfarrak;
 use crate::gameobject::{game_gameobject_query, GameObject};
 use crate::gossip::OptionSource;
@@ -117,6 +117,23 @@ pub(super) fn prepare(
 ) -> Result<(), Refusal> {
     let guid = actor.guid;
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
+    if npc.entry == obsidion::ARCHAEOLOGIST && obsidion::nearby(ctx, npc).is_none() {
+        let mut evals = super::quest::evaluations(ctx, npc.guid, guid);
+        evals.retain(|quest| quest.quest_id != obsidion::QUEST);
+        return publish(
+            ctx,
+            connection,
+            guid,
+            Menu {
+                guid: npc.guid,
+                root: 0,
+                source: 0,
+            },
+            crate::gossip::DEFAULT_GOSSIP_MESSAGE,
+            codec::quest_menu_items(&evals),
+            &[],
+        );
+    }
     if let Some((text, line)) =
         zulfarrak::greeting(ctx, npc).or_else(|| plucky::greeting(ctx, npc, guid))
     {

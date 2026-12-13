@@ -339,7 +339,7 @@ impl Named {
             }
             // Scripts using timer < diff leave zero for the next update on equality.
             let strict = match self.entry {
-                4863 | 11439 | 12225 => true,
+                4863 | 8400 | 11439 | 12225 => true,
                 // Dispel starts ready. Shadowform and Psychic Scream have no countdown.
                 12339 => {
                     action.slot.initial_ms.0 != 0
