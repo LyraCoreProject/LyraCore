@@ -19,7 +19,7 @@ use super::{
 use crate::{
     combat,
     encounter::dungeons::dialogue::{self, say_by_guid as say},
-    game_aura, game_threat, game_world_entity, quest,
+    game_aura, game_creature_ai_broadcast_text, game_threat, game_world_entity, quest,
     spell::{self, CastRequest, CreatureSpellCasterAdmission},
     time, world, WorldEntity,
 };
@@ -854,7 +854,18 @@ fn redemption(
             spell::interrupt_non_melee_spells(ctx, row.tyrande, 0);
             let _ = apply_relay_stand_state(ctx, row.tyrande, 8);
             say(ctx, row.tyrande, 11319);
-            dialogue::zone_emote(ctx, dragon.guid, 11313, 0);
+            // WorldBroadcastTextBuilder sends a neutral system line with no speaker.
+            if let Some(line) = ctx.db.game_creature_ai_broadcast_text().id().find(11313u32) {
+                for player in crate::native::world_session_characters(ctx) {
+                    crate::native::battleground::chat(
+                        ctx,
+                        player,
+                        lyracore_protocol::codec::BattlegroundChat::SystemNeutral,
+                        0,
+                        &line.male_text,
+                    );
+                }
+            }
             let _ = apply_relay_stand_state(ctx, dragon.guid, 7);
             5000
         }
