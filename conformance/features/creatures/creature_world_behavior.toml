@@ -3716,11 +3716,15 @@ path = "module/src/encounter/dungeons/temple.rs"
 function = "skeram_splits_strictly_and_blinks_to_three_distinct_platforms"
 rung = "unit"
 
-[[known_gaps]]
-description = "Accepting quest 1090 does not start Piznik’s three-wave defense, with group credit after three minutes of out-of-combat event time and failure on his death."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/stonetalon_mountains/stonetalon_mountains.cpp:64-69,94-150 `npc_piznik` (binding at 162). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+[[tests]]
+path = "module/src/creatures/piznik.rs"
+function = "piznik_counts_only_idle_updates_and_checks_strict_deadlines_before_the_diff"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/piznik.rs"
+function = "piznik_catches_up_the_remaining_patrols_once_in_order"
+rung = "unit"
 
 [[known_gaps]]
 description = "Turning in quest 8181 does not send Yeh’kinya (8579) along his departure route to transform at waypoint 1 and fly away."

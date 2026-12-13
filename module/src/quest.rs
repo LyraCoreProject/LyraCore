@@ -1709,6 +1709,9 @@ pub(crate) fn accept_offered_quest(
     if let GiverKind::Creature(crate::creatures::ignatz::ENTRY) = giver {
         crate::creatures::ignatz::accept(ctx, giver_guid, player_guid, quest_entry);
     }
+    if let GiverKind::Creature(crate::creatures::piznik::PIZNIK) = giver {
+        crate::creatures::piznik::accept(ctx, giver_guid, player_guid, quest_entry);
+    }
     if let GiverKind::Creature(4508 | 8516) = giver {
         crate::encounter::dungeons::razorfen::accept(ctx, giver_guid, player_guid, quest_entry);
     }
@@ -2581,6 +2584,14 @@ fn objective_matches_spell(
         .map_or(spell_id == 0, |objective| objective.spell_id == spell_id)
 }
 
+pub(crate) fn fail_incomplete(ctx: &ReducerContext, guid: u64, entry: u32) {
+    if let Some(quest) = character_quest_row(ctx, guid, entry)
+        .filter(|quest| quest.is_active() && !quest_is_complete(ctx, quest))
+    {
+        fail_quest(ctx, quest);
+    }
+}
+
 pub(crate) fn fail_script_group(
     ctx: &ReducerContext,
     player: u64,
@@ -2594,11 +2605,7 @@ pub(crate) fn fail_script_group(
         if ctx.db.game_world_entity().guid().find(guid).is_none() {
             continue;
         }
-        if let Some(quest) = character_quest_row(ctx, guid, entry)
-            .filter(|quest| quest.is_active() && !quest_is_complete(ctx, quest))
-        {
-            fail_quest(ctx, quest);
-        }
+        fail_incomplete(ctx, guid, entry);
     }
     QuestCreditOutcome::Applied
 }

@@ -29,6 +29,7 @@ mod pet_progression;
 pub(crate) mod pet_spell;
 mod pet_stats;
 pub(crate) mod pet_training;
+pub(crate) mod piznik;
 pub(crate) mod population;
 pub(crate) mod presentation;
 pub(crate) mod rest;
