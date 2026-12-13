@@ -2455,7 +2455,12 @@ fn use_resolved_gameobject(
     let scripted = matches!(source, UseSource::Script);
     // HandleGameObjectUseOpcode checks the template flags before scripts and hooks.
     const GO_FLAG_NO_INTERACT: u32 = 0x10;
-    if !scripted && (tmpl.flags & GO_FLAG_NO_INTERACT != 0 || named_use::anub_door_used(ctx, &go)) {
+    use crate::encounter::dungeons::blackfathom;
+    if !scripted
+        && (tmpl.flags & GO_FLAG_NO_INTERACT != 0
+            || named_use::anub_door_used(ctx, &go)
+            || blackfathom::lit(ctx, &go))
+    {
         return Err("gameobject is not interactive".to_string());
     }
     if tmpl.type_id == go_type::GENERIC {
@@ -2473,6 +2478,10 @@ fn use_resolved_gameobject(
     let player = user.is_player();
     let name = settings.as_ref().map_or("", |s| s.script_name.as_str());
     // GameObjectAI::OnUse runs before the mounted check and the player's GOHello hook.
+    if name == "go_fire_of_akumai" && blackfathom::enabled(ctx, &go) {
+        blackfathom::light(ctx, go);
+        return Ok(false);
+    }
     if name == "go_anub_door" {
         named_use::anub_door(ctx, &go);
     }

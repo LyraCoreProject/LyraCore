@@ -1684,6 +1684,9 @@ fn formations(
 
 /// Orphans, totems, target dummies and festival displays can be summoned without a world spawn in the slice.
 fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
+    if entries.contains(&4832) {
+        entries.extend([4825, 4978, 4815, 4977]);
+    }
     if entries.contains(&7607) {
         entries.extend([7789, 7787, 8876, 7788, 8877, 7275, 7796]);
     }
@@ -1874,6 +1877,18 @@ pub(crate) mod tests {
             entries,
             HashSet::from([416, 2523, 3579, 3527, 6112, 2673, 8996, 14444, 14305])
         );
+    }
+
+    #[test]
+    fn kelris_imports_all_four_shrine_waves_without_static_spawns() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
+             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
+             effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
+        );
+        let mut entries = HashSet::from([4832]);
+        include_summon_templates(&source, &mut entries).unwrap();
+        assert_eq!(entries, HashSet::from([4832, 4825, 4978, 4815, 4977]));
     }
 
     #[test]
