@@ -1,8 +1,11 @@
 //! vmangos WarEffortEvent and BuildWarEffortWorldStates.
+use lyracore_shared::constants::npc_flags;
+use lyracore_shared::faction::{team_for_race, TEAM_HORDE};
 use spacetimedb::ReducerContext;
 
 use super::{active_if, GameEventState};
 use crate::saved_variable::{get, SavedVariable};
+use crate::{game_quest_objective, game_world_entity, WorldEntity};
 
 pub(super) const CAMPAIGN: u32 = 84;
 const STAGE: u32 = 30050;
@@ -128,19 +131,90 @@ pub(crate) fn collector_stock(
     item: u32,
     faction: u32,
 ) -> Option<(u32, u32, u32)> {
-    let (variable, state, goal) = if let Some((_, variable, alliance, horde, _, goal)) =
+    let horde = !matches!(faction, 12 | 55 | 80 | 875);
+    let (variable, state, goal) = objective(item, horde)?;
+    Some((state, get(ctx, variable), goal))
+}
+
+fn objective(item: u32, horde: bool) -> Option<(u32, u32, u32)> {
+    if let Some((_, variable, alliance_state, horde_state, _, goal)) =
         SHARED.into_iter().find(|row| row.0 == item)
     {
-        if matches!(faction, 12 | 55 | 80 | 875) {
-            (variable, alliance, goal)
+        return Some(if horde {
+            (variable + 1, horde_state, goal)
         } else {
-            (variable + 1, horde, goal)
-        }
-    } else {
-        let (_, state, _, goal) = FACTION.into_iter().find(|row| row.0 == item)?;
-        (item, state, goal)
+            (variable, alliance_state, goal)
+        });
+    }
+    let (_, state, _, goal) = FACTION.into_iter().find(|row| row.0 == item)?;
+    Some((item, state, goal))
+}
+
+pub(crate) fn prepare_collector(ctx: &ReducerContext, npc: &mut WorldEntity) {
+    if let Some((item, _)) = lyracore_shared::gossip::collector(npc.entry) {
+        close_if_supplied(ctx, npc, item);
+    }
+}
+
+fn close_if_supplied(ctx: &ReducerContext, npc: &mut WorldEntity, item: u32) -> bool {
+    let reached = collector_stock(ctx, item, npc.faction_template)
+        .is_some_and(|(_, stock, goal)| stock >= goal);
+    if reached {
+        npc.npc_flags &= !npc_flags::QUESTGIVER;
+    }
+    reached
+}
+
+/// QuestComplete_npc_AQwar_collector handles the end script after a successful reward.
+pub(crate) fn reward_collector(
+    ctx: &ReducerContext,
+    entry: u32,
+    giver: u64,
+    character: u64,
+    quest: u32,
+) -> bool {
+    let Some((item, _)) = lyracore_shared::gossip::collector(entry) else {
+        return false;
     };
-    Some((state, crate::saved_variable::get(ctx, variable), goal))
+    let Some(first) = ctx
+        .db
+        .game_quest_objective()
+        .by_quest()
+        .filter(&quest)
+        .filter(|row| row.kind == lyracore_shared::quest::objective_kind::COLLECT_ITEM)
+        .min_by_key(|row| row.obj_index)
+    else {
+        return false;
+    };
+    if first.target_entry != item || first.required_count == 0 {
+        return false;
+    }
+    let entities = ctx.db.game_world_entity();
+    let Some(player) = entities.guid().find(character) else {
+        return false;
+    };
+    let Some(mut npc) = entities.guid().find(giver) else {
+        return false;
+    };
+    // The player contributes to their own team. The NPC checks its team's total.
+    let Some((variable_id, _, _)) = objective(item, team_for_race(player.race()) == TEAM_HORDE)
+    else {
+        return false;
+    };
+    SavedVariable {
+        variable_id,
+        value: get(ctx, variable_id).wrapping_add(first.required_count),
+    }
+    .save(ctx);
+    let flags = npc.npc_flags;
+    if close_if_supplied(ctx, &mut npc, item) {
+        if npc.npc_flags != flags {
+            npc = npc.update(ctx);
+        }
+        const EMOTE_ONESHOT_CHEER: u32 = 4;
+        let _ = crate::creatures::rest::play_emote(ctx, npc, EMOTE_ONESHOT_CHEER, 0);
+    }
+    true
 }
 
 fn objectives(
@@ -166,6 +240,19 @@ fn objectives(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_shared_supplies_use_separate_team_counters() {
+        for (item, variable, alliance, horde, _, goal) in SHARED {
+            assert_eq!(objective(item, false), Some((variable, alliance, goal)));
+            assert_eq!(objective(item, true), Some((variable + 1, horde, goal)));
+        }
+        for (item, state, _, goal) in FACTION {
+            for horde in [true, false] {
+                assert_eq!(objective(item, horde), Some((item, state, goal)));
+            }
+        }
+    }
 
     #[test]
     fn both_factions_must_finish_before_the_five_transport_days() {

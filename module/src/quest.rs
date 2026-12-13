@@ -2023,14 +2023,20 @@ impl RewardAftermath {
                 quest_entry: self.tmpl.entry,
             },
         );
-        start_giver_script(
-            ctx,
-            &self.giver,
-            self.giver_guid,
-            self.character_guid,
-            self.tmpl.entry,
-            ScriptTable::QuestEnd,
-        );
+        let handled = matches!(&self.giver, GiverKind::Creature(entry)
+        if crate::game_events::war_effort::reward_collector(
+            ctx, *entry, self.giver_guid, self.character_guid, self.tmpl.entry,
+        ));
+        if !handled {
+            start_giver_script(
+                ctx,
+                &self.giver,
+                self.giver_guid,
+                self.character_guid,
+                self.tmpl.entry,
+                ScriptTable::QuestEnd,
+            );
+        }
         cast_reward_spell(
             ctx,
             &self.tmpl,

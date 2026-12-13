@@ -82,7 +82,7 @@ symbol = "WorldSession::HandleGossipSelectOptionOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "Condition 11 reads saved variables, but the War Effort and Stranglethorn fishing tournament scripts that advance stage 30050 and winner flag 30056 are absent. Both values default to zero."
+description = "Condition 11 reads the War Effort stage from saved variable 30050. The Stranglethorn fishing tournament winner flag 30056 still defaults to zero because its script is absent."
 path = "module/src/saved_variable.rs"
 symbol = "get"
 evidence = "World Source 46417908 has no variables rows. Its seven command 54 rows write keys 0, 1 and 30008 through 30011. Its seven type 11 conditions read 30050 or 30056. See vmangos d9173eca HardcodedEvents.cpp and scripts/world/npcs_special.cpp."

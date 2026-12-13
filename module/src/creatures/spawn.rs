@@ -612,6 +612,7 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
     );
     crate::areatrigger::named::timed::prepare_murkdeep(&mut entity);
     super::target_dummy::prepare(&mut entity);
+    crate::game_events::war_effort::prepare_collector(ctx, &mut entity);
     let entity = entity.insert(ctx);
     super::rest::settle_at_spawn(ctx, &entity);
     super::target_dummy::on_spawn(ctx, &entity);

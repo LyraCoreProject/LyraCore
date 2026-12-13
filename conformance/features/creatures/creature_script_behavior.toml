@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/quest_turn_in.rs", function = "a_collector_counts_only_paid_supplies_and_cheers_after_the_completion_popup", rung = "durable_module" },
     { path = "module/src/creatures/erland.rs", function = "erland_credits_only_at_point_13_before_rane_and_quinn_reply", rung = "unit" },
     { path = "module/src/creatures/rinji.rs", function = "only_the_two_ambushes_send_timed_summons_ahead_of_rinji", rung = "unit" },
     { path = "module/src/creatures/rinji.rs", function = "rinji_shares_the_secret_after_credit_then_runs_home", rung = "unit" },
@@ -1109,12 +1110,6 @@ description = "Argent Emissaries lack zone reports that use each zone’s remain
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_argent_emissary at src/scripts/world/scourge_invasion.cpp:1140-1191. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "War Effort turn-ins do not add the first required item count to saved stock, split shared objectives by faction and disable the collector’s questgiver flag at the goal."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_AQwar_collector at src/scripts/world/world_event_wareffort.cpp:599-635. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
 description = "An Orgrimmar rifleman’s death within 30 yards of Saurfang does not trigger Vengeance when Saurfang is fighting without that aura."
