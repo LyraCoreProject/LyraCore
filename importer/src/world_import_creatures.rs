@@ -1733,6 +1733,28 @@ fn formations(
     ))
 }
 
+/// Creature templates and EventAI broadcasts must agree about scripted speakers.
+/// These summons have no local placement to bring them into a scoped import.
+pub(super) fn include_summoned_speakers(entries: &mut HashSet<u64>) {
+    if entries.contains(&10162) {
+        entries.insert(11583); // Victor Nefarius summons Nefarian.
+    }
+    if [
+        14494, 14527, 14529, 14530, 14531, 14533, 14534, 14535, 14536,
+    ]
+    .iter()
+    .any(|entry| entries.contains(entry))
+    {
+        entries.insert(14503);
+    }
+    if entries.contains(&12920) {
+        entries.extend([12923, 12924, 12925]);
+    }
+    if entries.contains(&12939) {
+        entries.extend([12936, 12937, 12938]);
+    }
+}
+
 /// Include summoned creatures even when they have no world spawn in the slice.
 fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
     // Outdoor necropolis health helpers need a summoned Mouth even outside the capitals.
@@ -1772,14 +1794,6 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&7780) {
         entries.extend([2691, 2694]);
     }
-    if [
-        14494, 14527, 14529, 14530, 14531, 14533, 14534, 14535, 14536,
-    ]
-    .iter()
-    .any(|entry| entries.contains(entry))
-    {
-        entries.insert(14503);
-    }
     if entries.contains(&3693) {
         entries.extend([3694]);
     }
@@ -1791,12 +1805,6 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     }
     if entries.contains(&14507) {
         entries.extend([14877, 14884]);
-    }
-    if entries.contains(&12920) {
-        entries.extend([12923, 12924, 12925]);
-    }
-    if entries.contains(&12939) {
-        entries.extend([12936, 12937, 12938]);
     }
     if entries.contains(&10812) {
         entries.insert(10813);
@@ -2147,6 +2155,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn summoned_speakers_follow_only_their_own_encounters() {
+        for (entry, expected) in [
+            (12920, HashSet::from([12920, 12923, 12924, 12925])),
+            (12939, HashSet::from([12939, 12936, 12937, 12938])),
+            (10162, HashSet::from([10162, 11583])),
+            (14494, HashSet::from([14494, 14503])),
+            (14531, HashSet::from([14531, 14503])),
+            (14532, HashSet::from([14532])),
+        ] {
+            let mut entries = HashSet::from([entry]);
+            include_summoned_speakers(&mut entries);
+            assert_eq!(entries, expected);
+        }
+    }
+
+    #[test]
     fn escort_summons_stay_in_their_own_scope() {
         let source = crate::world_source::fixture_sql(
             "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
@@ -2169,8 +2193,6 @@ pub(crate) mod tests {
             (12858, HashSet::from([12858, 12860, 12896, 12897])),
             (11152, HashSet::from([11152, 11075, 11076, 11077, 11078])),
             (14507, HashSet::from([14507, 14877, 14884])),
-            (12920, HashSet::from([12920, 12923, 12924, 12925])),
-            (12939, HashSet::from([12939, 12936, 12937, 12938])),
             (10812, HashSet::from([10812, 10813])),
             (9033, HashSet::from([9033, 8901, 8894])),
             (3465, HashSet::from([3465])),
