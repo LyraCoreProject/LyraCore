@@ -36,6 +36,13 @@ fn linked_child(spell: u32) -> Option<u32> {
     }
 }
 
+/// The trinket stacks and the two effects of Hex of Jammal'an share display
+/// names with their companions, but are independent spell holders.
+pub(super) fn companions(a: u32, b: u32) -> bool {
+    let pair = (a.min(b), a.max(b));
+    pair == (12480, 12483) || linked_child(pair.0) == Some(pair.1)
+}
+
 fn stoneform(unit: &mut WorldEntity, apply: bool) {
     // MAX_UNIT_STAND_STATE, including the out-of-range visual used by the gargoyle.
     unit.unit_bytes_1 = (unit.unit_bytes_1 & !0xff) | if apply { 10 } else { 0 };

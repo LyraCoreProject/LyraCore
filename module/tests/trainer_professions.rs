@@ -511,11 +511,18 @@ fn a_trainer_uses_its_own_greeting_then_the_server_default_and_keeps_offer_order
         body[TRAINER_LIST_HEADER_BYTES + count * TRAINER_SPELL_BYTES..].to_vec()
     };
     assert_eq!(greeting(&mut wire), b"Hello! Ready for some training?\0");
-    shard.assert_sql(
-        "INSERT INTO game_trainer_greeting (trainer_entry,greeting) VALUES (0,'Ready?')",
+    shard.insert_row(
+        "game_trainer_greeting",
+        &[("trainer_entry", &0), ("greeting", &"Ready?")],
     );
     assert_eq!(greeting(&mut wire), b"Ready?\0");
-    shard.assert_sql(&format!("INSERT INTO game_trainer_greeting (trainer_entry,greeting) VALUES ({PROFESSION_TRAINER_ENTRY},'Welcome, $N!')"));
+    shard.insert_row(
+        "game_trainer_greeting",
+        &[
+            ("trainer_entry", &PROFESSION_TRAINER_ENTRY),
+            ("greeting", &"Welcome, $N!"),
+        ],
+    );
     assert_eq!(greeting(&mut wire), b"Welcome, $N!\0");
     assert_eq!(
         listed_among(&mut wire, &npc, &[5_091_881, 5_091_882]),

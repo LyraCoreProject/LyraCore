@@ -56,6 +56,11 @@ impl Scene {
         shard.assert_call("install_guid_range", &["0"]);
         shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
         shard.assert_call("debug_seed_scenario_fixtures", &[]);
+        // The Dwarf Hunter shares the Human spawn and needs a valid home map at login.
+        shard.insert_row(
+            "game_map",
+            &[("id", &0), ("map_type", &0), ("name", &"Eastern Kingdoms")],
+        );
         self_aura(&shard, STAMINA_BUFF, A_MOD_STAT, 10, STAT_STA.into());
         self_aura(&shard, SLOW, A_MOD_SPEED, -30, SPEED_MOVE.into());
         let mut scene = Self {

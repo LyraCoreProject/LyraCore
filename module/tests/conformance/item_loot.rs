@@ -437,7 +437,7 @@ impl Stage {
             "game_spell",
             &[
                 ("spell_id", &spell),
-                ("name", &"Loot fixture prevent fleeing"),
+                ("name", &format!("Loot fixture {spell}")),
                 ("school_mask", &2u8),
                 ("range_yd", &30),
                 ("duration_ms", &600_000u32),

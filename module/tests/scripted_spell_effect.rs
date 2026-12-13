@@ -508,7 +508,18 @@ fn dummy_auras_link_full_trinket_stacks_and_replace_transient_visuals() {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     let define = |id: u32, stacks: u8| {
-        insert_spell(&shard, id, "Linked aura", 0);
+        let name = match id {
+            24658 | 24659 => "Unstable Power",
+            24661 | 24662 => "Restless Strength",
+            13138 | 13139 => "Net-o-Matic",
+            26234 => "Submerge Visual",
+            21107 => "Ragnaros Submerge Fade",
+            21859 => "Ragnaros Submerge Effect",
+            22646 => "Reckless Charge",
+            13360 => "Knockdown",
+            _ => unreachable!(),
+        };
+        insert_spell(&shard, id, name, 0);
         insert_effect(&shard, id, 0, A_FLAG.into(), 0, T_SELF.into(), 0);
         shard.assert_sql(&format!(
             "UPDATE game_spell SET duration_ms = 60000, max_stacks = {stacks} WHERE spell_id = {id}"
