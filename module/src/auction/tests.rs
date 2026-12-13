@@ -815,6 +815,38 @@ fn bid_from_another_account(
 }
 
 #[test]
+fn an_unfunded_bid_preserves_market_refusals_and_cannot_settle_a_buyout() {
+    use native::{accepted_bid, BidRefusal};
+
+    let request = BidRequest {
+        operation: BidOperation::Bid,
+        operation_id: 900,
+        bidder_guid: 8,
+        auction_id: 41,
+        house: 1,
+        offer: 500,
+    };
+    let decide = |auction| bid_from_another_account(auction, request, 1_000);
+    assert!(matches!(
+        accepted_bid(decide(None), false),
+        Err(BidRefusal::Auction(AuctionRefusal::ItemNotFound))
+    ));
+    let mut auction = active_bid_auction();
+    auction.buyout = 200;
+    let decision = decide(Some(auction));
+    assert_eq!(accepted_bid(decision, true).unwrap().debit, 200);
+    assert!(matches!(
+        accepted_bid(decision, false),
+        Err(BidRefusal::Auction(AuctionRefusal::NotEnoughMoney))
+    ));
+    auction.owner_guid = request.bidder_guid;
+    assert!(matches!(
+        accepted_bid(decide(Some(auction)), false),
+        Err(BidRefusal::Own)
+    ));
+}
+
+#[test]
 fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
     let active = active_bid_auction();
     let request = BidRequest {

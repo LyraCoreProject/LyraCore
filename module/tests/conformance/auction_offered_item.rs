@@ -431,6 +431,78 @@ fn auction_search_filters_and_orders_before_paging_and_counts_bidder_refreshes()
         2,
     );
 
+    // Only the cheaper row carries this property. The total must exclude the other row.
+    shard.insert_row(
+        "game_item_random_property",
+        &[("property_id", &900_705), ("suffix", &"of the Bear")],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_auction SET random_property_id = 900705 WHERE id = {cheap}"
+    ));
+    let mut named = browse(auctioneer, 0, 2);
+    named[8..12].copy_from_slice(&0u32.to_le_bytes());
+    named.splice(12..12, b"BEAR".iter().copied());
+    assert_page(request(&mut connection, BROWSE, named), LIST, &[cheap], 1);
+
+    // A recipe is usable until the viewer learns the spell its first effect teaches.
+    const TEACHER: u32 = 900_706;
+    const TAUGHT: u32 = 900_707;
+    for spell in [TEACHER, TAUGHT] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &"Auction recipe"),
+                ("spell_level", &1),
+            ],
+        );
+    }
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(TEACHER, 0),
+            ),
+            ("spell_id", &TEACHER),
+            ("kind", &lyracore_shared::spell::taxonomy::E_LEARN_SPELL),
+            ("trigger_spell", &TAUGHT),
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 9, required_level = 1, spellid_1 = {TEACHER}, \
+         allowed_class = 0 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    let mut usable = browse(auctioneer, 0, 2);
+    *usable.last_mut().unwrap() = 1;
+    assert_page(
+        request(&mut connection, BROWSE, usable.clone()),
+        LIST,
+        &[],
+        0,
+    );
+    const PLAYABLE_CLASSES: u32 = 0x5df;
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET allowed_class = {PLAYABLE_CLASSES} WHERE entry = {FIXTURE_BLADE}"
+    ));
+    assert_page(
+        request(&mut connection, BROWSE, usable.clone()),
+        LIST,
+        &[expensive],
+        2,
+    );
+    shard.assert_call(
+        "debug_learn_spell",
+        &[&guid.to_string(), &TAUGHT.to_string()],
+    );
+    assert_page(request(&mut connection, BROWSE, usable), LIST, &[], 0);
+    assert_page(
+        request(&mut connection, BROWSE, browse(auctioneer, 0, 2)),
+        LIST,
+        &[expensive],
+        2,
+    );
+
     // The missing ID takes no position. The repeated ID counts again as a current bid.
     shard.assert_sql(&format!("UPDATE game_auction SET highest_bidder_guid = {guid}, highest_bid = 1 WHERE id = {expensive}"));
     let mut bidder = auctioneer.to_le_bytes().to_vec();

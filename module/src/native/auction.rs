@@ -18,7 +18,8 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 use super::{Rollback, Unhandled};
 use crate::{
     auction::{self as auctions, game_auction, native::BidRefusal, AuctionNotice},
-    game_item_template, game_player_spell, game_world_entity,
+    game_item_random_property, game_item_template, game_player_spell, game_spell_effect,
+    game_world_entity,
 };
 
 enum Query {
@@ -219,15 +220,7 @@ pub(super) fn receive(
                 request.auction_id,
                 request.price.as_int(),
             )
-            .map_err(|refusal| {
-                if let BidRefusal::Auction(AuctionRefusal::NotEnoughMoney) = refusal {
-                    return Rollback::silent("auction bid exceeds balance");
-                }
-                Rollback::reply(
-                    bid_refusal(request.auction_id, &refusal),
-                    format!("auction bid: {refusal:?}"),
-                )
-            })?;
+            .map_err(|refusal| bid_rollback(request.auction_id, refusal))?;
             command(
                 request.auction_id,
                 Action::BidPlaced {
@@ -320,10 +313,11 @@ fn page(
     house: u32,
     query: Query,
 ) -> (Vec<codec::AuctionView>, u32) {
-    let Some(viewer) = viewer(ctx, guid) else {
+    let Some(user) = crate::helpers::acting_entity_by_guid(ctx, guid) else {
         return (Vec::new(), 0);
     };
-    page_for(ctx, &viewer, house, query)
+    let viewer = viewer(ctx, &user);
+    page_for(ctx, &viewer, Some(&user), house, query)
 }
 
 #[derive(spacetimedb::SpacetimeType)]
@@ -334,25 +328,73 @@ pub struct Viewer {
     pub learned: Vec<u32>,
 }
 
-pub(super) fn viewer(ctx: &ReducerContext, guid: u64) -> Option<Viewer> {
-    let actor = crate::helpers::acting_entity_by_guid(ctx, guid)?;
-    Some(Viewer {
-        guid,
+pub(super) fn viewer(ctx: &ReducerContext, actor: &crate::WorldEntity) -> Viewer {
+    Viewer {
+        guid: actor.guid,
         level: actor.level,
-        class: ((actor.unit_bytes_0 >> 8) & 255) as u8,
+        class: actor.class(),
         learned: ctx
             .db
             .game_player_spell()
             .by_character()
-            .filter(guid)
+            .filter(actor.guid)
             .map(|spell| spell.spell_id)
             .collect(),
-    })
+    }
+}
+
+fn matches_name(base: &str, search: &str, suffix: impl FnOnce() -> Option<String>) -> bool {
+    if search.is_empty() {
+        return true;
+    }
+    if base.is_empty() {
+        return false;
+    }
+    let base = base.to_lowercase();
+    base.contains(search)
+        || suffix().is_some_and(|suffix| {
+            !suffix.is_empty() && format!("{base} {}", suffix.to_lowercase()).contains(search)
+        })
+}
+
+fn meets_requirements(
+    ctx: &ReducerContext,
+    viewer: &Viewer,
+    user: Option<&crate::WorldEntity>,
+    item: &crate::ItemTemplate,
+) -> bool {
+    use lyracore_shared::race_class::{mask_admits, ZeroMask};
+
+    if let Some(user) = user {
+        return crate::items::check_can_use(ctx, user, item).is_ok();
+    }
+    // The Realm has only the viewer fields the World sent with this query.
+    mask_admits(item.allowed_class, viewer.class, ZeroMask::AdmitsNone)
+        && u32::from(item.required_level) <= viewer.level
+        && (item.required_spell == 0 || viewer.learned.contains(&item.required_spell))
+}
+
+fn known_recipe(ctx: &ReducerContext, viewer: &Viewer, item: &crate::ItemTemplate) -> bool {
+    const RECIPE: u8 = 9;
+    item.class == RECIPE
+        && item.spellid_1 != 0
+        && ctx
+            .db
+            .game_spell_effect()
+            .id()
+            .find(lyracore_package_delta::packed_spell_effect_id(
+                item.spellid_1,
+                0,
+            ))
+            .is_some_and(|effect| {
+                effect.trigger_spell != 0 && viewer.learned.contains(&effect.trigger_spell)
+            })
 }
 
 fn page_for(
     ctx: &ReducerContext,
     viewer: &Viewer,
+    user: Option<&crate::WorldEntity>,
     house: u32,
     query: Query,
 ) -> (Vec<codec::AuctionView>, u32) {
@@ -422,9 +464,19 @@ fn page_for(
                         .is_none_or(|wanted| u32::from(item.subclass) == wanted)
                     && request.quality.is_none_or(|wanted| item.quality >= wanted)
                     && (!request.usable_only
-                        || (u32::from(item.required_level) <= viewer.level
-                            && proficiency.can_equip(item.class, item.subclass)))
-                    && (name.is_empty() || item.name.to_lowercase().contains(&name))
+                        || (proficiency.can_equip(item.class, item.subclass)
+                            && meets_requirements(ctx, viewer, user, &item)
+                            && !known_recipe(ctx, viewer, &item)))
+                    && matches_name(&item.name, &name, || {
+                        if row.random_property_id == 0 {
+                            return None;
+                        }
+                        ctx.db
+                            .game_item_random_property()
+                            .property_id()
+                            .find(row.random_property_id)
+                            .map(|property| property.suffix)
+                    })
             })
     });
     match query {
@@ -509,6 +561,16 @@ pub(crate) fn notice(ctx: &ReducerContext, row: &AuctionNotice) {
     super::send_to_character(ctx, row.recipient_guid, packet, super::EncodeFailure::Panic);
 }
 
+pub(super) fn bid_rollback(id: u32, refusal: BidRefusal) -> Rollback {
+    if let BidRefusal::Auction(AuctionRefusal::NotEnoughMoney) = refusal {
+        return Rollback::silent("auction bid exceeds balance");
+    }
+    Rollback::reply(
+        bid_refusal(id, &refusal),
+        format!("auction bid: {refusal:?}"),
+    )
+}
+
 pub(super) fn bid_refusal(id: u32, refusal: &BidRefusal) -> ServerOpcodeMessage {
     let (id, result) = match *refusal {
         BidRefusal::Auction(AuctionRefusal::ItemNotFound) => (0, BidResult::ErrItemNotFound),
@@ -567,7 +629,7 @@ pub(super) fn realm_page(
         2 => bidder_query(body)?,
         _ => return Err("unknown Listing query".into()),
     };
-    let (rows, total) = page_for(ctx, viewer, house, query);
+    let (rows, total) = page_for(ctx, viewer, None, house, query);
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     Ok(match kind {
         0 => ServerOpcodeMessage::SMSG_AUCTION_LIST_RESULT(Box::new(
@@ -585,6 +647,28 @@ pub(super) fn realm_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auction_name_search_includes_the_listed_property_suffix() {
+        let suffix = || Some("of the Bear".to_owned());
+        assert!(matches_name("Blade", "blade of the", suffix));
+        assert!(matches_name("Blade", "bear", suffix));
+        assert!(!matches_name("Blade", "bear", || None));
+        assert!(!matches_name("", "bear", suffix));
+        assert!(matches_name("Blade", "lade", || panic!("base matched")));
+    }
+
+    #[test]
+    fn a_missing_auction_replies_before_an_unfunded_offer_is_silenced() {
+        use crate::native::rollback::replies_in;
+        let missing = bid_rollback(41, AuctionRefusal::ItemNotFound.into()).into_reducer_error();
+        assert_eq!(
+            replies_in(&missing).unwrap(),
+            vec![(0x25b, vec![0, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0])]
+        );
+        let short = bid_rollback(41, AuctionRefusal::NotEnoughMoney.into()).into_reducer_error();
+        assert!(replies_in(&short).unwrap().is_empty());
+    }
 
     #[test]
     fn realm_bidder_queries_preserve_offsets_and_ordered_refresh_ids() {

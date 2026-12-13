@@ -42,6 +42,8 @@ pub enum Request {
     ListFlagged(FlaggedListing),
     /// A letter whose original author is known, even if the seller is someone else.
     ListSigned(SignedListing),
+    /// The World held no copper. Only the Realm knows which refusal precedes the balance check.
+    UnfundedBid(BidRequest),
 }
 
 impl Request {
@@ -59,6 +61,15 @@ impl Request {
         }
     }
 
+    fn bid(bid: BidRequest, debit: Result<(), AuctionRefusal>) -> Result<(Self, u32), Rollback> {
+        let offer = bid.offer;
+        match debit {
+            Ok(()) => Ok((Self::Bid(bid), offer)),
+            Err(AuctionRefusal::NotEnoughMoney) => Ok((Self::UnfundedBid(bid), 0)),
+            Err(error) => Err(Rollback::silent(error.as_tag())),
+        }
+    }
+
     fn into_listing(self) -> Option<(ListingRequest, Option<DynFlags>)> {
         match self {
             Self::List(listing) => Some((listing, None)),
@@ -67,6 +78,7 @@ impl Request {
             Self::Query(_)
             | Self::RepeatListing(_)
             | Self::Bid(_)
+            | Self::UnfundedBid(_)
             | Self::Quote(_)
             | Self::Cancel(_)
             | Self::Import(_) => None,
@@ -478,7 +490,9 @@ fn send_query(
     kind: u8,
     body: Vec<u8>,
 ) -> Result<(), Rollback> {
-    let mut viewer = wire::viewer(ctx, guid).ok_or("Auction viewer is missing")?;
+    let actor =
+        crate::helpers::acting_entity_by_guid(ctx, guid).ok_or("Auction viewer is missing")?;
+    let mut viewer = wire::viewer(ctx, &actor);
     // Only the usable-items filter reads the spells a Character knows.
     let usable_only = kind == 0
         && lyracore_protocol::codec::decode_auction_browse(&body)
@@ -628,19 +642,13 @@ pub(super) fn receive(
                         )
                     })?;
             let offer = request.price.as_int();
-            debit(ctx, guid, offer).map_err(|error| Rollback::silent(error.as_tag()))?;
-            start(
-                ctx,
-                operation,
-                guid,
-                connection,
-                Request::Bid(BidRequest {
-                    house: house.id,
-                    id: request.auction_id,
-                    offer,
-                }),
+            let bid = BidRequest {
+                house: house.id,
+                id: request.auction_id,
                 offer,
-            )?;
+            };
+            let (request, held) = Request::bid(bid, debit(ctx, guid, offer))?;
+            start(ctx, operation, guid, connection, request, held)?;
             Ok(())
         }
         C::CMSG_AUCTION_REMOVE_ITEM(request) => {
@@ -698,6 +706,7 @@ fn request(
     {
         return Err("World Shard does not own this Character".into());
     }
+    let funded = matches!(&request, Request::Bid(_));
     let answer = match request {
         Request::Query(QueryRequest {
             viewer,
@@ -753,12 +762,10 @@ fn request(
             dynflags,
             creator_guid,
         }) => list(ctx, operation, guid, listing, dynflags, creator_guid)?,
-        Request::Bid(BidRequest { house, id, offer }) => {
-            let accepted =
-                auctions::realm::bid(ctx, operation, guid, house, id, offer).map_err(|error| {
-                    Rollback::reply(wire::bid_refusal(id, &error), "bid refused")
-                        .into_reducer_error()
-                })?;
+        Request::Bid(bid) | Request::UnfundedBid(bid) => {
+            let BidRequest { house, id, offer } = bid;
+            let accepted = auctions::realm::bid(ctx, operation, guid, house, id, offer, funded)
+                .map_err(|error| wire::bid_rollback(id, error).into_reducer_error())?;
             Answer::Complete(Completion {
                 spent: accepted.debit,
                 packets: packet(wire::command(
@@ -1582,6 +1589,31 @@ pub(super) mod fixture_parts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unfunded_bid_reaches_the_realm_with_no_copper_held() {
+        let bid = || BidRequest {
+            house: 1,
+            id: 41,
+            offer: 500,
+        };
+        let Ok((request, held)) = Request::bid(bid(), Err(AuctionRefusal::NotEnoughMoney)) else {
+            panic!("the Realm must check the Listing first");
+        };
+        assert_eq!(held, 0);
+        assert!(matches!(
+            peer_call::decode::<Request>(&encode(&request)).unwrap(),
+            Request::UnfundedBid(BidRequest {
+                house: 1,
+                id: 41,
+                offer: 500
+            })
+        ));
+        assert!(matches!(
+            Request::bid(bid(), Ok(())),
+            Ok((Request::Bid(_), 500))
+        ));
+    }
 
     #[test]
     fn a_pending_listing_keeps_the_letter_author_separate_from_seller_and_gift_creator() {
