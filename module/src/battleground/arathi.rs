@@ -374,6 +374,7 @@ fn make_buffs(ctx: &ReducerContext, battleground: &Battleground) {
                     variant: node as u8,
                     is_gameobject: true,
                     copy: guid,
+                    heal_due_micros: 0,
                 });
         }
     }

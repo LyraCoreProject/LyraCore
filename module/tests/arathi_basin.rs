@@ -946,6 +946,147 @@ fn the_opening_start_goes_to_everyone_who_sees_the_caster() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_new_node_guide_starts_its_own_thirty_second_resurrection_cycle() {
+    let (shard, instance_id) = started("arathi-node-resurrection");
+    advance(&shard, 15);
+    set_node(&shard, instance_id, STABLES, 3);
+    advance(&shard, 2);
+    let owner = ALLIANCE.to_string();
+    shard.assert_call("debug_set_health", &[&owner, "0"]);
+    shard.assert_call("debug_repop", &[&owner]);
+    assert_eq!(place(&shard, ALLIANCE), STABLES_GRAVEYARD);
+    let dead = || {
+        shard.query_rows(&format!(
+            "SELECT dead FROM game_world_entity WHERE guid = {ALLIANCE}"
+        ))[0]["dead"]
+            .clone()
+    };
+    advance(&shard, 15);
+    assert_eq!(
+        dead(),
+        "true",
+        "the starting graveyards have already healed"
+    );
+    advance(&shard, 15);
+    assert_eq!(dead(), "false", "the stables' own deadline has passed");
+}
+
+/// Give the Alliance Hunter a live pet before entering the match.
+fn hunter_at_the_stables(name: &str) -> (Standalone, u64) {
+    use lyracore_shared::spell::taxonomy::E_SUMMON_PET;
+
+    const WOLF: u32 = 5_529_101;
+    const CALL: u32 = 5_529_102;
+    let shard = arathi(name);
+    shard.assert_sql("UPDATE game_character SET class = 3 WHERE guid = 1");
+    shard.assert_call(
+        "debug_fill_battleground_queue",
+        &[&ARATHI_BASIN.to_string(), "1", "1", "60"],
+    );
+    shard.insert_row(
+        "game_creature_template",
+        &[
+            ("entry", &WOLF),
+            ("name", &"Hunter wolf"),
+            ("display_id", &1),
+            ("level", &60),
+            ("health", &100),
+            ("faction_template", &35),
+            ("creature_type", &1),
+            ("creature_family", &1),
+            ("type_flags", &1),
+            ("scale", &1.0),
+            ("base_attack_time_ms", &2000),
+        ],
+    );
+    shard.insert_row(
+        "game_spell",
+        &[("spell_id", &CALL), ("name", &"Call Pet"), ("gcd_ms", &0)],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(CALL, 0)),
+            ("spell_id", &CALL),
+            ("kind", &E_SUMMON_PET),
+            ("target", &T_SELF),
+        ],
+    );
+    let owner = ALLIANCE.to_string();
+    shard.assert_call("debug_grant_pet", &[&owner, &WOLF.to_string()]);
+    shard.assert_call("debug_force_cast_at", &[&owner, &CALL.to_string(), &owner]);
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let instance_id: u64 = number(&battleground(&shard), "instance_id");
+    let pet = lyracore_shared::guid::character_pet(ALLIANCE);
+    let live = shard.query_rows(&format!(
+        "SELECT instance_id FROM game_world_entity WHERE guid = {pet}"
+    ));
+    assert_eq!(number::<u64>(&live[0], "instance_id"), instance_id);
+    shard.assert_call(
+        "debug_skip_battleground_preparation",
+        &[&instance_id.to_string()],
+    );
+    set_node(&shard, instance_id, STABLES, 3);
+    advance(&shard, 2);
+    (shard, pet)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn spirit_heal_returns_the_same_hunter_pet_and_revives_it_if_dead() {
+    let (shard, pet) = hunter_at_the_stables("arathi-hunter-spirit-heal");
+    let owner = ALLIANCE.to_string();
+    let current = || {
+        shard.query_rows(&format!(
+            "SELECT pet_id FROM game_hunter_pet WHERE owner_guid = {ALLIANCE}"
+        ))
+    };
+    let original = current();
+    assert_eq!(original.len(), 1);
+    let live = || {
+        shard.query_rows(&format!(
+            "SELECT health, max_health, instance_id FROM game_world_entity WHERE guid = {pet}"
+        ))
+    };
+    for dead in [false, true] {
+        if dead {
+            shard.assert_call("debug_set_health", &[&pet.to_string(), "0"]);
+        }
+        shard.assert_call("debug_set_health", &[&owner, "0"]);
+        shard.assert_call("debug_repop", &[&owner]);
+        assert!(live().is_empty());
+        advance(&shard, 30);
+        let returned = live();
+        assert_eq!(returned.len(), 1);
+        assert_eq!(current(), original);
+        assert_eq!(returned[0]["health"], returned[0]["max_health"]);
+    }
+    shard.assert_call("debug_enter_areatrigger", &[&owner, "3948"]);
+    assert_eq!(live()[0]["instance_id"], "0", "the pet leaves immediately");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn spirit_heal_leaves_a_dismissed_hunter_pet_at_home() {
+    let (shard, pet) = hunter_at_the_stables("arathi-dismissed-pet");
+    let owner = ALLIANCE.to_string();
+    shard.assert_call("debug_dismiss_pet", &[&owner]);
+    shard.assert_call("debug_set_health", &[&owner, "0"]);
+    shard.assert_call("debug_repop", &[&owner]);
+    advance(&shard, 30);
+    let rows = shard.query_rows(&format!(
+        "SELECT dead FROM game_world_entity WHERE guid = {ALLIANCE}"
+    ));
+    assert_eq!(rows[0]["dead"], "false");
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE guid = {pet}"
+        ))
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_ghost_waiting_at_a_lost_node_goes_to_the_next_graveyard() {
     let (shard, instance_id) = started("arathi-lost-guide");
     set_node(&shard, instance_id, STABLES, 3);
@@ -958,6 +1099,10 @@ fn a_ghost_waiting_at_a_lost_node_goes_to_the_next_graveyard() {
     shard.assert_call("debug_set_health", &[&ALLIANCE.to_string(), "0"]);
     shard.assert_call("debug_repop", &[&ALLIANCE.to_string()]);
     assert_eq!(place(&shard, ALLIANCE), STABLES_GRAVEYARD);
+    // The centers are 20.25 yards apart, but the gap between the bodies is under 20.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET y = 1134.75 WHERE guid = {ALLIANCE}"
+    ));
     set_node(&shard, instance_id, STABLES, 2);
 
     assert!(shard
