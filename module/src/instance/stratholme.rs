@@ -1,5 +1,7 @@
 //! vMaNGOS stratholme.cpp GOHello_go_gauntlet_gate and instance_stratholme.cpp
 //! TYPE_BARON_RUN. The rescue is separate from Baron's own EventAI encounter.
+pub(crate) mod residents;
+
 use lyracore_shared::constants::npc_flags;
 use spacetimedb::{log, reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
@@ -41,6 +43,7 @@ pub struct StratholmeUltimatum {
 }
 
 pub(super) fn clear_instance(ctx: &ReducerContext, instance: u64) {
+    residents::clear_instance(ctx, instance);
     ctx.db
         .game_stratholme_ultimatum()
         .instance_id()
@@ -104,6 +107,11 @@ fn summon_ysida(ctx: &ReducerContext, instance: u64) -> u64 {
         log::warn!("Stratholme {instance} could not summon Ysida: {error}");
         0
     })
+}
+
+// Ysida answers at 4:57 remaining, even if the five-minute wake ran late.
+fn reply_due(deadline: i64) -> Timestamp {
+    Timestamp::from_micros_since_unix_epoch(deadline - 5 * MINUTE + 3_000_000)
 }
 
 fn warning_line(spell: u32) -> Option<u32> {
@@ -233,7 +241,12 @@ fn advance(ctx: &ReducerContext, timer: StratholmeUltimatum, baron_dead: bool) {
             warn_players(ctx, instance, spell_id);
             if spell_id == ULTIMATUM[2] {
                 if let Some(unit) = ysida(ctx, &timer) {
-                    dialogue::after(ctx, &unit, 11816, 3);
+                    let due = reply_due(timer.deadline_micros);
+                    if due <= time::now(ctx) {
+                        dialogue::say(ctx, unit, 11816);
+                    } else {
+                        dialogue::at(ctx, &unit, 11816, due);
+                    }
                 }
             }
             return;
@@ -264,7 +277,7 @@ fn advance(ctx: &ReducerContext, timer: StratholmeUltimatum, baron_dead: bool) {
         for player in players_in(ctx, MAP, instance) {
             spell::strip_spell_auras(ctx, player, &ULTIMATUM);
             if quest::quest_is_incomplete(ctx, player, DEAD_MANS_PLEA) {
-                quest::on_creature_killed(ctx, player, YSIDA);
+                quest::credit_kill(ctx, player, YSIDA, timer.ysida_guid);
             }
         }
     }
@@ -313,6 +326,12 @@ fn free_ysida(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ysida_answers_three_seconds_into_the_five_minute_warning() {
+        let due = reply_due(45 * MINUTE).to_micros_since_unix_epoch();
+        assert_eq!(due, 40 * MINUTE + 3_000_000);
+    }
 
     #[test]
     fn baron_is_silent_at_the_one_minute_warning() {

@@ -64,6 +64,7 @@ pub(crate) fn locked(ctx: &ReducerContext, go: &GameObject) -> bool {
 fn gate(map: u32, entry: u32) -> Option<u32> {
     match (map, entry) {
         (razorfen_kraul::MAP, razorfen_kraul::WARD) => Some(razorfen_kraul::AGATHELOS),
+        (329, 175373 | 175374) => Some(key(329, 6)),
         (SHADOWFANG, 18972) => Some(FENRUS),
         (SHADOWFANG, 18971) => Some(NANDOS),
         (deadmines::MAP, 13965) => Some(deadmines::RHAHK),
@@ -86,6 +87,13 @@ pub(crate) fn reopen(ctx: &ReducerContext, go: &GameObject) -> bool {
         && gate(go.map_id, go.template_entry)
             .or_else(|| entrance(go.map_id, go.template_entry))
             .is_some_and(|id| get_encounter_state(ctx, go.instance_id, id) == ENCOUNTER_DONE)
+}
+
+pub(crate) fn open_slaughter_square(ctx: &ReducerContext, crystal: &WorldEntity) {
+    upsert_state_row(ctx, crystal.instance_id, key(329, 6), ENCOUNTER_DONE, 0);
+    for entry in [175374, 175373] {
+        set_object(ctx, crystal, entry, true);
+    }
 }
 
 fn set_object(ctx: &ReducerContext, boss: &WorldEntity, entry: u32, active: bool) {
@@ -430,6 +438,13 @@ mod tests {
         let mut result = Vec::new();
         fight_objects(id, state, |entry, active| result.push((entry, active)));
         result
+    }
+
+    #[test]
+    fn slaughter_square_restores_both_ports_from_the_crystal_field() {
+        assert_eq!(gate(329, 175373), Some(key(329, 6)));
+        assert_eq!(gate(329, 175374), Some(key(329, 6)));
+        assert_eq!(gate(329, 175358), None);
     }
 
     #[test]

@@ -158,6 +158,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     reset_creature_lifecycle(ctx, payload.guid);
     dungeons::created(ctx, &creature);
     blackrock_depths::seven::created(ctx, &creature);
+    if creature.map_id == 329 {
+        crate::instance::stratholme::residents::reset(ctx, &creature, true);
+    }
     // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
     if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {
         if spawn.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0
@@ -182,6 +185,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
 
 crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, payload) {
     dungeons::died(ctx, payload);
+    crate::instance::stratholme::residents::died(ctx, payload);
     crate::instance::molten_core::reactions::died(ctx, payload);
     if matches!(payload.entry, blackrock_depths::DOOMREL | blackrock_depths::MAGMUS | blackrock_depths::DOOMGRIP) {
         if let Some(unit) = ctx.db.game_world_entity().guid().find(payload.creature_guid) {
@@ -374,6 +378,9 @@ pub(crate) fn eventai_on_spell_hit(
         // Owned totems also receive their named SpellHit callback.
         super::spell_hit::on_hit(ctx, &target, spell_id);
         crate::creatures::festival::spell_hit(ctx, &target, spell_id);
+        if spell_id == 17368 && target.map_id == 329 {
+            crate::instance::stratholme::residents::blaster(ctx, &target, caster_guid);
+        }
         if target.map_id == 409 && target.instance_id != 0 {
             crate::instance::molten_core::reactions::spell_hit(ctx, &target, spell_id);
         }
@@ -505,6 +512,12 @@ pub(crate) fn eventai_on_receive_emote(
         (creature.target_guid != 0).then_some(creature.target_guid),
         false,
     );
+    if creature.map_id == 329
+        && creature.instance_id != 0
+        && matches!(creature.entry, 10384 | 10385)
+    {
+        crate::instance::stratholme::residents::emote(ctx, creature, invoker_guid, emote_id);
+    }
     context.emote_id = Some(emote_id);
     super::evaluate_context(ctx, EventAiRequest::Edge(context));
 }
@@ -554,6 +567,9 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::gameobject::named_use::boss_reset(ctx, &creature, false);
     crate::instance::blackwing_lair::evade(ctx, &creature);
     dungeons::naxxramas::evade(ctx, &creature);
+    if creature.map_id == 329 {
+        crate::instance::stratholme::residents::reset(ctx, &creature, false);
+    }
     if creature.entry == blackrock_depths::MAGMUS {
         blackrock_depths::boss_event(ctx, &creature, EncounterSignal::Fail);
     }

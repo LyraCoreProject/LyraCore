@@ -79,6 +79,8 @@ fn dungeon_scripts_keep_their_first_delays_and_distinguish_victim_from_random_th
     for (entry, delay, spell, target) in [
         (9031, 3000, 13787, CREATURE),
         (9236, 2000, 24673, CREATURE),
+        (10384, 20000, 16336, VICTIM),
+        (10385, 20000, 16336, VICTIM),
         (10432, 2000, 18399, CREATURE),
         (10502, 5000, 15487, VICTIM),
         (10504, 7000, 15570, HEALER),

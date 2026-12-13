@@ -109,6 +109,7 @@ const BEAST: &[Action] = &[
 ];
 
 // Stratholme
+const CITIZEN: &[Action] = &[fixed(16336, Victim, 20000, 20000)];
 const GUARDSMAN: &[Action] = &[
     retry(6713, Victim, (6000, 6000), (15000, 15000)),
     retry(11972, Victim, (4000, 4000), (8000, 8000)),
@@ -271,6 +272,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         9819 => VETERAN,
         10076 => MOIRA,
         10220 => HALYCON,
+        10384 | 10385 => CITIZEN,
         10418 => GUARDSMAN,
         10430 => BEAST,
         10435 => BARTHILAS,

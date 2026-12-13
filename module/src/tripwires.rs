@@ -30,6 +30,10 @@ pub(crate) mod character_owned_tripwire {
             "GameObject spawns, Instance copies, activation and use counts refer to object guids. Object deletion clears activation and uses.",
         ),
         (
+            &["game_stratholme_resident"],
+            "The creature owns the timer. The tagger may leave before death, so credit and Follow resolve the player in the same Instance at expiry.",
+        ),
+        (
             &["game_stratholme_ultimatum"],
             "The Instance owns the timer. ysida_guid names the Ysida creature spawned for that run.",
         ),
