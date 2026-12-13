@@ -148,6 +148,10 @@ tests = [
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_spell_list_action_changes_only_the_acting_creature", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "phase_denial_pauses_an_authored_timer", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "an_excluded_phase_allows_the_last_update_to_expire_a_repeat_timer", rung = "unit" },
+    { path = "module/src/creatures/eventai/spell_hit.rs", function = "hunter_demons_react_only_to_their_sting_ranks", rung = "unit" },
+    { path = "module/src/creatures/eventai/spell_hit.rs", function = "grounding_exempts_both_of_its_own_spells_and_only_the_yeti_unsummons", rung = "unit" },
+    { path = "module/src/creatures/eventai/spell_hit.rs", function = "necropolis_messages_return_through_the_proxy_without_consuming_the_links", rung = "unit" },
+    { path = "module/src/creatures/eventai/spell_hit.rs", function = "camp_death_moves_from_relay_to_proxy_to_health_and_consumes_only_the_senders", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "a_spell_hit_cooldown_pauses_on_cycles_without_a_hit", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "a_friendly_script_checks_immediately_then_waits_for_its_repeat_delay", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "flags_and_target_types_choose_who_acts_and_on_whom", rung = "unit" },
@@ -658,12 +662,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_grark_lorkrub src/scripts/eastern_kingdoms/burning_steppes/burning_steppes.cpp:142-153,376-388. Patch 10 creature_template 9520. The two EventAI rows change hostility and evade state. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
 
 [[known_gaps]]
-description = "Hitting Klinfran with rank 4 Scorpid Sting (14277) does not remove Demonic Frenzy and trigger Entropic Sting."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_klinfran src/scripts/eastern_kingdoms/burning_steppes/burning_steppes.cpp:561-568. Patch 10 creature_template 14529,14534. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
 description = "Baron Geddon does not interrupt his casts, stop combat movement and cast Armageddon once below 5% health."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -1120,12 +1118,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_cork_gizelton src/scripts/kalimdor/desolace/desolace.cpp:879-933,1022-1032, npc_rigger_gizelton src/scripts/kalimdor/desolace/desolace.cpp:1033-1045."
 
 [[known_gaps]]
-description = "Simone the Seductress does not silence herself with 23207 when hit by rank 3 Viper Sting (14280)."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "eventai_on_spell_hit"
-evidence = "vmangos d9173eca npc_simone_seductress at src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:688-696. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
 description = "Simone the Inconspicuous lacks the gossip option for incomplete quest 7636 that reveals the demon and transforms nearby Precious."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -1136,18 +1128,6 @@ description = "Pulling Precious the Devourer does not draw Simone into combat, a
 path = "module/src/creatures/eventai/edges.rs"
 symbol = "creature_ai_on_aggro"
 evidence = "vmangos d9173eca npc_precious_the_devourer at src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:453-482. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Artorius does not cast Stinging Trauma (23299) on himself when struck by Serpent Sting 13555 or 25295."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "eventai_on_spell_hit"
-evidence = "vmangos d9173eca npc_artorius at src/scripts/kalimdor/winterspring/winterspring.cpp:183-190. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Umi’s yeti does not stop moving and despawn one second after spell 17163 hits it."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "eventai_on_spell_hit"
-evidence = "vmangos d9173eca npc_umi_yeti at src/scripts/kalimdor/winterspring/winterspring.cpp:293-299. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
 description = "Lethon’s Spirit Shades lack the delayed reveal and distance check that casts Dark Offering (24804) within five yards or follows Lethon from farther away."
@@ -1222,12 +1202,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_goblin_bomb_dispenser at src/scripts/world/npcs_special.cpp:1819-1876. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
-description = "A necropolis receiving a proxy message does not restore its missing periodic communication aura 28395."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "eventai_on_spell_hit"
-evidence = "vmangos d9173eca scourge_invasion_necropolis at src/scripts/world/scourge_invasion.cpp:369-376. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
 description = "The Mouth of Kel’Thuzad does not start and stop the invaded zone’s local event and storm in response to attack signals."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -1238,12 +1212,6 @@ description = "Necropolis Health does not turn camp death signals into zaps, kil
 path = "module/src/creatures/eventai/edges.rs"
 symbol = "eventai_on_spell_hit"
 evidence = "vmangos d9173eca scourge_invasion_necropolis_health at src/scripts/world/scourge_invasion.cpp:400-446. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Necropolis relays and proxies do not forward camp death signals to the nearest next link within 200 yards and remove themselves after delivery."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "eventai_on_spell_hit"
-evidence = "vmangos d9173eca scourge_invasion_necropolis_relay, scourge_invasion_necropolis_proxy at src/scripts/world/scourge_invasion.cpp:482-505,530-553. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
 description = "Destroying a Necrotic Shard does not spawn its damaged form, whose destruction should cast Soul Revival and signal the nearest relay."
@@ -1274,12 +1242,6 @@ description = "Argent Emissaries lack zone reports that use each zone’s remain
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_argent_emissary at src/scripts/world/scourge_invasion.cpp:1140-1191. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Grounding Totem hits other than 8178 and 8179 do not clear both the incoming spell’s aura and the totem’s 8178 aura."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "eventai_on_spell_hit"
-evidence = "vmangos d9173eca TotemGlebe at src/scripts/world/totems.cpp:13-19. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
 description = "War Effort turn-ins do not add the first required item count to saved stock, split shared objectives by faction and disable the collector’s questgiver flag at the goal."

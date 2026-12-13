@@ -355,6 +355,8 @@ pub(crate) fn eventai_on_spell_hit(
     school_mask: u32,
 ) {
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
+        // Owned totems also receive their named SpellHit callback.
+        super::spell_hit::on_hit(ctx, &target, spell_id);
         if runs_eventai(ctx, &target) {
             let mut context = edge_context(
                 ctx,
@@ -371,6 +373,10 @@ pub(crate) fn eventai_on_spell_hit(
         }
     }
     if let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) {
+        if !caster.is_player() && super::spell_hit::despawn_after_hit(caster.entry, spell_id) {
+            crate::creatures::despawn_creature_entity(ctx, caster_guid);
+            return;
+        }
         if spell_id == 10101 {
             dungeons::uldaman::knockaway(ctx, &caster, target_guid);
         }

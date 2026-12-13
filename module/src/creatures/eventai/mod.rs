@@ -14,6 +14,7 @@ pub(crate) mod edges;
 pub(crate) mod mobility;
 pub(crate) mod movement;
 mod quest_credit;
+mod spell_hit;
 pub(crate) mod targeted_emote;
 mod threat;
 
