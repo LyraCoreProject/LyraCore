@@ -238,6 +238,17 @@ path = "crates/lyracore-shared/src/quest.rs"
 function = "only_the_raid_quest_type_or_the_raid_flag_allows_a_quest_in_raids"
 rung = "unit"
 
+# Player::SendQuestUpdateAddCreatureOrGo and Player::RewardPlayerAndGroupAtCast.
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/quest.rs"
+function = "gameobject_progress_marks_the_entry_and_keeps_the_spawn_guid"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/quest.rs"
+function = "emits_one_per_incremented_kill_objective"
+rung = "unit"
+
 [[tests]]
 path = "module/tests/raid_quest_credit.rs"
 function = "a_raid_member_takes_kill_credit_on_a_quest_with_the_raid_flag"
@@ -327,10 +338,10 @@ symbol = "plan"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, less the 33 quests of the C++ spell effect category that the event credit census (event-credit-m4.md in conformance/vmangos-port-census) now gates, because local importer runs were paused; the next Compatibility Manifest quests.event-credit-without-source confirms it. conformance/vmangos-port-census/quests.md holds the 175 before the change."
 
 [[known_gaps]]
-description = "quests.flags full-world 3048, alliance-single 1034: Raw QuestFlags and SpecialFlags beyond repeatable/event are not carried."
+description = "The quests.flags census counts nonzero QuestFlags and SpecialFlags beyond repeatable/event together. The importer preserves QuestFlags, including the bit that shares cast credit. The census does not measure how many flag behaviors remain unsupported."
 path = "importer/src/world_import_quests.rs"
 symbol = "plan"
-evidence = "Compatibility Manifest quests.flags; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Compatibility Manifest quests.flags, conformance/vmangos-port-census/quests.md. importer/src/world_import.rs writes qt::QUEST_FLAGS to game_quest_flags. Player::CastedCreatureOrGO checks QUEST_FLAGS_SHARABLE for other group members."
 
 [[known_gaps]]
 description = "quests.start-script full-world 55 of 103, alliance-single not measured: The import keeps an acceptance script only when a placed creature starts the quest and every command translates. 8 are started only by a GameObject and 2 by no placed creature. 45 are refused, most often for a scripted map event (command 61, 22 scripts), an emote that clears an emote state or is targeted (1, 6), a GameObject respawn (9, 4) or a script with no rows (3)."
@@ -369,10 +380,10 @@ symbol = "with_module_credit_quests"
 evidence = "conformance/vmangos-port-census/event-credit-m4.md: the 39 quests of the C++ spell effect category less the 33 now gated; module/src/spell/cast/resolve.rs check_target_faction for 2561; no item_template on-use slot names 23658, 24101-24108 or 26394 in the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source, counted by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 BattleGroundAV.h and SpellEffects.cpp."
 
 [[known_gaps]]
-description = "Not yet compared field by field with quest_progress; the implementer measures it with tier 1."
+description = "Tier 1 reported extra health and maximum health fields at acceptance of quest 870. At turn-in the Character had 409 XP where the reference had 485."
 path = "module/src/native/quest.rs"
 symbol = "receive"
-evidence = "quest_progress against vmangos d9173eca, harness 050b2854. The modified working tree at 559c27755 sent field 199 as 16777217 instead of 16777216 at explore, field 716 as 409 XP instead of 485 at turn_in and 0 instead of 1 for the received field of opcode 358 at accept_next. Main 867dc2487 has no Tier 1 test for this scenario. See QuestHandler.cpp:107 HandleQuestgiverAcceptQuestOpcode and :239 HandleQuestgiverChooseRewardOpcode."
+evidence = "quest_progress at Core 34d975fd79b79071dec76c20c98cca9a6bd4cf81, harness 46d61732c87048182ae510e374e860f533d19620, vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70. Both extra_packet records identify accept broadcast/values opcode 169 packet index 0, object 0, fields 22 and 28 (UNIT_FIELD_HEALTH and UNIT_FIELD_MAXHEALTH). The comparison gives neither the subject GUID nor the health values. The XP mismatch is turn_in field 716. No causal link between these differences is established."
 
 [[known_gaps]]
 description = "LyraCore calculates base exploration XP as 45 plus five times the area level. vmangos looks up the award in exploration_basexp. A level 12 area gives 105 base XP here and 90 in vmangos."

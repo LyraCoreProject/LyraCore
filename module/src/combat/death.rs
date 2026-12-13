@@ -300,7 +300,7 @@ fn award_tag_rewards(
     let gives_xp = template.is_none_or(crate::CreatureTemplate::gives_kill_xp);
     crate::xp::award_kill_xp(ctx, target, rank, gives_xp, in_party, recipients);
     for recipient in quest_credited {
-        crate::quest::on_creature_killed(ctx, *recipient, target.entry);
+        crate::quest::credit_kill(ctx, *recipient, target.entry, target_guid);
     }
     crate::honor::creature_killed(ctx, target, template, recipients);
     let is_critter = template.is_some_and(|t| t.creature_type == crate::spell::CRITTER_TYPE);

@@ -191,8 +191,8 @@ fn open_lock(
     match crate::battleground::start_opening(ctx, caster.guid, spell, caster.level as u8, object) {
         Some(started) => started.map(|()| None),
         None => {
-            if let Some(entry) = crate::gameobject::unlock_gameobject(ctx, caster.guid, object)? {
-                crate::quest::on_gameobject_cast(ctx, caster.guid, entry, spell);
+            if let Some(opened) = crate::gameobject::unlock_gameobject(ctx, caster.guid, object)? {
+                crate::quest::on_gameobject_cast(ctx, caster.guid, &opened, spell);
             }
             Ok(Some(object))
         }

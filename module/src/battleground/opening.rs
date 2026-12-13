@@ -85,7 +85,7 @@ pub(crate) fn complete(
 
 fn finish_opening(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, object: &GameObject) {
     if super::object_used(ctx, caster_guid, object) {
-        crate::quest::on_gameobject_cast(ctx, caster_guid, object.template_entry, spell_id);
+        crate::quest::on_gameobject_cast(ctx, caster_guid, object, spell_id);
     }
 }
 

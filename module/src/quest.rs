@@ -461,15 +461,19 @@ impl CharacterQuest {
     pub(crate) fn insert(ctx: &ReducerContext, row: Self) -> Self {
         let slot = set_quest_log_entry(ctx, row.character_guid, row.quest_entry, !row.rewarded);
         let row = ctx.db.game_character_quest().insert(row);
-        crate::native::quest::changed(ctx, None, Some(&row), slot);
+        crate::native::quest::changed(ctx, None, Some(&row), slot, 0);
         row
     }
     pub(crate) fn update(self, ctx: &ReducerContext) -> Self {
+        self.update_with_target(ctx, 0)
+    }
+
+    fn update_with_target(self, ctx: &ReducerContext, target_guid: u64) -> Self {
         let slot = set_quest_log_entry(ctx, self.character_guid, self.quest_entry, !self.rewarded);
         let table = ctx.db.game_character_quest();
         let old = table.id().find(self.id);
         let row = table.id().update(self);
-        crate::native::quest::changed(ctx, old.as_ref(), Some(&row), slot);
+        crate::native::quest::changed(ctx, old.as_ref(), Some(&row), slot, target_guid);
         row
     }
     pub(crate) fn delete(ctx: &ReducerContext, id: u64) -> bool {
@@ -482,7 +486,7 @@ impl CharacterQuest {
         let removed = table.id().delete(id);
         if let Some(row) = old {
             CharacterQuestRetake::clear(ctx, row.character_guid, row.quest_entry);
-            crate::native::quest::changed(ctx, Some(&row), None, slot);
+            crate::native::quest::changed(ctx, Some(&row), None, slot, 0);
         }
         removed
     }
@@ -2278,35 +2282,58 @@ fn cast_reward_spell(
     }
 }
 
-fn credit_objective(
-    ctx: &ReducerContext,
-    character_guid: u64,
+#[derive(Clone, Copy)]
+struct ObjectiveCredit {
     kind: u8,
     target_entry: u32,
+    target_guid: u64,
     spell_id: u32,
-) {
-    advance_objectives(ctx, character_guid, kind, target_entry, spell_id, false);
 }
 
-pub(crate) fn on_creature_talk(ctx: &ReducerContext, character_guid: u64, entry: u32) {
+impl ObjectiveCredit {
+    fn creature(target_entry: u32, target_guid: u64, spell_id: u32) -> Self {
+        Self {
+            kind: objective_kind::KILL_CREATURE,
+            target_entry,
+            target_guid,
+            spell_id,
+        }
+    }
+}
+
+#[derive(PartialEq)]
+enum CreditSource {
+    Direct,
+    Talk,
+    GroupCast,
+}
+
+pub(crate) fn on_creature_talk(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    target: &crate::WorldEntity,
+) {
     advance_objectives(
         ctx,
         character_guid,
-        objective_kind::KILL_CREATURE,
-        entry,
-        0,
-        true,
+        ObjectiveCredit::creature(target.entry, target.guid, 0),
+        CreditSource::Talk,
     );
 }
 
 fn advance_objectives(
     ctx: &ReducerContext,
     character_guid: u64,
-    kind: u8,
-    target_entry: u32,
-    spell_id: u32,
-    talk: bool,
+    credit: ObjectiveCredit,
+    source: CreditSource,
 ) {
+    let ObjectiveCredit {
+        kind,
+        target_entry,
+        target_guid,
+        spell_id,
+    } = credit;
+    let talk = source == CreditSource::Talk;
     // Player::KilledMonsterCredit checks raid eligibility. CastedCreatureOrGO also
     // handles ordinary GameObject use (spell zero) and has no such check.
     let is_kill = !talk && kind == objective_kind::KILL_CREATURE && spell_id == 0;
@@ -2320,6 +2347,11 @@ fn advance_objectives(
         .filter((character_guid, false, false))
         .collect();
     for mut cq in active {
+        if source == CreditSource::GroupCast
+            && !lyracore_shared::quest::shareable(quest_flags(ctx, cq.quest_entry))
+        {
+            continue;
+        }
         // Player::TalkedToCreature skips event quests even when they also require this NPC.
         if talk
             && (ctx
@@ -2369,7 +2401,7 @@ fn advance_objectives(
             matches.for_each(advance);
         }
         if changed {
-            cq.update(ctx);
+            cq.update_with_target(ctx, target_guid);
         }
     }
 }
@@ -2437,7 +2469,7 @@ pub(crate) fn apply_eventai_credit(
             else {
                 return QuestCreditOutcome::Refused;
             };
-            on_creature_talk(ctx, player.guid, creature.entry);
+            on_creature_talk(ctx, player.guid, &creature);
             return QuestCreditOutcome::Applied;
         }
         EventAiQuestCredit::QuestEvent(request) => request.recipient_policy,
@@ -2485,12 +2517,15 @@ pub(crate) fn apply_eventai_credit(
                 return QuestCreditOutcome::Refused;
             }
             for character_guid in recipients {
-                credit_objective(
+                advance_objectives(
                     ctx,
                     character_guid,
-                    objective_kind::KILL_CREATURE,
-                    request.creature_entry,
-                    request.spell_id,
+                    ObjectiveCredit::creature(
+                        request.creature_entry,
+                        credit_context.source_creature_guid,
+                        request.spell_id,
+                    ),
+                    CreditSource::Direct,
                 );
             }
         }
@@ -2499,13 +2534,7 @@ pub(crate) fn apply_eventai_credit(
                 return QuestCreditOutcome::Refused;
             }
             for character_guid in recipients {
-                credit_objective(
-                    ctx,
-                    character_guid,
-                    objective_kind::KILL_CREATURE,
-                    request.creature_entry,
-                    0,
-                );
+                on_creature_killed(ctx, character_guid, request.creature_entry);
             }
         }
     }
@@ -2532,7 +2561,6 @@ fn script_kill_credit(
     request: KillCredit,
     context: &EventAiQuestCreditContext,
 ) -> QuestCreditOutcome {
-    let entities = ctx.db.game_world_entity();
     let Some(player) = script_player(ctx, context) else {
         return QuestCreditOutcome::Refused;
     };
@@ -2544,11 +2572,28 @@ fn script_kill_credit(
         on_creature_killed(ctx, player.guid, entry);
         return QuestCreditOutcome::Applied;
     }
-    match crate::group::group_with_members(ctx, player.guid) {
+    reward_group(
+        ctx,
+        player.guid,
+        || crate::loot::LootRewardReach::of_corpse(ctx, &player),
+        |guid| on_creature_killed(ctx, guid, entry),
+    )
+}
+
+// RewardPlayerAndGroupAtCast and RewardPlayerAndGroupAtEvent both include
+// unreleased bodies in range. A solo player receives credit without a distance test.
+fn reward_group(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    reach: impl FnOnce() -> crate::loot::LootRewardReach,
+    award: impl Fn(u64),
+) -> QuestCreditOutcome {
+    match crate::group::group_with_members(ctx, player_guid) {
         Err(_) => return QuestCreditOutcome::Refused,
-        Ok(None) => on_creature_killed(ctx, player.guid, entry),
+        Ok(None) => award(player_guid),
         Ok(Some((_, members))) => {
-            let reach = crate::loot::LootRewardReach::of_corpse(ctx, &player);
+            let reach = reach();
+            let entities = ctx.db.game_world_entity();
             for member in members {
                 let Some(character) = entities.guid().find(member.character_guid) else {
                     continue;
@@ -2559,7 +2604,7 @@ fn script_kill_credit(
                             == 0)
                     && reach.includes(ctx, &character)
                 {
-                    on_creature_killed(ctx, character.guid, entry);
+                    award(character.guid);
                 }
             }
         }
@@ -2744,14 +2789,35 @@ fn live_character(ctx: &ReducerContext, character_guid: u64) -> bool {
         .is_some_and(|character| character.is_player() && !character.dead)
 }
 
+/// Scripted kill credit can name a template without a corresponding spawn.
 pub(crate) fn on_creature_killed(ctx: &ReducerContext, killer_guid: u64, creature_entry: u32) {
-    credit_objective(
+    credit_kill(ctx, killer_guid, creature_entry, 0);
+}
+
+pub(crate) fn credit_kill(ctx: &ReducerContext, killer_guid: u64, entry: u32, target_guid: u64) {
+    advance_objectives(
         ctx,
         killer_guid,
-        objective_kind::KILL_CREATURE,
-        creature_entry,
-        0,
+        ObjectiveCredit::creature(entry, target_guid, 0),
+        CreditSource::Direct,
     );
+}
+
+/// Player::RewardPlayerAndGroupAtCast measures from the target, even for the caster.
+fn reward_cast(
+    ctx: &ReducerContext,
+    caster: u64,
+    credit: ObjectiveCredit,
+    reach: impl FnOnce() -> crate::loot::LootRewardReach,
+) {
+    reward_group(ctx, caster, reach, |guid| {
+        let source = if guid == caster {
+            CreditSource::Direct
+        } else {
+            CreditSource::GroupCast
+        };
+        advance_objectives(ctx, guid, credit, source);
+    });
 }
 
 pub(crate) fn on_creature_spell_hit(
@@ -2778,12 +2844,11 @@ pub(crate) fn on_creature_spell_hit(
         return;
     }
     if let Some(character) = crate::loot::tag::controlling_character(ctx, caster_guid) {
-        credit_objective(
+        reward_cast(
             ctx,
             character,
-            objective_kind::KILL_CREATURE,
-            target.entry,
-            spell_id,
+            ObjectiveCredit::creature(target.entry, target.guid, spell_id),
+            || crate::loot::LootRewardReach::of_corpse(ctx, &target),
         );
     }
 }
@@ -2791,25 +2856,33 @@ pub(crate) fn on_creature_spell_hit(
 pub(crate) fn on_gameobject_cast(
     ctx: &ReducerContext,
     player_guid: u64,
-    go_entry: u32,
+    object: &crate::gameobject::GameObject,
     spell_id: u32,
 ) {
-    credit_objective(
+    reward_cast(
         ctx,
         player_guid,
-        objective_kind::USE_GAMEOBJECT,
-        go_entry,
-        spell_id,
+        ObjectiveCredit {
+            kind: objective_kind::USE_GAMEOBJECT,
+            target_entry: object.template_entry,
+            target_guid: object.guid,
+            spell_id,
+        },
+        || crate::loot::LootRewardReach::of_gameobject(object),
     );
 }
 
 pub(crate) fn on_areatrigger_entered(ctx: &ReducerContext, player_guid: u64, trigger_id: u32) {
-    credit_objective(
+    advance_objectives(
         ctx,
         player_guid,
-        objective_kind::EXPLORE_AREATRIGGER,
-        trigger_id,
-        0,
+        ObjectiveCredit {
+            kind: objective_kind::EXPLORE_AREATRIGGER,
+            target_entry: trigger_id,
+            target_guid: 0,
+            spell_id: 0,
+        },
+        CreditSource::Direct,
     );
 }
 

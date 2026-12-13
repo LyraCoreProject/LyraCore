@@ -867,6 +867,7 @@ pub(crate) fn changed(
     old: Option<&CharacterQuest>,
     new: Option<&CharacterQuest>,
     slot: u8,
+    target_guid: u64,
 ) {
     let Some(row) = new.or(old) else {
         return;
@@ -885,18 +886,24 @@ pub(crate) fn changed(
         {
             return;
         }
-        let objectives: Vec<_> = ctx
+        let mut objectives: Vec<_> = ctx
             .db
             .game_quest_objective()
             .by_quest()
             .filter(row.quest_entry)
             .map(|o| (o.kind, o.obj_index, o.target_entry, o.required_count))
             .collect();
-        let mut messages: Vec<_> =
-            codec::kill_progress_add_kills(row.quest_entry, &old.counts, &row.counts, &objectives)
-                .into_iter()
-                .map(|value| ServerOpcodeMessage::SMSG_QUESTUPDATE_ADD_KILL(Box::new(value)))
-                .collect();
+        objectives.sort_unstable_by_key(|obj| obj.1);
+        let mut messages: Vec<_> = codec::kill_progress_add_kills(
+            row.quest_entry,
+            target_guid,
+            &old.counts,
+            &row.counts,
+            &objectives,
+        )
+        .into_iter()
+        .map(|value| ServerOpcodeMessage::SMSG_QUESTUPDATE_ADD_KILL(Box::new(value)))
+        .collect();
         if objectives.iter().any(|&(kind, index, _, required)| {
             kind == objective_kind::EXPLORE_AREATRIGGER
                 && old.counts.get(index as usize).copied().unwrap_or(0) < required

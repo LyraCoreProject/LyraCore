@@ -2207,12 +2207,12 @@ pub(crate) fn apply_pick_lock(
     unlock_gameobject(ctx, caster_guid, go_guid).map(|_| ())
 }
 
-/// Returns the entry only when this action actually opens the lock.
+/// Returns the object only when this action actually opens the lock.
 pub(crate) fn unlock_gameobject(
     ctx: &ReducerContext,
     caster_guid: u64,
     go_guid: u64,
-) -> Result<Option<u32>, CastGateRefusal> {
+) -> Result<Option<GameObject>, CastGateRefusal> {
     let (go, tmpl) = reachable_go(ctx, caster_guid, go_guid).map_err(|refusal| {
         let reason = match refusal {
             ReachRefusal::OtherMap | ReachRefusal::OutOfRange => CastRefusalReason::OutOfRange,
@@ -2261,7 +2261,7 @@ pub(crate) fn unlock_gameobject(
     if let Some((line, required)) = climb {
         crate::skill::gain_profession_skill(ctx, caster_guid, line, required, 0);
     }
-    Ok(Some(go.template_entry))
+    Ok(Some(go))
 }
 
 pub(crate) fn request_use_gameobject(
@@ -2530,7 +2530,7 @@ fn use_resolved_gameobject(
                         script = Some((ScriptTable::Event, start.event_id));
                     }
                 }
-                crate::quest::on_gameobject_cast(ctx, caster_guid, go.template_entry, 0);
+                crate::quest::on_gameobject_cast(ctx, caster_guid, &go, 0);
             } else {
                 // Creature users skip the player script and quest credit.
                 script = None;
