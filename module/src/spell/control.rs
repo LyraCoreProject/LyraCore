@@ -525,6 +525,14 @@ fn break_auras_on_cast(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Sp
     });
 }
 
+/// HandleGameObjectUseOpcode removes Auras before GameObject::Use without ending channels.
+pub(crate) fn break_auras_on_gameobject_use(ctx: &ReducerContext, guid: u64) {
+    const BREAK_ON_LOOTING: u16 = 1 << 14;
+    break_matching_auras(ctx, auras_on(ctx, guid), 0, |spell| {
+        spell.aura_interrupt & BREAK_ON_LOOTING != 0
+    });
+}
+
 /// vmangos `AURA_INTERRUPT_INTERACTING_CANCELS`: using an NPC ends the unit's channel and the Auras
 /// that name the flag. A cast in progress runs on.
 pub(crate) fn interrupt_on_npc_interaction(ctx: &ReducerContext, unit_guid: u64) {

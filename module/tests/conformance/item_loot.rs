@@ -1107,6 +1107,102 @@ fn a_stack_cannot_be_gift_wrapped() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_an_admitted_use_breaks_looting_auras() {
+    let mut stage = stage("item-loot-use-interrupt");
+    stage.prevent_fleeing();
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_spell SET aura_interrupt = 16384 WHERE spell_id = {PREVENT_FLEEING_SELF}"
+    ));
+    let aura = format!(
+        "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}",
+        stage.character
+    );
+    let object = stage.spawn_chest(COIN_CHEST, &[("flags", &16)]);
+    stage.use_chest(object);
+    assert_eq!(stage.shard.query_rows(&aura).len(), 1);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET flags = 0, type_id = 10 WHERE entry = {COIN_CHEST}"
+    ));
+    stage.use_chest(object);
+    assert!(stage.shard.query_rows(&aura).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_goober_casts_only_after_its_quest_gate_passes() {
+    let mut stage = stage("item-loot-goober-spell");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    stage.define_flag_aura(PREVENT_FLEEING_SELF);
+    let object = stage.spawn_chest(COIN_CHEST, &[]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 10 WHERE entry = {COIN_CHEST}"
+    ));
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[
+            ("entry", &COIN_CHEST),
+            ("quest_id", &7046),
+            ("goober_spell", &PREVENT_FLEEING_SELF),
+        ],
+    );
+    let aura = format!(
+        "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}",
+        stage.character
+    );
+    stage.use_chest(object);
+    assert_eq!(stage.chest_row(object).0, "0");
+    assert!(stage.shard.query_rows(&aura).is_empty());
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_script_start SET quest_id = 0 WHERE entry = {COIN_CHEST}"
+    ));
+    stage.use_chest(object);
+    assert_eq!(stage.chest_row(object).0, "1");
+    assert_eq!(stage.shard.query_rows(&aura).len(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spellcaster_spends_charges_only_for_allowed_uses() {
+    let mut stage = stage("item-loot-spellcaster");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    stage.define_flag_aura(PREVENT_FLEEING_SELF);
+    let object = stage.spawn_chest(
+        COIN_CHEST,
+        &[
+            ("data_0", &PREVENT_FLEEING_SELF),
+            ("data_1", &2),
+            ("respawn_secs", &CHEST_RESPAWN_SECS),
+        ],
+    );
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 22 WHERE entry = {COIN_CHEST}"
+    ));
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[("entry", &COIN_CHEST), ("party_only", &true)],
+    );
+    let aura = format!(
+        "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}",
+        stage.character
+    );
+    stage.use_chest(object);
+    assert!(stage.shard.query_rows(&aura).is_empty());
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_script_start SET party_only = false WHERE entry = {COIN_CHEST}"
+    ));
+    stage.use_chest(object);
+    assert_eq!(stage.shard.query_rows(&aura).len(), 1);
+    assert_eq!(stage.chest_row(object).1, 0);
+    stage.use_chest(object);
+    assert_ne!(stage.chest_row(object).1, 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_sandworm_base_animates_once_and_is_removed_after_its_second_use() {
     let mut stage = stage("item-loot-sandworm");
     stage

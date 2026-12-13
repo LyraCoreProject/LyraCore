@@ -78,6 +78,16 @@ pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessag
                         };
                         Some((row.lock_id, data1, start.map_or(0, |s| s.event_id)))
                     }
+                    go_type::SPELLCASTER => {
+                        use crate::gameobject::game_gameobject_script_start;
+                        let party_only = ctx
+                            .db
+                            .game_gameobject_script_start()
+                            .entry()
+                            .find(entry)
+                            .is_some_and(|s| s.party_only);
+                        Some((row.data0, row.data1, u32::from(party_only)))
+                    }
                     go_type::MEETINGSTONE => ctx
                         .db
                         .game_meeting_stone()

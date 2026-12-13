@@ -440,6 +440,10 @@ pub struct GameObjectScriptStart {
     pub script_name: String,
     #[default(0u32)]
     pub linked_trap: u32,
+    #[default(0u32)]
+    pub goober_spell: u32,
+    #[default(false)]
+    pub party_only: bool,
 }
 
 /// The world spawn an Instance's copy was made from, so a script naming the spawn finds the copy.
@@ -2236,7 +2240,7 @@ pub(crate) fn request_use_gameobject(
     go_guid: u64,
 ) -> Result<bool, crate::actor::ActionRefusal> {
     let (go, tmpl) = usable_go(ctx, caster_guid, go_guid)?;
-    use_resolved_gameobject(ctx, caster_guid, go, tmpl, false).map_err(Into::into)
+    use_resolved_gameobject(ctx, caster_guid, go, tmpl, UseSource::Request).map_err(Into::into)
 }
 
 pub(crate) fn apply_use_gameobject(
@@ -2245,7 +2249,7 @@ pub(crate) fn apply_use_gameobject(
     go_guid: u64,
 ) -> Result<(), String> {
     let (go, tmpl) = usable_go(ctx, caster_guid, go_guid).map_err(String::from)?;
-    use_resolved_gameobject(ctx, caster_guid, go, tmpl, false).map(drop)
+    use_resolved_gameobject(ctx, caster_guid, go, tmpl, UseSource::Request).map(drop)
 }
 
 pub(crate) fn use_picked_chest(
@@ -2269,7 +2273,7 @@ pub(crate) fn use_picked_chest(
             .entry()
             .find(template.entry)
             .is_some_and(|s| s.script_name == "go_brazier_herald");
-    let show = use_resolved_gameobject(ctx, guid, object, template, false)?;
+    let show = use_resolved_gameobject(ctx, guid, object, template, UseSource::Spell)?;
     if brazier {
         let user = crate::helpers::live_entity(ctx, guid)?;
         if let Some(object) = ctx.db.game_gameobject().guid().find(target) {
@@ -2303,9 +2307,15 @@ fn closest_chair_slot(
 fn usable_mounted(kind: u8, allow_mounted: bool) -> bool {
     match kind {
         19 => true, // mailbox
-        go_type::QUESTGIVER | 9 | go_type::GOOBER | 22 => allow_mounted,
+        go_type::QUESTGIVER | 9 | go_type::GOOBER | go_type::SPELLCASTER => allow_mounted,
         _ => false,
     }
+}
+
+enum UseSource {
+    Request,
+    Spell,
+    Script,
 }
 
 /// Returns whether the client can open a chest Loot Window for this use.
@@ -2314,8 +2324,9 @@ fn use_resolved_gameobject(
     caster_guid: u64,
     mut go: GameObject,
     tmpl: GameObjectTemplate,
-    scripted: bool,
+    source: UseSource,
 ) -> Result<bool, String> {
+    let scripted = matches!(source, UseSource::Script);
     // HandleGameObjectUseOpcode checks the template flags before scripts and hooks.
     const GO_FLAG_NO_INTERACT: u32 = 0x10;
     if !scripted && tmpl.flags & GO_FLAG_NO_INTERACT != 0 {
@@ -2323,6 +2334,9 @@ fn use_resolved_gameobject(
     }
     if tmpl.type_id == go_type::GENERIC {
         return Err("generic gameobjects cannot be used".to_string());
+    }
+    if matches!(source, UseSource::Request) {
+        crate::spell::break_auras_on_gameobject_use(ctx, caster_guid);
     }
     let settings = ctx
         .db
@@ -2398,6 +2412,7 @@ fn use_resolved_gameobject(
     let origin = (go.map_id, go.instance_id, [go.x, go.y, go.z]);
     let mut script = use_script(ctx, &go, &tmpl);
     let mut show_loot = false;
+    let mut use_spell = 0;
     match tmpl.type_id {
         go_type::CHAIR => {
             if !player {
@@ -2479,9 +2494,10 @@ fn use_resolved_gameobject(
                 }
                 crate::quest::on_gameobject_cast(ctx, caster_guid, go.template_entry, 0);
             } else {
-                // Creature users only activate the goober.
+                // Creature users skip the player script and quest credit.
                 script = None;
             }
+            use_spell = settings.as_ref().map_or(0, |s| s.goober_spell);
             if tmpl.data1 & go_activation::CUSTOM_ANIM != 0 {
                 crate::native::object::custom_anim(ctx, go.guid, 0);
             }
@@ -2560,6 +2576,21 @@ fn use_resolved_gameobject(
             // UseDoorOrButton skips reactivation, but GameObject::Use still starts the script.
             use_door_or_button(ctx, go, &tmpl);
         }
+        go_type::SPELLCASTER => {
+            if settings.as_ref().is_some_and(|s| s.party_only) {
+                let owner = script::creator(ctx, go.guid);
+                if !player
+                    || owner == 0
+                    || (owner != caster_guid && !crate::group::same_group(ctx, owner, caster_guid))
+                {
+                    return Ok(false);
+                }
+            }
+            use_spell = tmpl.data0;
+            if spend_use(ctx, go.guid, tmpl.data1) {
+                deactivate_from_script(ctx, go, 0);
+            }
+        }
         go_type::SUMMONING_RITUAL => crate::summoning_ritual::assist(ctx, caster_guid, go)?,
         go_type::FLAG_STAND | go_type::FLAG_DROP => {
             crate::battleground::object_used(ctx, caster_guid, &go);
@@ -2579,6 +2610,9 @@ fn use_resolved_gameobject(
     }
     if linked_trap != 0 {
         trigger_linked_trap(ctx, &user, linked_trap, origin);
+    }
+    if use_spell != 0 {
+        cast_object_spell(ctx, &user, used_go_guid, origin.2, use_spell);
     }
     crate::hooks::fire_on_go_used(
         ctx,
@@ -2643,6 +2677,21 @@ fn trigger_linked_trap(
     trigger_trap(ctx, user, object, &template, trap, spell);
 }
 
+fn cast_object_spell(
+    ctx: &ReducerContext,
+    user: &crate::WorldEntity,
+    guid: u64,
+    [x, y, z]: [f32; 3],
+    spell_id: u32,
+) {
+    let mut request =
+        crate::spell::CastRequest::new(user.guid, spell_id, user.level as u8, user.guid);
+    request.dest = Some((x, y, z));
+    if let Err(reason) = crate::spell::cast_from_trap(ctx, &request) {
+        spacetimedb::log::info!("gameobject {guid} spell {spell_id}: {reason}");
+    }
+}
+
 fn trigger_trap(
     ctx: &ReducerContext,
     user: &crate::WorldEntity,
@@ -2659,16 +2708,13 @@ fn trigger_trap(
         start_trap_cooldown(ctx, &object, trap.cooldown_secs);
     }
     if let Some(spell) = spell {
-        let mut request =
-            crate::spell::CastRequest::new(user.guid, spell.spell_id, user.level as u8, user.guid);
-        request.dest = Some((object.x, object.y, object.z));
-        if let Err(reason) = crate::spell::cast_from_trap(ctx, &request) {
-            spacetimedb::log::info!(
-                "linked trap {} spell {}: {reason}",
-                object.guid,
-                spell.spell_id
-            );
-        }
+        cast_object_spell(
+            ctx,
+            user,
+            object.guid,
+            [object.x, object.y, object.z],
+            spell.spell_id,
+        );
     }
     if template.data1 & go_activation::CUSTOM_ANIM != 0 {
         crate::native::object::custom_anim(ctx, object.guid, 0);
@@ -2850,7 +2896,8 @@ pub(crate) fn activate_from_relay(
     let (object, template) = relay_object(ctx, (source.map_id, source.instance_id), go_guid)?;
     match template.type_id {
         go_type::DOOR | go_type::BUTTON | go_type::GOOBER => {
-            return use_resolved_gameobject(ctx, source_guid, object, template, true).map(drop);
+            return use_resolved_gameobject(ctx, source_guid, object, template, UseSource::Script)
+                .map(drop);
         }
         go_type::TRAP => {}
         _ => return Err(format!("unsupported relay gameobject {go_guid}")),
@@ -3025,7 +3072,12 @@ mod tests {
     #[test]
     fn mounted_use_depends_on_type_and_template_permission() {
         assert!(usable_mounted(19, false));
-        for kind in [go_type::QUESTGIVER, 9, go_type::GOOBER, 22] {
+        for kind in [
+            go_type::QUESTGIVER,
+            9,
+            go_type::GOOBER,
+            go_type::SPELLCASTER,
+        ] {
             assert!(!usable_mounted(kind, false));
             assert!(usable_mounted(kind, true));
         }
@@ -3155,6 +3207,7 @@ mod tests {
         assert_eq!(go_type::GENERIC, 5);
         assert_eq!(go_type::TRAP, 6);
         assert_eq!(go_type::GOOBER, 10);
+        assert_eq!(go_type::SPELLCASTER, 22);
     }
 
     #[test]

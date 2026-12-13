@@ -18,6 +18,11 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "use_spells_keep_goober_events_and_spellcaster_charges_separate", rung = "unit" },
+    { path = "importer/src/spell.rs", function = "aura_interrupt_keeps_the_flags_the_module_acts_on", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "only_an_admitted_use_breaks_looting_auras", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_goober_casts_only_after_its_quest_gate_passes", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_spellcaster_spends_charges_only_for_allowed_uses", rung = "durable_module" },
     { path = "module/src/gameobject/named_use.rs", function = "kirtonos_resets_on_evade_and_arlokk_on_arrival", rung = "unit" },
     { path = "module/src/gameobject/razorfen_downs.rs", function = "gong_reopens_only_after_eight_fiends_then_four_reavers", rung = "unit" },
     { path = "module/src/gameobject/named_use.rs", function = "stones_only_select_their_own_servants", rung = "unit" },
@@ -92,16 +97,10 @@ symbol = "use_resolved_gameobject"
 evidence = "LyraCore 867dc2487 gameobject.rs:1803-1809 handles the lock and quest credit for type 10. vmangos d9173eca GameObject.cpp:1541-1562 sends SMSG_GAMEOBJECT_PAGETEXT or prepares gossip before the quest check."
 
 [[known_gaps]]
-description = "Linked world traps cast through the user, so effects that depend on the original trap or its owner can differ."
+description = "Linked traps, goobers and spellcasters use triggered casts through the user. Object attribution, cast times and owner-dependent effects can differ. Party-only spellcasters cannot recover a departed owner’s saved group."
 path = "module/src/gameobject.rs"
-symbol = "trigger_linked_trap"
-evidence = "vmangos d9173eca GameObject.cpp:1284-1319,1487-1514 selects the nearest trap and casts through the owner or object, counting uses against GetCharges(). trigger_trap sets the trap destination and uses the interacting unit as caster."
-
-[[known_gaps]]
-description = "A successful GameObject use leaves Auras that should end on looting active."
-path = "module/src/gameobject.rs"
-symbol = "request_use_gameobject"
-evidence = "LyraCore 867dc2487 native/loot.rs:362-381 and gameobject.rs:1773-1780 go straight from validation to use. vmangos d9173eca SpellHandler.cpp:255-259 removes Auras with AURA_INTERRUPT_LOOTING_CANCELS before use."
+symbol = "cast_object_spell"
+evidence = "vmangos d9173eca GameObject.cpp:1284-1319,1487-1514 selects the nearest trap and casts through the owner or object, counting uses against GetCharges(). GameObject.cpp:1798-1835,1987-2026 also casts from the object and checks the saved group. cast_object_spell sets the destination and uses the interacting unit as caster."
 
 [[known_gaps]]
 description = "Using a questgiver GameObject does not open its gossip menu."
@@ -114,12 +113,6 @@ description = "Using a fishing bobber (type 17) never resolves the catch or open
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca GameObject.cpp GameObject::Use handles GAMEOBJECT_TYPE_FISHINGNODE. The Module falls through to the default arm."
-
-[[known_gaps]]
-description = "Using a spellcaster GameObject (type 22) does not cast its configured spell."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca GameObject.cpp GameObject::Use reads spellcaster.spellId for GAMEOBJECT_TYPE_SPELLCASTER. The Module has no corresponding arm."
 
 [[known_gaps]]
 description = "Using a capture point (type 29) does not start its configured events."
@@ -138,12 +131,6 @@ description = "Camera events start their database scripts without first offering
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1613-1634 GameObject::Use calls OnProcessEvent before ScriptsStart. The camera arm dispatches ScriptTable::Event directly."
-
-[[known_gaps]]
-description = "Using an eligible goober does not cast its configured spell after the object activates."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1591-1611 and 1987-2012 GameObject::Use. LyraCore 9b976670f credits the quest at lines 1803-1808 without scheduling a cast. importer/src/world_import.rs:124,1952-1963 keeps the lock, quest and event but drops the spell."
 
 [[known_gaps]]
 description = "Stone of Binding casts select the associated servant but attribute the spell to the player."

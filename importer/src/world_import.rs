@@ -96,6 +96,7 @@ const GO_GOOBER: u8 = 10;
 const GO_CAMERA: u8 = lyracore_shared::constants::go_type::CAMERA;
 const GO_AUCTIONHOUSE: u8 = 20;
 const GO_GUARDPOST: u8 = 21;
+const GO_SPELLCASTER: u8 = lyracore_shared::constants::go_type::SPELLCASTER;
 const GO_MINI_GAME: u8 = 27;
 const GO_MEETINGSTONE: u8 = lyracore_shared::constants::go_type::MEETINGSTONE;
 const GO_SUMMONING_RITUAL: u8 = lyracore_shared::constants::go_type::SUMMONING_RITUAL;
@@ -138,9 +139,8 @@ fn go_template_row(
         GO_GOOBER => (meta.auto_close, meta.activation, 0, 0, 0, data0),
         GO_DOOR | GO_BUTTON => (meta.auto_close, meta.activation, 0, 0, 0, data1),
         GO_CAMERA => (0, data1, 0, 0, 0, data0),
-        GO_CHAIR | GO_SPELL_FOCUS | GO_AUCTIONHOUSE | GO_GUARDPOST | GO_MINI_GAME => {
-            (data0, data1, 0, 0, 0, 0)
-        }
+        GO_CHAIR | GO_SPELL_FOCUS | GO_AUCTIONHOUSE | GO_GUARDPOST | GO_MINI_GAME
+        | GO_SPELLCASTER => (data0, data1, 0, 0, 0, 0),
         _ => (0, 0, 0, 0, 0, 0),
     };
     Row::new()
@@ -1834,6 +1834,8 @@ struct GoScriptStart {
     allow_mounted: bool,
     script_name: String,
     linked_trap: u32,
+    goober_spell: u32,
+    party_only: bool,
 }
 
 // vmangos GameObjectInfo summoningRitual: data0, data1, data2, data3 and data6.
@@ -1980,7 +1982,7 @@ fn collect_gameobject_spawns(
             let data0: u32 = row.number(got::DATA0)?;
             let data1 = match stored_type {
                 GO_CHEST | GO_DOOR | GO_BUTTON | GO_MEETINGSTONE | GO_CAMERA | GO_GUARDPOST
-                | GO_SPELL_FOCUS => row.number(got::DATA1)?,
+                | GO_SPELL_FOCUS | GO_SPELLCASTER => row.number(got::DATA1)?,
                 // ObjectMgr::CheckAndFixGOChairHeightId defaults invalid heights to low.
                 GO_CHAIR => match row.number::<i64>(got::DATA1)? {
                     height @ 0..=2 => height as u32,
@@ -2068,6 +2070,12 @@ fn collect_gameobject_spawns(
             };
             let script_start = GoScriptStart {
                 script_name: row.text("script_name")?.trim().to_owned(),
+                goober_spell: if stored_type == GO_GOOBER {
+                    positive("data10")?
+                } else {
+                    0
+                },
+                party_only: stored_type == GO_SPELLCASTER && positive(got::DATA2)? != 0,
                 linked_trap: match stored_type {
                     GO_BUTTON => positive(got::DATA3)?,
                     GO_CHEST | GO_GATHER => positive("data7")?,
@@ -2092,7 +2100,7 @@ fn collect_gameobject_spawns(
                 },
                 allow_mounted: match stored_type {
                     GO_QUESTGIVER => row.number::<u32>("data8")? != 0,
-                    9 | 22 => row.number::<u32>(got::DATA3)? != 0, // text and spellcaster
+                    9 | GO_SPELLCASTER => row.number::<u32>(got::DATA3)? != 0, // text and spellcaster
                     GO_GOOBER => row.number::<u32>("data17")? != 0,
                     _ => false,
                 },
@@ -2322,7 +2330,9 @@ fn gameobject_template_rows(
                     .with("chest_level", meta.script_start.chest_level)
                     .with("allow_mounted", meta.script_start.allow_mounted)
                     .with("script_name", meta.script_start.script_name.as_str())
-                    .with("linked_trap", meta.script_start.linked_trap),
+                    .with("linked_trap", meta.script_start.linked_trap)
+                    .with("goober_spell", meta.script_start.goober_spell)
+                    .with("party_only", meta.script_start.party_only),
             );
         }
     }
