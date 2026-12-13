@@ -214,7 +214,14 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
             [died_at.x, died_at.y, died_at.z],
             player.race(),
         )
-        .map(|gy| (gy, 0))
+        .map(|gy| {
+            let instance = if gy.map == player.map_id {
+                player.instance_id
+            } else {
+                0
+            };
+            (gy, instance)
+        })
     });
     if let Some((gy, instance_id)) = destination {
         // Player::RepopAtGraveyard disembarks and revives only with a destination.

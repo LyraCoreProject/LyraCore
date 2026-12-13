@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{ensure, Context, Result};
 use wow_dbc::vanilla_tables::map::Map;
@@ -29,7 +29,12 @@ pub(crate) fn archive_names(maps: &Map) -> Result<BTreeMap<u32, &str>> {
 pub(crate) fn catalogue(source: &(impl TableRows + ?Sized), maps: &Map) -> Result<TableLoad> {
     let names = archive_names(maps)?;
     let mut values = Vec::new();
-    for row in source.rows("map_template")?.iter() {
+    let rows = source.rows("map_template")?;
+    let selected = rows
+        .iter()
+        .map(|row| row.number::<u32>("entry"))
+        .collect::<Result<BTreeSet<_>>>()?;
+    for row in rows.iter() {
         let id = row.number::<u32>("entry")?;
         let name = names
             .get(&id)
@@ -40,6 +45,19 @@ pub(crate) fn catalogue(source: &(impl TableRows + ?Sized), maps: &Map) -> Resul
             x.is_finite() && y.is_finite(),
             "map_template {id}: non-finite ghost entrance"
         );
+        let entrance = row.number::<i32>("ghost_entrance_map")?;
+        if let Ok(destination) = u32::try_from(entrance) {
+            // ObjectMgr::LoadMapTemplate requires a selected continent and valid map coordinates.
+            ensure!(
+                matches!(destination, 0 | 1) && selected.contains(&destination),
+                "map_template {id}: ghost entrance map {destination} is not a selected continent"
+            );
+            let limit = lyracore_shared::spatial::MAP_COORD_MAX - 0.5;
+            ensure!(
+                x.abs() <= limit && y.abs() <= limit,
+                "map_template {id}: ghost entrance outside map bounds"
+            );
+        }
         values.push(
             Row::new()
                 .with("id", id)
@@ -50,10 +68,7 @@ pub(crate) fn catalogue(source: &(impl TableRows + ?Sized), maps: &Map) -> Resul
                 .with("parent", row.number::<u32>("parent")?)
                 .with("player_limit", row.number::<u32>("player_limit")?)
                 .with("reset_delay", row.number::<u32>("reset_delay")?)
-                .with(
-                    "ghost_entrance_map",
-                    row.number::<i32>("ghost_entrance_map")?,
-                )
+                .with("ghost_entrance_map", entrance)
                 .with("ghost_entrance_x", x)
                 .with("ghost_entrance_y", y),
         );
@@ -102,6 +117,45 @@ pub(crate) mod tests {
             load.text(),
             ["id=36,internal_name='DeadminesInstance',name='Source',map_type=2,linked_zone=8,parent=1,player_limit=10,reset_delay=7,ghost_entrance_map=-1,ghost_entrance_x=-11,ghost_entrance_y=21"]
         );
+    }
+
+    #[test]
+    fn ghost_entrances_require_a_selected_continent_and_valid_coordinates() {
+        let source = source();
+        let db = source.fixture_connection();
+        let mut maps = maps();
+        let mut continent = maps.rows[0].clone();
+        continent.id = MapKey::new(0);
+        continent.internal_name = "Azeroth".into();
+        maps.rows.push(continent);
+        db.execute_batch("UPDATE map_template SET ghost_entrance_map=0 WHERE patch=10;")
+            .unwrap();
+        assert!(catalogue(&source, &maps)
+            .unwrap_err()
+            .to_string()
+            .contains("not a selected continent"));
+        db.execute_batch("INSERT INTO map_template VALUES (0,0,0,0,0,0,0,-1,0,0,'Azeroth');")
+            .unwrap();
+        assert!(catalogue(&source, &maps)
+            .unwrap()
+            .text()
+            .iter()
+            .any(|row| row
+                .ends_with("ghost_entrance_map=0,ghost_entrance_x=-11,ghost_entrance_y=21")));
+        db.execute_batch("UPDATE map_template SET ghost_entrance_y=-17067 WHERE patch=10;")
+            .unwrap();
+        assert!(catalogue(&source, &maps)
+            .unwrap_err()
+            .to_string()
+            .contains("outside map bounds"));
+        db.execute_batch(
+            "UPDATE map_template SET ghost_entrance_map=36, ghost_entrance_y=0 WHERE patch=10;",
+        )
+        .unwrap();
+        assert!(catalogue(&source, &maps)
+            .unwrap_err()
+            .to_string()
+            .contains("not a selected continent"));
     }
 
     #[test]

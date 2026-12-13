@@ -210,17 +210,19 @@ pub(crate) fn linked_graveyard(
     [x, y, z]: [f32; 3],
     race: u8,
 ) -> Option<GraveyardLoc> {
-    use crate::game_map;
+    use crate::{game_area, game_map};
 
-    let area = crate::terrain::area_id_at(ctx, map_id, x, y);
-    let zone = crate::terrain::zone_id_at(ctx, map_id, x, y);
+    let map = ctx.db.game_map().id().find(map_id);
+    let areas = ctx.db.game_area();
+    let terrain_area = crate::terrain::area_id_at(ctx, map_id, x, y);
+    // AreaEntry::GetByAreaFlagAndMap falls back to the map's linked zone.
+    let entry = terrain_area
+        .and_then(|id| areas.id().find(id))
+        .or_else(|| areas.id().find(map.as_ref()?.linked_zone));
+    let area = entry.as_ref().map(|area| area.id).or(terrain_area);
+    let zone = entry.as_ref().map(crate::terrain::zone_of);
     let team = team_for_race(race);
-    let entrance = ctx
-        .db
-        .game_map()
-        .id()
-        .find(map_id)
-        .filter(|map| map.ghost_entrance_x != 0.0 || map.ghost_entrance_y != 0.0);
+    let entrance = map.filter(|map| map.ghost_entrance_x != 0.0 || map.ghost_entrance_y != 0.0);
     for id in area.into_iter().chain(zone.filter(|z| Some(*z) != area)) {
         let mut best: Option<((u8, f32), GraveyardLoc)> = None;
         for grave in team_links(ctx, id, team) {
@@ -261,12 +263,13 @@ pub(crate) fn release_graveyard(
     position: [f32; 3],
     race: u8,
 ) -> Option<Graveyard> {
-    if crate::instance::is_dungeon_map(map_id) {
-        // Dungeon release also handles missing terrain via the configured entrance.
-        let [x, y, _] = position;
-        return Some(resolve_graveyard(ctx, map_id, x, y, race));
-    }
-    linked_graveyard(ctx, map_id, position, race).map(to_gy)
+    linked_graveyard(ctx, map_id, position, race)
+        .map(to_gy)
+        .or_else(|| {
+            // Keep the dungeon fallback for incomplete terrain and graveyard catalogues.
+            crate::instance::is_dungeon_map(map_id)
+                .then(|| resolve_graveyard(ctx, map_id, position[0], position[1], race))
+        })
 }
 
 pub(crate) fn resolve_graveyard(
