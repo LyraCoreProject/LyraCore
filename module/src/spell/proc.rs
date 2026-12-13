@@ -1273,6 +1273,14 @@ fn dummy_proc(
     victim: u64,
     hit: &ProcHit,
 ) -> AuraProc {
+    if row.spell_id == crate::creatures::viscidus::FREEZE {
+        let source = hit.spell.map(|spell| (spell.spell_id, spell.school_mask));
+        return if crate::creatures::viscidus::frozen_hit(ctx, row, source) {
+            AuraProc::Fired
+        } else {
+            AuraProc::Failed
+        };
+    }
     if let Some(fraction) = ignite_fraction(row.spell_id) {
         return ignite(ctx, row, victim, hit, fraction);
     }
@@ -1518,7 +1526,9 @@ fn takes_part(holder: &[Aura]) -> bool {
         holder.iter().any(|row| {
             is_proc_kind(row.eff_kind)
                 || super::shaman::heal_proc(row)
-                || (row.eff_kind == A_FLAG && ignite_fraction(row.spell_id).is_some())
+                || (row.eff_kind == A_FLAG
+                    && (row.spell_id == crate::creatures::viscidus::FREEZE
+                        || ignite_fraction(row.spell_id).is_some()))
         })
     }
 }
@@ -2718,6 +2728,12 @@ mod tests {
             proc_ready_micros: 0,
             modifier_mask_high: 0,
         }
+    }
+
+    #[test]
+    fn viscidus_freeze_counts_uncharged_dummy_procs() {
+        assert!(takes_part(&[aura(25937, A_FLAG, 0)]));
+        assert!(!takes_part(&[aura(25937, A_MOD_STAT, 0)]));
     }
 
     #[test]
