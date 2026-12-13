@@ -531,6 +531,31 @@ pub struct ItemWrapper {
 
 crate::outside_table_catalog!(game_item_wrapper);
 
+/// Client-facing fields that gameplay aggregates or does not need on the hot item path.
+#[table(accessor = game_item_query)]
+pub struct ItemQuery {
+    #[primary_key]
+    pub entry: u32,
+    pub description: String,
+    pub page_language: u32,
+    pub page_material: u32,
+    pub material: i32,
+    pub required_city_rank: u32,
+    pub ammo_type: u32,
+    pub range_mod: f32,
+    pub area_bound: u32,
+    pub map_bound: u32,
+    pub stat_types: Vec<u8>,
+    pub stat_values: Vec<i32>,
+    pub damage_min: Vec<f32>,
+    pub damage_max: Vec<f32>,
+    pub damage_school: Vec<u8>,
+    pub cooldowns: Vec<i32>,
+    pub category_cooldowns: Vec<i32>,
+}
+
+crate::outside_table_catalog!(game_item_query);
+
 /// An item that belongs to an item set, as vmangos `item_template.set_id`.
 #[table(accessor = game_item_set_item)]
 pub struct ItemSetItem {

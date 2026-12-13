@@ -62,7 +62,7 @@ fn page_text_rows() -> [[(&'static str, rusqlite::types::Value); 3]; 5] {
 }
 
 fn item_source() -> WorldSource {
-    let numeric = "entry patch class subclass display_id quality flags buy_count buy_price sell_price inventory_type allowable_class allowable_race item_level required_level required_skill required_skill_rank required_reputation_faction required_reputation_rank max_count stackable container_slots dmg_min1 dmg_max1 dmg_type1 armor holy_res fire_res nature_res frost_res shadow_res arcane_res delay spellid_1 spelltrigger_1 spellid_2 spelltrigger_2 spellid_3 spelltrigger_3 spellid_4 spelltrigger_4 spellid_5 spelltrigger_5 bonding page_text start_quest sheath random_property block max_durability bag_family food_type spellppmrate_1 spellppmrate_2 spellppmrate_3 spellppmrate_4 spellppmrate_5 spellcategory_1 spellcategory_2 spellcategory_3 spellcategory_4 spellcategory_5 lock_id min_money_loot max_money_loot spellcharges_1 spellcharges_2 spellcharges_3 spellcharges_4 spellcharges_5 required_spell required_honor_rank wrapped_gift set_id duration";
+    let numeric = "entry patch class subclass display_id quality flags buy_count buy_price sell_price inventory_type allowable_class allowable_race item_level required_level required_skill required_skill_rank required_reputation_faction required_reputation_rank max_count stackable container_slots dmg_min1 dmg_max1 dmg_type1 armor holy_res fire_res nature_res frost_res shadow_res arcane_res delay spellid_1 spelltrigger_1 spellid_2 spelltrigger_2 spellid_3 spelltrigger_3 spellid_4 spelltrigger_4 spellid_5 spelltrigger_5 bonding page_text start_quest sheath random_property block max_durability bag_family food_type spellppmrate_1 spellppmrate_2 spellppmrate_3 spellppmrate_4 spellppmrate_5 spellcategory_1 spellcategory_2 spellcategory_3 spellcategory_4 spellcategory_5 lock_id min_money_loot max_money_loot spellcharges_1 spellcharges_2 spellcharges_3 spellcharges_4 spellcharges_5 required_spell required_honor_rank wrapped_gift set_id duration page_language page_material material required_city_rank ammo_type range_mod area_bound map_bound";
     let mut names = numeric
         .split_whitespace()
         .map(str::to_string)
@@ -70,12 +70,25 @@ fn item_source() -> WorldSource {
     for n in 1..=10 {
         names.extend([format!("stat_type{n}"), format!("stat_value{n}")]);
     }
+    for n in 1..=5 {
+        names.extend([
+            format!("spellcooldown_{n}"),
+            format!("spellcategorycooldown_{n}"),
+        ]);
+        if n > 1 {
+            names.extend([
+                format!("dmg_min{n}"),
+                format!("dmg_max{n}"),
+                format!("dmg_type{n}"),
+            ]);
+        }
+    }
     names.reverse();
     let mut columns = names
         .iter()
         .map(|name| (name.as_str(), "INTEGER"))
         .collect::<Vec<_>>();
-    columns.push(("name", "TEXT"));
+    columns.extend([("name", "TEXT"), ("description", "TEXT")]);
     let item = |entry, patch, name: &str, spell| {
         let mut row = columns
             .iter()
@@ -85,6 +98,7 @@ fn item_source() -> WorldSource {
             ("entry", N(entry)),
             ("patch", N(patch)),
             ("name", Text(name.into())),
+            ("description", Text(String::new())),
             ("class", N(0)),
             ("spellid_1", N(spell)),
             ("stackable", N(20)),
@@ -273,7 +287,7 @@ fn vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_off
         "full-world",
     ]);
     let plan = build_vmangos_plan(&source, &args).unwrap();
-    assert_eq!(plan.stamps, [("items", 7)]);
+    assert_eq!(plan.stamps, [("items", 9)]);
     let items = loaded(&plan, "game_item_template");
     assert_eq!(items.len(), 2);
     assert_eq!(int(named(items, "Fixture broth"), "spellid_1"), 500);
@@ -339,7 +353,7 @@ fn an_item_of_an_item_set_imports_its_set() {
         crate::load::loaded_text(&plan.loads, "game_item_set_item"),
         ["entry=1001,set_id=528"]
     );
-    assert_eq!(plan.stamps, [("items", 8)]);
+    assert_eq!(plan.stamps, [("items", 10)]);
 }
 
 #[test]
@@ -359,7 +373,7 @@ fn a_wrapping_paper_imports_the_gift_it_makes() {
         crate::load::loaded_text(&plan.loads, "game_item_wrapper"),
         ["entry=1001,gift_entry=1000"]
     );
-    assert_eq!(plan.stamps, [("items", 8)]);
+    assert_eq!(plan.stamps, [("items", 10)]);
 }
 
 #[test]
@@ -470,6 +484,63 @@ fn malformed_item_and_vendor_numbers_stop_before_emitting_an_offer() {
         .unwrap_err();
         assert!(error.to_string().contains(column), "{error}");
     }
+}
+
+#[test]
+fn item_queries_keep_ordered_slots_and_signed_fields() {
+    let source = item_source();
+    edit_source(
+        &source,
+        "UPDATE item_template SET description = 'Inscribed', page_language = 1, material = -1,
+        stat_type1 = 1, stat_value1 = 15, stat_type10 = 3, stat_value10 = -3,
+        dmg_min5 = 1.5, dmg_max5 = 4.5, dmg_type5 = 2,
+        spellcooldown_1 = 300000, spellcategorycooldown_1 = -1 WHERE entry = 1001",
+    );
+    let rows = build_items_and_loot(
+        &source,
+        &HashMap::from([(100, 3)]),
+        &HashSet::from([100]),
+        &HashSet::new(),
+        &HashSet::new(),
+    )
+    .unwrap();
+    assert_eq!(rows.queries.len(), 2);
+    let row = rows
+        .queries
+        .iter()
+        .find(|row| int(row, "entry") == 1001)
+        .unwrap();
+    assert_eq!(row.get("description"), Some(&Value::from("Inscribed")));
+    assert_eq!(int(row, "page_language"), 1);
+    assert_eq!(int(row, "material"), -1);
+    assert_eq!(
+        row.get("stat_types"),
+        Some(&Value::Bytes(vec![1, 0, 0, 0, 0, 0, 0, 0, 0, 3]))
+    );
+    assert_eq!(
+        row.get("stat_values"),
+        Some(&Value::I32s(vec![15, 0, 0, 0, 0, 0, 0, 0, 0, -3]))
+    );
+    assert_eq!(
+        row.get("damage_min"),
+        Some(&Value::F32s(vec![0., 0., 0., 0., 1.5]))
+    );
+    assert_eq!(
+        row.get("damage_max"),
+        Some(&Value::F32s(vec![0., 0., 0., 0., 4.5]))
+    );
+    assert_eq!(
+        row.get("damage_school"),
+        Some(&Value::Bytes(vec![0, 0, 0, 0, 2]))
+    );
+    assert_eq!(
+        row.get("cooldowns"),
+        Some(&Value::I32s(vec![300000, 0, 0, 0, 0]))
+    );
+    assert_eq!(
+        row.get("category_cooldowns"),
+        Some(&Value::I32s(vec![-1, 0, 0, 0, 0]))
+    );
 }
 
 #[test]

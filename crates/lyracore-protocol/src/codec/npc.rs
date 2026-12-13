@@ -15,6 +15,7 @@ pub struct CreatureView {
     pub creature_family: u8,
     pub type_flags: u32,
     pub rank: u32,
+    pub pet_spell_list_id: u32,
     /// A kill that yields no experience is a Dishonorable Kill; the client marks the tooltip.
     pub civilian: bool,
     pub racial_leader: bool,
@@ -41,7 +42,7 @@ pub fn build_creature_query_response(c: &CreatureView) -> SMSG_CREATURE_QUERY_RE
             creature_family: CreatureFamily::try_from(c.creature_family).unwrap_or_default(),
             creature_rank: c.rank,
             unknown0: 0,
-            spell_data_id: 0,
+            spell_data_id: c.pet_spell_list_id,
             display_id: c.display_id,
             civilian: u8::from(c.civilian),
             racial_leader: u8::from(c.racial_leader),
@@ -543,6 +544,24 @@ mod tests {
     }
 
     #[test]
+    fn creature_query_writes_the_pet_spell_list_after_the_reserved_word() {
+        let reply = build_creature_query_response(&CreatureView {
+            entry: 1201,
+            pet_spell_list_id: 5800,
+            display_id: 42,
+            ..Default::default()
+        });
+        let mut wire = Vec::new();
+        ServerOpcodeMessage::SMSG_CREATURE_QUERY_RESPONSE(Box::new(reply))
+            .write_unencrypted_server(&mut wire)
+            .unwrap();
+        let tail = &wire[wire.len() - 14..];
+        assert_eq!(&tail[..4], &[0; 4]);
+        assert_eq!(&tail[4..8], &5800u32.to_le_bytes());
+        assert_eq!(&tail[8..12], &42u32.to_le_bytes());
+    }
+
+    #[test]
     fn creature_query_response_maps_names_and_flags_and_serializes() {
         let c = CreatureView {
             entry: 6741,
@@ -553,6 +572,7 @@ mod tests {
             creature_family: 0,
             type_flags: 0x8,
             rank: 0,
+            pet_spell_list_id: 0,
             civilian: true,
             racial_leader: false,
         };

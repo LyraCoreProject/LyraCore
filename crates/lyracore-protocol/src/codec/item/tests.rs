@@ -422,6 +422,23 @@ fn bound_on_pickup_relic() -> ItemTemplateView {
 }
 
 #[test]
+fn item_query_suppresses_obsolete_consumable_subclasses() {
+    for subclass in [1, 2] {
+        let template = ItemTemplateView {
+            class: 0,
+            subclass,
+            entry: 42,
+            ..Default::default()
+        };
+        let reply = build_item_query_response(42, Some(&template));
+        let bytes = framed(ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(
+            Box::new(reply),
+        ));
+        assert_eq!(&bytes[8..16], &[0; 8]);
+    }
+}
+
+#[test]
 fn item_query_range_depends_on_weapon_class_and_subclass() {
     let range = |class, subclass| {
         let item = ItemTemplateView {

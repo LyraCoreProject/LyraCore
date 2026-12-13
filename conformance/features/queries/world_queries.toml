@@ -10,6 +10,11 @@ scenarios = ["world_queries"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_items_tests.rs", function = "item_queries_keep_ordered_slots_and_signed_fields", rung = "unit" },
+    { path = "module/src/native/query.rs", function = "item_query_preserves_template_slots_and_timer_overrides", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "item_query_suppresses_obsolete_consumable_subclasses", rung = "codec" },
+    { path = "importer/src/world_import_creatures.rs", function = "a_template_carries_its_rest_and_behaviour_columns", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/npc.rs", function = "creature_query_writes_the_pet_spell_list_after_the_reserved_word", rung = "codec" },
     { path = "importer/src/world_import_items_tests.rs", function = "item_queries_keep_unrestricted_and_explicit_playable_masks_distinct", rung = "unit" },
     { path = "module/src/native/query.rs", function = "item_spells_use_separate_recovery_and_category_timers", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "item_query_response_maps_worn_shortsword_and_serializes", rung = "codec" },
@@ -45,18 +50,6 @@ symbol = "receive"
 evidence = "world_queries all steps; vmangos d9173eca src/game/Handlers/ItemHandler.cpp:269 HandleItemQuerySingleOpcode, :1022 HandleItemNameQueryOpcode; src/game/Handlers/QueryHandler.cpp:113 HandleCreatureQueryOpcode, :134 HandleGameObjectQueryOpcode, :301 SendQueryTimeResponse"
 
 [[known_gaps]]
-description = "The Worn Shortsword query still reports page language and material 0 instead of 1. Range comes from weapon subclass, so monster wands with zero range_mod still report 100."
-path = "crates/lyracore-protocol/src/codec/item.rs"
-symbol = "build_item_query_response"
-evidence = "world_queries step item, packet 88, language and material (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/ItemHandler.cpp:351,395-399. World Source 46417908 item_template has page_language and material 1 on entry 25 and range_mod 0 on wand 6231."
-
-[[known_gaps]]
-description = "Item spell queries lack explicit item cooldown overrides. A zero category can be an override, so falling back to spell defaults can still report the wrong category and timers."
-path = "module/src/native/query.rs"
-symbol = "item_cooldowns"
-evidence = "vmangos d9173eca src/game/Handlers/ItemHandler.cpp:361-379 chooses the item fields when either cooldown is nonnegative. World Source 46417908 item 1933 has category 0 and a 300000 ms override for spell 8736. The imported item lacks both cooldown columns."
-
-[[known_gaps]]
 description = "The gameobject query for entry 1731 returns zero for data words 3, 4 and 5. vmangos returns 1, 2 and 4."
 path = "crates/lyracore-protocol/src/codec/gameobject.rs"
 symbol = "build_gameobject_query_response"
@@ -81,40 +74,16 @@ symbol = "npc_text"
 evidence = "vmangos d9173eca src/game/Handlers/QueryHandler.cpp:221-229 HandleNpcTextQueryOpcode."
 
 [[known_gaps]]
-description = "Item queries use the base name for every session and leave the description empty. vmangos sends the template description and selects translated names and descriptions independently when available."
+description = "Item queries use the base name and description for every session. vmangos sends the template description and selects translated names and descriptions independently when available."
 path = "module/src/native/query.rs"
 symbol = "item"
-evidence = "vmangos d9173eca src/game/Handlers/ItemHandler.cpp:280-301,393 HandleItemQuerySingleOpcode. See module/src/native/view.rs item_template and crates/lyracore-protocol/src/codec/item.rs build_item_query_response."
-
-[[known_gaps]]
-description = "Creature queries always report a spell data ID of zero. vmangos sends the creature template pet_spell_list_id for build 5875."
-path = "crates/lyracore-protocol/src/codec/npc.rs"
-symbol = "build_creature_query_response"
-evidence = "vmangos d9173eca src/game/Server/Packets/Query.cpp:158-168 CreatureQueryResponse::AppendBodyTo."
+evidence = "vmangos d9173eca src/game/Handlers/ItemHandler.cpp:280-301,393 HandleItemQuerySingleOpcode. See module/src/native/query.rs item and item_details."
 
 [[known_gaps]]
 description = "The GameObject query writes an empty fifth string even for a template with an icon. vmangos writes the icon immediately before the 24 data words on build 5875."
 path = "crates/lyracore-protocol/src/codec/gameobject.rs"
 symbol = "build_gameobject_query_response"
 evidence = "vmangos d9173eca src/game/Server/Packets/Query.cpp:220-230 GameObjectQueryResponse::AppendBodyTo."
-
-[[known_gaps]]
-description = "Item queries rebuild stats from five primary attributes in fixed order, dropping health and mana bonuses and the original slot order. vmangos writes every template stat type and value in order."
-path = "crates/lyracore-protocol/src/codec/item.rs"
-symbol = "build_item_query_response"
-evidence = "vmangos d9173eca src/game/Handlers/ItemHandler.cpp:327-332 HandleItemQuerySingleOpcode."
-
-[[known_gaps]]
-description = "Item queries populate only the first damage range and school. vmangos sends all template damage slots, including secondary elemental damage."
-path = "crates/lyracore-protocol/src/codec/item.rs"
-symbol = "build_item_query_response"
-evidence = "vmangos d9173eca src/game/Handlers/ItemHandler.cpp:333-338 HandleItemQuerySingleOpcode."
-
-[[known_gaps]]
-description = "Item queries leave city rank, ammunition type, area and map restrictions at their defaults. vmangos sends those template fields."
-path = "crates/lyracore-protocol/src/codec/item.rs"
-symbol = "build_item_query_response"
-evidence = "vmangos d9173eca src/game/Handlers/ItemHandler.cpp:319,349,405-410 HandleItemQuerySingleOpcode."
 
 [[known_gaps]]
 description = "Every stored item template can be queried by an ordinary Account. With item discovery restrictions enabled, vmangos marks an undiscovered item as missing for players and still returns it to privileged Accounts."

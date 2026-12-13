@@ -2,6 +2,14 @@ use spacetimedb::{table, ReducerContext};
 
 use crate::CreatureTemplate;
 
+/// The client needs the list ID even if none of its spells can be learned.
+#[table(accessor = game_creature_pet_spell_list)]
+pub struct CreaturePetSpellList {
+    #[primary_key]
+    pub entry: u32,
+    pub list_id: u32,
+}
+
 #[table(accessor = game_creature_defense, public)]
 pub struct CreatureDefense {
     #[primary_key]
@@ -188,6 +196,7 @@ pub struct DisplayCombatReach {
 }
 
 crate::outside_table_catalog!(
+    game_creature_pet_spell_list,
     game_creature_defense,
     game_creature_level_stats,
     game_creature_display,

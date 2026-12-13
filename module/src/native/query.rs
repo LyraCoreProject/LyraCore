@@ -2,9 +2,10 @@ use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::game_native_world_connection;
+use crate::creatures::catalogue::game_creature_pet_spell_list;
 use crate::game_hunter_pet_protocol;
 use crate::gameobject::{game_gameobject_ritual, game_gameobject_template};
-use crate::items::tables::game_page_text;
+use crate::items::tables::{game_item_query, game_page_text, ItemQuery};
 use crate::transport::game_transport;
 use crate::{
     game_creature_template, game_item_template, game_meeting_stone, game_npc_text,
@@ -30,6 +31,12 @@ fn known_creature(ctx: &ReducerContext, entry: u32) -> Option<ServerOpcodeMessag
         creature_family: row.creature_family,
         type_flags: row.type_flags,
         rank: u32::from(row.rank),
+        pet_spell_list_id: ctx
+            .db
+            .game_creature_pet_spell_list()
+            .entry()
+            .find(entry)
+            .map_or(0, |list| list.list_id),
         civilian: row.civilian,
         racial_leader: row.racial_leader,
     };
@@ -135,30 +142,88 @@ pub(super) fn item(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
         });
     let mut response = codec::build_item_query_response(entry, view.as_ref());
     if let Some(found) = &mut response.found {
-        item_cooldowns(&mut found.spells, |id| {
+        let details = ctx.db.game_item_query().entry().find(entry);
+        if let Some(row) = &details {
+            item_details(found, row);
+        }
+        item_cooldowns(&mut found.spells, details.as_ref(), |id| {
             ctx.db.game_spell().spell_id().find(id)
         });
     }
     ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(Box::new(response))
 }
 
-// vmangos ItemHandler.cpp uses spell defaults in the absence of item overrides.
-// ItemTemplate retains the category override but not the two cooldown columns.
+// The gameplay template sums primary stats and keeps only the first damage range.
+// Preserve the source slots, including gaps and zero-valued types, on the wire.
+fn item_details(
+    found: &mut lyracore_protocol::messages::vanilla::SMSG_ITEM_QUERY_SINGLE_RESPONSE_found,
+    row: &ItemQuery,
+) {
+    found.description.clone_from(&row.description);
+    found.language = row.page_language.try_into().unwrap_or_default();
+    found.page_text_material = row.page_material.try_into().unwrap_or_default();
+    found.material = row.material as u32;
+    found.required_city_rank = row.required_city_rank;
+    found.ammo_type = row.ammo_type;
+    found.ranged_range_modification = row.range_mod;
+    found.area = row.area_bound.try_into().unwrap_or_default();
+    found.map = row.map_bound.try_into().unwrap_or_default();
+    for (stat, (&ty, &value)) in found
+        .stats
+        .iter_mut()
+        .zip(row.stat_types.iter().zip(&row.stat_values))
+    {
+        stat.stat_type = ty.try_into().unwrap_or_default();
+        stat.value = value;
+    }
+    for (damage, ((&min, &max), &school)) in found.damages.iter_mut().zip(
+        row.damage_min
+            .iter()
+            .zip(&row.damage_max)
+            .zip(&row.damage_school),
+    ) {
+        damage.damage_minimum = min;
+        damage.damage_maximum = max;
+        damage.school = school.try_into().unwrap_or_default();
+    }
+}
+
 fn item_cooldowns(
     slots: &mut [lyracore_protocol::messages::vanilla::ItemSpells],
+    details: Option<&ItemQuery>,
     mut lookup: impl FnMut(u32) -> Option<crate::Spell>,
 ) {
-    for slot in slots {
-        if slot.spell == 0 || slot.spell_category != 0 {
+    for (index, slot) in slots.iter_mut().enumerate() {
+        if slot.spell == 0 {
             continue;
         }
         let Some(spell) = lookup(slot.spell) else {
+            *slot = lyracore_protocol::messages::vanilla::ItemSpells {
+                spell_cooldown: -1,
+                spell_category_cooldown: -1,
+                ..Default::default()
+            };
             continue;
         };
+        let timers = details.and_then(|row| {
+            row.cooldowns
+                .get(index)
+                .zip(row.category_cooldowns.get(index))
+        });
+        match timers {
+            // Either nonnegative timer selects all three item fields, even category zero.
+            Some((&cooldown, &category)) if cooldown >= 0 || category >= 0 => {
+                slot.spell_cooldown = cooldown;
+                slot.spell_category_cooldown = category;
+                continue;
+            }
+            // Operator templates and older imports have only the category.
+            None if slot.spell_category != 0 => continue,
+            _ => {}
+        }
         slot.spell_category = spell.category;
         slot.spell_category_cooldown = spell.category_cooldown_ms as i32;
         // The imported cooldown is max(RecoveryTime, CategoryRecoveryTime).
-        // A longer timer must be the spell’s own recovery time.
         if spell.cooldown_ms > spell.category_cooldown_ms {
             slot.spell_cooldown = spell.cooldown_ms as i32;
         }
@@ -321,6 +386,85 @@ mod tests {
     use super::*;
 
     #[test]
+    fn item_query_preserves_template_slots_and_timer_overrides() {
+        let row = ItemQuery {
+            entry: 1933,
+            description: "An inscription".into(),
+            page_language: 1,
+            page_material: 2,
+            material: -1,
+            required_city_rank: 1,
+            ammo_type: 4,
+            range_mod: 0.0,
+            area_bound: 12,
+            map_bound: 1,
+            stat_types: vec![1, 0, 7, 0, 0, 0, 0, 0, 0, 3],
+            stat_values: vec![10, 15, -2, 0, 0, 0, 0, 0, 0, 4],
+            damage_min: vec![1., 3., 0., 0., 8.],
+            damage_max: vec![2., 7., 0., 0., 11.],
+            damage_school: vec![0, 2, 0, 0, 4],
+            cooldowns: vec![300_000, -1, -1, 0, 0],
+            category_cooldowns: vec![-1, 0, -1, 0, 0],
+        };
+        let template = codec::ItemTemplateView {
+            entry: row.entry,
+            class: 2,
+            subclass: 19,
+            spellid_1: 8736,
+            spellid_2: 2,
+            spellid_3: 3,
+            spellid_4: 4,
+            spell_categories: [0, 9, 8, 7, 0],
+            ..Default::default()
+        };
+        let mut found = codec::build_item_query_response(row.entry, Some(&template))
+            .found
+            .unwrap();
+        item_details(&mut found, &row);
+        item_cooldowns(&mut found.spells, Some(&row), |id| {
+            (id != 4).then(|| crate::Spell {
+                category: 89,
+                cooldown_ms: 500,
+                category_cooldown_ms: 200,
+                ..crate::Spell::blank(id, "Default")
+            })
+        });
+        assert_eq!(found.description, "An inscription");
+        assert_eq!(found.language.as_int(), 1);
+        assert_eq!(found.page_text_material.as_int(), 2);
+        assert_eq!(found.material, u32::MAX);
+        assert_eq!((found.required_city_rank, found.ammo_type), (1, 4));
+        assert_eq!(found.ranged_range_modification, 0.0);
+        assert_eq!((found.area.as_int(), found.map.as_int()), (12, 1));
+        assert_eq!(
+            found.stats.map(|s| s.stat_type.as_int()),
+            [1, 0, 7, 0, 0, 0, 0, 0, 0, 3]
+        );
+        assert_eq!(
+            found.stats.map(|s| s.value),
+            [10, 15, -2, 0, 0, 0, 0, 0, 0, 4]
+        );
+        assert_eq!(found.damages[1].damage_minimum, 3.0);
+        assert_eq!(found.damages[4].damage_maximum, 11.0);
+        assert_eq!(found.damages[4].school.as_int(), 4);
+        assert_eq!(
+            found.spells.map(|s| (
+                s.spell,
+                s.spell_category,
+                s.spell_cooldown,
+                s.spell_category_cooldown
+            )),
+            [
+                (8736, 0, 300_000, -1),
+                (2, 9, -1, 0),
+                (3, 89, 500, 200),
+                (0, 0, -1, -1),
+                (0, 0, -1, -1)
+            ]
+        );
+    }
+
+    #[test]
     fn item_spells_use_separate_recovery_and_category_timers() {
         let template = codec::ItemTemplateView {
             entry: 6948,
@@ -335,13 +479,14 @@ mod tests {
             .found
             .unwrap()
             .spells;
-        item_cooldowns(&mut slots, |id| match id {
+        item_cooldowns(&mut slots, None, |id| match id {
             8690 => Some(crate::Spell {
                 category: 89,
                 cooldown_ms: 3_600_000,
                 category_cooldown_ms: 3_600_000,
                 ..crate::Spell::blank(id, "Hearthstone")
             }),
+            42 => Some(crate::Spell::blank(id, "Category only")),
             43 => None,
             44 => Some(crate::Spell {
                 category: 7,
@@ -349,7 +494,7 @@ mod tests {
                 category_cooldown_ms: 30_000,
                 ..crate::Spell::blank(id, "Independent recovery")
             }),
-            _ => panic!("empty and overridden slots need no spell lookup"),
+            _ => panic!("empty slots need no spell lookup"),
         });
         assert_eq!(
             slots.map(|s| (
@@ -360,7 +505,7 @@ mod tests {
             [
                 (89, 0, 3_600_000),
                 (9, 0, 0),
-                (0, 0, 0),
+                (0, -1, -1),
                 (0, -1, -1),
                 (7, 120_000, 30_000),
             ]

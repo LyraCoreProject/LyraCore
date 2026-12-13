@@ -21,8 +21,9 @@ use crate::battleground::tables::{
 };
 use crate::creatures::catalogue::{
     game_creature_charm_spell, game_creature_defense, game_creature_display,
-    game_creature_equipment, game_creature_level_stats, game_display_combat_reach,
-    game_pet_create_spell, game_pet_level_stats, game_pet_owner_aura, game_pet_teach_spell,
+    game_creature_equipment, game_creature_level_stats, game_creature_pet_spell_list,
+    game_display_combat_reach, game_pet_create_spell, game_pet_level_stats, game_pet_owner_aura,
+    game_pet_teach_spell,
 };
 use crate::creatures::eventai::tables::game_creature_ai_spell_metadata;
 use crate::creatures::linking::game_creature_spawn_link;
@@ -49,8 +50,8 @@ use crate::gossip::{
     game_point_of_interest,
 };
 use crate::items::tables::{
-    game_durability_cost, game_durability_quality, game_item_set_bonus, game_item_set_item,
-    game_item_wrapper, game_page_text, game_vendor_stock,
+    game_durability_cost, game_durability_quality, game_item_query, game_item_set_bonus,
+    game_item_set_item, game_item_wrapper, game_page_text, game_vendor_stock,
 };
 use crate::items::temporary_enchantment::game_spell_enchant_charges;
 use crate::meeting_stone::game_meeting_stone;
@@ -173,6 +174,10 @@ pub(super) fn load(
             |row| row.id,
             |id| db.game_item_property_weight().id().delete(id),
         ),
+        (ITEM_FAMILY, "game_item_query") => {
+            keyed!(db, mode, rows, game_item_query.entry, |row| row.entry > 0
+                && row.entry < OPERATOR_TEMPLATE_ID_FLOOR)
+        }
         (ITEM_FAMILY, "game_item_set_item") => {
             keyed!(db, mode, rows, game_item_set_item.entry, |row| row.entry
                 > 0)
@@ -656,6 +661,11 @@ fn creature_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Resul
         "game_creature_template" => keyed!(db, mode, rows, game_creature_template.entry, |row| {
             base_creature(row.entry)
         }),
+        "game_creature_pet_spell_list" => {
+            keyed!(db, mode, rows, game_creature_pet_spell_list.entry, |row| {
+                base_creature(row.entry)
+            })
+        }
         "game_creature_defense" => keyed!(db, mode, rows, game_creature_defense.entry, |row| {
             base_creature(row.entry)
         }),

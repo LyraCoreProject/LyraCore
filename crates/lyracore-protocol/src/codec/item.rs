@@ -218,8 +218,7 @@ pub fn build_item_enchant_time_update(
     }
 }
 
-// The gameplay template stores the weapon subclass but drops range_mod.
-// World Source 46417908 uses 100 for ranged weapons and 3 for fishing poles.
+// Fallback for templates without imported query fields.
 fn range_modifier(class: u8, subclass: u8) -> f32 {
     use lyracore_shared::item::{item_class::WEAPON, weapon_subclass::*};
     match (class, subclass) {
@@ -240,9 +239,13 @@ pub fn build_item_query_response(
         };
     };
     // ItemClassAndSubClass packs subclass in the high u32 and class in the low u32.
-    let class_and_sub_class =
+    let class_and_sub_class = if t.class == 0 {
+        // ItemHandler.cpp suppresses obsolete food and drink subclasses.
+        ItemClassAndSubClass::Consumable
+    } else {
         ItemClassAndSubClass::try_from((u64::from(t.subclass) << 32) | u64::from(t.class))
-            .unwrap_or_default();
+            .unwrap_or_default()
+    };
     let stats: [ItemStat; 10] = {
         let pairs: [(ItemStatType, i32); 5] = [
             (ItemStatType::Strength, t.stat_strength),
