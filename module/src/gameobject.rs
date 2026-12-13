@@ -2609,6 +2609,9 @@ fn use_resolved_gameobject(
             {
                 crate::encounter::blackrock_depths::object_used(ctx, &user, &go, name);
             }
+            if player && go.template_entry == 124371 {
+                crate::encounter::dungeons::uldaman::keystone(ctx, &user, &go)?;
+            }
             if player && name == "go_panther_cage" {
                 named_use::panther_cage(ctx, &user, &go)?;
             }
