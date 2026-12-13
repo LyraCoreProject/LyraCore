@@ -7,6 +7,7 @@ pub(crate) mod dire_maul;
 pub(crate) mod naxxramas;
 mod razorfen_kraul;
 pub(crate) mod scholomance;
+mod sunken_temple;
 pub(crate) mod uldaman;
 mod wailing_caverns;
 pub(crate) mod zulgurub;
@@ -197,6 +198,9 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
         (scholomance::MAP, _) if engaged && unit.instance_id != 0 => {
             return scholomance::aggro(ctx, unit);
         }
+        (TEMPLE, 5709 | 5710 | 5721) if engaged && unit.instance_id != 0 => {
+            return sunken_temple::aggro(ctx, unit);
+        }
         (GNOMEREGAN, 7800) => THERMAPLUGG,
         (ULDAMAN, 2748) => ARCHAEDAS,
         _ => return,
@@ -219,6 +223,7 @@ fn hidden_by(map: u32, entry: u32, done: impl FnOnce(u32) -> bool) -> bool {
     match (map, entry) {
         (ULDAMAN, 4857) => done(uldaman::KEEPERS),
         (ULDAMAN, 7076 | 7077 | 7309 | 10120) => done(ARCHAEDAS),
+        (TEMPLE, 5720 | 5721) => !done(sunken_temple::JAMMALAN),
         (MARAUDON, 13716) => !done(CELEBRAS),
         (AQ, 15262 | 15264) => done(SKERAM),
         _ => false,
@@ -258,12 +263,7 @@ pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
         razorfen_kraul::MAP => razorfen_kraul::created(ctx, unit),
         wailing_caverns::MAP => wailing_caverns::created(ctx, unit),
         zulgurub::MAP => zulgurub::created(ctx, unit),
-        TEMPLE
-            if matches!(unit.entry, 5710 | 5711)
-                && get_encounter_state(ctx, unit.instance_id, PROTECTORS) == ENCOUNTER_DONE =>
-        {
-            remove_immunity(ctx, unit.guid);
-        }
+        TEMPLE => sunken_temple::created(ctx, unit),
         _ => {}
     }
 }
@@ -298,16 +298,7 @@ fn release_priests(ctx: &ReducerContext, boss: &WorldEntity) {
     }
     if let Some(jammalan) = living(ctx, boss, 5710) {
         remove_immunity(ctx, jammalan.guid);
-        if let Some(line) = ctx.db.game_creature_ai_broadcast_text().id().find(4490) {
-            let _ = crate::chat::apply_send_chat_to(
-                ctx,
-                jammalan,
-                0,
-                crate::chat::CHAT_YELL,
-                line.language_id,
-                line.male_text,
-            );
-        }
+        dialogue::say(ctx, jammalan, 4490);
     }
 }
 
@@ -327,6 +318,7 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         7800 => Some((GNOMEREGAN, THERMAPLUGG)),
         4857 => Some((ULDAMAN, uldaman::KEEPERS)),
         2748 => Some((ULDAMAN, ARCHAEDAS)),
+        5710 => Some((TEMPLE, sunken_temple::JAMMALAN)),
         5712..=5717 => Some((TEMPLE, PROTECTORS)),
         11489 => Some((DIRE_MAUL, TENDRIS)),
         11496 => Some((DIRE_MAUL, IMMOL_THAR)),
@@ -411,6 +403,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         uldaman::KEEPERS => uldaman::next_keeper(ctx, &boss),
         THERMAPLUGG | ARCHAEDAS => fight(ctx, &boss, id, ENCOUNTER_DONE),
         PROTECTORS => release_priests(ctx, &boss),
+        sunken_temple::JAMMALAN => sunken_temple::release_dragons(ctx, &boss),
         IMMOL_THAR => {
             upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0);
             if let Some(prince) = living(ctx, &boss, 11486) {

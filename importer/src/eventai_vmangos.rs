@@ -565,8 +565,11 @@ impl Source {
         // These lines are addressed directly by instance scripts, outside the
         // EventAI and relay command graph. Ysida is summoned, not a DB spawn.
         for (speaker, lines) in [
-            (14353, &[9348, 9411]),
+            (14353, &[9348, 9411][..]),
             (11261, &[7797][..]),
+            (5709, &[4703][..]),
+            (5710, &[4490, 6217]),
+            (5721, &[4364, 6220]),
             (14324, &[9472]),
             (14321, &[9413]),
             (14323, &[9413]),
@@ -2674,8 +2677,8 @@ mod tests {
     fn dungeon_speech_follows_speaker_templates_without_an_eventai_command() {
         let mut source = source();
         for id in [
-            6289u32, 6451, 6452, 6453, 6454, 6455, 6527, 7797, 9348, 9411, 9413, 9472, 9481, 11727,
-            11812, 11816, 11817, 11931, 11932,
+            4364u32, 4490, 4703, 6217, 6220, 6289, 6451, 6452, 6453, 6454, 6455, 6527, 7797, 9348,
+            9411, 9413, 9472, 9481, 11727, 11812, 11816, 11817, 11931, 11932,
         ] {
             source.broadcasts.insert(
                 id,
@@ -2688,6 +2691,9 @@ mod tests {
         let entries = HashSet::new();
         for (speaker, count) in [
             (11261, 1),
+            (5709, 1),
+            (5710, 2),
+            (5721, 2),
             (14321, 1),
             (14323, 1),
             (14326, 1),
