@@ -391,6 +391,7 @@ fn resolve_attack(
 
     if crate::encounter::dungeons::maraudon::hidden(&attacker)
         || crate::encounter::dungeons::scholomance::paused(&attacker)
+        || crate::creatures::renataki::hidden(&attacker)
     {
         return Some(attacker);
     }
@@ -407,6 +408,7 @@ fn resolve_attack(
     if !attacker.is_player()
         && (!crate::creatures::melee_enabled(ctx, attacker.guid)
             || crate::creatures::obsidion::holds_attacks(ctx, &attacker)
+            || crate::creatures::doan::holds_attacks(ctx, &attacker)
             || crate::creatures::onyxia::holds_attacks(ctx, &attacker)
             || crate::creatures::ouro::submerged(&attacker)
             || crate::instance::molten_core::core_hound::feigning(&attacker)

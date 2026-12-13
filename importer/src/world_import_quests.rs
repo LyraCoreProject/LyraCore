@@ -249,6 +249,7 @@ fn with_module_credit_quests(
     sources.extend([1222, 1270]); // Stinky’s Escape, both factions.
     sources.insert(4121); // Grark’s execution at the end of the escort.
     sources.insert(2904); // Kernobee reaches the Clockwerk Run exit.
+    sources.extend([731, 945, 976, 994, 995, 1249, 1393, 1440, 1651, 6482]); // Native escort waypoint and surrender credit.
     sources.insert(6544); // Torek reaches Splintertree.
                           // Triage awards credit after the fifteenth successful bandage.
     sources.insert(6622);

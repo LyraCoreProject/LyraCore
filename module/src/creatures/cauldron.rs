@@ -14,7 +14,7 @@ use spacetimedb::{ReducerContext, TimeDuration, Timestamp};
 
 const CAULDRON: u32 = 11152;
 const LIFETIME_MS: u32 = 600_000;
-const NOTIFY_RADIUS: f32 = 40.0;
+pub(super) const NOTIFY_RADIUS: f32 = 40.0;
 
 fn lord_for(area: u32, incomplete: impl FnMut(u32) -> bool) -> Option<u32> {
     let (quests, lord) = match area {
@@ -35,7 +35,7 @@ fn visits_cell(player: f32, cauldron: f32, radius: f32) -> bool {
         && cell <= ((player + radius) / CELL_SIZE).floor()
 }
 
-fn visible(
+pub(super) fn visible(
     ctx: &ReducerContext,
     cauldron: &WorldEntity,
     at: world::Position,

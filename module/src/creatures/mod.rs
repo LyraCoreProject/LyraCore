@@ -1,15 +1,19 @@
 mod ahnqiraj;
 mod ai;
 mod ame;
+pub(crate) mod andorhal;
 pub(crate) mod anubisath;
+pub(crate) mod ashenvale_escorts;
 pub(crate) mod assistance;
 mod barrens_escorts;
 pub(crate) mod blackwing;
 pub(crate) mod catalogue;
 pub(crate) mod cycle;
+pub(crate) mod daphne;
 mod dathrohan;
 mod demetria;
 pub(crate) mod distraction;
+pub(crate) mod doan;
 mod erland;
 pub(crate) mod event_data;
 pub(crate) mod eventai;
@@ -24,6 +28,8 @@ pub(crate) mod ignatz;
 pub(crate) mod kernobee;
 pub(crate) mod leg;
 pub(crate) mod linking;
+pub(crate) mod malfurion;
+pub(crate) mod mandokir;
 pub(crate) mod mini_pet;
 pub(crate) mod miran;
 pub(crate) mod nefarian;
@@ -44,17 +50,23 @@ pub(crate) mod plains_vision;
 pub(crate) mod plucky;
 pub(crate) mod population;
 pub(crate) mod presentation;
+pub(crate) mod quest_escorts;
+pub(crate) mod remtravel;
 pub(crate) mod remulos;
+pub(crate) mod renataki;
 pub(crate) mod rest;
 mod rinji;
 pub(crate) mod ruins;
+pub(crate) mod scarlet_trainees;
 pub(crate) mod spawn;
 pub(crate) mod spell_list;
 pub(crate) mod stable;
 pub(crate) mod stitches;
+pub(crate) mod tapoke;
 pub(crate) mod target_dummy;
 mod thousand_needles;
 pub(crate) mod twins;
+pub(crate) mod volcor;
 
 mod arlokk;
 mod cauldron;
@@ -77,6 +89,7 @@ pub(crate) mod viscidus;
 pub(crate) use ai::{
     aggro_radius, combat_active_radius, rout_window_open, wounded_slow_factor, ROUT_SPENT_MS,
 };
+pub(crate) use ashenvale_escorts::feero_attacked;
 pub(crate) use assistance::{
     call_assistance, call_for_help, sweep_delete_game_creature_assistance_call,
     sweep_transfer_game_creature_assistance_call,

@@ -7,7 +7,7 @@ use super::{
         movement, MovementOperation, MovementSwitch,
         RelayFlagOperation::{Add, Remove},
     },
-    ignatz::{disappear, party_in_range},
+    ignatz::{abandoned, disappear},
     leg::ScriptedMove,
     place_temporary_summon,
     presentation::{
@@ -77,6 +77,8 @@ pub struct RemulosEscort {
     pub acid_ms: u64,
     pub noxious_ms: u64,
     pub volley_ms: u64,
+    #[default(1000u64)]
+    pub range_check_ms: u64,
 }
 crate::outside_table_catalog!(game_remulos_escort);
 
@@ -126,6 +128,7 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, quest: u32) 
         step,
         due_ms: now + wait,
         last_ms: now,
+        range_check_ms: 1000,
         guest: 0,
         tyrande: 0,
         priestesses: vec![],
@@ -1008,8 +1011,16 @@ pub fn advance_remulos(ctx: &ReducerContext, row: RemulosEscort) {
     row.last_ms = now;
     let busy = keeper.in_combat() || movement::returning_home(ctx, row.actor);
     if row.quest == LEGENDS {
-        if !busy && !party_in_range(ctx, &keeper, row.player) {
-            quest::fail_incomplete(ctx, row.player, LEGENDS);
+        if !busy
+            && abandoned(
+                ctx,
+                &keeper,
+                row.player,
+                LEGENDS,
+                &mut row.range_check_ms,
+                delta,
+            )
+        {
             cleanup(ctx, &row);
             disappear(ctx, row.actor);
             return;
@@ -1077,6 +1088,11 @@ pub fn advance_remulos(ctx: &ReducerContext, row: RemulosEscort) {
         row.due_ms.saturating_sub(now).clamp(1, 1000)
     };
     row.scheduled_id = 0;
+    let delay = if !busy && row.quest == LEGENDS {
+        delay.min(row.range_check_ms + 1)
+    } else {
+        delay
+    };
     row.scheduled_at = schedule(ctx, delay);
     escorts.insert(row);
     if rift {

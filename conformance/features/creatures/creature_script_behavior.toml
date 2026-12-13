@@ -84,6 +84,43 @@ tests = [
     { path = "module/src/creatures/triage.rs", function = "bleeding_truncates_per_tick_and_checks_the_remaining_health_again", rung = "unit" },
     { path = "module/src/creatures/triage.rs", function = "only_the_owner_gets_credit_and_the_fifteenth_save_ends_the_event", rung = "unit" },
     { path = "module/src/creatures/triage.rs", function = "strict_summon_deadline_and_doctor_end_conditions", rung = "unit" },
+    { path = "module/src/creatures/andorhal.rs", function = "beacon_range_includes_both_radii_and_excludes_the_vertical_boundary", rung = "unit" },
+    { path = "module/src/creatures/andorhal.rs", function = "a_beacon_marks_only_the_tower_it_is_near", rung = "unit" },
+    { path = "module/src/creatures/ashenvale_escorts.rs", function = "ruul_faces_two_furbolg_trios_before_credit_at_25", rung = "unit" },
+    { path = "module/src/creatures/ashenvale_escorts.rs", function = "feero_credits_at_30_then_runs_two_more_legs", rung = "unit" },
+    { path = "module/src/creatures/ashenvale_escorts.rs", function = "feero_uses_absolute_angles_and_adds_his_radius_to_each_wave", rung = "unit" },
+    { path = "module/src/creatures/ashenvale_escorts.rs", function = "feero_speaks_only_on_the_last_ambusher_death", rung = "unit" },
+    { path = "module/src/creatures/daphne.rs", function = "daphne_walks_after_ten_and_credits_before_the_last_stop", rung = "unit" },
+    { path = "module/src/creatures/daphne.rs", function = "daphne_adds_one_raider_per_wave_and_speaks_on_reset", rung = "unit" },
+    { path = "module/src/creatures/doan.rs", function = "bubble_waits_for_an_idle_cast_at_half_then_detonates_once_before_the_aura_gate", rung = "unit" },
+    { path = "module/src/creatures/doan.rs", function = "a_missing_bubble_aura_does_not_cancel_or_repeat_detonation", rung = "unit" },
+    { path = "module/src/creatures/doan.rs", function = "rotation_spends_strict_timers_in_order_even_when_casts_are_refused", rung = "unit" },
+    { path = "module/src/creatures/ignatz.rs", function = "escorts_sample_after_each_full_second_of_active_time", rung = "unit" },
+    { path = "module/src/creatures/ignatz.rs", function = "escort_group_range_uses_both_radii_and_a_strict_boundary", rung = "unit" },
+    { path = "module/src/creatures/ignatz.rs", function = "a_final_wait_keeps_the_escort_present_after_group_credit", rung = "unit" },
+    { path = "module/src/creatures/ignatz.rs", function = "ignatz_credits_only_the_first_incomplete_escape_at_the_last_stop", rung = "unit" },
+    { path = "module/src/creatures/ignatz.rs", function = "ignatz_spots_the_plant_before_departing_and_finishes_picking_before_walking", rung = "unit" },
+    { path = "module/src/creatures/malfurion.rs", function = "temple_reveals_before_the_bow_and_opens_five_seconds_after_the_last_line", rung = "unit" },
+    { path = "module/src/creatures/malfurion.rs", function = "both_summons_lose_gossip_and_quests_but_only_the_temple_restores_them", rung = "unit" },
+    { path = "module/src/creatures/mandokir.rs", function = "every_kill_levels_the_boss_but_only_the_last_victim_waits", rung = "unit" },
+    { path = "module/src/creatures/mandokir.rs", function = "only_fighting_ohgan_forwards_to_a_living_boss_within_a_hundred_yards_of_the_victim", rung = "unit" },
+    { path = "module/src/creatures/mandokir.rs", function = "equal_distance_keeps_the_first_spirit_and_only_point_one_starts_the_delay", rung = "unit" },
+    { path = "module/src/creatures/mandokir.rs", function = "an_offer_release_revival_or_transfer_during_the_walk_prevents_revive", rung = "unit" },
+    { path = "module/src/creatures/quest_escorts.rs", function = "escorts_credit_once_at_the_source_waypoint_before_the_route_ends", rung = "unit" },
+    { path = "module/src/creatures/quest_escorts.rs", function = "only_galen_and_therylune_run_after_their_farewells", rung = "unit" },
+    { path = "module/src/creatures/remtravel.rs", function = "remtravel_inspects_the_stone_then_credits_at_48_before_the_final_wait", rung = "unit" },
+    { path = "module/src/creatures/remtravel.rs", function = "remtravel_offsets_only_the_tent_scouts_and_despawns_out_of_combat", rung = "unit" },
+    { path = "module/src/creatures/renataki.rs", function = "repeat_clock_runs_only_while_visible", rung = "unit" },
+    { path = "module/src/creatures/renataki.rs", function = "ambush_lands_four_yards_behind_the_attackers_current_heading", rung = "unit" },
+    { path = "module/src/creatures/renataki.rs", function = "concealment_is_specific_to_the_instanced_boss_and_both_flags", rung = "unit" },
+    { path = "module/src/creatures/scarlet_trainees.rs", function = "timer_only_releases_a_staged_trainee_at_the_faster_walk_rate", rung = "unit" },
+    { path = "module/src/creatures/scarlet_trainees.rs", function = "both_columns_follow_seven_points_then_stop_at_the_room_center", rung = "unit" },
+    { path = "module/src/creatures/tapoke.rs", function = "mikhail_searches_strictly_inside_twenty_yards_between_surfaces", rung = "unit" },
+    { path = "module/src/creatures/tapoke.rs", function = "mikhail_gives_the_quest_but_only_tapoke_walks_it", rung = "unit" },
+    { path = "module/src/creatures/tapoke.rs", function = "surrender_uses_strict_pre_hit_health_and_overkill", rung = "unit" },
+    { path = "module/src/creatures/tapoke.rs", function = "surrender_credits_once_after_both_lines_even_on_a_late_tick", rung = "unit" },
+    { path = "module/src/creatures/volcor.rs", function = "force_walks_fifteen_waypoints_and_credits_before_the_reunion", rung = "unit" },
+    { path = "module/src/creatures/volcor.rs", function = "stealth_runs_six_points_without_waits_and_credits_at_five", rung = "unit" },
     { path = "module/src/creatures/dathrohan.rs", function = "requires_living_health_strictly_below_forty_percent", rung = "unit" },
     { path = "module/src/creatures/dathrohan.rs", function = "only_updates_with_a_victim_count_toward_the_yell", rung = "unit" },
     { path = "module/src/creatures/nefarian.rs", function = "missing_classes_stay_out_until_reset_and_matches_can_repeat", rung = "unit" },
@@ -867,48 +904,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_jeklik.cpp:519-527 npc_guru_bat_rider (14750). EventAI 1475005 instead triggers 24024 and 23968 at 50% without granting fear immunity. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
-description = "Bloodlord Mandokir does not gain a level and queue the victim for revival when he or his nearby fighting raptor Ohgan kills a player."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_mandokir.cpp:199-207,665-671 boss_mandokir and mob_ohgan (11382/14988). Ohgan forwards the kill to Mandokir within 100 yards. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Chained Spirits do not walk to Mandokir’s assigned victim and attempt Revive 2.5 seconds after arrival if the corpse has no pending resurrection request."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_mandokir.cpp:416-448,754-788 mob_chained_spirit (15117). Revive 24341. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Renataki does not periodically vanish and emerge with Ambush against a random attacker."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_renataki.cpp:87-119 boss_renataki (15084). Ambush 24337. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "In Sunken Temple, Malfurion (15362) lacks the timed appearance and speech sequence that withholds gossip and quests until he finishes speaking."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_malfurion_stormrage src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/sunken_temple.cpp:57-138."
-
-[[known_gaps]]
-description = "The escorts for Galen Goodward (1393), Therylune (945) and Dalinda Malem (1440) do not grant group credit at waypoints 20, 17 and 18 respectively."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_galen_goodward src/scripts/eastern_kingdoms/swamp_of_sorrows/swamp_of_sorrows.cpp:97-151, npc_therylune src/scripts/kalimdor/darkshore/darkshore.cpp:452-485, npc_dalinda_malem src/scripts/kalimdor/desolace/desolace.cpp:272-298. The importer reads creature_movement paths but omits script_waypoint for 5391, 3584 and 5644."
-
-[[known_gaps]]
-description = "Arcanist Doan (6487) lacks the one-time Arcane Bubble at or below half health followed by Detonation and a pause in normal attacks while shielded."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_arcanist_doan src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_arcanist_doan.cpp:65-116. UpdateAI uses 9438 then 9435."
-
-[[known_gaps]]
-description = "Scarlet Trainees (6575) lack the staggered approach along two routes that converge in Herod’s room."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca mob_scarlet_trainee src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_herod.cpp:259-365."
-
-[[known_gaps]]
 description = "Sylvanas (10181) lacks the Fade sequence that follows her victim at 30 yards, resets her shot timers and pauses combat updates for five seconds."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -921,46 +916,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_scholomance_student src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_vectus.cpp:247-290."
 
 [[known_gaps]]
-description = "Andorhal towers (10902 through 10905) do not grant sight-based objective credit when a Beacon Torch (176093) is within 20 yards."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_andorhal_tower src/scripts/eastern_kingdoms/western_plaguelands/western_plaguelands.cpp:97-117."
-
-[[known_gaps]]
 description = "Mr. Smite (646) lacks the combat pauses after Stomp below 66% and 33% health to visit chest 144111, change equipment and resume attacking the highest-threat target."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca boss_mr_smite src/scripts/eastern_kingdoms/westfall/deadmines/boss_mr_smite.cpp:140-206,239-293. EventAI 64605 and 64606 include Stomp but omit the chest sequence."
-
-[[known_gaps]]
-description = "Daphne Stilwell’s escort for quest 1651 lacks the waves of three, four and five Defias Raiders followed by group credit at waypoint 17."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_daphne_stilwell src/scripts/eastern_kingdoms/westfall/westfall.cpp:83-128. script_waypoint 6182 supplies the route only."
-
-[[known_gaps]]
-description = "During quest 1249, Tapoke (4962) does not surrender on a hit below 20% health or damage exceeding remaining health, stop fighting and grant group credit after dialogue."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_tapoke_slim_jahn src/scripts/eastern_kingdoms/wetlands/wetlands.cpp:310-342,380-410."
-
-[[known_gaps]]
-description = "Accepting quest 1249 from Mikhail (4963) does not clear Tapoke’s previous helper and start the nearby Tapoke escort for that player."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_mikhail src/scripts/eastern_kingdoms/wetlands/wetlands.cpp:426-455."
-
-[[known_gaps]]
-description = "Ruul’s escort for quest 6482 lacks the three-attacker ambushes at waypoints 13 and 19 and group credit at 25."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_ruul_snowhoof src/scripts/kalimdor/ashenvale/ashenvale.cpp:59-100. quest_start_scripts 6482 opens a door but supplies no escort callbacks."
-
-[[known_gaps]]
-description = "Feero Ironhand’s escort for quest 976 lacks the assassin, scout and elite ambushes at waypoints 14, 20 and 29 before group credit at 30."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_feero_ironhand src/scripts/kalimdor/ashenvale/ashenvale.cpp:322-350."
 
 [[known_gaps]]
 description = "Idle Enraged Foulweald (12921) do not approach Karang’s Banner to attack it or end the mound event when hit by 20783."
@@ -981,22 +940,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_kerlonian src/scripts/kalimdor/darkshore/darkshore.cpp:82-179."
 
 [[known_gaps]]
-description = "Prospector Remtravel’s escort for quest 731 lacks the scripted ambushes and group credit at waypoint 48."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_prospector_remtravel src/scripts/kalimdor/darkshore/darkshore.cpp:243-300."
-
-[[known_gaps]]
 description = "For quest 2078, inserting the key through gossip does not start the Threshwackonator following the player and turning on them within ten yards of Gelkak."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_threshwackonator src/scripts/kalimdor/darkshore/darkshore.cpp:368-420."
-
-[[known_gaps]]
-description = "Volcor lacks the separate escort routes granting group credit at point 5 for stealth (995) and waypoint 15 for force (994)."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_volcor src/scripts/kalimdor/darkshore/darkshore.cpp:610-688,801-819."
 
 [[known_gaps]]
 description = "Trapped Bear (9439) effect zero does not convert a Rabid Thistle Bear (2164) to entry 11836, grant capture credit and start it following the caster."
@@ -1093,12 +1040,6 @@ description = "EventAI chooses the lowest GUID among qualifying friends for crow
 path = "module/src/creatures/eventai/combat.rs"
 symbol = "friendly_candidate"
 evidence = "vmangos d9173eca src/game/Objects/Unit.cpp Unit::FindFriendlyUnitCC uses UnitSearcher and Unit::FindFriendlyUnitMissingBuff returns the first list entry after VisitGridObjects. src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent calls both."
-
-[[known_gaps]]
-description = "A quest escort lacks the periodic group distance check. When out of combat and not returning, an escort with a distance limit that loses the entire group should reset and, if the quest taker is available, fail the incomplete quest for the group regardless of distance."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "run_cycle"
-evidence = "Core c16fa4b8f run_cycle and patrol have no quest escort distance timer. module/src/quest.rs apply_script_event checks distance upon scripted credit only. vmangos d9173eca src/game/AI/ScriptedEscortAI.cpp:133-143,180-206,265-285 npc_escortAI::JustDied, IsPlayerOrGroupInRange and UpdateAI and src/game/Objects/Player.cpp:13888-13903 GroupEventFailHappens."
 
 [[known_gaps]]
 description = "A scripted quest follower cannot transfer leadership after its leader dies. vmangos chooses a living group member within 100 yards on the same map and remembers the replacement. If the follower dies during the quest with a resolvable leader, group members with the quest incomplete fail it."

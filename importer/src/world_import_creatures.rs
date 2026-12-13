@@ -441,6 +441,18 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (6172, "npc_henze_faulk")
             | (15077, "npc_riggle_bassbait")
             | (11152, "npc_the_scourge_cauldron")
+            | (5391, "npc_galen_goodward")
+            | (3584, "npc_therylune")
+            | (5644, "npc_dalinda_malem")
+            | (2917, "npc_prospector_remtravel")
+            | (3692, "npc_volcor")
+            | (6182, "npc_daphne_stilwell")
+            | (4962, "npc_tapoke_slim_jahn")
+            | (4963, "npc_mikhail")
+            | (12818, "npc_ruul_snowhoof")
+            | (4484, "npc_feero_ironhand")
+            | (15362, "npc_malfurion_stormrage")
+            | (10902..=10905, "npc_andorhal_tower")
             | (9033, "boss_general_angerforge")
             | (9520, "npc_grark_lorkrub")
             | (7850, "npc_kernobee")
@@ -1747,6 +1759,15 @@ pub(super) fn include_summoned_speakers(entries: &mut HashSet<u64>) {
     {
         entries.insert(14503);
     }
+    if entries.contains(&3975) {
+        entries.extend([6575]);
+    }
+    if entries.contains(&4962) {
+        entries.insert(4971);
+    }
+    if entries.contains(&3692) {
+        entries.insert(3695);
+    }
     if entries.contains(&12920) {
         entries.extend([12923, 12924, 12925]);
     }
@@ -1796,6 +1817,21 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     }
     if entries.contains(&3693) {
         entries.extend([3694]);
+    }
+    if entries.contains(&2917) {
+        entries.extend([2158, 2159, 2160]);
+    }
+    if entries.contains(&3692) {
+        entries.extend([2170, 2171, 2237]);
+    }
+    if entries.contains(&6182) {
+        entries.extend([6180]);
+    }
+    if entries.contains(&12818) {
+        entries.extend([3921, 3922, 3926]);
+    }
+    if entries.contains(&4484) {
+        entries.extend([3879, 3893, 3898, 3899, 3900]);
     }
     if entries.contains(&12858) {
         entries.extend([12860, 12896, 12897]);
@@ -1911,8 +1947,8 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         }
         let population = creature_population::collect(dump, &args.scope)?;
         immunities = eventai::vmangos::restorable_immunities(dump, &entries)?;
-        // Both walking escorts drop NPC immunity on acceptance until respawn.
-        for entry in [10646, 10427] {
+        // These escorts remove NPC immunity on acceptance or departure.
+        for entry in [10646, 10427, 2917, 3584, 3692, 4484, 5391, 5644] {
             if entries.contains(&entry) {
                 immunities.insert(entry, 0x40);
             }
@@ -2157,6 +2193,9 @@ pub(crate) mod tests {
     #[test]
     fn summoned_speakers_follow_only_their_own_encounters() {
         for (entry, expected) in [
+            (3975, HashSet::from([3975, 6575])),
+            (4962, HashSet::from([4962, 4971])),
+            (3692, HashSet::from([3692, 3695])),
             (12920, HashSet::from([12920, 12923, 12924, 12925])),
             (12939, HashSet::from([12939, 12936, 12937, 12938])),
             (10162, HashSet::from([10162, 11583])),
@@ -2190,6 +2229,11 @@ pub(crate) mod tests {
             (3439, HashSet::from([3439, 3282, 3451])),
             (8400, HashSet::from([8400, 8421, 8391])),
             (3693, HashSet::from([3693, 3694])),
+            (2917, HashSet::from([2917, 2158, 2159, 2160])),
+            (3692, HashSet::from([3692, 2170, 2171, 2237])),
+            (6182, HashSet::from([6182, 6180])),
+            (12818, HashSet::from([12818, 3921, 3922, 3926])),
+            (4484, HashSet::from([4484, 3879, 3893, 3898, 3899, 3900])),
             (12858, HashSet::from([12858, 12860, 12896, 12897])),
             (11152, HashSet::from([11152, 11075, 11076, 11077, 11078])),
             (14507, HashSet::from([14507, 14877, 14884])),
@@ -2534,6 +2578,20 @@ pub(crate) mod tests {
             (6172, "npc_henze_faulk", false),
             (15077, "npc_riggle_bassbait", false),
             (11152, "npc_the_scourge_cauldron", false),
+            (5391, "npc_galen_goodward", false),
+            (3584, "npc_therylune", false),
+            (5644, "npc_dalinda_malem", false),
+            (2917, "npc_prospector_remtravel", false),
+            (3692, "npc_volcor", false),
+            (6182, "npc_daphne_stilwell", false),
+            (4962, "npc_tapoke_slim_jahn", false),
+            (4963, "npc_mikhail", false),
+            (12818, "npc_ruul_snowhoof", false),
+            (4484, "npc_feero_ironhand", false),
+            (15362, "npc_malfurion_stormrage", false),
+            (10902, "npc_andorhal_tower", false),
+            (10905, "npc_andorhal_tower", false),
+            (10906, "npc_andorhal_tower", true),
             (9033, "boss_general_angerforge", false),
             (9034, "boss_general_angerforge", true),
             (9520, "npc_grark_lorkrub", false),

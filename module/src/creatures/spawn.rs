@@ -615,12 +615,14 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
         entity.npc_flags &= !lyracore_shared::constants::npc_flags::QUESTGIVER;
     }
     super::spirit_shade::prepare(ctx, &entity);
+    super::malfurion::prepare(ctx, &mut entity);
     super::shahram::prepare(ctx, &mut entity);
     super::target_dummy::prepare(&mut entity);
     crate::game_events::war_effort::prepare_collector(ctx, &mut entity);
     let entity = entity.insert(ctx);
     super::rest::settle_at_spawn(ctx, &entity);
     super::riggle::on_spawn(ctx, &entity);
+    super::malfurion::on_spawn(ctx, &entity);
     super::jeevee::on_spawn(ctx, &entity);
     super::target_dummy::on_spawn(ctx, &entity);
     super::event_data::cast_at_spawn(ctx, payload.guid, &worn);
