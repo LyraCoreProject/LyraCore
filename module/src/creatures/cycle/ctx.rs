@@ -1875,6 +1875,7 @@ impl SpellListSink for CtxWorld<'_> {
         let _ = crate::combat::apply_start_attack(self.ctx, caster, target);
     }
     fn scale_victim_threat(&mut self, caster: &ListCaster, percent: i32) {
+        self.combat_rows.forget();
         crate::threat::scale_selected_threat(
             self.ctx,
             crate::threat::ScaleSelectedThreat {
@@ -1893,6 +1894,7 @@ impl SpellListSink for CtxWorld<'_> {
         }
     }
     fn paralyzed(&mut self, guid: u64) {
+        self.combat_rows.forget();
         if let Some(unit) = self.ctx.db.game_world_entity().guid().find(guid) {
             crate::creatures::ahnqiraj::paralyzed(self.ctx, &unit);
         }
@@ -1919,17 +1921,21 @@ impl SpellListSink for CtxWorld<'_> {
         }
     }
     fn guard_enraged(&mut self, caster: &ListCaster) {
+        self.combat_rows.forget();
         crate::encounter::dungeons::dire_maul::enrage(self.ctx, caster.guid, caster.victim);
     }
     fn stop_ice_locked_guard(&mut self, guid: u64) {
+        self.combat_rows.forget();
         if let Some(guard) = self.ctx.db.game_world_entity().guid().find(guid) {
             crate::combat::engage::script_combat_stop(self.ctx, &guard);
         }
     }
     fn thermaplugg_update(&mut self, guid: u64, phase_change: bool, announce: bool) {
+        self.combat_rows.forget();
         crate::encounter::dungeons::thermaplugg::update(self.ctx, guid, phase_change, announce);
     }
     fn check_observer(&mut self, caster: &ListCaster) {
+        self.combat_rows.forget();
         crate::encounter::dungeons::dire_maul::check_observer(self.ctx, caster.guid, caster.victim);
     }
     fn list_owner(&self, guid: u64) -> Option<u64> {
