@@ -426,6 +426,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (4276, "npc_piznik")
             | (4880, "npc_stinky_ignatz")
             | (6626, "npc_plucky_johnson")
+            | (7780, "npc_rinji")
             | (9598, "npc_arei")
             | (9623, "npc_ame01")
             | (10427, "npc_paoka_swiftmountain")
@@ -1738,6 +1739,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&3439) {
         entries.extend([3282, 3451]);
     }
+    if entries.contains(&7780) {
+        entries.extend([2691, 2694]);
+    }
     if entries.contains(&4276) {
         entries.extend([3998, 4001, 4003]);
     }
@@ -1837,8 +1841,8 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
                 immunities.insert(entry, 0x40);
             }
         }
-        // Gilthares, Piznik and A-Me drop only NPC immunity on accept. The pilot stays immune.
-        for entry in [3465, 4276, 3451, 9623] {
+        // Gilthares, Piznik, Rin'ji and A-Me drop only NPC immunity on accept. The pilot stays immune.
+        for entry in [3465, 4276, 3451, 7780, 9623] {
             if entries.contains(&entry) {
                 immunities.insert(entry, 0x60);
             }
@@ -2071,6 +2075,7 @@ pub(crate) mod tests {
             ),
             (3439, HashSet::from([3439, 3282, 3451])),
             (3465, HashSet::from([3465])),
+            (7780, HashSet::from([7780, 2691, 2694])),
             (
                 11832,
                 HashSet::from([11832, 15362, 15491, 15629, 15633, 15634]),
@@ -2389,6 +2394,9 @@ pub(crate) mod tests {
             (2983, "npc_plains_vision", false),
             (2984, "npc_plains_vision", true),
             (2983, "npc_other", true),
+            (7780, "npc_rinji", false),
+            (7781, "npc_rinji", true),
+            (7780, "npc_other", true),
             (9623, "npc_ame01", false),
             (9618, "npc_ame01", true),
             (9623, "npc_other", true),

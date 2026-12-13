@@ -1634,7 +1634,11 @@ fn activate_door_or_button(ctx: &ReducerContext, object: &mut GameObject) -> boo
     true
 }
 
-fn use_door_or_button(ctx: &ReducerContext, mut object: GameObject, template: &GameObjectTemplate) {
+pub(crate) fn use_door_or_button(
+    ctx: &ReducerContext,
+    mut object: GameObject,
+    template: &GameObjectTemplate,
+) {
     if activate_door_or_button(ctx, &mut object) {
         object.respawn_at_micros = reset_deadline(
             now_micros(ctx),

@@ -44,6 +44,8 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "module/src/creatures/erland.rs", function = "erland_credits_only_at_point_13_before_rane_and_quinn_reply", rung = "unit" },
+    { path = "module/src/creatures/rinji.rs", function = "only_the_two_ambushes_send_timed_summons_ahead_of_rinji", rung = "unit" },
+    { path = "module/src/creatures/rinji.rs", function = "rinji_shares_the_secret_after_credit_then_runs_home", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "erland_imports_both_replies_and_all_three_aggro_lines", rung = "unit" },
     { path = "module/src/creatures/stitches.rs", function = "selkin_wait_excludes_combat_and_return_time", rung = "unit" },
     { path = "module/src/creatures/stitches/selkin.rs", function = "waits_five_minutes_on_the_road_then_finishes_at_point_24", rung = "unit" },
@@ -770,12 +772,6 @@ description = "Spell 8593 does not bring Henze Faulk out of his apparent death f
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/elwynn_forest/elwynn_forest.cpp:45-76 npc_henze_faulk (6172). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Accepting quest 2742 does not open Rin’ji’s cage and start the escort with ambushes at waypoints 7 and 13 and group credit at waypoint 17."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/hinterlands/hinterlands.cpp:145-160,207-220 npc_rinji (7780). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
 description = "Accepting quest 309 does not start Miran’s escort with two Dark Iron Raiders at waypoint 19 and group credit at waypoint 23."
