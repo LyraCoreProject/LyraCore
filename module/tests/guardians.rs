@@ -189,7 +189,8 @@ fn a_guardian_leaves_a_non_lootable_corpse_for_fifteen_seconds() {
 fn a_placed_dummy_keeps_its_passive_and_expires_as_a_guardian_corpse() {
     use lyracore_shared::constants::unit_flags;
     use lyracore_shared::spell::taxonomy::{
-        A_FLAG, A_PERIODIC_TRIGGER, E_SUMMON_GUARDIANS, E_THREAT, P_ENTRY, T_AREA_ENEMY, T_SELF,
+        A_FLAG, A_PERIODIC_SELF_TRIGGER, E_SUMMON_GUARDIANS, E_THREAT, P_ENTRY, T_AREA_ENEMY,
+        T_SELF,
     };
 
     let mut shard = Standalone::start("target-dummy");
@@ -216,7 +217,7 @@ fn a_placed_dummy_keeps_its_passive_and_expires_as_a_guardian_corpse() {
     );
     for (id, kind, target, duration) in [
         (4071, E_SUMMON_GUARDIANS, T_SELF, 0),
-        (4044, A_PERIODIC_TRIGGER, T_SELF, 0),
+        (4044, A_PERIODIC_SELF_TRIGGER, T_SELF, 0),
         (4507, A_FLAG, T_AREA_ENEMY, 5000),
         (4045, E_THREAT, T_AREA_ENEMY, 0),
     ] {

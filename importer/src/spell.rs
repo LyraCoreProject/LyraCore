@@ -1650,7 +1650,7 @@ fn resolve_effect_kind(
         E_TRIGGER
             if matches!(
                 s.id,
-                16191 | 23170 | 24743 | 24832 | 24834 | 28313 | 28522 | 28820
+                4044 | 4048 | 16191 | 19809 | 23170 | 24743 | 24832 | 24834 | 28313 | 28522 | 28820
             ) && aura == AuraMod::PeriodicTriggerSpell
                 && period_ms > 0 =>
         {
@@ -4679,6 +4679,9 @@ pub(crate) mod tests {
     #[test]
     fn periodic_self_triggers_stay_on_the_aura_holder() {
         for (id, trigger, period, target) in [
+            (4044, 4045, 3000, 1),
+            (4048, 4049, 3000, 1),
+            (19809, 19808, 3000, 1),
             (28820, 18350, 1000, 1),
             (28820, 0, 1000, 1),
             (16191, 42, 1000, 1),

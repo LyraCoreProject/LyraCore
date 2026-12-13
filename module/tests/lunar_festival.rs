@@ -38,6 +38,7 @@ fn the_green_cluster_places_five_transient_visuals_relative_to_one_launcher() {
                 ("type_id", &kind),
                 ("size", &1.0),
                 ("data_0", &focus),
+                ("data_1", &if focus == 1352 { 35 } else { 0 }),
             ],
         );
     }
