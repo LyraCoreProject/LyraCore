@@ -72,6 +72,7 @@ fn command_route(chat: &CMSG_MESSAGECHAT_ChatType, lang: u32, text: &str) -> Opt
 #[derive(Debug, PartialEq, Eq)]
 enum PlayerCommand {
     Account,
+    ClearAccountData,
     Save,
     Dismount,
 }
@@ -80,17 +81,29 @@ enum PlayerCommand {
 // "s" belongs to server, "d" to debug and "di" to die. Never expand tool names.
 fn player_command(body: &str) -> Option<PlayerCommand> {
     let (name, args) = body.split_once(' ').unwrap_or((body, ""));
-    let matches = |full: &str, min: usize| {
+    let matches = |name: &str, full: &str, min: usize| {
         name.len() >= min
             && full
                 .get(..name.len())
                 .is_some_and(|prefix| prefix.eq_ignore_ascii_case(name))
     };
-    if matches("account", 1) && args.trim_matches(' ').is_empty() {
-        Some(PlayerCommand::Account)
-    } else if matches("save", 2) {
+    if matches(name, "account", 1) {
+        let subcommand = args
+            .trim_start_matches(' ')
+            .split(' ')
+            .next()
+            .unwrap_or_default();
+        // "c" selects characters before cleardata in the account table.
+        if subcommand.is_empty() {
+            Some(PlayerCommand::Account)
+        } else if matches(subcommand, "cleardata", 2) {
+            Some(PlayerCommand::ClearAccountData)
+        } else {
+            None
+        }
+    } else if matches(name, "save", 2) {
         Some(PlayerCommand::Save)
-    } else if matches("dismount", 3) {
+    } else if matches(name, "dismount", 3) {
         Some(PlayerCommand::Dismount)
     } else {
         None
@@ -149,6 +162,13 @@ pub(super) fn receive(
                         };
                         let level = crate::auth::gm_level(ctx, account_id);
                         Some(format!("Your account level is: {level}"))
+                    }
+                    Some(PlayerCommand::ClearAccountData) => {
+                        let Some(account_id) = connection.state.account_id() else {
+                            return Ok(());
+                        };
+                        crate::account_data::clear(ctx, account_id);
+                        Some("Saved account data cleared.".into())
                     }
                     // Live state is already durable. persist_entity closes the played-time span.
                     Some(PlayerCommand::Save) => Some("Player saved.".into()),
@@ -367,6 +387,16 @@ pub(super) fn refusal_packet(
             ServerOpcodeMessage::SMSG_NOTIFICATION(Box::new(SMSG_NOTIFICATION {
                 notification: "You don't know that language".into(),
             }))
+        }
+        ChatRefusal::WhisperLevel | ChatRefusal::ChannelLevel => {
+            let text = if refusal == ChatRefusal::WhisperLevel {
+                "You cannot whisper yet."
+            } else {
+                "You cannot use this channel yet."
+            };
+            ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(codec::build_gm_system_message(
+                text.into(),
+            )))
         }
         ChatRefusal::WrongFaction => ServerOpcodeMessage::SMSG_CHAT_WRONG_FACTION,
         ChatRefusal::NotInGroup if kind == chat_kind::PARTY => {
@@ -1051,12 +1081,17 @@ mod tests {
     }
 
     #[test]
-    fn player_commands_do_not_claim_account_subcommands_or_tool_names() {
+    fn player_commands_only_claim_cleardata_among_account_subcommands() {
         assert_eq!(player_command("ACCOUNT  "), Some(PlayerCommand::Account));
         assert_eq!(player_command("save now"), Some(PlayerCommand::Save));
         assert_eq!(player_command("DisMount"), Some(PlayerCommand::Dismount));
+        for body in ["account cleardata", "a  CL", "acc clear Other"] {
+            assert_eq!(player_command(body), Some(PlayerCommand::ClearAccountData));
+        }
         for body in [
-            "account cleardata",
+            "account c",
+            "account characters",
+            "account cleardataX",
             "account set",
             "saveall",
             "speed 2",

@@ -128,6 +128,8 @@ pub enum ChatRefusal {
     NoGuildChatRight,
     Channel(ChannelRefusal),
     WrongFaction,
+    WhisperLevel,
+    ChannelLevel,
 }
 
 impl ChatRefusal {
@@ -144,6 +146,8 @@ impl ChatRefusal {
             Self::NoGuildChatRight => "chat:no_guild_chat_right",
             Self::Channel(refusal) => refusal.as_tag(),
             Self::WrongFaction => "chat:wrong_faction",
+            Self::WhisperLevel => "chat:whisper_level",
+            Self::ChannelLevel => "chat:channel_level",
         }
     }
 }

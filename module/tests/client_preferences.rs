@@ -327,3 +327,48 @@ fn late_account_data_updates_end_at_character_enumeration() {
     check(&mut original, 2, b"");
     check(&mut original, 3, b"");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn account_cleardata_erases_only_the_callers_global_and_character_sections() {
+    use lyracore_protocol::codec;
+    let shard = realm("chat-clear-data");
+    let owner = account(&shard, "Writer");
+    let first = create(&shard, &owner, "First");
+    let second = create(&shard, &owner, "Second");
+    let other = create(&shard, &account(&shard, "Reader"), "Third");
+    for guid in [other, second, first] {
+        let (mut connection, _) = login(&shard, guid);
+        for section in [4, 5] {
+            let (_, body) = codec::build_account_data(section, b"macro").unwrap();
+            request(
+                &mut connection,
+                codec::CMSG_UPDATE_ACCOUNT_DATA_OPCODE,
+                body,
+            );
+        }
+        if guid == first {
+            let mut body = 0u32.to_le_bytes().to_vec();
+            body.extend(7u32.to_le_bytes());
+            body.extend(b".account cleardata Reader\0");
+            request(&mut connection, 0x95, body);
+            assert!(delivered(&mut connection)
+                .iter()
+                .any(|(opcode, body)| *opcode == 0x96
+                    && body.ends_with(b"Saved account data cleared.\0\0")));
+        }
+    }
+    for guid in [first, second, other] {
+        let (mut connection, _) = login(&shard, guid);
+        for section in [4u32, 5] {
+            request(
+                &mut connection,
+                codec::CMSG_REQUEST_ACCOUNT_DATA_OPCODE,
+                section.to_le_bytes().to_vec(),
+            );
+            let expected: &[u8] = if guid == other { b"macro" } else { b"" };
+            assert!(delivered(&mut connection)
+                .contains(&codec::build_account_data(section, expected).unwrap()));
+        }
+    }
+}

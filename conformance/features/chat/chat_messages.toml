@@ -1,7 +1,7 @@
 schema_version = 1
 id = "chat_messages"
 system = "chat"
-scope = "Characters can send 1.12.1 chat messages and report ignored chat. Local speech and text emotes use strict three-dimensional distance plus both model radii. The chat package takes ListenRange.Say, ListenRange.TextEmote and ListenRange.Yell in yards. Defaults follow the reference distribution at 40, 40 and 300 yards. For Characters, YellRange.LinearScale.MaxLevel and YellRange.QuadraticScale.MaxLevel scale Yell before YellRange.Min applies. Say cannot carry farther than that Character’s Yell. Creature speech uses unscaled ranges and boss emotes use Yell range. Player commands accept the prefixes .a, .sa and .dis through their full names, also with ! and in mixed case."
+scope = "Characters can send 1.12.1 chat messages and report ignored chat. Local speech and text emotes use strict three-dimensional distance plus both model radii. The chat package takes ListenRange.Say, ListenRange.TextEmote and ListenRange.Yell in yards. Defaults follow the reference distribution at 40, 40 and 300 yards. For Characters, YellRange.LinearScale.MaxLevel and YellRange.QuadraticScale.MaxLevel scale Yell before YellRange.Min applies. Say cannot carry farther than that Character’s Yell. Creature speech uses unscaled ranges and boss emotes use Yell range. Player commands accept the prefixes .a, .sa and .dis through their full names, also with ! and in mixed case. .account cleardata (shortest .a cl) clears global and per-Character settings on this World Shard. The chat package supports WhisperDiffZone.MinLevel even within a zone, WorldChan.MinLevel for built-ins, World and China, and PublicChansMute.BypassLevel for the highest local account level (defaults 0, 0 and 61). On split Realms whisper checks use the reported level and the Realm Shard chat config. Ordinary addon payloads retain LANG_ADDON on the nine authorized group and channel routes."
 requests = ["0x0095", "0x0225", "0x0331"]
 replies = []
 dependencies = []
@@ -10,6 +10,11 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/addon.rs", function = "addon_chat_admits_only_the_nine_group_and_channel_routes", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/battleground.rs", function = "both_team_routes_keep_the_full_addon_language", rung = "unit" },
+    { path = "module/tests/conformance/chat_emotes.rs", function = "general_checks_account_bypass_and_custom_addon_chat_keeps_its_payload", rung = "durable_module" },
+    { path = "module/tests/conformance/chat_emotes.rs", function = "whisper_minimum_applies_in_the_same_zone_until_the_live_level_reaches_it", rung = "durable_module" },
+    { path = "module/tests/client_preferences.rs", function = "account_cleardata_erases_only_the_callers_global_and_character_sections", rung = "durable_module" },
     { path = "module/tests/away_and_whisper.rs", function = "realm_whisper_writes_the_vanilla_lines", rung = "durable_module" },
     { path = "module/tests/chat_channel_moderation.rs", function = "gm_moderation_preserves_membership_flags_and_protects_the_owner", rung = "durable_module" },
     { path = "module/src/native/chat.rs", function = "player_abbreviations_stop_at_the_first_command_in_table_order", rung = "unit" },
@@ -17,7 +22,7 @@ tests = [
     { path = "module/src/native/chat.rs", function = "invalid_listen_ranges_do_not_replace_the_reference_defaults", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "text_emote_range_includes_both_radii_and_excludes_the_boundary", rung = "unit" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "local_chat_checks_height_and_the_configured_range_of_each_route", rung = "durable_module" },
-    { path = "module/src/native/chat.rs", function = "player_commands_do_not_claim_account_subcommands_or_tool_names", rung = "unit" },
+    { path = "module/src/native/chat.rs", function = "player_commands_only_claim_cleardata_among_account_subcommands", rung = "unit" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "player_commands_answer_privately_and_dismount_removes_the_mount_spell", rung = "durable_module" },
     { path = "module/tests/taxi_activation.rs", function = "dismount_reports_flight_without_interrupting_the_taxi", rung = "durable_module" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "whisper_language_precedes_lookup_and_unknown_names_use_player_case", rung = "durable_module" },
@@ -67,12 +72,6 @@ symbol = "judge"
 evidence = "Static comparison at e5550d70a module/src/native/chat_flood.rs:73 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:221-236, src/game/Handlers/ChatHandler.cpp:408-428."
 
 [[known_gaps]]
-description = "An ordinary player below the configured whisper level can whisper another ordinary player. vmangos responds with “You cannot whisper yet.” even when both are in the same zone."
-path = "module/src/native/chat.rs"
-symbol = "whisper"
-evidence = "Static comparison at e5550d70a module/src/native/chat.rs:290 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:430-441."
-
-[[known_gaps]]
 description = "A trial-restricted sender can whisper a same-faction player without being on the recipient’s allowed list. vmangos sends the friends-only notification and withholds the whisper for an ordinary trial sender and recipient."
 path = "module/src/native/chat.rs"
 symbol = "whisper"
@@ -85,22 +84,10 @@ symbol = "chat_audience"
 evidence = "Static comparison at e5550d70a module/src/channel.rs:644 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:271-285."
 
 [[known_gaps]]
-description = "The Module lets a low-level member speak in General without checking account level. vmangos rejects speech in level-restricted channels when both the Character and account fall below their respective thresholds."
-path = "module/src/channel.rs"
-symbol = "chat_audience"
-evidence = "Static comparison at e5550d70a module/src/channel.rs:644 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:261-269, src/game/Chat/Channel.cpp:29-42."
-
-[[known_gaps]]
 description = "Ordinary players cannot list available commands, request help, see visible in-game GMs and their whisper status, or request server information and the current MOTD through chat."
 path = "module/src/gm.rs"
 symbol = "apply_gm_command"
 evidence = "Core module/src/native/chat.rs receive keeps commands private. It sends an unknown-command reply on the player route and passes dot commands in SAY to apply_gm_command, which denies ordinary accounts before parsing. vmangos d9173eca src/game/Chat/Chat.cpp:388,991-993,1241,1252 registers player handlers in src/game/Commands/MiscCommands.cpp:37,53,228 and ServerCommands.cpp:302,318."
-
-[[known_gaps]]
-description = "An ordinary player can display their account level with .account but cannot use .account cleardata to clear saved client settings for the account and its characters."
-path = "module/src/native/chat.rs"
-symbol = "player_command"
-evidence = "The account handler accepts no subcommands. vmangos d9173eca src/game/Chat/Chat.cpp:148 registers src/game/Commands/AccountCommands.cpp:230 HandleAccountClearDataCommand, which deletes account_data and character_account_data for the caller."
 
 [[known_gaps]]
 description = "The .save command acknowledges each invocation against durable live state. It does not checkpoint the Character row on the vmangos save interval."
@@ -125,9 +112,3 @@ description = "Players cannot invoke .start or .unstuck through chat. The former
 path = "module/src/gm.rs"
 symbol = "apply_gm_command"
 evidence = "Core gm.rs:135-143,236-255 rejects ordinary callers before parsing. vmangos d9173eca src/game/Chat/Chat.cpp:1267-1268 registers src/game/Commands/TeleportCommands.cpp:1039 HandleStartCommand and :1068 HandleUnstuckCommand. This concerns chat entry and recovery selection, separate from the Stuck spell effect."
-
-[[known_gaps]]
-description = "The Module silently drops ordinary addon messages sent to channels, raid leader, raid warning, battleground and battleground leader chat. With addon chat enabled, vmangos allows LANG_ADDON on all five routes for an otherwise authorized speaker."
-path = "module/src/native/world.rs"
-symbol = "receive"
-evidence = "Core c16fa4b8f module/src/native/world.rs:384-392 returns before chat dispatch for non-bridge addon traffic outside the four kinds in crates/lyracore-protocol/src/codec/addon.rs:47-52 typed_addon_chat_type. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:84-103,159-171,313,537-606 IsLanguageAllowedForChatType and HandleChatMessageOpcode."

@@ -218,7 +218,7 @@ pub enum BattlegroundChat {
 pub fn build_battleground_chat(
     kind: BattlegroundChat,
     sender_guid: u64,
-    language: u8,
+    language: u32,
     message: String,
     chat_tag: u8,
 ) -> SMSG_MESSAGECHAT {
@@ -241,6 +241,15 @@ pub fn build_battleground_chat(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_team_routes_keep_the_full_addon_language() {
+        for kind in [BattlegroundChat::Team, BattlegroundChat::TeamLeader] {
+            let chat = build_battleground_chat(kind, 42, u32::MAX, "DBM\t pull ".into(), 0);
+            assert_eq!(chat.language, Language::Addon);
+            assert_eq!(chat.message, "DBM\t pull ");
+        }
+    }
 
     #[test]
     fn the_list_names_the_battlemaster_the_map_the_bracket_and_each_instance() {

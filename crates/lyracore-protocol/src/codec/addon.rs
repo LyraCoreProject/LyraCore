@@ -21,6 +21,10 @@ const CHAT_TYPE_GUILD: u32 = 3;
 const CHAT_TYPE_OFFICER: u32 = 4;
 const CHAT_TYPE_WHISPER: u32 = 6;
 const CHAT_TYPE_CHANNEL: u32 = 14;
+const CHAT_TYPE_RAID_LEADER: u32 = 87;
+const CHAT_TYPE_RAID_WARNING: u32 = 88;
+const CHAT_TYPE_BATTLEGROUND: u32 = 92;
+const CHAT_TYPE_BATTLEGROUND_LEADER: u32 = 93;
 
 pub fn parse_addon_client_chat(body: &[u8]) -> Option<(u32, String)> {
     if body.len() < 9 {
@@ -46,7 +50,15 @@ pub fn parse_addon_client_chat(body: &[u8]) -> Option<(u32, String)> {
 pub const fn typed_addon_chat_type(chat_type: u32) -> bool {
     matches!(
         chat_type,
-        CHAT_TYPE_PARTY | CHAT_TYPE_RAID | CHAT_TYPE_GUILD | CHAT_TYPE_OFFICER
+        CHAT_TYPE_PARTY
+            | CHAT_TYPE_RAID
+            | CHAT_TYPE_GUILD
+            | CHAT_TYPE_OFFICER
+            | CHAT_TYPE_CHANNEL
+            | CHAT_TYPE_RAID_LEADER
+            | CHAT_TYPE_RAID_WARNING
+            | CHAT_TYPE_BATTLEGROUND
+            | CHAT_TYPE_BATTLEGROUND_LEADER
     )
 }
 
@@ -151,17 +163,13 @@ mod tests {
     }
 
     #[test]
-    fn typed_addon_chat_types_are_exactly_party_raid_guild_and_officer() {
-        for chat_type in [
-            CHAT_TYPE_PARTY,
-            CHAT_TYPE_RAID,
-            CHAT_TYPE_GUILD,
-            CHAT_TYPE_OFFICER,
-        ] {
-            assert!(typed_addon_chat_type(chat_type), "{chat_type}");
-        }
-        for chat_type in [0, CHAT_TYPE_WHISPER, CHAT_TYPE_CHANNEL, 20, 21, 22, 87, 88] {
-            assert!(!typed_addon_chat_type(chat_type), "{chat_type}");
+    fn addon_chat_admits_only_the_nine_group_and_channel_routes() {
+        for kind in 0..=255 {
+            assert_eq!(
+                typed_addon_chat_type(kind),
+                matches!(kind, 1..=4 | 14 | 87 | 88 | 92 | 93),
+                "kind {kind}"
+            );
         }
     }
 

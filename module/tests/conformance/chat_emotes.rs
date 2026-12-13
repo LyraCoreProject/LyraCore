@@ -367,3 +367,107 @@ fn local_chat_checks_height_and_the_configured_range_of_each_route() {
     assert!(heard(SAY));
     assert!(!heard(EMOTE));
 }
+
+fn named_chat(own: &mut ReducerConnection, kind: u32, language: u32, name: &str) -> Vec<Vec<u8>> {
+    let mut body = kind.to_le_bytes().to_vec();
+    body.extend(language.to_le_bytes());
+    body.extend(name.as_bytes());
+    body.extend(b"\0DBM\t pull \0");
+    own.call("native_world_receive", json!([0x95, body]))
+        .unwrap()
+        .packets()
+        .iter()
+        .filter(|packet| packet.opcode == Some(0x96))
+        .map(|packet| packet.body.clone())
+        .collect()
+}
+
+fn system_line(text: &str) -> Vec<u8> {
+    use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage, world};
+    world::encode(&ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
+        codec::build_gm_system_message(text.into()),
+    )))
+    .unwrap()
+    .body
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn whisper_minimum_applies_in_the_same_zone_until_the_live_level_reaches_it() {
+    let (shard, guid, _) = fixture("chat-whisper-level");
+    let observer = add_observer(&shard, 0, 0);
+    let _listener = enter(&shard, observer);
+    let mut own = enter(&shard, guid);
+    shard.assert_call(
+        "set_package_config",
+        &[
+            r#""chat""#,
+            r#""WhisperDiffZone.MinLevel""#,
+            r#""2""#,
+            "true",
+        ],
+    );
+    assert_eq!(
+        named_chat(&mut own, 6, 7, "Observer"),
+        [system_line("You cannot whisper yet.")]
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 2 WHERE guid = {guid}"
+    ));
+    let lines = named_chat(&mut own, 6, 7, "Observer");
+    assert!(lines.iter().any(|body| body[0] == 7), "sender echo");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn general_checks_account_bypass_and_custom_addon_chat_keeps_its_payload() {
+    let (shard, guid, account) = fixture("chat-channel-level");
+    shard.assert_call(
+        "create_character",
+        &[
+            &account,
+            r#""Veteran""#,
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let mut own = enter(&shard, guid);
+    for (key, value) in [
+        ("WorldChan.MinLevel", "5"),
+        ("PublicChansMute.BypassLevel", "10"),
+    ] {
+        shard.assert_call(
+            "set_package_config",
+            &[
+                r#""chat""#,
+                &json!(key).to_string(),
+                &json!(value).to_string(),
+                "true",
+            ],
+        );
+    }
+    let general = "General - Elwynn Forest";
+    for name in [general, "Raiders"] {
+        let body = format!("{name}\0\0").into_bytes();
+        own.call("native_world_receive", json!([0x97, body]))
+            .unwrap();
+    }
+    assert_eq!(
+        named_chat(&mut own, 14, 7, general),
+        [system_line("You cannot use this channel yet.")]
+    );
+    let addon = named_chat(&mut own, 14, u32::MAX, "Raiders");
+    assert_eq!(addon.len(), 1);
+    assert_eq!(&addon[0][..5], &[14, 255, 255, 255, 255]);
+    assert!(addon[0].ends_with(b"DBM\t pull \0\0"));
+    shard.assert_sql("UPDATE game_character SET level = 10 WHERE name = 'Veteran'");
+    let lines = named_chat(&mut own, 14, 7, general);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0][0], 14);
+}

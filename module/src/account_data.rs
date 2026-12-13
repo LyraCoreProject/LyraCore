@@ -86,6 +86,16 @@ pub(crate) fn digests(ctx: &ReducerContext, character_guid: u64) -> [u32; 32] {
     })
 }
 
+/// HandleAccountClearDataCommand clears both scopes for the signed-in account.
+pub(crate) fn clear(ctx: &ReducerContext, account_id: u64) {
+    use crate::game_character;
+    ctx.db.game_account_data().account_id().delete(account_id);
+    let rows = ctx.db.game_character_account_data();
+    for character in ctx.db.game_character().by_account().filter(account_id) {
+        rows.character_guid().delete(character.guid);
+    }
+}
+
 /// vmangos `WorldSession::SetAccountData`; empty `data` erases the section.
 pub(crate) fn save(ctx: &ReducerContext, character_guid: u64, data_type: u8, data: Vec<u8>) {
     let mut sections = sections_for(ctx, character_guid, data_type);
