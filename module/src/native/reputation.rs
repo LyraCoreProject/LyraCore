@@ -3,6 +3,31 @@ use spacetimedb::ReducerContext;
 
 use super::Rollback;
 
+pub(super) fn reaction_message(rank: Option<u8>) -> ServerOpcodeMessage {
+    use lyracore_protocol::messages::vanilla::{
+        Faction, ForcedReaction, SMSG_SET_FORCED_REACTIONS,
+    };
+    let reactions = rank
+        .into_iter()
+        .map(|rank| ForcedReaction {
+            faction: Faction::ScarletCrusade,
+            reputation_rank: u32::from(rank),
+        })
+        .collect();
+    ServerOpcodeMessage::SMSG_SET_FORCED_REACTIONS(Box::new(SMSG_SET_FORCED_REACTIONS {
+        reactions,
+    }))
+}
+
+pub(crate) fn forced_reactions(ctx: &ReducerContext, guid: u64, rank: Option<u8>) {
+    super::send_to_character(
+        ctx,
+        guid,
+        reaction_message(rank),
+        super::EncodeFailure::Panic,
+    );
+}
+
 pub(crate) fn standings_changed(ctx: &ReducerContext, guid: u64, standings: &[(i32, i32)]) {
     let slots: Vec<(u32, i32)> = standings
         .iter()
@@ -71,4 +96,12 @@ pub(super) fn receive(
             reason,
         )
     })
+}
+
+#[test]
+fn ashbringer_sends_the_scarlet_rank_then_clears_the_list() {
+    let applied = super::bounded(reaction_message(Some(7)));
+    assert_eq!(applied.opcode, 0x02A5);
+    assert_eq!(applied.body, [1, 0, 0, 0, 56, 0, 0, 0, 7, 0, 0, 0]);
+    assert_eq!(super::bounded(reaction_message(None)).body, [0; 4]);
 }

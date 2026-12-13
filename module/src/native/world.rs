@@ -223,6 +223,9 @@ pub(super) fn enter_character(
     )
     .map_err(|error| error.to_string())?;
     order_initial_packets(&mut messages, entry);
+    if let Some(rank) = crate::reputation::ashbringer::rank(ctx, guid) {
+        messages.push(super::reputation::reaction_message(Some(rank)));
+    }
     for mut message in messages {
         if let ServerOpcodeMessage::SMSG_INITIAL_SPELLS(book) = &mut message {
             book.cooldowns = super::book::cooldowns(ctx, guid);

@@ -820,6 +820,7 @@ impl Aura {
             crate::gossip::amorous_changed(ctx, aura.target_guid, true);
         }
         super::control::flag_effect_changed(ctx, &aura, true);
+        crate::reputation::ashbringer::changed(ctx, &aura);
         aura.update_animation_flag(ctx, true);
         crate::hunter_trap::aura_changed(ctx, &aura);
         crate::skill::aura_changed(ctx, None, Some(&aura));
@@ -965,6 +966,7 @@ impl Aura {
             super::ground_area::aura_deleted(ctx, aura);
             super::cast::cooldown::aura_removed(ctx, aura);
             super::control::flag_effect_changed(ctx, aura, false);
+            crate::reputation::ashbringer::changed(ctx, aura);
             if aura.spell_id == lyracore_shared::battleground::WAITING_TO_RESURRECT_SPELL {
                 crate::battleground::resurrection_declined(ctx, aura.target_guid);
             }

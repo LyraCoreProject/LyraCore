@@ -1,3 +1,5 @@
+pub(crate) mod ashbringer;
+
 use lyracore_shared::faction::{team_for_race, TEAM_ALLIANCE, TEAM_HORDE};
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
@@ -410,6 +412,9 @@ fn npc_reaction_refuses(
     let Some(npc_template) = templates.id().find(npc.faction_template) else {
         return false;
     };
+    if let Some(rank) = ashbringer::reaction(ctx, npc, player) {
+        return rank <= limit;
+    }
     rank_refuses(
         reputation(ctx, player.guid, npc_template.faction),
         templates

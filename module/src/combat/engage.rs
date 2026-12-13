@@ -220,7 +220,12 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
         .game_world_entity()
         .guid()
         .find(target_guid)
-        .is_some_and(|target| target.is_flying())
+        .is_some_and(|target| {
+            target.is_flying()
+                || crate::pass::unit(ctx, creature_guid).is_some_and(|actor| {
+                    crate::reputation::ashbringer::reaction(ctx, &actor, &target).is_some()
+                })
+        })
     {
         return false;
     }
@@ -612,6 +617,9 @@ pub(crate) enum Relation {
 pub(crate) fn relation(ctx: &ReducerContext, unit: &WorldEntity, other: &WorldEntity) -> Relation {
     if unit.guid == other.guid {
         return Relation::SelfUnit;
+    }
+    if crate::reputation::ashbringer::reaction(ctx, unit, other).is_some() {
+        return Relation::Friendly;
     }
     relation_from(
         crate::duel::active_opponents(ctx, unit.guid, other.guid)

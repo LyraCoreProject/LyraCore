@@ -205,6 +205,7 @@ struct Scenario {
     player_move_flags: RefCell<HashMap<u64, u32>>,
     combat_reaches: RefCell<HashMap<u64, f32>>,
     at_war: RefCell<HashSet<(u32, u32)>>,
+    forced_friendly: HashSet<(u64, u64)>,
     blind: RefCell<HashSet<(u64, u64)>>,
     pulls: RefCell<Vec<(u64, u64, Pull)>>,
     flagged: RefCell<Vec<u64>>,
@@ -3573,6 +3574,9 @@ impl EngageSink for Scenario {
             .find(|p| p.guid == victim)
             .map(|p| (p.faction_template, 0))
     }
+    fn forced_friendly(&self, creature: u64, target: u64) -> bool {
+        self.forced_friendly.contains(&(creature, target))
+    }
     fn hostile(&self, faction_template: u32, other: u32) -> bool {
         self.at_war.borrow().contains(&(faction_template, other))
     }
@@ -5569,6 +5573,15 @@ fn a_creature_engages_the_nearest_hostile_player_it_can_see() {
         [(WOLF, RANGER, Pull::Noticed)],
         "a creature pulls only the closest player it notices"
     );
+}
+
+#[test]
+fn a_forced_friend_does_not_mask_the_next_hostile_target() {
+    let mut w = wolf_and_player(p(15.0, 0.0, 10.0)).player(RANGER, p(3.0, 0.0, 10.0));
+    w.forced_friendly.insert((WOLF, RANGER));
+    let tick = w.tick(true, catch_all());
+    run_cycle(&mut w, tick);
+    assert_eq!(w.pulls(), [(WOLF, HUNTER, Pull::Noticed)]);
 }
 
 #[test]
