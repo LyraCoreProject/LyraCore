@@ -1,8 +1,8 @@
 use lyracore_package_delta::packed_spell_effect_id;
 use spacetimedb::{log, ReducerContext};
 
-use super::cast::resolve::{cast_triggered_with_origin, CastOrigin, CastRequest};
-use super::{auras_on, bonuses, shed_auras, spell_power, LoadedSpell};
+use super::cast::resolve::{custom_cast, CastOrigin, CastRequest};
+use super::{auras_on, bonuses, shed_auras, spell_power};
 use crate::{
     game_item_instance, game_item_template, game_spell, game_world_entity, Aura, Spell,
     SpellEffect, WorldEntity,
@@ -95,22 +95,6 @@ fn flametongue(
     let mut child = CastRequest::new(request.caster_guid, 10444, request.level, target);
     child.cast_item = request.cast_item;
     custom_cast(ctx, child, CastOrigin::Triggered, amount)
-}
-
-fn custom_cast(
-    ctx: &ReducerContext,
-    request: CastRequest,
-    origin: CastOrigin,
-    amount: i32,
-) -> Result<(), String> {
-    let mut spell = LoadedSpell::load(ctx, request.spell_id)?;
-    let first = spell
-        .effects
-        .iter_mut()
-        .find(|e| e.effect_index == 0)
-        .ok_or("custom cast lacks effect zero")?;
-    first.base_points = amount;
-    cast_triggered_with_origin(ctx, &request, &spell, origin).map_err(String::from)
 }
 
 // ShamanManaTideAuraScript replaces the default trigger with a self cast for the aura amount.

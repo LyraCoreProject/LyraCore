@@ -4,6 +4,7 @@ pub(crate) mod chance_on_hit;
 mod channel_cost;
 pub(crate) mod charm;
 mod outcome;
+mod periodic_child;
 pub(crate) mod periodic_tick;
 mod presentation;
 mod priest;

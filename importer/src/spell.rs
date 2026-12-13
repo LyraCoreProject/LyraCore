@@ -1663,7 +1663,27 @@ fn resolve_effect_kind(
         E_TRIGGER
             if matches!(
                 s.id,
-                4044 | 4048 | 16191 | 19809 | 23170 | 24743 | 24832 | 24834 | 28313 | 28522 | 28820
+                4044 | 4048
+                    | 16191
+                    | 19809
+                    | 22842
+                    | 22895
+                    | 22896
+                    | 23170
+                    | 23493
+                    | 24743
+                    | 24832
+                    | 24834
+                    | 25026
+                    | 25027
+                    | 26009
+                    | 26136
+                    | 27746
+                    | 27747
+                    | 27819
+                    | 28313
+                    | 28522
+                    | 28820
             ) && aura == AuraMod::PeriodicTriggerSpell
                 && period_ms > 0 =>
         {
@@ -4683,6 +4703,15 @@ pub(crate) mod tests {
     fn missing_periodic_children_preserve_channel_and_holder_casters() {
         for (id, index, channel, trigger) in [
             (9712, 0, true, 21029),
+            (22842, 0, false, 0),
+            (22895, 0, false, 0),
+            (22896, 0, false, 0),
+            (23493, 0, false, 0),
+            (26009, 0, false, 0),
+            (26136, 0, false, 0),
+            (27746, 0, false, 0),
+            (27747, 0, false, 0),
+            (27819, 0, false, 0),
             (23170, 0, false, 23171),
             (24743, 2, false, 24731),
             (24832, 2, false, 24731),
@@ -4718,6 +4747,8 @@ pub(crate) mod tests {
     #[test]
     fn periodic_self_triggers_stay_on_the_aura_holder() {
         for (id, trigger, period, target) in [
+            (25026, 42, 1000, 1),
+            (25027, 42, 1000, 1),
             (4044, 4045, 3000, 1),
             (4048, 4049, 3000, 1),
             (19809, 19808, 3000, 1),
