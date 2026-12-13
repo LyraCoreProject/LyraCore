@@ -1,3 +1,4 @@
+pub(crate) mod lifecycle;
 pub(crate) mod named_use;
 pub(crate) mod razorfen_downs;
 pub(crate) mod script;
@@ -248,6 +249,9 @@ impl GameObject {
         crate::encounter::blackrock_depths::restore_door(ctx, &mut self);
         self.stamp_cell();
         let object = ctx.db.game_gameobject().try_insert(self)?;
+        if !object.despawned {
+            lifecycle::shown(ctx, &object, false);
+        }
         if reopen {
             ctx.db
                 .game_active_door_or_button()
@@ -309,6 +313,13 @@ impl GameObject {
             crate::aoi::gameobject_changed(ctx, &object, old.is_none());
         }
         if let Some(old) = old {
+            if old.despawned != object.despawned {
+                if object.despawned {
+                    lifecycle::cancel(ctx, object.guid);
+                } else {
+                    lifecycle::shown(ctx, &object, old.respawn_at_micros != 0);
+                }
+            }
             crate::native::object::changed(ctx, &old, &object);
         }
         object
@@ -316,6 +327,7 @@ impl GameObject {
 
     pub(crate) fn delete(ctx: &ReducerContext, guid: impl std::borrow::Borrow<u64>) -> bool {
         let guid = *guid.borrow();
+        lifecycle::cancel(ctx, guid);
         script::forget(ctx, guid);
         ctx.db.game_gameobject_uses().guid().delete(guid);
         ctx.db.game_active_door_or_button().guid().delete(guid);
@@ -1749,6 +1761,16 @@ pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObjec
     {
         crate::native::object::despawn_anim(ctx, object.guid);
     }
+    finish_despawn(ctx, object, seconds, template, false);
+}
+
+fn finish_despawn(
+    ctx: &ReducerContext,
+    mut object: GameObject,
+    seconds: u32,
+    template: Option<GameObjectTemplate>,
+    firecracker: bool,
+) {
     if summoned_only(ctx, &object) {
         hide(ctx, object);
         return;
@@ -1757,7 +1779,7 @@ pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObjec
         spawn_respawn_secs(
             object.respawn_min_secs,
             object.respawn_max_secs,
-            template.map_or(0, |t| t.respawn_secs),
+            template.as_ref().map_or(0, |t| t.respawn_secs),
             ctx.random(),
         )
     } else {
@@ -1767,6 +1789,13 @@ pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObjec
     close_loot_windows(ctx, object.guid);
     if delay != 0 && pool_member_used_up(ctx, object.guid) {
         return;
+    }
+    // The firecracker switches pose for its respawn delay. respawn clears the activation.
+    if firecracker
+        && delay != 0
+        && template.is_some_and(|t| matches!(t.type_id, go_type::BUTTON | go_type::DOOR))
+    {
+        activate_door_or_button(ctx, &mut object);
     }
     object.despawned = delay != 0;
     object.respawn_at_micros = if delay == 0 {
@@ -2348,6 +2377,14 @@ fn use_resolved_gameobject(
     let player = user.is_player();
     let name = settings.as_ref().map_or("", |s| s.script_name.as_str());
     // GameObjectAI::OnUse runs before the mounted check and the player's GOHello hook.
+    if name == "go_unforged_seal" {
+        remove_from_script(ctx, &go)?;
+        return Ok(false);
+    }
+    if name == "go_lunar_festival_firecracker" {
+        lifecycle::firecracker_used(ctx, go.guid);
+        return Ok(false);
+    }
     if name == "go_sandworm_base" {
         if spend_use(ctx, go.guid, 2) {
             remove_from_script(ctx, &go)?;

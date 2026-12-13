@@ -9,6 +9,12 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/item_loot.rs", function = "rockets_and_coffers_wait_for_respawn_but_a_putrid_mushroom_is_deleted", rung = "durable_module" },
+    { path = "module/src/gameobject/lifecycle.rs", function = "named_lifetimes_distinguish_deletion_from_despawn_and_strict_expiry", rung = "unit" },
+    { path = "module/src/gameobject/lifecycle.rs", function = "only_two_firecrackers_despawn_without_use", rung = "unit" },
+    { path = "module/src/gameobject/lifecycle.rs", function = "bay_of_storms_cycles_three_animations_with_millisecond_jitter", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "using_the_unforged_seal_deletes_it_and_cancels_its_timer", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "firecracker_use_advances_despawn_and_respawn_restores_the_button", rung = "durable_module" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "auction_house_guard_post_and_mini_game_keep_their_query_fields", rung = "unit" },
     { path = "module/src/native/object.rs", function = "goober_custom_animation_keeps_ready_and_clears_in_use_on_reset", rung = "unit" },
     { path = "module/tests/world_scripts.rs", function = "another_pull_does_not_extend_a_buttons_auto_close_timer", rung = "durable_module" },
@@ -89,10 +95,10 @@ symbol = "collect_gameobject_spawns"
 evidence = "Compatibility Manifest gameobjects.gather-loot; conformance/vmangos-port-census/gameobjects.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "The importer keeps script names and reports names with no bundled handler under gameobjects.script. Those objects fall back to ordinary type dispatch."
+description = "The importer keeps script names. Unhandled names fall back to ordinary type dispatch. The gameobjects.script finding also counts the named lifecycle handlers for the seals, mushroom, coffer, rockets, firecrackers and Bay of Storms."
 path = "importer/src/world_import.rs"
 symbol = "gameobject_findings"
-evidence = "importer/src/world_import.rs gameobject_findings classifies unknown script names as unsupported. module/src/gameobject.rs use_resolved_gameobject dispatches the supported names."
+evidence = "Compare the allowlist in importer/src/world_import.rs gameobject_findings with module/src/gameobject.rs use_resolved_gameobject and module/src/gameobject/lifecycle.rs initial."
 
 [[known_gaps]]
 description = "gameobjects.spawn-flags full-world 440, alliance-single 123: Active, random and dynamic flags are not represented. Disabled spawns are omitted."
@@ -131,12 +137,6 @@ symbol = "go_template_row"
 evidence = "vmangos d9173eca GameObjectDefines.h defines auraGenerator data1 through data5. GameObjectQueryResponse::AppendBodyTo sends them, but the imported template supplies zeros."
 
 [[known_gaps]]
-description = "A Containment Coffer with the named object AI does not despawn 20 seconds after its AI is created."
-path = "importer/src/world_import.rs"
-symbol = "collect_gameobject_spawns"
-evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:428-450 go_containment_coffer::UpdateAI. LyraCore 9b976670f imports no named object AI timer for the coffer. The Module has no bundled go_containment_coffer handler."
-
-[[known_gaps]]
 description = "When the hourly bells event activates, world bells do not play the local hour in four-second intervals. The dwarf horn and lighthouse foghorn should sound only once."
 path = "importer/src/world_import.rs"
 symbol = "collect_gameobject_spawns"
@@ -155,34 +155,16 @@ symbol = "activate_trap_from_relay"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/stranglethorn_vale.cpp:140-153 go_transpolyporter. vmangos GameObject.cpp:524-537 checks OnUse before the environmental trap cast. LyraCore daa2fe6e9 importer/src/world_import.rs:1916-1925 keeps trap spell and cooldown, but relay activation has no item check and spring_hunter_traps only scans placed Hunter Traps."
 
 [[known_gaps]]
-description = "The Bay of Storms lightning object does not cycle custom animations 0, 1 and 2 after one second and then every three to eight seconds."
-path = "module/src/gameobject.rs"
-symbol = "respawn_timer_elapsed"
-evidence = "vmangos d9173eca src/scripts/kalimdor/azshara/azshara.cpp:215-241 go_bay_of_storms. LyraCore daa2fe6e9 Event 9542 names 180670. Object timers handle lifetime changes without a recurring custom animation sequence."
-
-[[known_gaps]]
 description = "A Ghost Magnet with no active magnet aura within 30 yards does not create the two-minute aura, summon eight Magrami Spectres and replace slain spectres while active."
 path = "module/src/gameobject.rs"
 symbol = "respawn_timer_elapsed"
 evidence = "vmangos d9173eca src/scripts/kalimdor/desolace/desolace.cpp:317-386 go_ghost_magnet. LyraCore daa2fe6e9 Spell 19588 names 177746. Object timers have no aura exclusion or timed and death-triggered summons of 11560."
 
 [[known_gaps]]
-description = "The Unforged and Forged Seals of Ascension lack their three-minute deletion timers. The Unforged Seal also lacks immediate deletion on use."
-path = "module/src/gameobject.rs"
-symbol = "respawn_timer_elapsed"
-evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp:693-743 go_unforged_seal, go_forged_seal. LyraCore daa2fe6e9 Spells 16057 and 16054 name 175321 and 175322. Neither object timers nor the spell-focus use path implement these deletion rules."
-
-[[known_gaps]]
 description = "The Fixed Trap does not stop Guard Slip’kik within two yards, clear his threat, make him immune to players and NPCs, apply Ice Lock and delete itself."
 path = "importer/src/world_import.rs"
 symbol = "collect_gameobject_spawns"
 evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:1287-1313 go_fixed_trap. LyraCore daa2fe6e9 imports no proximity check for 179512 and the Module has no guard-specific cast of 22856."
-
-[[known_gaps]]
-description = "The Putrid Mushroom lacks its 121-second deletion timer."
-path = "importer/src/world_import.rs"
-symbol = "collect_gameobject_spawns"
-evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_dragon_of_nightmare.cpp:196-207 go_putrid_shroom. LyraCore daa2fe6e9 imports no object AI timer for trap 180517."
 
 [[known_gaps]]
 description = "During an active elemental invasion, rifts in the matching zone do not replenish three to six wandering invaders every 70 seconds or advance the spawn stage after 50 kills or an elapsed hour."
@@ -201,18 +183,6 @@ description = "The Darkmoon Faire Music Doodad does not play track 8440 after on
 path = "importer/src/world_import.rs"
 symbol = "collect_gameobject_spawns"
 evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:273-309 go_darkmoon_faire_music. LyraCore daa2fe6e9 imports no event-gated music timer for 180335."
-
-[[known_gaps]]
-description = "Lunar Festival firecrackers do not schedule despawn zero to two seconds after use. Entries 180763 and 180764 also lack their automatic 30 to 60 second timer."
-path = "importer/src/world_import.rs"
-symbol = "collect_gameobject_spawns"
-evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:375-409 go_lunar_festival_firecracker. LyraCore daa2fe6e9 has no firecracker despawn schedule on creation or use."
-
-[[known_gaps]]
-description = "Spawned Firework Rockets lack the immediate despawn scheduled for their first AI update."
-path = "importer/src/world_import.rs"
-symbol = "collect_gameobject_spawns"
-evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:328-351 go_firework_rocket. LyraCore daa2fe6e9 imports no zero-delay despawn for the rocket templates including 180851 and 180854."
 
 [[known_gaps]]
 description = "Creating a Scourge Invasion Circle does not immediately cast 28344 on itself to spawn a Necrotic Shard."
