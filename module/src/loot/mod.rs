@@ -1730,12 +1730,12 @@ mod tests {
         assert!(reaches_loot_reward(true, false, 1.0, square(5_000.0)));
     }
 
-    // vmangos map_type 2 (MAP_RAID), apart from map 169, which no 1.12 content uses.
+    // vmangos map_type 2 (MAP_RAID), including the zero-capacity Emerald Dream.
     #[test]
     fn the_raid_maps_are_vmangos_raid_maps() {
         assert_eq!(
             (0..1_000).filter(|map| raid_map(*map)).collect::<Vec<_>>(),
-            [249, 309, 409, 469, 509, 531, 533]
+            [169, 249, 309, 409, 469, 509, 531, 533]
         );
     }
 
