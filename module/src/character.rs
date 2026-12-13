@@ -147,9 +147,22 @@ pub fn create_character(
         hair_color,
         facial_hair,
     };
-    insert_new_character(ctx, account_id, name, race, class, appearance)
-        .map(|_| ())
-        .map_err(String::from)
+    // Operator fixtures start with one spawn point and no imported race data.
+    // Never substitute this position for a client or package creation request.
+    insert_with_start(ctx, account_id, name, race, class, appearance, |key| {
+        let positions = ctx.db.game_start_position();
+        positions.race_class().find(key).or_else(|| {
+            if cfg!(feature = "debug_reducers") && ctx.db.game_char_base_info().count() == 0 {
+                positions
+                    .race_class()
+                    .find(packed_race_class_id(1, 1) as u16)
+            } else {
+                None
+            }
+        })
+    })
+    .map(|_| ())
+    .map_err(String::from)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -244,6 +257,20 @@ pub(crate) fn insert_new_character(
     class: u8,
     appearance: Appearance,
 ) -> Result<u64, CreateCharacterRefusal> {
+    insert_with_start(ctx, account_id, name, race, class, appearance, |key| {
+        ctx.db.game_start_position().race_class().find(key)
+    })
+}
+
+fn insert_with_start(
+    ctx: &ReducerContext,
+    account_id: u64,
+    name: String,
+    race: u8,
+    class: u8,
+    appearance: Appearance,
+    lookup: impl FnOnce(u16) -> Option<crate::StartPosition>,
+) -> Result<u64, CreateCharacterRefusal> {
     check_new_character(ctx, &name, race, class)?;
     if !account_has_room(ctx, account_id) {
         return Err(CreateCharacterRefusal::AccountFull);
@@ -256,9 +283,7 @@ pub(crate) fn insert_new_character(
         .find(account_id)
         .ok_or_else(|| format!("no such account id: {account_id}"))?;
 
-    let sp = starting_position(race, class, |key| {
-        ctx.db.game_start_position().race_class().find(key)
-    })?;
+    let sp = starting_position(race, class, lookup)?;
 
     if !crate::native::directory::owns_map(ctx, sp.map_id) {
         return Err("World Shard does not own the start map".to_string().into());
