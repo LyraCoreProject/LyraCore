@@ -228,6 +228,14 @@ pub(crate) fn account_has_room(ctx: &ReducerContext, account_id: u64) -> bool {
         < CHARACTERS_PER_ACCOUNT
 }
 
+fn starting_position(
+    race: u8,
+    class: u8,
+    lookup: impl FnOnce(u16) -> Option<crate::StartPosition>,
+) -> Result<crate::StartPosition, CreateCharacterRefusal> {
+    lookup(packed_race_class_id(race, class) as u16).ok_or(CreateCharacterRefusal::InvalidRaceClass)
+}
+
 pub(crate) fn insert_new_character(
     ctx: &ReducerContext,
     account_id: u64,
@@ -248,14 +256,9 @@ pub(crate) fn insert_new_character(
         .find(account_id)
         .ok_or_else(|| format!("no such account id: {account_id}"))?;
 
-    let positions = ctx.db.game_start_position();
-    let race_class = packed_race_class_id(race, class) as u16;
-    let human_warrior = packed_race_class_id(1, 1) as u16;
-    let sp = positions
-        .race_class()
-        .find(race_class)
-        .or_else(|| positions.race_class().find(human_warrior))
-        .ok_or_else(|| "no start position seeded".to_string())?;
+    let sp = starting_position(race, class, |key| {
+        ctx.db.game_start_position().race_class().find(key)
+    })?;
 
     if !crate::native::directory::owns_map(ctx, sp.map_id) {
         return Err("World Shard does not own the start map".to_string().into());
@@ -351,6 +354,9 @@ pub fn delete_character(
     apply_delete_character(ctx, account_id, character_guid)
 }
 
+pub(crate) const NO_SUCH_CHAR: &str = "NO_SUCH_CHAR";
+pub(crate) const NOT_OWNER: &str = "NOT_OWNER";
+
 pub(crate) fn character_deletion_gate(
     ctx: &ReducerContext,
     account_id: u64,
@@ -361,9 +367,19 @@ pub(crate) fn character_deletion_gate(
         .game_character()
         .guid()
         .find(character_guid)
-        .ok_or_else(|| "NO_SUCH_CHAR".to_string())?;
+        .ok_or_else(|| NO_SUCH_CHAR.to_string())?;
+    if ctx
+        .db
+        .game_guild()
+        .by_leader()
+        .filter(character_guid)
+        .next()
+        .is_some()
+    {
+        return Err("Guild Leader cannot delete their Character".into());
+    }
     if c.account_id != account_id {
-        return Err("NOT_OWNER".to_string());
+        return Err(NOT_OWNER.to_string());
     }
     if crate::helpers::character_by_guid(ctx, character_guid).is_none() {
         return Err("CHAR_IN_TRANSIT".to_string());
@@ -376,16 +392,6 @@ pub(crate) fn character_deletion_gate(
     }
     if crate::auction::character_has_auction_value(ctx, character_guid) {
         return Err("CHAR_HAS_AUCTION_VALUE".to_string());
-    }
-    if ctx
-        .db
-        .game_guild()
-        .by_leader()
-        .filter(character_guid)
-        .next()
-        .is_some()
-    {
-        return Err("Guild Leader cannot delete their Character".into());
     }
     Ok(())
 }
@@ -954,6 +960,18 @@ pub fn on_disconnect(ctx: &ReducerContext) {
 #[cfg(test)]
 mod tests {
     use super::{accrue_played_on_persist, persisted_gm_playtest, RUN_SPEED_BP_1X};
+
+    #[test]
+    fn missing_race_class_start_refuses_creation_without_trying_human_warrior() {
+        let result = super::starting_position(2, 3, |key| {
+            assert_eq!(key, super::packed_race_class_id(2, 3) as u16);
+            None
+        });
+        assert!(matches!(
+            result,
+            Err(super::CreateCharacterRefusal::InvalidRaceClass)
+        ));
+    }
 
     #[test]
     fn gm_playtest_state_carries_across_a_map_change_and_resets_on_a_real_logout() {

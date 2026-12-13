@@ -1,6 +1,9 @@
 use crate::group::game_group;
 use crate::guild::game_guild_member;
-use crate::{game_aura, game_item_instance, game_item_random_property, game_item_template};
+use crate::{
+    game_aura, game_creature_template, game_item_instance, game_item_random_property,
+    game_item_template,
+};
 use crate::{Character, WorldEntity};
 use lyracore_protocol::codec;
 use lyracore_protocol::messages::vanilla::{CharacterGear, InventoryType};
@@ -48,7 +51,7 @@ pub(super) fn character(ctx: &ReducerContext, character: Character) -> codec::Ch
         x: character.x,
         y: character.y,
         z: character.z,
-        first_login: character.first_login,
+        current_pet: selection_pet(ctx, character.guid),
         equipment,
         played_total_secs: character.played_total_secs,
         session_start_micros: character.session_start_micros,
@@ -60,6 +63,20 @@ pub(super) fn character(ctx: &ReducerContext, character: Character) -> codec::Ch
         pvp_flagged: character.pvp_flagged,
         pvp_desired: character.pvp_desired,
     }
+}
+
+fn selection_pet(ctx: &ReducerContext, guid: u64) -> Option<codec::SelectionPet> {
+    let pet = crate::creatures::hunter_pet_for_owner(ctx, guid)?;
+    let template = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(pet.creature_entry)?;
+    Some(codec::SelectionPet {
+        display_id: pet.display_id,
+        level: pet.level.try_into().ok()?,
+        family: template.creature_family,
+    })
 }
 
 /// Derive leadership from the roster the client sees. A transfer or login may rebuild

@@ -48,6 +48,10 @@ pub fn decode(opcode: u32, body: &[u8]) -> Result<ClientOpcodeMessage> {
         ),
         "request requires a bounded raw handler"
     );
+    // CharacterHandler accepts a NullClientPacket even with unread bytes.
+    if opcode == crate::codec::CMSG_CHAR_ENUM_OPCODE {
+        return Ok(ClientOpcodeMessage::CMSG_CHAR_ENUM);
+    }
     if let Some(message) = crate::codec::read_movement_client(opcode, body)? {
         return Ok(message);
     }
@@ -174,6 +178,16 @@ pub fn matches_world_proof(
 mod tests {
     use super::*;
     use wow_world_messages::vanilla::{SMSG_PONG, SMSG_UPDATE_OBJECT};
+
+    #[test]
+    fn character_enumeration_ignores_unread_bytes() {
+        for body in [&[][..], &[0xff, 1, 2]] {
+            assert!(matches!(
+                decode(crate::codec::CMSG_CHAR_ENUM_OPCODE, body).unwrap(),
+                ClientOpcodeMessage::CMSG_CHAR_ENUM
+            ));
+        }
+    }
 
     #[test]
     fn update_objects_are_refused_by_the_generic_encoder() {
