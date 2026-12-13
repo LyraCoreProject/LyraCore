@@ -745,11 +745,16 @@ fn offer_to_commit(
     session: &TradeSession,
     owner_guid: u64,
 ) -> Result<Vec<crate::ItemInstance>, CommitRefusal> {
+    let mut slots: Vec<_> = ctx
+        .db
+        .game_trade_slot()
+        .by_session()
+        .filter(&session.id)
+        .filter(|row| row.owner_guid == owner_guid && row.trade_slot < WILL_NOT_BE_TRADED_SLOT)
+        .collect();
+    slots.sort_by_key(|row| row.trade_slot);
     let mut items = Vec::new();
-    for row in ctx.db.game_trade_slot().by_session().filter(&session.id) {
-        if row.owner_guid != owner_guid || row.trade_slot >= WILL_NOT_BE_TRADED_SLOT {
-            continue;
-        }
+    for row in slots {
         let inst = ctx
             .db
             .game_item_instance()
@@ -765,6 +770,78 @@ fn offer_to_commit(
     Ok(items)
 }
 
+// Player::CanStoreItems reserves a partial stack only if it takes the whole offer slot.
+// MoveItems can then spread the actual delivery across partial stacks before using a free slot.
+fn can_receive_offer(
+    ctx: &ReducerContext,
+    owner: u64,
+    outgoing: &[crate::ItemInstance],
+    incoming: &[crate::ItemInstance],
+) -> bool {
+    if incoming.is_empty() {
+        return true;
+    }
+    let owned: Vec<_> = ctx
+        .db
+        .game_item_instance()
+        .by_owner_guid()
+        .filter(&owner)
+        .collect();
+    let mut partials: Vec<_> = owned
+        .iter()
+        .filter(|item| crate::items::is_unequipped_carried_slot(item.slot))
+        .filter(|item| outgoing.iter().all(|gone| gone.guid != item.guid))
+        .map(|item| (item, item.stack_count))
+        .collect();
+    // Keyring, backpack, then bags in equipment and position order.
+    partials.sort_by_key(
+        |(item, _)| match lyracore_shared::item::bag_content_parts(item.slot) {
+            Some((bag, position)) => (2, bag, position),
+            None => (
+                u8::from(!lyracore_shared::item::CARRIED_SLOTS[1].contains(&item.slot)),
+                0,
+                item.slot,
+            ),
+        },
+    );
+    let mut needs_slot = Vec::new();
+    for item in incoming {
+        let Some(template) = ctx.db.game_item_template().entry().find(item.entry) else {
+            // Delivery rolls back a missing template.
+            continue;
+        };
+        if template.max_count != 0 {
+            // CanStoreItems checks each slot before either side leaves. MoveItems checks
+            // again after removal, with earlier deliveries included. Refuse either failure
+            // before writing so the entire exchange stays atomic.
+            let count = |items: &[crate::ItemInstance]| {
+                items
+                    .iter()
+                    .filter(|stack| stack.entry == item.entry)
+                    .map(|stack| u64::from(stack.stack_count))
+                    .sum::<u64>()
+            };
+            let current = count(&owned);
+            let limit = u64::from(template.max_count);
+            if current + u64::from(item.stack_count) > limit
+                || current + count(incoming) > limit + count(outgoing)
+            {
+                return false;
+            }
+        }
+        if let Some((_, count)) = partials.iter_mut().find(|(stack, count)| {
+            stack.entry == item.entry
+                && template.max_stack.saturating_sub(*count) >= item.stack_count
+                && !crate::loot::has_generated_loot(ctx, stack.guid)
+        }) {
+            *count += item.stack_count;
+        } else {
+            needs_slot.push(item.clone());
+        }
+    }
+    crate::items::can_receive(ctx, owner, outgoing, &needs_slot)
+}
+
 struct Leaving {
     spent_charges: u32,
     enchantment: Option<crate::items::temporary_enchantment::PausedEnchantment>,
@@ -774,8 +851,7 @@ struct Leaving {
 fn deliver_item(
     ctx: &ReducerContext,
     recipient: &WorldEntity,
-    inst: &crate::ItemInstance,
-    guid: u64,
+    mut inst: crate::ItemInstance,
     leaving: Leaving,
 ) -> Result<(), String> {
     let tmpl = ctx
@@ -784,20 +860,30 @@ fn deliver_item(
         .entry()
         .find(inst.entry)
         .ok_or_else(|| format!("trade commit: missing item template {}", inst.entry))?;
-    // Snapshot storage clamps to the current template. Roll back instead of changing the offer.
+    // A changed template must never split or truncate an accepted offer.
     if !(1..=tmpl.max_stack.max(1)).contains(&inst.stack_count) {
         return Err(format!(
             "trade commit: invalid stack count for item {}",
             inst.guid
         ));
     }
-    let snapshot = crate::items::ItemSnapshot {
-        dynflags: leaving
-            .dynflags
-            .map(|flags| flags.given_by(inst.owner_guid)),
-        ..crate::items::ItemSnapshot::from(inst)
-    };
-    crate::items::store_instance_state(ctx, recipient.guid, &tmpl, guid, &snapshot)?;
+    let giver = inst.owner_guid;
+    inst.owner_guid = recipient.guid;
+    let guid = inst.guid;
+    let mut plan = crate::items::ItemStoragePlan::read(ctx, recipient.guid);
+    let retained = plan.restore(ctx, &tmpl, &inst).map_err(String::from)?;
+    if retained {
+        crate::items::dynflags::restore(
+            ctx,
+            guid,
+            recipient.guid,
+            leaving.dynflags.map(|flags| flags.given_by(giver)),
+        );
+    }
+    plan.commit(ctx).map_err(String::from)?;
+    if !retained {
+        return Ok(());
+    }
     crate::items::record_spent(ctx, guid, recipient.guid, leaving.spent_charges);
     crate::items::show_spent_charges(ctx, guid, 0);
     if let Some(paused) = &leaving.enchantment {
@@ -826,7 +912,7 @@ fn run_trade_commit(
             (acceptor.guid, &acceptor_items, &partner_items),
             (partner.guid, &partner_items, &acceptor_items),
         ] {
-            if !crate::items::can_receive(ctx, side, outgoing, incoming) {
+            if !can_receive_offer(ctx, side, outgoing, incoming) {
                 return Err(CommitRefusal::InventoryFull { side });
             }
         }
@@ -856,10 +942,6 @@ fn run_trade_commit(
             Ok(())
         }
         Ok((acceptor_items, partner_items)) => {
-            // Reserve incoming GUIDs before removing outgoing rows so identities cannot be reused.
-            let mut partner_guids =
-                crate::items::allocate_item_guids(ctx, acceptor_items.len() + partner_items.len())?;
-            let acceptor_guids = partner_guids.split_off(acceptor_items.len());
             let leaving = |items: &[crate::ItemInstance]| -> Vec<Leaving> {
                 items
                     .iter()
@@ -880,19 +962,11 @@ fn run_trade_commit(
                     return Err(format!("trade commit: missing outgoing item {}", inst.guid));
                 }
             }
-            for ((inst, guid), leaving) in acceptor_items
-                .iter()
-                .zip(partner_guids)
-                .zip(acceptor_leaving)
-            {
-                deliver_item(ctx, partner, inst, guid, leaving)?;
+            for (inst, leaving) in acceptor_items.into_iter().zip(acceptor_leaving) {
+                deliver_item(ctx, partner, inst, leaving)?;
             }
-            for ((inst, guid), leaving) in partner_items
-                .iter()
-                .zip(acceptor_guids)
-                .zip(partner_leaving)
-            {
-                deliver_item(ctx, acceptor, inst, guid, leaving)?;
+            for (inst, leaving) in partner_items.into_iter().zip(partner_leaving) {
+                deliver_item(ctx, acceptor, inst, leaving)?;
             }
             let entities = ctx.db.game_world_entity();
             let mut acceptor_row = entities

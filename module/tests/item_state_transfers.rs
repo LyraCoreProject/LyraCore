@@ -315,7 +315,7 @@ fn an_item_with_spent_charges_cannot_be_mailed() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_traded_item_keeps_its_spent_charges_under_its_new_guid() {
+fn a_traded_item_keeps_its_guid_and_spent_charges() {
     let f = fixture("spent-charge-trade");
     let item = f.grant_at(FIXTURE_BLADE, 1, 23);
     f.spend_charge(&item);
@@ -333,8 +333,7 @@ fn a_traded_item_keeps_its_spent_charges_under_its_new_guid() {
         f.other
     ));
     assert_eq!(received.len(), 1, "the trade completes");
-    let new_guid = &received[0]["guid"];
-    assert_ne!(new_guid, &item, "a traded item gets a new guid");
+    assert_eq!(received[0]["guid"], item);
     let charges = f
         .shard
         .query_rows("SELECT item_guid, owner_guid, spent FROM game_item_spell_charges");
@@ -345,7 +344,7 @@ fn a_traded_item_keeps_its_spent_charges_under_its_new_guid() {
             charges[0]["owner_guid"].as_str(),
             charges[0]["spent"].as_str()
         ),
-        (new_guid.as_str(), f.other.as_str(), "1")
+        (item.as_str(), f.other.as_str(), "1")
     );
 }
 
@@ -544,7 +543,7 @@ fn a_trade_window_shows_a_gift_wrapped_and_names_its_wrapper() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_traded_gift_stays_wrapped_under_its_new_guid() {
+fn a_traded_gift_keeps_its_guid_and_wrapping() {
     let f = fixture("gift-trade");
     let item = f.grant_at(FIXTURE_BLADE, 1, 23);
     f.wrap(&item);
@@ -562,6 +561,7 @@ fn a_traded_gift_stays_wrapped_under_its_new_guid() {
         f.other
     ));
     assert_eq!(received.len(), 1, "the trade completes");
+    assert_eq!(received[0]["guid"], item);
     let gifts = f.shard.query_rows("SELECT * FROM game_item_dynflags");
     assert_eq!(gifts.len(), 1, "{gifts:?}");
     assert_eq!(
