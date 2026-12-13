@@ -48,7 +48,7 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Dimension | Kinds covered | Weighted covered | Unhandled kinds | Blocked kinds | At 95% |
 | --- | ---: | ---: | ---: | ---: | --- |
 | Spell effects | 34 / 44 | 97.6% (1553 / 1590) | 5 | 0 | yes |
-| Aura types | 66 / 82 | 96.9% (941 / 971) | 5 | 0 | yes |
+| Aura types | 66 / 82 | 96.9% (941 / 971) | 3 | 0 | yes |
 | Implicit targets | 20 / 27 | 97.8% (1351 / 1381) | 1 | 0 | yes |
 | Quest objectives | 6 / 11 | 95.6% (4542 / 4749) | 1 | 0 | yes |
 | Equipment inventory types | 25 / 27 | 99.5% (10722 / 10775) | 1 | 0 | yes |
@@ -174,7 +174,7 @@ Ranked by weight. Examples are the lowest trainable spell ids that use the kind.
 | 36 | SPELL_AURA_MOD_SHAPESHIFT | 9 | yes | `account_controls` spell 2457 |
 | 39 | SPELL_AURA_SCHOOL_IMMUNITY | 9 | yes | `divine_shield_immunity` spell 642 |
 | 44 | SPELL_AURA_TRACK_CREATURES | 9 | yes | `spell_hunter_tracking` spell 1494 |
-| 74 | SPELL_AURA_REFLECT_SPELLS_SCHOOL | 9 | no | `spell_mage_buffs` spell 543 |
+| 74 | SPELL_AURA_REFLECT_SPELLS_SCHOOL | 9 | yes | `spell_mage_buffs` spell 543 |
 | 86 | SPELL_AURA_CHANNEL_DEATH_ITEM | 9 | yes | `soul_siphon_kill` spell 11675 |
 | 87 | SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN | 9 | yes | `eventai_root_dispel` spell 13913 |
 | 115 | SPELL_AURA_MOD_HEALING | 9 | yes | `spell_mage_buffs` spell 604 |
@@ -213,7 +213,7 @@ Ranked by weight. Examples are the lowest trainable spell ids that use the kind.
 | 149 | SPELL_AURA_RESIST_PUSHBACK | 2 | yes | `spell_paladin_aura` spell 19746 |
 | 52 | SPELL_AURA_MOD_CRIT_PERCENT | 1 | yes | `backstab_slice_and_dice` spell 16551 |
 | 94 | SPELL_AURA_INTERRUPT_REGEN | 1 | yes | `spell_bloodrage` spell 29131 |
-| 117 | SPELL_AURA_MOD_MECHANIC_RESISTANCE | 1 | no | `spell_paladin_aura` spell 19746 |
+| 117 | SPELL_AURA_MOD_MECHANIC_RESISTANCE | 1 | yes | `spell_paladin_aura` spell 19746 |
 | 120 | SPELL_AURA_UNTRACKABLE | 1 | yes | `spell_hunter_tracking` spell 13161 |
 | 151 | SPELL_AURA_TRACK_STEALTHED | 1 | yes | `spell_hunter_tracking` spell 19885 |
 
