@@ -1845,7 +1845,10 @@ pub(crate) mod tests {
         );
         let mut entries = HashSet::from([416]);
         include_summon_templates(&source, &mut entries).unwrap();
-        assert_eq!(entries, HashSet::from([416, 2523, 3579, 3527, 6112, 2673, 8996]));
+        assert_eq!(
+            entries,
+            HashSet::from([416, 2523, 3579, 3527, 6112, 2673, 8996])
+        );
     }
 
     #[test]
