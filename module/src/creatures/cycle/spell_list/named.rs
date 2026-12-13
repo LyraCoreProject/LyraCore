@@ -34,8 +34,6 @@ enum Condition {
     PauseOutsideRange,
     HealingTouch,
     Melee,
-    Unreachable,
-    Threshold,
     ReplaceAtHealthOrTimeout { pct: u32, slot: usize, text: u32 },
 }
 
@@ -192,6 +190,8 @@ impl Named {
             if !dire_maul::update(self, w, caster, &mut timers, now) {
                 return;
             }
+        } else if nightmare::actions(self.entry).is_some() {
+            nightmare::update(self, w, caster, &mut timers, now);
         } else if molten_core::actions(self.entry).is_some() {
             molten_core::update(self, w, caster, &mut timers, now);
         } else {
@@ -229,7 +229,6 @@ impl Named {
             }
             return;
         }
-        let mut threshold_attempted = false;
         for (index, action) in self.actions.iter().enumerate() {
             let ready = timers.ready_ms[index];
             let in_melee = || {
@@ -271,12 +270,6 @@ impl Named {
                 {
                     continue
                 }
-                Condition::Unreachable
-                    if in_melee() && w.list_line_of_sight(caster.guid, caster.victim) =>
-                {
-                    timers.ready_ms[index] = now + u64::from(action.slot.initial_ms.0);
-                    continue;
-                }
                 Condition::Melee if !in_melee() => {
                     timers.ready_ms[index] = ready.saturating_add(elapsed);
                     continue;
@@ -300,14 +293,6 @@ impl Named {
                     && now == ready)
             {
                 continue;
-            }
-            if action.condition == Condition::Threshold {
-                // A large hit can cross several thresholds. UpdateAI tries only the first
-                // unspent one, even if its cast fails.
-                if threshold_attempted {
-                    continue;
-                }
-                threshold_attempted = true;
             }
             let slot = &action.slot;
             let result = if caster.fleeing
@@ -369,7 +354,6 @@ impl Named {
                         | Condition::Melee
                         | Condition::HealingTouch
                         | Condition::PauseOutsideRange
-                        | Condition::Unreachable
                         | Condition::ReplaceAtHealthOrTimeout { .. }
                 )
         }) {

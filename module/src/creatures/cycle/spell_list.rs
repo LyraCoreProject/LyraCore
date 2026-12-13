@@ -112,6 +112,9 @@ pub(crate) trait SpellListSink {
     fn flee_with_emote(&mut self, _guid: u64) {}
     fn list_text(&mut self, _guid: u64, _text: u32) {}
     fn paralyzed(&mut self, _guid: u64) {}
+    fn summon_druid(&mut self, _guid: u64, _target: Option<u64>) {}
+    fn taerar_banish(&mut self, _guid: u64, _active: bool) {}
+    fn taerar_leash(&mut self, _guid: u64) {}
     fn list_attack_start(&mut self, _caster: u64, _target: u64) {}
     fn scale_victim_threat(&mut self, _caster: &ListCaster, _percent: i32) {}
     fn summon_attacker(
@@ -573,6 +576,9 @@ mod tests {
         casts: Vec<(u64, u32, u64)>,
         texts: Vec<(u64, u32)>,
         larvae: Vec<u64>,
+        druids: Vec<Option<u64>>,
+        banishments: Vec<bool>,
+        leash_extensions: usize,
         threat_changes: Vec<(u64, u64, i32)>,
         reinforcements: Vec<(u64, u32, crate::creatures::SummonLocation, u64)>,
         guard_calls: Vec<(u64, u64)>,
@@ -694,6 +700,18 @@ mod tests {
         }
         fn list_text(&mut self, guid: u64, text: u32) {
             self.texts.push((guid, text));
+        }
+        fn summon_druid(&mut self, guid: u64, target: Option<u64>) {
+            assert_eq!(guid, CREATURE);
+            self.druids.push(target);
+        }
+        fn taerar_banish(&mut self, guid: u64, active: bool) {
+            assert_eq!(guid, CREATURE);
+            self.banishments.push(active);
+        }
+        fn taerar_leash(&mut self, guid: u64) {
+            assert_eq!(guid, CREATURE);
+            self.leash_extensions += 1;
         }
         fn paralyzed(&mut self, guid: u64) {
             self.larvae.push(guid);

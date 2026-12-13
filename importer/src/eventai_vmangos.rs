@@ -562,7 +562,7 @@ impl Source {
         let mut definitions: BTreeMap<u32, Vec<String>> = BTreeMap::new();
         let mut findings = Findings::new();
         let mut used_texts = BTreeSet::new();
-        // These lines are addressed directly by instance scripts, outside the
+        // These lines are addressed directly by named scripts, outside the
         // EventAI and relay command graph. Ysida is summoned, not a DB spawn.
         for (speaker, lines) in [
             (
@@ -572,6 +572,10 @@ impl Source {
                 ][..],
             ),
             (8516, &[4493, 4501, 4504, 4505, 4506, 4507, 9007, 9008][..]),
+            (14887, &[10880, 10881][..]),
+            (14888, &[10883, 10882]),
+            (14889, &[10885, 10884]),
+            (14890, &[10886, 10887]),
             (14353, &[9348, 9411][..]),
             (11261, &[7797][..]),
             (5709, &[4703][..]),
@@ -2707,6 +2711,27 @@ mod tests {
         assert!(plan.definition_rows.is_empty());
         assert_eq!(manifest["summon_commands"][0]["supported"], false);
         assert_eq!(manifest["summon_commands"][0]["reason"], "target:10");
+    }
+
+    #[test]
+    fn nightmare_dragons_import_aggro_and_special_speech_without_eventai_commands() {
+        let mut source = source();
+        for id in 10880u32..=10887 {
+            source.broadcasts.insert(
+                id,
+                Broadcast {
+                    row: crate::load::Row::new().with("id", id),
+                    supported: true,
+                },
+            );
+        }
+        let entries = HashSet::new();
+        for speaker in 14887..=14890 {
+            let (plan, _) = source.assemble(&entries, &HashSet::from([speaker]));
+            assert_eq!(plan.broadcast_rows.len(), 2);
+        }
+        let (plan, _) = source.assemble(&entries, &(14887..=14890).collect());
+        assert_eq!(plan.broadcast_rows.len(), 8);
     }
 
     #[test]

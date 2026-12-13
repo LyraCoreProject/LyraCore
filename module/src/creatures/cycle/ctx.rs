@@ -1896,6 +1896,18 @@ impl SpellListSink for CtxWorld<'_> {
             crate::encounter::dungeons::dialogue::say(self.ctx, unit, text);
         }
     }
+    fn summon_druid(&mut self, guid: u64, target: Option<u64>) {
+        self.combat_rows.forget();
+        crate::creatures::nightmare::druid(self.ctx, guid, target);
+    }
+    fn taerar_banish(&mut self, guid: u64, active: bool) {
+        self.combat_rows.forget();
+        crate::creatures::nightmare::banish(self.ctx, guid, active);
+    }
+    fn taerar_leash(&mut self, guid: u64) {
+        self.combat_rows.forget();
+        crate::combat::engage::refresh_leash(self.ctx, guid, 0);
+    }
     fn paralyzed(&mut self, guid: u64) {
         self.combat_rows.forget();
         if let Some(unit) = self.ctx.db.game_world_entity().guid().find(guid) {
@@ -2041,6 +2053,14 @@ impl SpellListSink for CtxWorld<'_> {
         self.combat_rows.forget();
         let unit = self.ctx.db.game_world_entity().guid().find(caster.guid)?;
         let triggered = slot.cast_flags & cast_flag::TRIGGERED != 0;
+        if triggered
+            && unit.entry == 14890
+            && crate::creatures::nightmare::SHADE_SPELLS.contains(&slot.spell_id)
+            && caster.named.is_some()
+        {
+            crate::creatures::nightmare::summon_shade(self.ctx, &unit, slot.spell_id);
+            return Some(0);
+        }
         crate::spell::start_list_spell(
             self.ctx,
             crate::spell::CreatureSpellStart {

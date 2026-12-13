@@ -338,6 +338,13 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
         return;
     }
     if kind == EventKind::OnSummonedDeath
+        && owner.entry == 14890
+        && !owner.dead
+        && unit.entry == 15302
+    {
+        crate::creatures::nightmare::shade_died(ctx, owner.guid);
+    }
+    if kind == EventKind::OnSummonedDeath
         && owner.map_id == 409
         && owner.entry == 12018
         && !owner.dead
@@ -399,6 +406,9 @@ pub(crate) fn eventai_on_spell_hit(
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
         // Owned totems also receive their named SpellHit callback.
         super::spell_hit::on_hit(ctx, &target, caster_guid, spell_id);
+        if spell_id == 24811 {
+            crate::creatures::nightmare::draw_spirit(ctx, caster_guid, &target);
+        }
         if spell_id == 28441 {
             dungeons::scarlet_monastery::ashbringer::hit(ctx, &target, caster_guid);
         }
@@ -595,6 +605,9 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::instance::molten_core::ragnaros::reset(ctx, &creature);
     if creature.dead || !runs_eventai(ctx, &creature) {
         return None;
+    }
+    if matches!(creature.entry, 14887..=14890) {
+        crate::creatures::nightmare::evade(ctx, &creature);
     }
     dungeons::scholomance::reset(ctx, &creature);
     crate::gameobject::named_use::boss_reset(ctx, &creature, false);
