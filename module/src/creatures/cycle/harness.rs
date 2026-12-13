@@ -4089,9 +4089,20 @@ impl PetSink for Scenario {
         if target == 0 || target == pet.guid || target == owner.guid {
             return false;
         }
-        self.creatures.borrow().contains_key(&target)
-            && !self.corpses.borrow().contains(&target)
+        self.creatures.borrow().get(&target).is_some_and(|unit| {
+            target == pet.attack_target
+                || !matches!(pet.command, PetOrder::Stay(_))
+                || dist_sq(pet.at, self.drawn_of(target, unit)) <= MELEE_REACH_FLOOR_YD.powi(2)
+        }) && !self.corpses.borrow().contains(&target)
             && !self.pet_owners.borrow().contains_key(&target)
+    }
+    fn attacker_of(&self, pet: &Pet, defended: u64) -> Option<u64> {
+        self.fights
+            .borrow()
+            .iter()
+            .filter(|fight| fight.victim == defended && self.pet_may_attack(pet, fight.attacker))
+            .map(|fight| fight.attacker)
+            .min()
     }
     fn nearest_hostile_to(&self, pet: &Pet) -> Option<u64> {
         let creatures = self.creatures.borrow();
@@ -7694,6 +7705,32 @@ fn a_pet_takes_its_owners_foe_and_closes_on_it_in_the_same_cycle() {
 }
 
 #[test]
+fn a_defensive_pet_checks_its_attackers_then_the_owners_victim_then_the_owners_attackers() {
+    for (defending_self, assisting, expected) in [
+        (true, true, FAR_MATE),
+        (false, true, PACK_MATE),
+        (false, false, WOLF),
+    ] {
+        let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
+            .creature(WOLF, p(4.0, 0.0, 10.0))
+            .creature(PACK_MATE, p(5.0, 0.0, 10.0))
+            .creature(FAR_MATE, p(6.0, 0.0, 10.0))
+            .attacking(WOLF, HUNTER);
+        if defending_self {
+            w = w.attacking(FAR_MATE, IMP);
+        }
+        if assisting {
+            w = w.attacking(HUNTER, PACK_MATE);
+        }
+        let pet = w.pets(&catch_all(), &[IMP]).pop().unwrap();
+        assert_eq!(
+            pet_victim(&mut w, &pet, &pet.owner.unwrap()),
+            Some(expected)
+        );
+    }
+}
+
+#[test]
 fn only_a_pet_left_off_passive_assists_its_owner() {
     for (react, assists) in [
         (PetReact::Passive, false),
@@ -7873,18 +7910,20 @@ fn a_pet_told_to_stay_stops_trailing_its_owner_but_still_fights() {
     run_cycle(&mut w, tick);
     assert!(w.effects().is_empty(), "a STAY pet does not follow");
 
-    let mut w = stay(
-        warlock_and_imp(p(-20.0, 0.0, 10.0))
-            .creature(WOLF, p(20.0, 0.0, 10.0))
-            .attacking(HUNTER, WOLF),
-    );
-    let tick = w.tick(true, catch_all());
-    run_cycle(&mut w, tick);
-    assert_eq!(
-        w.pet_effects(),
-        [PetEffect::Took(IMP, WOLF)],
-        "a STAY pet still engages"
-    );
+    for (x, engages) in [(-16.0, true), (20.0, false)] {
+        let mut w = stay(
+            warlock_and_imp(p(-20.0, 0.0, 10.0))
+                .creature(WOLF, p(x, 0.0, 10.0))
+                .attacking(HUNTER, WOLF),
+        );
+        let tick = w.tick(true, catch_all());
+        run_cycle(&mut w, tick);
+        assert_eq!(
+            w.pet_effects() == [PetEffect::Took(IMP, WOLF)],
+            engages,
+            "a STAY pet assists only within reach"
+        );
+    }
 }
 
 #[test]

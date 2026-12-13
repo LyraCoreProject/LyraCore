@@ -304,6 +304,14 @@ impl Owner {
             .collect()
     }
 
+    fn ally_deadline(&self) -> u64 {
+        let rows = self.shard.query_rows(&format!(
+            "SELECT allies_due_micros FROM game_pet_autocast WHERE pet_guid = {}",
+            self.pet()
+        ));
+        number(&rows[0], "allies_due_micros")
+    }
+
     fn attacking(&self) -> bool {
         !self
             .shard
@@ -843,23 +851,26 @@ fn fire_shield_skips_an_idle_target_but_accepts_one_with_a_victim() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_idle_pet_refreshes_allies_without_an_autocast_search() {
+    let hunter = owner("pet-spells-idle-allies");
+    hunter.tame();
+    let first = hunter.ally_deadline();
+    hunter.advance_seconds(11);
+    assert!((first + 10_000_000..=first + 11_000_000).contains(&hunter.ally_deadline()));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_autocast_bar_edit_preserves_the_ten_second_ally_refresh() {
     let mut hunter = owner("pet-spells-allies");
     hunter.tame();
-    let deadline = |hunter: &Owner| -> u64 {
-        let rows = hunter.shard.query_rows(&format!(
-            "SELECT allies_due_micros FROM game_pet_autocast WHERE pet_guid = {}",
-            hunter.pet()
-        ));
-        number(&rows[0], "allies_due_micros")
-    };
-    let first = deadline(&hunter);
+    let first = hunter.ally_deadline();
     hunter.advance_seconds(1);
     hunter.set_autocast(HOWL, true);
     hunter.advance_seconds(8);
-    assert_eq!(deadline(&hunter), first);
+    assert_eq!(hunter.ally_deadline(), first);
     hunter.advance_seconds(2);
-    assert!((first + 10_000_000..=first + 11_000_000).contains(&deadline(&hunter)));
+    assert!((first + 10_000_000..=first + 11_000_000).contains(&hunter.ally_deadline()));
 }
 
 /// A Hunter whose pet has `spell` on autocast and an order to attack a boar 20 yd away.
@@ -1098,6 +1109,21 @@ fn a_refused_attack_preserves_the_victim_and_a_repeated_order_is_silent() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn attack_starts_a_chase_before_the_next_creature_tick() {
+    let mut hunter = owner("pet-command-chase");
+    hunter.tame();
+    let boar = hunter.wild_boar_at(25);
+    let target = hunter.stored_position(boar);
+    let gap = distance(hunter.pet_destination(), target);
+    assert!(gap > 10.0);
+    hunter
+        .press(button(COMMAND_ATTACK, ACT_COMMAND), boar)
+        .unwrap();
+    assert!(distance(hunter.pet_destination(), target) < gap);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn stay_stops_a_moving_pet_and_stop_attack_keeps_it_at_stay() {
     let mut hunter = owner("pet-command-stay");
     hunter.tame();
@@ -1324,12 +1350,9 @@ fn a_passive_create_spell_is_applied_to_the_pet_and_kept_off_the_bar() {
     assert_eq!(bar["buttons"], bar_with([bite, EMPTY, EMPTY, EMPTY]));
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_summoned_pet_takes_its_owners_faction_so_its_attack_spares_a_friend_and_lands_on_an_enemy() {
-    let mut warlock = owner("pet-spells-owner-faction");
+fn seed_opposing_factions(shard: &Standalone) {
     for (faction, own_group, enemy_group) in [(OWNER_FACTION, 1, 2), (ENEMY_FACTION, 2, 1)] {
-        warlock.shard.insert_row(
+        shard.insert_row(
             "game_faction_template",
             &[
                 ("id", &faction),
@@ -1340,6 +1363,53 @@ fn a_summoned_pet_takes_its_owners_faction_so_its_attack_spares_a_friend_and_lan
             ],
         );
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_aggressive_pet_needs_its_pvp_flag_to_seek_a_flagged_enemy_character() {
+    let mut hunter = owner("pet-command-pvp");
+    hunter.tame();
+    seed_opposing_factions(&hunter.shard);
+    hunter.set_faction(hunter.guid, OWNER_FACTION);
+    hunter.set_faction(hunter.pet(), OWNER_FACTION);
+    const ENEMY: u64 = 1;
+    hunter
+        .shard
+        .assert_call("debug_spawn_player_entity", &[&ENEMY.to_string()]);
+    let at = &hunter.pet_rows("map_id, instance_id, cell, grid_x, grid_y, x, y, z, unit_flags")[0];
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = {}, instance_id = {}, cell = {}, grid_x = {}, grid_y = {}, \
+         x = {}, y = {}, z = {}, faction_template = {ENEMY_FACTION}, unit_flags = {}, godmode = false, health = 10000, max_health = 10000 WHERE guid = {ENEMY}",
+        at["map_id"], at["instance_id"], at["cell"], at["grid_x"], at["grid_y"],
+        at["x"], at["y"], at["z"], unit_flags::PVP
+    ));
+    let flags = number::<u32>(at, "unit_flags") & !unit_flags::PVP;
+    let set_flags = |hunter: &Owner, value: u32| {
+        hunter.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET unit_flags = {value} WHERE guid = {}",
+            hunter.pet()
+        ))
+    };
+    set_flags(&hunter, flags);
+    hunter
+        .press(button(REACT_AGGRESSIVE, ACT_REACTION), 0)
+        .unwrap();
+    hunter.advance_seconds(5);
+    assert!(!hunter.attacking());
+    set_flags(&hunter, flags | unit_flags::PVP);
+    hunter.advance_seconds(5);
+    assert_eq!(
+        number::<u64>(&hunter.pet_rows("target_guid")[0], "target_guid"),
+        ENEMY
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_summoned_pet_takes_its_owners_faction_so_its_attack_spares_a_friend_and_lands_on_an_enemy() {
+    let mut warlock = owner("pet-spells-owner-faction");
+    seed_opposing_factions(&warlock.shard);
     warlock.shard.assert_sql(&format!(
         "UPDATE game_creature_template SET faction_template = {ENEMY_FACTION} \
          WHERE entry = {TEST_WOLF_ENTRY}"
