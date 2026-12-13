@@ -375,6 +375,11 @@ fn login_expires_only_conjured_inventory_after_a_long_absence() {
     ));
     shard.assert_call("debug_logout_character", &["1"]);
     shard.assert_sql("UPDATE game_character SET last_logout_micros = 1 WHERE guid = 1");
+    let key = serde_json::to_string(&vec![7u8; 40]).unwrap();
+    shard.assert_call(
+        "establish_session",
+        &["1", &key, r#"{"__identity__":"0x1"}"#],
+    );
     shard.assert_call("gw_player_login", &["1", ACTOR]);
     let remaining = shard.query_rows("SELECT entry FROM game_item_instance WHERE owner_guid = 1");
     assert_eq!(remaining.len(), 1);
