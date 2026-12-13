@@ -23,6 +23,7 @@ enum Outcome {
     DimensionalPortal,
     SandTrap,
     ManaFiends,
+    Viscidus,
     HarvestEgg,
     DespawnTentacles,
     WidowsEmbrace,
@@ -102,6 +103,8 @@ fn outcome(
         (26524, E_SCRIPTED, 0) => SandTrap,
         (28560, E_SCRIPTED, 0) => TargetSelfCast(28561),
         (25684, E_SCRIPTED, 0) => ManaFiends,
+        (25865..=25884 | 25938 | 26002 | 26003 | 27934, E_SCRIPTED, 0)
+        | (25904, lyracore_shared::spell::taxonomy::E_TELEPORT_UNITS, 0) => Viscidus,
         (5166, E_SCRIPTED, 1 | 2) => HarvestEgg,
         (5229, E_SCRIPTED, 1) => Custom(Effect::Enrage),
         (12162, E_SCRIPTED, 0) => Custom(Effect::DeepWounds(1)),
@@ -815,6 +818,7 @@ pub(super) fn apply(
             summon::sand_trap(ctx, caster);
             return true;
         }
+        Viscidus => return crate::creatures::viscidus::effect(ctx, caster, e.spell_id),
         ManaFiends => {
             summon::mana_fiends(ctx, caster);
             return false;
@@ -1099,6 +1103,24 @@ mod tests {
         Outcome::{self, *},
         E_RESURRECT, E_SCRIPTED, E_TRIGGER,
     };
+
+    #[test]
+    fn viscidus_routes_only_the_encounter_effects_once() {
+        for id in (25865..=25884).chain([25938, 26003, 26002, 27934]) {
+            distribution(id, E_SCRIPTED, &[(1, Viscidus)]);
+            assert_eq!(
+                outcome(id, E_SCRIPTED, 1, false, || false, |_| None, |_| panic!()),
+                Continue
+            );
+        }
+        // The visual itself must not summon another wave.
+        distribution(25885, E_SCRIPTED, &[(1, Continue)]);
+        distribution(
+            25904,
+            lyracore_shared::spell::taxonomy::E_TELEPORT_UNITS,
+            &[(1, Viscidus)],
+        );
+    }
 
     #[test]
     fn arugal_leaves_on_dimensional_portals_dummy_effect() {

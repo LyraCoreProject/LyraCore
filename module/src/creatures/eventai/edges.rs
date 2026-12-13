@@ -371,6 +371,14 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
     {
         return;
     }
+    if unit.entry == crate::creatures::viscidus::GLOB {
+        crate::creatures::viscidus::glob_left(
+            ctx,
+            &owner,
+            &unit,
+            kind == EventKind::OnSummonedDeath,
+        );
+    }
     if kind == EventKind::OnSummonedDeath
         && unit.entry == crate::creatures::ahnqiraj::MANA_FIEND
         && unit.owner_guid == summoner
@@ -418,6 +426,9 @@ pub(crate) fn movement_inform(
         }
     }
     if let super::MovementInform::Point(point) = arrival {
+        if creature.entry == crate::creatures::viscidus::GLOB && point != 0 {
+            crate::creatures::viscidus::arrived(ctx, &creature);
+        }
         dungeons::naxxramas::sapphiron::arrived(ctx, &creature, point);
         if creature.entry == 4781 && point == 1 {
             dungeons::razorfen::gopher::arrived(ctx, &creature);

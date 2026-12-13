@@ -2413,11 +2413,27 @@ path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
 evidence = "World Source 46417908 spell_template through build 5875, effect1 = 96. vmangos d9173eca src/game/Spells/SpellEffects.cpp:156. The importer leaves this effect scripted and module/src/spell/cast/scripted_effect.rs handles the parent cast only."
 
-[[known_gaps]]
-description = "Viscidus Explode Trigger (25938) omits combat stop, feigned death and glob cast 25885 at 5% health or above. Below 5% it lacks the suicide chain through 26003 to 26002 while alive."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1204, 1229. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
+# vmangos d9173eca SpellEffects.cpp:1204-1238, UnitAuraProcHandler.cpp:722-746
+# and boss_viscidus.cpp SpellHit. Build 5875 gives 25865–25884 distinct map 531 positions.
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "viscidus_routes_only_the_encounter_effects_once"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "viscidus_freeze_counts_uncharged_dummy_procs"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/viscidus.rs"
+function = "viscidus_explodes_at_five_percent_and_only_physical_hits_shatter"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/viscidus.rs"
+function = "viscidus_counts_each_glob_once_and_keeps_pending_growth_after_reform"
+rung = "unit"
 
 [[known_gaps]]
 description = "Forgiveness (28697) omits the delayed kill after rechecking caster presence and target life one batch later."
