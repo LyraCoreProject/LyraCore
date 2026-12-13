@@ -398,11 +398,20 @@ path = "module/src/encounter.rs"
 symbol = "notify_from_eventai"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/instance_ruins_of_ahnqiraj.cpp:353-390 instance_ruins_of_ahnqiraj. The Rajaxx signal in importer/src/eventai_vmangos.rs:744 has no bundled handler for Andorov 15471. The vendor flag applies from patch 1.10."
 
-[[known_gaps]]
-description = "At the Zul’Farrak pyramid, the party does not face three successive waves gated by the previous wave’s deaths. The surviving prisoners should move to the foot of the stairs for the third wave and to their final positions after it."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/instance_zulfarrak.cpp:260-337,358-379 instance_zulfarrak. The Module has no Zul’Farrak wave state or prisoner movement binding."
+[[tests]]
+path = "module/src/encounter/dungeons/zulfarrak.rs"
+function = "pyramid_groups_grow_in_order_and_both_sent_and_waiting_trolls_hold_the_wave"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/zulfarrak.rs"
+function = "the_end_door_reopens_only_for_the_zulfarrak_door_field"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "zulfarrak_scoped_templates_include_all_three_waves_broodlings_and_ward_children"
+rung = "unit"
 
 [[known_gaps]]
 description = "When Grimstone reaches waypoint 5 with Theldren’s challenge in progress, the instance does not grant kill credit 16166 to every player present or respawn Arena Spoils."

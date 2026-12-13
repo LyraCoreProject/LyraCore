@@ -18,6 +18,7 @@ fn field(binding: EncounterBinding) -> Option<u32> {
         StratholmeAurius => 7,
         ZulFarrakZumrah => 4,
         ScarletMonasteryMograine => 1,
+        ZulFarrakAntusul => 5,
         _ => return None,
     })
 }

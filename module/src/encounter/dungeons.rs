@@ -12,6 +12,7 @@ mod sunken_temple;
 pub(crate) mod thermaplugg;
 pub(crate) mod uldaman;
 mod wailing_caverns;
+pub(crate) mod zulfarrak;
 pub(crate) mod zulgurub;
 
 use spacetimedb::{ReducerContext, Table};
@@ -74,6 +75,7 @@ fn gate(map: u32, entry: u32) -> Option<u32> {
         (deadmines::MAP, 13965) => Some(deadmines::RHAHK),
         (deadmines::MAP, 16400) => Some(deadmines::SNEED),
         (deadmines::MAP, 16399) => Some(deadmines::GILNID),
+        (zulfarrak::MAP, 146084) => Some(zulfarrak::END_DOOR),
         (TEMPLE, 149431) => Some(PROTECTORS),
         (ULDAMAN, 124367) => Some(uldaman::KEEPERS),
         (ULDAMAN, 124372) => Some(uldaman::SEAL),

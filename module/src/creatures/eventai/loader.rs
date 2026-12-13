@@ -1614,6 +1614,7 @@ fn parse_encounter_binding(value: &str) -> Result<crate::encounter::EncounterBin
         "stratholme-aurius" => Ok(StratholmeAurius),
         "scarlet-monastery-mograine" => Ok(ScarletMonasteryMograine),
         "zul-farrak-zumrah" => Ok(ZulFarrakZumrah),
+        "zul-farrak-antusul" => Ok(ZulFarrakAntusul),
         "zul-gurub-ohgan" => Ok(ZulGurubOhgan),
         "ruins-of-ahnqiraj-rajaxx" => Ok(RuinsOfAhnQirajRajaxx),
         _ => Err(format!("unknown encounter binding: {value}")),

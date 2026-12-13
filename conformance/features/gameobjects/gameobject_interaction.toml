@@ -22,6 +22,7 @@ tests = [
     { path = "module/src/gameobject/fishing.rs", function = "fishing_hole_uses_both_endpoints_and_handles_an_unset_maximum", rung = "unit" },
     { path = "module/src/gameobject/fishing.rs", function = "effective_skill_must_meet_the_floor_before_the_five_percent_roll", rung = "unit" },
     { path = "module/src/encounter/dungeons/thermaplugg.rs", function = "thermaplugg_buttons_cancel_only_the_matching_countdown", rung = "unit" },
+    { path = "module/src/encounter/dungeons/zulfarrak.rs", function = "opening_the_cages_sends_five_prisoners_to_distinct_stair_positions", rung = "unit" },
     { path = "module/src/native/object.rs", function = "anub_adds_no_interact_and_the_keystone_replaces_flags_before_activation", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "named_object_dialogue_loads_for_the_speakers_in_scope", rung = "unit" },
     { path = "module/src/gameobject/deadmines.rs", function = "smite_only_calls_the_nearby_alarm_patrol", rung = "unit" },
@@ -181,12 +182,6 @@ description = "Rewarding Bang a Gong! does not increment the persistent gong cou
 path = "module/src/quest.rs"
 symbol = "start_giver_script"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:2213-2233 go_scarab_gong. LyraCore daa2fe6e9 skips GameObject givers and has no 8743 reward hook. The quest has no CompleteScript."
-
-[[known_gaps]]
-description = "Opening a Troll Cage does not advance the pyramid event to cages open, change the faction of Bly and his crew and move them to the stairs."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:193-221 go_troll_cage. LyraCore daa2fe6e9 toggles doors 141070 through 141074 without updating the instance or crew."
 
 [[known_gaps]]
 description = "Using Harpy Foodstuffs (20447) for Test of Endurance does not start the harpy waves. vmangos summons Grenka Bloodscreech (4490) to direct the attacks at the player unless Grenka is already within 100 yards."

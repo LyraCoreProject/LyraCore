@@ -281,11 +281,15 @@ path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca at_temple_ahnqiraj src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp:173–181, 547–558."
 
-[[known_gaps]]
-description = "Trigger 1447 does not start Antu’sul’s encounter and summon the four Sul’lithuz broodlings that enter combat with the zone at patch 10."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_antusul src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:607–652."
+[[tests]]
+path = "module/src/encounter/dungeons/zulfarrak.rs"
+function = "antusul_hatches_four_only_from_idle_not_started"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos.rs"
+function = "antusul_aggro_evade_and_death_share_the_area_trigger_field"
+rung = "unit"
 
 [[known_gaps]]
 description = "The exploration objective for trigger 522 does not start the Affray challenge with Twiggy Flathead or assign the player to his event."

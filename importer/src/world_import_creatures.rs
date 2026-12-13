@@ -404,7 +404,11 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
     let extra = row.number::<u32>("flags_extra")?;
     let script = row.optional_text("script_name")?.unwrap_or_default();
     let dummy = script == "npc_target_dummy" && matches!(entry, 2673 | 2674 | 12426 | 16111);
-    if !script.is_empty() && !dummy {
+    let zulfarrak = matches!(
+        (entry, script),
+        (7604, "npc_sergeant_bly") | (7607, "npc_weegli_blastfuse") | (7785, "ward_zumrah")
+    );
+    if !script.is_empty() && !dummy && !zulfarrak {
         finding(findings, "creatures.script", entry);
     }
     if row.number::<u32>("static_flags1")? & 0x60 & !restored != 0 {
@@ -1680,6 +1684,15 @@ fn formations(
 
 /// Totems, target dummies and festival displays can be summoned without a world spawn in the slice.
 fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
+    if entries.contains(&7607) {
+        entries.extend([7789, 7787, 8876, 7788, 8877, 7275, 7796]);
+    }
+    if entries.contains(&8127) {
+        entries.extend([8138, 8156]);
+    }
+    if entries.contains(&7271) || entries.contains(&7785) {
+        entries.extend([7785, 7786]);
+    }
     let columns = [
         "effect1",
         "effect2",
@@ -1853,6 +1866,23 @@ pub(crate) mod tests {
         assert_eq!(
             entries,
             HashSet::from([416, 2523, 3579, 3527, 6112, 2673, 8996])
+        );
+    }
+
+    #[test]
+    fn zulfarrak_scoped_templates_include_all_three_waves_broodlings_and_ward_children() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
+             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
+             effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
+        );
+        let mut entries = HashSet::from([7607, 8127, 7271]);
+        include_summon_templates(&source, &mut entries).unwrap();
+        assert_eq!(
+            entries,
+            HashSet::from([
+                7607, 8127, 7271, 7787, 7788, 7789, 8876, 8877, 7275, 7796, 8138, 8156, 7785, 7786
+            ])
         );
     }
 

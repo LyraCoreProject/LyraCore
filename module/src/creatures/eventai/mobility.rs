@@ -1015,19 +1015,22 @@ pub(crate) fn summon_totem(
     effect: &crate::SpellEffect,
     points: i32,
 ) -> Result<(), String> {
-    if effect.p0_kind != crate::spell::P_ENTRY || !(0..4).contains(&effect.p1) {
+    let unslotted = (spell.spell_id, effect.p0, effect.p1) == (11086, 7785, 4);
+    if effect.p0_kind != crate::spell::P_ENTRY || (!unslotted && !(0..4).contains(&effect.p1)) {
         return Err("invalid totem definition".to_string());
     }
     let caster = crate::helpers::live_entity(ctx, caster_guid)?;
     let slot = effect.p1 as u8;
-    let old = ctx
-        .db
-        .game_world_entity()
-        .by_owner_guid()
-        .filter(caster_guid)
-        .find(|unit| totem_slot(ctx, unit.guid) == Some(slot));
-    if let Some(old) = old {
-        despawn_temporary_summon(ctx, old.guid);
+    if !unslotted {
+        let old = ctx
+            .db
+            .game_world_entity()
+            .by_owner_guid()
+            .filter(caster_guid)
+            .find(|unit| totem_slot(ctx, unit.guid) == Some(slot));
+        if let Some(old) = old {
+            despawn_temporary_summon(ctx, old.guid);
+        }
     }
     place_totem(
         ctx,
@@ -1035,7 +1038,7 @@ pub(crate) fn summon_totem(
         effect.p0.max(0) as u32,
         points.max(0) as u32,
         spell.duration_ms,
-        Some(slot),
+        (!unslotted).then_some(slot),
     )?;
     Ok(())
 }

@@ -2737,6 +2737,9 @@ fn use_resolved_gameobject(
             if player && go.template_entry == 124371 {
                 crate::encounter::dungeons::uldaman::keystone(ctx, &user, &go)?;
             }
+            if player && name == "go_troll_cage" {
+                crate::encounter::dungeons::zulfarrak::open_cages(ctx, &go);
+            }
             if player && name == "go_panther_cage" {
                 named_use::panther_cage(ctx, &user, &go)?;
             }
@@ -2863,7 +2866,7 @@ fn trigger_linked_trap(
     trigger_trap(ctx, user, object, &template, trap, spell);
 }
 
-fn cast_object_spell(
+pub(crate) fn cast_object_spell(
     ctx: &ReducerContext,
     user: &crate::WorldEntity,
     guid: u64,

@@ -21,6 +21,8 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
     use Summon::*;
     Some(match spell {
         9998 => Wild(7168, None),
+        11088 => Guardian(7786),
+        11894 => Guardian(8156),
         // Summon Voidwalkers triggers the other two spells itself. All three
         // summon a single guardian at radius zero.
         15092..=15094 => Guardian(8996),
@@ -282,6 +284,13 @@ pub(super) fn merge_oozes(ctx: &ReducerContext, caster: u64, target: u64) {
 #[cfg(test)]
 mod tests {
     use super::{child, object_seconds, Summon::*};
+
+    #[test]
+    fn zumrah_and_antusul_summon_distinct_guardians() {
+        assert_eq!(child(11088), Some(Guardian(7786)));
+        assert_eq!(child(11894), Some(Guardian(8156)));
+        assert_eq!(child(11086), None);
+    }
 
     #[test]
     fn wild_objects_keep_the_tribute_entries_and_ice_block_lifetime() {
