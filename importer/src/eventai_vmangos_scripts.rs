@@ -286,8 +286,11 @@ fn parties(
     initial: Option<(ScriptTable, (Party, Party))>,
     command: &Command,
 ) -> Result<(Party, Party), String> {
-    let delayed = initial.is_some();
-    let (mut actor, mut target) = initial.map(|(_, pair)| pair).unwrap_or_else(|| roles(ScriptTable::Generic));
+    let table = initial.as_ref().map(|(table, _)| *table);
+    let delayed = table.is_some();
+    let (mut actor, mut target) = initial
+        .map(|(_, pair)| pair)
+        .unwrap_or_else(|| roles(ScriptTable::Generic));
     // Generic children can inherit a GameObject on either side (notably from command 68).
     // An EventAI action can also receive one as its provided target.
     if matches!(command.kind, 12 | 13) && command.target == 0 {
@@ -580,7 +583,7 @@ fn compile_with_roles(
     let mut script = Script::default();
     let mut policy = None;
     for (order, command) in commands.iter().enumerate() {
-        let (actor, target) = parties(source, imported, Some((table, roles)), command)?;
+        let (actor, target) = parties(source, imported, Some((table, roles.clone())), command)?;
         let offset = command.delay.checked_mul(1000).ok_or("delay-overflow")?;
         let aborts = command.flags & ABORT_ON_FAILURE != 0;
         let header = |step_order| format!("{offset},{},{step_order}", command.priority);

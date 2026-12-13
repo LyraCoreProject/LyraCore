@@ -21,6 +21,7 @@ tests = [
     { path = "module/tests/gossip_options.rs", function = "object_gossip_filters_services_and_reverses_script_parties_on_selection", rung = "durable_module" },
     { path = "module/src/gameobject/fishing.rs", function = "fishing_hole_uses_both_endpoints_and_handles_an_unset_maximum", rung = "unit" },
     { path = "module/src/gameobject/fishing.rs", function = "effective_skill_must_meet_the_floor_before_the_five_percent_roll", rung = "unit" },
+    { path = "module/src/encounter/dungeons/thermaplugg.rs", function = "thermaplugg_buttons_cancel_only_the_matching_countdown", rung = "unit" },
     { path = "module/src/native/object.rs", function = "anub_adds_no_interact_and_the_keystone_replaces_flags_before_activation", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "named_object_dialogue_loads_for_the_speakers_in_scope", rung = "unit" },
     { path = "module/src/gameobject/deadmines.rs", function = "smite_only_calls_the_nearby_alarm_patrol", rung = "unit" },
@@ -126,12 +127,6 @@ description = "Stone of Binding casts select the associated servant but attribut
 path = "module/src/gameobject/named_use.rs"
 symbol = "stone_of_binding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/blasted_lands/blasted_lands.cpp:29-52 (go_stone_of_binding) casts through the GameObject. The triggered cast uses the stone position and the player GUID."
-
-[[known_gaps]]
-description = "Thermaplugg’s buttons close the matching active faces, but the encounter lacks the bomb spawn timers those buttons should cancel."
-path = "module/src/gameobject/named_use.rs"
-symbol = "gnomeface_button"
-evidence = "vmangos d9173eca gnomeregan/instance_gnomeregan.cpp:284-307 sets a three-second timer and clears it on deactivation. boss_thermaplugg.cpp:194-219 spawns and rearms bombs. The Module resets the active face without a bomb timer."
 
 [[known_gaps]]
 description = "The Foulweald Totem Mound does not replace each Enraged Foulweald killed during the first 170 seconds of the defense."

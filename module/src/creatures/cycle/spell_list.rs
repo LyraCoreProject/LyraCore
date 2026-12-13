@@ -123,6 +123,7 @@ pub(crate) trait SpellListSink {
     fn guard_enraged(&mut self, _caster: &ListCaster) {}
     fn stop_ice_locked_guard(&mut self, _guid: u64) {}
     fn check_observer(&mut self, _caster: &ListCaster) {}
+    fn thermaplugg_update(&mut self, _guid: u64, _phase_change: bool, _announce: bool) {}
     fn list_owner(&self, guid: u64) -> Option<u64>;
     fn list_spell_range_yd(&self, spell_id: u32) -> u32;
     fn list_roll(&self) -> u32;

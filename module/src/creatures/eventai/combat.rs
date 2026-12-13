@@ -872,8 +872,10 @@ fn composed_definition(ctx: &ReducerContext, creature_guid: u64) -> ComposedDefi
     let Some(creature) = crate::pass::unit(ctx, creature_guid) else {
         return ComposedDefinition::of(EventAiDefinition::empty(creature_guid));
     };
-    // CreatureAISelector gives Firewalker's named script priority over EventAI.
-    if (creature.map_id == 409 && creature.entry == 11666) || !super::runs_eventai(ctx, &creature) {
+    // CreatureAISelector gives these named scripts priority over EventAI.
+    if matches!((creature.map_id, creature.entry), (409, 11666) | (90, 7800))
+        || !super::runs_eventai(ctx, &creature)
+    {
         return ComposedDefinition::of(EventAiDefinition::empty(creature_guid));
     }
     DEFINITION_CACHE.with(|cache| match cache.borrow_mut().as_mut() {

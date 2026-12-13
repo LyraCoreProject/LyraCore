@@ -19,6 +19,7 @@ use crate::{game_world_entity, SpellCastEvent, SpellEffect, WorldEntity};
 enum Outcome {
     Continue,
     Custom(custom::Effect),
+    ActivateBombFace,
     SandTrap,
     ManaFiends,
     HarvestEgg,
@@ -90,6 +91,7 @@ fn outcome(
     use custom::{Effect, HealthBuff};
     use Outcome::*;
     match (spell, kind, index) {
+        (11511 | 11795, E_SCRIPTED, 0) => ActivateBombFace,
         (26524, E_SCRIPTED, 0) => SandTrap,
         (28560, E_SCRIPTED, 0) => TargetSelfCast(28561),
         (25684, E_SCRIPTED, 0) => ManaFiends,
@@ -781,6 +783,9 @@ pub(super) fn apply(
             holiday::wondervolt(ctx, caster, target);
             return true;
         }
+        ActivateBombFace => {
+            return crate::encounter::dungeons::thermaplugg::activate(ctx, target);
+        }
         SandTrap => {
             summon::sand_trap(ctx, caster);
             return true;
@@ -1021,6 +1026,19 @@ mod tests {
         Outcome::{self, *},
         E_RESURRECT, E_SCRIPTED, E_TRIGGER,
     };
+
+    #[test]
+    fn thermaplugg_activates_a_face_only_on_the_first_dummy_effect() {
+        for spell in [11511, 11795] {
+            distribution(spell, E_SCRIPTED, &[(1, ActivateBombFace)]);
+            for (kind, index) in [(E_SCRIPTED, 1), (E_TRIGGER, 0)] {
+                assert_eq!(
+                    outcome(spell, kind, index, false, || false, |_| None, |_| panic!()),
+                    Continue
+                );
+            }
+        }
+    }
 
     fn distribution(spell: u32, kind: u8, chances: &[(u32, Outcome)]) {
         let total: u32 = chances.iter().map(|&(count, _)| count).sum();

@@ -1912,6 +1912,9 @@ impl SpellListSink for CtxWorld<'_> {
             crate::combat::engage::script_combat_stop(self.ctx, &guard);
         }
     }
+    fn thermaplugg_update(&mut self, guid: u64, phase_change: bool, announce: bool) {
+        crate::encounter::dungeons::thermaplugg::update(self.ctx, guid, phase_change, announce);
+    }
     fn check_observer(&mut self, caster: &ListCaster) {
         crate::encounter::dungeons::dire_maul::check_observer(self.ctx, caster.guid, caster.victim);
     }
