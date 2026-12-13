@@ -1546,6 +1546,8 @@ fn resolve_effect_kind(
     } else {
         let k = if i == 0 && s.npc_guardian_entry.is_some() {
             E_SUMMON_GUARDIANS
+        } else if (s.id, effect_id, s.effect_misc_value[i]) == (29533, 76, 181597) {
+            E_SUMMON_OBJECT
         } else if let Some(kind) =
             festival_summon(effect_id, s.effect_misc_value[i], s.requires_spell_focus)
         {
@@ -6580,6 +6582,24 @@ mod binding_tests {
             radii: SpellRadius { rows: vec![] },
             visuals: SpellVisual { rows: vec![] },
         }
+    }
+
+    #[test]
+    fn silithyst_drop_imports_a_wild_mound_at_the_carrier() {
+        let dbc = launcher_tables();
+        let allow = std::collections::HashSet::new();
+        let mut row = source_spell(29533, 0);
+        row.effect = [76, 0, 0];
+        row.effect_misc_value = [181597, 0, 0];
+        row.implicit_target_a = [1, 0, 0];
+        let mut acc = SpellAccumulator::default();
+        let header = push_spell_header_row(&row, &dbc, &allow, &mut acc);
+        push_spell_effect_rows(&row, &header, &dbc, &allow, &mut acc);
+        let mound = &acc.effect_rows[0];
+        assert_eq!(
+            (mound.kind, mound.p0, mound.p0_kind, mound.target),
+            (E_SUMMON_OBJECT, 181597, P_GAMEOBJECT_ENTRY, T_SELF)
+        );
     }
 
     #[test]

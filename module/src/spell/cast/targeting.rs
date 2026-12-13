@@ -1856,7 +1856,7 @@ pub(crate) fn apply_effect(
         | EffectKind::QuestComplete
         | EffectKind::AddHonor
         | EffectKind::Reputation => {
-            apply_character_effect(ctx, e, caster_guid, target_guid, points)
+            apply_character_effect(ctx, e, hdr, caster_guid, target_guid, points)
         }
         // vmangos `Spell::EffectSkill` does nothing; learning the spell sets the skill.
         EffectKind::SetStance | EffectKind::Skill => EffectHit::none(),
@@ -2817,6 +2817,7 @@ fn apply_delegating_effect(
 fn apply_character_effect(
     ctx: &ReducerContext,
     e: &SpellEffect,
+    hdr: &Spell,
     caster_guid: u64,
     target_guid: u64,
     points: i32,
@@ -2890,13 +2891,12 @@ fn apply_character_effect(
             crate::creatures::tame_effect(ctx, caster_guid, target_guid);
             EffectHit::none()
         }
+        E_SUMMON_OBJECT if e.spell_id == crate::pvp::silithyst::DROP && e.p0 == 181597 => {
+            crate::pvp::silithyst::place_mound(ctx, caster_guid, hdr.duration_ms);
+            EffectHit::none()
+        }
         E_SUMMON_OBJECT if matches!(e.p0, 180851 | 180854..=180858 | 180860..=180865) => {
-            let seconds = ctx
-                .db
-                .game_spell()
-                .spell_id()
-                .find(e.spell_id)
-                .map_or(0, |spell| spell.duration_ms / 1_000);
+            let seconds = hdr.duration_ms / 1_000;
             if seconds > 0 {
                 let visual = crate::gameobject::script::ObjectSummon {
                     entry: e.p0 as u32,

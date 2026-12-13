@@ -28,6 +28,7 @@ pub(super) fn enter_zone(ctx: &ReducerContext, connection: ConnectionId, entity:
     let (map, zone) = (entity.map_id, entity.zone_id);
     let invasion = crate::game_events::scourge::initial(ctx);
     let mut zone_states = crate::battleground::initial_world_states(ctx, map, entity.instance_id);
+    crate::pvp::silithyst::initial(ctx, entity, &mut zone_states);
     crate::game_events::war_effort::append(ctx, &mut zone_states);
     let (opcode, body) = codec::build_initial_world_states(map, zone, &invasion, &zone_states);
     super::send_raw(ctx, connection, opcode, body, false);
@@ -59,10 +60,12 @@ pub(crate) fn broadcast_world_states(ctx: &ReducerContext, states: &[(u32, i32)]
 
 pub(super) fn zone_changed(ctx: &ReducerContext, entity: &WorldEntity) {
     if let Some(mut owner) = super::world_session(ctx, entity.guid) {
+        crate::pvp::silithyst::leave(ctx, entity.guid, owner.zone_id);
         owner.zone_id = entity.zone_id;
         let connection = owner.connection_id;
         ctx.db.game_native_player().connection_id().update(owner);
         enter_zone(ctx, connection, entity);
+        crate::pvp::silithyst::enter(ctx, entity);
     }
 }
 

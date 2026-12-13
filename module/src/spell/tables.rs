@@ -799,6 +799,9 @@ impl Aura {
         if aura.changes_sight() {
             crate::aoi::refresh_entity(ctx, aura.target_guid);
         }
+        if aura.spell_id == crate::pvp::silithyst::CARRY && aura.effect_id & 3 == 1 {
+            crate::pvp::silithyst::flag_changed(ctx, aura.target_guid, true);
+        }
         aura.update_animation_flag(ctx, true);
         crate::hunter_trap::aura_changed(ctx, &aura);
         crate::skill::aura_changed(ctx, None, Some(&aura));
@@ -926,6 +929,9 @@ impl Aura {
             if aura.changes_sight() {
                 crate::aoi::refresh_entity(ctx, aura.target_guid);
             }
+            if aura.spell_id == crate::pvp::silithyst::CARRY && aura.effect_id & 3 == 1 {
+                crate::pvp::silithyst::flag_changed(ctx, aura.target_guid, false);
+            }
             aura.update_animation_flag(ctx, false);
             crate::hunter_trap::aura_changed(ctx, aura);
             crate::skill::aura_changed(ctx, Some(aura), None);
@@ -1034,6 +1040,7 @@ pub(super) fn expire_auras(ctx: &ReducerContext, auras: Vec<Aura>) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Shed {
     Removal,
+    Cancel,
     Dispel,
     Death,
     BeforeProjection,
@@ -1062,6 +1069,12 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
         };
         super::source_behavior::wyvern_sting_removed(ctx, &aura);
         super::scripted_aura::removed(ctx, &aura, cause);
+        if aura.spell_id == crate::pvp::silithyst::CARRY
+            && aura.effect_id & 3 == 1
+            && matches!(cause, Shed::Cancel | Shed::Death | Shed::Dispel)
+        {
+            crate::pvp::silithyst::drop_resource(ctx, aura.target_guid);
+        }
         if !copy && cause != Shed::EndingChannel {
             let loss = shed_spells
                 .entry((aura.caster_guid, aura.spell_id))
