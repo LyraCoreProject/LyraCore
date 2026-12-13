@@ -726,9 +726,11 @@ pub(crate) fn source_catalogue(source: &impl crate::dump::TableRows) -> Result<S
             "effectApplyAuraName3",
         ],
     )?;
+    let mods = crate::vmangos_spell::SpellMods::load(source)?;
     let spells = rows
         .iter()
         .map(|row| {
+            let row = mods.apply(row)?;
             Ok(Spell {
                 id: row.number("entry")?,
                 effect: [

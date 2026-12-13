@@ -1,3 +1,10 @@
+mod mods;
+
+#[cfg(test)]
+pub(crate) use mods::create_mod_tables;
+pub(crate) use mods::SpellMods;
+use mods::SpellRow;
+
 use anyhow::{ensure, Result};
 
 use crate::dump::TableRows;
@@ -5,7 +12,7 @@ use crate::spell_dbc::Spell;
 use crate::world_source::Row;
 
 fn array<T: std::str::FromStr + Copy + Default, const N: usize>(
-    row: &Row,
+    row: &SpellRow<'_>,
     prefix: &str,
 ) -> Result<[T; N]> {
     let mut values = [T::default(); N];
@@ -15,7 +22,7 @@ fn array<T: std::str::FromStr + Copy + Default, const N: usize>(
     Ok(values)
 }
 
-fn word(row: &Row, column: &str) -> Result<u32> {
+fn word(row: &SpellRow<'_>, column: &str) -> Result<u32> {
     let value: i64 = row.number(column)?;
     ensure!(
         (i64::from(i32::MIN)..=i64::from(u32::MAX)).contains(&value),
@@ -24,7 +31,7 @@ fn word(row: &Row, column: &str) -> Result<u32> {
     Ok(value as u32)
 }
 
-fn source_spell(row: &Row, script_name: &str) -> Result<Spell> {
+fn source_spell(row: &SpellRow<'_>, script_name: &str) -> Result<Spell> {
     let family: u8 = row.number("spellFamilyName")?;
     let icon: u32 = row.number("spellIconId")?;
     let family_flags: u64 = row.number("spellFamilyFlags")?;
@@ -122,9 +129,9 @@ fn source_spell(row: &Row, script_name: &str) -> Result<Spell> {
         effect_misc_value: array::<i32, 3>(row, "effectMiscValue")?.map(|n| n as u32),
         effect_trigger_spell: array(row, "effectTriggerSpell")?,
         effect_points_per_combo: array(row, "effectPointsPerComboPoint")?,
-        name: row.text("name")?.into(),
-        family_name: row.number("spellFamilyName")?,
-        family_flags: row.number("spellFamilyFlags")?,
+        name: row.template.text("name")?.into(),
+        family_name: u32::from(family),
+        family_flags,
     };
     ensure!(
         spell
@@ -176,7 +183,10 @@ pub(crate) fn npc_guardian_entry(row: &Row) -> Result<Option<u32>> {
     if row.number::<u32>("entry")? != 5200 {
         return Ok(None);
     }
-    guardian_entry(row)
+    guardian_entry(&SpellRow {
+        template: row,
+        fields: None,
+    })
 }
 
 // Player item spells use a destination and one fixed guardian. EventAI's dependency
@@ -191,7 +201,7 @@ pub(crate) fn dummy_entry(spell: u32) -> Option<u32> {
     })
 }
 
-fn guardian_entry(row: &Row) -> Result<Option<u32>> {
+fn guardian_entry(row: &SpellRow<'_>) -> Result<Option<u32>> {
     let spell = row.number::<u32>("entry")?;
     let (target, script) = if let Some(entry) = dummy_entry(spell) {
         if row.number::<u32>("effectMiscValue1")? != entry
@@ -216,7 +226,7 @@ fn guardian_entry(row: &Row) -> Result<Option<u32>> {
         return Ok(None);
     };
     let entry = row.number::<u32>("effectMiscValue1")?;
-    Ok((row.text("script_name")? == script
+    Ok((row.template.text("script_name")? == script
         && row.number::<u32>("effect1")? == 42
         && row.number::<u32>("effect2")? == 0
         && row.number::<u32>("effect3")? == 0
@@ -236,6 +246,13 @@ fn guardian_entry(row: &Row) -> Result<Option<u32>> {
 }
 
 pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::Value)> {
+    read_with_mods(source, &SpellMods::load(source)?)
+}
+
+pub(crate) fn read_with_mods(
+    source: &impl TableRows,
+    mods: &SpellMods,
+) -> Result<(Vec<Spell>, serde_json::Value)> {
     let mut scripts = Vec::new();
     let mut spells = Vec::new();
     let mut flags = Vec::new();
@@ -371,7 +388,7 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
     ];
     for row in source.columns("spell_template", &columns)?.iter() {
         let script_name = row.optional_text("script_name")?.unwrap_or_default();
-        let spell = source_spell(row, script_name)?;
+        let spell = source_spell(&mods.apply(row)?, script_name)?;
         if (spell.id == 5200 || dummy_entry(spell.id).is_some())
             && spell.npc_guardian_entry.is_none()
         {
@@ -414,6 +431,7 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
 #[cfg(test)]
 pub(crate) fn fixture() -> crate::world_source::WorldSource {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
+    create_mod_tables(&connection);
     let mut columns = "customFlags minTargetLevel maxTargetLevel spellIconId activeIconId baseLevel spellVisual1 preventionType school dispel mechanic attributes attributesEx attributesEx2 attributesEx3 attributesEx4 dmgClass stances stancesNot category targets requiresSpellFocus castingTimeIndex recoveryTime categoryRecoveryTime startRecoveryCategory startRecoveryTime interruptFlags auraInterruptFlags channelInterruptFlags maxAffectedTargets speed procFlags procChance procCharges maxLevel spellLevel durationIndex powerType manaCost manCostPerLevel manaCostPercentage manaPerSecond manaPerSecondPerLevel rangeIndex stackAmount equippedItemClass equippedItemSubClassMask equippedItemInventoryTypeMask spellFamilyName spellFamilyFlags".split_whitespace().map(str::to_owned).collect::<Vec<_>>();
     for prefix in [
         "effectBonusCoefficient",
@@ -466,6 +484,83 @@ pub(crate) fn guardian_fixture() -> crate::world_source::WorldSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spell_mods_precede_target_keys_and_preserve_unset_fields() {
+        let source = fixture();
+        source
+            .fixture_connection()
+            .execute_batch(
+                "
+            UPDATE spell_template SET manaCost=50, customFlags=4, spellFamilyFlags=1024;
+            INSERT INTO spell_mod (Id, SpellFamilyName, SpellIconID, manaCost, EquippedItemClass)
+                VALUES (10,10,561,0,-2),(11,3,1,10,2);
+            INSERT INTO spell_effect_mod (Id, EffectIndex, Effect) VALUES (11,0,10);
+        ",
+            )
+            .unwrap();
+        let (spells, _) = read(&source).unwrap();
+        assert_eq!(spells.len(), 1);
+        let spell = &spells[0];
+        assert_eq!(spell.name, "Selected");
+        assert_eq!(spell.mana_cost, 0);
+        assert_eq!(spell.custom_flags, 4);
+        assert_eq!(spell.family_flags, 1024);
+        assert_eq!(spell.equipment[0], (-2_i32) as u32);
+        assert_eq!(
+            spell.single_target_key,
+            lyracore_shared::spell_custom::single_target_key(10, 561, 1)
+        );
+    }
+
+    #[test]
+    fn effect_mods_use_zero_based_slots_and_feed_the_proc_catalogue() {
+        let source = fixture();
+        source.fixture_connection().execute_batch("
+            INSERT INTO spell_mod (Id, SpellFamilyFlags, Custom) VALUES (10,17179869184,1);
+            INSERT INTO spell_effect_mod (Id,EffectIndex,Effect,EffectApplyAuraName,EffectBasePoints,
+                EffectMiscValue,EffectItemType,EffectMultipleValue,EffectRealPointsPerLevel)
+                VALUES (10,0,0,0,-1,-1,-1,-1,0),(10,2,6,42,-100,-2,4294967297,0.5,-1),
+                       (10,3,10,0,1,1,0,1,1);
+        ").unwrap();
+        let (spells, _) = read(&source).unwrap();
+        let spell = &spells[0];
+        assert_eq!(spell.family_flags, 1_u64 << 34);
+        assert_eq!(spell.custom_flags, 1);
+        assert_eq!(spell.effect, [0, 6, 6]);
+        assert_eq!(spell.effect_base_points, [19, 0, -100]);
+        assert_eq!(spell.effect_real_points_per_level[0], 0.0);
+        assert_eq!(spell.effect_misc_value[2], (-2_i32) as u32);
+        assert_eq!(
+            spell.effect_item_type,
+            [0_u64, 4_294_967_297, 4_294_967_297]
+        );
+        assert_eq!(spell.effect_multiple_values[2], 0.5);
+        assert_eq!(
+            crate::spell::source_catalogue(&source)
+                .unwrap()
+                .proc_effects[&10],
+            [2]
+        );
+    }
+
+    #[test]
+    fn holy_light_and_seal_of_command_use_the_world_mods() {
+        let source = fixture();
+        source.fixture_connection().execute_batch("
+            DELETE FROM spell_template;
+            INSERT INTO spell_template (entry,build,name,effect1,speed) VALUES
+                (635,4222,'Holy Light',77,0),(1543,5302,'Flare',27,5),(20424,5875,'Seal of Command',31,0);
+            INSERT INTO spell_effect_mod (Id,EffectIndex,Effect,EffectMiscValue) VALUES (635,0,10,0);
+            INSERT INTO spell_mod (Id,SpellFamilyName) VALUES (20424,10);
+        ").unwrap();
+        let (spells, _) = read(&source).unwrap();
+        let spell = |id| spells.iter().find(|s| s.id == id).unwrap();
+        assert_eq!(spell(635).effect[0], 10);
+        assert_eq!(spell(1543).speed, 0.0);
+        assert_eq!(spell(20424).family_name, 10);
+        assert_eq!(spell(20424).speed, 10.0);
+    }
 
     #[test]
     fn a_bubble_script_names_forbearance_as_its_follow_up_and_is_no_script_finding() {

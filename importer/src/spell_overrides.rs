@@ -173,6 +173,9 @@ pub fn named(name: &str) -> Option<&'static NamedSpell> {
     NAMED_SPELLS.iter().find(|spell| spell.name == name)
 }
 
+/// SpellModMgr sets Flare and Seal of Command Trigger speeds after both mod tables.
+pub const SPELL_SPEEDS: &[(u32, f32)] = &[(1543, 0.0), (20424, 10.0)];
+
 // vmangos SpellModMgr::LoadSpellMods widens Divine Favor to Holy Light, which heals directly.
 const MODIFIER_MASKS: &[(u32, usize, u64)] = &[(20216, 0, 0x8020_2000)];
 

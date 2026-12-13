@@ -576,8 +576,10 @@ focus to the binding creature. They emit `E_SUMMON_HOSTILE`, retain the focus re
 
 A name-keyed rule can give a spell's script effect the effect of the spell that the vmangos script
 casts in its place, such as Flash of Light's heal 19993, and then adds the child's family flags so a
-spell modifier aimed at the child changes the effect. The importer reads neither `spell_mod` nor
-`spell_effect_mod`.
+spell modifier aimed at the child changes the effect. Spell import applies `spell_mod` and
+`spell_effect_mod` to the selected templates before deriving spell behavior and proc slots.
+Effect indices 0 through 2 correspond to template slots 1 through 3. Overrides without a selected
+template do not create spells. The spell editor starts from the effective values.
 
 Every World Import Profile loads the same full Spell catalogue. Publishing the Module alone does not
 correct stored Spell rows; that needs the Spell reimport and the curated class-spell pass.
