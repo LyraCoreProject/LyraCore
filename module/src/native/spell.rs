@@ -639,6 +639,28 @@ fn cast_miss_info(code: u8) -> Option<wow_world_messages::vanilla::SpellMissInfo
     }
 }
 
+/// vmangos Unit::SendPeriodicAuraLog sends the amount drained even on an empty pool.
+pub(crate) fn mana_leech(
+    ctx: &ReducerContext,
+    aura: &crate::Aura,
+    power_type: u8,
+    drained: u32,
+    multiplier: f32,
+) {
+    let tick = codec::PeriodicTick::ManaLeech {
+        power_type,
+        drained,
+        multiplier_bits: multiplier.to_bits(),
+    };
+    super::visibility::broadcast(
+        ctx,
+        aura.target_guid,
+        codec::SMSG_PERIODICAURALOG_OPCODE,
+        codec::build_periodic_aura_log(aura.target_guid, aura.caster_guid, aura.spell_id, tick),
+        false,
+    );
+}
+
 fn periodic_log_outbound(row: &SpellCastEvent, percent_of_max: bool) -> Option<Packet> {
     let tick = if row.healed > 0 {
         codec::PeriodicTick::Heal {

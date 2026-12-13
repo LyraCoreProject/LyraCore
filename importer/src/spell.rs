@@ -1144,6 +1144,7 @@ fn spell_is_negative(s: &Spell) -> bool {
             aura,
             AuraMod::PeriodicDamage
                 | AuraMod::PeriodicLeech
+                | AuraMod::PeriodicManaLeech
                 | AuraMod::ModStun
                 | AuraMod::ModRoot
                 | AuraMod::ModFear
@@ -1327,6 +1328,11 @@ fn push_spell_effect_rows(
                 || s.effect_aura[i] == AuraMod::PeriodicHealthFunnel as u32)
         {
             leech_multiple_hundredths(s.effect_multiple_values[i])
+        } else if kind == A_PERIODIC_ENERGIZE
+            && s.effect_aura[i] == AuraMod::PeriodicManaLeech as u32
+        {
+            // Negative p1 distinguishes a drain even when the caster gains nothing (Mark of Kazzak).
+            -1 - power_burn_ratio_bp(s.effect_multiple_values[i]).max(0)
         } else if matches!(kind, A_PERIODIC_HEAL | A_PERIODIC_ENERGIZE)
             && (s.effect_aura[i] == AuraMod::ObsModHealth as u32
                 || s.effect_aura[i] == AuraMod::ObsModMana as u32)
@@ -6191,6 +6197,31 @@ pub(crate) mod tests {
         assert_eq!(leech_multiple_hundredths(0.0), 100);
         assert_eq!(leech_multiple_hundredths(-1.0), 100);
         assert_eq!(leech_multiple_hundredths(0.001), 1);
+    }
+
+    #[test]
+    fn periodic_mana_drains_keep_zero_and_full_gain_distinct_from_energize() {
+        let mut dbc = fixture_tables();
+        dbc.spells = [(21056, 0.0), (5138, 1.0)]
+            .map(|(id, multiple)| Spell {
+                id,
+                name: "Mana drain".into(),
+                effect: [EFFECT_APPLY_AURA, 0, 0],
+                effect_aura: [AuraMod::PeriodicManaLeech as u32, 0, 0],
+                effect_multiple_values: [multiple, 0.0, 0.0],
+                effect_amplitude: [1000, 0, 0],
+                implicit_target_a: [6, 0, 0],
+                ..Default::default()
+            })
+            .into();
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        for (id, p1) in [(21056, -1), (5138, -101)] {
+            let e = rows.effects.iter().find(|e| e.spell_id == id).unwrap();
+            assert_eq!(
+                (e.kind, e.p0_kind, e.p0, e.p1, e.period_ms),
+                (A_PERIODIC_ENERGIZE, P_POWER_TYPE, 0, p1, 1000)
+            );
+        }
     }
 
     #[test]

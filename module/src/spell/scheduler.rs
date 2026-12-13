@@ -640,6 +640,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     let mut channel_fires: Vec<(u32, u64, u32, u8, u64)> = Vec::new();
     let mut channel_end: Vec<u64> = Vec::new();
     let mut doom_kills = Vec::new();
+    let mut mark_explosions = Vec::new();
     let mut charm_ticks: Vec<u64> = Vec::new();
     let mut self_triggers: Vec<u64> = Vec::new();
     let mut targets_gone: Vec<(u64, u32)> = Vec::new();
@@ -670,6 +671,43 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
             }
             continue;
         }
+        let log_spell = a.spell_id;
+        let log_school = spell.as_ref().map_or(0, |s| s.school_mask);
+        let improved;
+        let (a, spell) = if a.eff_kind == A_PERIODIC_ENERGIZE && a.eff_p1 < 0 {
+            if dying.contains_key(&a.target_guid)
+                || dying.contains_key(&a.caster_guid)
+                || i32::from(target.power_type()) != a.eff_p0
+            {
+                continue;
+            }
+            let Some(caster) = entities.guid().find(a.caster_guid).filter(|c| !c.dead) else {
+                continue;
+            };
+            let drained = super::leech::drain_power(
+                ctx,
+                a,
+                &caster,
+                &target,
+                &mut pending_power,
+                &mut pending_reserve_power,
+            );
+            dot_damaged.note(a.target_guid, a.spell_id);
+            if a.spell_id == 21056 && pending_power[&a.target_guid] == 0 {
+                mark_explosions.push((a.id, target.guid, target.level as u8));
+            }
+            let Some(damage) = super::leech::improved_drain(a, drained, auras_on(ctx, caster.guid))
+            else {
+                continue;
+            };
+            improved = damage;
+            (
+                &improved,
+                ctx.db.game_spell().spell_id().find(improved.spell_id),
+            )
+        } else {
+            (a, spell)
+        };
         match a.eff_kind {
             A_PERIODIC_DAMAGE => {
                 // vmangos Aura::PeriodicTick: a gone caster ends the tick; a dead one ticks unless it leeches.
@@ -793,13 +831,13 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     ctx,
                     SpellCastEvent {
                         damage: amount,
-                        school: crate::spell::school_index(school),
+                        school: crate::spell::school_index(log_school),
                         resisted: points.saturating_sub(after_resist).max(0) as u32,
                         absorbed,
                         ..SpellCastEvent::tick_log(
                             ctx,
                             a.caster_guid,
-                            a.spell_id,
+                            log_spell,
                             &target,
                             tick_kind,
                         )
@@ -1114,6 +1152,17 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     for (caster_guid, spell_id) in targets_gone {
         super::control::close_channel(ctx, caster_guid, spell_id);
     }
+    // The marked unit casts the blast on itself. Its damage must see the committed pools.
+    for (id, victim, level) in mark_explosions {
+        if entities.guid().find(victim).is_some_and(|unit| !unit.dead) {
+            if let Err(err) = cast_triggered(ctx, victim, 21058, level, victim) {
+                log::info!("Mark of Kazzak explosion failed for {victim}: {err}");
+            }
+        }
+        if let Some(mark) = auras.id().find(id) {
+            super::tables::expire_auras(ctx, vec![mark]);
+        }
+    }
     // Cast after cadence advances so the summon cannot re-enter the lethal tick.
     for (victim, caster, level) in doom_kills {
         if super::rolls::integer_roll(ctx, victim, 9) == 0 {
@@ -1423,6 +1472,24 @@ mod expiry_tests {
             proc_ready_micros: 0,
             modifier_mask_high: 0,
         }
+    }
+
+    #[test]
+    fn improved_drain_uses_the_highest_rank_and_truncates_the_drained_fraction() {
+        let drain = periodic(A_PERIODIC_ENERGIZE, 1);
+        let rank = |spell_id| Aura {
+            spell_id,
+            effect_id: u64::from(spell_id) << 2,
+            ..drain.clone()
+        };
+        let damage = |ranks: Vec<Aura>| {
+            super::super::leech::improved_drain(&drain, 19, ranks.into_iter()).unwrap()
+        };
+        assert_eq!(damage(vec![rank(17864)]).amount, 2);
+        let tick = damage(vec![rank(18393), rank(17864)]);
+        assert_eq!((tick.spell_id, tick.amount), (18393, 5));
+        assert_eq!(tick.target_guid, drain.target_guid);
+        assert!(!super::super::leech::is_leech(&tick));
     }
 
     #[test]
