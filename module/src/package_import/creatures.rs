@@ -1,13 +1,13 @@
 use spacetimedb::{ReducerContext, Table};
 
 use lyracore_package_delta::{
-    is_package_creature_id, Operation, PrimaryKey, Table as ClaimTable, TracedRow, CREATURE_FAMILY,
-    MAX_CREATURE_GUID_COMPONENT,
+    is_package_creature_id, FieldValue, Operation, PrimaryKey, Table as ClaimTable, TracedRow,
+    CREATURE_FAMILY, MAX_CREATURE_GUID_COMPONENT,
 };
 
 use crate::time::timer_never;
 use crate::world_rows::defaulted;
-use crate::{game_creature_spawn, game_creature_template, CreatureSpawn};
+use crate::{game_creature_spawn, game_creature_template, game_spell, CreatureSpawn};
 
 use super::{insert_claimed, updated, ClaimOps};
 
@@ -34,7 +34,21 @@ fn check_references(ctx: &ReducerContext, rows: &[TracedRow]) -> Result<(), Stri
                     ));
                 }
             }
-            PrimaryKey::CreatureTemplate { .. } => {}
+            PrimaryKey::CreatureTemplate { .. } => {
+                if let Some(FieldValue::U32(spell)) =
+                    row.fields().get("trainer_spell").map(|field| &field.value)
+                {
+                    if *spell != 0 && ctx.db.game_spell().spell_id().find(*spell).is_none() {
+                        return Err(super::missing_reference(row, "trainer_spell", *spell));
+                    }
+                }
+                if matches!(
+                    row.fields().get("trainer_race").map(|field| &field.value),
+                    Some(FieldValue::U8(9..))
+                ) {
+                    return Err(format!("unsupported trainer_race on {}", row.key()));
+                }
+            }
             other => unreachable!("creatures reference check received {other}"),
         }
     }

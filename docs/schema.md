@@ -1195,6 +1195,16 @@ holds where a mount is refused: indoors, some maps and areas, and most of a ship
 with no `Spell.dbc` row, so the purchase confirmation does not echo it as a learned spell. The
 trainer NPC declares itself with `trainer_type::MOUNTS`.
 
+### Trainer greetings and authored restrictions
+
+The `trainers` family replaces the private `game_trainer_greeting` table on each import.
+Entry zero holds server string 51. A trainer-specific `npc_trainer_greeting` row takes precedence,
+including an empty greeting. Native sessions use the default text.
+
+An Operator or Package can set `game_creature_template.trainer_spell` for a profession trainer
+or `trainer_race` for a mount trainer. A nonzero value overrides the corresponding imported row
+below. Zero restores the imported restriction, or opens the trainer if there is none.
+
 ### Profession trainer prerequisites
 
 The `trainers` family owns the private `game_trainer_prerequisite` table. Each row maps a trainer
@@ -1206,7 +1216,7 @@ shows gossip text 11031. A purchase also answers Unavailable.
 
 `game_trainer_race` holds the race a mount trainer names, from `creature_template.trainer_race`, one
 row per trainer entry. The `trainers` Import Family owns it whole; no Package or Operator writes it,
-and it is no Package catalogue table. A mount trainer without a row serves every race. A trainer
+and it is no Package catalogue table. A mount trainer without a row or override serves every race. A trainer
 that names a race serves that race, and a Character of any race that is Exalted with the trainer's
 faction template. The refusal is the class refusal's: no gossip option, no list, a buy answers
 Unavailable. vmangos picks the text it shows from `trainer_class`, which every mount trainer leaves

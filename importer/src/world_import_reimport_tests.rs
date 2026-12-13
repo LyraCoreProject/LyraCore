@@ -286,6 +286,7 @@ fn a_trainers_reimport_replaces_offers_races_and_prerequisites_including_package
     reimport(
         "trainers",
         &[
+            whole("game_trainer_greeting", "trainer_entry", 11_000_001),
             over("game_trainer_race", "trainer_entry", 11_000_001),
             over("game_trainer_prerequisite", "trainer_entry", 11_000_001),
             over("game_trainer_spell", "id", 11_000_001),

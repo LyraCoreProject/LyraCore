@@ -117,6 +117,11 @@ pub struct CreatureTemplate {
     pub run_speed_rate: f32,
     #[default(0u32)]
     pub totem_spell_id: u32,
+    // Zero inherits any restriction supplied by the trainers family.
+    #[default(0u8)]
+    pub trainer_race: u8,
+    #[default(0u32)]
+    pub trainer_spell: u32,
 }
 
 impl CreatureTemplate {

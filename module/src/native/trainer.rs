@@ -10,7 +10,7 @@ use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::{Rollback, Unhandled};
 use crate::{
-    trainer::{game_trainer_spell, TrainerDenial, Training},
+    trainer::{game_trainer_greeting, game_trainer_spell, TrainerDenial, Training},
     Refusal,
 };
 
@@ -50,11 +50,14 @@ pub(super) fn list(
         }
     };
     let by_trainer = ctx.db.game_trainer_spell().by_trainer();
-    let offers = by_trainer.filter(trainer.entry);
+    let mut offers: Vec<_> = by_trainer.filter(trainer.entry).collect();
+    // Import assigns ids in direct then template order.
+    offers.sort_unstable_by_key(|row| row.id);
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let trainee = crate::trainer::Trainee::load(ctx, guid);
     let price_modifier = crate::trainer::trainer_price_modifier(ctx, guid, &trainer);
-    let mut spells: Vec<_> = offers
+    let spells: Vec<_> = offers
+        .into_iter()
         .map(|row| (crate::trainer::resolve_learn_target(ctx, row.spell_id), row))
         .filter(|&(taught, _)| crate::trainer::open_to_learner(ctx, &character, taught))
         .map(|(taught, row)| {
@@ -74,14 +77,22 @@ pub(super) fn list(
             }
         })
         .collect();
-    spells.sort_by_key(|row| row.spell_id);
+    let greetings = ctx.db.game_trainer_greeting();
+    let greeting = greetings
+        .trainer_entry()
+        .find(trainer.entry)
+        .or_else(|| greetings.trainer_entry().find(0));
     Ok(super::send(
         ctx,
         connection,
         ServerOpcodeMessage::SMSG_TRAINER_LIST(Box::new(codec::build_trainer_list(
             trainer.guid,
             &spells,
-            "I can teach you a thing or two.",
+            greeting
+                .as_ref()
+                .map_or("Hello! Ready for some training?", |row| {
+                    row.greeting.as_str()
+                }),
         ))),
         false,
     )?)

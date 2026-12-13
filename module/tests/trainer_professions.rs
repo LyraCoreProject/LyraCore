@@ -491,6 +491,40 @@ fn listed_entry(wire: &mut support::ReducerConnection, npc: &str, spell: u32) ->
 
 #[test]
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_trainer_uses_its_own_greeting_then_the_server_default_and_keeps_offer_order() {
+    let (shard, npc) = fixture("trainer-greeting");
+    offer(&shard, 5_091_880, 5_091_882, 0, 75);
+    offer(&shard, 5_091_881, 5_091_881, 0, 75);
+    let mut wire = open_world(&shard);
+    let request = npc.parse::<u64>().unwrap().to_le_bytes();
+    let greeting = |wire: &mut support::ReducerConnection| {
+        let result = wire
+            .call("native_world_receive", json!([CMSG_TRAINER_LIST, request]))
+            .unwrap();
+        let body = &result
+            .packets()
+            .iter()
+            .find(|packet| packet.opcode == Some(SMSG_TRAINER_LIST))
+            .unwrap()
+            .body;
+        let count = u32::from_le_bytes(body[12..16].try_into().unwrap()) as usize;
+        body[TRAINER_LIST_HEADER_BYTES + count * TRAINER_SPELL_BYTES..].to_vec()
+    };
+    assert_eq!(greeting(&mut wire), b"Hello! Ready for some training?\0");
+    shard.assert_sql(
+        "INSERT INTO game_trainer_greeting (trainer_entry,greeting) VALUES (0,'Ready?')",
+    );
+    assert_eq!(greeting(&mut wire), b"Ready?\0");
+    shard.assert_sql(&format!("INSERT INTO game_trainer_greeting (trainer_entry,greeting) VALUES ({PROFESSION_TRAINER_ENTRY},'Welcome, $N!')"));
+    assert_eq!(greeting(&mut wire), b"Welcome, $N!\0");
+    assert_eq!(
+        listed_among(&mut wire, &npc, &[5_091_881, 5_091_882]),
+        [5_091_882, 5_091_881]
+    );
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
 fn a_profession_trainer_requires_its_specialization_before_listing_or_teaching() {
     const OFFER: u32 = 5_092_201;
     const TAUGHT: u32 = 5_092_202;
@@ -541,7 +575,16 @@ fn a_profession_trainer_requires_its_specialization_before_listing_or_teaching()
     assert_eq!(money(&shard), before);
     assert!(!knows(&shard, TAUGHT));
 
+    // An authored restriction overrides the source prerequisite until cleared.
+    shard.assert_sql(&format!("UPDATE game_creature_template SET trainer_spell = 9788 WHERE entry = {PROFESSION_TRAINER_ENTRY}"));
     shard.assert_call("debug_learn_spell", &["1", "9787"]);
+    refused_buy(
+        &shard,
+        &npc,
+        OFFER,
+        lyracore_shared::trainer::TrainerRefusal::Unavailable.as_tag(),
+    );
+    shard.assert_sql(&format!("UPDATE game_creature_template SET trainer_spell = 0 WHERE entry = {PROFESSION_TRAINER_ENTRY}"));
     assert_eq!(listed_entry(&mut wire, &npc, OFFER).1, 0);
     buy(&shard, &npc, OFFER);
     assert!(knows(&shard, TAUGHT));

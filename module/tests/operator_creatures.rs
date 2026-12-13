@@ -107,6 +107,27 @@ fn only_the_operator_can_edit_creatures_even_in_an_empty_batch() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_operator_can_name_a_mount_race_and_a_profession_prerequisite() {
+    let shard = realm("operator-trainer-fields");
+    let mut mount = fields(&shard);
+    mount["trainer_type"] = json!(1);
+    mount["trainer_race"] = json!(2);
+    let mut profession = fields(&shard);
+    profession["trainer_type"] = json!(2);
+    profession["trainer_spell"] = json!(133);
+    apply(
+        &shard,
+        json!([
+            {"createCreature": {"fields": mount}},
+            {"createCreature": {"fields": profession}}
+        ]),
+    );
+    assert_eq!(template(&shard, FIRST).unwrap()["trainer_race"], "2");
+    assert_eq!(template(&shard, FIRST + 1).unwrap()["trainer_spell"], "133");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn create_uses_the_operator_range_and_edits_survive_plain_publish() {
     let mut shard = realm("operator-creatures-publish");
     apply(

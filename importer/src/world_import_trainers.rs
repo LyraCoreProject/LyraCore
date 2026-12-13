@@ -91,6 +91,27 @@ fn skill_grant(spell: &Row) -> Result<Option<(u32, u32)>> {
     Ok(grant)
 }
 
+// LANG_NPC_TAINER_HELLO is the fallback when a creature has no greeting row.
+fn greetings(dump: &impl TableRows, entries: &HashSet<u64>) -> Result<Vec<NamedRow>> {
+    let mut rows = Vec::new();
+    for (table, server) in [("mangos_string", true), ("npc_trainer_greeting", false)] {
+        for row in dump.columns(table, &["entry", "content_default"])?.iter() {
+            let entry = row.number::<u64>("entry")?;
+            let trainer_entry = match (server, entry) {
+                (true, 51) => 0,
+                (false, id) if id != 0 && entries.contains(&id) => id,
+                _ => continue,
+            };
+            rows.push(
+                NamedRow::new()
+                    .with("trainer_entry", trainer_entry)
+                    .with("greeting", row.text("content_default")?),
+            );
+        }
+    }
+    Ok(rows)
+}
+
 pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let entries = vmangos_creature_entries(dump, args)?;
     let direct = offers(dump, "npc_trainer")?;
@@ -145,11 +166,16 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
                     .with("spell_id", required),
             );
         }
-        let mut selected = direct.get(&entry).cloned().unwrap_or_default();
-        if let Some(offers) = shared.get(&creature.number("trainer_id")?) {
-            selected.extend(offers.iter().map(|(&spell, offer)| (spell, offer.clone())));
-        }
-        for offer in selected.values() {
+        // SendTrainerList walks direct offers first. LoadTrainers discards duplicates
+        // from that group when the template also has the spell.
+        let template_id = creature.number::<u64>("trainer_id")?;
+        let template = shared.get(&template_id).filter(|_| template_id != 0);
+        let personal = direct
+            .get(&entry)
+            .into_iter()
+            .flat_map(|offers| offers.values())
+            .filter(|offer| !template.is_some_and(|group| group.contains_key(&offer.spell)));
+        for offer in personal.chain(template.into_iter().flat_map(|offers| offers.values())) {
             let key = (entry, offer.spell);
             let Some(spell) = spells.get(&offer.spell) else {
                 findings
@@ -192,6 +218,11 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let findings = findings.into_iter().map(|(code, keys)| serde_json::json!({"code":code,"classification":"unsupported","occurrences":keys.len()})).collect::<Vec<_>>();
     Ok(DumpPlan {
         loads: vec![
+            TableLoad::new(
+                lyracore_package_delta::TRAINER_FAMILY,
+                "game_trainer_greeting",
+                greetings(dump, &entries)?,
+            ),
             TableLoad::new(
                 lyracore_package_delta::TRAINER_FAMILY,
                 "game_trainer_race",
@@ -272,7 +303,26 @@ pub(crate) mod tests {
                 ("build_max", N(last)),
             ]
         };
+        let texts = &[("entry", "INTEGER"), ("content_default", "TEXT")];
+        let greeting = |id, text: &str| {
+            [
+                ("entry", N(id)),
+                ("content_default", rusqlite::types::Value::Text(text.into())),
+            ]
+        };
         sqlite_fixture(&[
+            FixtureTable {
+                name: "mangos_string",
+                columns: texts,
+                key: &["entry"],
+                rows: &[&greeting(51, "Ready?"), &greeting(52, "Unrelated")],
+            },
+            FixtureTable {
+                name: "npc_trainer_greeting",
+                columns: texts,
+                key: &["entry"],
+                rows: &[&greeting(100, "Welcome, $N!"), &greeting(999, "Absent")],
+            },
             FixtureTable {
                 name: "spell_template",
                 columns: &columns,
@@ -341,6 +391,7 @@ pub(crate) mod tests {
                 columns: offer_columns,
                 key: &[],
                 rows: &[
+                    &offer(100, 702, 7, 1, 5875),
                     &offer(100, 700, 99, 1, 5875),
                     &offer(101, 702, 5, 20, 5875),
                     &offer(101, 999, 1, 1, 5874),
@@ -368,7 +419,14 @@ pub(crate) mod tests {
             "full-world",
         ]);
         let plan = plan(&source, &args).unwrap();
-        assert_eq!(plan.stamps, [("trainers", 3)]);
+        assert_eq!(plan.stamps, [("trainers", 4)]);
+        assert_eq!(
+            crate::load::loaded_text(&plan.loads, "game_trainer_greeting"),
+            [
+                "trainer_entry=0,greeting='Ready?'",
+                "trainer_entry=100,greeting='Welcome, $N!'"
+            ]
+        );
         assert_eq!(
             crate::load::loaded_text(&plan.loads, "game_trainer_race"),
             ["trainer_entry=100,race=2"]
@@ -380,9 +438,10 @@ pub(crate) mod tests {
         assert_eq!(
             crate::load::loaded_text(&plan.loads, "game_trainer_spell"),
             [
-            "id=1,trainer_entry=100,spell_id=700,cost=30,required_level=10,learn_skill_line=0,learn_skill_cap=75,required_skill=186,required_skill_value=50",
-            "id=2,trainer_entry=100,spell_id=701,cost=40,required_level=15,learn_skill_line=186,learn_skill_cap=150,required_skill=186,required_skill_value=50",
-            "id=3,trainer_entry=101,spell_id=702,cost=5,required_level=20,learn_skill_line=0,learn_skill_cap=75,required_skill=186,required_skill_value=50",
+            "id=1,trainer_entry=100,spell_id=702,cost=7,required_level=1,learn_skill_line=0,learn_skill_cap=75,required_skill=186,required_skill_value=50",
+            "id=2,trainer_entry=100,spell_id=700,cost=30,required_level=10,learn_skill_line=0,learn_skill_cap=75,required_skill=186,required_skill_value=50",
+            "id=3,trainer_entry=100,spell_id=701,cost=40,required_level=15,learn_skill_line=186,learn_skill_cap=150,required_skill=186,required_skill_value=50",
+            "id=4,trainer_entry=101,spell_id=702,cost=5,required_level=20,learn_skill_line=0,learn_skill_cap=75,required_skill=186,required_skill_value=50",
         ]
         );
         let manifest: serde_json::Value =

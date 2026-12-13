@@ -15,6 +15,20 @@ const A_LEVEL: &str = r#"{"level":{"type":"u32","value":12}}"#;
 const A_POSITION: &str = r#"{"x":{"type":"f32","value":1.5}}"#;
 
 #[test]
+fn a_package_can_name_a_mount_race_or_a_profession_specialization() {
+    for fields in [
+        r#"{"trainer_race":{"type":"u8","value":2}}"#,
+        r#"{"trainer_spell":{"type":"u32","value":9787}}"#,
+    ] {
+        PackageDelta::parse(&artifact(
+            "example.pkg",
+            &creature_template_claim(REAL_CREATURE, "update", fields),
+        ))
+        .expect("a template can restrict its trainer service");
+    }
+}
+
+#[test]
 fn a_creature_template_key_is_the_entry_itself() {
     let key = PrimaryKey::creature_template(PACKAGE_CREATURE).expect("a Package creature");
 
