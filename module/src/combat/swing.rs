@@ -391,6 +391,7 @@ fn resolve_attack(
 
     if !attacker.is_player()
         && (!crate::creatures::melee_enabled(ctx, attacker.guid)
+            || crate::creatures::onyxia::holds_attacks(ctx, &attacker)
             || crate::instance::molten_core::core_hound::feigning(&attacker)
             || crate::instance::molten_core::ragnaros::holds_attacks(ctx, &attacker))
     {

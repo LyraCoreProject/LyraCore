@@ -365,6 +365,7 @@ impl GameObject {
         crate::encounter::blackrock_depths::restore_door(ctx, &mut self);
         self.stamp_cell();
         let object = ctx.db.game_gameobject().try_insert(self)?;
+        crate::creatures::onyxia::created(ctx, &object);
         if !object.despawned {
             lifecycle::shown(ctx, &object, false);
         }

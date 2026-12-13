@@ -19,6 +19,11 @@ symbol = "instance_blackwing_lair::Load"
 status = "unverified"
 
 [[tests]]
+path = "module/src/creatures/onyxia.rs"
+function = "only_a_created_spawner_in_a_lair_run_summons"
+rung = "unit"
+
+[[tests]]
 path = "module/src/encounter/blackrock_depths/seven.rs"
 function = "tomb_calls_every_thirty_seconds_and_stops_checking_at_doomrel"
 rung = "unit"
@@ -279,10 +284,10 @@ symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:940-953 SetData and 1293-1315 Update. LyraCore 9b976670f has no Sapphiron completion handler to update the waterfall gate separately and schedule the dialogue 12 seconds later."
 
 [[known_gaps]]
-description = "Creating whelp spawner 176510 in Onyxia’s Lair does not cast Summon Whelp at the object’s location."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/instance_onyxia_lair.cpp:8-9 and 50-57 OnObjectCreate, called from src/game/Objects/GameObject.cpp:269. LyraCore 9b976670f has no Onyxia object creation binding for spell 17646. Instance object copying in module/src/instance.rs:984-1012 has no such cast."
+description = "An Onyxia whelp spawner (176510) now summons a whelp at its location on creation. Egg proximity and spell 17647 still need to create the spawner, and the direct summon lacks the GameObject spell cast and created-by-spell attribution for 17646."
+path = "module/src/creatures/onyxia.rs"
+symbol = "created"
+evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/instance_onyxia_lair.cpp OnObjectCreate and src/game/Spells/SpellEffects.cpp EffectSummonObjectWild and EffectSummonWild. World Source map 249 has 119 eggs (176511), no static 176510. Spell 17647 effect 76 creates 176510. Spell 17646 effect 41 summons one 11262. GameObject::try_insert applies that summon with the imported duration."
 
 [[known_gaps]]
 description = "The Zul’Gurub fishing event does not respawn Gahz’ranka and mark the encounter in progress. vmangos accepts the player event only while the encounter is unstarted and casts 12816 before looking up the boss."

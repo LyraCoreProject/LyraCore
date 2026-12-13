@@ -2663,6 +2663,10 @@ mod creature_teardown_architecture_test {
             ],
         ),
         (
+            "game_onyxia",
+            &[("module/src/creatures/onyxia.rs", "forget")],
+        ),
+        (
             "game_ragnaros_phase",
             &[
                 ("module/src/combat/engage.rs", "disengage"),

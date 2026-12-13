@@ -14,6 +14,7 @@ mod hunter_pet_aura;
 pub(crate) mod leg;
 pub(crate) mod linking;
 pub(crate) mod mini_pet;
+pub(crate) mod onyxia;
 pub(crate) mod patrol;
 pub(crate) mod pet;
 pub(crate) mod pet_care;

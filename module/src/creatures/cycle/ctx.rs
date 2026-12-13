@@ -222,7 +222,9 @@ pub(crate) fn start_follow(ctx: &ReducerContext, guid: u64, instance_id: u64) {
 impl<'a> CtxWorld<'a> {
     fn pursuit(&self, scope: &TickScope, guid: u64, target: u64) -> Option<Pursuit> {
         let c = tick::movable_creature(self.ctx, guid, scope)?;
-        if crate::instance::molten_core::core_hound::feigning(&c) {
+        if crate::instance::molten_core::core_hound::feigning(&c)
+            || crate::creatures::onyxia::holds_attacks(self.ctx, &c)
+        {
             return None;
         }
         let victim = self.ctx.db.game_world_entity().guid().find(target)?;

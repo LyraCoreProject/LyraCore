@@ -60,6 +60,9 @@ pub(super) fn record(
 }
 
 pub(crate) fn data(ctx: &ReducerContext, map: u32, instance: u64, f: u32) -> Option<u32> {
+    if map == 249 {
+        return crate::creatures::onyxia::data(ctx, instance, f);
+    }
     if map == 469 {
         return crate::instance::blackwing_lair::data(ctx, instance, f);
     }

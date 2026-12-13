@@ -132,6 +132,7 @@ pub(crate) fn corpse_remaining_ms(ctx: &ReducerContext, guid: u64) -> u32 {
 /// Every removal path calls this; `creature_teardown_architecture_test` names the rows it clears.
 pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     super::critter::forget(ctx, guid);
+    crate::creatures::onyxia::forget(ctx, guid);
     crate::instance::molten_core::core_hound::forget(ctx, guid);
     if ctx.db.game_creature_spawn().guid().find(guid).is_none() {
         crate::items::vendor_stock::forget(ctx, guid);
