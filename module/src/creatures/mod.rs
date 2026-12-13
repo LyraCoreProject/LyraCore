@@ -34,6 +34,7 @@ mod pet_stats;
 pub(crate) mod pet_training;
 pub(crate) mod piznik;
 pub(crate) mod plains_vision;
+pub(crate) mod plucky;
 pub(crate) mod population;
 pub(crate) mod presentation;
 pub(crate) mod remulos;

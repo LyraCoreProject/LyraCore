@@ -3875,11 +3875,22 @@ path = "module/src/creatures/ignatz.rs"
 function = "a_final_wait_keeps_the_escort_present_after_group_credit"
 rung = "unit"
 
-[[known_gaps]]
-description = "Beckoning to Plucky Johnson (6626) during quest 1950 does not reveal his human form and unlock the phrase dialogue that grants quest credit."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:255-277,310-325 `npc_plucky_johnson` (binding at 532). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+# vmangos d9173eca thousand_needles.cpp:218-326,532-535. Spawn 21701 uses
+# 6626, spell 9192 transforms to 6666, and 1950 requires an exploration event.
+[[tests]]
+path = "module/src/creatures/plucky.rs"
+function = "beckon_requires_get_the_scoop_but_chicken_reveals_once_for_anyone"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/plucky.rs"
+function = "only_an_incomplete_visitor_can_ask_for_the_phrase"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_gossip_tests.rs"
+function = "plucky_imports_both_phrase_texts_without_a_menu_or_npc_flags"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/ame.rs"

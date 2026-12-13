@@ -677,6 +677,10 @@ pub(crate) fn eventai_on_receive_emote(
     if creature.dead || !runs_eventai(ctx, &creature) {
         return;
     }
+    if creature.entry == crate::creatures::plucky::ENTRY {
+        crate::creatures::plucky::receive(ctx, creature, invoker_guid, emote_id);
+        return;
+    }
     let mut context = edge_context(
         ctx,
         EventKind::OnReceiveEmote,
@@ -735,6 +739,9 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::spell::source_behavior::remove_auras_on_evade(ctx, creature_guid);
     let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
     crate::instance::molten_core::ragnaros::reset(ctx, &creature);
+    if creature.entry == crate::creatures::plucky::ENTRY && !creature.dead {
+        crate::creatures::plucky::reset(ctx, creature_guid);
+    }
     crate::creatures::anubisath::reset(ctx, &creature);
     crate::creatures::viscidus::reset(ctx, &creature);
     crate::creatures::twins::reset(ctx, &creature);
