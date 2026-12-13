@@ -843,6 +843,7 @@ fn insert_character(
     };
     require_map(ctx, &migration.name, position.map_id)?;
     let guid = next_character_guid(ctx);
+    crate::character::index_character_name(ctx, guid, &migration.name);
     ctx.db.game_character().insert(Character {
         guid,
         account_id: account.id,

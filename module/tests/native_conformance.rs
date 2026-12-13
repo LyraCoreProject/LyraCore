@@ -195,6 +195,88 @@ fn a_reserved_name_refuses_entry_and_stays_locked_after_removal() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn rename_requires_an_owned_flagged_character_and_swaps_the_folded_name() {
+    let (shard, guid, account) = fixture("native-rename");
+    let mut connection = enter(&shard, guid);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = 32 WHERE guid = {guid}"
+    ));
+    let logout = connection
+        .call("native_world_receive", json!([0x004bu32, []]))
+        .unwrap();
+    assert_eq!(count_opcode(logout.packets(), 0x004d), 1);
+
+    let create = |name: &str| {
+        shard.assert_call(
+            "create_character",
+            &[
+                &account,
+                &serde_json::to_string(name).unwrap(),
+                "1",
+                "1",
+                "0",
+                "0",
+                "0",
+                "0",
+                "0",
+                "0",
+            ],
+        )
+    };
+    create("mIxEd");
+    // Simulate the first availability check after an additive upgrade.
+    shard.assert_sql("DELETE FROM game_local_character_name");
+    shard.assert_sql("UPDATE game_character SET rename_required = true WHERE guid = 1");
+    shard.assert_call("native_set_reserved_names", &[r#"["keeper"]"#, "true"]);
+    let mut rename = |target: u64, name: &str| {
+        let mut body = target.to_le_bytes().to_vec();
+        body.extend_from_slice(name.as_bytes());
+        body.push(0);
+        let result = connection
+            .call("native_world_receive", json!([0x02c7u32, body]))
+            .unwrap();
+        let packets = result.packets();
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].opcode, Some(0x02c8));
+        packets[0].body.clone()
+    };
+    assert_eq!(rename(1, "kEEper"), [0x4b]);
+    assert_eq!(rename(1, "Clara"), [0x2f]);
+    assert_eq!(rename(guid, "Clara"), [0x2f]);
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET rename_required = true WHERE guid = {guid}"
+    ));
+    assert_eq!(rename(guid, "cONFORMANCE"), [0x2f]);
+    assert_eq!(rename(guid, "Mixed"), [0x2f]);
+    let mut success = vec![0];
+    success.extend(guid.to_le_bytes());
+    success.extend_from_slice(b"Clara\0");
+    assert_eq!(rename(guid, "cLARA"), success);
+    assert_eq!(rename(guid, "Another"), [0x2f]);
+    let rows = shard.query_rows(&format!(
+        "SELECT name, rename_required, account_id FROM game_character WHERE guid = {guid}"
+    ));
+    assert_eq!(rows[0]["name"], "Clara");
+    assert_eq!(rows[0]["account_id"], account);
+    assert_eq!(rows[0]["rename_required"], "false");
+    create("Conformance");
+    let names = shard.query_rows(&format!(
+        "SELECT folded FROM game_local_character_name WHERE character_guid = {guid}"
+    ));
+    assert_eq!(names.len(), 1);
+    assert_eq!(names[0]["folded"], "clara");
+    let deletion = connection
+        .call(
+            "native_world_receive",
+            json!([0x0038u32, guid.to_le_bytes()]),
+        )
+        .unwrap();
+    assert_eq!(count_opcode(deletion.packets(), 0x003c), 1);
+    create("cLARA");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn native_login_calls_nearby_pack_assistance() {
     use lyracore_shared::constants::unit_flags;
 

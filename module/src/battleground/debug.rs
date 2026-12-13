@@ -23,6 +23,7 @@ fn stage(ctx: &ReducerContext, guid: u64, name: String, race: u8, level: u8) -> 
         .ok_or("the seeded Tester is the fixture template")?;
     character.guid = guid;
     character.name = name;
+    crate::character::index_character_name(ctx, guid, &character.name);
     character.account_id = guid;
     character.race = race;
     character.level = level;

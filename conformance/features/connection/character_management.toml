@@ -10,6 +10,8 @@ scenarios = ["character_management"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/char.rs", function = "rename_only_sends_the_guid_and_name_on_success", rung = "unit" },
+    { path = "module/tests/native_conformance.rs", function = "rename_requires_an_owned_flagged_character_and_swaps_the_folded_name", rung = "durable_module" },
     { path = "module/src/native/name_policy.rs", function = "strict_masks_combine_basic_latin_with_the_realm_script", rung = "unit" },
     { path = "module/src/native/name_policy.rs", function = "patterns_precede_exact_reservations_and_apply_to_staff", rung = "unit" },
     { path = "module/src/native/character.rs", function = "creation_reports_pattern_failures_after_normalizing", rung = "unit" },
@@ -82,10 +84,16 @@ symbol = "build_char_enum"
 evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:168-182 HandleCharEnumOpcode orders by create_time and guid. The codec sorts by guid at char.rs:115-117."
 
 [[known_gaps]]
-description = "Character selection always refuses a rename. vmangos accepts an available valid name for an owned Character marked for rename, saves it, clears the rename requirement and returns the GUID and new name."
-path = "module/src/native/mod.rs"
-symbol = "selection_reply"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:763-840 HandleCharRenameOpcode and HandleChangePlayerNameOpcodeCallBack. Module discards the request at native/mod.rs:868-870."
+description = "Split Realms refuse otherwise valid rename requests. The Realm cannot yet reserve the replacement name while the owning World commits the change and the Realm releases the original reservation."
+path = "module/src/native/character.rs"
+symbol = "rename"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:763-840 checks ownership, rename flag and uniqueness in one Character database. LyraCore only changes the local name index when the Shard holds the entire Realm."
+
+[[known_gaps]]
+description = "A successful rename clears the requirement but does not flag the new name for GM review."
+path = "module/src/native/character.rs"
+symbol = "rename"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp HandleChangePlayerNameOpcodeCallBack sets CHARACTER_FLAG_RENAME_NEEDS_GM_REVIEW. LyraCore stores only rename_required."
 
 [[known_gaps]]
 description = "A starting item quantity larger than one stack is truncated to one stack. vmangos tries to equip the requested copies and stores the remainder in available inventory slots when there is room."
@@ -97,4 +105,4 @@ evidence = "vmangos d9173eca src/game/Objects/Player.cpp:531-543 AddStartingItem
 description = "Other players in the world receive no SMSG_INVALIDATE_PLAYER for a renamed Character. vmangos broadcasts the GUID globally after the successful rename response and server name-cache update."
 path = "module/src/native/mod.rs"
 symbol = "selection_reply"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp HandleChangePlayerNameOpcodeCallBack calls World.cpp:3092 InvalidatePlayerDataToAllClient, whose SendGlobalMessage visits in-world sessions across teams and maps. LyraCore c16fa4b8f native/mod.rs:868-870 builds only a refusal for the requester and has no observer invalidation path."
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp HandleChangePlayerNameOpcodeCallBack calls World.cpp:3092 InvalidatePlayerDataToAllClient, whose SendGlobalMessage visits in-world sessions across teams and maps. LyraCore selection_reply returns SMSG_CHAR_RENAME to the requester without sending observer invalidations."
