@@ -71,6 +71,26 @@ pub enum SlotTarget {
     },
     OwnerOrCaster,
     Owner,
+    CreatureByEntry {
+        entry: u32,
+        radius_yd: u32,
+        random: bool,
+    },
+    /// The importer stores the spawn's primary entry in the otherwise unused second parameter.
+    CreatureByGuid {
+        spawn_id: u32,
+        entry: u32,
+    },
+    MapEventSource(u32),
+    MapEventTarget(u32),
+    MapEventExtra {
+        event: u32,
+        entry: u32,
+    },
+    NearestPlayer {
+        radius_yd: u32,
+        kind: PlayerTarget,
+    },
     /// A radius of 0 is the spell's range, or 30 yards for a spell without one.
     RandomFriend {
         radius_yd: u32,
@@ -96,6 +116,13 @@ pub enum SlotTarget {
     Unsupported,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerTarget {
+    Any,
+    Hostile,
+    Friendly,
+}
+
 impl SlotTarget {
     /// A threat-list target without select flags excludes totems, as in `GetTargetByType`.
     #[must_use]
@@ -116,6 +143,29 @@ impl SlotTarget {
             7 => Self::FarthestThreat { select_flags },
             8 => Self::OwnerOrCaster,
             9 => Self::Owner,
+            10 | 28 => Self::CreatureByEntry {
+                entry: param_1,
+                radius_yd: param_2,
+                random: cast_target == 28,
+            },
+            11 => Self::CreatureByGuid {
+                spawn_id: param_1,
+                entry: param_2,
+            },
+            22 => Self::MapEventSource(param_1),
+            23 => Self::MapEventTarget(param_1),
+            24 => Self::MapEventExtra {
+                event: param_1,
+                entry: param_2,
+            },
+            25..=27 => Self::NearestPlayer {
+                radius_yd: param_1,
+                kind: match cast_target {
+                    25 => PlayerTarget::Any,
+                    26 => PlayerTarget::Hostile,
+                    _ => PlayerTarget::Friendly,
+                },
+            },
             16 => Self::RandomFriend {
                 radius_yd: param_1,
                 except_caster: param_2 != 0,
@@ -194,7 +244,7 @@ mod tests {
             }
         );
         assert_eq!(SlotTarget::of(15, 0, 0), SlotTarget::NotAUnit);
-        assert_eq!(SlotTarget::of(10, 2000, 30), SlotTarget::Unsupported);
-        assert_eq!(SlotTarget::of(22, 1, 0), SlotTarget::Unsupported);
+        assert_eq!(SlotTarget::of(12, 2000, 30), SlotTarget::Unsupported);
+        assert_eq!(SlotTarget::of(29, 1, 0), SlotTarget::NotAUnit);
     }
 }

@@ -2,10 +2,13 @@
 
 pub(super) mod named;
 
-use lyracore_shared::creature_spell_list::{cast_flag, select_flag, SlotTarget, PASS_INTERVAL_MS};
+use lyracore_shared::creature_spell_list::{
+    cast_flag, select_flag, PlayerTarget, SlotTarget, PASS_INTERVAL_MS,
+};
 use lyracore_shared::packing::power_type;
 
 use crate::creatures::TickScope;
+use crate::map_event::Participant;
 
 // vmangos `GetTargetByType`: the search radius of a friend target whose spell has no range.
 const DEFAULT_FRIEND_RADIUS_YD: u32 = 30;
@@ -62,6 +65,8 @@ pub(crate) enum Stance {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ListUnit {
     pub guid: u64,
+    pub entry: u32,
+    pub dead: bool,
     pub stance: Stance,
     pub is_character: bool,
     pub is_game_master: bool,
@@ -69,6 +74,7 @@ pub(crate) struct ListUnit {
     pub is_pet: bool,
     pub power_type: u8,
     pub distance_yd: f32,
+    pub combat_distance_yd: f32,
     pub in_melee_reach: bool,
     pub in_spell_range: bool,
     pub in_combat: bool,
@@ -87,8 +93,14 @@ pub(crate) trait SpellListSink {
     fn list_caster_is_casting(&self, guid: u64) -> bool;
     /// The units on the caster's threat list, highest threat first.
     fn list_threat(&self, caster: u64, slot: &ListSlot) -> Vec<ListUnit>;
-    /// Living units within `radius_yd` of the caster, the caster included.
+    /// Units within `radius_yd` of the caster, the caster included.
     fn list_units_near(&self, caster: &ListCaster, radius_yd: u32) -> Vec<ListUnit>;
+    fn list_spawn(&self, _caster: u64, _source: u64) -> Option<u64> {
+        None
+    }
+    fn list_event_unit(&self, _caster: u64, _event: u32, _role: Participant) -> Option<u64> {
+        None
+    }
     fn list_line_of_sight(&self, caster: u64, target: u64) -> bool;
     fn list_unit_has_aura(&self, guid: u64, spell_id: u32) -> bool;
     fn list_owner(&self, guid: u64) -> Option<u64>;
@@ -294,18 +306,66 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
         SlotTarget::LastThreat { select_flags } => threat(select_flags, 0).last().map(guid_of),
         SlotTarget::RandomThreat { select_flags } => pick(w, &threat(select_flags, 0)),
         SlotTarget::RandomThreatNotTop { select_flags } => pick(w, &threat(select_flags, 1)),
-        SlotTarget::NearestThreat { select_flags } => threat(select_flags, 0)
-            .into_iter()
-            .min_by(|a, b| a.distance_yd.total_cmp(&b.distance_yd))
-            .map(|unit| unit.guid),
+        SlotTarget::NearestThreat { select_flags } => nearest(threat(select_flags, 0).into_iter()),
         // `Iterator::max_by` keeps the last of equal maxima; vmangos keeps the first.
         SlotTarget::FarthestThreat { select_flags } => threat(select_flags, 0)
             .into_iter()
             .rev()
-            .max_by(|a, b| a.distance_yd.total_cmp(&b.distance_yd))
+            .max_by(|a, b| a.combat_distance_yd.total_cmp(&b.combat_distance_yd))
             .map(|unit| unit.guid),
         SlotTarget::OwnerOrCaster => Some(w.list_owner(caster.guid).unwrap_or(caster.guid)),
         SlotTarget::Owner => w.list_owner(caster.guid),
+        SlotTarget::CreatureByEntry {
+            entry,
+            radius_yd,
+            random,
+        } => {
+            let candidates = w
+                .list_units_near(caster, radius_yd)
+                .into_iter()
+                .filter(in_creature_search)
+                .filter(|unit| !unit.dead && unit.entry == entry);
+            if random {
+                let others: Vec<_> = candidates.filter(|unit| unit.guid != caster.guid).collect();
+                pick(w, &others)
+            } else {
+                nearest(candidates)
+            }
+        }
+        SlotTarget::CreatureByGuid { spawn_id, entry } => w.list_spawn(
+            caster.guid,
+            lyracore_shared::guid::creature(entry, spawn_id),
+        ),
+        SlotTarget::MapEventSource(event) => {
+            w.list_event_unit(caster.guid, event, Participant::Source)
+        }
+        SlotTarget::MapEventTarget(event) => {
+            w.list_event_unit(caster.guid, event, Participant::Target)
+        }
+        SlotTarget::MapEventExtra { event, entry } => {
+            w.list_event_unit(caster.guid, event, Participant::ExtraCreature(entry))
+        }
+        SlotTarget::NearestPlayer { radius_yd, kind } => {
+            let radius = if radius_yd == 0 {
+                w.list_spell_range_yd(slot.spell_id)
+            } else {
+                radius_yd
+            };
+            nearest(
+                w.list_units_near(caster, radius)
+                    .into_iter()
+                    .filter(|unit| {
+                        unit.is_character
+                            && match kind {
+                                PlayerTarget::Any => !unit.dead && !unit.is_game_master,
+                                PlayerTarget::Hostile => {
+                                    unit.stance == Stance::Hostile && unit.attackable
+                                }
+                                PlayerTarget::Friendly => unit.stance == Stance::Friendly,
+                            }
+                    }),
+            )
+        }
         SlotTarget::RandomFriend {
             radius_yd,
             except_caster,
@@ -350,6 +410,12 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
     }
 }
 
+fn nearest(units: impl Iterator<Item = ListUnit>) -> Option<u64> {
+    units
+        .min_by(|a, b| a.distance_yd.total_cmp(&b.distance_yd))
+        .map(|unit| unit.guid)
+}
+
 fn guid_of(unit: &ListUnit) -> u64 {
     unit.guid
 }
@@ -379,7 +445,8 @@ fn friends<'a, W: SpellListSink>(
     w.list_units_near(caster, radius_yd)
         .into_iter()
         .filter(move |unit| {
-            unit.selectable
+            !unit.dead
+                && unit.selectable
                 && unit.stance != Stance::Hostile
                 && !(except_caster && unit.guid == caster.guid)
         })
@@ -549,6 +616,21 @@ mod tests {
                 .copied()
                 .collect()
         }
+        fn list_spawn(&self, caster: u64, source: u64) -> Option<u64> {
+            (caster == CREATURE && source == lyracore_shared::guid::creature(101, 77))
+                .then_some(FRIEND)
+        }
+        fn list_event_unit(&self, caster: u64, event: u32, role: Participant) -> Option<u64> {
+            if caster != CREATURE || event != 42 {
+                return None;
+            }
+            match role {
+                Participant::Source => Some(CREATURE),
+                Participant::Target => Some(VICTIM),
+                Participant::ExtraCreature(101) => Some(FRIEND),
+                Participant::ExtraCreature(_) => None,
+            }
+        }
         fn list_line_of_sight(&self, _caster: u64, target: u64) -> bool {
             !self.blind.contains(&target)
         }
@@ -619,6 +701,8 @@ mod tests {
     fn unit(guid: u64) -> ListUnit {
         ListUnit {
             guid,
+            entry: 0,
+            dead: false,
             stance: Stance::Hostile,
             is_character: true,
             is_game_master: false,
@@ -626,6 +710,7 @@ mod tests {
             is_pet: false,
             power_type: power_type::MANA,
             distance_yd: 5.0,
+            combat_distance_yd: 2.0,
             in_melee_reach: false,
             in_spell_range: true,
             in_combat: true,
@@ -1010,6 +1095,132 @@ mod tests {
     }
 
     #[test]
+    fn creature_entry_searches_share_a_radius_but_only_random_excludes_self() {
+        let mut fight = Fight::of(Vec::new()).rolling([1]);
+        let creature = |guid, distance_yd| ListUnit {
+            entry: 101,
+            distance_yd,
+            ..friend(guid)
+        };
+        fight.near = vec![
+            creature(CREATURE, 0.0),
+            ListUnit {
+                dead: true,
+                ..creature(12, 1.0)
+            },
+            ListUnit {
+                is_pet: true,
+                ..creature(13, 1.0)
+            },
+            friend(14),
+            creature(15, 6.0),
+            creature(FRIEND, 3.0),
+            creature(16, 11.0),
+        ];
+        assert_eq!(
+            target_of(&fight, SlotTarget::of(10, 101, 10)),
+            Some(CREATURE)
+        );
+        assert_eq!(target_of(&fight, SlotTarget::of(28, 101, 10)), Some(FRIEND));
+        assert_eq!(target_of(&fight, SlotTarget::of(28, 101, 2)), None);
+        fight.near.remove(0);
+        assert_eq!(target_of(&fight, SlotTarget::of(10, 101, 10)), Some(FRIEND));
+    }
+
+    #[test]
+    fn spawn_and_event_slots_require_the_requested_unit() {
+        let fight = Fight::of(Vec::new());
+        for (kind, first, second, expected) in [
+            (11, 77, 101, Some(FRIEND)),
+            (11, 78, 101, None),
+            (12, 77, 101, None),
+            (22, 42, 0, Some(CREATURE)),
+            (23, 42, 0, Some(VICTIM)),
+            (24, 42, 101, Some(FRIEND)),
+            (24, 42, 102, None),
+            (22, 43, 0, None),
+        ] {
+            assert_eq!(
+                target_of(&fight, SlotTarget::of(kind, first, second)),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn nearest_player_slots_filter_before_ranking_and_use_the_spell_range() {
+        let mut fight = Fight::of(Vec::new());
+        fight.ranges.insert(133, 12);
+        fight.near = vec![
+            friend(FRIEND),
+            ListUnit {
+                is_game_master: true,
+                attackable: false,
+                ..unit(31)
+            },
+            ListUnit {
+                dead: true,
+                attackable: false,
+                ..unit(32)
+            },
+            ListUnit {
+                stance: Stance::Neutral,
+                distance_yd: 6.0,
+                ..unit(33)
+            },
+            ListUnit {
+                attackable: false,
+                distance_yd: 7.0,
+                ..unit(34)
+            },
+            ListUnit {
+                stance: Stance::Friendly,
+                distance_yd: 8.0,
+                ..unit(35)
+            },
+            ListUnit {
+                distance_yd: 10.0,
+                ..unit(36)
+            },
+            ListUnit {
+                distance_yd: 9.0,
+                ..unit(37)
+            },
+        ];
+        assert_eq!(target_of(&fight, SlotTarget::of(25, 0, 0)), Some(33));
+        assert_eq!(fight.searched_radius.get(), 12);
+        assert_eq!(target_of(&fight, SlotTarget::of(26, 0, 0)), Some(37));
+        assert_eq!(target_of(&fight, SlotTarget::of(27, 0, 0)), Some(35));
+        assert_eq!(target_of(&fight, SlotTarget::of(26, 8, 0)), None);
+        fight.ranges.clear();
+        assert_eq!(target_of(&fight, SlotTarget::of(25, 0, 0)), None);
+    }
+
+    #[test]
+    fn farthest_threat_uses_combat_distance_and_keeps_the_first_tie() {
+        let mut fight = Fight::of(Vec::new());
+        fight.threat = vec![
+            ListUnit {
+                distance_yd: 15.0,
+                combat_distance_yd: 4.0,
+                ..unit(30)
+            },
+            ListUnit {
+                distance_yd: 12.0,
+                combat_distance_yd: 8.0,
+                ..unit(31)
+            },
+            ListUnit {
+                distance_yd: 11.0,
+                combat_distance_yd: 8.0,
+                ..unit(32)
+            },
+        ];
+        assert_eq!(target_of(&fight, SlotTarget::of(6, 0, 0)), Some(32));
+        assert_eq!(target_of(&fight, SlotTarget::of(7, 0, 0)), Some(31));
+    }
+
+    #[test]
     fn threat_targets_pick_by_rank_and_skip_units_the_select_flags_exclude() {
         let mut fight = Fight::of(Vec::new());
         let totem = ListUnit {
@@ -1117,6 +1328,7 @@ mod tests {
         let mut fight = Fight::of(Vec::new());
         let at = |guid, distance_yd, in_melee_reach| ListUnit {
             distance_yd,
+            combat_distance_yd: distance_yd,
             in_melee_reach,
             ..unit(guid)
         };

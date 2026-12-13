@@ -335,7 +335,7 @@ symbol = "check_spell_ready"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Spell::CheckCast tests IsSpellReady only under m_caster->IsPlayer(), and Spell::CheckPetCast tests it for a pet; module/src/spell/cast/resolve.rs check_spell_ready runs for every caster and paced_by_spell_list exempts a Spell List cast alone."
 
 [[known_gaps]]
-description = "creatures.spell-slot-target full-world 0: a Spell List slot aimed at a creature by entry or database guid, an instance-data creature, a scripted map event object or the nearest Character (target types 10 to 12, 22 to 28) picks no target and never casts. No slot uses these types at the pin."
+description = "creatures.spell-slot-target full-world 0: a Spell List slot aimed at an instance-data creature (target type 12) picks no target. The Module has no map-specific GetData64 creature guid lookup. No slot uses this type at the pin."
 path = "module/src/creatures/cycle/spell_list.rs"
 symbol = "slot_target"
 evidence = "Compatibility Manifest creatures.spell-slot-target; lyracore_shared::creature_spell_list::SlotTarget::of; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 GetTargetByType."
@@ -2701,6 +2701,36 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/cycle/spell_list.rs"
 function = "an_interrupting_slot_that_fails_its_chance_roll_has_ended_the_cast_in_progress"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_spawn_slot_casts_on_the_named_spawn_among_creatures_of_the_same_entry"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "spell_slots_resolve_spawn_entries_and_skip_invalid_search_parameters"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "farthest_threat_uses_combat_distance_and_keeps_the_first_tie"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "nearest_player_slots_filter_before_ranking_and_use_the_spell_range"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "spawn_and_event_slots_require_the_requested_unit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "creature_entry_searches_share_a_radius_but_only_random_excludes_self"
 rung = "unit"
 
 [[tests]]
