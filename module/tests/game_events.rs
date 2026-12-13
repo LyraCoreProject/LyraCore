@@ -730,6 +730,123 @@ fn scripted_event(shard: &Standalone, event_entry: u32) {
     );
 }
 
+fn active_events(shard: &Standalone) -> Vec<u32> {
+    let mut active: Vec<u32> = shard
+        .query_rows("SELECT event_entry FROM game_event_started")
+        .iter()
+        .map(|row| number(row, "event_entry"))
+        .collect();
+    active.sort_unstable();
+    active
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn event_announcements_default_off_and_send_once_per_start() {
+    let (shard, _) = realm("game-event-announcements");
+    let (guid, _wire) = support::enter_viewer(&shard, "Herald");
+    scripted_event(&shard, FESTIVAL);
+    let messages = || {
+        shard.query_rows(&format!(
+        "SELECT message FROM game_system_message_event WHERE recipient_guid = {guid} AND message = 'Fixture scripted event'"
+    )).len()
+    };
+    let event = FESTIVAL.to_string();
+    shard.assert_call("debug_event_start", &[&event]);
+    assert_eq!(messages(), 0);
+    shard.assert_call("set_game_event_announcements", &["true"]);
+    shard.assert_call("debug_event_stop", &[&event]);
+    shard.assert_call("debug_event_start", &[&event]);
+    shard.assert_call("debug_run_game_event_pass", &["100"]);
+    assert_eq!(messages(), 1);
+    shard.assert_call("set_game_event_announcements", &["false"]);
+    shard.assert_call("debug_event_stop", &[&event]);
+    shard.assert_call("debug_event_start", &[&event]);
+    assert_eq!(messages(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn enabled_campaigns_start_and_advance_without_operator_holds() {
+    let (shard, _) = realm("game-event-campaigns");
+    for entry in [13, 17, 22, 52, 53, 54, 68, 69, 73, 83, 84, 96] {
+        scripted_event(&shard, entry);
+    }
+    for (id, value) in [
+        (17000u32, 50u32),
+        (30011, 4),
+        (30015, 50),
+        (30050, 1),
+        (30051, VIRTUAL_START_SECS as u32),
+    ] {
+        shard.insert_row(
+            "game_saved_variable",
+            &[("variable_id", &id), ("value", &value)],
+        );
+    }
+    let pass = || shard.assert_call("debug_run_game_event_pass", &["100"]);
+    pass();
+    assert_eq!(
+        active_events(&shard),
+        [13, 17, 22, 52, 53, 68, 69, 83, 84, 96]
+    );
+    shard.assert_sql("UPDATE game_saved_variable SET value = 1 WHERE variable_id = 30051");
+    pass();
+    assert_eq!(
+        active_events(&shard),
+        [13, 17, 22, 52, 53, 54, 68, 69, 73, 83, 84, 96]
+    );
+    shard.assert_call("debug_event_stop", &["13"]);
+    assert_eq!(active_events(&shard), [17, 22, 52, 53, 54, 83, 84, 96]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_last_elemental_loot_delay_resets_all_four_rifts_for_the_next_invasion() {
+    let (shard, _) = realm("game-event-rifts");
+    for entry in [13, 68, 69, 70, 71, 72, 73, 74, 75] {
+        scripted_event(&shard, entry);
+    }
+    for i in 0..4u32 {
+        for (id, value) in [(30008 + i, 6u32), (30017 + i, u32::from(i == 3))] {
+            shard.insert_row(
+                "game_saved_variable",
+                &[("variable_id", &id), ("value", &value)],
+            );
+        }
+    }
+    let pass = || shard.assert_call("debug_run_game_event_pass", &["100"]);
+    pass();
+    assert_eq!(active_events(&shard), [13, 73]);
+    pass();
+    pass();
+    assert!(active_events(&shard).is_empty());
+    let next: i64 = number(
+        &shard.query_rows("SELECT value FROM game_saved_variable WHERE variable_id = 30016")[0],
+        "value",
+    );
+    assert!((2 * 86400..=4 * 86400).contains(&(next - VIRTUAL_START_SECS)));
+    shard.assert_sql("UPDATE game_saved_variable SET value = 0 WHERE variable_id = 30016");
+    pass();
+    assert_eq!(active_events(&shard), [13, 68, 69, 70, 71]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn holding_a_holiday_controls_its_hourly_show() {
+    let midnight = VIRTUAL_START_SECS / 86400 * 86400;
+    let (shard, _) = realm_at("game-event-show", midnight + 9 * 60 + 30);
+    for entry in [6, 34, 39] {
+        scripted_event(&shard, entry);
+    }
+    shard.assert_call("debug_event_start", &["34"]);
+    assert_eq!(active_events(&shard), [6, 34]);
+    shard.assert_call("debug_advance_roll_batch", &["1200"]);
+    assert_eq!(active_events(&shard), [34, 39]);
+    shard.assert_call("debug_event_clear", &["34"]);
+    assert!(active_events(&shard).is_empty());
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_operator_invasion_follows_saved_victories_through_completion() {
@@ -747,13 +864,7 @@ fn an_operator_invasion_follows_saved_victories_through_completion() {
             "UPDATE game_saved_variable SET value = {won} WHERE variable_id = 17000"
         ));
         shard.assert_call("debug_run_game_event_pass", &["100"]);
-        let mut active: Vec<u32> = shard
-            .query_rows("SELECT event_entry FROM game_event_started")
-            .iter()
-            .map(|row| number(row, "event_entry"))
-            .collect();
-        active.sort_unstable();
-        assert_eq!(active, expected);
+        assert_eq!(active_events(&shard), expected);
         let snapshot = shard.query_rows("SELECT event_entry FROM game_invasion_update");
         assert_eq!(snapshot.is_empty(), won == 150);
     }

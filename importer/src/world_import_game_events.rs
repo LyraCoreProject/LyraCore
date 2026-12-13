@@ -378,11 +378,11 @@ fn source_mails(dump: &(impl TableRows + ?Sized)) -> Result<Vec<EventMail>> {
         .collect()
 }
 
-/// The scripted events whose script the Module lacks, for the `events.scripted` finding.
+/// The scripted events whose script the Module still lacks in whole or in part, for the `events.scripted` finding.
 fn unscripted_events(scripted: Vec<u32>) -> Vec<u32> {
     scripted
         .into_iter()
-        .filter(|entry| !DARKMOON_FAIRE_EVENTS.contains(entry))
+        .filter(|entry| !DARKMOON_FAIRE_EVENTS.contains(entry) && !matches!(*entry, 6 | 39))
         .collect()
 }
 
@@ -782,10 +782,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_darkmoon_faire_events_leave_the_scripted_finding() {
+    fn the_faire_fireworks_and_goblets_leave_the_scripted_finding() {
         assert_eq!(
-            unscripted_events(vec![4, 5, 6, 13, 23, 24, 66]),
-            [6, 13, 66]
+            unscripted_events(vec![4, 5, 6, 13, 23, 24, 39, 43, 66]),
+            [13, 43, 66]
         );
     }
 

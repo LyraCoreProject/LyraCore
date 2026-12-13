@@ -23,6 +23,10 @@ fn worn_template(
                 .game_creature_template()
                 .entry()
                 .find(data.creature_entry)
+        })
+        .or_else(|| {
+            let entry = crate::game_events::dragon_entry(ctx, own_entry)?;
+            ctx.db.game_creature_template().entry().find(entry)
         })?;
     (template.entry != own_entry).then_some(template)
 }
