@@ -663,7 +663,7 @@ fn hand_ownership(
         Notice::mode(new_owner, old_flags, new_flags),
         recipients.clone(),
     );
-    if recipients.len() > 1 || matches!(reason, Ownership::Assignment | Ownership::Succession) {
+    if recipients.len() > 1 || !matches!(reason, Ownership::Join) {
         notify(
             ctx,
             &channel,
