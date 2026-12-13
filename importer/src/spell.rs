@@ -1237,7 +1237,10 @@ fn push_spell_effect_rows(
             None => (kind, p0, p0_kind),
         };
         let target = resolve_effect_target(s, i, kind, header);
-        let radius_yd = if s.effect_radius[i] > 0 {
+        let radius_yd = if spell_id == 29310 {
+            // HeiganManaBurnScript::OnSetTargetMap overrides SpellRadius.dbc row 20.
+            28.0
+        } else if s.effect_radius[i] > 0 {
             dbc.radii
                 .get(SpellRadiusKey::new(s.effect_radius[i]))
                 .map(|r| r.radius)
@@ -5797,6 +5800,22 @@ pub(crate) mod tests {
                 (30754, A_FLAG, T_TARGET_ALLY, 609, 25, 190),
             ]
         );
+    }
+
+    #[test]
+    fn heigan_mana_burn_reaches_twenty_eight_yards() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 29310,
+            effect: [62, 0, 0],
+            effect_radius: [20, 0, 0],
+            implicit_target_a: [22, 0, 0],
+            implicit_target_b: [15, 0, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let burn = rows.effects.iter().find(|e| e.spell_id == 29310).unwrap();
+        assert_eq!((burn.target, burn.radius_yd), (T_AREA_ENEMY, 28.0));
     }
 
     #[test]
