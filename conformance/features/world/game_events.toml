@@ -31,6 +31,7 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/game_events.rs", function = "omen_minions_stay_until_the_boss_leaves_the_world", rung = "durable_module" },
     { path = "module/tests/game_events.rs", function = "the_last_elemental_loot_delay_resets_all_four_rifts_for_the_next_invasion", rung = "durable_module" },
     { path = "module/tests/game_events.rs", function = "event_announcements_default_off_and_send_once_per_start", rung = "durable_module" },
     { path = "module/src/game_events/invasions.rs", function = "each_dragon_uses_its_original_slot_in_the_saved_permutation", rung = "unit" },
@@ -219,10 +220,10 @@ symbol = "follow_one"
 evidence = "vmangos d9173eca GameEventMgr.cpp:985-1000 GameEventUpdateCreatureDataInMapsWorker, Objects/Creature.cpp:4089-4101 ApplyGameEventSpells and Objects/Unit.cpp:3105-3116 AddSpellAuraHolder. module/src/spell/cast/resolve.rs triggered_target_admitted excludes dead targets for CastOrigin::Triggered."
 
 [[known_gaps]]
-description = "Minions of Omen (43) still needs an Operator start. Scourge attack scripts do not advance the saved counters. Elemental rifts advance by time or saved kills but do not summon invaders. The invasion loot delays count minute passes, so they can differ from the reference update cadence. War Effort progression reads saved stock, gong and hive rewards but lacks the contribution and gong interactions, configurable automatic contributions and battle broadcasts."
+description = "Scourge attack scripts do not advance the saved counters. Elemental rifts advance by time or saved kills but do not summon invaders. The invasion loot delays count minute passes, so they can differ from the reference update cadence. War Effort progression reads saved stock, gong and hive rewards but lacks the contribution and gong interactions, configurable automatic contributions and battle broadcasts."
 path = "module/src/game_events.rs"
 symbol = "resolved_state"
-evidence = "vmangos HardcodedEvents.cpp ElementalInvasion, DragonsOfNightmare, ScourgeInvasionEvent and WarEffortEvent, scripts/world/elemental_invasions.cpp and world_event_wareffort.cpp, npcs_special.cpp and boss_omen.cpp OnFireworkLaunch and OnRemoveFromWorld."
+evidence = "vmangos HardcodedEvents.cpp ElementalInvasion, DragonsOfNightmare, ScourgeInvasionEvent and WarEffortEvent, scripts/world/elemental_invasions.cpp and world_event_wareffort.cpp."
 
 [[known_gaps]]
 description = "A link or event quest whose event vmangos does not load (absent from game_event, or zero length) is ignored there, so the spawn shows and the quest is offered all year; here the event is unscheduled, so they stay hidden. Patch selection leaves out-of-patch events absent too, which vmangos loads disabled, so the import cannot tell the two apart. The pinned World Source has no such link or quest."

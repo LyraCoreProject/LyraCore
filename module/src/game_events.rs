@@ -378,6 +378,9 @@ fn resolved_state(ctx: &ReducerContext, event: &GameEvent, now: i64) -> GameEven
         scourge::INVASION if enabled => scourge::state(ctx, entry),
         war_effort::CAMPAIGN if enabled => war_effort::state(ctx, entry),
         _ if forced.is_some() => scheduled,
+        crate::creatures::festival::MINIONS if enabled => {
+            active_if(crate::creatures::festival::minions_active(ctx))
+        }
         6 | 39 if enabled => active_if(celebration(entry, now, |id| running(ctx, id))),
         13 | 66 if enabled => active_if(invasions::due(ctx, entry, now)),
         68..=75 if running(ctx, 13) => invasions::element(ctx, entry),

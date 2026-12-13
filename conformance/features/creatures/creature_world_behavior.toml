@@ -231,8 +231,18 @@ path = "module/tests/lunar_festival.rs"
 function = "the_green_cluster_places_five_transient_visuals_relative_to_one_launcher"
 rung = "durable_module"
 
+[[tests]]
+path = "module/src/creatures/festival.rs"
+function = "omen_retries_failed_summons_and_counts_launches_during_cooldown"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/game_events.rs"
+function = "omen_minions_stay_until_the_boss_leaves_the_world"
+rung = "durable_module"
+
 [[known_gaps]]
-description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement. The nearby Omen launcher does not yet advance the boss event."
+description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
 symbol = "on_spawn"
 evidence = "vmangos d9173eca src/scripts/world/npcs_special.cpp:1191-1206 checks the nearby launcher on the first AI update."
@@ -2175,12 +2185,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2395 `npc_oozeling_jubjub` (GetAI_npc_oozeling_jubjub). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15467 Omen: missing phase or HP rules; vmangos C++ AI `boss_omen`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/moonglade/boss_omen.cpp:134 `boss_omen` (GetAI_boss_omen). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15521 Hive'Zara Hatchling: missing despawn or emote; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -3719,12 +3723,6 @@ description = "Tendris Warpwood does not summon Ancient Equine Spirit (14566) at
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/boss_tendris_warpwood.cpp:50-58 boss_tendris_warpwoodAI::JustDied (11489). LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
-
-[[known_gaps]]
-description = "Fireworks near the Omen cluster launcher do not attempt to summon Omen from twenty launches onward while absent and past the respawn deadline. Death should cast Omen’s Moonlight, set a 15-minute delay and schedule removal after five minutes."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/boss_omen.cpp:68-117 boss_omenAI::JustDied and OnFireworkLaunch. src/scripts/world/npcs_special.cpp:1202-1203 calls the launch hook in interaction range. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
 
 [[known_gaps]]
 description = "Battleguard Sartura lacks the 15-second Whirlwind phase that attempts to reset threat and give a random attacker in visible range 1,000–2,000 threat on entry and every one to two seconds."

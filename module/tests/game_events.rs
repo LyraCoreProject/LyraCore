@@ -741,6 +741,109 @@ fn active_events(shard: &Standalone) -> Vec<u32> {
 }
 
 #[test]
+#[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
+fn omen_minions_stay_until_the_boss_leaves_the_world() {
+    let (shard, at) = realm("omen-minions");
+    scripted_event(&shard, 43);
+    // Give Moonlight a cast time so the death callback's self-cast is observable.
+    for (spell, cast_ms) in [(26344, 0), (26392, 1000)] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &"Festival fixture"),
+                ("cast_time_ms", &cast_ms),
+                ("school_mask", &1),
+                ("range_yd", &10),
+            ],
+        );
+    }
+    for entry in [15879, 15467] {
+        shard.insert_row(
+            "game_creature_template",
+            &[
+                ("entry", &entry),
+                ("name", &"Festival fixture"),
+                ("level", &5),
+                ("max_level", &5),
+                ("health", &100),
+                ("max_level_health", &100),
+                ("scale", &1),
+                ("base_attack_time_ms", &2000),
+                ("faction_template", &35),
+            ],
+        );
+    }
+    shard.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &180874),
+            ("type_id", &8),
+            ("name", &"Omen launcher"),
+        ],
+    );
+    load_placements(
+        &shard,
+        "insert",
+        &[world_placement(
+            lantern_guid(5_300_409),
+            180874,
+            at.map_id,
+            at.position(),
+            1,
+        )],
+    );
+    let launch = |ids: std::ops::RangeInclusive<u32>| {
+        let rockets: Vec<_> = ids
+            .map(|id| {
+                world_spawn(
+                    packed_creature_spawn_guid(15879, id),
+                    15879,
+                    at.map_id,
+                    at.position(),
+                    0,
+                    3600,
+                )
+            })
+            .collect();
+        load_spawns(&shard, "insert", &rockets);
+        settle(&shard);
+    };
+    launch(1..=2);
+    assert!(!active_events(&shard).contains(&43));
+    launch(3..=3);
+    assert!(active_events(&shard).contains(&43));
+    launch(4..=19);
+    assert!(shard
+        .query_rows("SELECT guid FROM game_world_entity WHERE entry = 15467")
+        .is_empty());
+    launch(20..=20);
+    let bosses = shard.query_rows("SELECT guid FROM game_world_entity WHERE entry = 15467");
+    assert_eq!(bosses.len(), 1);
+    let boss: u64 = number(&bosses[0], "guid");
+    shard.assert_call("debug_kill_creature", &["1", &boss.to_string()]);
+    let state = shard.query_rows("SELECT respawn_after FROM game_omen WHERE event_entry = 43");
+    assert_eq!(
+        number::<i64>(&state[0], "respawn_after"),
+        VIRTUAL_START_SECS + 40 + 900
+    );
+    let casts = shard.query_rows(&format!(
+        "SELECT target_guid FROM game_pending_cast WHERE caster_guid = {boss} AND spell_id = 26392"
+    ));
+    assert_eq!(number::<u64>(&casts[0], "target_guid"), boss);
+    let removals = shard.query_rows(&format!(
+        "SELECT creature_guid FROM game_creature_ai_forced_despawn WHERE creature_guid = {boss}"
+    ));
+    assert_eq!(removals.len(), 1);
+    shard.assert_call("debug_advance_roll_batch", &["3000"]);
+    assert!(in_world(&shard, boss));
+    assert!(active_events(&shard).contains(&43));
+    shard.assert_call("debug_advance_roll_batch", &["3000"]);
+    assert!(!in_world(&shard, boss));
+    assert!(!active_events(&shard).contains(&43));
+}
+
+#[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn event_announcements_default_off_and_send_once_per_start() {
     let (shard, _) = realm("game-event-announcements");

@@ -157,6 +157,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::loot::forget_wielded_loot(ctx, guid);
     // Delete last; its Relay destroys the client object.
     crate::WorldEntity::delete(ctx, guid);
+    crate::creatures::festival::removed(ctx, guid);
 }
 
 /// Whether a corpse holds loot a Character still waits on: an open Loot Roll or a withheld item.
