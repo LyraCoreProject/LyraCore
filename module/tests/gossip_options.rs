@@ -586,6 +586,23 @@ fn a_selectable_armorer_line_opens_the_vendor_inventory() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_coded_option_requires_a_nonempty_answer_before_opening_its_submenu() {
     let (shard, mut wire, npc) = stage("gossip-coded");
+    let artifact = json!({
+        "kind": "script", "version": 1, "package": "test_fixture.gossip",
+        "source_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "scripts": [{ "script_id": 100_902, "name": "gossip.answer", "event": "on_gossip_select",
+            "priority": 0, "enabled": true,
+            "source": "if event.code == 'answer' then grant_xp(event.actor, 1) elseif event.code == '' then grant_xp(event.actor, 2) end" }]
+    }).to_string();
+    shard.assert_call(
+        "apply_package_deltas",
+        &["\"script\"", &serde_json::to_string(&artifact).unwrap()],
+    );
+    let xp = || {
+        shard.query_rows("SELECT xp FROM game_world_entity WHERE guid = 1")[0]["xp"]
+            .parse::<u32>()
+            .unwrap()
+    };
+    let before = xp();
     entry_option(&shard, "Password", MENU);
     menu_with_option(&shard, MENU, "Welcome", 0);
     shard.insert_row(
@@ -605,9 +622,14 @@ fn a_coded_option_requires_a_nonempty_answer_before_opening_its_submenu() {
     click.extend(0u32.to_le_bytes());
     click.push(0);
     assert!(gossip_packets(&mut wire, GOSSIP_SELECT_OPTION, click.clone()).is_empty());
+    assert_eq!(xp(), before);
     click.pop();
     click.extend(b"answer\0");
-    let next = gossip_packets(&mut wire, GOSSIP_SELECT_OPTION, click);
+    let next = gossip_packets(&mut wire, GOSSIP_SELECT_OPTION, click.clone());
     assert_eq!(first_label(&next), "Welcome");
     assert_eq!(next[0].1[21], 0);
+    assert_eq!(xp(), before + 1);
+    // The submenu option is uncoded, so the same packet must pass an empty code.
+    assert!(gossip_packets(&mut wire, GOSSIP_SELECT_OPTION, click).is_empty());
+    assert_eq!(xp(), before + 3);
 }

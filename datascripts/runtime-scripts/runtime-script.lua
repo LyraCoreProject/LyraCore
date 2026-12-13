@@ -112,6 +112,7 @@ function grant_xp(player, amount) end
 ---@field name "on_gossip_select"
 ---@field optionId number
 ---@field optionRowId number
+---@field code string
 
 ---@class CreatureDeathEvent: ScriptEvent
 ---@field name "on_creature_death"

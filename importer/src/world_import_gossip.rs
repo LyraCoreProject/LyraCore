@@ -22,7 +22,7 @@ struct OptionRow {
     female_label: String,
 }
 
-/// The menus a creature of `entries` opens: its own, menu 0 and the submenus options lead to.
+/// Include replacement menus before following submenu links, so their scripts compile too.
 fn creature_menus(
     dump: &impl TableRows,
     entries: &std::collections::HashSet<u64>,
@@ -32,12 +32,30 @@ fn creature_menus(
         .columns("creature_template", &["entry", "gossip_menu_id"])?
         .iter()
     {
-        if entries.contains(&creature.number::<u64>("entry")?) {
+        let entry = creature.number::<u32>("entry")?;
+        if entries.contains(&u64::from(entry)) {
+            if let Some(pair) = lyracore_shared::gossip::amorous_menus(entry) {
+                menus.extend(pair.map(u64::from));
+            }
             menus.insert(creature.number::<u64>("gossip_menu_id")?);
+        }
+    }
+    // Command 84 can assign a menu to a creature that never names it in its template.
+    for table in std::iter::once("creature_ai_scripts")
+        .chain(ScriptTable::ALL.map(ScriptTable::source_table))
+    {
+        for row in dump.columns(table, &["command", "datalong"])?.iter() {
+            if row.number::<u32>("command")? == 84 {
+                menus.insert(row.number::<u64>("datalong")?);
+            }
         }
     }
     let mut submenus: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
     for option in dump.rows("gossip_menu_option")?.iter() {
+        // Vendor actions use this column for an inventory mask.
+        if option.number::<u32>("option_id")? != gossip_option::GOSSIP {
+            continue;
+        }
         if let Ok(submenu) = u64::try_from(option.number::<i64>("action_menu_id")?) {
             submenus
                 .entry(option.number("menu_id")?)
@@ -149,7 +167,9 @@ fn finding(findings: &mut Findings, code: &'static str, key: impl ToString) {
     findings.entry(code).or_default().insert(key.to_string());
 }
 
-fn broadcast(dump: &impl TableRows, findings: &mut Findings) -> Result<Broadcast> {
+// HandleNpcTextQueryOpcode sends language and three timed emotes. Chat type
+// and sound belong to spoken broadcasts and have no NPC text packet fields.
+fn broadcast(dump: &impl TableRows) -> Result<Broadcast> {
     let mut output = BTreeMap::new();
     for row in dump.rows("broadcast_text")?.iter() {
         let id = row.number::<u64>("entry")?;
@@ -173,21 +193,6 @@ fn broadcast(dump: &impl TableRows, findings: &mut Findings) -> Result<Broadcast
                 ],
             ),
         );
-        for column in [
-            "chat_type",
-            "sound_id",
-            "language_id",
-            "emote_id1",
-            "emote_id2",
-            "emote_id3",
-            "emote_delay1",
-            "emote_delay2",
-            "emote_delay3",
-        ] {
-            if row.number::<u32>(column)? != 0 {
-                finding(findings, "gossip.broadcast-metadata", id);
-            }
-        }
     }
     Ok(output)
 }
@@ -447,7 +452,7 @@ fn plan_with_scripts(
     };
     let mut side = SideRows::default();
     let mut findings = Findings::new();
-    let broadcast = broadcast(dump, &mut findings)?;
+    let broadcast = broadcast(dump)?;
     let texts = slots(dump, &broadcast, &mut findings)?;
     let conditions = conditions::read(dump)?;
     condition_findings(&conditions, &mut findings);
@@ -609,6 +614,12 @@ fn plan_with_scripts(
         .chain(conditional.values().flatten().map(|&(text, _)| text))
         .filter(|id| *id != 0 && *id != DEFAULT_GREETING)
         .collect::<BTreeSet<_>>();
+    // Collector greetings are chosen by the event script, outside gossip_menu.
+    for &entry in &entries {
+        if let Some((_, ids)) = lyracore_shared::gossip::collector(u32::try_from(entry)?) {
+            needed.extend(ids.into_iter().filter(|&id| id != 0).map(u64::from));
+        }
+    }
     if !spawn_texts.is_empty() {
         for row in dump.columns("creature", &["guid", "id"])?.iter() {
             let guid = row.number::<u64>("guid")?;

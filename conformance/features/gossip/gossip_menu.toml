@@ -15,6 +15,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/gossip_greeting.rs", function = "a_collector_reports_faction_stock_then_clears_quests_and_bows_at_the_goal", rung = "durable_module" },
+    { path = "module/tests/gossip_greeting.rs", function = "amorous_switches_guard_menus_by_display_and_restores_the_template_flags", rung = "durable_module" },
+    { path = "importer/src/world_import_gossip_tests.rs", function = "replacement_menus_retain_their_scripts_and_follow_only_gossip_links", rung = "unit" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "quest_hello_runs_the_greeting_for_gossip_and_lists_but_skips_a_single_quest", rung = "durable_module" },
     { path = "module/tests/gossip_options.rs", function = "a_coded_option_requires_a_nonempty_answer_before_opening_its_submenu", rung = "durable_module" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "named_gossip_rows_preserve_slots_literal_text_flags_and_default_options", rung = "unit" },
@@ -72,12 +75,6 @@ symbol = "WorldSession::HandleGossipSelectOptionOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "gossip.broadcast-metadata selected 5720: Chat type and sound remain absent. NPC text slots preserve the broadcast language and three timed emotes."
-path = "importer/src/world_import_gossip.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest gossip.broadcast-metadata; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Condition 11 reads saved variables, but the War Effort and Stranglethorn fishing tournament scripts that advance stage 30050 and winner flag 30056 are absent. Both values default to zero."
 path = "module/src/saved_variable.rs"
 symbol = "get"
@@ -120,10 +117,10 @@ symbol = "plan"
 evidence = "Compatibility Manifest gossip.conditional-greeting; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "gossip.menu-script selected 7 of 8: The import keeps a greeting's script only when a creature opens its menu and every command translates. 4 belong to a GameObject's menu. 3 are refused: a quest credit command (83), a gossip menu change (84) and a command condition."
+description = "gossip.menu-script still requires a creature menu and a fully translated greeting script. The earlier count predates command 84 and quest credit support."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "compile_script"
-evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest gossip.menu-script confirms it. conformance/vmangos-port-census/gossip.md holds the 8 before the change."
+evidence = "See importer/src/world_import_gossip.rs plan_with_scripts and the historical census in conformance/vmangos-port-census/gossip.md. Remeasure after reimport."
 
 [[known_gaps]]
 description = "gossip.option-condition full-world 28 of 1152: the option's condition reaches a kind the Module cannot read, so the option never shows; 28 of 1280 conditional greetings likewise never show."
@@ -132,22 +129,16 @@ symbol = "plan"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
-description = "Coded options prompt for input and reject empty answers. Native selection checks only whether an answer was supplied. It has no equivalent of a C++ gossip callback that inspects the answer."
-path = "module/src/native/gossip.rs"
-symbol = "select"
-evidence = "vmangos src/game/Handlers/NPCHandler.cpp WorldSession::HandleGossipSelectOptionOpcode passes code to OnGossipSelect only for coded options. The pinned World Source has no coded rows."
-
-[[known_gaps]]
 description = "gossip.option-script historically selected 241 of 526. The import still requires a creature to open the menu and every command to translate. Both compilers now support all 19 meeting stone commands. Remeasure after reimport to count the options reachable through imported menus."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "compile_script"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest gossip.option-script confirms it. conformance/vmangos-port-census/gossip.md holds the 526 before the change."
 
 [[known_gaps]]
-description = "The 155 scripted options and 4 scripted greetings on a menu no imported creature template names never start. 42 options and the 4 greetings are on a menu a GameObject template names at patch 10: the Module serves no GameObject gossip, and vmangos starts such an option's script with the Character as source and the GameObject as target. 30 options are on a menu only an older patch row of a GameObject template names, the four cleansed plants of Felwood. 5 options are on a menu that only a script's gossip menu change (command 84) gives a creature. 78 options are on a menu nothing in the snapshot names: 76 are the Love is in the Air token option on the city NPC menus between 6954 and 7081."
+description = "Gossip scripts on GameObject-only menus still lack the Character source and GameObject target used by vmangos. Menus with no creature template, Amorous mapping, command 84 or submenu link remain unreachable."
 path = "importer/src/world_import_gossip.rs"
 symbol = "creature_menus"
-evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest gossip.option-script and gossip.menu-script confirms it. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Player.cpp Player::OnGossipSelect."
+evidence = "vmangos Player.cpp Player::OnGossipSelect reverses script parties for GameObjects. The importer follows creature menus only. Remeasure after reimport."
 
 [[known_gaps]]
 description = "The Lore Keeper recordings exercise option scripts, and quest_area_condition sends CMSG_QUESTGIVER_HELLO. Selecting a plain option with action_menu_id 0, running a greeting script and receiving a point of interest remain unverified. The 30-yard refusal leaves the range boundary open."
@@ -166,18 +157,6 @@ description = "Gossip option labels do not follow the session locale. vmangos us
 path = "module/src/native/gossip.rs"
 symbol = "send_menu"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12090-12110 Player::PrepareGossipMenu reads GetSessionDbLocaleIndex. At e5550d70a native/gossip.rs:85-155,202-220 uses the stored option text with a gender substitution only."
-
-[[known_gaps]]
-description = "Greeting a War Effort collector does not send the player the current resource count while the goal is unmet or switch to a cleared menu and a bow when complete. The greeting text depends on the resource, player faction and completion, with text 2 as fallback."
-path = "module/src/native/gossip.rs"
-symbol = "hello"
-evidence = "vmangos d9173eca src/scripts/world/world_event_wareffort.cpp:209-240,536-597,1564-1565 GetWarEffortGossipTextId, SendWorldStateUpdateToPlayer and GossipHello_npc_AQwar_collector. LyraCore c16fa4b8f hello resolves menu or entry greetings without the collector stock check or update."
-
-[[known_gaps]]
-description = "Amorous (26869) does not temporarily switch a city NPC’s greeting by creature entry and gender or grant gossip to an NPC that lacks it. For example, a male Stormwind City Guard should use 6957 and a female guard 6958 until the Aura ends, when the template menu and gossip flag return."
-path = "module/src/creatures/spawn.rs"
-symbol = "set_creature_gossip_menu"
-evidence = "vmangos d9173eca src/game/LoveIsInTheAir.h:28-41 GetLoveIsInTheAirGossipForCreature and src/game/Spells/SpellAuras.cpp:4255-4265,4279-4291 Aura::HandlePeriodicTriggerSpell set and restore the menu and NPC flag. LyraCore c16fa4b8f only calls set_creature_gossip_menu from creatures/eventai/relay.rs:2205 for a scripted menu change. No Amorous apply or removal handler controls this override or the flag."
 
 [[known_gaps]]
 description = "Map markers sent by gossip directions keep the base label in every locale. For example, menu 435 option 1 points to Stormwind Bank, which vmangos labels Bank von Stormwind for German clients."
