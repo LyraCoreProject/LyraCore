@@ -685,7 +685,7 @@ pub(crate) struct Pet {
     pub command: PetOrder,
     pub attack_target: u64,
     pub react: PetReact,
-    pub fighting: bool,
+    pub victim: Option<u64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1371,7 +1371,7 @@ fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates
             actions.push((pet.guid, PetAction::Engage(victim)));
             continue;
         }
-        if pet.fighting {
+        if pet.victim.is_some() {
             actions.push((pet.guid, PetAction::StandDown));
         }
         if let Some(action) = follow(w, tick.sense_secs, pet, &owner) {
@@ -1407,6 +1407,10 @@ fn pet_victim<W: PetSink>(w: &mut W, pet: &Pet, owner: &PetOwner) -> Option<u64>
     }
     if pet.react == PetReact::Passive {
         return None;
+    }
+    // PetAI::OwnerAttacked and OwnerAttackedBy leave a living victim alone.
+    if let Some(victim) = pet.victim.filter(|&guid| w.pet_may_attack(pet, guid)) {
+        return Some(victim);
     }
     // PetAI::SelectNextTarget checks the pet's attackers before assisting its owner.
     if let Some(attacker) = w.attacker_of(pet, pet.guid) {
@@ -1466,7 +1470,7 @@ fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> O
         });
     }
     // Standing down interrupts the cast before the leg starts.
-    if pet.casting && !pet.fighting {
+    if pet.casting && pet.victim.is_none() {
         return None;
     }
     let (aim, z_fallback) = match pet.command {

@@ -1004,7 +1004,7 @@ fn face(ctx: &ReducerContext, mut pet: WorldEntity, target: &WorldEntity) -> Wor
 /// A commanded pet cast: vmangos's pet handler checks, then the cast path with the pet as caster.
 pub(crate) fn cast_by_command(
     ctx: &ReducerContext,
-    owner_guid: u64,
+    owner: &WorldEntity,
     pet_guid: u64,
     spell_id: u32,
     target_guid: u64,
@@ -1013,7 +1013,7 @@ pub(crate) fn cast_by_command(
     let ignored = |cause: &str| PetCastRefusal::Ignored(cause.to_string());
     let refused = |reason, cause: &str| PetCastRefusal::Gate(CastGateRefusal::other(reason, cause));
     let by_button = request == PetCastRequest::Button;
-    let pet = super::pet::commanded(ctx, owner_guid, pet_guid)
+    let pet = super::pet::commanded(ctx, owner, pet_guid)
         .ok_or_else(|| ignored("the Character has no such pet"))?;
     // vmangos `HandlePetAction` drops a dead pet's button; `CheckPetCast` reports the dead caster.
     if pet.dead && by_button {
@@ -1038,7 +1038,8 @@ pub(crate) fn cast_by_command(
     }
     let target = (target_guid != 0)
         .then(|| ctx.db.game_world_entity().guid().find(target_guid))
-        .flatten();
+        .flatten()
+        .filter(|unit| crate::helpers::in_same_partition(unit, pet.map_id, pet.instance_id));
     let selects_unit = first_effect_selects_unit(&spell.effects);
     let harms_itself =
         selects_unit && hdr.negative() && target.as_ref().is_some_and(|unit| unit.guid == pet.guid);
@@ -1067,7 +1068,7 @@ pub(crate) fn cast_by_command(
         if casting {
             return Err(PetCastRefusal::SpellInProgress);
         }
-        if owner_is_dead(ctx, owner_guid) {
+        if owner.dead {
             return Err(refused(
                 CastRefusalReason::CasterDead,
                 "the pet's owner is dead",
@@ -1102,7 +1103,7 @@ pub(crate) fn cast_by_command(
             super::pet_training::pet_cast(ctx, &pet, spell_id);
             start_charm_cooldown(ctx, &pet, spell_id);
             if let Some(summoned) = reaction {
-                crate::native::pet::spell_started(ctx, owner_guid, pet.guid, summoned);
+                crate::native::pet::spell_started(ctx, owner.guid, pet.guid, summoned);
             }
         })
         .map_err(PetCastRefusal::Gate)

@@ -2098,17 +2098,14 @@ impl PetSink for CtxWorld<'_> {
             .map(|p| {
                 let (pet_at, _, pet_moving) = self.follow_pose(&p);
                 let guardian = crate::creatures::guardian::is_guardian(self.ctx, p.guid);
-                let own_victim = guardian
-                    .then(|| crate::threat::top_threat_target(self.ctx, p.guid))
-                    .flatten()
-                    .or_else(|| {
-                        melee
-                            .attacker_guid()
-                            .find(p.guid)
-                            .map(|row| row.target_guid)
-                    })
-                    .filter(|target| pet::may_attack(self.ctx, p.owner_guid, p.guid, *target));
+                let victim = melee
+                    .attacker_guid()
+                    .find(p.guid)
+                    .map(|row| row.target_guid);
                 let (command, react, attack_target) = if guardian {
+                    let own_victim = crate::threat::top_threat_target(self.ctx, p.guid)
+                        .or(victim)
+                        .filter(|target| pet::may_attack(self.ctx, p.owner_guid, p.guid, *target));
                     let state = self
                         .ctx
                         .db
@@ -2148,7 +2145,7 @@ impl PetSink for CtxWorld<'_> {
                     owner: entities
                         .guid()
                         .find(p.owner_guid)
-                        .filter(|o| !o.dead || (guardian && own_victim.is_some()))
+                        .filter(|o| !o.dead || (guardian && attack_target != 0))
                         .and_then(|o| {
                             let (at, orientation, moving) = self.follow_pose(&o);
                             if guardian
@@ -2179,7 +2176,7 @@ impl PetSink for CtxWorld<'_> {
                     command,
                     attack_target,
                     react,
-                    fighting: melee.attacker_guid().find(p.guid).is_some(),
+                    victim,
                 }
             })
             .collect()

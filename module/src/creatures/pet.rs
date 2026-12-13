@@ -350,12 +350,10 @@ pub(crate) fn script_command(ctx: &ReducerContext, guid: u64, state: ScriptPetCo
     let Some(pet) = entities.guid().find(guid).filter(|unit| !unit.is_player()) else {
         return false;
     };
-    if pet.owner_guid == 0
-        || !entities
-            .guid()
-            .find(pet.owner_guid)
-            .is_some_and(|owner| owner.map_id == pet.map_id && owner.instance_id == pet.instance_id)
-    {
+    let Some(owner) = entities.guid().find(pet.owner_guid) else {
+        return true;
+    };
+    if !crate::helpers::in_same_partition(&owner, pet.map_id, pet.instance_id) {
         return true;
     }
     let id = match state {
@@ -363,7 +361,7 @@ pub(crate) fn script_command(ctx: &ReducerContext, guid: u64, state: ScriptPetCo
         ScriptPetCommand::Follow => CMD_FOLLOW,
     };
     let guardian = super::guardian::is_guardian(ctx, guid);
-    if guardian || commanded(ctx, pet.owner_guid, guid).is_some() {
+    if guardian || commanded(ctx, &owner, guid).is_some() {
         let orders = (!guardian).then(|| current_orders(ctx, pet.owner_guid));
         movement_order(ctx, pet, id, orders);
     }
@@ -542,15 +540,16 @@ pub(crate) fn controlled(ctx: &ReducerContext, owner_guid: u64) -> Option<WorldE
     })
 }
 
-/// `unit_guid` when it is the Character's pet or the creature it charmed or possessed.
+/// Pet handlers resolve the requested creature on the controller's map and Instance.
 pub(crate) fn commanded(
     ctx: &ReducerContext,
-    owner_guid: u64,
+    owner: &WorldEntity,
     unit_guid: u64,
 ) -> Option<WorldEntity> {
-    pet_of(ctx, owner_guid)
+    pet_of(ctx, owner.guid)
         .filter(|pet| pet.guid == unit_guid)
-        .or_else(|| crate::spell::charm::charmed_creature(ctx, owner_guid, unit_guid))
+        .or_else(|| crate::spell::charm::charmed_creature(ctx, owner.guid, unit_guid))
+        .filter(|unit| crate::helpers::in_same_partition(unit, owner.map_id, owner.instance_id))
 }
 
 /// The pet a spell aimed at the caster's pet reaches; vmangos `Unit::GetPet` looks on its map.
