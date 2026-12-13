@@ -57,6 +57,7 @@ fn same_angle(a: f32, b: f32) -> bool {
 fn shard(name: &str) -> (Standalone, Line) {
     let mut shard = Standalone::start(name);
     shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
     shard.assert_call("debug_set_level", &[&PLAYER.to_string(), "60"]);
     let bytes: u32 = number(&entity(&shard, PLAYER), "unit_bytes_0");
@@ -429,7 +430,6 @@ fn distract_turns_only_the_idle_creatures_near_the_point_and_keeps_the_rogue_hid
 fn a_distraction_holds_idle_movement_until_its_expiry_and_ends_on_an_engagement() {
     let (shard, line) = shard("distract-cycle");
     shard.clear_schedule("game_creature_move_schedule");
-    shard.assert_call("claim_operator", &[]);
     let point = line.at(20.0, 3.0);
 
     let patroller = spawn_wolf(&shard, 16.0);
