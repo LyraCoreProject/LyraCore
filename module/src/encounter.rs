@@ -44,13 +44,16 @@ pub enum EncounterBinding {
     ZulFarrakZumrah,
     ScarletMonasteryMograine,
     ZulFarrakAntusul,
+    ShadowfangKeepCourtyard,
+    ShadowfangKeepIntro,
+    ShadowfangKeepVoidwalker,
 }
 
 pub(crate) type EncounterPackageHandler =
     fn(&ReducerContext, u64, EncounterSignal) -> Result<(), String>;
 
 impl EncounterBinding {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 28] = [
         Self::BlackfathomDeepsKelris,
         Self::BlackrockDepthsTombOfSeven,
         Self::DireMaulAlzzin,
@@ -76,6 +79,9 @@ impl EncounterBinding {
         Self::ZulFarrakZumrah,
         Self::ScarletMonasteryMograine,
         Self::ZulFarrakAntusul,
+        Self::ShadowfangKeepCourtyard,
+        Self::ShadowfangKeepIntro,
+        Self::ShadowfangKeepVoidwalker,
     ];
 
     pub(crate) fn map_id(self) -> u32 {
@@ -86,7 +92,10 @@ impl EncounterBinding {
             Self::RazorfenKraulWardKeepers => 47,
             Self::ShadowfangKeepRethilgore
             | Self::ShadowfangKeepFenrus
-            | Self::ShadowfangKeepNandos => 33,
+            | Self::ShadowfangKeepNandos
+            | Self::ShadowfangKeepCourtyard
+            | Self::ShadowfangKeepIntro
+            | Self::ShadowfangKeepVoidwalker => 33,
             Self::SunkenTempleAvatar => 109,
             Self::WailingCavernsAnacondra
             | Self::WailingCavernsCobrahn
@@ -185,6 +194,9 @@ fn notify(
 
     if instance.reset_requested {
         return Err("instance is resetting".into());
+    }
+    if source.map_id == 33 {
+        return dungeons::shadowfang::apply(ctx, source, binding, signal);
     }
     if binding == EncounterBinding::ScarletMonasteryMograine {
         return dungeons::scarlet_monastery::apply(ctx, source, signal);

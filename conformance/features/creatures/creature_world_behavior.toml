@@ -71,6 +71,11 @@ path = "module/src/creatures/onyxia.rs"
 function = "a_wave_counts_successes_and_finishes_both_pits_before_the_thirty_second_pause"
 rung = "unit"
 
+[[tests]]
+path = "module/src/encounter/dungeons/shadowfang.rs"
+function = "wolfguards_wait_for_their_own_boss_in_range"
+rung = "unit"
+
 # instance_sunken_temple.cpp OnCreatureCreate, OnCreatureEnterCombat and SetData.
 # World Source creature_ai_scripts 570901 and 571001-2 run through the native hooks.
 [[tests]]
@@ -919,12 +924,6 @@ description = "Creature 3743 Foulweald Warrior: missing casts; No vmangos EventA
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, creatures.auras rest spell holds no Aura: creature_template 3743 auras 6821 spawn_spell_id 0. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 3854 Shadowfang Wolfguard: missing phase or HP rules; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Instance population 33, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/silverpine_forest/shadowfang_keep/instance_shadowfang_keep.cpp:45 `NPC_WOLF_GUARD`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 3950 Minor Water Guardian: missing casts; No vmangos EventAI. Bucket 1: creatures.auras rest spell holds no Aura. Outside current starter and Deadmines checks."

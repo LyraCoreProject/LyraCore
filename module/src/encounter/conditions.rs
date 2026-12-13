@@ -7,6 +7,11 @@ fn field(binding: EncounterBinding) -> Option<u32> {
     use EncounterBinding::*;
     Some(match binding {
         BlackfathomDeepsKelris => 10,
+        ShadowfangKeepCourtyard => 1,
+        ShadowfangKeepRethilgore => 2,
+        ShadowfangKeepFenrus => 3,
+        ShadowfangKeepNandos => 4,
+        ShadowfangKeepIntro => 5,
         BlackrockDepthsTombOfSeven => 3,
         BlackrockDepthsLyceum => 4,
         ZulGurubOhgan => 5,
@@ -90,7 +95,7 @@ pub(crate) fn data(ctx: &ReducerContext, map: u32, instance: u64, f: u32) -> Opt
         return None;
     }
     let id = key(map, f);
-    if map == 230 {
+    if matches!(map, 33 | 230) {
         return Some(match super::get_encounter_state(ctx, instance, id) {
             super::ENCOUNTER_DONE => 3,
             super::ENCOUNTER_FAILED => 2,

@@ -10,6 +10,7 @@ pub(crate) mod razorfen;
 mod razorfen_kraul;
 pub(crate) mod scarlet_monastery;
 pub(crate) mod scholomance;
+pub(crate) mod shadowfang;
 mod sunken_temple;
 pub(crate) mod thermaplugg;
 pub(crate) mod uldaman;
@@ -72,6 +73,7 @@ fn gate(map: u32, entry: u32) -> Option<u32> {
     match (map, entry) {
         (razorfen_kraul::MAP, razorfen_kraul::WARD) => Some(razorfen_kraul::AGATHELOS),
         (329, 175373 | 175374) => Some(key(329, 6)),
+        (SHADOWFANG, 18895) => Some(shadowfang::COURTYARD),
         (SHADOWFANG, 18972) => Some(FENRUS),
         (SHADOWFANG, 18971) => Some(NANDOS),
         (deadmines::MAP, 13965) => Some(deadmines::RHAHK),
@@ -217,6 +219,9 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
         (TEMPLE, 5709 | 5710 | 5721) if engaged && unit.instance_id != 0 => {
             return sunken_temple::aggro(ctx, unit);
         }
+        (SHADOWFANG, 4274) if engaged && unit.instance_id != 0 => {
+            return crate::native::chat::creature_sound(ctx, unit.guid, 6017, 0);
+        }
         (GNOMEREGAN, 7800) => THERMAPLUGG,
         (ULDAMAN, 2748) => ARCHAEDAS,
         _ => return,
@@ -247,6 +252,9 @@ fn hidden_by(map: u32, entry: u32, done: impl FnOnce(u32) -> bool) -> bool {
 }
 
 pub(crate) fn hidden(ctx: &ReducerContext, spawn: &CreatureSpawn) -> bool {
+    if spawn.map_id == SHADOWFANG && spawn.instance_id != 0 {
+        return shadowfang::hidden(ctx, spawn);
+    }
     if spawn.map_id == scarlet_monastery::MAP && spawn.instance_id != 0 {
         return scarlet_monastery::hidden(ctx, spawn);
     }
@@ -279,6 +287,7 @@ pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
         DIRE_MAUL if unit.entry == dire_maul::CHORUSH => {
             dire_maul::tribute::observer_created(ctx, unit)
         }
+        SHADOWFANG => shadowfang::created(ctx, unit),
         deadmines::MAP => deadmines::created(ctx, unit),
         ULDAMAN => uldaman::created(ctx, unit),
         scholomance::MAP => scholomance::reset(ctx, unit),
@@ -333,6 +342,8 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
             Some((scarlet_monastery::MAP, scarlet_monastery::PAIR))
         }
         12876 => Some((blackfathom::MAP, blackfathom::AQUANIS)),
+        3887 => Some((SHADOWFANG, shadowfang::SILVERLAINE)),
+        4278 => Some((SHADOWFANG, shadowfang::SPRINGVALE)),
         3914 => Some((SHADOWFANG, RETHILGORE)),
         4274 => Some((SHADOWFANG, FENRUS)),
         3927 => Some((SHADOWFANG, NANDOS)),
@@ -420,13 +431,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         blackfathom::AQUANIS => upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 3),
         scarlet_monastery::PAIR => scarlet_monastery::died(ctx, &boss),
         razorfen_kraul::AGATHELOS => razorfen_kraul::died(ctx, &boss),
-        RETHILGORE | FENRUS | NANDOS => {
-            upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0);
-            // Fenrus only opens the sorcerer's door on object recreation.
-            if id == NANDOS {
-                set_object(ctx, &boss, 18971, true);
-            }
-        }
+        _ if map == SHADOWFANG => shadowfang::died(ctx, &boss, id),
         _ if map == scholomance::MAP => scholomance::died(ctx, &boss, id),
         _ if map == deadmines::MAP => deadmines::died(ctx, &boss, id),
         dire_maul::tribute::TRIBUTE => dire_maul::tribute::died(ctx, boss),
@@ -491,7 +496,7 @@ mod tests {
                 gate(SHADOWFANG, door).map(|id| (SHADOWFANG, id))
             );
         }
-        assert_eq!(gate(SHADOWFANG, 18895), None);
+        assert_eq!(gate(SHADOWFANG, 18895), Some(key(SHADOWFANG, 1)));
         assert_ne!(gate(SHADOWFANG, 18972), gate(SHADOWFANG, 18971));
     }
 

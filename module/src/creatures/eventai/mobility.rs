@@ -915,6 +915,7 @@ pub(super) fn is_temporary_summon(ctx: &ReducerContext, creature_guid: u64) -> b
 
 pub(super) fn place_relay_summon(
     ctx: &ReducerContext,
+    relay_id: u32,
     summoner_guid: u64,
     entry: u32,
     location: SummonLocation,
@@ -926,7 +927,10 @@ pub(super) fn place_relay_summon(
         .game_world_entity()
         .guid()
         .find(summoner_guid)
-        .filter(|unit| !unit.dead)
+        .filter(|unit| {
+            !unit.dead
+                || crate::encounter::dungeons::shadowfang::summons_voidwalker(relay_id, unit, entry)
+        })
         .ok_or_else(|| format!("relay summoner {summoner_guid} is unavailable"))?;
     let guid = place_temporary_summon(ctx, &summoner, entry, location)?;
     if active {
