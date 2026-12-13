@@ -1,8 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use lyracore_shared::talent::respec_cost_copper;
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
+use crate::spell::spellbook::game_player_spell;
 use crate::{game_character, game_spell, game_spell_effect, Spell, SpellEffect};
 
 #[table(
@@ -88,6 +89,7 @@ pub(crate) fn validate_learn(
     points_in_tree: u32,
     required_points_in_tree: u32,
     prereq_ok: bool,
+    requested: Option<u32>,
 ) -> Result<u8, String> {
     if available == 0 {
         return Err("no talent points available".to_string());
@@ -95,13 +97,26 @@ pub(crate) fn validate_learn(
     if current_rank >= max_rank {
         return Err("talent already at max rank".to_string());
     }
+    // CMSG_LEARN_TALENT indexes the rank array from zero. Profile and gateway
+    // callers ask for the next rank by omitting the index.
+    let index = requested.unwrap_or(u32::from(current_rank));
+    if index >= u32::from(max_rank.min(5)) {
+        return Err("invalid talent rank".to_string());
+    }
+    let rank = index as u8 + 1;
+    if rank <= current_rank {
+        return Err("talent rank already known".to_string());
+    }
+    if u32::from(rank - current_rank) > available {
+        return Err("not enough talent points for this rank".to_string());
+    }
     if points_in_tree < required_points_in_tree {
         return Err("tier locked: not enough points spent in this tree".to_string());
     }
     if !prereq_ok {
         return Err("prerequisite talent not learned".to_string());
     }
-    Ok(current_rank + 1)
+    Ok(rank)
 }
 
 pub(crate) fn prereq_satisfied(
@@ -109,7 +124,8 @@ pub(crate) fn prereq_satisfied(
     learned_prereq_rank: u8,
     required_talent_rank: u8,
 ) -> bool {
-    required_talent_id == 0 || learned_prereq_rank >= required_talent_rank.max(1)
+    // Talent.dbc DependsOnRank is a zero-based slot, CharacterTalent.rank a count.
+    required_talent_id == 0 || learned_prereq_rank > required_talent_rank
 }
 
 #[cfg_attr(not(has_packages), allow(dead_code))]
@@ -123,43 +139,45 @@ fn learned_rank(ctx: &ReducerContext, guid: u64, talent_id: u32) -> u8 {
         .unwrap_or(0)
 }
 
-fn rank_in(learned: &[CharacterTalent], talent_id: u32) -> u8 {
-    learned
-        .iter()
-        .find(|row| row.talent_id == talent_id)
-        .map_or(0, |row| row.rank)
+struct TalentProgress {
+    ranks: HashMap<u32, u8>,
+    spent: u32,
+    spent_in_tree: u32,
 }
 
-fn same_talent_tree(candidate: &Talent, selected: &Talent) -> bool {
-    if selected.tab_id == 0 {
-        candidate.tab_id == 0 && candidate.tree_id == selected.tree_id
-    } else {
-        candidate.tab_id == selected.tab_id
+impl TalentProgress {
+    fn rank(&self, id: u32) -> u8 {
+        self.ranks.get(&id).copied().unwrap_or(0)
     }
-}
 
-fn points_in_tree(
-    ctx: &ReducerContext,
-    guid: u64,
-    learned: &[CharacterTalent],
-    selected: &Talent,
-) -> u32 {
-    let talents = ctx.db.game_talent();
-    learned
-        .iter()
-        .filter_map(|t| match talents.talent_id().find(t.talent_id) {
-            Some(def) => Some((def, t.rank)),
-            None => {
-                spacetimedb::log::info!(
-                    "points_in_tree: character {guid} has orphaned talent {} (no game_talent row)",
-                    t.talent_id
-                );
-                None
-            }
-        })
-        .filter(|(def, _)| same_talent_tree(def, selected))
-        .map(|(_, rank)| rank as u32)
-        .sum()
+    // Player::LearnTalent reads rank spells for the selected talent, dependencies
+    // and tier. Read one indexed tab and the learner's book once per request.
+    fn read(ctx: &ReducerContext, guid: u64, rows: &[CharacterTalent], tree: &[Talent]) -> Self {
+        let mut ranks: HashMap<_, _> = rows.iter().map(|r| (r.talent_id, r.rank)).collect();
+        let mut spent_in_tree = 0;
+        // Seed talents stack one passive. Only imported tabs have one spell per rank.
+        let known: HashSet<_> = if tree.first().is_some_and(|t| t.tab_id != 0) {
+            ctx.db
+                .game_player_spell()
+                .by_character()
+                .filter(guid)
+                .map(|s| s.spell_id)
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        for talent in tree {
+            let rank = ranks.entry(talent.talent_id).or_default();
+            *rank = highest_rank(*rank, rank_spells(talent), |id| known.contains(&id));
+            spent_in_tree += u32::from(*rank);
+        }
+        let spent = ranks.values().map(|&rank| u32::from(rank)).sum();
+        Self {
+            ranks,
+            spent,
+            spent_in_tree,
+        }
+    }
 }
 
 fn talent_tab_admits(tab: &TalentTab, race: u8, class: u8) -> bool {
@@ -168,24 +186,32 @@ fn talent_tab_admits(tab: &TalentTab, race: u8, class: u8) -> bool {
         && mask_admits(tab.race_mask, race, ZeroMask::AdmitsAll)
 }
 
-fn admitted_talent_rank(
-    ctx: &ReducerContext,
-    guid: u64,
-    entity: &crate::WorldEntity,
-    learned: &[CharacterTalent],
-    talent: &Talent,
-) -> Result<u8, String> {
-    let spent_in_tree = points_in_tree(ctx, guid, learned, talent);
-    admitted_talent_rank_with_points(ctx, guid, entity, learned, talent, spent_in_tree)
+fn rank_spells(talent: &Talent) -> [u32; 5] {
+    [
+        talent.spell_id,
+        talent.rank_spell_2,
+        talent.rank_spell_3,
+        talent.rank_spell_4,
+        talent.rank_spell_5,
+    ]
+}
+
+// Use the actual DBC slots here. The single-spell fallback in talent_rank_spell
+// would otherwise count a known first rank as rank five.
+fn highest_rank(recorded: u8, spells: [u32; 5], knows: impl Fn(u32) -> bool) -> u8 {
+    spells
+        .iter()
+        .rposition(|&id| id != 0 && knows(id))
+        .map_or(recorded, |slot| recorded.max(slot as u8 + 1))
 }
 
 fn admitted_talent_rank_with_points(
     ctx: &ReducerContext,
     guid: u64,
     entity: &crate::WorldEntity,
-    learned: &[CharacterTalent],
+    progress: &TalentProgress,
     talent: &Talent,
-    spent_in_tree: u32,
+    requested: Option<u32>,
 ) -> Result<u8, String> {
     if talent.tab_id == 0 {
         if entity.class() != 1 || ctx.db.game_talent_tab().count() != 0 {
@@ -220,22 +246,29 @@ fn admitted_talent_rank_with_points(
         ));
     }
 
-    let spent = learned.iter().map(|row| u32::from(row.rank)).sum();
-    let available = talent_points_available(entity.level, spent);
-    let current = rank_in(learned, talent.talent_id);
-    let prereq_ok = prereq_satisfied(
-        talent.required_talent_id,
-        rank_in(learned, talent.required_talent_id),
-        talent.required_talent_rank,
-    );
-    validate_learn(
-        current,
+    let rank = validate_learn(
+        progress.rank(talent.talent_id),
         talent.max_rank,
-        available,
-        spent_in_tree,
+        talent_points_available(entity.level, progress.spent),
+        progress.spent_in_tree,
         talent.required_points_in_tree,
-        prereq_ok,
-    )
+        prereq_satisfied(
+            talent.required_talent_id,
+            progress.rank(talent.required_talent_id),
+            talent.required_talent_rank,
+        ),
+        requested,
+    )?;
+    if talent.tab_id != 0 {
+        let spell = rank_spells(talent)[usize::from(rank - 1)];
+        if spell == 0 || ctx.db.game_spell().spell_id().find(spell).is_none() {
+            return Err(format!(
+                "talent {} rank {rank} has no spell",
+                talent.talent_id
+            ));
+        }
+    }
+    Ok(rank)
 }
 
 pub(crate) fn do_learn_talent(
@@ -243,32 +276,47 @@ pub(crate) fn do_learn_talent(
     guid: u64,
     talent_id: u32,
 ) -> Result<u8, crate::Refusal> {
-    let talent = ctx
-        .db
-        .game_talent()
+    let entity = crate::helpers::live_entity(ctx, guid)
+        .map_err(|_| format!("no live entity for guid {guid} (must be in world to learn)"))?;
+    learn_rank(ctx, &entity, talent_id, None)
+}
+
+pub(crate) fn learn_rank(
+    ctx: &ReducerContext,
+    entity: &crate::WorldEntity,
+    talent_id: u32,
+    requested: Option<u32>,
+) -> Result<u8, crate::Refusal> {
+    let guid = entity.guid;
+    let talents = ctx.db.game_talent();
+    let talent = talents
         .talent_id()
         .find(talent_id)
         .ok_or_else(|| format!("unknown talent {talent_id}"))?;
-    let entity = crate::helpers::live_entity(ctx, guid)
-        .map_err(|_| format!("no live entity for guid {guid} (must be in world to learn)"))?;
     let learned: Vec<_> = ctx
         .db
         .game_character_talent()
         .by_character()
         .filter(&guid)
         .collect();
-    let next = admitted_talent_rank(ctx, guid, &entity, &learned, &talent)?;
-
-    let talents = ctx.db.game_character_talent();
-    if let Some(mut row) = talents
-        .by_character()
-        .filter(&guid)
-        .find(|t| t.talent_id == talent_id)
-    {
-        row.rank = next;
-        talents.id().update(row);
+    let tree: Vec<_> = if talent.tab_id == 0 {
+        talents
+            .by_tree()
+            .filter(talent.tree_id)
+            .filter(|t| t.tab_id == 0)
+            .collect()
     } else {
-        talents.insert(CharacterTalent {
+        talents.by_tab().filter(talent.tab_id).collect()
+    };
+    let progress = TalentProgress::read(ctx, guid, &learned, &tree);
+    let next = admitted_talent_rank_with_points(ctx, guid, entity, &progress, &talent, requested)?;
+
+    let purchases = ctx.db.game_character_talent();
+    if let Some(mut row) = learned.into_iter().find(|t| t.talent_id == talent_id) {
+        row.rank = next;
+        purchases.id().update(row);
+    } else {
+        purchases.insert(CharacterTalent {
             id: 0,
             character_guid: guid,
             owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
@@ -390,11 +438,9 @@ pub(crate) fn select_profile_talent(
         ));
     }
     candidates.sort_by_key(|talent| (talent.tier, talent.column, talent.talent_id));
-    let spent_in_tree = candidates
-        .first()
-        .map_or(0, |talent| points_in_tree(ctx, guid, &learned, talent));
+    let progress = TalentProgress::read(ctx, guid, &learned, &candidates);
     Ok(candidates.into_iter().find_map(|talent| {
-        admitted_talent_rank_with_points(ctx, guid, &entity, &learned, &talent, spent_in_tree)
+        admitted_talent_rank_with_points(ctx, guid, &entity, &progress, &talent, None)
             .is_ok()
             .then_some(talent.talent_id)
     }))
@@ -450,7 +496,7 @@ fn apply_talent_rank(ctx: &ReducerContext, talent: &Talent, guid: u64, rank: u8,
             );
         }
     }
-    if talent.grant_spell_id != 0 && rank == 1 {
+    if talent.grant_spell_id != 0 {
         crate::spell::learn_spell(ctx, guid, talent.grant_spell_id);
     }
 }
@@ -626,6 +672,8 @@ pub(crate) fn do_reset_talents(
     entity.money -= cost;
     crate::native::book::talent_points(ctx, character_guid, entity.level);
     entity.update(ctx);
+    // Player::ResetTalents removes the pet after unlearning pet-affecting passives.
+    crate::creatures::dismiss_live_pet(ctx, character_guid);
     Ok(outcome)
 }
 
@@ -801,17 +849,45 @@ mod tests {
         let tier_locked = Err("tier locked: not enough points spent in this tree".to_string());
         let no_prereq = Err("prerequisite talent not learned".to_string());
 
-        assert_eq!(validate_learn(0, 5, 0, 0, 0, true), no_points);
-        assert_eq!(validate_learn(5, 5, 10, 0, 0, true), max_rank);
-        assert_eq!(validate_learn(0, 5, 10, 5, 10, true), tier_locked);
-        assert_eq!(validate_learn(0, 5, 10, 0, 0, false), no_prereq);
+        assert_eq!(validate_learn(0, 5, 0, 0, 0, true, None), no_points);
+        assert_eq!(validate_learn(5, 5, 10, 0, 0, true, None), max_rank);
+        assert_eq!(validate_learn(0, 5, 10, 5, 10, true, None), tier_locked);
+        assert_eq!(validate_learn(0, 5, 10, 0, 0, false, None), no_prereq);
 
-        assert_eq!(validate_learn(5, 5, 0, 5, 10, false), no_points);
-        assert_eq!(validate_learn(5, 5, 10, 5, 10, false), max_rank);
-        assert_eq!(validate_learn(0, 5, 10, 5, 10, false), tier_locked);
+        assert_eq!(validate_learn(5, 5, 0, 5, 10, false, None), no_points);
+        assert_eq!(validate_learn(5, 5, 10, 5, 10, false, None), max_rank);
+        assert_eq!(validate_learn(0, 5, 10, 5, 10, false, None), tier_locked);
 
-        assert_eq!(validate_learn(0, 5, 10, 10, 10, true), Ok(1));
-        assert_eq!(validate_learn(4, 5, 1, 0, 0, true), Ok(5));
+        assert_eq!(validate_learn(0, 5, 10, 10, 10, true, None), Ok(1));
+        assert_eq!(validate_learn(4, 5, 1, 0, 0, true, None), Ok(5));
+    }
+
+    #[test]
+    fn requested_rank_is_zero_based_and_costs_only_the_difference() {
+        let buy =
+            |current, points, index| validate_learn(current, 5, points, 0, 0, true, Some(index));
+        assert_eq!(buy(0, 1, 0), Ok(1));
+        assert_eq!(buy(0, 3, 2), Ok(3));
+        assert_eq!(buy(2, 3, 4), Ok(5));
+        assert!(buy(2, 2, 4).is_err());
+        for index in [0, 1, 5, u32::MAX] {
+            assert!(buy(2, 10, index).is_err());
+        }
+        assert!(validate_learn(0, 3, 10, 0, 0, true, Some(3)).is_err());
+    }
+
+    #[test]
+    fn talent_spells_count_without_rows_and_empty_slots_never_count() {
+        let spells = [12282, 12663, 12664, 0, 0];
+        let rank = highest_rank(0, spells, |id| id == 12663);
+        assert_eq!(rank, 2);
+        assert!(validate_learn(rank, 3, 3, 0, 0, true, Some(1)).is_err());
+        assert_eq!(validate_learn(rank, 3, 1, 0, 0, true, Some(2)), Ok(3));
+        assert_eq!(highest_rank(1, spells, |_| true), 3);
+        assert_eq!(highest_rank(3, spells, |_| false), 3);
+        assert!(!prereq_satisfied(124, rank, 2));
+        assert!(prereq_satisfied(124, rank, 1));
+        assert!(prereq_satisfied(0, 0, 0));
     }
 
     #[test]
