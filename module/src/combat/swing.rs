@@ -275,7 +275,14 @@ fn resolve_offhand_swing(
     }
 
     if arms_revenge(hit_info, blocked) {
-        arm_react(ctx, target_guid, ReactKind::Revenge);
+        arm_react(
+            ctx,
+            target_guid,
+            ReactKind::Defense {
+                attacker: attacker_guid,
+                outcome: hit_info,
+            },
+        );
     }
 
     if let Some(mut fresh) = melee.attacker_guid().find(attacker_guid) {
@@ -1300,7 +1307,14 @@ fn land_main_hand(
     }
     // Arm Revenge after damage so a stale defender snapshot cannot erase its deadline.
     if arms_revenge(hit_info, blocked) {
-        arm_react(ctx, target_guid, ReactKind::Revenge);
+        arm_react(
+            ctx,
+            target_guid,
+            ReactKind::Defense {
+                attacker: attacker_guid,
+                outcome: hit_info,
+            },
+        );
     }
     false
 }
@@ -1599,7 +1613,14 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
         crate::spell::end_stealth_of_attacker(ctx, shot.attacker_guid);
     }
     if strike && shot.blocked > 0 {
-        arm_react(ctx, shot.target_guid, ReactKind::Revenge);
+        arm_react(
+            ctx,
+            shot.target_guid,
+            ReactKind::Defense {
+                attacker: shot.attacker_guid,
+                outcome: AttackOutcome::Block,
+            },
+        );
     }
 
     let damage = FrozenDamage::stored(shot.damage, shot.absorbed).resolve(ctx, &target);

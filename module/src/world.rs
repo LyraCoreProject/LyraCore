@@ -299,6 +299,13 @@ pub struct WorldEntity {
     /// A Character's UNIT_FIELD_RANGEDATTACKTIME, ranged haste applied; only its owner reads it.
     #[default(0u32)]
     pub ranged_swing_time_ms: u32,
+    /// Hunter defense shares the Revenge deadline. A parry opens a separate window.
+    #[default(0u64)]
+    pub defense_target: u64,
+    #[default(0u64)]
+    pub hunter_parry_target: u64,
+    #[default(0u64)]
+    pub hunter_parry_until_ms: u64,
 }
 
 impl WorldEntity {
@@ -367,6 +374,9 @@ impl WorldEntity {
             next_swing_spell: 0,
             overpower_until_ms: 0,
             revenge_until_ms: 0,
+            defense_target: 0,
+            hunter_parry_target: 0,
+            hunter_parry_until_ms: 0,
             stance: 0,
             owner_guid: 0,
             skinned: false,

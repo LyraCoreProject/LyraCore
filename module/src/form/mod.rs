@@ -196,8 +196,11 @@ fn clear_snares(ctx: &ReducerContext, guid: u64) {
             if !root && !slow {
                 return false;
             }
-            let mechanics = spell_mechanics(ctx, aura.spell_id);
-            mechanics != 0 && (root || mechanics & mechanic_mask(MECHANICS_A_SHAPESHIFT_KEEPS) == 0)
+            let header = ctx.db.game_spell().spell_id().find(aura.spell_id);
+            let (mechanic, flags) =
+                header.map_or((0, 0), |spell| (spell.mechanic, spell.cast_flags));
+            let mechanics = spell_mechanics(ctx, aura.spell_id, mechanic);
+            shapeshift_clears(root, mechanics, flags)
         })
         .map(|aura| aura.spell_id)
         .collect();
@@ -210,14 +213,16 @@ fn clear_snares(ctx: &ReducerContext, guid: u64) {
     shed_auras(ctx, ended);
 }
 
+fn shapeshift_clears(root: bool, mechanics: u32, flags: u32) -> bool {
+    use lyracore_shared::spell::taxonomy::CAST_FLAG_DAZE_SLOW;
+    mechanics != 0
+        && (root
+            || (flags & CAST_FLAG_DAZE_SLOW == 0
+                && mechanics & mechanic_mask(MECHANICS_A_SHAPESHIFT_KEEPS) == 0))
+}
+
 /// vmangos `SpellEntry::GetAllSpellMechanicMask`: the spell's mechanic and each effect's.
-fn spell_mechanics(ctx: &ReducerContext, spell_id: u32) -> u32 {
-    let header = ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(spell_id)
-        .map_or(0, |spell| spell.mechanic);
+fn spell_mechanics(ctx: &ReducerContext, spell_id: u32, header: u8) -> u32 {
     mechanic_mask(
         std::iter::once(header).chain(
             ctx.db
@@ -639,6 +644,17 @@ mod tests {
         unit.power = power;
         unit.max_power = max_power;
         unit
+    }
+
+    #[test]
+    fn shapeshifting_spares_a_daze_slow_but_still_clears_roots() {
+        use lyracore_shared::spell::taxonomy::CAST_FLAG_DAZE_SLOW;
+        let mechanics = mechanic_mask([16]);
+        assert!(shapeshift_clears(false, mechanics, 0));
+        assert!(!shapeshift_clears(false, mechanics, CAST_FLAG_DAZE_SLOW));
+        assert!(shapeshift_clears(true, mechanics, CAST_FLAG_DAZE_SLOW));
+        assert!(!shapeshift_clears(true, 0, 0));
+        assert!(!shapeshift_clears(false, mechanic_mask([27]), 0));
     }
 
     fn travel_form() -> Form {
