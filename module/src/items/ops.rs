@@ -560,15 +560,42 @@ pub(crate) enum ItemUseTarget {
 }
 
 impl ItemUseTarget {
-    fn destination(self, spell_id: u32) -> Option<(f32, f32, f32)> {
+    fn destination(self, effects: &[crate::SpellEffect]) -> Option<(f32, f32, f32)> {
         let Self::Ground(x, y, z) = self else {
             return None;
         };
-        crate::creatures::target_dummy::summon_entry(spell_id)?;
-        [x, y, z]
-            .into_iter()
-            .all(f32::is_finite)
-            .then_some((x, y, z))
+        // Areas anchored at the caster or a fixed location must not follow a client point.
+        let aimed = crate::spell::cast::resolve::requires_ground_point(effects)
+            || effects
+                .iter()
+                .any(|e| e.target == crate::spell::T_GROUND_AREA);
+        (aimed && [x, y, z].into_iter().all(f32::is_finite)).then_some((x, y, z))
+    }
+
+    fn request(
+        self,
+        player: &crate::WorldEntity,
+        item: &ItemInstance,
+        spell: &crate::spell::LoadedSpell,
+    ) -> crate::spell::CastRequest {
+        let id = spell.header.spell_id;
+        let mut request =
+            crate::spell::CastRequest::new(player.guid, id, player.level as u8, player.guid);
+        request.cast_item = Some(item.guid);
+        match self {
+            Self::Unit(guid) => request.target_guid = guid,
+            Self::Item(guid) => request.item_target = Some(guid),
+            // Only a matching opener uses the non-unit slot for a gameobject.
+            Self::GameObject(guid)
+                if id == crate::instance::molten_core::DOUSE
+                    || super::lockpicking::instance_lock(id, item.entry).is_some() =>
+            {
+                request.item_target = Some(guid);
+            }
+            Self::Ground(..) => request.dest = self.destination(&spell.effects),
+            Self::User | Self::GameObject(_) => {}
+        }
+        request
     }
 }
 
@@ -725,35 +752,17 @@ fn cast_item_spells(
             reason: crate::spell::CastRefusalReason::Unreported.failure_code(),
         });
     }
-    let (unit_guid, item_target) = match target {
-        ItemUseTarget::Item(item_guid) if item_guid == inst.guid => {
-            return Err(refuse(
-                ItemRefusal::NotRightNow,
-                format!("item {} cannot target itself", inst.guid),
-            ));
-        }
-        ItemUseTarget::Item(item_guid) => (player_guid, Some(item_guid)),
-        // OPEN_LOCK_ITEM uses the same non-unit target slot for a gameobject as for a lockbox.
-        ItemUseTarget::GameObject(guid)
-            if spell_id == crate::instance::molten_core::DOUSE
-                || super::lockpicking::instance_lock(spell_id, inst.entry).is_some() =>
-        {
-            (player_guid, Some(guid))
-        }
-        ItemUseTarget::User | ItemUseTarget::Ground(..) | ItemUseTarget::GameObject(_) => {
-            (player_guid, None)
-        }
-        ItemUseTarget::Unit(unit_guid) => (unit_guid, None),
-    };
+    if matches!(target, ItemUseTarget::Item(guid) if guid == inst.guid) {
+        return Err(refuse(
+            ItemRefusal::NotRightNow,
+            format!("item {} cannot target itself", inst.guid),
+        ));
+    }
+    let mut request = target.request(player, inst, &first);
+    request.cooldown_category = Some(category);
     crate::spell::begin_loaded_cast(
         ctx,
-        &crate::spell::CastRequest {
-            item_target,
-            dest: target.destination(spell_id),
-            cast_item: Some(inst.guid),
-            cooldown_category: Some(category),
-            ..crate::spell::CastRequest::new(player_guid, spell_id, player.level as u8, unit_guid)
-        },
+        &request,
         &first,
         crate::spell::CreatureSpellCasterAdmission::Living,
     )
@@ -773,7 +782,7 @@ fn cast_item_spells(
             | R::NoMountsAllowed
             | R::NothingToDispel
             | R::TryAgain => cast_result,
-            R::BadTargets if item_target.is_some() => cast_result,
+            R::BadTargets if request.item_target.is_some() => cast_result,
             _ => detail.item_refusal.unwrap_or(ItemRefusal::NotRightNow),
         };
         refuse(refusal, detail)
@@ -781,13 +790,13 @@ fn cast_item_spells(
 
     // Player::CastItemUseSpell triggers later slots. Only the direct cast spends
     // the item (Spell::TakeCastItem), even if it consumed the last copy.
-    if matches!(target, ItemUseTarget::User | ItemUseTarget::Unit(_)) {
-        for spell in spells {
-            if let Err(reason) =
-                crate::spell::cast_triggered(ctx, player_guid, spell, player.level as u8, unit_guid)
-            {
-                spacetimedb::log::debug!("item {} trigger {spell} refused: {reason}", inst.entry);
-            }
+    for id in spells {
+        let Ok(spell) = crate::spell::LoadedSpell::load(ctx, id) else {
+            continue;
+        };
+        let request = target.request(player, inst, &spell);
+        if let Err(reason) = spell.trigger_item_use(ctx, &request, inst.entry) {
+            spacetimedb::log::debug!("item {} trigger {id} refused: {reason}", inst.entry);
         }
     }
     Ok(())
@@ -987,11 +996,25 @@ mod tests {
     #[test]
     fn an_item_supplies_only_a_finite_point_to_a_dummy_spell() {
         use super::ItemUseTarget::{Ground, User};
+        let mut summon = crate::SpellEffect::blank(4071, 0);
+        summon.kind = lyracore_shared::spell::taxonomy::E_SUMMON_GUARDIANS;
+        let effects = std::slice::from_ref(&summon);
         let ground = Ground(10., -3., 0.);
-        assert_eq!(ground.destination(4071), Some((10., -3., 0.)));
-        assert_eq!(ground.destination(5200), None);
-        assert_eq!(Ground(f32::NAN, 1., 1.).destination(4071), None);
-        assert_eq!(User.destination(4071), None);
+        assert_eq!(ground.destination(effects), Some((10., -3., 0.)));
+        assert_eq!(Ground(f32::NAN, 1., 1.).destination(effects), None);
+        assert_eq!(User.destination(effects), None);
+        summon.spell_id = 5200;
+        assert_eq!(ground.destination(&[summon]), None);
+    }
+
+    #[test]
+    fn a_client_point_cannot_redirect_an_area_anchored_at_the_user() {
+        let mut area = crate::SpellEffect::blank(1, 0);
+        area.target = crate::spell::T_GROUND_AREA_AT_CASTER;
+        assert_eq!(
+            super::ItemUseTarget::Ground(1., 2., 3.).destination(&[area]),
+            None
+        );
     }
 
     #[test]

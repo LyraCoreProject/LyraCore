@@ -69,7 +69,7 @@ fn item_opening(
     caster_guid: u64,
     effect: &SpellEffect,
     item_guid: u64,
-    cast_item: Option<u64>,
+    cast_item_entry: Option<u32>,
 ) -> Result<(ItemInstance, Opening), CastRefusalReason> {
     let items = ctx.db.game_item_instance();
     let item = items
@@ -88,9 +88,6 @@ fn item_opening(
     }
     let mut entries: Vec<GameLock> = ctx.db.game_lock().by_lock().filter(&lock_id).collect();
     entries.sort_by_key(|entry| entry.index);
-    let cast_item_entry = cast_item
-        .and_then(|guid| items.guid().find(guid))
-        .map(|key| key.entry);
     let opening = lock_opening(
         &entries,
         effect.p0,
@@ -120,48 +117,47 @@ pub(crate) fn check_item_lock(
     caster_guid: u64,
     effects: &[SpellEffect],
     item_target: Option<u64>,
-    cast_item: Option<u64>,
+    cast_item_entry: Option<u32>,
     rolls_attempt: bool,
 ) -> Result<(), CastGateRefusal> {
     let Some(effect) = open_lock_effect(effects) else {
         return Ok(());
     };
     if effect.spell_id == crate::instance::molten_core::DOUSE {
-        return crate::instance::molten_core::check_douse(ctx, caster_guid, item_target, cast_item);
+        return crate::instance::molten_core::check_douse(
+            ctx,
+            caster_guid,
+            item_target,
+            cast_item_entry,
+        );
     }
-    if matches!(effect.spell_id, 3366 | 13478) {
-        let key = cast_item.and_then(|guid| ctx.db.game_item_instance().guid().find(guid));
-        if let Some((lock, entry)) =
-            key.filter(|item| item.owner_guid == caster_guid)
-                .and_then(|item| {
-                    instance_lock(effect.spell_id, item.entry).map(|lock| (lock, item.entry))
-                })
+    if let Some((lock, entry)) = cast_item_entry
+        .and_then(|entry| instance_lock(effect.spell_id, entry).map(|lock| (lock, entry)))
+    {
+        let invalid = || {
+            CastGateRefusal::other(
+                CastRefusalReason::BadTargets,
+                "the key needs a matching unused door or button",
+            )
+        };
+        let target = item_target.ok_or_else(invalid)?;
+        let (object, template) =
+            crate::gameobject::usable_go(ctx, caster_guid, target).map_err(|_| invalid())?;
+        if object.map_id != 230
+            || object.instance_id == 0
+            || template.lock_id != lock
+            || !ctx
+                .db
+                .game_lock()
+                .by_lock()
+                .filter(lock)
+                .any(|row| row.kind == LOCK_KIND_ITEM && row.property == entry)
+            || !crate::instance::run_is_live(ctx, object.instance_id, object.map_id)
+            || crate::gameobject::door_or_button_active(ctx, target)
         {
-            let invalid = || {
-                CastGateRefusal::other(
-                    CastRefusalReason::BadTargets,
-                    "the key needs a matching unused door or button",
-                )
-            };
-            let target = item_target.ok_or_else(invalid)?;
-            let (object, template) =
-                crate::gameobject::usable_go(ctx, caster_guid, target).map_err(|_| invalid())?;
-            if object.map_id != 230
-                || object.instance_id == 0
-                || template.lock_id != lock
-                || !ctx
-                    .db
-                    .game_lock()
-                    .by_lock()
-                    .filter(lock)
-                    .any(|row| row.kind == LOCK_KIND_ITEM && row.property == entry)
-                || !crate::instance::run_is_live(ctx, object.instance_id, object.map_id)
-                || crate::gameobject::door_or_button_active(ctx, target)
-            {
-                return Err(invalid());
-            }
-            return Ok(());
+            return Err(invalid());
         }
+        return Ok(());
     }
     let Some(item_guid) = item_target else {
         return Ok(());
@@ -170,7 +166,7 @@ pub(crate) fn check_item_lock(
         CastGateRefusal::other(reason, format!("cannot open the lock of item {item_guid}"))
     };
     let (_, opening) =
-        item_opening(ctx, caster_guid, effect, item_guid, cast_item).map_err(refuse)?;
+        item_opening(ctx, caster_guid, effect, item_guid, cast_item_entry).map_err(refuse)?;
     if let Opening::Skill {
         required, value, ..
     } = opening
@@ -191,7 +187,7 @@ pub(crate) fn unlock_item_target(
     caster_guid: u64,
     effects: &[SpellEffect],
     item_target: Option<u64>,
-    cast_item: Option<u64>,
+    cast_item_entry: Option<u32>,
 ) {
     let Some((effect, item_guid)) = open_lock_effect(effects).zip(item_target) else {
         return;
@@ -206,12 +202,13 @@ pub(crate) fn unlock_item_target(
         }
         return;
     }
-    let Ok((item, opening)) = item_opening(ctx, caster_guid, effect, item_guid, cast_item) else {
+    let Ok((item, opening)) = item_opening(ctx, caster_guid, effect, item_guid, cast_item_entry)
+    else {
         return;
     };
     super::dynflags::unlock(ctx, &item);
     crate::loot::open_picked_item(ctx, caster_guid, &item);
-    if let (Opening::Skill { line, required, .. }, None) = (opening, cast_item) {
+    if let (Opening::Skill { line, required, .. }, None) = (opening, cast_item_entry) {
         crate::skill::gain_lock_skill(ctx, caster_guid, line, required);
     }
 }

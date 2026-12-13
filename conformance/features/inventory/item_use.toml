@@ -14,6 +14,11 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/items/ops.rs", function = "a_client_point_cannot_redirect_an_area_anchored_at_the_user", rung = "unit" },
+    { path = "module/tests/conformance/item_equip.rs", function = "a_later_script_sees_the_casting_item_after_its_last_charge", rung = "durable_module" },
+    { path = "module/tests/conformance/item_equip.rs", function = "a_later_opener_uses_the_selected_lockbox_and_the_consumed_key", rung = "durable_module" },
+    { path = "module/tests/conformance/item_equip.rs", function = "a_later_ground_area_uses_the_point_ignored_by_the_first_spell", rung = "durable_module" },
+    { path = "module/tests/raid_lockout.rs", function = "molten_core_item_and_button_uses_share_progress_and_summon_once", rung = "durable_module" },
     { path = "module/tests/item_use_target.rs", function = "a_helpful_item_spell_on_an_ally_immune_to_its_mechanic_is_refused_and_keeps_the_item", rung = "durable_module" },
     { path = "module/tests/conformance/item_equip.rs", function = "a_refused_cast_binds_the_item_without_spending_another_charge", rung = "durable_module" },
     { path = "module/tests/conformance/item_equip.rs", function = "two_on_use_spells_apply_both_auras_and_spend_one_item", rung = "durable_module" },
@@ -142,10 +147,10 @@ reason = "Spell::EffectOpenLock calls SendLoot for every item target, and DoLoot
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[known_gaps]]
-description = "Later on-use spells run only for self or unit targets after the first cast is accepted. They lack the original casting item and cannot use item, gameobject or ground targets."
+description = "A refusal of the first on-use cast prevents later slots from being attempted."
 path = "module/src/items/ops.rs"
 symbol = "cast_item_spells"
-evidence = "vmangos Player::CastItemUseSpell prepares every valid on-use slot with SetCastItem and the original targets. The native cast_triggered API takes only a unit target."
+evidence = "vmangos Player::CastItemUseSpell continues after Spell::prepare regardless of its result. The native item use returns on a refusal from begin_loaded_cast."
 
 [[known_gaps]]
 description = "Imported permanent enchant spells do not apply their enchantment."
