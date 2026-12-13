@@ -9,7 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["transport_boarding", "transport_passenger"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/src/transport/timetable.rs", function = "curved_segment_distance_uses_three_chords", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -20,22 +22,10 @@ symbol = "ShipTransport::Update"
 status = "unverified"
 
 [[known_gaps]]
-description = "A dead Passenger crossing continents receives no full resurrection. vmangos revives dead players at full health before the ship teleports."
-path = "module/src/transport/mod.rs"
-symbol = "carry_across"
-evidence = "Source reading at d9173eca. Transport.cpp ShipTransport::TeleportTransport calls ResurrectPlayer(1.0f). carry_across calls teleport_aboard and relocate, whose revive_ghost_bound_for_corpse_map requires an instanceable destination."
-
-[[known_gaps]]
 description = "After a map crossing aboard a Transport, LyraCore omits the heartbeat that vmangos sends to a Mac client so it follows the moving Transport after loading."
 path = "module/src/native/world.rs"
 symbol = "enter_character"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L205-L217"
-
-[[known_gaps]]
-description = "Curved Transport legs can have different travel times. LyraCore measures each Catmull-Rom segment with 20 straight chords, while vmangos uses three to compute the distances between stops."
-path = "module/src/transport/timetable.rs"
-symbol = "segment_length"
-evidence = "Core c16fa4b8f lines 12, 129–180 and 324–338 use ARC_STEPS = 20 and feed the lengths into Timetable::build for acceleration and braking. vmangos d9173eca src/game/Transports/TransportMgr.cpp:198–205 takes DistFromPrev from initLengths in src/game/Movement/spline/spline.impl.h:79–89. spline.h:61 sets STEPS_PER_SEGMENT to 3 for spline.cpp:159–176 SplineBase::SegLengthCatmullRom."
 
 [[known_gaps]]
 description = "An animated elevator does not carry a stationary Passenger along its route on the server. vmangos updates the Passenger’s position as the elevator moves between animation nodes."

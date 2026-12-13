@@ -26,11 +26,7 @@ pub(super) fn create(ctx: &ReducerContext, guid: u64) -> Result<codec::ObjectCre
 }
 
 pub(super) fn passenger_movement(ctx: &ReducerContext, entity: &WorldEntity) -> Option<Vec<u8>> {
-    let passenger = crate::transport::passenger(ctx, entity.guid)?;
-    let transport = crate::transport::find(ctx, crate::transport::guid(passenger.transport_entry))?;
-    if crate::transport::current_map(ctx, &transport) != entity.map_id {
-        return None;
-    }
+    let passenger = crate::transport::passenger_on_map(ctx, entity)?;
     Some(codec::passenger_movement_bytes(
         entity.movement_flags,
         entity.last_move_ms,
@@ -38,4 +34,33 @@ pub(super) fn passenger_movement(ctx: &ReducerContext, entity: &WorldEntity) -> 
         crate::transport::guid(passenger.transport_entry),
         [passenger.x, passenger.y, passenger.z, passenger.orientation],
     ))
+}
+
+/// Refresh only the rider's client. The AOI grant remains in force throughout.
+pub(super) fn refresh(ctx: &ReducerContext, viewer: u64, mover: u64) -> Result<(), String> {
+    use crate::aoi::game_aoi_grant;
+    let Some(passenger) = crate::transport::passenger(ctx, mover) else {
+        return Ok(());
+    };
+    let carrier = crate::transport::guid(passenger.transport_entry);
+    if ctx
+        .db
+        .game_aoi_grant()
+        .by_viewer()
+        .filter((viewer, crate::aoi::TRANSPORT, carrier))
+        .next()
+        .is_some()
+    {
+        let mut ship = create(ctx, carrier)?;
+        ship.set_freshness(codec::CreateFreshness::Known);
+        super::send_packets_to_character(
+            ctx,
+            viewer,
+            [
+                codec::UpdateObject::new().out_of_range(carrier).packet(),
+                ship.packet(),
+            ],
+        );
+    }
+    Ok(())
 }

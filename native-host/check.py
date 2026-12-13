@@ -2035,6 +2035,12 @@ def check_transports(host):
         passenger.send(0xee, heartbeat(11000, 7008, 7000.5, (2, 1, 0, 0)))
         passenger.collect()
         assert host.rows(f'SELECT transport_entry, x, y FROM game_transport_passenger WHERE character_guid = {passenger_guid}') == [[entry, 2.0, 1.0]]
+        passenger.send(0x2ce, struct.pack('<QI', passenger_guid, 30))
+        refreshed = passenger.collect()
+        refresh_index, _ = transport_create(refreshed)
+        assert any(opcode == 0xa9 and body[:10] == struct.pack('<IBBI', 1, 0, 4, 1)
+                   and packed_guid(body[10:]) == transport for opcode, body in refreshed[:refresh_index])
+        assert host.rows(f'SELECT last_move_ms FROM game_world_entity WHERE guid = {passenger_guid}') == [[11030]]
         relayed = []
         until(lambda: relayed.extend(watcher.collect()) or any(
             opcode == 0xee and packed_guid(body) == passenger_guid for opcode, body in relayed))
@@ -2045,6 +2051,21 @@ def check_transports(host):
         until(lambda: abs(host.rows(f'SELECT y FROM game_world_entity WHERE guid = {passenger_guid}')[0][0] - 6999) < 0.01)
         x = host.rows(f'SELECT x FROM game_world_entity WHERE guid = {passenger_guid}')[0][0]
         assert 6997 <= x <= 7019, x
+        assert not any(opcode == 0x319 for opcode, _ in relayed)
+        passenger.send(0x2ce, struct.pack('<QI', passenger_guid, 30))
+        assert not transport_create(passenger.collect())
+        assert any(opcode == 0x319 for opcode, _ in watcher.collect())
+
+        # The existing ship owns subsequent movement even when the packet names a missing ship.
+        aboard = bytearray(heartbeat(11200, 100, 100, (250, -250, 100, 0)))
+        struct.pack_into('<Q', aboard, 24, transport + 1)
+        passenger.send(0xee, aboard)
+        passenger.collect()
+        assert host.rows(f'SELECT transport_entry, x, y, z FROM game_transport_passenger WHERE character_guid = {passenger_guid}') == [[entry, 250.0, -250.0, 100.0]]
+        x, y = host.rows(f'SELECT x, y FROM game_world_entity WHERE guid = {passenger_guid}')[0]
+        assert 6749 <= x <= 6771 and abs(y - 7250) < 0.01
+        passenger.send(0xee, heartbeat(11300, 7008, 7000.5, (2, 1, 0, 0)))
+        passenger.collect()
         passenger.send(0xee, heartbeat(11500, 100, 100, (500, 0, 0, 0)))
         passenger.collect()
         assert host.rows(f'SELECT x, y FROM game_transport_passenger WHERE character_guid = {passenger_guid}') == [[2.0, 1.0]]
@@ -2072,6 +2093,26 @@ def check_transports(host):
         assert passenger.collect()[-len(INSTANT_LOGOUT):] == INSTANT_LOGOUT
         assert not host.rows(f'SELECT character_guid FROM game_transport_passenger WHERE character_guid = {passenger_guid}')
         until(lambda: not host.rows(f'SELECT scheduled_id FROM game_transport_carry_schedule WHERE scheduled_id = {entry}'))
+        assert host.rows(f'SELECT transport_entry, x, y FROM game_saved_passenger WHERE character_guid = {passenger_guid}') == [[entry, 2.0, 1.0]]
+        passenger.send(0x3d, struct.pack('<Q', passenger_guid))
+        restored = passenger.collect()
+        ship_index, _ = transport_create(restored)
+        self_index, movement = peer_movement(restored, passenger_guid)
+        assert ship_index < self_index
+        flags, _, x, y, _, _, carried_by, *offset = struct.unpack('<IIffffQffff', movement)
+        assert flags & 0x02000000 and carried_by == transport and offset == [2, 1, 0, 0]
+        assert 6997 <= x <= 7019 and abs(y - 6999) < 0.01
+        assert not host.rows(f'SELECT character_guid FROM game_saved_passenger WHERE character_guid = {passenger_guid}')
+        assert host.rows(f'SELECT scheduled_id FROM game_transport_carry_schedule WHERE scheduled_id = {entry}')
+        host.rest_for_logout(passenger_guid)
+        passenger.send(0x4b)
+        assert passenger.collect()[-len(INSTANT_LOGOUT):] == INSTANT_LOGOUT
+        host.sql(f'DELETE FROM game_transport WHERE entry = {entry}')
+        passenger.send(0x3d, struct.pack('<Q', passenger_guid))
+        passenger.collect()
+        assert host.rows(f'SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {passenger_guid}') == host.rows(
+            f'SELECT home_map, home_x, home_y, home_z FROM game_character WHERE guid = {passenger_guid}')
+        assert not host.rows(f'SELECT character_guid FROM game_transport_passenger WHERE character_guid = {passenger_guid}')
     finally:
         host.sql(f'DELETE FROM game_transport WHERE entry = {entry}')
         host.sql(f'DELETE FROM game_taxi_path_node WHERE path_id = {path}')
@@ -2125,6 +2166,8 @@ def check_transport_crossings(host):
         sailor.collect()
         assert host.rows(f'SELECT transport_entry FROM game_transport_passenger WHERE character_guid = {sailor.guid}') == [[entry]]
 
+        host.call('debug_set_health', [sailor.guid, 0])
+        assert host.rows(f'SELECT dead FROM game_world_entity WHERE guid = {sailor.guid}') == [[True]]
         departing = []
         until(lambda: departing.extend(sailor.collect(auto_ack=False)) or any(opcode == 0x3e for opcode, _ in departing), 30)
         pending = next(body for opcode, body in departing if opcode == 0x3f)
@@ -2132,6 +2175,7 @@ def check_transport_crossings(host):
         new_world = next(body for opcode, body in departing if opcode == 0x3e)
         assert struct.unpack('<Iffff', new_world) == (1, 2, 1, 0, 0)
         assert crossing_map() == 1
+        assert host.rows(f'SELECT health FROM game_character WHERE guid = {sailor.guid}')[0][0] > 1
         assert (0xaa, struct.pack('<Q', transport)) in docker.collect()
         assert creates(lander.collect(), transport)
         assert host.rows(f'SELECT transport_entry FROM game_transport_passenger WHERE character_guid = {sailor.guid}') == [[entry]]
@@ -2156,6 +2200,8 @@ def check_transport_crossings(host):
         flags, _, _, _, _, _, carried_by, *carried_at = struct.unpack_from('<IIffffQffff', own, offset + 2)
         assert flags & 0x02000000 and carried_by == transport and carried_at == [2, 1, 0, 0]
         assert len(creates(arrived, transport)) == 1
+        dead, health, maximum = host.rows(f'SELECT dead, health, max_health FROM game_world_entity WHERE guid = {sailor.guid}')[0]
+        assert not dead and health == maximum
         until(lambda: host.rows(f'SELECT map_id FROM game_world_entity WHERE guid = {sailor.guid}') == [[0]], 3)
         until(lambda: 6950 <= host.rows(f'SELECT x FROM game_world_entity WHERE guid = {sailor.guid}')[0][0] <= 7070, 3)
         assert host.rows(f'SELECT transport_entry FROM game_transport_passenger WHERE character_guid = {sailor.guid}') == [[entry]]

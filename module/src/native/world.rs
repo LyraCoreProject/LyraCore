@@ -670,6 +670,9 @@ pub(super) fn receive(
             entity.last_move_ms = entity.last_move_ms.wrapping_add(skip.lag);
             entity.update(ctx);
         }
+        if crate::transport::take_just_boarded(ctx, guid) {
+            return Ok(super::transport::refresh(ctx, guid, mover)?);
+        }
         let packet = super::bounded(ServerOpcodeMessage::MSG_MOVE_TIME_SKIPPED(Box::new(
             lyracore_protocol::messages::vanilla::MSG_MOVE_TIME_SKIPPED_Server {
                 player: skip.guid,

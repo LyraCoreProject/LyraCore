@@ -1008,21 +1008,20 @@ fn apply_movement(
     } else {
         MoveClock::At(move_time_ms)
     };
+    let reported = [x, y, z, o];
+    let carried = crate::transport::passenger_moved(
+        ctx,
+        &mover,
+        crate::transport::ground_before(old_flags, old_move_ms, [old_x, old_y, old_z]),
+        movement.transport(),
+        reported,
+    );
+    let [x, y, z, o] = carried.unwrap_or(reported);
     let crossing = mover.place(x, y, z, clock);
     let (grid_x, grid_y) = (mover.grid_x, mover.grid_y);
     mover.orientation = o;
     mover.movement_flags = movement_flags::corrected(movement.flags());
     let rose = mover.rise_on_move(mover.movement_flags);
-    let boarding = crate::transport::passenger_moved(
-        ctx,
-        &mover,
-        old_flags,
-        crate::transport::ground_before(old_flags, old_move_ms, [old_x, old_y, old_z]),
-        movement.transport(),
-    );
-    if boarding == crate::transport::Boarding::Refused {
-        return Ok(());
-    }
     let mover_guid = mover.guid;
     let map_id = mover.map_id;
     let fall_dmg = update_fall(ctx, &mover, old_flags, opcode.into(), movement);
@@ -1110,7 +1109,7 @@ fn apply_movement(
         crate::spell::break_auras_on_move(ctx, mover_guid);
     }
 
-    if moved && boarding == crate::transport::Boarding::Ashore {
+    if moved && carried.is_none() {
         score_and_log_movement(ctx, &mover, &delta);
     }
     // After the score, which forgives the report that ends a server leg or a knock back.

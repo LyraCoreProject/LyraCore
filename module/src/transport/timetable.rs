@@ -8,8 +8,8 @@ use lyracore_shared::movement_path::{
 
 const TELEPORT_FLAG: i32 = 1;
 const STOP_FLAG: i32 = 2;
-// The client measures a segment with 20 chords; CMaNGOS uses 3.
-const ARC_STEPS: u32 = 20;
+// vmangos SplineBase::SegLengthCatmullRom measures three chords per segment.
+const ARC_STEPS: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PathPoint {
@@ -332,7 +332,8 @@ fn segment_length(leg: &[[f32; 3]], segment: usize) -> f32 {
             catmull_rom_weights,
         );
         let delta = sub(point, previous);
-        length += f64::from(delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+        length +=
+            f64::from((delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt());
         previous = point;
     }
     length as f32
@@ -367,6 +368,19 @@ mod tests {
 
     fn x_at(timetable: &Timetable, cycle_ms: u32) -> f32 {
         timetable.pose(cycle_ms).position[0]
+    }
+
+    #[test]
+    fn curved_segment_distance_uses_three_chords() {
+        let leg = [
+            [0.0, -27.0, 0.0],
+            [0.0; 3],
+            [9.0, 0.0, 0.0],
+            [9.0, -27.0, 0.0],
+        ];
+        // At thirds the curve passes through (8/3, 3) and (19/3, 3).
+        let expected = (2.0 * 145.0_f32.sqrt() + 11.0) / 3.0;
+        assert!((segment_length(&leg, 1) - expected).abs() < 1e-5);
     }
 
     #[test]

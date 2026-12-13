@@ -12,6 +12,7 @@ prerequisites = []
 tests = [
     { path = "module/src/native/name_policy.rs", function = "login_checks_stored_case_without_normalizing_again", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/char.rs", function = "char_enum_preserves_rename_alongside_other_flags", rung = "unit" },
+    { path = "module/src/transport/mod.rs", function = "login_checks_saved_offsets_and_the_carried_world_position", rung = "unit" },
     { path = "module/src/world/character_entity.rs", function = "world_entry_uses_imported_factions_or_the_playable_race_defaults", rung = "unit" },
     { path = "module/src/character.rs", function = "opening_requires_a_login_with_zero_played_time", rung = "unit" },
     { path = "module/src/character.rs", function = "home_requires_a_continent_and_valid_coordinates", rung = "unit" },
@@ -36,12 +37,6 @@ description = "A Character earns no rested XP between creation and first login. 
 path = "module/src/character.rs"
 symbol = "insert_new_character"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:16307-16310 SaveNewPlayer, 14884-14885,14956-14960 LoadFromDB and 8229-8248 ComputeRest. LyraCore e5550d70a module/src/character.rs:287-288,635-642 passes a zero logout timestamp to xp.rs:334-346, which skips accrual."
-
-[[known_gaps]]
-description = "Logging out alive aboard a Transport loses the passenger attachment. vmangos saves the Transport and relative position, then puts the Character back aboard when the Transport is available, safe and the offsets are valid."
-path = "module/src/character.rs"
-symbol = "finish_logout"
-evidence = "vmangos d9173eca src/game/Server/WorldSession.cpp:800-803 LogoutPlayer, Objects/Player.cpp:16427-16434 SaveToDB and 14796-14831 LoadFromDB. LyraCore e5550d70a module/src/character.rs:782-790,855-863,904-924 saves world coordinates and calls WorldEntity::delete. world/simulation.rs:6-16 and transport/mod.rs:516-526 delete the passenger row needed to rejoin."
 
 [[known_gaps]]
 description = "Login replays real-time item durations, but items that tick only during play lack saved remaining time for SMSG_ITEM_TIME_UPDATE."

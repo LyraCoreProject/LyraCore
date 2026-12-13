@@ -763,7 +763,11 @@ This recovery is not tested.
 
 The private `game_transport_boarding` table starts empty, so a Passenger aboard at the publish has
 no boarding point: if a crossing to another Shard refuses it for its size, it goes to a graveyard
-of its team. The table is in `MANIFEST_EXCLUDE`, so Transfer blobs do not change.
+of its team. Both the boarding point and the one-shot refresh marker are in `MANIFEST_EXCLUDE`.
+
+The private `game_saved_passenger` table travels with the Character on login. Older blobs arrive
+without an attachment. Publish all World Shards before reopening gameplay because older Shards
+refuse the new manifest. Riders who logged out before the update have no saved ship or offset.
 
 ### Publishing this release
 
