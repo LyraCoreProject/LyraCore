@@ -2916,8 +2916,10 @@ An absorb takes only damage whose school its mask covers. School absorbs take da
 Aura first, then Mana Shields, as vmangos
 [`Unit::CalculateDamageAbsorbAndResist`](https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp)
 orders them. A Mana Shield costs its `p1` multiple, after the target's `SPELLMOD_OP_MULTIPLE_VALUE`
-modifiers, in mana per point absorbed. It absorbs no more than the unit's mana pays, a multiple of 0
-makes it free, and its Aura ends when its pool reaches 0. Weapon damage is physical. A Spell's
+modifiers, in mana per point absorbed. It rounds the affordable damage and the mana charge
+independently, rounding up with probability equal to the fractional part. The charge is capped at
+the remaining mana. A multiple of 0 makes the shield free. Its Aura ends when its pool reaches 0.
+Weapon damage is physical. A Spell's
 damage, and the tick of a Ground Area's Aura, carries the Spell's school.
 
 ### Mechanic numbering
