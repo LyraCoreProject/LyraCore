@@ -2474,6 +2474,26 @@ symbol = "apply"
 evidence = "vmangos d9173eca SpellEffects.cpp:4285 passes the original caster. The Module’s TargetSelfCast uses the target as caster without a separate credit field."
 
 [[tests]]
+path = "module/src/spell/death_triggers.rs"
+function = "adrenaline_explodes_once_from_the_periodic_effect"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/death_triggers.rs"
+function = "dragon_pulses_choose_the_mushroom_or_persistent_mark"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/death_triggers.rs"
+function = "marks_require_a_resolvable_caster_even_when_the_dragon_is_dead"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/death_triggers.rs"
+function = "ordinary_removal_never_fires_death_triggers"
+rung = "unit"
+
+[[tests]]
 path = "module/src/spell/winter_veil.rs"
 function = "winter_veil_pairs_each_dismissal_with_its_snowball_spell"
 rung = "unit"
@@ -2577,18 +2597,6 @@ description = "Undying Soul 20939 lacks its expiry check for a living player cas
 path = "module/src/spell/tables.rs"
 symbol = "shed_in_scope"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1919-1947. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
-
-[[known_gaps]]
-description = "Death removal of Emeriss Aura 24906 and Mark of Nature 25042 omits target self-casts 24904 and 25040. Mark of Frost 23183 likewise omits 23182 when its caster exists."
-path = "module/src/spell/tables.rs"
-symbol = "shed_in_scope"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1958-1970. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action. See 1989-2004."
-
-[[known_gaps]]
-description = "Death removal of Burning Adrenaline 23620 omits the target self-cast of 23478."
-path = "module/src/spell/tables.rs"
-symbol = "shed_in_scope"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:4273-4278. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
 
 [[known_gaps]]
 description = "The two-second dummy checks for 21051, 21827 and 21863 are absent. The rat should despawn on losing follow. The Alterac animals should resume follow when idle, roaming or on a waypoint and end the link on death or excessive distance, with despawn on removal."

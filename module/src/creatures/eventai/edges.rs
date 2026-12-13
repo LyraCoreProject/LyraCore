@@ -122,6 +122,10 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     if let (Some(target), Some(range)) = (victim, aggro_help_range(unit.entry)) {
         crate::creatures::call_for_help(ctx, guid, target, Some(range));
     }
+    if unit.entry == crate::creatures::cleaner::ENTRY && victim.is_some() {
+        crate::creatures::cleaner::aggro(ctx, unit);
+        return;
+    }
     if unit.instance_id == 0 {
         return;
     }
@@ -197,6 +201,10 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         crate::creatures::despawn_creature_entity(ctx, creature.guid);
         return;
     }
+    if creature.entry == crate::creatures::cleaner::ENTRY {
+        crate::creatures::cleaner::reset(ctx, &creature, false);
+    }
+    crate::creatures::chicken::reset(ctx, &creature);
     reset_creature_lifecycle(ctx, payload.guid);
     crate::creatures::dathrohan::reset(ctx, &creature);
     crate::creatures::onyxia::reset(ctx, &creature);
@@ -577,9 +585,11 @@ pub(crate) fn eventai_on_spell_hit(
     spell_id: u32,
     school_mask: u32,
 ) {
+    crate::creatures::spirit_shade::hit(ctx, caster_guid, spell_id);
     crate::creatures::ouro::hit(ctx, caster_guid, target_guid, spell_id);
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
         // Owned totems also receive their named SpellHit callback.
+        crate::creatures::triage::spell_hit(ctx, &target, caster_guid, spell_id);
         super::spell_hit::on_hit(ctx, &target, caster_guid, spell_id);
         if spell_id == 24811 {
             crate::creatures::nightmare::draw_spirit(ctx, caster_guid, &target);
@@ -729,6 +739,10 @@ pub(crate) fn eventai_on_receive_emote(
     if creature.dead || !runs_eventai(ctx, &creature) {
         return;
     }
+    if creature.entry == crate::creatures::chicken::ENTRY {
+        crate::creatures::chicken::receive(ctx, creature, invoker_guid, emote_id);
+        return;
+    }
     if creature.entry == crate::creatures::plucky::ENTRY {
         crate::creatures::plucky::receive(ctx, creature, invoker_guid, emote_id);
         return;
@@ -794,6 +808,12 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     if creature.entry == rinji::ENTRY {
         rinji::evade(ctx, creature_guid);
     }
+    if creature.entry == crate::creatures::cleaner::ENTRY && !creature.dead {
+        crate::creatures::cleaner::reset(ctx, &creature, true);
+        return None;
+    }
+    crate::creatures::chicken::reset(ctx, &creature);
+    crate::creatures::jeevee::reset(ctx, &creature);
     if creature.entry == crate::creatures::plucky::ENTRY && !creature.dead {
         crate::creatures::plucky::reset(ctx, creature_guid);
     }
@@ -860,6 +880,7 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
     crate::creatures::anubisath::reset(ctx, creature);
     crate::creatures::nefarian::reset(ctx, creature);
     crate::creatures::dathrohan::reset(ctx, creature);
+    crate::creatures::chicken::reset(ctx, creature);
     crate::creatures::vaelastrasz::reset(ctx, creature);
     crate::creatures::viscidus::reset(ctx, creature);
     crate::creatures::twins::reset(ctx, creature);

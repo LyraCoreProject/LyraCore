@@ -2729,6 +2729,22 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/dathrohan.rs", "forget")],
         ),
         (
+            "game_cleaner",
+            &[("module/src/creatures/cleaner.rs", "forget")],
+        ),
+        (
+            "game_spirit_shade",
+            &[("module/src/creatures/spirit_shade.rs", "forget")],
+        ),
+        (
+            "game_shahram",
+            &[("module/src/creatures/shahram.rs", "forget")],
+        ),
+        (
+            "game_triage",
+            &[("module/src/creatures/triage.rs", "forget")],
+        ),
+        (
             "game_vaelastrasz",
             &[("module/src/creatures/vaelastrasz.rs", "forget")],
         ),

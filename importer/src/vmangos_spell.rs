@@ -203,7 +203,7 @@ pub(crate) fn dummy_entry(spell: u32) -> Option<u32> {
 
 fn guardian_entry(row: &SpellRow<'_>) -> Result<Option<u32>> {
     let spell = row.number::<u32>("entry")?;
-    let companion = matches!(spell, 6918 | 15647 | 16502);
+    let companion = matches!(spell, 6918 | 15647 | 16502 | 16602);
     let (target, script) = if let Some(entry) = dummy_entry(spell) {
         if row.number::<u32>("effectMiscValue1")? != entry
             || row.number::<u32>("targets")? != 64
@@ -222,7 +222,11 @@ fn guardian_entry(row: &SpellRow<'_>) -> Result<Option<u32>> {
             },
         )
     } else if companion {
-        let expected = if spell == 6918 { 4781 } else { 9937 };
+        let expected = match spell {
+            6918 => 4781,
+            16602 => 10718,
+            _ => 9937,
+        };
         if row.number::<u32>("effectMiscValue1")? != expected
             || row.number::<u32>("targets")? != 0
             || row.number::<u32>("category")? != 0
@@ -244,7 +248,7 @@ fn guardian_entry(row: &SpellRow<'_>) -> Result<Option<u32>> {
         && row.number::<u32>("effect3")? == 0
         && row.number::<u32>("effectImplicitTargetA1")? == target
         && row.number::<u32>("effectImplicitTargetB1")? == 0
-        && row.number::<u32>("effectRadiusIndex1")? == 0
+        && row.number::<u32>("effectRadiusIndex1")? == (if spell == 16602 { 15 } else { 0 })
         && (companion || row.number::<f32>("effectMultipleValue1")? > 0.0)
         && (0..16).contains(&row.number::<i32>("effectBasePoints1")?)
         && row.number::<u32>("effectBaseDice1")? == 1
@@ -401,7 +405,8 @@ pub(crate) fn read_with_mods(
     for row in source.columns("spell_template", &columns)?.iter() {
         let script_name = row.optional_text("script_name")?.unwrap_or_default();
         let spell = source_spell(&mods.apply(row)?, script_name)?;
-        if (matches!(spell.id, 5200 | 6918 | 15647 | 16502) || dummy_entry(spell.id).is_some())
+        if (matches!(spell.id, 5200 | 6918 | 15647 | 16502 | 16602)
+            || dummy_entry(spell.id).is_some())
             && spell.npc_guardian_entry.is_none()
         {
             guardian_shapes.push(spell.id);

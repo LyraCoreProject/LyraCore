@@ -1105,6 +1105,7 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
             continue;
         };
         super::source_behavior::wyvern_sting_removed(ctx, &aura);
+        super::death_triggers::removed(ctx, &aura, cause);
         super::scripted_aura::removed(ctx, &aura, cause);
         if aura.spell_id == crate::pvp::silithyst::CARRY
             && aura.effect_id & 3 == 1
