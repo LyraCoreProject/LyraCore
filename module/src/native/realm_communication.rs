@@ -1941,6 +1941,7 @@ pub(super) mod fixture_parts {
                 movement_orders: None,
                 current_banker_guid: 0,
                 release_timer: false,
+                cinematic_active: false,
             });
             ctx.db
                 .game_native_conformance_connection()

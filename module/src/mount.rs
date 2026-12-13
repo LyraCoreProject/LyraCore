@@ -183,6 +183,7 @@ pub(crate) fn check_area_auras(
     if unit
         .as_ref()
         .is_some_and(|unit| unit.dead || unit.is_flying())
+        || crate::native::cinematic_active(ctx, guid)
     {
         return;
     }
