@@ -1,4 +1,4 @@
-//! duskwood.cpp — Sirra Von'Indi and Stitches' unaccompanied walk to Darkshire.
+//! duskwood.cpp — Sirra Von'Indi and the watchmen on Stitches' road to Darkshire.
 use super::{
     eventai::{
         self,
@@ -138,6 +138,122 @@ pub(super) fn ended(ctx: &ReducerContext, sirra: u64, actor: u64) {
         if row.ended(actor, time::now_ms(ctx)) {
             table.sirra().update(row);
             ctx.db.game_stitches_escort().actor().delete(actor);
+            dismiss_watchmen(ctx, actor);
+        }
+    }
+}
+
+// The escort ends at point 65, but its surviving watchmen stay until Stitches dies.
+// Summon life numbers remain distinct even when a temporary GUID is reused.
+#[table(accessor = game_stitches_watchman, index(accessor = by_stitches, btree(columns = [stitches])))]
+pub struct StitchesWatchman {
+    #[primary_key]
+    pub life: u64,
+    pub guid: u64,
+    pub stitches: u64,
+}
+
+crate::outside_table_catalog!(game_stitches_watchman);
+
+fn dismiss_watchmen(ctx: &ReducerContext, actor: u64) {
+    let rows = ctx.db.game_stitches_watchman();
+    for row in rows.by_stitches().filter(actor) {
+        rows.life().delete(row.life);
+        // SummonedCreatureJustDied leaves a fallen watchman's corpse to decay.
+        if mobility::summon_life_seq(ctx, row.guid) == row.life
+            && ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(row.guid)
+                .is_some_and(|unit| !unit.dead)
+        {
+            super::despawn_creature_entity(ctx, row.guid);
+        }
+    }
+}
+
+type Watchman = (u32, f32, f32, f32, f32);
+
+fn watchmen(point: u8) -> &'static [Watchman] {
+    match point {
+        31 => &[
+            (1001, -10912.09, -394.11, 41.11, 5.93),
+            (1000, -10909.53, -397.48, 41.14, 5.93),
+        ],
+        // Point 34 searches for an existing Cutford, never summons one.
+        39 => &[
+            (1100, -10618.22, -1185.36, 28.58, 5.93),
+            (1099, -10618.9, -1182.15, 28.57, 5.93),
+            (1098, -10616.64, -1181.67, 28.49, 5.93),
+            (1101, -10615.99, -1184.56, 28.46, 5.93),
+        ],
+        61 => &[
+            (1203, -10574.31, -1179.06, 28.03, 3.05),
+            (1204, -10575.13, -1170.07, 28.25, 3.61),
+        ],
+        _ => &[],
+    }
+}
+
+fn guard_post(entry: u32) -> Option<(f32, f32, f32)> {
+    match entry {
+        1001 => Some((-10905.52, -374.1, 39.88)),
+        1000 => Some((-10_902.212, -375.488_5, 40.000_954)),
+        _ => None,
+    }
+}
+
+fn summon_watchmen(ctx: &ReducerContext, actor: &crate::WorldEntity, point: u8) {
+    for &(entry, x, y, z, orientation) in watchmen(point) {
+        let location = SummonLocation {
+            x,
+            y,
+            z,
+            orientation,
+            lifetime_ms: 604_800_000,
+            despawn: SummonDespawn::WithCorpse,
+        };
+        let guid = match place_temporary_summon(ctx, actor, entry, location) {
+            Ok(guid) => guid,
+            Err(error) => {
+                spacetimedb::log::warn!("Stitches could not summon {entry}: {error}");
+                continue;
+            }
+        };
+        let life = mobility::summon_life_seq(ctx, guid);
+        if life == 0 {
+            continue; // A spawn callback already removed this summon.
+        }
+        ctx.db.game_stitches_watchman().insert(StitchesWatchman {
+            life,
+            guid,
+            stitches: actor.guid,
+        });
+        let _ = mobility::set_active_object(ctx, guid, true);
+        if let Some((x, y, z)) = guard_post(entry) {
+            let home = HomePosition::Provided(HomePose {
+                x: x.to_bits(),
+                y: y.to_bits(),
+                z: z.to_bits(),
+                facing: 0,
+            });
+            movement::apply(
+                ctx,
+                guid,
+                eventai::current_definition_revision(ctx, guid),
+                MovementOperation::SetHome(home),
+            );
+            let run = ScriptedMove {
+                to: (x, y, z),
+                run: true,
+                travel_ms: 0,
+                pathfinding: true,
+                inform_point: None,
+            };
+            if let Err(error) = run.start(ctx, guid) {
+                spacetimedb::log::warn!("Watcher {entry} could not reach his post: {error}");
+            }
         }
     }
 }
@@ -274,6 +390,7 @@ pub fn advance_stitches(ctx: &ReducerContext, row: StitchesEscort) {
                 revision,
                 MovementOperation::SetHome(HomePosition::Current),
             );
+            summon_watchmen(ctx, &unit, row.point);
             row.point = point;
             delay = wait;
         } else {
@@ -322,4 +439,28 @@ fn walk_waits_at_spawn_and_ends_in_darkshire_without_looping() {
     }
     assert_eq!(ROUTE[65], (-10560.3, -1187.79, 28.084));
     assert_eq!(next(65), None);
+}
+
+#[test]
+fn stitches_calls_eight_watchmen_in_three_waves() {
+    let waves: Vec<_> = (0..ROUTE.len() as u8)
+        .flat_map(|point| watchmen(point).iter().map(move |w| (point, w.0)))
+        .collect();
+    assert_eq!(
+        waves,
+        [
+            (31, 1001),
+            (31, 1000),
+            (39, 1100),
+            (39, 1099),
+            (39, 1098),
+            (39, 1101),
+            (61, 1203),
+            (61, 1204)
+        ]
+    );
+    for (point, entry) in waves {
+        assert_eq!(guard_post(entry).is_some(), point == 31);
+    }
+    assert_eq!(watchmen(61)[1], (1204, -10575.13, -1170.07, 28.25, 3.61));
 }

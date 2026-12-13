@@ -415,6 +415,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
     let quest_script = matches!(
         (entry, script),
         (268, "npc_sirra_vonindi")
+            | (412, "npc_stitches")
             | (2983, "npc_plains_vision")
             | (4276, "npc_piznik")
             | (4880, "npc_stinky_ignatz")
@@ -1722,6 +1723,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&268) {
         entries.insert(412);
     }
+    if entries.contains(&412) {
+        entries.extend([1001, 1000, 1100, 1099, 1098, 1101, 1203, 1204]);
+    }
     if entries.contains(&4508) {
         entries.insert(4514);
     }
@@ -1991,7 +1995,14 @@ pub(crate) mod tests {
              effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
         );
         for (escort, expected) in [
-            (268, HashSet::from([268, 412])),
+            (
+                268,
+                HashSet::from([268, 412, 1001, 1000, 1100, 1099, 1098, 1101, 1203, 1204]),
+            ),
+            (
+                412,
+                HashSet::from([412, 1001, 1000, 1100, 1099, 1098, 1101, 1203, 1204]),
+            ),
             (4508, HashSet::from([4508, 4514])),
             (8516, HashSet::from([8516, 8611, 7333, 7329, 7335, 7356])),
         ] {
