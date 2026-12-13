@@ -6,17 +6,18 @@ use lyracore_shared::constants::npc_flags;
 use spacetimedb::{ReducerContext, Table};
 
 use super::tables::{
-    ensure_tick, game_battleground, game_battleground_entrance, game_battleground_queue_group,
-    game_battleground_queue_player, game_battleground_wait, Battleground, BattlegroundQueueGroup,
-    BattlegroundQueuePlayer, BattlegroundTemplate, BattlegroundWait,
+    ensure_tick, game_battleground, game_battleground_entrance, game_battleground_entry_point,
+    game_battleground_queue_group, game_battleground_queue_player, game_battleground_wait,
+    Battleground, BattlegroundEntryPoint, BattlegroundQueueGroup, BattlegroundQueuePlayer,
+    BattlegroundTemplate, BattlegroundWait,
 };
 use super::{battle, elapsed_ms, now_micros};
 use crate::native::battleground as notify;
-use crate::{game_area_trigger, game_world_entity, WorldEntity};
+use crate::{game_world_entity, WorldEntity};
 
 /// The bracket byte of a status that names no battleground yet, as vmangos sends its template's.
 const NO_BRACKET: u8 = 0xFF;
-const ENTRANCE_RANGE_SQ: f32 = 50.0 * 50.0;
+const ENTRANCE_RANGE: f32 = 50.0;
 
 /// What the Character asked through, which decides where it must stand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,42 +236,43 @@ fn return_point(ctx: &ReducerContext, at: &WorldEntity) -> (u32, [f32; 4]) {
     (at.map_id, stands.pose())
 }
 
-fn entrance_exit(
+/// Both an accepted entrance trigger and a successful queue join set the Character's
+/// entry point. Already occupied queue slots keep their own return coordinates.
+fn remember_entry_point(
     ctx: &ReducerContext,
-    kind: u8,
-    side: Side,
-    at: &WorldEntity,
-) -> Option<(u32, [f32; 4])> {
-    let stands = crate::world::position(ctx, at);
-    ctx.db
-        .game_battleground_entrance()
-        .iter()
-        .filter(|entrance| entrance.kind == kind && entrance.team == side.faction())
-        .find(|entrance| {
-            ctx.db
-                .game_area_trigger()
-                .id()
-                .find(entrance.trigger_id)
-                .is_some_and(|trigger| {
-                    let (dx, dy, dz) = (
-                        trigger.x - stands.x,
-                        trigger.y - stands.y,
-                        trigger.z - stands.z,
-                    );
-                    trigger.map_id == at.map_id && dx * dx + dy * dy + dz * dz <= ENTRANCE_RANGE_SQ
-                })
-        })
-        .map(|entrance| {
-            (
-                entrance.exit_map,
-                [
-                    entrance.exit_x,
-                    entrance.exit_y,
-                    entrance.exit_z,
-                    entrance.exit_o,
-                ],
-            )
-        })
+    character_guid: u64,
+    (map_id, [x, y, z, orientation]): (u32, [f32; 4]),
+) {
+    let points = ctx.db.game_battleground_entry_point();
+    let point = BattlegroundEntryPoint {
+        character_guid,
+        map_id,
+        x,
+        y,
+        z,
+        orientation,
+    };
+    if points.character_guid().find(character_guid).is_some() {
+        points.character_guid().update(point);
+    } else {
+        points.insert(point);
+    }
+}
+
+impl BattlegroundEntryPoint {
+    /// WorldSession::RequestBgJoinQueue checks the saved point even when the request
+    /// names a different battleground from the entrance that opened the list.
+    fn entrance_exit(
+        &self,
+        map: u32,
+        (x, y, z): (f32, f32, f32),
+        radius: f32,
+    ) -> Option<(u32, [f32; 4])> {
+        let (dx, dy, dz) = (self.x - x, self.y - y, self.z - z);
+        let limit = ENTRANCE_RANGE + radius;
+        (self.map_id == map && dx * dx + dy * dy + dz * dz < limit * limit)
+            .then_some((self.map_id, [self.x, self.y, self.z, self.orientation]))
+    }
 }
 
 fn at_battlemaster(ctx: &ReducerContext, actor: &WorldEntity, npc_guid: u64, kind: u8) -> bool {
@@ -294,8 +296,10 @@ fn seat(
     character_guid: u64,
     group: &BattlegroundQueueGroup,
     queue_slot: u8,
-    (return_map, [return_x, return_y, return_z, return_o]): (u32, [f32; 4]),
+    returns_to: (u32, [f32; 4]),
 ) -> BattlegroundQueuePlayer {
+    remember_entry_point(ctx, character_guid, returns_to);
+    let (return_map, [return_x, return_y, return_z, return_o]) = returns_to;
     ctx.db
         .game_battleground_queue_player()
         .insert(BattlegroundQueuePlayer {
@@ -370,9 +374,19 @@ pub(super) fn join(
             }
             return_point(ctx, &actor)
         }
-        JoinSource::Entrance => {
-            entrance_exit(ctx, template.kind, side, &actor).ok_or(JoinRefusal::Ignored)?
-        }
+        JoinSource::Entrance => ctx
+            .db
+            .game_battleground_entry_point()
+            .character_guid()
+            .find(character_guid)
+            .and_then(|point| {
+                point.entrance_exit(
+                    actor.map_id,
+                    crate::world::position(ctx, &actor).point(),
+                    crate::combat::reach::bounding_radius(ctx, &actor),
+                )
+            })
+            .ok_or(JoinRefusal::Ignored)?,
         JoinSource::Unchecked => return_point(ctx, &actor),
     };
     if super::participates(ctx, character_guid) {
@@ -498,6 +512,19 @@ pub(super) fn entrance_entered(ctx: &ReducerContext, character_guid: u64, trigge
         );
         return true;
     }
+    remember_entry_point(
+        ctx,
+        character_guid,
+        (
+            entrance.exit_map,
+            [
+                entrance.exit_x,
+                entrance.exit_y,
+                entrance.exit_z,
+                entrance.exit_o,
+            ],
+        ),
+    );
     notify::list(ctx, character_guid, character_guid, &template);
     true
 }
@@ -513,6 +540,12 @@ fn battleground_of(ctx: &ReducerContext, group: &BattlegroundQueueGroup) -> Opti
 /// Takes the Character's row out of its queue entry, and the entry with its last row.
 fn unseat(ctx: &ReducerContext, row: &BattlegroundQueuePlayer) {
     ctx.db.game_battleground_queue_player().id().delete(row.id);
+    if row.offline_since_micros != 0 && rows_of(ctx, row.character_guid).is_empty() {
+        ctx.db
+            .game_battleground_entry_point()
+            .character_guid()
+            .delete(row.character_guid);
+    }
     if members(ctx, row.group_id).is_empty() {
         ctx.db
             .game_battleground_queue_group()
@@ -755,8 +788,16 @@ pub(super) fn tick(ctx: &ReducerContext, now: i64) {
 
 /// The Character's World Session ended; it keeps its places for `OFFLINE_QUEUE_MS`.
 pub(super) fn session_ended(ctx: &ReducerContext, character_guid: u64) {
+    let rows = rows_of(ctx, character_guid);
+    if rows.is_empty() {
+        ctx.db
+            .game_battleground_entry_point()
+            .character_guid()
+            .delete(character_guid);
+        return;
+    }
     let now = now_micros(ctx);
-    for mut row in rows_of(ctx, character_guid) {
+    for mut row in rows {
         row.offline_since_micros = now;
         ctx.db.game_battleground_queue_player().id().update(row);
     }
@@ -814,4 +855,26 @@ pub(super) fn accept_sessionless(ctx: &ReducerContext) -> Result<(), crate::acto
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portal_join_measures_from_the_saved_exit_in_three_dimensions() {
+        let point = BattlegroundEntryPoint {
+            character_guid: 100,
+            map_id: 1,
+            x: 15.0,
+            y: 25.0,
+            z: 30.0,
+            orientation: 2.0,
+        };
+        let expected = Some((1, [15.0, 25.0, 30.0, 2.0]));
+        assert_eq!(point.entrance_exit(1, (45.0, 65.0, 30.0), 0.5), expected);
+        assert_eq!(point.entrance_exit(1, (15.0, 25.0, 80.5), 0.5), None);
+        assert_eq!(point.entrance_exit(1, (45.0, 65.0, 40.0), 0.5), None);
+        assert_eq!(point.entrance_exit(0, (15.0, 25.0, 30.0), 0.5), None);
+    }
 }

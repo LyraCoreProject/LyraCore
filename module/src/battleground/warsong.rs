@@ -145,6 +145,20 @@ fn remove_dropped(ctx: &ReducerContext, flag: &mut WarsongFlag) {
     }
 }
 
+fn on_returned_flag_base(
+    trigger: &crate::config::GameAreaTrigger,
+    map: u32,
+    position: [f32; 3],
+) -> bool {
+    // ForceFlagAreaTrigger uses two yards, even though client reports allow five.
+    map == trigger.map_id
+        && crate::areatrigger::AreaTriggerVolume::of(trigger).contains_with_tolerance(
+            [trigger.x, trigger.y, trigger.z],
+            position,
+            2.0,
+        )
+}
+
 /// vmangos `ForceFlagAreaTrigger`: a carrier already standing on its base captures at once.
 fn capture_if_standing(ctx: &ReducerContext, battleground: &Battleground, returned: Side) {
     let enemy_flag = flag(ctx, battleground.instance_id, returned.other());
@@ -164,12 +178,9 @@ fn capture_if_standing(ctx: &ReducerContext, battleground: &Battleground, return
         return;
     };
     let stands = crate::world::position(ctx, &carrier);
-    let on_base = carrier.map_id == trigger.map_id
-        && crate::areatrigger::AreaTriggerVolume::of(&trigger).contains_client_position(
-            [trigger.x, trigger.y, trigger.z],
-            [stands.x, stands.y, stands.z],
-        );
-    if on_base {
+    if carrier.instance_id == battleground.instance_id
+        && on_returned_flag_base(&trigger, carrier.map_id, [stands.x, stands.y, stands.z])
+    {
         if let Some(player) = super::player(ctx, carrier_guid) {
             capture(ctx, battleground, &player);
         }
@@ -706,6 +717,31 @@ impl Rules for Warsong {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn returning_a_flag_allows_two_extra_yards_for_a_waiting_carrier() {
+        let mut trigger = crate::config::GameAreaTrigger {
+            id: 3646,
+            map_id: 489,
+            x: 10.0,
+            y: 20.0,
+            z: 30.0,
+            radius: 4.0,
+            box_length: 8.0,
+            box_width: 4.0,
+            box_height: 2.0,
+            box_yaw: 0.0,
+            cooldown: 0,
+            condition_id: 0,
+            script_id: 0,
+        };
+        assert!(on_returned_flag_base(&trigger, 489, [16.0, 20.0, 30.0]));
+        assert!(!on_returned_flag_base(&trigger, 489, [16.1, 20.0, 30.0]));
+        assert!(!on_returned_flag_base(&trigger, 529, [10.0, 20.0, 30.0]));
+        trigger.radius = 0.0;
+        assert!(on_returned_flag_base(&trigger, 489, [16.0, 24.0, 33.0]));
+        assert!(!on_returned_flag_base(&trigger, 489, [16.0, 24.0, 33.1]));
+    }
 
     #[test]
     fn each_flag_names_the_aura_object_and_states_of_its_own_side() {
