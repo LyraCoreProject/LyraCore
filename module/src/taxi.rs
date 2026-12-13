@@ -81,6 +81,9 @@ pub struct TaxiFlightSchedule {
     #[primary_key]
     pub scheduled_id: u64,
     pub scheduled_at: ScheduleAt,
+    /// Flight elapsed time at the next zone check, independent of movement wakeups.
+    #[default(0i64)]
+    pub zone_due_micros: i64,
 }
 
 #[table(accessor = game_taxi_passenger_spline, public)]
@@ -590,8 +593,12 @@ fn route_is_supported(
 
 const TAXI_SPEED_YARDS_PER_SECOND: f32 = 32.0;
 const TAXI_TICK_MICROS: i64 = 100_000;
-/// vmangos `ZONE_UPDATE_INTERVAL` is 1 s: ten ticks.
-const ZONE_CHECK_TICKS: i64 = 10;
+
+/// vmangos Player::Update checks the zone every second, even on a busy spline.
+fn next_zone_check(elapsed_micros: i64) -> i64 {
+    const INTERVAL: i64 = 1_000_000;
+    (elapsed_micros.max(0) / INTERVAL + 1) * INTERVAL
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct RoutePosition {
@@ -775,9 +782,9 @@ impl FlownRoute {
         use lyracore_shared::spatial::{cell_id_at, near_cell, AOI_HYSTERESIS_YD};
 
         let first = (elapsed_micros.max(0) / TAXI_TICK_MICROS + 1) * TAXI_TICK_MICROS;
-        let zone_check = first + (ZONE_CHECK_TICKS - 1) * TAXI_TICK_MICROS;
-        (0..ZONE_CHECK_TICKS)
-            .map(|tick| first + tick * TAXI_TICK_MICROS)
+        let zone_check = next_zone_check(elapsed_micros);
+        (first..zone_check)
+            .step_by(TAXI_TICK_MICROS as usize)
             .find(|&tick| {
                 self.position(tick).is_none_or(|next| {
                     next.complete
@@ -1170,6 +1177,7 @@ fn arm_route_clock(
         .max(1);
     let row = TaxiFlightSchedule {
         scheduled_id: flyer.guid,
+        zone_due_micros: next_zone_check(elapsed_micros),
         scheduled_at: crate::time::schedule_interval(ctx, TimeDuration::from_micros(wait)),
     };
     let schedules = ctx.db.game_taxi_flight_schedule();
@@ -1743,6 +1751,8 @@ pub(crate) fn activate_route(
         crate::pvp::take_off(ctx, &mut player);
         player.update(ctx);
         crate::spell::break_auras_on_take_off(ctx, character_guid);
+        crate::combat::drop_extra_attacks(ctx, character_guid);
+        crate::creatures::dismiss_live_pet(ctx, character_guid);
         Ok(())
     })();
 
@@ -1886,12 +1896,14 @@ fn taxi_pass(ctx: &ReducerContext, schedule: TaxiFlightSchedule) {
     player
         .place(position.x, position.y, position.z, MoveClock::Unchanged)
         .unexplored();
-    let area = crate::terrain::area_at(ctx, player.map_id, player.x, player.y);
-    let left_zone_id = player.zone_id;
-    let zone_id = area.as_ref().map(crate::terrain::zone_of);
-    crate::world::apply_zone_transition(ctx, &mut player, zone_id);
-    if let Some(area) = &area {
-        crate::rest::check_flight_rest_state(ctx, &mut player, area, left_zone_id);
+    if elapsed >= schedule.zone_due_micros {
+        let area = crate::terrain::area_at(ctx, player.map_id, player.x, player.y);
+        let left_zone_id = player.zone_id;
+        let zone_id = area.as_ref().map(crate::terrain::zone_of);
+        crate::world::apply_zone_transition(ctx, &mut player, zone_id);
+        if let Some(area) = &area {
+            crate::rest::check_flight_rest_state(ctx, &mut player, area, left_zone_id);
+        }
     }
     let (grid_x, grid_y) = (player.grid_x, player.grid_y);
     player.orientation = position.orientation;
@@ -2525,6 +2537,18 @@ mod tests {
     }
 
     #[test]
+    fn movement_wakeups_do_not_postpone_the_zone_check() {
+        let route = straight_route();
+        let cell = cell_id_at(70.0, 0.0);
+        assert_eq!(next_zone_check(1_500_000), 2_000_000);
+        assert_eq!(
+            route.next_due_micros(1_810_000, 0, cell, Some(cell)),
+            2_000_000
+        );
+        assert_eq!(next_zone_check(2_010_000), 3_000_000);
+    }
+
+    #[test]
     fn the_route_clock_fires_on_the_first_tick_in_a_new_cell_and_past_the_viewer_margin() {
         let route = straight_route();
         let (first_cell, next_cell) = (cell_id_at(20.0, 0.0), cell_id_at(70.0, 0.0));
@@ -2539,7 +2563,7 @@ mod tests {
         );
         assert_eq!(
             route.next_due_micros(1_500_000, 0, next_cell, None),
-            2_500_000
+            2_000_000
         );
     }
 
@@ -2547,7 +2571,7 @@ mod tests {
     fn the_route_clock_fires_on_the_first_tick_past_a_route_point_and_at_landing() {
         let cell = cell_id_at(330.0, 0.0);
         assert_eq!(
-            straight_route().next_due_micros(9_500_000, 0, cell, Some(cell)),
+            straight_route().next_due_micros(10_000_000, 0, cell, Some(cell)),
             10_100_000
         );
         let short = flown(vec![
@@ -2575,7 +2599,7 @@ mod tests {
         let next_cell = cell_id_at(70.0, 0.0);
         assert_eq!(
             straight_route().next_due_micros(1_550_000, 0, next_cell, None),
-            2_500_000
+            2_000_000
         );
     }
 
