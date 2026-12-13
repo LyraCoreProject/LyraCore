@@ -12,6 +12,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/mail.rs", function = "cod_tag_uses_the_highest_account_level_and_a_strict_threshold", rung = "unit" },
     { path = "module/src/mail.rs", function = "only_the_recipient_can_discard_a_creature_letter_by_returning_it", rung = "unit" },
     { path = "module/tests/reward_letter.rs", function = "a_turn_in_files_one_reward_letter_that_arrives_from_its_quest_giver", rung = "durable_module" },
     { path = "module/tests/item_state_transfers.rs", function = "a_timed_attachment_even_when_wrapped_stays_with_the_sender", rung = "durable_module" },
@@ -82,22 +83,16 @@ symbol = "receive"
 evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:553 HandleMailTakeItem and :679 HandleMailTakeMoney"
 
 [[known_gaps]]
-description = "A letter copied to the bags lacks the sender GUID in ITEM_FIELD_CREATOR and produces an extra SMSG_ITEM_PUSH_RESULT."
-path = "module/src/mail_text.rs"
-symbol = "apply_copy_letter"
-evidence = "mail_delivery step keep_text, packet 169 lacks fields 10 and 11 and extra packet 358 (tier 1 at 8bf0c62fe). vmangos d9173eca src/game/Handlers/MailHandler.cpp:853-897 HandleMailCreateTextItem."
-
-[[known_gaps]]
 description = "Ordinary Characters can send otherwise valid Mail without either Account passing a trial restriction check. vmangos returns MAIL_ERR_DISABLED_FOR_TRIAL_ACC for a restricted sender or recipient, including an offline recipient."
 path = "module/src/native/mail.rs"
 symbol = "send_letter"
 evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 201-261 selects by name and team and calls apply_send without trial status. Handlers/MailHandler.cpp:137-141,215-220,315-319 checks the sender, online receiver and offline receiver respectively. AccountMgr.cpp:216-225 checks unverified Accounts when configured."
 
 [[known_gaps]]
-description = "Cash on delivery Mail keeps the original subject regardless of Account level. With Mails.COD.ForceTag.MaxLevel enabled, vmangos prepends “(COD) ” when the highest level on the sending Account is below the threshold."
-path = "module/src/native/mail.rs"
-symbol = "send_letter"
-evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 249-260 passes request.subject unchanged to module/src/mail.rs:594-609. Handlers/MailHandler.cpp:168-170 WorldSession::HandleSendMail prefixes the subject after the size check. World.cpp:1071 defaults this option to zero."
+description = "The mail package setting Mails.COD.ForceTag.MaxLevel compares the highest Character level on the sending Shard. A higher level Character on another Shard of a split Realm cannot suppress the tag."
+path = "module/src/mail.rs"
+symbol = "delivery_subject"
+evidence = "vmangos d9173eca Handlers/MailHandler.cpp:168-170 checks GetAccountMaxLevel. CharacterProfile in module/src/native/directory.rs carries the Account ID without the level."
 
 [[known_gaps]]
 description = "A sender can reach a third new Account within a configured two-recipient MailSpam window. vmangos acknowledges success, reports the limit to staff and drops that letter before taking postage. Repeated recipients are exempt."
