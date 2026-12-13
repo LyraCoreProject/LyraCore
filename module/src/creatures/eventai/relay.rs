@@ -2254,12 +2254,14 @@ fn apply_leaf_for_pair(
                 .id()
                 .find(id)
                 .ok_or_else(|| format!("relay broadcast text {id} is missing"))?;
-            let source = ctx
-                .db
-                .game_world_entity()
-                .guid()
-                .find(guid)
-                .ok_or_else(|| format!("relay talk subject {guid} is missing"))?;
+            let speaker = || {
+                ctx.db
+                    .game_world_entity()
+                    .guid()
+                    .find(guid)
+                    .ok_or_else(|| format!("relay talk subject {guid} is missing"))
+            };
+            let mut source = speaker()?;
             let gender = crate::creatures::catalogue::display_gender(ctx, source.display_id);
             let message = line.text_for_gender(gender).to_owned();
             let chat_type = match instruction {
@@ -2267,6 +2269,11 @@ fn apply_leaf_for_pair(
                 _ => line.chat_type,
             };
             crate::native::chat::creature_sound(ctx, guid, line.sound_id, chat_type);
+            if line.emote_id_1 != 0 {
+                let _ = crate::creatures::rest::play_emote(ctx, source, line.emote_id_1, 0);
+                // A state emote can update the same entity that zone chat writes.
+                source = speaker()?;
+            }
             crate::chat::apply_send_chat_to(
                 ctx,
                 source,
