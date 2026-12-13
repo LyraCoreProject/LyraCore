@@ -241,7 +241,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     }
     if matches!(
         payload.entry,
-        ignatz::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
+        ignatz::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER | crate::creatures::thousand_needles::LAKOTA | crate::creatures::thousand_needles::PAOKA
     ) {
         ignatz::died(ctx, payload.creature_guid);
     }

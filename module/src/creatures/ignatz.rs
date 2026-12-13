@@ -4,6 +4,7 @@ use super::{
     eventai::{self, RelayFlagOperation},
     leg::ScriptedMove,
     presentation::{apply_relay_faction, apply_relay_npc_flags, apply_relay_stand_state},
+    thousand_needles,
     tick::game_creature_spline,
 };
 use crate::encounter::dungeons::dialogue;
@@ -14,7 +15,8 @@ pub(crate) const ENTRY: u32 = 4880;
 const QUESTS: [u32; 2] = [1222, 1270];
 
 // script_waypoint, indexed by point, with the wait after arrival in ms.
-pub(super) type Route = &'static [((f32, f32, f32), u32)];
+pub(super) type Waypoint = ((f32, f32, f32), u32);
+pub(super) type Route = &'static [Waypoint];
 const PATH: Route = &[
     ((-2646.43, -3436.07, 35.3732), 0),
     ((-2682.3, -3457.25, 34.7593), 0),
@@ -72,6 +74,7 @@ fn route(entry: u32, quest: u32) -> Option<(Route, u32)> {
         Some((PATH, 113))
     } else {
         barrens_escorts::route(entry, quest)
+            .or_else(|| thousand_needles::escort(entry, quest).map(|e| (e.path, e.faction)))
     }
 }
 
@@ -87,18 +90,20 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         }
         escorts.actor().delete(actor);
     }
-    if ctx
+    let Some(unit) = ctx
         .db
         .game_world_entity()
         .guid()
         .find(actor)
-        .is_none_or(|unit| unit.entry != entry || unit.dead || unit.in_combat())
-    {
+        .filter(|unit| unit.entry == entry && !unit.dead && !unit.in_combat())
+    else {
         return;
-    }
+    };
     let _ = apply_relay_faction(ctx, actor, faction, false);
     if entry == ENTRY {
         let _ = apply_relay_stand_state(ctx, actor, 0);
+    } else if let Some(escort) = thousand_needles::escort(entry, quest) {
+        escort.start(ctx, unit, player);
     } else {
         barrens_escorts::start(ctx, actor, player, quest);
     }
@@ -213,6 +218,11 @@ fn reached(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) {
     row.elapsed_ms = 0;
     if unit.entry == ENTRY {
         ignatz_reached(ctx, unit, row.player, point);
+    } else if matches!(
+        unit.entry,
+        thousand_needles::LAKOTA | thousand_needles::PAOKA
+    ) {
+        thousand_needles::reached(ctx, unit, point, row.player, row.quest);
     } else {
         barrens_escorts::reached(ctx, unit, row.player, point);
     }
@@ -260,6 +270,13 @@ fn wait_before(path: Route, next: u8) -> u64 {
         0 => 2500,
         _ => u64::from(path[usize::from(next - 1)].1) + 1,
     }
+}
+
+fn finished(path: &[Waypoint], next: u8, elapsed_ms: u64) -> bool {
+    usize::from(next) == path.len()
+        && path
+            .last()
+            .is_some_and(|&(_, wait)| elapsed_ms >= u64::from(wait))
 }
 
 fn advance(
@@ -355,9 +372,7 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
     } else {
         advance(ctx, &unit, &mut row, path, delta)
     };
-    if usize::from(row.next) == path.len()
-        && (unit.entry == ENTRY || row.elapsed_ms >= wait_before(path, row.next))
-    {
+    if finished(path, row.next, row.elapsed_ms) {
         disappear(ctx, row.actor);
         return;
     }
@@ -369,6 +384,15 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_final_wait_keeps_the_escort_present_after_group_credit() {
+        let lakota = thousand_needles::escort(thousand_needles::LAKOTA, 4904).unwrap();
+        assert!(!finished(lakota.path, 45, 5000));
+        assert!(!finished(lakota.path, 46, 4999));
+        assert!(finished(lakota.path, 46, 5000));
+        assert!(finished(PATH, 25, 0));
+    }
 
     #[test]
     fn ignatz_credits_only_the_first_incomplete_escape_at_the_last_stop() {
