@@ -32,6 +32,9 @@ fn prepare_pulses(effects: &mut [SpellEffect]) {
 }
 
 pub(super) fn activate(ctx: &ReducerContext, unit: &WorldEntity, template: &CreatureTemplate) {
+    if crate::encounter::dungeons::zulfarrak::ward(ctx, unit) {
+        return;
+    }
     let summoned = super::eventai::mobility::totem_slot(ctx, unit.guid).is_some();
     if !summoned && template.traits & creature_traits::TOTEM_AI == 0 {
         return;

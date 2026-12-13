@@ -1273,7 +1273,12 @@ fn push_spell_effect_rows(
         };
         let mut modifier_mask_high = 0;
         let p1 = if kind == E_SUMMON_TOTEM {
-            effect_id - 87
+            // Ward of Zum’rah uses TOTEM_SLOT_NONE and never replaces an elemental totem.
+            if effect_id == 74 {
+                4
+            } else {
+                effect_id - 87
+            }
         } else if matches!(kind, A_FLAG | A_CONTROL)
             || (kind == A_MOD_SPEED && s.effect_aura[i] == AuraMod::ModDecreaseSpeed as u32)
         {
@@ -1548,6 +1553,8 @@ fn resolve_effect_kind(
     } else {
         let k = if i == 0 && s.npc_guardian_entry.is_some() {
             E_SUMMON_GUARDIANS
+        } else if (s.id, effect_id, s.effect_misc_value[i]) == (11086, 74, 7785) {
+            E_SUMMON_TOTEM
         } else if (s.id, effect_id, s.effect_misc_value[i]) == (29533, 76, 181597) {
             E_SUMMON_OBJECT
         } else if let Some(kind) =
@@ -2742,6 +2749,26 @@ pub(crate) mod tests {
         let lure = temporary_enchantment_effect("UPDATE spell_template SET effect1=54, effectApplyAuraName1=0, effectBasePoints1=0, effectBaseDice1=1, effectDieSides1=1, effectMiscValue1=263, spellFamilyName=0, effect2=0 WHERE build=5875");
         assert_eq!((poison.base_points, poison.p0), (1800, 323));
         assert_eq!((lure.base_points, lure.p0), (3600, 263));
+    }
+
+    #[test]
+    fn zumrah_places_a_five_health_ward_outside_the_four_elemental_slots() {
+        let effect = temporary_enchantment_effect(
+            "UPDATE spell_template SET entry=11086, effect1=74, effectBasePoints1=4,
+             effectBaseDice1=1, effectDieSides1=1, effectRealPointsPerLevel1=0,
+             effectMiscValue1=7785, effectImplicitTargetA1=32, effect2=0",
+        );
+        assert_eq!(
+            (
+                effect.kind,
+                effect.p0_kind,
+                effect.p0,
+                effect.p1,
+                effect.target,
+                effect.base_points
+            ),
+            (E_SUMMON_TOTEM, P_ENTRY, 7785, 4, T_SELF, 5)
+        );
     }
 
     #[test]

@@ -43,13 +43,14 @@ pub enum EncounterBinding {
     StratholmeAurius,
     ZulFarrakZumrah,
     ScarletMonasteryMograine,
+    ZulFarrakAntusul,
 }
 
 pub(crate) type EncounterPackageHandler =
     fn(&ReducerContext, u64, EncounterSignal) -> Result<(), String>;
 
 impl EncounterBinding {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::BlackfathomDeepsKelris,
         Self::BlackrockDepthsTombOfSeven,
         Self::DireMaulAlzzin,
@@ -74,6 +75,7 @@ impl EncounterBinding {
         Self::StratholmeAurius,
         Self::ZulFarrakZumrah,
         Self::ScarletMonasteryMograine,
+        Self::ZulFarrakAntusul,
     ];
 
     pub(crate) fn map_id(self) -> u32 {
@@ -96,8 +98,8 @@ impl EncounterBinding {
             | Self::ZulGurubDeathTime
             | Self::ZulGurubRezTime => 309,
             Self::StratholmeBaron | Self::StratholmeAurius => 329,
-            Self::ZulFarrakZumrah => 209,
             Self::ScarletMonasteryMograine => dungeons::scarlet_monastery::MAP,
+            Self::ZulFarrakZumrah | Self::ZulFarrakAntusul => 209,
             Self::RuinsOfAhnQirajRajaxx | Self::RuinsOfAhnQirajAndorov => 509,
         }
     }
@@ -663,6 +665,7 @@ pub(crate) fn sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) {
     dungeons::thermaplugg::clear(ctx, instance_id);
     dungeons::scarlet_monastery::ashbringer::clear(ctx, instance_id);
     dungeons::dire_maul::clear(ctx, instance_id);
+    dungeons::zulfarrak::clear(ctx, instance_id);
     let tracked: Vec<EncounterSpawn> = ctx
         .db
         .game_encounter_spawn()

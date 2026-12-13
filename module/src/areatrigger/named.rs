@@ -267,6 +267,17 @@ impl Entrant<'_> {
             .is_ok()
                 && apply_relay_faction(ctx, doctor.guid, 37, false).is_ok()
             {
+                if doctor.map_id == 209 && doctor.instance_id != 0 {
+                    use crate::encounter::{
+                        notify_from_eventai, EncounterBinding, EncounterSignal,
+                    };
+                    let _ = notify_from_eventai(
+                        ctx,
+                        doctor.guid,
+                        EncounterBinding::ZulFarrakZumrah,
+                        EncounterSignal::Begin,
+                    );
+                }
                 // broadcast_text 3622
                 let _ = crate::chat::apply_send_chat_to(
                     ctx,
@@ -319,6 +330,11 @@ pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameArea
         962 => return entrant.zumrah(),
         4089 => {
             return crate::encounter::dungeons::scarlet_monastery::ashbringer::enter(ctx, player)
+        }
+        1447 => {
+            return entrant
+                .creature(8127, Some(100.0))
+                .is_some_and(|boss| crate::encounter::dungeons::zulfarrak::ambush(ctx, boss))
         }
         // at_scent_larkorwi uses "previous + 60 < now", in whole seconds.
         1726..=1740 | 1766

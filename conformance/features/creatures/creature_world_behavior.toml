@@ -1174,11 +1174,17 @@ path = "module/src/encounter/dungeons/uldaman.rs"
 symbol = "knockaway"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/uldaman/boss_ironaya.cpp Aggro and UpdateAI. Reset leaves Arcing_Timer uninitialized."
 
-[[known_gaps]]
-description = "Creature 7267 Chief Ukorz Sandscalp: missing summons; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Instance population 209, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.h:16 `ENTRY_UKORZ`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+# Ukorz (7267) speaks when Weegli opens the door (zulfarrak.cpp:393-394).
+# Neither creature_spells 72670 nor EventAI 726701, 726705–726707 summons a creature.
+[[tests]]
+path = "importer/src/eventai_vmangos.rs"
+function = "zulfarrak_dialogue_follows_the_prisoners_antusul_and_ukorz_in_scope"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/zulfarrak.rs"
+function = "bly_and_weegli_offer_actions_only_after_the_final_wave"
+rung = "unit"
 
 [[known_gaps]]
 description = "Creature 7308 Venture Co. Patroller: missing casts; vmangos C++ AI `npc_mission_possible_but_not_probable`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
@@ -1204,11 +1210,10 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2368 `npc_goblin_land_mine` (GetAI_npc_goblin_land_mine). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
-[[known_gaps]]
-description = "Creature 7607 Weegli Blastfuse: missing casts (ranged Shoot), movement or combat controls; vmangos C++ AI `npc_weegli_blastfuse`. Bucket 2: C++ script_name. Instance population 209, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:658 `npc_weegli_blastfuse` (GetAI_npc_weegli_blastfuse, OnGossipHello_npc_weegli_blastfuse, OnGossipSelect_npc_weegli_blastfuse). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+[[tests]]
+path = "module/src/encounter/dungeons/zulfarrak.rs"
+function = "weegli_shoots_only_on_a_ready_swing_outside_melee"
+rung = "unit"
 
 [[known_gaps]]
 description = "Creature 7879 Quintis Jonespyre: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 1: quest_end_scripts the importer refuses. Outside current starter and Deadmines checks."
@@ -3560,11 +3565,20 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/tanaris.cpp:83-95,183-190 `npc_tooga` (binding at 405). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
-[[known_gaps]]
-description = "Ward of Zum’rah (7785) lacks the five-second repeating self-cast of skeleton summon 11088 that runs even without a victim."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:537-554 `ward_zumrah` (binding at 680), src/game/AI/CreatureAISelector.cpp:43-46 selects scripted AI first. LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+[[tests]]
+path = "module/src/encounter/dungeons/zulfarrak.rs"
+function = "the_ward_rearms_after_five_seconds_and_retries_a_refused_cast_earlier"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "zumrah_places_a_five_health_ward_outside_the_four_elemental_slots"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect/summon.rs"
+function = "zumrah_and_antusul_summon_distinct_guardians"
+rung = "unit"
 
 [[known_gaps]]
 description = "Belnistrasz’s quest 3525 escort does not run the idol shutdown defense, extinguish the fires and grant group credit."

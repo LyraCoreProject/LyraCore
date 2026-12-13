@@ -115,6 +115,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
             crate::instance::molten_core::ragnaros::aggro(ctx, &unit, target);
             crate::instance::molten_core::reactions::aggro(ctx, &unit);
         }
+        dungeons::zulfarrak::assist(ctx, &unit, target);
         crate::gameobject::named_use::arlokk_engaged(ctx, &unit);
     } else {
         crate::gameobject::named_use::boss_reset(ctx, &unit, true);
@@ -154,6 +155,10 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         return;
     };
     if creature.dead || !runs_eventai(ctx, &creature) {
+        return;
+    }
+    if dungeons::zulfarrak::duplicate_gahzrilla(ctx, &creature) {
+        crate::creatures::despawn_creature_entity(ctx, creature.guid);
         return;
     }
     reset_creature_lifecycle(ctx, payload.guid);
@@ -347,6 +352,7 @@ pub(crate) fn movement_inform(
     };
     if let super::MovementInform::Point(point) = arrival {
         dungeons::thermaplugg::landed(ctx, &creature, point);
+        dungeons::zulfarrak::arrived(ctx, &creature, point);
         crate::creatures::festival::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
     }

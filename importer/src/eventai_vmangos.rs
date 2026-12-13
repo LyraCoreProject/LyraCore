@@ -571,6 +571,10 @@ impl Source {
             (5710, &[4490, 6217]),
             (5721, &[4364, 6220]),
             (14324, &[9472]),
+            (8127, &[4166]),
+            (7604, &[3882, 3884]),
+            (7607, &[3744, 3785, 3811]),
+            (7267, &[6067]),
             (14321, &[9413]),
             (14323, &[9413]),
             (14326, &[9413]),
@@ -962,6 +966,7 @@ impl Source {
             (10440, 5) => (329, "stratholme-baron"),
             (10440, 7) => (329, "stratholme-aurius"),
             (7271, 4) => (209, "zul-farrak-zumrah"),
+            (8127, 5) => (209, "zul-farrak-antusul"),
             (11391, 5) => (309, "zul-gurub-ohgan"),
             (15341, 2) => (509, "ruins-of-ahnqiraj-rajaxx"),
             _ => return Err(format!("encounter-binding:{entry}:{field}")),
@@ -2736,6 +2741,25 @@ mod tests {
     }
 
     #[test]
+    fn zulfarrak_dialogue_follows_the_prisoners_antusul_and_ukorz_in_scope() {
+        let mut source = source();
+        for id in [3744u32, 3785, 3811, 3882, 3884, 4166, 6067] {
+            source.broadcasts.insert(
+                id,
+                Broadcast {
+                    row: crate::load::Row::new().with("id", id),
+                    supported: true,
+                },
+            );
+        }
+        for (speaker, count) in [(7604, 2), (7607, 3), (8127, 1), (7267, 1), (7606, 0)] {
+            let entries = HashSet::from([speaker]);
+            let (plan, _) = source.assemble(&entries, &entries);
+            assert_eq!(plan.broadcast_rows.len(), count);
+        }
+    }
+
+    #[test]
     fn named_object_dialogue_loads_for_the_speakers_in_scope() {
         let mut source = source();
         for id in [
@@ -2975,6 +2999,23 @@ mod tests {
         source.source_maps.insert(3976, BTreeSet::from([33]));
         assert!(source
             .encounter_command(3976, &step(37, [1, 1, 0, 0]))
+            .is_err());
+    }
+
+    #[test]
+    fn antusul_aggro_evade_and_death_share_the_area_trigger_field() {
+        let mut source = source();
+        source.source_maps.insert(8127, BTreeSet::from([209]));
+        for (state, signal) in [(1, "begin"), (0, "reset"), (3, "complete")] {
+            assert_eq!(
+                source
+                    .encounter_command(8127, &step(37, [5, state, 0, 0]))
+                    .unwrap(),
+                format!("notify-encounter:zul-farrak-antusul:{signal}")
+            );
+        }
+        assert!(source
+            .encounter_command(8127, &step(37, [4, 1, 0, 0]))
             .is_err());
     }
 

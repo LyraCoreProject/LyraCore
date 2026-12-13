@@ -13,6 +13,7 @@ use lyracore_shared::constants::{go_type, gossip_option, npc_flags, player_flags
 use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType};
 
 use super::{game_native_player, Rollback, Unhandled};
+use crate::encounter::dungeons::zulfarrak;
 use crate::gameobject::{game_gameobject_query, GameObject};
 use crate::gossip::OptionSource;
 use crate::talent::ResetOutcome;
@@ -109,6 +110,33 @@ pub(super) fn prepare(
 ) -> Result<(), Refusal> {
     let guid = actor.guid;
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
+    if let Some((text, line)) = zulfarrak::greeting(ctx, npc) {
+        let options: Vec<_> = line
+            .into_iter()
+            .map(|text| codec::GossipOptionView {
+                row_id: codec::SYNTHESIZED_ROW_ID,
+                icon: 0,
+                text: text.into(),
+                action: gossip_option::GOSSIP,
+                action_menu_id: gossip_option::CLOSE_MENU,
+                cond_type: 0,
+                cond_value1: 0,
+                cond_value2: 0,
+            })
+            .collect();
+        let message = codec::build_gossip_message(npc.guid, text, Vec::new(), &options);
+        return display(
+            ctx,
+            connection,
+            Menu {
+                guid: npc.guid,
+                root: 0,
+                source: 0,
+            },
+            &options,
+            message,
+        );
+    }
     let menu = crate::gossip::active_menu(ctx, npc);
     let source = menu.as_ref().map_or(0, |menu| menu.menu_id);
     let greeting = || match &menu {
@@ -402,6 +430,16 @@ fn publish(
             }
         }
     }
+    display(ctx, connection, menu, options, message)
+}
+
+fn display(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    menu: Menu,
+    options: &[codec::GossipOptionView],
+    message: lyracore_protocol::messages::vanilla::SMSG_GOSSIP_MESSAGE,
+) -> Result<(), Refusal> {
     let mut player = ctx
         .db
         .game_native_player()
@@ -580,6 +618,14 @@ fn select(
     let Ok((actor, target)) = crate::gossip::interaction(ctx, guid, npc, action) else {
         return Ok(());
     };
+    if row_id == codec::SYNTHESIZED_ROW_ID
+        && action == gossip_option::GOSSIP
+        && zulfarrak::greeting(ctx, &target).is_some()
+    {
+        clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
+        zulfarrak::select(ctx, &target, guid);
+        return complete(ctx, connection);
+    }
     let target_menu = crate::gossip::apply_selection(
         ctx,
         &actor,

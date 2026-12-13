@@ -459,6 +459,21 @@ fn resolve_attack(
     let target_placed = placed(ctx, &target);
     let dist_sq = attacker_placed.at.dist_sq(&target_placed.at);
     let target_faces_attacker = super::attack_table::faces(target_placed.at, attacker_placed.at);
+    if attacker.map_id == 209 && attacker.entry == 7607 && ranged.is_none() && !extra {
+        let ready = clock.wait_ms(
+            Hand::Main,
+            atk.swing_stamp(),
+            || effective_swing_time(ctx, &attacker),
+            realm_ms,
+        ) == 0;
+        crate::encounter::dungeons::zulfarrak::weegli_attack(
+            ctx,
+            &attacker,
+            target.guid,
+            ready,
+            in_melee_reach(&attacker_placed.body, &target_placed.body),
+        );
+    }
     if let Some(block) = swing_blocked(
         ctx,
         &attacker,
