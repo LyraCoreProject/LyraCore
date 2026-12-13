@@ -577,3 +577,117 @@ fn ancient_core_hound_keeps_one_debuff_per_engagement_and_resets_cone_on_attempt
     f.pass(T0 + 27000);
     assert_eq!(f.timers().ready_ms[3], 19364);
 }
+
+#[test]
+fn gordok_guards_call_once_below_half_even_when_enrage_fails() {
+    for entry in [14321, 14323, 14326] {
+        let mut f = fight(entry, 50, 2.0);
+        f.pass(T0);
+        assert!(f.guard_calls.is_empty());
+        assert!(f.casts.is_empty());
+        actor(&mut f, entry, 49, 2.0);
+        f.refused.borrow_mut().insert(8269);
+        f.pass(T0 + 1);
+        f.refused.borrow_mut().clear();
+        f.pass(T0 + 2);
+        assert_eq!(*f.steps.borrow(), [Step::Gates(8269)]);
+        assert_eq!(f.guard_calls, [(CREATURE, VICTIM)]);
+        assert!(f.casts.is_empty());
+        f.timers.borrow_mut().clear();
+        f.pass(T0 + 3);
+        assert_eq!(f.casts, [(CREATURE, 8269, CREATURE)]);
+        assert_eq!(f.guard_calls.len(), 2);
+    }
+}
+
+#[test]
+fn guards_charge_the_farthest_eligible_player_and_wait_for_a_cast_to_bash() {
+    let mut f = fight(14321, 100, 2.0);
+    f.threat = vec![
+        unit(VICTIM),
+        ListUnit {
+            distance_yd: 12.0,
+            ..unit(HEALER)
+        },
+        ListUnit {
+            distance_yd: 15.0,
+            is_character: false,
+            ..unit(31)
+        },
+        ListUnit {
+            distance_yd: 18.0,
+            ..unit(32)
+        },
+        ListUnit {
+            distance_yd: 50.0,
+            in_spell_range: false,
+            ..unit(33)
+        },
+    ];
+    f.blind.insert(32);
+    f.passes([T0, T0 + 499]);
+    assert!(f.casts.is_empty());
+    f.passes([T0 + 500, T0 + 8000]);
+    assert_eq!(f.casts, [(CREATURE, 15749, HEALER)]);
+    f.casting.borrow_mut().insert(VICTIM);
+    f.passes([T0 + 8001, T0 + 10000, T0 + 20000]);
+    assert_eq!(
+        f.cast_spells(),
+        [15749, 11972, 14516, 15749, 11972, 14516, 10101]
+    );
+}
+
+#[test]
+fn only_slipkik_checks_ice_lock_three_seconds_after_a_successful_charge() {
+    for entry in [14321, 14323, 14326] {
+        let mut f = fight(entry, 100, 2.0);
+        f.refused.borrow_mut().insert(15749);
+        f.passes([T0, T0 + 500]);
+        f.refused.borrow_mut().clear();
+        f.pass(T0 + 1000);
+        f.auras.insert((CREATURE, 22856));
+        f.pass(T0 + 3999);
+        assert!(f.timers.borrow().contains_key(&CREATURE));
+        f.pass(T0 + 4000);
+        assert_eq!(f.timers.borrow().contains_key(&CREATURE), entry != 14323);
+    }
+}
+
+#[test]
+fn gordok_checks_the_current_victim_independently_of_sunder_stacks() {
+    for (stacks, delay) in [(4, 5000), (5, 15000)] {
+        let mut f = fight(11501, 100, 2.0);
+        f.sunder_stacks = stacks;
+        f.passes([T0, T0 + 2499]);
+        assert!(f.observer_checks.is_empty());
+        f.passes([T0 + 2500, T0 + 4000]);
+        assert_eq!(f.casts, [(CREATURE, 15572, VICTIM)]);
+        assert_eq!(f.timers().ready_ms[0], T0 + 4000 + delay);
+        f.casters[0].victim = HEALER;
+        f.passes([T0 + 4999, T0 + 5000]);
+        assert_eq!(f.observer_checks, [VICTIM, HEALER]);
+    }
+}
+
+#[test]
+fn gordok_charges_a_player_below_the_top_threat_after_his_melee_spells() {
+    let mut f = fight(11501, 100, 2.0);
+    f.threat = vec![
+        unit(VICTIM),
+        ListUnit {
+            is_character: false,
+            ..unit(31)
+        },
+        unit(HEALER),
+    ];
+    f.passes([T0, T0 + 15000]);
+    assert_eq!(
+        f.casts,
+        [
+            (CREATURE, 15572, VICTIM),
+            (CREATURE, 15708, VICTIM),
+            (CREATURE, 16727, CREATURE),
+            (CREATURE, 22886, HEALER),
+        ]
+    );
+}

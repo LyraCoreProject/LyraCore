@@ -42,6 +42,41 @@ reason = "The Module has no unloaded areas, so a replacement has one timing: the
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
 [[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "gordok_guards_call_once_below_half_even_when_enrage_fails"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "guards_charge_the_farthest_eligible_player_and_wait_for_a_cast_to_bash"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "only_slipkik_checks_ice_lock_three_seconds_after_a_successful_charge"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "gordok_charges_a_player_below_the_top_threat_after_his_melee_spells"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "gordok_checks_the_current_victim_independently_of_sunder_stacks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/dire_maul.rs"
+function = "tendris_spirit_uses_the_killers_pose_and_a_corpse_timer"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos.rs"
+function = "dungeon_speech_follows_speaker_templates_without_an_eventai_command"
+rung = "unit"
+
+[[tests]]
 path = "importer/src/eventai_vmangos.rs"
 function = "deadwood_avenger_death_signals_a_nearby_avenger_to_enrage_and_speak"
 rung = "unit"
@@ -1588,10 +1623,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2298 `boss_magister_kalendris` (GetAI_boss_magister_kalendris). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 11489 Tendris Warpwood: missing flee or help, speech; vmangos C++ AI `boss_tendris_warpwood`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
+description = "Creature 11489 Tendris Warpwood still lacks repeated Enrage below 30% and the invocation and entangling roots sequence against distant victims."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/boss_tendris_warpwood.cpp:147 `boss_tendris_warpwood` (GetAI_boss_tendris_warpwood). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/boss_tendris_warpwood.cpp:110-131 boss_tendris_warpwoodAI::UpdateAI."
 
 [[known_gaps]]
 description = "Creature 11490 Zevrim Thornhoof: missing casts (Sacrifice); vmangos C++ AI `boss_zevrim`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
@@ -1622,12 +1657,6 @@ description = "Creature 11498 Skarr the Unbreakable: missing speech; vmangos C++
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/feralas.cpp:960 `boss_skarrtheunbreakable` (GetAI_SkarrTheUnbreakable). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11501 King Gordok: missing casts (Sunder Armor), phase or HP rules, speech; vmangos C++ AI `boss_king_gordok`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/boss_gordok_king.cpp:513 `boss_king_gordok` (GetAI_boss_king_gordok). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 11671 Core Hound: missing casts; vmangos C++ AI `mob_core_hound`. Bucket 2: C++ script_name. Instance population 409, encounter support unverified."
@@ -1840,16 +1869,16 @@ symbol = "plan"
 evidence = "Bucket 1, creatures.auras rest spell holds no Aura: creature_template 14081 auras 22391 spawn_spell_id 0. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 14321 Guard Fengus: missing flee or help, phase or HP rules, speech; vmangos C++ AI `boss_guards`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
+description = "Creature 14321 Guard Fengus does not speak the betrayal line or forfeit loot on death after Gordok Tribute completion."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2322 `boss_guards` (GetAI_boss_guards). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:1185-1194 boss_guardsAI::JustDied."
 
 [[known_gaps]]
-description = "Creature 14323 Guard Slip'kik: missing flee or help, phase or HP rules, speech; vmangos C++ AI `boss_guards`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
+description = "Creature 14323 Guard Slip'kik does not speak the betrayal line or forfeit loot on death after Gordok Tribute completion."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2322 `boss_guards` (GetAI_boss_guards). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:1185-1194 boss_guardsAI::JustDied."
 
 [[known_gaps]]
 description = "Creature 14324 Cho'Rush the Observer: missing casts, movement or combat controls, phase or HP rules; vmangos C++ AI `boss_chorush`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
@@ -1864,10 +1893,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2337 `boss_kromcrush` (GetAI_boss_kromcrush, GossipHello_boss_kromcrush, GossipSelect_boss_kromcrush). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 14326 Guard Mol'dar: missing flee or help, phase or HP rules, speech; vmangos C++ AI `boss_guards`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
+description = "Creature 14326 Guard Mol'dar does not speak the betrayal line or forfeit loot on death after Gordok Tribute completion."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2322 `boss_guards` (GetAI_boss_guards). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:1185-1194 boss_guardsAI::JustDied."
 
 [[known_gaps]]
 description = "Creature 14351 Gordok Bushwacker: missing speech; Refused translation: `eventai.condition:14351`. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
@@ -3738,18 +3767,6 @@ description = "Onyxia does not begin takeoff below 65% health, gain flight aura 
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/boss_onyxia.cpp:567-629,703-730 boss_onyxiaAI::PhaseTransition and UpdateAI (10184). LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
-
-[[known_gaps]]
-description = "King Gordok lacks the check every 2.5 seconds in combat that sends a living, idle Cho’Rush against the King’s current victim."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/boss_gordok_king.cpp:32-49,107-122 boss_king_gordokAI::UpdateAI (11501, patch 1.9 onward). instance_dire_maul.cpp:482-483 resolves Cho’Rush. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
-
-[[known_gaps]]
-description = "Tendris Warpwood does not summon Ancient Equine Spirit (14566) at the killer’s position and orientation with a 60-second corpse timer."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/boss_tendris_warpwood.cpp:50-58 boss_tendris_warpwoodAI::JustDied (11489). LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
 
 [[known_gaps]]
 description = "Battleguard Sartura lacks the 15-second Whirlwind phase that attempts to reset threat and give a random attacker in visible range 1,000–2,000 threat on entry and every one to two seconds."

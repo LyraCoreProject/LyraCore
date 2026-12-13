@@ -1,4 +1,4 @@
-//! Dire Maul North. A world port drops the entity before the relocation hook
+//! Dire Maul. A world port drops the entity before the relocation hook
 //! and recreates it at login. Remember only players currently inside the run.
 use super::*;
 use crate::creatures::{eventai::mobility::SummonDespawn, place_temporary_summon, SummonLocation};
@@ -74,6 +74,91 @@ pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
     ctx.db.game_dire_maul_visit().by_instance().delete(instance);
 }
 
+pub(super) fn aggro(ctx: &ReducerContext, boss: &WorldEntity) {
+    let text = match boss.entry {
+        11501 => 9481,
+        11489 => {
+            let at = crate::world::position(ctx, boss);
+            for tree in ctx.db.game_world_entity().by_entry().filter(11459u32) {
+                if tree.instance_id == boss.instance_id
+                    && tree.map_id == DIRE_MAUL
+                    && !tree.dead
+                    && at.dist_sq(&crate::world::position(ctx, &tree)) <= 1800.0 * 1800.0
+                {
+                    crate::creatures::eventai::start_zone_combat(ctx, tree.guid);
+                }
+            }
+            11727
+        }
+        _ => return,
+    };
+    if let Some(speaker) = ctx.db.game_world_entity().guid().find(boss.guid) {
+        dialogue::say(ctx, speaker, text);
+    }
+}
+
+pub(crate) fn enrage(ctx: &ReducerContext, guid: u64, victim: u64) {
+    if let Some(guard) = ctx.db.game_world_entity().guid().find(guid) {
+        dialogue::say(ctx, guard, 9413);
+        crate::creatures::call_for_help(ctx, guid, victim, Some(50.0));
+    }
+}
+
+pub(crate) fn knock_away(ctx: &ReducerContext, caster: u64, target: u64) {
+    if ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(caster)
+        .is_some_and(|unit| unit.map_id == DIRE_MAUL && matches!(unit.entry, 14321 | 14323 | 14326))
+    {
+        crate::threat::scale_selected_threat(
+            ctx,
+            crate::threat::ScaleSelectedThreat {
+                creature_guid: caster,
+                source_guid: target,
+                percent: -50,
+            },
+        );
+    }
+}
+
+pub(crate) fn check_observer(ctx: &ReducerContext, guid: u64, victim: u64) {
+    let Some(king) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    if king.map_id != DIRE_MAUL || king.instance_id == 0 || king.dead {
+        return;
+    }
+    if let Some(observer) = living(ctx, &king, CHORUSH).filter(|unit| !unit.in_combat()) {
+        let _ = crate::combat::apply_start_attack(ctx, observer.guid, victim);
+    }
+}
+
+fn spirit_location(at: crate::world::Position) -> SummonLocation {
+    SummonLocation {
+        x: at.x,
+        y: at.y,
+        z: at.z,
+        orientation: at.orientation,
+        despawn: SummonDespawn::CorpseTimed,
+        lifetime_ms: 60_000,
+    }
+}
+
+pub(super) fn tendris_died(ctx: &ReducerContext, boss: &WorldEntity, killer: u64) {
+    let Some(unit) = ctx.db.game_world_entity().guid().find(killer) else {
+        return;
+    };
+    if unit.map_id != boss.map_id || unit.instance_id != boss.instance_id {
+        return;
+    }
+    let location = spirit_location(crate::world::position(ctx, &unit));
+    if let Err(error) = place_temporary_summon(ctx, boss, 14566, location) {
+        spacetimedb::log::warn!("Ancient Equine Spirit: {error}");
+    }
+}
+
 pub(super) fn king_died(ctx: &ReducerContext, king: &WorldEntity) {
     if let Err(error) = place_temporary_summon(
         ctx,
@@ -106,4 +191,21 @@ fn only_run_boundaries_change_the_key_or_kings_aura() {
     assert_eq!(transition(42, 42), (false, false));
     assert_eq!(transition(42, 43), (true, true));
     assert_eq!(transition(42, 0), (true, false));
+}
+
+#[test]
+fn tendris_spirit_uses_the_killers_pose_and_a_corpse_timer() {
+    let at = crate::world::Position {
+        x: 12.0,
+        y: -4.0,
+        z: 2.0,
+        orientation: 1.5,
+    };
+    let spirit = spirit_location(at);
+    assert_eq!(
+        [spirit.x, spirit.y, spirit.z, spirit.orientation],
+        at.pose()
+    );
+    assert_eq!(spirit.despawn, SummonDespawn::CorpseTimed);
+    assert_eq!(spirit.lifetime_ms, 60_000);
 }

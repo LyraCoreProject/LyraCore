@@ -1,6 +1,7 @@
 //! ScriptedAI combat casts reuse the engagement's slot timers and spell gates.
 //! UpdateAI runs on each creature update, without the Spell List's 1200 ms head start.
 mod alterac;
+mod dire_maul;
 mod eastern;
 mod kalimdor;
 mod molten_core;
@@ -8,7 +9,9 @@ mod nightmare;
 mod rotations;
 mod uldaman;
 
-use super::{attempt, rolled, Attempt, ListCaster, ListSlot, SpellListSink, INTERRUPTING};
+use super::{
+    attempt, rolled, Attempt, ListCaster, ListSlot, ListTimers, SpellListSink, INTERRUPTING,
+};
 use lyracore_shared::creature_spell_list::{cast_flag, SlotTarget};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,6 +112,29 @@ pub(crate) struct Named {
     pub(crate) stunned: bool,
 }
 
+fn cast<W: SpellListSink>(
+    w: &mut W,
+    caster: &ListCaster,
+    action: Action,
+    timers: &mut ListTimers,
+    now: u64,
+) -> bool {
+    let slot = &action.slot;
+    if caster.fleeing
+        || (slot.cast_flags & INTERRUPTING == 0 && w.list_caster_is_casting(caster.guid))
+    {
+        return false;
+    }
+    let Attempt::Started { busy_ms } = attempt(w, caster, slot, timers, now) else {
+        return false;
+    };
+    if busy_ms != 0 {
+        timers.cast_spell_id = slot.spell_id;
+        timers.cast_ends_ms = now + u64::from(busy_ms);
+    }
+    true
+}
+
 impl Named {
     pub(crate) fn for_entry(
         entry: u32,
@@ -117,6 +143,7 @@ impl Named {
         distance: impl FnOnce() -> f32,
     ) -> Option<Self> {
         let actions = rotations::actions(entry)
+            .or_else(|| dire_maul::actions(entry))
             .or_else(|| eastern::actions(entry))
             .or_else(|| kalimdor::actions(entry))
             .or_else(|| alterac::actions(entry))
@@ -145,6 +172,10 @@ impl Named {
             .unwrap_or_else(|| super::armed(w, &[], now));
         if alterac::commander(self.entry) {
             alterac::update_commander(self, w, caster, &mut timers, now);
+        } else if dire_maul::actions(self.entry).is_some() {
+            if !dire_maul::update(self, w, caster, &mut timers, now) {
+                return;
+            }
         } else if molten_core::actions(self.entry).is_some() {
             molten_core::update(self, w, caster, &mut timers, now);
         } else {

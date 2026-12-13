@@ -40,6 +40,7 @@ const THERMAPLUGG: u32 = key(GNOMEREGAN, 1);
 const ARCHAEDAS: u32 = key(ULDAMAN, 2);
 const PROTECTORS: u32 = key(TEMPLE, 5);
 const IMMOL_THAR: u32 = key(DIRE_MAUL, 2);
+const TENDRIS: u32 = key(DIRE_MAUL, 3);
 const KING_GORDOK: u32 = key(DIRE_MAUL, 0);
 const CELEBRAS: u32 = key(MARAUDON, 1);
 const SKERAM: u32 = key(AQ, 0);
@@ -169,6 +170,9 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
         uldaman::combat(ctx, unit, engaged);
     }
     let id = match (unit.map_id, unit.entry) {
+        (DIRE_MAUL, 11489 | 11501) if engaged && unit.instance_id != 0 => {
+            return dire_maul::aggro(ctx, unit);
+        }
         (GNOMEREGAN, 7800) => THERMAPLUGG,
         (ULDAMAN, 2748) => ARCHAEDAS,
         _ => return,
@@ -294,6 +298,7 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         4857 => Some((ULDAMAN, uldaman::KEEPERS)),
         2748 => Some((ULDAMAN, ARCHAEDAS)),
         5712..=5717 => Some((TEMPLE, PROTECTORS)),
+        11489 => Some((DIRE_MAUL, TENDRIS)),
         11496 => Some((DIRE_MAUL, IMMOL_THAR)),
         12225 => Some((MARAUDON, CELEBRAS)),
         // Skeram's images share his entry but have no authored spawn.
@@ -360,6 +365,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         _ if map == scholomance::MAP => scholomance::died(ctx, &boss, id),
         _ if map == deadmines::MAP => deadmines::died(ctx, &boss, id),
         dire_maul::MOLDAR => upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0),
+        TENDRIS => dire_maul::tendris_died(ctx, &boss, death.killer_guid),
         KING_GORDOK => dire_maul::king_died(ctx, &boss),
         uldaman::KEEPERS => uldaman::next_keeper(ctx, &boss),
         THERMAPLUGG | ARCHAEDAS => fight(ctx, &boss, id, ENCOUNTER_DONE),
@@ -466,6 +472,7 @@ mod tests {
 
     #[test]
     fn only_immol_thar_releases_the_prince_in_dire_maul() {
+        assert_eq!(death_event(11489, || true), Some((DIRE_MAUL, TENDRIS)));
         assert_eq!(death_event(11496, || true), Some((DIRE_MAUL, IMMOL_THAR)));
         for entry in [11486, 11466, 11492] {
             assert_eq!(death_event(entry, || true), None);
