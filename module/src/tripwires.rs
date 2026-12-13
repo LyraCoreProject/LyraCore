@@ -229,6 +229,7 @@ pub(crate) mod character_owned_tripwire {
                 "game_creature_targeted_emote",
                 "game_creature_quest_tap",
                 "game_creature_quest_tap_member",
+                "game_zulian_prowler",
             ],
             "creature-owned state cleared by `despawn_creature_entity`; `creature_teardown_architecture_test` checks each",
         ),
