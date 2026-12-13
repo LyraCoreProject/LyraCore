@@ -565,6 +565,13 @@ impl Source {
         // These lines are addressed directly by instance scripts, outside the
         // EventAI and relay command graph. Ysida is summoned, not a DB spawn.
         for (speaker, lines) in [
+            (
+                4508,
+                &[
+                    1482, 1483, 1484, 1485, 1486, 1487, 1488, 1490, 1493, 1546, 1544, 1545, 1547,
+                ][..],
+            ),
+            (8516, &[4493, 4501, 4504, 4505, 4506, 4507, 9007, 9008][..]),
             (14353, &[9348, 9411][..]),
             (11261, &[7797][..]),
             (5709, &[4703][..]),

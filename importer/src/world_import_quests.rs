@@ -241,6 +241,7 @@ fn with_module_credit_quests(
     let mut sources = credit_sources.clone();
     sources.extend(arathi::FOUR_BASES_QUESTS);
     sources.extend(arathi::FIVE_BASES_QUESTS);
+    sources.extend([1144, 3525]); // Razorfen escorts Willix and Belnistrasz.
     sources.insert(2936); // go_table_theka grants event credit at the Tablet of Theka.
     let columns = [
         "entry",
@@ -349,9 +350,16 @@ fn catalogue(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Catalogue>
             result.transpose()
         })
         .collect::<Result<HashMap<_, _>>>()?;
-    let catalogue_go = collect_gameobject_spawns(dump, &scope)?;
-    let local_go = collect_gameobject_spawns(dump, &args.scope)?;
+    let mut catalogue_go = collect_gameobject_spawns(dump, &scope)?;
+    let mut local_go = collect_gameobject_spawns(dump, &args.scope)?;
     let local_creatures = placed_creatures(dump, &args.scope)?;
+    // Belnistrasz summons the quest turn-in brazier. It has no static spawn.
+    if entries.contains(&8516) {
+        catalogue_go.used_go.insert(152097);
+    }
+    if local_creatures.contains(&8516) {
+        local_go.used_go.insert(152097);
+    }
     let mut obtainable = creature_drop_item_set(dump, &loot)?;
     obtainable.extend(gameobject_loot_item_set(dump, &catalogue_go.used_go)?);
     obtainable.extend(vendor_stock_item_set(dump, &entries)?);

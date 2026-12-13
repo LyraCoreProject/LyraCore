@@ -671,6 +671,7 @@ pub(crate) fn sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) {
     dungeons::thermaplugg::clear(ctx, instance_id);
     dungeons::scarlet_monastery::ashbringer::clear(ctx, instance_id);
     dungeons::dire_maul::clear(ctx, instance_id);
+    dungeons::razorfen::clear(ctx, instance_id);
     dungeons::zulfarrak::clear(ctx, instance_id);
     let tracked: Vec<EncounterSpawn> = ctx
         .db

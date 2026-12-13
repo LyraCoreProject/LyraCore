@@ -6,6 +6,7 @@ mod deadmines;
 pub(crate) mod dialogue;
 pub(crate) mod dire_maul;
 pub(crate) mod naxxramas;
+pub(crate) mod razorfen;
 mod razorfen_kraul;
 pub(crate) mod scarlet_monastery;
 pub(crate) mod scholomance;
@@ -281,6 +282,7 @@ pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
         deadmines::MAP => deadmines::created(ctx, unit),
         ULDAMAN => uldaman::created(ctx, unit),
         scholomance::MAP => scholomance::reset(ctx, unit),
+        razorfen_kraul::MAP if unit.entry == 4508 => razorfen::respawn(ctx, unit),
         razorfen_kraul::MAP => razorfen_kraul::created(ctx, unit),
         wailing_caverns::MAP => wailing_caverns::created(ctx, unit),
         zulgurub::MAP => zulgurub::created(ctx, unit),
@@ -384,6 +386,9 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     let instance = death.instance_id;
     if instance == 0 {
         return;
+    }
+    if matches!(death.entry, 4508 | 8516) {
+        return razorfen::died(ctx, death.creature_guid);
     }
     if death.entry == 11831 {
         zulgurub::creatures::doctor_died(ctx, death);

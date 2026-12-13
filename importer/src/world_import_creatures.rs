@@ -1687,6 +1687,12 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&4832) {
         entries.extend([4825, 4978, 4815, 4977]);
     }
+    if entries.contains(&4508) {
+        entries.insert(4514);
+    }
+    if entries.contains(&8516) {
+        entries.extend([8611, 7333, 7329, 7335, 7356]);
+    }
     if entries.contains(&7607) {
         entries.extend([7789, 7787, 8876, 7788, 8877, 7275, 7796]);
     }
@@ -1874,6 +1880,23 @@ pub(crate) mod tests {
             entries,
             HashSet::from([416, 2523, 3579, 3527, 6112, 2673, 8996, 14444, 14305, 16085])
         );
+    }
+
+    #[test]
+    fn razorfen_escort_summons_stay_in_their_own_dungeon_scope() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
+             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
+             effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
+        );
+        for (escort, expected) in [
+            (4508, HashSet::from([4508, 4514])),
+            (8516, HashSet::from([8516, 8611, 7333, 7329, 7335, 7356])),
+        ] {
+            let mut entries = HashSet::from([escort]);
+            include_summon_templates(&source, &mut entries).unwrap();
+            assert_eq!(entries, expected);
+        }
     }
 
     #[test]

@@ -1591,6 +1591,9 @@ pub(crate) fn accept_offered_quest(
         quest_entry,
         ScriptTable::QuestStart,
     );
+    if let GiverKind::Creature(4508 | 8516) = giver {
+        crate::encounter::dungeons::razorfen::accept(ctx, giver_guid, player_guid, quest_entry);
+    }
     share::offer_to_party(ctx, player_guid, &tmpl);
     cast_start_spell(ctx, player_guid, quest_entry);
     Ok(())
@@ -2651,7 +2654,21 @@ fn reward_group(
     QuestCreditOutcome::Applied
 }
 
-fn script_group(ctx: &ReducerContext, player: u64) -> Option<Vec<u64>> {
+pub(crate) fn group_event_happened(
+    ctx: &ReducerContext,
+    player: u64,
+    source: &crate::WorldEntity,
+    quest: u32,
+) {
+    reward_group(
+        ctx,
+        player,
+        || crate::loot::LootRewardReach::of_corpse(ctx, source),
+        |guid| event_happened(ctx, guid, quest),
+    );
+}
+
+pub(crate) fn script_group(ctx: &ReducerContext, player: u64) -> Option<Vec<u64>> {
     Some(match crate::group::group_with_members(ctx, player).ok()? {
         Some((_, members)) => members
             .into_iter()
