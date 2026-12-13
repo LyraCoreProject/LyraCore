@@ -72,6 +72,41 @@ symbol = "Spell::cast"
 status = "unverified"
 
 [[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "quest_despawns_distinguish_dead_creatures_from_live_captures"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "pyrewood_transformation_swaps_only_the_six_creature_pairs"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "valentine_scripts_distinguish_timer_auras_rewards_and_cleanup"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect/holiday.rs"
+function = "valentines_choose_pledges_or_gifts_before_applying_adored"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect/holiday.rs"
+function = "valentine_timers_add_vendor_only_for_innkeepers"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "snowball_accepts_self_without_a_group_until_resistant"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "both_dragon_auras_trigger_both_marks_and_strip_bandage_and_stealth"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/scripted_spell_effect.rs"
 function = "hate_to_zero_resets_only_the_hit_units_threat"
 rung = "durable_module"
@@ -2207,12 +2242,6 @@ symbol = "tick_sobering"
 evidence = "At d9173eca, Objects/Player.cpp:1277-1283 calls HandleSobering once if more than ten seconds have accumulated and :777-783 resets the counter to zero. At c16fa4b8f, drunk.rs tick_sobering subtracts 256 for every overdue interval, including intervals while a WorldPort has removed the online Character's entity. Player::Update at :1112-1117 returns outside the world."
 
 [[known_gaps]]
-description = "Ranshalla’s torch and altar traps (18955, 18993) do not cancel 18953 on the target, and 18954 does not force the creature to despawn."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 327, 328, 334. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
 description = "Muglash’s Brazier Trap (20863) neither sets the creature target to phase 2 nor disables interaction with brazier 178247 within 30 yards of the caster."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
@@ -2225,12 +2254,6 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 358. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Capture spells 11885–11889 and Summon Screecher Spirit (12699) do not despawn a dead creature target after one second. Capture Worg Pup (15998) omits immediate despawn without the death check."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 464, 465, 466, 467, 468, 469, 848. SpellModMgr.cpp:238 applies spell_effect_mod (12699, index 1, effect 3), absent from the Core import. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
 description = "Gordunni Trap (19395) does not make the target cast 19394 or 11756 at random and deactivate the casting GameObject."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
@@ -2241,12 +2264,6 @@ description = "Voodoo (17009) chooses its seven player-only outcomes but cannot 
 path = "module/src/spell/cast/scripted_effect.rs"
 symbol = "apply"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:648-656 passes m_originalCasterGUID. CastRequest carries only the immediate caster."
-
-[[known_gaps]]
-description = "Transformation (7671) does not swap the six Pyrewood and Moonrage creature pairs in both directions (1891–1896 and 3528–3533)."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 667. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Arcane Vacuum’s summon (21150) uses the first ground-adjusted point in front of Azuregos even when another unit occupies it or line of sight is blocked."
@@ -2321,22 +2338,10 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1243, 1329 and Spell::EffectScriptEffect lines 4401. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Aura of Frost (23185) and Aura of Nature (25044) omit target self-casts 25043 for mark 25040 and 23186 for mark 23182, bandage and stealth removal and forcing the target to stand."
+description = "Cupid’s Dart (27662) omits 27570 on a player without a mini-pet."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1297, 1298. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Snowball (21343) omits knockdown 21167 on a fellow raid member without resistance aura 21354."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1346. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Friendship Bracelet (26899) leaves Heartbroken 26898 in place and omits 26921 on the recipient and 26664 on the giver. Cupid’s Dart (27662) omits 27570 on a player without a mini-pet."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1358, 1368. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy line 1368. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Dark Iron Drunk Mug (14813) and Attract Jubjub (23845) omit walking to the original mug or nearby 165578 respectively. The former also skips spawning 165738 for 30 seconds when the target lacks 14823."
@@ -2367,18 +2372,6 @@ description = "Winter Wondervolt (26275) does not cancel existing transformation
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 4040. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Guard (26923) and citizen Valentines (26663, 27541, 27547–27550) omit the faction reward choice, one-in-six Heartbroken outcome and successful removal of Amorous 26869 through 26879. Guards also require a Love Token and reject Heartbroken players."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1412 and Spell::EffectScriptEffect lines 4078, 4132, 4133, 4134, 4135, 4136, 4137. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Valentine timers 27654 and 26870 omit NPC gossip, innkeeper vendor flags and immediate self-casts 27741 and 26869 respectively. End check 27657 leaves 26870, 27742, 26869, 27654 and 27741 on the caster outside event 8."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 4194, 4195, 4373. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Summon Bone Minion children 27690–27693 and Summon Bone Mage children 27696–27699 lack their wild creature summons."
