@@ -58,16 +58,24 @@ fn hello(
             crate::npc_interaction::NpcService::Gossip,
         )?,
     };
+    prepare(ctx, connection, &actor, &npc)
+}
+
+pub(super) fn prepare(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    actor: &crate::WorldEntity,
+    npc: &crate::WorldEntity,
+) -> Result<(), Refusal> {
+    let guid = actor.guid;
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
-    let menu = crate::gossip::active_menu(ctx, &npc);
+    let menu = crate::gossip::active_menu(ctx, npc);
     let source = menu.as_ref().map_or(0, |menu| menu.menu_id);
     let greeting = || match &menu {
-        Some(menu) => crate::gossip::open_menu_greeting(ctx, &actor, &npc, menu),
-        None => {
-            crate::gossip::open_entry_greeting(ctx, &actor, &npc, codec::GOSSIP_GREETING_TEXT_ID)
-        }
+        Some(menu) => crate::gossip::open_menu_greeting(ctx, actor, npc, menu),
+        None => crate::gossip::open_entry_greeting(ctx, actor, npc),
     };
-    send_menu(ctx, connection, guid, &npc, source, source, greeting)
+    send_menu(ctx, connection, guid, npc, source, source, greeting)
 }
 
 fn send_menu(
@@ -126,7 +134,7 @@ fn send_menu(
     // Quests and the synthesized service options belong to the menu the creature opens with.
     let opening = source == root;
     let mut show_quests = opening && npc.npc_flags & npc_flags::QUESTGIVER != 0;
-    let mut options: Vec<_> = codec::gossip_menu_options(
+    let options: Vec<_> = codec::gossip_menu_options(
         options.into_iter().map(|(_, option)| option).collect(),
         opening && npc.npc_flags & npc_flags::VENDOR != 0,
         opening && npc.npc_flags & npc_flags::INNKEEPER != 0,
@@ -165,12 +173,12 @@ fn send_menu(
         .is_ok()
     })
     .collect();
-    use_female_labels(ctx, guid, source, &mut options);
-    let quests = if show_quests {
-        codec::quest_menu_items(&super::quest::evaluations(ctx, npc.guid, guid))
+    let evals = if show_quests {
+        super::quest::evaluations(ctx, npc.guid, guid)
     } else {
         Vec::new()
     };
+    let quests = codec::quest_menu_items(&evals);
     // vmangos SendLearnNewTaxiNode returns true even when no node serves this team.
     if options
         .iter()
@@ -182,11 +190,30 @@ fn send_menu(
             super::taxi::announce_new_path(ctx, connection, npc.guid)?;
         }
         if quests.is_empty() && !matches!(node, GossipTaxiNode::Known) {
-            return Ok(());
+            return clear_menu(ctx, connection);
         }
     }
-    // Only a menu that shows starts a greeting script (vmangos `Player::SendPreparedGossip`).
+    // SendPreparedQuest looks up the greeting only for a list, never a single quest.
+    if !quests.is_empty() && npc.npc_flags & (npc_flags::GOSSIP | npc_flags::VENDOR) == 0 {
+        clear_menu(ctx, connection)?;
+        let text = if quests.len() > 1 { greeting() } else { 0 };
+        for packet in super::quest::menu(ctx, npc.guid, guid, &evals, text)? {
+            super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+        }
+        return Ok(());
+    }
     let text = greeting();
+    let mut message = codec::build_gossip_message(npc.guid, text, quests, &options);
+    let female =
+        crate::helpers::character_by_guid(ctx, guid).is_some_and(|character| character.gender == 1);
+    for (item, option) in message.gossips.iter_mut().zip(&options) {
+        if let Some(detail) = crate::gossip::option_detail(ctx, source, option.row_id) {
+            item.coded = detail.coded;
+            if female && !detail.female_text.is_empty() && detail.male_text == item.message {
+                item.message = detail.female_text;
+            }
+        }
+    }
     let mut player = ctx
         .db
         .game_native_player()
@@ -210,30 +237,23 @@ fn send_menu(
     Ok(super::send(
         ctx,
         connection,
-        ServerOpcodeMessage::SMSG_GOSSIP_MESSAGE(Box::new(codec::build_gossip_message(
-            npc.guid, text, quests, &options,
-        ))),
+        ServerOpcodeMessage::SMSG_GOSSIP_MESSAGE(Box::new(message)),
         false,
     )?)
 }
 
-fn use_female_labels(
-    ctx: &ReducerContext,
-    guid: u64,
-    source: u32,
-    options: &mut [codec::GossipOptionView],
-) {
-    const FEMALE: u8 = 1;
-    if !crate::helpers::character_by_guid(ctx, guid)
-        .is_some_and(|character| character.gender == FEMALE)
-    {
-        return;
+fn clear_menu(ctx: &ReducerContext, connection: ConnectionId) -> Result<(), Refusal> {
+    let mut player = ctx
+        .db
+        .game_native_player()
+        .connection_id()
+        .find(connection)
+        .ok_or("gossip Character is unavailable")?;
+    if player.gossip_menu.take().is_some() {
+        player.gossip_root_menu_id = 0;
+        ctx.db.game_native_player().connection_id().update(player);
     }
-    for option in options {
-        if let Some(label) = crate::gossip::female_label(ctx, source, option.row_id, &option.text) {
-            option.text = label;
-        }
-    }
+    Ok(())
 }
 
 fn mark_point_of_interest(
@@ -265,6 +285,7 @@ fn select(
     guid: u64,
     npc: u64,
     index: u32,
+    has_code: bool,
 ) -> Result<(), String> {
     let player = ctx
         .db
@@ -272,8 +293,6 @@ fn select(
         .connection_id()
         .find(connection)
         .ok_or("gossip Character is unavailable")?;
-    // vmangos `HandleGossipSelectOptionOpcode` ends the interruptible auras before it reads the index.
-    crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let clicked = player
         .gossip_menu
         .as_ref()
@@ -283,6 +302,15 @@ fn select(
                 .get(index as usize)
                 .map(|option| (option.row_id, option.action, menu.source_menu_id))
         });
+    // HandleGossipSelectOptionOpcode rejects an empty answer before interrupting auras.
+    if !has_code
+        && clicked.is_some_and(|(row, _, source)| {
+            crate::gossip::option_detail(ctx, source, row).is_some_and(|detail| detail.coded)
+        })
+    {
+        return Ok(());
+    }
+    crate::spell::interrupt_on_npc_interaction(ctx, guid);
     // An index the shown menu does not hold gets no packet (vmangos `Player::OnGossipSelect`).
     let Some((row_id, action, source)) = clicked else {
         return Ok(());
@@ -446,11 +474,15 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_GOSSIP_HELLO(c) => {
             Ok(hello(ctx, connection, guid, c.guid.guid())?)
         }
-        ClientOpcodeMessage::CMSG_GOSSIP_SELECT_OPTION(c) => {
-            select(ctx, connection, guid, c.guid.guid(), c.gossip_list_id).map_err(|reason| {
-                Rollback::reply(ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE, reason)
-            })
-        }
+        ClientOpcodeMessage::CMSG_GOSSIP_SELECT_OPTION(c) => select(
+            ctx,
+            connection,
+            guid,
+            c.guid.guid(),
+            c.gossip_list_id,
+            c.unknown.is_some_and(|answer| !answer.code.is_empty()),
+        )
+        .map_err(|reason| Rollback::reply(ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE, reason)),
         ClientOpcodeMessage::CMSG_BINDER_ACTIVATE(c) => {
             let Ok(actor) = super::actor(ctx, guid) else {
                 return Ok(());

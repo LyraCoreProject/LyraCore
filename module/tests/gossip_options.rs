@@ -581,3 +581,33 @@ fn a_selectable_armorer_line_opens_the_vendor_inventory() {
     assert_eq!(&packets[0].1[..8], &npc.to_le_bytes());
     assert!(packets[0].1[8] > 0);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_coded_option_requires_a_nonempty_answer_before_opening_its_submenu() {
+    let (shard, mut wire, npc) = stage("gossip-coded");
+    entry_option(&shard, "Password", MENU);
+    menu_with_option(&shard, MENU, "Welcome", 0);
+    shard.insert_row(
+        "game_gossip_option_detail",
+        &[
+            ("id", &1),
+            ("scope", &gossip_script_scope::ENTRY_OPTION),
+            ("owner", &ENTRY_OPTION),
+            ("coded", &true),
+        ],
+    );
+    let opened = hello(&mut wire, npc);
+    assert_eq!(first_label(&opened), "Password");
+    assert_eq!(opened[0].1[21], 1);
+    assert!(choose_first(&mut wire, npc).is_empty());
+    let mut click = npc.to_le_bytes().to_vec();
+    click.extend(0u32.to_le_bytes());
+    click.push(0);
+    assert!(gossip_packets(&mut wire, GOSSIP_SELECT_OPTION, click.clone()).is_empty());
+    click.pop();
+    click.extend(b"answer\0");
+    let next = gossip_packets(&mut wire, GOSSIP_SELECT_OPTION, click);
+    assert_eq!(first_label(&next), "Welcome");
+    assert_eq!(next[0].1[21], 0);
+}

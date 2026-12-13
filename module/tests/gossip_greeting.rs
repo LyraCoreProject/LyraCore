@@ -203,5 +203,5 @@ fn a_spawn_greeting_only_applies_without_an_entry_menu() {
     shard.assert_sql(&format!(
         "DELETE FROM game_gossip_spawn_greeting WHERE guid = {npc}"
     ));
-    assert_ne!(greeting_text(&mut wire, npc), HIGH_TEXT);
+    assert_eq!(greeting_text(&mut wire, npc), 0xff_ffff);
 }

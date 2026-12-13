@@ -511,6 +511,23 @@ fn a_gossip_option_script_runs_when_the_option_is_chosen() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_gossip_menu_script_runs_when_the_menu_opens_with_its_greeting() {
     let (shard, npc) = stage("gossip-script-greeting");
+    install_greeting(&shard);
+    load_scripts(&shard, &[(ScriptTable::Gossip, GREETING_SCRIPT, stand(5))]);
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([1])).unwrap();
+    assert_eq!(runs_of(&shard, ScriptTable::Gossip, GREETING_SCRIPT), 0);
+
+    wire.call(
+        "native_world_receive",
+        json!([GOSSIP_HELLO, npc.to_le_bytes().to_vec()]),
+    )
+    .unwrap();
+
+    assert_stands(&shard, npc, 5, "the greeting's script never ran");
+}
+
+fn install_greeting(shard: &Standalone) {
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET movement_flags = 0, unit_flags = 0 WHERE guid = {CHARACTER}"
     ));
@@ -534,19 +551,74 @@ fn a_gossip_menu_script_runs_when_the_menu_opens_with_its_greeting() {
             ("script_id", &GREETING_SCRIPT),
         ],
     );
-    load_scripts(&shard, &[(ScriptTable::Gossip, GREETING_SCRIPT, stand(5))]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn quest_hello_runs_the_greeting_for_gossip_and_lists_but_skips_a_single_quest() {
+    const QUEST_HELLO: u32 = 0x184;
+    const LIST: u16 = 0x185;
+    const DETAILS: u16 = 0x188;
+    let (shard, npc) = stage("quest-gossip-hello");
+    install_greeting(&shard);
+    let steps = format!(
+        "{}~60000,0,3,source>optional-selected,set-stand-state:8",
+        stand(5)
+    );
+    load_scripts(&shard, &[(ScriptTable::Gossip, GREETING_SCRIPT, steps)]);
     let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     wire.call("native_world_open", json!([42])).unwrap();
     wire.call("debug_native_enter_world", json!([1])).unwrap();
+    wire.drain_packets();
+    let mut hello = |extra: u32| {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
+            npc_flags::QUESTGIVER | extra
+        ));
+        wire.call(
+            "native_world_receive",
+            json!([QUEST_HELLO, npc.to_le_bytes().to_vec()]),
+        )
+        .unwrap()
+        .packets()
+        .iter()
+        .filter_map(|packet| packet.opcode)
+        .filter(|opcode| [LIST, DETAILS, GOSSIP_MESSAGE].contains(opcode))
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(hello(0), [DETAILS]);
     assert_eq!(runs_of(&shard, ScriptTable::Gossip, GREETING_SCRIPT), 0);
-
-    wire.call(
-        "native_world_receive",
-        json!([GOSSIP_HELLO, npc.to_le_bytes().to_vec()]),
-    )
-    .unwrap();
-
-    assert_stands(&shard, npc, 5, "the greeting's script never ran");
+    assert_eq!(hello(npc_flags::GOSSIP), [GOSSIP_MESSAGE]);
+    assert_eq!(runs_of(&shard, ScriptTable::Gossip, GREETING_SCRIPT), 1);
+    assert_eq!(hello(npc_flags::VENDOR), [GOSSIP_MESSAGE]);
+    shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &(QUEST + 1)),
+            ("min_level", &1),
+            ("quest_level", &1),
+            ("title", &"Second quest"),
+        ],
+    );
+    shard.insert_row(
+        "game_creature_quest",
+        &[
+            ("id", &(QUEST + 2)),
+            ("creature_entry", &SCENARIO_QUESTGIVER_ENTRY),
+            ("quest_entry", &(QUEST + 1)),
+            ("role", &0),
+        ],
+    );
+    let before = runs_of(&shard, ScriptTable::Gossip, GREETING_SCRIPT);
+    assert_eq!(hello(0), [LIST]);
+    assert_eq!(
+        runs_of(&shard, ScriptTable::Gossip, GREETING_SCRIPT),
+        before + 1
+    );
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_quest WHERE creature_entry = {SCENARIO_QUESTGIVER_ENTRY}"
+    ));
+    assert_eq!(hello(0), [GOSSIP_MESSAGE]);
 }
 
 #[test]

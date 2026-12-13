@@ -439,7 +439,7 @@ fn named_gossip_rows_preserve_slots_literal_text_flags_and_default_options() {
     );
     assert_eq!(
         tail("game_gossip_option", 3),
-        ["row_id=1,entry=100,option_index=0,icon=0,text='123',action=1,action_menu_id=0,cond_type=7,cond_value_1=2,cond_value_2=0", "row_id=2,entry=100,option_index=1,icon=0,text='123',action=1,action_menu_id=0,cond_type=3,cond_value_1=0,cond_value_2=0", "row_id=3,entry=101,option_index=0,icon=0,text='123',action=1,action_menu_id=4294967295,cond_type=0,cond_value_1=0,cond_value_2=0"]
+        ["row_id=1,entry=100,option_index=0,icon=0,text='123',action=1,action_menu_id=0,cond_type=7,cond_value_1=2,cond_value_2=0", "row_id=2,entry=100,option_index=1,icon=0,text='123',action=1,action_menu_id=0,cond_type=0,cond_value_1=0,cond_value_2=0", "row_id=3,entry=101,option_index=0,icon=0,text='123',action=1,action_menu_id=4294967295,cond_type=0,cond_value_1=0,cond_value_2=0"]
     );
     assert!(rows("game_gossip_menu_profile_option").iter().any(|row| {
         row.contains(
@@ -447,11 +447,8 @@ fn named_gossip_rows_preserve_slots_literal_text_flags_and_default_options() {
     )
     }));
     let manifest = plan.world_source_manifest.unwrap();
-    for code in [
-        "gossip.conditional-greeting",
-        "gossip.option-input",
-        "gossip.condition-kind",
-    ] {
+    assert!(!manifest.contains("gossip.option-input"));
+    for code in ["gossip.conditional-greeting", "gossip.condition-kind"] {
         assert!(manifest.contains(code), "missing {code} in {manifest}");
     }
 }
@@ -475,11 +472,13 @@ fn an_option_keeps_its_point_of_interest_and_female_label_beside_its_row() {
     );
     // Option 900:2 is entry 100's first row and menu 900's first; 900:7 has a female label.
     assert_eq!(
-        &rows("game_gossip_option_detail")[..3],
+        &rows("game_gossip_option_detail")[..5],
         [
-            "id=1,scope=0,owner=1,poi_id=600,male_text='',female_text='',npc_flags=0",
-            "id=2,scope=1,owner=1,poi_id=600,male_text='',female_text='',npc_flags=1",
-            "id=3,scope=1,owner=2,poi_id=0,male_text='雪''s greeting',female_text='NULL',npc_flags=4",
+            "id=1,scope=0,owner=1,poi_id=600,male_text='',female_text='',npc_flags=0,coded=false",
+            "id=2,scope=0,owner=2,poi_id=0,male_text='',female_text='',npc_flags=0,coded=true",
+            "id=3,scope=1,owner=1,poi_id=600,male_text='',female_text='',npc_flags=1,coded=false",
+            "id=4,scope=1,owner=2,poi_id=0,male_text='雪''s greeting',female_text='NULL',npc_flags=4,coded=false",
+            "id=5,scope=1,owner=3,poi_id=0,male_text='',female_text='',npc_flags=1,coded=true",
         ]
     );
     let manifest: serde_json::Value =
@@ -678,6 +677,7 @@ fn profile_masks_survive_even_without_a_point_or_female_label() {
         .unwrap()
         .contains("action=1,action_menu_id=0,cond_type=3,"));
     let details = crate::load::loaded_text(&loads, "game_gossip_option_detail");
-    assert!(details.iter().any(|detail| detail
-        .ends_with("scope=1,owner=5,poi_id=0,male_text='',female_text='',npc_flags=64")));
+    assert!(details.iter().any(|detail| detail.ends_with(
+        "scope=1,owner=5,poi_id=0,male_text='',female_text='',npc_flags=64,coded=false"
+    )));
 }

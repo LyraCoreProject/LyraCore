@@ -4,6 +4,8 @@ use spacetimedb::{table, ReducerContext};
 
 use crate::{game_item_template, game_npc_vendor};
 
+pub(crate) const DEFAULT_GOSSIP_MESSAGE: u32 = 0xff_ffff;
+
 #[table(accessor = game_gossip_menu, public)]
 pub struct GossipMenu {
     #[primary_key]
@@ -188,6 +190,8 @@ pub struct GossipOptionDetail {
     // Profile masks are checked when preparing the menu. Older rows have no restriction.
     #[default(0u32)]
     pub npc_flags: u32,
+    #[default(false)]
+    pub coded: bool,
 }
 
 crate::outside_table_catalog!(
@@ -206,7 +210,11 @@ fn option_scope(menu_id: u32) -> u8 {
 }
 
 /// `menu_id` is 0 for the creature entry menu, as in `Selection`.
-fn option_detail(ctx: &ReducerContext, menu_id: u32, row_id: u32) -> Option<GossipOptionDetail> {
+pub(crate) fn option_detail(
+    ctx: &ReducerContext,
+    menu_id: u32,
+    row_id: u32,
+) -> Option<GossipOptionDetail> {
     ctx.db
         .game_gossip_option_detail()
         .by_owner()
@@ -221,18 +229,6 @@ pub(crate) fn option_point_of_interest(
 ) -> Option<PointOfInterest> {
     let detail = option_detail(ctx, menu_id, row_id)?;
     ctx.db.game_point_of_interest().entry().find(detail.poi_id)
-}
-
-/// vmangos `BroadcastText::GetText`. A label changed since the import keeps its new text.
-pub(crate) fn female_label(
-    ctx: &ReducerContext,
-    menu_id: u32,
-    row_id: u32,
-    label: &str,
-) -> Option<String> {
-    option_detail(ctx, menu_id, row_id)
-        .filter(|detail| !detail.female_text.is_empty() && detail.male_text == label)
-        .map(|detail| detail.female_text)
 }
 
 /// The creature is source and the Character target, as vmangos `Player::OnGossipSelect` has them.
@@ -466,11 +462,10 @@ fn winning_greeting(
         .map_or(fallback, |(_, text_id, _)| text_id)
 }
 
-pub(crate) fn entry_greeting(
+fn entry_greeting(
     ctx: &ReducerContext,
     actor: &crate::WorldEntity,
     npc: &crate::WorldEntity,
-    fallback: u32,
 ) -> u32 {
     // Player::SendPreparedGossip replaces the spawn text whenever a menu is assigned.
     use crate::game_creature_spawn;
@@ -488,7 +483,7 @@ pub(crate) fn entry_greeting(
                 .find(crate::creatures::source_of(&spawn))
                 .map(|row| row.text_id)
         })
-        .unwrap_or(fallback);
+        .unwrap_or(DEFAULT_GOSSIP_MESSAGE);
     let rows = ctx.db.game_gossip_greeting().by_entry().filter(&npc.entry);
     winning_greeting(
         ctx,
@@ -504,9 +499,8 @@ pub(crate) fn open_entry_greeting(
     ctx: &ReducerContext,
     actor: &crate::WorldEntity,
     npc: &crate::WorldEntity,
-    fallback: u32,
 ) -> u32 {
-    let text_id = entry_greeting(ctx, actor, npc, fallback);
+    let text_id = entry_greeting(ctx, actor, npc);
     start_script(
         ctx,
         (gossip_script_scope::ENTRY_GREETING, npc.entry, text_id),
@@ -516,7 +510,7 @@ pub(crate) fn open_entry_greeting(
     text_id
 }
 
-pub(crate) fn menu_greeting(
+fn menu_greeting(
     ctx: &ReducerContext,
     actor: &crate::WorldEntity,
     npc: &crate::WorldEntity,

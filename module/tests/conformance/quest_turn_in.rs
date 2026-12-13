@@ -44,7 +44,6 @@ const SMSG_QUESTGIVER_QUEST_COMPLETE: u16 = 0x191;
 const SMSG_QUESTGIVER_QUEST_FAILED: u16 = 0x192;
 const SMSG_SET_FACTION_STANDING: u16 = 0x124;
 const CMSG_GOSSIP_HELLO: u32 = 0x17B;
-const SMSG_GOSSIP_MESSAGE: u16 = 0x17D;
 const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x112;
 const SMSG_QUESTGIVER_QUEST_INVALID: u16 = 0x18F;
 const NOT_ENOUGH_MONEY_REASON: u32 = 22;
@@ -1760,7 +1759,10 @@ fn a_dead_character_turns_in_only_at_a_giver_that_serves_the_dead() {
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET type_flags = 2 WHERE entry = {SCENARIO_QUESTGIVER_ENTRY}"
     ));
-    assert!(opcodes(&gossip(&mut connection)).contains(&SMSG_GOSSIP_MESSAGE));
+    assert_eq!(
+        opcodes(&gossip(&mut connection)),
+        [SMSG_QUESTGIVER_OFFER_REWARD]
+    );
     assert_eq!(
         opcodes(&hello(&mut connection, giver)),
         [SMSG_QUESTGIVER_OFFER_REWARD]
