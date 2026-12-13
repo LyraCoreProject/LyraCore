@@ -129,6 +129,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
             crate::instance::molten_core::ragnaros::aggro(ctx, &unit, target);
             crate::instance::molten_core::reactions::aggro(ctx, &unit);
         }
+        if unit.map_id == 43 && unit.entry == 3678 {
+            dungeons::wailing_caverns::escort::aggro(ctx, unit.guid, target);
+        }
         dungeons::razorfen::aggro(ctx, &unit, target);
         crate::creatures::onyxia::aggro(ctx, &unit);
         crate::creatures::ouro::aggro(ctx, &unit);
@@ -633,6 +636,11 @@ pub(super) fn send_script_event(
     };
     if !runs_eventai(ctx, &creature) {
         return;
+    }
+    if creature.map_id == 43 && creature.entry == 3678 {
+        if let Some(player) = invoker {
+            dungeons::wailing_caverns::escort::start(ctx, &creature, player);
+        }
     }
     if creature.entry == 16230 && event == 7166 && data == 0 && !creature.dead {
         if let Some(player) = invoker {
