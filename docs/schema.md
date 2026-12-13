@@ -2187,9 +2187,11 @@ An impact lands as vmangos `CheckAtDelay` and `DoAllEffectOnTarget` land a delay
   unit it may no longer harm; for a creature returning home it sends the damage log and deals no
   damage.
 - A unit that became immune to the whole spell in flight takes no effect. An impact that carries
-  damage logs it as absorbed, all but the block, and a harmful spell runs the immune proc pass and
-  draws the unit into combat, as vmangos `DoAllEffectOnTarget` does for `SPELL_MISS_IMMUNE`. An
-  effect whose mechanic it became immune to is dropped.
+  damage logs it as absorbed, all but the block. Only a harmful spell can draw the unit into
+  combat. An effect whose mechanic it became immune to is dropped.
+- For whole immunity and landed non-damaging fear, `can_trigger` and `secondary_target` preserve
+  proc eligibility and target order from launch. Both default to false for older flights.
+  Eligible casts raise one event per unit, with caster and target suppression applied separately.
 - Otherwise the effects apply first, then the damage, as vmangos `DoSpellHitOnUnit` runs before the
   damage. The unit's creature AI then sees the hit, and the healing the effects did is logged as for
   every other unit a cast reaches.

@@ -659,7 +659,8 @@ fn no_damage_bits(hit: &Hit, spell: &LoadedSpell, harmful: bool) -> (u32, u32) {
 }
 
 pub(super) fn non_damaging_fear(spell: &LoadedSpell, landed: u8) -> bool {
-    spell.header.mechanic == MECHANIC_FEAR
+    landed != 0
+        && spell.header.mechanic == MECHANIC_FEAR
         && !spell.effects.iter().any(|e| {
             landed & (1 << e.effect_index) != 0
                 && matches!(
@@ -695,31 +696,6 @@ pub(super) fn run_no_damage_cast_pass(
             true,
         );
     }
-}
-
-/// The proc pass of a harmful spell that an immunity refused whole, with PROC_EX_IMMUNE.
-/// `secondary_target` marks a unit after the first that the cast reached.
-pub(crate) fn run_immune_proc_pass(
-    ctx: &ReducerContext,
-    caster_guid: u64,
-    target_guid: u64,
-    spell_id: u32,
-    secondary_target: bool,
-) {
-    let hit = Hit::spell(HitSource::Spell, spell_id, false);
-    let hit = if secondary_target {
-        hit.as_secondary_target()
-    } else {
-        hit
-    };
-    fire_aura_procs(
-        ctx,
-        caster_guid,
-        target_guid,
-        &hit,
-        (PROC_EX_IMMUNE, 0),
-        true,
-    );
 }
 
 /// vmangos `HunterFrostTrapAuraScript::OnPeriodicTrigger`: each periodic trigger of the area's
@@ -2069,6 +2045,70 @@ mod tests {
             assert!(cast_can_trigger(aura, false, &spell, true));
             spell.family_flags = 1;
             assert!(!cast_can_trigger(aura, false, &spell, true));
+        }
+    }
+
+    #[test]
+    fn an_immune_projectile_keeps_trigger_eligibility_and_masks_each_side() {
+        let mut spell = LoadedSpell {
+            header: Spell {
+                speed_yps: 14.0,
+                damage_class: DAMAGE_CLASS_MAGIC,
+                ..Spell::blank(1, "Projectile")
+            },
+            effects: vec![SpellEffect {
+                kind: E_HEAL,
+                ..SpellEffect::blank(1, 0)
+            }],
+        };
+        let hit = Hit::spell(HitSource::Spell, 1, false).as_secondary_target();
+        assert!(cast_can_trigger(
+            CastOrigin::Triggered,
+            false,
+            &spell.header,
+            false
+        ));
+        spell.header.attributes_ex_3 = 0x10000;
+        assert_eq!(
+            no_damage_bits(&hit, &spell, false),
+            (0, PROC_FLAG_TAKE_HELPFUL_SPELL)
+        );
+        spell.header.damage_class = DAMAGE_CLASS_MELEE;
+        spell.header.attributes_ex_3 = 0x20000;
+        assert_eq!(
+            no_damage_bits(&hit, &spell, true),
+            (PROC_FLAG_SUCCESSFUL_NEGATIVE_SPELL_HIT, 0)
+        );
+    }
+
+    #[test]
+    fn flash_bomb_requires_a_landed_effect_to_raise_a_fear_hit() {
+        for id in [5134, 29419] {
+            let spell = LoadedSpell {
+                header: Spell {
+                    mechanic: MECHANIC_FEAR,
+                    speed_yps: 14.0,
+                    damage_class: DAMAGE_CLASS_MAGIC,
+                    ..Spell::blank(id, "Flash Bomb")
+                },
+                effects: vec![SpellEffect {
+                    kind: A_CONTROL,
+                    ..SpellEffect::blank(id, 0)
+                }],
+            };
+            assert!(cast_can_trigger(
+                CastOrigin::Triggered,
+                true,
+                &spell.header,
+                true
+            ));
+            assert!(!non_damaging_fear(&spell, 0));
+            assert!(non_damaging_fear(&spell, 1));
+            let hit = Hit::spell(HitSource::Spell, id, false);
+            assert_eq!(
+                no_damage_bits(&hit, &spell, true).1,
+                PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT
+            );
         }
     }
 
