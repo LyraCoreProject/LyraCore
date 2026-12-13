@@ -7,6 +7,7 @@ use crate::{
 };
 
 use super::*;
+use crate::encounter::dungeons::blackrock_spire;
 use crate::game_creature_template;
 
 pub(crate) mod cadence;
@@ -248,6 +249,7 @@ pub(crate) fn active_cell_creatures(
     let now_ms = crate::time::now_ms_u32(ctx);
     let radius = active_cell_radius(ctx);
     let mut awake = std::collections::HashSet::new();
+    let mut beasts = Vec::new();
     let mut pets: Vec<u64> = Vec::new();
     let mut in_combat: Vec<u64> = Vec::new();
 
@@ -307,9 +309,20 @@ pub(crate) fn active_cell_creatures(
         }
         for creature in entities.by_cell().filter((map, instance, first..=last)) {
             if !creature.is_player() && slice.owns(creature.guid) && awake.insert(creature.guid) {
+                if sense
+                    && blackrock_spire::needs_immolate(&creature, |id| {
+                        crate::spell::has_aura(ctx, creature.guid, id)
+                    })
+                {
+                    beasts.push((creature.guid, creature.level as u8));
+                }
                 crate::pass::hold_unit(creature);
             }
         }
+    }
+    // Finish reading the cell index before a triggered cast can change its rows.
+    for (guid, level) in beasts {
+        blackrock_spire::maintain_immolate(ctx, guid, level);
     }
     TickSweep {
         active: awake,
