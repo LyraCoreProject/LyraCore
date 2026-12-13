@@ -906,11 +906,6 @@ pub(crate) fn spell_hit_enters_combat(
             .is_some_and(|spell| spell.channelled())
 }
 
-// vmangos SPELL_ATTR_EX_NO_THREAT and SPELL_ATTR_EX_THREAT_ONLY_ON_MISS, kept in `attributes_ex`.
-const SPELL_ATTR_EX_NO_THREAT: u32 = 0x0000_0400;
-const SPELL_ATTR_EX_THREAT_ONLY_ON_MISS: u32 = 0x0020_0000;
-// vmangos SPELL_ATTR_EX2_NO_INITIAL_THREAT and NOT_AN_ACTION, kept in `attributes_ex_2`.
-const SPELL_ATTR_EX2_NO_INITIAL_THREAT: u32 = 0x0040_0000;
 const SPELL_ATTR_EX2_NOT_AN_ACTION: u32 = 0x1000_0000;
 
 /// Whether a Ground Area enters combat with a unit it reaches (docs/schema.md#ground-areas).
@@ -928,11 +923,8 @@ pub(crate) fn ground_area_enters_combat(
             .spell_id()
             .find(spell_id)
             .is_some_and(|spell| {
-                spell.attributes_ex & (SPELL_ATTR_EX_NO_THREAT | SPELL_ATTR_EX_THREAT_ONLY_ON_MISS)
-                    == 0
-                    && spell.attributes_ex_2
-                        & (SPELL_ATTR_EX2_NO_INITIAL_THREAT | SPELL_ATTR_EX2_NOT_AN_ACTION)
-                        == 0
+                spell.allows_initial_threat()
+                    && spell.attributes_ex_2 & SPELL_ATTR_EX2_NOT_AN_ACTION == 0
             })
 }
 

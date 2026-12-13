@@ -509,12 +509,6 @@ symbol = "direct_spell_crit_chance"
 evidence = "Source reading, not measured. At d9173eca, Unit::GetSpellCritChance (Unit.cpp:5242-5243) returns 0 for SPELL_DAMAGE_CLASS_NONE."
 
 [[known_gaps]]
-description = "A refused harmful spell with SPELL_ATTR_EX_NO_THREAT still draws the creature into combat."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "answer_whole_refusals"
-evidence = "Source reading, not measured. Spell.cpp Spell::DoAllEffectOnTarget skips engagement for SPELL_ATTR_EX_NO_THREAT unless failure breaks stealth. answer_whole_refusals engages without checking that attribute."
-
-[[known_gaps]]
 description = "A queued strike refused as immune, like one that misses or is dodged or parried, sends no SMSG_ATTACKERSTATEUPDATE. vmangos sends the next-swing spell's attack state with the victim state of its miss."
 path = "module/src/native/combat.rs"
 symbol = "combat_event"
@@ -1157,6 +1151,21 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/school_immunity.rs"
 function = "a_refused_harmful_spell_draws_the_creature_into_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "initial_threat_flags_apply_only_on_hit_and_aura_refusals_need_speed"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "a_no_threat_debuff_neither_engages_on_immunity_nor_on_landing"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "failure_breaks_stealth_overrides_no_threat_on_immunity"
 rung = "durable_module"
 
 [[tests]]
