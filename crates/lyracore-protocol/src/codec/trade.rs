@@ -28,29 +28,30 @@ pub fn build_trade_event(kind: u8, other_guid: u64, payload: &str) -> Option<Ser
         kind::TRADE_ACCEPT => Some(SMSG_TRADE_STATUS::TradeAccept),
         kind::BACK_TO_TRADE => Some(SMSG_TRADE_STATUS::BackToTrade),
         kind::TRADE_COMPLETE => Some(SMSG_TRADE_STATUS::TradeComplete),
-        kind::INV_FULL_SELF => Some(SMSG_TRADE_STATUS::CloseWindow {
-            inventory_result: wow_world_messages::vanilla::InventoryResult::InventoryFull,
-            item_limit_category_id: 0,
-            target_error: false,
-        }),
-        kind::INV_FULL_PARTNER => Some(SMSG_TRADE_STATUS::CloseWindow {
-            inventory_result: wow_world_messages::vanilla::InventoryResult::InventoryFull,
-            item_limit_category_id: 0,
-            target_error: true,
-        }),
-        kind::GOLD_FAIL_SELF => Some(SMSG_TRADE_STATUS::CloseWindow {
-            inventory_result: wow_world_messages::vanilla::InventoryResult::NotEnoughMoney,
-            item_limit_category_id: 0,
-            target_error: false,
-        }),
-        kind::GOLD_FAIL_PARTNER => Some(SMSG_TRADE_STATUS::CloseWindow {
-            inventory_result: wow_world_messages::vanilla::InventoryResult::NotEnoughMoney,
-            item_limit_category_id: 0,
-            target_error: true,
-        }),
+        // Retryable errors leave the window open. The reducer sends BACK_TO_TRADE separately.
+        kind::INV_FULL_SELF => return Some(notification("You do not have enough free slots.")),
+        kind::INV_FULL_PARTNER => {
+            return Some(notification(
+                "Your trade partner does not have enough free slots.",
+            ))
+        }
+        kind::GOLD_FAIL_SELF => return Some(notification("You do not have enough gold.")),
+        kind::GOLD_FAIL_PARTNER => {
+            return Some(notification(
+                "Your trade partner does not have enough gold.",
+            ))
+        }
         _ => None,
     }?;
     Some(ServerOpcodeMessage::SMSG_TRADE_STATUS(Box::new(status)))
+}
+
+fn notification(text: &str) -> ServerOpcodeMessage {
+    ServerOpcodeMessage::SMSG_NOTIFICATION(Box::new(
+        wow_world_messages::vanilla::SMSG_NOTIFICATION {
+            notification: text.into(),
+        },
+    ))
 }
 
 fn trade_offer_extended(
@@ -59,11 +60,15 @@ fn trade_offer_extended(
 ) -> Option<wow_world_messages::vanilla::SMSG_TRADE_STATUS_EXTENDED> {
     use wow_world_messages::vanilla::{TradeSlot, SMSG_TRADE_STATUS_EXTENDED};
     let (gold, views) = lyracore_shared::trade::decode_offer(payload)?;
-    let mut trade_slots = [TradeSlot::default(); 7];
+    let mut trade_slots = std::array::from_fn(|i| TradeSlot {
+        trade_slot_number: i as u8,
+        ..TradeSlot::default()
+    });
     for v in views {
         let slot = trade_slots.get_mut(v.trade_slot as usize)?;
         *slot = TradeSlot {
-            trade_slot_number: v.trade_slot,
+            spell_charges: v.spell_charges,
+            lock_id: v.lock_id,
             item: v.entry,
             display_id: v.display_id,
             stack_count: v.stack_count,
@@ -73,7 +78,7 @@ fn trade_offer_extended(
             durability: v.durability,
             wrapped: v.wrapped,
             gift_wrapper: wow_world_messages::Guid::new(v.gift_creator_guid),
-            ..TradeSlot::default()
+            ..*slot
         };
     }
     Some(SMSG_TRADE_STATUS_EXTENDED {
@@ -92,6 +97,28 @@ mod tests {
     use lyracore_shared::trade::{encode_offer, event_kind, OfferSlot};
 
     #[test]
+    fn retryable_trade_failures_notify_without_closing_the_window() {
+        for (kind, subject) in [
+            (event_kind::GOLD_FAIL_SELF, "You do not have enough gold"),
+            (
+                event_kind::INV_FULL_SELF,
+                "You do not have enough free slots",
+            ),
+            (
+                event_kind::INV_FULL_PARTNER,
+                "Your trade partner does not have enough free slots",
+            ),
+        ] {
+            let Some(ServerOpcodeMessage::SMSG_NOTIFICATION(notice)) =
+                build_trade_event(kind, 0, "")
+            else {
+                panic!("expected a notification for {kind}");
+            };
+            assert!(notice.notification.starts_with(subject));
+        }
+    }
+
+    #[test]
     fn a_gifts_trade_slot_says_it_is_wrapped_and_names_its_wrapper() {
         let gift = OfferSlot {
             trade_slot: 2,
@@ -104,6 +131,8 @@ mod tests {
             random_property_id: 0,
             wrapped: true,
             gift_creator_guid: 9,
+            spell_charges: u32::MAX,
+            lock_id: 42,
         };
         let payload = encode_offer(0, &[gift]);
 
@@ -113,6 +142,14 @@ mod tests {
             panic!("an offer is sent as SMSG_TRADE_STATUS_EXTENDED");
         };
 
+        for (i, slot) in offer.trade_slots.iter().enumerate() {
+            assert_eq!(slot.trade_slot_number, i as u8);
+            if i != 2 {
+                assert_eq!(slot.item, 0);
+            }
+        }
+        assert_eq!(offer.trade_slots[2].spell_charges, u32::MAX);
+        assert_eq!(offer.trade_slots[2].lock_id, 42);
         assert!(offer.trade_slots[2].wrapped);
         assert_eq!(offer.trade_slots[2].gift_wrapper.guid(), 9);
         assert!(!offer.trade_slots[0].wrapped);

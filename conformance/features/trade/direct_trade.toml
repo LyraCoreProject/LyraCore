@@ -9,6 +9,11 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["direct_trade"]
 prerequisites = []
 tests = [
+    { path = "module/tests/trade_bag_items.rs", function = "a_lower_stack_cap_rolls_back_both_offers_without_losing_items", rung = "durable_module" },
+    { path = "module/src/trade.rs", function = "offer_slot_view_joins_instance_state_with_template_identity", rung = "unit" },
+    { path = "crates/lyracore-shared/src/trade.rs", function = "queued_offers_without_charges_and_locks_still_decode", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/trade.rs", function = "a_gifts_trade_slot_says_it_is_wrapped_and_names_its_wrapper", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/trade.rs", function = "retryable_trade_failures_notify_without_closing_the_window", rung = "unit" },
     { path = "module/tests/trade_bag_items.rs", function = "each_accept_checks_both_purses_and_a_short_offer_can_be_retried", rung = "durable_module" },
     { path = "module/tests/trade_bag_items.rs", function = "offer_edits_delay_both_accepts_until_the_next_clock_second", rung = "durable_module" },
     { path = "module/src/trade.rs", function = "gold_after_checks_the_net_balance_against_the_player_cap", rung = "unit" },
@@ -47,7 +52,7 @@ symbol = "can_receive"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9493-L9533"
 
 [[known_gaps]]
-description = "The trade window shows no item creator, spell charges or lock. Of 17707 item templates at patch 10 or below, 2911 have a spell charge and 24 a lock."
+description = "The trade window still shows no item creator. The gift wrapper is a separate field in both servers."
 path = "crates/lyracore-protocol/src/codec/trade.rs"
 symbol = "trade_offer_extended"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L71-L88"
@@ -63,12 +68,6 @@ id = "offered_item_stays_in_the_trade"
 result = "The Auction House, destroy, vendor sale, permanent enchanting and Feed Pet refuse an item offered in a Trade Session, and ranged ammo, quest hand-ins and spell reagents take from other stacks. Quest abandon and the Package API's remove_items take from other stacks first and then from an offered one, so the abandon always succeeds and the Package call refuses only for a shortage. An offered stack that loses items shrinks in the offer, and one that empties leaves it. A write that changes what the trade window shows of an offered item, or its soulbound state, resets both accepts and resends the offer. A Trade Commit whose offered item is gone or has another owner cancels the trade for both Characters. The Reference Server lets the Auction House, destroy, vendor sale and Feed Pet take an offered item, lets Spell::TakeAmmo and Player::DestroyItemCount take from an offered stack because Item::IsInTrade is set only while HandleAcceptTradeOpcode completes the trade, and lets a permanent enchant overwrite an offered item without resetting the accepts. Its HandleAcceptTradeOpcode then skips the slot, because TradeData::GetItem finds no item for it, so the partner pays for nothing. Leaving the quest log destroys every copy of a quest-bonded required item, offered or not, and an offered copy leaves the offer. The Reference Server destroys it too, because Item::IsInTrade is not set then, and its trade slot then dangles."
 reason = "The partner accepted a specific item. An offered item that leaves or changes must not let the trade complete without it."
 source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L308-L338"
-
-[[known_gaps]]
-description = "Empty trade slots all carry slot number zero. vmangos numbers each slot from 0 through 6."
-path = "crates/lyracore-protocol/src/codec/trade.rs"
-symbol = "trade_offer_extended"
-evidence = "direct_trade offer_item, offer_money and counter_offer, opcode 289 slots 1-6 on modified 6f1ecce66. Default slots at 867dc2487. vmangos d9173eca TradeHandler.cpp 65-68."
 
 [[known_gaps]]
 description = "A traded item that moves intact receives a new GUID. vmangos moves the same item to the partner."
@@ -89,7 +88,7 @@ symbol = "run_trade_commit"
 evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 623-651 and 786-918 commit or refuse and publish trade events without an offer audit record. Handlers/TradeHandler.cpp:330-345 calls Objects/TradeData.cpp:48-62 FillTransactionLog for both sides. World.cpp:3151-3178 World::LogTransaction writes logs_transactions when configured."
 
 [[known_gaps]]
-description = "On insufficient funds or inventory space the server preserves the session, but the codec sends a CloseWindow error where vmangos sends a notification."
+description = "Insufficient funds and inventory space now send notifications with fixed English text. vmangos selects localized strings 801–803. Exact wording has not been compared."
 path = "crates/lyracore-protocol/src/codec/trade.rs"
 symbol = "build_trade_event"
 evidence = "vmangos d9173eca src/game/Handlers/TradeHandler.cpp:278-292,431-454 HandleAcceptTradeOpcode sends LANG_NOT_ENOUGH_GOLD or the two free slot notifications."
