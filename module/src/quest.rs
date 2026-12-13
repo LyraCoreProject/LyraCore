@@ -689,6 +689,21 @@ pub(crate) fn quest_collects(ctx: &ReducerContext, quest_entry: u32, entry: u32)
         .any(|o| o.kind == objective_kind::COLLECT_ITEM && o.target_entry == entry)
 }
 
+/// Player::AdjustQuestReqItemCount includes bank storage in delivery progress.
+pub(crate) fn delivery_count(ctx: &ReducerContext, guid: u64, entry: u32) -> u32 {
+    ctx.db
+        .game_item_instance()
+        .by_owner_guid()
+        .filter(guid)
+        .filter(|item| {
+            item.entry == entry
+                && (crate::items::is_carried_slot(item.slot)
+                    || crate::items::is_bank_slot(item.slot))
+        })
+        .map(|item| item.stack_count)
+        .fold(0, u32::saturating_add)
+}
+
 pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
     // A shared timer can reach zero before the next quest timer pass.
     if cq.deadline_micros > 0
@@ -725,7 +740,7 @@ pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bo
                 required_count: obj.required_count,
             }),
         &cq.counts,
-        |entry| crate::items::item_count(ctx, cq.character_guid, entry),
+        |entry| delivery_count(ctx, cq.character_guid, entry),
         |faction| crate::reputation::reputation(ctx, cq.character_guid, faction).unwrap_or(0),
         requires_event_credit,
         has_event_credit,
@@ -1785,7 +1800,7 @@ pub(crate) fn request_turn_in_quest(
 
 /// A refused turn-in; vmangos `Player::CanRewardQuest` sends its own notice for the named ones.
 pub(crate) enum TurnInRefusal {
-    /// An auto-complete quest whose required items the Character does not carry.
+    /// The Character does not carry all required delivery items.
     MissingItems,
     /// An auto-complete quest whose cost the Character cannot pay.
     MissingMoney,
@@ -1903,7 +1918,25 @@ pub(crate) fn rewardable_attempt(
     if !quest_is_complete(ctx, &cq) {
         return Err("quest objectives not complete".to_string().into());
     }
+    require_carried_items(ctx, player.guid, tmpl.entry)?;
     Ok(cq)
+}
+
+// Player::CanRewardQuest checks carried copies even when the log is complete.
+fn require_carried_items(ctx: &ReducerContext, guid: u64, quest: u32) -> Result<(), TurnInRefusal> {
+    let carries_items = ctx
+        .db
+        .game_quest_objective()
+        .by_quest()
+        .filter(&quest)
+        .filter(|objective| objective.kind == objective_kind::COLLECT_ITEM)
+        .all(|objective| {
+            crate::items::item_count(ctx, guid, objective.target_entry) >= objective.required_count
+        });
+    if !carries_items {
+        return Err(TurnInRefusal::MissingItems);
+    }
+    Ok(())
 }
 
 // An auto-complete quest needs no accept: only its requirements, its items and its cost.
@@ -1929,19 +1962,7 @@ fn rewardable_auto_complete(
         return Err(QUEST_NOT_OFFERED.to_string().into());
     }
     let cq = existing.unwrap_or_else(|| new_attempt(player.guid, tmpl.entry, Vec::new(), 0));
-    let carries_items = ctx
-        .db
-        .game_quest_objective()
-        .by_quest()
-        .filter(&tmpl.entry)
-        .filter(|objective| objective.kind == objective_kind::COLLECT_ITEM)
-        .all(|objective| {
-            crate::items::item_count(ctx, player.guid, objective.target_entry)
-                >= objective.required_count
-        });
-    if !carries_items {
-        return Err(TurnInRefusal::MissingItems);
-    }
+    require_carried_items(ctx, player.guid, tmpl.entry)?;
     if player.money < tmpl.required_money {
         return Err(TurnInRefusal::MissingMoney);
     }
