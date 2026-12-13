@@ -3,8 +3,11 @@
 mod deadmines;
 pub(crate) mod dialogue;
 pub(crate) mod dire_maul;
+mod razorfen_kraul;
 mod scholomance;
 pub(crate) mod uldaman;
+mod wailing_caverns;
+mod zulgurub;
 
 use spacetimedb::{ReducerContext, Table};
 
@@ -22,6 +25,10 @@ use crate::{
     CreatureSpawn, GameObject, WorldEntity,
 };
 
+const SHADOWFANG: u32 = 33;
+const RETHILGORE: u32 = key(SHADOWFANG, 2);
+const FENRUS: u32 = key(SHADOWFANG, 3);
+const NANDOS: u32 = key(SHADOWFANG, 4);
 const GNOMEREGAN: u32 = 90;
 const ULDAMAN: u32 = 70;
 const TEMPLE: u32 = 109;
@@ -54,6 +61,9 @@ pub(crate) fn locked(ctx: &ReducerContext, go: &GameObject) -> bool {
 
 fn gate(map: u32, entry: u32) -> Option<u32> {
     match (map, entry) {
+        (razorfen_kraul::MAP, razorfen_kraul::WARD) => Some(razorfen_kraul::AGATHELOS),
+        (SHADOWFANG, 18972) => Some(FENRUS),
+        (SHADOWFANG, 18971) => Some(NANDOS),
         (deadmines::MAP, 13965) => Some(deadmines::RHAHK),
         (deadmines::MAP, 16400) => Some(deadmines::SNEED),
         (deadmines::MAP, 16399) => Some(deadmines::GILNID),
@@ -207,18 +217,22 @@ fn remove_immunity(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
-    if unit.map_id == deadmines::MAP && unit.instance_id != 0 {
-        deadmines::created(ctx, unit);
+    if unit.instance_id == 0 {
+        return;
     }
-    if unit.map_id == ULDAMAN && unit.instance_id != 0 {
-        uldaman::created(ctx, unit);
-    }
-    if unit.map_id == TEMPLE
-        && matches!(unit.entry, 5710 | 5711)
-        && unit.instance_id != 0
-        && get_encounter_state(ctx, unit.instance_id, PROTECTORS) == ENCOUNTER_DONE
-    {
-        remove_immunity(ctx, unit.guid);
+    match unit.map_id {
+        deadmines::MAP => deadmines::created(ctx, unit),
+        ULDAMAN => uldaman::created(ctx, unit),
+        razorfen_kraul::MAP => razorfen_kraul::created(ctx, unit),
+        wailing_caverns::MAP => wailing_caverns::created(ctx, unit),
+        zulgurub::MAP => zulgurub::created(ctx, unit),
+        TEMPLE
+            if matches!(unit.entry, 5710 | 5711)
+                && get_encounter_state(ctx, unit.instance_id, PROTECTORS) == ENCOUNTER_DONE =>
+        {
+            remove_immunity(ctx, unit.guid);
+        }
+        _ => {}
     }
 }
 
@@ -267,6 +281,10 @@ fn release_priests(ctx: &ReducerContext, boss: &WorldEntity) {
 
 fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)> {
     match entry {
+        3914 => Some((SHADOWFANG, RETHILGORE)),
+        4274 => Some((SHADOWFANG, FENRUS)),
+        3927 => Some((SHADOWFANG, NANDOS)),
+        razorfen_kraul::KEEPER => Some((razorfen_kraul::MAP, razorfen_kraul::AGATHELOS)),
         644 => Some((deadmines::MAP, deadmines::RHAHK)),
         643 => Some((deadmines::MAP, deadmines::SNEED)),
         1763 => Some((deadmines::MAP, deadmines::GILNID)),
@@ -281,7 +299,10 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         // Skeram's images share his entry but have no authored spawn.
         15263 => authored().then_some((AQ, SKERAM)),
         15509 => Some((AQ, HUHURAN)),
-        _ => scholomance::encounter(entry).map(|id| (scholomance::MAP, id)),
+        _ => scholomance::encounter(entry)
+            .map(|id| (scholomance::MAP, id))
+            .or_else(|| wailing_caverns::encounter(entry).map(|id| (wailing_caverns::MAP, id)))
+            .or_else(|| zulgurub::encounter(entry).map(|id| (zulgurub::MAP, id))),
     }
 }
 
@@ -326,6 +347,16 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         return;
     };
     match id {
+        _ if map == wailing_caverns::MAP => wailing_caverns::died(ctx, &boss, id),
+        _ if map == zulgurub::MAP => zulgurub::died(ctx, &boss, id),
+        razorfen_kraul::AGATHELOS => razorfen_kraul::died(ctx, &boss),
+        RETHILGORE | FENRUS | NANDOS => {
+            upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0);
+            // Fenrus only opens the sorcerer's door on object recreation.
+            if id == NANDOS {
+                set_object(ctx, &boss, 18971, true);
+            }
+        }
         _ if map == scholomance::MAP => scholomance::died(ctx, &boss, id),
         _ if map == deadmines::MAP => deadmines::died(ctx, &boss, id),
         dire_maul::MOLDAR => upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0),
@@ -371,6 +402,18 @@ mod tests {
         let mut result = Vec::new();
         fight_objects(id, state, |entry, active| result.push((entry, active)));
         result
+    }
+
+    #[test]
+    fn shadowfang_restores_each_door_from_its_own_boss() {
+        for (entry, door) in [(4274, 18972), (3927, 18971)] {
+            assert_eq!(
+                death_event(entry, || false),
+                gate(SHADOWFANG, door).map(|id| (SHADOWFANG, id))
+            );
+        }
+        assert_eq!(gate(SHADOWFANG, 18895), None);
+        assert_ne!(gate(SHADOWFANG, 18972), gate(SHADOWFANG, 18971));
     }
 
     #[test]

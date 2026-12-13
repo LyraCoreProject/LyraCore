@@ -183,6 +183,31 @@ path = "module/src/instance/stratholme.rs"
 function = "baron_is_silent_at_the_one_minute_warning"
 rung = "unit"
 
+[[tests]]
+path = "module/src/encounter/dungeons.rs"
+function = "shadowfang_restores_each_door_from_its_own_boss"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/razorfen_kraul.rs"
+function = "only_the_last_keeper_releases_agathelos_once"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/wailing_caverns.rs"
+function = "nightmare_spares_kresh_druids_critters_and_unlooted_corpses"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/wailing_caverns.rs"
+function = "serpentis_warns_once_and_the_disciple_waits_for_all_four_lords"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/zulgurub.rs"
+function = "hakkar_counts_unfinished_priests_only"
+rung = "unit"
+
 [[known_gaps]]
 description = "Dire Maul does not count surviving guards for Gordok Tribute or record the final count when the tribute chest appears."
 path = "module/src/instance.rs"
@@ -352,12 +377,6 @@ symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/instance_zulfarrak.cpp:260-337,358-379 instance_zulfarrak. The Module has no Zul’Farrak wave state or prisoner movement binding."
 
 [[known_gaps]]
-description = "Killing the last Ward Keeper in Razorfen Kraul does not open Agathelos’s ward and start his running waypoint path."
-path = "module/src/encounter.rs"
-symbol = "notify_from_eventai"
-evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/razorfen_kraul/instance_razorfen_kraul.cpp:51-81 instance_razorfen_kraul. The Ward Keeper signal in importer/src/eventai_vmangos.rs:733 has no bundled handler counting keepers and releasing creature 4422 through ward 21099."
-
-[[known_gaps]]
 description = "When Grimstone reaches waypoint 5 with Theldren’s challenge in progress, the instance does not grant kill credit 16166 to every player present or respawn Arena Spoils."
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
@@ -374,12 +393,6 @@ description = "Victor Nefarius does not start the five-hour Scepter run from the
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_victor_nefarius.cpp:65-66,219-227,273-297,338-356,587-607 boss_victor_nefariusAI::HandleScepterRun and SummonedCreatureJustDied. LyraCore c16fa4b8f has no Blackwing Lair binding."
-
-[[known_gaps]]
-description = "Hakkar’s creation and the Hakkar power update do not set aura 24692 on a living Hakkar to one stack per unfinished high priest encounter or remove it when all five are done."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/instance_zulgurub.cpp:46-84,104-130,159-188 UpdateHakkarPowerStacks, OnCreatureCreate and SetData, zulgurub.h:13. LyraCore c16fa4b8f binds only Ohgan in Zul’Gurub."
 
 [[known_gaps]]
 description = "Andorov and his Kaldorei Elites lack the death rule that sets a four-day respawn before Kurinnaxx falls or during the Rajaxx fight and fifteen minutes otherwise. Andorov also loses gossip on death."
@@ -404,9 +417,3 @@ description = "During the invulnerable and weakened phases, when C’Thun finds 
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:1602-1610,1713-1716 CheckIfAllDead and instance_temple_of_ahnqiraj.cpp:661-682 KillPlayersInStomach. LyraCore c16fa4b8f The Module has no binding for this encounter transition."
-
-[[known_gaps]]
-description = "Mutanus’s defeat does not despawn tracked Wailing Caverns creatures that are alive or have empty loot. Corpses with loot remain, and the tracking list excludes critters, faction 35 and Kresh (3653)."
-path = "module/src/encounter.rs"
-symbol = "notify_from_eventai"
-evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/wailing_caverns/instance_wailing_caverns.cpp:85-88,140-155 instance_wailing_caverns::OnCreatureCreate and SetData. EventAI death event 1720976 for 3654 supplies the completion signal. LyraCore c16fa4b8f The Mutanus notification has no installed package handler to perform the cleanup."
