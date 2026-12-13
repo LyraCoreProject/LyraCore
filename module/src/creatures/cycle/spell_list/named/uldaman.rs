@@ -2,6 +2,7 @@
 use super::{fixed, retry, Action, Reset};
 use lyracore_shared::creature_spell_list::SlotTarget::{Caster, Victim};
 
+const BASILISKS: &[Action] = &[fixed(3636, Victim, 2000, 28000)];
 const KEEPERS: &[Action] = &[retry(5568, Victim, (4000, 9000), (4000, 10000))];
 const WARDERS: &[Action] = &[Action {
     reset: Reset::OnAttempt,
@@ -18,6 +19,7 @@ const IRONAYA: &[Action] = &[
 pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
     Some(match entry {
         4857 => KEEPERS,
+        4863 => BASILISKS,
         10120 => WARDERS,
         2748 => ARCHAEDAS,
         7228 => IRONAYA,

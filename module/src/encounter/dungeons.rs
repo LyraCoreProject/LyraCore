@@ -244,6 +244,9 @@ pub(crate) fn hidden(ctx: &ReducerContext, spawn: &CreatureSpawn) -> bool {
     if spawn.map_id == deadmines::MAP && spawn.instance_id != 0 {
         return deadmines::hidden(ctx, spawn);
     }
+    if spawn.map_id == ULDAMAN && spawn.entry == 10120 && !uldaman::in_room(spawn.x, spawn.y) {
+        return false;
+    }
     spawn.instance_id != 0
         && hidden_by(spawn.map_id, spawn.entry, |id| {
             get_encounter_state(ctx, spawn.instance_id, id) == ENCOUNTER_DONE

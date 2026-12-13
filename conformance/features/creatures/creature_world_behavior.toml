@@ -315,6 +315,21 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/encounter/dungeons/uldaman.rs"
+function = "only_minions_fall_back_to_the_boss_victim_when_no_hostile_is_nearby"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/uldaman.rs"
+function = "only_the_landed_awakening_for_each_minion_can_start_its_wake"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "uldaman_threat_switches_on_refusal_and_only_slumber_repeats"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/uldaman.rs"
 function = "archaedas_wakes_each_wave_once_even_when_damage_crosses_both_thresholds"
 rung = "unit"
 
@@ -1139,12 +1154,6 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 690901 command 10, rule 690901, refused eventai.command:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Archaedas schedules Earthen Guardian, Hallshaper, Custodian and Vault Warder wakes on cast start. An interrupted awakening can still bring the minions into combat. Minions also lack the boss-victim fallback on evade."
-path = "module/src/encounter/dungeons/uldaman.rs"
-symbol = "advance_uldaman"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/uldaman/boss_archaedas.cpp mob_archaedas_minionsAI::SpellHit and EnterEvadeMode. The Module schedules the 10254 visual and delayed attack independently of the spell hit."
-
-[[known_gaps]]
 description = "Creature 7086 Cursed Ooze: missing despawn or emote; vmangos C++ AI `npc_cursed_ooze`. Bucket 2: C++ script_name. Alliance starter profile."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -1169,10 +1178,10 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 2608 command 1, rule 720702, refused eventai.script:2608:command:3:coordinates-type; generic_scripts 2608 command 3, rule 720702, refused eventai.script:2608:command:3:coordinates-type; generic_scripts 2608 command 4, rule 720702, refused eventai.script:2608:command:3:coordinates-type; generic_scripts 2608 command 7, rule 720702, refused eventai.script:2608:command:3:coordinates-type; generic_scripts 2608 command 0, rule 720702, refused eventai.script:2608:command:3:coordinates-type. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Ironaya drops threat on a landed Knock Away instead of on the attempt, and does not engage the zone on aggro. Her first Arcing Smash is immediately eligible."
-path = "module/src/encounter/dungeons/uldaman.rs"
-symbol = "knockaway"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/uldaman/boss_ironaya.cpp Aggro and UpdateAI. Reset leaves Arcing_Timer uninitialized."
+description = "Ironaya’s first Arcing Smash is immediately eligible. The reference script leaves its initial delay undefined."
+path = "module/src/creatures/cycle/spell_list/named/uldaman.rs"
+symbol = "IRONAYA"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/uldaman/boss_ironaya.cpp declares Arcing_Timer without an initializer. Reset leaves it untouched and UpdateAI sets it to 13000 after the first attempt."
 
 # Ukorz (7267) speaks when Weegli opens the door (zulfarrak.cpp:393-394).
 # Neither creature_spells 72670 nor EventAI 726701, 726705–726707 summons a creature.

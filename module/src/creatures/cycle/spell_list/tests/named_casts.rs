@@ -14,6 +14,34 @@ fn actor(fight: &mut Fight, entry: u32, health: u32, distance: f32) {
 }
 
 #[test]
+fn uldaman_threat_switches_on_refusal_and_only_slumber_repeats() {
+    for (entry, spell, delay) in [(7228, 10101, 0), (4863, 3636, 2001)] {
+        let mut f = fight(entry, 49, 4.0);
+        f.threat = vec![unit(VICTIM), unit(HEALER)];
+        f.refused.borrow_mut().insert(spell);
+        f.pass(T0);
+        if delay != 0 {
+            f.pass(T0 + delay - 1);
+            assert!(f.threat_changes.is_empty());
+            f.pass(T0 + delay);
+        }
+        assert_eq!(f.threat_changes, [(CREATURE, VICTIM, -100)]);
+        assert_eq!(f.casters[0].victim, HEALER);
+        f.refused.borrow_mut().clear();
+        f.pass(T0 + delay + 28000);
+        assert_eq!(f.threat_changes.len(), 1);
+        f.pass(T0 + delay + 28001);
+        if entry == 4863 {
+            assert_eq!(f.casts, [(CREATURE, spell, HEALER)]);
+            assert_eq!(f.threat_changes[1], (CREATURE, HEALER, -100));
+        } else {
+            assert_eq!(f.threat_changes.len(), 1);
+            assert!(!f.cast_spells().contains(&spell));
+        }
+    }
+}
+
+#[test]
 fn invaders_check_distance_to_the_victim_even_for_self_casts_and_retry_failed_attacks() {
     for (entry, spell, delay, range, target, repeat) in [
         (14455, 17207, 100, 8.0, CREATURE, 9000),

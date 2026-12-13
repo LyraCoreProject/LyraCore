@@ -98,6 +98,11 @@ pub(crate) fn evade(ctx: &ReducerContext, creature: u64) {
         return;
     }
     if let Some(member) = ctx.db.game_world_entity().guid().find(creature) {
+        if member.map_id == 70
+            && crate::encounter::dungeons::uldaman::retarget_on_evade(ctx, &member)
+        {
+            return;
+        }
         evade_group_peers(ctx, &member);
     }
     evade_one(ctx, creature);
