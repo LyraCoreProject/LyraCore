@@ -208,7 +208,15 @@ fn resolve_offhand_swing(
         hit_info,
         blocked,
         avoided,
-    } = roll_swing_with_range(ctx, attacker, target, range, None, target_faces_attacker);
+    } = roll_swing_with_range(
+        ctx,
+        attacker,
+        target,
+        AttackType::OffHand,
+        range,
+        None,
+        target_faces_attacker,
+    );
 
     crate::spell::end_stealth_of_attacker(ctx, attacker_guid);
 

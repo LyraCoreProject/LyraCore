@@ -7,7 +7,7 @@ use crate::{
 };
 
 use super::folds::{
-    defender_block_value, effective_crit_bp, effective_ranged_crit_bp,
+    effective_crit_bp, effective_ranged_crit_bp, equipped_shield_block,
     SPELL_ATTR_EX3_COMPLETELY_BLOCKED, SPELL_ATTR_NO_ACTIVE_DEFENSE,
 };
 use super::tables::{crushing_chance_bp, dodge_chance_bp, BLOCK_BP, PARRY_BP};
@@ -65,6 +65,7 @@ impl AttackOutcome {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AttackType {
     Melee,
+    OffHand,
     Ranged,
 }
 
@@ -131,7 +132,7 @@ impl DeliveredSpell {
 }
 
 /// vmangos `RollMeleeOutcomeAgainst`: Hammer of Wrath rolls the maximum skill for its level.
-fn rolled_skill(spell: Option<DeliveredSpell>, weapon: u32, maximum: u32) -> u32 {
+fn rolled_skill(spell: Option<DeliveredSpell>, weapon: i32, maximum: i32) -> i32 {
     if spell.is_some_and(|spell| spell.level_skill) {
         maximum
     } else {
@@ -176,6 +177,7 @@ pub(crate) struct AttackFacts {
     pub(crate) target_standing: bool,
     pub(crate) no_parry: bool,
     pub(crate) no_block: bool,
+    pub(crate) nonphysical_creature_swing: bool,
 }
 
 /// Basis-point bands walked in field order; `partial_block` is rolled after the table.
@@ -189,6 +191,8 @@ pub(crate) struct AttackTable {
     pub(crate) crit: u32,
     pub(crate) crushing: u32,
     pub(crate) partial_block: u32,
+    /// Defense minus actual weapon skill for damage, independent of the glancing band cap.
+    pub(super) glancing_difference: i32,
 }
 
 impl AttackTable {
@@ -217,16 +221,17 @@ impl AttackTable {
 pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
     let skills = &facts.skills;
     let base = facts.base;
-    let melee = facts.attack_type == AttackType::Melee;
+    let melee = facts.attack_type != AttackType::Ranged;
     let swing = facts.spell.is_none_or(|spell| spell.next_melee_swing);
     let faced = facts.target_faces_attacker;
     let can_roll_block = faced && !facts.no_block;
-    let can_block = melee && can_roll_block;
+    let can_block = melee && can_roll_block && !facts.nonphysical_creature_swing;
 
-    let full = skills.weapon - skills.defense;
-    let difference = skills.weapon - skills.defense_maximum;
+    let rolled = rolled_skill(facts.spell, skills.weapon, skills.maximum);
+    let full = rolled - skills.defense;
+    let difference = rolled - skills.defense_maximum;
     let block_difference = skills.block_weapon - skills.defense_maximum;
-    let capped = skills.weapon.min(skills.maximum) - skills.defense_maximum;
+    let capped = rolled.min(skills.maximum) - skills.defense_maximum;
     let low_level = if !skills.target_is_character && skills.target_level < 10 {
         skills.target_level as f32 / 10.0
     } else {
@@ -260,20 +265,22 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
         0
     };
     let glancing =
-        (1000 + (skills.defense - skills.weapon.min(skills.maximum)) * 200).clamp(0, 4000) as u32;
-    let block = if base.block > 0 {
-        let block = base.block as i32 - block_difference * avoidance_per_skill;
+        (1000 + (skills.defense - rolled.min(skills.maximum)) * 200).clamp(0, 4000) as u32;
+    let block = |difference: i32| {
+        if base.block == 0 {
+            return 0;
+        }
+        let block = base.block as i32 - difference * avoidance_per_skill;
         let block = if skills.target_is_character {
             block
         } else {
             block.min(500)
         };
         (block as f32 * low_level).max(0.0) as u32
-    } else {
-        0
     };
-    let crit_bonus = if skills.target_is_character || full > 0 {
-        full * 4
+    let weapon_difference = skills.weapon - skills.defense;
+    let crit_bonus = if skills.target_is_character || weapon_difference > 0 {
+        weapon_difference * 4
     } else {
         (skills.weapon.min(skills.maximum) - skills.defense) * 20
     };
@@ -296,7 +303,13 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
 
     let band = |open: bool, chance: u32| if open { chance } else { 0 };
     let defends = !facts.spell.is_some_and(|spell| spell.no_active_defense);
-    let partial_block = band(can_roll_block && (facts.spell.is_some() || !melee), block);
+    let partial_block = band(
+        can_roll_block
+            && defends
+            && !facts.spell.is_some_and(|spell| spell.completely_blocked)
+            && (facts.spell.is_some() || !melee),
+        block(block_difference),
+    );
     // vmangos crits a sitting Character after the miss band, which is empty for it; a Spell's
     // crit chance against it is 100% (Unit::GetSpellCritChance).
     if can_crit
@@ -323,10 +336,11 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
         glancing: band(melee && swing && facts.attacker_can_glance, glancing),
         block: band(
             can_block && defends && facts.spell.is_none_or(|spell| spell.completely_blocked),
-            block,
+            block(difference),
         ),
         crit: band(can_crit, crit),
         crushing: band(melee && swing, base.crushing),
+        glancing_difference: -weapon_difference,
         partial_block,
     }
 }
@@ -384,11 +398,28 @@ pub(crate) fn attack_table_for(
     let target_is_character = target.is_player();
     let spell = spell.map(|spell| spell.cast_by(attacker));
     let maximum = crate::skill::skill_cap_for_level(attacker.level);
+    let offhand = (attack_type != AttackType::Ranged && attacker.is_player() && spell.is_none())
+        .then(|| {
+            super::folds::weapon_profile_in_slot(
+                ctx,
+                attacker.guid,
+                crate::items::equip_slot::OFFHAND,
+            )
+        })
+        .flatten();
     let (weapon, crit) = match attack_type {
         AttackType::Melee => (
             crate::skill::effective_weapon_skill(ctx, attacker),
             effective_crit_bp(ctx, attacker),
         ),
+        AttackType::OffHand => {
+            let skill = offhand.map_or(0, |(_, _, _, subclass)| {
+                let line = crate::skill::weapon_subclass_to_skill_line(subclass);
+                crate::skill::skill_value(ctx, attacker.guid, line, false)
+            });
+            // Both hands use PLAYER_CRIT_PERCENTAGE, then adjust for the swinging weapon.
+            (skill, effective_crit_bp(ctx, attacker))
+        }
         AttackType::Ranged => (
             crate::skill::effective_ranged_weapon_skill(ctx, attacker),
             effective_ranged_crit_bp(ctx, attacker),
@@ -397,7 +428,7 @@ pub(crate) fn attack_table_for(
     let school_mask = match (spell, attack_type) {
         (Some(spell), _) => spell.school_mask,
         (None, AttackType::Ranged) => 1 << super::folds::ranged_school(ctx, attacker.guid),
-        (None, AttackType::Melee) => 0,
+        (None, AttackType::Melee | AttackType::OffHand) => 0,
     };
     let crit = crit.saturating_add_signed(
         (crate::spell::bonuses::school_crit(ctx, attacker.guid, school_mask) * 100.0) as i32,
@@ -406,26 +437,24 @@ pub(crate) fn attack_table_for(
         .then(|| ctx.db.game_creature_defense().entry().find(target.entry))
         .flatten();
     let (dodge, parry, block) = defense_chances(ctx, target);
-    let dual_wield_penalty = attack_type == AttackType::Melee
-        && spell.is_none()
-        && attacker.is_player()
-        && attacker.next_swing_spell == 0
-        && super::folds::equipped_offhand_weapon_damage(ctx, attacker.guid).is_some();
+    let dual_wield_penalty = offhand.is_some() && attacker.next_swing_spell == 0;
+    let defense = defense_skill(
+        ctx,
+        attacker,
+        target,
+        flags.as_ref().is_some_and(|flags| flags.no_defense),
+    );
+    let defense_maximum = crate::skill::skill_cap_for_level(target.level) as i32;
     attack_table(&AttackFacts {
         skills: Skills {
-            weapon: rolled_skill(spell, weapon, maximum) as i32,
+            weapon: weapon as i32,
             block_weapon: match attack_type {
-                AttackType::Melee => weapon,
+                AttackType::Melee | AttackType::OffHand => weapon,
                 AttackType::Ranged => crate::skill::effective_weapon_skill(ctx, attacker),
             } as i32,
             maximum: maximum as i32,
-            defense: defense_skill(
-                ctx,
-                attacker,
-                target,
-                flags.as_ref().is_some_and(|flags| flags.no_defense),
-            ),
-            defense_maximum: crate::skill::skill_cap_for_level(target.level) as i32,
+            defense,
+            defense_maximum,
             target_level: target.level,
             target_is_character,
         },
@@ -440,11 +469,11 @@ pub(crate) fn attack_table_for(
             block,
             crit,
             crushing: if !attacker.is_player()
-                && target_is_character
+                && !crate::creatures::pet_power::is_character_pet(attacker)
                 && !attacker
                     .has_trait(lyracore_shared::constants::creature_traits::NO_CRUSHING_BLOWS)
             {
-                crushing_chance_bp(attacker.level, target.level)
+                crushing_chance_bp(maximum as i32, defense, defense_maximum)
             } else {
                 0
             },
@@ -471,6 +500,8 @@ pub(crate) fn attack_table_for(
         target_standing: target.is_standing_up(),
         no_parry: flags.as_ref().is_some_and(|flags| flags.no_parry),
         no_block: flags.as_ref().is_some_and(|flags| flags.no_block),
+        nonphysical_creature_swing: !attacker.is_player()
+            && attacker.melee_school_mask() != crate::spell::SCHOOL_MASK_PHYSICAL,
     })
 }
 
@@ -534,7 +565,9 @@ fn defense_chances(ctx: &ReducerContext, target: &WorldEntity) -> (u32, u32, u32
     };
     let dodge = fold_band(ctx, target.guid, base_dodge, COMBAT_DODGE, EquipStat::Dodge);
     let parry = fold_band(ctx, target.guid, PARRY_BP, COMBAT_PARRY, EquipStat::Parry);
-    let can_block = !target_is_character || defender_block_value(ctx, target) > 0;
+    let can_block = !target_is_character
+        || (target.unit_bytes_2 as u8 != lyracore_shared::constants::sheath_state::UNARMED
+            && equipped_shield_block(ctx, target) > 0);
     let block = fold_band(ctx, target.guid, BLOCK_BP, COMBAT_BLOCK, EquipStat::Block);
     let defense_bonus = if target_is_character {
         (i64::from(crate::skill::effective_defense_skill(ctx, target))
@@ -620,6 +653,7 @@ mod tests {
             target_standing: true,
             no_parry: false,
             no_block: false,
+            nonphysical_creature_swing: false,
         }
     }
 
@@ -655,6 +689,7 @@ mod tests {
             crit: 100,
             crushing: 100,
             partial_block: 5_000,
+            glancing_difference: 0,
         };
         let walked = [0, 99, 100, 200, 300, 400, 500, 600, 700, 9_999].map(|r| table.outcome(r));
         assert_eq!(
@@ -698,6 +733,17 @@ mod tests {
             bands(attack_table(&facts(310, 300, 300, 60, 0))),
             [400, 400, 500, 1000, 400, 540, 0, 0]
         );
+    }
+
+    #[test]
+    fn off_hand_bands_use_the_swinging_weapon_and_glancing_damage_uses_uncapped_skill() {
+        let mut off = facts(310, 300, 300, 60, 0);
+        off.attack_type = AttackType::OffHand;
+        off.skills.block_weapon = 250;
+        let table = attack_table(&off);
+        assert_eq!([table.miss, table.dodge, table.block], [400, 400, 400]);
+        assert_eq!(table.glancing, 1000);
+        assert_eq!(table.glancing_difference, -10);
     }
 
     #[test]
@@ -754,6 +800,7 @@ mod tests {
         });
         let table = attack_table(&cast);
         assert_eq!([table.miss, table.dodge, table.parry], [800, 0, 0]);
+        assert_eq!(table.partial_block, 0);
     }
 
     #[test]
@@ -767,6 +814,10 @@ mod tests {
         assert_eq!(rolled_skill(Some(hammer), 0, 300), 300);
         assert_eq!(rolled_skill(Some(CAST), 250, 300), 250);
         assert_eq!(rolled_skill(None, 250, 300), 250);
+        let mut cast = facts(290, 300, 300, 60, 0);
+        cast.spell = Some(hammer);
+        let table = attack_table(&cast);
+        assert_eq!([table.miss, table.dodge, table.crit], [500, 500, 300]);
     }
 
     #[test]
@@ -882,7 +933,7 @@ mod tests {
         cast.spell = Some(COMPLETELY_BLOCKED);
         assert_eq!(
             bands(attack_table(&cast)),
-            [800, 650, 1400, 0, 500, 200, 0, 500]
+            [800, 650, 1400, 0, 500, 200, 0, 0]
         );
         cast.target_faces_attacker = false;
         assert_eq!(attack_table(&cast).block, 0);
@@ -1029,6 +1080,15 @@ mod tests {
         let mut sitting = sitting_character(500);
         sitting.spell = Some(CAST);
         assert_eq!(attack_table(&sitting).partial_block, 500);
+    }
+
+    #[test]
+    fn a_creatures_nonphysical_swing_skips_the_table_block() {
+        let mut swing = level_60();
+        swing.nonphysical_creature_swing = true;
+        assert_eq!(attack_table(&swing).block, 0);
+        swing.spell = Some(QUEUED);
+        assert_eq!(attack_table(&swing).partial_block, 500);
     }
 
     #[test]

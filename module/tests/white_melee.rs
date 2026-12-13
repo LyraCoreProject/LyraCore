@@ -576,7 +576,14 @@ fn shield_block_and_holy_shield_raise_block_only_with_a_usable_shield() {
         shard.assert_call("debug_force_cast", &["1", &spell.to_string()]);
         assert_eq!(block(), 0);
         shard.assert_call("debug_equip_offhand", &["1", &FIXTURE_BLADE.to_string()]);
-        assert_eq!(block(), 500 + percent as u32 * 100);
+        shard.assert_sql("UPDATE game_world_entity SET unit_bytes_2 = 0 WHERE guid = 1");
+        assert_eq!(block(), 0);
+        for state in [1, 2] {
+            shard.assert_sql(&format!(
+                "UPDATE game_world_entity SET unit_bytes_2 = {state} WHERE guid = 1"
+            ));
+            assert_eq!(block(), 500 + percent as u32 * 100);
+        }
         shard.assert_sql(
             "UPDATE game_item_instance SET durability = 0 WHERE owner_guid = 1 AND slot = 16",
         );

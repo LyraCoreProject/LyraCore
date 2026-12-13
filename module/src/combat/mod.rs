@@ -91,8 +91,8 @@ pub(crate) use tables::{
     rage_from_damage, ranged_sheet_values, regen_creature_mana, regen_entity_health,
     regen_entity_health_in_combat, regen_entity_power, scale_swing_for_rank, swing_time_with_auras,
     total_attack_power, weapon_swing_range_ap, CreatureManaRegen, RegenWindow, CLASS_DRUID,
-    CREATURE_MELEE_MAX, CREATURE_MELEE_MIN, CRIT_MULT, CRUSH_DAMAGE_PCT, GLANCING_DAMAGE_PCT,
-    MELEE_RANGE_SQ, RANGED_INITIAL_SHOT_MS, RANGED_RANGE_SQ,
+    CREATURE_MELEE_MAX, CREATURE_MELEE_MIN, CRIT_MULT, MELEE_RANGE_SQ, RANGED_INITIAL_SHOT_MS,
+    RANGED_RANGE_SQ,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use tables::{regen_health_in_combat, swing_profile};

@@ -1,7 +1,7 @@
 schema_version = 1
 id = "auto_attack"
 system = "combat"
-scope = "A Character can choose a target and start, stop or sheath auto attacks. An attack request ignores empty and non-unit GUIDs, stops on self or a spawning or unselectable target, and silently refuses an evading victim or a mounted attacker. The rider stays mounted. Disarm leaves swing timers alone in Cat, Bear, Dire Bear, Travel and Aquatic Form. Normal melee waits through casts and channels. Disarm leaves the off hand swinging. If both hands are ready, the main hand swings first. Either swing leaves the other hand at least 200 ms to wait. Parrying a white swing shortens the earlier melee timer, main hand on a tie, by up to 40% of that hand's unhasted delay without cutting into the last 20%. A dodge or parry of either white swing gives the attacker rage based on 75% of pre-armor damage. Shield Block and Holy Shield add percentage points to a shield bearer's block chance. A dodge opens Overpower, and a dodge, parry or block opens Revenge."
+scope = "A Character can choose a target and start, stop or sheath auto attacks. An attack request ignores empty and non-unit GUIDs, stops on self or a spawning or unselectable target, and silently refuses an evading victim or a mounted attacker. The rider stays mounted. Disarm leaves swing timers alone in Cat, Bear, Dire Bear, Travel and Aquatic Form. Normal melee waits through casts and channels. Disarm leaves the off hand swinging. If both hands are ready, the main hand swings first. Either swing leaves the other hand at least 200 ms to wait. Parrying a white swing shortens the earlier melee timer, main hand on a tie, by up to 40% of that hand's unhasted delay without cutting into the last 20%. A dodge or parry of either white swing gives the attacker rage based on 75% of pre-armor damage. Physical white swings apply armor before critical, glancing and crushing damage. Each hand rolls its own weapon skill. Glancing damage depends on defense, weapon skill and the attacker's class. A creature can crush when its maximum skill exceeds the victim's capped defense by at least 15. Shield Block and Holy Shield add percentage points to a shield bearer's block chance in melee and ranged sheath states. A dodge opens Overpower, and a dodge, parry or block opens Revenge."
 requests = ["0x0141", "0x0142", "0x01E0", "0x013D", "0x013E", "0x0152"]
 replies = ["0x0143", "0x0144", "0x014A"]
 dependencies = []
@@ -19,6 +19,12 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/combat/tables.rs", function = "crushing_uses_defense_capped_at_the_victims_level", rung = "unit" },
+    { path = "module/src/combat/tables.rs", function = "glancing_damage_bounds_follow_skill_and_wand_class", rung = "unit" },
+    { path = "module/src/combat/folds.rs", function = "white_outcomes_multiply_the_truncated_armor_result", rung = "unit" },
+    { path = "module/src/combat/folds.rs", function = "a_shield_adds_one_block_value_per_twenty_strength_after_the_first_twenty", rung = "unit" },
+    { path = "module/src/combat/attack_table.rs", function = "off_hand_bands_use_the_swinging_weapon_and_glancing_damage_uses_uncapped_skill", rung = "unit" },
+    { path = "module/src/combat/attack_table.rs", function = "a_creatures_nonphysical_swing_skips_the_table_block", rung = "unit" },
     { path = "module/src/combat/engage.rs", function = "disarm_spares_the_five_forms_that_set_weapons_aside", rung = "unit" },
     { path = "module/src/native/combat.rs", function = "an_attack_on_a_returning_creature_is_silent", rung = "unit" },
     { path = "module/tests/mount.rs", function = "reusable_reins_restore_the_mount_on_rebuild_and_clear_it_on_dismount", rung = "durable_module" },
@@ -98,10 +104,10 @@ symbol = "spell_go"
 evidence = "Source reading at d9173eca: Spell.cpp:4625-4653 Spell::WriteSpellGoTargets writes m_UniqueTargetInfo. LyraCore: spell_go builds GoTargets::GroundPoint through codec::build_spell_go_dest, which writes no hit or miss."
 
 [[known_gaps]]
-description = "Other white melee contexts retain the legacy Character dodge formula, Character parry and block eligibility, creature crushing chance, weapon-skill bonuses and offhand weapon-skill selection. Controlled units and target-side hit/crit auras need separate conformance. Bows and crossbows share the gun's ranged table, so no roll context measures their weapon-skill selection."
+description = "Character dodge still uses a fixed agility conversion. The Module lacks the class and level rates from player_dodge_per_agility. Learned parry and block eligibility, weapon skill bonuses, the creature ALWAYS_CRUSH flag, controlled units and target-side hit and crit auras still need coverage. Bow and crossbow skill selection has no measured roll context."
 path = "module/src/combat/attack_table.rs"
 symbol = "attack_table_for"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp"
+evidence = "vmangos d9173eca ObjectMgr.cpp:5165 loads player_dodge_per_agility, StatSystem.cpp:607 applies class offsets, Unit.cpp:2489-2550 checks defense eligibility, and SpellCaster.cpp:695-722 handles ALWAYS_CRUSH. LyraCore combat/tables.rs dodge_chance_bp uses one conversion and combat/attack_table.rs checks NO_CRUSHING_BLOWS only."
 
 [[known_gaps]]
 description = "Spell effect 22 (SPELL_EFFECT_PARRY) has no Module kind and nothing reads the Parry spell, so a Character parries before it learns Parry. vmangos lets a Character parry only after the effect runs."
@@ -120,18 +126,6 @@ description = "A valid sheath request leaves channels and Auras that should end 
 path = "module/src/world.rs"
 symbol = "apply_set_sheathed"
 evidence = "LyraCore 867dc2487 world.rs:1100-1115 only updates unit_bytes_2. vmangos d9173eca CombatHandler.cpp:80-88 interrupts channels and removes Auras with AURA_INTERRUPT_SHEATHING_CANCELS before SetSheath."
-
-[[known_gaps]]
-description = "A glancing white swing always uses 70% of base damage before armor. vmangos rolls a multiplier after armor from the difference between defense and weapon skill, with lower bounds for wand users. At equal skill a non-wand user rolls 91% to 99%."
-path = "module/src/combat/folds.rs"
-symbol = "resolve_swing"
-evidence = "LyraCore 9b976670f combat/folds.rs:925-931 and combat/tables.rs:24 use GLANCING_DAMAGE_PCT. vmangos d9173eca Unit.cpp:1370-1375,1481-1495,1571-1602 calls GetGlancingBlowDamageMultiplier after reducing physical damage."
-
-[[known_gaps]]
-description = "Physical white swings truncate armor mitigation to whole percentage points and apply it after the critical or crushing multiplier. vmangos keeps the fractional rate and truncates the reduced damage before multiplying. With 100 armor against level 10, a normal 100 damage hit gives 93 here and 92 in vmangos."
-path = "module/src/combat/tables.rs"
-symbol = "armor_mitigation_pct"
-evidence = "LyraCore 9b976670f combat/tables.rs:249-263 and combat/folds.rs:858-863,925-931 use integer 10000 / 1350 for this example. vmangos d9173eca SpellCaster.cpp:1121-1145 uses floating point through the subtraction and Unit.cpp:1370-1375,1435,1496-1505 applies armor first."
 
 [[known_gaps]]
 description = "A damaging rear swing from an uncontrolled creature never rolls the automatic Daze spell. vmangos uses the victim's level and defense and the attacker's melee skill, with a 40% cap."
