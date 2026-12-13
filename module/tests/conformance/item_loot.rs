@@ -1499,7 +1499,7 @@ fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
             "SELECT guid FROM game_gameobject WHERE template_entry = {entry}"
         ))
     };
-    let tick = || shard.assert_call("debug_advance_virtual_clock", &["1000000"]);
+    let tick = || shard.assert_call("debug_advance_roll_batch", &["20"]);
     assert_eq!(objects(182106).len(), 2);
     tick();
     let first = objects(181682);
