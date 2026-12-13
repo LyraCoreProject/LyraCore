@@ -43,8 +43,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
     match entry {
         14321 | 14323 | 14326 => Some(GUARDS),
         11501 => Some(KING),
-        11480 | 11483 | 11484 | 11490 | 11496..=11498 | 14325 => kalimdor::actions(entry),
-        11487 => Some(KALENDRIS),
+        11480 | 11483 | 11484 | 11487 | 11490 | 11496..=11498 | 14325 => kalimdor::actions(entry),
         _ => None,
     }
 }
@@ -122,23 +121,6 @@ pub(super) fn update<W: SpellListSink>(
     timers.next_pass_ms = timers.ready_ms.iter().copied().min().unwrap_or(now);
     true
 }
-
-// Mind Blast uses the movement state from the preceding update. The distance
-// marker asks Named::for_entry to sample the victim for the switch below.
-const KALENDRIS: &[Action] = &[
-    retry(17146, Victim, (5000, 10000), (9000, 11000)).flags(cast_flag::AURA_NOT_PRESENT),
-    retry(22919, Victim, (10000, 20000), (18000, 23000)),
-    retry(17287, Victim, (0, 0), (7000, 10000)).within(30),
-    retry(
-        7645,
-        RandomThreatNotTop {
-            select_flags: PLAYER,
-        },
-        (20000, 30000),
-        (25000, 35000),
-    ),
-    retry(22917, Caster, (0, 0), (0, 0)).below(50),
-];
 
 fn ranged(distance: f32, mana: u32, max_mana: u32, visible: impl FnOnce() -> bool) -> bool {
     (5.0..=30.0).contains(&distance)
