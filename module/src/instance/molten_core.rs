@@ -1,6 +1,7 @@
 //! vmangos d9173eca molten_core.h and instance_molten_core.cpp. Bits follow
 //! TYPE_* and DATA_* so a boss kill and its rune are distinct, per-run facts.
 
+pub(crate) mod ragnaros;
 pub(crate) mod reactions;
 
 use spacetimedb::{log, ReducerContext};
@@ -35,6 +36,7 @@ pub(crate) fn creature_died(ctx: &ReducerContext, victim: &WorldEntity) {
     if victim.map_id != MAP || victim.instance_id == 0 {
         return;
     }
+    ragnaros::reset(ctx, victim);
     let killed = boss(victim.entry);
     if killed == 0 {
         return;

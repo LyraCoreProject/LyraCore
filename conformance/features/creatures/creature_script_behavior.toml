@@ -676,12 +676,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_grark_lorkrub src/scripts/eastern_kingdoms/burning_steppes/burning_steppes.cpp:142-153,376-388. Patch 10 creature_template 9520. The two EventAI rows change hostility and evade state. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
 
 [[known_gaps]]
-description = "Ragnaros does not submerge after three minutes of combat and summon Sons of Flame."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_ragnaros src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_ragnaros.cpp:146,200-207,402-416. Patch 10 creature_template 11502. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
 description = "Narm Faulk does not rise from apparent death on the first hit from spell 8593 and reset after two minutes standing."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
