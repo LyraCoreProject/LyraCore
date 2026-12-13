@@ -2923,6 +2923,7 @@ mod combat_rows_forget_tripwire {
         "halt",
         "note_spread",
         "patrol_step",
+        "reached_owner", // Only clears command_follow on game_pet_command.
         "restore",
         "retry_escape_at",
         "set_autocast_due",
