@@ -147,6 +147,8 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::onyxia::aggro(ctx, &unit);
         crate::creatures::nefarian::aggro(ctx, &unit);
         crate::creatures::dathrohan::aggro(ctx, &unit);
+        crate::creatures::arlokk::aggro(ctx, &unit);
+        crate::creatures::venoxis::aggro(ctx, &unit);
         crate::creatures::vaelastrasz::aggro(ctx, &unit);
         crate::creatures::ouro::aggro(ctx, &unit);
         dungeons::zulfarrak::assist(ctx, &unit, target);
@@ -201,11 +203,15 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         crate::creatures::despawn_creature_entity(ctx, creature.guid);
         return;
     }
+    reset_creature_lifecycle(ctx, payload.guid);
     if creature.entry == crate::creatures::cleaner::ENTRY {
         crate::creatures::cleaner::reset(ctx, &creature, false);
     }
     crate::creatures::chicken::reset(ctx, &creature);
-    reset_creature_lifecycle(ctx, payload.guid);
+    crate::creatures::faulk::reset(ctx, &creature);
+    if matches!(creature.entry, 12920 | 12939) {
+        crate::creatures::triage::forget(ctx, payload.guid);
+    }
     crate::creatures::dathrohan::reset(ctx, &creature);
     crate::creatures::onyxia::reset(ctx, &creature);
     if crate::creatures::ouro::reset(ctx, &creature) {
@@ -271,6 +277,12 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
 });
 
 crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, payload) {
+    match payload.entry {
+        crate::creatures::cleaner::ENTRY => crate::creatures::cleaner::forget(ctx, payload.creature_guid),
+        12920 | 12939 => crate::creatures::triage::forget(ctx, payload.creature_guid),
+        crate::creatures::torek::ENTRY => crate::creatures::torek::died(ctx, payload.creature_guid),
+        _ => {}
+    }
     if payload.entry == demetria::DEMETRIA {
         demetria::forget(ctx, payload.creature_guid);
     }
@@ -303,6 +315,8 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     crate::creatures::twins::died(ctx, payload);
     crate::creatures::ruins::died(ctx, payload);
     crate::creatures::dathrohan::died(ctx, payload);
+    crate::creatures::arlokk::died(ctx, payload);
+    crate::creatures::venoxis::died(ctx, payload);
     crate::creatures::vaelastrasz::died(ctx, payload);
     crate::instance::molten_core::reactions::died(ctx, payload);
     if matches!(payload.entry, blackrock_depths::DOOMREL | blackrock_depths::MAGMUS | blackrock_depths::DOOMGRIP | blackrock_depths::DAGRAN) {
@@ -588,8 +602,9 @@ pub(crate) fn eventai_on_spell_hit(
     crate::creatures::spirit_shade::hit(ctx, caster_guid, spell_id);
     crate::creatures::ouro::hit(ctx, caster_guid, target_guid, spell_id);
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
-        // Owned totems also receive their named SpellHit callback.
+        crate::creatures::faulk::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::triage::spell_hit(ctx, &target, caster_guid, spell_id);
+        // Owned totems also receive their named SpellHit callback.
         super::spell_hit::on_hit(ctx, &target, caster_guid, spell_id);
         if spell_id == 24811 {
             crate::creatures::nightmare::draw_spirit(ctx, caster_guid, &target);
@@ -772,6 +787,7 @@ pub(crate) fn on_combat_stop(ctx: &ReducerContext, guid: u64) {
     let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
+    crate::creatures::chicken::reset(ctx, &unit);
     crate::instance::molten_core::ragnaros::reset(ctx, &unit);
     if unit.in_combat() && runs_eventai(ctx, &unit) {
         evaluate_edge(ctx, EventKind::OnLeaveCombat, guid, None, None, None, false);
@@ -808,6 +824,12 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     if creature.entry == rinji::ENTRY {
         rinji::evade(ctx, creature_guid);
     }
+    if crate::creatures::faulk::reset(ctx, &creature) {
+        return None;
+    }
+    if matches!(creature.entry, 12920 | 12939) {
+        crate::creatures::triage::forget(ctx, creature_guid);
+    }
     if creature.entry == crate::creatures::cleaner::ENTRY && !creature.dead {
         crate::creatures::cleaner::reset(ctx, &creature, true);
         return None;
@@ -820,6 +842,8 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::creatures::anubisath::reset(ctx, &creature);
     crate::creatures::nefarian::reset(ctx, &creature);
     crate::creatures::dathrohan::reset(ctx, &creature);
+    crate::creatures::arlokk::reset(ctx, &creature);
+    crate::creatures::venoxis::reset(ctx, &creature);
     crate::creatures::vaelastrasz::reset(ctx, &creature);
     crate::creatures::viscidus::reset(ctx, &creature);
     crate::creatures::twins::reset(ctx, &creature);
@@ -881,6 +905,8 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
     crate::creatures::nefarian::reset(ctx, creature);
     crate::creatures::dathrohan::reset(ctx, creature);
     crate::creatures::chicken::reset(ctx, creature);
+    crate::creatures::arlokk::reset(ctx, creature);
+    crate::creatures::venoxis::reset(ctx, creature);
     crate::creatures::vaelastrasz::reset(ctx, creature);
     crate::creatures::viscidus::reset(ctx, creature);
     crate::creatures::twins::reset(ctx, creature);
@@ -1234,6 +1260,7 @@ fn beneficiary_guid(ctx: &ReducerContext, guid: u64) -> Option<u64> {
 pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64) {
     crate::creatures::anubisath::forget(ctx, creature_guid);
     crate::creatures::viscidus::forget(ctx, creature_guid);
+    crate::creatures::arlokk::forget(ctx, creature_guid);
     crate::creatures::ruins::forget(ctx, creature_guid);
     crate::creatures::presentation::clear_eventai_presentation(ctx, creature_guid);
     crate::creatures::distraction::clear(ctx, creature_guid);

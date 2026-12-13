@@ -2745,6 +2745,19 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/triage.rs", "forget")],
         ),
         (
+            "game_arlokk",
+            &[("module/src/creatures/arlokk.rs", "forget")],
+        ),
+        (
+            "game_zulian_prowler",
+            &[("module/src/creatures/arlokk.rs", "forget")],
+        ),
+        (
+            "game_venoxis",
+            &[("module/src/creatures/venoxis.rs", "forget")],
+        ),
+        ("game_faulk", &[("module/src/creatures/faulk.rs", "forget")]),
+        (
             "game_vaelastrasz",
             &[("module/src/creatures/vaelastrasz.rs", "forget")],
         ),

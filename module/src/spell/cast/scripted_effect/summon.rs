@@ -36,6 +36,7 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
                 180206, 180209, 180208, 180207, 180210, 180211, 180214, 180213,
             ][(spell - 24101) as usize],
         ),
+        24904 => Object(180517),
         27690..=27693 => Wild(16119, Some([0, 4, -2, 2][(spell - 27690) as usize])),
         27696..=27699 => Wild(16120, Some([1, -1, -3, 3][(spell - 27696) as usize])),
         25681..=25683 => Guardian(15527),
@@ -400,6 +401,7 @@ mod tests {
         assert_eq!(child(20494), Some(Object(177704)));
         assert_eq!(child(20495), child(20494));
         assert_eq!(object_seconds(20494, 30_999), 30);
+        assert_eq!(child(24904), Some(Object(180517)));
         assert_eq!(child(28535), Some(Object(181247)));
         assert_eq!(object_seconds(28535, 12_000), 30);
         for (spell, entry) in (24101..=24108).zip([

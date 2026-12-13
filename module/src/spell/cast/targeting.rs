@@ -358,6 +358,7 @@ pub(crate) fn select_targets(
     if e.effect_index == 0 && e.target == lyracore_shared::spell::taxonomy::T_SCRIPTED {
         let entries: &[u32] = match e.spell_id {
             8283 => &[4781],
+            8593 => &[6172, 6177],
             9712 => &[2726],
             10259 => &[7077, 7309],
             12709 => &[6218, 6219, 6220], // Collecting Fallout
@@ -366,6 +367,7 @@ pub(crate) fn select_targets(
             23019 => &[12396], // Crystal Prison
             24322 | 24323 => &[14834],
             24731 => &[15218],
+            24804 => &[14888],
             27892 | 27893 | 27928 | 27929 | 27935 | 27936 => &[16137], // Gothik anchors
             28032 => &[16136],
             28056 => &[16172],

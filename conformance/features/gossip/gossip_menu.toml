@@ -15,6 +15,10 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/riggle.rs", function = "crew_keeps_gossip_and_only_offers_before_the_first_reward", rung = "unit" },
+    { path = "module/src/creatures/riggle.rs", function = "only_the_first_reward_records_a_time_and_earns_a_yell", rung = "unit" },
+    { path = "module/src/creatures/riggle.rs", function = "winning_does_not_announce_the_end_until_pools_despawn", rung = "unit" },
+    { path = "module/src/creatures/riggle.rs", function = "respawn_preserves_the_winner_through_one_full_day", rung = "unit" },
     { path = "module/tests/gossip_options.rs", function = "object_quest_list_uses_the_default_option_condition_and_the_objects_greeting", rung = "durable_module" },
     { path = "module/tests/gossip_options.rs", function = "object_gossip_filters_services_and_reverses_script_parties_on_selection", rung = "durable_module" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "object_menus_follow_submenus_and_skip_goobers_with_pages", rung = "unit" },
@@ -80,12 +84,6 @@ symbol = "WorldSession::HandleGossipSelectOptionOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Condition 11 reads the War Effort stage from saved variable 30050. The Stranglethorn fishing tournament winner flag 30056 still defaults to zero because its script is absent."
-path = "module/src/saved_variable.rs"
-symbol = "get"
-evidence = "World Source 46417908 has no variables rows. Its seven command 54 rows write keys 0, 1 and 30008 through 30011. Its seven type 11 conditions read 30050 or 30056. See vmangos d9173eca HardcodedEvents.cpp and scripts/world/npcs_special.cpp."
 
 [[known_gaps]]
 description = "Condition 13 reads a recent failed chase path for a fighting creature with spell list state. Creatures without that state cannot record the failure. The timestamp approximates movement generator reachability."

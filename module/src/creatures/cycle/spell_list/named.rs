@@ -11,6 +11,7 @@ mod kalimdor;
 mod molten_core;
 mod nightmare;
 mod noxxion;
+mod phalanx;
 mod rotations;
 mod thermaplugg;
 mod uldaman;
@@ -160,6 +161,7 @@ impl Named {
             .or_else(|| alterac::actions(entry))
             .or_else(|| molten_core::actions(entry))
             .or_else(|| nightmare::actions(entry))
+            .or_else(|| (entry == phalanx::ENTRY).then_some(phalanx::ACTIONS))
             .or_else(|| (entry == angerforge::ENTRY).then_some(angerforge::ACTIONS))
             .or_else(|| (entry == 7800).then_some(thermaplugg::ACTIONS))
             .or_else(|| (entry == 13282).then_some(noxxion::ACTIONS))
@@ -343,6 +345,7 @@ impl Named {
             }
             // Scripts using timer < diff leave zero for the next update on equality.
             let strict = match self.entry {
+                phalanx::ENTRY => phalanx::strict(action, caster.timers.is_none()),
                 4863 | 8400 | 11439 | 12225 => true,
                 // Dispel starts ready. Shadowform and Psychic Scream have no countdown.
                 12339 => {
