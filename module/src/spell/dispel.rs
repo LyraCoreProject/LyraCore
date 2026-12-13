@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use spacetimedb::ReducerContext;
 
 use super::{
-    auras_on, formulas::dispel_category_matches, shed_auras, AuraProjections, CastRefusalReason,
+    auras_on, formulas::dispel_category_matches, tables::Shed, AuraProjections, CastRefusalReason,
     DISPEL_MAGIC, DISPEL_POISON,
 };
 use crate::{game_spell, game_spell_effect, game_world_entity, Aura, Spell, WorldEntity};
@@ -224,6 +224,7 @@ pub(crate) fn dispel_target(
     remove_stacks(
         ctx,
         target_guid,
+        Shed::Dispel,
         holders
             .into_iter()
             .map(|holder| (holder.successes, holder.rows)),
@@ -235,12 +236,13 @@ pub(super) fn consume_stack(ctx: &ReducerContext, target: u64, spell: u32) {
     let rows = auras_on(ctx, target)
         .filter(|a| a.spell_id == spell)
         .collect();
-    remove_stacks(ctx, target, [(1, rows)]);
+    remove_stacks(ctx, target, Shed::Removal, [(1, rows)]);
 }
 
 fn remove_stacks(
     ctx: &ReducerContext,
     target_guid: u64,
+    cause: Shed,
     holders: impl IntoIterator<Item = (u8, Vec<Aura>)>,
 ) -> u32 {
     let mut removed = 0;
@@ -262,7 +264,7 @@ fn remove_stacks(
             }
         }
     }
-    shed_auras(ctx, depleted);
+    super::tables::shed(ctx, depleted, cause);
     projections.refresh(ctx, target_guid);
     removed
 }

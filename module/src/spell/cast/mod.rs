@@ -21,6 +21,7 @@ pub(crate) use resolve::{
     CreatureSpellCasterAdmission, CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget,
     LoadedSpell,
 };
+pub(super) use scripted_effect::start_self;
 #[cfg(feature = "debug_reducers")]
 pub(crate) use targeting::blink_forward;
 pub(crate) use targeting::{

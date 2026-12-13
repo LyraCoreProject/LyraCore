@@ -477,9 +477,107 @@ fn hate_to_zero_resets_only_the_hit_units_threat() {
         );
         assert_eq!(threat(target), 150);
     }
+    insert_spell(&shard, 11920, "Net Guard", 0);
+    insert_effect(
+        &shard,
+        11920,
+        0,
+        lyracore_shared::spell::taxonomy::A_FLAG.into(),
+        0,
+        T_TARGET_ANY.into(),
+        0,
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET range_yd = 30, duration_ms = 60000, cast_flags = {CAST_FLAG_IGNORE_RESISTANCES} WHERE spell_id = 11920"
+    ));
+    shard.assert_call("debug_force_cast_at", &[&caster.to_string(), "11920", "1"]);
+    assert_eq!(threat(PLAYER), 75);
+    assert_eq!(threat(other), 150);
     shard.assert_call("debug_force_cast_at", &[&caster.to_string(), "9204", "1"]);
     assert_eq!(threat(PLAYER), 0);
     assert_eq!(threat(other), 150);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn dummy_auras_link_full_trinket_stacks_and_replace_transient_visuals() {
+    use lyracore_shared::spell::taxonomy::A_FLAG;
+
+    let mut shard = Standalone::start("linked-dummy-auras");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let define = |id: u32, stacks: u8| {
+        insert_spell(&shard, id, "Linked aura", 0);
+        insert_effect(&shard, id, 0, A_FLAG.into(), 0, T_SELF.into(), 0);
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET duration_ms = 60000, max_stacks = {stacks} WHERE spell_id = {id}"
+        ));
+    };
+    let held = |id: u32| {
+        shard
+            .query_rows(&format!(
+                "SELECT stacks FROM game_aura WHERE target_guid = 1 AND spell_id = {id}"
+            ))
+            .first()
+            .map(|row| row["stacks"].parse::<u8>().unwrap())
+    };
+    for (parent, child, cap) in [(24658, 24659, 12), (24661, 24662, 20)] {
+        define(parent, 1);
+        define(child, cap);
+        shard.assert_call("debug_force_cast_at", &["1", &parent.to_string(), "1"]);
+        assert_eq!(held(child), Some(cap));
+        shard.assert_call("debug_shed_spell_auras", &["1", &parent.to_string()]);
+        assert_eq!(held(child), None);
+    }
+    for (parent, children, keep) in [
+        (13139, &[13138][..], false),
+        (26234, &[21107, 21859][..], false),
+        (22646, &[13360][..], true),
+    ] {
+        define(parent, 1);
+        for &child in children {
+            define(child, 1);
+        }
+        shard.assert_call("debug_force_cast_at", &["1", &parent.to_string(), "1"]);
+        assert_eq!(held(parent), keep.then_some(1));
+        for &child in children {
+            assert_eq!(held(child), Some(1));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_multi_effect_hex_fires_each_removal_spell_once() {
+    use lyracore_shared::spell::taxonomy::A_FLAG;
+    let mut shard = Standalone::start("hex-removal");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    for spell in [12479, 12480, 12483] {
+        insert_spell(&shard, spell, "Hex", 0);
+        insert_effect(&shard, spell, 0, A_FLAG.into(), 0, T_SELF.into(), 0);
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET duration_ms = 60000, max_stacks = 5 WHERE spell_id = {spell}"
+        ));
+    }
+    insert_effect(&shard, 12479, 1, A_FLAG.into(), 0, T_SELF.into(), 0);
+    shard.assert_call("debug_force_cast_at", &["1", "12479", "1"]);
+    assert_eq!(
+        shard
+            .query_rows("SELECT id FROM game_aura WHERE spell_id = 12479")
+            .len(),
+        2
+    );
+    shard.assert_call("debug_shed_spell_auras", &["1", "12479"]);
+    for child in [12480, 12483] {
+        let rows = shard.query_rows(&format!(
+            "SELECT stacks FROM game_aura WHERE target_guid = 1 AND spell_id = {child}"
+        ));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["stacks"], "1");
+    }
 }
 
 #[test]

@@ -72,6 +72,56 @@ symbol = "Spell::cast"
 status = "unverified"
 
 [[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "scripted_dummy_timers_owe_their_final_tick_only_on_the_scripted_effect"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "expiry_dispel_and_death_choose_distinct_removal_casts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "periodic_curses_roll_once_before_choosing_a_phantom"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "venom_uses_one_combat_roll_and_party_time_dances_only_at_rest"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "stoneform_changes_only_the_stand_byte_and_selectability"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "suppression_stops_at_the_last_phase_and_only_party_fever_checks_combat"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "battle_tank_uses_the_outdoor_spell_on_mountable_instance_maps"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "reindeer_uses_the_run_rate_before_dismounting"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "dummy_auras_link_full_trinket_stacks_and_replace_transient_visuals"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "a_multi_effect_hex_fires_each_removal_spell_once"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/spell/cast/scripted_effect/summon.rs"
 function = "wild_objects_keep_the_tribute_entries_and_ice_block_lifetime"
 rung = "unit"
@@ -2002,18 +2052,6 @@ symbol = "fire_self_trigger"
 evidence = "vmangos d9173eca spell_thaddius_positive_charge_aura src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:1090, spell_thaddius_negative_charge_aura src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:1153. The periodic trigger casts its child without recounting nearby charges. Aura deletion has no matching cleanup."
 
 [[known_gaps]]
-description = "Gargoyle Stoneform (29153) does not make the gargoyle unselectable in stand state 10 until removal restores standing and selectability."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca spell_gargoyle_stoneform src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:2088. UnitDefines.h:114 defines MAX_UNIT_STAND_STATE as 10. The dummy aura has no stand-state or selection flag transition on placement or removal."
-
-[[known_gaps]]
-description = "Haunting Phantoms (16336) and Haunting Spirits (7057) lack the 5% summon roll every five seconds. Phantoms chooses equally between 16334 and 16335, while Spirits casts 7067."
-path = "module/src/spell/scheduler.rs"
-symbol = "is_periodic_effect"
-evidence = "vmangos d9173eca spell_haunting_phantoms src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp:656, spell_haunting_spirits src/scripts/eastern_kingdoms/silverpine_forest/shadowfang_keep/instance_shadowfang_keep.cpp:354. Neither dummy aura gets the scripted timer or a summon trigger."
-
-[[known_gaps]]
 description = "Rockwing Gargoyles summoned by the Eye of Naxxramas (16381) do not immediately attack the target selected by the Eye’s GetAttackerForHelper."
 path = "importer/src/vmangos_spell.rs"
 symbol = "npc_guardian_entry"
@@ -2024,12 +2062,6 @@ description = "Awaken Vault Warder (10258) lacks the scripted selection of at mo
 path = "module/src/spell/cast/targeting.rs"
 symbol = "affected_target_cap"
 evidence = "vmangos d9173eca spell_uldaman_awaken_vault_warder src/scripts/eastern_kingdoms/uldaman/uldaman.cpp:231. Build 5875 spell_script_target specifies 10120. The two-target cap is applied, but the target entry and living-state filter remain unverified."
-
-[[known_gaps]]
-description = "Curse of the Bleakheart (6946) lacks the 5% chance every five seconds for the afflicted unit to cast 6945 on itself."
-path = "module/src/spell/scheduler.rs"
-symbol = "is_periodic_effect"
-evidence = "vmangos d9173eca spell_curse_of_bleakheart src/scripts/kalimdor/felwood/felwood.cpp:644. The dummy aura has neither the scripted timer nor the child cast."
 
 [[known_gaps]]
 description = "Kurinnaxx’s Sand Trap (26524) does not place game object 180647 at a randomly selected attacker’s position."
@@ -2237,18 +2269,6 @@ symbol = "push_spell_effect_rows"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1320-1328 Aura::TriggerSpell. The periodic effect has a zero trigger in spell_template. Core preserves zero in push_spell_effect_rows. Neither resolve_effect_kind nor module/src/spell/scheduler.rs tick_due supplies this fallback."
 
 [[known_gaps]]
-description = "Dispelling Huhuran’s Wyvern Sting (26180) does not trigger 26233 on the victim from the aura caster, falling back to the victim if the caster is gone."
-path = "module/src/spell/tables.rs"
-symbol = "shed_in_scope"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:7209-7214,7226-7232 SpellAuraHolder::HandleCastOnAuraRemoval. Objects/Unit.cpp:3839-3841 sets the removal mode before dispatch. Core deletes the aura without this mode-specific cast."
-
-[[known_gaps]]
-description = "Natural expiry of Tranquilizing Poison (24002 or 24003) does not make the target cast Sleep (24004) on itself."
-path = "module/src/spell/tables.rs"
-symbol = "shed_in_scope"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:7215-7221 SpellAuraHolder::HandleCastOnAuraRemoval. Objects/Unit.cpp:3839-3841 sets the removal mode before dispatch. Core deletes the aura without this mode-specific cast."
-
-[[known_gaps]]
 description = "Corrupted Healing (23401) lacks the proc that triggers 23402 on a spell with a direct heal effect."
 path = "module/src/spell/proc.rs"
 symbol = "aura_proc"
@@ -2331,12 +2351,6 @@ description = "Stinger Charge children 25190 and 25191 lack their charge movemen
 path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
 evidence = "World Source 46417908 spell_template through build 5875, effect1 = 96. vmangos d9173eca src/game/Spells/SpellEffects.cpp:156. The importer leaves this effect scripted and module/src/spell/cast/scripted_effect.rs handles the parent cast only."
-
-[[known_gaps]]
-description = "Reindeer Transformation (25860) does not replace a mount with 25859 at run speed rate 2 or higher and 25858 below it. Black Qiraji Battle Tank (26656) omits mount removal and the item cast of 26655 on mountable maps or 25863 elsewhere."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1183 and Spell::EffectScriptEffect lines 4058. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Viscidus Explode Trigger (25938) omits combat stop, feigned death and glob cast 25885 at 5% health or above. Below 5% it lacks the suicide chain through 26003 to 26002 while alive."
@@ -2441,34 +2455,10 @@ symbol = "place_aura"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1674-1685. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action. See 1880-1890."
 
 [[known_gaps]]
-description = "Net Guard 11920 omits the creature caster’s 50% threat reduction toward the target."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1686-1691. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
-
-[[known_gaps]]
-description = "Suppression 12623 omits the creature target’s EventAI phase increment on application."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1692-1707. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
-
-[[known_gaps]]
-description = "Net-o-Matic 13139 omits the caster self-root 13138 and cleanup of 13139. Force Create Elemental Totem 13910 omits text 5428 from the caster and the player target’s normal self-cast of 13909."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1708-1729. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
-
-[[known_gaps]]
-description = "Submerge Visual 26234 omits caster self-casts 21107 and 21859 and removal of 26234. Goblin Rocket Helmet 22646 omits the caster self-cast of 13360."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1751-1766. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
-
-[[known_gaps]]
-description = "Unstable Power 24658 and Restless Strength 24661 lack the linked child Auras 24659 and 24662 respectively on application and their cleanup on removal."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2049-2064. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action. See 2089-2102."
+description = "Force Create Elemental Totem 13910 starts the player target’s normal self-cast of 13909 but omits text 5428 from the caster."
+path = "module/src/spell/scripted_aura.rs"
+symbol = "applied"
+evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1718-1729 calls DoScriptText before the player casts. importer/src/eventai_vmangos.rs exports only the broadcast rows referenced by its compiled scripts."
 
 [[known_gaps]]
 description = "Cologne 26681 and Perfume 26682 lack the delayed player self-cast of Detect Amore 26802 and delayed removal when the fragrance ends."
@@ -2501,12 +2491,6 @@ symbol = "shed_in_scope"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1891-1898. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
 
 [[known_gaps]]
-description = "Removal of Hex of Jammal’an 12479 omits both 12480 and 12483 from the caster to the target. Non-death removal of 12774 omits the caster’s camera shake 12816."
-path = "module/src/spell/tables.rs"
-symbol = "shed_in_scope"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1899-1916. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
-
-[[known_gaps]]
 description = "Undying Soul 20939 lacks its expiry check for a living player caster outside combat and taxi flight, resurrection sickness, and death near a graveyard or fallback teleport at one health."
 path = "module/src/spell/tables.rs"
 symbol = "shed_in_scope"
@@ -2517,12 +2501,6 @@ description = "Death removal of Emeriss Aura 24906 and Mark of Nature 25042 omit
 path = "module/src/spell/tables.rs"
 symbol = "shed_in_scope"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1958-1970. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action. See 1989-2004."
-
-[[known_gaps]]
-description = "Expiry of 25185 and 26077 omits caster-to-target spells 25187 and 26078 respectively. Other removal modes should not cast them."
-path = "module/src/spell/tables.rs"
-symbol = "shed_in_scope"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1971-1988. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
 
 [[known_gaps]]
 description = "Death removal of Burning Adrenaline 23620 omits the target self-cast of 23478."
@@ -2543,28 +2521,10 @@ symbol = "tick_due"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1743-1750. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. module/src/spell/scheduler.rs:359-371,791-816 has no periodic dummy dispatch. See also 6443-6454. See 1948-1957 and 6466-6494."
 
 [[known_gaps]]
-description = "Intoxicating Venom 24596 omits the one-second combat check and single roll giving 7% each for self-cast Disarm 8379 or Fall Down 6869."
-path = "module/src/spell/scheduler.rs"
-symbol = "tick_due"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1767-1775. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. module/src/spell/scheduler.rs:359-371,791-816 has no periodic dummy dispatch. See also 6495-6506."
-
-[[known_gaps]]
 description = "Ribbon channels 29705, 29726 and 29727 lack the three-second count of matching holders. With at least two, the target should cast 29175 on the caster. The separate trigger 29715 does not implement that check."
 path = "module/src/spell/scheduler.rs"
 symbol = "tick_due"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1776-1783. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. module/src/spell/scheduler.rs:359-371,791-816 has no periodic dummy dispatch. See also 6507-6536."
-
-[[known_gaps]]
-description = "Party Time 8067 omits the ten-second random emote, with dance available only while stationary."
-path = "module/src/spell/scheduler.rs"
-symbol = "tick_due"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1668-1673. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. module/src/spell/scheduler.rs:359-371,791-816 has no periodic dummy dispatch. See also 6435-6442."
-
-[[known_gaps]]
-description = "Party Fever 6758 lacks the out-of-combat player dance. Murloc Critter Dance 24984 and 25165 omit the unconditional target dance."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1659-1667. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells.  See 1784-1789."
 
 [[known_gaps]]
 description = "Sleep visuals 6606, 16093 and 14915 lack the 500 ms delayed sleep emote and sleeping stand state."

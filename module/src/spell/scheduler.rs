@@ -535,14 +535,15 @@ pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timest
 
 /// Whether the Aura deals, heals, energizes or triggers on a tick still to come.
 pub(crate) fn is_periodic_effect(aura: &Aura) -> bool {
-    matches!(
+    (matches!(
         aura.eff_kind,
         A_PERIODIC_DAMAGE
             | A_PERIODIC_HEAL
             | A_PERIODIC_ENERGIZE
             | A_PERIODIC_TRIGGER
             | A_PERIODIC_SELF_TRIGGER
-    ) && aura.period_ms > 0
+    ) || scripted_aura::periodic(aura))
+        && aura.period_ms > 0
         && aura.next_tick_micros != 0
 }
 
@@ -1035,6 +1036,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 }
             }
             A_PERIODIC_SELF_TRIGGER => self_triggers.push(a.id),
+            A_FLAG if scripted_aura::periodic(a) => self_triggers.push(a.id),
             // A charm Aura ticks for its heartbeat resist and the charmed Character's action.
             A_CONTROL => charm_ticks.push(a.id),
             _ => {}
@@ -1131,7 +1133,11 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         .into_iter()
         .filter_map(|id| auras.id().find(id))
     {
-        fire_self_trigger(ctx, &aura);
+        if aura.eff_kind == A_FLAG {
+            scripted_aura::tick(ctx, &aura);
+        } else {
+            fire_self_trigger(ctx, &aura);
+        }
     }
 
     TickBreaks {
@@ -1468,6 +1474,20 @@ mod expiry_tests {
             assert!(!ticks_at(&aura, past_end));
         }
         assert!(ticks_at(&periodic(A_PERIODIC_DAMAGE, 20_000_000), past_end));
+    }
+
+    #[test]
+    fn scripted_dummy_timers_owe_their_final_tick_only_on_the_scripted_effect() {
+        let mut aura = periodic(A_FLAG, 20_000_000);
+        aura.spell_id = 6946;
+        aura.period_ms = 5000;
+        aura.effect_id = lyracore_package_delta::packed_spell_effect_id(6946, 0);
+        assert!(owes_last_tick(&aura));
+        aura.effect_id = lyracore_package_delta::packed_spell_effect_id(6946, 1);
+        assert!(!owes_last_tick(&aura));
+        aura.spell_id = 6758;
+        aura.effect_id = lyracore_package_delta::packed_spell_effect_id(6758, 0);
+        assert!(!owes_last_tick(&aura));
     }
 
     #[test]
