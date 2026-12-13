@@ -72,6 +72,11 @@ symbol = "Spell::cast"
 status = "unverified"
 
 [[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "agony_and_starshards_adjust_only_the_base_damage_in_three_phases"
+rung = "unit"
+
+[[tests]]
 path = "module/tests/scripted_spell_effect.rs"
 function = "zero_mana_full_health_sets_both_vitals_on_the_caster"
 rung = "durable_module"
@@ -2110,18 +2115,6 @@ description = "Shadowmeld (20580) does not apply and remove the player’s steal
 path = "module/src/spell/cast/targeting.rs"
 symbol = "place_aura"
 evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:476 spell_shadowmeld casts 21009 on application and removes it on exit. Its Aura 154 contributes to stealth skill in src/game/Objects/Unit.cpp:6595. The Module has no linked Aura for 20580."
-
-[[known_gaps]]
-description = "Curse of Agony uses the same stored damage amount on each tick. vmangos reduces the first four ticks by half the base effect value and adds that amount to the last four."
-path = "module/src/spell/scheduler.rs"
-symbol = "tick_due"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp Aura::PeriodicTick lines 5875–5877. LyraCore daa2fe6e9 passes the stacked amount to spell_damage_taken without a tick index."
-
-[[known_gaps]]
-description = "Starshards lacks its damage progression. vmangos subtracts one third of the base effect value on the first two ticks and adds one third on the last two."
-path = "module/src/spell/scheduler.rs"
-symbol = "tick_due"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp Aura::PeriodicTick lines 5878–5880. LyraCore daa2fe6e9 applies the same stored amount before target modifiers on every tick."
 
 [[known_gaps]]
 description = "The Stuck effect (84) has no built-in return to the last safe position. When unstuck is enabled, vmangos teleports a player with a valid saved position who is not on a taxi."
