@@ -60,6 +60,24 @@ pub struct BattlegroundEntrance {
     pub exit_o: f32,
 }
 
+/// The last entry point offered to this Character, independent of its queue slots.
+#[table(accessor = game_battleground_entry_point)]
+pub struct BattlegroundEntryPoint {
+    #[primary_key]
+    pub character_guid: u64,
+    pub map_id: u32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub orientation: f32,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_battleground_entry_point(ctx, character_guid) {
+    ctx.db.game_battleground_entry_point().character_guid().delete(character_guid);
+});
+// Only the Shard that offers the queue uses its entry points.
+crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_entry_point());
+
 /// A `broadcast_text` line a battleground sends.
 #[table(accessor = game_battleground_text)]
 pub struct BattlegroundText {
@@ -364,6 +382,7 @@ crate::outside_table_catalog!(
     game_battlemaster,
     game_battleground_spawn,
     game_battleground_entrance,
+    game_battleground_entry_point,
     game_battleground_text,
     game_battleground_queue_group,
     game_battleground_queue_player,

@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_state"
 system = "battlegrounds"
-scope = "A battleground opens after a two-minute preparation. During preparation Blink fails with Try Again, including when cast from an item. When the gates open, distant participants return to their preparation graveyard. Arathi Basin allows each side to use its own exit during preparation. A short-handed match warns players as the countdown crosses minute boundaries and then 15-second boundaries in the final minute. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. Call to Arms holidays increase honor and reputation rewards. The end grants Marks of Honor, interrupts casts and channels, takes client control, ignores further movement, refuses new cast requests and item spells and keeps the scoreboard as it stood. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests. A ghost reclaims its corpse only while the battle is in progress, and rises at full health."
+scope = "A battleground opens after a two-minute preparation. During preparation Blink fails with Try Again, including when cast from an item. When the gates open, distant participants return to their preparation graveyard. Arathi Basin allows each side to use its own exit during preparation. A short-handed match warns players as the countdown crosses minute boundaries and then 15-second boundaries in the final minute. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. When a flag returns, a waiting carrier can score within two yards beyond the home trigger. Scoreboard honorable kills reach teammates within group reward distance of the victim, including dead teammates whose bodies are nearby. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. Call to Arms holidays increase honor and reputation rewards. The end grants Marks of Honor, interrupts casts and channels, takes client control, ignores further movement, refuses new cast requests and item spells and keeps the scoreboard as it stood. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests. A ghost reclaims its corpse only while the battle is in progress, and rises at full health."
 requests = ["0x00AB", "0x00EE", "0x012E", "0x02E0", "0x02E2", "0x02E3", "0x02E9"]
 replies = ["0x0130", "0x0159", "0x02E0", "0x02E4", "0x02E9", "0x02C3", "0x02D2", "0x02EC", "0x02ED"]
 dependencies = ["battleground_entry"]
@@ -28,6 +28,16 @@ id = "enforce_postmatch_movement"
 result = "After a match ends the Module ignores movement from a Character that keeps sending it and withdraws the Native Host relay permit."
 reason = "vmangos BattleGround::BlockMovement sends a client control update. Player::SetClientControl leaves the confirmed mover in place. Enforcing the update on the server keeps the Character still for every observer even if the client ignores it."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[tests]]
+path = "module/src/battleground/battle.rs"
+function = "honorable_kills_reach_a_dead_teammates_body_only_in_the_same_battle"
+rung = "unit"
+
+[[tests]]
+path = "module/src/battleground/warsong.rs"
+function = "returning_a_flag_allows_two_extra_yards_for_a_waiting_carrier"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/battlegrounds.rs"
@@ -400,15 +410,3 @@ description = "Alterac Valley lacks the landmine trigger that ignores friendlies
 path = "module/src/battleground/rules.rs"
 symbol = "of"
 evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:3870-3917 (go_av_landmine). go_av_landmineAI::OnUse gates spell 22498 on hostility for 179324 and 179325. importer/src/world_import_battlegrounds.rs excludes landmines from buff traps and the Module has no mine trigger."
-
-[[known_gaps]]
-description = "When a Warsong flag returns, a carrier more than two but at most five yards outside the home trigger can score automatically. vmangos allows only two extra yards for this check."
-path = "module/src/battleground/warsong.rs"
-symbol = "capture_if_standing"
-evidence = "LyraCore e5550d70a warsong.rs:149-175,197,270 uses areatrigger.rs:92-95 with five yards of tolerance. vmangos d9173eca src/game/Battlegrounds/BattleGroundWS.cpp:180-190 ForceFlagAreaTrigger passes 2.0f to ObjectMgr.cpp:7046-7057 and is also called at BattleGroundWS.cpp:417,452."
-
-[[known_gaps]]
-description = "A ghost far from a battleground kill misses the scoreboard honorable kill even when its corpse lies beside the victim. vmangos credits the teammate through the corpse as well."
-path = "module/src/battleground/battle.rs"
-symbol = "character_killed"
-evidence = "LyraCore e5550d70a battle.rs:991-1007 checks only the teammate entity against the victim. vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:1772-1780 BattleGround::HandleKillPlayer calls Objects/Player.cpp:20033-20049 Player::IsAtGroupRewardDistance, which retries with the corpse."

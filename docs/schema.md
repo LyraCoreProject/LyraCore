@@ -1752,6 +1752,10 @@ The `battlegrounds` Import Family owns five of them and loads them through the R
 
 The other tables are runtime state and belong to the Shard:
 
+- `game_battleground_entry_point` records the exit coordinates of the last portal a Character
+  entered. Joining a queue replaces them with the queue's return coordinates. A portal join
+  checks this point within 50 yards plus the Character's bounding radius. The point survives
+  logout while a queue place remains.
 - `game_battleground_queue_group` is one Battleground Queue entry, a Character alone or the
   members of one Group. A queue is the entries of one `kind` and `bracket`, served in `id` order.
   `invited_instance` is 0 while the entry waits. An invited entry holds its places in that
@@ -1792,10 +1796,11 @@ The other tables are runtime state and belong to the Shard:
   when a contested node becomes its side's. A buff's identity is `1 << 42 | instance_id * 16 + slot`
   in the GameObject low field, a band nothing else allocates.
 
-`game_battleground_queue_player`, `game_battleground_player`, `game_battleground_opening` and
-`game_battleground_score` are Character-owned. Deleting a Character takes it out of its queues, its
-battleground and the final scoreboard. None of them travels in a Character Transfer: battlegrounds
-run only on a Realm of one Shard, where no Transfer happens.
+`game_battleground_entry_point`, `game_battleground_queue_player`, `game_battleground_player`,
+`game_battleground_opening` and `game_battleground_score` are Character-owned. Deleting a Character
+clears its entry point and removes it from its queues, its battleground and the final scoreboard.
+None of these rows travels in a Character Transfer. Battlegrounds run only on a Realm of one
+Shard, where no Transfer happens.
 
 ### Global cooldowns (`module/src/spell/tables.rs`)
 

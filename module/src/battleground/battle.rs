@@ -17,6 +17,7 @@ use super::tables::{
     BattlegroundQueueGroup, BattlegroundQueuePlayer, BattlegroundScore, BattlegroundTemplate,
 };
 use super::{elapsed_ms, now_micros, queue};
+use crate::corpse::{corpse_guid_for, game_corpse};
 use crate::gameobject::{game_gameobject, game_gameobject_trap};
 use crate::native::battleground as notify;
 use crate::{
@@ -971,6 +972,52 @@ fn owning_character(ctx: &ReducerContext, unit_guid: u64) -> u64 {
     }
 }
 
+/// IsWithinLootXPDist compares horizontal distance with both bounding radii.
+#[derive(Clone, Copy)]
+struct RewardPosition {
+    map: u32,
+    instance: u64,
+    x: f32,
+    y: f32,
+    radius: f32,
+}
+
+impl RewardPosition {
+    fn of(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
+        let at = crate::world::position(ctx, unit);
+        Self {
+            map: unit.map_id,
+            instance: unit.instance_id,
+            x: at.x,
+            y: at.y,
+            radius: crate::combat::reach::bounding_radius(ctx, unit),
+        }
+    }
+
+    fn corpse(ctx: &ReducerContext, guid: u64) -> Option<Self> {
+        let corpse = ctx.db.game_corpse().guid().find(corpse_guid_for(guid))?;
+        (!corpse.is_bones && corpse.owner_guid == guid).then_some(Self {
+            map: corpse.map_id,
+            instance: corpse.instance_id,
+            x: corpse.x,
+            y: corpse.y,
+            // Corpses inherit DEFAULT_WORLD_OBJECT_SIZE.
+            radius: 0.389,
+        })
+    }
+
+    fn near(self, other: Self) -> bool {
+        let limit = crate::group::GROUP_XP_RANGE + (self.radius + other.radius);
+        self.map == other.map
+            && self.instance == other.instance
+            && (self.x - other.x).powi(2) + (self.y - other.y).powi(2) < limit * limit
+    }
+
+    fn credits(self, mate: Self, dead: bool, corpse: impl FnOnce() -> Option<Self>) -> bool {
+        self.near(mate) || (dead && corpse().is_some_and(|body| self.near(body)))
+    }
+}
+
 /// vmangos `BattleGround::HandleKillPlayer`.
 pub(crate) fn character_killed(ctx: &ReducerContext, victim_guid: u64, killer_guid: Option<u64>) {
     let Some((battleground, victim)) = super::participation(ctx, victim_guid) else {
@@ -991,7 +1038,12 @@ pub(crate) fn character_killed(ctx: &ReducerContext, victim_guid: u64, killer_gu
             row.honorable_kills += 1;
             row.killing_blows += 1;
         });
-        let fell = ctx.db.game_world_entity().guid().find(victim_guid);
+        let fell = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(victim_guid)
+            .map(|unit| RewardPosition::of(ctx, &unit));
         for mate in entered(ctx, battleground.instance_id) {
             if mate.side != killer.side || mate.character_guid == killer.character_guid {
                 continue;
@@ -1001,9 +1053,11 @@ pub(crate) fn character_killed(ctx: &ReducerContext, victim_guid: u64, killer_gu
                 .game_world_entity()
                 .guid()
                 .find(mate.character_guid)
-                .zip(fell.as_ref())
+                .zip(fell)
                 .is_some_and(|(mate, fell)| {
-                    crate::world::distance_sq(ctx, &mate, fell) <= crate::group::GROUP_XP_RANGE_SQ
+                    fell.credits(RewardPosition::of(ctx, &mate), mate.dead, || {
+                        RewardPosition::corpse(ctx, mate.guid)
+                    })
                 });
             if near {
                 score(ctx, mate.character_guid, |row| row.honorable_kills += 1);
@@ -1566,6 +1620,33 @@ pub(super) fn end_now(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn honorable_kills_reach_a_dead_teammates_body_only_in_the_same_battle() {
+        let victim = RewardPosition {
+            map: 489,
+            instance: 2,
+            x: 0.0,
+            y: 0.0,
+            radius: 0.5,
+        };
+        let ghost = RewardPosition { x: 100.0, ..victim };
+        let body = RewardPosition {
+            y: 74.8,
+            radius: 0.389,
+            ..victim
+        };
+        assert!(victim.credits(ghost, true, || Some(body)));
+        assert!(!victim.credits(ghost, true, || None));
+        assert!(!victim.credits(ghost, true, || Some(RewardPosition {
+            instance: 1,
+            ..body
+        })));
+        assert!(!victim.credits(ghost, true, || Some(RewardPosition { map: 529, ..body })));
+        assert!(!victim.credits(ghost, false, || panic!("living teammate")));
+        assert!(victim.credits(victim, true, || panic!("already in range")));
+        assert!(!victim.near(RewardPosition { y: 75.0, ..victim }));
+    }
 
     #[test]
     fn delayed_warnings_use_the_previous_countdown_and_the_new_interval() {

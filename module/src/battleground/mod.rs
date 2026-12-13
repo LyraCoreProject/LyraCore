@@ -19,8 +19,9 @@ pub(crate) use battle::{leave, Departure};
 pub(crate) use opening::{complete as complete_opening, start as start_opening};
 pub(crate) use queue::{JoinRefusal, JoinSource};
 pub(crate) use tables::{
-    sweep_delete_game_battleground_opening, sweep_delete_game_battleground_player,
-    sweep_delete_game_battleground_queue_player, sweep_delete_game_battleground_score,
+    sweep_delete_game_battleground_entry_point, sweep_delete_game_battleground_opening,
+    sweep_delete_game_battleground_player, sweep_delete_game_battleground_queue_player,
+    sweep_delete_game_battleground_score, sweep_transfer_game_battleground_entry_point,
     sweep_transfer_game_battleground_opening, sweep_transfer_game_battleground_player,
     sweep_transfer_game_battleground_queue_player, sweep_transfer_game_battleground_score,
 };

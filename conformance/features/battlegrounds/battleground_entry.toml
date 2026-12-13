@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_entry"
 system = "battlegrounds"
-scope = "A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Character invited to both battlegrounds can switch directly to the other without Deserter. A refused teleport keeps the invitation, any current match and any taxi flight. A Character that otherwise leaves a battleground in play is a Deserter, also one whose client disconnects while it loads in, and every Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused."
+scope = "A portal join checks the Character’s last battleground entry point on the same map within 50 yards plus its bounding radius. A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Character invited to both battlegrounds can switch directly to the other without Deserter. A refused teleport keeps the invitation, any current match and any taxi flight. A Character that otherwise leaves a battleground in play is a Deserter, also one whose client disconnects while it loads in, and every Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused."
 requests = ["0x023C", "0x023E", "0x02D5", "0x02D7", "0x02EE", "0x02E1", "0x0032"]
 replies = ["0x023D", "0x02D4", "0x02E8"]
 dependencies = ["battleground_queue"]
@@ -20,8 +20,13 @@ status = "unverified"
 [[deliberate_deviations]]
 id = "return_point_per_queue"
 result = "A Character returns to where it joined the queue of the battleground it leaves. The Reference Server keeps one entry point per Character, so the last queue joined decides where every battleground returns it."
-reason = "Each queue place carries its own return point, which needs no shared Character state and returns a Character queued at two battlemasters to the right one."
+reason = "Each queue place keeps its return point so a Character queued at two battlemasters returns to the one for the match it played. A later portal visit changes the point checked for a new join and leaves existing queue places alone."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[tests]]
+path = "module/src/battleground/queue.rs"
+function = "portal_join_measures_from_the_saved_exit_in_three_dimensions"
+rung = "unit"
 
 [[tests]]
 path = "crates/lyracore-shared/src/battleground.rs"
@@ -137,12 +142,6 @@ description = "The Module has no GM mode. A battleground treats a Character whos
 path = "module/src/battleground/battle.rs"
 symbol = "is_game_master"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::LeaveBattleground"
-
-[[known_gaps]]
-description = "An entrance queues a Character within 50 yards of that battleground's entrance AreaTrigger for its side. vmangos checks 50 yards from the exit position of the last entrance AreaTrigger the Character walked into, whatever battleground it then names."
-path = "module/src/battleground/queue.rs"
-symbol = "entrance_exit"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/BattleGroundHandler.cpp WorldSession::RequestBgJoinQueue"
 
 [[known_gaps]]
 description = "The GM battleground test mode that starts a battleground with one Character is not built; debug reducers fill a queue instead."

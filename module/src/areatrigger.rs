@@ -94,7 +94,12 @@ impl AreaTriggerVolume {
         self.contains_with_tolerance(origin, point, 5.0)
     }
 
-    fn contains_with_tolerance(self, origin: [f32; 3], point: [f32; 3], tolerance: f64) -> bool {
+    pub(crate) fn contains_with_tolerance(
+        self,
+        origin: [f32; 3],
+        point: [f32; 3],
+        tolerance: f64,
+    ) -> bool {
         if !self.valid() || !origin.into_iter().chain(point).all(f32::is_finite) {
             return false;
         }
