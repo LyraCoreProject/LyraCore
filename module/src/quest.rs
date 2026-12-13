@@ -1783,6 +1783,14 @@ fn start_giver_script(
     if !matches!(giver, GiverKind::Creature(_)) {
         return;
     }
+    // Sirra suppresses the database end script if the summon fails. Reward spells still run.
+    if table == ScriptTable::QuestEnd
+        && quest_entry == 401
+        && matches!(giver, GiverKind::Creature(268))
+        && !crate::creatures::stitches::summon(ctx, giver_guid)
+    {
+        return;
+    }
     let Some(scripts) = ctx.db.game_quest_script().quest_entry().find(quest_entry) else {
         return;
     };

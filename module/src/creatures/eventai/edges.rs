@@ -206,6 +206,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
             ctx.db.game_creature_ai_state().insert(state);
         }
     }
+    if creature.entry == 268 {
+        crate::creatures::stitches::reset(ctx, creature.guid);
+    }
     demetria::reset(ctx, &creature, true);
     if creature.entry == piznik::PIZNIK {
         piznik::spawn(ctx, creature.guid);
@@ -375,6 +378,14 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
     let Some(unit) = entities.guid().find(summon) else {
         return;
     };
+    if unit.entry == 412
+        && matches!(
+            kind,
+            EventKind::OnSummonedDeath | EventKind::OnSummonedDespawn
+        )
+    {
+        crate::creatures::stitches::ended(ctx, summoner, summon);
+    }
     if unit.entry == 4781 && kind == EventKind::OnSummonedDespawn {
         dungeons::razorfen::gopher::forget(ctx, summon);
     }
