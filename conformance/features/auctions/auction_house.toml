@@ -66,12 +66,6 @@ symbol = "seed_inventory_world"
 evidence = "auction_house sell on modified 61d0a64b2, auction:database and no earlier reply named the auction_id. At 867dc2487 auction_house_for_interaction requires faction template 12 and house 1. vmangos d9173eca AuctionHouseHandler.cpp 230."
 
 [[known_gaps]]
-description = "A Character can bid on an offline seller's Auction when both belong to the same Account. vmangos refuses the bid with AUCTION_ERR_BID_OWN."
-path = "module/src/auction.rs"
-symbol = "decide_bid"
-evidence = "vmangos d9173eca src/game/Handlers/AuctionHouseHandler.cpp:456-472 HandleAuctionPlaceBid."
-
-[[known_gaps]]
 description = "The usable-only Auction filter checks level and proficiency. vmangos also checks CanUseItem and hides recipes the Character already knows."
 path = "module/src/native/auction.rs"
 symbol = "page_for"
@@ -88,12 +82,6 @@ description = "Another player on a different IP address can see a fresh Listing 
 path = "module/src/native/auction.rs"
 symbol = "page_for"
 evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 305-369 filter by market, expiry and search criteria without a posting address. AuctionHouseHandler.cpp 374-375 sets lockedIpAddress and depositTime. AuctionHouseMgr.cpp 635-636 AuctionHouseObject::Update clears the lock and BuildListAuctionItems at 726 and 779 calls AuctionEntry::IsAvailableFor at 873-879."
-
-[[known_gaps]]
-description = "At the exact expiry time LyraCore refuses a bid even if the Auction row still exists. vmangos can accept it until a later Auction update removes the row."
-path = "module/src/auction.rs"
-symbol = "active_listing"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 808-818 require expires_micros greater than now. AuctionHouseHandler.cpp 446-454 WorldSession::HandleAuctionPlaceBid uses AuctionHouseMgr.h 126-130 GetAuction, a map lookup. AuctionHouseMgr.cpp 623-641 AuctionHouseObject::Update requires curTime strictly greater than expireTime."
 
 [[known_gaps]]
 description = "An understocked Auction House stays understocked without new sellers. With AHBot.Enable and valid auctionhousebot rows, vmangos periodically posts ownerless stacks toward the configured house count."

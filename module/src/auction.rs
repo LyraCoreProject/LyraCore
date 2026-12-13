@@ -808,7 +808,7 @@ fn active_listing(
         auction.id == request.auction_id
             && lyracore_shared::auction::market_of(auction.house)
                 == lyracore_shared::auction::market_of(request.house)
-            && auction.expires_micros > now_micros
+            && auction.expires_micros >= now_micros
     })
 }
 
@@ -817,14 +817,37 @@ fn minimum_next_bid(auction: BidAuction) -> Result<u32, BidDecision> {
         .ok_or(BidDecision::Database)
 }
 
-fn decide_bid(auction: Option<BidAuction>, request: BidRequest, now_micros: i64) -> BidDecision {
+fn decide_bid(
+    ctx: &ReducerContext,
+    auction: Option<BidAuction>,
+    request: BidRequest,
+    now_micros: i64,
+) -> BidDecision {
+    use crate::online::{is_online, Online};
+    bid_for_listing(auction, request, now_micros, |owner| {
+        let presence = if crate::peer::world_shard(ctx).is_some() {
+            Online::SessionOrClaim
+        } else {
+            Online::SessionOrBody
+        };
+        !is_online(ctx, owner, presence)
+            && crate::helpers::same_account(ctx, owner, request.bidder_guid)
+    })
+}
+
+fn bid_for_listing(
+    auction: Option<BidAuction>,
+    request: BidRequest,
+    now_micros: i64,
+    offline_alt: impl FnOnce(u64) -> bool,
+) -> BidDecision {
     if request.operation != BidOperation::Bid || request_is_malformed(&request) {
         return BidDecision::Database;
     }
     let Some(auction) = active_listing(auction, &request, now_micros) else {
         return BidDecision::ItemNotFound;
     };
-    if auction.owner_guid == request.bidder_guid {
+    if auction.owner_guid == request.bidder_guid || offline_alt(auction.owner_guid) {
         return BidDecision::BidOwn;
     }
     if request.offer < auction.start_bid {

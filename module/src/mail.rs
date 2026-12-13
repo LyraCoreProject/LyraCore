@@ -1,3 +1,4 @@
+use crate::helpers::same_account;
 use lyracore_shared::mail::{MailSender, CHECK_MASK_COD_PAYMENT, CHECK_MASK_RETURNED};
 use spacetimedb::{reducer, table, ReducerContext, Table, Timestamp};
 
@@ -590,22 +591,6 @@ pub(crate) fn debit_purse(
     payer.update(ctx);
     Ok(())
 }
-fn same_account(ctx: &ReducerContext, first: u64, second: u64) -> bool {
-    fn account(ctx: &ReducerContext, guid: u64) -> Option<u64> {
-        use crate::native::directory::game_character_profile;
-        crate::helpers::character_by_guid(ctx, guid)
-            .map(|character| character.account_id)
-            .or_else(|| {
-                ctx.db
-                    .game_character_profile()
-                    .guid()
-                    .find(guid)
-                    .map(|profile| profile.account_id)
-            })
-    }
-    matches!((account(ctx, first), account(ctx, second)), (Some(a), Some(b)) if a != 0 && a == b)
-}
-
 /// The Mail a Character sends; `item_guid` 0 attaches no item.
 pub(crate) struct OutgoingMail {
     pub(crate) recipient_guid: u64,

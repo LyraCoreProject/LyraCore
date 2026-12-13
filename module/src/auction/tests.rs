@@ -806,6 +806,14 @@ fn replayed_bid_expiry_mails_the_exact_item_and_imported_rate_proceeds_once() {
     );
 }
 
+fn bid_from_another_account(
+    auction: Option<BidAuction>,
+    request: BidRequest,
+    now_micros: i64,
+) -> BidDecision {
+    bid_for_listing(auction, request, now_micros, |_| false)
+}
+
 #[test]
 fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
     let active = active_bid_auction();
@@ -819,8 +827,29 @@ fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
     };
 
     assert_eq!(
-        decide_bid(Some(active), request, 1_000),
+        bid_from_another_account(Some(active), request, 1_000),
         accepted_active(100, 4, 0, 0)
+    );
+
+    assert_eq!(
+        bid_from_another_account(Some(active), request, active.expires_micros),
+        accepted_active(100, 4, 0, 0)
+    );
+    assert_eq!(
+        bid_for_listing(
+            Some(active),
+            BidRequest {
+                offer: 1,
+                ..request
+            },
+            1_000,
+            |owner| owner == active.owner_guid
+        ),
+        BidDecision::BidOwn
+    );
+    assert_eq!(
+        bid_for_listing(None, request, 1_000, |_| panic!("no owner to look up")),
+        BidDecision::ItemNotFound
     );
 
     let bid = BidAuction {
@@ -830,7 +859,7 @@ fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
     };
     assert_eq!(minimum_next_bid(bid), Ok(204));
     assert_eq!(
-        decide_bid(
+        bid_from_another_account(
             Some(bid),
             BidRequest {
                 offer: 199,
@@ -845,7 +874,7 @@ fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
         }
     );
     assert_eq!(
-        decide_bid(
+        bid_from_another_account(
             Some(bid),
             BidRequest {
                 offer: 203,
@@ -856,7 +885,7 @@ fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
         BidDecision::BidIncrement
     );
     assert_eq!(
-        decide_bid(
+        bid_from_another_account(
             Some(bid),
             BidRequest {
                 offer: 204,
@@ -868,7 +897,7 @@ fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
     );
     for listing in [active, bid] {
         assert_eq!(
-            decide_bid(
+            bid_from_another_account(
                 Some(listing),
                 BidRequest {
                     offer: 99,
@@ -880,7 +909,7 @@ fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
         );
     }
     assert_eq!(
-        decide_bid(
+        bid_from_another_account(
             Some(BidAuction {
                 owner_guid: 8,
                 ..active
@@ -890,9 +919,12 @@ fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
         ),
         BidDecision::BidOwn
     );
-    assert_eq!(decide_bid(None, request, 1_000), BidDecision::ItemNotFound);
     assert_eq!(
-        decide_bid(
+        bid_from_another_account(None, request, 1_000),
+        BidDecision::ItemNotFound
+    );
+    assert_eq!(
+        bid_from_another_account(
             Some(active),
             BidRequest {
                 house: 7,
@@ -903,9 +935,9 @@ fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
         BidDecision::ItemNotFound
     );
     assert_eq!(
-        decide_bid(
+        bid_from_another_account(
             Some(BidAuction {
-                expires_micros: 1_000,
+                expires_micros: 999,
                 ..active
             }),
             request,
@@ -914,7 +946,7 @@ fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
         BidDecision::ItemNotFound
     );
     assert_eq!(
-        decide_bid(
+        bid_from_another_account(
             Some(active),
             BidRequest {
                 operation_id: 0,
@@ -925,7 +957,7 @@ fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
         BidDecision::Database
     );
     assert!(matches!(
-        decide_bid(
+        bid_from_another_account(
             Some(BidAuction {
                 highest_bid: u32::MAX,
                 buyout: 0,
@@ -955,7 +987,7 @@ fn the_leader_pays_only_the_increase_without_displacing_their_own_bid() {
     ] {
         let request = bid_request(BidOperation::Bid, 900, 8, 41, 1, offer);
         assert_eq!(
-            decide_bid(Some(auction), request, 1_000),
+            bid_from_another_account(Some(auction), request, 1_000),
             BidDecision::Accepted(BidAcceptance {
                 price,
                 debit: price - 199,
@@ -980,11 +1012,11 @@ fn bid_decision_accepts_a_bid_within_the_listings_market_and_refuses_outside_it(
     };
 
     assert_eq!(
-        decide_bid(Some(active), request, 1_000),
+        bid_from_another_account(Some(active), request, 1_000),
         accepted_active(100, 4, 0, 0)
     );
     assert_eq!(
-        decide_bid(
+        bid_from_another_account(
             Some(active),
             BidRequest {
                 house: 3,
@@ -996,7 +1028,7 @@ fn bid_decision_accepts_a_bid_within_the_listings_market_and_refuses_outside_it(
     );
     for horde_house in [4, 5, 6] {
         assert_eq!(
-            decide_bid(
+            bid_from_another_account(
                 Some(active),
                 BidRequest {
                     house: horde_house,
@@ -1008,7 +1040,7 @@ fn bid_decision_accepts_a_bid_within_the_listings_market_and_refuses_outside_it(
         );
     }
     assert_eq!(
-        decide_bid(
+        bid_from_another_account(
             Some(active),
             BidRequest {
                 house: 7,
@@ -1039,12 +1071,12 @@ fn buyout_normalizes_the_offer_and_checks_settlement_arithmetic() {
 
     for offer in [500, 900] {
         assert_eq!(
-            decide_bid(Some(active), BidRequest { offer, ..request }, 1_000),
+            bid_from_another_account(Some(active), BidRequest { offer, ..request }, 1_000),
             accepted_buyout(500, 9, 201)
         );
     }
     assert_eq!(
-        decide_bid(
+        bid_from_another_account(
             Some(BidAuction {
                 deposit: u32::MAX,
                 buyout: u32::MAX,
@@ -1059,7 +1091,7 @@ fn buyout_normalizes_the_offer_and_checks_settlement_arithmetic() {
         BidDecision::Database
     );
     assert!(matches!(
-        decide_bid(
+        bid_from_another_account(
             Some(BidAuction {
                 highest_bidder_guid: 9,
                 highest_bid: u32::MAX - 1,
@@ -1197,7 +1229,7 @@ fn cancellation_decision_checks_owner_market_expiry_and_the_held_cut() {
     }
     for (auction, request, now, why) in [
         (None, cancel_request(950, 10), 1_000, "missing"),
-        (listing, cancel_request(950, 10), 2_000, "expired"),
+        (listing, cancel_request(950, 10), 2_001, "expired"),
         (
             listing,
             BidRequest {
@@ -1240,7 +1272,7 @@ fn cancellation_decision_checks_owner_market_expiry_and_the_held_cut() {
     };
     assert_eq!(decide_cancel(listing, as_bid, 1_000), BidDecision::Database);
     assert_eq!(
-        decide_bid(listing, cancel_request(950, 300), 1_000),
+        bid_from_another_account(listing, cancel_request(950, 300), 1_000),
         BidDecision::Database,
         "a Cancellation never buys"
     );
