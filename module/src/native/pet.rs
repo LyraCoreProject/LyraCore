@@ -1,4 +1,4 @@
-use crate::creatures::pet::AttackRefusal;
+use crate::creatures::pet::{commanded, AttackRefusal};
 use crate::creatures::pet_spell::{self, PetCastRefusal, PetCastRequest};
 use crate::creatures::pet_training::{self, UntrainRefusal};
 use crate::creatures::{pet_guid_for, PetSummonRefusal, PET_NAME_INVALID};
@@ -18,7 +18,7 @@ use crate::spell::charm::Charm;
 use crate::{
     aoi::{game_aoi_grant, WORLD_ENTITY},
     creatures::PetRenameRefusal,
-    game_world_entity,
+    game_spell, game_world_entity,
 };
 use crate::{game_creature_template, game_hunter_pet_protocol, HunterPetProtocol};
 
@@ -79,11 +79,6 @@ fn refused(
     Err(Rollback::replies(replies, refusal.to_string()))
 }
 
-/// The Character's pet or charm that a request names; vmangos drops a request for another unit.
-fn own_pet(ctx: &ReducerContext, owner: u64, pet: u64) -> Option<crate::WorldEntity> {
-    crate::creatures::pet::commanded(ctx, owner, pet)
-}
-
 /// CMSG_PET_UNLEARN: untrains the Hunter pet. vmangos `HandlePetUnlearnOpcode` answers only a
 /// Hunter short of the cost, with a buy failure.
 pub(super) fn unlearn(ctx: &ReducerContext, owner: u64, pet: u64) -> Result<(), Rollback> {
@@ -137,13 +132,13 @@ pub(super) fn action(
     }
     if pet_spell::holds_spell(data) {
         let spell = data & 0x00FF_FFFF;
-        return pet_spell::cast_by_command(ctx, owner, pet, spell, target, PetCastRequest::Button)
+        return pet_spell::cast_by_command(ctx, &actor, pet, spell, target, PetCastRequest::Button)
             .or_else(|refusal| refused(ctx, pet, spell, &refusal, false));
     }
     // vmangos `HandlePetAction` drops a command for a dead pet, and commands a charmed Character.
-    let commanded = own_pet(ctx, owner, pet)
+    let controlled = commanded(ctx, &actor, pet)
         .or_else(|| crate::spell::charm::charmed_character(ctx, owner, pet));
-    if let Some(unit) = commanded {
+    if let Some(unit) = controlled {
         crate::creatures::pet::command(ctx, &actor, unit, data, target);
     }
     Ok(())
@@ -205,7 +200,7 @@ pub(super) fn cast_spell(
     request: &CMSG_PET_CAST_SPELL,
 ) -> Result<(), Rollback> {
     // HandlePetCastSpellOpcode checks even a disabled pet. Only bar buttons are blocked.
-    super::actor(ctx, owner)?;
+    let actor = super::actor(ctx, owner)?;
     let (pet, spell) = (request.guid.guid(), request.id);
     let flags = &request.targets.target_flags;
     let target = if flags.is_empty() {
@@ -213,7 +208,7 @@ pub(super) fn cast_spell(
     } else {
         flags.get_unit().map_or(0, |unit| unit.unit_target.guid())
     };
-    pet_spell::cast_by_command(ctx, owner, pet, spell, target, PetCastRequest::CastSpell)
+    pet_spell::cast_by_command(ctx, &actor, pet, spell, target, PetCastRequest::CastSpell)
         .or_else(|refusal| refused(ctx, pet, spell, &refusal, true))
 }
 
@@ -231,7 +226,7 @@ pub(super) fn set_action(
     if let Some(extra) = &request.extra {
         changes.push((extra.position2, extra.data2));
     }
-    if let Some(pet) = own_pet(ctx, owner, request.guid.guid()) {
+    if let Some(pet) = commanded(ctx, &actor, request.guid.guid()) {
         pet_spell::edit_bar(ctx, &pet, |_, bar| bar.set_actions(&changes));
     }
     Ok(())
@@ -245,8 +240,8 @@ pub(super) fn autocast(
     spell: u32,
     on: bool,
 ) -> Result<(), Rollback> {
-    super::actor(ctx, owner)?;
-    if let Some(pet) = own_pet(ctx, owner, pet) {
+    let actor = super::actor(ctx, owner)?;
+    if let Some(pet) = commanded(ctx, &actor, pet) {
         pet_spell::edit_bar(ctx, &pet, |ctx, bar| {
             pet_spell::is_autocastable(ctx, spell) && bar.set_autocast(spell, on)
         });
@@ -257,7 +252,7 @@ pub(super) fn autocast(
 /// CMSG_PET_STOP_ATTACK: the living pet drops its victim and its attack order.
 pub(super) fn stop_attack(ctx: &ReducerContext, owner: u64, pet: u64) -> Result<(), Rollback> {
     let actor = super::actor(ctx, owner)?;
-    if own_pet(ctx, owner, pet)
+    if commanded(ctx, &actor, pet)
         .or_else(|| crate::spell::charm::charmed_character(ctx, owner, pet))
         .is_some_and(|live| {
             !live.dead && live.map_id == actor.map_id && live.instance_id == actor.instance_id
@@ -276,8 +271,23 @@ pub(super) fn cancel_aura(
     pet: u64,
     spell: u32,
 ) -> Result<(), Rollback> {
-    super::actor(ctx, owner)?;
-    if own_pet(ctx, owner, pet).is_none_or(|live| live.dead) {
+    let actor = super::actor(ctx, owner)?;
+    let Some(unit) = commanded(ctx, &actor, pet) else {
+        return Ok(());
+    };
+    // HandlePetCancelAuraOpcode checks the spell entry before reporting a dead pet.
+    if ctx.db.game_spell().spell_id().find(spell).is_none() {
+        return Ok(());
+    }
+    if unit.dead {
+        super::send_to_character(
+            ctx,
+            owner,
+            ServerOpcodeMessage::SMSG_PET_ACTION_FEEDBACK(SMSG_PET_ACTION_FEEDBACK {
+                feedback: PetFeedback::PetDead,
+            }),
+            super::EncodeFailure::Panic,
+        );
         return Ok(());
     }
     // An Aura that cannot be cancelled is an expected Refusal, and vmangos sends no reply.

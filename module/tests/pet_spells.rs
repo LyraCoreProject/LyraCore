@@ -1283,6 +1283,65 @@ fn bar_buttons_swap_and_the_bar_outlives_a_dismissal() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn cancel_aura_reports_a_dead_pet_only_for_a_spell_entry_on_the_owners_map() {
+    let mut hunter = owner("pet-dead-feedback");
+    hunter.tame();
+    let pet = hunter.pet();
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = true, health = 0 WHERE guid = {pet}"
+    ));
+    let cancel = |hunter: &mut Owner, spell: u32| {
+        let body = hunter.pet_request(&spell.to_le_bytes());
+        let rows = hunter
+            .connection
+            .call("native_world_receive", json!([CMSG_PET_CANCEL_AURA, body]))
+            .unwrap();
+        rows.packets()
+            .iter()
+            .filter(|packet| packet.opcode == Some(0x02C6))
+            .map(|packet| packet.body.clone())
+            .collect::<Vec<_>>()
+    };
+    assert!(cancel(&mut hunter, u32::MAX).is_empty());
+    assert_eq!(cancel(&mut hunter, HOWL), vec![vec![1]]);
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET instance_id = 77 WHERE guid = {pet}"
+    ));
+    assert!(cancel(&mut hunter, HOWL).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_button_cannot_target_another_instance_or_command_a_pet_left_there() {
+    let mut hunter = owner("pet-instance-commands");
+    hunter.tame();
+    let boar = hunter.wild_boar();
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET instance_id = 77 WHERE guid = {boar}"
+    ));
+    assert_eq!(
+        hunter.press(button(BITE, ACT_DISABLED), boar),
+        Err(vec![pet_cast_failed(
+            BITE,
+            SPELL_FAILED_BAD_IMPLICIT_TARGETS
+        )])
+    );
+    assert_eq!(hunter.focus(), MAX_FOCUS);
+
+    let bar = hunter.bar();
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET instance_id = 77 WHERE guid = {}",
+        hunter.pet()
+    ));
+    hunter.press(button(HOWL, ACT_DISABLED), 0).unwrap();
+    hunter.set_autocast(BITE, true);
+    hunter.set_actions(&[(3, EMPTY)]);
+    assert!(!hunter.pet_holds(HOWL));
+    assert_eq!(hunter.bar(), bar);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn stop_attack_drops_the_victim_and_cancel_aura_removes_a_buff_the_owner_may_cancel() {
     let mut hunter = owner("pet-spells-stop-cancel");
     hunter.tame();

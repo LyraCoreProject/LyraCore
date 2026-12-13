@@ -4065,7 +4065,12 @@ impl PetSink for Scenario {
                         .unwrap_or(command),
                     attack_target,
                     react,
-                    fighting: self.fights.borrow().iter().any(|f| f.attacker == *guid),
+                    victim: self
+                        .fights
+                        .borrow()
+                        .iter()
+                        .find(|f| f.attacker == *guid)
+                        .map(|f| f.victim),
                 })
             })
             .collect()
@@ -7913,17 +7918,33 @@ fn a_pet_told_to_stay_stops_trailing_its_owner_but_still_fights() {
 }
 
 #[test]
-fn a_pet_whose_owner_stopped_fighting_drops_its_own_attack() {
+fn a_defensive_pet_keeps_its_victim_when_the_owner_stops_or_changes_targets() {
+    for assisting in [false, true] {
+        let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
+            .creature(WOLF, p(20.0, 0.0, 10.0))
+            .creature(PACK_MATE, p(4.0, 0.0, 10.0))
+            .attacking(IMP, WOLF);
+        if assisting {
+            w = w.attacking(HUNTER, PACK_MATE).attacking(PACK_MATE, IMP);
+        }
+        let pet = w.pets(&catch_all(), &[IMP]).pop().unwrap();
+        assert_eq!(pet_victim(&mut w, &pet, &pet.owner.unwrap()), Some(WOLF));
+    }
+}
+
+#[test]
+fn a_pet_stands_down_without_chasing_its_dead_victim() {
     let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
         .creature(WOLF, p(20.0, 0.0, 10.0))
-        .attacking(IMP, WOLF);
+        .attacking(IMP, WOLF)
+        .slain(WOLF);
     let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
 
     assert_eq!(
         w.pet_effects(),
         [PetEffect::StoodDown(IMP)],
-        "a pet left behind by its owner drops its fight"
+        "a dead victim ends the fight"
     );
     assert!(
         w.effects().is_empty() && w.victims().is_empty(),
@@ -8257,7 +8278,8 @@ fn a_casting_pet_takes_a_new_attack_order_at_the_next_sense_tick() {
 fn a_casting_pet_whose_fight_is_over_stands_down() {
     let mut w = casting_imp(p(0.0, 0.0, 10.0))
         .creature(WOLF, p(20.0, 0.0, 10.0))
-        .attacking(IMP, WOLF);
+        .attacking(IMP, WOLF)
+        .slain(WOLF);
     let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
 
