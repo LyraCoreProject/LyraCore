@@ -254,6 +254,36 @@ function = "firelord_can_send_a_spawn_to_a_lower_ranked_attacker"
 rung = "unit"
 
 [[tests]]
+path = "importer/src/eventai_vmangos.rs"
+function = "nightmare_dragons_import_aggro_and_special_speech_without_eventai_commands"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "scoped_nightmare_dragons_include_their_own_combat_summons"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "ysondre_counts_living_players_and_rolls_each_druid_target_independently"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "taerar_retries_stun_then_pauses_combat_through_the_timeout_update"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/nightmare.rs"
+function = "taerar_places_shades_relative_to_his_heading_and_counts_only_active_deaths"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/nightmare.rs"
+function = "lethon_copies_the_hit_players_pose_and_appearance_for_one_minute"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "nightmare_dragons_filter_random_players_and_keep_both_fog_casts"
 rung = "unit"
@@ -3747,30 +3777,6 @@ description = "The four Nightmare Dragons now attempt Summon Player (24776) afte
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_dragon_of_nightmare.cpp:76-95,235-254 boss_dragon_of_nightmareAI::UpdateAI and GetAI_boss_dragon_of_nightmare. Entries 14887–14890 share this factory. The engagement timers in named/nightmare.rs cover cast attempts. The test sink records starts only."
-
-[[known_gaps]]
-description = "Emeriss lacks the spoken announcement on each successful Corruption of the Earth (24910) cast below 75%, 50% and 25% health."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_emeriss.cpp:43-52 boss_emerissAI::DoSpecialAbility. boss_dragon_of_nightmare.cpp:34-39,74-75,235-254 selects the subclass and advances the threshold only on success. The threshold actions in named/nightmare.rs advance on successful casts without emitting speech."
-
-[[known_gaps]]
-description = "Lethon’s Draw Spirit hits on players do not summon a Spirit Shade at each player’s position with their appearance, Lethon’s GUID and a one-minute or death despawn."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_lethon.cpp:41-81 boss_lethonAI::SpellHitTarget and DoSpecialAbility. boss_dragon_of_nightmare.cpp:34-39,74-75,235-254 selects the subclass and advances the threshold only on success. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
-
-[[known_gaps]]
-description = "Taerar does not stun himself, become unselectable and summon three shades at a health threshold. The third shade death clears the banishment and removes guardians. A two-minute timeout or evade also ends banishment."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_taerar.cpp:56-108 boss_taerarAI::DoSpecialAbility, SummonedCreatureJustDied and DoUnbanish. boss_dragon_of_nightmare.cpp:34-39,74-75,235-254 selects the subclass and advances the threshold only on success. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
-
-[[known_gaps]]
-description = "Ysondre does not summon Druid Spirits at each health threshold according to the number of living non-GM players on her threat list. The count is 75% rounded down, with a minimum of three and maximum of fifteen. Each spirit is sent against a random eligible player when available."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_ysondre.cpp:45-79 boss_ysondreAI::JustSummoned and DoSpecialAbility. boss_dragon_of_nightmare.cpp:34-39,74-75,235-254 selects the subclass and advances the threshold only on success. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
 
 [[tests]]
 path = "module/src/creatures/cycle/harness.rs"

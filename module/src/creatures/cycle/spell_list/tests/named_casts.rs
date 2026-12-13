@@ -389,7 +389,9 @@ fn nightmare_dragons_require_more_than_six_continuous_seconds_without_sight() {
 
 #[test]
 fn nightmare_dragons_spend_one_threshold_per_successful_update() {
-    for (entry, spell) in [(14888, 24811), (14889, 24910)] {
+    for (entry, spell, aggro, special) in
+        [(14888, 24811, 10883, 10882), (14889, 24910, 10885, 10884)]
+    {
         let mut f = fight(entry, 75, 4.0);
         f.pass(T0);
         assert!(!f.cast_spells().contains(&spell));
@@ -404,9 +406,11 @@ fn nightmare_dragons_spend_one_threshold_per_successful_update() {
                 .count(),
             1
         );
+        assert_eq!(f.texts, [(CREATURE, aggro)]);
         f.refused.borrow_mut().clear();
         for i in 1..=4 {
             f.pass(T0 + 1 + i);
+            assert_eq!(f.texts[1..], vec![(CREATURE, special); i.min(3) as usize]);
             assert_eq!(
                 f.cast_spells().iter().filter(|&&id| id == spell).count() as u64,
                 i.min(3)
@@ -1107,4 +1111,64 @@ fn murkdeep_flees_before_attacking_once_below_fifteen_percent_per_fight() {
     f.timers.borrow_mut().clear();
     f.pass(T0 + 5);
     assert_eq!(f.flees, [CREATURE, CREATURE]);
+}
+
+#[test]
+fn ysondre_counts_living_players_and_rolls_each_druid_target_independently() {
+    let mut f = fight(14887, 75, 4.0);
+    f.pass(T0);
+    assert_eq!(f.texts, [(CREATURE, 10880)]);
+    actor(&mut f, 14887, 24, 4.0);
+    f.casting.borrow_mut().insert(CREATURE);
+    f.threat.clear();
+    f.pass(T0 + 1);
+    assert_eq!(f.druids, [None; 3]);
+    f.threat = (100..107).map(unit).collect();
+    f.threat.extend([
+        ListUnit {
+            is_game_master: true,
+            ..unit(201)
+        },
+        ListUnit {
+            dead: true,
+            ..unit(202)
+        },
+        ListUnit {
+            is_character: false,
+            ..unit(203)
+        },
+    ]);
+    f.rolls.borrow_mut().extend([0, 6, 1, 1, 4]);
+    f.pass(T0 + 2);
+    assert_eq!(
+        f.druids[3..],
+        [Some(100), Some(106), Some(101), Some(101), Some(104)]
+    );
+    f.threat = (100..130).map(unit).collect();
+    f.passes([T0 + 3, T0 + 4]);
+    assert_eq!(f.druids.len(), 3 + 5 + 15);
+    assert_eq!(f.texts[1..], [(CREATURE, 10881); 3]);
+}
+
+#[test]
+fn taerar_retries_stun_then_pauses_combat_through_the_timeout_update() {
+    let mut f = fight(14890, 74, 4.0);
+    f.refused.borrow_mut().insert(24883);
+    f.pass(T0);
+    assert!(f.banishments.is_empty());
+    assert_eq!(f.texts, [(CREATURE, 10886)]);
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 1);
+    assert!(f.cast_spells().ends_with(&[24883, 24841, 24842, 24843]));
+    assert_eq!(f.texts[1..], [(CREATURE, 10887)]);
+    f.pass(T0 + 119999);
+    assert_eq!(f.banishments, [true]);
+    f.pass(T0 + 120000);
+    assert_eq!(f.banishments, [true, false]);
+    assert_eq!(f.leash_extensions, 3);
+    assert!(!f.cast_spells().contains(&24818));
+    f.pass(T0 + 126999);
+    assert!(!f.cast_spells().contains(&24818));
+    f.pass(T0 + 127000);
+    assert!(f.cast_spells().contains(&24818));
 }

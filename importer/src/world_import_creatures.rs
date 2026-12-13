@@ -1693,6 +1693,11 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&8516) {
         entries.extend([8611, 7333, 7329, 7335, 7356]);
     }
+    for (dragon, summon) in [(14887, 15260), (14888, 15261), (14890, 15302)] {
+        if entries.contains(&dragon) {
+            entries.insert(summon);
+        }
+    }
     if entries.contains(&7607) {
         entries.extend([7789, 7787, 8876, 7788, 8877, 7275, 7796]);
     }
@@ -1880,6 +1885,20 @@ pub(crate) mod tests {
             entries,
             HashSet::from([416, 2523, 3579, 3527, 6112, 2673, 8996, 14444, 14305, 16085])
         );
+    }
+
+    #[test]
+    fn scoped_nightmare_dragons_include_their_own_combat_summons() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
+             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
+             effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
+        );
+        for (dragon, summon) in [(14887, 15260), (14888, 15261), (14890, 15302)] {
+            let mut entries = HashSet::from([dragon]);
+            include_summon_templates(&source, &mut entries).unwrap();
+            assert_eq!(entries, HashSet::from([dragon, summon]));
+        }
     }
 
     #[test]
