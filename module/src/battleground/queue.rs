@@ -2,7 +2,7 @@
 
 use lyracore_protocol::codec::BattlefieldStatus;
 use lyracore_shared::battleground::{self as shared, group_join, status, QueuedGroup, Side};
-use lyracore_shared::constants::npc_flags;
+use lyracore_shared::constants::{npc_flags, type_mask, unit_flags};
 use spacetimedb::rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
 use spacetimedb::{reducer, ReducerContext, Table};
 
@@ -10,7 +10,7 @@ use super::tables::{
     ensure_tick, game_battleground, game_battleground_entrance, game_battleground_entry_point,
     game_battleground_queue_group, game_battleground_queue_player, game_battleground_wait,
     Battleground, BattlegroundEntryPoint, BattlegroundQueueGroup, BattlegroundQueuePlayer,
-    BattlegroundTemplate, BattlegroundWait,
+    BattlegroundQueueSettings, BattlegroundTemplate, BattlegroundWait,
 };
 use super::{battle, elapsed_ms, now_micros};
 use crate::native::battleground as notify;
@@ -97,6 +97,14 @@ fn members(ctx: &ReducerContext, group_id: u64) -> Vec<BattlegroundQueuePlayer> 
     rows
 }
 
+fn member_count(ctx: &ReducerContext, group_id: u64) -> u32 {
+    ctx.db
+        .game_battleground_queue_player()
+        .by_group()
+        .filter(group_id)
+        .count() as u32
+}
+
 fn groups(ctx: &ReducerContext, kind: u8, bracket: u8) -> Vec<BattlegroundQueueGroup> {
     let mut groups: Vec<_> = ctx
         .db
@@ -111,10 +119,13 @@ fn groups(ctx: &ReducerContext, kind: u8, bracket: u8) -> Vec<BattlegroundQueueG
 /// The Characters of each side that hold an invitation to the battleground Instance.
 pub(super) fn invited(ctx: &ReducerContext, battleground: &Battleground) -> [u32; 2] {
     let mut counts = [0u32; 2];
-    for group in groups(ctx, battleground.kind, battleground.bracket) {
-        if group.invited_instance == battleground.instance_id {
-            counts[usize::from(group.side.min(1))] += members(ctx, group.id).len() as u32;
-        }
+    for group in ctx
+        .db
+        .game_battleground_queue_group()
+        .by_invitation()
+        .filter(battleground.instance_id)
+    {
+        counts[usize::from(group.side.min(1))] += member_count(ctx, group.id);
     }
     counts
 }
@@ -269,20 +280,48 @@ impl BattlegroundEntryPoint {
     }
 }
 
-fn at_battlemaster(ctx: &ReducerContext, actor: &WorldEntity, npc_guid: u64, kind: u8) -> bool {
-    ctx.db
-        .game_world_entity()
-        .guid()
-        .find(npc_guid)
-        .is_some_and(|npc| {
-            !npc.is_player()
-                && !npc.dead
-                && npc.npc_flags & npc_flags::BATTLEMASTER != 0
-                && super::battlemaster_kind(ctx, npc.entry) == Some(kind)
-                && crate::helpers::in_same_partition(&npc, actor.map_id, actor.instance_id)
-                && crate::world::distance_sq(ctx, actor, &npc)
-                    <= crate::npc_interaction::INTERACTION_RANGE_SQ
-        })
+/// RequestBgJoinQueue checks the battlemaster service, even when the requested map
+/// differs from the one the NPC offers in its greeting.
+fn at_battlemaster(ctx: &ReducerContext, actor: &WorldEntity, npc_guid: u64) -> bool {
+    if crate::taxi::is_in_flight(ctx, actor.guid)
+        || crate::spell::cannot_react(ctx, actor.guid)
+        || crate::spell::charm::possessor_of(ctx, actor.guid).is_some()
+    {
+        return false;
+    }
+    let Some(npc) = ctx.db.game_world_entity().guid().find(npc_guid) else {
+        return false;
+    };
+    if npc.is_player()
+        || npc.type_mask & type_mask::CREATURE != type_mask::CREATURE
+        || npc.npc_flags & npc_flags::BATTLEMASTER == 0
+        || npc.dead
+        || npc.health == 0
+        || npc.in_combat()
+        || npc.unit_flags & unit_flags::NOT_SELECTABLE != 0
+        || !crate::helpers::in_same_partition(&npc, actor.map_id, actor.instance_id)
+        || crate::spell::charm::is_charmed(ctx, npc.guid)
+        || crate::reputation::npc_refuses_service(ctx, &npc, actor)
+    {
+        return false;
+    }
+    let visible = if actor.dead || actor.health == 0 {
+        crate::npc_interaction::visible_to_dead(ctx, &npc)
+    } else {
+        !crate::npc_interaction::invisible_to_living(ctx, &npc)
+    };
+    visible
+        && within_battlemaster_range(
+            crate::world::distance_sq(ctx, actor, &npc),
+            crate::combat::reach::bounding_radius(ctx, actor),
+            crate::combat::reach::bounding_radius(ctx, &npc),
+        )
+}
+
+/// WorldObject::IsWithinDistInMap uses the two bounding radii and INTERACTION_DISTANCE.
+fn within_battlemaster_range(distance_sq: f32, player_radius: f32, npc_radius: f32) -> bool {
+    let limit = 5.0 + (player_radius + npc_radius);
+    distance_sq < limit * limit
 }
 
 fn seat(
@@ -379,7 +418,7 @@ pub(super) fn join(
     let side = Side::of_race(character.race);
     let returns_to = match source {
         JoinSource::Battlemaster(npc_guid) => {
-            if !at_battlemaster(ctx, &actor, npc_guid, template.kind) {
+            if !at_battlemaster(ctx, &actor, npc_guid) {
                 return Err(JoinRefusal::Ignored);
             }
             return_point(ctx, &actor)
@@ -558,7 +597,14 @@ fn unseat(ctx: &ReducerContext, row: &BattlegroundQueuePlayer) {
             .character_guid()
             .delete(row.character_guid);
     }
-    if members(ctx, row.group_id).is_empty() {
+    if ctx
+        .db
+        .game_battleground_queue_player()
+        .by_group()
+        .filter(row.group_id)
+        .next()
+        .is_none()
+    {
         ctx.db
             .game_battleground_queue_group()
             .id()
@@ -646,7 +692,7 @@ fn waiting(ctx: &ReducerContext, kind: u8, bracket: u8) -> [Vec<QueuedGroup>; 2]
         }
         sides[usize::from(group.side.min(1))].push(QueuedGroup {
             id: group.id,
-            size: members(ctx, group.id).len() as u32,
+            size: member_count(ctx, group.id),
             wanted_instance: group.wanted_instance,
         });
     }
@@ -688,6 +734,15 @@ pub fn operator_set_battleground_queue_randomization(
     super::tables::configure_queue(ctx, |settings| settings.randomize = enabled)
 }
 
+/// vmangos Battleground.InvitationType, zero by default.
+#[reducer]
+pub fn operator_set_battleground_balanced_invitations(
+    ctx: &ReducerContext,
+    enabled: bool,
+) -> Result<(), String> {
+    super::tables::configure_queue(ctx, |settings| settings.balanced_invitations = enabled)
+}
+
 fn shuffle_sides(sides: &mut [Vec<QueuedGroup>; 2], seed: u64) {
     // CheckFreeSlots initializes both sides' generators with the same seed.
     for side in sides {
@@ -698,13 +753,14 @@ fn shuffle_sides(sides: &mut [Vec<QueuedGroup>; 2], seed: u64) {
 /// vmangos `BattleGroundQueue::Update`: fills running battlegrounds, then starts a new one.
 pub(super) fn update(ctx: &ReducerContext, template: &BattlegroundTemplate, bracket: u8) {
     let settings = super::tables::queue_settings(ctx);
-    let [alliance, horde] = fill_running(ctx, template, bracket, settings.randomize);
+    let [alliance, horde] = fill_running(ctx, template, bracket, &settings);
     let Some(picked) = shared::new_match(
         &alliance,
         &horde,
         template.min_players_per_team,
         template.max_players_per_team,
         cfg!(feature = "debug_reducers") && settings.testing,
+        settings.balanced_invitations,
     ) else {
         return;
     };
@@ -719,10 +775,10 @@ pub(super) fn update(ctx: &ReducerContext, template: &BattlegroundTemplate, brac
         }
     };
     let now = now_micros(ctx);
-    for group_id in picked.iter().flat_map(|side| side.groups.iter()) {
-        invite(ctx, *group_id, &battleground, now);
+    for group_id in picked.iter().flat_map(|side| side.group_ids()) {
+        invite(ctx, group_id, &battleground, now);
     }
-    fill_running(ctx, template, bracket, settings.randomize);
+    fill_running(ctx, template, bracket, &settings);
 }
 
 /// vmangos `CheckFreeSlots`: newest battleground first.
@@ -730,10 +786,10 @@ fn fill_running(
     ctx: &ReducerContext,
     template: &BattlegroundTemplate,
     bracket: u8,
-    randomize: bool,
+    settings: &BattlegroundQueueSettings,
 ) -> [Vec<QueuedGroup>; 2] {
     let mut sides = waiting(ctx, template.kind, bracket);
-    if randomize {
+    if settings.randomize {
         shuffle_sides(&mut sides, ctx.random());
     }
     let mut running: Vec<Battleground> = ctx
@@ -757,12 +813,15 @@ fn fill_running(
             continue;
         }
         let held = battle::held_places(ctx, &battleground);
-        for side in Side::BOTH {
-            let at = usize::from(side.index());
-            let free = template.max_players_per_team.saturating_sub(held[at]);
-            let picked = shared::fill_free_places(&sides[at], free, battleground.client_instance);
-            sides[at].retain(|group| !picked.groups.contains(&group.id));
-            for group_id in picked.groups {
+        let picked = shared::fill_free_places(
+            [&sides[0], &sides[1]],
+            held.map(|count| template.max_players_per_team.saturating_sub(count)),
+            battleground.client_instance,
+            settings.balanced_invitations,
+        );
+        for (waiting, selected) in sides.iter_mut().zip(picked) {
+            waiting.retain(|group| !selected.group_ids().any(|id| id == group.id));
+            for group_id in selected.group_ids() {
                 invite(ctx, group_id, &battleground, now);
             }
         }
@@ -776,8 +835,8 @@ pub(super) fn tick(ctx: &ReducerContext, now: i64) {
     let invited: Vec<BattlegroundQueueGroup> = ctx
         .db
         .game_battleground_queue_group()
-        .iter()
-        .filter(|group| group.invited_instance != 0)
+        .by_invitation()
+        .filter(1u64..)
         .collect();
     for group in invited {
         let battleground = battleground_of(ctx, &group);
@@ -824,10 +883,8 @@ pub(super) fn tick(ctx: &ReducerContext, now: i64) {
     let gone: Vec<BattlegroundQueuePlayer> = ctx
         .db
         .game_battleground_queue_player()
-        .iter()
-        .filter(|row| {
-            row.offline_since_micros != 0 && now - row.offline_since_micros > offline_limit
-        })
+        .by_offline_since()
+        .filter(1i64..(now - offline_limit).max(1))
         .collect();
     for row in gone {
         leave(ctx, row.character_guid, row.kind, false);
@@ -930,6 +987,13 @@ mod tests {
         assert_eq!(sides[0], sides[1]);
         sides[0].sort_unstable_by_key(|group| group.id);
         assert_eq!(sides[0], groups);
+    }
+
+    #[test]
+    fn battlemaster_range_excludes_the_boundary_after_both_bounding_radii() {
+        assert!(within_battlemaster_range(6.25 * 6.25, 0.5, 1.0));
+        assert!(!within_battlemaster_range(6.5 * 6.5, 0.5, 1.0));
+        assert!(within_battlemaster_range(11.0 * 11.0, 0.5, 6.0));
     }
 
     #[test]
