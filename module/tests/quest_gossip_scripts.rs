@@ -250,6 +250,11 @@ fn create_item_uses_either_player_and_continues_after_a_refused_grant() {
 
     accept(&shard, npc);
 
+    assert!(poll_until(POLL_TIMEOUT, || runs_of(
+        &shard,
+        ScriptTable::QuestStart,
+        ACCEPT_SCRIPT
+    ) == 0));
     let stacks = shard.query_rows(&format!(
         "SELECT stack_count FROM game_item_instance WHERE owner_guid = {CHARACTER} AND entry = {entry}"
     ));
