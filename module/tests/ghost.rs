@@ -833,6 +833,7 @@ fn an_offer_from_a_lost_dungeon_run_returns_the_ghost_to_the_entrance() {
             ("id", &36),
             ("internal_name", &"Fixture"),
             ("name", &"Deadmines"),
+            ("player_limit", &10),
             ("map_type", &1),
         ],
     );

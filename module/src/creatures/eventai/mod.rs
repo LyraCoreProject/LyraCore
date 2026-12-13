@@ -116,3 +116,7 @@ pub(crate) fn evaluate_with_melee_rows(
         request,
     )
 }
+
+pub(crate) fn start_zone_combat(ctx: &ReducerContext, guid: u64) {
+    combat::zone_combat(&mut engine::DatabaseWorld::new(ctx), guid, true);
+}

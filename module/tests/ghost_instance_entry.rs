@@ -173,6 +173,7 @@ fn insert_map(shard: &Standalone, map: u32, map_type: u32, name: &str) {
             ("id", &map),
             ("internal_name", &"Fixture"),
             ("name", &name),
+            ("player_limit", &if map_type == 2 { 40 } else { 10 }),
             ("map_type", &map_type),
         ],
     );
@@ -517,4 +518,128 @@ fn dungeon_runs(shard: &Standalone) -> Vec<String> {
         .into_iter()
         .map(|row| row["instance_id"].clone())
         .collect()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_orb_of_command_revives_only_an_attuned_ghost_with_a_blackwing_corpse() {
+    let shard = realm("ghost-orb-of-command");
+    insert_map(&shard, 469, 2, "Blackwing Lair");
+    shard.insert_row("game_area_trigger", &[("id", &3847), ("radius", &5)]);
+    let member = create_character(&shard, "OrbMember");
+    for guid in [DEADMINES_GHOST, member] {
+        shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    }
+    shard.assert_call(
+        "debug_stage_meeting_stone_group",
+        &["1", &json!([member]).to_string(), "true"],
+    );
+    shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &7761),
+            ("quest_level", &60),
+            ("title", &"Blackhand's Command"),
+        ],
+    );
+    shard.assert_call("debug_grant_quest", &["1", "7761"]);
+    let max_health = release_with_corpse_on(&shard, DEADMINES_GHOST, 469);
+    enter_trigger(&shard, 1, 3847);
+    assert!(has_ghost_aura(&shard, 1));
+    shard.assert_sql("UPDATE game_character_quest SET rewarded = true WHERE quest_entry = 7761");
+    shard.assert_sql("UPDATE game_corpse SET map_id = 409 WHERE owner_guid = 1");
+    enter_trigger(&shard, 1, 3847);
+    assert!(has_ghost_aura(&shard, 1));
+    shard.assert_sql("UPDATE game_corpse SET map_id = 469 WHERE owner_guid = 1");
+    enter_trigger(&shard, 1, 3847);
+    let landed = character(&shard, 1);
+    assert_eq!(landed["map_id"], "469");
+    assert_eq!(number::<u32>(&landed, "health"), max_health / 2);
+    assert_eq!(
+        ["x", "y", "z"].map(|axis| number::<f32>(&landed, axis)),
+        [-7672.32, -1107.05, 396.651]
+    );
+    assert!(!has_resurrectable_corpse(&shard, 1));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_zero_limit_refuses_the_first_entrant_before_creating_a_run_except_for_a_gm() {
+    let shard = realm("zero-limit");
+    shard.insert_row(
+        "game_map",
+        &[("id", &269), ("map_type", &1), ("player_limit", &0)],
+    );
+    insert_portal(&shard, 5340999, 0, 269, [1.0, 2.0, 3.0]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    enter_trigger(&shard, 1, 5340999);
+    assert_eq!(character(&shard, 1)["map_id"], "0");
+    assert!(shard
+        .query_rows("SELECT instance_id FROM game_instance WHERE map_id = 269")
+        .is_empty());
+    shard.assert_call("set_gm_level", &["\"Tester\"", "3"]);
+    enter_trigger(&shard, 1, 5340999);
+    assert_eq!(character(&shard, 1)["map_id"], "269");
+    assert_eq!(
+        shard
+            .query_rows("SELECT instance_id FROM game_instance WHERE map_id = 269")
+            .len(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn each_darkmoon_chest_starts_hidden_and_only_its_own_completed_quest_reveals_it() {
+    let shard = realm("darkmoon-chest");
+    insert_map(&shard, 43, 1, "Wailing Caverns");
+    insert_portal(&shard, 5340998, 0, 43, [10.0, 20.0, 30.0]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    for (map, portal, entry, trigger, quest) in [
+        (36, TO_DEADMINES, 180024, 3746, 7938),
+        (43, 5340998, 180055, 3766, 7944),
+    ] {
+        shard.assert_call(
+            "debug_spawn_gameobject",
+            &[
+                &entry.to_string(),
+                "2",
+                "51",
+                "0",
+                &map.to_string(),
+                "10",
+                "21",
+                "30",
+                "0",
+                "0",
+                "0",
+                "0",
+            ],
+        );
+        shard.insert_row(
+            "game_area_trigger",
+            &[("id", &trigger), ("map_id", &map), ("radius", &6)],
+        );
+        shard.insert_row(
+            "game_quest_template",
+            &[
+                ("entry", &quest),
+                ("quest_level", &10),
+                ("title", &"Your Fortune Awaits You..."),
+            ],
+        );
+        enter_trigger(&shard, 1, portal);
+        let run = number::<u64>(&entity(&shard, 1), "instance_id");
+        assert_ne!(run, 0);
+        let hidden = || {
+            shard.query_rows(&format!("SELECT despawned FROM game_gameobject WHERE template_entry = {entry} AND instance_id = {run}"))[0]["despawned"] == "true"
+        };
+        assert!(hidden());
+        enter_trigger(&shard, 1, trigger);
+        assert!(hidden());
+        shard.assert_call("debug_grant_quest", &["1", &quest.to_string()]);
+        enter_trigger(&shard, 1, trigger);
+        assert!(!hidden());
+        shard.assert_call("debug_teleport", &["1", "0", "0", "0", "0", "0"]);
+    }
 }

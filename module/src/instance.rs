@@ -343,26 +343,30 @@ pub(crate) fn runs_of_map(ctx: &ReducerContext, map_id: u32) -> Vec<u64> {
 }
 
 fn full_at(inside: usize, limit: u32) -> bool {
-    limit > 0 && inside >= limit as usize
+    inside >= limit as usize
 }
 
-/// vmangos `DungeonMap::CanEnter`: a GM enters a full run and does not count. A map without a
-/// limit admits everyone; vmangos admits only a GM there, and no such map has an entrance.
-fn instance_full(ctx: &ReducerContext, character_guid: u64, map_id: u32, instance_id: u64) -> bool {
-    let limit = ctx
-        .db
-        .game_map()
-        .id()
-        .find(map_id)
-        .map_or(0, |map| map.player_limit);
-    if limit == 0 || crate::auth::is_game_master(ctx, character_guid) {
+/// vmangos `DungeonMap::CanEnter`: even an empty run is full at a zero limit.
+/// A GM enters a full run and does not count. Bootstrap worlds may have no map row.
+fn instance_full(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    map_id: u32,
+    instance_id: Option<u64>,
+) -> bool {
+    let Some(map) = ctx.db.game_map().id().find(map_id) else {
+        return false;
+    };
+    if crate::auth::is_game_master(ctx, character_guid) {
         return false;
     }
-    let inside = players_in(ctx, map_id, instance_id)
-        .into_iter()
-        .filter(|guid| *guid != character_guid && !crate::auth::is_game_master(ctx, *guid))
-        .count();
-    full_at(inside, limit)
+    let inside = instance_id.map_or(0, |id| {
+        players_in(ctx, map_id, id)
+            .into_iter()
+            .filter(|guid| *guid != character_guid && !crate::auth::is_game_master(ctx, *guid))
+            .count()
+    });
+    full_at(inside, map.player_limit)
 }
 
 #[derive(Debug, PartialEq)]
@@ -419,7 +423,7 @@ pub(crate) fn stranding_fallback(
 }
 
 pub(crate) fn is_non_raid_dungeon_map(map: u32) -> bool {
-    is_dungeon_map(map) && !matches!(map, 249 | 309 | 409 | 469 | 509 | 531 | 533)
+    is_dungeon_map(map) && !matches!(map, 169 | 249 | 309 | 409 | 469 | 509 | 531 | 533)
 }
 
 pub(crate) fn resettable_map(map: u32) -> bool {
@@ -743,10 +747,12 @@ pub(crate) fn resolve_or_create_instance(
         party_id,
         stale_binding,
     } = dungeon_entry(ctx, character_guid, target_map);
-    if let InstanceRoute::Locked(id) | InstanceRoute::Own(id) | InstanceRoute::Party(id) = route {
-        if instance_full(ctx, character_guid, target_map, id) {
-            return Err(EntryRefusal::Full);
-        }
+    let run = match route {
+        InstanceRoute::Locked(id) | InstanceRoute::Own(id) | InstanceRoute::Party(id) => Some(id),
+        InstanceRoute::Create => None,
+    };
+    if instance_full(ctx, character_guid, target_map, run) {
+        return Err(EntryRefusal::Full);
     }
     if let Some(id) = stale_binding {
         ctx.db.game_instance_binding().id().delete(id);
@@ -783,7 +789,7 @@ pub(crate) fn admit_existing_party_instance(
     if let Some(locked) = crate::raid_lockout::locked_run(ctx, character_guid, target_map)
         .filter(|id| live_instance_for(ctx, *id, target_map).is_some())
     {
-        if instance_full(ctx, character_guid, target_map, locked) {
+        if instance_full(ctx, character_guid, target_map, Some(locked)) {
             return Err(EntryRefusal::Full.to_string());
         }
         bind_character(
@@ -797,7 +803,7 @@ pub(crate) fn admit_existing_party_instance(
     }
     live_instance_for(ctx, expected_instance, target_map)
         .ok_or("expected party instance is unavailable")?;
-    if instance_full(ctx, character_guid, target_map, expected_instance) {
+    if instance_full(ctx, character_guid, target_map, Some(expected_instance)) {
         return Err(EntryRefusal::Full.to_string());
     }
     if !adopt_instance_for_party(ctx, expected_instance, group.group_id) {
@@ -1039,6 +1045,7 @@ pub(crate) fn create_instance(
                 && g.guid & GO_COPY_BAND == 0
                 && !crate::gameobject::script::is_summon(g.guid)
                 && (crate::gameobject::starts_hidden(ctx, g.guid)
+                    || crate::areatrigger::darkmoon_chest(map_id, g.template_entry)
                     || molten_core::is_rune_object(map_id, g.template_entry)
                     || ctx
                         .db
@@ -1074,7 +1081,8 @@ pub(crate) fn create_instance(
             animation_progress: src.animation_progress,
             respawn_min_secs: src.respawn_min_secs,
             respawn_max_secs: src.respawn_max_secs,
-            despawned: crate::gameobject::starts_hidden(ctx, src.guid),
+            despawned: crate::gameobject::starts_hidden(ctx, src.guid)
+                || crate::areatrigger::darkmoon_chest(map_id, src.template_entry),
         }
         .insert(ctx);
         crate::gameobject::link_copy(ctx, &copy, src.guid);
@@ -1674,7 +1682,11 @@ mod tests {
         assert!(full_at(40, 40));
         assert!(!full_at(4, 5));
         assert!(full_at(5, 5));
-        assert!(!full_at(100, 0), "a map without a limit");
+        assert!(
+            full_at(0, 0),
+            "a zero limit excludes even the first entrant"
+        );
+        assert!(full_at(100, 0));
     }
 
     #[test]
@@ -1854,10 +1866,10 @@ mod tests {
 
     #[test]
     fn manual_reset_excludes_raids_but_includes_upper_blackrock_spire() {
-        for map in [36, 229, 429] {
+        for map in [29, 36, 44, 229, 269, 429] {
             assert!(resettable_map(map));
         }
-        for map in [0, 1, 30, 249, 309, 409, 469, 509, 531, 533] {
+        for map in [0, 1, 30, 169, 249, 309, 409, 469, 509, 531, 533] {
             assert!(!resettable_map(map));
         }
     }

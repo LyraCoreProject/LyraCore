@@ -87,6 +87,7 @@ fn only_a_raid_member_enters_a_raid_map_through_its_area_trigger() {
                 ("id", &map),
                 ("internal_name", &"Fixture"),
                 ("name", &"Fixture"),
+                ("player_limit", &if map_type == 2 { 40 } else { 10 }),
                 ("map_type", &map_type),
             ],
         );

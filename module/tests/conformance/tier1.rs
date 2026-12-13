@@ -1288,7 +1288,12 @@ fn seed_instance_world(shard: &Standalone, _: &wire_client::scenario::Scenario) 
     for (id, map_type, name) in [(0, 0, "Eastern Kingdoms"), (34, 1, "Stormwind Stockade")] {
         shard.insert_row(
             "game_map",
-            &[("id", &id), ("map_type", &map_type), ("name", &name)],
+            &[
+                ("id", &id),
+                ("player_limit", &10),
+                ("map_type", &map_type),
+                ("name", &name),
+            ],
         );
     }
     for (trigger, from, at, to, target, o) in [
