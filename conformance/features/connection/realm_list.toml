@@ -9,7 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/src/native/logon.rs", function = "classic_realm_categories_use_the_client_zone_table", rung = "unit" },
+    { path = "module/src/native/logon.rs", function = "classic_realms_are_unique_sorted_and_have_the_reference_footer", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -26,10 +29,10 @@ symbol = "native_logon_receive"
 evidence = "vmangos d9173eca src/realmd/AuthSocket.cpp:1050–1071 reads realmcharacters for the Realm and Account together. The Module counts once before iterating Realms."
 
 [[known_gaps]]
-description = "The Realm list uses plain names and empty flags even when vmangos would append build details or show a Realm as offline."
+description = "Configured flags and the Classic build suffix are visible, but unsupported builds and access restrictions do not dynamically mark a Realm offline."
 path = "module/src/native/logon.rs"
 symbol = "native_logon_receive"
-evidence = "vmangos d9173eca src/realmd/AuthSocket.cpp:1072–1091 formats the Classic name and flags for each Realm. The Module sends realm.name and RealmFlag::empty()."
+evidence = "vmangos d9173eca src/realmd/AuthSocket.cpp:1072–1091 formats the Classic name and flags for each Realm. The Module has no per-Realm build list or access threshold."
 
 [[known_gaps]]
 description = "Each Realm advertises one address to all clients. vmangos selects a local or external address according to the client’s network."
@@ -38,25 +41,7 @@ symbol = "native_logon_receive"
 evidence = "vmangos d9173eca src/realmd/RealmList.cpp:290 Realm::GetAddressForClient and src/realmd/AuthSocket.cpp:1092. The Module always sends realm.address."
 
 [[known_gaps]]
-description = "Every Realm appears in the default category. For Classic clients, vmangos maps the configured zone to a category, including category 2 for zone 9."
-path = "module/src/native/logon.rs"
-symbol = "native_logon_receive"
-evidence = "vmangos d9173eca src/realmd/RealmList.cpp:70–88 GetRealmCategoryIdByBuildAndZone. The Module always sends RealmCategory::Default."
-
-[[known_gaps]]
 description = "A change to a Realm name or address appears on the next list request. In vmangos, after a refresh the previous details remain visible until a request reaches the configured refresh deadline (20 seconds by default). With refresh disabled, the startup list stays in use."
 path = "module/src/native/logon.rs"
 symbol = "native_logon_receive"
 evidence = "vmangos d9173eca src/realmd/Main.cpp:193 and realmd.conf.dist.in:108-111,178 set RealmsStateUpdateDelay. AuthSocket.cpp:1032 calls RealmList.cpp:151-163 UpdateIfNeed, which skips reload for zero or before the deadline. Core c16fa4b8f module/src/config.rs:180-234 updates game_realm directly and logon.rs:188-199 reads current rows on each request."
-
-[[known_gaps]]
-description = "Two Realms provisioned with different IDs and the same name can both appear in the list. The vmangos list holds one entry per name."
-path = "module/src/native/logon.rs"
-symbol = "native_logon_receive"
-evidence = "vmangos d9173eca src/realmd/RealmList.h:76 and RealmList.cpp:115 key the RealmMap by name. AuthSocket.cpp:1055-1057 emits its entries. Core c16fa4b8f module/src/config.rs:6-15,193-235 keys and replaces Realms by ID with no unique name constraint. logon.rs:188-204 emits every row."
-
-[[known_gaps]]
-description = "The Classic Realm list reply ends each entry with the configured Realm ID and ends the list with a zero footer. vmangos writes a zero byte for each entry and a 16-bit footer of 2. Client impact is unknown."
-path = "module/src/native/logon.rs"
-symbol = "native_logon_receive"
-evidence = "vmangos d9173eca src/realmd/AuthSocket.cpp:1101-1105 writes both constants. Core c16fa4b8f module/src/native/logon.rs:202-209,219-235 sets realm_id to realm.id and serializes CMD_REALM_LIST_Server. The pinned wow_login_messages 0.5.0 version_3 reexports version_2, whose realm.rs:64-65 writes realm_id and cmd_realm_list_server.rs:43-67 writes FOOTER_PADDING_VALUE = 0."
