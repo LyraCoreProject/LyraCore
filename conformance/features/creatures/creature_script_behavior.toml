@@ -194,6 +194,8 @@ tests = [
     { path = "module/src/creatures/eventai/spell_hit.rs", function = "hunter_demons_react_only_to_their_sting_ranks", rung = "unit" },
     { path = "module/src/creatures/eventai/spell_hit.rs", function = "grounding_exempts_both_of_its_own_spells_and_only_the_yeti_unsummons", rung = "unit" },
     { path = "module/src/creatures/eventai/spell_hit.rs", function = "necropolis_messages_return_through_the_proxy_without_consuming_the_links", rung = "unit" },
+    { path = "module/src/creatures/eventai/scourge.rs", function = "three_camps_destroy_one_necropolis_and_only_bound_minions_cast_on_death", rung = "unit" },
+    { path = "module/src/creatures/eventai/scourge/camp_events.rs", function = "each_spawner_draws_only_its_two_families_in_both_rarity_bands", rung = "unit" },
     { path = "module/src/creatures/eventai/spell_hit.rs", function = "camp_death_moves_from_relay_to_proxy_to_health_and_consumes_only_the_senders", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "a_spell_hit_cooldown_pauses_on_cycles_without_a_hit", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "a_friendly_script_checks_immediately_then_waits_for_its_repeat_delay", rung = "unit" },
@@ -1104,40 +1106,16 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_goblin_bomb_dispenser at src/scripts/world/npcs_special.cpp:1819-1876. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
-description = "The Mouth of Kel’Thuzad does not start and stop the invaded zone’s local event and storm in response to attack signals."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca scourge_invasion_mouth at src/scripts/world/scourge_invasion.cpp:308-326. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+description = "Outdoor Scourge events control the local storm directly. The Mouth of Kel’Thuzad does not deliver start, end or periodic zone yells."
+path = "module/src/game_events/scourge.rs"
+symbol = "zone_changed"
+evidence = "vmangos d9173eca scourge_invasion.cpp:308-345 MouthAI and HardcodedEvents.cpp:1116-1143 SummonMouth."
 
 [[known_gaps]]
-description = "Necropolis Health does not turn camp death signals into zaps, kill itself on the third zap and decrement the zone’s remaining count."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "eventai_on_spell_hit"
-evidence = "vmangos d9173eca scourge_invasion_necropolis_health at src/scripts/world/scourge_invasion.cpp:400-446. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Destroying a Necrotic Shard does not spawn its damaged form, whose destruction should cast Soul Revival and signal the nearest relay."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "creature_ai_on_creature_death"
-evidence = "vmangos d9173eca scourge_invasion_necrotic_shard at src/scripts/world/scourge_invasion.cpp:668-695. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Invasion spawners do not choose a normal or uncommon minion from the ghost, ghoul or skeleton pair assigned to each camp."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca scourge_invasion_minion_spawner at src/scripts/world/scourge_invasion.cpp:805-827. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Cultist engineer event 7166 does not summon a Shadow of Doom for the invoking player and consume eight Necrotic Runes on successful summon."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca scourge_invasion_cultist_engineer at src/scripts/world/scourge_invasion.cpp:894-909. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Invasion minion deaths lack Zap Crystal Corpse for Shadows of Doom and Flameshocker’s Revenge for Flameshockers."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "creature_ai_on_creature_death"
-evidence = "vmangos d9173eca scourge_invasion_minion at src/scripts/world/scourge_invasion.cpp:972-984. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+description = "Camp finders summon the trap helpers directly and check nearby minions by center distance. Spawner summons lack the one-yard wander override. Cultists apply the shard aura without the channel fields. Event 7166 handles the rune exchange but lacks the summoned boss dialogue and player spell visual."
+path = "module/src/creatures/eventai/scourge/camp_events.rs"
+symbol = "disrupt"
+evidence = "vmangos d9173eca scourge_invasion.cpp:610-641, 703-781, 805-827, 863-920, 958-969. World Source 46417908 binds 16306, 16336 and 16338 to scourge_invasion_minion_spawner and 16230 to scourge_invasion_cultist_engineer."
 
 [[known_gaps]]
 description = "Argent Emissaries lack zone reports that use each zone’s remaining invasion count to distinguish an active attack from a cleared zone."

@@ -384,7 +384,7 @@ fn resolved_state(ctx: &ReducerContext, event: &GameEvent, now: i64) -> GameEven
         6 | 39 if enabled => active_if(celebration(entry, now, |id| running(ctx, id))),
         13 | 66 if enabled => active_if(invasions::due(ctx, entry, now)),
         68..=75 if running(ctx, 13) => invasions::element(ctx, entry),
-        96..=99 if script_enabled(ctx, scourge::INVASION) => scourge::state(ctx, entry),
+        90..=99 if script_enabled(ctx, scourge::INVASION) => scourge::state(ctx, entry),
         22 | 52..=65 | 83 | 85 | 86 if script_enabled(ctx, war_effort::CAMPAIGN) => {
             war_effort::state(ctx, entry)
         }
@@ -397,6 +397,7 @@ fn progress(ctx: &ReducerContext) {
     if script_enabled(ctx, war_effort::CAMPAIGN) {
         war_effort::progress(ctx, now);
     }
+    scourge::progress(ctx, now);
     invasions::progress(ctx, now);
 }
 
@@ -589,6 +590,9 @@ fn reconcile_within(ctx: &ReducerContext, mut budget: usize) {
     let mut pending = Vec::new();
     for (&event_entry, &state) in &calendar.states {
         let was_running = mail::follow(ctx, event_entry, state);
+        if (90..=95).contains(&event_entry) && was_running != (state == GameEventState::Active) {
+            scourge::zone_changed(ctx, event_entry, !was_running);
+        }
         if announce && !was_running && state == GameEventState::Active {
             if let Some(event) = ctx.db.game_event().event_entry().find(event_entry) {
                 let players =

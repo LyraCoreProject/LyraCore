@@ -3674,7 +3674,7 @@ pub(super) fn direct_object_command(
     }
 }
 
-fn objects_in_range(
+pub(super) fn objects_in_range(
     ctx: &ReducerContext,
     (map, instance): (u32, u64),
     center: SearchCenter,
