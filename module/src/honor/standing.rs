@@ -2,10 +2,8 @@
 
 use std::collections::BTreeMap;
 
-/// vmangos `MIN_HONOR_KILLS_POST_1_10`: a week with fewer honorable kills earns no standing.
-pub(crate) const MIN_HONORABLE_KILLS: u32 = 15;
-// vmangos `RpDecay`.
-const DECAY: f32 = 0.2;
+use super::HonorConfig;
+
 // The 1.12 share of a team's pool that stands at or above each bracket; bracket 14 comes last.
 const BRACKET_SHARES: [f32; 14] = [
     1.000, 0.845, 0.697, 0.566, 0.436, 0.327, 0.228, 0.159, 0.100, 0.060, 0.035, 0.020, 0.008,
@@ -46,7 +44,7 @@ struct Brackets {
 
 impl Brackets {
     /// `pool` holds the honor of a team's standings, highest first.
-    fn of(pool: &[f32]) -> Option<Self> {
+    fn of(pool: &[f32], pool_size: u32) -> Option<Self> {
         let top = *pool.first()?;
         // A place is counted from 1; place 0 and a place past the pool hold no honor.
         let honor_at = |place: f32| {
@@ -56,7 +54,12 @@ impl Brackets {
                 .copied()
                 .unwrap_or(0.0)
         };
-        let places = BRACKET_SHARES.map(|share| (share * pool.len() as f32 + 0.5).floor());
+        let size = if pool_size == 0 {
+            pool.len() as f32
+        } else {
+            pool_size as f32
+        };
+        let places = BRACKET_SHARES.map(|share| (share * size + 0.5).floor());
         let mut rank_points = [0.0; 15];
         rank_points[1] = 400.0;
         for (bracket, points) in rank_points.iter_mut().enumerate().take(14).skip(2) {
@@ -105,9 +108,9 @@ impl Brackets {
     }
 }
 
-/// vmangos `CalculateRpDecay`: a fifth decays, a net loss is halved and capped at 2500 a week.
-pub(crate) fn decayed(earned: f32, rank_points: f32) -> f32 {
-    let decay = (DECAY * rank_points + 0.5).floor();
+/// vmangos `CalculateRpDecay`: a net loss is halved and capped at 2500 a week.
+pub(crate) fn decayed(earned: f32, rank_points: f32, rate: f32) -> f32 {
+    let decay = (rate * rank_points + 0.5).floor();
     let mut change = earned - decay;
     if change < 0.0 {
         change /= 2.0;
@@ -139,15 +142,19 @@ pub(crate) fn stored(rank_points: f32) -> f32 {
 }
 
 /// A week without the kill minimum: no standing, and the rank points only decay.
-pub(crate) fn idle(rank_points: f32) -> Outcome {
+pub(crate) fn idle(rank_points: f32, rate: f32) -> Outcome {
     Outcome {
         standing: 0,
-        rank_points: stored(decayed(0.0, rank_points)),
+        rank_points: stored(decayed(0.0, rank_points, rate)),
     }
 }
 
 /// vmangos `DoMaintenance` for one week. A withheld pass ranks nobody.
-pub(crate) fn settle(contenders: &[Contender], standings: Standings) -> BTreeMap<u64, Outcome> {
+pub(crate) fn settle(
+    contenders: &[Contender],
+    standings: Standings,
+    config: &HonorConfig,
+) -> BTreeMap<u64, Outcome> {
     if standings == Standings::Withheld {
         return contenders
             .iter()
@@ -163,8 +170,11 @@ pub(crate) fn settle(contenders: &[Contender], standings: Standings) -> BTreeMap
     let mut outcomes = BTreeMap::new();
     let mut teams: BTreeMap<u32, Vec<&Contender>> = BTreeMap::new();
     for contender in contenders {
-        if contender.honorable_kills < MIN_HONORABLE_KILLS {
-            outcomes.insert(contender.character_guid, idle(contender.rank_points));
+        if contender.honorable_kills < u32::from(config.minimum_kills) {
+            outcomes.insert(
+                contender.character_guid,
+                idle(contender.rank_points, config.decay),
+            );
         } else {
             teams.entry(contender.team).or_default().push(contender);
         }
@@ -174,13 +184,13 @@ pub(crate) fn settle(contenders: &[Contender], standings: Standings) -> BTreeMap
         // unspecified. Keep input order and give each tied Character its own place.
         standings.sort_by(|a, b| (b.honor as f32).total_cmp(&(a.honor as f32)));
         let pool: Vec<f32> = standings.iter().map(|c| c.honor as f32).collect();
-        let Some(brackets) = Brackets::of(&pool) else {
+        let Some(brackets) = Brackets::of(&pool, config.pool_size_per_faction) else {
             continue;
         };
         for (place, contender) in (1..).zip(standings.iter()) {
             let earned = brackets.earned(contender.honor as f32);
-            let rank_points =
-                decayed(earned, contender.rank_points).min(max_rank_points(contender.level));
+            let rank_points = decayed(earned, contender.rank_points, config.decay)
+                .min(max_rank_points(contender.level));
             outcomes.insert(
                 contender.character_guid,
                 Outcome {
@@ -201,7 +211,7 @@ mod tests {
     const HORDE: u32 = 67;
 
     fn ranked(contenders: &[Contender]) -> BTreeMap<u64, Outcome> {
-        settle(contenders, Standings::Ranked)
+        settle(contenders, Standings::Ranked, &HonorConfig::default())
     }
 
     fn contender(character_guid: u64, team: u32, honorable_kills: u32, honor: u32) -> Contender {
@@ -291,6 +301,7 @@ mod tests {
         let outcomes = settle(
             &[ranked_before, idle_week, contender(3, HORDE, 15, 900)],
             Standings::Withheld,
+            &HonorConfig::default(),
         );
         let unranked = |rank_points| Outcome {
             standing: 0,
@@ -331,10 +342,10 @@ mod tests {
 
     #[test]
     fn decay_takes_a_fifth_halves_a_net_loss_and_stops_at_2500() {
-        assert_eq!(decayed(5000.0, 0.0), 5000.0);
-        assert_eq!(decayed(0.0, 10_000.0), 9000.0);
-        assert_eq!(decayed(13_000.0, 60_000.0), 61_000.0);
-        assert_eq!(decayed(0.0, 60_000.0), 57_500.0);
+        assert_eq!(decayed(5000.0, 0.0, 0.2), 5000.0);
+        assert_eq!(decayed(0.0, 10_000.0, 0.2), 9000.0);
+        assert_eq!(decayed(13_000.0, 60_000.0, 0.2), 61_000.0);
+        assert_eq!(decayed(0.0, 60_000.0, 0.2), 57_500.0);
     }
 
     #[test]

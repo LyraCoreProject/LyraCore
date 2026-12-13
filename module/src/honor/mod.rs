@@ -31,7 +31,7 @@ const ROLL_INTERVAL_MICROS: i64 = 60_000_000;
 
 /// One Character's honor; `day` and `week_start_day` date the counters beside them.
 #[derive(Clone, Debug, PartialEq)]
-#[table(accessor = game_character_honor)]
+#[table(accessor = game_character_honor, index(accessor = by_week, btree(columns = [week_start_day])))]
 pub struct CharacterHonor {
     #[primary_key]
     pub character_guid: u64,
@@ -92,6 +92,8 @@ pub struct HonorRollSchedule {
 }
 
 crate::outside_table_catalog!(
+    game_city_protector,
+    game_honor_config,
     game_character_honor,
     game_honor_damage,
     game_honor_roll_schedule
@@ -110,18 +112,147 @@ crate::character_owned!(delete, fn sweep_delete_game_honor_damage(ctx, character
 // vmangos keeps the history across a far teleport; a Transfer starts the destination with none.
 crate::character_owned!(not_transported, fn sweep_transfer_game_honor_damage());
 
-/// The Realm Clock's UTC day, as vmangos `World::GetGameDay` with its shipped `TimeZoneOffset = 0`.
-fn today(ctx: &ReducerContext) -> u32 {
-    (crate::time::now_secs(ctx) / DAY_SECS) as u32
+/// One title per race on a Realm that runs standings.
+#[table(accessor = game_city_protector)]
+pub struct CityProtector {
+    #[primary_key]
+    pub race: u8,
+    #[unique]
+    pub character_guid: u64,
 }
 
-/// The Wednesday beginning `day`'s Honor Week, vmangos `MaintenanceDay = 3`; day 0 was a Thursday.
-fn week_start(day: u32) -> u32 {
-    day.saturating_sub((day + 1) % 7)
+crate::character_owned!(delete, fn sweep_delete_game_city_protector(ctx, character_guid) {
+    ctx.db.game_city_protector().character_guid().delete(character_guid);
+});
+// A split Realm withholds standings and titles.
+crate::character_owned!(not_transported, fn sweep_transfer_game_city_protector());
+
+fn set_city_title(ctx: &ReducerContext, guid: u64, race: u8) {
+    if let Some(mut player) = ctx.db.game_world_entity().guid().find(guid) {
+        player.player_bytes_3 = with_title(player.player_bytes_3, race);
+        player.update(ctx);
+    }
+}
+
+// PLAYER_BYTES_3 byte 2 is the race of the city protected, or zero.
+fn with_title(bytes: u32, race: u8) -> u32 {
+    (bytes & 0xFF00_FFFF) | u32::from(race) << 16
+}
+
+fn assign_city_titles(ctx: &ReducerContext, mut winners: BTreeMap<u8, (u32, u64)>) {
+    let titles = ctx.db.game_city_protector();
+    for race in 1..=8 {
+        let next = winners.remove(&race).map(|(_, guid)| guid);
+        if let Some(old) = titles.race().find(race) {
+            if Some(old.character_guid) == next {
+                continue;
+            }
+            titles.race().delete(race);
+            set_city_title(ctx, old.character_guid, 0);
+        }
+        if let Some(character_guid) = next {
+            titles.insert(CityProtector {
+                race,
+                character_guid,
+            });
+            set_city_title(ctx, character_guid, race);
+        }
+    }
+}
+
+/// The shipped 1.12 honor settings apply until the Operator overrides them.
+#[table(accessor = game_honor_config)]
+pub struct HonorConfig {
+    #[primary_key]
+    pub id: u8,
+    pub maintenance_day: u8,
+    pub timezone_hours: i8,
+    pub minimum_kills: u8,
+    pub decay: f32,
+    pub pool_size_per_faction: u32,
+    pub city_protector: bool,
+}
+
+impl Default for HonorConfig {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            maintenance_day: 3,
+            timezone_hours: 0,
+            minimum_kills: 15,
+            decay: 0.2,
+            pool_size_per_faction: 0,
+            city_protector: false,
+        }
+    }
+}
+
+impl HonorConfig {
+    fn load(ctx: &ReducerContext) -> Self {
+        ctx.db.game_honor_config().id().find(0).unwrap_or_default()
+    }
+
+    fn day(&self, seconds: u64) -> u32 {
+        let local = seconds.saturating_add_signed(i64::from(self.timezone_hours) * 3600);
+        (local / DAY_SECS) as u32
+    }
+
+    // tm_wday starts on Sunday. Unix day zero was a Thursday.
+    fn week_start(&self, day: u32) -> u32 {
+        day.saturating_sub((day % 7 + 11 - u32::from(self.maintenance_day)) % 7)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.maintenance_day > 6 {
+            return Err("honor maintenance day must be 0 (Sunday) through 6 (Saturday)".into());
+        }
+        if !(0.0..=1.0).contains(&self.decay) {
+            return Err("honor decay must be between 0 and 1".into());
+        }
+        Ok(())
+    }
+}
+
+/// Zero minimum selects the patch default. Zero pool size uses each team's actual standings.
+#[spacetimedb::reducer]
+pub fn set_honor_config(
+    ctx: &ReducerContext,
+    maintenance_day: u8,
+    timezone_hours: i8,
+    minimum_kills: u8,
+    decay: f32,
+    pool_size_per_faction: u32,
+    city_protector: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let config = HonorConfig {
+        id: 0,
+        maintenance_day,
+        timezone_hours,
+        minimum_kills: if minimum_kills == 0 {
+            HonorConfig::default().minimum_kills
+        } else {
+            minimum_kills
+        },
+        decay,
+        pool_size_per_faction,
+        city_protector,
+    };
+    config.validate()?;
+    if !city_protector {
+        assign_city_titles(ctx, BTreeMap::new());
+    }
+    let configs = ctx.db.game_honor_config();
+    if configs.id().find(0).is_some() {
+        configs.id().update(config);
+    } else {
+        configs.insert(config);
+    }
+    Ok(())
 }
 
 impl CharacterHonor {
-    fn new(character_guid: u64, day: u32) -> Self {
+    fn new(character_guid: u64, day: u32, config: &HonorConfig) -> Self {
         Self {
             character_guid,
             rank_points: 0.0,
@@ -131,7 +262,7 @@ impl CharacterHonor {
             stored_dishonorable_kills: 0,
             last_week_honorable_kills: 0,
             last_week_honor: 0,
-            week_start_day: week_start(day),
+            week_start_day: config.week_start(day),
             week_honorable_kills: 0,
             week_dishonorable_kills: 0,
             week_honor: 0,
@@ -210,7 +341,13 @@ impl CharacterHonor {
     }
 
     /// vmangos `FlushRankPoints`: the open week becomes last week; a ranked missed week decays.
-    fn close_week(&mut self, outcome: standing::Outcome, start_day: u32, standings: Standings) {
+    fn close_week(
+        &mut self,
+        outcome: standing::Outcome,
+        start_day: u32,
+        standings: Standings,
+        decay: f32,
+    ) {
         let missed_weeks = (start_day.saturating_sub(self.week_start_day) / 7).saturating_sub(1);
         self.highest_rank = rank::highest(self.highest_rank, rank::rank_of(outcome.rank_points));
         self.rank_points = outcome.rank_points;
@@ -233,7 +370,7 @@ impl CharacterHonor {
         }
         if standings == Standings::Ranked {
             for _ in 0..missed_weeks.min(MAX_IDLE_WEEKS) {
-                self.rank_points = standing::idle(self.rank_points).rank_points;
+                self.rank_points = standing::idle(self.rank_points, decay).rank_points;
             }
         }
         self.week_start_day = start_day;
@@ -265,13 +402,14 @@ impl CharacterHonor {
 }
 
 fn read(ctx: &ReducerContext, character_guid: u64) -> CharacterHonor {
-    let day = today(ctx);
+    let config = HonorConfig::load(ctx);
+    let day = config.day(crate::time::now_secs(ctx));
     ctx.db
         .game_character_honor()
         .character_guid()
         .find(character_guid)
         .map_or_else(
-            || CharacterHonor::new(character_guid, day),
+            || CharacterHonor::new(character_guid, day, &config),
             |row| row.on(day),
         )
 }
@@ -343,8 +481,16 @@ pub(crate) fn is_rank_discount_faction(faction: u32) -> bool {
 
 /// Stamps the rank byte on a Character entering the world, before viewers build its CREATE.
 pub(crate) fn enter_world(ctx: &ReducerContext, character: &mut WorldEntity) {
-    character.player_bytes_3 =
-        with_rank(character.player_bytes_3, current_rank(ctx, character.guid));
+    let title = ctx
+        .db
+        .game_city_protector()
+        .character_guid()
+        .find(character.guid)
+        .map_or(0, |row| row.race);
+    character.player_bytes_3 = with_title(
+        with_rank(character.player_bytes_3, current_rank(ctx, character.guid)),
+        title,
+    );
 }
 
 /// Whether a kill of `unit_guid` yields no honor: it holds Honorless Target.
@@ -633,14 +779,15 @@ fn roll_interval(ctx: &ReducerContext) -> ScheduleAt {
     crate::time::schedule_interval(ctx, TimeDuration::from_micros(ROLL_INTERVAL_MICROS))
 }
 
-/// Rolls the day once the UTC day has changed; docs/schema.md "Honor" gives the pass.
+/// Rolls the day once the configured day has changed; docs/schema.md "Honor" gives the pass.
 #[spacetimedb::reducer]
 pub fn roll_honor(ctx: &ReducerContext, due: HonorRollSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
     let schedule = ctx.db.game_honor_roll_schedule();
-    let day = today(ctx);
+    let config = HonorConfig::load(ctx);
+    let day = config.day(crate::time::now_secs(ctx));
     let Some(armed) = schedule
         .scheduled_id()
         .find(due.scheduled_id)
@@ -648,14 +795,14 @@ pub fn roll_honor(ctx: &ReducerContext, due: HonorRollSchedule) {
     else {
         return;
     };
-    let start_day = week_start(day);
+    let start_day = config.week_start(day);
     let ended = ctx
         .db
         .game_character_honor()
-        .iter()
-        .filter(|row| row.week_start_day < start_day)
+        .by_week()
+        .filter(..start_day)
         .collect();
-    roll(ctx, ended, day);
+    roll(ctx, ended, day, &config);
     // The last write: docs/danger-zones.md "Taxi route clock migration" says why a trap needs it.
     schedule.scheduled_id().update(HonorRollSchedule {
         scheduled_at: roll_interval(ctx),
@@ -665,8 +812,8 @@ pub fn roll_honor(ctx: &ReducerContext, due: HonorRollSchedule) {
 }
 
 /// Closes the Honor Week of `ended`, then sends each World Session its Honor tab for `day`.
-fn roll(ctx: &ReducerContext, ended: Vec<CharacterHonor>, day: u32) {
-    close_weeks(ctx, ended, day);
+fn roll(ctx: &ReducerContext, ended: Vec<CharacterHonor>, day: u32, config: &HonorConfig) {
+    close_weeks(ctx, ended, day, config);
     let honors = ctx.db.game_character_honor();
     for character_guid in crate::native::world_session_characters(ctx) {
         if let Some(row) = honors.character_guid().find(character_guid) {
@@ -686,13 +833,20 @@ fn standings(ctx: &ReducerContext) -> Standings {
 }
 
 /// The weekly pass over `rows`; a row whose Character is not resident here waits for the next.
-fn close_weeks(ctx: &ReducerContext, rows: Vec<CharacterHonor>, day: u32) {
+fn close_weeks(ctx: &ReducerContext, rows: Vec<CharacterHonor>, day: u32, config: &HonorConfig) {
+    if rows.is_empty() {
+        return;
+    }
     let standings = standings(ctx);
-    let start_day = week_start(day);
+    let mut races = BTreeMap::new();
+    let start_day = config.week_start(day);
     let contenders: Vec<standing::Contender> = rows
         .iter()
         .filter_map(|row| {
             let character = crate::helpers::character_by_guid(ctx, row.character_guid)?;
+            if config.city_protector && standings == Standings::Ranked {
+                races.insert(row.character_guid, character.race);
+            }
             Some(standing::Contender {
                 character_guid: row.character_guid,
                 team: faction::team_for_race(character.race),
@@ -703,13 +857,31 @@ fn close_weeks(ctx: &ReducerContext, rows: Vec<CharacterHonor>, day: u32) {
             })
         })
         .collect();
-    let outcomes = standing::settle(&contenders, standings);
+    let outcomes = standing::settle(&contenders, standings, config);
+    let mut winners = BTreeMap::new();
     for row in rows {
         if let Some(outcome) = outcomes.get(&row.character_guid) {
+            if let Some(&race) = races.get(&row.character_guid) {
+                // SetCityRanks reads the standing before the last FlushRankPoints.
+                // When catching up, the first flush is followed by idle weeks.
+                let place = match start_day.saturating_sub(row.week_start_day) / 7 {
+                    0 | 1 => row.standing,
+                    2 => outcome.standing,
+                    _ => 0,
+                };
+                if place > 0 {
+                    let candidate = (place, row.character_guid);
+                    let best = winners.entry(race).or_insert(candidate);
+                    *best = (*best).min(candidate);
+                }
+            }
             let mut row = row.on(day);
-            row.close_week(*outcome, start_day, standings);
+            row.close_week(*outcome, start_day, standings, config.decay);
             save(ctx, &mut row);
         }
+    }
+    if config.city_protector {
+        assign_city_titles(ctx, winners);
     }
 }
 
@@ -732,7 +904,8 @@ pub(crate) fn debug_set(
 /// Ages every Character's honor by one day, as the first read after midnight does.
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn debug_roll_day(ctx: &ReducerContext) {
-    let day = today(ctx);
+    let config = HonorConfig::load(ctx);
+    let day = config.day(crate::time::now_secs(ctx));
     let rows: Vec<CharacterHonor> = ctx.db.game_character_honor().iter().collect();
     for row in rows {
         let mut row = row.on(day);
@@ -745,7 +918,8 @@ pub(crate) fn debug_roll_day(ctx: &ReducerContext) {
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn debug_roll_week(ctx: &ReducerContext) {
     let rows = ctx.db.game_character_honor().iter().collect();
-    roll(ctx, rows, today(ctx));
+    let config = HonorConfig::load(ctx);
+    roll(ctx, rows, config.day(crate::time::now_secs(ctx)), &config);
 }
 
 #[cfg(test)]
@@ -756,7 +930,7 @@ mod tests {
     const WEDNESDAY: u32 = 20_782;
 
     fn row() -> CharacterHonor {
-        CharacterHonor::new(7, WEDNESDAY)
+        CharacterHonor::new(7, WEDNESDAY, &HonorConfig::default())
     }
 
     #[test]
@@ -769,11 +943,45 @@ mod tests {
 
     #[test]
     fn the_honor_week_begins_on_wednesday() {
-        assert_eq!(week_start(WEDNESDAY), WEDNESDAY);
-        assert_eq!(week_start(WEDNESDAY - 1), WEDNESDAY - 7);
-        assert_eq!(week_start(WEDNESDAY + 6), WEDNESDAY);
-        assert_eq!(week_start(WEDNESDAY + 7), WEDNESDAY + 7);
-        assert_eq!(week_start(0), 0);
+        let config = HonorConfig::default();
+        assert_eq!(config.week_start(WEDNESDAY), WEDNESDAY);
+        assert_eq!(config.week_start(WEDNESDAY - 1), WEDNESDAY - 7);
+        assert_eq!(config.week_start(WEDNESDAY + 6), WEDNESDAY);
+        assert_eq!(config.week_start(WEDNESDAY + 7), WEDNESDAY + 7);
+        assert_eq!(config.week_start(0), 0);
+    }
+
+    #[test]
+    fn the_configured_honor_week_starts_at_local_midnight() {
+        let sunday = WEDNESDAY + 4;
+        let utc = u64::from(sunday) * DAY_SECS;
+        for (timezone_hours, midnight) in [(2, utc - 7200), (-5, utc + 18000)] {
+            let config = HonorConfig {
+                maintenance_day: 0,
+                timezone_hours,
+                ..HonorConfig::default()
+            };
+            assert_eq!(config.week_start(config.day(midnight - 1)), sunday - 7);
+            assert_eq!(config.week_start(config.day(midnight)), sunday);
+        }
+    }
+
+    #[test]
+    fn honor_settings_reject_invalid_weekdays_and_decay() {
+        assert!(HonorConfig {
+            maintenance_day: 7,
+            ..HonorConfig::default()
+        }
+        .validate()
+        .is_err());
+        for decay in [-0.1, 1.1, f32::NAN] {
+            assert!(HonorConfig {
+                decay,
+                ..HonorConfig::default()
+            }
+            .validate()
+            .is_err());
+        }
     }
 
     #[test]
@@ -855,7 +1063,7 @@ mod tests {
             standing: 4,
             rank_points: 5200.0,
         };
-        row.close_week(outcome, WEDNESDAY + 7, Standings::Ranked);
+        row.close_week(outcome, WEDNESDAY + 7, Standings::Ranked, 0.2);
         assert_eq!((row.rank_points, row.standing), (5200.0, 4));
         assert_eq!(row.highest_rank, 7);
         assert_eq!(
@@ -888,7 +1096,7 @@ mod tests {
             rank_points: 10_000.0,
         };
         // Three weeks ended: the kills count for the first, the next two only decay.
-        row.close_week(outcome, WEDNESDAY + 21, Standings::Ranked);
+        row.close_week(outcome, WEDNESDAY + 21, Standings::Ranked, 0.2);
         // 10000 - 2000 / 2 = 9000, then 9000 - 1800 / 2 = 8100.
         assert_eq!((row.rank_points, row.standing), (8100.0, 0));
         assert_eq!(row.highest_rank, 8);
@@ -913,9 +1121,10 @@ mod tests {
             honor: row.week_honor,
             rank_points: row.rank_points,
         };
-        let outcome = standing::settle(&[contender], Standings::Withheld)[&row.character_guid];
+        let outcome = standing::settle(&[contender], Standings::Withheld, &HonorConfig::default())
+            [&row.character_guid];
         // Three weeks ended on a Shard of a split Realm: none of them pays or decays.
-        row.close_week(outcome, WEDNESDAY + 21, Standings::Withheld);
+        row.close_week(outcome, WEDNESDAY + 21, Standings::Withheld, 0.2);
         assert_eq!((row.rank_points, row.standing), (10_000.0, 0));
         assert_eq!(row.highest_rank, 8);
         assert_eq!(
