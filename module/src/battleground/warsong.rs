@@ -545,9 +545,11 @@ impl Rules for Warsong {
         if !in_progress(battleground) {
             return;
         }
-        crate::spell::break_stealth(ctx, player.character_guid);
         let side = player_side(player);
         let used_event = battle::event_of(ctx, battleground.instance_id, object.guid);
+        if used_event.is_some() {
+            crate::spell::reveal_flag_user(ctx, player.character_guid);
+        }
         for owner in Side::BOTH {
             let Some(flag) = flag(ctx, battleground.instance_id, owner) else {
                 continue;
@@ -558,11 +560,14 @@ impl Rules for Warsong {
                 {
                     pick_up(ctx, battleground, owner, player);
                 }
-                FlagState::OnGround if flag.dropped == object.guid && side == owner => {
-                    return_flag(ctx, battleground, owner, player);
-                }
                 FlagState::OnGround if flag.dropped == object.guid => {
-                    pick_up(ctx, battleground, owner, player);
+                    if side == owner {
+                        return_flag(ctx, battleground, owner, player);
+                    } else {
+                        pick_up(ctx, battleground, owner, player);
+                    }
+                    // The dropped flag's pickup spell reveals the user after the click.
+                    crate::spell::reveal_flag_user(ctx, player.character_guid);
                 }
                 _ => {}
             }

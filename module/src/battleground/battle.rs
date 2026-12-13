@@ -1022,11 +1022,25 @@ pub(super) fn score(
     }
 }
 
-fn owning_character(ctx: &ReducerContext, unit_guid: u64) -> u64 {
-    match ctx.db.game_world_entity().guid().find(unit_guid) {
-        Some(unit) if !unit.is_player() => unit.owner_guid,
-        _ => unit_guid,
+fn credited_killer(
+    ctx: &ReducerContext,
+    guid: u64,
+    victim: &BattlegroundPlayer,
+) -> Option<(BattlegroundPlayer, RewardPosition)> {
+    let entities = ctx.db.game_world_entity();
+    let mut killer = entities.guid().find(guid)?;
+    if !killer.is_player() {
+        killer = entities.guid().find(killer.owner_guid)?;
     }
+    let player = super::player(ctx, killer.guid)?;
+    let fallen = entities.guid().find(victim.character_guid)?;
+    (player.entered && player.instance_id == victim.instance_id && credits_kill(&killer, &fallen))
+        .then(|| (player, RewardPosition::of(ctx, &fallen)))
+}
+
+/// HandleKillPlayer compares the current faction templates before sharing the kill with the raid.
+fn credits_kill(killer: &WorldEntity, victim: &WorldEntity) -> bool {
+    killer.instance_id == victim.instance_id && killer.faction_template != victim.faction_template
 }
 
 /// IsWithinLootXPDist compares horizontal distance with both bounding radii.
@@ -1086,21 +1100,11 @@ pub(crate) fn character_killed(ctx: &ReducerContext, victim_guid: u64, killer_gu
     if let Some(rules) = rules::of(battleground.kind) {
         rules.player_killed(ctx, &battleground, &victim);
     }
-    let killer = killer_guid
-        .map(|guid| owning_character(ctx, guid))
-        .and_then(|guid| super::player(ctx, guid))
-        .filter(|killer| killer.instance_id == victim.instance_id && killer.side != victim.side);
-    if let Some(killer) = killer {
+    if let Some((killer, fell)) = killer_guid.and_then(|guid| credited_killer(ctx, guid, &victim)) {
         score(ctx, killer.character_guid, |row| {
             row.honorable_kills += 1;
             row.killing_blows += 1;
         });
-        let fell = ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(victim_guid)
-            .map(|unit| RewardPosition::of(ctx, &unit));
         for mate in entered(ctx, battleground.instance_id) {
             if mate.side != killer.side || mate.character_guid == killer.character_guid {
                 continue;
@@ -1110,8 +1114,7 @@ pub(crate) fn character_killed(ctx: &ReducerContext, victim_guid: u64, killer_gu
                 .game_world_entity()
                 .guid()
                 .find(mate.character_guid)
-                .zip(fell)
-                .is_some_and(|(mate, fell)| {
+                .is_some_and(|mate| {
                     fell.credits(RewardPosition::of(ctx, &mate), mate.dead, || {
                         RewardPosition::corpse(ctx, mate.guid)
                     })
@@ -1138,6 +1141,7 @@ pub(crate) fn character_killed(ctx: &ReducerContext, victim_guid: u64, killer_gu
 
 /// vmangos `Player::CanUseBattleGroundObject`.
 pub(super) fn can_use_objects(ctx: &ReducerContext, player: &BattlegroundPlayer) -> bool {
+    const PRIEST: u8 = 5;
     let guid = player.character_guid;
     player.entered
         && ctx
@@ -1145,11 +1149,15 @@ pub(super) fn can_use_objects(ctx: &ReducerContext, player: &BattlegroundPlayer)
             .game_world_entity()
             .guid()
             .find(guid)
-            .is_some_and(|entity| !entity.dead && entity.mount_display_id == 0)
-        && !crate::spell::has_aura(ctx, guid, SPIRIT_OF_REDEMPTION_SPELL)
+            .is_some_and(|entity| {
+                !entity.dead
+                    && entity.mount_display_id == 0
+                    && !(entity.class() == PRIEST
+                        && crate::spell::has_aura(ctx, guid, SPIRIT_OF_REDEMPTION_SPELL))
+            })
         && !crate::auth::is_game_master(ctx, guid)
         && !crate::spell::totally_immune(ctx, guid)
-        && !crate::spell::is_action_blocked(ctx, guid)
+        && !crate::spell::battleground_object_blocked(ctx, guid)
 }
 
 /// The spirit guide `guide_guid`, when the Character's battleground holds it beside the Character.
@@ -1760,6 +1768,19 @@ pub(super) fn end_now(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kill_credit_requires_different_faction_templates_in_the_same_instance() {
+        let mut killer = WorldEntity::blank(1, 489, 7, [0.0; 4]);
+        let mut victim = WorldEntity::blank(2, 489, 7, [0.0; 4]);
+        killer.faction_template = 1;
+        victim.faction_template = 1;
+        assert!(!credits_kill(&killer, &victim));
+        victim.faction_template = 2;
+        assert!(credits_kill(&killer, &victim));
+        victim.instance_id = 8;
+        assert!(!credits_kill(&killer, &victim));
+    }
 
     #[test]
     fn honorable_kills_reach_a_dead_teammates_body_only_in_the_same_battle() {

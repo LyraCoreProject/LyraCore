@@ -668,6 +668,25 @@ fn possessed(ctx: &ReducerContext, guid: u64) -> bool {
         .any(|a| a.eff_kind == A_CONTROL && a.eff_p1 & SOURCE_AURA_MASK == MOD_POSSESS)
 }
 
+/// Player::CanUseBattleGroundObject checks UNIT_STATE_CAN_NOT_REACT_OR_LOST_CONTROL.
+pub(crate) fn battleground_object_blocked(ctx: &ReducerContext, guid: u64) -> bool {
+    holds_stun_aura(ctx, guid)
+        || is_fleeing_or_confused(ctx, guid)
+        || feigns_death(ctx, guid)
+        || possessed(ctx, guid)
+}
+
+/// GameObject::Use (stand) and Spell::EffectDummy (23383/23384) remove both kinds of concealment.
+pub(crate) fn reveal_flag_user(ctx: &ReducerContext, guid: u64) {
+    let hidden = auras_of_spells_holding(ctx, guid, |aura| {
+        matches!(
+            source_aura(aura.eff_kind, aura.eff_p1),
+            Some(AURA_MOD_STEALTH | AURA_MOD_INVISIBILITY)
+        )
+    });
+    shed_auras(ctx, hidden);
+}
+
 /// A flag may predate the PvP timer, including on arrival after a Transfer.
 pub(crate) fn carries_flag(ctx: &ReducerContext, guid: u64) -> bool {
     auras_on(ctx, guid).any(|a| flag_effect(ctx, &a)) && !possessed(ctx, guid)

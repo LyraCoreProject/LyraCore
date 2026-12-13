@@ -78,7 +78,10 @@ pub(crate) use control::{
     pushback_on_damage, record_channel_origin, refuses_helpful_spell, remove_auras_on_death,
     remove_feign_death, reveal_on_spell_hit, spell_control, spell_is_harmful,
 };
-pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift, holds_stun_aura, is_taunt_aura};
+pub(crate) use control::{
+    battleground_object_blocked, breaks_on_damage, breaks_on_shapeshift, holds_stun_aura,
+    is_taunt_aura, reveal_flag_user,
+};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
 pub(crate) use dispel::{check_dispel_target, dispel_target};
 pub(crate) use effects::{

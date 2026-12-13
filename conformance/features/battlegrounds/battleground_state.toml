@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_state"
 system = "battlegrounds"
-scope = "A battleground opens after a two-minute preparation. During preparation Blink fails with Try Again, including when cast from an item. When the gates open, distant participants return to their preparation graveyard. Arathi Basin allows each side to use its own exit during preparation. A short-handed match warns players as the countdown crosses minute boundaries and then 15-second boundaries in the final minute. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. A nearby creature on whose threat list the carrier appears can resist Feign Death, sparing the flag. Arcane Protection 21892 drops the flag unless the carrier is charmed. Possession suppresses the drop when the flag effect is removed. When a flag returns, a waiting carrier can score within two yards beyond the home trigger. Scoreboard honorable kills reach teammates within group reward distance of the victim, including dead teammates whose bodies are nearby. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. Call to Arms holidays increase honor and reputation rewards. The end grants Marks of Honor, interrupts casts and channels, takes client control, ignores further movement, refuses new cast requests and item spells and keeps the scoreboard as it stood. Marks that do not fit arrive by mail after 15 minutes and expire one day after delivery. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests. A newly occupied node starts its own 30-second resurrection cycle. Spirit Heal brings back the Hunter pet that was out or dead when the Hunter fell. A ghost reclaims its corpse only while the battle is in progress, and rises at full health."
+scope = "A battleground opens after a two-minute preparation. During preparation Blink fails with Try Again, including when cast from an item. When the gates open, distant participants return to their preparation graveyard. Arathi Basin allows each side to use its own exit during preparation. A short-handed match warns players as the countdown crosses minute boundaries and then 15-second boundaries in the final minute. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. A nearby creature on whose threat list the carrier appears can resist Feign Death, sparing the flag. Arcane Protection 21892 drops the flag unless the carrier is charmed. Possession suppresses the drop when the flag effect is removed. When a flag returns, a waiting carrier can score within two yards beyond the home trigger. Using a flag stand or a dropped flag removes stealth and invisibility. Possession and successful Feign Death prevent flag use. Scoreboard kills require different faction templates. Honorable kills reach teammates within group reward distance of the victim, including dead teammates whose bodies are nearby. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. Call to Arms holidays increase honor and reputation rewards. The end grants Marks of Honor, interrupts casts and channels, takes client control, ignores further movement, refuses new cast requests and item spells and keeps the scoreboard as it stood. Marks that do not fit arrive by mail after 15 minutes and expire one day after delivery. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests. A newly occupied node starts its own 30-second resurrection cycle. Spirit Heal brings back the Hunter pet that was out or dead when the Hunter fell. A ghost reclaims its corpse only while the battle is in progress, and rises at full health."
 requests = ["0x00AB", "0x00EE", "0x012E", "0x02E0", "0x02E2", "0x02E3", "0x02E9"]
 replies = ["0x0130", "0x0159", "0x02E0", "0x02E4", "0x02E9", "0x02C3", "0x02D2", "0x02EC", "0x02ED"]
 dependencies = ["battleground_entry"]
@@ -28,6 +28,26 @@ id = "enforce_postmatch_movement"
 result = "After a match ends the Module ignores movement from a Character that keeps sending it and withdraws the Native Host relay permit."
 reason = "vmangos BattleGround::BlockMovement sends a client control update. Player::SetClientControl leaves the confirmed mover in place. Enforcing the update on the server keeps the Character still for every observer even if the client ignores it."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "picking_up_a_dropped_flag_reveals_the_carrier"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/battleground/battle.rs"
+function = "kill_credit_requires_different_faction_templates_in_the_same_instance"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "returning_the_home_flag_scores_once_for_a_waiting_carrier"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "possession_prevents_taking_a_flag_until_control_returns"
+rung = "durable_module"
 
 [[tests]]
 path = "module/tests/battlegrounds.rs"
@@ -313,6 +333,12 @@ rung = "durable_module"
 path = "module/tests/arathi_basin.rs"
 function = "spirit_heal_leaves_a_dismissed_hunter_pet_at_home"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "A resisted Feign Death also prevents battleground object use while its Aura remains. The Module uses the Aura for this check because it does not retain the result of the resistance roll."
+path = "module/src/spell/control.rs"
+symbol = "battleground_object_blocked"
+evidence = "vmangos d9173eca Objects/Unit.cpp:9228-9260 sets UNIT_STATE_FEIGN_DEATH only on success. Objects/Player.cpp:20447-20465 checks unit state for battleground object use. break_auras_on_aura_landed checks resistance only when interrupting Auras."
 
 [[known_gaps]]
 description = "The spirit guide does not channel Spirit Heal. The battleground tick checks each event guide's 30-second deadline from event activation, before its next creature spawn pass. Starting guides without an event share the gate-opening clock. A Warlock's summoned pet has no recorded summon spell for checking and consuming reagents, so Spirit Heal leaves it unsummoned."

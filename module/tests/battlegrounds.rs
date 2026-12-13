@@ -595,6 +595,46 @@ fn three_flag_captures_win_warsong_gulch() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn returning_the_home_flag_scores_once_for_a_waiting_carrier() {
+    let (shard, instance_id) = carrying("battleground-flag-return");
+    let horde = FILLED + 1;
+    shard.insert_row(
+        "game_area_trigger",
+        &[
+            ("id", &3647u32),
+            ("map_id", &WARSONG_GULCH),
+            ("x", &ALLIANCE_START[0]),
+            ("y", &ALLIANCE_START[1]),
+            ("z", &ALLIANCE_START[2]),
+            ("radius", &4.0f32),
+        ],
+    );
+    let alliance_flag = copy_of(&shard, instance_id, SILVERWING_FLAG);
+    shard.assert_call(
+        "debug_use_gameobject",
+        &[&horde.to_string(), &alliance_flag["guid"]],
+    );
+    shard.assert_call("debug_enter_areatrigger", &[&horde.to_string(), "3647"]);
+    assert_eq!(battlegrounds(&shard)[0]["horde_score"], "0");
+
+    shard.assert_call("debug_set_health", &[&FILLED.to_string(), "0"]);
+    let dropped = warsong_flag(&shard, instance_id, 1);
+    shard.assert_call(
+        "debug_use_gameobject",
+        &[&horde.to_string(), &dropped["dropped"]],
+    );
+    assert_eq!(warsong_flag(&shard, instance_id, 1)["state"], "0");
+    assert_eq!(warsong_flag(&shard, instance_id, 0)["state"], "1");
+    assert_eq!(battlegrounds(&shard)[0]["horde_score"], "1");
+    shard.assert_call("debug_enter_areatrigger", &[&horde.to_string(), "3647"]);
+    let scored = player(&shard, horde).unwrap();
+    assert_eq!(scored["objective_1"], "1");
+    assert_eq!(scored["objective_2"], "1");
+    assert_eq!(battlegrounds(&shard)[0]["horde_score"], "1");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_killed_carrier_drops_the_flag_and_it_returns_to_its_base_after_ten_seconds() {
     let (shard, instance_id) = started("battleground-warsong-drop");
     take_horde_flag(&shard, instance_id);
@@ -800,9 +840,10 @@ fn a_carrier_that_mounts_drops_the_flag() {
     assert_flag_dropped(&shard, instance_id);
 }
 
+const CHARM: u32 = 5_489_012;
+
 fn control_carrier(shard: &Standalone, source: i32) {
     use lyracore_shared::spell::taxonomy::{A_CONTROL, M_CHARM, P_MECHANIC, T_TARGET_ANY};
-    const CHARM: u32 = 5_489_012;
     aura_spell(
         shard,
         CHARM,
@@ -825,6 +866,25 @@ fn control_carrier(shard: &Standalone, source: i32) {
         ],
     );
     assert_eq!(auras(shard, FILLED, CHARM), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn possession_prevents_taking_a_flag_until_control_returns() {
+    let (shard, instance_id) =
+        start_warsong(warsong_at("battleground-flag-control", 1, ALLIANCE_START));
+    control_carrier(&shard, 2);
+    take_horde_flag(&shard, instance_id);
+    assert_eq!(warsong_flag(&shard, instance_id, 1)["state"], "0");
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&FILLED.to_string(), &CHARM.to_string()],
+    );
+    take_horde_flag(&shard, instance_id);
+    assert_eq!(
+        warsong_flag(&shard, instance_id, 1)["carrier"],
+        FILLED.to_string()
+    );
 }
 
 #[test]
@@ -896,6 +956,32 @@ fn a_carrier_that_gains_a_school_immunity_drops_the_flag() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn picking_up_a_dropped_flag_reveals_the_carrier() {
+    let (shard, instance_id) = carrying("battleground-flag-reveal");
+    let (spell, source) = HIDING_FIXTURES[0];
+    aura_spell(
+        &shard,
+        spell,
+        0,
+        &[
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_0_kind", &P_FLAG),
+            ("p_1", &source),
+        ],
+    );
+    let carrier = FILLED.to_string();
+    shard.assert_call("debug_force_cast", &[&carrier, &spell.to_string()]);
+    assert_eq!(auras(&shard, FILLED, spell), 1);
+    let dropped = warsong_flag(&shard, instance_id, 1);
+    shard.assert_call("debug_use_gameobject", &[&carrier, &dropped["dropped"]]);
+    assert_eq!(auras(&shard, FILLED, spell), 0);
+    assert_eq!(auras(&shard, FILLED, WARSONG_FLAG_AURA), 1);
+    assert_eq!(warsong_flag(&shard, instance_id, 1)["carrier"], carrier);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_carrier_that_turns_invisible_feigns_death_or_becomes_unattackable_drops_the_flag() {
     let (shard, instance_id) = carrying("battleground-flag-hidden");
     let carrier = FILLED.to_string();
@@ -915,6 +1001,11 @@ fn a_carrier_that_turns_invisible_feigns_death_or_becomes_unattackable_drops_the
             // The dropped flag goes home after ten seconds.
             advance(&shard, 12);
             take_horde_flag(&shard, instance_id);
+            assert_eq!(
+                auras(&shard, FILLED, HIDING_FIXTURES[0].0),
+                0,
+                "the stand reveals the taker"
+            );
             assert_eq!(auras(&shard, FILLED, WARSONG_FLAG_AURA), 1);
             advance(&shard, 1);
         }
@@ -923,6 +1014,12 @@ fn a_carrier_that_turns_invisible_feigns_death_or_becomes_unattackable_drops_the
 
         assert_eq!(auras(&shard, FILLED, spell), 1);
         assert_flag_dropped(&shard, instance_id);
+        if source_aura == 66 {
+            let dropped = warsong_flag(&shard, instance_id, 1);
+            shard.assert_call("debug_use_gameobject", &[&carrier, &dropped["dropped"]]);
+            assert_flag_dropped(&shard, instance_id);
+            shard.assert_call("debug_shed_spell_auras", &[&carrier, &spell.to_string()]);
+        }
     }
 }
 
