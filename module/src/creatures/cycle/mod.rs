@@ -627,6 +627,8 @@ pub(crate) struct Pursuit {
     pub leg: Option<LegInFlight>,
     /// The template's SESSILE static flag: it neither turns to its victim nor moves to it.
     pub sessile: bool,
+    /// PetAI::DoAttack leaves a Stay pet idle unless the owner ordered the chase.
+    pub stay: bool,
     /// How far from its victim a pet without melee holds; 0 closes to contact.
     pub chase_distance: f32,
 }
@@ -704,6 +706,7 @@ pub(crate) struct Pet {
     pub player_pet: bool,
     pub in_combat: bool,
     pub command_follow: bool,
+    pub resume_follow: bool,
     pub react: PetReact,
     pub victim: Option<u64>,
 }
@@ -1434,18 +1437,30 @@ fn pet_victim<W: PetSink>(w: &mut W, pet: &Pet, owner: &PetOwner) -> Option<u64>
         }
         w.cancel_attack_order(owner.guid);
     }
-    if pet.command_follow {
-        if !at_owner(pet, owner) {
-            return None;
+    // PetAI::OwnerAttacked and OwnerAttackedBy leave a living victim alone.
+    if !pet.command_follow && pet.react != PetReact::Passive {
+        if let Some(victim) = pet.victim.filter(|&guid| w.pet_may_attack(pet, guid)) {
+            return Some(victim);
         }
-        w.reached_owner(owner.guid);
     }
+    // MoveInLineOfSight skips both kinds of return. Only a clicked Follow
+    // also blocks AttackedBy and OwnerAttackedBy.
+    let returning = match pet.command {
+        PetOrder::Follow if pet.command_follow || pet.resume_follow => {
+            if at_owner(pet, owner) {
+                w.reached_owner(owner.guid);
+                false
+            } else if pet.command_follow {
+                return None;
+            } else {
+                true
+            }
+        }
+        PetOrder::Stay(at) if pet.player_pet => pet::away_from_stay(pet.at.x, pet.at.y, at.x, at.y),
+        _ => false,
+    };
     if pet.react == PetReact::Passive {
         return None;
-    }
-    // PetAI::OwnerAttacked and OwnerAttackedBy leave a living victim alone.
-    if let Some(victim) = pet.victim.filter(|&guid| w.pet_may_attack(pet, guid)) {
-        return Some(victim);
     }
     // PetAI::SelectNextTarget checks the pet's attackers before assisting its owner.
     if let Some(attacker) = w.attacker_of(pet, pet.guid) {
@@ -1461,9 +1476,14 @@ fn pet_victim<W: PetSink>(w: &mut W, pet: &Pet, owner: &PetOwner) -> Option<u64>
         return Some(attacker);
     }
     match pet.react {
-        PetReact::Aggressive => w.nearest_hostile_to(pet),
+        PetReact::Aggressive if !returning => w.nearest_hostile_to(pet),
         _ => None,
     }
+}
+
+/// AttackedBy follows an actual swing. KilledUnit instead consults the full attacker set.
+fn incoming_attack(pet: &Pet, main_ms: u32, offhand_ms: u32) -> bool {
+    pet.victim.is_some() || pet.attack_target != 0 || main_ms != 0 || offhand_ms != 0
 }
 
 const PET_FOLLOW_DIST: f32 = 2.0;
@@ -1782,7 +1802,7 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         return;
     }
     // Movement-sensitive casts can come from outside the Spell List.
-    if w.holds_position(c.guid) || w.movement_ends_cast(c.guid) {
+    if c.stay || w.holds_position(c.guid) || w.movement_ends_cast(c.guid) {
         stand_and_face(w, &c);
         return;
     }
@@ -2544,6 +2564,7 @@ mod facing_tests {
             routing: false,
             leg,
             sessile: false,
+            stay: false,
             chase_distance: 0.0,
         }
     }

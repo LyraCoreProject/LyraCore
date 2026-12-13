@@ -1185,13 +1185,34 @@ pub(super) fn can_attack(
         return false;
     }
     let row = super::pet::current_orders(ctx, owner.guid);
-    row.command_target != 0
-        || (!row.command_follow
-            && row.react != REACT_PASSIVE
-            && (crate::pvp::is_flagged(pet) || !crate::pvp::is_flagged(target))
-            && !damage_breaks_its_control(ctx, target.guid)
-            && (row.command != CMD_STAY
-                || in_melee_reach(&MeleeBody::of(ctx, pet), &MeleeBody::of(ctx, target))))
+    if row.command_target != 0 {
+        return true;
+    }
+    if row.command_follow
+        || row.react == REACT_PASSIVE
+        || (!crate::pvp::is_flagged(pet) && crate::pvp::is_flagged(target))
+        || damage_breaks_its_control(ctx, target.guid)
+    {
+        return false;
+    }
+    if row.command != CMD_STAY
+        || in_melee_reach(&MeleeBody::of(ctx, pet), &MeleeBody::of(ctx, target))
+    {
+        return true;
+    }
+    // CanAttack checks automatic return before Stay. A pet already fighting
+    // has stopped returning, even if it is still away from its saved point.
+    row.stay.is_some_and(|stay| {
+        let at = crate::world::position(ctx, pet);
+        (stay.map_id, stay.instance_id) == (pet.map_id, pet.instance_id)
+            && super::pet::away_from_stay(at.x, at.y, stay.x, stay.y)
+            && ctx
+                .db
+                .game_melee_attack()
+                .attacker_guid()
+                .find(pet.guid)
+                .is_none()
+    })
 }
 
 fn within(ctx: &ReducerContext, pet: &WorldEntity, target: &WorldEntity, radius_yd: f32) -> bool {
@@ -1241,8 +1262,8 @@ fn helper_enemy(ctx: &ReducerContext, guid: u64) -> Option<u64> {
             attacks
                 .by_target()
                 .filter(&guid)
+                .next()
                 .map(|attack| attack.attacker_guid)
-                .min()
         })
 }
 

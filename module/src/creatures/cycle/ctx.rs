@@ -260,6 +260,10 @@ impl<'a> CtxWorld<'a> {
             sessile: (c.has_trait(constants::creature_traits::SESSILE)
                 || crate::instance::molten_core::ragnaros::is_boss(&c))
                 && !crate::spell::charm::runs_pet_ai(self.ctx, &c),
+            stay: crate::creatures::pet_power::is_character_pet(&c) && {
+                let order = pet::current_orders(self.ctx, c.owner_guid);
+                order.command == pet::CMD_STAY && order.command_target == 0
+            },
             chase_distance: crate::creatures::pet_chase_distance(&c),
         })
     }
@@ -2446,7 +2450,7 @@ impl PetSink for CtxWorld<'_> {
                     .attacker_guid()
                     .find(p.guid)
                     .map(|row| row.target_guid);
-                let (command, react, attack_target, command_follow) = if guardian {
+                let (command, react, attack_target, command_follow, resume_follow) = if guardian {
                     let own_victim = crate::threat::top_threat_target(self.ctx, p.guid)
                         .or(victim)
                         .filter(|target| pet::may_attack(self.ctx, p.owner_guid, p.guid, *target));
@@ -2469,6 +2473,7 @@ impl PetSink for CtxWorld<'_> {
                         PetReact::of(react),
                         own_victim.unwrap_or(0),
                         false,
+                        false,
                     )
                 } else {
                     let row = pet::current_orders(self.ctx, p.owner_guid);
@@ -2489,6 +2494,7 @@ impl PetSink for CtxWorld<'_> {
                         PetReact::of(row.react),
                         row.command_target,
                         row.command_follow,
+                        row.resume_follow,
                     )
                 };
                 Pet {
@@ -2530,6 +2536,7 @@ impl PetSink for CtxWorld<'_> {
                     command,
                     attack_target,
                     command_follow,
+                    resume_follow,
                     player_pet: crate::creatures::pet_power::is_character_pet(&p),
                     in_combat: p.unit_flags & constants::unit_flags::IN_COMBAT != 0,
                     react,
@@ -2574,13 +2581,15 @@ impl PetSink for CtxWorld<'_> {
         }
         let unit = entities.guid().find(pet.guid)?;
         incoming
+            .filter(|attack| {
+                super::incoming_attack(pet, attack.last_swing_ms, attack.last_offhand_swing_ms)
+            })
             .filter_map(|attack| entities.guid().find(attack.attacker_guid))
-            .filter(|attacker| {
+            .find(|attacker| {
                 attacker.unit_flags & constants::unit_flags::IN_COMBAT != 0
                     && pet_spell::can_attack(self.ctx, &unit, &owner, attacker)
             })
             .map(|attacker| attacker.guid)
-            .min()
     }
     fn nearest_hostile_to(&self, pet: &Pet) -> Option<u64> {
         pet.owner
