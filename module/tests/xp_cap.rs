@@ -5,7 +5,7 @@ use support::Standalone;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn the_level_cap_discards_excess_xp_and_preserves_rested_xp_on_later_kills() {
+fn the_level_cap_keeps_excess_xp_and_preserves_rested_xp_on_later_kills() {
     let mut standalone = Standalone::start("xp-cap");
     standalone.publish_module();
     standalone.assert_call("claim_operator", &[]);
@@ -67,7 +67,8 @@ fn assert_capped(standalone: &Standalone) {
     let entity = standalone
         .query_rows("SELECT level, xp, next_level_xp FROM game_world_entity WHERE guid = 1");
     assert_eq!(entity[0]["level"], "60");
-    assert_eq!(entity[0]["xp"], "0");
+    // Only one point of the initial million is needed to reach level 60.
+    assert_eq!(entity[0]["xp"], "999999");
     assert_eq!(entity[0]["next_level_xp"], "0");
     let character = standalone.query_rows("SELECT level FROM game_character WHERE guid = 1");
     assert_eq!(character[0]["level"], "60");
