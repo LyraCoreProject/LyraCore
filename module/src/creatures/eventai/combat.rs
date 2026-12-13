@@ -920,6 +920,12 @@ fn restore_definition(
         rules: row
             .rules
             .into_iter()
+            .filter(|rule| {
+                !crate::encounter::dungeons::zulgurub::creatures::replaces(
+                    row.creature_entry,
+                    rule.source_rule_id,
+                )
+            })
             .filter_map(|rule| rule.restore(ctx, row.definition_revision))
             .collect(),
     }

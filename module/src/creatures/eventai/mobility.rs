@@ -34,7 +34,7 @@ pub struct CreatureAiSummonExpiry {
     pub guardian_faction: Option<u32>,
     #[default(SummonDespawn::TimedOrCorpse)]
     pub despawn: SummonDespawn,
-    /// Fire, earth, water or air. The slot belongs to this summon life.
+    /// Elemental slot or NO_TOTEM_SLOT for an unslotted totem. Other summons store None.
     #[default(None::<u8>)]
     pub totem_slot: Option<u8>,
 }
@@ -960,8 +960,42 @@ pub(crate) fn place_guardian(
     )
 }
 
+// SPELL_EFFECT_SUMMON_TOTEM (74) has no elemental slot and replaces no other totem.
+const NO_TOTEM_SLOT: u8 = 4;
+
+pub(crate) fn place_totem(
+    ctx: &ReducerContext,
+    caster: &crate::WorldEntity,
+    entry: u32,
+    health: u32,
+    lifetime_ms: u32,
+    slot: Option<u8>,
+) -> Result<u64, String> {
+    let at = crate::world::position(ctx, caster);
+    place_owned_summon(
+        ctx,
+        caster,
+        entry,
+        SummonLocation {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+            orientation: at.orientation,
+            lifetime_ms,
+            despawn: SummonDespawn::Timed,
+        },
+        SummonKind::Totem {
+            slot: slot.unwrap_or(NO_TOTEM_SLOT),
+            health,
+        },
+    )
+}
+
 fn totem_angle(orientation: f32, slot: u8) -> f32 {
     use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+    if slot == NO_TOTEM_SLOT {
+        return orientation;
+    }
     orientation + FRAC_PI_4 - f32::from(slot) * FRAC_PI_2
 }
 
@@ -995,23 +1029,13 @@ pub(crate) fn summon_totem(
     if let Some(old) = old {
         despawn_temporary_summon(ctx, old.guid);
     }
-    let at = crate::world::position(ctx, &caster);
-    place_owned_summon(
+    place_totem(
         ctx,
         &caster,
         effect.p0.max(0) as u32,
-        SummonLocation {
-            x: at.x,
-            y: at.y,
-            z: at.z,
-            orientation: at.orientation,
-            lifetime_ms: spell.duration_ms,
-            despawn: SummonDespawn::Timed,
-        },
-        SummonKind::Totem {
-            slot,
-            health: points.max(0) as u32,
-        },
+        points.max(0) as u32,
+        spell.duration_ms,
+        Some(slot),
     )?;
     Ok(())
 }
@@ -1346,6 +1370,7 @@ mod tests {
     #[test]
     fn totem_slots_run_clockwise_from_the_casters_front_left() {
         use std::f32::consts::FRAC_PI_2;
+        assert_eq!(totem_angle(FRAC_PI_2, NO_TOTEM_SLOT), FRAC_PI_2);
         for (slot, x, y) in [
             (0, -1.0, 1.0),
             (1, 1.0, 1.0),

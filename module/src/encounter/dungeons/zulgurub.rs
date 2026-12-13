@@ -3,7 +3,9 @@ use super::{key, living, upsert_state_row, ENCOUNTER_DONE};
 use crate::{encounter::get_encounter_data, spell, WorldEntity};
 use spacetimedb::ReducerContext;
 
-pub(super) const MAP: u32 = 309;
+pub(crate) mod creatures;
+
+pub(crate) const MAP: u32 = 309;
 const HAKKAR: u32 = 14834;
 const POWER: u32 = 24692;
 const PRIESTS: [(u32, u32); 5] = [(14515, 1), (14517, 2), (14507, 3), (14510, 4), (14509, 6)];
@@ -51,6 +53,7 @@ fn refresh(ctx: &ReducerContext, source: &WorldEntity) {
 }
 
 pub(super) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
+    creatures::created(ctx, unit);
     if unit.entry == HAKKAR || encounter(unit.entry).is_some() {
         refresh(ctx, unit);
     }

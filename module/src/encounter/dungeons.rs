@@ -8,7 +8,7 @@ mod razorfen_kraul;
 mod scholomance;
 pub(crate) mod uldaman;
 mod wailing_caverns;
-mod zulgurub;
+pub(crate) mod zulgurub;
 
 use spacetimedb::{ReducerContext, Table};
 
@@ -171,6 +171,9 @@ fn fight(ctx: &ReducerContext, boss: &WorldEntity, id: u32, state: u8) {
 pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
     if unit.map_id == naxxramas::MAP && unit.entry == naxxramas::HEIGAN_ENTRY {
         naxxramas::combat(ctx, unit, engaged);
+    }
+    if unit.map_id == zulgurub::MAP && unit.instance_id != 0 {
+        zulgurub::creatures::combat(ctx, unit, engaged);
     }
     if unit.map_id == ULDAMAN && unit.instance_id != 0 {
         uldaman::combat(ctx, unit, engaged);
@@ -342,6 +345,10 @@ crate::game_hook!(on_character_relocated, fn dungeon_relocation(ctx, payload) {
 pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
     let instance = death.instance_id;
     if instance == 0 {
+        return;
+    }
+    if death.entry == 11831 {
+        zulgurub::creatures::doctor_died(ctx, death);
         return;
     }
     let Some((map, id)) = death_event(death.entry, || {
