@@ -528,6 +528,28 @@ fn full_bank_and_full_bags_identify_the_unmoved_item() {
         );
         assert_eq!(item_guid(&shard, slot), blade);
     }
+
+    // A partial bank stack has room for two. Refuse the whole split if the third cannot fit.
+    grant(&shard, FIXTURE_JERKY, 38);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = 1 AND slot = {BANK_SLOT}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = {BANK_SLOT} WHERE owner_guid = 1 AND slot = 121"
+    ));
+    let arrows = item_guid(&shard, 120);
+    let bank = item_guid(&shard, BANK_SLOT);
+    assert_eq!(
+        inventory_replies(
+            &mut wire,
+            CMSG_SPLIT_ITEM,
+            vec![QUIVER, 0, INVENTORY, BANK_SLOT, 3],
+        ),
+        [inventory_error(BANK_FULL, arrows)]
+    );
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(BANK_SLOT, 18), (120, 20)]);
+    assert_eq!(item_guid(&shard, 120), arrows);
+    assert_eq!(item_guid(&shard, BANK_SLOT), bank);
 }
 
 #[test]
@@ -1109,4 +1131,75 @@ fn moving_a_stack_recreates_it_detached_then_in_its_new_container_with_charges()
         });
         assert!(creates[0] < creates[1]);
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn splitting_to_a_bag_merges_then_fills_without_losing_the_source() {
+    let (shard, mut wire) = stage("bag-split-autostore");
+    grant(&shard, FIXTURE_JERKY, 38);
+    shard.assert_sql("UPDATE game_item_instance SET slot = 23 WHERE owner_guid = 1 AND slot = 120");
+    let source = item_guid(&shard, 23);
+    let partial = item_guid(&shard, 121);
+    assert_eq!(
+        inventory_replies(&mut wire, CMSG_SPLIT_ITEM, vec![SECOND_BAG, 0, QUIVER, 1, 1]),
+        [inventory_error(0x17, 0)]
+    );
+    assert_eq!(
+        inventory_replies(
+            &mut wire,
+            CMSG_SPLIT_ITEM,
+            vec![INVENTORY, 23, SECOND_BAG, u8::MAX, 5],
+        ),
+        [inventory_error(DOESNT_GO_TO_SLOT, 0)]
+    );
+    let mut split = |bag, count| {
+        refusals(
+            &mut wire,
+            CMSG_SPLIT_ITEM,
+            vec![INVENTORY, 23, bag, u8::MAX, count],
+        )
+    };
+    assert_eq!(split(QUIVER, 20), [COULDNT_SPLIT]);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(23, 20), (121, 18)]);
+    assert!(split(QUIVER, 5).is_empty());
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(23, 15), (120, 3), (121, 20)]);
+    assert_eq!(item_guid(&shard, 23), source);
+    assert_eq!(item_guid(&shard, 121), partial);
+    assert!(split(INVENTORY, 2).is_empty());
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(23, 15), (120, 3), (121, 20)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn splitting_to_equipment_binds_only_the_new_stack_and_never_displaces_a_target() {
+    let (shard, mut wire) = stage("bag-split-equip");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 2, subclass = 14, inventory_type = 25, \
+         bonding = 2, max_stack = 20 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    grant(&shard, FIXTURE_BLADE, 15);
+    let source = item_guid(&shard, 23);
+    let mut split = |slot| {
+        refusals(
+            &mut wire,
+            CMSG_SPLIT_ITEM,
+            vec![INVENTORY, 23, INVENTORY, slot, 5],
+        )
+    };
+    assert_eq!(split(CHEST), [0x14]);
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(23, 15)]);
+    assert!(split(17).is_empty());
+    let equipped = item_guid(&shard, 17);
+    assert_ne!(source, equipped);
+    assert_eq!(split(17), [0x14]);
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(17, 5), (23, 10)]);
+    assert_eq!(item_guid(&shard, 23), source);
+    assert_eq!(item_guid(&shard, 17), equipped);
+    let bound = shard.query_rows(&format!(
+        "SELECT guid FROM game_item_instance WHERE owner_guid = 1 \
+         AND entry = {FIXTURE_BLADE} AND soulbound = true"
+    ));
+    assert_eq!(bound.len(), 1);
+    assert_eq!(number::<u64>(&bound[0], "guid"), equipped);
 }

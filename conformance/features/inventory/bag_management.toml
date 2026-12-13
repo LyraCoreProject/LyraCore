@@ -451,3 +451,23 @@ rung = "durable_module"
 path = "module/tests/bag_families.rs"
 function = "moving_a_stack_recreates_it_detached_then_in_its_new_container_with_charges"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/items/inventory.rs"
+function = "split_planning_counts_a_repeated_target_once_and_requires_room_for_every_item"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "splitting_to_a_bag_merges_then_fills_without_losing_the_source"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "splitting_to_equipment_binds_only_the_new_stack_and_never_displaces_a_target"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "full_bank_and_full_bags_identify_the_unmoved_item"
+rung = "durable_module"
