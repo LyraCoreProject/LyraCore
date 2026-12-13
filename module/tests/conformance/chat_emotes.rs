@@ -41,6 +41,8 @@ fn only_allowed_animations_interrupt_channels_and_auras() {
     let mut own = enter(&shard, guid);
     let cast = |spell: u32| {
         shard.assert_call("debug_force_cast", &[&guid.to_string(), &spell.to_string()]);
+        // Interrupts skip auras applied at the current timestamp.
+        shard.assert_call("debug_advance_virtual_clock", &["1"]);
     };
     for (spell, attributes, aura, channel, flags) in [
         (BLOCK, 0x40000u32, 0u16, 0u32, 0),
