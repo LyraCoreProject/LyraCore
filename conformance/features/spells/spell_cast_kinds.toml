@@ -2485,11 +2485,15 @@ path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1490-1505. At build 5875 aura 23 names 24573. Core c16fa4b8f importer/src/spell_kind.rs:75 and spell.rs:1540-1546 map the ordinary trigger to E_TRIGGER. targeting.rs:2457-2472 uses the supplied target."
 
-[[known_gaps]]
-description = "Applying Cannon Prep 24743 or 24832 from a GameObject omits its custom animation after 3600 ms."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:4243-4254 schedules the animation on the real caster. Core c16fa4b8f targeting.rs:1501-1539 stores the Aura without scheduling that event."
+[[tests]]
+path = "module/src/gameobject/lifecycle.rs"
+function = "cannon_fires_for_each_due_rider_and_keeps_later_shots"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell_groups.rs"
+function = "one_sayge_stat_buff_imports_the_whole_exclusive_fortune_group"
+rung = "unit"
 
 [[tests]]
 path = "importer/src/world_import_creatures.rs"

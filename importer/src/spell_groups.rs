@@ -5,6 +5,7 @@ use anyhow::Result;
 use super::*;
 use crate::load::{Row, TableLoad};
 
+const SAYGE_GROUP: u32 = 0x4000_0004;
 const MAGIC_TAKEN_GROUP: u32 = 0x4000_0003;
 
 /// The spell groups the selected spells' auras belong to, each load replacing only the groups it
@@ -15,6 +16,21 @@ pub(super) fn loads(
     rows: &SpellRows,
 ) -> Result<Vec<TableLoad>> {
     let mut groups_written = Groups::default();
+    // SpellMgr::IsNoStackSpellDueToSpell groups the eight Dark Fortunes by
+    // icon and visual from 1.8 onward. A partial import still needs every peer.
+    let fortunes: Vec<_> = spells
+        .iter()
+        .filter(|s| s.family_name == 0 && s.icon_id == 1595 && s.visual_id == 7042)
+        .map(|s| (s.id, 0))
+        .collect();
+    if !fortunes.is_empty()
+        && rows
+            .effects
+            .iter()
+            .any(|e| fortunes.contains(&(e.spell_id, 0)))
+    {
+        groups_written.add(SAYGE_GROUP, 1, &fortunes);
+    }
     let selected: BTreeSet<_> = rows
         .effects
         .iter()
@@ -31,7 +47,7 @@ pub(super) fn loads(
         .map(|effect| effect.spell_id)
         .collect();
     if selected.is_empty() {
-        return Ok(Vec::new());
+        return Ok(groups_written.loads());
     }
     let memberships = source.rows("spell_group")?;
     let mut groups = BTreeSet::new();
@@ -121,6 +137,39 @@ impl Groups {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_sayge_stat_buff_imports_the_whole_exclusive_fortune_group() {
+        let source = crate::world_source::fixture_sql("");
+        let mut spells = [
+            23735, 23736, 23737, 23738, 23766, 23767, 23768, 23769, 19307,
+        ]
+        .map(|id| Spell {
+            id,
+            icon_id: 1595,
+            visual_id: 7042,
+            ..Default::default()
+        });
+        spells[8].visual_id = 12; // Crystal of Zin-Malor shares the icon.
+        let mut rows = SpellRows {
+            effects: vec![blank_effect(23735, 0)],
+            ..Default::default()
+        };
+        let plan = loads(&source, &spells, &rows).unwrap();
+        assert_eq!(
+            crate::load::loaded_text(&plan, "game_spell_group_rule"),
+            ["group_id=1073741828,rule=1,rank_is_comparable=false"]
+        );
+        let members = crate::load::loaded_text(&plan, "game_spell_group");
+        assert_eq!(members.len(), 8);
+        for spell in &spells[..8] {
+            assert!(members
+                .iter()
+                .any(|row| row.contains(&format!("spell_id={},", spell.id))));
+        }
+        rows.effects[0].spell_id = 19307;
+        assert!(loads(&source, &spells, &rows).unwrap().is_empty());
+    }
 
     #[test]
     fn the_import_rewrites_only_the_source_groups_it_names() {

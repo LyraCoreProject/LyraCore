@@ -3,7 +3,7 @@ use lyracore_protocol::{
     messages::{
         vanilla::{
             opcodes::ServerOpcodeMessage, SMSG_GAMEOBJECT_CUSTOM_ANIM,
-            SMSG_GAMEOBJECT_DESPAWN_ANIM, SMSG_GAMEOBJECT_PAGETEXT,
+            SMSG_GAMEOBJECT_DESPAWN_ANIM, SMSG_GAMEOBJECT_PAGETEXT, SMSG_PLAY_MUSIC,
         },
         Guid,
     },
@@ -213,8 +213,16 @@ pub(crate) fn fish_missed(ctx: &ReducerContext, owner: u64, escaped: bool) {
     super::send_to_character(ctx, owner, packet, super::EncodeFailure::Panic);
 }
 
+pub(crate) fn music(ctx: &ReducerContext, guid: u64, sound_id: u32) {
+    broadcast_message(
+        ctx,
+        guid,
+        ServerOpcodeMessage::SMSG_PLAY_MUSIC(SMSG_PLAY_MUSIC { sound_id }),
+    );
+}
+
 pub(crate) fn custom_anim(ctx: &ReducerContext, guid: u64, animation_id: u32) {
-    animation(
+    broadcast_message(
         ctx,
         guid,
         ServerOpcodeMessage::SMSG_GAMEOBJECT_CUSTOM_ANIM(Box::new(SMSG_GAMEOBJECT_CUSTOM_ANIM {
@@ -225,7 +233,7 @@ pub(crate) fn custom_anim(ctx: &ReducerContext, guid: u64, animation_id: u32) {
 }
 
 pub(crate) fn despawn_anim(ctx: &ReducerContext, guid: u64) {
-    animation(
+    broadcast_message(
         ctx,
         guid,
         ServerOpcodeMessage::SMSG_GAMEOBJECT_DESPAWN_ANIM(SMSG_GAMEOBJECT_DESPAWN_ANIM {
@@ -234,10 +242,10 @@ pub(crate) fn despawn_anim(ctx: &ReducerContext, guid: u64) {
     );
 }
 
-fn animation(ctx: &ReducerContext, guid: u64, message: ServerOpcodeMessage) {
+fn broadcast_message(ctx: &ReducerContext, guid: u64, message: ServerOpcodeMessage) {
     match lyracore_protocol::world::encode(&message) {
         Ok(packet) => broadcast(ctx, guid, (packet.opcode, packet.body)),
-        Err(error) => spacetimedb::log::error!("GameObject {guid} animation failed: {error}"),
+        Err(error) => spacetimedb::log::error!("GameObject {guid} message failed: {error}"),
     }
 }
 

@@ -2878,6 +2878,8 @@ pub(crate) fn cast_object_spell(
     request.dest = Some((x, y, z));
     if let Err(reason) = crate::spell::cast_from_trap(ctx, &request) {
         spacetimedb::log::info!("gameobject {guid} spell {spell_id}: {reason}");
+    } else {
+        lifecycle::cannon_prep(ctx, guid, user.guid, spell_id);
     }
 }
 
