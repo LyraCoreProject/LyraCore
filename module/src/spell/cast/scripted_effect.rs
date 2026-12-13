@@ -27,8 +27,15 @@ enum Outcome {
     GrowTarget,
     SelfAura(u32),
     Kalimdor,
+    Emote(Participant, u32),
+    DirectSound(u32),
+    RestoreCaster,
+    RestoreRas,
+    TrickOrTreat,
+    StartSelfCast(Participant, u32),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Participant {
     Caster,
     Target,
@@ -46,6 +53,29 @@ fn outcome(
 ) -> Outcome {
     use Outcome::*;
     match (spell, kind, index) {
+        (23777, E_SCRIPTED, 0) => RestoreCaster,
+        (17190, E_SCRIPTED, 0) => RestoreRas,
+        (6655, E_SCRIPTED, 0) => Emote(Participant::Target, 2),
+        (25716, E_SCRIPTED, 0) => Emote(Participant::Caster, 2),
+        (17512 | 24751 | 17009, E_SCRIPTED, 0) if player_gender(Participant::Target).is_none() => {
+            Nothing
+        }
+        (17512, E_SCRIPTED, 0) => Emote(Participant::Target, 10),
+        (24751, E_SCRIPTED, 0) => TrickOrTreat,
+        (24714, E_SCRIPTED, 0) if player_gender(Participant::Caster).is_none() => Nothing,
+        (28091, E_SCRIPTED, 0) => StartSelfCast(Participant::Caster, 17680),
+        (28345, E_SCRIPTED, 0) => TargetSelfCast(28281),
+        (29710, E_SCRIPTED, 0) if player_gender(Participant::Target).is_some() => {
+            StartSelfCast(Participant::Target, [29705, 29726, 29727][roll(2) as usize])
+        }
+        (17009, E_SCRIPTED, 0) => {
+            Cast([16707, 16708, 16709, 16711, 16712, 16713, 16716][roll(6) as usize])
+        }
+        (28414, E_SCRIPTED, 0) if player_gender(Participant::Caster).is_some() => DirectSound(
+            [
+                8906, 8907, 8908, 8920, 8921, 8922, 8923, 8924, 8925, 8926, 8927, 8928,
+            ][roll(11) as usize],
+        ),
         (29421, E_TRIGGER, 0) if roll(99) >= 10 => Nothing,
         (23427, A_FLAG, 0) => TargetCasts(&[23426, 23426]),
         (23424, E_SCRIPTED, 0) => SelfCast([23419, 23420, 23422, 23423][roll(3) as usize]),
@@ -182,9 +212,18 @@ fn conditional(
     index: u8,
     unit: impl FnOnce() -> Option<WorldEntity>,
     has_aura: impl Fn(u32) -> bool,
+    roll: impl FnOnce(u32) -> u32,
 ) -> Outcome {
     use Outcome::*;
     match (spell, index) {
+        (24714 | 24717..=24720 | 24737, 0) => {
+            unit().map_or(Nothing, |target| disguise(spell, &target, roll))
+        }
+        (3360, 0) => match unit() {
+            Some(target) if gender(&target) == 0 => Cast(10651),
+            Some(_) => Cast(10653),
+            None => Nothing,
+        },
         (24150, 0) => Cast(if has_aura(25187) { 25191 } else { 25190 }),
         (22539 | 22985, 1) | (22972 | 22975..=22984, 2) => {
             if unit().is_some_and(|u| !u.dead) && !has_aura(22683) {
@@ -232,6 +271,38 @@ fn conditional(
     }
 }
 
+fn gender(unit: &WorldEntity) -> u8 {
+    lyracore_shared::packing::unpack4(unit.unit_bytes_0).2
+}
+
+// Trick uses the target's gender but disguises its caster. Hallowed Wands
+// disguise the target and have a different ordering and no critter outcome.
+fn disguise(spell: u32, target: &WorldEntity, roll: impl FnOnce(u32) -> u32) -> Outcome {
+    let [pirate, ninja, leper, ghost] = if gender(target) == 0 {
+        [24708, 24711, 24712, 24735]
+    } else {
+        [24709, 24710, 24713, 24736]
+    };
+    if spell == 24714 {
+        return Outcome::SelfCast(
+            [pirate, ninja, leper, ghost, 24723, 24732, 24740, 24753][roll(7) as usize],
+        );
+    }
+    if !target.is_player()
+        || target.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
+    {
+        return Outcome::Nothing;
+    }
+    Outcome::Cast(match spell {
+        24717 => pirate,
+        24718 => ninja,
+        24719 => leper,
+        24737 => ghost,
+        24720 => [pirate, ninja, leper, 24723, 24732, ghost, 24740][roll(6) as usize],
+        _ => return Outcome::Continue,
+    })
+}
+
 fn candle(entry: u32, roll: impl FnOnce(u32) -> u32) -> u32 {
     match entry {
         15466 => 26624,
@@ -263,7 +334,7 @@ pub(super) fn on_cast(ctx: &ReducerContext, request: &CastRequest) {
     }
 }
 
-fn caster_roll(ctx: &ReducerContext, caster: u64, max: u32) -> u32 {
+pub(super) fn caster_roll(ctx: &ReducerContext, caster: u64, max: u32) -> u32 {
     loop {
         if let Some(value) = integer_candidate(draw(ctx, RollStream::Caster(caster)), max) {
             return value;
@@ -300,6 +371,14 @@ fn teleport_group(ctx: &ReducerContext, caster: u64, target: u64) {
     }
 }
 
+fn trigger_self(ctx: &ReducerContext, guid: u64, spell: u32) {
+    if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+        if let Err(err) = super::cast_triggered(ctx, guid, spell, unit.level as u8, guid) {
+            log::info!("self-cast {spell} by {guid} did not resolve: {err}");
+        }
+    }
+}
+
 /// Returns whether the outcome replaces the base effect. Everlook still teleports on malfunction.
 pub(super) fn apply(
     ctx: &ReducerContext,
@@ -311,6 +390,10 @@ pub(super) fn apply(
     item_target: Option<u64>,
 ) -> bool {
     use Outcome::*;
+    let participant_guid = |who| match who {
+        Participant::Caster => caster,
+        Participant::Target => target,
+    };
     let result = outcome(
         e.spell_id,
         e.kind,
@@ -330,13 +413,9 @@ pub(super) fn apply(
                 .is_none_or(|unit| unit.form() != 0)
         },
         |participant| {
-            let guid = match participant {
-                Participant::Caster => caster,
-                Participant::Target => target,
-            };
+            let guid = participant_guid(participant);
             let unit = ctx.db.game_world_entity().guid().find(guid)?;
-            unit.is_player()
-                .then(|| lyracore_shared::packing::unpack4(unit.unit_bytes_0).2)
+            unit.is_player().then(|| gender(&unit))
         },
         |max| caster_roll(ctx, caster, max),
     );
@@ -346,6 +425,7 @@ pub(super) fn apply(
             e.effect_index,
             || ctx.db.game_world_entity().guid().find(target),
             |id| crate::spell::has_aura(ctx, target, id),
+            |max| caster_roll(ctx, caster, max),
         )
     } else {
         result
@@ -354,6 +434,68 @@ pub(super) fn apply(
         Continue => return false,
         Nothing => return true,
         Cast(id) | ExtraCast(id) => (caster, target, id, None),
+        Emote(who, animation) => {
+            let guid = participant_guid(who);
+            if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+                let _ = crate::chat::emit_emote(ctx, unit, 0, animation, 0, None);
+            }
+            return true;
+        }
+        DirectSound(sound) => {
+            crate::native::chat::script_sound(
+                ctx,
+                caster,
+                sound,
+                crate::creatures::eventai::SoundPlayback::Direct(Some(caster)),
+            );
+            return true;
+        }
+        RestoreCaster | RestoreRas => {
+            let guid = if result == RestoreCaster {
+                caster
+            } else {
+                target
+            };
+            if result == RestoreRas {
+                trigger_self(ctx, target, 17186);
+            }
+            // Load after Human Form so the vital update preserves its display and stats.
+            if let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) {
+                unit.health = unit.max_health;
+                if result == RestoreCaster {
+                    unit.spend_power(power_type::MANA, u32::MAX);
+                }
+                unit.update(ctx);
+            }
+            return true;
+        }
+        TrickOrTreat => {
+            trigger_self(ctx, target, 24755);
+            let child = if caster_roll(ctx, caster, 99) < 50 {
+                24714
+            } else {
+                24715
+            };
+            trigger_self(ctx, target, child);
+            return true;
+        }
+        StartSelfCast(who, id) => {
+            let guid = participant_guid(who);
+            if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+                if e.spell_id == 28091
+                    && unit.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
+                {
+                    return true;
+                }
+                let request = CastRequest::new(guid, id, unit.level as u8, guid);
+                if let Err(err) =
+                    super::begin_cast(ctx, &request, super::CreatureSpellCasterAdmission::Living)
+                {
+                    log::info!("spell {} could not start {id}: {err:?}", e.spell_id);
+                }
+            }
+            return true;
+        }
         Clear(ids) => {
             let removed = crate::spell::auras_on(ctx, target)
                 .filter(|a| ids.contains(&a.spell_id))
@@ -470,6 +612,104 @@ mod tests {
                 },
             );
             assert_eq!(actual, action, "spell {spell}, roll {roll}");
+        }
+    }
+
+    #[test]
+    fn trick_and_wands_use_different_disguises_and_combat_rules() {
+        use super::disguise;
+        let mut target = crate::WorldEntity::blank(1, 0, 0, [0.; 4]);
+        target.type_mask = 0;
+        assert_eq!(disguise(24720, &target, |_| panic!()), Nothing);
+        target.type_mask = lyracore_shared::constants::type_mask::PLAYER;
+        for (gender, choices) in [
+            (0, [24708, 24711, 24712, 24735]),
+            (1, [24709, 24710, 24713, 24736]),
+        ] {
+            target.unit_bytes_0 = gender << 16;
+            target.unit_flags = 0;
+            for (wand, child) in [24717, 24718, 24719, 24737].into_iter().zip(choices) {
+                assert_eq!(disguise(wand, &target, |_| panic!()), Cast(child));
+            }
+            let [pirate, ninja, leper, ghost] = choices;
+            for (roll, id) in [pirate, ninja, leper, 24723, 24732, ghost, 24740]
+                .into_iter()
+                .enumerate()
+            {
+                assert_eq!(
+                    disguise(24720, &target, |max| {
+                        assert_eq!(max, 6);
+                        roll as u32
+                    }),
+                    Cast(id)
+                );
+            }
+            target.unit_flags = lyracore_shared::constants::unit_flags::IN_COMBAT;
+            assert_eq!(disguise(24720, &target, |_| panic!()), Nothing);
+            for (roll, id) in [pirate, ninja, leper, ghost, 24723, 24732, 24740, 24753]
+                .into_iter()
+                .enumerate()
+            {
+                assert_eq!(
+                    disguise(24714, &target, |max| {
+                        assert_eq!(max, 7);
+                        roll as u32
+                    }),
+                    SelfCast(id)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn scripted_emotes_sounds_and_self_casts_keep_the_source_unit() {
+        use super::Participant::{Caster, Target};
+        distribution(
+            29710,
+            E_SCRIPTED,
+            &[29705, 29726, 29727].map(|id| (1, StartSelfCast(Target, id))),
+        );
+        distribution(
+            28414,
+            E_SCRIPTED,
+            &[
+                8906, 8907, 8908, 8920, 8921, 8922, 8923, 8924, 8925, 8926, 8927, 8928,
+            ]
+            .map(|id| (1, DirectSound(id))),
+        );
+        distribution(
+            17009,
+            E_SCRIPTED,
+            &[16707, 16708, 16709, 16711, 16712, 16713, 16716].map(|id| (1, Cast(id))),
+        );
+        for (id, expected) in [
+            (6655, Emote(Target, 2)),
+            (25716, Emote(Caster, 2)),
+            (17512, Emote(Target, 10)),
+            (24751, TrickOrTreat),
+            (28091, StartSelfCast(Caster, 17680)),
+            (28345, TargetSelfCast(28281)),
+            (17190, RestoreRas),
+            (23777, RestoreCaster),
+        ] {
+            assert_eq!(
+                outcome(
+                    id,
+                    E_SCRIPTED,
+                    0,
+                    false,
+                    || false,
+                    |_| Some(0),
+                    |_| panic!()
+                ),
+                expected
+            );
+        }
+        for id in [17512, 17009, 24751, 24714] {
+            assert_eq!(
+                outcome(id, E_SCRIPTED, 0, false, || false, |_| None, |_| panic!()),
+                Nothing
+            );
         }
     }
 
@@ -597,6 +837,7 @@ mod tests {
                     Some(unit)
                 },
                 |held| held == aura,
+                |_| panic!(),
             )
         };
         for (id, index) in [(22539, 1), (22972, 2), (22975, 2), (22984, 2), (22985, 1)] {
@@ -652,6 +893,7 @@ mod tests {
                     unit.unit_bytes_0 = race;
                     Some(unit)
                 },
+                |_| panic!(),
                 |_| panic!(),
             )
         };

@@ -73,6 +73,31 @@ status = "unverified"
 
 [[tests]]
 path = "module/tests/scripted_spell_effect.rs"
+function = "zero_mana_full_health_sets_both_vitals_on_the_caster"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "quest_items_check_the_turban_on_players_and_the_flutes_selected_rat"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "heigan_mana_burn_reaches_twenty_eight_yards"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "scripted_emotes_sounds_and_self_casts_keep_the_source_unit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "trick_and_wands_use_different_disguises_and_combat_rules"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
 function = "wyvern_sting_removal_casts_the_matching_damage_aura_from_the_player"
 rung = "durable_module"
 
@@ -1960,40 +1985,16 @@ symbol = "check_mount_cast"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_reindeer_transformation at 455 (ReindeerTransformationScript). The mount check requires an A_MOUNTED effect, while 25860 has a dummy effect."
 
 [[known_gaps]]
-description = "Place Loot (25720) lacks the TARGET_AURASTATE refusal when the player lacks Narain's Turban aura 25688."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_bag_of_gold at 471 (BagOfGoldScript). The cast gates do not require this aura for the Bag of Gold."
-
-[[known_gaps]]
-description = "Big Bronze Bomb (4067) and Goblin Mortar (13237) retain their cast time instead of resetting the timer to zero on successful start."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "begin_loaded_cast"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_instant_cast at 489 (InstantCastScript). Both use castingTimeIndex 4 and the Module uses the modified header time without the start override."
-
-[[known_gaps]]
 description = "Harvest Silithid Egg (5166) omits both chances to summon creature 3503, each requiring none within 10 yards of the caster and a 20% roll."
 path = "importer/src/spell.rs"
 symbol = "resolve_effect_kind"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_digging_claw at 504 (DiggingClawScript). Both summon-wild effects (41) fall through to scripted effects without a handler."
 
 [[known_gaps]]
-description = "Basilisk, Hyena and Scorpid Sample (11759–11761) lack the 50% success roll on item creation."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "run_spell_effects"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_tanaris_field_sampling at 530 (TanarisFieldSamplingScript). The create-item path grants the product without the effect-zero roll."
-
-[[known_gaps]]
 description = "Kodo Kombobulator (18153) lacks the ITEM_NOT_READY refusal while the caster has quest credit aura 18172."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "check_cast_gates"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_kodo_kombobulator at 621 (KodoKombobulatorScript). The generic gates do not test this credit aura."
-
-[[known_gaps]]
-description = "Melodious Rapture (21050) lacks the BAD_TARGETS check requiring a Deeprun Rat (13016)."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_unit_target"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_melodius_rapture at 643 (MelodiusRaptureScript). Generic target validation has no entry restriction for the flute."
 
 [[known_gaps]]
 description = "Purify and Place Food (16072) lacks the NOT_READY refusal while map event 3938 is active."
@@ -2006,12 +2007,6 @@ description = "Summon Black Qiraji Battle Tank (26656) omits the silent dismount
 path = "module/src/mount.rs"
 symbol = "check_mount_cast"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_summon_black_qiraji_battle_tank at 678 (SummonBlackQirajiBattleTankScript). The mount gate skips script effect 77 because it has no A_MOUNTED effect. vmangos exempts the Temple of Ahn’Qiraj from the map restriction."
-
-[[known_gaps]]
-description = "Discombobulate (4060) does not remove mounted auras when its first aura applies."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_discombobulate at 716 (DiscombobulateAuraScript). Mount replacement checks for A_MOUNTED, while effect zero is a transform."
 
 [[known_gaps]]
 description = "Ashbringer (28282) does not force Scarlet Crusade faction 56 to rank 7 while equipped or stop attacks when the resulting reaction is friendly."
@@ -2099,12 +2094,6 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:409 spell_warlock_curse_of_idiocy. OnPeriodicTrigger suppresses self-caster recursion and stops at the dual cap. The nonchanneled third effect imports as E_TRIGGER, whose dispatch skips the same spell ID."
 
 [[known_gaps]]
-description = "Intimidating Shout (5246) does not exclude its primary target from the secondary area fear and speed increase."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "select_targets"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warrior.cpp:20 spell_warrior_intimidating_shout. OnCheckTarget rejects the selected unit after effect 0. The area selector for effects 1 and 2 has no such exclusion."
-
-[[known_gaps]]
 description = "Bloodthirst damage uses the effect points directly instead of a percentage of melee attack power including bonuses against the target’s creature type."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "roll_spell_damage"
@@ -2133,12 +2122,6 @@ description = "Starshards lacks its damage progression. vmangos subtracts one th
 path = "module/src/spell/scheduler.rs"
 symbol = "tick_due"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp Aura::PeriodicTick lines 5878–5880. LyraCore daa2fe6e9 applies the same stored amount before target modifiers on every tick."
-
-[[known_gaps]]
-description = "Heigan’s Mana Burn (29310) imports a 25-yard radius instead of the 28 yards vmangos applies."
-path = "importer/src/spell.rs"
-symbol = "push_spell_effect_rows"
-evidence = "vmangos d9173eca spell_heigan_mana_burn in src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_heigan.cpp:489–496 sets the radius to 28. Spell 29310 uses radius index 20, which SpellRadius.dbc resolves to 25. The importer reads that value and module/src/spell/cast/targeting.rs area_radius uses it unchanged."
 
 [[known_gaps]]
 description = "The Stuck effect (84) has no built-in return to the last safe position. When unstuck is enabled, vmangos teleports a player with a valid saved position who is not on a taxi."
@@ -2225,22 +2208,10 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 358. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Zero Mana/Full Health (23777) does not restore the caster to maximum health and empty its mana."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 371. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
 description = "Random Aggro (25680) does not pick a random attacker from the creature owner’s threat list or the caster’s own list when there is no creature owner, add 100 threat and start attacking."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 380. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "The Scourge Invasion dummy spells omit their self-casts. Despawner (28091) casts 17680 out of combat and Communique Trigger (28345) makes its target cast 28281 in vmangos."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 402, 408. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Capture spells 11885–11889 and Summon Screecher Spirit (12699) do not despawn a dead creature target after one second. Capture Worg Pup (15998) omits immediate despawn without the death check."
@@ -2255,16 +2226,10 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 475. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Force Target (6655) and Force Self (25716) omit the bow emote on the target and caster respectively. Piccolo of the Flaming Fire (17512) omits the player target’s dance."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 492, 498 and Spell::EffectScriptEffect lines 3711. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Voodoo (17009) skips its seven-way random cast on a player with original caster attribution. Curse of the Eye (3360) skips the target gender choice between 10651 and 10653."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 648, 657. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
+description = "Voodoo (17009) chooses its seven player-only outcomes but cannot carry a distinct original caster through a delegated cast."
+path = "module/src/spell/cast/scripted_effect.rs"
+symbol = "apply"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:648-656 passes m_originalCasterGUID. CastRequest carries only the immediate caster."
 
 [[known_gaps]]
 description = "Transformation (7671) does not swap the six Pyrewood and Moonrage creature pairs in both directions (1891–1896 and 3528–3533)."
@@ -2363,12 +2328,6 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1297, 1298. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Call of the Ashbringer (28414) does not play one of twelve random sounds directly to the player caster."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1317. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
 description = "Snowball (21343) omits knockdown 21167 on a fellow raid member without resistance aura 21354."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
@@ -2387,22 +2346,10 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1377, 1394. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Ras Frostwhisper Visual Dummy (17190) does not make the target cast human form 17186 and restore full health."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1417. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
 description = "Tribute children 24101–24108 lack their wild object summons."
 path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
 evidence = "World Source 46417908 spell_template through build 5875, effect1 = 76. vmangos d9173eca src/game/Spells/SpellEffects.cpp:136. The importer leaves this effect scripted and module/src/spell/cast/scripted_effect.rs handles the parent cast only."
-
-[[known_gaps]]
-description = "Trick or Treat (24751) skips 24755 and the even choice between 24714 and 24715. Trick (24714) lacks its eight-way self-disguise. Costume spells 24717–24720 and 24737 omit gender-specific or random disguises on out-of-combat players."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 3846, 3869, 3882, 3895, 3908, 3955, 3976. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "RC Tank Control (24936) does not set the closest living tonk 15328 within five yards to run and cast 24937 on it."
@@ -2457,12 +2404,6 @@ description = "Winter Veil spells 26532, 26541, 26469 and 26528 fail to dismiss 
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 4329, 4330, 4331, 4332. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Ribbon Pole trigger 29710 omits a player’s random non-triggered self-cast of 29705, 29726 or 29727."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 4407. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Dimensional Portal (6700) does not hide the creature target or set instance data key 5 to 3. Hakkar Power Down (24693) omits setting key 0 to 0 on the caster’s instance."
