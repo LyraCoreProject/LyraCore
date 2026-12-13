@@ -1356,7 +1356,9 @@ fn push_spell_effect_rows(
                 && s.implicit_target_b[i] == 0
                 && (equip_aura_supported(s.effect_aura[i], s.effect_misc_value[i], s.equipment)
                     // Twisting Nether is an item passive checked at death.
-                    || (s.id == 23701 && s.effect_aura[i] == AuraMod::Dummy as u32)),
+                    || (s.id == 23701 && s.effect_aura[i] == AuraMod::Dummy as u32)
+                    // AshbringerAuraScript uses the holder even though faction 529 stays inert.
+                    || (s.id == 28282 && i == 0 && s.effect_aura[i] == AuraMod::ForceReaction as u32)),
         });
 
         cov.effects += 1;
@@ -4972,7 +4974,8 @@ pub(crate) mod tests {
             (131, 14097, 44, 4, (6, 1, 0), false),
             (135, 7678, 8, 126, (6, 1, 0), true),
             (138, 18065, 9, 0, (6, 1, 0), false),
-            (139, 28282, 0, 529, (6, 1, 0), false),
+            (139, 28282, 0, 529, (6, 1, 0), true),
+            (139, 999998, 0, 529, (6, 1, 0), false),
             (140, 23674, 149, 0, (6, 1, 0), false),
             (141, 14824, 9, 0, (6, 1, 0), false),
             (144, 23409, 1, 0, (6, 1, 0), false),

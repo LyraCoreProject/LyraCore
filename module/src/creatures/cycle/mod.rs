@@ -500,6 +500,7 @@ pub(crate) trait EngageSink {
     fn proximity_targets(&self, scope: &TickScope) -> Vec<AggroTarget>;
     fn engage_additional(&mut self, creature: u64, targets: &[u64]);
     fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor>;
+    fn forced_friendly(&self, creature: u64, target: u64) -> bool;
     fn hostile(&self, faction_template: u32, other: u32) -> bool;
     fn friendly(&self, faction_template: u32, other: u32) -> bool;
     /// Faction and NPC flags of the unit under attack, independent of target selection.
@@ -1348,6 +1349,7 @@ fn nearest_noticed<W: EngageSink>(
             };
             if !crate::combat::targetable_by((s.unit_flags, false), (p.unit_flags, true))
                 || (!defending && !w.hostile(s.faction_template, p.faction_template))
+                || w.forced_friendly(s.guid, p.guid)
                 || !w.line_of_sight(s.guid, Some(s.at), p.at)
             {
                 return None;

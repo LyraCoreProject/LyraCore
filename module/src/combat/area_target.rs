@@ -162,6 +162,9 @@ fn reaction(
     (to, to_side): (&WorldEntity, Option<Combatant>),
     rivals: bool,
 ) -> u8 {
+    if let Some(rank) = crate::reputation::ashbringer::reaction(ctx, from, to) {
+        return rank;
+    }
     match (from_side, to_side) {
         (Some(a), Some(b)) if a.guid == b.guid => return REP_FRIENDLY,
         (Some(_), Some(_)) if rivals => return REP_HOSTILE,

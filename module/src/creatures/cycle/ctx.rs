@@ -1079,6 +1079,13 @@ impl EngageSink for CtxWorld<'_> {
         let victim = crate::pass::unit(self.ctx, attack.target_guid)?;
         (!victim.dead).then_some((victim.faction_template, victim.npc_flags))
     }
+    fn forced_friendly(&self, creature: u64, target: u64) -> bool {
+        crate::pass::unit(self.ctx, creature)
+            .zip(crate::pass::unit(self.ctx, target))
+            .is_some_and(|(actor, victim)| {
+                crate::reputation::ashbringer::reaction(self.ctx, &actor, &victim).is_some()
+            })
+    }
     fn hostile(&self, faction_template: u32, other: u32) -> bool {
         crate::faction::is_hostile(self.ctx, faction_template, other)
     }
