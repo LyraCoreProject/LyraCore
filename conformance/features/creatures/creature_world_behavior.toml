@@ -42,6 +42,21 @@ reason = "The Module has no unloaded areas, so a replacement has one timing: the
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
 [[tests]]
+path = "module/src/creatures/twins.rs"
+function = "mirror_scales_the_incoming_amount_then_clamps_at_the_brothers_limits"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/twins.rs"
+function = "both_bugs_turn_hostile_but_only_mutation_refills_health"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "emperors_retry_until_a_bug_is_available_then_restart_the_countdown"
+rung = "unit"
+
+[[tests]]
 path = "module/src/encounter/dungeons/scholomance.rs"
 function = "reanimation_keeps_the_unit_alive_and_preserves_unrelated_pose_bits"
 rung = "unit"
@@ -3673,18 +3688,6 @@ description = "Skeram (15263) does not summon two images below each of 75%, 50% 
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_skeram.cpp:94,266-330 `boss_skeram` (binding at 378). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
-
-[[known_gaps]]
-description = "The Twin Emperors (15275 and 15276) do not mirror damage and healing as a fraction of each twin’s maximum health."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_twinemperors.cpp:280-298,364-378 `boss_veknilash` (binding at 1063) and `boss_veklor` (binding at 1068). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
-
-[[known_gaps]]
-description = "The Twin Emperors’ scarabs and scorpions (15316 and 15317) do not turn hostile and engage the zone on mutation or explosion, with mutation also restoring full health."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_twinemperors.cpp:145-165,534-542 `mob_twins_bug` (binding at 1073), src/game/AI/CreatureAISelector.cpp:43-46 selects scripted AI first. LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
 [[known_gaps]]
 description = "Accepting quest 1090 does not start Piznik’s three-wave defense, with group credit after three minutes of out-of-combat event time and failure on his death."

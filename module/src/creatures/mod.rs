@@ -34,6 +34,7 @@ pub(crate) mod spawn;
 pub(crate) mod spell_list;
 pub(crate) mod stable;
 pub(crate) mod target_dummy;
+pub(crate) mod twins;
 
 pub(crate) mod tick;
 mod totem;

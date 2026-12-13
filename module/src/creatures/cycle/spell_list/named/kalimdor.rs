@@ -131,9 +131,13 @@ const MINDSLAYER: &[Action] = &[
     retry(26048, VISIBLE_PLAYER, (5000, 5000), (9000, 12000)),
     retry(26079, VISIBLE_PLAYER, (10000, 10000), (10000, 10000)),
 ];
-// The twins also coordinate teleports, mutation and combat pauses. Uppercut
+// The twins also coordinate teleports and combat pauses. Uppercut
 // selects the last melee attacker and Double Attack needs aura maintenance.
-const VEKNILASH: &[Action] = &[retry(26613, Victim, (8000, 18000), (8000, 18000))];
+const VEKNILASH: &[Action] = &[
+    retry(802, Caster, (10000, 15000), (10000, 15000)),
+    retry(26613, Victim, (8000, 18000), (8000, 18000)),
+];
+const VEKLOR: &[Action] = &[retry(804, Caster, (7000, 10000), (7000, 10000))];
 const TWINS_BUG: &[Action] = &[
     retry(6016, Victim, (5000, 5000), (5000, 9000)),
     retry(26050, Victim, (6000, 6000), (6000, 12000)),
@@ -253,6 +257,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         15233 => VEKNISS_GUARDIAN,
         15246 => MINDSLAYER,
         15275 => VEKNILASH,
+        15276 => VEKLOR,
         15316 | 15317 => TWINS_BUG,
         15324 => GLADIATOR,
         15335 => FLESH_HUNTER,
@@ -450,7 +455,8 @@ mod tests {
             (14862, &[23772]),
             (15233, &[8599]),
             (15246, &[26044, 26048, 26079]),
-            (15275, &[26613]),
+            (15275, &[802, 26613]),
+            (15276, &[804]),
             (15316, &[6016, 26050]),
             (15317, &[6016, 26050]),
             (15324, &[5568, 10966]),

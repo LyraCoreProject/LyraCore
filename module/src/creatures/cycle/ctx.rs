@@ -1922,6 +1922,10 @@ impl SpellListSink for CtxWorld<'_> {
         self.combat_rows.forget();
         eventai::flee_with_emote(self.ctx, guid);
     }
+    fn handle_twins_bug(&mut self, guid: u64, spell: u32) -> bool {
+        self.combat_rows.forget();
+        crate::creatures::twins::handle_bug(self.ctx, guid, spell)
+    }
     fn resume_moam(&mut self, guid: u64, victim: u64) {
         self.combat_rows.forget();
         crate::creatures::ahnqiraj::resume_moam(self.ctx, guid, victim);

@@ -111,6 +111,9 @@ pub(crate) trait SpellListSink {
     }
     fn flee_with_emote(&mut self, _guid: u64) {}
     fn list_text(&mut self, _guid: u64, _text: u32) {}
+    fn handle_twins_bug(&mut self, _guid: u64, _spell: u32) -> bool {
+        false
+    }
     fn resume_moam(&mut self, _guid: u64, _victim: u64) {}
     fn paralyzed(&mut self, _guid: u64) {}
     fn summon_druid(&mut self, _guid: u64, _target: Option<u64>) {}
@@ -594,6 +597,7 @@ mod tests {
         threat_changes: Vec<(u64, u64, i32)>,
         reinforcements: Vec<(u64, u32, crate::creatures::SummonLocation, u64)>,
         can_invoke: bool,
+        bug_attempts: Vec<u32>,
         guard_calls: Vec<(u64, u64)>,
         observer_checks: Vec<u64>,
         sunder_stacks: u8,
@@ -728,6 +732,10 @@ mod tests {
         fn taerar_leash(&mut self, guid: u64) {
             assert_eq!(guid, CREATURE);
             self.leash_extensions += 1;
+        }
+        fn handle_twins_bug(&mut self, _guid: u64, spell: u32) -> bool {
+            self.bug_attempts.push(spell);
+            !self.near.is_empty()
         }
         fn resume_moam(&mut self, guid: u64, victim: u64) {
             self.auras.remove(&(guid, 25685));

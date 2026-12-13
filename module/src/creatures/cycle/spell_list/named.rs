@@ -347,6 +347,16 @@ impl Named {
             if now < ready || outside || (strict && now == ready) {
                 continue;
             }
+            // HandleBugSpell applies an aura directly, even during another cast.
+            if matches!(
+                (self.entry, action.slot.spell_id),
+                (15275, 802) | (15276, 804)
+            ) {
+                if now > ready && w.handle_twins_bug(caster.guid, action.slot.spell_id) {
+                    timers.ready_ms[index] = now + rolled(w, action.slot.repeat_ms);
+                }
+                continue;
+            }
             let mut slot = action.slot;
             let result = if caster.fleeing
                 || (slot.cast_flags & INTERRUPTING == 0 && w.list_caster_is_casting(caster.guid))

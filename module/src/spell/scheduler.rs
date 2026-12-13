@@ -1,5 +1,6 @@
 use spacetimedb::{log, reducer, ReducerContext, Table, TimeDuration, Timestamp};
 
+use crate::creatures::twins;
 use crate::world::power_pool::request_resurrected_power;
 use crate::{game_world_entity, WorldEntity};
 use lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX;
@@ -851,6 +852,12 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 );
                 if amount > 0 {
                     dot_damaged.note(a.target_guid, a.spell_id);
+                    twins::mirror(
+                        ctx,
+                        &target,
+                        twins::Change::Damage(amount),
+                        Some(&mut pending),
+                    );
                     crate::encounter::dungeons::scholomance::damage(ctx, &target, amount);
                     crate::honor::damaged(ctx, Some(&caster), &target, amount);
                     if !target.is_player() && caster.is_player() {
@@ -982,6 +989,12 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                             ),
                         )
                     });
+                twins::mirror(
+                    ctx,
+                    &target,
+                    twins::Change::Heal(healing.max(0) as u32),
+                    Some(&mut pending),
+                );
                 let new_health = healed_value(cur, target.max_health, healing);
                 pending.insert(a.target_guid, new_health);
                 if cur < target.max_health {
