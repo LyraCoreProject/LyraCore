@@ -175,12 +175,11 @@ impl Entrant<'_> {
         };
         const NOT_ATTACKABLE_1: u32 = 0x80;
         const IMMUNE_TO_NPC: u32 = 0x200;
-        let _ = crate::creatures::presentation::apply_relay_unit_flags(
-            ctx,
-            guid,
-            NOT_ATTACKABLE_1 | IMMUNE_TO_NPC,
-            eventai::RelayFlagOperation::Add,
-        );
+        // Tervosh is temporary. The relay override mask excludes NOT_ATTACKABLE_1.
+        if let Some(mut mage) = ctx.db.game_world_entity().guid().find(guid) {
+            mage.unit_flags |= NOT_ATTACKABLE_1 | IMMUNE_TO_NPC;
+            mage.update(ctx);
+        }
         true
     }
 
