@@ -128,6 +128,9 @@ pub(crate) trait SpellListSink {
         _target: u64,
     ) {
     }
+    fn tendris_invoke(&mut self, _caster: &ListCaster) -> bool {
+        false
+    }
     fn guard_enraged(&mut self, _caster: &ListCaster) {}
     fn stop_ice_locked_guard(&mut self, _guid: u64) {}
     fn check_observer(&mut self, _caster: &ListCaster) {}
@@ -553,6 +556,7 @@ mod tests {
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Step {
+        Invoke(u64),
         Gates(u32),
         Interrupt,
         Start(u32),
@@ -588,6 +592,7 @@ mod tests {
         source_spawn: Option<u64>,
         threat_changes: Vec<(u64, u64, i32)>,
         reinforcements: Vec<(u64, u32, crate::creatures::SummonLocation, u64)>,
+        can_invoke: bool,
         guard_calls: Vec<(u64, u64)>,
         observer_checks: Vec<u64>,
         sunder_stacks: u8,
@@ -751,6 +756,13 @@ mod tests {
             target: u64,
         ) {
             self.reinforcements.push((caster, entry, at, target));
+        }
+        fn tendris_invoke(&mut self, caster: &ListCaster) -> bool {
+            if !self.can_invoke {
+                return false;
+            }
+            self.steps.borrow_mut().push(Step::Invoke(caster.victim));
+            true
         }
         fn guard_enraged(&mut self, caster: &ListCaster) {
             self.guard_calls.push((caster.guid, caster.victim));

@@ -339,6 +339,21 @@ function = "gordok_checks_the_current_victim_independently_of_sunder_stacks"
 rung = "unit"
 
 [[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "tendris_invokes_before_entangle_and_waits_even_on_refusal"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "tendris_pauses_while_casting_and_reapplies_missing_enrage_below_thirty"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/dire_maul.rs"
+function = "tendris_invokes_beyond_seven_yards_of_surface_distance_and_keeps_victim_facing"
+rung = "unit"
+
+[[tests]]
 path = "module/src/encounter/dungeons/dire_maul.rs"
 function = "tendris_spirit_uses_the_killers_pose_and_a_corpse_timer"
 rung = "unit"
@@ -1873,12 +1888,6 @@ description = "Creature 11487 Magister Kalendris: missing casts (Mind Blast), mo
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2298 `boss_magister_kalendris` (GetAI_boss_magister_kalendris). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11489 Tendris Warpwood still lacks repeated Enrage below 30% and the invocation and entangling roots sequence against distant victims."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/boss_tendris_warpwood.cpp:110-131 boss_tendris_warpwoodAI::UpdateAI."
 
 [[known_gaps]]
 description = "Creature 11490 Zevrim Thornhoof: missing casts (Sacrifice); vmangos C++ AI `boss_zevrim`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."

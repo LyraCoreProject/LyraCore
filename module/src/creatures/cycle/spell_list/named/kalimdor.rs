@@ -1,7 +1,7 @@
 //! Independent combat timers from vmangos src/scripts/kalimdor, in UpdateAI order.
 use super::{fixed, retry, Action, Condition, Reset};
 use lyracore_shared::creature_spell_list::{
-    cast_flag::{AURA_NOT_PRESENT, INTERRUPT_PREVIOUS, TRIGGERED},
+    cast_flag::{AURA_NOT_PRESENT, FORCE_CAST, INTERRUPT_PREVIOUS, TRIGGERED},
     select_flag::{IN_LOS, PLAYER},
     SlotTarget::{self, Caster, RandomThreat, RandomThreatNotTop, Victim},
 };
@@ -95,11 +95,13 @@ const KALENDRIS: &[Action] = &[
     retry(22917, Caster, (0, 0), (0, 0)).below(50),
 ];
 const TRAMPLE: Action = on_attempt(5568, Caster, (5000, 9000), (9000, 14000));
-// Tendris invokes distant victims. Both bosses maintain Enrage while eligible.
+// Invocation consumes its cooldown even if the subsequent Entangle fails.
 const TENDRIS: &[Action] = &[
     TRAMPLE,
     on_attempt(22916, Victim, (2000, 4000), (12000, 15000)),
     on_attempt(22924, Caster, (9000, 12000), (17000, 22000)),
+    fixed(8269, Caster, 0, 0).flags(TRIGGERED | FORCE_CAST | AURA_NOT_PRESENT),
+    on_attempt(22994, Victim, (0, 0), (10000, 15000)),
 ];
 // Sacrifice excludes totems before selection and rejects pets afterwards.
 const ZEVRIM: &[Action] = &[on_attempt(22478, Caster, (5000, 9000), (20000, 26000))];
@@ -272,6 +274,32 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
 }
 
 impl super::Named {
+    pub(super) fn update_tendris<W: super::SpellListSink>(
+        self,
+        w: &mut W,
+        caster: &super::ListCaster,
+        timers: &mut super::ListTimers,
+        now: u64,
+    ) {
+        for (i, &action) in self.actions.iter().enumerate() {
+            if action.slot.spell_id == 8269 {
+                if crate::creatures::ai::hp_pct_below(self.health, self.max_health, 30) {
+                    super::cast(w, caster, action, timers, now);
+                }
+                continue;
+            }
+            // ManageTimer uses timer < diff. A nearby victim leaves invocation ready.
+            if now <= timers.ready_ms[i] {
+                continue;
+            }
+            if action.slot.spell_id == 22994 && !w.tendris_invoke(caster) {
+                continue;
+            }
+            timers.ready_ms[i] = now + super::rolled(w, action.slot.repeat_ms);
+            super::cast(w, caster, action, timers, now);
+        }
+    }
+
     pub(super) fn update_murkdeep<W: super::SpellListSink>(
         self,
         w: &mut W,
@@ -319,7 +347,11 @@ impl super::Named {
     }
 
     pub(super) fn rotation_paused<W: super::SpellListSink>(self, w: &W, guid: u64) -> bool {
-        self.entry == 15340 && w.list_unit_has_aura(guid, 25685)
+        match self.entry {
+            11489 => w.list_caster_is_casting(guid),
+            15340 => w.list_unit_has_aura(guid, 25685),
+            _ => false,
+        }
     }
 
     pub(super) fn cast_started<W: super::SpellListSink>(self, w: &mut W, guid: u64, spell: u32) {
@@ -354,7 +386,7 @@ mod tests {
             (11484, &[13748, 22940]),
             (11486, &[22995, 22920]),
             (11487, &[17146, 22919, 7645, 22917]),
-            (11489, &[5568, 22916, 22924]),
+            (11489, &[5568, 22916, 22924, 8269, 22994]),
             (11490, &[22478]),
             (11496, &[5568, 16128]),
             (11497, &[22937, 16033]),
