@@ -38,6 +38,10 @@ pub(crate) mod character_owned_tripwire {
             "The map and Instance own the pending visit. The summoner identifies who triggered it.",
         ),
         (
+            &["game_sapphiron_blizzard"],
+            "The guid identifies a summoned blizzard. Instance cleanup removes its steering timer.",
+        ),
+        (
             &["game_scourge_action"],
             "The scheduled action checks the creature's life sequence and rejects players.",
         ),
