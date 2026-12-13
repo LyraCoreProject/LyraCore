@@ -760,7 +760,7 @@ fn designee_release_frees_rows(releaser_loot_method: Option<u8>) -> bool {
     releaser_loot_method != Some(loot_method::MASTER)
 }
 
-fn current_group(ctx: &ReducerContext, character_guid: u64) -> Option<Group> {
+pub(super) fn current_group(ctx: &ReducerContext, character_guid: u64) -> Option<Group> {
     let member = crate::group::group_of(ctx, character_guid)?;
     ctx.db.game_group().group_id().find(member.group_id)
 }
@@ -806,87 +806,87 @@ pub(crate) fn master_loot_list(
     )
 }
 
-/// vmangos `HandleLootMasterGiveOpcode`: the giver is its Group's current master under master loot,
-/// and the target is in the world, in that Group, on the giver's map and eligible for the corpse.
+/// HandleLootMasterGiveOpcode checks the giver's window and reward distance. The recipient
+/// needs original corpse eligibility, even when a condition hides this item from them.
 pub(crate) fn apply_master_give(
     ctx: &ReducerContext,
     master_guid: u64,
     corpse_guid: u64,
     loot_slot: u8,
     target_guid: u64,
-) -> Result<(), crate::Refusal> {
+) -> Result<(), LootRefusal> {
+    use crate::actor::ActionRefusalKind;
+    const PLAYER_FLAGS_NO_PLAY_TIME: u32 = 0x0000_2000;
+
+    let group = current_group(ctx, master_guid)
+        .filter(|group| group.loot_method == loot_method::MASTER)
+        .filter(|group| current_master(group) == master_guid)
+        .ok_or(LootRefusal::NotMasterLooter)?;
+    let entities = ctx.db.game_world_entity();
+    let master = entities
+        .guid()
+        .find(master_guid)
+        .ok_or(LootRefusal::LooterUnavailable)?;
+    let target = entities
+        .guid()
+        .find(target_guid)
+        .filter(|target| target.is_player())
+        .ok_or(LootRefusal::RecipientUnavailable)?;
+    if crate::group::group_of(ctx, target_guid)
+        .is_none_or(|member| member.group_id != group.group_id)
+        || (target.map_id, target.instance_id) != (master.map_id, master.instance_id)
+        || target.player_flags & PLAYER_FLAGS_NO_PLAY_TIME != 0
+    {
+        return Err(LootRefusal::LootTagIneligible);
+    }
+    // Operator requests without a native session still have to pass the corpse access gate.
+    if crate::native::loot::open_source(ctx, master_guid).is_some_and(|open| open != corpse_guid) {
+        return Err(LootRefusal::NoLootSource);
+    }
+    let corpse = entities
+        .guid()
+        .find(corpse_guid)
+        .filter(|source| source.dead && !source.is_player())
+        .filter(|source| (source.map_id, source.instance_id) == (master.map_id, master.instance_id))
+        .ok_or(LootRefusal::NoLootSource)?;
+    super::corpse_access(ctx, master_guid, corpse_guid).map_err(|_| LootRefusal::NoLootSource)?;
+    let reach = super::LootRewardReach::of_corpse(ctx, &corpse);
+    if !(reach.includes(ctx, &master) || master.dead && reach.includes_corpse_of(ctx, master_guid))
+    {
+        return Err(LootRefusal::OutOfRange);
+    }
     let loot = ctx.db.game_corpse_loot();
     let row = loot
         .by_corpse()
         .filter(&corpse_guid)
-        .find(|l| l.slot == loot_slot)
-        .ok_or_else(|| refused(LootRefusal::NothingToLoot, "no loot in that slot"))?;
-    let recipients = super::tag::corpse_eligible_recipients(ctx, corpse_guid);
-    let group = current_group(ctx, master_guid)
-        .filter(|group| row.master_only && group.loot_method == loot_method::MASTER)
-        .filter(|group| current_master(group) == master_guid)
-        .ok_or_else(|| {
-            refused(
-                LootRefusal::NotMasterLooter,
-                "Actor is not its Group's master looter for that row",
-            )
-        })?;
-    let master = crate::helpers::live_entity(ctx, master_guid)
-        .map_err(|_| refused(LootRefusal::LooterUnavailable, "master looter not in world"))?;
-    let target = crate::helpers::live_entity(ctx, target_guid).map_err(|_| {
-        refused(
-            LootRefusal::RecipientUnavailable,
-            &format!("master-loot recipient {target_guid} is not in the world"),
-        )
-    })?;
-    let in_group = crate::group::group_of(ctx, target_guid)
-        .is_some_and(|member| member.group_id == group.group_id);
-    let same_map = (target.map_id, target.instance_id) == (master.map_id, master.instance_id);
-    // HandleLootMasterGiveOpcode checks the original looters, not the row's viewer condition.
-    if !in_group || !same_map || !recipients.contains(&target_guid) {
-        return Err(refused(
-            LootRefusal::LootTagIneligible,
-            &format!("master-give target {target_guid} is not eligible"),
-        )
-        .into());
+        .find(|row| row.slot == loot_slot && !row.quest_only && row.reserved_for == 0)
+        .ok_or(LootRefusal::NothingToLoot)?;
+    super::tag::corpse_eligibility(ctx, target_guid, corpse_guid)?;
+    // Never redirect a pending roll or a personal claim through a stale give request.
+    if row.withheld || row.count == 0 {
+        return Err(LootRefusal::ItemUnavailable);
     }
-    crate::items::grant_item_property(
+    crate::items::request_grant_item(
         ctx,
         target_guid,
         row.item_entry,
-        row.count.max(1),
+        row.count,
         Some(row.random_property_id),
     )
-    .map_err(master_delivery_error)?;
+    .map_err(|cause| match cause.kind {
+        ActionRefusalKind::InventoryFull => LootRefusal::RecipientInventoryFull,
+        ActionRefusalKind::DuplicateItem => LootRefusal::UniqueItemHeld,
+        _ => LootRefusal::StorageRefused,
+    })?;
     loot.id().delete(row.id);
     super::refresh_lootable(ctx, corpse_guid);
     crate::native::loot::remove_from_windows(ctx, corpse_guid, loot_slot);
     Ok(())
 }
 
-fn master_delivery_error(error: String) -> String {
-    if error == lyracore_shared::mail::INVENTORY_FULL {
-        refused(LootRefusal::RecipientInventoryFull, &error)
-    } else {
-        error
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn master_delivery_classifies_only_the_stable_capacity_refusal() {
-        assert_eq!(
-            master_delivery_error(lyracore_shared::mail::INVENTORY_FULL.to_string()),
-            LootRefusal::RecipientInventoryFull.as_tag()
-        );
-        assert_eq!(
-            master_delivery_error("no such item 123".to_string()),
-            "no such item 123"
-        );
-    }
 
     #[test]
     fn an_unstored_roll_item_stays_with_a_need_winner_or_one_out_of_the_world() {

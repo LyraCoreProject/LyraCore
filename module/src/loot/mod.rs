@@ -124,7 +124,7 @@ pub struct CorpseLoot {
     pub reserved_for: u64,
     #[default(0u64)]
     pub designated_looter_guid: u64,
-    // Even the master must use the explicit assignment path.
+    // Method at the kill. A creature's current permissions are evaluated again on open and take.
     #[default(false)]
     pub master_only: bool,
     // A withheld row belongs to a live Loot Roll.
@@ -478,14 +478,37 @@ impl CorpseLoot {
                     && killer_needs_item(ctx, Some(viewer_guid), self.item_entry));
             listed.then_some(LootRowListing::Take)
         } else {
+            use crate::group::loot_method;
+            let item = ctx.db.game_item_template().entry().find(self.item_entry)?;
+            // Player::SendLoot chooses permissions at open. Recheck on take too, since
+            // the leader can change methods while the window is open.
+            let (master_only, designated) = if self.reserved_for == 0
+                && lyracore_shared::guid::is_creature(self.corpse_guid)
+                && ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(self.corpse_guid)
+                    .is_some_and(|source| source.dead)
+            {
+                match rolls::current_group(ctx, viewer_guid) {
+                    None => (false, 0),
+                    Some(group) => match group.loot_method {
+                        loot_method::FFA => (false, 0),
+                        loot_method::MASTER => (item.quality >= group.loot_threshold, 0),
+                        _ => (false, self.designated_looter_guid),
+                    },
+                }
+            } else {
+                (self.master_only, self.designated_looter_guid)
+            };
             let listing = group_loot_listing(
                 self.withheld,
                 self.reserved_for,
-                self.master_only,
-                self.designated_looter_guid,
+                master_only,
+                designated,
                 viewer_guid,
             )?;
-            let item = ctx.db.game_item_template().entry().find(self.item_entry)?;
             allows_quest_starter(ctx, viewer_guid, &item).then_some(listing)
         }
     }

@@ -20,6 +20,7 @@ const SMSG_LOOT_ROLL_WON: u16 = 0x29f;
 const SMSG_LOOT_ROLL: u16 = 0x2a2;
 const SMSG_MONSTER_MOVE: u16 = 0x0dd;
 const SMSG_LOOT_RESPONSE: u16 = 0x160;
+const SMSG_LOOT_RELEASE_RESPONSE: u16 = 0x161;
 const SMSG_LOOT_REMOVED: u16 = 0x162;
 const SMSG_LOOT_MASTER_LIST: u16 = 0x2a4;
 
@@ -144,12 +145,18 @@ fn master_give_body(corpse: u64, target: u64) -> Vec<u8> {
     body
 }
 
-fn master_give(connection: &mut ReducerConnection, corpse: u64, target: u64) {
-    request(
+fn master_give(
+    connection: &mut ReducerConnection,
+    corpse: u64,
+    target: u64,
+) -> Vec<(u16, Vec<u8>)> {
+    let mut replies = request(
         connection,
         CMSG_LOOT_MASTER_GIVE,
         master_give_body(corpse, target),
     );
+    replies.retain(|(opcode, _)| *opcode != SMSG_MONSTER_MOVE);
+    replies
 }
 
 /// Sends one world request and returns each packet it delivered with the connection it went to.
@@ -264,6 +271,12 @@ fn take(connection: &mut ReducerConnection) {
 fn master_loot_by(stage: &mut Stage, members: &[u64]) {
     group_with(stage, members);
     set_loot_method(&mut stage.connection, MASTER_LOOT, stage.character);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET quality = {UNCOMMON} WHERE entry = {FIXTURE_JERKY}"
+    ));
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET quality = 1 WHERE entry = {FIXTURE_BLADE}"
+    ));
     stage.shard.assert_sql(&format!(
         "UPDATE game_corpse_loot SET master_only = true WHERE id = {JERKY_ROW}"
     ));
@@ -496,10 +509,13 @@ fn a_master_chosen_after_the_kill_gives_the_item_and_the_old_master_cannot() {
     let (second, mut second_connection) = stage.second_looter();
     master_loot_by(&mut stage, &[second]);
 
+    stage.open_corpse();
     set_loot_method(&mut stage.connection, MASTER_LOOT, second);
-    master_give(&mut stage.connection, stage.corpse, stage.character);
+    let refused = master_give(&mut stage.connection, stage.corpse, stage.character);
+    assert_loot_error(&refused, stage.corpse, LOOT_ERROR_DIDNT_KILL);
 
     assert_eq!(stage.loot_rows(), 1, "the old master's give is refused");
+    open_window(&mut second_connection, stage.corpse);
     master_give(&mut second_connection, stage.corpse, stage.character);
     assert_eq!(stage.carried(FIXTURE_JERKY), 1);
     assert_eq!(stage.loot_rows(), 0);
@@ -513,8 +529,10 @@ fn a_master_give_to_a_character_who_left_the_group_is_refused() {
     let third = third_looter(&stage);
     master_loot_by(&mut stage, &[second, third]);
 
+    open_window(&mut stage.connection, stage.corpse);
     uninvite(&mut stage.connection, third);
-    master_give(&mut stage.connection, stage.corpse, third);
+    let refused = master_give(&mut stage.connection, stage.corpse, third);
+    assert_loot_error(&refused, stage.corpse, 14);
 
     assert_eq!(carried_by(&stage.shard, third, FIXTURE_JERKY), 0);
     assert_eq!(stage.loot_rows(), 1);
@@ -719,4 +737,177 @@ fn a_character_who_left_the_kill_group_cannot_loot_the_corpse_but_skins_it_once_
     ));
     assert_eq!(skinned[0]["skinned"], "true");
     assert_eq!(carried_by(&stage.shard, second, 2318), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn reopening_the_same_corpse_releases_the_round_robin_turn_before_listing() {
+    let mut stage = stage("group-loot-reopen");
+    let (second, mut other) = stage.second_looter();
+    group_with(&stage, &[second]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_group SET loot_method = {ROUND_ROBIN}"
+    ));
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_corpse_loot SET designated_looter_guid = {} WHERE id = {JERKY_ROW}",
+        stage.character
+    ));
+    assert_eq!(stage.open_corpse(), [0]);
+    let replies = request(
+        &mut stage.connection,
+        CMSG_LOOT,
+        stage.corpse.to_le_bytes().into(),
+    );
+    let opcodes: Vec<_> = replies
+        .iter()
+        .map(|(op, _)| *op)
+        .filter(|op| matches!(*op, SMSG_LOOT_RELEASE_RESPONSE | SMSG_LOOT_RESPONSE))
+        .collect();
+    assert_eq!(opcodes, [SMSG_LOOT_RELEASE_RESPONSE, SMSG_LOOT_RESPONSE]);
+    assert_eq!(open_corpse_on(&mut other, stage.corpse), [0]);
+    take(&mut other);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_master_give_requires_an_open_source_a_valid_recipient_and_reward_reach() {
+    let mut stage = stage("group-loot-master-gates");
+    let (second, _other) = stage.second_looter();
+    master_loot_by(&mut stage, &[second]);
+    let corpse = stage.corpse;
+    let refused = |stage: &mut Stage, target, error| {
+        let replies = master_give(&mut stage.connection, corpse, target);
+        assert_loot_error(&replies, corpse, error);
+        assert_eq!(stage.loot_rows(), 1);
+        assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 0);
+    };
+    refused(&mut stage, second, LOOT_ERROR_DIDNT_KILL);
+    stage.open_corpse();
+    refused(&mut stage, 0, 10);
+    let mut missing = master_give_body(corpse, second);
+    missing[8] = 99;
+    let mut replies = request(&mut stage.connection, CMSG_LOOT_MASTER_GIVE, missing);
+    replies.retain(|(opcode, _)| *opcode != SMSG_MONSTER_MOVE);
+    let mut released = corpse.to_le_bytes().to_vec();
+    released.push(1);
+    let mut failure = vec![0x17];
+    failure.extend([0; 17]);
+    assert_eq!(
+        replies,
+        [
+            (SMSG_LOOT_RELEASE_RESPONSE, released),
+            (SMSG_INVENTORY_CHANGE_FAILURE, failure)
+        ]
+    );
+    stage.open_corpse();
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = 8192 WHERE guid = {second}"
+    ));
+    refused(&mut stage, second, 14);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = 0 WHERE guid = {second}"
+    ));
+    let x: f32 = stage.shard.query_rows(&format!(
+        "SELECT x FROM game_world_entity WHERE guid = {corpse}"
+    ))[0]["x"]
+        .parse()
+        .unwrap();
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {} WHERE guid = {corpse}",
+        x + 100.0
+    ));
+    refused(&mut stage, second, 4);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn failed_master_storage_tells_both_players_and_preserves_the_award_for_retry() {
+    let mut stage = stage("group-loot-master-storage");
+    let (second, other) = stage.second_looter();
+    master_loot_by(&mut stage, &[second]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_count = 1 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    stage.shard.assert_call(
+        "debug_grant_item",
+        &[&second.to_string(), &FIXTURE_JERKY.to_string(), "1"],
+    );
+    stage.fill_backpack();
+    stage.open_corpse();
+    let master = stage.connection.connection_id();
+    for (target, recipient, storage, error) in [
+        (second, other.connection_id(), 0x11, 13),
+        (stage.character, master, 0x32, 12),
+    ] {
+        let delivered = exchange(
+            &mut stage.connection,
+            CMSG_LOOT_MASTER_GIVE,
+            master_give_body(stage.corpse, target),
+        );
+        let mut failure = vec![storage];
+        failure.extend([0; 17]);
+        assert!(delivered.contains(&(recipient, SMSG_INVENTORY_CHANGE_FAILURE, failure)));
+        let mut response = stage.corpse.to_le_bytes().to_vec();
+        response.extend([0, error]);
+        assert!(delivered.contains(&(master, SMSG_LOOT_RESPONSE, response)));
+        assert!(removed_from(&delivered, 0).is_empty());
+        assert_eq!(stage.loot_rows(), 1);
+        assert_eq!(stage.carried(FIXTURE_JERKY), 0);
+        assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+    }
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_count = 2 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    master_give(&mut stage.connection, stage.corpse, second);
+    assert_eq!(stage.loot_rows(), 0);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 2);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn current_loot_method_controls_an_already_open_shared_row() {
+    let mut stage = stage("group-loot-method-switch");
+    let (second, mut other) = stage.second_looter();
+    master_loot_by(&mut stage, &[second]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_corpse_loot SET master_only = false, designated_looter_guid = {} WHERE id = {JERKY_ROW}",
+        stage.character
+    ));
+    set_loot_method(&mut stage.connection, 0, 0);
+    assert_eq!(
+        open_window(&mut other, stage.corpse).rows,
+        [(0, ALLOW_LOOT)]
+    );
+    set_loot_method(&mut stage.connection, MASTER_LOOT, stage.character);
+    take(&mut other);
+    assert_eq!(stage.loot_rows(), 1);
+    assert_eq!(open_window(&mut other, stage.corpse).rows, [(0, MASTER)]);
+    set_loot_method(&mut stage.connection, 0, 0);
+    take(&mut other);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+    assert_eq!(stage.loot_rows(), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn switching_to_master_loot_cannot_redirect_an_unresolved_roll() {
+    let mut stage = stage("group-loot-master-pending-roll");
+    let (second, _other) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    stage_roll(
+        &stage.shard,
+        stage.corpse,
+        &group,
+        &[(stage.character, None), (second, Some(vote_kind::PASS))],
+    );
+    set_loot_method(&mut stage.connection, MASTER_LOOT, stage.character);
+    stage.open_corpse();
+    let refused = master_give(&mut stage.connection, stage.corpse, second);
+    assert_loot_error(&refused, stage.corpse, LOOT_ERROR_DIDNT_KILL);
+    assert_eq!(stage.loot_rows(), 1);
+    vote(&mut stage.connection, stage.corpse, vote_kind::NEED);
+    assert_eq!(stage.carried(FIXTURE_JERKY), 1);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 0);
+    assert_eq!(stage.loot_rows(), 0);
 }
