@@ -126,9 +126,12 @@ impl Entrant<'_> {
         let Some(huldar) = self.creature(2057, Some(60.0)) else {
             return false;
         };
-        let Some(miran) = self.creature(1379, Some(60.0)) else {
+        let Some(miran) = self.creature(crate::creatures::miran::ENTRY, Some(60.0)) else {
             return false;
         };
+        if crate::creatures::miran::escorting(self.ctx, miran.guid) {
+            return false;
+        }
         if miran.in_combat() || huldar.in_combat() {
             return true;
         }

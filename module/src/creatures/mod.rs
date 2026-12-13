@@ -24,6 +24,7 @@ pub(crate) mod kernobee;
 pub(crate) mod leg;
 pub(crate) mod linking;
 pub(crate) mod mini_pet;
+pub(crate) mod miran;
 mod nightmare;
 pub(crate) mod onyxia;
 pub(crate) mod ouro;

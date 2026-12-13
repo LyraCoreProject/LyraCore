@@ -419,6 +419,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (1000, "watcher_blomberg")
             | (1100, "watcher_selkin")
             | (1978, "npc_deathstalker_erland")
+            | (1379, "npc_miran")
             | (2983, "npc_plains_vision")
             | (3439, "npc_wizzlecranks_shredder")
             | (3465, "npc_gilthares")
@@ -1741,6 +1742,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&11016) {
         entries.extend([9862, 11018, 11141]);
     }
+    if entries.contains(&1379) {
+        entries.insert(2149);
+    }
     if entries.contains(&3439) {
         entries.extend([3282, 3451]);
     }
@@ -2093,6 +2097,7 @@ pub(crate) mod tests {
                 412,
                 HashSet::from([412, 1001, 1000, 1100, 1099, 1098, 1101, 1203, 1204]),
             ),
+            (1379, HashSet::from([1379, 2149])),
             (3439, HashSet::from([3439, 3282, 3451])),
             (3465, HashSet::from([3465])),
             (7780, HashSet::from([7780, 2691, 2694])),
@@ -2411,6 +2416,9 @@ pub(crate) mod tests {
     #[test]
     fn only_matching_escort_templates_claim_their_scripts() {
         for (entry, script, unsupported) in [
+            (1379, "npc_miran", false),
+            (1380, "npc_miran", true),
+            (1379, "npc_other", true),
             (2983u32, "npc_plains_vision", false),
             (2984, "npc_plains_vision", true),
             (2983, "npc_other", true),

@@ -9,7 +9,7 @@ use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
 use crate::creatures::{
-    ame, barrens_escorts, demetria, erland, grark, ignatz, kernobee, piznik, rinji,
+    ame, barrens_escorts, demetria, erland, grark, ignatz, kernobee, miran, piznik, rinji,
     thousand_needles,
 };
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
@@ -258,7 +258,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     }
     if matches!(
         payload.entry,
-        ame::ENTRY | erland::ENTRY | grark::ENTRY | ignatz::ENTRY | rinji::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
+        ame::ENTRY | erland::ENTRY | grark::ENTRY | ignatz::ENTRY | miran::ENTRY | rinji::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
             | thousand_needles::LAKOTA | thousand_needles::PAOKA
     ) {
         ignatz::died(ctx, payload.creature_guid);
@@ -443,6 +443,13 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
     }
     if owner.entry == grark::ENTRY && kind == EventKind::OnSummonedDeath {
         grark::summon_died(ctx, summoner, summon);
+    }
+    if kind == EventKind::OnSummonedDeath
+        && owner.entry == miran::ENTRY
+        && !owner.dead
+        && unit.entry == miran::RAIDER
+    {
+        miran::raider_died(ctx, summoner);
     }
     if unit.entry == crate::creatures::viscidus::GLOB {
         crate::creatures::viscidus::glob_left(
