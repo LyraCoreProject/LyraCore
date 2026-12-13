@@ -101,10 +101,7 @@ fn an_instant_area_spell_spares_a_neutral_town_guard_and_hits_a_faction_at_war()
 fn an_instant_area_spell_spares_an_evading_creature() {
     let (shard, homing) = stage("instant-area-evade");
     let fighting = spawn_wolf(&shard, 2.0);
-    shard.insert_row(
-        "game_creature_ai_returning_home",
-        &[("creature_guid", &homing)],
-    );
+    shard.assert_call("debug_stage_creature_return", &[&homing.to_string()]);
 
     cast(&shard, AREA_BURST);
 

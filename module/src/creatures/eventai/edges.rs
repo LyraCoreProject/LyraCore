@@ -532,7 +532,7 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
     }
 }
 
-fn await_arrival(ctx: &ReducerContext, creature_guid: u64, formation: Option<Point>) {
+pub(super) fn await_arrival(ctx: &ReducerContext, creature_guid: u64, formation: Option<Point>) {
     let returning = ctx.db.game_creature_ai_returning_home();
     if returning.creature_guid().find(creature_guid).is_none() {
         returning.insert(CreatureAiReturningHome {

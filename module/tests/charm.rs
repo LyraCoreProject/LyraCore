@@ -728,10 +728,9 @@ fn a_creature_freed_from_a_charm_returns_to_its_faction_and_attacks_its_former_c
     warlock.settled();
 
     assert_eq!(warlock.tagger(boar), None);
-    warlock.shard.insert_row(
-        "game_creature_ai_returning_home",
-        &[("creature_guid", &boar), ("rests", &false)],
-    );
+    warlock
+        .shard
+        .assert_call("debug_stage_creature_return", &[&boar.to_string()]);
     warlock.end_aura(boar, CHARM);
     assert_eq!(warlock.tagger(boar), None, "retaliation deals no damage");
     assert_eq!(warlock.melee_target(boar), Some(warlock.guid));

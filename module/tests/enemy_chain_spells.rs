@@ -77,10 +77,7 @@ fn multi_shot_strikes_its_target_and_two_more_enemies_for_one_thrown_weapon() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_chain_lightning_go_lists_its_hits_in_jump_order_and_the_unit_that_evaded() {
     let (shard, wolves) = stage("enemy-chain-go");
-    shard.insert_row(
-        "game_creature_ai_returning_home",
-        &[("creature_guid", &wolves[1])],
-    );
+    shard.assert_call("debug_stage_creature_return", &[&wolves[1].to_string()]);
     let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     wire.call("native_world_open", json!([42])).unwrap();
     wire.call("debug_native_enter_world", json!([CHARACTER]))

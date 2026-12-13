@@ -293,10 +293,7 @@ fn distract_turns_only_the_idle_creatures_near_the_point_and_keeps_the_rogue_hid
         "UPDATE game_world_entity SET unit_bytes_1 = 65537 WHERE guid = {inside}"
     ));
     hold_in_combat(&shard, fighting);
-    shard.insert_row(
-        "game_creature_ai_returning_home",
-        &[("creature_guid", &homing)],
-    );
+    shard.assert_call("debug_stage_creature_return", &[&homing.to_string()]);
 
     insert_spell(
         &shard,
