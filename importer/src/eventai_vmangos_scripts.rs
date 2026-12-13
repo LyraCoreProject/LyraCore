@@ -595,33 +595,14 @@ impl Compiling<'_> {
         let [a, b, d, e] = c.longs;
         let no_extra = d == 0 && e == 0;
         let instruction = match c.kind {
-            0 if matches!(a, 0..=4 | 6 | 7) => {
+            0 => {
                 self.unit_target()?;
-                let ids = c
-                    .ints
-                    .iter()
-                    .copied()
-                    .take_while(|id| *id != 0)
-                    .map(u32::try_from)
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|_| "broadcast-id")?;
-                if ids.is_empty()
-                    || ids
-                        .iter()
-                        .any(|id| !source.broadcasts.get(id).is_some_and(|text| text.supported))
-                {
-                    return Err("broadcast-dependency".into());
-                }
-                script.texts.extend(&ids);
+                let (_, chat) = super::speech_mode(a).ok_or_else(|| self.refused("parameters"))?;
+                let ids = source.speech_ids(c, &mut script.texts)?;
                 Ok(if a == 0 {
-                    format!("talk:{}", joined(&ids))
+                    format!("talk:{ids}")
                 } else {
-                    let chat = match a {
-                        3 => lyracore_shared::chat::broadcast_chat::CREATURE_BOSS_EMOTE,
-                        4 => lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER,
-                        other => other as u8,
-                    };
-                    format!("talk-as:{chat}:{}", joined(&ids))
+                    format!("talk-as:{chat}:{ids}")
                 })
             }
             // The targeted rows use one animation and turn to the unit after two seconds.
@@ -1004,7 +985,6 @@ mod tests {
             id,
             super::super::Broadcast {
                 row: crate::load::Row::new(),
-                mode: "say",
                 supported: true,
             },
         );
@@ -2620,6 +2600,81 @@ mod tests {
         ] {
             assert_eq!(compiled(&source, &[command]).unwrap_err(), reason);
         }
+    }
+
+    #[test]
+    fn fitzsimmons_keeps_three_random_lists_and_each_lists_own_lines() {
+        let mut source = source();
+        for (script, mode, ids) in [
+            (123901, 2, [559, 562, 561, 0]),
+            (123902, 0, [552, 553, 554, 556]),
+            (123903, 0, [557, 552, 553, 554]),
+        ] {
+            let mut command = step(0, [mode, 0, 0, 0]);
+            command.ints = ids;
+            for id in ids.into_iter().filter(|id| *id != 0) {
+                spoken(&mut source, id as u32);
+            }
+            source.scripts.insert(script, vec![command]);
+        }
+        let mut talk = event([123901, 123902, 123903]);
+        talk.entry = 1239;
+        talk.id = 123901;
+        talk.kind = 1;
+        talk.flags = 3;
+        talk.params = [1000, 15000, 150000, 180000];
+        let entries = HashSet::from([1239]);
+        let (rule, compiled) = source
+            .compile_event(&talk, &entries, &Scripts::compile(&source, &entries))
+            .unwrap();
+        assert!(rule.ends_with(
+            "repeat:150000:180000,lists:1:1.2.3:,script:0:0:always,speak:emote:provided:559.562.561+speak:say:provided:552.553.554.556+speak:say:provided:557.552.553.554"
+        ));
+        assert_eq!(
+            compiled.texts,
+            BTreeSet::from([552, 553, 554, 556, 557, 559, 561, 562])
+        );
+    }
+
+    #[test]
+    fn both_compilers_keep_speech_overrides_and_stop_at_the_first_empty_slot() {
+        let mut source = source();
+        for id in [559, 562, 561, 7979] {
+            spoken(&mut source, id);
+        }
+        let direct = |command: &Command| {
+            source.compile_command(
+                command,
+                &mut super::super::Compiled::default(),
+                &HashSet::new(),
+            )
+        };
+        for (kind, mode, relay) in [
+            (0, "say", "talk"),
+            (1, "yell", "talk-as:1"),
+            (2, "emote", "talk-as:2"),
+            (3, "boss-emote", "talk-as:4"),
+            (4, "whisper", "talk-as:5"),
+            (6, "zone-yell", "talk-as:6"),
+            (7, "zone-emote", "talk-as:7"),
+        ] {
+            let mut command = step(0, [kind, 0, 0, 0]);
+            command.ints = [559, 562, 561, 0];
+            assert_eq!(
+                direct(&command).unwrap(),
+                format!("speak:{mode}:provided:559.562.561")
+            );
+            assert_eq!(
+                compiled(&source, &[command]).unwrap(),
+                [format!("source>optional-selected,{relay}:559.562.561")]
+            );
+        }
+        let mut command = step(0, [1, 0, 0, 0]);
+        command.ints = [7979, 0, 9999, 0];
+        assert_eq!(direct(&command).unwrap(), "speak:yell:provided:7979");
+        command.longs[0] = 5;
+        assert!(direct(&command).is_err());
+        assert!(compiled(&source, &[command]).is_err());
     }
 
     #[test]

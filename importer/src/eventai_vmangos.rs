@@ -124,20 +124,25 @@ pub(crate) fn sample_rows() -> (crate::load::Row, crate::load::Row) {
     )
 }
 
+/// Source ChatType values differ from the module's boss emote and whisper codes.
+fn speech_mode(kind: u32) -> Option<(&'static str, u8)> {
+    use lyracore_shared::chat::broadcast_chat as chat;
+    Some(match kind {
+        0 => ("say", chat::SAY),
+        1 => ("yell", chat::YELL),
+        2 => ("emote", chat::CREATURE_TEXT_EMOTE),
+        3 => ("boss-emote", chat::CREATURE_BOSS_EMOTE),
+        4 => ("whisper", chat::CREATURE_WHISPER),
+        6 => ("zone-yell", chat::CREATURE_ZONE_YELL),
+        7 => ("zone-emote", chat::CREATURE_ZONE_EMOTE),
+        _ => return None,
+    })
+}
+
 /// A source `broadcast_text` row as the creature-ai family loads and speaks it.
 fn broadcast(row: &crate::world_source::Row) -> Result<(u32, Broadcast)> {
     let id = row.number("entry")?;
     let kind: u8 = row.number("chat_type")?;
-    let mode = match kind {
-        0 => "say",
-        1 => "yell",
-        2 => "emote",
-        3 => "boss-emote",
-        4 => "whisper",
-        6 => "zone-yell",
-        7 => "zone-emote",
-        _ => "say",
-    };
     let language: u8 = row.number("language_id")?;
     let sound: u32 = row.number("sound_id")?;
     let emotes: [(u32, u32); 3] = array(|i| {
@@ -146,11 +151,8 @@ fn broadcast(row: &crate::world_source::Row) -> Result<(u32, Broadcast)> {
             row.number(&format!("emote_id{}", i + 1))?,
         ))
     })?;
-    let chat = match kind {
-        3 => lyracore_shared::chat::broadcast_chat::CREATURE_BOSS_EMOTE,
-        4 => lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER,
-        other => other,
-    };
+    let speech = speech_mode(kind.into());
+    let chat = speech.map_or(kind, |(_, chat)| chat);
     let broadcast = Broadcast {
         row: crate::load::Row::new()
             .with("id", id)
@@ -165,15 +167,13 @@ fn broadcast(row: &crate::world_source::Row) -> Result<(u32, Broadcast)> {
             .with("emote_delay_3_ms", emotes[2].0)
             .with("emote_id_3", emotes[2].1)
             .with("sound_id", sound),
-        mode,
-        supported: !super::fixture_id(id) && matches!(kind, 0..=4 | 6 | 7),
+        supported: !super::fixture_id(id) && speech.is_some(),
     };
     Ok((id, broadcast))
 }
 
 struct Broadcast {
     row: crate::load::Row,
-    mode: &'static str,
     supported: bool,
 }
 
@@ -973,6 +973,26 @@ impl Source {
         Ok(format!("terminate-condition:{condition}:{quest}:{flags}"))
     }
 
+    // Map::ScriptCommand_Talk chooses from the contiguous prefix of text IDs.
+    fn speech_ids(&self, c: &Command, texts: &mut BTreeSet<u32>) -> Result<String, String> {
+        let ids = c
+            .ints
+            .into_iter()
+            .take_while(|id| *id != 0)
+            .map(u32::try_from)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| "broadcast-id")?;
+        if ids.is_empty()
+            || ids
+                .iter()
+                .any(|id| !self.broadcasts.get(id).is_some_and(|text| text.supported))
+        {
+            return Err("broadcast-dependency".into());
+        }
+        texts.extend(&ids);
+        Ok(joined(&ids))
+    }
+
     fn flee(&self, texts: &mut BTreeSet<u32>) -> Result<String, String> {
         if !self
             .broadcasts
@@ -1085,30 +1105,10 @@ impl Source {
         let actor = c.target == 0 && c.flags & 3 == 0;
         let no_extra = d == 0 && e == 0;
         match c.kind {
-            0 if a == 0 => {
-                let ids = c
-                    .ints
-                    .iter()
-                    .copied()
-                    .take_while(|id| *id != 0)
-                    .map(u32::try_from)
-                    .collect::<std::result::Result<Vec<_>, _>>()
-                    .map_err(|_| unsupported())?;
-                let Some(first) = ids.first() else {
-                    return Err(unsupported());
-                };
-                if ids
-                    .iter()
-                    .any(|id| !self.broadcasts.get(id).is_some_and(|text| text.supported))
-                {
-                    return Err("broadcast-dependency".into());
-                }
-                compiled.texts.extend(&ids);
-                Ok(format!(
-                    "speak:{}:{target}:{}",
-                    self.broadcasts[first].mode,
-                    joined(&ids)
-                ))
+            0 => {
+                let (mode, _) = speech_mode(a).ok_or_else(unsupported)?;
+                let ids = self.speech_ids(c, &mut compiled.texts)?;
+                Ok(format!("speak:{mode}:{target}:{ids}"))
             }
             // The targeted rows use one animation and turn to the unit after two seconds.
             1 if c.ints[0] == 1 && b == 0 && matches!(c.target, 0 | 1) => {
@@ -2458,7 +2458,6 @@ mod tests {
                 row: crate::load::Row::new()
                     .with("id", 1150u32)
                     .with("male_text", "flee"),
-                mode: "emote",
                 supported: true,
             },
         );

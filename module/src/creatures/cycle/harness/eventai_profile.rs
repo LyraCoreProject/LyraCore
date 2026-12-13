@@ -758,6 +758,34 @@ fn a_zone_combat_pulse_keeps_distant_instance_members_in_combat() {
 }
 
 #[test]
+fn a_speech_override_changes_only_that_delivery_of_a_shared_line() {
+    let speak = |mode| {
+        CreatureInstruction::Speak(SpeakInstruction {
+            mode,
+            broadcast_ids: vec![7979],
+            legacy_text: String::new(),
+            target: InstructionTarget::ProvidedTarget,
+        })
+    };
+    let mut scenario = world()
+        .eventai_broadcast(7979, "Help!", crate::chat::CHAT_YELL)
+        .eventai_native_definition(definition(
+            EventAiSubject::Entry(ENTRY),
+            1102202,
+            InstructionSelection::All,
+            vec![speak(SpeechMode::Emote), speak(SpeechMode::Say)],
+        ));
+    dispatch(&mut scenario, CREATURE);
+    assert_eq!(
+        scenario.eventai_speech(),
+        [
+            (CREATURE, crate::chat::CHAT_TEXT_EMOTE, "Help!".into()),
+            (CREATURE, crate::chat::CHAT_YELL, "Help!".into()),
+        ]
+    );
+}
+
+#[test]
 fn creature_whispers_require_and_keep_a_character_recipient() {
     let mode = lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER;
     for (target, delivered) in [

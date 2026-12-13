@@ -43,6 +43,12 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "fitzsimmons_keeps_three_random_lists_and_each_lists_own_lines", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "a_targeted_emote_keeps_the_invoker_for_the_delayed_turn", rung = "unit" },
+    { path = "module/src/creatures/eventai/targeted_emote.rs", function = "a_turn_needs_an_idle_source_and_the_target_still_on_the_map", rung = "unit" },
+    { path = "module/src/creatures/eventai/targeted_emote.rs", function = "cleanup_always_clears_the_state_but_leaves_a_busy_creature_facing_as_it_is", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_speech_overrides_and_stop_at_the_first_empty_slot", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_speech_override_changes_only_that_delivery_of_a_shared_line", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "a_reveler_starts_the_relay_from_another_living_reveler_in_its_instance", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "reveler_relay_selects_a_nearby_source_before_swapping", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_reveler_can_emote_from_the_original_relay_target", rung = "unit" },
@@ -256,12 +262,6 @@ description = "Direct EventAI can select a map event’s source or target for at
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.target; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Targeted source emotes remain refused because the Module cannot pause movement, face the target, delay animation and restore orientation as one command."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "conformance/vmangos-port-census/creature-ai.md: 93 targeted-emote rows at the pin."
 
 [[known_gaps]]
 description = "Guardian creator GUID and creator spell fields are absent from client packets."

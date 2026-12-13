@@ -1021,7 +1021,9 @@ fn speak<W: EventAiWorld>(
             };
             (
                 line.text,
-                if is_supported_chat_type(line.chat_type) {
+                // ScriptCommand_Talk passes zero (say) to inherit the chosen line's
+                // chat type. Any other command mode overrides the broadcast.
+                if speech.mode == SpeechMode::Say && is_supported_chat_type(line.chat_type) {
                     line.chat_type
                 } else {
                     chat_type
@@ -1035,6 +1037,9 @@ fn speak<W: EventAiWorld>(
     if sound != 0 {
         world.eventai_deliver_sound(context.creature_guid, sound, chat_type);
     }
+    if emote != 0 {
+        world.eventai_deliver_emote(context.creature_guid, emote, 0);
+    }
     if chat_type == lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER
         && !world
             .eventai_unit(target_guid)
@@ -1042,17 +1047,13 @@ fn speak<W: EventAiWorld>(
     {
         return false;
     }
-    let spoken = world.eventai_deliver_line(
+    world.eventai_deliver_line(
         context.creature_guid,
         target_guid,
         chat_type,
         language,
         message,
-    );
-    if spoken && emote != 0 {
-        world.eventai_deliver_emote(context.creature_guid, emote, 0);
-    }
-    spoken
+    )
 }
 
 fn finish_opportunity<W: EventAiWorld>(
