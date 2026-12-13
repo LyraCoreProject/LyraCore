@@ -207,6 +207,8 @@ fn owner_guid(realm: &Standalone, name: &str) -> String {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn moderator_rights_gate_ownership_and_moderator_changes() {
     let realm = start("chat-channel-moderation-rights");
+    // The seeded Tester owns the channel, but must lose owner privileges on handoff.
+    realm.assert_call("set_gm_level", &[r#""Tester""#, "0"]);
     join(&realm, &actor("1"), "Raiders", HUMAN);
     join(&realm, &actor("2"), "Raiders", HUMAN);
     join(&realm, &actor("3"), "Raiders", HUMAN);
