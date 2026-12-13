@@ -752,6 +752,51 @@ fn seed_cinematic_world(shard: &Standalone, _: &wire_client::scenario::Scenario)
     Ok(())
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_camera_defers_discovery_until_playback_ends_at_the_new_location() -> Result<()> {
+    let golden = catalogue::get("cinematics")?;
+    let mut shard = Standalone::start("camera-discovery");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    seed_cinematic_world(&shard, golden.scenario())?;
+    let mut transport = OperatorTransport::prepare(&shard, golden.scenario())?;
+    let guid = transport.character_guid();
+    let eye = shard.query_rows("SELECT guid FROM game_gameobject WHERE template_entry = 19548")[0]
+        ["guid"]
+        .parse::<u64>()?;
+    transport.send(0x0b1, &eye.to_le_bytes())?;
+
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &2919),
+            ("map_id", &449),
+            ("area_bit", &1),
+            ("name", &"Beyond the camera"),
+        ],
+    );
+    let cell = |at: f32| lyracore_shared::terrain::cell_index(at).context("fixture cell");
+    let cells = super::taxi_route::terrain_cell(2919, (cell(16100.0)?, cell(14300.0)?));
+    shard.assert_call("debug_put_terrain_cells", &["449", &format!("[{cells}]")]);
+    shard.assert_call(
+        "debug_explore_at",
+        &[&guid.to_string(), "449", "16100", "14300"],
+    );
+    let discoveries = || {
+        shard.query_rows(&format!(
+        "SELECT area_id FROM game_character_explored WHERE character_guid = {guid} AND area_id = 2919"
+    )).len()
+    };
+    assert_eq!(discoveries(), 0);
+    transport.send(0xfc, &[])?;
+    assert_eq!(discoveries(), 1);
+    transport.send(0xfc, &[])?;
+    assert_eq!(discoveries(), 1);
+    Ok(())
+}
+
 fn seed_event_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     for (event, entry, quest, title) in [
         (10, 14450, 1468u32, "Children's Week"),

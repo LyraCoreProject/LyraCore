@@ -10,6 +10,7 @@ scenarios = ["area_discovery"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/tier1.rs", function = "a_camera_defers_discovery_until_playback_ends_at_the_new_location", rung = "durable_module" },
     { path = "module/src/spell/tests.rs", function = "only_passive_outdoor_spells_return_without_a_cast", rung = "unit" },
     { path = "module/tests/vmap_generation_removal.rs", function = "indoor_checks_strip_outdoor_auras_and_restore_only_eligible_passives", rung = "durable_module" },
     { path = "module/src/xp.rs", function = "explore_xp_scales_off_area_level_and_caps", rung = "unit" },
@@ -22,9 +23,3 @@ symbol = "Player::CheckAreaExploreAndOutdoor"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A living Character crossing a cell boundary during cinematic playback can discover an area and earn exploration XP before playback ends. vmangos defers exploration until the cinematic ends and then checks the current area."
-path = "module/src/world/placement.rs"
-symbol = "explore"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:1472-1498,6089-6101 Player::CinematicStart sets m_currentCinematicEntry, Player::CheckAreaExploreAndOutdoor waits for it to clear and Player::CinematicEnd checks again. CellCrossing::explore calls check_area_exploration without tracking playback."

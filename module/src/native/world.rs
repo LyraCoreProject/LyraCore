@@ -206,11 +206,14 @@ pub(super) fn enter_character(
         }
         super::send(ctx, connection.connection_id, message, false)?;
     }
-    if opening && !settings(ctx).skip_cinematics {
-        if let Some(sequence) = codec::opening_cinematic(character.race) {
-            let (opcode, body) = codec::build_trigger_cinematic(sequence);
-            super::send_raw(ctx, connection.connection_id, opcode, body, false);
-        }
+    let cinematic = if opening && !settings(ctx).skip_cinematics {
+        codec::opening_cinematic(character.race)
+    } else {
+        None
+    };
+    if let Some(sequence) = cinematic {
+        let (opcode, body) = codec::build_trigger_cinematic(sequence);
+        super::send_raw(ctx, connection.connection_id, opcode, body, false);
     }
     for item in &items {
         let packet = codec::build_item_create_object(item).packet();
@@ -310,6 +313,7 @@ pub(super) fn enter_character(
         movement_orders: None,
         current_banker_guid: 0,
         release_timer,
+        cinematic_active: cinematic.is_some(),
     });
 
     if entry == crate::character::WorldEntry::Login {
@@ -743,6 +747,11 @@ pub(super) fn receive(
     };
     let response = match message {
         ClientOpcodeMessage::CMSG_COMPLETE_CINEMATIC => {
+            if let Some(mut viewer) = super::world_session(ctx, guid).filter(|v| v.cinematic_active)
+            {
+                viewer.cinematic_active = false;
+                ctx.db.game_native_player().connection_id().update(viewer);
+            }
             return Ok(crate::exploration::explore_here(ctx, guid)?);
         }
         ClientOpcodeMessage::CMSG_RESET_INSTANCES => {

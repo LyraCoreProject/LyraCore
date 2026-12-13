@@ -18,9 +18,12 @@ fn weather_packet(
 
 /// vmangos `Player::SendCinematicStart`.
 pub(crate) fn trigger_cinematic(ctx: &ReducerContext, guid: u64, sequence: u32) {
-    if let Some(player) = super::world_session(ctx, guid) {
+    if let Some(mut player) = super::world_session(ctx, guid) {
+        player.cinematic_active = sequence != 0;
+        let connection = player.connection_id;
+        ctx.db.game_native_player().connection_id().update(player);
         let (opcode, body) = codec::build_trigger_cinematic(sequence);
-        super::send_raw(ctx, player.connection_id, opcode, body, false);
+        super::send_raw(ctx, connection, opcode, body, false);
     }
 }
 

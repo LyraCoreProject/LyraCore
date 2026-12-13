@@ -33,7 +33,9 @@ pub(crate) fn check_area_exploration(
     mover: &mut WorldEntity,
     area: &crate::GameArea,
 ) {
-    if !crate::native::progression::valid_area_bit(area.area_bit) {
+    if !crate::native::progression::valid_area_bit(area.area_bit)
+        || crate::native::cinematic_active(ctx, mover.guid)
+    {
         return;
     }
     let already = ctx
@@ -80,10 +82,12 @@ pub(crate) fn explore_here(ctx: &ReducerContext, guid: u64) -> Result<(), String
         return Ok(());
     }
     let at = crate::world::position(ctx, &entity);
-    if let Some(area) = crate::terrain::area_at(ctx, entity.map_id, at.x, at.y) {
+    let map_id = entity.map_id;
+    if let Some(area) = crate::terrain::area_at(ctx, map_id, at.x, at.y) {
         check_area_exploration(ctx, &mut entity, &area);
         entity.update(ctx);
     }
+    crate::mount::check_area_auras(ctx, guid, map_id, [at.x, at.y, at.z], false);
     Ok(())
 }
 
