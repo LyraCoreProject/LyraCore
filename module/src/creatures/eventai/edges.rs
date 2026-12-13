@@ -6,9 +6,9 @@ use spacetimedb::{table, Table};
 use super::mobility::game_creature_ai_summon_origin;
 use super::{EventAiRequest, EventCondition, EventContext, EventKind};
 use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
-use crate::creatures::demetria;
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
+use crate::creatures::{demetria, piznik};
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
 use crate::{
     game_creature_ai_rule_state, game_creature_ai_state, game_creature_spawn, game_melee_attack,
@@ -207,6 +207,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         }
     }
     demetria::reset(ctx, &creature, true);
+    if creature.entry == piznik::PIZNIK {
+        piznik::spawn(ctx, creature.guid);
+    }
     crate::creatures::viscidus::created(ctx, &creature);
     super::scourge::created(ctx, &creature);
     evaluate_edge(
@@ -227,6 +230,9 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     }
     if payload.entry == crate::creatures::ignatz::ENTRY {
         crate::creatures::ignatz::died(ctx, payload.creature_guid);
+    }
+    if payload.entry == piznik::PIZNIK {
+        piznik::died(ctx, payload.creature_guid, payload.instance_id);
     }
     super::scourge::died(ctx, payload);
     dungeons::died(ctx, payload);
@@ -449,6 +455,7 @@ pub(crate) fn movement_inform(
             dungeons::sunken_temple::hakkar::arrived(ctx, &creature);
         }
         dungeons::maraudon::arrived(ctx, &creature, point);
+        piznik::arrived(ctx, &creature, point);
         crate::creatures::festival::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
     }

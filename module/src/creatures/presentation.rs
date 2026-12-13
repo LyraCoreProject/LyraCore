@@ -612,6 +612,10 @@ pub(crate) fn clear_relay_temporary_faction(ctx: &ReducerContext, creature_guid:
     {
         return;
     }
+    restore_faction(ctx, creature_guid);
+}
+
+pub(super) fn restore_faction(ctx: &ReducerContext, creature_guid: u64) {
     let table = ctx.db.game_creature_presentation();
     let Some(mut state) = table.creature_guid().find(creature_guid) else {
         return;

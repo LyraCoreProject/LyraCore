@@ -413,7 +413,8 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
         (12225, "celebras_the_cursed") | (13282, "boss_noxxion") | (13716, "celebras_spirit")
     );
     let ignatz = (entry, script) == (4880, "npc_stinky_ignatz");
-    if !script.is_empty() && !dummy && !zulfarrak && !maraudon && !ignatz {
+    let piznik = entry == 4276 && script == "npc_piznik";
+    if !script.is_empty() && !dummy && !zulfarrak && !maraudon && !ignatz && !piznik {
         finding(findings, "creatures.script", entry);
     }
     if row.number::<u32>("static_flags1")? & 0x60 & !restored != 0 {
@@ -1702,6 +1703,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&4832) {
         entries.extend([4825, 4978, 4815, 4977]);
     }
+    if entries.contains(&4276) {
+        entries.extend([3998, 4001, 4003]);
+    }
     if entries.contains(&4508) {
         entries.insert(4514);
     }
@@ -1777,6 +1781,10 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         }
         let population = creature_population::collect(dump, &args.scope)?;
         immunities = eventai::vmangos::restorable_immunities(dump, &entries)?;
+        // Piznik keeps player immunity and drops only NPC immunity for quest 1090.
+        if entries.contains(&4276) {
+            immunities.insert(4276, 0x60);
+        }
         templates(
             dump,
             &entries,
@@ -1902,6 +1910,18 @@ pub(crate) mod tests {
                 416, 2523, 3579, 3527, 6112, 2673, 8996, 14444, 14305, 16085, 16421, 16995
             ])
         );
+    }
+
+    #[test]
+    fn a_scoped_piznik_import_includes_all_three_windshear_templates() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
+             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
+             effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
+        );
+        let mut entries = HashSet::from([4276]);
+        include_summon_templates(&source, &mut entries).unwrap();
+        assert_eq!(entries, HashSet::from([4276, 3998, 4001, 4003]));
     }
 
     #[test]
