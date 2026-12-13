@@ -48,6 +48,8 @@ tests = [
     { path = "module/src/instance/stratholme/residents.rs", function = "only_the_first_eligible_blaster_hit_claims_a_soul", rung = "unit" },
     { path = "module/src/instance/stratholme/residents.rs", function = "a_tagged_citizen_rolls_four_independent_souls", rung = "unit" },
     { path = "module/src/instance/stratholme/residents.rs", function = "only_original_acolytes_protect_the_crystal_after_discovery", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "wyrmthalak_summons_once_below_51_percent_even_while_casting", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "wyrmthalak_resets_on_attempt_and_only_cleaves_the_victim", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "lucifron_retries_doom_after_100_ms_then_repeats_from_success", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "gehennas_retries_only_the_refused_shadow_bolt", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "geddon_interrupts_and_holds_position_once_strictly_below_five_percent", rung = "unit" },
@@ -638,10 +640,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca boss_magmus src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_magmus.cpp:78-96. Patch 10 creature_template 9938. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
 
 [[known_gaps]]
-description = "Overlord Wyrmthalak does not summon a Spirestone Warlord and a Smolderthorn Berserker once below 51% health."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_overlord_wyrmthalak src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_overlord_wyrmthalak.cpp:153-157. Patch 10 creature_template 9568. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+description = "Overlord Wyrmthalak lacks the periodic evade check for a pull by a pet whose owner was out of sight or for moving above Z 100."
+path = "module/src/creatures/cycle/spell_list/named/blackrock_spire.rs"
+symbol = "update"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_overlord_wyrmthalak.cpp:83-115. Entry 9568 now casts all four spells and summons 9216 and 9268 once below 51% health."
 
 [[known_gaps]]
 description = "Broodlord Lashlayer does not cast Knock Away and halve the threat of each target it hits."

@@ -252,6 +252,21 @@ function = "claw_tentacles_and_abominations_retry_their_victim_casts_independent
 rung = "unit"
 
 [[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "spire_charge_openers_switch_targets_on_different_conditions"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "veteran_checks_the_chosen_attackers_cast_before_rolling_for_bash"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/blackrock_spire.rs"
+function = "halycon_death_summons_gizrul_away_from_his_home_until_corpse_decay"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/cycle/spell_list/named/eastern.rs"
 function = "eastern_scripts_keep_their_cast_order_and_entry_variants"
 rung = "unit"
@@ -1342,12 +1357,6 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 915701 command 20, rule 911901, refused eventai.command:10:parameters; generic_scripts 915701 command 3, rule 911901, refused eventai.command:10:parameters; generic_scripts 915701 command 59, rule 911901, refused eventai.command:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9196 Highlord Omokk: missing phase or HP rules, speech; vmangos C++ AI `boss_highlord_omokk`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_highlord_omokk.cpp:133 `boss_highlord_omokk` (GetAI_boss_highlordomokk). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 9237 War Master Voone: missing extra throws after misses, hit-driven weapon changes and Unarmed Passive; vmangos C++ AI `boss_warmaster_voone`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -1396,7 +1405,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:93 `NPC_CREST`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9819 Blackhand Veteran: missing repeat Shield Charge and conditional Shield Bash, flee or help, phase or HP rules, speech; vmangos C++ AI `npc_blackhand_veteran`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
+description = "Creature 9819 Blackhand Veteran: death does not notify the instance room event; vmangos C++ AI `npc_blackhand_veteran`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/ubrs_trash.cpp:107 `npc_blackhand_veteran` (GetAI_npc_blackhand_veteran). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -1414,7 +1423,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_emperor_dagran_thaurissan.cpp:245 `boss_moira_bronzebeard` (GetAI_boss_moira_bronzebeard). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 10220 Halycon: missing speech, summons; vmangos C++ AI `boss_halycon`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
+description = "Creature 10220 Halycon: Gizrul’s summon home stores coordinates but lacks the scripted return facing of 4.74 radians; vmangos C++ AI `boss_halycon`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_halycon.cpp:95 `boss_halycon` (GetAI_boss_halycon). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -1468,7 +1477,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/blackrock_spire.h:30 `NPC_REND_BLACKHAND`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 10430 The Beast: missing casts; vmangos C++ AI `boss_the_beast`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
+description = "Creature 10430 The Beast: missing out-of-combat Immolate upkeep and the skinning caster’s triggered Summon Finkle (16710); vmangos C++ AI `boss_the_beast`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_the_beast.cpp:153 `boss_the_beast` (GetAI_boss_thebeast). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."

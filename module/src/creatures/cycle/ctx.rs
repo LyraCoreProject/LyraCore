@@ -1883,6 +1883,27 @@ impl SpellListSink for CtxWorld<'_> {
             crate::creatures::ahnqiraj::paralyzed(self.ctx, &unit);
         }
     }
+    fn summon_attacker(
+        &mut self,
+        caster: u64,
+        entry: u32,
+        at: crate::creatures::SummonLocation,
+        target: u64,
+    ) {
+        let Some(boss) = self.ctx.db.game_world_entity().guid().find(caster) else {
+            return;
+        };
+        self.combat_rows.forget();
+        match crate::creatures::place_temporary_summon(self.ctx, &boss, entry, at) {
+            Ok(guid) => {
+                crate::threat::add_threat(self.ctx, guid, target, 0);
+                crate::combat::answer_creature_help(self.ctx, guid, target);
+            }
+            Err(error) => {
+                spacetimedb::log::warn!("Creature {caster} could not summon {entry}: {error}")
+            }
+        }
+    }
     fn guard_enraged(&mut self, caster: &ListCaster) {
         crate::encounter::dungeons::dire_maul::enrage(self.ctx, caster.guid, caster.victim);
     }

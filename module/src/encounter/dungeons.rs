@@ -1,5 +1,6 @@
 //! Instance death and home transitions from vMaNGOS d9173eca. Field numbers
 //! are local to each map, as in the corresponding instance script headers.
+mod blackrock_spire;
 mod deadmines;
 pub(crate) mod dialogue;
 pub(crate) mod dire_maul;
@@ -312,6 +313,8 @@ fn release_priests(ctx: &ReducerContext, boss: &WorldEntity) {
 
 fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)> {
     match entry {
+        // Halycon triggers a summon without a persistent encounter field.
+        10220 => Some((blackrock_spire::MAP, 0)),
         3914 => Some((SHADOWFANG, RETHILGORE)),
         4274 => Some((SHADOWFANG, FENRUS)),
         3927 => Some((SHADOWFANG, NANDOS)),
@@ -389,6 +392,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     };
     match id {
         _ if map == naxxramas::MAP => naxxramas::died(ctx, &boss, id),
+        _ if map == blackrock_spire::MAP => blackrock_spire::halycon_died(ctx, boss),
         _ if map == wailing_caverns::MAP => wailing_caverns::died(ctx, &boss, id),
         _ if map == zulgurub::MAP => zulgurub::died(ctx, &boss, id),
         razorfen_kraul::AGATHELOS => razorfen_kraul::died(ctx, &boss),
