@@ -207,31 +207,73 @@ pub(crate) fn whisper_text(
     Ok((message, language))
 }
 
+pub(crate) fn level_setting(ctx: &ReducerContext, key: &str, default: u32) -> u32 {
+    use crate::package_config::game_package_config;
+    ctx.db
+        .game_package_config()
+        .by_package_key()
+        .filter(("chat", key))
+        .next()
+        .and_then(|row| row.value.parse().ok())
+        .unwrap_or(default)
+}
+
+pub(crate) fn speaker_level(ctx: &ReducerContext, guid: u64) -> u32 {
+    use crate::native::realm_guild::game_guild_character;
+    // Local speech sees level-ups before logout. On a split Realm use the
+    // level reported with Character presence, including non-guild members.
+    crate::helpers::acting_entity_by_guid(ctx, guid)
+        .map(|entity| entity.level)
+        .or_else(|| crate::helpers::character_by_guid(ctx, guid).map(|c| u32::from(c.level)))
+        .or_else(|| {
+            ctx.db
+                .game_guild_character()
+                .guid()
+                .find(guid)
+                .map(|row| u32::from(row.level))
+        })
+        .unwrap_or_default()
+}
+
 pub(crate) fn whisper_lines(
     ctx: &ReducerContext,
     speaker_guid: u64,
     request: WhisperRequest,
 ) -> Result<Vec<RealmChatLine>, ChatRefusal> {
-    compose_whisper(speaker_guid, request, |target| {
-        crate::package_config::enabled(ctx, "chat", "AllowTwoSide.Interaction.Chat")
-            || crate::helpers::account_rank(ctx, speaker_guid) > 0
+    compose_whisper(speaker_guid, request, |target, same_team| {
+        let minimum = level_setting(ctx, "WhisperDiffZone.MinLevel", 0);
+        let wrong_faction = !same_team
+            && !crate::package_config::enabled(ctx, "chat", "AllowTwoSide.Interaction.Chat");
+        if !wrong_faction && minimum == 0 {
+            return Ok(());
+        }
+        if crate::helpers::account_rank(ctx, speaker_guid) > 0
             || crate::helpers::account_rank(ctx, target) > 0
+        {
+            return Ok(());
+        }
+        if wrong_faction {
+            return Err(ChatRefusal::WrongFaction);
+        }
+        if speaker_level(ctx, speaker_guid) < minimum {
+            return Err(ChatRefusal::WhisperLevel);
+        }
+        Ok(())
     })
 }
 
 fn compose_whisper(
     speaker_guid: u64,
     request: WhisperRequest,
-    allow_enemy: impl FnOnce(u64) -> bool,
+    admit: impl FnOnce(u64, bool) -> Result<(), ChatRefusal>,
 ) -> Result<Vec<RealmChatLine>, ChatRefusal> {
     let (message, universal) =
         whisper_text(&request.message, request.speaker.race, request.language)?;
     let target = request.target;
-    if !lyracore_shared::faction::same_team(request.speaker.race, target.race)
-        && !allow_enemy(target.guid)
-    {
-        return Err(ChatRefusal::WrongFaction);
-    }
+    admit(
+        target.guid,
+        lyracore_shared::faction::same_team(request.speaker.race, target.race),
+    )?;
     let to = |recipient: u64, kind: u8, named: u64, tag: u8, text: String| RealmChatLine {
         kind,
         speaker_guid: named,
@@ -460,7 +502,9 @@ mod tests {
         speaker: u64,
         request: WhisperRequest,
     ) -> Result<Vec<RealmChatLine>, ChatRefusal> {
-        compose_whisper(speaker, request, |_| false)
+        compose_whisper(speaker, request, |_, same_team| {
+            same_team.then_some(()).ok_or(ChatRefusal::WrongFaction)
+        })
     }
 
     const SPEAKER: u64 = 10;

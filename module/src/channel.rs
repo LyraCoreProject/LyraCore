@@ -708,6 +708,35 @@ fn change_member_flags(
     );
 }
 
+fn below_channel_level(ctx: &ReducerContext, guid: u64, channel: &ChatChannel) -> bool {
+    use crate::{
+        game_character,
+        realm_chat::{level_setting, speaker_level},
+    };
+    // Channel::Channel exempts ordinary custom channels.
+    if channel.builtin_id == 0 && !matches!(channel.name_key.as_str(), "world" | "china" | "中国")
+    {
+        return false;
+    }
+    let minimum = level_setting(ctx, "WorldChan.MinLevel", 0);
+    if minimum == 0 {
+        return false;
+    }
+    let level = speaker_level(ctx, guid);
+    if level >= minimum {
+        return false;
+    }
+    let bypass = level_setting(ctx, "PublicChansMute.BypassLevel", 61);
+    level < bypass
+        && !crate::helpers::character_by_guid(ctx, guid).is_some_and(|speaker| {
+            ctx.db
+                .game_character()
+                .by_account()
+                .filter(speaker.account_id)
+                .any(|character| u32::from(character.level) >= bypass)
+        })
+}
+
 pub(crate) fn chat_audience(
     ctx: &ReducerContext,
     speaker_guid: u64,
@@ -716,6 +745,9 @@ pub(crate) fn chat_audience(
     let team = team_for_race(request.speaker.race);
     let (channel, speaker) =
         membership(ctx, team, &request.channel_name, speaker_guid).map_err(ChatRefusal::Channel)?;
+    if below_channel_level(ctx, speaker_guid, &channel) {
+        return Err(ChatRefusal::ChannelLevel);
+    }
     let read_only = classify(&channel.name).is_some_and(|builtin| {
         !builtin.players_may_speak(crate::honor::current_rank(ctx, speaker_guid))
     });

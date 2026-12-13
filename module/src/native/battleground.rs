@@ -282,13 +282,7 @@ pub(super) fn team_chat(
         BattlegroundChat::Team
     };
     let packet = super::bounded(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
-        codec::build_battleground_chat(
-            kind,
-            guid,
-            u8::try_from(language).unwrap_or(0),
-            message.to_owned(),
-            chat_tag,
-        ),
+        codec::build_battleground_chat(kind, guid, language, message.to_owned(), chat_tag),
     )));
     for listener in audience {
         // Both team routes broadcast to the raid, including members who ignore the speaker.
