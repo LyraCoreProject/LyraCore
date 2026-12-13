@@ -23,15 +23,19 @@ pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
 }
 
 pub(crate) fn say(ctx: &ReducerContext, unit: WorldEntity, text: u32) {
-    speak(ctx, unit, text, None);
+    say_to(ctx, unit, text, 0);
+}
+
+pub(crate) fn say_to(ctx: &ReducerContext, unit: WorldEntity, text: u32, target: u64) {
+    speak(ctx, unit, text, target, None);
 }
 
 pub(crate) fn zone_yell(ctx: &ReducerContext, unit: WorldEntity, text: u32) {
     use lyracore_shared::chat::broadcast_chat::CREATURE_ZONE_YELL;
-    speak(ctx, unit, text, Some(CREATURE_ZONE_YELL));
+    speak(ctx, unit, text, 0, Some(CREATURE_ZONE_YELL));
 }
 
-fn speak(ctx: &ReducerContext, unit: WorldEntity, text: u32, mode: Option<u8>) {
+fn speak(ctx: &ReducerContext, unit: WorldEntity, text: u32, target: u64, mode: Option<u8>) {
     if let Some(line) = ctx.db.game_creature_ai_broadcast_text().id().find(text) {
         let chat_type = mode.unwrap_or(line.chat_type);
         if line.sound_id != 0 {
@@ -49,7 +53,7 @@ fn speak(ctx: &ReducerContext, unit: WorldEntity, text: u32, mode: Option<u8>) {
             line.male_text
         };
         if let Err(error) =
-            crate::chat::apply_send_chat_to(ctx, unit, 0, chat_type, line.language_id, message)
+            crate::chat::apply_send_chat_to(ctx, unit, target, chat_type, line.language_id, message)
         {
             spacetimedb::log::warn!("Dungeon speech {text}: {error}");
         }

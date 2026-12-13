@@ -533,6 +533,7 @@ pub struct RuledSpawnAtActorInstruction {
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RemoveAuraInstruction {
+    /// Zero removes all auras, as in Map::ScriptCommand_RemoveAura.
     pub spell_id: u32,
     pub target: InstructionTarget,
 }

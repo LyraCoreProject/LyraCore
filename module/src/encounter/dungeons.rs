@@ -6,6 +6,7 @@ pub(crate) mod dialogue;
 pub(crate) mod dire_maul;
 pub(crate) mod naxxramas;
 mod razorfen_kraul;
+pub(crate) mod scarlet_monastery;
 pub(crate) mod scholomance;
 mod sunken_temple;
 pub(crate) mod thermaplugg;
@@ -235,6 +236,9 @@ fn hidden_by(map: u32, entry: u32, done: impl FnOnce(u32) -> bool) -> bool {
 }
 
 pub(crate) fn hidden(ctx: &ReducerContext, spawn: &CreatureSpawn) -> bool {
+    if spawn.map_id == scarlet_monastery::MAP && spawn.instance_id != 0 {
+        return scarlet_monastery::hidden(ctx, spawn);
+    }
     if spawn.map_id == deadmines::MAP && spawn.instance_id != 0 {
         return deadmines::hidden(ctx, spawn);
     }
@@ -310,6 +314,9 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
     match entry {
         // Halycon triggers a summon without a persistent encounter field.
         10220 => Some((blackrock_spire::MAP, 0)),
+        scarlet_monastery::MOGRAINE | scarlet_monastery::WHITEMANE => {
+            Some((scarlet_monastery::MAP, scarlet_monastery::PAIR))
+        }
         3914 => Some((SHADOWFANG, RETHILGORE)),
         4274 => Some((SHADOWFANG, FENRUS)),
         3927 => Some((SHADOWFANG, NANDOS)),
@@ -391,6 +398,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         _ if map == blackrock_spire::MAP => blackrock_spire::halycon_died(ctx, boss),
         _ if map == wailing_caverns::MAP => wailing_caverns::died(ctx, &boss, id),
         _ if map == zulgurub::MAP => zulgurub::died(ctx, &boss, id),
+        scarlet_monastery::PAIR => scarlet_monastery::died(ctx, &boss),
         razorfen_kraul::AGATHELOS => razorfen_kraul::died(ctx, &boss),
         RETHILGORE | FENRUS | NANDOS => {
             upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0);

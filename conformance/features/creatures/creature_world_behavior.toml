@@ -917,11 +917,10 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 405901 command 20, rule 405901, refused eventai.command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
-[[known_gaps]]
-description = "Creature 4303 Scarlet Abbot: missing flee or help. Bucket 2: C++ names the entry. Instance population 189, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/instance_scarlet_monastery.cpp:37 `NPC_SCARLET_ABBOT`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+[[tests]]
+path = "module/src/encounter/dungeons/scarlet_monastery.rs"
+function = "the_abbot_joins_mograines_six_assisting_entries"
+rung = "unit"
 
 [[known_gaps]]
 description = "Creature 4417 Defias Taskmaster: missing movement or combat controls; Refused translation: `eventai.command-condition:2428`. Bucket 1: EventAI rule LyraCore refuses. Deadmines, playable with the encounter-owning Package; Alliance starter profile."

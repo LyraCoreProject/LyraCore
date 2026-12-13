@@ -521,6 +521,7 @@ pub enum RelayInstruction {
     ChoosePhase(Vec<u8>),
     StartForAll(StartForAll),
     CompleteGordokTribute,
+    MograineRevived,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1845,6 +1846,9 @@ fn parse_world_instruction(fields: &[&str]) -> Option<Result<RelayInstruction, S
         ["notify-encounter", "dire-maul-gordok-tribute", "complete"] => {
             Ok(RelayInstruction::CompleteGordokTribute)
         }
+        ["notify-encounter", "scarlet-monastery-mograine", "mograine-revived"] => {
+            Ok(RelayInstruction::MograineRevived)
+        }
         ["notify-encounter", "blackrock-depths-tomb-of-seven", "begin"] => {
             Ok(RelayInstruction::BeginTombOfSeven)
         }
@@ -2881,6 +2885,12 @@ fn apply_leaf_for_pair(
         RelayInstruction::CompleteGordokTribute => {
             crate::encounter::dungeons::dire_maul::tribute::complete(ctx, guid)
         }
+        RelayInstruction::MograineRevived => crate::encounter::notify_from_eventai(
+            ctx,
+            guid,
+            crate::encounter::EncounterBinding::ScarletMonasteryMograine,
+            crate::encounter::EncounterSignal::MograineRevived,
+        ),
         RelayInstruction::BeginTombOfSeven => {
             crate::encounter::blackrock_depths::challenge(ctx, guid)
         }
@@ -4145,6 +4155,15 @@ mod tests {
             Ok(RelayInstruction::CompleteGordokTribute)
         );
         assert!(parse_instruction("notify-encounter:dire-maul-gordok-tribute:begin").is_err());
+    }
+
+    #[test]
+    fn the_resurrection_relay_only_accepts_revival() {
+        assert_eq!(
+            parse_instruction("notify-encounter:scarlet-monastery-mograine:mograine-revived"),
+            Ok(RelayInstruction::MograineRevived)
+        );
+        assert!(parse_instruction("notify-encounter:scarlet-monastery-mograine:complete").is_err());
     }
 
     #[test]

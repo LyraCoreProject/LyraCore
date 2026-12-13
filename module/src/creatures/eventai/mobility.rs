@@ -482,7 +482,7 @@ pub(crate) fn scripted_react_state(ctx: &ReducerContext, creature_guid: u64) -> 
 
 /// Creature::Respawn removes the old life and makes the normal spawn tick due now.
 /// A GUID can still address its spawn after the corpse has decayed.
-pub(super) fn respawn(
+pub(crate) fn respawn(
     ctx: &ReducerContext,
     map_id: u32,
     instance_id: u64,

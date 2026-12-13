@@ -2365,7 +2365,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .game_aura()
             .by_target()
             .filter(&target_guid)
-            .filter(|aura| aura.spell_id == spell_id)
+            .filter(|aura| spell_id == 0 || aura.spell_id == spell_id)
             .collect::<Vec<_>>();
         crate::spell::shed_auras(self.ctx, rows);
         true

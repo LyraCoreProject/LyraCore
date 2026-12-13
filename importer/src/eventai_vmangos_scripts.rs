@@ -641,6 +641,9 @@ fn compile_with_roles(
             (ScriptTable::Gossip, 574000, 37, [6, 3, 0, 0], 0) if command.condition == 5740 => {
                 source.encounter_command(14353, command)?
             }
+            (ScriptTable::Generic, 9232, 37, [1, 3, 0, 0], 0) => {
+                source.encounter_command(3976, command)?
+            }
             _ => compiling.instruction(&mut script)?,
         };
         if command.kind == 18 && matches!(actor, Party::Source(_)) {
@@ -2617,6 +2620,101 @@ mod tests {
         source.world.object_types.insert(180, (1, 0));
         source.world.gameobject_templates.insert(180);
         source
+    }
+
+    #[test]
+    fn scarlet_resurrection_keeps_both_spell_lists_and_the_delayed_revival() {
+        let mut source = source();
+        source.spell_lists.extend([39760, 39770]);
+        source.spells.insert(9257);
+        spoken(&mut source, 6532);
+        spoken(&mut source, 6533);
+        let mut say = step(0, [0; 4]);
+        say.ints[0] = 6533;
+        let mut list = step(55, [39760, 0, 0, 0]);
+        list.ints[0] = 100;
+        let mut child = vec![
+            step(28, [0; 4]),
+            say.clone(),
+            step(15, [9257, 0, 0, 0]),
+            step(4, [46, 33554944, 2, 0]),
+            step(42, [1, 0, 0, 0]),
+            step(43, [1, 0, 0, 0]),
+            step(37, [1, 3, 0, 0]),
+            step(44, [2, 0, 0, 0]),
+            step(52, [0; 4]),
+            list.clone(),
+        ];
+        for (i, command) in child.iter_mut().enumerate() {
+            command.delay = if i < 3 { 3 } else { 4 };
+            command.priority = (if i < 3 { i } else { i - 3 }) as u32;
+        }
+        start_from(&mut source, ScriptTable::Generic, 9232, child);
+        list.longs[0] = 39770;
+        say.ints[0] = 6532;
+        let mut parent = vec![
+            say,
+            list,
+            step(42, [1, 0, 0, 0]),
+            step(43, [1, 0, 0, 0]),
+            step(52, [0; 4]),
+        ];
+        for command in &mut parent {
+            command.flags = SWAP_INITIAL;
+        }
+        let mut start = step(39, [9232, 0, 0, 0]);
+        start.ints[0] = 100;
+        parent.push(start);
+        source.scripts.insert(397606, parent);
+        let mut trigger = event([397606, 0, 0]);
+        trigger.id = 397606;
+        trigger.entry = 3976;
+        trigger.kind = 8;
+        trigger.inverse_phases = 5;
+        trigger.params = [9232, u32::MAX, 0, 0];
+        let imported = HashSet::from([3976, 3977]);
+        let scripts = Scripts::compile(&source, &imported);
+        let (_, rule) = source.compile_event(&trigger, &imported, &scripts).unwrap();
+        assert_eq!(
+            rule.instructions[1],
+            format!("as:provided:spell-list:{}", joined(&[39770; 100]))
+        );
+        assert!(rule.relays.contains(&9232));
+        let steps = &scripts.definitions[&9232].steps;
+        assert!(steps[7].starts_with("4000,3,"));
+        assert!(steps[7].ends_with(",notify-encounter:scarlet-monastery-mograine:mograine-revived"));
+        assert!(steps[10].ends_with(&format!(",spell-list:{}", joined(&[39760; 100]))));
+        assert!(compile_script(
+            &source,
+            &imported,
+            ScriptTable::Generic,
+            9233,
+            &[step(37, [1, 3, 0, 0])]
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn whitemane_approaches_only_the_bound_instance_creature() {
+        let mut source = source();
+        let mut movement = aimed(3, [2, 0, 69, 2], (12, [2, 0]), 0);
+        movement.ints[0] = 101;
+        movement.position[0] = 3.0;
+        let imported = HashSet::from([3977]);
+        let scripts = Scripts::compile(&source, &imported);
+        let mut trigger = event([397702, 0, 0]);
+        trigger.entry = 3977;
+        trigger.kind = 2;
+        trigger.params = [50, 0, 0, 0];
+        source.scripts.insert(397702, vec![movement.clone()]);
+        let (_, rule) = source.compile_event(&trigger, &imported, &scripts).unwrap();
+        assert_eq!(
+            rule.instructions,
+            ["notify-encounter:scarlet-monastery-mograine:approach-mograine"]
+        );
+        movement.target_params[0] = 3;
+        source.scripts.insert(397702, vec![movement]);
+        assert!(source.compile_event(&trigger, &imported, &scripts).is_err());
     }
 
     #[test]

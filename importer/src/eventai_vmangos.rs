@@ -578,6 +578,8 @@ impl Source {
             (11489, &[11727]),
             (10399, &[6527, 6289]),
             (11136, &[6451, 6452, 6453, 6454, 6455]),
+            (3976, &[12389, 12390, 12470, 12472, 12469, 12471, 12473]),
+            (3977, &[2973]),
             (10440, &[11812, 11813, 11814, 11815]),
             (16031, &[11816, 11817, 11931]),
         ] {
@@ -805,7 +807,22 @@ impl Source {
                 } else {
                     compiled.guards.push(0);
                 }
-                let instruction = if command.kind == 37 {
+                let instruction = if event.entry == 3977
+                    && self
+                        .source_maps
+                        .get(&3977)
+                        .is_none_or(|maps| maps.contains(&189))
+                    && command.kind == 3
+                    && command.target == 12
+                    && command.target_params == [2, 0]
+                    && command.flags == 0
+                    && command.longs == [2, 0, 69, 2]
+                    && command.ints == [101, 0, 0, 0]
+                    && command.position == [3.0, 0.0, 0.0, 0.0]
+                {
+                    // DATA_MOGRAINE is local to Scarlet Monastery.
+                    "notify-encounter:scarlet-monastery-mograine:approach-mograine".into()
+                } else if command.kind == 37 {
                     self.encounter_command(event.entry, command)?
                 } else if matches!(command.kind, 39 | 68) {
                     let target = if matches!(command.target, 10 | 11 | 24) {
@@ -920,6 +937,8 @@ impl Source {
             return Err("encounter-parameters".into());
         }
         let (map, binding) = match (entry, field) {
+            (3976, 1) if state <= 3 => (189, "scarlet-monastery-mograine"),
+            (3977, 1) if state == 0 => (189, "scarlet-monastery-mograine"),
             (4832, 10) => (48, "blackfathom-deeps-kelris"),
             // The six ReachedHome scripts write TYPE_LYCEUM, not TYPE_TOMB_OF_SEVEN.
             (9034..=9038 | 9040, 4) if state == 2 => (230, "blackrock-depths-lyceum"),
@@ -955,6 +974,8 @@ impl Source {
             return Err(format!("encounter-cross-map:{entry}:{field}"));
         }
         let signal = match state {
+            2 if map == 189 => "mograine-fell",
+            3 if map == 189 => "mograine-revived",
             0 => "reset",
             1 => "begin",
             2 => "fail",
@@ -1316,6 +1337,7 @@ impl Source {
                 compile_summon(c, compiled)
             }
             74 if target == "self" => self.add_aura(c),
+            14 if actor && c.longs == [0; 4] => Ok("remove-all-auras".into()),
             14 if actor && b == 0 && self.spells.contains(&a) => {
                 Ok(format!("remove-aura:{a}:self"))
             }
@@ -2677,8 +2699,8 @@ mod tests {
     fn dungeon_speech_follows_speaker_templates_without_an_eventai_command() {
         let mut source = source();
         for id in [
-            4364u32, 4490, 4703, 6217, 6220, 6289, 6451, 6452, 6453, 6454, 6455, 6527, 7797, 9348,
-            9411, 9413, 9472, 9481, 11727, 11812, 11816, 11817, 11931, 11932,
+            2973u32, 4364, 4490, 4703, 6217, 6220, 6289, 6451, 6452, 6453, 6454, 6455, 6527, 7797,
+            9348, 9411, 9413, 9472, 9481, 11727, 11812, 11816, 11817, 11931, 11932,
         ] {
             source.broadcasts.insert(
                 id,
@@ -2690,6 +2712,7 @@ mod tests {
         }
         let entries = HashSet::new();
         for (speaker, count) in [
+            (3977, 1),
             (11261, 1),
             (5709, 1),
             (5710, 2),
@@ -2924,6 +2947,35 @@ mod tests {
                 .unwrap_err(),
             "encounter-cross-map:9034:4"
         );
+    }
+
+    #[test]
+    fn mograines_first_death_is_not_a_failure_and_revival_is_not_completion() {
+        let mut source = source();
+        for (entry, state, signal) in [
+            (3976, 1, "begin"),
+            (3976, 2, "mograine-fell"),
+            (3976, 3, "mograine-revived"),
+            (3976, 0, "reset"),
+            (3977, 0, "reset"),
+        ] {
+            assert_eq!(
+                source
+                    .encounter_command(entry, &step(37, [1, state, 0, 0]))
+                    .unwrap(),
+                format!("notify-encounter:scarlet-monastery-mograine:{signal}")
+            );
+        }
+        assert!(source
+            .encounter_command(3977, &step(37, [1, 2, 0, 0]))
+            .is_err());
+        assert!(source
+            .encounter_command(3976, &step(37, [1, 4, 0, 0]))
+            .is_err());
+        source.source_maps.insert(3976, BTreeSet::from([33]));
+        assert!(source
+            .encounter_command(3976, &step(37, [1, 1, 0, 0]))
+            .is_err());
     }
 
     #[test]

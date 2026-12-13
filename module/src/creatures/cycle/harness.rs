@@ -2714,7 +2714,9 @@ impl EventAiWorld for Scenario {
         if self.eventai_unit(target_guid).is_none() {
             return false;
         }
-        self.auras.borrow_mut().remove(&(target_guid, spell_id));
+        self.auras
+            .borrow_mut()
+            .retain(|&(guid, spell)| guid != target_guid || (spell_id != 0 && spell_id != spell));
         true
     }
 
