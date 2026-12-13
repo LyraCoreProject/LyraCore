@@ -229,6 +229,7 @@ pub(crate) mod character_owned_tripwire {
                 "game_creature_targeted_emote",
                 "game_creature_quest_tap",
                 "game_creature_quest_tap_member",
+                "game_scarlet_trainee",
                 "game_zulian_prowler",
             ],
             "creature-owned state cleared by `despawn_creature_entity`; `creature_teardown_architecture_test` checks each",
@@ -2766,6 +2767,10 @@ mod creature_teardown_architecture_test {
         (
             "game_mandokir",
             &[("module/src/creatures/mandokir.rs", "forget")],
+        ),
+        (
+            "game_scarlet_trainee",
+            &[("module/src/creatures/scarlet_trainees.rs", "forget")],
         ),
         (
             "game_chained_spirit",
