@@ -1,6 +1,6 @@
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
-use super::loader::{parse_i32, parse_u32, parse_u64, parse_u8};
+use super::loader::{nonzero_u32, parse_i32, parse_u32, parse_u64, parse_u8};
 use crate::creatures::tick::game_creature_spline;
 
 use crate::{
@@ -36,6 +36,14 @@ pub enum RelaySubject {
     NearestPlayer(u32),
     SourceOwner,
     MapEventTarget(u32),
+    MapEventSource(u32),
+    MapEventExtraCreature(MapEventExtraCreature),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MapEventExtraCreature {
+    event: u32,
+    entry: u32,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1109,13 +1117,15 @@ fn validate_subject_dependency(
     subject: RelaySubject,
 ) -> Result<(), String> {
     let (kind, entry, exists) = match subject {
-        RelaySubject::NearbyCreature(nearby) | RelaySubject::AllNearbyCreatures(nearby) => (
+        RelaySubject::NearbyCreature(RelayNearby { entry, .. })
+        | RelaySubject::AllNearbyCreatures(RelayNearby { entry, .. })
+        | RelaySubject::MapEventExtraCreature(MapEventExtraCreature { entry, .. }) => (
             "creature_template",
-            nearby.entry,
+            entry,
             ctx.db
                 .game_creature_template()
                 .entry()
-                .find(nearby.entry)
+                .find(entry)
                 .is_some(),
         ),
         RelaySubject::NearbyGameObject(nearby) => (
@@ -1378,12 +1388,13 @@ pub(super) fn parse_subject(encoded: &str) -> Result<RelaySubject, String> {
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
         ["source"] => Ok(RelaySubject::Source),
-        ["map-event-target", id] => {
-            let event = parse_u32(id)?;
-            if event == 0 {
-                return Err("map event target needs a nonzero event".into());
-            }
-            Ok(RelaySubject::MapEventTarget(event))
+        ["map-event-target", id] => Ok(RelaySubject::MapEventTarget(nonzero_u32(id, "map event")?)),
+        ["map-event-source", id] => Ok(RelaySubject::MapEventSource(nonzero_u32(id, "map event")?)),
+        ["map-event-extra-creature", id, entry] => {
+            Ok(RelaySubject::MapEventExtraCreature(MapEventExtraCreature {
+                event: nonzero_u32(id, "map event")?,
+                entry: nonzero_u32(entry, "extra creature")?,
+            }))
         }
         ["source-owner"] => Ok(RelaySubject::SourceOwner),
         ["selected"] => Ok(RelaySubject::Selected),
@@ -2273,10 +2284,15 @@ fn apply_leaf_for_pair(
         RelayInstruction::CustomAnimation(id) => {
             crate::gameobject::script::animate(ctx, guid, target_guid, *id)
         }
-        RelayInstruction::MapEvent(event) => {
-            event.execute(ctx, guid, target_guid);
-            Ok(())
-        }
+        RelayInstruction::MapEvent(event) => event
+            .execute(ctx, guid, target_guid)
+            .then_some(())
+            .ok_or_else(|| {
+                format!(
+                    "map event {} refused command {}",
+                    event.event_id, event.command
+                )
+            }),
         RelayInstruction::CreateItem(_) | RelayInstruction::MeetingStone(_) => {
             let player = [target_guid, guid]
                 .into_iter()
@@ -3071,6 +3087,12 @@ fn resolve_subject(
     run: &RelayRun,
     subject: RelaySubject,
 ) -> Result<Vec<u64>, String> {
+    use crate::map_event::Participant;
+    let participant = |event, role| {
+        crate::map_event::unit(ctx, run.map_id, run.instance_id, event, role)
+            .map(|guid| vec![guid])
+            .ok_or_else(|| format!("relay map event {event} has no matching unit"))
+    };
     match subject {
         RelaySubject::OptionalSelected => {
             Ok(vec![
@@ -3081,10 +3103,10 @@ fn resolve_subject(
                 },
             ])
         }
-        RelaySubject::MapEventTarget(event) => {
-            crate::map_event::main_target(ctx, run.map_id, run.instance_id, event)
-                .map(|guid| vec![guid])
-                .ok_or_else(|| format!("relay map event {event} has no target"))
+        RelaySubject::MapEventTarget(event) => participant(event, Participant::Target),
+        RelaySubject::MapEventSource(event) => participant(event, Participant::Source),
+        RelaySubject::MapEventExtraCreature(extra) => {
+            participant(extra.event, Participant::ExtraCreature(extra.entry))
         }
         RelaySubject::SourceOwner => {
             let source = live_unit_in_run(ctx, run, run.source_guid)?;
@@ -4422,6 +4444,22 @@ mod tests {
 
     #[test]
     fn combat_steps_keep_the_assisted_unit_and_reversed_threat_source() {
+        let attack = parse_step("0,0,1,source>map-event-source:648,attack-start").unwrap();
+        assert_eq!(
+            attack.participants.target,
+            RelaySubject::MapEventSource(648)
+        );
+        let swapped =
+            parse_step("0,0,1,map-event-extra-creature:5944:1840>source,set-stand-state:8")
+                .unwrap();
+        assert_eq!(
+            swapped.participants.source,
+            RelaySubject::MapEventExtraCreature(MapEventExtraCreature {
+                event: 5944,
+                entry: 1840
+            })
+        );
+        assert!(parse_subject("map-event-extra-creature:5944:0").is_err());
         let assist = parse_step("0,0,1,source>map-event-target:5944,assist-unit").unwrap();
         assert_eq!(
             assist.participants.target,

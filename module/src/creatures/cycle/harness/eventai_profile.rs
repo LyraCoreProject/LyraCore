@@ -847,6 +847,69 @@ fn failed_command_aborts_its_list_and_retry_leaves_the_other_list_effects() {
     assert_eq!(scenario.eventai_emotes().len(), 2);
 }
 
+fn start_map_event() -> MapEventCommand {
+    MapEventCommand {
+        command: 61,
+        event_id: 5944,
+        datalong2: 60,
+        datalong3: 0,
+        datalong4: 0,
+        success_condition: 0,
+        success_script: 0,
+        failure_condition: 0,
+        failure_script: 0,
+    }
+}
+
+#[test]
+fn attack_start_uses_the_map_event_source_instead_of_the_aggro_target() {
+    let ai = definition(
+        EventAiSubject::Entry(ENTRY),
+        26,
+        InstructionSelection::All,
+        vec![CreatureInstruction::AttackStart(
+            InstructionTarget::MapEventSource(5944),
+        )],
+    );
+    let mut scenario = world()
+        .player(ALLY, point(3.0))
+        .attacking(CREATURE, TARGET)
+        .eventai_native_definition(ai);
+    assert!(scenario.eventai_map_event(ALLY, TARGET, start_map_event()));
+    dispatch(&mut scenario, CREATURE);
+    assert_eq!(scenario.eventai_victim(CREATURE), Some(ALLY));
+}
+
+#[test]
+fn missing_map_events_and_duplicate_starts_respect_the_list_abort_flag() {
+    let start = start_map_event();
+    for (started, command, abort, expected_emotes) in [
+        (false, 62, true, 1),
+        (false, 62, false, 2),
+        (true, 61, true, 1),
+        (false, 61, true, 2),
+        (true, 62, true, 2),
+    ] {
+        let mut definition = command_list_definition(false, if abort { vec![0] } else { vec![] });
+        definition.rules[0].instructions.swap(0, 1);
+        definition.rules[0].instructions[0] = CreatureInstruction::MapEvent(MapEventInstruction {
+            command: MapEventCommand {
+                command,
+                datalong2: 0,
+                ..start
+            },
+            target: InstructionTarget::ProvidedTarget,
+        });
+        let mut scenario = world().eventai_native_definition(definition);
+        if started {
+            assert!(scenario.eventai_map_event(CREATURE, TARGET, start));
+        }
+        dispatch(&mut scenario, CREATURE);
+        assert_eq!(scenario.eventai_emotes().len(), expected_emotes);
+        assert_eq!(scenario.eventai_creature_state(CREATURE).phase, 2);
+    }
+}
+
 #[test]
 fn assisting_prefers_the_units_victim_then_its_attacker_within_forty_yards() {
     let ai = definition(
@@ -880,21 +943,7 @@ fn assisting_prefers_the_units_victim_then_its_attacker_within_forty_yards() {
         if busy {
             scenario = scenario.attacking(CREATURE, other);
         }
-        scenario.eventai_map_event(
-            CREATURE,
-            ALLY,
-            MapEventCommand {
-                command: 61,
-                event_id: 5944,
-                datalong2: 60,
-                datalong3: 0,
-                datalong4: 0,
-                success_condition: 0,
-                success_script: 0,
-                failure_condition: 0,
-                failure_script: 0,
-            },
-        );
+        assert!(scenario.eventai_map_event(CREATURE, ALLY, start_map_event()));
         dispatch(&mut scenario, CREATURE);
         assert_eq!(scenario.eventai_victim(CREATURE), expected);
         assert_eq!(scenario.threat_value(CREATURE, TARGET), expected.map(|_| 0));

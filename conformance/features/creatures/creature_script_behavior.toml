@@ -79,6 +79,9 @@ tests = [
     { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "object_commands_run_from_the_creature_without_an_invoker", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "combat_stop_fires_leave_before_reset_and_only_clears_the_sources_threat", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "leaving_combat_is_once_and_the_guard_can_stop_both_sides", rung = "unit" },
+    { path = "module/src/map_event.rs", function = "participant_selection_skips_missing_units_and_keeps_extra_target_order", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "attack_start_uses_the_map_event_source_instead_of_the_aggro_target", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "missing_map_events_and_duplicate_starts_respect_the_list_abort_flag", rung = "unit" },
     { path = "module/src/map_event.rs", function = "map_event_notifications_visit_main_and_extra_targets_in_source_order", rung = "unit" },
     { path = "module/src/map_event.rs", function = "expiry_is_strict_then_main_and_ordered_extras_check_failure_first", rung = "unit" },
     { path = "module/src/map_event.rs", function = "callbacks_use_each_live_source_and_the_original_target", rung = "unit" },
@@ -249,7 +252,7 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.start-script-source-target-swap; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "eventai.target full-world 28, alliance-single 0: source target selection cannot be translated"
+description = "Direct EventAI can select a map event’s source or target for attacks, speech and script starts. It still refuses extra-creature source swaps and instance data selectors. The earlier eventai.target count of 28 full-world refusals predates these changes."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.target; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -1395,7 +1398,7 @@ symbol = "eventai_broadcast"
 evidence = "vmangos d9173eca creature_ai_events and creature_ai_scripts 214901 select broadcast 512 with male_text_loc3 in locales_broadcast_text. src/game/Objects/Object.cpp:3475-3480 uses LocalizedPacketDo. src/game/Chat/MonsterChatBuilder.h:61 and src/game/ObjectMgr.cpp:10060-10078 select by locale and gender. Core c16fa4b8f importer/src/eventai_vmangos.rs:151-152 stores base variants. engine.rs:1363-1378,1569-1588 selects by display gender and passes one resolved message to apply_send_chat_to without the broadcast ID."
 
 [[known_gaps]]
-description = "Map event commands can dispatch callbacks, but a missing event cannot abort the calling script. Selector 23 cannot look up participants. Recursive notifications of the same event and data are suppressed and nesting stops at 16."
+description = "Delayed scripts resolve a map event’s source, target and first matching extra creature (selectors 22–24) only for units. GameObject participants remain unsupported for those selectors. Recursive notifications of the same event and data are suppressed and nesting stops at 16."
 path = "module/src/map_event.rs"
 symbol = "execute"
-evidence = "vmangos d9173eca Maps/ScriptCommands.cpp and Maps/Map.cpp, scripted events and target dispatch."
+evidence = "vmangos d9173eca ScriptMgr.cpp GetTargetByType selects the extra target by entry in registration order. Maps/ScriptCommands.cpp commands 61–66 and 69 return ShouldAbortScript on failure. Both script engines now apply the failure policy to missing events and duplicate starts."

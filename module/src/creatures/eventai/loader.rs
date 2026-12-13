@@ -1529,6 +1529,18 @@ fn parse_encounter_signal(value: &str) -> Result<crate::encounter::EncounterSign
 }
 
 fn parse_target(value: &str) -> Result<InstructionTarget, String> {
+    if let Some(id) = value.strip_prefix("map-event-source.") {
+        return Ok(InstructionTarget::MapEventSource(nonzero_u32(
+            id,
+            "map event",
+        )?));
+    }
+    if let Some(id) = value.strip_prefix("map-event-target.") {
+        return Ok(InstructionTarget::MapEventTarget(nonzero_u32(
+            id,
+            "map event",
+        )?));
+    }
     match value {
         "opponent" => Ok(InstructionTarget::CurrentOpponent),
         "provided" => Ok(InstructionTarget::ProvidedTarget),
@@ -2372,6 +2384,11 @@ mod tests {
             ))
         );
         assert!(parse_instruction("assist-unit:map-event:0").is_err());
+        assert_eq!(
+            parse_instruction("attack-start:map-event-source.1273").unwrap(),
+            CreatureInstruction::AttackStart(InstructionTarget::MapEventSource(1273))
+        );
+        assert!(parse_instruction("attack-start:map-event-target.0").is_err());
         assert_eq!(
             parse_instruction("add-threat:provided"),
             Ok(CreatureInstruction::AddThreat(

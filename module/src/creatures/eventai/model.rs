@@ -386,6 +386,7 @@ pub enum InstructionTarget {
     ProvidedTarget,
     MapEventTarget(u32),
     NearbyRelaySource(super::relay::RelayNearby),
+    MapEventSource(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -759,7 +760,12 @@ impl MapEventCommand {
         lyracore_shared::eventai::map_event_callbacks(self.command, self.data(), self.params())
     }
 
-    pub(super) fn execute(self, ctx: &spacetimedb::ReducerContext, source: u64, target: u64) {
+    pub(super) fn execute(
+        self,
+        ctx: &spacetimedb::ReducerContext,
+        source: u64,
+        target: u64,
+    ) -> bool {
         crate::map_event::execute(
             ctx,
             source,
@@ -767,7 +773,7 @@ impl MapEventCommand {
             self.command,
             self.data(),
             self.params(),
-        );
+        )
     }
 }
 

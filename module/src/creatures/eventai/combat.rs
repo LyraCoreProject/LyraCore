@@ -575,7 +575,12 @@ pub(super) fn target<W: EventAiWorld>(
             nearby.sort_unstable();
             pick(choice, &nearby)
         }
-        InstructionTarget::MapEventTarget(event) => world.eventai_map_target(&creature, event),
+        InstructionTarget::MapEventTarget(event) => {
+            world.eventai_map_unit(&creature, event, crate::map_event::Participant::Target)
+        }
+        InstructionTarget::MapEventSource(event) => {
+            world.eventai_map_unit(&creature, event, crate::map_event::Participant::Source)
+        }
         InstructionTarget::CurrentOpponent => context.current_target_guid,
         InstructionTarget::SelfActor => Some(context.creature_guid),
         InstructionTarget::Invoker => context.invoker_guid,

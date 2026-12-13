@@ -327,15 +327,29 @@ fn parties(
                 kind: Kind::GameObject,
             };
         }
-        23 if first > 0 && matches!(command.kind, 72 | 75) => {
+        22 | 23 if first > 0 => {
+            let role = if command.target == 22 {
+                "source"
+            } else {
+                "target"
+            };
             unused(second)?;
             target = Party::Found {
-                subject: format!("map-event-target:{first}"),
+                subject: format!("map-event-{role}:{first}"),
                 kind: Kind::Unit,
             };
         }
+        24 if first > 0 && second > 0 => {
+            if !imported.contains(&u64::from(second)) {
+                return Err(format!("target:24:template:{second}"));
+            }
+            target = Party::Found {
+                subject: format!("map-event-extra-creature:{first}:{second}"),
+                kind: Kind::Creature,
+            };
+        }
         // Tiev Mordune turns and casts at the nearest player in consecutive steps.
-        25 if first > 0 && matches!(command.kind, 15 | 35) => {
+        25 if first > 0 && matches!(command.kind, 15 | 26 | 35) => {
             searches_from_source()?;
             unused(second)?;
             target = Party::Found {
@@ -2338,6 +2352,22 @@ mod tests {
                 "source>source,cast-options:42:1:1:0:0:1".to_owned(),
             ),
             (
+                aimed(26, [0; 4], (25, [30, 0]), 0),
+                "source>nearest-player:30,attack-start".to_owned(),
+            ),
+            (
+                aimed(26, [0; 4], (22, [648, 0]), 0),
+                "source>map-event-source:648,attack-start".to_owned(),
+            ),
+            (
+                aimed(35, [0; 4], (23, [4901, 0]), 0),
+                "source>map-event-target:4901,turn-to-target".to_owned(),
+            ),
+            (
+                aimed(28, sit, (24, [5944, 100]), SWAP_FINAL),
+                "map-event-extra-creature:5944:100>source,set-stand-state:8".to_owned(),
+            ),
+            (
                 aimed(72, [0; 4], (23, [5944, 0]), 0),
                 "source>map-event-target:5944,assist-unit".to_owned(),
             ),
@@ -2383,6 +2413,11 @@ mod tests {
             (aimed(28, sit, (11, [901, 0]), 0), "target:11:spawn:901"),
             (aimed(28, sit, (13, [181, 15]), 0), "target:13:template:181"),
             (aimed(28, sit, (14, [701, 0]), 0), "target:14:spawn:701"),
+            (
+                aimed(28, sit, (24, [5944, 555]), 0),
+                "target:24:template:555",
+            ),
+            (aimed(28, sit, (23, [5944, 1]), 0), "target:23:parameters"),
             (aimed(28, sit, (28, [100, 30]), 0), "target:28"),
             (
                 aimed(88, [0; 4], (0, [0, 0]), SWAP_FINAL),

@@ -2557,7 +2557,12 @@ impl EventAiWorld for Scenario {
         EngageSink::engage(self, summon_guid, target_guid, Pull::Assisted);
     }
 
-    fn eventai_map_target(&self, actor: &EventAiUnit, event: u32) -> Option<u64> {
+    fn eventai_map_unit(
+        &self,
+        actor: &EventAiUnit,
+        event: u32,
+        role: crate::map_event::Participant,
+    ) -> Option<u64> {
         self.eventai_map_events
             .iter()
             .rev()
@@ -2567,7 +2572,11 @@ impl EventAiWorld for Scenario {
                     && self.eventai_unit(source).is_some_and(|u| {
                         u.map_id == actor.map_id && u.instance_id == actor.instance_id
                     }))
-                .then_some(target)
+                .then_some(match role {
+                    crate::map_event::Participant::Source => source,
+                    crate::map_event::Participant::Target => target,
+                    crate::map_event::Participant::ExtraCreature(_) => return None,
+                })
             })
     }
 
@@ -2950,8 +2959,25 @@ impl EventAiWorld for Scenario {
         true
     }
 
-    fn eventai_map_event(&mut self, source: u64, target: u64, command: eventai::MapEventCommand) {
+    fn eventai_map_event(
+        &mut self,
+        source: u64,
+        target: u64,
+        command: eventai::MapEventCommand,
+    ) -> bool {
+        let exists = self.eventai_unit(source).is_some_and(|actor| {
+            self.eventai_map_unit(
+                &actor,
+                command.event_id,
+                crate::map_event::Participant::Source,
+            )
+            .is_some()
+        });
+        if command.command == 61 && exists {
+            return false;
+        }
         self.eventai_map_events.push((source, target, command));
+        exists || command.command == 61
     }
 
     fn eventai_start_relay(
