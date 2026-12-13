@@ -1586,7 +1586,6 @@ impl SpellListSink for CtxWorld<'_> {
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
                 let state = states.creature_guid().find(c.guid);
-                let list_id = spell_list::list_of(self.ctx, &c, state.as_ref())?;
                 if state.as_ref().is_some_and(|s| s.next_pass_ms > now_ms)
                     && !self
                         .legs
@@ -1596,16 +1595,43 @@ impl SpellListSink for CtxWorld<'_> {
                 {
                     return None;
                 }
-                let slots: Vec<ListSlot> = spell_list::slots_of(self.ctx, list_id)
-                    .iter()
-                    .map(list_slot)
-                    .collect();
-                if slots.is_empty() {
-                    return None;
-                }
+                let named = super::spell_list::named::Named::for_entry(
+                    c.entry,
+                    c.health,
+                    c.max_health,
+                    || {
+                        let Some(victim) =
+                            self.ctx.db.game_world_entity().guid().find(row.target_guid)
+                        else {
+                            return f32::INFINITY;
+                        };
+                        self.position_of(&c)
+                            .dist_sq(&self.position_of(&victim))
+                            .sqrt()
+                            - crate::combat::reach::bounding_radius(self.ctx, &c)
+                            - crate::combat::reach::bounding_radius(self.ctx, &victim)
+                    },
+                );
+                let list_id = spell_list::list_of(self.ctx, &c, state.as_ref(), named.is_some())?;
+                let (slots, named) = if list_id == 0 {
+                    if row.target_guid == 0 {
+                        return None;
+                    }
+                    (Vec::new(), named)
+                } else {
+                    let slots: Vec<_> = spell_list::slots_of(self.ctx, list_id)
+                        .iter()
+                        .map(list_slot)
+                        .collect();
+                    if slots.is_empty() {
+                        return None;
+                    }
+                    (slots, None)
+                };
                 Some(ListCaster {
                     guid: c.guid,
                     list_id,
+                    named,
                     victim: row.target_guid,
                     fleeing: tick::creature_is_routing(self.ctx, &c)
                         || crate::spell::fear_source(self.ctx, c.guid).is_some(),

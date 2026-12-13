@@ -31,9 +31,15 @@ pub(crate) fn list_of(
     ctx: &ReducerContext,
     creature: &crate::WorldEntity,
     state: Option<&CreatureSpellListState>,
+    named: bool,
 ) -> Option<u32> {
     if creature.is_player() || creature.has_character_owner() {
         return None;
+    }
+    // Named AI has no catalogue list. Command 55 clears slot timers even for
+    // list zero, so an explicit disable remains distinct from a running script.
+    if named && state.is_none_or(|s| s.list_id == 0 && !s.slot_ready_ms.is_empty()) {
+        return (!has_flat_cast(ctx, creature.entry)).then_some(0);
     }
     let list = match state {
         Some(state) => state.list_id,
