@@ -9,6 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["auction_house"]
 prerequisites = []
 tests = [
+    { path = "module/src/native/realm_auction.rs", function = "an_unfunded_bid_reaches_the_realm_with_no_copper_held", rung = "unit" },
+    { path = "module/src/auction/tests.rs", function = "an_unfunded_bid_preserves_market_refusals_and_cannot_settle_a_buyout", rung = "unit" },
+    { path = "module/src/native/auction.rs", function = "a_missing_auction_replies_before_an_unfunded_offer_is_silenced", rung = "unit" },
+    { path = "module/src/native/auction.rs", function = "auction_name_search_includes_the_listed_property_suffix", rung = "unit" },
     { path = "module/src/auction/tests.rs", function = "listing_accepts_only_one_owned_mailable_bag_stack_and_valid_terms", rung = "unit" },
     { path = "module/src/auction/tests.rs", function = "auction_subjects_reserve_zero_between_item_and_action", rung = "unit" },
     { path = "module/src/native/auction.rs", function = "realm_bidder_queries_preserve_offsets_and_ordered_refresh_ids", rung = "unit" },
@@ -66,16 +70,16 @@ symbol = "seed_inventory_world"
 evidence = "auction_house sell on modified 61d0a64b2, auction:database and no earlier reply named the auction_id. At 867dc2487 auction_house_for_interaction requires faction template 12 and house 1. vmangos d9173eca AuctionHouseHandler.cpp 230."
 
 [[known_gaps]]
-description = "The usable-only Auction filter checks level and proficiency. vmangos also checks CanUseItem and hides recipes the Character already knows."
+description = "Cross-shard usable-only searches check class, level, proficiency, required spells and known recipes. The Realm viewer lacks the race, skill, honor and reputation data needed for the remaining CanUseItem checks. Local searches use check_can_use."
 path = "module/src/native/auction.rs"
 symbol = "page_for"
 evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems lines 770–775."
 
 [[known_gaps]]
-description = "Auction text search uses the base item name. vmangos searches the localized name including the random property suffix."
+description = "Auction text search uses the imported name and random property suffix. It cannot select translations or change suffix order for the viewer’s locale."
 path = "module/src/native/auction.rs"
 symbol = "page_for"
-evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems lines 781–796."
+evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems lines 781–796 and Objects/Item.cpp GetLocalizedNameWithSuffix lines 1279–1324."
 
 [[known_gaps]]
 description = "Another player on a different IP address can see a fresh Listing immediately in local Auction searches. vmangos hides the row until an Auction update more than five minutes after posting."
@@ -106,9 +110,3 @@ description = "A local Auction sold at expiry generates Mail and notices without
 path = "module/src/auction.rs"
 symbol = "complete_expiry"
 evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 1402-1431 settles the sale and closes the Listing. AuctionHouse/AuctionHouseMgr.cpp:640-661 AuctionHouseObject::Update emits Bid through World.cpp:3151-3178 World::LogTransaction when LogsDB.Transactions is enabled."
-
-[[known_gaps]]
-description = "A cross-shard bid above the bidder's balance gets no reply even when the Auction is missing. vmangos reports the missing Auction first."
-path = "module/src/native/realm_auction.rs"
-symbol = "receive"
-evidence = "The World Shard reserves the full offer before forwarding Request::Bid to the Realm Shard for validation. vmangos d9173eca AuctionHouseHandler.cpp 446-454 checks the Auction before the balance at 497-502."

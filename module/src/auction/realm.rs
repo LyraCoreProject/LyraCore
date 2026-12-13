@@ -112,12 +112,13 @@ pub(crate) fn bid(
     house: u32,
     id: u32,
     offer: u32,
+    funded: bool,
 ) -> Result<BidAcceptance, native::BidRefusal> {
     let mut market = CtxBidMarket { ctx };
     let request = bid_request(BidOperation::Bid, operation, guid, id, house, offer);
     let auction = market.auction(id);
     let decision = decide_bid(ctx, auction, request, market.now_micros());
-    let accepted = native::accepted_bid(decision)?;
+    let accepted = native::accepted_bid(decision, funded)?;
     market.apply_decision(request, auction, decision)?;
     Ok(accepted)
 }

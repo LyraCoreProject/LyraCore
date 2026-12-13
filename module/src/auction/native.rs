@@ -92,11 +92,7 @@ pub(crate) fn bid(
     let mut market = CtxBidMarket { ctx };
     let auction = market.auction(auction_id);
     let decision = decide_bid(ctx, auction, request, market.now_micros());
-    let accepted = accepted_bid(decision)?;
-    // The full offer must be affordable even for a raise or an offer above buyout.
-    if bidder.money < offer {
-        return Err(AuctionRefusal::NotEnoughMoney.into());
-    }
+    let accepted = accepted_bid(decision, bidder.money >= offer)?;
     bidder.money = bidder
         .money
         .checked_sub(accepted.debit)
@@ -151,8 +147,13 @@ pub(crate) fn cancel(
     market.apply_decision(request, Some(auction), decision)
 }
 
-pub(super) fn accepted_bid(decision: BidDecision) -> Result<BidAcceptance, BidRefusal> {
+// HandleAuctionPlaceBid checks the full offer after ownership and price, even at buyout.
+pub(super) fn accepted_bid(
+    decision: BidDecision,
+    funded: bool,
+) -> Result<BidAcceptance, BidRefusal> {
     match decision {
+        BidDecision::Accepted(_) if !funded => Err(AuctionRefusal::NotEnoughMoney.into()),
         BidDecision::Accepted(accepted) => Ok(accepted),
         BidDecision::ItemNotFound => Err(AuctionRefusal::ItemNotFound.into()),
         BidDecision::HigherBid {
