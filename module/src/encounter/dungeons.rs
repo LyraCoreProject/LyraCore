@@ -1,5 +1,7 @@
 //! Instance death and home transitions from vMaNGOS d9173eca. Field numbers
 //! are local to each map, as in the corresponding instance script headers.
+pub(crate) mod uldaman;
+
 use spacetimedb::{ReducerContext, Table};
 
 use super::{
@@ -48,6 +50,8 @@ pub(crate) fn locked(ctx: &ReducerContext, go: &GameObject) -> bool {
 fn gate(map: u32, entry: u32) -> Option<u32> {
     match (map, entry) {
         (TEMPLE, 149431) => Some(PROTECTORS),
+        (ULDAMAN, 124367) => Some(uldaman::KEEPERS),
+        (ULDAMAN, 124372) => Some(uldaman::SEAL),
         (ULDAMAN, 124369) => Some(ARCHAEDAS),
         (AQ, 180636) => Some(SKERAM),
         (AQ, 180634) => Some(HUHURAN),
@@ -117,6 +121,9 @@ fn fight(ctx: &ReducerContext, boss: &WorldEntity, id: u32, state: u8) {
     fight_objects(id, state, |entry, active| {
         set_object(ctx, boss, entry, active)
     });
+    if id == ARCHAEDAS && state != ENCOUNTER_IN_PROGRESS {
+        uldaman::finish(ctx, boss, state);
+    }
     if id == ARCHAEDAS && state == ENCOUNTER_DONE {
         // Map summon with no owner, so corpse cleanup cannot remove it.
         let treasure = ObjectSummon {
@@ -140,6 +147,9 @@ fn fight(ctx: &ReducerContext, boss: &WorldEntity, id: u32, state: u8) {
 }
 
 pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
+    if unit.map_id == ULDAMAN && unit.instance_id != 0 {
+        uldaman::combat(ctx, unit, engaged);
+    }
     let id = match (unit.map_id, unit.entry) {
         (GNOMEREGAN, 7800) => THERMAPLUGG,
         (ULDAMAN, 2748) => ARCHAEDAS,
@@ -161,6 +171,8 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
 
 fn hidden_by(map: u32, entry: u32, done: impl FnOnce(u32) -> bool) -> bool {
     match (map, entry) {
+        (ULDAMAN, 4857) => done(uldaman::KEEPERS),
+        (ULDAMAN, 7076 | 7077 | 7309 | 10120) => done(ARCHAEDAS),
         (MARAUDON, 13716) => !done(CELEBRAS),
         (AQ, 15262 | 15264) => done(SKERAM),
         _ => false,
@@ -184,6 +196,9 @@ fn remove_immunity(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
+    if unit.map_id == ULDAMAN && unit.instance_id != 0 {
+        uldaman::created(ctx, unit);
+    }
     if unit.map_id == TEMPLE
         && matches!(unit.entry, 5710 | 5711)
         && unit.instance_id != 0
@@ -239,6 +254,7 @@ fn release_priests(ctx: &ReducerContext, boss: &WorldEntity) {
 fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)> {
     match entry {
         7800 => Some((GNOMEREGAN, THERMAPLUGG)),
+        4857 => Some((ULDAMAN, uldaman::KEEPERS)),
         2748 => Some((ULDAMAN, ARCHAEDAS)),
         5712..=5717 => Some((TEMPLE, PROTECTORS)),
         11496 => Some((DIRE_MAUL, IMMOL_THAR)),
@@ -271,6 +287,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         return;
     };
     match id {
+        uldaman::KEEPERS => uldaman::next_keeper(ctx, &boss),
         THERMAPLUGG | ARCHAEDAS => fight(ctx, &boss, id, ENCOUNTER_DONE),
         PROTECTORS => release_priests(ctx, &boss),
         IMMOL_THAR => {

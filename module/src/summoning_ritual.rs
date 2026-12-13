@@ -230,12 +230,73 @@ fn participants(ctx: &ReducerContext, ritual_id: u64) -> Vec<RitualParticipant> 
         .collect()
 }
 
+// Permanent altars have no summoner. All participants channel the object visual.
+fn assist_altar(ctx: &ReducerContext, guid: u64, portal: &GameObject) -> Result<(), String> {
+    let user = crate::helpers::live_entity(ctx, guid)?;
+    if !user.is_player() || user.instance_id != portal.instance_id || user.map_id != portal.map_id {
+        return Err("only a player at the altar can participate".into());
+    }
+    let encounter =
+        crate::encounter::dungeons::uldaman::altar_ready(ctx, &user, portal.template_entry)?;
+    let data = ctx
+        .db
+        .game_gameobject_ritual()
+        .entry()
+        .find(portal.template_entry)
+        .ok_or("the altar has no ritual data")?;
+    let rituals = ctx.db.game_summoning_ritual();
+    if let Some(row) = ctx
+        .db
+        .game_summoning_ritual_participant()
+        .character_guid()
+        .find(guid)
+    {
+        if rituals
+            .id()
+            .find(row.ritual_id)
+            .is_some_and(|r| r.go_guid == portal.guid)
+        {
+            return Ok(());
+        }
+    }
+    crate::spell::break_channel(ctx, guid);
+    let ritual = rituals.go_guid().find(portal.guid).unwrap_or_else(|| {
+        rituals.insert(SummoningRitual {
+            id: 0,
+            go_guid: portal.guid,
+            entry: portal.template_entry,
+            owner_guid: 0,
+            spell_id: data.spell_id,
+            summon_target_guid: 0,
+            phase: RitualPhase::Gathering,
+            expires_at: crate::time::timer_never(ctx),
+        })
+    });
+    join(ctx, &ritual, guid, data.anim_spell_id);
+    let users = participants(ctx, ritual.id);
+    if users.len() >= data.required_participants as usize {
+        for participant in users {
+            leave(ctx, participant.character_guid);
+        }
+        // Events 2228 and 2268 start the instance script after the ritual cast.
+        crate::spell::cast_triggered(ctx, guid, data.spell_id, user.level as u8, guid)?;
+        crate::encounter::dungeons::uldaman::altar(ctx, &user, encounter)?;
+    }
+    Ok(())
+}
+
 /// A participant uses the ritual object, as vmangos `GameObject::Use` for a summoning ritual.
 pub(crate) fn assist(
     ctx: &ReducerContext,
     user_guid: u64,
     mut portal: GameObject,
 ) -> Result<(), String> {
+    if portal.map_id == 70
+        && portal.instance_id != 0
+        && matches!(portal.template_entry, 130511 | 133234)
+    {
+        return assist_altar(ctx, user_guid, &portal);
+    }
     let ritual = ctx
         .db
         .game_summoning_ritual()
@@ -349,6 +410,12 @@ pub(crate) fn leave(ctx: &ReducerContext, character_guid: u64) -> bool {
         return true;
     };
     let data = ctx.db.game_gameobject_ritual().entry().find(ritual.entry);
+    if ritual.owner_guid == 0 {
+        if self::participants(ctx, ritual.id).is_empty() {
+            ctx.db.game_summoning_ritual().id().delete(ritual.id);
+        }
+        return true;
+    }
     let required = data.as_ref().map_or(0, |data| data.required_participants) as usize;
     let summoning = ritual.phase == RitualPhase::Summoning;
     if character_guid != ritual.owner_guid

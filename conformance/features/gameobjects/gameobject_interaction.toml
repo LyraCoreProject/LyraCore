@@ -18,6 +18,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/encounter/dungeons/uldaman.rs", function = "keystone_remembers_the_first_user_through_the_seal_animation", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "use_spells_keep_goober_events_and_spellcaster_charges_separate", rung = "unit" },
     { path = "importer/src/spell.rs", function = "aura_interrupt_keeps_the_flags_the_module_acts_on", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "only_an_admitted_use_breaks_looting_auras", rung = "durable_module" },
@@ -151,10 +152,10 @@ symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_anubrekhan.cpp:552-585 (go_anub_door). Door 181126 toggles without the one-time intro or GO_FLAG_NO_INTERACT change."
 
 [[known_gaps]]
-description = "Using the Uldaman Keystone does not record the player as Ironaya's first target and start the seal door sequence."
+description = "The Uldaman Keystone rejects repeated activation during its seal sequence but does not project GO_FLAG_INTERACT_COND to clients."
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/uldaman/uldaman.cpp:35-52 go_keystone_chamber. LyraCore daa2fe6e9 The door branch toggles 124371 without setting the instance state consumed by instance_uldaman.cpp:271-277."
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/uldaman/uldaman.cpp:35-52 go_keystone_chamber. The Module records the first user and opens 124372 after 27 seconds without changing the Keystone interaction flag."
 
 [[known_gaps]]
 description = "Using the Defias Cannon does not start the one-time breach of the Iron Clad Door and its three-second follow-up timer."

@@ -358,6 +358,9 @@ pub(crate) fn eventai_on_spell_hit(
         }
     }
     if let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) {
+        if spell_id == 10101 {
+            dungeons::uldaman::knockaway(ctx, &caster, target_guid);
+        }
         if runs_eventai(ctx, &caster) {
             let mut context = edge_context(
                 ctx,
