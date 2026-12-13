@@ -267,9 +267,6 @@ pub(crate) fn condition<W: EventAiWorld>(
             })
             .filter(|is_player| *is_player)
             .map(|_| *context),
-        EventCondition::OnScriptEvent(event) => {
-            (context.script_event == Some((event.id, event.data))).then_some(*context)
-        }
         EventCondition::OnHitByAura(aura) => context
             .spell_id
             .filter(|id| aura == 0 || world.eventai_spell_has_aura(*id, aura))
@@ -319,6 +316,7 @@ pub(crate) fn condition<W: EventAiWorld>(
             .map(|_| *context),
         EventCondition::OnAggro
         | EventCondition::OnStealthAlert
+        | EventCondition::OnScriptEvent(_)
         | EventCondition::OnMovementInform(_)
         | EventCondition::OnEvade
         | EventCondition::OnLeaveCombat

@@ -535,16 +535,16 @@ pub(super) fn send_script_event(
         }
     }
     // Map events have no invoker. Command 85 supplies its final target.
-    let mut context = edge_context(
+    // OnScriptEventHappened checks both fields before ProcessEvent runs any guards.
+    let context = edge_context(
         ctx,
-        EventKind::OnScriptEvent,
+        EventKind::OnScriptEvent(super::model::ScriptEventCondition { id: event, data }),
         creature_guid,
         invoker,
         None,
         (creature.target_guid != 0).then_some(creature.target_guid),
         false,
     );
-    context.script_event = Some((event, data));
     // A script can send the same event straight back before its cooldown is written.
     thread_local! {
         static ACTIVE:std::cell::RefCell<Vec<(u64,u32,u32)>>=const{std::cell::RefCell::new(Vec::new())};

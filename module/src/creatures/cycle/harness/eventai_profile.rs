@@ -57,6 +57,44 @@ fn dispatch(scenario: &mut Scenario, creature_guid: u64) {
 }
 
 #[test]
+fn script_events_match_both_fields_before_spending_once_or_repeat_rules() {
+    let mut ai = definition(
+        EventAiSubject::Entry(ENTRY),
+        183602,
+        InstructionSelection::All,
+        vec![CreatureInstruction::CheckedIncrementPhase(
+            IncrementPhaseInstruction { amount: 1 },
+        )],
+    );
+    ai.rules[0].event = EventCondition::OnScriptEvent(ScriptEventCondition { id: 5862, data: 1 });
+    let mut guard = ai.rules[0].clone();
+    guard.source_rule_id = 492201;
+    guard.event = EventCondition::OnScriptEvent(ScriptEventCondition { id: 4400, data: 1 });
+    guard.recurrence = RecurrencePolicy::RepeatOnEvent;
+    ai.rules.push(guard);
+    ai.revision = normalized_revision(ai.subject, &ai.rules);
+    let mut scenario = world().eventai_native_definition(ai);
+    for (id, data, expected) in [
+        (5862, 0, 0),
+        (0, 1, 0),
+        (5862, 1, 1),
+        (5862, 1, 1),
+        (4400, 1, 2),
+        (4400, 1, 3),
+    ] {
+        evaluate(
+            &mut scenario,
+            EventAiRequest::Edge(EventContext::empty(
+                EventKind::OnScriptEvent(ScriptEventCondition { id, data }),
+                CREATURE,
+                1_000,
+            )),
+        );
+        assert_eq!(scenario.eventai_creature_state(CREATURE).phase, expected);
+    }
+}
+
+#[test]
 fn nandos_counts_each_nonleader_death_and_filters_named_leaders() {
     let mut ai = definition(
         EventAiSubject::Entry(ENTRY),

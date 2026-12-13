@@ -858,7 +858,7 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 177301 command 10, rule 177301, refused eventai.command:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 1836 Scarlet Cavalier: missing speech; Refused translation: `eventai.event:31:parameters`. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
+description = "Creature 1836 Scarlet Cavalier: missing speech. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 48188 command 0, refused command:63:parameters; generic_scripts 48190 command 0, refused command:63:parameters; generic_scripts 49594 command 0, refused command:63:parameters; generic_scripts 52005 command 0, refused command:63:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -1097,10 +1097,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/world/scourge_invasion.h:241 `NPC_MICHAEL_GARRETT`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4922 Guard Edward: missing movement or combat controls, speech; Refused translation: `eventai.command:62:parameters`, `eventai.event:31:parameters`. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
+description = "Creature 4922 Guard Edward: missing movement or combat controls, speech; Refused translation: `eventai.command:62:parameters`. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, generic_scripts the importer refuses: creature_ai_scripts 492201 command 26, rule 492201, refused eventai.event:31:parameters; generic_scripts 492402 command 3, refused command:61:parameters; generic_scripts 492402 command 3, rule 492402, refused eventai.target:10:parameters; generic_scripts 492402 command 0, refused command:61:parameters; generic_scripts 492402 command 0, rule 492402, refused eventai.target:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses, generic_scripts the importer refuses: generic_scripts 492402 command 3, refused command:61:parameters; generic_scripts 492402 command 3, rule 492402, refused eventai.target:10:parameters; generic_scripts 492402 command 0, refused command:61:parameters; generic_scripts 492402 command 0, rule 492402, refused eventai.target:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 4923 Guard Jarad: missing movement or combat controls, speech; Refused translation: `eventai.command:62:parameters`. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
@@ -1139,7 +1139,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/wetlands/wetlands.cpp:525 `npc_slims_friend` (GetAI_npc_slims_friend). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 5045 Private Hallan: missing casts; Refused translation: `eventai.event:31:parameters`. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
+description = "Creature 5045 Private Hallan: missing casts. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses, generic_scripts the importer refuses: generic_scripts 12739 command 15, refused no-translated-event-starts-script; generic_scripts 12739 command 15, rule 504601, refused eventai.event:29:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -1157,10 +1157,10 @@ symbol = "plan"
 evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 44400 command 3, refused condition:4403; generic_scripts 44400 command 0, refused condition:4403. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 5092 Guard Lana: missing movement or combat controls, speech; Refused translation: `eventai.command:62:parameters`, `eventai.event:31:parameters`. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
+description = "Creature 5092 Guard Lana: missing movement or combat controls, speech; Refused translation: `eventai.command:62:parameters`. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, generic_scripts the importer refuses: creature_ai_scripts 509201 command 26, rule 509201, refused eventai.event:31:parameters; generic_scripts 44400 command 3, refused condition:4403; generic_scripts 44400 command 0, refused condition:4403. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses, generic_scripts the importer refuses: generic_scripts 44400 command 3, refused condition:4403; generic_scripts 44400 command 0, refused condition:4403. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 5093 Guard Narrisha: missing movement or combat controls, speech; Refused translation: `eventai.command:62:parameters`. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
@@ -1169,10 +1169,10 @@ symbol = "plan"
 evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 44401 command 3, refused condition:4405; generic_scripts 44401 command 0, refused condition:4405. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 5094 Guard Tark: missing movement or combat controls, speech; Refused translation: `eventai.command:62:parameters`, `eventai.event:31:parameters`. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
+description = "Creature 5094 Guard Tark: missing movement or combat controls, speech; Refused translation: `eventai.command:62:parameters`. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, generic_scripts the importer refuses: creature_ai_scripts 509401 command 26, rule 509401, refused eventai.event:31:parameters; generic_scripts 44401 command 3, refused condition:4405; generic_scripts 44401 command 0, refused condition:4405. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, EventAI rule LyraCore refuses, generic_scripts the importer refuses: generic_scripts 44401 command 3, refused condition:4405; generic_scripts 44401 command 0, refused condition:4405. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 5184 Theramore Sentry: missing speech; Refused translation: `eventai.event:29:parameters`. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."

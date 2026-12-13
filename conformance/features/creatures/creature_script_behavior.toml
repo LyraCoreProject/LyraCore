@@ -159,6 +159,8 @@ tests = [
     { path = "module/src/map_event.rs", function = "event_data_defaults_to_zero_wraps_on_add_and_floors_on_subtract", rung = "unit" },
     { path = "module/src/map_event.rs", function = "target_updates_preserve_order_for_first_match_and_all_removal_modes", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "script_event_filters_on_both_id_and_data_without_a_timer", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "scarlet_cavalier_attacks_the_event_source_and_receives_its_knockdown", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "script_events_match_both_fields_before_spending_once_or_repeat_rules", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_map_event_operands_and_final_participants", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "event_and_world_roots_require_the_entire_map_event_callback_graph", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "map_event_data_requires_an_active_event_and_all_live_targets_must_pass", rung = "unit" },

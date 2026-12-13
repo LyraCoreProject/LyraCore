@@ -82,7 +82,7 @@ pub(crate) use model::{DefaultMovement, HomePose, HomePosition, MovementInform, 
 #[cfg(test)]
 pub(crate) use model::{
     DirectStartForAll, ExtraCreatureAction, ExtraCreatureInstruction, GuardedLists, PointMove,
-    RespawnInstruction, SelectedCreatureInstruction, TerminateCondition,
+    RespawnInstruction, ScriptEventCondition, SelectedCreatureInstruction, TerminateCondition,
 };
 pub(crate) use presentation::{
     CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride, ScriptDisplay,
