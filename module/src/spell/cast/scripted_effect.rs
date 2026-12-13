@@ -24,6 +24,7 @@ enum Outcome {
     SandTrap,
     ManaFiends,
     Viscidus,
+    ConjureRift,
     HarvestEgg,
     DespawnTentacles,
     WidowsEmbrace,
@@ -103,6 +104,7 @@ fn outcome(
         (26524, E_SCRIPTED, 0) => SandTrap,
         (28560, E_SCRIPTED, 0) => TargetSelfCast(28561),
         (25684, E_SCRIPTED, 0) => ManaFiends,
+        (25813, E_SCRIPTED, 0) => ConjureRift,
         (25865..=25884 | 25938 | 26002 | 26003 | 27934, E_SCRIPTED, 0)
         | (25904, lyracore_shared::spell::taxonomy::E_TELEPORT_UNITS, 0) => Viscidus,
         (5166, E_SCRIPTED, 1 | 2) => HarvestEgg,
@@ -818,6 +820,7 @@ pub(super) fn apply(
             summon::sand_trap(ctx, caster);
             return true;
         }
+        ConjureRift => return crate::creatures::remulos::conjure_rift(ctx, caster),
         Viscidus => return crate::creatures::viscidus::effect(ctx, caster, e.spell_id),
         ManaFiends => {
             summon::mana_fiends(ctx, caster);
@@ -1110,6 +1113,17 @@ mod tests {
         Outcome::{self, *},
         E_RESURRECT, E_SCRIPTED, E_TRIGGER,
     };
+
+    #[test]
+    fn remulos_conjure_rift_handles_only_the_first_dummy_effect() {
+        distribution(25813, E_SCRIPTED, &[(1, ConjureRift)]);
+        for (kind, index) in [(E_SCRIPTED, 1), (E_TRIGGER, 0)] {
+            assert_eq!(
+                outcome(25813, kind, index, false, || false, |_| None, |_| panic!()),
+                Continue
+            );
+        }
+    }
 
     #[test]
     fn viscidus_routes_only_the_encounter_effects_once() {

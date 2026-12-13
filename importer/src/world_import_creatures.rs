@@ -427,6 +427,8 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (10427, "npc_paoka_swiftmountain")
             | (10646, "npc_lakota_windsong")
             | (11016, "npc_captured_arkonarin")
+            | (11832, "npc_keeper_remulos")
+            | (15491, "boss_eranikus")
     );
     if !script.is_empty() && !dummy && !zulfarrak && !maraudon && !quest_script {
         finding(findings, "creatures.script", entry);
@@ -1744,6 +1746,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&4508) {
         entries.insert(4514);
     }
+    if entries.contains(&11832) {
+        entries.extend([15362, 15491, 15629, 15633, 15634]);
+    }
     if entries.contains(&8516) {
         entries.extend([8611, 7333, 7329, 7335, 7356]);
     }
@@ -2059,6 +2064,10 @@ pub(crate) mod tests {
             ),
             (3439, HashSet::from([3439, 3282, 3451])),
             (3465, HashSet::from([3465])),
+            (
+                11832,
+                HashSet::from([11832, 15362, 15491, 15629, 15633, 15634]),
+            ),
             (4508, HashSet::from([4508, 4514])),
             (8516, HashSet::from([8516, 8611, 7333, 7329, 7335, 7356])),
         ] {

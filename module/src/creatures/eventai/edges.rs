@@ -252,6 +252,9 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         piznik::died(ctx, payload.creature_guid, payload.instance_id);
     }
     crate::creatures::felwood::died(ctx, payload.entry, payload.creature_guid);
+    if payload.entry == crate::creatures::remulos::ENTRY {
+        crate::creatures::remulos::died(ctx, payload.creature_guid);
+    }
     super::scourge::died(ctx, payload);
     dungeons::died(ctx, payload);
     crate::instance::stratholme::residents::died(ctx, payload);
@@ -366,6 +369,9 @@ crate::game_hook!(on_death, fn creature_ai_on_unit_death(ctx, payload) {
         return;
     };
     crate::creatures::onyxia::slay(ctx, &killer);
+    if killer.entry == crate::creatures::remulos::ERANIKUS {
+        dungeons::dialogue::say_by_guid(ctx, killer.guid, 11027);
+    }
     if killer.map_id == 533 && killer.entry == dungeons::naxxramas::gothik::ENTRY {
         dungeons::dialogue::say_by_guid(ctx, killer.guid, 13027);
     }

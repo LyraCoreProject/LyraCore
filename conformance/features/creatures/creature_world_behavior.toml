@@ -3634,16 +3634,25 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/feralas.cpp:721-815 (npc_captured_sprite_darter)."
 
 [[known_gaps]]
-description = "Keeper Remulos does not lead the quest 8736 escort through waves of Nightmare Phantasms and bring Eranikus into combat."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/moonglade.cpp:420,470-548,908-921 (npc_keeper_remulos)."
+description = "Eranikus’s redemption emote reaches Moonglade only. The reference sends broadcast 11313 worldwide."
+path = "module/src/creatures/remulos.rs"
+symbol = "redemption"
+evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/moonglade.cpp:1164-1177 (SendBroadcastTextToWorld)."
 
-[[known_gaps]]
-description = "Eranikus does not summon Tyrande below 85% health and her priestesses below 83%, then enter evade below 20% to end the fight."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/moonglade.cpp:997,1258-1303 (boss_eranikus)."
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "remulos_conjure_rift_handles_only_the_first_dummy_effect"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/remulos.rs"
+function = "remulos_opens_with_two_turns_and_lands_after_ten"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/remulos.rs"
+function = "remulos_eranikus_crosses_each_health_gate_strictly_in_order"
+rung = "unit"
 
 # Water of the Seers (4823) casts 4981 at Tribal Fire (2914, focus 9, 10 yd).
 # Spell.cpp:3142-3154,7234-7246 and SpellEffects.cpp:2685-2750 place 2983 at the caster.
@@ -3713,11 +3722,10 @@ path = "module/src/encounter/dungeons/temple.rs"
 function = "dark_glare_retries_until_cast_then_rotates_and_cools"
 rung = "unit"
 
-[[known_gaps]]
-description = "Keeper Remulos does not lead the quest 8447 escort, summon Malfurion and grant group credit for Waking Legends."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/moonglade.cpp:714,887,922-927 (npc_keeper_remulos)."
+[[tests]]
+path = "module/src/creatures/remulos.rs"
+function = "remulos_waking_legends_returns_home_before_credit"
+rung = "unit"
 
 [[known_gaps]]
 description = "When a member of the Bug Trio dies before the last kill, the Module does not clear the loot recipient, despawn the corpse after four seconds and send the survivors to devour it."
