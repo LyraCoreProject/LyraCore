@@ -86,7 +86,43 @@ pub struct BattlegroundText {
     pub text: String,
 }
 
-/// One Battleground Queue entry; the entries of one queue are served in `id` order.
+/// Shard-wide Operator settings. An absent row uses the reference server defaults.
+#[table(accessor = game_battleground_queue_settings)]
+#[derive(Default)]
+pub struct BattlegroundQueueSettings {
+    #[primary_key]
+    pub id: u8,
+    pub randomize: bool,
+    pub testing: bool,
+}
+
+pub(super) fn queue_settings(ctx: &ReducerContext) -> BattlegroundQueueSettings {
+    ctx.db
+        .game_battleground_queue_settings()
+        .id()
+        .find(0)
+        .unwrap_or_default()
+}
+
+pub(super) fn configure_queue(
+    ctx: &ReducerContext,
+    change: impl FnOnce(&mut BattlegroundQueueSettings),
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let table = ctx.db.game_battleground_queue_settings();
+    let current = table.id().find(0);
+    let exists = current.is_some();
+    let mut settings = current.unwrap_or_default();
+    change(&mut settings);
+    if exists {
+        table.id().update(settings);
+    } else {
+        table.insert(settings);
+    }
+    Ok(())
+}
+
+/// One Battleground Queue entry. Its id preserves join order when randomization is off.
 #[table(
     accessor = game_battleground_queue_group,
     index(accessor = by_queue, btree(columns = [kind, bracket]))

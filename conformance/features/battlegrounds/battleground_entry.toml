@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_entry"
 system = "battlegrounds"
-scope = "A portal join checks the Character’s last battleground entry point on the same map within 50 yards plus its bounding radius. A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Group can queue a member who is playing the other battleground and keeps that member’s original return point. A Character invited to both battlegrounds can switch directly to the other without Deserter. A refused teleport keeps the invitation, any current match and any taxi flight. A Character that otherwise leaves a battleground in play is a Deserter. This includes a Character that disconnects while loading in. Its side sees it join and leave. Each Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused."
+scope = "A portal join checks the Character’s last battleground entry point on the same map within 50 yards plus its bounding radius. A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Group can queue a member who is playing the other battleground and keeps that member’s original return point. A Character invited to both battlegrounds can switch directly to the other without Deserter. A refused teleport keeps the invitation, any current match and any taxi flight. A Character that otherwise leaves a battleground in play is a Deserter. This includes a Character that disconnects while loading in. Its side sees it join and leave. Each Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused. An Operator can randomize each side’s queue before filling matches. On a debug Shard an Operator can allow a single Character to start a match and pause the early finish while a side is short."
 requests = ["0x023C", "0x023E", "0x02D5", "0x02D7", "0x02EE", "0x02E1", "0x0032"]
 replies = ["0x023D", "0x02D4", "0x02E8"]
 dependencies = ["battleground_queue"]
@@ -118,6 +118,32 @@ path = "module/tests/battlegrounds.rs"
 function = "a_group_can_queue_a_member_playing_another_battleground_and_keeps_the_original_exit"
 rung = "durable_module"
 
+[[tests]]
+path = "module/src/battleground/queue.rs"
+function = "queue_randomization_moves_whole_groups_in_the_same_order_on_both_sides"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "testing_requires_one_eligible_entry_on_either_side"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "battleground_testing_invites_one_character_and_pauses_the_early_finish"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "entering_and_leaving_cancel_combat_then_report_saved_instances_after_the_new_world"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "The debug Shard uses an Operator reducer to set battleground testing. It does not broadcast the test mode change to the Realm."
+path = "module/src/battleground/debug.rs"
+symbol = "debug_set_battleground_testing"
+evidence = "vmangos d9173eca src/game/Battlegrounds/BattleGroundMgr.cpp:1505 BattleGroundMgr::ToggleTesting sends LANG_DEBUG_BG_ON or LANG_DEBUG_BG_OFF."
+
 [[known_gaps]]
 description = "On a Realm with a Realm Shard every battleground request answers as before battlegrounds existed: an empty list, empty queue slots and the 'Battlegrounds are not available on this realm.' line, and a battleground entrance does nothing. The Battleground Queue and the battleground live on one Shard, and nothing shares them between World Shards."
 path = "module/src/battleground/mod.rs"
@@ -137,7 +163,7 @@ symbol = "roster"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::AddOrSetPlayerToCorrectBgGroup"
 
 [[known_gaps]]
-description = "The premade wait, the queue announcer, queue randomizing and balanced invitations are config choices vmangos leaves off by default and are not built."
+description = "The premade wait, the queue announcer and balanced invitations are config choices vmangos leaves off by default and are not built."
 path = "module/src/battleground/queue.rs"
 symbol = "update"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/World.cpp"
@@ -147,12 +173,6 @@ description = "The Module has no GM mode. A battleground treats a Character whos
 path = "module/src/battleground/battle.rs"
 symbol = "is_game_master"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::LeaveBattleground"
-
-[[known_gaps]]
-description = "The GM battleground test mode that starts a battleground with one Character is not built; debug reducers fill a queue instead."
-path = "module/src/battleground/debug.rs"
-symbol = "debug_fill_battleground_queue"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundMgr.cpp BattleGroundMgr::ToggleTesting"
 
 [[known_gaps]]
 description = "CMSG_BATTLEFIELD_JOIN, a 4-byte map id, queues nobody and has no answer, as in vmangos on build 5875: the request names no battlemaster, so RequestBgJoinQueue fails its battlemaster check. An entrance queues through CMSG_BATTLEMASTER_JOIN with the Character's own guid. Check whether the 5875 client ever sends CMSG_BATTLEFIELD_JOIN."
@@ -175,22 +195,10 @@ symbol = "template_rows"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundMgr.cpp BattleGroundMgr::CreateInitialBattleGrounds"
 
 [[known_gaps]]
-description = "LyraCore never sends SMSG_UPDATE_INSTANCE_OWNERSHIP, which vmangos sends with the world port into and out of a battleground."
-path = "module/src/native/instance.rs"
-symbol = "replay"
-evidence = "Scenario battleground_entry steps accept and leave (opcode 811); vmangos d9173eca src/game/Objects/Player.cpp:16002 Player::SendSavedInstances."
-
-[[known_gaps]]
 description = "Not yet compared field by field with battleground_entry; the implementer measures it with tier 1."
 path = "module/src/native/battleground.rs"
 symbol = "receive"
 evidence = "Scenario battleground_entry steps below_level, list, join_a1 to join_h4, accept, arrive, leave and back; vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:40 HandleBattlemasterHelloOpcode, :82 HandleBattlemasterJoinOpcode, :361 HandleBattleFieldPortOpcode, :510 HandleLeaveBattlefieldOpcode."
-
-[[known_gaps]]
-description = "On entry to Warsong Gulch and on departure, vmangos sends SMSG_CANCEL_COMBAT before SMSG_TRANSFER_PENDING. Both transfers lack the combat cancellation in the comparison."
-path = "module/src/native/teleport.rs"
-symbol = "changed"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry accept and leave, missing opcode 334. vmangos d9173eca Player.cpp:2019 and Unit.cpp:4639."
 
 [[known_gaps]]
 description = "Nearby Characters see the player disappear on entry to Warsong Gulch but miss the separate destroy packets for the player's equipped items."

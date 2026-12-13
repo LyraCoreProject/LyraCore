@@ -3,7 +3,8 @@
 use lyracore_protocol::codec::BattlefieldStatus;
 use lyracore_shared::battleground::{self as shared, group_join, status, QueuedGroup, Side};
 use lyracore_shared::constants::npc_flags;
-use spacetimedb::{ReducerContext, Table};
+use spacetimedb::rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
+use spacetimedb::{reducer, ReducerContext, Table};
 
 use super::tables::{
     ensure_tick, game_battleground, game_battleground_entrance, game_battleground_entry_point,
@@ -678,15 +679,32 @@ fn invite(ctx: &ReducerContext, group_id: u64, battleground: &Battleground, now:
     }
 }
 
+/// vmangos BattleGround.RandomizeQueues, off by default.
+#[reducer]
+pub fn operator_set_battleground_queue_randomization(
+    ctx: &ReducerContext,
+    enabled: bool,
+) -> Result<(), String> {
+    super::tables::configure_queue(ctx, |settings| settings.randomize = enabled)
+}
+
+fn shuffle_sides(sides: &mut [Vec<QueuedGroup>; 2], seed: u64) {
+    // CheckFreeSlots initializes both sides' generators with the same seed.
+    for side in sides {
+        side.shuffle(&mut StdRng::seed_from_u64(seed));
+    }
+}
+
 /// vmangos `BattleGroundQueue::Update`: fills running battlegrounds, then starts a new one.
 pub(super) fn update(ctx: &ReducerContext, template: &BattlegroundTemplate, bracket: u8) {
-    fill_running(ctx, template, bracket);
-    let [alliance, horde] = waiting(ctx, template.kind, bracket);
+    let settings = super::tables::queue_settings(ctx);
+    let [alliance, horde] = fill_running(ctx, template, bracket, settings.randomize);
     let Some(picked) = shared::new_match(
         &alliance,
         &horde,
         template.min_players_per_team,
         template.max_players_per_team,
+        cfg!(feature = "debug_reducers") && settings.testing,
     ) else {
         return;
     };
@@ -704,11 +722,20 @@ pub(super) fn update(ctx: &ReducerContext, template: &BattlegroundTemplate, brac
     for group_id in picked.iter().flat_map(|side| side.groups.iter()) {
         invite(ctx, *group_id, &battleground, now);
     }
-    fill_running(ctx, template, bracket);
+    fill_running(ctx, template, bracket, settings.randomize);
 }
 
 /// vmangos `CheckFreeSlots`: newest battleground first.
-fn fill_running(ctx: &ReducerContext, template: &BattlegroundTemplate, bracket: u8) {
+fn fill_running(
+    ctx: &ReducerContext,
+    template: &BattlegroundTemplate,
+    bracket: u8,
+    randomize: bool,
+) -> [Vec<QueuedGroup>; 2] {
+    let mut sides = waiting(ctx, template.kind, bracket);
+    if randomize {
+        shuffle_sides(&mut sides, ctx.random());
+    }
     let mut running: Vec<Battleground> = ctx
         .db
         .game_battleground()
@@ -730,16 +757,17 @@ fn fill_running(ctx: &ReducerContext, template: &BattlegroundTemplate, bracket: 
             continue;
         }
         let held = battle::held_places(ctx, &battleground);
-        let sides = waiting(ctx, template.kind, bracket);
         for side in Side::BOTH {
             let at = usize::from(side.index());
             let free = template.max_players_per_team.saturating_sub(held[at]);
             let picked = shared::fill_free_places(&sides[at], free, battleground.client_instance);
+            sides[at].retain(|group| !picked.groups.contains(&group.id));
             for group_id in picked.groups {
                 invite(ctx, group_id, &battleground, now);
             }
         }
     }
+    sides
 }
 
 pub(super) fn tick(ctx: &ReducerContext, now: i64) {
@@ -886,6 +914,23 @@ pub(super) fn accept_sessionless(ctx: &ReducerContext) -> Result<(), crate::acto
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queue_randomization_moves_whole_groups_in_the_same_order_on_both_sides() {
+        let groups: Vec<_> = (1..=10)
+            .map(|size| QueuedGroup {
+                id: u64::from(size),
+                wanted_instance: size + 1,
+                size,
+            })
+            .collect();
+        let mut sides = [groups.clone(), groups.clone()];
+        shuffle_sides(&mut sides, 42);
+        assert_ne!(sides[0], groups);
+        assert_eq!(sides[0], sides[1]);
+        sides[0].sort_unstable_by_key(|group| group.id);
+        assert_eq!(sides[0], groups);
+    }
 
     #[test]
     fn portal_join_measures_from_the_saved_exit_in_three_dimensions() {

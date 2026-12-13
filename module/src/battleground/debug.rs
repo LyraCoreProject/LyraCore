@@ -7,6 +7,12 @@ use super::tables::game_battleground;
 use super::JoinSource;
 use crate::game_character;
 
+/// Operator equivalent of BattleGroundMgr::ToggleTesting, effective on the next queue update.
+#[reducer]
+pub fn debug_set_battleground_testing(ctx: &ReducerContext, enabled: bool) -> Result<(), String> {
+    super::tables::configure_queue(ctx, |settings| settings.testing = enabled)
+}
+
 /// Test Characters of `debug_fill_battleground_queue` take guids from here upward.
 const FILL_GUID_FLOOR: u64 = 489_000_000;
 const HUMAN: u8 = 1;

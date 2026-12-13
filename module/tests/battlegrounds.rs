@@ -364,6 +364,28 @@ fn a_queue_waits_until_both_sides_hold_the_minimum() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn battleground_testing_invites_one_character_and_pauses_the_early_finish() {
+    let shard = warsong("battleground-testing", 4);
+    shard.assert_call("debug_set_battleground_testing", &["true"]);
+    fill(&shard, 1, 0);
+    let id = instance(&shard);
+    assert_eq!(invitations(&shard), [id]);
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    shard.assert_call("debug_skip_battleground_preparation", &[&id.to_string()]);
+    advance(&shard, 305);
+    assert_eq!(status(&shard), IN_PROGRESS);
+
+    shard.assert_call("debug_set_battleground_testing", &["false"]);
+    advance(&shard, 295);
+    assert_eq!(status(&shard), IN_PROGRESS);
+    advance(&shard, 10);
+    assert_eq!(status(&shard), WAIT_LEAVE);
+    fill_at_level(&shard, 0, 1, 1);
+    assert_eq!(invitations(&shard), [0], "normal minimum applies again");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_unanswered_invitation_expires_and_the_empty_battleground_goes() {
     let shard = warsong("battleground-invitation-expiry", 1);
     fill(&shard, 1, 1);
@@ -1888,6 +1910,38 @@ fn receive(connection: &mut ReducerConnection, opcode: u32, body: &[u8]) {
     connection
         .call("native_world_receive", json!([opcode, body]))
         .unwrap();
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn entering_and_leaving_cancel_combat_then_report_saved_instances_after_the_new_world() {
+    const SMSG_CANCEL_COMBAT: u16 = 0x14E;
+    const SMSG_TRANSFER_PENDING: u16 = 0x3F;
+    const SMSG_NEW_WORLD: u16 = 0x3E;
+    const SMSG_UPDATE_INSTANCE_OWNERSHIP: u16 = 0x32B;
+    let shard = warsong("battleground-transfer-packets", 1);
+    let (mut connection, _) = invited_session(&shard);
+    for (opcode, body) in [
+        (CMSG_BATTLEFIELD_PORT, enter_request()),
+        (CMSG_LEAVE_BATTLEFIELD, WARSONG_GULCH.to_le_bytes().to_vec()),
+    ] {
+        let reply = connection
+            .call("native_world_receive", json!([opcode, body]))
+            .unwrap();
+        let packets = reply.packets();
+        let pending = packets
+            .iter()
+            .position(|packet| packet.opcode == Some(SMSG_TRANSFER_PENDING))
+            .unwrap();
+        assert_eq!(packets[pending - 1].opcode, Some(SMSG_CANCEL_COMBAT));
+        assert_eq!(packets[pending + 1].opcode, Some(SMSG_NEW_WORLD));
+        assert_eq!(
+            packets[pending + 2].opcode,
+            Some(SMSG_UPDATE_INSTANCE_OWNERSHIP)
+        );
+        assert_eq!(packets[pending + 2].body, 0u32.to_le_bytes());
+        receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+    }
 }
 
 /// A World Session whose Character stands in Warsong Gulch.

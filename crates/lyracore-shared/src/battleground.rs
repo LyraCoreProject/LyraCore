@@ -244,22 +244,26 @@ fn pick(waiting: &[QueuedGroup], min: u32, max: u32, least_size: u32) -> Selecte
     selected
 }
 
-/// vmangos `CheckPremadeMatch`, then `CheckNormalMatch`: Alliance first, `None` below `min` a side.
+/// vmangos `CheckPremadeMatch`, then `CheckNormalMatch`: testing allows a single occupied side.
 pub fn new_match(
     alliance: &[QueuedGroup],
     horde: &[QueuedGroup],
     min: u32,
     max: u32,
+    testing: bool,
 ) -> Option<[Selected; 2]> {
+    let min = if testing { 1 } else { min };
     [PREMADE_MIN_SIZE, 0].into_iter().find_map(|least_size| {
         let sides = [
             pick(alliance, min, max, least_size),
             pick(horde, min, max, least_size),
         ];
-        sides
-            .iter()
-            .all(|side| side.players >= min)
-            .then_some(sides)
+        let ready = if testing {
+            sides.iter().any(|side| side.players > 0)
+        } else {
+            sides.iter().all(|side| side.players >= min)
+        };
+        ready.then_some(sides)
     })
 }
 
@@ -687,7 +691,7 @@ mod tests {
     fn a_match_needs_the_minimum_on_both_sides() {
         let alliance = [group(1, 1), group(2, 1), group(3, 1), group(4, 1)];
         let horde = [group(5, 1), group(6, 1), group(7, 1)];
-        assert_eq!(new_match(&alliance, &horde, 4, 10), None);
+        assert_eq!(new_match(&alliance, &horde, 4, 10, false), None);
         let horde = [
             group(5, 1),
             group(6, 1),
@@ -695,7 +699,7 @@ mod tests {
             group(8, 1),
             group(9, 1),
         ];
-        let picked = new_match(&alliance, &horde, 4, 10).expect("both sides hold four");
+        let picked = new_match(&alliance, &horde, 4, 10, false).expect("both sides hold four");
         assert_eq!(picked[0].groups, [1, 2, 3, 4]);
         assert_eq!(
             picked[1].groups,
@@ -705,10 +709,23 @@ mod tests {
     }
 
     #[test]
+    fn testing_requires_one_eligible_entry_on_either_side() {
+        let mut solo = group(1, 1);
+        solo.wanted_instance = 4;
+        assert_eq!(new_match(&[solo], &[], 4, 10, true), None);
+        let picked = new_match(&[], &[group(2, 1), group(3, 1)], 4, 10, true).unwrap();
+        assert_eq!(picked[0].players, 0);
+        assert_eq!(picked[1].groups, [2]);
+        let picked = new_match(&[group(4, 6)], &[group(5, 1)], 4, 10, true).unwrap();
+        assert_eq!(picked[0].groups, [4]);
+        assert_eq!(picked[1].players, 0, "the premade pass succeeds first");
+    }
+
+    #[test]
     fn a_group_that_does_not_fit_is_passed_over_for_the_next_entry() {
         let alliance = [group(1, 3), group(2, 9), group(3, 1)];
         let horde = [group(4, 4)];
-        let picked = new_match(&alliance, &horde, 4, 10).expect("three and one make four");
+        let picked = new_match(&alliance, &horde, 4, 10, false).expect("three and one make four");
         assert_eq!(picked[0].groups, [1, 3]);
         assert_eq!(picked[0].players, 4);
     }
@@ -717,7 +734,7 @@ mod tests {
     fn two_premades_meet_before_the_entries_ahead_of_them() {
         let alliance = [group(1, 1), group(2, 6)];
         let horde = [group(3, 2), group(4, 7)];
-        let picked = new_match(&alliance, &horde, 4, 10).expect("a premade on each side");
+        let picked = new_match(&alliance, &horde, 4, 10, false).expect("a premade on each side");
         assert_eq!(picked[0].groups, [2]);
         assert_eq!(picked[1].groups, [4]);
     }
@@ -743,7 +760,8 @@ mod tests {
         assert_eq!(fill_free_places(&waiting, 5, 1).groups, [2]);
         assert_eq!(fill_free_places(&waiting, 5, 2).groups, [1, 2]);
         assert_eq!(
-            new_match(&waiting, &[group(3, 1)], 1, 10).map(|picked| picked[0].groups.clone()),
+            new_match(&waiting, &[group(3, 1)], 1, 10, false)
+                .map(|picked| picked[0].groups.clone()),
             Some(vec![2]),
             "a new battleground has no number to ask for"
         );
