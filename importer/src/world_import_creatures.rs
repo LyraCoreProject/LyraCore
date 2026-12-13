@@ -408,7 +408,11 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
         (entry, script),
         (7604, "npc_sergeant_bly") | (7607, "npc_weegli_blastfuse") | (7785, "ward_zumrah")
     );
-    if !script.is_empty() && !dummy && !zulfarrak {
+    let maraudon = matches!(
+        (entry, script),
+        (12225, "celebras_the_cursed") | (13282, "boss_noxxion") | (13716, "celebras_spirit")
+    );
+    if !script.is_empty() && !dummy && !zulfarrak && !maraudon {
         finding(findings, "creatures.script", entry);
     }
     if row.number::<u32>("static_flags1")? & 0x60 & !restored != 0 {
@@ -1688,6 +1692,12 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&16421) {
         entries.insert(16995);
     }
+    if entries.contains(&13282) {
+        entries.insert(13456);
+    }
+    if entries.contains(&12225) {
+        entries.insert(13743);
+    }
     if entries.contains(&4832) {
         entries.extend([4825, 4978, 4815, 4977]);
     }
@@ -1891,6 +1901,20 @@ pub(crate) mod tests {
                 416, 2523, 3579, 3527, 6112, 2673, 8996, 14444, 14305, 16085, 16421, 16995
             ])
         );
+    }
+
+    #[test]
+    fn maraudon_imports_only_the_present_boss_summons() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
+             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
+             effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
+        );
+        for (boss, add) in [(13282, 13456), (12225, 13743)] {
+            let mut entries = HashSet::from([boss]);
+            include_summon_templates(&source, &mut entries).unwrap();
+            assert_eq!(entries, HashSet::from([boss, add]));
+        }
     }
 
     #[test]

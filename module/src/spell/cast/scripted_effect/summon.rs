@@ -27,6 +27,7 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
         // summon a single guardian at radius zero.
         15092..=15094 => Guardian(8996),
         20494 | 20495 => Object(177704),
+        21968 => Guardian(13743),
         23419 => Wild(14662, Some(1)),
         23426 => Infernal,
         24101..=24108 => Object(
@@ -160,6 +161,35 @@ pub(super) fn place(
             if let Some((x, y, z)) = dest {
                 (at.x, at.y, at.z) = (x, y, z);
                 at.orientation = -at.orientation;
+            }
+            if entry == 13743 {
+                // EffectSummonGuardian checks the cap once for the whole cast.
+                // The first guardian occupies the caster destination.
+                let seed = ctx.random();
+                let facing = unit.orientation;
+                for index in 0..3 {
+                    let mut spawn = at;
+                    if index == 0 {
+                        spawn.orientation = -facing;
+                    } else {
+                        use spacetimedb::rand::Rng;
+                        spawn.orientation = ctx.rng().gen_range(0.0..std::f32::consts::TAU);
+                        offset(
+                            ctx,
+                            &unit,
+                            &mut spawn,
+                            0,
+                            ctx.rng().gen_range(0.0..=effect.radius_yd),
+                        );
+                        spawn.orientation = facing;
+                    }
+                    if let Err(err) =
+                        crate::creatures::eventai::place_guardian(ctx, &unit, entry, spawn, seed)
+                    {
+                        log::warn!("Celebras guardian: {err}");
+                    }
+                }
+                return;
             }
             if entry == 8996 && dest.is_none() {
                 at.orientation = -at.orientation;
@@ -344,6 +374,13 @@ pub(super) fn merge_oozes(ctx: &ReducerContext, caster: u64, target: u64) {
 #[cfg(test)]
 mod tests {
     use super::{child, object_seconds, Summon::*};
+
+    #[test]
+    fn corrupt_forces_of_nature_summons_celebras_guardians() {
+        assert_eq!(child(21968), Some(Guardian(13743)));
+        assert_eq!(child(21807), None);
+        assert_eq!(child(12747), None);
+    }
 
     #[test]
     fn zumrah_and_antusul_summon_distinct_guardians() {

@@ -867,6 +867,10 @@ fn place_summon_entity(
             if guardian_seed.is_some() && entry == 8996 && !owner.is_player() {
                 entity.level = owner.level;
             }
+            // Corrupt Forces of Nature uses the caster level minus five.
+            if guardian_seed.is_some() && entry == 13743 && !owner.is_player() && owner.level > 5 {
+                entity.level = owner.level - 5;
+            }
             if let SummonKind::Totem { slot, health } = kind {
                 entity.level = owner.level;
                 use lyracore_shared::constants::creature_traits;

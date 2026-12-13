@@ -5,6 +5,7 @@ mod blackrock_spire;
 mod deadmines;
 pub(crate) mod dialogue;
 pub(crate) mod dire_maul;
+pub(crate) mod maraudon;
 pub(crate) mod naxxramas;
 pub(crate) mod razorfen;
 mod razorfen_kraul;
@@ -206,6 +207,9 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
     if unit.map_id == ULDAMAN && unit.instance_id != 0 {
         uldaman::combat(ctx, unit, engaged);
     }
+    if !engaged && unit.map_id == MARAUDON && unit.entry == 13282 {
+        return maraudon::reset(ctx, unit.guid);
+    }
     let id = match (unit.map_id, unit.entry) {
         (DIRE_MAUL, dire_maul::tribute::MIZZLE) if !engaged && unit.instance_id != 0 => {
             return dire_maul::tribute::arrived(ctx, unit);
@@ -400,6 +404,9 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     }
     if matches!(death.entry, 4508 | 8516) {
         return razorfen::died(ctx, death.creature_guid);
+    }
+    if death.entry == 13282 && crate::instance::run_is_live(ctx, instance, MARAUDON) {
+        return maraudon::reset(ctx, death.creature_guid);
     }
     if death.entry == 11831 {
         zulgurub::creatures::doctor_died(ctx, death);

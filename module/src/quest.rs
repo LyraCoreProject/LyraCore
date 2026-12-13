@@ -1684,6 +1684,9 @@ pub(crate) fn accept_offered_quest(
         existing,
         deadline_micros,
     )?;
+    if quest_entry == 7046 && matches!(giver, GiverKind::Creature(13716)) {
+        crate::encounter::dungeons::maraudon::accept(ctx, giver_guid, player_guid);
+    }
     // Player::AddQuest destroys the selected stack, unless the quest still needs it.
     // Finish fallible source-item storage first so a refused accept keeps its starter.
     if let GiverKind::Item { entry, text_id } = giver {

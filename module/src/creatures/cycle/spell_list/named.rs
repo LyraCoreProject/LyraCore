@@ -7,6 +7,7 @@ mod eastern;
 mod kalimdor;
 mod molten_core;
 mod nightmare;
+mod noxxion;
 mod rotations;
 mod thermaplugg;
 mod uldaman;
@@ -156,6 +157,7 @@ impl Named {
             .or_else(|| molten_core::actions(entry))
             .or_else(|| nightmare::actions(entry))
             .or_else(|| (entry == 7800).then_some(thermaplugg::ACTIONS))
+            .or_else(|| (entry == 13282).then_some(noxxion::ACTIONS))
             .or_else(|| uldaman::actions(entry))?;
         let victim_distance = if actions.iter().any(|a| a.within_yd.is_some()) {
             distance()
@@ -178,7 +180,9 @@ impl Named {
             .timers
             .clone()
             .unwrap_or_else(|| super::armed(w, &[], now));
-        if self.entry == 7800 {
+        if self.entry == 13282 {
+            noxxion::update(w, caster, &mut timers, now);
+        } else if self.entry == 7800 {
             thermaplugg::update(self, w, caster, &mut timers, now);
         } else if self.entry == 10323 {
             self.update_murkdeep(w, caster, &mut timers, now);
@@ -286,10 +290,11 @@ impl Named {
                 timers.ready_ms[index] = ready.saturating_add(elapsed);
                 continue;
             }
-            // Malicia and Jadespine check timer < diff. Equality leaves zero for the next update.
+            // Malicia, Jadespine and Celebras check timer < diff. Equality leaves zero for the next update.
             if now < ready
                 || outside
-                || ((action.condition == Condition::HealingTouch || self.entry == 4863)
+                || ((action.condition == Condition::HealingTouch
+                    || matches!(self.entry, 4863 | 12225))
                     && now == ready)
             {
                 continue;

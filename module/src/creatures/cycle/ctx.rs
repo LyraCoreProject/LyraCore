@@ -224,6 +224,7 @@ impl<'a> CtxWorld<'a> {
         let c = tick::movable_creature(self.ctx, guid, scope)?;
         if crate::instance::molten_core::core_hound::feigning(&c)
             || crate::creatures::onyxia::holds_attacks(self.ctx, &c)
+            || crate::encounter::dungeons::maraudon::hidden(&c)
         {
             return None;
         }
@@ -284,6 +285,9 @@ impl<'a> CtxWorld<'a> {
     /// A creature the threat pass picks a victim for: one that moves by itself and is not passive.
     fn fighter(&self, guid: u64, scope: &TickScope) -> Option<Fighter> {
         let c = tick::movable_creature(self.ctx, guid, scope)?;
+        if crate::encounter::dungeons::maraudon::hidden(&c) {
+            return None;
+        }
         (crate::creatures::react_state(self.ctx, guid)
             != crate::creatures::CreatureReactState::Passive)
             .then(|| Fighter {
@@ -1696,7 +1700,9 @@ impl SpellListSink for CtxWorld<'_> {
             .iter()
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
-                if crate::instance::molten_core::core_hound::feigning(&c) {
+                if crate::instance::molten_core::core_hound::feigning(&c)
+                    || crate::encounter::dungeons::maraudon::hidden(&c)
+                {
                     return None;
                 }
                 let state = states.creature_guid().find(c.guid);
@@ -1726,6 +1732,9 @@ impl SpellListSink for CtxWorld<'_> {
                             - crate::combat::reach::bounding_radius(self.ctx, &victim)
                     },
                 );
+                if c.entry == 13282 && (c.map_id != 349 || c.instance_id == 0) {
+                    named = None;
+                }
                 if let Some(moam) = named.as_mut().filter(|_| c.entry == 15340) {
                     moam.mana = c.power;
                 }
@@ -1944,6 +1953,10 @@ impl SpellListSink for CtxWorld<'_> {
         if let Some(guard) = self.ctx.db.game_world_entity().guid().find(guid) {
             crate::combat::engage::script_combat_stop(self.ctx, &guard);
         }
+    }
+    fn noxxion_split(&mut self, guid: u64, victim: u64) {
+        self.combat_rows.forget();
+        crate::encounter::dungeons::maraudon::split(self.ctx, guid, victim);
     }
     fn thermaplugg_update(&mut self, guid: u64, phase_change: bool, announce: bool) {
         self.combat_rows.forget();

@@ -384,6 +384,9 @@ fn resolve_attack(
         return None;
     };
 
+    if crate::encounter::dungeons::maraudon::hidden(&attacker) {
+        return Some(attacker);
+    }
     if attacker.dead || target.dead || !crate::combat::may_harm(ctx, &attacker, &target) {
         crate::MeleeAttack::delete(ctx, atk.attacker_guid);
         return None;

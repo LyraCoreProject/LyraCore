@@ -1172,3 +1172,54 @@ fn taerar_retries_stun_then_pauses_combat_through_the_timeout_update() {
     f.pass(T0 + 127000);
     assert!(f.cast_spells().contains(&24818));
 }
+
+#[test]
+fn noxxion_retries_refused_casts_and_freezes_both_spells_during_each_split() {
+    let mut f = fight(13282, 100, 4.0);
+    f.passes([T0, T0 + 7000]);
+    assert!(f.casts.is_empty());
+    f.refused.borrow_mut().insert(21687);
+    f.pass(T0 + 7001);
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 7002, T0 + 16001, T0 + 16003, T0 + 19000]);
+    assert_eq!(f.cast_spells(), [21687, 22916, 21687]);
+    assert!(f.splits.is_empty());
+    f.casting.borrow_mut().insert(CREATURE);
+    f.pass(T0 + 19001);
+    assert_eq!(f.splits, [(CREATURE, VICTIM)]);
+    assert!(!f.list_caster_is_casting(CREATURE));
+    assert_eq!(f.timers().next_pass_ms, T0 + 34001);
+    assert_eq!(f.timers().ready_ms, [T0 + 40003, T0 + 43001, T0 + 74001]);
+    f.passes([T0 + 34000, T0 + 40003]);
+    assert_eq!(f.casts.len(), 3);
+    f.pass(T0 + 40004);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 21687, VICTIM)));
+    f.casters[0].victim = HEALER;
+    f.pass(T0 + 74001);
+    assert_eq!(f.splits.len(), 1);
+    f.pass(T0 + 74002);
+    assert_eq!(f.splits[1], (CREATURE, HEALER));
+}
+
+#[test]
+fn celebras_interrupts_for_corrupt_forces_and_resets_even_a_refused_cast() {
+    let mut f = fight(12225, 100, 4.0);
+    f.passes([T0, T0 + 2000]);
+    assert!(f.casts.is_empty());
+    f.passes([T0 + 2001, T0 + 8001]);
+    assert_eq!(
+        f.casts,
+        [(CREATURE, 12747, VICTIM), (CREATURE, 21807, HEALER)]
+    );
+    f.casting.borrow_mut().insert(CREATURE);
+    f.refused.borrow_mut().insert(21968);
+    f.pass(T0 + 30000);
+    assert!(f.list_caster_is_casting(CREATURE));
+    f.pass(T0 + 30001);
+    assert!(!f.list_caster_is_casting(CREATURE));
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 50001);
+    assert!(!f.cast_spells().contains(&21968));
+    f.pass(T0 + 50002);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 21968, CREATURE)));
+}
