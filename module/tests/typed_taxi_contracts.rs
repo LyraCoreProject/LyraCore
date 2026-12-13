@@ -32,6 +32,12 @@ fn gateway_taxi_gates_keep_refusals_typed_and_invariants_fatal() {
         ],
     );
 
+    // Contacts are account-facing actions available throughout a flight.
+    standalone.assert_call("gw_add_friend", &[SESSION_ACTOR, "2", "1"]);
+    standalone.assert_call("gw_del_friend", &[SESSION_ACTOR, "2"]);
+    standalone.assert_call("gw_add_ignore", &[SESSION_ACTOR, "2"]);
+    standalone.assert_call("gw_del_ignore", &[SESSION_ACTOR, "2"]);
+
     for (reducer, args, tag) in taxi_cases() {
         assert_refusal(&standalone, reducer, args, tag);
     }
@@ -201,26 +207,6 @@ fn taxi_cases() -> Vec<(&'static str, &'static [&'static str], &'static str)> {
             "gw_group_loot_method",
             &[SESSION_ACTOR, "0", "0", "0"],
             "group:actor_unavailable",
-        ),
-        (
-            "gw_add_friend",
-            &[SESSION_ACTOR, "2", "1"],
-            "social:actor_unavailable",
-        ),
-        (
-            "gw_del_friend",
-            &[SESSION_ACTOR, "2"],
-            "social:actor_unavailable",
-        ),
-        (
-            "gw_add_ignore",
-            &[SESSION_ACTOR, "2"],
-            "social:actor_unavailable",
-        ),
-        (
-            "gw_del_ignore",
-            &[SESSION_ACTOR, "2"],
-            "social:actor_unavailable",
         ),
     ]
 }

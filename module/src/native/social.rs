@@ -201,16 +201,17 @@ fn shows_presence(viewer: u8, subject: u8, same_faction: bool) -> bool {
 
 fn friend_added(
     viewer: u8,
+    same_faction: bool,
     target: Option<(u8, codec::FriendOnline)>,
 ) -> (FriendResult, Option<codec::FriendOnline>) {
     let Some((subject, fields)) = target.filter(|(rank, _)| globally_visible(viewer, *rank)) else {
         return (FriendResult::AddedOffline, None);
     };
-    // Only same-faction additions pass add_contact. GetFriendInfo can still
+    // GetFriendInfo can still
     // clear the details after HandleAddFriendOpcode chose ADDED_ONLINE.
     (
         FriendResult::AddedOnline,
-        shows_presence(viewer, subject, true).then_some(fields),
+        shows_presence(viewer, subject, same_faction).then_some(fields),
     )
 }
 
@@ -294,9 +295,7 @@ fn refused(refusal: ContactRefusal, guid: u64, is_ignore: bool) -> Rollback {
         (ContactRefusal::ListFull, false) => FriendResult::ListFull,
         (ContactRefusal::ListFull, true) => FriendResult::IgnoreFull,
         (ContactRefusal::NotOnList, true) => FriendResult::IgnoreNotFound,
-        (ContactRefusal::NotOnList, false) | (ContactRefusal::ActorUnavailable, _) => {
-            FriendResult::NotFound
-        }
+        (ContactRefusal::NotOnList, false) => FriendResult::NotFound,
         (ContactRefusal::Enemy, _) => FriendResult::Enemy,
     };
     let (opcode, body) = codec::build_friend_status_raw(result, guid, None);
@@ -317,9 +316,9 @@ fn add(
     let Some((target_guid, race)) = named(ctx, name) else {
         return Ok(());
     };
-    crate::taxi::reject_action_while_in_flight(ctx, actor.guid)?;
     let guid = actor.guid;
     let account_id = actor.account_id;
+    let same_faction = same_team(actor.race(), race);
     crate::chat::add_contact(ctx, actor, target_guid, is_ignore, Some(race))
         .map_err(|refusal| refused(refusal, target_guid, is_ignore))?;
     let (status, online) = if is_ignore {
@@ -328,6 +327,7 @@ fn add(
     } else {
         friend_added(
             crate::auth::gm_level(ctx, account_id),
+            same_faction,
             target_online(ctx, target_guid),
         )
     };
@@ -342,7 +342,6 @@ fn remove(
     target: u64,
     is_ignore: bool,
 ) -> Result<(), Rollback> {
-    crate::taxi::reject_action_while_in_flight(ctx, actor.guid)?;
     let guid = actor.guid;
     match crate::chat::remove_contact(ctx, actor, target, is_ignore) {
         Ok(()) if is_ignore => super::realm_party::presence(ctx, guid, true),
@@ -621,18 +620,27 @@ mod tests {
     #[test]
     fn a_higher_ranked_friend_is_added_offline_for_staff() {
         for target in [Some(online_friend(2)), None] {
-            let (status, fields) = friend_added(1, target);
+            let (status, fields) = friend_added(1, true, target);
             assert_eq!(status, FriendResult::AddedOffline);
             assert!(fields.is_none());
         }
-        let (status, fields) = friend_added(2, Some(online_friend(2)));
+        let (status, fields) = friend_added(2, true, Some(online_friend(2)));
         assert_eq!(status, FriendResult::AddedOnline);
         assert_eq!(fields.unwrap().zone_id, 12);
     }
 
     #[test]
+    fn cross_faction_friend_permission_does_not_grant_presence() {
+        let (status, fields) = friend_added(0, false, Some(online_friend(0)));
+        assert_eq!(status, FriendResult::AddedOnline);
+        assert!(fields.is_none());
+        let (_, fields) = friend_added(1, false, Some(online_friend(0)));
+        assert!(fields.is_some());
+    }
+
+    #[test]
     fn an_ordinary_player_adds_unlisted_staff_online_with_zero_details() {
-        let (status, fields) = friend_added(0, Some(online_friend(4)));
+        let (status, fields) = friend_added(0, true, Some(online_friend(4)));
         assert_eq!(status, FriendResult::AddedOnline);
         let (_, body) = codec::build_friend_status_raw(status, 77, fields);
         assert_eq!(&body[9..], &[0; 13]);

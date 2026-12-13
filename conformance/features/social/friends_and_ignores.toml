@@ -1,7 +1,7 @@
 schema_version = 1
 id = "friends_and_ignores"
 system = "social"
-scope = "A Character can list and change friends and ignored Characters."
+scope = "A Character can list and change friends and ignored Characters, including in flight. Staff and Realms with social package setting AllowTwoSide.AddFriend enabled allow cross-faction additions independently of presence visibility."
 requests = ["0x0066", "0x0069", "0x006A", "0x006C", "0x006D"]
 replies = []
 dependencies = []
@@ -10,6 +10,9 @@ scenarios = ["friends_and_ignores"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/typed_taxi_contracts.rs", function = "gateway_taxi_gates_keep_refusals_typed_and_invariants_fatal", rung = "durable_module" },
+    { path = "module/tests/friends.rs", function = "gw_add_friend_needs_no_local_row_and_gates_self_enemy_duplicate_and_full", rung = "durable_module" },
+    { path = "module/src/native/social.rs", function = "cross_faction_friend_permission_does_not_grant_presence", rung = "unit" },
     { path = "module/src/native/social.rs", function = "lists_and_notifications_share_the_staff_and_faction_limits", rung = "unit" },
     { path = "module/src/native/social.rs", function = "a_higher_ranked_friend_is_added_offline_for_staff", rung = "unit" },
     { path = "module/src/native/social.rs", function = "an_ordinary_player_adds_unlisted_staff_online_with_zero_details", rung = "unit" },
@@ -22,18 +25,6 @@ symbol = "WorldSession::HandleFriendListOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "During a taxi flight the Module refuses to add or remove friends and ignored Characters. vmangos applies the usual contact rules during flight."
-path = "module/src/native/social.rs"
-symbol = "add"
-evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:464–565 handles all four requests through MasterPlayer. Both add and remove in module/src/native/social.rs call reject_action_while_in_flight."
-
-[[known_gaps]]
-description = "Adding an opposite-faction friend always returns FRIEND_ENEMY. vmangos allows the addition for moderators and higher ranks, or for everyone when two-side friend additions are enabled."
-path = "module/src/chat.rs"
-symbol = "insert_contact"
-evidence = "Static comparison at e5550d70a module/src/chat.rs:362 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:481-500."
 
 [[known_gaps]]
 description = "On a split Realm, friend lists, additions and notifications can expose remote staff presence when the receiving World Shard lacks a current Account GM level. PartyCharacter reports carry the Account ID alone for that lookup."
