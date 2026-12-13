@@ -714,9 +714,23 @@ pub(super) fn place_summon(
         guid,
         entry,
         location,
-        summoner,
+        Summoner {
+            guid: summoner.guid,
+            map_id: summoner.map_id,
+            instance_id: summoner.instance_id,
+            faction_template: summoner.faction_template,
+            contact: None,
+        },
         SummonKind::Temporary,
     );
+}
+
+struct Summoner {
+    guid: u64,
+    map_id: u32,
+    instance_id: u64,
+    faction_template: u32,
+    contact: Option<f32>,
 }
 
 enum SummonKind {
@@ -725,13 +739,42 @@ enum SummonKind {
     Totem { slot: u8, health: u32 },
 }
 
+fn place_at_contact(
+    ctx: &ReducerContext,
+    entity: &mut crate::WorldEntity,
+    home: &mut CreaturePathPoint,
+    location: &SummonLocation,
+    angle: f32,
+) {
+    // CreatureCreatePos::SelectFinalPoint uses the created model's bounding radius.
+    let radius = 0.389 + 0.5 + crate::combat::reach::bounding_radius(ctx, entity);
+    for step in 0..8 {
+        let direction = angle + step as f32 * std::f32::consts::FRAC_PI_4;
+        let x = location.x + radius * direction.cos();
+        let y = location.y + radius * direction.sin();
+        let z = crate::terrain::snap_z(ctx, entity.map_id, entity.instance_id, x, y, location.z);
+        if crate::vmap::static_los_clear(
+            ctx,
+            entity.map_id,
+            [location.x, location.y, location.z + 1.0],
+            [x, y, z + 1.0],
+        ) {
+            *home = CreaturePathPoint { x, y, z };
+            entity
+                .place(x, y, z, crate::world::MoveClock::Unchanged)
+                .unexplored();
+            break;
+        }
+    }
+}
+
 fn place_summon_entity(
     ctx: &ReducerContext,
     sequence: u64,
     guid: u64,
     entry: u32,
     location: &SummonLocation,
-    summoner: &EventAiUnit,
+    summoner: Summoner,
     kind: SummonKind,
 ) {
     let guardian_seed = match kind {
@@ -777,6 +820,9 @@ fn place_summon_entity(
         y: location.y,
         z: location.z,
     };
+    if let Some(angle) = summoner.contact {
+        place_at_contact(ctx, &mut entity, &mut home, location, angle);
+    }
     if !matches!(kind, SummonKind::Temporary) {
         entity.owner_guid = summoner.guid;
         entity.faction_template = summoner.faction_template;
@@ -941,8 +987,51 @@ fn place_owned_summon(
     location: SummonLocation,
     kind: SummonKind,
 ) -> Result<u64, String> {
-    let summoner_guid = caster.guid;
-    let summoner = super::engine::unit_of(ctx, caster);
+    let summoner = Summoner {
+        guid: caster.guid,
+        map_id: caster.map_id,
+        instance_id: caster.instance_id,
+        faction_template: caster.faction_template,
+        contact: None,
+    };
+    let guid = create_summon(ctx, summoner, entry, location, kind)?;
+    super::edges::eventai_on_summoned(ctx, caster.guid, guid, entry);
+    Ok(guid)
+}
+
+/// GameObjects have no Unit AI or pet ownership. Origin and expiry belong to
+/// the summon and are removed by drop_summon_expiry even if its object is gone.
+pub(crate) fn place_object_summon(
+    ctx: &ReducerContext,
+    go: &crate::GameObject,
+    entry: u32,
+    mut location: SummonLocation,
+) -> Result<u64, String> {
+    let contact = if (location.x, location.y, location.z) == (0.0, 0.0, 0.0) {
+        let angle = go.orientation + location.orientation;
+        (location.x, location.y, location.z, location.orientation) =
+            (go.x, go.y, go.z, go.orientation);
+        Some(angle)
+    } else {
+        None
+    };
+    let summoner = Summoner {
+        guid: go.guid,
+        map_id: go.map_id,
+        instance_id: go.instance_id,
+        faction_template: 0,
+        contact,
+    };
+    create_summon(ctx, summoner, entry, location, SummonKind::Temporary)
+}
+
+fn create_summon(
+    ctx: &ReducerContext,
+    summoner: Summoner,
+    entry: u32,
+    location: SummonLocation,
+    kind: SummonKind,
+) -> Result<u64, String> {
     if ctx
         .db
         .game_creature_template()
@@ -967,8 +1056,7 @@ fn place_owned_summon(
         release_summon_sequence(ctx, sequence);
         return Err(format!("summon guid {guid} is already live"));
     }
-    place_summon_entity(ctx, sequence, guid, entry, &location, &summoner, kind);
-    super::edges::eventai_on_summoned(ctx, summoner_guid, guid, entry);
+    place_summon_entity(ctx, sequence, guid, entry, &location, summoner, kind);
     Ok(guid)
 }
 

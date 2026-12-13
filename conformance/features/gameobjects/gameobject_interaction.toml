@@ -18,6 +18,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/gameobject/named_use.rs", function = "kirtonos_resets_on_evade_and_arlokk_on_arrival", rung = "unit" },
+    { path = "module/src/gameobject/razorfen_downs.rs", function = "gong_reopens_only_after_eight_fiends_then_four_reavers", rung = "unit" },
+    { path = "module/src/gameobject/named_use.rs", function = "stones_only_select_their_own_servants", rung = "unit" },
     { path = "module/src/gameobject/named_use.rs", function = "encounter_objects_allow_first_use_and_retry_after_failure_only", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_linked_trap_deactivates_only_after_its_last_charge", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_scarlet_cannon_activates_its_own_temporary_ball_on_unlock", rung = "durable_module" },
@@ -143,10 +146,10 @@ symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1591-1611 and 1987-2012 GameObject::Use. LyraCore 9b976670f credits the quest at lines 1803-1808 without scheduling a cast. importer/src/world_import.rs:124,1952-1963 keeps the lock, quest and event but drops the spell."
 
 [[known_gaps]]
-description = "Using a Stone of Binding does not cast the spell for its associated servant."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/blasted_lands/blasted_lands.cpp:29-52 (go_stone_of_binding). Entries 141812, 141857, 141858 and 141859 cast 10805, 10834, 10836 and 10835 respectively. Their data10 is zero and the goober quest hook supplies no cast."
+description = "Stone of Binding casts select the associated servant but attribute the spell to the player."
+path = "module/src/gameobject/named_use.rs"
+symbol = "stone_of_binding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/blasted_lands/blasted_lands.cpp:29-52 (go_stone_of_binding) casts through the GameObject. The triggered cast uses the stone position and the player GUID."
 
 [[known_gaps]]
 description = "Each of Thermaplugg’s six buttons fails to shut off its matching active bomb face and stop its bomb timer."
@@ -239,12 +242,6 @@ symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:193-221 go_troll_cage. LyraCore daa2fe6e9 toggles doors 141070 through 141074 without updating the instance or crew."
 
 [[known_gaps]]
-description = "Ringing the Razorfen Downs Gong does not advance the instance wave counter to start the Tomb Fiend, Tomb Reaver and Tuten Kash encounters."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/razorfen_downs/razorfen_downs.cpp:305-315 go_gong. LyraCore daa2fe6e9 can select event 3130 for 148917 but event_scripts has no such rows. See instance_razorfen_downs.cpp:98-143 for DATA_GONG_WAVES."
-
-[[known_gaps]]
 description = "Using Harpy Foodstuffs (20447) for Test of Endurance does not start the harpy waves. vmangos summons Grenka Bloodscreech (4490) to direct the attacks at the player unless Grenka is already within 100 yards."
 path = "module/src/gameobject.rs"
 symbol = "use_script"
@@ -261,18 +258,6 @@ description = "A grouped opener always rolls chest loot without a team or Group.
 path = "module/src/gameobject.rs"
 symbol = "roll_chest_loot"
 evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:7679-7700 Player::SendLoot."
-
-[[known_gaps]]
-description = "Resonite Cask, Shallow Grave and Inconspicuous Landmark summons use the player as summoner. Goggeroc appears at the cask center without a collision-adjusted contact point."
-path = "module/src/gameobject/named_use.rs"
-symbol = "resonite_cask"
-evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:52-64, kalimdor/tanaris/tanaris.cpp:246-296 and kalimdor/tanaris/zulfarrak/zulfarrak.cpp:495-508 summon through the object. src/game/Objects/Object.cpp:2569-2574 uses a contact offset for zero coordinates."
-
-[[known_gaps]]
-description = "Arlokk and Kirtonos starts and deaths update instance state, but a wipe does not reset the Gong of Bethekk or the Brazier of the Herald. Kirtonos’s gate remains closed on failure."
-path = "module/src/gameobject/named_use.rs"
-symbol = "finish_encounter"
-evidence = "vmangos d9173eca boss_arlokk.cpp JustReachedHome resets TYPE_ARLOKK and respawns the gong. instance_scholomance.cpp SetData(TYPE_KIRTONOS, FAIL) reopens the gate and resets the brazier. The object handler observes creature death only."
 
 [[known_gaps]]
 description = "The Scarlet Cannon creates and activates a temporary Cannonball. Its damage and targets with the imported Cannon Fire spell remain unverified."

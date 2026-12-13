@@ -113,6 +113,11 @@ path = "module/src/items/lockpicking.rs"
 function = "opening_spell_only_addresses_the_matching_instance_key"
 rung = "unit"
 
+[[tests]]
+path = "module/src/gameobject/razorfen_downs.rs"
+function = "gong_reopens_only_after_eight_fiends_then_four_reavers"
+rung = "unit"
+
 [[known_gaps]]
 description = "Dire Maul does not count surviving guards for Gordok Tribute or record the final count when the tribute chest appears."
 path = "module/src/instance.rs"
@@ -328,12 +333,6 @@ description = "At the Zul’Farrak pyramid, the party does not face three succes
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/instance_zulfarrak.cpp:260-337,358-379 instance_zulfarrak. The Module has no Zul’Farrak wave state or prisoner movement binding."
-
-[[known_gaps]]
-description = "The Razorfen Downs gong does not lock during a wave and become usable again at wave counts 9 and 14."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/razorfen_downs/instance_razorfen_downs.cpp:96-139 instance_razorfen_downs. The Module has no Razorfen Downs handler for the interaction flag on gong 148917. This check follows the initial gong use."
 
 [[known_gaps]]
 description = "Killing the last Ward Keeper in Razorfen Kraul does not open Agathelos’s ward and start his running waypoint path."

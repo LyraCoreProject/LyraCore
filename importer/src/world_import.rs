@@ -3030,6 +3030,8 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
                     | "go_shadowforge_brazier"
                     | "go_relic_coffer_door"
                     | "go_panther_cage"
+                    | "go_stone_of_binding"
+                    | "go_gong"
                     | "go_gong_of_bethekk"
                     | "go_scarlet_cannon"
                     | "go_brazier_herald"
