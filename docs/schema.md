@@ -2293,13 +2293,18 @@ slot's radius, else the spell's range, else 30 yards: any (16), injured (17, 18)
 which excludes Characters and Pets. Guardians count as Pets in both this search and
 `SELECT_FLAG_PET`. Totems and charmed creatures do not become Pets through ownership.
 
+Type 12 reads the first parameter as a key in the caster's Instance script. For a fixed creature
+key, the Module looks up the corresponding entry in `game_world_entity.by_entry` and requires
+exactly one creature on that map in that Instance. A missing or ambiguous key, or one that
+depends on creation order or encounter state, gives no target.
+
 Threat targets follow vmangos `SpellEntry::IsTargetInRange`. Ordinary ranges include the minimum
 and exclude the maximum, measured after subtracting both combat reaches. Combat range uses
 horizontal Melee Reach. A self-only spell reaches through its first effect radius or, when it has
 none, through any triggered spell. A GameObject target (13 to 15, 29) is never a unit,
-so the slot never casts, as in vmangos. The Module resolves no other type and such a slot never
-casts. The Module stores a slot's `script_id` and runs nothing for it: vmangos starts a
-`creature_spells_scripts` script after the cast, and no Relay Definition carries those scripts.
+so the slot never casts, as in vmangos. The Module stores a slot's `script_id` without running
+the script. vmangos starts a `creature_spells_scripts` script after the cast. No Relay Definition
+carries those scripts.
 
 `CF_MAIN_RANGED_SPELL` gives a caster its movement. When the slot's cast starts, the creature
 stops, faces its victim, and neither chases nor swings. When the cast is refused or its roll

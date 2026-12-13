@@ -1,3 +1,5 @@
+mod instance_target;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -1815,6 +1817,11 @@ impl SpellListSink for CtxWorld<'_> {
             })
             .find_map(|spawn| entities.guid().find(spawn.guid).filter(same_map))
             .map(|unit| unit.guid)
+    }
+    fn list_instance_creature(&self, caster: u64, key: u32) -> Option<u64> {
+        let entities = self.ctx.db.game_world_entity();
+        let caster = entities.guid().find(caster)?;
+        instance_target::resolve(&caster, key, |entry| entities.by_entry().filter(entry))
     }
     fn list_event_unit(
         &self,

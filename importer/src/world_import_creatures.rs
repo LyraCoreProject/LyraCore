@@ -3359,8 +3359,9 @@ pub(crate) mod tests {
              spellId_2 = 133, delayInitialMin_2 = 9, delayInitialMax_2 = 3, \
              spellId_3 = 133, delayRepeatMin_3 = 9, delayRepeatMax_3 = 3, \
              spellId_4 = 133, castTarget_4 = 4, targetParam1_4 = 16384, \
-             spellId_5 = 116, castTarget_5 = 12, \
-             spellId_6 = 2136, castTarget_6 = 15",
+             spellId_5 = 116, castTarget_5 = 12, targetParam1_5 = 11, \
+             spellId_6 = 2136, castTarget_6 = 15, \
+             spellId_7 = 116, castTarget_7 = 30",
         );
 
         let (plan, findings) = planned_casts(&source);
@@ -3371,7 +3372,7 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(
             slots,
-            [(5, 116), (6, 2136)],
+            [(5, 116), (6, 2136), (7, 116)],
             "a missing spell, reversed delays and unknown select flags are skipped"
         );
         assert_eq!(
@@ -3380,8 +3381,8 @@ pub(crate) mod tests {
         );
         assert_eq!(
             findings["creatures.spell-slot-target"],
-            BTreeSet::from(["1000:5:12".to_owned()]),
-            "a GameObject target never casts in vmangos either, so only type 12 is a finding"
+            BTreeSet::from(["1000:7:30".to_owned()]),
+            "only the unknown type is a finding"
         );
     }
 
