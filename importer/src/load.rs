@@ -1221,6 +1221,7 @@ mod tests {
         ("spellmeta", "game_spell_proc_event"),
         ("spellmeta", "game_spell_target_position"),
         ("spellmeta", "game_spell_threat"),
+        ("trainers", "game_trainer_greeting"),
         ("trainers", "game_trainer_prerequisite"),
         ("trainers", "game_trainer_race"),
         ("trainers", "game_trainer_spell"),

@@ -163,7 +163,12 @@ fn a_mount_trainer_naming_a_race_lists_and_sells_only_to_that_race() {
     assert!(!answers_with_a_list(&mut wire, &npc));
     refused_buy(&shard, &npc);
 
+    shard.assert_sql(&format!("UPDATE game_creature_template SET trainer_race = {HUMAN} WHERE entry = {PROFESSION_TRAINER_ENTRY}"));
+    assert!(answers_with_a_list(&mut wire, &npc));
     set_race(&shard, ORC);
+    assert!(!answers_with_a_list(&mut wire, &npc));
+    refused_buy(&shard, &npc);
+    shard.assert_sql(&format!("UPDATE game_creature_template SET trainer_race = 0 WHERE entry = {PROFESSION_TRAINER_ENTRY}"));
     assert!(answers_with_a_list(&mut wire, &npc));
     shard.assert_call("gw_trainer_buy", &[&actor("1"), &npc, &OFFER.to_string()]);
     assert!(knows(&shard, OFFER + 1));

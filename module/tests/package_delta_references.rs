@@ -643,6 +643,32 @@ fn creature_spawn_claims_refuse_a_missing_template_and_one_row_claimed_on_two_ma
         ))
         .is_empty());
 
+    for (field, kind, value, reason) in [
+        (
+            "trainer_spell",
+            "u32",
+            MISSING_SPELL,
+            "missing trainer_spell",
+        ),
+        ("trainer_race", "u8", 9, "unsupported trainer_race"),
+    ] {
+        let claim = serde_json::json!({
+            "table": "game_creature_template", "key": {"entry": IMPORTED_CREATURE},
+            "operation": "update", "fields": {(field): {"type": kind, "value": value}}
+        });
+        let refused = apply(
+            &standalone,
+            "creatures",
+            &artifact("example.trainer", &claim.to_string()),
+        );
+        assert!(!refused.status.success());
+        assert!(
+            refusal_text(&refused).contains(reason),
+            "{}",
+            refusal_text(&refused)
+        );
+    }
+
     let invented = apply(&standalone, "creatures", &creature_template_and_spawn());
     assert!(invented.status.success(), "{}", refusal_text(&invented));
     let template = standalone.query_rows(&format!(

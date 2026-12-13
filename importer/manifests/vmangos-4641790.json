@@ -2484,6 +2484,17 @@
       },
       "locked_rows": 72
     },
+    "mangos_string": {
+      "columns": {
+        "integer": [
+          "entry"
+        ],
+        "text": [
+          "content_default"
+        ]
+      },
+      "locked_rows": 976
+    },
     "map_template": {
       "columns": {
         "integer": [
@@ -2556,6 +2567,17 @@
         ]
       },
       "locked_rows": 4676
+    },
+    "npc_trainer_greeting": {
+      "columns": {
+        "integer": [
+          "entry"
+        ],
+        "text": [
+          "content_default"
+        ]
+      },
+      "locked_rows": 491
     },
     "npc_trainer_template": {
       "columns": {

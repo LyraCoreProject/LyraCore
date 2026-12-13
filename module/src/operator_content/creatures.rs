@@ -106,6 +106,8 @@ creature_fields! {
     skin_loot_id: u32,
     trainer_type: u8,
     trainer_class: u8,
+    trainer_race: u8,
+    trainer_spell: u32,
 }
 
 #[derive(SpacetimeType, Clone)]
@@ -447,6 +449,10 @@ fn check_fields(
     if let Some(reason) = violations(fields, old).into_iter().next() {
         return Err(reason);
     }
+    if fields.trainer_spell != 0 && old.is_none_or(|old| old.trainer_spell != fields.trainer_spell)
+    {
+        check_spell(ctx, fields.trainer_spell)?;
+    }
     if old.is_none_or(|old| old.faction_template != fields.faction_template)
         && ctx
             .db
@@ -538,6 +544,11 @@ fn violations(fields: &CreatureFields, old: Option<&CreatureFields>) -> Vec<Stri
         fields.trainer_class == 0 || Class::try_from(fields.trainer_class).is_ok(),
         "unsupported trainer_class",
         trainer_class
+    );
+    check!(
+        fields.trainer_race <= 8,
+        "unsupported trainer_race",
+        trainer_race
     );
     check!(
         fields.base_attack_time_ms > 0,
@@ -1036,6 +1047,10 @@ mod tests {
             },
             CreatureFields {
                 trainer_type: 4,
+                ..fields()
+            },
+            CreatureFields {
+                trainer_race: 9,
                 ..fields()
             },
             CreatureFields {

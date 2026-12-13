@@ -44,6 +44,16 @@ pub struct TrainerSpell {
     pub required_skill_value: u32,
 }
 
+/// Entry zero holds the server greeting from mangos_string 51.
+#[table(accessor = game_trainer_greeting)]
+pub struct TrainerGreeting {
+    #[primary_key]
+    pub trainer_entry: u32,
+    pub greeting: String,
+}
+
+crate::outside_table_catalog!(game_trainer_greeting);
+
 /// The race a mount trainer names, 0 for any; read docs/schema.md#race-named-mount-trainers.
 #[table(accessor = game_trainer_race)]
 pub struct TrainerRace {
@@ -613,21 +623,22 @@ fn serves_race_of(
     ctx: &ReducerContext,
     learner: &WorldEntity,
     trainer: &WorldEntity,
-    trainer_type: u8,
+    template: &crate::CreatureTemplate,
 ) -> bool {
-    if trainer_type != lyracore_shared::trainer::trainer_type::MOUNTS {
+    if template.trainer_type != lyracore_shared::trainer::trainer_type::MOUNTS {
         return true;
     }
-    let Some(named) = ctx
-        .db
-        .game_trainer_race()
-        .trainer_entry()
-        .find(trainer.entry)
-    else {
-        return true;
+    let race = if template.trainer_race != 0 {
+        template.trainer_race
+    } else {
+        ctx.db
+            .game_trainer_race()
+            .trainer_entry()
+            .find(trainer.entry)
+            .map_or(0, |row| row.race)
     };
-    named.race == 0
-        || named.race == learner.race()
+    race == 0
+        || race == learner.race()
         || ctx
             .db
             .game_faction_template()
@@ -678,20 +689,22 @@ pub(crate) fn validate_trainer_interaction(
         )
         .map_or(TrainerDenial::Silent, TrainerDenial::Menu));
     }
-    if !serves_race_of(ctx, caster, &trainer, kind) {
+    if !serves_race_of(ctx, caster, &trainer, &template) {
         return Err(TrainerDenial::Silent);
     }
-    if kind == lyracore_shared::trainer::trainer_type::TRADESKILLS
-        && ctx
-            .db
-            .game_trainer_prerequisite()
-            .trainer_entry()
-            .find(trainer.entry)
-            .is_some_and(|row| {
-                row.spell_id != 0 && !crate::spell::knows_spell(ctx, caster.guid, row.spell_id)
-            })
-    {
-        return Err(TrainerDenial::Menu(11031));
+    if kind == lyracore_shared::trainer::trainer_type::TRADESKILLS {
+        let required = if template.trainer_spell != 0 {
+            template.trainer_spell
+        } else {
+            ctx.db
+                .game_trainer_prerequisite()
+                .trainer_entry()
+                .find(trainer.entry)
+                .map_or(0, |row| row.spell_id)
+        };
+        if required != 0 && !crate::spell::knows_spell(ctx, caster.guid, required) {
+            return Err(TrainerDenial::Menu(11031));
+        }
     }
     Ok(trainer)
 }

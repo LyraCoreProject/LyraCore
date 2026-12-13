@@ -70,7 +70,7 @@ use crate::spell::tables::{
     game_spell_book_successor, game_spell_cone, game_spell_target_position, game_spell_threat,
 };
 use crate::stats::game_crit_per_agility;
-use crate::trainer::{game_trainer_prerequisite, game_trainer_race};
+use crate::trainer::{game_trainer_greeting, game_trainer_prerequisite, game_trainer_race};
 use crate::transport::game_transport;
 use crate::{
     game_area, game_area_trigger, game_areatrigger_teleport, game_auction_house,
@@ -252,6 +252,11 @@ pub(super) fn load(
         (QUEST_FAMILY, table) => quest_table(db, table, mode, rows),
         (CREATURE_AI_FAMILY, table) => creature_ai_table(db, table, mode, rows),
         (SPELLMETA_FAMILY, table) => spellmeta_table(db, table, mode, rows),
+        (TRAINER_FAMILY, "game_trainer_greeting") => {
+            keyed!(db, mode, rows, game_trainer_greeting.trainer_entry, |_| {
+                true
+            })
+        }
         (TRAINER_FAMILY, "game_trainer_race") => {
             keyed!(db, mode, rows, game_trainer_race.trainer_entry, |row| row
                 .trainer_entry
