@@ -1,9 +1,10 @@
 mod support;
 
+use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::{player_flags, unit_flags};
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, A_FLAG, A_INERT, M_STUN, P_FLAG, P_MECHANIC, T_SELF,
+    A_CONTROL, A_FLAG, A_INERT, E_SUMMON_PET, M_STUN, P_ENTRY, P_FLAG, P_MECHANIC, T_SELF,
 };
 use lyracore_shared::trade::event_kind;
 use lyracore_test_support::NativePacket;
@@ -912,6 +913,52 @@ fn not_enough_money_cancels_combat_before_status_3() {
     assert_eq!(booking, [CANCEL_COMBAT, ACTIVATE_TAXI_REPLY]);
     assert_eq!(replies(&packets), [status(3)]);
     assert_eq!((flights(&shard), money(&shard)), (0, FARE - 1));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_a_paid_flight_dismisses_the_pet_and_clears_extra_attacks() {
+    const SUMMON: u32 = 5_090_399;
+    let (shard, mut wire, master) = stage("taxi-activation-pet", FARE - 1);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &SUMMON),
+            ("name", &"Summon wolf"),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SUMMON, 0)),
+            ("spell_id", &SUMMON),
+            ("effect_index", &0),
+            ("kind", &E_SUMMON_PET),
+            ("target", &T_SELF),
+            ("p_0", &TEST_WOLF_ENTRY),
+            ("p_0_kind", &P_ENTRY),
+        ],
+    );
+    shard.assert_call("debug_force_cast_at", &["1", &SUMMON.to_string(), "1"]);
+    shard.insert_row("game_extra_attack", &[("attacker_guid", &1), ("count", &2)]);
+    let extra_attacks =
+        || shard.query_rows("SELECT * FROM game_extra_attack WHERE attacker_guid = 1");
+    let pet = lyracore_shared::guid::character_pet(1);
+    let live_pet = || {
+        shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE guid = {pet}"
+        ))
+    };
+    assert_eq!(live_pet().len(), 1);
+    assert_eq!(replies(&activate(&mut wire, &master)), [status(3)]);
+    assert_eq!(live_pet().len(), 1);
+    assert_eq!(extra_attacks().len(), 1);
+
+    shard.assert_call("debug_set_money", &["1", &FARE.to_string()]);
+    assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
+    assert!(live_pet().is_empty());
+    assert!(extra_attacks().is_empty());
 }
 
 #[test]

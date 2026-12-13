@@ -160,6 +160,16 @@ path = "module/tests/taxi_activation.rs"
 function = "taking_off_cancels_a_trade_and_neither_side_opens_one_during_the_flight"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "only_a_paid_flight_dismisses_the_pet_and_clears_extra_attacks"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/taxi.rs"
+function = "movement_wakeups_do_not_postpone_the_zone_check"
+rung = "unit"
+
 [[known_gaps]]
 description = "Reconnect weather is not controlled by the scenario. In the 2026-11-05 narrow audit on 311a3858, zone_weather_sound / 0x02F4 expected 0 and received 8556 twice; zone_weather_type expected 0 and received 3 twice. The Golden Trace and fresh Reference capture both have fine weather, while the imported candidate has a light sandstorm. Weather::ReGenerate selects weather independently and Weather::GetSound maps that state to 8556. The after-fix audit on b38526fa instead received sound 8533 and type 1 twice (light rain), again against expected 0/0; weather remains uncontrolled. On 8f0e832f (harness 004d8d7), candidate, Golden and fresh Reference all send fine weather, sound 0 and type 0, so both data signatures are absent in this sample; no weather control was added. A scenario author must control or separately measure weather; this is a fixture difference, not a taxi rule failure."
 path = "module/src/weather.rs"
@@ -196,7 +206,7 @@ symbol = "advance_taxi_flight"
 evidence = "taxi_single_hop__late_observer, flight, actor, passenger_zone_flags_delivery, 0x00A9 field_190. The vmangos d9173eca Golden Trace at harness 050b2854 has 11492 ms. The saved Tier 1 run at 5dccd16f8 with local changes has 10300 ms."
 
 [[known_gaps]]
-description = "Taxi takeoff does not dismiss an active pet. vmangos removes the pet before sending the successful booking reply."
-path = "module/src/taxi.rs"
-symbol = "activate_route"
-evidence = "Source reading at d9173eca. Player.cpp Player::ActivateTaxiPathTo calls RemovePet(PET_SAVE_REAGENTS) before SendDoFlight. activate_route breaks takeoff Auras and arm_taxi_flight mounts the rider without removing the pet."
+description = "Paid taxi takeoff dismisses the active pet but does not refund summoning reagents. The pet record lacks the creating spell needed to identify those reagents."
+path = "module/src/creatures/pet.rs"
+symbol = "summon_pet"
+evidence = "At d9173eca Player::ActivateTaxiPathTo calls RemovePet(PET_SAVE_REAGENTS). Pet::Unsummon in src/game/Objects/Pet.cpp reads UNIT_CREATED_BY_SPELL and returns each reagent that fits in the owner's inventory."
