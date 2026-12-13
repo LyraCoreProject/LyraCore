@@ -128,7 +128,7 @@ pub(super) fn on_hit(ctx: &ReducerContext, target: &WorldEntity, caster_guid: u6
 
 // SpellHitTarget runs only on delivery, which can be later than the cast.
 pub(super) fn despawn_after_hit(entry: u32, spell_id: u32) -> bool {
-    spell_id == CAMP_DEATH && matches!(entry, RELAY | PROXY)
+    spell_id == CAMP_DEATH && matches!(entry, RELAY | PROXY | 16172)
 }
 
 #[cfg(test)]
@@ -204,5 +204,7 @@ mod tests {
         assert!(despawn_after_hit(16386, 28351));
         assert!(despawn_after_hit(16398, 28351));
         assert!(!despawn_after_hit(16421, 28351));
+        assert!(despawn_after_hit(16172, 28351));
+        assert!(!despawn_after_hit(16136, 28351));
     }
 }

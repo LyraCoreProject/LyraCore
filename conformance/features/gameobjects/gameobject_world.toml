@@ -165,10 +165,10 @@ symbol = "collect_gameobject_spawns"
 evidence = "vmangos d9173eca src/scripts/world/fireworks_show.cpp:624-743 go_cheer_speaker. LyraCore daa2fe6e9 has no clock-driven show for speaker 180749 even when the event is active."
 
 [[known_gaps]]
-description = "Creating a Scourge Invasion Circle does not immediately cast 28344 on itself to spawn a Necrotic Shard."
-path = "importer/src/world_import.rs"
-symbol = "collect_gameobject_spawns"
-evidence = "vmangos d9173eca src/scripts/world/scourge_invasion.cpp:261-268 scourge_invasion_go_circle. LyraCore daa2fe6e9 has no creation cast for 181136. Its trap spell alone does not implement the constructor."
+description = "A Scourge Invasion Circle summons its Necrotic Shard directly without a GameObject cast of 28344."
+path = "module/src/creatures/eventai/scourge.rs"
+symbol = "circle"
+evidence = "vmangos d9173eca src/scripts/world/scourge_invasion.cpp:261-268 scourge_invasion_go_circle. World Source 46417908 spell_template 28344 has one summon effect for 16136."
 
 [[known_gaps]]
 description = "Scourge Invasion necropolises lack the scripted active state and 3000-yard visibility override set on creation."

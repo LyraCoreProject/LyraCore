@@ -952,6 +952,49 @@ fn holding_a_holiday_controls_its_hourly_show() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn scourge_zone_events_resume_saved_counts_and_stop_with_the_campaign() {
+    let (shard, at) = realm("game-event-scourge-zones");
+    for entry in [17, 90, 91, 92, 93, 94, 95] {
+        scripted_event(&shard, entry);
+    }
+    shard.assert_call("debug_event_start", &["17"]);
+    shard.assert_call("debug_run_game_event_pass", &["100"]);
+    assert_eq!(active_events(&shard), [17, 90, 91, 92, 93, 94, 95]);
+    let saved = |key: u32| -> u32 {
+        let rows = shard.query_rows(&format!(
+            "SELECT value FROM game_saved_variable WHERE variable_id = {key}"
+        ));
+        number(&rows[0], "value")
+    };
+    let remaining = || [17090, 17091, 17092, 17093, 17094, 17095].map(saved);
+    assert_eq!(remaining(), [3, 3, 2, 2, 2, 2]);
+    shard.assert_sql("UPDATE game_saved_variable SET value = 1 WHERE variable_id = 17091");
+    shard.assert_call("debug_run_game_event_pass", &["100"]);
+    assert_eq!(remaining(), [3, 1, 2, 2, 2, 2]);
+    // Keep the fixture placement and give its live creature the health helper's entry.
+    let health = wolf_guid(WOLF_WHILE_RUNNING);
+    link_to(&shard, health, 91, false);
+    import_wolves(&shard, &at, &[WOLF_WHILE_RUNNING]);
+    settle(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET entry = 16421 WHERE guid = {health}"
+    ));
+    shard.assert_call(
+        "debug_kill_creature",
+        &[&CHARACTER.to_string(), &health.to_string()],
+    );
+    shard.assert_call("debug_run_game_event_pass", &["100"]);
+    assert_eq!(remaining(), [3, 0, 2, 2, 2, 2]);
+    assert_eq!(saved(17000), 1);
+    assert_eq!(saved(17001), 440);
+    assert_eq!(active_events(&shard), [17, 90, 92, 93, 94, 95]);
+    shard.assert_call("debug_event_stop", &["17"]);
+    assert!(active_events(&shard).is_empty());
+    assert_eq!(remaining(), [0; 6]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_operator_invasion_follows_saved_victories_through_completion() {
     let (shard, _) = realm("game-event-scourge");
     for entry in [17, 96, 97, 98, 99] {

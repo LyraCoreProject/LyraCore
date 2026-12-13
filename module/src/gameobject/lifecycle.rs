@@ -41,6 +41,10 @@ fn initial(name: &str, entry: u32, draw: impl FnOnce() -> u32) -> Option<(Object
 }
 
 pub(super) fn shown(ctx: &ReducerContext, object: &GameObject, respawning: bool) {
+    if object.template_entry == 181136 && !respawning {
+        crate::creatures::eventai::scourge::circle(ctx, object, true);
+        return;
+    }
     let Some(settings) = ctx
         .db
         .game_gameobject_script_start()

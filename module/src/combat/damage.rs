@@ -466,6 +466,14 @@ pub(crate) fn land_split_damage(
     );
 }
 
+// NecroticShard::DamageTaken permits the shard and its own faction's death spells.
+fn accepts_damage(ctx: &ReducerContext, attacker: &WorldEntity, target: &WorldEntity) -> bool {
+    if matches!(target.entry, 16136 | 16172) && !target.is_player() {
+        return attacker.faction_template == target.faction_template;
+    }
+    may_harm(ctx, attacker, target)
+}
+
 pub(crate) fn apply_hit(
     ctx: &ReducerContext,
     attacker_guid: u64,
@@ -493,7 +501,7 @@ pub(crate) fn apply_hit(
     if !indirect
         && attacker
             .as_ref()
-            .is_some_and(|attacker| !crate::combat::may_harm(ctx, attacker, &target))
+            .is_some_and(|attacker| !accepts_damage(ctx, attacker, &target))
     {
         return miss;
     }
@@ -825,7 +833,7 @@ pub(crate) fn deal_damage(
     if entities
         .guid()
         .find(attacker_guid)
-        .is_some_and(|attacker| !may_harm(ctx, &attacker, &target))
+        .is_some_and(|attacker| !accepts_damage(ctx, &attacker, &target))
     {
         return (0, 0);
     }

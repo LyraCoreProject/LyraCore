@@ -363,6 +363,12 @@ pub(crate) fn select_targets(
             23019 => &[12396],            // Crystal Prison
             24322 | 24323 => &[14834],
             24731 => &[15218],
+            28032 => &[16136],
+            28056 => &[16172],
+            28281 | 28366 => &[16386],
+            28326 => &[16136, 16172],
+            28365 => &[16398],
+            28367 => &[16401],
             32061 => &[17689, 17690, 17696, 17698],
             _ => &[],
         };
@@ -3113,6 +3119,9 @@ fn heal_unit(ctx: &ReducerContext, target_guid: u64, basis: i32) -> u32 {
     let Some(mut t) = ctx.db.game_world_entity().guid().find(target_guid) else {
         return 0;
     };
+    if matches!(t.entry, 16136 | 16172) && !t.is_player() {
+        return 0;
+    }
     let before = t.health;
     t.health = healed_value(t.health, t.max_health, basis);
     let effective = t.health.saturating_sub(before);

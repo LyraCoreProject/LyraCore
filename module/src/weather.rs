@@ -258,6 +258,23 @@ fn apply_zone_weather(ctx: &ReducerContext, zone_id: u32, state: WeatherState, n
     crate::native::environment::weather_changed(ctx, &row);
 }
 
+pub(crate) fn invasion(ctx: &ReducerContext, zone: u32, active: bool) {
+    let state = if active {
+        WeatherState {
+            weather_type: WEATHER_STORM,
+            intensity: 0.25,
+        }
+    } else {
+        WeatherState::FINE
+    };
+    apply_zone_weather(
+        ctx,
+        zone,
+        state,
+        crate::time::now(ctx).to_micros_since_unix_epoch(),
+    );
+}
+
 fn current_state(ctx: &ReducerContext, zone_id: u32) -> WeatherState {
     ctx.db
         .game_zone_weather()
@@ -289,6 +306,9 @@ pub fn tick_weather(ctx: &ReducerContext, _schedule: WeatherSchedule) {
     let season = season_of(now_micros);
     let zones: Vec<ZoneWeatherChance> = ctx.db.game_weather().iter().collect();
     for weights in zones {
+        if crate::game_events::scourge::storm(ctx, weights.zone_id) {
+            continue;
+        }
         let draw = draw_weather(ctx);
         let current = current_state(ctx, weights.zone_id);
         if let Some(next) = regenerate(current, weights.season(season), draw) {

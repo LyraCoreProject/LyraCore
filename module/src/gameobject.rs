@@ -374,6 +374,9 @@ impl GameObject {
         if let Some(old) = old {
             if old.despawned != object.despawned {
                 if object.despawned {
+                    if object.template_entry == 181136 {
+                        crate::creatures::eventai::scourge::circle(ctx, &object, false);
+                    }
                     lifecycle::cancel(ctx, object.guid);
                     chest::clear(ctx, object.guid);
                 } else {

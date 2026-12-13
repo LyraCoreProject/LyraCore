@@ -179,6 +179,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
             ctx.db.game_creature_ai_state().insert(state);
         }
     }
+    super::scourge::created(ctx, &creature);
     evaluate_edge(
         ctx,
         EventKind::OnSpawn,
@@ -191,6 +192,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
 });
 
 crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, payload) {
+    super::scourge::died(ctx, payload);
     dungeons::died(ctx, payload);
     crate::instance::stratholme::residents::died(ctx, payload);
     crate::creatures::ahnqiraj::died(ctx, payload);
@@ -396,6 +398,7 @@ pub(crate) fn eventai_on_spell_hit(
         if spell_id == 28441 {
             dungeons::scarlet_monastery::ashbringer::hit(ctx, &target, caster_guid);
         }
+        super::scourge::hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::festival::spell_hit(ctx, &target, spell_id);
         if spell_id == 17368 && target.map_id == 329 {
             crate::instance::stratholme::residents::blaster(ctx, &target, caster_guid);
@@ -484,6 +487,11 @@ pub(super) fn send_script_event(
     };
     if !runs_eventai(ctx, &creature) {
         return;
+    }
+    if creature.entry == 16230 && event == 7166 && data == 0 && !creature.dead {
+        if let Some(player) = invoker {
+            super::scourge::disrupt(ctx, &creature, player);
+        }
     }
     // Map events have no invoker. Command 85 supplies its final target.
     let mut context = edge_context(
@@ -862,7 +870,8 @@ fn end_engagement(ctx: &ReducerContext, creature_guid: u64, reset_phase: bool) {
     let states = ctx.db.game_creature_ai_state();
     let engagement_id = states.creature_guid().find(creature_guid).map(|mut state| {
         state.engagement_id = state.engagement_id.saturating_add(1);
-        if reset_phase {
+        // The invasion helpers keep their camp type and zap count until despawn.
+        if reset_phase && !matches!(creature.entry, 16136 | 16172 | 16421) {
             state.phase = 0;
         }
         state.ranged_distance = 0.0;
