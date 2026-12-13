@@ -1,4 +1,6 @@
 // See conformance/README.md#loot-and-quest-scenario-data for provenance and scope.
+pub const ENDURANCE: u32 = 20550;
+
 pub const STATEMENTS: &[&str] = &[
     "INSERT INTO game_area (id,map_id,parent_area_id,area_bit,flags,exploration_level,faction_group,name) VALUES (17,1,0,130,64,0,4,'Fixture area 17'),(386,1,17,109,64,12,0,'Fixture area 386')",
     "DELETE FROM game_area_trigger WHERE id = 216",
@@ -29,10 +31,10 @@ pub const STATEMENTS: &[&str] = &[
     "DELETE FROM game_faction_template WHERE id = 104",
     "INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3,flags) VALUES (104,81,4,4,2,0,0,0,0,0,0,0,0,0)",
     "INSERT INTO game_race_info (race,male_display,female_display,faction_template) VALUES (6,59,60,6)",
-    "DELETE FROM game_start_position WHERE race_class = 262",
-    "INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES (262,6,1,1,215,-2917.58,-257.98,52.9968,0.0,59)",
-    "DELETE FROM game_start_item WHERE race_class = 262",
-    "INSERT INTO game_start_item (id,race_class,item_entry,count) VALUES (26200,262,6125,1),(26201,262,139,1),(26202,262,2361,1),(26203,262,4540,4),(26204,262,6948,1)",
+    "DELETE FROM game_start_position WHERE race_class = 1537",
+    "INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES (1537,6,1,1,215,-2917.58,-257.98,52.9968,0.0,59)",
+    "DELETE FROM game_start_item WHERE race_class = 1537",
+    "INSERT INTO game_start_item (id,race_class,item_entry,count) VALUES (26200,1537,6125,1),(26201,1537,139,1),(26202,1537,2361,1),(26203,1537,4540,4),(26204,1537,6948,1)",
     "DELETE FROM game_level_stats WHERE race_class_level = 393492",
     "INSERT INTO game_level_stats (race_class_level,race,class,level,strength,agility,stamina,intellect,spirit) VALUES (393492,6,1,20,52,30,45,17,28)",
     "DELETE FROM game_class_level_stats WHERE class_level = 276",

@@ -941,12 +941,12 @@ fn seed_barrens_quest_world(shard: &Standalone, _: &wire_client::scenario::Scena
     seed_warrior_racial(
         shard,
         6,
-        20550,
+        super::barrens_quest_world::ENDURANCE,
         "Endurance",
         lyracore_shared::spell::taxonomy::A_INERT,
         0,
     );
-    // The Forgotten Pools, whose discovery the reference Character is paid for at login.
+    // The near teleport from Mulgore discovers The Forgotten Pools before the final login.
     shard.assert_call(
         "debug_put_terrain_cells",
         &[
@@ -954,6 +954,37 @@ fn seed_barrens_quest_world(shard: &Standalone, _: &wire_client::scenario::Scena
             &format!("[{}]", super::taxi_route::terrain_cell(386, (509, 570))),
         ],
     );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_barrens_warrior_enters_at_full_health_with_the_pools_discovered() -> Result<()> {
+    let golden = catalogue::get("quest_progress")?;
+    let mut shard = Standalone::start("barrens-warrior-entry");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    seed_barrens_quest_world(&shard, golden.scenario())?;
+    shard.assert_call(
+        "debug_start_virtual_clock",
+        &[&VIRTUAL_START_MICROS.to_string()],
+    );
+    let transport = OperatorTransport::prepare(&shard, golden.scenario())?;
+    let guid = transport.character_guid();
+    let player = &shard.query_rows(&format!(
+        "SELECT health,max_health,xp FROM game_world_entity WHERE guid = {guid}"
+    ))[0];
+    // (199 base + 270 from stamina) with 5% Endurance, before any regeneration.
+    assert_eq!(player["health"], "492");
+    assert_eq!(player["max_health"], "492");
+    // Level 12 pays 90 XP, tapered to 85% for a level 20 Character.
+    assert_eq!(player["xp"], "76");
+    let areas = shard.query_rows(&format!(
+        "SELECT experience FROM game_character_explored WHERE character_guid = {guid} AND area_id = 386"
+    ));
+    assert_eq!(areas.len(), 1);
+    assert_eq!(areas[0]["experience"], "76");
     Ok(())
 }
 
