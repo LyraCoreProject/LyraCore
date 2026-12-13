@@ -10,7 +10,7 @@ enum Kind {
     /// A unit of either kind: a generic script's target, which can also be nothing.
     Unit,
     GameObject,
-    /// An event script's target: a unit, a GameObject or nothing.
+    /// A participant whose type is known only when the script runs.
     Any,
 }
 
@@ -23,7 +23,7 @@ impl Kind {
 /// One side of a command after vmangos `Map::FindScriptFinalTargets`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum Party {
-    /// The unit the script started from.
+    /// The object the script started from.
     Source(Kind),
     /// Who the script started for.
     Target(Kind),
@@ -283,11 +283,22 @@ pub(super) fn creature_selection(
 fn parties(
     source: &Source,
     imported: &HashSet<u64>,
-    initial: Option<(Party, Party)>,
+    initial: Option<(ScriptTable, (Party, Party))>,
     command: &Command,
 ) -> Result<(Party, Party), String> {
     let delayed = initial.is_some();
-    let (mut actor, mut target) = initial.unwrap_or_else(|| roles(ScriptTable::Generic));
+    let (mut actor, mut target) = initial.map(|(_, pair)| pair).unwrap_or_else(|| roles(ScriptTable::Generic));
+    // Generic children can inherit a GameObject on either side (notably from command 68).
+    // An EventAI action can also receive one as its provided target.
+    if matches!(command.kind, 12 | 13) && command.target == 0 {
+        match table {
+            Some(ScriptTable::Generic) => {
+                (actor, target) = (Party::Source(Kind::Any), Party::Target(Kind::Any))
+            }
+            None => target = Party::Target(Kind::Any),
+            _ => {}
+        }
+    }
     if command.flags
         & !(SWAP_INITIAL | SWAP_FINAL | TARGET_SELF | ABORT_ON_FAILURE | SKIP_MISSING_TARGETS)
         != 0
@@ -444,16 +455,20 @@ pub(super) fn direct_object_command(
         target: &target,
     };
     let instruction = compiling.object_command()?;
-    if command.kind == 12 && command.target == 0 && command.flags & (SWAP_INITIAL | SWAP_FINAL) == 0
-    {
-        return Ok(instruction);
+    if command.kind == 12 && command.longs[0] != 0 {
+        // Only a button left in the final target slot follows a named door.
+        if matches!(target, Party::Source(_)) {
+            return Ok(format!("{instruction}:source"));
+        }
+        if command.target == 0 {
+            return Ok(instruction);
+        }
     }
     let selector = match (&actor, &target) {
-        (Party::Source(_), Party::Found { subject, .. })
-        | (Party::Found { subject, .. }, Party::Source(_))
-            if command.kind != 12 =>
+        (Party::Source(_), other) | (other, Party::Source(_))
+            if matches!(other.kind(), Kind::GameObject | Kind::Any) =>
         {
-            subject
+            other.acts()
         }
         _ => return Err(compiling.refused("participants")),
     };
@@ -565,7 +580,7 @@ fn compile_with_roles(
     let mut script = Script::default();
     let mut policy = None;
     for (order, command) in commands.iter().enumerate() {
-        let (actor, target) = parties(source, imported, Some(roles), command)?;
+        let (actor, target) = parties(source, imported, Some((table, roles)), command)?;
         let offset = command.delay.checked_mul(1000).ok_or("delay-overflow")?;
         let aborts = command.flags & ABORT_ON_FAILURE != 0;
         let header = |step_order| format!("{offset},{},{step_order}", command.priority);
@@ -955,8 +970,17 @@ impl Compiling<'_> {
     fn object_command(&self) -> Result<String, String> {
         use lyracore_shared::constants::go_type;
         let c = self.command;
+        let has_object = [self.target, self.actor]
+            .iter()
+            .any(|party| matches!(party.kind(), Kind::GameObject | Kind::Any));
         if c.kind == 12 {
             let [door, seconds, ..] = c.longs;
+            if door == 0 {
+                if !has_object {
+                    return Err(self.refused("door"));
+                }
+                return Ok(format!("close-door:0:{}", seconds.max(3)));
+            }
             if !self.source.world.doors.contains(&door) {
                 return Err(self.refused("door"));
             }
@@ -965,6 +989,9 @@ impl Compiling<'_> {
                 crate::world_import::go_guid(door),
                 seconds.max(3)
             ));
+        }
+        if c.kind == 13 && c.target == 0 && self.actor != self.target && has_object {
+            return Ok("activate-object:use".into());
         }
         let world = &self.source.world;
         let entry = match c.target {
@@ -2347,9 +2374,72 @@ mod tests {
     }
 
     #[test]
+    fn inherited_objects_survive_final_swaps_and_require_distinct_users() {
+        let source = source();
+        for (kind, wire) in [(12, "close-door:0:3"), (13, "activate-object:use")] {
+            for (flags, pair) in [
+                (0, "source>optional-selected"),
+                (SWAP_FINAL, "selected>source"),
+            ] {
+                let command = aimed(kind, [0; 4], (0, [0, 0]), flags);
+                assert_eq!(
+                    source.compile_command(&command, &mut Default::default(), &HashSet::new()),
+                    Ok(format!("{wire}:selected"))
+                );
+                for table in [
+                    ScriptTable::Generic,
+                    ScriptTable::GameObject,
+                    ScriptTable::Event,
+                ] {
+                    assert_eq!(
+                        compiled_for(&source, table, command.clone()),
+                        Ok(format!("{pair},{wire}"))
+                    );
+                }
+                assert!(compiled_for(&source, ScriptTable::CreatureMovement, command).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn lunar_festival_area_scripts_keep_the_firecracker_guard_and_inherited_user() {
+        let mut source = source();
+        source.evaluable.insert(7779);
+        let mut scripts = BTreeMap::new();
+        for (parent, child) in [(1589101, 1589103), (1589201, 1589203)] {
+            let mut start = step(68, [child, 0, 0, 25]);
+            start.delay = 4;
+            let mut activate = step(13, [0; 4]);
+            activate.condition = 7779;
+            scripts.insert(parent, vec![start]);
+            scripts.insert(child, vec![activate]);
+        }
+        source.delayed.insert("generic_scripts", scripts);
+        let scripts = Scripts::compile(&source, &HashSet::new());
+        for (parent, child) in [(1589101, 1589103), (1589201, 1589203)] {
+            assert_eq!(
+                scripts.closure([parent]),
+                Ok(BTreeSet::from([parent, child]))
+            );
+            assert_eq!(
+                scripts.definitions[&parent].steps[1],
+                format!("4000,0,1,source>optional-selected,start-for-all:{child}:0:0:25")
+            );
+            assert_eq!(
+                &scripts.definitions[&child].steps[1..],
+                [
+                    "0,0,0,source>optional-selected,skip-unless:7779",
+                    "0,0,1,source>optional-selected,activate-object:use",
+                ]
+            );
+        }
+    }
+
+    #[test]
     fn both_compilers_keep_the_door_timer_and_object_selectors() {
         let mut source = placed();
         source.world.doors.insert(15576);
+        source.world.object_types.insert(157923, (0, 0));
         source.world.object_types.insert(170353, (1, 0));
         source.world.object_types.insert(179557, (6, 42));
         source.world.gameobject_spawns.insert(251493, 179557);
@@ -2367,6 +2457,13 @@ mod tests {
                 Ok(format!("source>optional-selected,{wire}"))
             );
         }
+        let close = aimed(12, [0, 1, 0, 0], (13, [157923, 10]), SWAP_FINAL);
+        assert_eq!(
+            direct(&close),
+            Ok("close-door:0:3:nearby-gameobject:157923:10".into())
+        );
+        let swapped = aimed(12, [15576, 5, 0, 0], (0, [0, 0]), SWAP_FINAL);
+        assert_eq!(direct(&swapped), Ok(format!("close-door:{door}:5:source")));
         for (kind, wire) in [(13, "activate-object:use"), (87, "reset-door-or-button")] {
             let hologram = aimed(kind, [0; 4], (13, [170353, 10]), 0);
             let nearby = "nearby-gameobject:170353:10";
@@ -2387,7 +2484,7 @@ mod tests {
         );
         for refused in [
             step(12, [700, 3, 0, 0]),
-            step(13, [0; 4]),
+            aimed(13, [0; 4], (0, [0, 0]), TARGET_SELF),
             aimed(13, [0; 4], (14, [700, 0]), TARGET_SELF),
             aimed(87, [0; 4], (14, [251493, 0]), 0),
         ] {
