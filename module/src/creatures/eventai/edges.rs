@@ -397,6 +397,9 @@ pub(crate) fn eventai_on_spell_hit(
             crate::creatures::despawn_creature_entity(ctx, caster_guid);
             return;
         }
+        if spell_id == 28157 {
+            dungeons::naxxramas::slime_spray(ctx, &caster, target_guid);
+        }
         if spell_id == 10101 {
             dungeons::uldaman::knockaway(ctx, &caster, target_guid);
         }
@@ -550,6 +553,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     }
     crate::gameobject::named_use::boss_reset(ctx, &creature, false);
     crate::instance::blackwing_lair::evade(ctx, &creature);
+    dungeons::naxxramas::evade(ctx, &creature);
     if creature.entry == blackrock_depths::MAGMUS {
         blackrock_depths::boss_event(ctx, &creature, EncounterSignal::Fail);
     }

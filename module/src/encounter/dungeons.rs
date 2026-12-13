@@ -3,6 +3,7 @@
 mod deadmines;
 pub(crate) mod dialogue;
 pub(crate) mod dire_maul;
+pub(crate) mod naxxramas;
 mod razorfen_kraul;
 mod scholomance;
 pub(crate) mod uldaman;
@@ -72,6 +73,8 @@ fn gate(map: u32, entry: u32) -> Option<u32> {
         (ULDAMAN, 124367) => Some(uldaman::KEEPERS),
         (ULDAMAN, 124372) => Some(uldaman::SEAL),
         (ULDAMAN, 124369) => Some(ARCHAEDAS),
+        (naxxramas::MAP, 181201 | 181202) => Some(naxxramas::NOTH),
+        (naxxramas::MAP, 181241 | 181496) => Some(naxxramas::HEIGAN),
         (AQ, 180636) => Some(SKERAM),
         (AQ, 180634) => Some(HUHURAN),
         _ => None,
@@ -166,6 +169,9 @@ fn fight(ctx: &ReducerContext, boss: &WorldEntity, id: u32, state: u8) {
 }
 
 pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
+    if unit.map_id == naxxramas::MAP && unit.entry == naxxramas::HEIGAN_ENTRY {
+        naxxramas::combat(ctx, unit, engaged);
+    }
     if unit.map_id == ULDAMAN && unit.instance_id != 0 {
         uldaman::combat(ctx, unit, engaged);
     }
@@ -304,6 +310,8 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         // Skeram's images share his entry but have no authored spawn.
         15263 => authored().then_some((AQ, SKERAM)),
         15509 => Some((AQ, HUHURAN)),
+        15954 => Some((naxxramas::MAP, naxxramas::NOTH)),
+        naxxramas::HEIGAN_ENTRY => Some((naxxramas::MAP, naxxramas::HEIGAN)),
         _ => scholomance::encounter(entry)
             .map(|id| (scholomance::MAP, id))
             .or_else(|| wailing_caverns::encounter(entry).map(|id| (wailing_caverns::MAP, id)))
@@ -352,6 +360,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         return;
     };
     match id {
+        _ if map == naxxramas::MAP => naxxramas::died(ctx, &boss, id),
         _ if map == wailing_caverns::MAP => wailing_caverns::died(ctx, &boss, id),
         _ if map == zulgurub::MAP => zulgurub::died(ctx, &boss, id),
         razorfen_kraul::AGATHELOS => razorfen_kraul::died(ctx, &boss),

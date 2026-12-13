@@ -47,6 +47,11 @@ function = "gordok_guards_call_once_below_half_even_when_enrage_fails"
 rung = "unit"
 
 [[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "heigan_ignores_players_beyond_the_room_entrance"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "guards_charge_the_farthest_eligible_player_and_wait_for_a_cast_to_bash"
 rung = "unit"
@@ -84,6 +89,31 @@ rung = "unit"
 [[tests]]
 path = "module/src/spell/cast/scripted_effect/exceptions_tests.rs"
 function = "summons_keep_the_parent_and_child_roles_distinct"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "grobbulus_retries_slime_spray_after_100_ms_before_starting_the_repeat_timer"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas.rs"
+function = "only_grobbulus_spraying_a_player_places_a_slime_at_the_hit_point"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "kelthuzad_adds_switch_only_when_the_selected_victim_is_out_of_reach"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas.rs"
+function = "heigan_fissures_use_the_original_spawn_to_exclude_duplicates_and_split_extra_tiles"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas.rs"
+function = "heigan_sweeps_both_ways_and_restarts_at_each_phase_change"
 rung = "unit"
 
 [[tests]]
@@ -3201,24 +3231,6 @@ description = "Gothik does not alternate sides until the gate opens below 30% he
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_gothik.cpp:515-542 boss_gothik. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "Grobbulus does not summon a Fallout Slime at each player hit by Slime Spray and put it in combat with the zone."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_grobbulus.cpp:151-160 boss_grobbulus. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "Heigan does not trigger floor eruptions in three of four sections while moving the safe section back and forth across the room."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_heigan.cpp:219-280 boss_heigan. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "Soldiers of the Frozen Wastes and Soul Weavers do not switch to the nearest attacker in melee reach when their current victim is out of reach."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "choose_victim"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_kelthuzad.cpp:890-955 soldier_frozen_wastes_ai, soul_weaver_ai. LyraCore daa2fe6e9 ranks threat and lowers unreachable targets for immobilized creatures without this nearest-attacker rule."
 
 [[known_gaps]]
 description = "Shackling a fourth Guardian of Icecrown does not break Shackle Undead on all guardians within 130 yards."

@@ -19,6 +19,7 @@ enum Reset {
     OnAttempt,
     WithTarget,
     OnSuccess,
+    RetryAfter(u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -293,7 +294,12 @@ impl Named {
                 }
                 Attempt::NoTarget if action.reset == Reset::WithTarget => continue,
                 _ if action.reset == Reset::OnSuccess => continue,
-                _ => {}
+                _ => {
+                    if let Reset::RetryAfter(delay) = action.reset {
+                        timers.ready_ms[index] = now + delay;
+                        continue;
+                    }
+                }
             }
             timers.ready_ms[index] = if slot.repeat_ms == (0, 0) {
                 u64::MAX

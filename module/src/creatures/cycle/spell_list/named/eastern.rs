@@ -220,6 +220,16 @@ const CORRUPTER: &[Action] = &[
 ];
 
 // Naxxramas
+const GROBBULUS: &[Action] = &[
+    Action {
+        reset: super::Reset::RetryAfter(100),
+        ..retry(28157, Victim, (20000, 30000), (30000, 35000))
+    },
+    Action {
+        reset: super::Reset::RetryAfter(100),
+        ..retry(26662, Caster, (720000, 720000), (0, 0))
+    },
+];
 const SPIRIT: &[Action] = &[retry(28599, Caster, (6000, 6000), (10000, 10000))];
 const GARGOYLE: &[Action] = &[retry(28995, Caster, (0, 0), NEXT_UPDATE)
     .below(30)
@@ -269,6 +279,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         14986 => JINDO_SHADE,
         15114 => GAHZRANKA,
         15625 => CORRUPTER,
+        15931 => GROBBULUS,
         16164 | 16449 => SPIRIT,
         16168 | 16446 => GARGOYLE,
         16236 => EYE_STALK,
@@ -325,6 +336,7 @@ mod tests {
             (14986, &[24458]),
             (15114, &[16099, 22421, 24326]),
             (15625, &[25805, 25806]),
+            (15931, &[28157, 26662]),
             (16164, &[28599]),
             (16168, &[28995]),
             (16236, &[29407]),
