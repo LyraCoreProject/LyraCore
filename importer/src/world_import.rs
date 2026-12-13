@@ -848,10 +848,8 @@ fn build_quests(
     let mut reward_item_rows: Vec<Row> = Vec::new();
     let mut reward_choice_rows: Vec<Row> = Vec::new();
 
-    let mut valid_quests: HashSet<u64> = HashSet::new();
     let mut reward_mail_rows: Vec<Row> = Vec::new();
     let mut reward_mail_template_ids: HashSet<u64> = HashSet::new();
-    let mut reward_mail_quests: HashSet<u64> = HashSet::new();
 
     let mut obj_id: u64 = 1;
     let mut cast_obj_id: u64 = 1;
@@ -859,20 +857,21 @@ fn build_quests(
     let mut rew_choice_id: u64 = 1;
     let mut quest_obj_count: std::collections::HashMap<u64, u8> = std::collections::HashMap::new();
     let mut availability_rows = Vec::new();
-    let mut acceptance_sources = Vec::new();
+    let mut acceptance = Vec::new();
     let mut no_spillover_rows = Vec::new();
     let quest_template_rows = parse_table(dump, "quest_template")?;
     let links = vmangos_quests::QuestLinks::read(&quest_template_rows)?;
+    let item_starts = dump
+        .columns("item_template", &[it::START_QUEST])?
+        .iter()
+        .map(|item| item.number::<u64>(it::START_QUEST))
+        .collect::<Result<HashSet<_>>>()?;
+    let valid_quests = links.selected(&candidate_quests, &item_starts);
     for row in quest_template_rows.iter() {
         let entry: u64 = row.number(qt::ENTRY)?;
-        // vmangos `Quest::IsActive`: an odd `Method` is disabled and never offered.
-        if entry == 0
-            || !candidate_quests.contains(&entry)
-            || row.number::<u32>(qt::METHOD)? & 1 != 0
-        {
+        if !valid_quests.contains(&entry) {
             continue;
         }
-        valid_quests.insert(entry);
         let text = |column| {
             row.optional_text(column)
                 .map(|text| text.unwrap_or_default().trim().to_owned())
@@ -890,7 +889,6 @@ fn build_quests(
                     .with("money", mail_money),
             );
             reward_mail_template_ids.insert(mail_template as u64);
-            reward_mail_quests.insert(entry);
         }
         let reward_xp = row.number::<u32>("RewXP")?;
         let min_level: u32 = row.number(qt::MIN_LEVEL)?;
@@ -953,12 +951,9 @@ fn build_quests(
         let reward_spell_cast: u32 = row.number(qt::REW_SPELL_CAST)?;
         let exclusive_group: i32 = row.number(qt::EXCLUSIVE_GROUP)?;
         let max_level: u32 = row.number(qt::MAX_LEVEL)?;
-        acceptance_sources.push(vmangos_quests::AcceptanceSource {
-            entry,
-            auto_complete: row.number::<u32>(qt::METHOD)? == 0,
-            start_spell: row.number(qt::SRC_SPELL)?,
-            breadcrumb_for: row.number(qt::BREADCRUMB_FOR_QUEST_ID)?,
-        });
+        if let Some(rule) = links.acceptance_row(entry, row.number(qt::SRC_SPELL)?) {
+            acceptance.push(rule);
+        }
         let no_spillover_mask: u8 = row.number(qt::REW_REP_SPILLOVER_MASK)?;
         if no_spillover_mask != 0 {
             no_spillover_rows.push(
@@ -1192,7 +1187,6 @@ fn build_quests(
     emit_go_relations(&go_ends, 1);
 
     let prerequisites = links.prerequisite_rows(&valid_quests);
-    let acceptance = vmangos_quests::acceptance_rows(&acceptance_sources, &links, &valid_quests);
     Ok(QuestEtl {
         entries: valid_quests,
         templates: quest_rows,

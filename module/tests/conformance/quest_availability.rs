@@ -707,6 +707,22 @@ fn breadcrumb_pair(stage: &Stage) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_breadcrumb_requires_a_present_active_target() {
+    let mut stage = stage("quest-breadcrumb-unavailable-target");
+    offer(&stage, FIRST, 1, 1);
+    acceptance_row(&stage, FIRST, false, 0, SECOND);
+
+    assert_eq!(status(&mut stage), status_reply(&stage, STATUS_NONE));
+    refused(&mut stage, FIRST, dont_have_req());
+
+    offer(&stage, SECOND, 1, 1);
+    disable_quest(&stage, SECOND);
+    assert_eq!(status(&mut stage), status_reply(&stage, STATUS_NONE));
+    refused(&mut stage, FIRST, dont_have_req());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_breadcrumb_is_hidden_and_refused_once_its_target_is_taken() {
     let mut stage = stage("quest-breadcrumb-target-taken");
     breadcrumb_pair(&stage);
@@ -906,6 +922,24 @@ fn starter_present(stage: &Stage) -> bool {
             stage.giver
         ))
         .is_empty()
+}
+
+fn disable_quest(stage: &Stage, quest: u32) {
+    stage.shard.insert_row(
+        "game_quest_acceptance",
+        &[("quest_entry", &quest), ("disabled", &true)],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_disabled_item_quest_shows_details_but_keeps_its_starter() {
+    let mut stage = item_offer("quest-disabled-item-starter");
+    disable_quest(&stage, FIRST);
+    let details = quest_request(&mut stage, CMSG_QUESTGIVER_QUERY_QUEST, FIRST);
+    assert_eq!(details[0].0, SMSG_QUESTGIVER_QUEST_DETAILS);
+    refused(&mut stage, FIRST, vec![(SMSG_GOSSIP_COMPLETE, Vec::new())]);
+    assert!(starter_present(&stage));
 }
 
 #[test]

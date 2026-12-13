@@ -168,6 +168,16 @@ fn source_with_method(method: i64) -> WorldSource {
     }
     sqlite_fixture(&[
         FixtureTable {
+            name: "item_template",
+            columns: &[
+                ("entry", "INTEGER"),
+                ("patch", "INTEGER"),
+                ("start_quest", "INTEGER"),
+            ],
+            key: &["entry", "patch"],
+            rows: &[],
+        },
+        FixtureTable {
             name: "quest_greeting",
             columns: &[
                 ("entry", "INTEGER"),
@@ -356,7 +366,7 @@ fn named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells
     );
     assert_eq!(
         crate::load::texts(&quests.acceptance),
-        ["quest_entry=100,auto_complete=true,start_spell=2791,breadcrumb_for=0"]
+        ["quest_entry=100,auto_complete=true,start_spell=2791,breadcrumb_for=0,disabled=false"]
     );
     assert_eq!(
         crate::load::texts(&quests.no_spillover),
@@ -390,9 +400,18 @@ fn quest_greetings_distinguish_local_creatures_and_objects_with_the_same_entry()
 }
 
 #[test]
-fn a_disabled_quest_is_not_imported() {
+fn disabled_quests_keep_details_only_for_selected_item_starters() {
     for method in [1, 3] {
         let source = source_with_method(method);
+        let connection = source.fixture_connection();
+        connection.pragma_update(None, "query_only", false).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO item_template VALUES (6075,10,101),(6075,11,100);
+                 UPDATE quest_template SET SrcSpell = 0;",
+            )
+            .unwrap();
+        connection.pragma_update(None, "query_only", true).unwrap();
         let quests = build_quests(
             &source,
             &HashSet::from([200]),
@@ -402,10 +421,14 @@ fn a_disabled_quest_is_not_imported() {
             None,
         )
         .unwrap();
-        assert!(quests.entries.is_empty(), "Method {method}");
-        assert!(quests.templates.is_empty(), "Method {method}");
-        assert!(quests.relations.is_empty(), "Method {method}");
-        assert!(quests.objectives.is_empty(), "Method {method}");
+        assert_eq!(quests.entries, HashSet::from([101]), "Method {method}");
+        assert!(quests.templates[0].text().contains("No selected relation"));
+        assert_eq!(quests.texts.len(), 1);
+        assert!(quests.relations.is_empty());
+        assert_eq!(
+            crate::load::texts(&quests.acceptance),
+            ["quest_entry=101,auto_complete=false,start_spell=0,breadcrumb_for=0,disabled=true"]
+        );
     }
 }
 
@@ -612,6 +635,7 @@ fn prerequisites_follow_vmangos_prev_quests_from_prev_and_next_quest_ids() {
             ("PrevQuestId", N(prev)),
             ("NextQuestId", N(next)),
             ("BreadcrumbForQuestId", N(breadcrumb)),
+            ("Method", N(2)),
         ]
     };
     let source = sqlite_fixture(&[FixtureTable {
@@ -622,6 +646,7 @@ fn prerequisites_follow_vmangos_prev_quests_from_prev_and_next_quest_ids() {
             ("PrevQuestId", "INTEGER"),
             ("NextQuestId", "INTEGER"),
             ("BreadcrumbForQuestId", "INTEGER"),
+            ("Method", "INTEGER"),
         ],
         key: &["entry", "patch"],
         rows: &[
@@ -658,68 +683,33 @@ fn prerequisites_follow_vmangos_prev_quests_from_prev_and_next_quest_ids() {
 }
 
 #[test]
-fn acceptance_rows_keep_auto_complete_start_spells_and_breadcrumbs_to_imported_quests() {
-    let quest = |entry, method, breadcrumb| {
-        [
-            ("entry", N(entry)),
-            ("patch", N(10)),
-            ("PrevQuestId", N(0)),
-            ("NextQuestId", N(0)),
-            ("BreadcrumbForQuestId", N(breadcrumb)),
-            ("Method", N(method)),
-        ]
-    };
-    let source = sqlite_fixture(&[FixtureTable {
-        name: "quest_template",
-        columns: &[
-            ("entry", "INTEGER"),
-            ("patch", "INTEGER"),
-            ("PrevQuestId", "INTEGER"),
-            ("NextQuestId", "INTEGER"),
-            ("BreadcrumbForQuestId", "INTEGER"),
-            ("Method", "INTEGER"),
-        ],
-        key: &["entry", "patch"],
-        rows: &[
-            &quest(10, 2, 11),
-            &quest(11, 2, 0),
-            &quest(12, 0, 0),
-            &quest(14, 2, 99),
-            &quest(15, 2, 0),
-        ],
-    }])
+fn breadcrumbs_import_target_rules_without_a_giver_and_clear_unknown_targets() {
+    let source = source_with_method(2);
+    let connection = source.fixture_connection();
+    connection.pragma_update(None, "query_only", false).unwrap();
+    connection
+        .execute_batch(
+            "UPDATE quest_template SET BreadcrumbForQuestId = 101 WHERE entry = 100;
+             UPDATE quest_template SET BreadcrumbForQuestId = 999, SrcSpell = 0, MinLevel = 30 WHERE entry = 101;",
+        )
+        .unwrap();
+    connection.pragma_update(None, "query_only", true).unwrap();
+    let quests = build_quests(
+        &source,
+        &HashSet::from([200]),
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::from([900]),
+        None,
+    )
     .unwrap();
-    let links = QuestLinks::read(&source.rows("quest_template").unwrap()).unwrap();
-    let source_of = |entry, auto_complete, start_spell, breadcrumb_for| AcceptanceSource {
-        entry,
-        auto_complete,
-        start_spell,
-        breadcrumb_for,
-    };
-    let rows = acceptance_rows(
-        &[
-            source_of(10, false, 0, 11),
-            source_of(12, true, 0, 0),
-            source_of(14, false, 0, 99),
-            source_of(15, false, 5162, 0),
-            source_of(16, false, 0, 0),
-        ],
-        &links,
-        &HashSet::from([10, 11, 12, 14, 15, 16]),
-    );
+    assert_eq!(quests.entries, HashSet::from([100, 101]));
+    assert!(quests.templates[1]
+        .text()
+        .starts_with("entry=101,min_level=30,"));
     assert_eq!(
-        crate::load::texts(&rows),
-        [
-            "quest_entry=10,auto_complete=false,start_spell=0,breadcrumb_for=11",
-            "quest_entry=12,auto_complete=true,start_spell=0,breadcrumb_for=0",
-            "quest_entry=15,auto_complete=false,start_spell=5162,breadcrumb_for=0",
-        ],
-        "a breadcrumb to a quest the source lacks keeps no row, and one with no rule keeps none"
-    );
-    let rows = acceptance_rows(&[source_of(10, false, 0, 11)], &links, &HashSet::from([10]));
-    assert!(
-        rows.is_empty(),
-        "a breadcrumb to a quest not imported keeps no row"
+        crate::load::texts(&quests.acceptance),
+        ["quest_entry=100,auto_complete=false,start_spell=2791,breadcrumb_for=101,disabled=false"]
     );
 }
 
@@ -842,8 +832,8 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
     let (mail, _) = build_mail_loot(&source, &HashSet::from([5, 6])).unwrap();
     let chained = crate::world_source::fixture_sql(
         "CREATE TABLE quest_template (entry INTEGER, patch INTEGER, PrevQuestId INTEGER,
-            NextQuestId INTEGER, BreadcrumbForQuestId INTEGER, PRIMARY KEY(entry,patch));
-         INSERT INTO quest_template VALUES (11,10,0,0,0),(12,10,-11,0,0);",
+            NextQuestId INTEGER, BreadcrumbForQuestId INTEGER, Method INTEGER, PRIMARY KEY(entry,patch));
+         INSERT INTO quest_template VALUES (11,10,0,0,0,2),(12,10,-11,0,0,2);",
     );
     let mut quests = quests;
     quests.prerequisites = QuestLinks::read(&chained.rows("quest_template").unwrap())

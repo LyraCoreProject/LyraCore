@@ -45,21 +45,26 @@ pub(super) fn greeting_rows(
 
 #[derive(Clone, Copy)]
 struct QuestLink {
+    disabled: bool,
+    auto_complete: bool,
     prev: i64,
     next: i64,
     breadcrumb_for: u64,
 }
 
-/// Every source quest's `PrevQuestId`, `NextQuestId` and breadcrumb mark, imported or not.
+/// Availability and links for every source quest, including those outside the catalogue.
 pub(super) struct QuestLinks(BTreeMap<u64, QuestLink>);
 
 impl QuestLinks {
     pub(super) fn read(rows: &[crate::world_source::Row]) -> Result<Self> {
         rows.iter()
             .map(|row| {
+                let method = row.number::<u32>(qt::METHOD)?;
                 Ok((
                     row.number("entry")?,
                     QuestLink {
+                        disabled: method & 1 != 0,
+                        auto_complete: method == 0,
                         prev: row.number(qt::PREV_QUEST_ID)?,
                         next: row.number(qt::NEXT_QUEST_ID)?,
                         breadcrumb_for: row.number(qt::BREADCRUMB_FOR_QUEST_ID)?,
@@ -68,6 +73,51 @@ impl QuestLinks {
             })
             .collect::<Result<_>>()
             .map(Self)
+    }
+
+    // ObjectMgr clears references to nonexistent quests. A real target needs its
+    // own requirements even if none of its givers are in the selected catalogue.
+    fn breadcrumb_for(&self, entry: u64) -> u64 {
+        self.0
+            .get(&entry)
+            .map(|link| link.breadcrumb_for)
+            .filter(|target| self.0.contains_key(target))
+            .unwrap_or(0)
+    }
+
+    pub(super) fn selected(
+        &self,
+        givers: &HashSet<u64>,
+        item_starts: &HashSet<u64>,
+    ) -> HashSet<u64> {
+        let mut selected = HashSet::new();
+        for (&entry, link) in &self.0 {
+            // An item can open a disabled quest's details even though it cannot be accepted.
+            let roots = if link.disabled { item_starts } else { givers };
+            if !roots.contains(&entry) {
+                continue;
+            }
+            let mut quest = entry;
+            while quest != 0 && selected.insert(quest) {
+                quest = self.breadcrumb_for(quest);
+            }
+        }
+        selected
+    }
+
+    pub(super) fn acceptance_row(&self, entry: u64, start_spell: u32) -> Option<Row> {
+        let link = self.0.get(&entry)?;
+        let breadcrumb_for = self.breadcrumb_for(entry);
+        (link.disabled || link.auto_complete || start_spell != 0 || breadcrumb_for != 0).then(
+            || {
+                Row::new()
+                    .with("quest_entry", entry)
+                    .with("auto_complete", link.auto_complete)
+                    .with("start_spell", start_spell)
+                    .with("breadcrumb_for", breadcrumb_for)
+                    .with("disabled", link.disabled)
+            },
+        )
     }
 
     // vmangos ObjectMgr::LoadQuests drops a PrevQuestId naming no quest or a breadcrumb.
@@ -125,40 +175,6 @@ impl QuestLinks {
             })
             .collect()
     }
-}
-
-/// One imported quest's `Method` 0, `SrcSpell` and `BreadcrumbForQuestId`.
-pub(super) struct AcceptanceSource {
-    pub entry: u64,
-    pub auto_complete: bool,
-    pub start_spell: u32,
-    pub breadcrumb_for: u64,
-}
-
-/// `game_quest_acceptance` rows; a breadcrumb to no quest or to a quest not imported is dropped.
-pub(super) fn acceptance_rows(
-    sources: &[AcceptanceSource],
-    links: &QuestLinks,
-    imported: &HashSet<u64>,
-) -> Vec<Row> {
-    sources
-        .iter()
-        .filter_map(|source| {
-            let target = source.breadcrumb_for;
-            let breadcrumb_for = if links.0.contains_key(&target) && imported.contains(&target) {
-                target
-            } else {
-                0
-            };
-            (source.auto_complete || source.start_spell != 0 || breadcrumb_for != 0).then(|| {
-                Row::new()
-                    .with("quest_entry", source.entry)
-                    .with("auto_complete", source.auto_complete)
-                    .with("start_spell", source.start_spell)
-                    .with("breadcrumb_for", breadcrumb_for)
-            })
-        })
-        .collect()
 }
 
 fn placed_creatures(dump: &impl TableRows, scope: &WorldImportScope) -> Result<HashSet<u64>> {
@@ -553,11 +569,6 @@ fn findings(
         }
     };
     let mut conditions = None;
-    let source_entries = dump
-        .rows("quest_template")?
-        .iter()
-        .map(|row| row.number::<u64>("entry"))
-        .collect::<Result<HashSet<_>>>()?;
     for row in dump.rows("quest_template")?.iter() {
         if !quests.entries.contains(&row.number("entry")?) {
             continue;
@@ -574,11 +585,6 @@ fn findings(
                 crate::conditions::unavailable(condition, conditions).is_some(),
             );
         }
-        let breadcrumb_for: u64 = row.number(qt::BREADCRUMB_FOR_QUEST_ID)?;
-        add(
-            "quests.breadcrumb-target-not-imported",
-            source_entries.contains(&breadcrumb_for) && !quests.entries.contains(&breadcrumb_for),
-        );
         add(
             "quests.flags",
             row.number::<u32>("QuestFlags")? != 0 || row.number::<u32>("SpecialFlags")? & !3 != 0,
