@@ -232,6 +232,7 @@ pub enum EventCondition {
     OnMovementInform(MovementInform),
     OnLeaveCombat,
     OnScriptEvent(ScriptEventCondition),
+    OnSummonedDespawn(CreatureEntryCondition),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -280,6 +281,7 @@ impl EventCondition {
             Self::CreatureAura(_) => EventKind::CreatureAura,
             Self::TargetAura(_) => EventKind::TargetAura,
             Self::OnSummonedDeath(_) => EventKind::OnSummonedDeath,
+            Self::OnSummonedDespawn(_) => EventKind::OnSummonedDespawn,
             Self::CreatureMissingAura(_) => EventKind::CreatureMissingAura,
             Self::TargetMissingAura(_) => EventKind::TargetMissingAura,
             Self::TimedGeneric(_) => EventKind::TimedGeneric,
@@ -1071,6 +1073,7 @@ pub(crate) enum EventKind {
     CreatureAura,
     TargetAura,
     OnSummonedDeath,
+    OnSummonedDespawn,
     OnGroupMemberDied(bool),
     CreatureMissingAura,
     TargetMissingAura,
@@ -1101,6 +1104,8 @@ impl EventKind {
         )
     }
 
+    // CreatureEventAI::UpdateEventsOn_UpdateAI omits target mana even though
+    // ProcessEvent has a handler for it.
     pub(crate) fn runs_in_cycle(self) -> bool {
         matches!(
             self,
@@ -1116,7 +1121,6 @@ impl EventKind {
                 | Self::FriendlyHpDeficit
                 | Self::FriendlyCrowdControlled
                 | Self::FriendlyMissingAura
-                | Self::TargetPower
                 | Self::CreatureAura
                 | Self::TargetAura
                 | Self::CreatureMissingAura
