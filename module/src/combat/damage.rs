@@ -467,7 +467,16 @@ pub(crate) fn land_split_damage(
 }
 
 // NecroticShard::DamageTaken permits the shard and its own faction's death spells.
-fn accepts_damage(ctx: &ReducerContext, attacker: &WorldEntity, target: &WorldEntity) -> bool {
+fn accepts_damage(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    target: &WorldEntity,
+    hit: &Hit,
+) -> bool {
+    // Mark of Kazzak explodes from the victim onto its friendly area (targets 22/30).
+    if hit.source == HitSource::Triggered && hit.spell_id == 21058 {
+        return !target.is_flying() && super::may_help(ctx, attacker, target);
+    }
     if matches!(target.entry, 16136 | 16172) && !target.is_player() {
         return attacker.faction_template == target.faction_template;
     }
@@ -501,7 +510,7 @@ pub(crate) fn apply_hit(
     if !indirect
         && attacker
             .as_ref()
-            .is_some_and(|attacker| !accepts_damage(ctx, attacker, &target))
+            .is_some_and(|attacker| !accepts_damage(ctx, attacker, &target, &hit))
     {
         return miss;
     }
@@ -833,7 +842,7 @@ pub(crate) fn deal_damage(
     if entities
         .guid()
         .find(attacker_guid)
-        .is_some_and(|attacker| !accepts_damage(ctx, &attacker, &target))
+        .is_some_and(|attacker| !accepts_damage(ctx, &attacker, &target, &hit))
     {
         return (0, 0);
     }

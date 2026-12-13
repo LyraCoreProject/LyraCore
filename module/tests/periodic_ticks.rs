@@ -3,10 +3,10 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    A_ABSORB, A_INERT, A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, A_PERIODIC_SELF_TRIGGER,
-    A_PERIODIC_TRIGGER, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED,
-    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_HEAL, PERIODIC_PERCENT_OF_MAX, P_SCHOOL_MASK, T_SELF,
-    T_TARGET_ENEMY,
+    A_ABSORB, A_INERT, A_PERIODIC_DAMAGE, A_PERIODIC_ENERGIZE, A_PERIODIC_HEAL,
+    A_PERIODIC_SELF_TRIGGER, A_PERIODIC_TRIGGER, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT,
+    CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_HEAL, PERIODIC_PERCENT_OF_MAX,
+    P_POWER_TYPE, P_SCHOOL_MASK, T_AREA_NOT_HOSTILE, T_SELF, T_TARGET_ENEMY,
 };
 use lyracore_shared::spell_custom::CHAN_NO_DIST_LIMIT;
 use support::{
@@ -83,6 +83,103 @@ const PERCENT_PERIODIC_LOG: u8 = 9;
 const LEECH_LOG: u8 = 7;
 const CHARACTER_FACTION: u32 = 9_301;
 const WOLF_FACTION: u32 = 9_302;
+
+fn set_mana(shard: &Standalone, guid: u64, mana: u32) {
+    let bytes: u32 = number(
+        &shard.query_rows(&format!(
+            "SELECT unit_bytes_0 FROM game_world_entity WHERE guid = {guid}"
+        ))[0],
+        "unit_bytes_0",
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_0 = {}, power = {mana}, max_power = 100 WHERE guid = {guid}",
+        bytes & 0x00ff_ffff
+    ));
+}
+
+fn mana(shard: &Standalone, guid: u64) -> u32 {
+    number(
+        &shard.query_rows(&format!(
+            "SELECT power FROM game_world_entity WHERE guid = {guid}"
+        ))[0],
+        "power",
+    )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn mark_of_kazzak_explodes_from_the_drained_unit_and_ends_early() {
+    let (shard, wolf) = stage("periodic-mark-kazzak");
+    let ally = spawn_wolf(&shard);
+    assert_ne!(ally, wolf);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET simulation_indexed = false, health = {HEALTH}, \
+         max_health = {HEALTH}, faction_template = {CHARACTER_FACTION} WHERE guid = {ally}"
+    ));
+    set_mana(&shard, CHARACTER, 7);
+    set_mana(&shard, wolf, 30);
+    periodic_spell(
+        &shard,
+        21056,
+        0,
+        A_PERIODIC_ENERGIZE,
+        T_TARGET_ENEMY,
+        &[("p_0_kind", &P_POWER_TYPE), ("p_1", &-1)],
+    );
+    spell(
+        &shard,
+        21058,
+        &[
+            (
+                "cast_flags",
+                &(CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES),
+            ),
+            ("is_negative", &true),
+        ],
+    );
+    effect(
+        &shard,
+        21058,
+        &[
+            ("kind", &E_DAMAGE),
+            ("target", &T_AREA_NOT_HOSTILE),
+            ("radius_yd", &10.0f32),
+            ("base_points", &4000),
+        ],
+    );
+    cast(&shard, wolf, 21056, CHARACTER);
+    assert_eq!(auras(&shard, CHARACTER, 21056), 1);
+    shard.assert_call("debug_advance_roll_batch", &["26"]);
+    assert_eq!(mana(&shard, CHARACTER), 0);
+    assert_eq!(mana(&shard, wolf), 30);
+    assert_eq!(auras(&shard, CHARACTER, 21056), 0);
+    assert!(health(&shard, CHARACTER) < HEALTH);
+    assert!(health(&shard, ally) < HEALTH);
+    assert_eq!(health(&shard, wolf), HEALTH);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn improved_drain_mana_damages_for_the_drain_even_when_the_gain_is_capped() {
+    let (shard, wolf) = stage("periodic-improved-drain");
+    set_mana(&shard, wolf, 7);
+    set_mana(&shard, CHARACTER, 99);
+    stacking_spell(&shard, 18393);
+    cast(&shard, CHARACTER, 18393, CHARACTER);
+    periodic_spell(
+        &shard,
+        DRAIN,
+        CAST_FLAG_CHANNELED,
+        A_PERIODIC_ENERGIZE,
+        T_TARGET_ENEMY,
+        &[("p_0_kind", &P_POWER_TYPE), ("p_1", &-101)],
+    );
+    cast(&shard, CHARACTER, DRAIN, wolf);
+    shard.assert_call("debug_advance_roll_batch", &["26"]);
+    assert_eq!(mana(&shard, wolf), 0);
+    assert_eq!(mana(&shard, CHARACTER), 100);
+    assert_eq!(health(&shard, wolf), HEALTH - 2);
+}
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -702,6 +799,21 @@ fn a_periodic_damage_tick_raises_the_victims_procs_only_past_the_absorb() {
     assert_eq!(stacks(&shard, wolf, TAKEN_DAMAGE_STACK), 1);
 }
 
+fn spawn_wolf(shard: &Standalone) -> u64 {
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[&CHARACTER.to_string(), &TEST_WOLF_ENTRY.to_string(), "1.0"],
+    );
+    shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .iter()
+        .filter_map(|row| row["guid"].parse::<u64>().ok())
+        .max()
+        .expect("the spawned wolf must exist")
+}
+
 /// A hostile wolf a yard from the Character, both at `HEALTH`; the virtual clock starts on a pass.
 fn stage(name: &str) -> (Standalone, u64) {
     let mut shard = Standalone::start(name);
@@ -711,20 +823,9 @@ fn stage(name: &str) -> (Standalone, u64) {
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
     shard.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &[&CHARACTER.to_string(), &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
+    let wolf = spawn_wolf(&shard);
     shard.clear_schedule("game_creature_move_schedule");
     shard.clear_schedule("game_melee_schedule");
-    let wolf = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist");
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET godmode = false, health = {HEALTH}, \
          max_health = {HEALTH}, faction_template = {CHARACTER_FACTION} WHERE guid = {CHARACTER}"

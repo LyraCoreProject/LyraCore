@@ -373,6 +373,11 @@ pub enum PeriodicTick {
         amount: u32,
         percent_of_max: bool,
     },
+    ManaLeech {
+        power_type: u8,
+        drained: u32,
+        multiplier_bits: u32,
+    },
     Energize {
         power_type: u8,
         amount: u32,
@@ -420,6 +425,13 @@ pub fn build_periodic_aura_log(
                 SPELL_AURA_PERIODIC_HEAL
             };
             vec![aura, amount]
+        }
+        PeriodicTick::ManaLeech {
+            power_type,
+            drained,
+            multiplier_bits,
+        } => {
+            vec![64, u32::from(power_type), drained, multiplier_bits]
         }
         PeriodicTick::Energize {
             power_type,
@@ -800,6 +812,25 @@ mod tests {
             want.extend_from_slice(&coordinate.to_le_bytes());
         }
         assert_eq!(bytes, want);
+    }
+
+    #[test]
+    fn a_mana_leech_log_carries_the_drain_and_float_gain_multiplier() {
+        let body = build_periodic_aura_log(
+            7,
+            3,
+            5138,
+            PeriodicTick::ManaLeech {
+                power_type: 0,
+                drained: 21,
+                multiplier_bits: 1.5f32.to_bits(),
+            },
+        );
+        let mut expected = vec![1, 7, 1, 3];
+        for field in [5138u32, 1, 64, 0, 21, 1.5f32.to_bits()] {
+            expected.extend(field.to_le_bytes());
+        }
+        assert_eq!(body, expected);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 schema_version = 1
 id = "spell_cast_kinds"
 system = "spells"
-scope = "Ashbringer forces Scarlet Crusade rank 7 while effect zero is active and stops attacks when the resulting rank is friendly. A cast applies its source effect and custom flag behavior. Ignite shares one burn across mages and adds each fire crit’s contribution before mitigation up to five stacks. Silithus Flag Click makes the recipient cast Silithyst and sets contested PvP without refreshing the combat timer. Helpful school immunity spares flag Auras on charmed Characters. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect."
+scope = "Ashbringer forces Scarlet Crusade rank 7 while effect zero is active and stops attacks when the resulting rank is friendly. A cast applies its source effect and custom flag behavior. Ignite shares one burn across mages and adds each fire crit’s contribution before mitigation up to five stacks. Silithus Flag Click makes the recipient cast Silithyst and sets contested PvP without refreshing the combat timer. Helpful school immunity spares flag Auras on charmed Characters. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect. Improved Drain Mana deals 15% or 30% of the mana drained as periodic damage. Mark of Kazzak ends at zero mana and makes its victim cast 21058."
 requests = []
 replies = []
 dependencies = []
@@ -1436,6 +1436,36 @@ rung = "durable_module"
 
 [[tests]]
 path = "importer/src/spell.rs"
+function = "periodic_mana_drains_keep_zero_and_full_gain_distinct_from_energize"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/leech.rs"
+function = "a_drain_uses_only_the_power_left_by_earlier_ticks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "improved_drain_uses_the_highest_rank_and_truncates_the_drained_fraction"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/combat.rs"
+function = "a_mana_leech_log_carries_the_drain_and_float_gain_multiplier"
+rung = "codec"
+
+[[tests]]
+path = "module/tests/periodic_ticks.rs"
+function = "mark_of_kazzak_explodes_from_the_drained_unit_and_ends_early"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/periodic_ticks.rs"
+function = "improved_drain_mana_damages_for_the_drain_even_when_the_gain_is_capped"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell.rs"
 function = "a_health_leech_aura_imports_as_periodic_damage_carrying_its_multiple_in_p1"
 rung = "unit"
 
@@ -2500,12 +2530,6 @@ description = "Ending possession of Deathknight Understudy 16803 omits its self-
 path = "module/src/spell/charm/mod.rs"
 symbol = "release"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:3125-3131. Core c16fa4b8f spell/charm/mod.rs:430-447 sheds control and lifts charm without this creature-specific cast."
-
-[[known_gaps]]
-description = "Draining the target to zero mana with Mark of Kazzak 21056 does not trigger 21058 and end the Aura. Improved Drain Mana 17864 and 18393 lack the extra periodic damage of 15% or 30% of the amount drained."
-path = "module/src/spell/scheduler.rs"
-symbol = "tick_due"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:6189-6206. Core c16fa4b8f importer/src/spell_kind.rs:74 maps periodic mana leech to energize. scheduler.rs:751-790 has neither follow-up."
 
 [[known_gaps]]
 description = "Bestial Wrath 19574 lacks four linked target self-casts 24395, 24396, 24397 and 26592 credited to the original caster, and their caster-specific removal."
