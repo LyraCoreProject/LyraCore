@@ -1308,6 +1308,18 @@ pub(crate) struct LootRewardReach {
 }
 
 impl LootRewardReach {
+    pub(crate) fn of_gameobject(object: &crate::gameobject::GameObject) -> Self {
+        Self {
+            map_id: object.map_id,
+            instance_id: object.instance_id,
+            raid: raid_map(object.map_id),
+            world_boss: false,
+            // GameObject::GetObjectBoundingRadius returns DEFAULT_WORLD_OBJECT_SIZE.
+            corpse_radius: 0.389,
+            corpse_xy: (object.x, object.y),
+        }
+    }
+
     pub(crate) fn of_corpse(ctx: &ReducerContext, corpse: &WorldEntity) -> Self {
         let at = crate::world::position(ctx, corpse);
         Self::of_creature_at(ctx, corpse, corpse.map_id, corpse.instance_id, at.x, at.y)

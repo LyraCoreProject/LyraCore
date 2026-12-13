@@ -1,4 +1,4 @@
-use lyracore_shared::quest::{quest_role, StartSighting};
+use lyracore_shared::quest::{objective_kind, quest_role, StartSighting};
 use wow_world_base::shared::quest_party_message_vanilla_tbc::QuestPartyMessage;
 use wow_world_messages::vanilla::{
     Gold, Level, NpcTextUpdateEmote, QuestCompletable, QuestGiverStatus, QuestItem,
@@ -111,23 +111,10 @@ pub fn build_questgiver_status(
     }
 }
 
-pub fn build_questupdate_add_kill(
-    quest_id: u32,
-    creature_id: u32,
-    kill_count: u32,
-    required: u32,
-) -> SMSG_QUESTUPDATE_ADD_KILL {
-    SMSG_QUESTUPDATE_ADD_KILL {
-        quest_id,
-        creature_id,
-        kill_count,
-        required_kill_count: required,
-        guid: Guid::new(0),
-    }
-}
-
+/// Player::SendQuestUpdateAddCreatureOrGo uses the high bit for GameObjects.
 pub fn kill_progress_add_kills(
     quest_entry: u32,
+    target_guid: u64,
     old_counts: &[u32],
     new_counts: &[u32],
     objectives: &[(u8, u8, u32, u32)],
@@ -135,13 +122,22 @@ pub fn kill_progress_add_kills(
     objectives
         .iter()
         .filter_map(|&(kind, obj_index, target_entry, required)| {
-            if kind != 0 {
-                return None;
-            }
-            let i = obj_index as usize;
-            let new_c = new_counts.get(i).copied().unwrap_or(0);
-            (new_c > old_counts.get(i).copied().unwrap_or(0))
-                .then(|| build_questupdate_add_kill(quest_entry, target_entry, new_c, required))
+            let creature_id = match kind {
+                objective_kind::KILL_CREATURE => target_entry,
+                objective_kind::USE_GAMEOBJECT => target_entry | 0x8000_0000,
+                _ => return None,
+            };
+            let i = usize::from(obj_index);
+            let kill_count = *new_counts.get(i)?;
+            (kill_count > old_counts.get(i).copied().unwrap_or(0)).then(|| {
+                SMSG_QUESTUPDATE_ADD_KILL {
+                    quest_id: quest_entry,
+                    creature_id,
+                    kill_count,
+                    required_kill_count: required,
+                    guid: Guid::new(target_guid),
+                }
+            })
         })
         .collect()
 }
@@ -151,15 +147,31 @@ mod add_kill_tests {
     use super::*;
 
     #[test]
+    fn gameobject_progress_marks_the_entry_and_keeps_the_spawn_guid() {
+        let objectives = [
+            (objective_kind::USE_GAMEOBJECT, 0, 123, 3),
+            (objective_kind::EXPLORE_AREATRIGGER, 1, 123, 1),
+        ];
+        let guid = 0xf110_0000_7b00_0001;
+        let out = kill_progress_add_kills(42, guid, &[1, 0], &[2, 1], &objectives);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].creature_id, 0x8000_007b);
+        assert_eq!(out[0].guid, Guid::new(guid));
+        assert_eq!((out[0].kill_count, out[0].required_kill_count), (2, 3));
+        assert!(kill_progress_add_kills(42, guid, &[2], &[0], &objectives).is_empty());
+    }
+
+    #[test]
     fn emits_one_per_incremented_kill_objective() {
         let objs = [(0u8, 0u8, 257u32, 10u32), (1, 1, 999, 5)];
-        let out = kill_progress_add_kills(15, &[2, 4], &[3, 5], &objs);
+        let out = kill_progress_add_kills(15, 99, &[2, 4], &[3, 5], &objs);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].quest_id, 15);
+        assert_eq!(out[0].guid, Guid::new(99));
         assert_eq!(out[0].creature_id, 257);
         assert_eq!(out[0].kill_count, 3);
         assert_eq!(out[0].required_kill_count, 10);
-        assert!(kill_progress_add_kills(15, &[3, 5], &[3, 5], &objs).is_empty());
+        assert!(kill_progress_add_kills(15, 99, &[3, 5], &[3, 5], &objs).is_empty());
     }
 }
 

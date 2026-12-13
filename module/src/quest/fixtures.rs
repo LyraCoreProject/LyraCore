@@ -1064,7 +1064,7 @@ const RQC_PARTY_GROUP: u64 = 509_298;
 const RQC_NORMAL_QUEST: u32 = 5_092_970;
 const RQC_RAID_QUEST: u32 = 5_092_971;
 const RQC_CAST_QUEST: u32 = 5_092_972;
-const RQC_CREATURE_ENTRY: u32 = 509_297;
+const RQC_CREATURE_ENTRY: u32 = RQC_WOLF_TEMPLATE;
 const RQC_GAMEOBJECT_ENTRY: u32 = 509_298;
 const RQC_TRIGGER_ID: u32 = 509_299;
 const RQC_ITEM_NORMAL: u32 = 509_300;
@@ -1116,6 +1116,7 @@ pub fn debug_verify_raid_quest_credit_fixture(ctx: &ReducerContext) -> Result<()
     let templates = ctx.db.game_quest_template();
     for quest_entry in fixture_quests {
         templates.entry().delete(quest_entry);
+        ctx.db.game_quest_flags().quest_entry().delete(quest_entry);
     }
     let objectives = ctx.db.game_quest_objective();
     for id in 509_297_100..509_297_110 {
@@ -1340,6 +1341,7 @@ pub fn debug_verify_raid_quest_credit_fixture(ctx: &ReducerContext) -> Result<()
         (509_297_301, RQC_RAID_OTHER, RQC_RAID_QUEST),
         (509_297_302, RQC_PARTY_KILLER, RQC_NORMAL_QUEST),
         (509_297_303, RQC_PLAYER, RQC_CAST_QUEST),
+        (509_297_304, RQC_RAID_OTHER, RQC_CAST_QUEST),
     ] {
         crate::quest::CharacterQuest::delete(ctx, id);
         crate::quest::CharacterQuest::insert(
@@ -1396,13 +1398,50 @@ pub fn debug_verify_raid_quest_credit_fixture(ctx: &ReducerContext) -> Result<()
         );
     }
 
-    on_gameobject_cast(ctx, RQC_PLAYER, RQC_GAMEOBJECT_ENTRY, 0);
+    let mut object = crate::gameobject::GameObject {
+        guid: crate::gameobject::gameobject_guid(509_298),
+        template_entry: RQC_GAMEOBJECT_ENTRY,
+        map_id: player.map_id,
+        x: player.x,
+        y: player.y,
+        z: 0.0,
+        orientation: 0.0,
+        state: 0,
+        created_at: crate::time::now(ctx),
+        respawn_at_micros: 0,
+        instance_id: player.instance_id,
+        grid_x: 0,
+        grid_y: 0,
+        cell: 0,
+        rotation_0: 0.0,
+        rotation_1: 0.0,
+        rotation_2: 0.0,
+        rotation_3: 0.0,
+        animation_progress: 100,
+        respawn_min_secs: 0,
+        respawn_max_secs: 0,
+        despawned: false,
+    };
+    on_gameobject_cast(ctx, RQC_PLAYER, &object, 0);
+    if rqc_progress(ctx, RQC_RAID_OTHER, RQC_RAID_QUEST, 1)? != 0 {
+        return Err("a non-shareable GameObject objective received group credit".to_string());
+    }
     if rqc_progress(ctx, RQC_PLAYER, RQC_NORMAL_QUEST, 1)? != 1 {
         return Err("a Raid member's gameobject use was wrongly raid-gated".to_string());
     }
-    on_gameobject_cast(ctx, RQC_RAID_OTHER, RQC_GAMEOBJECT_ENTRY, 0);
+    ctx.db.game_quest_flags().insert(QuestFlags {
+        quest_entry: RQC_RAID_QUEST,
+        flags: lyracore_shared::quest::QUEST_FLAG_SHARABLE,
+    });
+    object.x += 200.0;
+    on_gameobject_cast(ctx, RQC_PLAYER, &object, 0);
+    if rqc_progress(ctx, RQC_RAID_OTHER, RQC_RAID_QUEST, 1)? != 0 {
+        return Err("GameObject credit measured distance from the caster".to_string());
+    }
+    object.x = player.x;
+    on_gameobject_cast(ctx, RQC_PLAYER, &object, 0);
     if rqc_progress(ctx, RQC_RAID_OTHER, RQC_RAID_QUEST, 1)? != 1 {
-        return Err("a Raid member's gameobject use did not credit its own Raid Quest".to_string());
+        return Err("nearby GameObject use did not credit a shareable Raid Quest".to_string());
     }
 
     on_areatrigger_entered(ctx, RQC_PLAYER, RQC_TRIGGER_ID);
@@ -1438,6 +1477,18 @@ pub fn debug_verify_raid_quest_credit_fixture(ctx: &ReducerContext) -> Result<()
         crate::creatures::build_creature_entity(ctx, &spawn, &wolf_template, 0, player.instance_id);
     ctx.db.game_creature_spawn().insert(spawn);
     crate::creatures::insert_creature_entity(ctx, wolf_entity);
+    on_creature_spell_hit(ctx, RQC_PLAYER, RQC_WOLF_GUID, RQC_CAST_SPELL);
+    if rqc_progress(ctx, RQC_RAID_OTHER, RQC_CAST_QUEST, 0)? != 0 {
+        return Err("a non-shareable creature cast received group credit".to_string());
+    }
+    ctx.db.game_quest_flags().insert(QuestFlags {
+        quest_entry: RQC_CAST_QUEST,
+        flags: lyracore_shared::quest::QUEST_FLAG_SHARABLE,
+    });
+    on_creature_spell_hit(ctx, RQC_PLAYER, RQC_WOLF_GUID, RQC_CAST_SPELL);
+    if rqc_progress(ctx, RQC_RAID_OTHER, RQC_CAST_QUEST, 0)? != 1 {
+        return Err("a nearby shareable creature cast was raid-gated".to_string());
+    }
     if !crate::loot::tag::record_first_threat(ctx, RQC_WOLF_GUID, RQC_PLAYER) {
         return Err("the raid quest credit fixture kill was not tapped".to_string());
     }

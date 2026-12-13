@@ -342,7 +342,7 @@ fn select(
         gossip_option::GOSSIP if target_menu == 0 => Ok(()),
         gossip_option::GOSSIP if target_menu == gossip_option::CLOSE_MENU => {
             complete(ctx, connection)?;
-            crate::quest::on_creature_talk(ctx, guid, target.entry);
+            crate::quest::on_creature_talk(ctx, guid, &target);
             Ok(())
         }
         gossip_option::GOSSIP => {
