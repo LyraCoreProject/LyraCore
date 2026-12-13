@@ -6515,6 +6515,34 @@ mod binding_tests {
         read_spells(&bytes).unwrap().remove(0)
     }
 
+    fn launcher_tables() -> SpellTables {
+        SpellTables {
+            spells: vec![],
+            shapeshift_forms: Vec::new(),
+            cast_times: SpellCastTimes {
+                rows: vec![SpellCastTimesRow {
+                    id: SpellCastTimesKey::new(7),
+                    base: 10_000,
+                    per_level_increase: 0,
+                    minimum: 0,
+                }],
+            },
+            ranges: SpellRange {
+                rows: vec![SpellRangeRow {
+                    id: SpellRangeKey::new(7),
+                    range_min: 0.0,
+                    range_max: 10.0,
+                    flags: 0,
+                    display_name: Default::default(),
+                    display_name_short: Default::default(),
+                }],
+            },
+            durations: SpellDuration { rows: vec![] },
+            radii: SpellRadius { rows: vec![] },
+            visuals: SpellVisual { rows: vec![] },
+        }
+    }
+
     #[test]
     fn festival_summons_require_the_correct_launcher_and_effect() {
         let mut count = 0;
@@ -6531,37 +6559,34 @@ mod binding_tests {
         assert_eq!(festival_summon(76, 180851, 1352), Some(E_SUMMON_OBJECT));
         assert_eq!(festival_summon(76, 180859, 1352), None);
         assert_eq!(festival_summon(76, 180851, 0), None);
+
+        let dbc = launcher_tables();
+        let allow = std::collections::HashSet::new();
+        for (id, first, effect, entry, kind, param, focus) in [
+            (26521, 86, 41, 15918, E_SUMMON_HOSTILE, P_ENTRY, 1352),
+            (26305, 0, 76, 180851, E_SUMMON_OBJECT, P_GAMEOBJECT_ENTRY, 0),
+        ] {
+            let mut row = source_spell(id, 0);
+            row.effect = [first, effect, 0];
+            row.implicit_target_a = [if first == 86 { 40 } else { 0 }, 46, 0];
+            row.effect_misc_value = [if first == 86 { 3 } else { 0 }, entry, 0];
+            row.requires_spell_focus = 1352;
+            let mut acc = SpellAccumulator::default();
+            let header = push_spell_header_row(&row, &dbc, &allow, &mut acc);
+            push_spell_effect_rows(&row, &header, &dbc, &allow, &mut acc);
+            let summon = acc.effect_rows.iter().find(|e| e.kind == kind).unwrap();
+            assert_eq!(
+                (summon.p0, summon.p0_kind, summon.p1, summon.target),
+                (entry as i32, param, focus, T_SELF)
+            );
+        }
     }
 
     #[test]
     fn binding_source_events_import_one_hostile_summon_and_keep_the_focus() {
         for (spell_id, event, entry) in [(7728, 1131, 5676), (8674, 1134, 5677)] {
             let row = source_spell(spell_id, event);
-            let dbc = SpellTables {
-                spells: vec![],
-                shapeshift_forms: Vec::new(),
-                cast_times: SpellCastTimes {
-                    rows: vec![SpellCastTimesRow {
-                        id: SpellCastTimesKey::new(7),
-                        base: 10_000,
-                        per_level_increase: 0,
-                        minimum: 0,
-                    }],
-                },
-                ranges: SpellRange {
-                    rows: vec![SpellRangeRow {
-                        id: SpellRangeKey::new(7),
-                        range_min: 0.0,
-                        range_max: 10.0,
-                        flags: 0,
-                        display_name: Default::default(),
-                        display_name_short: Default::default(),
-                    }],
-                },
-                durations: SpellDuration { rows: vec![] },
-                radii: SpellRadius { rows: vec![] },
-                visuals: SpellVisual { rows: vec![] },
-            };
+            let dbc = launcher_tables();
             let mut acc = SpellAccumulator::default();
             let allow = std::collections::HashSet::new();
             let header = push_spell_header_row(&row, &dbc, &allow, &mut acc);
