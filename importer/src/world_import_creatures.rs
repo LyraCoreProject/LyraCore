@@ -412,7 +412,8 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
         (entry, script),
         (12225, "celebras_the_cursed") | (13282, "boss_noxxion") | (13716, "celebras_spirit")
     );
-    if !script.is_empty() && !dummy && !zulfarrak && !maraudon {
+    let ignatz = (entry, script) == (4880, "npc_stinky_ignatz");
+    if !script.is_empty() && !dummy && !zulfarrak && !maraudon && !ignatz {
         finding(findings, "creatures.script", entry);
     }
     if row.number::<u32>("static_flags1")? & 0x60 & !restored != 0 {
