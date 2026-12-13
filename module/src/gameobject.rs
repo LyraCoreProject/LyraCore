@@ -1,3 +1,4 @@
+mod chest;
 pub(crate) mod deadmines;
 pub(crate) mod lifecycle;
 pub(crate) mod named_use;
@@ -358,6 +359,7 @@ impl GameObject {
             if old.despawned != object.despawned {
                 if object.despawned {
                     lifecycle::cancel(ctx, object.guid);
+                    chest::clear(ctx, object.guid);
                 } else {
                     lifecycle::shown(ctx, &object, old.respawn_at_micros != 0);
                 }
@@ -370,6 +372,7 @@ impl GameObject {
     pub(crate) fn delete(ctx: &ReducerContext, guid: impl std::borrow::Borrow<u64>) -> bool {
         let guid = *guid.borrow();
         lifecycle::cancel(ctx, guid);
+        chest::clear(ctx, guid);
         script::forget(ctx, guid);
         ctx.db.game_gameobject_uses().guid().delete(guid);
         ctx.db.game_active_door_or_button().guid().delete(guid);
@@ -1383,10 +1386,9 @@ fn despawn_chest(ctx: &ReducerContext, mut chest: GameObject, template: &GameObj
     chest.update(ctx);
 }
 
-/// A Loot Release on an opened chest: an emptied chest despawns, and one with loot left closes and
-/// despawns 5 minutes later, or when its summon ends.
+/// Release closes a chest with loot left and starts its five-minute cooldown.
 pub(crate) fn chest_loot_released(ctx: &ReducerContext, looter_guid: u64, go_guid: u64) {
-    let Some(mut chest) = ctx.db.game_gameobject().guid().find(go_guid) else {
+    let Some(chest) = ctx.db.game_gameobject().guid().find(go_guid) else {
         return;
     };
     let Some(template) = ctx
@@ -1398,22 +1400,19 @@ pub(crate) fn chest_loot_released(ctx: &ReducerContext, looter_guid: u64, go_gui
         return;
     };
     if template.type_id != go_type::CHEST
+        || chest::restocking(ctx, go_guid)
         || chest_phase(chest.state, chest.respawn_at_micros, chest.despawned) != ChestPhase::Opened
     {
         return;
     }
     if chest_holds_loot(ctx, go_guid, looter_guid) {
-        chest.state = 0;
-        if !summoned_only(ctx, &chest) {
-            chest.respawn_at_micros = now_micros(ctx) + PARTLY_LOOTED_CHEST_MICROS;
-        }
-        chest.update(ctx);
+        chest::close(ctx, chest, 0);
     } else {
         chest_emptied(ctx, looter_guid, chest, &template);
     }
 }
 
-/// vmangos `DoLootRelease`: a chest its looter emptied starts its event script and despawns.
+/// vmangos `DoLootRelease`: run the chest event before checking for another use.
 fn chest_emptied(
     ctx: &ReducerContext,
     looter_guid: u64,
@@ -1427,7 +1426,7 @@ fn chest_emptied(
         .find(template.entry)
         .map_or(0, |start| start.event_id);
     crate::creatures::start_script(ctx, ScriptTable::Event, event_id, looter_guid, chest.guid);
-    despawn_chest(ctx, chest, template);
+    chest::emptied(ctx, looter_guid, chest, template);
 }
 
 pub(crate) fn loot_window_open(ctx: &ReducerContext, go_guid: u64) -> bool {
@@ -1538,8 +1537,7 @@ fn reset_activation(ctx: &ReducerContext, mut object: GameObject, template: &Gam
     object.update(ctx);
 }
 
-/// Runs an object's elapsed respawn timer: an opened chest despawns once no Loot Window is open on
-/// it, a summoned spawn hides again, and a despawned or used object respawns.
+/// Runs an object's elapsed cooldown, summon or respawn timer.
 pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
     let Some(object) = ctx.db.game_gameobject().guid().find(go_guid) else {
         return;
@@ -1567,8 +1565,14 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
         reset_activation(ctx, object, template);
         return;
     }
+    if let Some(template) = template
+        .as_ref()
+        .filter(|t| t.type_id == go_type::CHEST && !object.despawned)
+    {
+        chest::elapsed(ctx, object, template);
+        return;
+    }
     if summoned_only(ctx, &object) {
-        // An opened chest stays for the Character looting it, as a vmangos GO_ACTIVATED chest does.
         if !loot_window_open(ctx, go_guid) {
             hide(ctx, object);
         }
@@ -1585,16 +1589,6 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
         resting.respawn_at_micros = 0;
         resting.update(ctx);
         return;
-    }
-    if let Some(template) = template.filter(|template| template.type_id == go_type::CHEST) {
-        if chest_phase(object.state, object.respawn_at_micros, object.despawned)
-            == ChestPhase::Opened
-        {
-            if !loot_window_open(ctx, go_guid) {
-                despawn_chest(ctx, object, &template);
-            }
-            return;
-        }
     }
     if object.despawned || object.state == 1 {
         respawn(ctx, object);
@@ -1686,6 +1680,7 @@ fn hide(ctx: &ReducerContext, mut object: GameObject) {
 
 /// Shows the object again, preserving the resting pose of doors and buttons.
 pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
+    chest::clear(ctx, object.guid);
     ctx.db.game_gameobject_uses().guid().delete(object.guid);
     crate::loot::reap_corpse_loot_family(ctx, object.guid);
     ctx.db
@@ -1891,6 +1886,7 @@ pub(crate) fn summon_from_relay(
     crate::loot::reap_corpse_loot_family(ctx, guid);
     ctx.db.game_gameobject_unlocked().go_guid().delete(guid);
     if matches!(type_id, Some(go_type::CHEST | go_type::GATHER)) {
+        ctx.db.game_gameobject_uses().guid().delete(guid);
         object.state = 0;
     }
     object.despawned = false;
@@ -2217,6 +2213,12 @@ fn reachable_go(
                 format!("no gameobject template {}", go.template_entry),
             ))
         })?;
+    if tmpl.type_id == go_type::CHEST && chest::restocking(ctx, go.guid) {
+        return Err(ReachRefusal::Refused(ActionRefusal::new(
+            ActionRefusalKind::CannotAct,
+            "chest is restocking",
+        )));
+    }
     let size = if tmpl.size > 0.0 { tmpl.size } else { 1.0 };
     let bounds = InteractionBounds {
         min: [tmpl.bound_min_x, tmpl.bound_min_y, tmpl.bound_min_z].map(|v| v * size),

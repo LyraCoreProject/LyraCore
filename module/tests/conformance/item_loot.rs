@@ -194,6 +194,18 @@ impl Stage {
         )
     }
 
+    fn chest_settings(&self, restock: i32, min: i32, max: i32) {
+        let mut data = vec![0_i32; 24];
+        data[2..6].copy_from_slice(&[restock, 0, min, max]);
+        let query = (RESPAWNING_CHEST, String::new(), data);
+        self.shard.assert_load_rows(
+            "gameobjects",
+            "game_gameobject_query",
+            "insert",
+            &spacetimedb::sats::bsatn::to_vec(&vec![query]).unwrap(),
+        );
+    }
+
     fn chest_row(&self, chest: u64) -> (String, u64) {
         let row = self.shard.query_rows(&format!(
             "SELECT state, respawn_at_micros FROM game_gameobject WHERE guid = {chest}"
@@ -1816,6 +1828,86 @@ fn a_chest_does_not_despawn_under_an_open_loot_window() {
     stage.force_due(chest);
 
     assert!(stage.despawned(chest));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_reopened_chest_expires_even_with_its_second_window_open() {
+    let mut stage = stage("item-loot-chest-reopen-expiry");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
+    window(&stage.use_chest(chest), chest);
+    stage.release(chest);
+    let due = stage.chest_row(chest).1;
+    stage
+        .shard
+        .assert_call("debug_advance_roll_batch", &["100"]);
+    window(&stage.use_chest(chest), chest);
+    assert_eq!(stage.chest_row(chest).1, due);
+    stage.force_due(chest);
+    assert!(stage.despawned(chest));
+    assert_eq!(stage.open_loot(), "0");
+    assert_eq!(stage.loot_rows(chest), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_restocking_chest_stays_visible_and_refuses_use_until_ready() {
+    let mut stage = stage("item-loot-chest-restock-in-place");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
+    stage.chest_settings(45, 0, 0);
+    window(&stage.use_chest(chest), chest);
+    request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
+    stage.release(chest);
+    assert!(stage.shown(chest));
+    assert_eq!(
+        stage.chest_row(chest),
+        (
+            "0".to_string(),
+            VIRTUAL_START_MICROS.parse::<u64>().unwrap() + 45_000_000
+        )
+    );
+    assert!(!stage
+        .use_chest(chest)
+        .iter()
+        .any(|(opcode, _)| *opcode == SMSG_LOOT_RESPONSE));
+    assert_eq!(stage.loot_rows(chest), 0);
+    stage.force_due(chest);
+    assert!(stage.shown(chest));
+    assert_eq!(stage.chest_row(chest), ("0".to_string(), 0));
+    assert_eq!(window(&stage.use_chest(chest), chest)[13], 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_vein_guarantees_its_minimum_and_never_exceeds_its_maximum() {
+    let mut stage = stage("item-loot-chest-vein");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
+    stage.chest_settings(0, 2, 3);
+    for turn in 1..=3 {
+        assert_eq!(window(&stage.use_chest(chest), chest)[13], 1);
+        request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
+        stage.release(chest);
+        if stage.despawned(chest) {
+            assert!(turn >= 2);
+            break;
+        }
+        assert_eq!(stage.chest_row(chest), ("0".to_string(), 0));
+    }
+    assert!(stage.despawned(chest));
+    stage.force_due(chest);
+    window(&stage.use_chest(chest), chest);
+    request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
+    stage.release(chest);
+    assert!(!stage.despawned(chest));
 }
 
 #[test]
