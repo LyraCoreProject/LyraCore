@@ -2664,6 +2664,10 @@ fn use_resolved_gameobject(
                 }
                 return Ok(false);
             }
+            "go_book_celebras" => {
+                crate::encounter::dungeons::maraudon::read(ctx, &user, &go)?;
+                return Ok(false);
+            }
             "go_table_theka" => {
                 named_use::tablet_of_theka(ctx, caster_guid, go.guid);
                 return Ok(false);

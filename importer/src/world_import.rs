@@ -3200,6 +3200,7 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
                     | "go_resonite_cask"
                     | "go_hand_of_iruxos_crystal"
                     | "go_field_repair_bot_74A"
+                    | "go_book_celebras"
                     | "go_table_theka"
                     | "go_silithyste"
             ),

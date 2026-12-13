@@ -19,6 +19,7 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "module/src/encounter/dungeons/blackfathom.rs", function = "fires_arm_independent_waves_in_use_order_only_once", rung = "unit" },
+    { path = "module/src/encounter/dungeons/maraudon.rs", function = "reading_the_tome_shortens_the_wait_without_skipping_the_channel_or_extending_a_deadline", rung = "unit" },
     { path = "module/tests/gossip_options.rs", function = "object_gossip_filters_services_and_reverses_script_parties_on_selection", rung = "durable_module" },
     { path = "module/src/gameobject/fishing.rs", function = "fishing_hole_uses_both_endpoints_and_handles_an_unset_maximum", rung = "unit" },
     { path = "module/src/gameobject/fishing.rs", function = "effective_skill_must_meet_the_floor_before_the_five_percent_roll", rung = "unit" },
@@ -135,12 +136,6 @@ description = "The Foulweald Totem Mound does not replace each Enraged Foulweald
 path = "module/src/spell/send_event.rs"
 symbol = "send"
 evidence = "vmangos d9173eca src/scripts/kalimdor/ashenvale/ashenvale.cpp:479-573,684-692 go_foulweald_totem_mound. LyraCore daa2fe6e9 Spell 20737 dispatches event 6721 to database scripts. Their fixed summons include 3743, 3749, 3750 and 12918, without the death-driven replacements of 12921."
-
-[[known_gaps]]
-description = "Using the Incantation of Celebras during incomplete quest 7046 does not make the player speak, remove the book and notify nearby Celebras spirits to continue."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/kalimdor/desolace/maraudon/boss_celebras_the_cursed.cpp:292-309 go_book_celebras. LyraCore daa2fe6e9 Button 178965 toggles without a BookRead signal to spirits within 40 yards."
 
 [[known_gaps]]
 description = "Reactivating a Dreadsteed ritual wheel, candle or bell does not notify the pedestal and refresh its aura on the ritual player every five seconds while active."

@@ -102,6 +102,12 @@ fn hello(
     prepare(ctx, connection, &actor, &npc)
 }
 
+pub(crate) fn reopen(ctx: &ReducerContext, actor: &crate::WorldEntity, npc: &crate::WorldEntity) {
+    if let Some(player) = super::world_session(ctx, actor.guid) {
+        let _ = prepare(ctx, player.connection_id, actor, npc);
+    }
+}
+
 pub(super) fn prepare(
     ctx: &ReducerContext,
     connection: ConnectionId,

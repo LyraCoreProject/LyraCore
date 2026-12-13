@@ -128,6 +128,7 @@ pub(crate) trait SpellListSink {
     fn guard_enraged(&mut self, _caster: &ListCaster) {}
     fn stop_ice_locked_guard(&mut self, _guid: u64) {}
     fn check_observer(&mut self, _caster: &ListCaster) {}
+    fn noxxion_split(&mut self, _guid: u64, _victim: u64) {}
     fn thermaplugg_update(&mut self, _guid: u64, _phase_change: bool, _announce: bool) {}
     fn list_owner(&self, guid: u64) -> Option<u64>;
     fn list_spell_range_yd(&self, spell_id: u32) -> u32;
@@ -575,6 +576,7 @@ mod tests {
         rolls: RefCell<VecDeque<u32>>,
         casts: Vec<(u64, u32, u64)>,
         texts: Vec<(u64, u32)>,
+        splits: Vec<(u64, u64)>,
         larvae: Vec<u64>,
         druids: Vec<Option<u64>>,
         banishments: Vec<bool>,
@@ -726,6 +728,9 @@ mod tests {
         fn scale_victim_threat(&mut self, caster: &ListCaster, percent: i32) {
             self.threat_changes
                 .push((caster.guid, caster.victim, percent));
+        }
+        fn noxxion_split(&mut self, guid: u64, victim: u64) {
+            self.splits.push((guid, victim));
         }
         fn summon_attacker(
             &mut self,

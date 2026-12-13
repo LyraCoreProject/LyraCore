@@ -680,6 +680,7 @@ fn despawn_tracked(ctx: &ReducerContext, tracked: &[EncounterSpawn]) {
 pub(crate) fn sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) {
     dungeons::blackfathom::clear(ctx, instance_id);
     dungeons::dialogue::clear(ctx, instance_id);
+    dungeons::maraudon::clear(ctx, instance_id);
     dungeons::thermaplugg::clear(ctx, instance_id);
     dungeons::scarlet_monastery::ashbringer::clear(ctx, instance_id);
     dungeons::dire_maul::clear(ctx, instance_id);

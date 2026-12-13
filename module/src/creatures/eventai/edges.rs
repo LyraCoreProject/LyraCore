@@ -369,6 +369,7 @@ pub(crate) fn movement_inform(
     if let super::MovementInform::Point(point) = arrival {
         dungeons::thermaplugg::landed(ctx, &creature, point);
         dungeons::zulfarrak::arrived(ctx, &creature, point);
+        dungeons::maraudon::arrived(ctx, &creature, point);
         crate::creatures::festival::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
     }

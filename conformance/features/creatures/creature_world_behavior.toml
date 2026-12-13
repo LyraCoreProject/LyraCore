@@ -76,6 +76,36 @@ path = "module/src/encounter/dungeons/shadowfang.rs"
 function = "wolfguards_wait_for_their_own_boss_in_range"
 rung = "unit"
 
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "noxxion_retries_refused_casts_and_freezes_both_spells_during_each_split"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "celebras_interrupts_for_corrupt_forces_and_resets_even_a_refused_cast"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/maraudon.rs"
+function = "noxxion_sends_five_timed_spawns_facing_back_toward_his_position"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/maraudon.rs"
+function = "celebras_pauses_at_the_tome_and_stops_before_the_unused_last_waypoint"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect/summon.rs"
+function = "corrupt_forces_of_nature_summons_celebras_guardians"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "maraudon_imports_only_the_present_boss_summons"
+rung = "unit"
+
 # instance_sunken_temple.cpp OnCreatureCreate, OnCreatureEnterCombat and SetData.
 # World Source creature_ai_scripts 570901 and 571001-2 run through the native hooks.
 [[tests]]
@@ -1819,12 +1849,6 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 1214301 command 15, rule 1214301, refused eventai.command-condition:84. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 12225 Celebras the Cursed: missing summons; vmangos C++ AI `celebras_the_cursed`. Bucket 2: C++ script_name. Instance population 349, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/desolace/maraudon/boss_celebras_the_cursed.cpp:330 `celebras_the_cursed` (GetAI_celebras_the_cursed). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 12238 Zaetar's Spirit: missing casts; Refused translation: `eventai.command:0:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 349, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -3341,18 +3365,6 @@ description = "A Tesla Coil does not interrupt its chain and repeatedly shock th
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:185-233 npc_tesla_coil. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "Celebras the Redeemed does not lead the quest 7046 escort, summon the tome and award event credit after resuming the ritual."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/desolace/maraudon/boss_celebras_the_cursed.cpp:207,242-275,311-318 (celebras_spirit)."
-
-[[known_gaps]]
-description = "Noxxion does not become unselectable for 15 seconds and send five creatures of entry 13456 against his victim."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/desolace/maraudon/boss_noxxion.cpp:58-78,106-119 (boss_noxxion)."
 
 [[known_gaps]]
 description = "Casting Awaken Peon (19938) on a sleeping Lazy Peon does not grant kill credit for quest 5441 or send the peon to work at a nearby lumber pile."

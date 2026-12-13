@@ -242,6 +242,7 @@ fn with_module_credit_quests(
     sources.extend(arathi::FOUR_BASES_QUESTS);
     sources.extend(arathi::FIVE_BASES_QUESTS);
     sources.extend([1144, 3525]); // Razorfen escorts Willix and Belnistrasz.
+    sources.insert(7046); // Celebras completes the ritual after the tome is read.
     sources.insert(2936); // go_table_theka grants event credit at the Tablet of Theka.
     let columns = [
         "entry",
