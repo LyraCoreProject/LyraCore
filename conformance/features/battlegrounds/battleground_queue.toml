@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_queue"
 system = "battlegrounds"
-scope = "A queue-status request reports each queue slot the Character uses: waiting with the average wait of its side and bracket and its own time in the queue, invited with the time left to answer, or inside with the battleground's age and the time to its automatic removal. A queue starts a battleground when both sides hold the minimum, fills the free places of running ones first, reminds a continuously online Character after 60 seconds and drops it after 80. An offline Character keeps its place for up to 60 seconds unless the match ends. Login rebuilds slots in queue type order without a new reminder. The next queue tick releases an expired invitation."
+scope = "A queue-status request reports each queue slot the Character uses: waiting with the average wait of its side and bracket and its own time in the queue, invited with the time left to answer, or inside with the battleground's age and the time to its automatic removal. A queue starts a battleground when both sides hold the minimum, fills the free places of running ones first, reminds a continuously online Character after 60 seconds and drops it after 80. An offline Character keeps its place for up to 60 seconds unless the match ends. Login sends WAIT_QUEUE in queue type order without a new reminder. A subsequent status request shows WAIT_JOIN for an outstanding invitation. The next queue tick releases an expired invitation."
 requests = ["0x02D3"]
 replies = ["0x02D4"]
 dependencies = []
@@ -78,9 +78,3 @@ rung = "durable_module"
 path = "module/tests/battlegrounds.rs"
 function = "a_short_logout_holds_an_expired_invitation_until_the_first_tick_after_login"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "Reconnecting with an outstanding invitation immediately shows WAIT_JOIN and the remaining response time. vmangos first sends WAIT_QUEUE with elapsed and average wait while restoring the invitation internally."
-path = "module/src/battleground/queue.rs"
-symbol = "session_began"
-evidence = "LyraCore 9b976670f queue.rs:749-767 calls queued_status at 168-203. vmangos d9173eca src/game/Battlegrounds/BattleGroundMgr.cpp:1731-1754 PlayerLoggedIn sends STATUS_WAIT_QUEUE before restoring the invite."

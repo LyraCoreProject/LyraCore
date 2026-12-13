@@ -1593,10 +1593,16 @@ fn login_rebuilds_slots_in_kind_order_without_rearming_an_invitation_reminder() 
     assert_eq!(
         slots,
         [
-            (0, WARSONG_GULCH, WAIT_JOIN),
+            (0, WARSONG_GULCH, WAIT_QUEUE),
             (1, ARATHI_BASIN_MAP, WAIT_QUEUE)
         ]
     );
+    // PlayerLoggedIn restores the invitation after sending the queue timer.
+    assert_eq!(
+        statuses(&mut connection, "native_world_receive", json!([0x02d3, []])),
+        [WAIT_JOIN, WAIT_QUEUE]
+    );
+    connection.drain_packets();
     advance(&shard, 61);
     receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
     assert!(!connection.drain_packets().iter().any(|packet| {

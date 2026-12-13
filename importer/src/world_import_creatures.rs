@@ -880,7 +880,7 @@ fn unheld_rest_aura_findings(
     Ok(())
 }
 
-/// The template's `game_creature_display` rows, one for each filled source display slot, and the
+/// The template's `game_creature_display` rows, including alternate genders, and the
 /// first filled slot's model and scale for the template row.
 fn template_displays(
     row: &Row,
@@ -894,6 +894,15 @@ fn template_displays(
     let mut display_rows = Vec::new();
     let total: u32 = row.number("display_total_probability")?;
     let mut weight_sum = 0_u64;
+    // ObjectMgr::GetCreatureDisplayInfoRandomGender halves the chosen
+    // model's probability. Scale other weights only for mixed tables.
+    let mut paired = false;
+    for slot in 1..=4 {
+        let id = row.number::<u32>(&format!("display_id{slot}"))?;
+        paired |= models
+            .get(&id)
+            .is_some_and(|m| m.alternate != 0 && models.contains_key(&m.alternate));
+    }
     let mut contiguous = true;
     for slot in 1..=4 {
         let model: u32 = row.number(&format!("display_id{slot}"))?;
@@ -926,26 +935,44 @@ fn template_displays(
             weight
         };
         weight_sum += u64::from(weight);
-        let id = (entry << 3) | slot;
+        // Stay within the eight ids reserved for each imported entry.
+        let id = (entry << 3) | if paired { (slot - 1) * 2 } else { slot };
         let (gender, alternate, radius) = models.get(&model).map_or((0, 0, 0.389), |m| {
             (m.gender, m.alternate, m.bounding_radius)
         });
         if !models.contains_key(&model) {
             finding(findings, "creatures.missing-model-gender", entry);
         }
-        if alternate != 0 {
-            finding(findings, "creatures.alternate-gender-model", entry);
-        }
-        display_rows.push(
+        let other = models.get(&alternate).filter(|_| alternate != 0);
+        let primary_weight = if paired && other.is_none() {
+            weight
+                .checked_mul(2)
+                .context("alternate display weight overflow")?
+        } else {
+            weight
+        };
+        let display_row = |id: u64, display: u32, weight: u32, gender: u8, radius: f32| {
             crate::load::Row::new()
                 .with("id", id)
                 .with("entry", entry)
-                .with("display_id", model)
+                .with("display_id", display)
                 .with("scale", model_scale)
                 .with("weight", weight)
                 .with("gender", gender)
-                .with("bounding_radius", radius),
-        );
+                .with("bounding_radius", radius)
+        };
+        display_rows.push(display_row(id, model, primary_weight, gender, radius));
+        if let Some(other) = other {
+            display_rows.push(display_row(
+                id + 1,
+                alternate,
+                weight,
+                other.gender,
+                other.bounding_radius,
+            ));
+        } else if alternate != 0 {
+            finding(findings, "creatures.alternate-gender-model", entry);
+        }
     }
     anyhow::ensure!(
         total == 0 || weight_sum == u64::from(total),
@@ -3692,6 +3719,29 @@ pub(crate) mod tests {
             refusal.to_string().contains("Operator Template Range"),
             "{refusal}"
         );
+    }
+
+    #[test]
+    fn alternate_gender_splits_only_its_own_display_weight() {
+        let source = template_source();
+        source.fixture_connection().execute_batch("UPDATE creature_template SET display_id2=102,display_scale1=2,display_total_probability=5,display_probability1=3,display_probability2=2;
+        INSERT INTO creature_display_info_addon VALUES (100,5875,0,101,0.5,1.5),(101,5875,1,100,0.75,1.5),(102,5875,2,0,1,1.5);").unwrap();
+        let mut loads = Vec::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut loads,
+            &mut Findings::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let rows = crate::load::loaded_text(&loads, "game_creature_display");
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].contains("display_id=100,scale=2,weight=3,gender=0"));
+        assert!(rows[1].contains("display_id=101,scale=2,weight=3,gender=1,bounding_radius=0.75"));
+        assert!(rows[2].contains("display_id=102,scale=1,weight=4,gender=2"));
     }
 
     #[test]

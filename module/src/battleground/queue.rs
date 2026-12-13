@@ -196,15 +196,25 @@ fn queued_status(
             time_1: elapsed_ms(now, group.invite_expires_micros),
             time_2: 0,
         },
-        None => BattlefieldStatus {
-            queue_slot: u32::from(row.queue_slot),
-            map_id,
-            bracket: NO_BRACKET,
-            client_instance: 0,
-            status: status::WAIT_QUEUE,
-            time_1: average_wait_ms(ctx, group),
-            time_2: elapsed_ms(group.joined_micros, now),
-        },
+        None => waiting_status(ctx, row, group, map_id, now),
+    }
+}
+
+fn waiting_status(
+    ctx: &ReducerContext,
+    row: &BattlegroundQueuePlayer,
+    group: &BattlegroundQueueGroup,
+    map_id: u32,
+    now: i64,
+) -> BattlefieldStatus {
+    BattlefieldStatus {
+        queue_slot: u32::from(row.queue_slot),
+        map_id,
+        bracket: NO_BRACKET,
+        client_instance: 0,
+        status: status::WAIT_QUEUE,
+        time_1: average_wait_ms(ctx, group),
+        time_2: elapsed_ms(group.joined_micros, now),
     }
 }
 
@@ -497,6 +507,20 @@ pub(super) fn join(
         let entry = ctx.db.game_battleground_queue_group().insert(entry);
         vec![(seat(ctx, character_guid, &entry, slot, returns_to), entry)]
     };
+    let mode = setting(ctx, "Battleground.QueueAnnouncer.Join", 0).min(2);
+    if mode != 0 {
+        let counts = waiting(ctx, template.kind, bracket)
+            .map(|side| side.iter().map(|group| group.size).sum());
+        let levels = shared::bracket_levels(template.min_level, template.max_level, bracket);
+        let line = queue_announcement(
+            mode == 2,
+            shared::name_of(template.kind),
+            levels,
+            counts,
+            template.min_players_per_team,
+        );
+        notify::announce(ctx, (mode == 1).then_some(character_guid), &line);
+    }
     // vmangos answers a join that names a running battleground with its bracket and number.
     let named = ctx
         .db
@@ -682,6 +706,37 @@ pub(super) fn accept(
         unseat(ctx, &row);
     }
     Ok(())
+}
+
+pub(super) fn setting(ctx: &ReducerContext, key: &str, default: u32) -> u32 {
+    use crate::package_config::game_package_config;
+    ctx.db
+        .game_package_config()
+        .by_package_key()
+        .filter(("battlegrounds", key))
+        .next()
+        .and_then(|row| match row.value.as_str() {
+            value if value.eq_ignore_ascii_case("true") => Some(1),
+            value if value.eq_ignore_ascii_case("false") => Some(0),
+            value => value.parse().ok(),
+        })
+        .unwrap_or(default)
+}
+
+fn queue_announcement(
+    world: bool,
+    name: &str,
+    (low, high): (u8, u8),
+    [alliance, horde]: [u32; 2],
+    minimum: u32,
+) -> String {
+    let a = minimum.saturating_sub(alliance);
+    let h = minimum.saturating_sub(horde);
+    if world {
+        format!("|cffff0000[BG Queue Announcer]:|r {name} -- [{low}-{high}] A: {alliance}/{a}, H: {horde}/{h}|r")
+    } else {
+        format!("Queue status for {name} (Lvl: {low} to {high})\nQueued alliances: {alliance} (Need at least {a} more)\nQueued hordes: {horde} (Need at least {h} more)")
+    }
 }
 
 fn waiting(ctx: &ReducerContext, kind: u8, bracket: u8) -> [Vec<QueuedGroup>; 2] {
@@ -928,7 +983,7 @@ pub(super) fn session_began(ctx: &ReducerContext, character_guid: u64) {
             notify::status(
                 ctx,
                 character_guid,
-                &queued_status(ctx, &row, &group, map_id, now),
+                &waiting_status(ctx, &row, &group, map_id, now),
             );
         }
     }
@@ -971,6 +1026,16 @@ pub(super) fn accept_sessionless(ctx: &ReducerContext) -> Result<(), crate::acto
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn announcer_reports_shortfall_without_underflow_for_a_full_team() {
+        let line = |world| queue_announcement(world, "Warsong Gulch", (10, 19), [5, 1], 4);
+        assert_eq!(
+            line(true),
+            "|cffff0000[BG Queue Announcer]:|r Warsong Gulch -- [10-19] A: 5/0, H: 1/3|r"
+        );
+        assert_eq!(line(false),"Queue status for Warsong Gulch (Lvl: 10 to 19)\nQueued alliances: 5 (Need at least 0 more)\nQueued hordes: 1 (Need at least 3 more)");
+    }
 
     #[test]
     fn queue_randomization_moves_whole_groups_in_the_same_order_on_both_sides() {

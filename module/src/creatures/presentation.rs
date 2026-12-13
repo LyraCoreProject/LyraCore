@@ -756,7 +756,9 @@ pub(crate) fn take_template(
             |stats| stats.health,
         )
         .max(1);
-    let (display_id, scale) = super::catalogue::display(ctx, template, ctx.random());
+    let (display_id, scale, gender) = super::catalogue::display(ctx, template, ctx.random());
+    entity.unit_bytes_0 =
+        super::spawn::creature_bytes(template.unit_class, gender, entity.power_type());
     let health = health_after_template_update(entity.health, entity.max_health, max_health);
     let in_combat = entity.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT;
     entity.entry = template.entry;

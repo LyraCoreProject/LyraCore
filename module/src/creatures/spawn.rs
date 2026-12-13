@@ -662,11 +662,17 @@ pub(crate) fn build_creature_entity(
     }
     entity.health = starting_pool(entity.max_health, spawn.health_percent).max(1);
     entity.power = starting_pool(entity.power, spawn.mana_percent);
-    let (display_id, scale) = super::catalogue::display(ctx, tmpl, ctx.random());
+    let (display_id, scale, gender) = super::catalogue::display(ctx, tmpl, ctx.random());
+    entity.unit_bytes_0 = creature_bytes(tmpl.unit_class, gender, entity.power_type());
     entity.display_id = display_id;
     entity.native_display_id = display_id;
     entity.scale_x = scale;
     entity
+}
+
+pub(super) fn creature_bytes(class: u8, gender: u8, power: u8) -> u32 {
+    // Older imported templates default to class zero.
+    lyracore_shared::packing::unit_bytes_0(0, class.max(1), gender, power)
 }
 
 pub(crate) fn build_creature_from_template(
@@ -694,7 +700,7 @@ pub(crate) fn build_creature_from_template(
         max_power: mana,
         level,
         faction_template: tmpl.faction_template,
-        unit_bytes_0: 0x0101,
+        unit_bytes_0: creature_bytes(tmpl.unit_class, 0, 0),
         display_id: tmpl.display_id,
         native_display_id: tmpl.display_id,
         unit_flags: tmpl.unit_flags,
@@ -801,6 +807,17 @@ fn clear_world_spawns(ctx: &ReducerContext) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{rank_hp_multiplier_permille, rolled_creature_stats, scale_health_for_rank};
+
+    #[test]
+    fn creature_class_and_gender_do_not_overwrite_the_power_type() {
+        for class in [1, 2, 4, 8] {
+            assert_eq!(
+                super::creature_bytes(class, 1, 3),
+                0x0301_0000 | (u32::from(class) << 8)
+            );
+        }
+        assert_eq!(super::creature_bytes(0, 0, 0), 0x100);
+    }
 
     #[test]
     fn a_template_that_ignores_sight_attacks_nothing_on_sight() {

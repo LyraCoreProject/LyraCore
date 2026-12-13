@@ -34,6 +34,78 @@ fn clear(ctx: &ReducerContext, target: u64, spell: u32) {
     shed_auras(ctx, rows);
 }
 
+const BESTIAL_WRATH: [u32; 4] = [24395, 24396, 24397, 26592];
+
+fn shadowmeld_child(spell: u32, player: impl FnOnce() -> bool) -> Option<u32> {
+    (spell == 20580 && player()).then_some(21009)
+}
+
+fn scorpid_stamina(script: i32, strength: i32) -> i32 {
+    match script {
+        2388..=2390 => strength * ((script - 2387) * 10) / 100,
+        _ => 0,
+    }
+}
+
+pub(super) fn linked_on_land(
+    ctx: &ReducerContext,
+    hdr: &crate::Spell,
+    e: &crate::SpellEffect,
+    caster: u64,
+    target: u64,
+    points: i32,
+) {
+    use super::cast::resolve::{custom_cast, CastOrigin, CastRequest};
+    if let Some(child) = shadowmeld_child(hdr.spell_id, || {
+        ctx.db
+            .game_world_entity()
+            .guid()
+            .find(target)
+            .is_some_and(|u| u.is_player())
+    }) {
+        cast(ctx, target, target, child, Some(hdr.spell_id));
+        return;
+    }
+    match hdr.spell_id {
+        19574 => {
+            let Some(unit) = ctx.db.game_world_entity().guid().find(target) else {
+                return;
+            };
+            for child in BESTIAL_WRATH {
+                if !auras_on(ctx, target).any(|a| a.spell_id == 19574 && a.caster_guid == caster) {
+                    break;
+                }
+                let req = CastRequest {
+                    original_caster: Some(caster),
+                    ..CastRequest::new(target, child, unit.level as u8, target)
+                };
+                if let Err(err) = super::cast_periodic_trigger(ctx, hdr.spell_id, &req) {
+                    log::info!("Bestial Wrath {child} failed: {err}");
+                }
+            }
+        }
+        _ if hdr.family_name == 9
+            && hdr.family_flags & 0x8000 != 0
+            && e.kind == super::A_MOD_STAT
+            && e.p0 == 0 =>
+        {
+            let Some(script) = auras_on(ctx, caster).find(|a| {
+                a.eff_kind == A_FLAG && a.eff_p1 == 112 && matches!(a.eff_p0, 2388..=2390)
+            }) else {
+                return;
+            };
+            let stamina = scorpid_stamina(script.eff_p0, points);
+            if stamina != 0 {
+                let req = CastRequest::new(caster, 19486, script.level, target);
+                if let Err(err) = custom_cast(ctx, req, CastOrigin::Triggered, stamina) {
+                    log::info!("Improved Scorpid Sting failed: {err}");
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn linked_child(spell: u32) -> Option<u32> {
     match spell {
         24658 => Some(24659),
@@ -45,9 +117,22 @@ fn linked_child(spell: u32) -> Option<u32> {
 /// Dragon marks, trinket stacks and the two effects of Hex of Jammal'an share display
 /// names with their companions, but are independent spell holders.
 pub(super) fn companions(a: u32, b: u32) -> bool {
+    let wrath = |id| id == 19574 || BESTIAL_WRATH.contains(&id);
+    if wrath(a) && wrath(b) {
+        return true;
+    }
     let pair = (a.min(b), a.max(b));
     matches!(pair, (12480, 12483) | (23182, 23183) | (25040, 25042))
         || linked_child(pair.0) == Some(pair.1)
+}
+
+fn permanent_feign(unit: &mut WorldEntity, apply: bool) {
+    use lyracore_shared::constants::unit_dynamic_flags;
+    if apply {
+        unit.dynamic_flags |= unit_dynamic_flags::DEAD;
+    } else {
+        unit.dynamic_flags &= !unit_dynamic_flags::DEAD;
+    }
 }
 
 fn stoneform(unit: &mut WorldEntity, apply: bool) {
@@ -122,6 +207,16 @@ pub(super) fn applied(ctx: &ReducerContext, spell: u32, caster: u64, target: u64
             cast(ctx, caster, caster, 21859, None);
             clear(ctx, caster, spell);
         }
+        29266 if units.guid().find(target).is_some_and(|u| !u.is_player()) => {
+            super::interrupt_cast(ctx, target);
+            crate::combat::disengage_keeping_tag(ctx, target);
+            crate::threat::clear_for_unit(ctx, target);
+            if let Some(mut unit) = units.guid().find(target) {
+                crate::creatures::leg::stop(ctx, &mut unit);
+                permanent_feign(&mut unit, true);
+                unit.update(ctx);
+            }
+        }
         29153 => {
             if let Some(mut unit) = units.guid().find(target) {
                 stoneform(&mut unit, true);
@@ -162,6 +257,53 @@ fn removal(spell: u32, cause: Shed) -> Option<Removal> {
 
 pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
     super::grobbulus::removed(ctx, aura, cause);
+    if aura.spell_id == 29266 && !super::feigns_death(ctx, aura.target_guid) {
+        if let Some(mut unit) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(aura.target_guid)
+            .filter(|u| !u.is_player() && !u.dead)
+        {
+            permanent_feign(&mut unit, false);
+            unit.update(ctx);
+        }
+    }
+    if aura.effect_id & 3 == 0 {
+        if let Some(child) = shadowmeld_child(aura.spell_id, || {
+            ctx.db
+                .game_world_entity()
+                .guid()
+                .find(aura.target_guid)
+                .is_some_and(|u| u.is_player())
+        }) {
+            clear(ctx, aura.target_guid, child);
+            return;
+        }
+        match aura.spell_id {
+            19574 => shed_auras(
+                ctx,
+                auras_on(ctx, aura.target_guid)
+                    .filter(|a| {
+                        BESTIAL_WRATH.contains(&a.spell_id) && a.caster_guid == aura.caster_guid
+                    })
+                    .collect(),
+            ),
+            _ if aura.eff_kind == super::A_MOD_STAT && aura.eff_p0 == 0 => {
+                use crate::game_spell;
+                if ctx
+                    .db
+                    .game_spell()
+                    .spell_id()
+                    .find(aura.spell_id)
+                    .is_some_and(|h| h.family_name == 9 && h.family_flags & 0x8000 != 0)
+                {
+                    clear(ctx, aura.target_guid, 19486);
+                }
+            }
+            _ => {}
+        }
+    }
     let Some(action) = removal(aura.spell_id, cause) else {
         return;
     };
@@ -317,6 +459,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shadowmeld_links_elusiveness_only_for_a_player() {
+        assert_eq!(shadowmeld_child(20580, || true), Some(21009));
+        assert_eq!(shadowmeld_child(20580, || false), None);
+        assert_eq!(
+            shadowmeld_child(21009, || panic!("child cannot recurse")),
+            None
+        );
+    }
+    #[test]
+    fn bestial_wrath_immunities_coexist_with_the_parent_and_each_other() {
+        for child in BESTIAL_WRATH {
+            assert!(companions(19574, child));
+            assert!(!companions(19575, child));
+            for other in BESTIAL_WRATH {
+                assert!(companions(other, child));
+            }
+        }
+    }
+
+    #[test]
+    fn scorpid_stamina_scales_the_signed_strength_penalty_by_talent_rank() {
+        assert_eq!(
+            [2387, 2388, 2389, 2390, 2391].map(|script| scorpid_stamina(script, -39)),
+            [0, -3, -7, -11, 0]
+        );
+    }
+    #[test]
     fn dragon_pulses_leave_their_persistent_marks_intact() {
         for (mark, pulse) in [(23182, 23183), (25040, 25042)] {
             assert!(companions(mark, pulse));
@@ -435,6 +604,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn permanent_feign_sets_and_clears_the_dead_display_without_killing_the_creature() {
+        let mut unit = WorldEntity::blank(1, 0, 0, [0.; 4]);
+        unit.dynamic_flags = 1;
+        permanent_feign(&mut unit, true);
+        assert_eq!(
+            unit.dynamic_flags,
+            1 | lyracore_shared::constants::unit_dynamic_flags::DEAD
+        );
+        assert!(!unit.dead);
+        permanent_feign(&mut unit, false);
+        assert_eq!(unit.dynamic_flags, 1);
+    }
     #[test]
     fn stoneform_changes_only_the_stand_byte_and_selectability() {
         let mut unit = WorldEntity::blank(1, 0, 0, [0.; 4]);

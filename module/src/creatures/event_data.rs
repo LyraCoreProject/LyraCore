@@ -209,7 +209,9 @@ fn follow_display(
         let Some(template) = ctx.db.game_creature_template().entry().find(creature.entry) else {
             return false;
         };
-        let (display, scale) = super::catalogue::display(ctx, &template, ctx.random());
+        let (display, scale, gender) = super::catalogue::display(ctx, &template, ctx.random());
+        creature.unit_bytes_0 =
+            super::spawn::creature_bytes(template.unit_class, gender, creature.power_type());
         creature.display_id = display;
         creature.native_display_id = display;
         creature.scale_x = scale;

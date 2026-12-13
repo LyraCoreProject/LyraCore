@@ -44,6 +44,7 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
         27696..=27699 => Wild(16120, Some([1, -1, -3, 3][(spell - 27696) as usize])),
         25681..=25683 => Guardian(15527),
         28535 => Object(181247),
+        28561 => Wild(16474, Some(1)),
         _ => return None,
     })
 }
@@ -102,6 +103,7 @@ fn offset(
 pub(super) fn place(
     ctx: &ReducerContext,
     caster: u64,
+    original: u64,
     effect: &SpellEffect,
     summon: Summon,
     dest: Option<(f32, f32, f32)>,
@@ -144,7 +146,14 @@ pub(super) fn place(
             if let Some(turns) = turns {
                 offset(ctx, &unit, &mut at, turns, effect.radius_yd);
             }
-            place_temporary_summon(ctx, &unit, entry, at).map(|_| ())
+            // Summon Blizzard launches at the selected unit with encounter credit
+            // retained by the parent caster.
+            let credited = if effect.spell_id == 28561 && original != caster {
+                ctx.db.game_world_entity().guid().find(original)
+            } else {
+                None
+            };
+            place_temporary_summon(ctx, credited.as_ref().unwrap_or(&unit), entry, at).map(|_| ())
         }
         Summon::Guardian(entry) => {
             let count = ctx
@@ -404,6 +413,7 @@ mod tests {
     fn finkle_appears_at_the_skinners_front_left_as_a_wild_summon() {
         assert_eq!(child(28240), Some(Wild(16363, None)));
         assert_eq!(child(16710), Some(Wild(10776, Some(1))));
+        assert_eq!(child(28561), Some(Wild(16474, Some(1))));
     }
 
     #[test]

@@ -188,17 +188,10 @@ fn kill_creature_with_attribution(
         .as_ref()
         .map(|entitlement| entitlement.recipients.as_slice())
         .unwrap_or_default();
-    let in_party = entitlement
-        .as_ref()
-        .is_some_and(|entitlement| entitlement.group_id.is_some());
     // vmangos pays a kill's reputation before its experience.
     if let Some(entitlement) = entitlement.as_ref() {
         crate::reputation::reward_kill(ctx, &target, entitlement);
     }
-    let quest_credited = entitlement
-        .as_ref()
-        .map(crate::loot::tag::DeathEntitlement::quest_credited)
-        .unwrap_or_default();
     let template = ctx.db.game_creature_template().entry().find(target.entry);
     if template
         .as_ref()
@@ -211,15 +204,9 @@ fn kill_creature_with_attribution(
             killer,
         );
     }
-    award_tag_rewards(
-        ctx,
-        &target,
-        template.as_ref(),
-        kill_recipients,
-        &quest_credited,
-        in_party,
-        reward_source,
-    );
+    if let Some(entitlement) = entitlement.as_ref() {
+        award_tag_rewards(ctx, &target, template.as_ref(), entitlement, reward_source);
+    }
     crate::raid_lockout::creature_died(ctx, &target, killer, kill_recipients);
     crate::creatures::onyxia::died(ctx, &target);
     crate::creatures::ouro::died(ctx, &target);
@@ -303,17 +290,16 @@ fn award_tag_rewards(
     ctx: &ReducerContext,
     target: &WorldEntity,
     template: Option<&crate::CreatureTemplate>,
-    recipients: &[u64],
-    quest_credited: &[u64],
-    in_party: bool,
+    entitlement: &crate::loot::tag::DeathEntitlement,
     reward_source: Option<u64>,
 ) {
     let target_guid = target.guid;
     let rank = template.map_or(0, |t| t.rank);
     let gives_xp = template.is_none_or(crate::CreatureTemplate::gives_kill_xp);
-    crate::xp::award_kill_xp(ctx, target, rank, gives_xp, in_party, recipients);
-    for recipient in quest_credited {
-        crate::quest::credit_kill(ctx, *recipient, target.entry, target_guid);
+    let recipients = entitlement.recipients.as_slice();
+    crate::xp::award_kill_xp(ctx, target, rank, gives_xp, entitlement);
+    for recipient in entitlement.quest_credited() {
+        crate::quest::credit_kill(ctx, recipient, target.entry, target_guid);
     }
     crate::honor::creature_killed(ctx, target, template, recipients);
     let is_critter = template.is_some_and(|t| t.creature_type == crate::spell::CRITTER_TYPE);

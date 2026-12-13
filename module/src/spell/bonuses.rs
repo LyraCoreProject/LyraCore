@@ -371,6 +371,13 @@ pub(crate) fn weapon_damage_taken(ctx: &ReducerContext, target: u64, damage: u32
     WeaponDamageTaken::of(ctx, target, crate::spell::SCHOOL_MASK_PHYSICAL).apply(damage)
 }
 
+// SpellHealingBonusTaken multiplies the strongest reduction and increase,
+// including for spells with no damage class.
+fn healing_percent(values: impl Iterator<Item = i32>) -> f32 {
+    let (low, high) = values.fold((0, 0), |(lo, hi), v| (lo.min(v), hi.max(v)));
+    (100. + low as f32) / 100. * ((100. + high as f32) / 100.)
+}
+
 pub(crate) fn healing_taken(
     ctx: &ReducerContext,
     hdr: &Spell,
@@ -379,20 +386,22 @@ pub(crate) fn healing_taken(
     healing: f32,
     stacks: u8,
 ) -> f32 {
+    let mut flat = 0i32;
+    let percent = healing_percent(auras_on(ctx, target).filter_map(|aura| {
+        if aura.eff_kind == A_MOD_HEALING_TAKEN && aura.eff_p0 & i32::from(hdr.school_mask) != 0 {
+            flat += amount(&aura);
+        }
+        (aura.eff_kind == super::A_FLAG && aura.eff_p1 == 118).then(|| amount(&aura))
+    }));
     if hdr.damage_class == 0 {
-        return healing;
+        return (healing * percent).max(0.);
     }
-    let flat: i32 = auras_on(ctx, target)
-        .filter(|aura| {
-            aura.eff_kind == A_MOD_HEALING_TAKEN && aura.eff_p0 & i32::from(hdr.school_mask) != 0
-        })
-        .map(|aura| amount(&aura))
-        .sum();
+
     let bonus = (flat as f32
         * spell_coefficient(ctx, hdr, effect, target, target, false)
         * f32::from(stacks.max(1)))
     .max(-(healing / 2.0));
-    ((healing + bonus) * super::shaman::healing_way(ctx, hdr, target)).max(0.0)
+    ((healing + bonus) * percent * super::shaman::healing_way(ctx, hdr, target)).max(0.0)
 }
 
 pub(crate) fn damage_fields(
@@ -499,6 +508,12 @@ pub(crate) fn spell_coefficient(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn healing_taken_multiplies_only_the_extreme_modifiers_of_each_sign() {
+        assert_eq!(healing_percent([].into_iter()), 1.);
+        assert_eq!(healing_percent([-20, -50, 10, 25].into_iter()), 0.625);
+        assert_eq!(healing_percent([-100, 50].into_iter()), 0.);
+    }
     #[test]
     fn hammer_of_wrath_ranks_take_spell_bonuses_before_weapon_bonuses() {
         for id in [24239, 24274, 24275] {

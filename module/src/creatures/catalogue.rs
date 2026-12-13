@@ -335,10 +335,14 @@ fn template_displays(ctx: &ReducerContext, template: &CreatureTemplate) -> Vec<C
     displays
 }
 
-pub(crate) fn display(ctx: &ReducerContext, template: &CreatureTemplate, roll: u32) -> (u32, f32) {
-    let fallback = (template.display_id, template.scale);
+pub(crate) fn display(
+    ctx: &ReducerContext,
+    template: &CreatureTemplate,
+    roll: u32,
+) -> (u32, f32, u8) {
+    let fallback = (template.display_id, template.scale, 0);
     select_display(&template_displays(ctx, template), roll)
-        .map_or(fallback, |d| (d.display_id, d.scale))
+        .map_or(fallback, |d| (d.display_id, d.scale, d.gender))
 }
 
 /// The scale of a creature of `template` whose native model is `display_id`, as `display` chose it

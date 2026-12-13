@@ -1606,7 +1606,7 @@ fn run_spell_effects(
                             ctx,
                             e,
                             hdr,
-                            effect_caster,
+                            (caster_guid, effect_caster),
                             t,
                             target_guid,
                             level,
@@ -2252,6 +2252,12 @@ pub(crate) fn cast_periodic_trigger(
     source_spell: u32,
     request: &CastRequest,
 ) -> Result<(), CastGateRefusal> {
+    let activation = crate::creatures::silithus_summons::Activation::prepare(
+        ctx,
+        request.caster_guid,
+        source_spell,
+        request.spell_id,
+    )?;
     cast_aura_trigger(
         ctx,
         request,
@@ -2260,7 +2266,11 @@ pub(crate) fn cast_periodic_trigger(
             raising_spell: 0,
             added_points: 0,
         },
-    )
+    )?;
+    if let Some(activation) = activation {
+        activation.activate(ctx, request.caster_guid)?;
+    }
+    Ok(())
 }
 
 pub(in crate::spell) fn custom_cast(

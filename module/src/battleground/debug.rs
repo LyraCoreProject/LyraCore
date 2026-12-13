@@ -16,7 +16,7 @@ pub fn debug_set_battleground_testing(ctx: &ReducerContext, enabled: bool) -> Re
         settings.testing = enabled;
     })?;
     if let Some(line) = announcement {
-        crate::native::battleground::announce_testing(ctx, line);
+        crate::native::battleground::announce(ctx, None, line);
     }
     Ok(())
 }

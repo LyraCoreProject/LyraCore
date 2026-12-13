@@ -58,14 +58,14 @@ use lyracore_shared::spell::taxonomy::{
     COMBAT_HIT, COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT, COMBAT_SPELL_CRIT,
     COMBAT_THREAT, E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_ADD_HONOR, E_BLINK, E_CAST_FRIEND_OR_FOE,
     E_CHARGE, E_CONVERT_RESOURCE, E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET, E_DISPEL, E_DISTRACT,
-    E_DRAIN_HAPPINESS, E_DUEL, E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE,
-    E_FISH, E_HEAL, E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_KNOCK_BACK,
-    E_LEARN_SPELL, E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_PLACE_TRAP,
-    E_POWER_BURN, E_QUEST_COMPLETE, E_RECALL_HOME, E_REPUTATION, E_RESURRECT, E_REVIVE_PET,
-    E_SCRIPTED, E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SKILL, E_SUMMON_CRITTER,
-    E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER,
-    E_SUMMON_TOTEM, E_TAME_CREATURE, E_TAUNT, E_TELEPORT_UNITS, E_THREAT, E_TRIGGER,
-    E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, PERIODIC_PERCENT_OF_MAX,
+    E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_DUEL, E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET,
+    E_FINISHER_DAMAGE, E_FISH, E_HEAL, E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT,
+    E_KNOCK_BACK, E_LEARN_SPELL, E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET,
+    E_PLACE_TRAP, E_POWER_BURN, E_QUEST_COMPLETE, E_RECALL_HOME, E_REPUTATION, E_RESURRECT,
+    E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SKILL,
+    E_SUMMON_CRITTER, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET,
+    E_SUMMON_PLAYER, E_SUMMON_TOTEM, E_TAME_CREATURE, E_TAUNT, E_TELEPORT_UNITS, E_THREAT,
+    E_TRIGGER, E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, PERIODIC_PERCENT_OF_MAX,
     P_COMBAT_FIELD, P_COMBAT_PERCENT, P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA,
     P_FORM, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE,
     P_RAW, P_SCHOOL_MASK, P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID,
@@ -481,8 +481,10 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
             MechanicImmunity | MechanicImmunityMask => (misc as i32, P_MECHANIC),
             _ => (misc as i32, P_RAW),
         },
-        // The whole Faction.dbc id, which does not fit a flag byte.
-        A_FLAG if aura == ModFactionReputationGain => (misc as i32, P_RAW),
+        // Faction and class script IDs do not fit in a flag byte.
+        A_FLAG if matches!(aura, ModFactionReputationGain | OverrideClassScripts) => {
+            (misc as i32, P_RAW)
+        }
         A_FLAG => ((misc & 0xFF) as i32, P_FLAG),
         E_TRIGGER => (0, P_RAW), // Trigger spell ids live in trigger_spell, outside p0.
         A_PROC_TRIGGER => (0, P_RAW),
@@ -1352,7 +1354,8 @@ fn push_spell_effect_rows(
             AuraMod::from_int(s.effect_aura[i]).map_or(0, resistance_layer)
         } else if matches!(kind, E_SUMMON_HOSTILE | E_SEND_EVENT | E_QUEST_COMPLETE) {
             s.requires_spell_focus as i32
-        } else if kind == E_POWER_BURN || (kind == A_ABSORB && s.effect_aura[i] == MANA_SHIELD_AURA)
+        } else if matches!(kind, E_POWER_BURN | E_DRAIN_MANA)
+            || (kind == A_ABSORB && s.effect_aura[i] == MANA_SHIELD_AURA)
         {
             power_burn_ratio_bp(s.effect_multiple_values[i])
         } else if kind == A_PERIODIC_DAMAGE
@@ -1586,6 +1589,10 @@ fn resolve_effect_kind(
             && crate::spell_form::retained_rage(s.effect_misc_value[i]).is_some()
         {
             A_FORM_POWER_RETAINED
+        } else if aura == AuraMod::OverrideClassScripts
+            && matches!(s.effect_misc_value[i], 2388..=2390)
+        {
+            A_FLAG
         } else if aura == AuraMod::Dummy && crate::spell_form::grants_form_entry_chance(s.id) {
             A_FORM_ENTRY_CHANCE
         } else if rage_regen {
@@ -1633,7 +1640,7 @@ fn resolve_effect_kind(
             E_SUMMON_TOTEM
         } else if effect_id == 124 && i == 0 && matches!(s.id, 28337 | 28434) {
             E_KNOCK_BACK
-        } else if matches!(effect_id, 97 | 108) {
+        } else if matches!(effect_id, 8 | 97 | 108) {
             // Preserve the creature entry or mechanic through parameter extraction.
             effect_kind_by_misc_value(effect_id, s.effect_misc_value[i]).unwrap_or(E_SCRIPTED)
         } else if matches!(
@@ -2056,6 +2063,7 @@ fn kind_name(kind: u8) -> &'static str {
         E_REVIVE_PET => "E_REVIVE_PET",
         E_DISMISS_PET => "E_DISMISS_PET",
         E_DRAIN_HAPPINESS => "E_DRAIN_HAPPINESS",
+        E_DRAIN_MANA => "E_DRAIN_MANA",
         E_SEND_EVENT => "E_SEND_EVENT",
         E_QUEST_COMPLETE => "E_QUEST_COMPLETE",
         E_CAST_FRIEND_OR_FOE => "E_CAST_FRIEND_OR_FOE",
@@ -6587,6 +6595,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn healing_percent_and_scorpid_scripts_keep_their_complete_source_parameters() {
+        let mut dbc = fixture_tables();
+        for (id, aura, misc) in [
+            (9035, 118, 0),
+            (19491, 112, 2388),
+            (19493, 112, 2389),
+            (19494, 112, 2390),
+        ] {
+            dbc.spells = vec![Spell {
+                id,
+                effect: [6, 0, 0],
+                effect_aura: [aura, 0, 0],
+                effect_misc_value: [misc, 0, 0],
+                implicit_target_a: [1, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let e = &rows.effects[0];
+            assert_eq!((e.kind, e.p0, e.p1), (A_FLAG, misc as i32, aura as i32));
+        }
+    }
+    #[test]
     fn ascendance_excludes_area_targets_in_any_slot_but_only_first_slot_scripts() {
         let mut spell = Spell {
             effect: [2, 77, 0],
@@ -7216,9 +7246,24 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_power_drain_imports_only_when_it_drains_happiness() {
+    fn power_drains_distinguish_mana_from_happiness() {
         assert_eq!(effect_kind_by_misc_value(8, 4), Some(E_DRAIN_HAPPINESS));
-        assert_eq!(effect_kind_by_misc_value(8, 0), None);
+        assert_eq!(effect_kind_by_misc_value(8, 0), Some(E_DRAIN_MANA));
+        let mut dbc = fixture_tables();
+        for (id, multiple) in [(27526, 0.), (14, 0.5), (25671, 2.), (25755, 2.)] {
+            dbc.spells = vec![Spell {
+                id,
+                effect: [8, 0, 0],
+                effect_multiple_values: [multiple, 0., 0.],
+                implicit_target_a: [6, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            assert_eq!(
+                (rows.effects[0].kind, rows.effects[0].p1),
+                (E_DRAIN_MANA, power_burn_ratio_bp(multiple))
+            );
+        }
         assert_eq!(instant_effect_to_kind(8), E_SCRIPTED);
     }
 
