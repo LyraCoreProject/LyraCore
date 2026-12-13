@@ -1512,7 +1512,11 @@ pub(crate) fn place_aura(
     }) {
         shed_auras(ctx, existing.take().into_iter().collect());
     }
-    let amount_remaining = if e.kind == A_ABSORB { points.max(0) } else { 0 };
+    let amount_remaining = match e.kind {
+        A_ABSORB => points.max(0),
+        A_PERIODIC_DAMAGE => crate::spell::scheduler::progressive_ticks(hdr),
+        _ => 0,
+    };
     let channel_target =
         if e.kind == A_PERIODIC_TRIGGER || hdr.cast_flags & CAST_FLAG_CHANNELED != 0 {
             channel_target_guid(ctx, hdr, caster_guid, cast_target_guid)

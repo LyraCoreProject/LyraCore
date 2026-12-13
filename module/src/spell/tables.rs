@@ -577,6 +577,7 @@ pub struct Aura {
     pub eff_p1: i32,
     #[default(0)]
     pub period_ms: u32,
+    // Absorb points on a shield or ticks left on Curse of Agony and Starshards.
     #[default(0)]
     pub amount_remaining: i32,
     #[default(0)]

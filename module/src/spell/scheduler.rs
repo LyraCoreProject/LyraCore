@@ -427,6 +427,31 @@ fn broken_earlier_in_pass(
             })
 }
 
+// Aura::PeriodicTick uses four ticks per phase for Curse of Agony and two for Starshards.
+// Keep a countdown on the aura because a late map update can discard whole periods.
+pub(super) fn progressive_ticks(spell: &crate::Spell) -> i32 {
+    match spell.family_name {
+        5 if spell.family_flags & 0x400 != 0 => 12,
+        6 if spell.family_flags & 0x20_0000 != 0 => 6,
+        _ => 0,
+    }
+}
+
+fn periodic_damage(aura: &Aura, spell: &crate::Spell, base_points: i32) -> f32 {
+    let amount = crate::modifiers::stacked_amount(aura.amount, aura.stacks) as f32;
+    if aura.amount_remaining <= 0 {
+        return amount;
+    }
+    let (width, divisor) = match progressive_ticks(spell) {
+        12 => (4, 2.0),
+        6 => (2, 3.0),
+        _ => return amount,
+    };
+    // Only the unmodified effect value participates in the adjustment.
+    let phase = 1 - (aura.amount_remaining - 1) / width;
+    amount + phase as f32 * (base_points as f32 / divisor)
+}
+
 fn tick_hit(spell_id: u32) -> crate::combat::Hit {
     crate::combat::Hit {
         periodic: true,
@@ -694,7 +719,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                             &effect,
                             a.caster_guid,
                             a.target_guid,
-                            crate::modifiers::stacked_amount(a.amount, a.stacks) as f32,
+                            periodic_damage(a, &hdr, effect.base_points),
                             a.stacks,
                         );
                         bonuses::round_damage(ctx, a.target_guid, damage)
@@ -1057,6 +1082,8 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         // actual tick, even when it drops several periods of backlog.
         if a2.spell_id == 24834 && a2.eff_kind == A_PERIODIC_SELF_TRIGGER {
             a2.eff_p1 = next_whirl_child(a2.eff_p1);
+        } else if a2.eff_kind == A_PERIODIC_DAMAGE && a2.amount_remaining > 0 {
+            a2.amount_remaining -= 1;
         }
         a2.next_tick_micros = next_tick_after(a2.next_tick_micros, a2.period_ms, now_micros);
         a2.update(ctx);
@@ -1364,6 +1391,30 @@ mod expiry_tests {
             proc_ready_micros: 0,
             modifier_mask_high: 0,
         }
+    }
+
+    #[test]
+    fn agony_and_starshards_adjust_only_the_base_damage_in_three_phases() {
+        for (family_name, family_flags, width, base, step) in
+            [(5, 0x400, 4, 7, 3.5), (6, 0x20_0000, 2, 27, 9.0)]
+        {
+            let spell = crate::Spell {
+                family_name,
+                family_flags,
+                ..crate::Spell::blank(1, "Periodic damage")
+            };
+            let mut aura = periodic(A_PERIODIC_DAMAGE, 1);
+            aura.amount = 40;
+            aura.amount_remaining = progressive_ticks(&spell);
+            for expected in [40.0 - step, 40.0, 40.0 + step] {
+                for _ in 0..width {
+                    assert_eq!(periodic_damage(&aura, &spell, base), expected);
+                    aura.amount_remaining -= 1;
+                }
+            }
+            assert_eq!(aura.amount_remaining, 0);
+        }
+        assert_eq!(progressive_ticks(&crate::Spell::blank(1, "Other")), 0);
     }
 
     #[test]
