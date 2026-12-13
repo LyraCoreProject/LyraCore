@@ -250,6 +250,9 @@ pub struct QuestAcceptance {
     pub start_spell: u32,
     /// The quest this one is a breadcrumb for; 0 for none.
     pub breadcrumb_for: u32,
+    /// An odd `Method` disables acceptance but leaves item details available.
+    #[default(false)]
+    pub disabled: bool,
 }
 
 /// vmangos `RewRepSpilloverMask`; a quest with a zero mask has no row.
@@ -1211,7 +1214,7 @@ impl lyracore_shared::quest::QuestHistory for CharacterQuestHistory<'_> {
 impl CharacterQuestHistory<'_> {
     fn target_takeable(&self, quest_entry: u32) -> bool {
         let Some(target) = self.ctx.db.game_quest_template().entry().find(quest_entry) else {
-            return true;
+            return self.search.refuse(Unavailable::MissingQuest(quest_entry));
         };
         self.search
             .takeable(self.ctx, self.character_guid, self.applicant, &target)

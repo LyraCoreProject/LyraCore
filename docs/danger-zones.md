@@ -1720,6 +1720,12 @@ next login, with no reimport.
 0. Reimport the `trainers` family straight after the publish; until then a Character can buy any
 rank or recipe its level allows.
 
+### Disabled quest starters and breadcrumb targets
+
+`game_quest_acceptance` gains a trailing `disabled` column with default `false`. Reimport the
+`quests` family after publish to load disabled item starters and breadcrumb targets outside
+the giver catalogue. Older imports omit those templates and links.
+
 ### Quest acceptance migration
 
 The private `game_quest_acceptance` table is new and starts empty; a new table disconnects no

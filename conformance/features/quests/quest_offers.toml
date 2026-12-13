@@ -27,6 +27,8 @@ tests = [
     { path = "crates/lyracore-shared/src/quest.rs", function = "a_repeatable_quest_without_a_reward_or_with_the_deliver_more_flag_shows_no_repeat_sighting", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "each_start_sighting_has_its_own_mark", rung = "codec" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "the_highest_numeric_status_wins", rung = "codec" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "a_breadcrumb_requires_a_present_active_target", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "a_disabled_item_quest_shows_details_but_keeps_its_starter", rung = "durable_module" },
     { path = "module/tests/conformance/quest_availability.rs", function = "a_breadcrumb_is_hidden_and_refused_once_its_target_is_taken", rung = "durable_module" },
     { path = "module/tests/conformance/quest_availability.rs", function = "a_breadcrumb_waits_until_its_target_can_be_taken", rung = "durable_module" },
     { path = "module/tests/conformance/quest_availability.rs", function = "an_auto_complete_quest_shows_the_blue_mark_before_it_is_taken", rung = "durable_module" },
@@ -37,9 +39,9 @@ tests = [
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "an_untaken_auto_complete_quest_marks_its_ender_as_complete", rung = "codec" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "a_taken_complete_repeatable_auto_complete_quest_marks_its_ender_with_the_reward_rep_status", rung = "codec" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "the_quest_list_offers_an_auto_complete_quest_with_the_reward_icon_from_its_starter_only", rung = "codec" },
-    { path = "importer/src/world_import_quests_tests.rs", function = "acceptance_rows_keep_auto_complete_start_spells_and_breadcrumbs_to_imported_quests", rung = "unit" },
+    { path = "importer/src/world_import_quests_tests.rs", function = "breadcrumbs_import_target_rules_without_a_giver_and_clear_unknown_targets", rung = "unit" },
     { path = "module/tests/conformance/quest_turn_in.rs", function = "an_untaken_repeatable_auto_complete_quest_is_turned_in_again_and_again", rung = "durable_module" },
-    { path = "importer/src/world_import_quests_tests.rs", function = "a_disabled_quest_is_not_imported", rung = "unit" },
+    { path = "importer/src/world_import_quests_tests.rs", function = "disabled_quests_keep_details_only_for_selected_item_starters", rung = "unit" },
     { path = "module/tests/conformance/quest_turn_in.rs", function = "the_living_neither_see_nor_talk_to_a_ghost_giver_and_hello_ends_feign_death", rung = "durable_module" },
 ]
 
@@ -56,18 +58,6 @@ id = "failed_quest_mark"
 result = "A quest giver shows its start mark for a failed quest the Character can take again. The Reference Server shows no start mark for a quest at QUEST_STATUS_FAILED."
 reason = "The mark follows the LyraCore failed-quest retry, which the maintainer kept, so the giver marks every quest it lets the Character take."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/QuestHandler.cpp"
-
-[[known_gaps]]
-description = "quests.breadcrumb-target-not-imported full-world 0, alliance-single not measured: A breadcrumb whose target quest is in the source but not imported keeps no breadcrumb target, so the Character is offered it whatever the target's rules say."
-path = "importer/src/world_import_quests.rs"
-symbol = "acceptance_rows"
-evidence = "Compatibility Manifest quests.breadcrumb-target-not-imported. All 23 breadcrumb targets at patch 10 have a placed giver in the full world, counted against the pinned World Source because local imports are paused; the alliance-single profile needs the importer's scope logic."
-
-[[known_gaps]]
-description = "Item 6075 and item 6497 start a disabled quest (1288 and 1). The Reference Server opens the quest details from the item and refuses the accept; the import drops a disabled quest, so the item opens nothing."
-path = "importer/src/world_import.rs"
-symbol = "build_quests"
-evidence = "vmangos d9173eca QuestHandler.cpp HandleQuestgiverQueryQuestOpcode shows any quest template, and Player::CanTakeQuest refuses an inactive one. Counted against the pinned World Source at patch 10, because local imports are paused."
 
 [[known_gaps]]
 description = "Quest queries use the same text for every session. vmangos substitutes localized titles, details, objectives, end text and individual objective strings where translations exist."
