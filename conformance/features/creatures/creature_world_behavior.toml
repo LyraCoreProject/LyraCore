@@ -3638,11 +3638,15 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/moonglade.cpp:997,1258-1303 (boss_eranikus)."
 
-[[known_gaps]]
-description = "The Plains Vision does not automatically start its 19-point walking route without an escorting player."
+[[tests]]
+path = "module/src/creatures/plains_vision.rs"
+function = "plains_vision_walks_once_with_waits_at_both_ends"
+rung = "unit"
+
+[[tests]]
 path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/mulgore/mulgore.cpp:28-48 (npc_plains_vision). Patch 10 template 2983 has movement_type 0 and 19 script_waypoint rows."
+function = "only_the_plains_vision_template_claims_its_escort_script"
+rung = "unit"
 
 [[known_gaps]]
 description = "Qiraji Warriors do not switch to Captain Tuubid’s marked target and resume normal threat selection when their captain is gone."

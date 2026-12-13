@@ -232,6 +232,8 @@ fn point_mover(
     }
     let base = if run {
         crate::modifiers::creature_run_speed(ctx, &mover)
+    } else if mover.entry == super::plains_vision::ENTRY {
+        speeds::WALK * 2.0 // creature_template.speed_walk
     } else {
         speeds::WALK
     };
