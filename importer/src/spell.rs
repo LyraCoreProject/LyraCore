@@ -1781,6 +1781,7 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         {
             T_TARGET_ANY
         }
+        E_SCRIPTED if s.id == 27662 && i == 0 && target_a == 25 => T_TARGET_ANY,
         E_DUEL | E_CAST_FRIEND_OR_FOE => T_TARGET_ANY,
         _ => target,
     };
@@ -2860,6 +2861,43 @@ pub(crate) mod tests {
             ),
             (E_SUMMON_TOTEM, P_ENTRY, 7785, 4, T_SELF, 5)
         );
+    }
+
+    #[test]
+    fn cupids_dart_selects_the_hit_unit_and_peddlefeet_summons_on_self() {
+        let dart = temporary_enchantment_effect(
+            "UPDATE spell_template SET entry=27662, effect1=3, effectImplicitTargetA1=25, effect2=0",
+        );
+        assert_eq!((dart.kind, dart.target), (E_SCRIPTED, T_TARGET_ANY));
+        let summon = temporary_enchantment_effect(
+            "UPDATE spell_template SET entry=27570, effect1=97, effectMiscValue1=16085,
+             effectImplicitTargetA1=32, effectRadiusIndex1=7, effect2=0",
+        );
+        assert_eq!(
+            (summon.kind, summon.target, summon.p0_kind, summon.p0),
+            (E_SUMMON_CRITTER, T_SELF, P_ENTRY, 16085)
+        );
+    }
+
+    #[test]
+    fn common_kitten_spells_summon_one_guardian_at_the_caster() {
+        for (id, target) in [(15647, 32), (16502, 47)] {
+            let effect = temporary_enchantment_effect(&format!(
+                "UPDATE spell_template SET entry={id}, effect1=42, effectMiscValue1=9937,
+                 effectImplicitTargetA1={target}, effectBaseDice1=1, effectDieSides1=1,
+                 effectRealPointsPerLevel1=0, effectBasePoints1=0, script_name='', effect2=0"
+            ));
+            assert_eq!(
+                (
+                    effect.kind,
+                    effect.target,
+                    effect.p0_kind,
+                    effect.p0,
+                    effect.base_points
+                ),
+                (E_SUMMON_GUARDIANS, T_SELF, P_ENTRY, 9937, 1)
+            );
+        }
     }
 
     #[test]

@@ -47,6 +47,7 @@ enum Outcome {
     ValentineTimer(u32),
     ValentineEnd,
     Bracelet,
+    CupidsDart,
     SilithusFlagClick,
     TowerCapture,
     TowerCredit,
@@ -114,6 +115,7 @@ fn outcome(
         (18955 | 18993, E_SCRIPTED, _) => Clear(&[18953]),
         (26879, E_SCRIPTED, _) => Clear(&[26869]),
         (26899, E_SCRIPTED, _) => Bracelet,
+        (27662, E_SCRIPTED, 0) => CupidsDart,
         (29518, E_SCRIPTED, _) => SilithusFlagClick,
         (20863, E_SCRIPTED, 0) => Muglash,
         (23019, E_SCRIPTED, 0) => CrystalPrison,
@@ -881,6 +883,20 @@ pub(super) fn apply(
         SilithusFlagClick => {
             trigger_self(ctx, target, crate::pvp::silithyst::CARRY);
             crate::pvp::mark_contested(ctx, target);
+            return true;
+        }
+        CupidsDart => {
+            if ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target)
+                .is_some_and(|unit| {
+                    unit.is_player() && crate::creatures::mini_pet::current(ctx, &unit).is_none()
+                })
+            {
+                trigger_self(ctx, target, 27570);
+            }
             return true;
         }
         Bracelet => {

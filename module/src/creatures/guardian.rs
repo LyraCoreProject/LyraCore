@@ -23,6 +23,7 @@ pub(crate) fn check(
     effect: &SpellEffect,
 ) -> Result<(), CastGateRefusal> {
     if (caster.is_player()
+        && !matches!((effect.spell_id, effect.p0), (15647 | 16502, 9937))
         && super::target_dummy::summon_entry(effect.spell_id) != Some(effect.p0 as u32))
         || effect.p0_kind != P_ENTRY
         || effect.p0 <= 0
@@ -75,21 +76,26 @@ pub(crate) fn summon(
     let caster = crate::helpers::live_entity(ctx, caster_guid)?;
     check(ctx, &caster, effect)?;
     let entry = effect.p0 as u32;
-    if super::target_dummy::summon_entry(spell.spell_id) == Some(entry) {
-        let (x, y, z) = dest.ok_or("target dummy needs a destination")?;
-        // All four item spells have category zero. A second direct use dismisses
-        // the old guardian instead of placing another one.
-        if caster.is_player() && !triggered {
-            let old: Vec<_> = guardians_of(ctx, caster_guid, entry)
-                .map(|g| g.guid)
-                .collect();
-            if !old.is_empty() {
-                for guid in old {
-                    super::despawn_creature_entity(ctx, guid);
-                }
-                return Ok(());
+    let dummy = super::target_dummy::summon_entry(spell.spell_id) == Some(entry);
+    let placement = if dummy {
+        Some(dest.ok_or("target dummy needs a destination")?)
+    } else {
+        None
+    };
+    // Both the dummies and Common Kitten have category zero. A second direct
+    // cast dismisses all guardians still using the summoned entry.
+    if caster.is_player() && !triggered {
+        let old: Vec<_> = guardians_of(ctx, caster_guid, entry)
+            .map(|g| g.guid)
+            .collect();
+        if !old.is_empty() {
+            for guid in old {
+                super::despawn_creature_entity(ctx, guid);
             }
+            return Ok(());
         }
+    }
+    if let Some((x, y, z)) = placement {
         super::eventai::place_guardian(
             ctx,
             &caster,
@@ -106,8 +112,7 @@ pub(crate) fn summon(
         )?;
         return Ok(());
     }
-    let count = guardians_of(ctx, caster_guid, entry).count();
-    if count > 15 {
+    if !caster.is_player() && guardians_of(ctx, caster_guid, entry).count() > 15 {
         return Ok(());
     }
     let summons = points.max(1) as usize;

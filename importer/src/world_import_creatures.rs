@@ -1869,13 +1869,13 @@ pub(crate) mod tests {
              INSERT INTO spell_template VALUES (1,5875,87,88,89,2523,3579,3527),
              (2,5875,90,74,0,6112,22,33), (4071,5875,42,0,0,2673,0,0), (5200,5875,42,0,0,636,0,0),
              (15092,5875,42,64,64,8996,0,0), (23012,5875,97,0,0,14444,0,0),
-             (23013,5875,97,0,0,14305,0,0), (30152,5875,97,0,0,17254,0,0);",
+             (23013,5875,97,0,0,14305,0,0), (27570,5875,97,0,0,16085,0,0), (30152,5875,97,0,0,17254,0,0);",
         );
         let mut entries = HashSet::from([416]);
         include_summon_templates(&source, &mut entries).unwrap();
         assert_eq!(
             entries,
-            HashSet::from([416, 2523, 3579, 3527, 6112, 2673, 8996, 14444, 14305])
+            HashSet::from([416, 2523, 3579, 3527, 6112, 2673, 8996, 14444, 14305, 16085])
         );
     }
 
@@ -1931,6 +1931,7 @@ pub(crate) mod tests {
             "0",
         ]);
         let entries = vmangos_creature_entries(&source, &args).unwrap();
+        assert!(entries.contains(&9937));
         assert!(entries.contains(&5090042));
         assert!(!entries.contains(&5090043));
         assert!(!entries.contains(&5090044));

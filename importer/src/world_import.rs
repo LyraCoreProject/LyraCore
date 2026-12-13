@@ -2828,6 +2828,7 @@ fn vmangos_creature_entries(
     if entries.contains(&11501) {
         entries.insert(14353); // King Gordok summons Mizzle, whose gossip reveals the tribute.
     }
+    entries.insert(9937); // The summoned Common Kitten needs its spawn and sight events.
     entries.insert(634); // Defias Gunpowder summons an Overseer.
     entries.extend([10441, 10461, 10536, 11876]); // Supply Crates and Hand of Iruxos
     entries.extend([10506, 10992, 14515]); // Kirtonos, Enraged Panther, Arlokk
