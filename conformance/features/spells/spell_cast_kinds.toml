@@ -1,7 +1,7 @@
 schema_version = 1
 id = "spell_cast_kinds"
 system = "spells"
-scope = "A cast applies its source effect and custom flag behavior. Silithus Flag Click makes the recipient cast Silithyst and sets contested PvP without refreshing the combat timer. Helpful school immunity spares flag Auras on charmed Characters. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect."
+scope = "A cast applies its source effect and custom flag behavior. Ignite shares one burn across mages and adds each fire crit’s contribution before mitigation up to five stacks. Silithus Flag Click makes the recipient cast Silithyst and sets contested PvP without refreshing the combat timer. Helpful school immunity spares flag Auras on charmed Characters. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect."
 requests = []
 replies = []
 dependencies = []
@@ -624,6 +624,21 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/aura_charges.rs"
 function = "stormstrike_with_a_magic_proc_mask_spends_charges_only_on_nature_spells"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "spell_procs_keep_damage_before_block_resist_and_absorb"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "ignite_ranks_add_truncated_ticks_and_refresh_the_first_mages_burn_at_five"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/aura_charges.rs"
+function = "ignite_uses_damage_before_absorb_and_ticks_the_sum_once"
 rung = "durable_module"
 
 [[tests]]
@@ -2089,12 +2104,6 @@ description = "Ashbringer (28282) does not force Scarlet Crusade faction 56 to r
 path = "importer/src/spell_kind.rs"
 symbol = "aura_mod_to_kind"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp:739 AshbringerAuraScript (spell_ashbringer). OnAfterApply adds and removes a second forced reaction. The imported aura names faction 529 and has no handler for faction 56."
-
-[[known_gaps]]
-description = "Ignite procs do not apply or refresh 12654. Each rank contributes 4–20% of the original damage per tick until the fifth stack, after which procs only refresh the active burn."
-path = "module/src/spell/proc.rs"
-symbol = "dummy_proc"
-evidence = "vmangos d9173eca src/scripts/spells/spell_mage.cpp:51 MageIgniteScript (spell_mage_ignite). The dummy proc path returns Fired for the Ignite ranks without creating or updating a periodic damage aura."
 
 [[known_gaps]]
 description = "Hammer of Wrath (24239, 24274, 24275) skips the direct spell damage bonus pass that vmangos applies before resolving the attack."
