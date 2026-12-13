@@ -376,6 +376,52 @@ fn script_guards_see_missing_inserted_and_replaced_saved_variables() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn area_scripts_queue_each_nearby_source_with_the_quest_target() {
+    let (shard, npc) = stage("quest-script-area");
+    let entry = SCENARIO_QUESTGIVER_ENTRY.to_string();
+    for offset in ["4.0", "50.0"] {
+        shard.assert_call("debug_spawn_at_feet", &[CHARACTER, &entry, offset]);
+    }
+    quest_scripts(&shard, ACCEPT_SCRIPT, 0);
+    load_scripts(
+        &shard,
+        &[
+            (
+                ScriptTable::QuestStart,
+                ACCEPT_SCRIPT,
+                format!(
+                    "0,0,0,source>optional-selected,start-for-all:{SUMMON_SCRIPT}:2:{entry}:10"
+                ),
+            ),
+            (
+                ScriptTable::Generic,
+                SUMMON_SCRIPT,
+                format!("{}~60000,0,2,source>source,set-stand-state:0", stand(3)),
+            ),
+        ],
+    );
+    accept(&shard, npc);
+    assert_stands(&shard, npc, 3, "the origin should run its own child script");
+    let runs = shard.query_rows(&format!(
+        "SELECT source_guid, selected_guid, parent_run_id FROM game_creature_ai_relay_run WHERE relay_id = {SUMMON_SCRIPT}"
+    ));
+    assert_eq!(runs.len(), 2);
+    for row in &runs {
+        assert_eq!(row["selected_guid"], CHARACTER);
+        assert_eq!(row["parent_run_id"], "0");
+        let guid = row["source_guid"].parse().unwrap();
+        assert_stands(
+            &shard,
+            guid,
+            3,
+            "each matching source should run the script",
+        );
+    }
+    assert_ne!(runs[0]["source_guid"], runs[1]["source_guid"]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_quest_accept_script_runs_its_commands_in_order_with_their_delays() {
     let (shard, npc) = stage("quest-script-accept");
     quest_scripts(&shard, ACCEPT_SCRIPT, REWARD_SCRIPT);

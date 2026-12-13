@@ -846,6 +846,12 @@ impl Compiling<'_> {
             80..=82 => gameobject_command(source, c),
             84 => source.set_gossip_menu(a),
             88 => Ok(format!("creature-control:{}", c.command_state()?)),
+            68 => {
+                let instruction = source.start_for_all(c, self.imported)?;
+                script.dependencies.push(a);
+                script.scheduled += 1;
+                Ok(instruction)
+            }
             39 => {
                 let choices = choices(c)?;
                 script.dependencies.extend(
@@ -861,9 +867,11 @@ impl Compiling<'_> {
         }?;
         match c.kind {
             // Object commands check their own participants. Termination accepts any source.
-            9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 69 | 76 | 80..=82 | 87 | 89 => {}
+            9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 68 | 69 | 76 | 80..=82 | 87 | 89 => {}
             41 => {}
             34 if self.target.kind() == Kind::Creature => {}
+            // Sethir's generic script swaps the original speaker back from the target slot.
+            0 if matches!(self.actor, Party::Target(Kind::Unit)) => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
             1 | 5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 => return Err(self.refused("source-kind")),
@@ -3132,6 +3140,67 @@ mod tests {
         assert!(relay.contains("5000,0,9,source>source-owner,talk:5940"));
         assert!(relay
             .contains("5000,0,11,source>optional-selected,creature-control:command-state:follow"));
+    }
+
+    #[test]
+    fn sethir_starts_the_generic_script_for_players_with_himself_as_target() {
+        let mut source = source();
+        let mut start = step(68, [690902, 3, 0, 15]);
+        start.flags = TARGET_SELF;
+        source.scripts.insert(10, vec![start]);
+        source.events.push(event([10, 0, 0]));
+        let entries = HashSet::from([100]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert!(plan.definition_rows.is_empty());
+
+        let mut say = step(0, [0; 4]);
+        say.flags = SWAP_INITIAL;
+        say.ints[0] = 2981;
+        say.condition = 20264;
+        source.evaluable.insert(20264);
+        spoken(&mut source, 2981);
+        source
+            .delayed
+            .insert("generic_scripts", BTreeMap::from([(690902, vec![say])]));
+        let (plan, _) = source.assemble(&entries, &entries);
+        let version = crate::eventai::encoded_catalogue_version(&plan.relay_definition_rows);
+        assert!(plan.definition_rows[0]
+            .contains(&format!("start-for-all:690902:3:0:15:self:{version}")));
+        let child = &plan.relay_definition_rows[0];
+        assert!(child.contains("selected>source,skip-unless:20264"));
+        assert!(child.contains("selected>source,talk:2981"));
+    }
+
+    #[test]
+    fn delayed_area_starts_preserve_the_final_pair_and_require_a_valid_child() {
+        let mut source = source();
+        let mut start = step(68, [20899, 2, 3988, 100]);
+        start.delay = 3;
+        start.target = 13;
+        start.target_params = [20899, 50];
+        start.flags = SWAP_FINAL | TARGET_SELF | ABORT_ON_FAILURE;
+        source.world.object_types.insert(20899, (0, 0));
+        let script = compile_script(
+            &source,
+            &HashSet::from([3988]),
+            ScriptTable::Event,
+            691,
+            &[start],
+        )
+        .unwrap();
+        assert_eq!(script.dependencies, [20899]);
+        assert_eq!(script.scheduled, 3);
+        assert_eq!(script.steps[1], "3000,0,1,nearby-gameobject:20899:50>nearby-gameobject:20899:50,start-for-all:20899:2:3988:100");
+        for longs in [
+            [0, 1, 0, 1],
+            [42, 4, 0, 1],
+            [42, 2, 100, 0],
+            [42, 2, 999, 1],
+            [42, 0, 999, 1],
+        ] {
+            assert!(compiled_for(&source, ScriptTable::Generic, step(68, longs)).is_err());
+        }
+        assert!(compiled_for(&source, ScriptTable::Generic, step(68, [1589103, 0, 0, 25])).is_ok());
     }
 
     #[test]

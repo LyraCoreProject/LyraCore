@@ -768,7 +768,7 @@ impl Source {
                         != Some("always")
                 {
                     // These instructions evaluate guards after resolving their participants.
-                    let resolves_pair = matches!(command.kind, 0 | 39 | 61..=66 | 69)
+                    let resolves_pair = matches!(command.kind, 0 | 39 | 61..=66 | 68 | 69)
                         || command.extra_creature_action()
                         || (command.kind == 15 && command.flags & !(4 | 8) == 0);
                     if (!resolves_pair && (command.target != 0 || command.flags & !8 != 0))
@@ -782,17 +782,23 @@ impl Source {
                 }
                 let instruction = if command.kind == 37 {
                     self.encounter_command(event.entry, command)?
-                } else if command.kind == 39 {
-                    let choices = delayed::choices(command)?;
+                } else if matches!(command.kind, 39 | 68) {
                     let target = if matches!(command.target, 10 | 11 | 24) {
                         delayed::creature_selection(self, templates, command)?
                     } else {
                         command.relay_target()?
                     };
-                    compiled.relays.extend(&choices);
+                    let start = if command.kind == 68 {
+                        let instruction = self.start_for_all(command, templates)?;
+                        compiled.relays.insert(command.longs[0]);
+                        instruction
+                    } else {
+                        let choices = delayed::choices(command)?;
+                        compiled.relays.extend(&choices);
+                        format!("start-script:{}", joined(&choices))
+                    };
                     format!(
-                        "start-script:{}:{target}:{}",
-                        joined(&choices),
+                        "{start}:{target}:{}",
                         super::RELAY_CATALOGUE_VERSION_PLACEHOLDER
                     )
                 } else {
@@ -832,6 +838,24 @@ impl Source {
             compiled.instructions.join("+")
         );
         Ok((rule, compiled))
+    }
+
+    fn start_for_all(&self, command: &Command, templates: &HashSet<u64>) -> Result<String, String> {
+        let [id, kind, entry, radius] = command.longs;
+        if ScriptTable::Generic.relay_id(id).is_none()
+            || super::fixture_id(id)
+            || radius == 0
+            || kind > 3
+        {
+            return Err("command:68:parameters".into());
+        }
+        if entry != 0
+            && ((kind == 0 && !self.world.gameobject_templates.contains(&entry))
+                || (kind == 2 && !templates.contains(&u64::from(entry))))
+        {
+            return Err("command:68:missing-template".into());
+        }
+        Ok(format!("start-for-all:{id}:{kind}:{entry}:{radius}"))
     }
 
     fn map_event(&self, command: &Command) -> Result<(String, Vec<u32>), String> {
