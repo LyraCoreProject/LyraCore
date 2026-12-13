@@ -2,7 +2,8 @@ mod support;
 
 use std::io::Cursor;
 
-use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_package_delta::{packed_race_class_id, packed_spell_effect_id};
+use lyracore_shared::constants::start_human_warrior as start;
 use lyracore_shared::spell::taxonomy::{
     A_IMMUNITY, A_SELF_RESURRECT, P_MECHANIC, P_SPELL_ID, T_SELF, T_TARGET_ALLY,
 };
@@ -36,7 +37,7 @@ fn a_soulstone_used_on_a_friendly_player_places_the_aura_on_that_player() {
     let account = shard.query_rows("SELECT id FROM game_account WHERE username = 'SOULSTONE'")[0]
         ["id"]
         .clone();
-    let warlock = create_character(&shard, &account, "Warlock", "9");
+    let warlock = create_warlock(&shard, &account, "Warlock");
     let ally = create_character(&shard, &account, "Ally", "1");
     shard.assert_call("debug_spawn_player_entity", &[&ally.to_string()]);
 
@@ -93,7 +94,7 @@ fn a_helpful_item_spell_on_an_ally_immune_to_its_mechanic_is_refused_and_keeps_t
     );
     let account =
         shard.query_rows("SELECT id FROM game_account WHERE username = 'IMMUNE'")[0]["id"].clone();
-    let warlock = create_character(&shard, &account, "Healer", "9");
+    let warlock = create_warlock(&shard, &account, "Healer");
     let ally = create_character(&shard, &account, "Patient", "1");
     shard.assert_call("debug_spawn_player_entity", &[&ally.to_string()]);
 
@@ -215,6 +216,27 @@ fn a_helpful_item_spell_on_an_ally_immune_to_its_mechanic_is_refused_and_keeps_t
         "without the immunity the item is used up"
     );
     assert!(has_aura(&shard, ally));
+}
+
+fn create_warlock(shard: &Standalone, account: &str, name: &str) -> u64 {
+    // The seed supplies only the warrior start. Both humans enter at Northshire.
+    const WARLOCK: u8 = 9;
+    shard.insert_row(
+        "game_start_position",
+        &[
+            ("race_class", &packed_race_class_id(start::RACE, WARLOCK)),
+            ("race", &start::RACE),
+            ("class", &WARLOCK),
+            ("map_id", &start::MAP_ID),
+            ("zone_id", &start::ZONE_ID),
+            ("x", &start::X),
+            ("y", &start::Y),
+            ("z", &start::Z),
+            ("orientation", &start::ORIENTATION),
+            ("display_id", &49),
+        ],
+    );
+    create_character(shard, account, name, &WARLOCK.to_string())
 }
 
 fn create_character(shard: &Standalone, account: &str, name: &str, class: &str) -> u64 {
