@@ -748,6 +748,12 @@ pub(crate) fn chat_audience(
     if below_channel_level(ctx, speaker_guid, &channel) {
         return Err(ChatRefusal::ChannelLevel);
     }
+    if channel.flags & channel_flag::CUSTOM == 0
+        && crate::helpers::account_rank(ctx, speaker_guid) > 0
+        && !crate::package_config::enabled(ctx, "chat", "GM.AllowPublicChannels")
+    {
+        return Err(ChatRefusal::PublicChannelRestricted);
+    }
     let read_only = classify(&channel.name).is_some_and(|builtin| {
         !builtin.players_may_speak(crate::honor::current_rank(ctx, speaker_guid))
     });

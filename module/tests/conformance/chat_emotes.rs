@@ -393,6 +393,18 @@ fn local_chat_checks_height_and_the_configured_range_of_each_route() {
     shard.assert_call("debug_set_level", &[&guid.to_string(), "4"]);
     assert!(heard(SAY));
     assert!(!heard(EMOTE));
+    shard.assert_call(
+        "set_package_config",
+        &[r#""chat""#, r#""ListenRange.Say""#, r#""0""#, "true"],
+    );
+    assert!(!heard(SAY), "35 yards is outside the visited cells");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = 30, z = 200 WHERE guid = {viewer}"
+    ));
+    assert!(
+        heard(SAY),
+        "zero skips the distance check in the visited cell"
+    );
 }
 
 fn named_chat(own: &mut ReducerConnection, kind: u32, language: u32, name: &str) -> Vec<Vec<u8>> {
@@ -416,6 +428,140 @@ fn system_line(text: &str) -> Vec<u8> {
     )))
     .unwrap()
     .body
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn muted_whispers_resolve_names_before_testing_recipient_rank() {
+    let (shard, guid, _) = fixture("chat-muted-whisper");
+    let observer = add_observer(&shard, 0, 0);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let _listener = enter(&shard, observer);
+    let mut own = enter(&shard, guid);
+    let mut whisper = |name: &str| {
+        let mut body = 6_u32.to_le_bytes().to_vec();
+        body.extend(7_u32.to_le_bytes());
+        body.extend(format!("{name}\0hello\0").as_bytes());
+        own.call("native_world_receive", json!([0x95, body]))
+            .unwrap()
+            .packets()
+            .iter()
+            .filter_map(|packet| packet.opcode)
+            .filter(|opcode| matches!(opcode, 0x96 | 0x1cb | 0x2a9))
+            .collect::<Vec<_>>()
+    };
+    for _ in 0..10 {
+        assert_eq!(whisper("Nobody"), [0x2a9]);
+    }
+    assert_eq!(whisper("Observer"), [0x1cb]);
+    assert_eq!(whisper("Nobody"), [0x2a9]);
+    shard.assert_call("set_gm_level", &[r#""Observer""#, "1"]);
+    assert!(whisper("Observer").contains(&0x96));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn whisper_restriction_checks_the_recipients_friends_and_suppresses_the_echo() {
+    let (shard, guid, _) = fixture("chat-whisper-restriction");
+    let observer = add_observer(&shard, 0, 0);
+    let mut listener = enter(&shard, observer);
+    let mut own = enter(&shard, guid);
+    let command = |listener: &mut ReducerConnection, text: &str| {
+        let mut body = 0_u32.to_le_bytes().to_vec();
+        body.extend(7_u32.to_le_bytes());
+        body.extend(text.as_bytes());
+        body.push(0);
+        listener
+            .call("native_world_receive", json!([0x95, body]))
+            .unwrap()
+            .packets()
+            .iter()
+            .filter(|p| p.opcode == Some(0x96))
+            .map(|p| p.body.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        command(&mut listener, ".wr"),
+        [system_line("Whisper restriction is OFF")]
+    );
+    assert_eq!(
+        command(&mut listener, "!WR on"),
+        [
+            system_line("Whisper restriction is ON"),
+            system_line("Incorrect syntax.")
+        ]
+    );
+    assert_eq!(
+        command(&mut listener, ".wr On"),
+        [system_line("Incorrect value, use on or off")]
+    );
+    assert_eq!(
+        command(&mut listener, ".wr"),
+        [system_line("Whisper restriction is ON")]
+    );
+    let echo = |sender: &mut ReducerConnection| {
+        named_chat(sender, 6, 7, "Observer")
+            .iter()
+            .any(|line| line[0] == 7)
+    };
+    assert!(echo(&mut own), "restriction is disabled by default");
+    shard.assert_call(
+        "set_package_config",
+        &[r#""chat""#, r#""WhisperRestriction""#, r#""1""#, "true"],
+    );
+    own.call(
+        "native_world_receive",
+        json!([0x69, b"Observer\0".to_vec()]),
+    )
+    .unwrap();
+    assert!(named_chat(&mut own, 6, 7, "Observer").is_empty());
+    assert!(echo(&mut listener), "self whisper");
+    listener
+        .call(
+            "native_world_receive",
+            json!([0x69, b"Conformance\0".to_vec()]),
+        )
+        .unwrap();
+    assert!(echo(&mut own), "recipient added sender");
+    assert_eq!(
+        command(&mut listener, ".wr OFF"),
+        [
+            system_line("Whisper restriction is OFF"),
+            system_line("Incorrect syntax.")
+        ]
+    );
+    assert!(shard
+        .query_rows("SELECT character_guid FROM game_character_whisper_restriction")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn staff_public_channel_permission_does_not_affect_custom_channels() {
+    let (shard, guid, _) = fixture("staff-public-channel");
+    shard.assert_call("set_gm_level", &[r#""Conformance""#, "1"]);
+    let mut own = enter(&shard, guid);
+    let general = "General - Elwynn Forest";
+    for name in [general, "Raiders"] {
+        let body = format!("{name}\0\0").into_bytes();
+        own.call("native_world_receive", json!([0x97, body]))
+            .unwrap();
+    }
+    let mut body = 14_u32.to_le_bytes().to_vec();
+    body.extend(7_u32.to_le_bytes());
+    body.extend(format!("{general}\0hello\0").as_bytes());
+    let result = own
+        .call("native_world_receive", json!([0x95, body]))
+        .unwrap();
+    assert!(result.packets().iter().any(|p| p.opcode == Some(0x1cb)
+        && p.body.as_slice() == b"You may only send messages in private chat channels.\0"));
+    assert!(!result.packets().iter().any(|p| p.opcode == Some(0x96)));
+    assert_eq!(named_chat(&mut own, 14, 7, "Raiders").len(), 1);
+    shard.assert_call(
+        "set_package_config",
+        &[r#""chat""#, r#""GM.AllowPublicChannels""#, r#""1""#, "true"],
+    );
+    assert_eq!(named_chat(&mut own, 14, 7, general).len(), 1);
 }
 
 #[test]

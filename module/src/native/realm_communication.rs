@@ -95,7 +95,7 @@ pub struct OnlineCharacter {
     class: u8,
     level: u8,
     zone: u32,
-    /// Unread: this Peer Call kind's payload layout is fixed.
+    /// Legacy field name is pinned. Reports .wr for a non-friend, never client ignore.
     ignores_speaker: bool,
     away_kind: u8,
     away_message: String,
@@ -468,6 +468,8 @@ fn answer_query(ctx: &ReducerContext, query_id: u64, request: Request) -> Result
                     target.away_kind = away.kind;
                     target.away_message = away.message;
                 }
+                target.ignores_speaker =
+                    crate::realm_chat::restricts_stranger(ctx, character.guid, request.actor.guid);
                 Some(target)
             })
             .into_iter()
@@ -611,7 +613,7 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
                 return;
             }
             let target = characters.pop().expect("one whisper target");
-            let lines = crate::realm_chat::whisper_lines(
+            let lines = crate::realm_chat::routed_whisper_lines(
                 ctx,
                 actor.guid,
                 WhisperRequest {
@@ -626,6 +628,7 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
                         away_message: target.away_message,
                     },
                 },
+                target.ignores_speaker,
             );
             record(
                 ctx,
