@@ -713,8 +713,8 @@ fn a_pooled_lantern_its_event_hides_stays_out_of_its_pools_rolls() {
     assert_eq!(up(), [(second, true)]);
 }
 
-/// A Darkmoon Faire event as the pinned World Source has it: scripted, with no calendar dates.
-fn faire_event(shard: &Standalone, event_entry: u32) {
+/// Scripted events with no calendar dates, as for the Darkmoon Faire.
+fn scripted_event(shard: &Standalone, event_entry: u32) {
     shard.insert_row(
         "game_event",
         &[
@@ -725,9 +725,38 @@ fn faire_event(shard: &Standalone, event_entry: u32) {
             ("length_mins", &2_592_000u32),
             ("scripted", &true),
             ("disabled", &false),
-            ("description", &"Fixture Darkmoon Faire"),
+            ("description", &"Fixture scripted event"),
         ],
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_operator_invasion_follows_saved_victories_through_completion() {
+    let (shard, _) = realm("game-event-scourge");
+    for entry in [17, 96, 97, 98, 99] {
+        scripted_event(&shard, entry);
+    }
+    shard.insert_row(
+        "game_saved_variable",
+        &[("variable_id", &17000u32), ("value", &50u32)],
+    );
+    shard.assert_call("debug_event_start", &["17"]);
+    for (won, expected) in [(50, [17u32, 96]), (100, [17, 97]), (150, [98, 99])] {
+        shard.assert_sql(&format!(
+            "UPDATE game_saved_variable SET value = {won} WHERE variable_id = 17000"
+        ));
+        shard.assert_call("debug_run_game_event_pass", &["100"]);
+        let mut active: Vec<u32> = shard
+            .query_rows("SELECT event_entry FROM game_event_started")
+            .iter()
+            .map(|row| number(row, "event_entry"))
+            .collect();
+        active.sort_unstable();
+        assert_eq!(active, expected);
+        let snapshot = shard.query_rows("SELECT event_entry FROM game_invasion_update");
+        assert_eq!(snapshot.is_empty(), won == 150);
+    }
 }
 
 #[test]
@@ -735,7 +764,7 @@ fn faire_event(shard: &Standalone, event_entry: u32) {
 fn the_darkmoon_faire_builds_then_opens_at_its_months_site_without_an_operator() {
     let (shard, at) = realm_at("game-event-darkmoon-faire", FAIRE_BUILDING_SECS);
     for event_entry in DARKMOON_FAIRE_EVENTS {
-        faire_event(&shard, event_entry);
+        scripted_event(&shard, event_entry);
     }
     let builder = wolf_guid(FAIRE_BUILDER_WOLF);
     let elwynn = lantern_guid(ELWYNN_FAIRE_LANTERN);

@@ -9,6 +9,8 @@ use spacetimedb::{
 
 mod darkmoon_faire;
 pub(crate) mod mail;
+pub(crate) mod scourge;
+pub(crate) mod war_effort;
 
 /// One vmangos `game_event` row: its calendar on the Realm Clock.
 #[table(accessor = game_event, index(accessor = by_holiday, btree(columns = [holiday_id])))]
@@ -19,7 +21,7 @@ pub struct GameEvent {
     pub end_secs: i64,
     pub occurrence_mins: u32,
     pub length_mins: u32,
-    // vmangos `hardcoded`: its script runs it; only the Darkmoon Faire has one here.
+    // vmangos `hardcoded`: its script runs it; events without a script stay stopped.
     pub scripted: bool,
     // vmangos `disabled`, or left out of patch 1.12: nothing runs or stops it.
     pub disabled: bool,
@@ -294,15 +296,40 @@ fn fair_share(budget: usize, pending: usize) -> usize {
 }
 
 fn state_of(ctx: &ReducerContext, event_entry: u32, now_secs: i64) -> GameEventState {
-    event_state(
-        ctx.db.game_event().event_entry().find(event_entry).as_ref(),
-        ctx.db
-            .game_event_override()
-            .event_entry()
-            .find(event_entry)
-            .map(|forced| forced.running),
-        now_secs,
-    )
+    let Some(event) = ctx.db.game_event().event_entry().find(event_entry) else {
+        return GameEventState::Unscheduled;
+    };
+    resolved_state(ctx, &event, now_secs)
+}
+
+fn operator_hold(ctx: &ReducerContext, entry: u32) -> Option<bool> {
+    ctx.db
+        .game_event_override()
+        .event_entry()
+        .find(entry)
+        .map(|row| row.running)
+}
+
+fn resolved_state(ctx: &ReducerContext, event: &GameEvent, now: i64) -> GameEventState {
+    let forced = operator_hold(ctx, event.event_entry);
+    let scheduled = event_state(Some(event), forced, now);
+    // Completion stops the invasion even when an Operator started it. Individual
+    // milestone holds still take precedence over their script.
+    match event.event_entry {
+        scourge::INVASION if scheduled == GameEventState::Active => {
+            scourge::state(ctx, event.event_entry)
+        }
+        96..=99 if forced.is_none() && event.length_mins > 0 => {
+            let invasion = ctx.db.game_event().event_entry().find(scourge::INVASION);
+            let held = operator_hold(ctx, scourge::INVASION);
+            if event_state(invasion.as_ref(), held, now) == GameEventState::Active {
+                scourge::state(ctx, event.event_entry)
+            } else {
+                scheduled
+            }
+        }
+        _ => scheduled,
+    }
 }
 
 /// vmangos `GameEventMgr::IsActiveEvent`, which `CONDITION_ACTIVE_GAME_EVENT` reads.
@@ -438,18 +465,11 @@ struct Calendar {
 impl Calendar {
     fn load(ctx: &ReducerContext) -> Self {
         let now = crate::time::now_secs(ctx) as i64;
-        let overrides = ctx.db.game_event_override();
         let states = ctx
             .db
             .game_event()
             .iter()
-            .map(|event| {
-                let running = overrides
-                    .event_entry()
-                    .find(event.event_entry)
-                    .map(|forced| forced.running);
-                (event.event_entry, event_state(Some(&event), running, now))
-            })
+            .map(|event| (event.event_entry, resolved_state(ctx, &event, now)))
             .collect();
         Self { states }
     }
@@ -481,6 +501,10 @@ pub(crate) fn reconcile(ctx: &ReducerContext) {
 
 fn reconcile_within(ctx: &ReducerContext, mut budget: usize) {
     let calendar = Calendar::load(ctx);
+    scourge::follow(
+        ctx,
+        calendar.state(scourge::INVASION) == GameEventState::Active,
+    );
     let statuses = ctx.db.game_event_status();
     let mut pending = Vec::new();
     for (&event_entry, &state) in &calendar.states {
