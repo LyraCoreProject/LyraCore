@@ -2005,6 +2005,22 @@ pub(crate) fn cast_periodic_trigger(
     )
 }
 
+pub(in crate::spell) fn custom_cast(
+    ctx: &ReducerContext,
+    request: CastRequest,
+    origin: CastOrigin,
+    amount: i32,
+) -> Result<(), String> {
+    let mut spell = LoadedSpell::load(ctx, request.spell_id)?;
+    let first = spell
+        .effects
+        .iter_mut()
+        .find(|e| e.effect_index == 0)
+        .ok_or("custom cast lacks effect zero")?;
+    first.base_points = amount;
+    cast_triggered_with_origin(ctx, &request, &spell, origin).map_err(String::from)
+}
+
 fn cast_aura_trigger(
     ctx: &ReducerContext,
     request: &CastRequest,

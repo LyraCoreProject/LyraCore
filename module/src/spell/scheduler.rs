@@ -635,6 +635,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     // Defer channel effects that may kill targets until folds and cadence updates finish.
     let mut channel_fires: Vec<(u32, u64, u32, u8, u64)> = Vec::new();
     let mut channel_end: Vec<u64> = Vec::new();
+    let mut doom_kills = Vec::new();
     let mut charm_ticks: Vec<u64> = Vec::new();
     let mut self_triggers: Vec<u64> = Vec::new();
     let mut targets_gone: Vec<(u64, u32)> = Vec::new();
@@ -646,7 +647,8 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         if target.dead || broken_earlier_in_pass(ctx, a, &dot_damaged, &dot_absorbed) {
             continue;
         }
-        if !crate::spell::source_behavior::channel_target_in_range(ctx, a) {
+        let spell = ctx.db.game_spell().spell_id().find(a.spell_id);
+        if !super::source_behavior::channel_target_in_range(ctx, a, spell.as_ref()) {
             // vmangos finishes a channel at its end, so a pass after it deals no tick out of range
             // and breaks nothing: the caster may be casting its next spell.
             if a.expires_at < now {
@@ -681,13 +683,9 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 if duel_finish.is_some_and(|finish| finishing_duels.contains(&finish.duel_id)) {
                     continue;
                 }
-                // vmangos DealDamageMods zeroes a periodic tick on an evading creature.
-                if dying.contains_key(&a.target_guid)
-                    || crate::creatures::eventai::movement::returning_home(ctx, a.target_guid)
-                {
+                if dying.contains_key(&a.target_guid) {
                     continue;
                 }
-                let spell = ctx.db.game_spell().spell_id().find(a.spell_id);
                 // vmangos Aura::PeriodicTick tests the unit's damage immunity on every tick.
                 if spell.as_ref().is_some_and(|spell| {
                     crate::spell::school_refuses_spell(ctx, a.caster_guid, &target, spell, true)
@@ -698,6 +696,12 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                         a.target_guid,
                         a.spell_id,
                     );
+                    continue;
+                }
+                // DealDamageMods zeroes an evade tick, but PeriodicTick still raises both
+                // harmful periodic flags without PROC_FLAG_TAKEN_ANY_DAMAGE.
+                if crate::creatures::eventai::movement::returning_home(ctx, a.target_guid) {
+                    periodic_hits.note(a.caster_guid, a.target_guid, tick_hit(a.spell_id), false);
                     continue;
                 }
                 let cur = pending
@@ -842,6 +846,9 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                                 killer: caster.is_player().then_some(a.caster_guid),
                             }
                         };
+                        if a.spell_id == 603 {
+                            doom_kills.push((a.target_guid, caster.guid, caster.level as u8));
+                        }
                         dying.insert(a.target_guid, death);
                         pending.remove(&a.target_guid);
                     }
@@ -916,11 +923,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 } else {
                     healing as f32
                 };
-                let healing = ctx
-                    .db
-                    .game_spell()
-                    .spell_id()
-                    .find(a.spell_id)
+                let healing = spell
                     .zip(ctx.db.game_spell_effect().id().find(a.effect_id))
                     .map_or(healing as i32, |(hdr, effect)| {
                         bonuses::round_damage(
@@ -1015,6 +1018,13 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     crate::combat::enter_combat(ctx, a.caster_guid);
                 }
             }
+            A_PERIODIC_TRIGGER
+                if spell
+                    .as_ref()
+                    .is_some_and(|s| s.cast_flags & CAST_FLAG_CHANNELED == 0) =>
+            {
+                self_triggers.push(a.id);
+            }
             A_PERIODIC_TRIGGER => {
                 let target_alive = entities
                     .guid()
@@ -1055,16 +1065,16 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         );
     }
     for (&guid, &death) in &dying {
-        match death {
+        let killed = match death {
             PeriodicDeath::Character {
                 killer_guid,
                 spell_id,
-            } => {
-                crate::combat::kill_player_by_hit(ctx, guid, killer_guid, spell_id);
-            }
-            PeriodicDeath::Creature { killer } => {
-                crate::combat::kill_creature(ctx, guid, killer);
-            }
+            } => crate::combat::kill_player_by_hit(ctx, guid, killer_guid, spell_id),
+            PeriodicDeath::Creature { killer } => crate::combat::kill_creature(ctx, guid, killer),
+        };
+        // A successful pet death can remove the unit row altogether.
+        if !killed {
+            doom_kills.retain(|&(victim, _, _)| victim != guid);
         }
     }
     // After the pooled writes, since a charmed Character's action moves and writes its body.
@@ -1099,6 +1109,14 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     shed_auras(ctx, ended);
     for (caster_guid, spell_id) in targets_gone {
         super::control::close_channel(ctx, caster_guid, spell_id);
+    }
+    // Cast after cadence advances so the summon cannot re-enter the lethal tick.
+    for (victim, caster, level) in doom_kills {
+        if super::rolls::integer_roll(ctx, victim, 9) == 0 {
+            if let Err(err) = cast_triggered(ctx, caster, 18662, level, caster) {
+                log::info!("Curse of Doom summon failed for {caster}: {err}");
+            }
+        }
     }
     for (source_spell, caster_guid, trigger_spell, level, channel_target) in channel_fires {
         // A death or a damage-cancelled channel earlier in this pass may have ended the channel.
@@ -1163,7 +1181,7 @@ fn bronze_stuns(roll: impl FnOnce(u32) -> u32) -> bool {
 
 const FROST_TRAP_AURA: u32 = 13810;
 
-/// vmangos `Aura::TriggerSpell` for a persistent area Aura: the unit holding the Aura casts the
+/// vmangos `Aura::TriggerSpell` for a non-channel or persistent area Aura: the unit holding the Aura casts the
 /// trigger spell at itself, unless banished, or in combat for a spell only cast in peace.
 fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
     let trigger_spell = aura.eff_p1 as u32;
@@ -1206,24 +1224,27 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
             .find(spell_id)
             .is_some_and(|spell| spell.non_combat())
     };
-    if trigger_spell == 0 || (in_combat && peaceful_only(trigger_spell)) {
+    if trigger_spell == 0 {
+        super::periodic_child::missing_child(ctx, aura, unit);
+        return;
+    }
+    if in_combat && peaceful_only(trigger_spell) {
         return;
     }
     let level = unit.level.min(u32::from(u8::MAX)) as u8;
     if super::shaman::mana_tide(ctx, aura, &unit, level) {
         return;
     }
-    if let Err(e) = cast_periodic_trigger(
-        ctx,
-        aura.spell_id,
-        unit.guid,
-        trigger_spell,
-        level,
-        unit.guid,
-    ) {
+    let holder = unit.guid;
+    if matches!(aura.spell_id, 25026 | 25027)
+        && !super::periodic_child::pay_ten_mana(ctx, aura, unit)
+    {
+        return;
+    }
+    if let Err(e) = cast_periodic_trigger(ctx, aura.spell_id, holder, trigger_spell, level, holder)
+    {
         log::info!(
-            "periodic trigger: unit {}'s trigger {trigger_spell} did not resolve: {e}",
-            unit.guid
+            "periodic trigger: unit {holder}'s trigger {trigger_spell} did not resolve: {e}"
         );
     }
 }

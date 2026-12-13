@@ -3,7 +3,7 @@ use lyracore_shared::constants::unit_flags;
 use spacetimedb::{log, ReducerContext};
 
 use super::{auras_on, cast_aura_triggered, cast_triggered, shed_auras, tables::Shed, A_FLAG};
-use crate::{game_world_entity, Aura, WorldEntity};
+use crate::{game_spell_effect, game_world_entity, Aura, WorldEntity};
 
 fn cast(ctx: &ReducerContext, caster: u64, target: u64, child: u32, source: Option<u32>) {
     let Some(unit) = ctx.db.game_world_entity().guid().find(caster) else {
@@ -195,6 +195,8 @@ pub(super) fn period(spell: u32, kind: u8, index: u8) -> Option<u32> {
     match (spell, kind, index) {
         (6946 | 7057 | 16336, A_FLAG, 0) => Some(5000),
         (8067, A_FLAG, _) => Some(10000),
+        (21094 | 23487, A_FLAG, _) => Some(5000),
+        (29705 | 29726 | 29727, A_FLAG, _) => Some(3000),
         (24596, A_FLAG, _) => Some(1000),
         _ => None,
     }
@@ -225,6 +227,36 @@ fn party_emote(moving: bool, roll: impl FnOnce(u32) -> u32) -> u32 {
     [21, 4, 19, 11, 94][roll(if moving { 3 } else { 4 }) as usize]
 }
 
+// A holder can contribute several effect rows, but counts only once.
+fn two_ribbons(rows: impl Iterator<Item = (u32, u64)>) -> bool {
+    let mut ribbons = rows.filter(|(spell, _)| matches!(spell, 29705 | 29726 | 29727));
+    let Some(first) = ribbons.next() else {
+        return false;
+    };
+    ribbons.any(|holder| holder != first)
+}
+
+fn separated(ctx: &ReducerContext, aura: &Aura, target: &WorldEntity) -> bool {
+    use crate::combat::reach::bounding_radius;
+    let Some(caster) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(aura.caster_guid)
+        .filter(|c| !c.dead)
+    else {
+        return false;
+    };
+    let Some(effect) = ctx.db.game_spell_effect().id().find(aura.effect_id) else {
+        return false;
+    };
+    // WorldObject::IsWithinDistInMap uses both bounding radii and a strict upper bound.
+    let limit = effect.radius_yd + bounding_radius(ctx, &caster) + bounding_radius(ctx, target);
+    caster.map_id != target.map_id
+        || caster.instance_id != target.instance_id
+        || crate::world::distance_sq(ctx, &caster, target) >= limit * limit
+}
+
 pub(super) fn tick(ctx: &ReducerContext, aura: &Aura) {
     use crate::creatures::tick::game_creature_spline;
 
@@ -238,6 +270,22 @@ pub(super) fn tick(ctx: &ReducerContext, aura: &Aura) {
     else {
         return;
     };
+    match aura.spell_id {
+        21094 | 23487 => {
+            if separated(ctx, aura, &unit) {
+                let child = if aura.spell_id == 21094 { 21095 } else { 23492 };
+                cast(ctx, target, target, child, None);
+            }
+            return;
+        }
+        29705 | 29726 | 29727 => {
+            if two_ribbons(auras_on(ctx, target).map(|row| (row.spell_id, row.caster_guid))) {
+                cast(ctx, target, aura.caster_guid, 29175, None);
+            }
+            return;
+        }
+        _ => {}
+    }
     let roll = |max| super::rolls::integer_roll(ctx, target, max);
     if aura.spell_id == 8067 {
         let moving = unit.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
@@ -290,6 +338,25 @@ mod tests {
             assert_eq!(
                 removal(12774, cause),
                 (cause != Shed::Death).then_some(Removal::Shake)
+            );
+        }
+    }
+
+    #[test]
+    fn ribbon_ticks_count_holders_instead_of_effects() {
+        for spell in [29705, 29726, 29727] {
+            assert_eq!(period(spell, A_FLAG, 1), Some(3000));
+        }
+        assert!(!two_ribbons(
+            [(29705, 1), (29705, 1), (29715, 2)].into_iter()
+        ));
+        assert!(two_ribbons([(29705, 1), (29705, 2)].into_iter()));
+        assert!(two_ribbons([(29726, 1), (29727, 1)].into_iter()));
+        for spell in [21094, 23487] {
+            assert_eq!(period(spell, A_FLAG, 0), Some(5000));
+            assert_eq!(
+                period(spell, lyracore_shared::spell::taxonomy::A_INERT, 0),
+                None
             );
         }
     }

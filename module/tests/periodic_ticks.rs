@@ -3,9 +3,10 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    A_ABSORB, A_INERT, A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, A_PERIODIC_TRIGGER, A_PROC_TRIGGER,
-    CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
-    PERIODIC_PERCENT_OF_MAX, P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
+    A_ABSORB, A_INERT, A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, A_PERIODIC_SELF_TRIGGER,
+    A_PERIODIC_TRIGGER, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED,
+    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_HEAL, PERIODIC_PERCENT_OF_MAX, P_SCHOOL_MASK, T_SELF,
+    T_TARGET_ENEMY,
 };
 use lyracore_shared::spell_custom::CHAN_NO_DIST_LIMIT;
 use support::{
@@ -157,6 +158,96 @@ fn a_periodic_trigger_that_is_not_a_channel_casts_the_tick_due_at_its_end_betwee
         2,
         "vmangos Aura::Update casts the trigger due at the Aura's last instant"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_non_channel_child_is_cast_by_the_wearer() {
+    let (shard, wolf) = stage("periodic-wearer");
+    periodic_spell(
+        &shard,
+        TRIGGER,
+        0,
+        A_PERIODIC_TRIGGER,
+        T_TARGET_ENEMY,
+        &[("trigger_spell", &TRIGGERED_STACK)],
+    );
+    stacking_spell(&shard, TRIGGERED_STACK);
+    cast(&shard, CHARACTER, TRIGGER, wolf);
+    shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
+    assert_eq!(stacks(&shard, wolf, TRIGGERED_STACK), 1);
+    assert_eq!(stacks(&shard, CHARACTER, TRIGGERED_STACK), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_turret_pays_for_its_last_affordable_shot_then_shuts_down() {
+    let (shard, _) = stage("periodic-turret");
+    shard.assert_sql("UPDATE game_world_entity SET unit_bytes_0 = 2049, power = 19, max_power = 100 WHERE guid = 1");
+    timed_periodic_spell(
+        &shard,
+        25026,
+        0,
+        A_PERIODIC_SELF_TRIGGER,
+        T_SELF,
+        (3000, 300),
+        &[("trigger_spell", &TRIGGERED_STACK)],
+    );
+    stacking_spell(&shard, TRIGGERED_STACK);
+    cast(&shard, CHARACTER, 25026, CHARACTER);
+    shard.assert_call("debug_advance_roll_batch", &["7"]);
+    assert_eq!(stacks(&shard, CHARACTER, TRIGGERED_STACK), 1);
+    assert_eq!(auras(&shard, CHARACTER, 25026), 1);
+    shard.assert_call("debug_advance_roll_batch", &["6"]);
+    assert_eq!(stacks(&shard, CHARACTER, TRIGGERED_STACK), 1);
+    assert_eq!(auras(&shard, CHARACTER, 25026), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn restoration_replenishes_a_tenth_of_each_maximum() {
+    let (shard, _) = stage("periodic-restoration");
+    shard.assert_sql("UPDATE game_world_entity SET unit_bytes_0 = 2049, health = 50000, power = 19, max_power = 109 WHERE guid = 1");
+    timed_periodic_spell(
+        &shard,
+        23493,
+        0,
+        A_PERIODIC_SELF_TRIGGER,
+        T_SELF,
+        (3000, 300),
+        &[],
+    );
+    cast(&shard, CHARACTER, 23493, CHARACTER);
+    shard.assert_call("debug_advance_roll_batch", &["7"]);
+    assert_eq!(health(&shard, CHARACTER), 60000);
+    let row = shard
+        .query_rows("SELECT power FROM game_world_entity WHERE guid = 1")
+        .remove(0);
+    assert_eq!(number::<u32>(&row, "power"), 29);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn frenzied_regeneration_spends_at_most_ten_rage_and_heals_for_the_remainder() {
+    let (shard, _) = stage("periodic-frenzied-regeneration");
+    let druid_rage = (1u32 << 24) | (11 << 8) | 4;
+    shard.assert_sql(&format!("UPDATE game_world_entity SET unit_bytes_0 = {druid_rage}, health = 50000, power = 137, max_power = 1000 WHERE guid = 1"));
+    timed_periodic_spell(
+        &shard,
+        22842,
+        0,
+        A_PERIODIC_SELF_TRIGGER,
+        T_SELF,
+        (3000, 300),
+        &[],
+    );
+    spell(&shard, 22845, &[]);
+    effect(&shard, 22845, &[("kind", &E_HEAL), ("target", &T_SELF)]);
+    cast(&shard, CHARACTER, 22842, CHARACTER);
+    shard.assert_call("debug_advance_roll_batch", &["7"]);
+    assert_eq!(health(&shard, CHARACTER), 50100);
+    shard.assert_call("debug_advance_roll_batch", &["6"]);
+    assert_eq!(health(&shard, CHARACTER), 50137);
 }
 
 #[test]
@@ -412,6 +503,36 @@ fn a_periodic_damage_tick_raises_the_dealers_periodic_proc() {
     cast(&shard, CHARACTER, DOT, wolf);
     shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
 
+    assert_eq!(stacks(&shard, CHARACTER, DEALT_PERIODIC_STACK), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_evade_tick_raises_the_dealers_always_proc_without_dealing_damage() {
+    let (shard, wolf) = stage("periodic-evade");
+    dot(&shard);
+    const PROC_EX_TRIGGER_ALWAYS: u32 = 0x1_0000;
+    shard.insert_row(
+        "game_spell_proc_event",
+        &[
+            ("spell_id", &DEALT_PERIODIC_PROC),
+            ("proc_ex", &PROC_EX_TRIGGER_ALWAYS),
+        ],
+    );
+    proc_aura(
+        &shard,
+        CHARACTER,
+        DEALT_PERIODIC_PROC,
+        DEAL_HARMFUL_PERIODIC,
+        DEALT_PERIODIC_STACK,
+    );
+    cast(&shard, CHARACTER, DOT, wolf);
+    shard.insert_row(
+        "game_creature_ai_returning_home",
+        &[("creature_guid", &wolf)],
+    );
+    shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
+    assert_eq!(health(&shard, wolf), HEALTH);
     assert_eq!(stacks(&shard, CHARACTER, DEALT_PERIODIC_STACK), 1);
 }
 

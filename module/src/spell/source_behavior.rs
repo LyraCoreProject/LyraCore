@@ -201,8 +201,12 @@ pub(crate) fn remove_auras_on_evade(ctx: &ReducerContext, unit: u64) {
     shed_auras(ctx, shed);
 }
 
-pub(crate) fn channel_target_in_range(ctx: &ReducerContext, aura: &Aura) -> bool {
-    let Some(hdr) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
+pub(crate) fn channel_target_in_range(
+    ctx: &ReducerContext,
+    aura: &Aura,
+    spell: Option<&Spell>,
+) -> bool {
+    let Some(hdr) = spell else {
         // Frozen effects remain valid after their catalogue row is removed.
         return true;
     };
@@ -221,7 +225,7 @@ pub(crate) fn channel_target_in_range(ctx: &ReducerContext, aura: &Aura) -> bool
     } else {
         aura.target_guid
     };
-    channel_in_range(ctx, &hdr, aura.caster_guid, target)
+    channel_in_range(ctx, hdr, aura.caster_guid, target)
 }
 
 fn channel_in_range(ctx: &ReducerContext, hdr: &Spell, caster: u64, target: u64) -> bool {
