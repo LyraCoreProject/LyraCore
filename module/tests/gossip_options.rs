@@ -11,6 +11,7 @@ const GOSSIP_HELLO: u32 = 0x17b;
 const GOSSIP_SELECT_OPTION: u32 = 0x17c;
 const GOSSIP_MESSAGE: u16 = 0x17d;
 const GOSSIP_COMPLETE: u16 = 0x17e;
+const LIST_INVENTORY: u16 = 0x19f;
 const GOSSIP_POI: u16 = 0x224;
 const BATTLEFIELD_LIST: u16 = 0x23d;
 const AUCTION_HELLO: u16 = 0x255;
@@ -138,6 +139,7 @@ fn gossip_packets(wire: &mut ReducerConnection, opcode: u32, body: Vec<u8>) -> V
                 GOSSIP_MESSAGE,
                 GOSSIP_COMPLETE,
                 GOSSIP_POI,
+                LIST_INVENTORY,
                 BATTLEFIELD_LIST,
                 AUCTION_HELLO,
                 LIST_STABLED_PETS,
@@ -521,4 +523,61 @@ fn a_quest_giver_condition_controls_the_list_without_a_clickable_line() {
         empty_options(&packets);
         assert_eq!(&packets[0].1[16..20], &quests.to_le_bytes());
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_submenu_requires_any_flag_in_the_imported_mask_when_prepared() {
+    let (shard, mut wire, npc) = stage("gossip-profile-mask");
+    entry_option(&shard, "Directions", MENU);
+    menu_with_option(&shard, MENU, "Repairs", gossip_option::CLOSE_MENU);
+    shard.insert_row(
+        "game_gossip_option_detail",
+        &[
+            ("id", &1),
+            ("scope", &gossip_script_scope::PROFILE_OPTION),
+            ("owner", &PROFILE_OPTION),
+            ("npc_flags", &(npc_flags::REPAIR | npc_flags::BANKER)),
+        ],
+    );
+    hello(&mut wire, npc);
+    let hidden = choose_first(&mut wire, npc);
+    assert_eq!(opcodes(&hidden), [GOSSIP_MESSAGE]);
+    assert_eq!(&hidden[0].1[12..16], &0u32.to_le_bytes());
+    assert!(choose_first(&mut wire, npc).is_empty());
+
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
+        npc_flags::GOSSIP | npc_flags::REPAIR
+    ));
+    hello(&mut wire, npc);
+    assert_eq!(first_label(&choose_first(&mut wire, npc)), "Repairs");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {GOSSIP_NPC_FLAG} WHERE guid = {npc}"
+    ));
+    assert_eq!(opcodes(&choose_first(&mut wire, npc)), [GOSSIP_COMPLETE]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_selectable_armorer_line_opens_the_vendor_inventory() {
+    let (shard, mut wire, npc) = stage("gossip-armorer");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
+        npc_flags::GOSSIP | npc_flags::VENDOR | npc_flags::REPAIR
+    ));
+    shard.insert_row(
+        "game_gossip_option",
+        &[
+            ("row_id", &ENTRY_OPTION),
+            ("entry", &SCENARIO_VENDOR_ENTRY),
+            ("text", &"Show me your stock"),
+            ("action", &gossip_option::ARMORER),
+        ],
+    );
+    assert_eq!(first_label(&hello(&mut wire, npc)), "Show me your stock");
+    let packets = choose_first(&mut wire, npc);
+    assert_eq!(opcodes(&packets), [LIST_INVENTORY]);
+    assert_eq!(&packets[0].1[..8], &npc.to_le_bytes());
+    assert!(packets[0].1[8] > 0);
 }

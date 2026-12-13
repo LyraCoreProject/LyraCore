@@ -335,7 +335,7 @@ fn giver_status(
 }
 
 fn list_greeting(ctx: &ReducerContext, giver: u64, guid: u64) -> Option<codec::QuestListGreeting> {
-    use crate::{game_gameobject, game_gossip_menu, game_npc_text_slot};
+    use crate::{game_gameobject, game_npc_text_slot};
 
     let npc = ctx.db.game_world_entity().guid().find(giver);
     let entry = match &npc {
@@ -355,15 +355,7 @@ fn list_greeting(ctx: &ReducerContext, giver: u64, guid: u64) -> Option<codec::Q
     let actor = ctx.db.game_world_entity().guid().find(guid)?;
     let text_id = match crate::gossip::active_menu(ctx, &npc) {
         Some(menu) => crate::gossip::menu_greeting(ctx, &actor, &npc, &menu),
-        None => {
-            let fallback = ctx
-                .db
-                .game_gossip_menu()
-                .entry()
-                .find(entry)
-                .map_or(0, |row| row.text_id);
-            crate::gossip::entry_greeting(ctx, &actor, &npc, fallback)
-        }
+        None => crate::gossip::entry_greeting(ctx, &actor, &npc, 0),
     };
     if matches!(text_id, 0 | 0xff_ffff) {
         return None;

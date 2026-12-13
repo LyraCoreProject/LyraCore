@@ -186,3 +186,22 @@ fn a_replacement_menu_selects_its_greeting_by_condition_too() {
     ));
     assert_eq!(greeting_text(&mut wire, npc), HIGH_TEXT);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spawn_greeting_only_applies_without_an_entry_menu() {
+    let (shard, mut wire, npc) = stage("gossip-spawn-greeting");
+    shard.insert_row(
+        "game_gossip_spawn_greeting",
+        &[("guid", &npc), ("text_id", &HIGH_TEXT)],
+    );
+    assert_eq!(greeting_text(&mut wire, npc), FALLBACK_TEXT);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_gossip_menu WHERE entry = {SCENARIO_VENDOR_ENTRY}"
+    ));
+    assert_eq!(greeting_text(&mut wire, npc), HIGH_TEXT);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_gossip_spawn_greeting WHERE guid = {npc}"
+    ));
+    assert_ne!(greeting_text(&mut wire, npc), HIGH_TEXT);
+}

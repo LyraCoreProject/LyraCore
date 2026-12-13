@@ -15,6 +15,11 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/gossip_greeting.rs", function = "a_spawn_greeting_only_applies_without_an_entry_menu", rung = "durable_module" },
+    { path = "module/tests/gossip_options.rs", function = "a_selectable_armorer_line_opens_the_vendor_inventory", rung = "durable_module" },
+    { path = "module/tests/gossip_options.rs", function = "a_submenu_requires_any_flag_in_the_imported_mask_when_prepared", rung = "durable_module" },
+    { path = "importer/src/world_import_gossip_tests.rs", function = "profile_masks_survive_even_without_a_point_or_female_label", rung = "unit" },
+    { path = "importer/src/world_import_gossip_tests.rs", function = "spawn_greetings_require_a_known_text_and_a_spawn_without_a_menu", rung = "unit" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "service_options_and_the_quest_list_keep_their_source_conditions", rung = "unit" },
     { path = "module/tests/gossip_options.rs", function = "a_quest_giver_condition_controls_the_list_without_a_clickable_line", rung = "durable_module" },
     { path = "module/tests/gossip_options.rs", function = "a_spirit_guide_prepares_the_menu_again_for_a_ghost", rung = "durable_module" },
@@ -124,12 +129,6 @@ symbol = "menu"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 QuestHandler.cpp WorldSession::HandleQuestgiverHelloOpcode, Player.cpp Player::SendPreparedGossip and Player::SendPreparedQuest."
 
 [[known_gaps]]
-description = "Ordinary armorer rows (kind 15) are hidden as in Player::PrepareGossipMenu. A special script that creates a selectable armorer line still lacks the corresponding vendor action."
-path = "module/src/native/gossip.rs"
-symbol = "select"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 src/game/Objects/Player.cpp Player::OnGossipSelect. See Compatibility Manifest gossip.option-action in conformance/vmangos-port-census/gossip.md for the aggregate."
-
-[[known_gaps]]
 description = "gossip.option-condition full-world 28 of 1152: the option's condition reaches a kind the Module cannot read, so the option never shows; 28 of 1280 conditional greetings likewise never show."
 path = "importer/src/world_import_gossip.rs"
 symbol = "plan"
@@ -152,18 +151,6 @@ description = "The 155 scripted options and 4 scripted greetings on a menu no im
 path = "importer/src/world_import_gossip.rs"
 symbol = "creature_menus"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest gossip.option-script and gossip.menu-script confirms it. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Player.cpp Player::OnGossipSelect."
-
-[[known_gaps]]
-description = "gossip.profile-npc-flags selected 2548: Profile options cannot carry the source NPC flag mask. Creature entry options apply it during import."
-path = "importer/src/world_import_gossip.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest gossip.profile-npc-flags; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "gossip.spawn-greeting selected 8: Greeting tables are keyed by creature entry, not spawn GUID."
-path = "importer/src/world_import_gossip.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest gossip.spawn-greeting; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "The Lore Keeper recordings exercise option scripts, and quest_area_condition sends CMSG_QUESTGIVER_HELLO. Selecting a plain option with action_menu_id 0, running a greeting script and receiving a point of interest remain unverified. The 30-yard refusal leaves the range boundary open."

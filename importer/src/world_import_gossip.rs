@@ -12,13 +12,13 @@ const DEFAULT_GREETING: u64 = 0x00ff_ffff;
 
 type Findings = BTreeMap<&'static str, BTreeSet<String>>;
 struct OptionRow {
-    key: String,
     npc_flags: u32,
     /// The option's own columns, from `icon` to `cond_value_2`.
     fields: NamedRow,
     script: u32,
-    /// The columns of its `game_gossip_option_detail` row after `owner`, when it has one.
-    detail: Option<NamedRow>,
+    point: u32,
+    male_label: String,
+    female_label: String,
 }
 
 /// The menus a creature of `entries` opens: its own, menu 0 and the submenus options lead to.
@@ -124,14 +124,18 @@ impl SideRows {
         if option.script != 0 {
             self.scripts.push(scope, row_id, 0, option.script);
         }
-        if let Some(detail) = &option.detail {
+        let profile = scope == gossip_script_scope::PROFILE_OPTION;
+        if profile || option.point != 0 || !option.female_label.is_empty() {
             let id = self.details.len() + 1;
             self.details.push(
                 NamedRow::new()
                     .with("id", id)
                     .with("scope", scope)
                     .with("owner", row_id)
-                    .and(detail),
+                    .with("poi_id", option.point)
+                    .with("male_text", option.male_label.as_str())
+                    .with("female_text", option.female_label.as_str())
+                    .with("npc_flags", if profile { option.npc_flags } else { 0 }),
             );
         }
     }
@@ -255,25 +259,18 @@ fn points_of_interest(dump: &impl TableRows) -> Result<BTreeMap<u32, NamedRow>> 
 }
 
 /// vmangos `ObjectMgr::LoadGossipMenuItems` drops a point of interest the source lacks.
-fn option_detail(
+fn option_point(
     row: &Row,
     key: &str,
-    (label, female_label): (&str, &str),
     points: &BTreeMap<u32, NamedRow>,
     findings: &mut Findings,
-) -> Result<Option<NamedRow>> {
-    let mut point = row.number::<u32>("action_poi_id")?;
+) -> Result<u32> {
+    let point = row.number::<u32>("action_poi_id")?;
     if point != 0 && !points.contains_key(&point) {
         finding(findings, "gossip.missing-poi", key);
-        point = 0;
+        return Ok(0);
     }
-    let male_label = if female_label.is_empty() { "" } else { label };
-    Ok((point != 0 || !female_label.is_empty()).then(|| {
-        NamedRow::new()
-            .with("poi_id", point)
-            .with("male_text", male_label)
-            .with("female_text", female_label)
-    }))
+    Ok(point)
 }
 
 fn condition_unavailable(id: u32, conditions: &conditions::Conditions) -> bool {
@@ -311,7 +308,7 @@ fn options(
         }
         let key = format!("{menu}:{id}");
         let (text, female_text) = option_labels(row, broadcast, findings)?;
-        let detail = option_detail(row, &key, (&text, &female_text), points, findings)?;
+        let point = option_point(row, &key, points, findings)?;
         let icon = row.number::<u32>("option_icon")?;
         let target = row.number::<i64>("action_menu_id")?;
         let (mut kind, mut a, mut b) = conditions::resolve(row, conditions)?;
@@ -327,8 +324,11 @@ fn options(
             finding(findings, "gossip.option-input", &key);
             (kind, a, b) = (gossip_condition::NEVER, 0, 0);
         }
-        // Player::PrepareGossipMenu hides the regular armorer row (15).
-        if !matches!(action, 1..=14 | 16 | 17) {
+        // Player::PrepareGossipMenu hides ordinary armorer rows. A special menu may
+        // still supply a selectable armorer line to Player::OnGossipSelect.
+        if action == gossip_option::ARMORER {
+            (kind, a, b) = (gossip_condition::NEVER, 0, 0);
+        } else if !matches!(action, 1..=17) {
             finding(findings, "gossip.option-action", &key);
             (kind, a, b) = (gossip_condition::NEVER, 0, 0);
         }
@@ -346,9 +346,19 @@ fn options(
         } else {
             row.number::<u32>("npc_option_npcflag")?
         };
+        // No creature can match an empty source mask. Zero in a legacy detail means unrestricted.
+        if npc_flags == 0 {
+            (kind, a, b) = (gossip_condition::NEVER, 0, 0);
+        }
         menus.entry(menu).or_default().push(OptionRow {
-            key,
             npc_flags,
+            point,
+            male_label: if female_text.is_empty() {
+                String::new()
+            } else {
+                text.clone()
+            },
+            female_label: female_text,
             fields: NamedRow::new()
                 .with("icon", icon)
                 .with("text", text)
@@ -358,7 +368,6 @@ fn options(
                 .with("cond_value_1", a)
                 .with("cond_value_2", b),
             script: if runs(menu, script) { script } else { 0 },
-            detail,
         });
     }
     Ok(menus)
@@ -439,11 +448,6 @@ fn plan_with_scripts(
     };
     let mut side = SideRows::default();
     let mut findings = Findings::new();
-    for row in dump.rows("npc_gossip")?.iter() {
-        let guid = row.number::<u32>("npc_guid")?;
-        row.number::<u32>("textid")?;
-        finding(&mut findings, "gossip.spawn-greeting", guid);
-    }
     let broadcast = broadcast(dump, &mut findings)?;
     let texts = slots(dump, &broadcast, &mut findings)?;
     let conditions = conditions::read(dump)?;
@@ -513,6 +517,7 @@ fn plan_with_scripts(
         condition_rows: conditions::rows_of(&conditions),
         point_of_interest_rows: points.into_values().collect(),
     };
+    let mut spawn_greeting_entries = BTreeSet::new();
     for creature in dump
         .columns(
             "creature_template",
@@ -525,6 +530,9 @@ fn plan_with_scripts(
             continue;
         }
         let menu = creature.number::<u64>("gossip_menu_id")?;
+        if menu == 0 {
+            spawn_greeting_entries.insert(entry);
+        }
         if let Some(&text) = menus.get(&menu).filter(|text| **text != 0) {
             gossip
                 .menu_rows
@@ -575,9 +583,6 @@ fn plan_with_scripts(
         }
         if let Some(options) = options.get(&menu) {
             for (index, option) in options.iter().enumerate() {
-                if option.npc_flags != 0 {
-                    finding(&mut findings, "gossip.profile-npc-flags", &option.key);
-                }
                 side.push_option(
                     &mut gossip.profile_option_rows,
                     gossip_script_scope::PROFILE_OPTION,
@@ -588,15 +593,44 @@ fn plan_with_scripts(
             }
         }
     }
-    let needed = menus
+    // ObjectMgr::LoadNpcGossips ignores unknown spawns and text ids. LyraCore packs the
+    // template entry into a spawn's guid, so a different creature cannot inherit its greeting.
+    let mut spawn_texts = BTreeMap::new();
+    for row in dump.rows("npc_gossip")?.iter() {
+        let guid = row.number::<u64>("npc_guid")?;
+        let text = row.number::<u64>("textid")?;
+        if texts.contains_key(&text) && text != 0 {
+            spawn_texts.insert(guid, text);
+        }
+    }
+    let mut spawn_rows = Vec::new();
+    let mut needed = menus
         .values()
         .copied()
         .chain(conditional.values().flatten().map(|&(text, _)| text))
         .filter(|id| *id != 0 && *id != DEFAULT_GREETING)
         .collect::<BTreeSet<_>>();
+    if !spawn_texts.is_empty() {
+        for row in dump.columns("creature", &["guid", "id"])?.iter() {
+            let guid = row.number::<u64>("guid")?;
+            let Some(&text) = spawn_texts.get(&guid) else {
+                continue;
+            };
+            let entry = row.number::<u64>("id")?;
+            if spawn_greeting_entries.contains(&entry) {
+                spawn_rows.push(
+                    NamedRow::new()
+                        .with("guid", world_guid(entry, guid))
+                        .with("text_id", text),
+                );
+                needed.insert(text);
+            }
+        }
+    }
     push_npc_texts(needed, &texts, &mut gossip, &mut findings);
     let mut loads = gossip_loads(gossip);
     for (table, rows) in [
+        ("game_gossip_spawn_greeting", spawn_rows),
         ("game_gossip_script", side.scripts.0),
         ("game_gossip_option_detail", side.details),
     ] {

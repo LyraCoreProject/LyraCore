@@ -151,6 +151,13 @@ pub struct GossipScript {
     pub script_id: u32,
 }
 
+#[table(accessor = game_gossip_spawn_greeting)]
+pub struct GossipSpawnGreeting {
+    #[primary_key]
+    pub guid: u64,
+    pub text_id: u32,
+}
+
 #[table(accessor = game_point_of_interest)]
 pub struct PointOfInterest {
     #[primary_key]
@@ -178,10 +185,14 @@ pub struct GossipOptionDetail {
     // The imported label and its female form; both empty when the source has one label.
     pub male_text: String,
     pub female_text: String,
+    // Profile masks are checked when preparing the menu. Older rows have no restriction.
+    #[default(0u32)]
+    pub npc_flags: u32,
 }
 
 crate::outside_table_catalog!(
     game_gossip_script,
+    game_gossip_spawn_greeting,
     game_point_of_interest,
     game_gossip_option_detail
 );
@@ -321,6 +332,13 @@ pub(crate) fn select_gate(
         return Ok(0);
     }
     let (action, target_menu, kind, value1, value2) = if source_menu_id != 0 {
+        if matches!(source, OptionSource::Unchecked)
+            && option_detail(ctx, source_menu_id, option_row_id).is_some_and(|detail| {
+                detail.npc_flags != 0 && detail.npc_flags & npc.npc_flags == 0
+            })
+        {
+            return Err("gossip option requires different NPC flags".into());
+        }
         ctx.db
             .game_gossip_menu_profile_option()
             .row_id()
@@ -454,6 +472,23 @@ pub(crate) fn entry_greeting(
     npc: &crate::WorldEntity,
     fallback: u32,
 ) -> u32 {
+    // Player::SendPreparedGossip replaces the spawn text whenever a menu is assigned.
+    use crate::game_creature_spawn;
+    let fallback = ctx
+        .db
+        .game_gossip_menu()
+        .entry()
+        .find(npc.entry)
+        .map(|menu| menu.text_id)
+        .or_else(|| {
+            let spawn = ctx.db.game_creature_spawn().guid().find(npc.guid)?;
+            ctx.db
+                .game_gossip_spawn_greeting()
+                .guid()
+                .find(crate::creatures::source_of(&spawn))
+                .map(|row| row.text_id)
+        })
+        .unwrap_or(fallback);
     let rows = ctx.db.game_gossip_greeting().by_entry().filter(&npc.entry);
     winning_greeting(
         ctx,
@@ -553,7 +588,7 @@ fn service_available(
     selected_action: u32,
 ) -> bool {
     match selected_action {
-        gossip_option::VENDOR => {
+        gossip_option::VENDOR | gossip_option::ARMORER => {
             npc.npc_flags & npc_flags::VENDOR != 0
                 && ctx
                     .db

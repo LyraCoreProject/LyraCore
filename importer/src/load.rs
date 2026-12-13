@@ -1144,6 +1144,7 @@ mod tests {
         ("gossip", "game_gossip_option"),
         ("gossip", "game_gossip_option_detail"),
         ("gossip", "game_gossip_script"),
+        ("gossip", "game_gossip_spawn_greeting"),
         ("gossip", "game_npc_text"),
         ("gossip", "game_npc_text_slot"),
         ("gossip", "game_point_of_interest"),
