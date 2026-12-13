@@ -85,7 +85,7 @@ pub(super) fn on_spawn(ctx: &ReducerContext, guid: u64, entry: u32) {
         ctx.db.game_lunar_fortune().insert(LunarFortune {
             id: 0,
             scheduled_at: crate::time::schedule_time(ctx, at),
-            guid,
+            creature_guid: guid,
             life: super::current_life_seq(ctx, guid),
         });
     }
@@ -119,13 +119,14 @@ pub struct LunarFortune {
     #[auto_inc]
     pub id: u64,
     pub scheduled_at: ScheduleAt,
-    pub guid: u64,
+    pub creature_guid: u64,
     pub life: u64,
 }
 
 #[reducer]
 pub fn grant_lunar_fortune(ctx: &ReducerContext, row: LunarFortune) {
-    if !crate::time::scheduler_authorized(ctx) || super::current_life_seq(ctx, row.guid) != row.life
+    if !crate::time::scheduler_authorized(ctx)
+        || super::current_life_seq(ctx, row.creature_guid) != row.life
     {
         return;
     }
@@ -133,7 +134,7 @@ pub fn grant_lunar_fortune(ctx: &ReducerContext, row: LunarFortune) {
         .db
         .game_world_entity()
         .guid()
-        .find(row.guid)
+        .find(row.creature_guid)
         .filter(|unit| !unit.dead && unit.entry == ELUNE)
     {
         cast(ctx, &unit, 26522);
