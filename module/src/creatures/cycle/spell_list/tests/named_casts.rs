@@ -61,6 +61,20 @@ fn invader_shields_wait_after_an_existing_aura_and_shocks_work_at_range() {
 }
 
 #[test]
+fn doomrel_summons_once_at_half_health_even_between_whole_percentages() {
+    let mut f = fight(9039, 100, 4.0);
+    for (elapsed, health) in [(0, 501), (1, 500), (2, 499)] {
+        f.casters[0].named = named::Named::for_entry(9039, health, 1000, || 4.0);
+        f.pass(T0 + elapsed);
+        if health > 500 {
+            assert!(f.casts.is_empty());
+        } else {
+            assert_eq!(f.casts, [(CREATURE, 15092, CREATURE)]);
+        }
+    }
+}
+
+#[test]
 fn dungeon_scripts_keep_their_first_delays_and_distinguish_victim_from_random_threat() {
     for (entry, delay, spell, target) in [
         (9031, 3000, 13787, CREATURE),

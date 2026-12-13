@@ -860,6 +860,10 @@ fn place_summon_entity(
         entity.faction_template = summoner.faction_template;
         if let Some(owner) = ctx.db.game_world_entity().guid().find(summoner.guid) {
             crate::pvp::inherit_flag(&owner, &mut entity);
+            // EffectMultipleValue is zero for all three Summon Voidwalkers spells.
+            if guardian_seed.is_some() && entry == 8996 && !owner.is_player() {
+                entity.level = owner.level;
+            }
             if let SummonKind::Totem { slot, health } = kind {
                 entity.level = owner.level;
                 use lyracore_shared::constants::creature_traits;

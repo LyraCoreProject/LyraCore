@@ -1,4 +1,6 @@
 //! vmangos d9173eca blackrock_depths.h and instance_blackrock_depths.cpp::SetData.
+pub(crate) mod seven;
+
 use lyracore_package_delta::packed_gameobject_spawn_guid;
 use spacetimedb::ReducerContext;
 
@@ -368,6 +370,13 @@ pub(super) fn apply(
     let previous = get_encounter_state(ctx, instance, TOMB);
     let change =
         tomb(previous, signal, source.entry).ok_or_else(|| "invalid Tomb signal".to_string())?;
+    if signal != EncounterSignal::Fail || previous == ENCOUNTER_IN_PROGRESS {
+        apply_tomb(ctx, instance, signal, change);
+    }
+    Ok(())
+}
+
+fn apply_tomb(ctx: &ReducerContext, instance: u64, signal: EncounterSignal, change: Transition) {
     if let Some(open) = change.entrance {
         set_door(ctx, instance, ENTRANCE, open);
     }
@@ -381,7 +390,7 @@ pub(super) fn apply(
         }
     }
     upsert_state_row(ctx, instance, TOMB, change.state, 0);
-    Ok(())
+    seven::transition(ctx, instance, signal);
 }
 
 fn set_door(ctx: &ReducerContext, instance: u64, entry: u32, open: bool) {
