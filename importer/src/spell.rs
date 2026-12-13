@@ -2635,7 +2635,7 @@ pub(crate) mod tests {
             [
                 (A_PERIODIC_ENERGIZE, 24),
                 (A_PERIODIC_ENERGIZE, PERIODIC_PERCENT_OF_MAX),
-                (A_PERIODIC_ENERGIZE, 0),
+                (A_PERIODIC_ENERGIZE, -1), // Mana leech with no caster gain.
             ]
         );
     }
