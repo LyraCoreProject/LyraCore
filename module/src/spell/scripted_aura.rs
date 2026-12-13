@@ -36,11 +36,12 @@ fn linked_child(spell: u32) -> Option<u32> {
     }
 }
 
-/// The trinket stacks and the two effects of Hex of Jammal'an share display
+/// Dragon marks, trinket stacks and the two effects of Hex of Jammal'an share display
 /// names with their companions, but are independent spell holders.
 pub(super) fn companions(a: u32, b: u32) -> bool {
     let pair = (a.min(b), a.max(b));
-    pair == (12480, 12483) || linked_child(pair.0) == Some(pair.1)
+    matches!(pair, (12480, 12483) | (23182, 23183) | (25040, 25042))
+        || linked_child(pair.0) == Some(pair.1)
 }
 
 fn stoneform(unit: &mut WorldEntity, apply: bool) {
@@ -307,6 +308,15 @@ pub(super) fn tick(ctx: &ReducerContext, aura: &Aura) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dragon_pulses_leave_their_persistent_marks_intact() {
+        for (mark, pulse) in [(23182, 23183), (25040, 25042)] {
+            assert!(companions(mark, pulse));
+            assert!(companions(pulse, mark));
+        }
+        assert!(!companions(23182, 25042));
+    }
 
     #[test]
     fn expiry_dispel_and_death_choose_distinct_removal_casts() {

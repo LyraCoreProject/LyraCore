@@ -178,6 +178,9 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
         None => TickCadence::for_interval(now_micros, interval_micros),
     };
     if slice.index == 0 && cadence.proximity() {
+        if scope.covers(0) {
+            super::riggle::reconcile(ctx);
+        }
         crate::map_event::tick(ctx, |instance| scope.covers(instance));
     }
     let tick = crate::creatures::cycle::TickContext {
@@ -192,6 +195,9 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
 
     crate::instance::molten_core::ragnaros::update(ctx, &tick.scope);
     super::demetria::update(ctx, &tick.scope);
+    if cadence.proximity() {
+        super::cauldron::update(ctx, &tick.scope);
+    }
     super::kernobee::update(ctx, &tick.scope);
     super::obsidion::update(ctx, &tick.scope);
     super::piznik::update(ctx, &tick.scope);
@@ -206,6 +212,9 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::spirit_shade::update(ctx, &tick.scope);
     super::shahram::update(ctx, &tick.scope);
     super::triage::update(ctx, &tick.scope);
+    super::arlokk::update(ctx, &tick.scope);
+    super::venoxis::update(ctx, &tick.scope);
+    super::faulk::update(ctx, &tick.scope);
     super::vaelastrasz::update(ctx, &tick.scope);
     critter::update(ctx, &tick.scope);
     super::totem::update(ctx, &tick.scope);

@@ -435,6 +435,12 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (15261, "npc_spirit_shade")
             | (12920 | 12939, "npc_doctor")
             | (12923..=12925 | 12936..=12938, "npc_injured_patient")
+            | (3693, "npc_terenthis")
+            | (12858, "npc_torek")
+            | (6177, "npc_narm_faulk")
+            | (6172, "npc_henze_faulk")
+            | (15077, "npc_riggle_bassbait")
+            | (11152, "npc_the_scourge_cauldron")
             | (9033, "boss_general_angerforge")
             | (9520, "npc_grark_lorkrub")
             | (7850, "npc_kernobee")
@@ -1064,6 +1070,11 @@ fn templates(
             fields[..]
         else {
             unreachable!("fields names 14 columns")
+        };
+        let npc_flags = if entry == 620 {
+            npc_flags & !lyracore_shared::constants::npc_flags::QUESTGIVER
+        } else {
+            npc_flags
         };
         let template = crate::load::Row::new()
             .with("entry", entry)
@@ -1761,6 +1772,26 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&7780) {
         entries.extend([2691, 2694]);
     }
+    if [
+        14494, 14527, 14529, 14530, 14531, 14533, 14534, 14535, 14536,
+    ]
+    .iter()
+    .any(|entry| entries.contains(entry))
+    {
+        entries.insert(14503);
+    }
+    if entries.contains(&3693) {
+        entries.extend([3694]);
+    }
+    if entries.contains(&12858) {
+        entries.extend([12860, 12896, 12897]);
+    }
+    if entries.contains(&11152) {
+        entries.extend([11075, 11076, 11077, 11078]);
+    }
+    if entries.contains(&14507) {
+        entries.extend([14877, 14884]);
+    }
     if entries.contains(&12920) {
         entries.extend([12923, 12924, 12925]);
     }
@@ -2134,6 +2165,10 @@ pub(crate) mod tests {
             (1379, HashSet::from([1379, 2149])),
             (3439, HashSet::from([3439, 3282, 3451])),
             (8400, HashSet::from([8400, 8421, 8391])),
+            (3693, HashSet::from([3693, 3694])),
+            (12858, HashSet::from([12858, 12860, 12896, 12897])),
+            (11152, HashSet::from([11152, 11075, 11076, 11077, 11078])),
+            (14507, HashSet::from([14507, 14877, 14884])),
             (12920, HashSet::from([12920, 12923, 12924, 12925])),
             (12939, HashSet::from([12939, 12936, 12937, 12938])),
             (10812, HashSet::from([10812, 10813])),
@@ -2471,6 +2506,12 @@ pub(crate) mod tests {
             (15261, "npc_spirit_shade", false),
             (12920, "npc_doctor", false),
             (12923, "npc_injured_patient", false),
+            (3693, "npc_terenthis", false),
+            (12858, "npc_torek", false),
+            (6177, "npc_narm_faulk", false),
+            (6172, "npc_henze_faulk", false),
+            (15077, "npc_riggle_bassbait", false),
+            (11152, "npc_the_scourge_cauldron", false),
             (9033, "boss_general_angerforge", false),
             (9034, "boss_general_angerforge", true),
             (9520, "npc_grark_lorkrub", false),

@@ -447,6 +447,12 @@ function = "cupids_dart_checks_the_targets_mini_pet_and_leaves_guardians_alone"
 rung = "durable_module"
 
 [[known_gaps]]
+description = "Nature and Frost marks persist with the original caster, but applying them directly skips the child spell cast presentation."
+path = "module/src/spell/death_triggers.rs"
+symbol = "removed"
+evidence = "The death callbacks for 25042 and 23183 apply 25040 and 23182 through apply_script_auras to reach the dead recipient."
+
+[[known_gaps]]
 description = "spells.custom-flags: SEND_CHANNEL_VISUAL is held on 17 spells."
 path = "importer/src/vmangos_spell.rs"
 symbol = "read"
@@ -2472,6 +2478,11 @@ description = "Summon Blizzard (28560) makes the target self-cast 28561 but cann
 path = "module/src/spell/cast/scripted_effect.rs"
 symbol = "apply"
 evidence = "vmangos d9173eca SpellEffects.cpp:4285 passes the original caster. The Module’s TargetSelfCast uses the target as caster without a separate credit field."
+
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "dragon_pulses_leave_their_persistent_marks_intact"
+rung = "unit"
 
 [[tests]]
 path = "module/src/spell/death_triggers.rs"

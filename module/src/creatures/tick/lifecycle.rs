@@ -172,6 +172,8 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::creatures::spirit_shade::forget(ctx, guid);
     crate::creatures::shahram::forget(ctx, guid);
     crate::creatures::triage::forget(ctx, guid);
+    crate::creatures::venoxis::forget(ctx, guid);
+    crate::creatures::faulk::forget(ctx, guid);
     crate::creatures::vaelastrasz::forget(ctx, guid);
     crate::instance::molten_core::core_hound::forget(ctx, guid);
     crate::encounter::dungeons::temple::forget(ctx, guid);

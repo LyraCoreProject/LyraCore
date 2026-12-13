@@ -2859,7 +2859,8 @@ fn vmangos_creature_entries(
     entries.insert(9937); // The summoned Common Kitten needs its spawn and sight events.
     entries.insert(634); // Defias Gunpowder summons an Overseer.
     entries.extend([10441, 10461, 10536, 11876]); // Supply Crates and Hand of Iruxos
-    entries.extend([10506, 10992, 14515]); // Kirtonos, Enraged Panther, Arlokk
+    entries.extend([10506, 10992, 14515, 15101]); // Kirtonos, Enraged Panther, Arlokk and prowlers
+    entries.insert(14500); // J’eevee is summoned by events 8420 and 8438.
     entries.extend([7276, 7286, 7899, 7901, 7902, 11920, 14748]); // Graves, Landmark, Cask and Picnic Basket
     eventai::vmangos::include_required_templates(dump, &mut entries)?;
     Ok(entries)

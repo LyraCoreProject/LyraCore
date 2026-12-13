@@ -1070,6 +1070,9 @@ fn reward_ender(
         if npc.is_player()
             || npc.type_mask & type_mask::CREATURE != type_mask::CREATURE
             || !crate::helpers::in_same_partition(&npc, player.map_id, player.instance_id)
+            || (npc.entry == crate::creatures::riggle::ENTRY
+                && quest == crate::creatures::riggle::QUEST
+                && !crate::creatures::riggle::open(ctx))
             || (player.dead && !serves_dead(ctx, &npc))
         {
             return None;
@@ -2026,10 +2029,29 @@ impl RewardAftermath {
                 quest_entry: self.tmpl.entry,
             },
         );
-        let handled = matches!(&self.giver, GiverKind::Creature(entry)
-        if crate::game_events::war_effort::reward_collector(
-            ctx, *entry, self.giver_guid, self.character_guid, self.tmpl.entry,
-        ));
+        let handled = match &self.giver {
+            GiverKind::Creature(entry) => {
+                crate::game_events::war_effort::reward_collector(
+                    ctx,
+                    *entry,
+                    self.giver_guid,
+                    self.character_guid,
+                    self.tmpl.entry,
+                ) || crate::creatures::terenthis::suppress_end_script(
+                    ctx,
+                    *entry,
+                    self.giver_guid,
+                    self.tmpl.entry,
+                ) || crate::creatures::riggle::reward(
+                    ctx,
+                    *entry,
+                    self.giver_guid,
+                    self.character_guid,
+                    self.tmpl.entry,
+                )
+            }
+            _ => false,
+        };
         if !handled {
             start_giver_script(
                 ctx,

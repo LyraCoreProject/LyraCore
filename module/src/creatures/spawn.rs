@@ -620,6 +620,7 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
     crate::game_events::war_effort::prepare_collector(ctx, &mut entity);
     let entity = entity.insert(ctx);
     super::rest::settle_at_spawn(ctx, &entity);
+    super::riggle::on_spawn(ctx, &entity);
     super::jeevee::on_spawn(ctx, &entity);
     super::target_dummy::on_spawn(ctx, &entity);
     super::event_data::cast_at_spawn(ctx, payload.guid, &worn);

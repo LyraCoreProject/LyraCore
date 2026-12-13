@@ -1053,6 +1053,7 @@ impl EngageSink for CtxWorld<'_> {
             .iter()
             .filter_map(|guid| crate::pass::unit(self.ctx, *guid))
             .filter(|c| !c.is_player() && !c.dead && c.owner_guid == 0)
+            .filter(|c| c.entry != crate::creatures::spirit_shade::ENTRY)
             .filter(|c| !crate::creatures::blackwing::ignores_sight(self.ctx, c))
             .filter_map(|c| {
                 let victim = melee
@@ -1798,6 +1799,7 @@ impl SpellListSink for CtxWorld<'_> {
                     },
                 );
                 if (matches!(c.entry, 15324 | 15335) && !super::aq_trash::scripted(&c))
+                    || (c.entry == 9502 && (c.map_id != 230 || c.instance_id == 0))
                     || (c.entry == super::angerforge::ENTRY && !super::angerforge::boss(&c))
                     || (c.entry == 13282 && (c.map_id != 349 || c.instance_id == 0))
                     || (matches!(c.entry, 10503 | 11439) && (c.map_id != 289 || c.instance_id == 0))

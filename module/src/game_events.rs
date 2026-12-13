@@ -419,6 +419,9 @@ pub(crate) fn holiday_running(ctx: &ReducerContext, holiday_id: u32) -> bool {
 
 /// vmangos `Quest::IsActive`: whether givers offer `quest_entry` now.
 pub(crate) fn quest_offered(ctx: &ReducerContext, quest_entry: u32) -> bool {
+    if quest_entry == crate::creatures::riggle::QUEST && !crate::creatures::riggle::open(ctx) {
+        return false;
+    }
     use crate::quest::game_quest_acceptance;
     if ctx
         .db

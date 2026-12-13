@@ -1783,6 +1783,10 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
     let channeled = header.channeled;
     let target_a = s.implicit_target_a[i];
     let target_b = s.implicit_target_b[i];
+    if s.id == 16598 && target_a == 27 {
+        // Shahram supplies its owner as the explicit recipient of Will.
+        return T_TARGET_ALLY;
+    }
     if s.effect[i] == EFFECT_PERSISTENT_AREA_AURA {
         return ground_area_target(target_a);
     }
