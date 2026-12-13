@@ -274,6 +274,7 @@ struct Scenario {
     eventai_ai_events: RefCell<Vec<(u64, u64, eventai::AiEventKind, u32)>>,
     eventai_stand_states: RefCell<HashMap<u64, u8>>,
     eventai_spell_lists: HashMap<u64, u32>,
+    eventai_moves: Vec<(u64, eventai::PointMove)>,
     eventai_auto_attacks: RefCell<HashMap<u64, bool>>,
     eventai_sheaths: RefCell<HashMap<u64, u8>>,
     eventai_react_states: RefCell<HashMap<u64, CreatureReactState>>,
@@ -1785,6 +1786,20 @@ impl EventAiWorld for Scenario {
             .collect()
     }
 
+    fn eventai_hostile_references(&self, victim: u64) -> Vec<u64> {
+        self.fights
+            .borrow()
+            .iter()
+            .rev()
+            .filter(|fight| fight.victim == victim)
+            .map(|fight| fight.attacker)
+            .collect()
+    }
+
+    fn eventai_selectable(&self, _guid: u64) -> bool {
+        true
+    }
+
     fn eventai_threat(&self, creature_guid: u64) -> Vec<(u64, i64)> {
         crate::threat::rank(
             self.threat
@@ -2234,6 +2249,24 @@ impl EventAiWorld for Scenario {
         state.ranged_distance = distance_yd;
         state.ranged_angle = angle_rad;
         state.ranged_posture_active = true;
+    }
+
+    fn eventai_change_npc_flags(&mut self, guid: u64, change: eventai::RelayFlagChange) -> bool {
+        let state = self.eventai_creature_state(guid);
+        self.apply_eventai_presentation(
+            guid,
+            state.lifecycle_id,
+            state.definition_revision,
+            CreaturePresentationInstruction::ModifyNpcFlags(change),
+        )
+    }
+
+    fn eventai_move_to(&mut self, guid: u64, step: eventai::PointMove) -> bool {
+        if !step.forced && self.movement_blocked(guid) {
+            return false;
+        }
+        self.eventai_moves.push((guid, step));
+        true
     }
 
     fn apply_eventai_movement(&mut self, creature_guid: u64, operation: MovementOperation) -> bool {
@@ -2911,6 +2944,14 @@ impl EventAiWorld for Scenario {
                 .remove(&creature_guid);
         }
         true
+    }
+
+    fn eventai_lethal_self_damage(&mut self, guid: u64) -> bool {
+        if self.eventai_lethal_floor(guid).is_some() {
+            self.creatures.borrow_mut().get_mut(&guid).unwrap().health = 1;
+            return true;
+        }
+        self.eventai_force_death(guid)
     }
 
     fn eventai_force_death(&mut self, creature_guid: u64) -> bool {

@@ -43,6 +43,15 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "direct_swaps_keep_whitemane_and_the_mirage_racers_as_actors", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "lethal_damage_requires_the_same_creature_on_both_sides", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "direct_point_moves_keep_the_force_bit_and_arrival_id", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "friendly_health_takes_the_newest_qualifying_reference_on_the_same_victim", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_death.rs", function = "a_full_health_self_hit_respects_the_lethal_floor", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_swapped_spell_list_requires_a_creature_and_keeps_the_caller_unchanged", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_direct_move_only_overrides_a_root_when_forced", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "direct_movement_preserves_the_point_and_validates_swapped_actors", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "script_searches_rank_by_surface_distance_and_exclude_the_outer_boundary", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "summon_despawn_uses_the_entry_and_summon_repeat_window", rung = "unit" },
     { path = "module/tests/eventai_runtime_boundaries.rs", function = "summon_death_precedes_owner_notification_and_despawn_has_its_own_edge", rung = "durable_module" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "range_adds_both_radii_and_excludes_the_outer_boundary", rung = "unit" },
@@ -199,7 +208,7 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.command, 467 full-world in conformance/vmangos-port-census/creature-ai.md, less the 11 rules a model of the compiler keeps since emote 0 and every TempSummonType translate; the next manifest confirms it. vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Direct casts, speech and script starts evaluate command conditions on the resolved participants. Retargeted or swapped commands of other kinds and predicates unavailable to the shared evaluator still prevent translation."
+description = "Direct casts, speech, script starts and selected creature actions evaluate command conditions on the resolved participants. Retargeted or swapped commands of other kinds and predicates unavailable to the shared evaluator still prevent translation."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.command-condition; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -217,7 +226,7 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.encounter; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "EventAI trigger 29 handles waypoint arrivals and scripted MovePoint arrivals. Direct creature_ai_scripts command 3 and relative or random destinations remain unsupported, so some creatures cannot start the move that would fire their rule."
+description = "EventAI trigger 29 handles waypoint arrivals and scripted MovePoint arrivals. Direct command 3 accepts fixed destinations. Relative and random destinations still prevent some creatures from starting the move that would fire their rule."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "Event::compile"
 evidence = "World Source 46417908 has 19 point rules and two waypoint rules. Deathstalker Vincent needs creature_ai_scripts 444402 command 3 to reach point 1. The Mindless Undead chain uses random destinations in 1103003 and 1103004. vmangos d9173eca CreatureEventAI::MovementInform matches motion type and point exactly. Map::ScriptCommand_MoveTo calls MovePoint only with SF_MOVETO_POINT_MOVEGEN. See module/src/creatures/cycle/harness/eventai_movement.rs."
@@ -241,7 +250,7 @@ symbol = "instruction"
 evidence = "Row counts of the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot over the scripts quest_template, gossip_menu_option and gossip_menu name; docs/data-ingestion.md#script-tables lists what is translated. The kept counts come from a model of the compiler, because local importer runs were paused; the next creature-ai Compatibility Manifest confirms them."
 
 [[known_gaps]]
-description = "A script MOVE_TO differs from vmangos in four ways; the kept quest and gossip scripts hold 98 move rows in 30 scripts. MOVE_PATHFINDING (58 rows, 19 scripts) follows a Route Path only when navigation finds one that arrives at the point within 112 yd, and otherwise the move is one straight leg; vmangos builds its own path and stops where an incomplete one ends. So the move always ends at the point, which is what MOVE_FORCE_DESTINATION (47 rows, 15 scripts) asks and more than the 11 pathfinding rows without it ask. SF_MOVETO_FORCED (47 rows, 15 scripts) changes nothing: the Module moves a living creature whether or not it is rooted or stunned, where vmangos moves such a creature only with the flag. SF_MOVETO_POINT_MOVEGEN (10 rows, 4 scripts) changes nothing: every scripted leg holds against the creature's idle movement until it lands, and none reports arrival at a point, so a nonzero point id refuses its script (none in a script that otherwise imports). MOVE_STRAIGHT_PATH refuses its script too (3 rows in the seven tables, none in a script that otherwise imports). The final facing is stored when the leg starts."
+description = "The kept quest and gossip scripts hold 98 move rows in 30 scripts. MOVE_PATHFINDING (58 rows, 19 scripts) follows a Route Path only when navigation finds one that arrives at the point within 112 yd, and otherwise the move is one straight leg; vmangos builds its own path and stops where an incomplete one ends. So the move always ends at the point, which is what MOVE_FORCE_DESTINATION (47 rows, 15 scripts) asks and more than the 11 pathfinding rows without it ask. In delayed scripts SF_MOVETO_FORCED (47 rows, 15 scripts) changes nothing. The Module moves a living creature whether or not it is rooted or stunned, where vmangos moves such a creature only with the flag. Only SF_MOVETO_POINT_MOVEGEN reports a point arrival, but every scripted leg holds against idle movement until it lands. MOVE_STRAIGHT_PATH refuses its script too (3 rows in the seven tables, none in a script that otherwise imports). The final facing is stored when the leg starts."
 path = "module/src/creatures/leg.rs"
 symbol = "ScriptedMove"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next creature-ai Compatibility Manifest confirms the refusals. The Route Path branch has no test with navigation data. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ScriptCommands.cpp Map::ScriptCommand_MoveTo and Unit.cpp Unit::MonsterMoveWithSpeed."
@@ -257,12 +266,6 @@ description = "Once a script's source creature has no corpse left, every command
 path = "module/src/creatures/eventai/relay.rs"
 symbol = "advance_run"
 evidence = "Source reading, not measured. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Map.cpp Map::FindScriptInitialTargets resolves a guid still in the map, and Creature::ForcedDespawn keeps the object."
-
-[[known_gaps]]
-description = "Delayed scripts measure nearest-creature and nearest-GameObject distances between centres. vmangos FindNearestCreature and FindNearestGameObject use IsWithinDistInMap, which subtracts both bounding radii."
-path = "module/src/creatures/eventai/relay.rs"
-symbol = "nearby_creatures"
-evidence = "Source reading, not measured. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ScriptMgr.cpp GetTargetByType."
 
 [[known_gaps]]
 description = "Direct EventAI still refuses instance data selectors, initial swaps for script starts and creature swaps for attack starts. Named creatures must be present in the same instance and generally alive. Nearest selection breaks distance ties by GUID and can miss a large creature beyond the searched cells."
@@ -295,7 +298,7 @@ symbol = "eventai_on_receive_emote"
 evidence = "creature_script_behavior step wave; vmangos d9173eca src/game/AI/CreatureEventAI.cpp:838 ReceiveEmote, src/game/Handlers/ChatHandler.cpp:752"
 
 [[known_gaps]]
-description = "Script command 5 (SCRIPT_COMMAND_INTERRUPT_CASTS) cannot interrupt delayed spells or use a swapped EventAI source."
+description = "Script command 5 (SCRIPT_COMMAND_INTERRUPT_CASTS) cannot interrupt delayed spells."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. Of five rows, quest_end_scripts 985 sets withDelayed and creature_ai_scripts 184204 swaps the final source. See vmangos d9173eca ScriptCommands.cpp Map::ScriptCommand_InterruptCasts and SpellCaster.cpp SpellCaster::InterruptNonMeleeSpells. PendingSpellImpact does not identify the current generic cast."
@@ -355,7 +358,7 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Both compilers support provided, current and reset home positions for creature actors. A reached waypoint still takes precedence on evade. Delayed scripts can fall back to a known creature target. Direct EventAI source swaps and applying the scripted heading to the final return spline remain unsupported."
+description = "Both compilers support provided, current and reset home positions for creature actors. A reached waypoint still takes precedence on evade. Delayed scripts can fall back to a known creature target. The final return spline still omits the scripted heading."
 path = "module/src/creatures/eventai/movement.rs"
 symbol = "apply"
 evidence = "World Source 46417908, patch 10. 51 supplied poses, 17 saves and 18 resets. Generic script 492402 sets Guard Jarad’s home at two seconds. See vmangos d9173eca Map::ScriptCommand_SetHomePosition and Creature::GetRespawnCoord."
@@ -373,19 +376,13 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 57 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Script command 48 (SCRIPT_COMMAND_DEAL_DAMAGE) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 8 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "EventAI command 55 cannot switch a different creature's Spell List through a source swap. The delayed compiler accepts the command for a creature source, but generic scripts 9232 and 1450903 and quest start 5713 still contain other unsupported commands."
+description = "EventAI command 55 accepts initial and final creature swaps. Mograine’s resurrection rule 397606 still loses Whitemane’s Spell List change because its child script 9232 needs the Scarlet Monastery encounter update."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_command"
-evidence = "World Source 46417908, patch 10. Of 14 creature_ai_scripts rows for command 55, 184204 swaps the final parties and 397606 swaps the initial parties. The other four rows occur in generic_scripts 9232 (command 37), 1450903 (52) and quest_start_scripts 5713 (61). See vmangos d9173eca Map::ScriptCommand_CreatureSpells and Map::FindScriptFinalTargets."
+evidence = "World Source 46417908, patch 10. Of 14 creature_ai_scripts rows for command 55, 184204 swaps the final parties and 397606 swaps the initial parties. Rule 397606 starts generic_scripts 9232, whose command 37 writes field 1 to state 3. The delayed compiler has no binding for this write. See vmangos d9173eca Map::ScriptCommand_CreatureSpells and Map::FindScriptFinalTargets."
 
 [[known_gaps]]
-description = "Both compilers translate command 60 for creature actors. A one-shot route stops at the final waypoint and retains that point for combat returns. The Module does not restart the default movement generator there. Script routes use ordinary patrol navigation even for special paths and omit nested splines. Missing routes leave the previous movement intact. EventAI source swaps remain unsupported."
+description = "Both compilers translate command 60 for creature actors. A one-shot route stops at the final waypoint and retains that point for combat returns. The Module does not restart the default movement generator there. Script routes use ordinary patrol navigation even for special paths and omit nested splines. Missing routes leave the previous movement intact. EventAI accepts named, nearby and supplied creature actors."
 path = "module/src/creatures/eventai/movement.rs"
 symbol = "script_start"
 evidence = "World Source 46417908, patch 10. Of 126 rows, 6 use default lookup, 20 name a GUID path, 19 a template path and 81 a special path. Nine delay the start and eleven repeat. Quest end 3182 waits 5000 ms, quest start 96 selects point 2 and movement script 149713 repeats from point 15. See vmangos d9173eca Map::ScriptCommand_StartWaypoints, WaypointManager::GetDefaultPath and WaypointMovementGenerator::InitializeWaypointPath and StartMove."
@@ -1295,12 +1292,6 @@ description = "An Orgrimmar rifleman’s death within 30 yards of Saurfang does 
 path = "module/src/creatures/eventai/edges.rs"
 symbol = "creature_ai_on_creature_death"
 evidence = "vmangos d9173eca npc_orgrimmar_rifleman at src/scripts/world/world_event_wareffort.cpp:895-905,1108-1117. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "An EventAI friendly-health event can heal a creature fighting a different enemy. It picks the greatest qualifying deficit among nearby engaged friends. With a victim, vmangos takes the first qualifying friend on that victim’s hostile reference list."
-path = "module/src/creatures/eventai/combat.rs"
-symbol = "wounded_friendly"
-evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent EVENT_T_FRIENDLY_HP calls src/game/Objects/Unit.cpp Unit::FindLowestHpFriendlyUnit. This is the EventAI trigger, separate from Spell List slots 17 and 18."
 
 [[known_gaps]]
 description = "An out-of-combat sight event picks the nearest qualifying unit on a cycle. vmangos evaluates the event for each unit presented to MoveInLineOfSight, so a nearer unit need not receive the first invocation."

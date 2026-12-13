@@ -186,6 +186,12 @@ fn validate_definition_dependencies(
                         ));
                     }
                     CreatureInstruction::SetSpellList(choices)
+                    | CreatureInstruction::AsSelectedCreature(
+                        super::model::SelectedCreatureInstruction {
+                            action: super::model::ExtraCreatureAction::SpellList(choices),
+                            ..
+                        },
+                    )
                     | CreatureInstruction::AsExtraCreature(
                         super::model::ExtraCreatureInstruction {
                             action: super::model::ExtraCreatureAction::SpellList(choices),
@@ -788,17 +794,36 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
     let (selector, action) = rest
         .split_once(':')
         .ok_or("missing extra creature action")?;
-    let InstructionTarget::CreatureSource(super::relay::RelaySubject::MapEventExtraCreature(
+    let source = parse_script_target(selector, true)?;
+    if !matches!(
         source,
-    )) = parse_script_target(selector, true)?
-    else {
-        return Err("expected a map event extra creature source".into());
-    };
+        InstructionTarget::CreatureSource(_) | InstructionTarget::ProvidedTarget
+    ) {
+        return Err("expected a creature source".into());
+    }
     let action = match parse_action(action)? {
+        CreatureInstruction::Presentation(CreaturePresentationInstruction::ModifyNpcFlags(
+            change,
+        )) => ExtraCreatureAction::NpcFlags(change),
         CreatureInstruction::SetPhase(phase) => ExtraCreatureAction::Phase(phase),
         CreatureInstruction::Movement(MovementOperation::ReplaceIdle(
             IdleMovementIntent::Stationary,
         )) => ExtraCreatureAction::Idle,
+        CreatureInstruction::Movement(
+            op @ (MovementOperation::SetCombatMovement(_)
+            | MovementOperation::SetHome(_)
+            | MovementOperation::SetDefault(_)
+            | MovementOperation::StartWaypoints(_)),
+        ) => ExtraCreatureAction::Movement(op),
+        CreatureInstruction::SetLethalDamageFloor(floor) => ExtraCreatureAction::LethalFloor(floor),
+        CreatureInstruction::Speak(speech)
+            if speech.target == InstructionTarget::ProvidedTarget =>
+        {
+            ExtraCreatureAction::Speak(speech)
+        }
+        CreatureInstruction::Emote(emote) if emote.target == InstructionTarget::SelfActor => {
+            ExtraCreatureAction::Emote(emote.emote_id)
+        }
         CreatureInstruction::SetAutoAttack(enabled) => ExtraCreatureAction::AutoAttack(enabled),
         CreatureInstruction::SetSpellList(choices) => ExtraCreatureAction::SpellList(choices),
         CreatureInstruction::InterruptCasts(spell) => ExtraCreatureAction::Interrupt(spell),
@@ -807,8 +832,19 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
         }
         _ => return Err("unsupported extra creature action".into()),
     };
-    Ok(CreatureInstruction::AsExtraCreature(
-        ExtraCreatureInstruction { source, action },
+    if let InstructionTarget::CreatureSource(super::relay::RelaySubject::MapEventExtraCreature(
+        extra,
+    )) = source
+    {
+        return Ok(CreatureInstruction::AsExtraCreature(
+            ExtraCreatureInstruction {
+                source: extra,
+                action,
+            },
+        ));
+    }
+    Ok(CreatureInstruction::AsSelectedCreature(
+        super::model::SelectedCreatureInstruction { source, action },
     ))
 }
 
@@ -823,6 +859,25 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
     }
     let fields: Vec<&str> = encoded.split(':').collect();
     match fields.as_slice() {
+        ["point-move", forced, rest @ ..] => {
+            let (inform_point, fields) = match rest {
+                ["move", fields @ ..] => (None, fields),
+                ["move-inform", point, fields @ ..] => (Some(parse_u32(point)?), fields),
+                _ => return Err("invalid point move".into()),
+            };
+            let movement = super::relay::RelayMove::parse(fields)?;
+            Ok(CreatureInstruction::MoveTo(super::model::PointMove {
+                movement: movement.movement,
+                x: movement.x.to_bits(),
+                y: movement.y.to_bits(),
+                z: movement.z.to_bits(),
+                facing: movement.facing.map(f32::to_bits),
+                travel_ms: movement.travel_ms,
+                pathfinding: movement.pathfinding,
+                inform_point,
+                forced: parse_bool(forced)?,
+            }))
+        }
         ["terminate-condition", condition, quest, flags] => Ok(
             CreatureInstruction::TerminateCondition(parse_termination(condition, quest, flags)?),
         ),
@@ -1163,6 +1218,7 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 },
             },
         )),
+        ["lethal-self-damage"] => Ok(CreatureInstruction::LethalSelfDamage),
         ["force-death"] => Ok(CreatureInstruction::ForceDeath),
         ["threat-selected", percent, target] => Ok(CreatureInstruction::ScaleSelectedThreat(
             ScaleSelectedThreatInstruction {
@@ -1948,6 +2004,40 @@ mod tests {
         }
         assert!(parse_instruction("activate-object:use:source").is_err());
         assert!(parse_instruction("reset-door-or-button:creature-guid:55").is_err());
+    }
+
+    #[test]
+    fn direct_movement_preserves_the_point_and_validates_swapped_actors() {
+        let CreatureInstruction::MoveTo(step) =
+            parse_instruction("point-move:1:move-inform:7:run:1:2:3:none:500:path").unwrap()
+        else {
+            panic!("expected a point move");
+        };
+        assert_eq!(
+            [step.x, step.y, step.z].map(f32::from_bits),
+            [1.0, 2.0, 3.0]
+        );
+        assert_eq!(step.inform_point, Some(7));
+        assert!(step.forced && step.pathfinding);
+        assert_eq!(step.travel_ms, 500);
+        for wire in [
+            "as:provided:speak:say:provided:6532",
+            "as:provided:combat-movement:1",
+            "as:provided:lethal-floor:off",
+            "as:source.nearby-creature.14871.30:npc-flags:2:add",
+            "as:source.creature-guid.42:start-waypoints:3:0:0:0:0:4251",
+            "as:source.nearby-creature.5480.5:emote:1:self",
+        ] {
+            assert!(
+                matches!(
+                    parse_instruction(wire),
+                    Ok(CreatureInstruction::AsSelectedCreature(_))
+                ),
+                "{wire}"
+            );
+        }
+        assert!(parse_instruction("as:provided:spell-list:1").is_err());
+        assert!(parse_instruction("as:source.creature-guid.0:set-home:current").is_err());
     }
 
     #[test]

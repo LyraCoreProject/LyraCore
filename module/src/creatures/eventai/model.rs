@@ -895,6 +895,29 @@ pub enum CreatureInstruction {
     SendNearbyEvent(NearbyEvent),
     MeetingStone(MeetingStoneInstruction),
     AsExtraCreature(ExtraCreatureInstruction),
+    AsSelectedCreature(SelectedCreatureInstruction),
+    MoveTo(PointMove),
+    LethalSelfDamage,
+}
+
+/// Store coordinates as IEEE bits like HomePose so authored rules retain exact equality.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PointMove {
+    pub movement: super::relay::RelayForcedMovement,
+    pub x: u32,
+    pub y: u32,
+    pub z: u32,
+    pub facing: Option<u32>,
+    pub travel_ms: u32,
+    pub pathfinding: bool,
+    pub inform_point: Option<u32>,
+    pub forced: bool,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Debug, Eq, PartialEq)]
+pub struct SelectedCreatureInstruction {
+    pub source: InstructionTarget,
+    pub action: ExtraCreatureAction,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, Eq, PartialEq)]
@@ -911,6 +934,11 @@ pub enum ExtraCreatureAction {
     SpellList(Vec<u32>),
     Interrupt(u32),
     CombatStop,
+    Movement(MovementOperation),
+    LethalFloor(SetLethalDamageFloorInstruction),
+    Speak(SpeakInstruction),
+    Emote(u32),
+    NpcFlags(super::RelayFlagChange),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

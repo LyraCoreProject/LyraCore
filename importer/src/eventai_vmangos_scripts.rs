@@ -659,7 +659,7 @@ impl Compiling<'_> {
                 let count = 1 + c.longs[1..].iter().take_while(|id| **id != 0).count();
                 Ok(format!("emote:{}", joined(&c.longs[..count])))
             }
-            3 => self.move_to(),
+            3 => c.move_to(),
             4 if d <= 2 => {
                 let (field, named) = match a {
                     46 => ("unit", super::SCRIPT_UNIT_FLAGS),
@@ -773,6 +773,9 @@ impl Compiling<'_> {
                 "creature-control:{}",
                 source.flee(&mut script.texts)?
             )),
+            48 if c.longs == [100, 1, 0, 0] && self.actor == self.target => {
+                Ok("creature-control:lethal-self-damage".into())
+            }
             49 if a <= 1 => Ok(format!("creature-control:zone-combat:{a}")),
             50 => Ok(format!("creature-control:help:{}", c.help_radius()?)),
             51 if a <= 2 => Ok(format!("creature-control:sheath:{a}")),
@@ -919,25 +922,26 @@ impl Compiling<'_> {
         }
         Err(self.refused("participants"))
     }
+}
 
+impl Command {
     /// vmangos `Map::ScriptCommand_MoveTo`; docs/data-ingestion.md#script-tables has what is kept.
-    fn move_to(&self) -> Result<String, String> {
+    pub(super) fn move_to(&self) -> Result<String, String> {
         const PATHFINDING: u32 = 0x1;
         const WALK: u32 = 0x2;
         const RUN: u32 = 0x4;
         const FORCE_DESTINATION: u32 = 0x40;
-        let c = self.command;
-        let [coordinates, travel_ms, options, flags] = c.longs;
-        let [point_id, unused @ ..] = c.ints;
+        let [coordinates, travel_ms, options, flags] = self.longs;
+        let [point_id, unused @ ..] = self.ints;
         if coordinates != 0 {
-            return Err(self.refused("coordinates-type"));
+            return Err("command:3:coordinates-type".into());
         }
         if options & !(PATHFINDING | WALK | RUN | FORCE_DESTINATION) != 0 {
-            return Err(self.refused("movement-options"));
+            return Err("command:3:movement-options".into());
         }
         // SF_MOVETO_FORCED and SF_MOVETO_POINT_MOVEGEN.
         if flags & !3 != 0 || unused != [0; 3] {
-            return Err(self.refused("parameters"));
+            return Err("command:3:parameters".into());
         }
         let movement = if options & RUN != 0 {
             "run"
@@ -946,7 +950,7 @@ impl Compiling<'_> {
         } else {
             "inherit"
         };
-        let [x, y, z, o] = c.position;
+        let [x, y, z, o] = self.position;
         let facing = if o > 0.0 {
             o.to_string()
         } else {
@@ -967,7 +971,9 @@ impl Compiling<'_> {
             "{command}:{movement}:{x}:{y}:{z}:{facing}:{travel_ms}:{route}"
         ))
     }
+}
 
+impl Compiling<'_> {
     /// vmangos `Map::ScriptCommand_SummonCreature`.
     fn summon(&self, script: &mut Script) -> Result<String, String> {
         const SET_RUN: i32 = 0x1;
@@ -2397,6 +2403,79 @@ mod tests {
         source.world.object_types.insert(180, (1, 0));
         source.world.gameobject_templates.insert(180);
         source
+    }
+
+    #[test]
+    fn direct_swaps_keep_whitemane_and_the_mirage_racers_as_actors() {
+        let mut source = placed();
+        source.spell_lists.insert(39770);
+        spoken(&mut source, 6532);
+        let compile =
+            |c: &Command| source.compile_command(c, &mut Default::default(), &HashSet::from([100]));
+        let mut say = aimed(0, [0; 4], (0, [0; 2]), SWAP_INITIAL);
+        say.ints[0] = 6532;
+        assert_eq!(
+            compile(&say).unwrap(),
+            "as:provided:speak:say:provided:6532"
+        );
+        let mut list = aimed(55, [39770, 0, 0, 0], (0, [0; 2]), SWAP_INITIAL);
+        list.ints[0] = 100;
+        assert_eq!(
+            compile(&list).unwrap(),
+            format!("as:provided:spell-list:{}", joined(&[39770; 100]))
+        );
+        let mut race = aimed(60, [3, 0, 0, 0], (11, [900, 0]), SWAP_FINAL);
+        race.ints[1] = 4251;
+        let guid = source.script_creature_guid(900).unwrap();
+        assert_eq!(
+            compile(&race).unwrap(),
+            format!("as:source.creature-guid.{guid}:start-waypoints:3:0:0:0:0:4251")
+        );
+        race.target_params[0] = 901;
+        assert!(compile(&race).is_err());
+    }
+
+    #[test]
+    fn lethal_damage_requires_the_same_creature_on_both_sides() {
+        let source = source();
+        let direct =
+            |c: &Command| source.compile_command(c, &mut Default::default(), &HashSet::new());
+        let mut hit = aimed(48, [100, 1, 0, 0], (0, [0; 2]), TARGET_SELF);
+        assert_eq!(direct(&hit).unwrap(), "lethal-self-damage");
+        assert_eq!(
+            compiled(&source, std::slice::from_ref(&hit)).unwrap(),
+            ["source>source,creature-control:lethal-self-damage"]
+        );
+        hit.flags = 0;
+        assert!(direct(&hit).is_err());
+        assert!(compiled(&source, std::slice::from_ref(&hit)).is_err());
+        hit.flags = SWAP_FINAL | TARGET_SELF;
+        hit.target = 10;
+        hit.target_params = [100, 30];
+        assert_eq!(
+            compiled(&source, std::slice::from_ref(&hit)).unwrap(),
+            ["nearby-creature:100:30>nearby-creature:100:30,creature-control:lethal-self-damage"]
+        );
+        hit.longs[0] = 99;
+        assert!(compiled(&source, &[hit]).is_err());
+    }
+
+    #[test]
+    fn direct_point_moves_keep_the_force_bit_and_arrival_id() {
+        let source = source();
+        let mut command = step(3, [0, 0, 68, 3]);
+        command.ints[0] = 1;
+        command.position = [-219.311, 2147.68, 80.9921, 3.63082];
+        assert_eq!(
+            source
+                .compile_command(&command, &mut Default::default(), &HashSet::new())
+                .unwrap(),
+            "point-move:1:move-inform:1:run:-219.311:2147.68:80.9921:3.63082:0:straight"
+        );
+        command.longs[0] = 2;
+        assert!(source
+            .compile_command(&command, &mut Default::default(), &HashSet::new())
+            .is_err());
     }
 
     #[test]
