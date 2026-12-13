@@ -1395,6 +1395,26 @@ pub(crate) fn frozen_eff_p1(e: &SpellEffect) -> i32 {
     }
 }
 
+// Aura::CalculatePeriodic starts these timers at zero. A refresh preserves
+// the running timer for the same exceptions instead of adding a fresh period.
+fn immediate_periodic(spell_id: u32) -> bool {
+    matches!(
+        spell_id,
+        6474 | 8145 | 8167 | 8172 | 8179 | 8515 | 10609 | 10612 | 13797 | 14298
+            ..=14301 | 23184 | 25041
+    )
+}
+
+fn first_tick_micros(spell_id: u32, now: i64, period_ms: u32) -> i64 {
+    if period_ms == 0 {
+        0
+    } else if immediate_periodic(spell_id) {
+        now.max(1) // zero is reserved for auras without a timer
+    } else {
+        now + i64::from(period_ms) * 1000
+    }
+}
+
 /// Puts or refreshes one Aura; false when stacking or a full slot bar refuses it.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn place_aura(
@@ -1420,11 +1440,8 @@ pub(crate) fn place_aura(
     } else {
         e.period_ms
     };
-    let next_tick_micros = if period_ms > 0 {
-        now.to_micros_since_unix_epoch() + i64::from(period_ms) * 1000
-    } else {
-        0
-    };
+    let next_tick_micros =
+        first_tick_micros(hdr.spell_id, now.to_micros_since_unix_epoch(), period_ms);
 
     // Recasting the same mount must preserve sibling effects from this cast.
     if e.kind == A_MOUNTED
@@ -1508,7 +1525,10 @@ pub(crate) fn place_aura(
             a.amount = points;
         }
         a.amount_remaining = amount_remaining;
-        a.next_tick_micros = next_tick_micros;
+        if !immediate_periodic(hdr.spell_id) || a.period_ms != period_ms || a.next_tick_micros == 0
+        {
+            a.next_tick_micros = next_tick_micros;
+        }
         a.period_ms = period_ms;
         a.applied_at = now;
         a.eff_p1 = eff_p1;
@@ -3131,6 +3151,15 @@ fn pickpocket_copper(level: u32) -> u32 {
 
 #[cfg(test)]
 mod effect_handler_tests {
+    #[test]
+    fn immolation_trap_is_due_on_the_first_pass_in_every_rank() {
+        for id in [13797, 14298, 14299, 14300, 14301] {
+            assert_eq!(super::first_tick_micros(id, 5000, 3000), 5000);
+            assert_eq!(super::first_tick_micros(id, 5000, 0), 0);
+        }
+        assert_eq!(super::first_tick_micros(14302, 5000, 3000), 3_005_000);
+    }
+
     #[test]
     fn refocus_resets_only_the_four_hunter_shot_families_with_recovery() {
         let reset = super::cooldown_reset(&super::SpellEffect::blank(24531, 0)).unwrap();

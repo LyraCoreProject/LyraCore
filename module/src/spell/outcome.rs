@@ -122,6 +122,8 @@ cast_refusal_reasons! {
     FoodLowLevel = 54,
     NotOnTransport = 55,
     BadImplicitTargets = 56,
+    OnlyIndoors = 57,
+    TargetInCombat = 58,
 }
 
 impl CastRefusalReason {

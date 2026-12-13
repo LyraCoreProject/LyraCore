@@ -12,7 +12,9 @@ use super::targeting::{
 };
 use crate::combat::AttackOutcome;
 use crate::geometry::{distance_3d, is_behind, is_facing};
-use crate::spell::tables::SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT;
+use crate::spell::tables::{
+    SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT, SPELL_ATTR_ONLY_INDOORS, SPELL_ATTR_ONLY_OUTDOORS,
+};
 use crate::{game_creature_template, game_world_entity, WorldEntity};
 
 use crate::{game_item_instance, game_item_template, game_spell_reagent};
@@ -2419,6 +2421,17 @@ fn check_cast_gates(
     Ok(())
 }
 
+fn terrain_refusal(attributes: u32, indoors: impl FnOnce() -> bool) -> Option<CastRefusalReason> {
+    if attributes & (SPELL_ATTR_ONLY_INDOORS | SPELL_ATTR_ONLY_OUTDOORS) == 0 {
+        return None;
+    }
+    match indoors() {
+        true if attributes & SPELL_ATTR_ONLY_OUTDOORS != 0 => Some(CastRefusalReason::MountIndoors),
+        false if attributes & SPELL_ATTR_ONLY_INDOORS != 0 => Some(CastRefusalReason::OnlyIndoors),
+        _ => None,
+    }
+}
+
 struct GateCheck<'a> {
     ctx: &'a ReducerContext,
     caster: &'a WorldEntity,
@@ -2613,6 +2626,22 @@ impl GateCheck<'_> {
     }
 
     fn check_mount(&self) -> Result<(), CastGateRefusal> {
+        // Mounts have their own ordered death, water and terrain checks.
+        if !self.spell.effects.iter().any(|e| e.kind == A_MOUNTED) {
+            let caster = self.caster;
+            if caster.is_player() && !caster.godmode {
+                if let Some(reason) = terrain_refusal(self.spell.header.attributes, || {
+                    let at = crate::world::position(self.ctx, caster);
+                    crate::vmap::is_indoor(self.ctx, caster.map_id, at.x, at.y, at.z)
+                }) {
+                    return Err(CastGateRefusal::other(
+                        reason,
+                        "spell cannot be cast in this location",
+                    ));
+                }
+            }
+            return Ok(());
+        }
         crate::mount::check_mount_cast(
             self.ctx,
             self.caster,
@@ -2665,12 +2694,19 @@ impl GateCheck<'_> {
             return Ok(());
         }
         let dist = crate::world::distance_sq(ctx, caster, target).sqrt();
+        use crate::combat::reach::combat_reach;
+        let reach = combat_reach(ctx, caster) + combat_reach(ctx, target);
         if hdr.range_yd > 0 {
-            check_cast_range("target", dist, hdr.range_yd, self.range_leeway_yd())?;
+            let mut allowance = range_leeway_yd(self.run.is_strict(), caster.is_player());
+            if (caster.is_player() || target.is_player())
+                && exceeds_leeway_speed(ctx, caster)
+                && exceeds_leeway_speed(ctx, target)
+            {
+                allowance += 2.66;
+            }
+            check_cast_range(RangeTarget::Unit, dist, hdr.range_yd, reach + allowance)?;
         }
         if minimum {
-            use crate::combat::reach::combat_reach;
-            let reach = combat_reach(ctx, caster) + combat_reach(ctx, target);
             check_min_range("target", dist, hdr.min_range_yd, reach)?;
         }
         Ok(())
@@ -2686,18 +2722,15 @@ impl GateCheck<'_> {
         let (x, y, z) = ground_point(self.request.dest)?;
         let at = crate::world::position(ctx, caster);
         let dist = distance_3d(at.x, at.y, at.z, x, y, z);
+        let radius = crate::combat::reach::bounding_radius(ctx, caster);
         if aims_at_ground_point {
-            check_cast_range("ground point", dist, hdr.range_yd, self.range_leeway_yd())?;
+            let allowance = range_leeway_yd(self.run.is_strict(), caster.is_player());
+            check_cast_range(RangeTarget::Point, dist, hdr.range_yd, radius + allowance)?;
         }
         if minimum {
-            let radius = crate::combat::reach::bounding_radius(ctx, caster);
             check_min_range("ground point", dist, hdr.min_range_yd, radius)?;
         }
         Ok(())
-    }
-
-    fn range_leeway_yd(&self) -> f32 {
-        range_leeway_yd(self.run.is_strict(), self.caster.is_player())
     }
 
     /// vmangos `Spell::CheckCast` with `SpellInternal::IsNonPeriodicDispel`.
@@ -2733,26 +2766,49 @@ impl GateCheck<'_> {
     }
 
     fn check_summon_target(&self) -> Result<(), CastGateRefusal> {
-        let target_guid = self.request.target_guid;
-        if !self
+        // Ritual of Summoning places its portal for the caster's selection.
+        // Its eventual summon spell checks the participant again independently.
+        let ritual = self.request.spell_id == 698;
+        let target_guid = if ritual {
+            self.caster.target_guid
+        } else if self
             .spell
             .effects
             .iter()
             .any(|effect| effect.kind == crate::spell::E_SUMMON_PLAYER)
         {
+            self.request.target_guid
+        } else {
             return Ok(());
+        };
+        let admission = crate::summoning_ritual::summon_refusal(self.ctx, self.caster, target_guid);
+        // The script checks combat after membership and before dungeon or battleground restrictions.
+        if ritual
+            && admission != Err(CastRefusalReason::BadTargets)
+            && self
+                .ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target_guid)
+                .is_some_and(|target| {
+                    target.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
+                })
+        {
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::TargetInCombat,
+                "ritual target is in combat",
+            ));
         }
-        crate::summoning_ritual::summon_refusal(self.ctx, self.caster, target_guid).map_err(
-            |reason| {
-                CastGateRefusal::other(
-                    reason,
-                    format!(
-                        "spell {} cannot summon {target_guid}",
-                        self.request.spell_id
-                    ),
-                )
-            },
-        )
+        admission.map_err(|reason| {
+            CastGateRefusal::other(
+                reason,
+                format!(
+                    "spell {} cannot summon {target_guid}",
+                    self.request.spell_id
+                ),
+            )
+        })
     }
 
     fn check_caster_alive(&self) -> Result<(), CastGateRefusal> {
@@ -3432,16 +3488,64 @@ pub(crate) fn check_list_cast_gates(
     check_cast_gates(ctx, caster, spell, &request, run)
 }
 
-// Vanilla adds 2 yd combat reach and 8/3 yd moving-target tolerance.
-const CAST_RANGE_LEEWAY_YD: f32 = 2.0 + 8.0 / 3.0;
-
-// vmangos `Spell::CheckRange` gives a completion 5 yd more for a player and 2.25 yd for a creature.
+// Spell::CheckRange gives a completion extra distance independently of movement.
 fn range_leeway_yd(strict: bool, caster_is_player: bool) -> f32 {
     match (strict, caster_is_player) {
-        (true, _) => CAST_RANGE_LEEWAY_YD,
-        (false, true) => CAST_RANGE_LEEWAY_YD + 5.0,
-        (false, false) => CAST_RANGE_LEEWAY_YD + 2.25,
+        (true, true) => 1.25,
+        (false, true) => 6.25,
+        (true, false) => 0.0,
+        (false, false) => 2.25,
     }
+}
+
+// Unit::GetXZFlagBasedSpeed uses lateral movement, not jumping or turning.
+// The 1.12 walking, backward and backward swimming speeds are all below 4.97.
+fn moving_fast(flags: u32, run: impl FnOnce() -> f32, swim: impl FnOnce() -> f32) -> bool {
+    use lyracore_shared::movement_flags::{BACKWARD, STEERING, SWIMMING, WALK_MODE};
+    if flags & STEERING == 0 || flags & BACKWARD != 0 {
+        return false;
+    }
+    if flags & SWIMMING != 0 {
+        swim() > 4.97
+    } else {
+        flags & WALK_MODE == 0 && run() > 4.97
+    }
+}
+
+fn exceeds_leeway_speed(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    use crate::creatures::tick::game_creature_spline;
+    use lyracore_shared::constants::speeds;
+    let flags = if unit.is_player() {
+        unit.movement_flags
+    } else {
+        ctx.db
+            .game_creature_spline()
+            .guid()
+            .find(unit.guid)
+            .map_or(0, |leg| {
+                crate::combat::reach::leg_movement_flags(leg.dur_ms, leg.run)
+            })
+    };
+    moving_fast(
+        flags,
+        || {
+            if unit.is_player() {
+                speeds::RUN * (unit.run_speed_mult_bp as f32 / 10_000.0)
+            } else {
+                crate::modifiers::effective_move_speed(
+                    ctx,
+                    unit.guid,
+                    crate::modifiers::creature_run_speed(ctx, unit.entry),
+                )
+            }
+        },
+        || {
+            crate::modifiers::swim_speed(
+                speeds::SWIM,
+                crate::modifiers::aura_amounts(ctx, unit.guid),
+            )
+        },
+    )
 }
 
 fn check_ground_point_los(
@@ -3500,17 +3604,27 @@ fn check_min_range(what: &str, dist: f32, minimum: f32, size: f32) -> Result<(),
     Ok(())
 }
 
+enum RangeTarget {
+    Unit,
+    Point,
+}
+
 fn check_cast_range(
-    what: &str,
+    target: RangeTarget,
     dist: f32,
     range_yd: u32,
     leeway_yd: f32,
 ) -> Result<(), CastGateRefusal> {
-    if dist > range_yd as f32 + leeway_yd {
+    let limit = range_yd as f32 + leeway_yd;
+    let (what, outside) = match target {
+        RangeTarget::Unit => ("target", dist > limit),
+        RangeTarget::Point => ("ground point", dist >= limit),
+    };
+    if outside {
         return Err(CastGateRefusal::new(
             CastRefusalKind::OutOfRange,
             CastRefusalReason::OutOfRange,
-            format!("{what} out of range ({dist:.1} yd > {range_yd} + {leeway_yd:.1} yd leeway)"),
+            format!("{what} out of range ({dist:.1} yd, limit {limit:.1} yd)"),
         ));
     }
     Ok(())
@@ -3810,11 +3924,26 @@ mod ground_point_tests {
 
     fn reach(dist: f32, strict: bool, caster_is_player: bool) -> Result<(), CastGateRefusal> {
         check_cast_range(
-            "ground point",
+            RangeTarget::Point,
             dist,
             30,
-            range_leeway_yd(strict, caster_is_player),
+            0.5 + range_leeway_yd(strict, caster_is_player),
         )
+    }
+
+    #[test]
+    fn terrain_restrictions_only_query_the_map_for_restricted_spells() {
+        assert_eq!(terrain_refusal(0, || panic!()), None);
+        assert_eq!(terrain_refusal(SPELL_ATTR_ONLY_INDOORS, || true), None);
+        assert_eq!(terrain_refusal(SPELL_ATTR_ONLY_OUTDOORS, || false), None);
+        assert_eq!(
+            terrain_refusal(SPELL_ATTR_ONLY_INDOORS, || false),
+            Some(CastRefusalReason::OnlyIndoors)
+        );
+        assert_eq!(
+            terrain_refusal(SPELL_ATTR_ONLY_OUTDOORS, || true),
+            Some(CastRefusalReason::MountIndoors)
+        );
     }
 
     #[test]
@@ -3886,18 +4015,42 @@ mod ground_point_tests {
     }
 
     #[test]
+    fn spell_range_uses_combat_reach_and_movement_above_the_speed_threshold() {
+        use lyracore_shared::movement_flags::{
+            BACKWARD, FORWARD, JUMPING, STRAFE_LEFT, SWIMMING, WALK_MODE,
+        };
+        let fast = |flags, speed| moving_fast(flags, || speed, || 4.72);
+        assert!(fast(FORWARD, 7.0));
+        assert!(fast(STRAFE_LEFT, 4.98));
+        assert!(!fast(FORWARD, 4.97));
+        for flags in [
+            0,
+            JUMPING,
+            BACKWARD,
+            FORWARD | WALK_MODE,
+            FORWARD | SWIMMING,
+        ] {
+            assert!(!fast(flags, 7.0));
+        }
+        assert!(moving_fast(FORWARD | SWIMMING, || panic!(), || 5.0));
+        let allowance = range_leeway_yd(true, true) + 1.5 + 5.0;
+        assert!(check_cast_range(RangeTarget::Unit, 37.75, 30, allowance).is_ok());
+        assert!(check_cast_range(RangeTarget::Unit, 37.76, 30, allowance).is_err());
+    }
+
+    #[test]
     fn a_ground_point_inside_the_range_passes() {
         assert!(reach(30.0, true, true).is_ok());
     }
 
     #[test]
     fn a_ground_point_inside_the_leeway_passes() {
-        assert!(reach(34.6, true, true).is_ok());
+        assert!(reach(31.74, true, true).is_ok());
     }
 
     #[test]
     fn a_ground_point_beyond_the_leeway_is_out_of_range() {
-        let refusal = reach(34.7, true, true).unwrap_err();
+        let refusal = reach(31.75, true, true).unwrap_err();
         assert_eq!(refusal.refusal.kind, CastRefusalKind::OutOfRange);
         assert_eq!(refusal.reason, CastRefusalReason::OutOfRange);
         assert!(
@@ -3908,16 +4061,16 @@ mod ground_point_tests {
 
     #[test]
     fn a_player_completion_reaches_5_yd_further_than_its_start() {
-        assert!(reach(39.6, false, true).is_ok());
-        assert!(reach(39.7, false, true).is_err());
+        assert!(reach(36.74, false, true).is_ok());
+        assert!(reach(36.75, false, true).is_err());
     }
 
     #[test]
     fn a_creature_completion_reaches_2_25_yd_further_than_its_start() {
-        assert!(reach(34.6, true, false).is_ok());
-        assert!(reach(34.7, true, false).is_err());
-        assert!(reach(36.9, false, false).is_ok());
-        assert!(reach(37.0, false, false).is_err());
+        assert!(reach(30.49, true, false).is_ok());
+        assert!(reach(30.5, true, false).is_err());
+        assert!(reach(32.74, false, false).is_ok());
+        assert!(reach(32.75, false, false).is_err());
     }
 }
 
