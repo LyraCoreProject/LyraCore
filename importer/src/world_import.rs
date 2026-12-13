@@ -2863,6 +2863,7 @@ fn vmangos_creature_entries(
     entries.insert(14500); // J’eevee is summoned by events 8420 and 8438.
     entries.extend([7276, 7286, 7899, 7901, 7902, 11920, 14748]); // Graves, Landmark, Cask and Picnic Basket
     eventai::vmangos::include_required_templates(dump, &mut entries)?;
+    vmangos_creatures::include_summoned_speakers(&mut entries);
     Ok(entries)
 }
 
