@@ -1836,6 +1836,28 @@ impl SpellListSink for CtxWorld<'_> {
     fn list_unit_has_aura(&self, guid: u64, spell_id: u32) -> bool {
         crate::spell::has_aura(self.ctx, guid, spell_id)
     }
+    fn list_aura_stacks(&self, guid: u64, spell: u32) -> u8 {
+        self.ctx
+            .db
+            .game_aura()
+            .by_target()
+            .filter(&guid)
+            .filter(|aura| aura.spell_id == spell)
+            .map(|aura| aura.stacks)
+            .max()
+            .unwrap_or(0)
+    }
+    fn guard_enraged(&mut self, caster: &ListCaster) {
+        crate::encounter::dungeons::dire_maul::enrage(self.ctx, caster.guid, caster.victim);
+    }
+    fn stop_ice_locked_guard(&mut self, guid: u64) {
+        if let Some(guard) = self.ctx.db.game_world_entity().guid().find(guid) {
+            crate::combat::engage::script_combat_stop(self.ctx, &guard);
+        }
+    }
+    fn check_observer(&mut self, caster: &ListCaster) {
+        crate::encounter::dungeons::dire_maul::check_observer(self.ctx, caster.guid, caster.victim);
+    }
     fn list_owner(&self, guid: u64) -> Option<u64> {
         let entities = self.ctx.db.game_world_entity();
         let owner = entities.guid().find(guid)?.owner_guid;

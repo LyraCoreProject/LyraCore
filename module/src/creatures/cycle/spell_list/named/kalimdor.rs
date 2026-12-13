@@ -105,12 +105,6 @@ const IMMOL_THAR: &[Action] = &[
     TRAMPLE,
     on_attempt(16128, Victim, (2000, 4000), (8000, 12000)),
 ];
-const GORDOK: &[Action] = &[
-    // Sunder Armor changes cooldown at five stacks.
-    retry(15708, Victim, (15000, 25000), (12000, 20000)),
-    retry(16727, Caster, (7000, 8000), (20000, 30000)),
-    retry(22886, OTHER_PLAYER, (9000, 12000), (25000, 30000)),
-];
 const CELEBRAS: &[Action] = &[
     fixed(21807, RANDOM, 8000, 8000),
     fixed(12747, Victim, 2000, 20000),
@@ -234,7 +228,6 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         11496 => IMMOL_THAR,
         11497 => RAZZA,
         11498 => SKARR,
-        11501 => GORDOK,
         12225 => CELEBRAS,
         14325 => KROMCRUSH,
         14862 => ROMANKHAN,
@@ -288,7 +281,6 @@ mod tests {
             (11496, &[5568, 16128]),
             (11497, &[22937, 16033]),
             (11498, &[15496, 15708, 16033]),
-            (11501, &[15708, 16727, 22886]),
             (12225, &[21807, 12747, 21968]),
             (14325, &[22859, 19134, 22857]),
             (14862, &[23772]),
@@ -386,14 +378,12 @@ mod tests {
         assert_eq!(celebras[1].slot.target, Victim);
         assert_eq!(celebras[2].slot.target, Caster);
         assert_eq!(celebras[2].slot.cast_flags, INTERRUPT_PREVIOUS);
-        for entry in [11487, 11501] {
-            assert_eq!(
-                actions(entry).unwrap()[2].slot.target,
-                RandomThreatNotTop {
-                    select_flags: PLAYER
-                }
-            );
-        }
+        assert_eq!(
+            actions(11487).unwrap()[2].slot.target,
+            RandomThreatNotTop {
+                select_flags: PLAYER
+            }
+        );
         for action in actions(15246).unwrap() {
             assert_eq!(
                 action.slot.target,

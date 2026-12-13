@@ -1,9 +1,7 @@
 //! vmangos d9173eca burning_steppes/molten_core. EventMap bosses have
 //! explicit failure delays. Countdown scripts retry on the next update.
 use super::super::{friends, in_creature_search, meets_selection, pick, ListTimers};
-use super::{
-    attempt, fixed, retry, rolled, Action, Attempt, ListCaster, Named, SpellListSink, INTERRUPTING,
-};
+use super::{cast, fixed, retry, rolled, Action, ListCaster, Named, SpellListSink};
 use lyracore_shared::creature_spell_list::{
     cast_flag, select_flag,
     SlotTarget::{self, Caster, RandomThreat, Victim},
@@ -85,29 +83,6 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         12057 => GARR,
         _ => return None,
     })
-}
-
-fn cast<W: SpellListSink>(
-    w: &mut W,
-    caster: &ListCaster,
-    action: Action,
-    timers: &mut ListTimers,
-    now: u64,
-) -> bool {
-    let slot = &action.slot;
-    if caster.fleeing
-        || (slot.cast_flags & INTERRUPTING == 0 && w.list_caster_is_casting(caster.guid))
-    {
-        return false;
-    }
-    let Attempt::Started { busy_ms } = attempt(w, caster, slot, timers, now) else {
-        return false;
-    };
-    if busy_ms != 0 {
-        timers.cast_spell_id = slot.spell_id;
-        timers.cast_ends_ms = now + u64::from(busy_ms);
-    }
-    true
 }
 
 pub(super) fn update<W: SpellListSink>(

@@ -103,6 +103,12 @@ pub(crate) trait SpellListSink {
     }
     fn list_line_of_sight(&self, caster: u64, target: u64) -> bool;
     fn list_unit_has_aura(&self, guid: u64, spell_id: u32) -> bool;
+    fn list_aura_stacks(&self, _guid: u64, _spell: u32) -> u8 {
+        0
+    }
+    fn guard_enraged(&mut self, _caster: &ListCaster) {}
+    fn stop_ice_locked_guard(&mut self, _guid: u64) {}
+    fn check_observer(&mut self, _caster: &ListCaster) {}
     fn list_owner(&self, guid: u64) -> Option<u64>;
     fn list_spell_range_yd(&self, spell_id: u32) -> u32;
     fn list_roll(&self) -> u32;
@@ -311,6 +317,8 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
         SlotTarget::FarthestThreat { select_flags } => threat(select_flags, 0)
             .into_iter()
             .rev()
+            // Named farthest-target casts pass the spell to SelectAttackingTarget.
+            .filter(|unit| unit.in_spell_range)
             .max_by(|a, b| a.combat_distance_yd.total_cmp(&b.combat_distance_yd))
             .map(|unit| unit.guid),
         SlotTarget::OwnerOrCaster => Some(w.list_owner(caster.guid).unwrap_or(caster.guid)),
@@ -485,8 +493,7 @@ fn meets_selection<W: SpellListSink>(
     .any(|&(flag, fails)| flags & flag != 0 && fails);
     !excluded
         && unit.attackable
-        // The named scripts pass no spell to SelectAttackingTarget. Only
-        // DoCastSpellIfCan checks the chosen target's range.
+        // Most named scripts only check range after choosing their target.
         && (caster.named.is_some() || unit.in_spell_range)
         && (flags & select_flag::IN_LOS == 0 || w.list_line_of_sight(caster.guid, unit.guid))
 }
@@ -535,6 +542,9 @@ mod tests {
         searched_radius: Cell<u32>,
         rolls: RefCell<VecDeque<u32>>,
         casts: Vec<(u64, u32, u64)>,
+        guard_calls: Vec<(u64, u64)>,
+        observer_checks: Vec<u64>,
+        sunder_stacks: u8,
     }
 
     impl Fight {
@@ -642,6 +652,19 @@ mod tests {
         }
         fn list_spell_range_yd(&self, spell_id: u32) -> u32 {
             self.ranges.get(&spell_id).copied().unwrap_or(0)
+        }
+        fn guard_enraged(&mut self, caster: &ListCaster) {
+            self.guard_calls.push((caster.guid, caster.victim));
+        }
+        fn stop_ice_locked_guard(&mut self, guid: u64) {
+            self.timers.borrow_mut().remove(&guid);
+        }
+        fn check_observer(&mut self, caster: &ListCaster) {
+            self.observer_checks.push(caster.victim);
+        }
+        fn list_aura_stacks(&self, guid: u64, spell: u32) -> u8 {
+            assert_eq!((guid, spell), (VICTIM, 15572));
+            self.sunder_stacks
         }
         fn list_roll(&self) -> u32 {
             self.rolls.borrow_mut().pop_front().unwrap_or(0)

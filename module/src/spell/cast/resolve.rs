@@ -533,6 +533,9 @@ pub(super) fn on_unit_hit(ctx: &ReducerContext, caster: u64, target: u64, spell:
         crate::quest::on_creature_spell_hit(ctx, caster, target, hdr.spell_id);
     }
     crate::creatures::tick::critter::spell_hit(ctx, caster, target, hdr, &spell.effects);
+    if hdr.spell_id == 10101 {
+        crate::encounter::dungeons::dire_maul::knock_away(ctx, caster, target);
+    }
     crate::creatures::eventai_on_spell_hit(
         ctx,
         caster,
