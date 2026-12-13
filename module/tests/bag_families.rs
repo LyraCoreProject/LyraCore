@@ -233,6 +233,26 @@ fn a_24_slot_bag_holds_24_items_and_a_client_reaches_its_last_position() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_full_36_slot_bag_accepts_a_swap_at_position_35() {
+    let (shard, mut wire) = stage("bag-family-36");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 1, subclass = 0, container_slots = 36, \
+         bag_family = 0 WHERE entry = {FIXTURE_REINS}"
+    ));
+    grant(&shard, FIXTURE_BLADE, 51);
+    grant(&shard, FIXTURE_JERKY, 1);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(72, 1)]);
+    let overflow = shard.call("debug_grant_item", &["1", &FIXTURE_BLADE.to_string(), "1"]);
+    assert!(!overflow.status.success());
+    let blade = item_guid(&shard, 23);
+    let swap = vec![INVENTORY, 23, QUIVER, 35];
+    assert!(refusals(&mut wire, CMSG_SWAP_ITEM, swap).is_empty());
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(23, 1)]);
+    assert_eq!(item_guid(&shard, 72), blade);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_second_quiver_or_ammo_pouch_is_refused_and_the_worn_one_can_be_replaced() {
     let (shard, mut wire) = stage("bag-family-one-quiver");
     shard.assert_sql(&format!(
@@ -861,10 +881,13 @@ fn spare_bag(shard: &Standalone, capacity: u8) {
 fn a_spare_bag_must_take_every_stack_before_the_swap_packs_them_in_order() {
     let (shard, mut wire) = stage("bag-replace");
     spare_bag(&shard, 1);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET container_slots = 36 WHERE entry = {FIXTURE_REINS}"
+    ));
     grant(&shard, FIXTURE_JERKY, 21);
     let first = item_guid(&shard, 120);
     let second = item_guid(&shard, 121);
-    shard.assert_sql("UPDATE game_item_instance SET slot = 123 WHERE slot = 121");
+    shard.assert_sql("UPDATE game_item_instance SET slot = 72 WHERE slot = 121");
     let replace = vec![INVENTORY, QUIVER, INVENTORY, 23];
     let reverse = vec![INVENTORY, 23, INVENTORY, QUIVER];
     assert_eq!(refusals(&mut wire, CMSG_SWAP_ITEM, replace.clone()), [0x15]);
@@ -874,7 +897,7 @@ fn a_spare_bag_must_take_every_stack_before_the_swap_packs_them_in_order() {
     assert_eq!(refusals(&mut wire, CMSG_SWAP_ITEM, reverse.clone()), [0x05]);
     assert_eq!(held(&shard, FIXTURE_REINS), [(QUIVER, 1)]);
     assert_eq!(held(&shard, FIXTURE_BLADE), [(23, 1)]);
-    assert_eq!(held(&shard, FIXTURE_JERKY), [(120, 20), (123, 1)]);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(72, 1), (120, 20)]);
 
     shard.assert_sql(&format!(
         "UPDATE game_item_template SET subclass = 0 WHERE entry = {FIXTURE_BLADE}"
@@ -885,7 +908,7 @@ fn a_spare_bag_must_take_every_stack_before_the_swap_packs_them_in_order() {
     wire.call("native_world_receive", json!([CMSG_SWAP_ITEM, reverse]))
         .unwrap();
     let packets = wire.drain_packets();
-    for (item, previous, position) in [(first, 0, 0), (second, 3, 1)] {
+    for (item, previous, position) in [(first, 0, 0), (second, 35, 1)] {
         let mut fields = codec::update_mask::UpdateMaskValues::new();
         fields.set_u64(codec::update_mask::idx::ITEM_CONTAINED, new);
         for (opcode, body) in [
@@ -910,7 +933,7 @@ fn a_spare_bag_must_take_every_stack_before_the_swap_packs_them_in_order() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn worn_bags_keep_their_positions_and_release_open_loot_on_exchange() {
     let (shard, mut wire) = stage("bag-exchange");
-    spare_bag(&shard, 24);
+    spare_bag(&shard, 36);
     let bag = item_guid(&shard, 23);
     wire.drain_packets();
     wire.call(
@@ -929,8 +952,8 @@ fn worn_bags_keep_their_positions_and_release_open_loot_on_exchange() {
         "UPDATE game_item_template SET item_flags = 4, inventory_type = 0, money_min = 7, \
          money_max = 7 WHERE entry = {RECRUITS_TUNIC}"
     ));
-    move_by_sql(&shard, RECRUITS_TUNIC, 211); // Second bag, position 23.
-    let loot = item_guid(&shard, 211);
+    move_by_sql(&shard, RECRUITS_TUNIC, 76); // Second bag, position 35.
+    let loot = item_guid(&shard, 76);
     let open = || {
         number::<u64>(
             &shard.query_rows("SELECT open_loot FROM game_native_player WHERE character_guid = 1")
@@ -938,30 +961,30 @@ fn worn_bags_keep_their_positions_and_release_open_loot_on_exchange() {
             "open_loot",
         )
     };
-    assert!(refusals(&mut wire, 0x0ac, vec![SECOND_BAG, 23]).is_empty());
+    assert!(refusals(&mut wire, 0x0ac, vec![SECOND_BAG, 35]).is_empty());
     assert_eq!(open(), loot);
     let swap = |to, from| vec![INVENTORY, to, INVENTORY, from];
     assert_eq!(
         refusals(&mut wire, CMSG_SWAP_ITEM, swap(23, SECOND_BAG)),
         [ONLY_EMPTY_BAGS]
     );
-    assert!(refusals(&mut wire, CMSG_SWAP_ITEM, swap(21, SECOND_BAG)).is_empty());
-    assert_eq!(item_guid(&shard, 225), loot);
+    assert!(refusals(&mut wire, CMSG_SWAP_ITEM, swap(22, SECOND_BAG)).is_empty());
+    assert_eq!(item_guid(&shard, 116), loot);
     assert_eq!(open(), loot);
-    assert!(refusals(&mut wire, CMSG_SWAP_ITEM, swap(QUIVER, 21)).is_empty());
+    assert!(refusals(&mut wire, CMSG_SWAP_ITEM, swap(QUIVER, 22)).is_empty());
     assert_eq!(open(), 0);
     assert_eq!(item_guid(&shard, QUIVER), bag);
-    assert_eq!(item_guid(&shard, 197), loot);
-    assert_eq!(held(&shard, FIXTURE_JERKY), [(156, 3)]);
+    assert_eq!(item_guid(&shard, 72), loot);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(174, 3)]);
     assert_eq!(
         refusals(
             &mut wire,
             CMSG_SWAP_ITEM,
-            vec![INVENTORY, QUIVER, QUIVER, 23]
+            vec![INVENTORY, QUIVER, QUIVER, 35]
         ),
         [0x05]
     );
-    assert_eq!(item_guid(&shard, 197), loot);
+    assert_eq!(item_guid(&shard, 72), loot);
 }
 
 #[test]

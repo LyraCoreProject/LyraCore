@@ -586,8 +586,8 @@ pub(super) fn receive(
             [codec::inventory_slot(c.source_bag, c.source_slot), None]
         }
         ClientOpcodeMessage::CMSG_SWAP_INV_ITEM(c) => [
-            Some(c.source_slot.as_int()),
-            Some(c.destination_slot.as_int()),
+            codec::inventory_slot(u8::MAX, c.source_slot.as_int()),
+            codec::inventory_slot(u8::MAX, c.destination_slot.as_int()),
         ],
         ClientOpcodeMessage::CMSG_SWAP_ITEM(c) => [
             codec::inventory_slot(c.source_bag, c.source_slot),

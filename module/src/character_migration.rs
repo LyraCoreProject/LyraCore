@@ -1413,14 +1413,15 @@ mod tests {
     }
 
     #[test]
-    fn a_bag_slot_past_the_flat_model_is_displaced() {
-        assert_eq!(
+    fn migration_keeps_the_last_bag_position_and_displaces_only_overflow() {
+        let address = |slot| {
             addressed_slot(MigratedItemLocation::Bag(MigratedBagSlot {
                 bag_slot: 22,
-                slot: 32
-            })),
-            Ok(None)
-        );
+                slot,
+            }))
+        };
+        assert_eq!(address(35), Ok(Some(116)));
+        assert_eq!(address(36), Ok(None));
     }
 
     #[test]

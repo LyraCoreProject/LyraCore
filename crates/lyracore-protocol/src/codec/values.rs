@@ -592,7 +592,7 @@ pub fn build_aura_duration(slot: u8, duration_ms: u32) -> SMSG_UPDATE_AURA_DURAT
     }
 }
 
-/// `None` for a slot beyond the 113 inventory slots.
+/// Only top-level items have player inventory fields. Buyback has its own projection.
 pub fn build_inv_slot_values(player_guid: u64, slot: u8, item_guid: u64) -> Option<(u16, Vec<u8>)> {
     let field = inventory_field(slot)?;
     Some(values(player_guid, |fields| {
@@ -601,6 +601,9 @@ pub fn build_inv_slot_values(player_guid: u64, slot: u8, item_guid: u64) -> Opti
 }
 
 pub(super) fn inventory_field(slot: u8) -> Option<u16> {
+    if super::bag_content_parts(slot).is_some() {
+        return None;
+    }
     let slot = u16::from(slot);
     (slot < idx::INVENTORY_SLOTS).then_some(idx::PLAYER_FIELD_INV_SLOT_HEAD + slot * 2)
 }

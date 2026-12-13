@@ -232,11 +232,20 @@ path = "module/src/items/inventory.rs"
 function = "a_new_stack_takes_the_keyring_then_its_own_bags_then_the_backpack_then_plain_bags"
 rung = "unit"
 
-[[known_gaps]]
-description = "A bag addresses at most 32 positions, where vmangos MAX_BAG_SIZE is 36, so D'Sak's Sacktastic (21195, 36 slots) shows its 36 slots and holds 32 items. It is the one World Source bag above 32 slots, and no World Source row gives it. The flat u8 slot model has 142 values above the keyring (113 to 254); 36 positions in each of four bags need 144."
+[[tests]]
 path = "crates/lyracore-shared/src/item.rs"
-symbol = "MAX_BAG_POSITIONS"
-evidence = "Read-only query on the pinned World Source: item_template rows of class 1 or 11 at the highest patch of at most 10 per entry, container_slots above 32: 1 (21195); no column of any table that names an item or a reward item holds 21195."
+function = "every_bag_position_has_one_flat_slot_in_position_order"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/item/tests.rs"
+function = "the_last_four_positions_update_only_the_container"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_full_36_slot_bag_accepts_a_swap_at_position_35"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "Bank bag slots 63 to 68 are not modelled, so an auto-bank uses only the 24 bank slots. vmangos Player::CanBankItem also merges into the bank bags' partial stacks and fills them, the item's specialised bank bags first."
