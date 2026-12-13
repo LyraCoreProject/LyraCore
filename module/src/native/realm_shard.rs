@@ -321,6 +321,7 @@ pub fn world_entry_answered(ctx: &ReducerContext, entry: WorldEntry, result: Res
         {
             super::replacement::end_away(ctx, world, &previous);
         }
+        super::chat::end_whispers(ctx, previous.character_guid);
         crate::meeting_stone::remove_solo_seeker(ctx, previous.character_guid);
     }
     crate::meeting_stone::remove_solo_seeker(ctx, entry.character_guid);
@@ -718,6 +719,7 @@ pub fn idc_return_to_selection(
     {
         return Err("World Session belongs to another World Shard".into());
     }
+    super::chat::end_whispers(ctx, away.character_guid);
     crate::meeting_stone::remove_solo_seeker(ctx, away.character_guid);
     ctx.db.game_native_away().account_id().delete(account_id);
     super::handoff::expect(
@@ -765,6 +767,7 @@ pub(super) fn drop_away(
             && away.world.or_else(|| world_shard(ctx)) == Some(world)
             && arrival.is_none_or(|arrival| arrival == away.arrival)
     }) {
+        super::chat::end_whispers(ctx, away.character_guid);
         crate::meeting_stone::remove_solo_seeker(ctx, away.character_guid);
         aways.account_id().delete(account_id);
         super::realm_guild::away_ended(ctx, &away);

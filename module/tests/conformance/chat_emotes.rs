@@ -436,7 +436,7 @@ fn muted_whispers_resolve_names_before_testing_recipient_rank() {
     let (shard, guid, _) = fixture("chat-muted-whisper");
     let observer = add_observer(&shard, 0, 0);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
-    let _listener = enter(&shard, observer);
+    let mut listener = enter(&shard, observer);
     let mut own = enter(&shard, guid);
     let mut whisper = |name: &str| {
         let mut body = 6_u32.to_le_bytes().to_vec();
@@ -456,7 +456,52 @@ fn muted_whispers_resolve_names_before_testing_recipient_rank() {
     assert_eq!(whisper("Observer"), [0x1cb]);
     assert_eq!(whisper("Nobody"), [0x2a9]);
     shard.assert_call("set_gm_level", &[r#""Observer""#, "1"]);
+    assert_eq!(whisper("Observer"), [0x2a9]);
+    assert!(named_chat(&mut listener, 6, 7, "Conformance")
+        .iter()
+        .any(|line| line[0] == 7));
     assert!(whisper("Observer").contains(&0x96));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn staff_whispers_allow_configured_contact_and_clear_replies_on_replacement() {
+    let (shard, guid, _) = fixture("chat-staff-whisper");
+    let observer = add_observer(&shard, 0, 0);
+    shard.assert_call("set_gm_level", &[r#""Observer""#, "1"]);
+    let mut staff = enter(&shard, observer);
+    let mut player = enter(&shard, guid);
+    let echo = |sender: &mut ReducerConnection, name: &str| {
+        named_chat(sender, 6, 7, name)
+            .iter()
+            .any(|line| line[0] == 7)
+    };
+    assert!(!echo(&mut player, "Observer"));
+    shard.assert_call(
+        "set_package_config",
+        &[r#""chat""#, r#""WhisperRestriction""#, r#""1""#, "true"],
+    );
+    let restriction = |player: &mut ReducerConnection, state: &str| {
+        let mut body = 0_u32.to_le_bytes().to_vec();
+        body.extend(7_u32.to_le_bytes());
+        body.extend(format!(".wr {state}\0").as_bytes());
+        player
+            .call("native_world_receive", json!([0x95, body]))
+            .unwrap();
+    };
+    restriction(&mut player, "on");
+    assert!(!echo(&mut staff, "Conformance"));
+    assert!(!echo(&mut player, "Observer"));
+    restriction(&mut player, "off");
+    assert!(echo(&mut staff, "Conformance"));
+    assert!(echo(&mut player, "Observer"));
+    let _replacement = enter(&shard, observer);
+    assert!(!echo(&mut player, "Observer"));
+    shard.assert_call(
+        "set_package_config",
+        &[r#""chat""#, r#""GM.WhisperingTo""#, r#""1""#, "true"],
+    );
+    assert!(echo(&mut player, "Observer"));
 }
 
 #[test]

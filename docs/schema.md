@@ -362,7 +362,10 @@ asynchronous completion and the presence report required after an upgrade.
 Requests, queries and answers travel as Peer Calls of the Communication kind in `game_peer_call`.
 `game_world_delivery` is an IDC outbox. `game_realm_query` joins replies from the configured World
 Shards and expires after 15 seconds; `game_realm_query_tally` counts the World Shards that answered
-a query and the matches they counted but did not list. `game_realm_delivery` holds a reply batch for
+a query and the matches they counted but did not list. It retains the sender’s mute duration until
+whisper lookup finishes. `game_staff_whisper_reply` indexes the Characters a staff member has
+whispered during this World Session. The Realm keeps those permissions through World transfers
+and clears them when the staff session ends. `game_realm_delivery` holds a reply batch for
 one Account, Character and connection, with a 15-second expiry; `game_realm_delivery_retry`
 schedules another attempt only after a refused IDC. Successful delivery removes the pending batch.
 `game_realm_fan_out` holds a [Fan-out](../CONTEXT.md#chat) for one World Shard until it expires 15

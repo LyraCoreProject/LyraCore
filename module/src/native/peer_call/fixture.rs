@@ -1399,12 +1399,38 @@ pub fn debug_submit_whisper(
     ctx: &ReducerContext,
     actor: u64,
     target_name: String,
+    mute_seconds: i64,
 ) -> Result<(), String> {
-    use crate::native::realm_communication::{fixture_parts, Message};
+    use crate::native::realm_communication::fixture_parts;
     crate::helpers::require_operator(ctx)?;
     let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
-    let request = fixture_parts::whisper(actor, target_name);
-    super::try_send(ctx, realm, &Message::Request(request))?;
+    let mute = (mute_seconds > 0).then_some(mute_seconds);
+    super::try_send(
+        ctx,
+        realm,
+        &fixture_parts::whisper(actor, target_name, mute),
+    )?;
+    Ok(())
+}
+
+#[reducer]
+pub fn debug_answer_whisper(
+    ctx: &ReducerContext,
+    query_id: u64,
+    target: u64,
+) -> Result<(), String> {
+    use crate::native::realm_communication::{fixture_parts, Message, WorldAnswerCall};
+    crate::helpers::require_operator(ctx)?;
+    let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
+    super::try_send(
+        ctx,
+        realm,
+        &Message::Answer(WorldAnswerCall {
+            query_id,
+            characters: vec![fixture_parts::crowd(target)],
+            matched: 1,
+        }),
+    )?;
     Ok(())
 }
 

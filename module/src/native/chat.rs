@@ -7,7 +7,7 @@ use lyracore_protocol::{
     },
 };
 use lyracore_shared::chat::{broadcast_chat, chat_kind, chat_tag_for, language, ChatRefusal};
-use spacetimedb::{ConnectionId, ReducerContext, Table};
+use spacetimedb::{table, ConnectionId, ReducerContext, Table};
 
 use super::{bounded as packet, game_native_player, NativeWorldConnection, Rollback, Unhandled};
 use crate::creatures::eventai::SoundPlayback;
@@ -20,7 +20,8 @@ use crate::{
     },
     game_creature_template, game_world_entity,
     realm_chat::{
-        RealmChatLine, RealmChatRequest, SpeakerFacts, WhisperRequest, WhisperTargetFacts,
+        RealmChatLine, RealmChatRequest, SpeakerFacts, WhisperRanks, WhisperRequest,
+        WhisperTargetFacts,
     },
     WorldEntity,
 };
@@ -254,7 +255,7 @@ pub(super) fn receive(
             let Some(Admission {
                 actor,
                 speaker,
-                whisper_notice,
+                mute_seconds,
             }) = admit(ctx, connection, guid, &message)?
             else {
                 return Ok(());
@@ -400,7 +401,7 @@ pub(super) fn receive(
                         message: chat.message.clone(),
                         target_name: target_player.clone(),
                     },
-                    whisper_notice,
+                    mute_seconds,
                 )?);
             }
             if matches!(kind, chat_kind::SAY | chat_kind::YELL | chat_kind::EMOTE) {
@@ -493,7 +494,7 @@ pub(super) fn receive(
 struct Admission {
     actor: WorldEntity,
     speaker: SpeakerFacts,
-    whisper_notice: Option<ServerOpcodeMessage>,
+    mute_seconds: Option<i64>,
 }
 
 /// The Gates every chat request passes first; `None` when one of them ended the request.
@@ -512,17 +513,19 @@ fn admit(
     {
         return Ok(None);
     }
-    let mut whisper_notice = None;
-    if let Some(notice) = super::chat_flood::judge(ctx, connection.clone(), &actor, message) {
-        // A split Realm resolves the name asynchronously and cannot see this
-        // connection's mute. Keep that route closed while muted.
+    let mut mute_seconds = None;
+    if let Some(seconds) = super::chat_flood::judge(ctx, connection.clone(), &actor, message) {
         if matches!(message, ClientOpcodeMessage::CMSG_MESSAGECHAT(chat)
             if matches!(chat.chat_type, CMSG_MESSAGECHAT_ChatType::Whisper { .. }))
-            && crate::peer::realm_shard(ctx).is_none()
         {
-            whisper_notice = Some(notice);
+            mute_seconds = Some(seconds);
         } else {
-            super::send(ctx, connection.connection_id, notice, false)?;
+            super::send(
+                ctx,
+                connection.connection_id,
+                super::chat_flood::wait_notice(seconds),
+                false,
+            )?;
             return Ok(None);
         }
     }
@@ -533,7 +536,7 @@ fn admit(
     Ok(Some(Admission {
         actor,
         speaker,
-        whisper_notice,
+        mute_seconds,
     }))
 }
 
@@ -625,12 +628,88 @@ fn player_not_found(
     )?)
 }
 
+// The Realm owns staff reply permissions for the lifetime of the World Session.
+// A transfer keeps them, logout and replacement clear them.
+#[table(accessor = game_staff_whisper_reply,
+    index(accessor = by_staff, btree(columns = [staff]))
+)]
+pub struct StaffWhisperReply {
+    #[primary_key]
+    pub pair: u128,
+    pub staff: u64,
+}
+crate::outside_table_catalog!(game_staff_whisper_reply);
+
+fn reply_key(staff: u64, player: u64) -> u128 {
+    (u128::from(staff) << 64) | u128::from(player)
+}
+
+pub(super) fn end_whispers(ctx: &ReducerContext, staff: u64) {
+    ctx.db.game_staff_whisper_reply().by_staff().delete(staff);
+}
+
+fn accepts_whispers(ctx: &ReducerContext) -> bool {
+    crate::realm_chat::level_setting(ctx, "GM.WhisperingTo", 2) == 1
+}
+
+impl WhisperRanks {
+    pub(super) fn remember_whisper(
+        self,
+        ctx: &ReducerContext,
+        speaker: u64,
+        target: u64,
+        lines: &[RealmChatLine],
+    ) {
+        if !lines.is_empty() && self.speaker > 0 && !accepts_whispers(ctx) {
+            let replies = ctx.db.game_staff_whisper_reply();
+            let pair = reply_key(speaker, target);
+            if replies.pair().find(pair).is_none() {
+                replies.insert(StaffWhisperReply {
+                    pair,
+                    staff: speaker,
+                });
+            }
+        }
+    }
+
+    pub(super) fn whisper_access(
+        self,
+        ctx: &ReducerContext,
+        speaker: u64,
+        target: u64,
+        mute: Option<i64>,
+    ) -> WhisperAccess {
+        if self.target == 0 {
+            return mute.map_or(WhisperAccess::Allowed, WhisperAccess::Muted);
+        }
+        if self.speaker > 0
+            || accepts_whispers(ctx)
+            || ctx
+                .db
+                .game_staff_whisper_reply()
+                .pair()
+                .find(reply_key(target, speaker))
+                .is_some()
+        {
+            WhisperAccess::Allowed
+        } else {
+            WhisperAccess::Hidden
+        }
+    }
+}
+
+pub(super) enum WhisperAccess {
+    Hidden,
+    Muted(i64),
+    Allowed,
+}
+
 fn whisper(
     ctx: &ReducerContext,
     connection: ConnectionId,
     guid: u64,
     mut request: super::realm_communication::Whisper,
-    mute: Option<ServerOpcodeMessage>,
+    mute: Option<i64>,
 ) -> Result<(), Rollback> {
     // A whisper the Realm Shard would refuse never leaves this Shard.
     if let Err(refusal) =
@@ -649,7 +728,7 @@ fn whisper(
         return player_not_found(ctx, connection, request.target_name);
     };
     request.target_name = target_name;
-    if super::realm_communication::whisper(ctx, connection, request.clone())? {
+    if super::realm_communication::whisper(ctx, connection, request.clone(), mute)? {
         return Ok(());
     }
     let target = crate::helpers::character_by_name(ctx, &request.target_name)
@@ -657,10 +736,21 @@ fn whisper(
     let Some(target) = target else {
         return player_not_found(ctx, connection, request.target_name);
     };
-    if let Some(notice) = mute {
-        if crate::auth::gm_level(ctx, target.account_id) == 0 {
-            return Ok(super::send(ctx, connection, notice, false)?);
+    let ranks = WhisperRanks {
+        speaker: crate::helpers::account_rank(ctx, guid),
+        target: crate::auth::gm_level(ctx, target.account_id),
+    };
+    match ranks.whisper_access(ctx, guid, target.guid, mute) {
+        WhisperAccess::Hidden => return player_not_found(ctx, connection, request.target_name),
+        WhisperAccess::Muted(seconds) => {
+            return Ok(super::send(
+                ctx,
+                connection,
+                super::chat_flood::wait_notice(seconds),
+                false,
+            )?)
         }
+        WhisperAccess::Allowed => {}
     }
     let away = ctx
         .db
@@ -679,8 +769,10 @@ fn whisper(
             away_message: away.map_or_else(String::new, |away| away.message),
         },
     };
-    match crate::realm_chat::whisper_lines(ctx, guid, request) {
+    let restricted = crate::realm_chat::restricts_stranger(ctx, target.guid, guid);
+    match crate::realm_chat::routed_whisper_lines(ctx, guid, request, restricted, ranks) {
         Ok(lines) => {
+            ranks.remember_whisper(ctx, guid, target.guid, &lines);
             for line in lines {
                 crate::realm_chat::emit(ctx, line);
             }
