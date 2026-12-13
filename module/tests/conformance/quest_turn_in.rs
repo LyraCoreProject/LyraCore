@@ -671,6 +671,73 @@ fn choose_reward(connection: &mut ReducerConnection, giver: u64) -> Vec<(u16, Ve
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_collector_counts_only_paid_supplies_and_cheers_after_the_completion_popup() {
+    let (shard, mut connection, guid, giver) = stage("quest-war-effort");
+    // Patch 10 quest 8492 delivers twenty copper bars to the Alliance collector.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_0 = 257 WHERE guid = {guid}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_world_entity SET entry = 15383, faction_template = 55, npc_flags = 3 WHERE guid = {giver}"));
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_quest SET creature_entry = 15383 WHERE quest_entry = {QUEST}"
+    ));
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &2840),
+            ("name", &"Copper Bar"),
+            ("max_stack", &20),
+        ],
+    );
+    shard.insert_row(
+        "game_quest_objective",
+        &[
+            ("id", &QUEST),
+            ("quest_entry", &QUEST),
+            ("obj_index", &0),
+            ("kind", &1),
+            ("target_entry", &2840),
+            ("required_count", &20),
+        ],
+    );
+    shard.insert_row(
+        "game_saved_variable",
+        &[("variable_id", &30024), ("value", &89_990)],
+    );
+    let stock = || {
+        shard.query_rows("SELECT value FROM game_saved_variable WHERE variable_id = 30024")[0]
+            ["value"]
+            .clone()
+    };
+    let flags = || {
+        shard.query_rows(&format!(
+            "SELECT npc_flags FROM game_world_entity WHERE guid = {giver}"
+        ))[0]["npc_flags"]
+            .clone()
+    };
+    grant_quest(&shard, guid, QUEST);
+    choose_reward(&mut connection, giver);
+    assert_eq!(stock(), "89990");
+    assert_eq!(flags(), "3");
+
+    grant(&shard, guid, 2840, 20, 23);
+    let replies = choose_reward(&mut connection, giver);
+    assert_eq!(stock(), "90010");
+    assert_eq!(flags(), "1");
+    let mut cheer = 4u32.to_le_bytes().to_vec();
+    cheer.extend(giver.to_le_bytes());
+    let popup = replies
+        .iter()
+        .position(|(opcode, _)| *opcode == SMSG_QUESTGIVER_QUEST_COMPLETE)
+        .unwrap();
+    assert!(replies[popup + 1..].contains(&(0x103, cheer)));
+    grant(&shard, guid, 2840, 20, 24);
+    choose_reward(&mut connection, giver);
+    assert_eq!(stock(), "90010");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_max_level_bonus_hits_the_money_cap_before_the_quest_cost() {
     let (shard, mut connection, guid, giver) = stage("quest-money-cap");
     let cap = 0x7FFF_FFFEu32;

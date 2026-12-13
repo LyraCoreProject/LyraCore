@@ -1,7 +1,7 @@
 schema_version = 1
 id = "game_events"
 system = "world"
-scope = "Game Events run on the Realm Clock calendar and decide which creature and GameObject spawns exist, which template, display, equipment and spells their event creatures take, which event quests givers offer, which event items vendors sell, which Characters an event start mails, and which gossip options and greetings, creature and fishing loot and EventAI rules their conditions allow. Zone entry includes active War Effort objectives and transport days and Scourge Invasion counters. Six outdoor invasion events track surviving necropolises and attack cooldowns. The Mouth of Kel’Thuzad announces each outdoor attack and yells periodically. The next eligible event pass after a zone clears announces the defense and advances the victory milestones. Holiday hours control fireworks and goblets. Elemental rifts and Nightmare dragons follow saved timers. War Effort stock, transport days and the gong drive campaign stages."
+scope = "Game Events run on the Realm Clock calendar and decide which creature and GameObject spawns exist, which template, display, equipment and spells their event creatures take, which event quests givers offer, which event items vendors sell, which Characters an event start mails, and which gossip options and greetings, creature and fishing loot and EventAI rules their conditions allow. Zone entry includes active War Effort objectives and transport days and Scourge Invasion counters. Six outdoor invasion events track surviving necropolises and attack cooldowns. The Mouth of Kel’Thuzad announces each outdoor attack and yells periodically. The next eligible event pass after a zone clears announces the defense and advances the victory milestones. Holiday hours control fireworks and goblets. Elemental rifts and Nightmare dragons follow saved timers. War Effort collectors add delivered supplies to realm stock and stop offering quests at their goal. Stock, transport days and the gong drive campaign stages."
 requests = []
 replies = []
 dependencies = []
@@ -31,6 +31,8 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/quest_turn_in.rs", function = "a_collector_counts_only_paid_supplies_and_cheers_after_the_completion_popup", rung = "durable_module" },
+    { path = "module/src/game_events/war_effort.rs", function = "only_shared_supplies_use_separate_team_counters", rung = "unit" },
     { path = "module/tests/game_events.rs", function = "omen_minions_stay_until_the_boss_leaves_the_world", rung = "durable_module" },
     { path = "module/tests/game_events.rs", function = "the_last_elemental_loot_delay_resets_all_four_rifts_for_the_next_invasion", rung = "durable_module" },
     { path = "module/tests/game_events.rs", function = "event_announcements_default_off_and_send_once_per_start", rung = "durable_module" },
@@ -225,7 +227,7 @@ symbol = "follow_one"
 evidence = "vmangos d9173eca GameEventMgr.cpp:985-1000 GameEventUpdateCreatureDataInMapsWorker, Objects/Creature.cpp:4089-4101 ApplyGameEventSpells and Objects/Unit.cpp:3105-3116 AddSpellAuraHolder. module/src/spell/cast/resolve.rs triggered_target_admitted excludes dead targets for CastOrigin::Triggered."
 
 [[known_gaps]]
-description = "Outdoor Scourge victories follow the minute event pass. The reference requests a pass every 20 seconds. Capital attacks check for nearby guards periodically and lack additional Flameshocker waves near civilians who can summon guards. Elemental rifts advance by time or saved kills but do not summon invaders. The invasion loot delays count minute passes, so they can differ from the reference update cadence. War Effort progression reads saved stock, gong and hive rewards but lacks the contribution and gong interactions, configurable automatic contributions and battle broadcasts."
+description = "Outdoor Scourge victories follow the minute event pass. The reference requests a pass every 20 seconds. Capital attacks check for nearby guards periodically and lack additional Flameshocker waves near civilians who can summon guards. Elemental rifts advance by time or saved kills but do not summon invaders. The invasion loot delays count minute passes, so they can differ from the reference update cadence. War Effort lacks the gong interaction, configurable automatic contributions, supply pile updates and battle broadcasts."
 path = "module/src/game_events.rs"
 symbol = "resolved_state"
 evidence = "vmangos HardcodedEvents.cpp ElementalInvasion, DragonsOfNightmare, ScourgeInvasionEvent and WarEffortEvent, scripts/world/scourge_invasion.cpp PallidHorrorAI and SelectRandomFlameshockerSpawnTarget, scripts/world/elemental_invasions.cpp and world_event_wareffort.cpp."
