@@ -236,6 +236,7 @@ pub(super) fn enter_character(
     }
     crate::breath::update_environment(ctx, &live);
     replay_features(ctx, connection.connection_id, account_id, guid, entry)?;
+    crate::pvp::silithyst::enter(ctx, &live);
     if let Some(sequence) = cinematic {
         let (opcode, body) = codec::build_trigger_cinematic(sequence);
         super::send_raw(ctx, connection.connection_id, opcode, body, false);

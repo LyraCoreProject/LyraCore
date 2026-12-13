@@ -241,6 +241,22 @@ fn vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_st
 }
 
 #[test]
+fn silithyst_dust_bags_wait_for_the_collector_to_reveal_them() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET entry=181962,type=5 WHERE entry=5090043;
+         UPDATE gameobject SET id=181962,guid=9496 WHERE guid=3",
+    );
+    let plan = gameobject_plan(&source);
+    assert!(static_guids(&plan).contains(&go_guid(9496)));
+    assert_eq!(
+        inserted_rows(&plan, "game_gameobject_summoned_spawn"),
+        format!("({},true)", go_guid(9496))
+    );
+}
+
+#[test]
 fn disabled_goobers_wait_for_load_and_negative_spawns_wait_for_summon() {
     let source = gameobject_source();
     edit_gameobject_source(

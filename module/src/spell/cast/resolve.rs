@@ -1061,6 +1061,8 @@ impl<'a> CastTargets<'a> {
     /// Whether a triggered cast may reach the target; any other cast may.
     fn may_reach(&self, t: u64) -> bool {
         !self.origin.is_triggered()
+            // Silithyst's death removal summons a wild object at the dead carrier.
+            || (self.spell.header.spell_id == crate::pvp::silithyst::DROP && t == self.caster_guid)
             || triggered_target_admitted(self.origin, self.caster_guid, t, is_alive(self.ctx, t))
     }
 

@@ -559,10 +559,12 @@ impl Source {
                 );
             }
         }
-        // These lines are spoken by native GameObject handlers without a database talk command.
+        // Native GameObject and OutdoorPvP handlers speak without a database talk command.
         for (speaker, lines) in [
             (646, &[1148, 1149][..]),
             (15956, &[13004, 13006, 13007, 13008, 13009][..]),
+            (17079, &[13476, 13477, 13478, 13469]),
+            (17080, &[13479, 13480, 13481, 13470]),
         ] {
             if entries.contains(&speaker) {
                 used_texts.extend(
@@ -2574,7 +2576,10 @@ mod tests {
     #[test]
     fn named_object_dialogue_loads_for_the_speakers_in_scope() {
         let mut source = source();
-        for id in [1148u32, 1149, 13004, 13005, 13006, 13007, 13008, 13009] {
+        for id in [
+            1148u32, 1149, 13004, 13005, 13006, 13007, 13008, 13009, 13469, 13470, 13476, 13477,
+            13478, 13479, 13480, 13481,
+        ] {
             source.broadcasts.insert(
                 id,
                 Broadcast {
@@ -2583,7 +2588,7 @@ mod tests {
                 },
             );
         }
-        for (speaker, count) in [(646, 2), (15956, 5), (634, 0)] {
+        for (speaker, count) in [(646, 2), (15956, 5), (17079, 4), (17080, 4), (634, 0)] {
             let entries = HashSet::from([speaker]);
             let (plan, _) = source.assemble(&entries, &entries);
             assert_eq!(plan.broadcast_rows.len(), count);

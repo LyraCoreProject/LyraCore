@@ -662,6 +662,11 @@ pub(crate) fn break_auras_on_aura_landed(
             }
             _ => return,
         };
+    if (effect.kind == A_MOUNTED || source_aura(effect.kind, effect.p1) == Some(AURA_MOD_STEALTH))
+        && has_aura(ctx, target_guid, crate::pvp::silithyst::CARRY)
+    {
+        crate::pvp::silithyst::drop_resource(ctx, target_guid);
+    }
     break_flagged_auras(ctx, target_guid, spell.spell_id, breaks);
 }
 

@@ -1446,6 +1446,69 @@ fn a_silithyst_carrier_leaves_the_next_mound_untouched() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_the_home_collector_consumes_silithyst_and_awards_victory_once() {
+    let stage = stage("silithyst-collector");
+    let shard = &stage.shard;
+    let guid = stage.character;
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 1, zone_id = 1377 WHERE guid = {guid}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_native_player SET zone_id = 1377 WHERE character_guid = {guid}"
+    ));
+    // Stand-ins make every triggered reward observable independently of spell data.
+    for id in [29519, 29894, 29534, 31420, 31247, 30754] {
+        stage.define_flag_aura(id);
+    }
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(29519, 1)),
+            ("spell_id", &29519),
+            ("effect_index", &1u8),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_0_kind", &P_FLAG),
+            ("p_1", &139),
+        ],
+    );
+    for (id, value) in [(2313, 199), (2314, 64)] {
+        shard.insert_row(
+            "game_saved_variable",
+            &[("variable_id", &id), ("value", &value)],
+        );
+    }
+    let has = |spell: u32| {
+        !shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = {spell}"
+            ))
+            .is_empty()
+    };
+    let enter =
+        |trigger: &str| shard.assert_call("debug_enter_areatrigger", &[&guid.to_string(), trigger]);
+    shard.assert_call("debug_force_cast", &[&guid.to_string(), "29519"]);
+    enter("4168");
+    assert!(has(29519) && has(29894));
+    assert!(!has(29534) && !has(30754));
+    enter("4162");
+    assert!(!has(29519) && !has(29894));
+    for id in [29534, 31420, 31247, 30754] {
+        assert!(has(id), "missing reward {id}");
+    }
+    enter("4162");
+    for id in [2313, 2314] {
+        assert_eq!(
+            shard.query_rows(&format!(
+                "SELECT value FROM game_saved_variable WHERE variable_id = {id}"
+            ))[0]["value"],
+            "0"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn opening_a_chest_springs_its_local_trap_and_still_shows_loot() {
     let mut stage = stage("item-loot-linked-trap");
     stage.define_flag_aura(PREVENT_FLEEING_SELF);

@@ -336,7 +336,7 @@ pub(crate) fn do_cancel_aura(
         return Err(format!("no cancelable aura {spell_id} on the caller").into());
     }
     super::proc::cancel_combustion(ctx, player_guid, &mut cancelled);
-    shed_auras(ctx, cancelled);
+    super::tables::shed(ctx, cancelled, super::tables::Shed::Cancel);
     Ok(())
 }
 

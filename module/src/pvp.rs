@@ -1,3 +1,5 @@
+pub(crate) mod silithyst;
+
 use lyracore_shared::constants::{player_flags, realm_type, unit_flags};
 use lyracore_shared::faction;
 use spacetimedb::{table, ReducerContext, ScheduleAt, Table, Timestamp};

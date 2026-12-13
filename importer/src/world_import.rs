@@ -2247,10 +2247,10 @@ fn collect_gameobject_spawns(
         let rot1: f64 = row.number(go::ROT1)?;
         let rot2: f64 = row.number(go::ROT2)?;
         let rot3: f64 = row.number(go::ROT3)?;
-        // The disabled placements named by Load GameObject Spawn are goobers.
+        // Load GameObject Spawn also reveals Silithyst dust bags at the collectors.
         // Keep their coordinates for the map, but hide them until the script runs.
         let load_only = row.number::<u32>("spawn_flags")? & 2 != 0;
-        if load_only && meta.stored_type != GO_GOOBER {
+        if load_only && meta.stored_type != GO_GOOBER && id != 181962 {
             continue;
         }
         let initial_state = match row.number::<u8>("state")? {

@@ -74,7 +74,7 @@ pub(super) fn silithyst(
     user: &WorldEntity,
     object: GameObject,
 ) -> Result<(), String> {
-    const CARRY: u32 = 29519;
+    use crate::pvp::silithyst::CARRY;
     if spell::auras_on(ctx, user.guid).any(|a| a.spell_id == CARRY && a.effect_id & 3 == 0) {
         return Ok(());
     }
@@ -196,7 +196,7 @@ pub(super) fn anub_door(ctx: &ReducerContext, door: &GameObject) {
     say(ctx, boss, anub_intro(ctx.random()));
 }
 
-pub(super) fn say(ctx: &ReducerContext, boss: WorldEntity, text: u32) {
+pub(crate) fn say(ctx: &ReducerContext, boss: WorldEntity, text: u32) {
     let Some(line) = ctx.db.game_creature_ai_broadcast_text().id().find(text) else {
         return;
     };
