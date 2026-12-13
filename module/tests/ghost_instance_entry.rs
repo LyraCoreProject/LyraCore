@@ -549,6 +549,41 @@ const MSG_MOVE_WORLDPORT_ACK: u32 = 0xdc;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn dungeon_release_ranks_linked_graveyards_from_the_ghost_entrance() {
+    let shard = realm("ghost-release-entrance");
+    const ZONE: u32 = 5_101_000;
+    shard.assert_sql("UPDATE game_map SET linked_zone = 5101000, ghost_entrance_map = 0, ghost_entrance_x = 0, ghost_entrance_y = 200 WHERE id = 36");
+    shard.insert_row(
+        "game_area",
+        &[("id", &ZONE), ("map_id", &DEADMINES), ("name", &"Dungeon")],
+    );
+    // The portal stands at the origin. The second grave is closest to the
+    // ghost entrance in two dimensions, even though it is high above it.
+    for (id, y, z) in [(ZONE, 1, 0), (ZONE + 1, 199, 500)] {
+        shard.insert_row(
+            "game_graveyard",
+            &[("id", &id), ("y", &y), ("z", &z), ("name", &"Outside")],
+        );
+        shard.insert_row(
+            "game_graveyard_zone",
+            &[("row_id", &id), ("safe_loc_id", &id), ("zone_id", &ZONE)],
+        );
+    }
+    let (guid, mut wire) = enter_viewer(&shard, "Walker");
+    enter_trigger(&shard, guid, TO_DEADMINES);
+    wire.call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+        .unwrap();
+    assert_eq!(entity(&shard, guid)["map_id"], DEADMINES.to_string());
+    shard.assert_call("debug_set_health", &[&guid.to_string(), "0"]);
+    shard.assert_call("debug_repop", &[&guid.to_string()]);
+    let ghost = character(&shard, guid);
+    assert_eq!(ghost["map_id"], "0");
+    assert_eq!(number::<f32>(&ghost, "y"), 199.0);
+    assert_eq!(number::<f32>(&ghost, "z"), 500.0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_character_that_logs_out_dead_in_a_dungeon_leaves_its_corpse_there_and_returns_a_ghost() {
     let shard = realm("ghost-dead-logout-instance");
     shard.assert_sql("DELETE FROM game_graveyard_zone");

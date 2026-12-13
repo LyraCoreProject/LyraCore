@@ -23,11 +23,10 @@ result = "Each raid map resets every reset_delay days at 04:00 UTC counted from 
 reason = "Every Shard of a Realm, and every Realm, agrees on the schedule. Only the phase differs."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
 
-[[known_gaps]]
-description = "dbc.map-ghost-entrance: The source behavior is not represented by the current import."
-path = "importer/src/dbc_source.rs"
-symbol = "findings"
-evidence = "Compatibility Manifest dbc.map-ghost-entrance; conformance/vmangos-port-census/dbc.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+[[tests]]
+path = "importer/src/map_catalogue.rs"
+function = "ghost_entrances_require_a_selected_continent_and_valid_coordinates"
+rung = "unit"
 
 [[known_gaps]]
 description = "dbc.map-script-name: The source behavior is not represented by the current import."

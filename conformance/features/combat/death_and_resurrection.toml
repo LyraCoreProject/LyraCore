@@ -25,6 +25,7 @@ tests = [
     { path = "module/tests/ghost.rs", function = "a_passenger_releases_alive_at_full_health_at_the_linked_graveyard", rung = "durable_module" },
     { path = "module/tests/ghost.rs", function = "an_elapsed_reclaim_delay_is_not_replayed_on_login", rung = "durable_module" },
     { path = "module/tests/graveyard.rs", function = "area_graveyards_take_priority_and_unusable_links_fall_back_to_the_zone", rung = "durable_module" },
+    { path = "module/tests/ghost_instance_entry.rs", function = "dungeon_release_ranks_linked_graveyards_from_the_ghost_entrance", rung = "durable_module" },
     { path = "module/tests/ghost_instance_entry.rs", function = "a_corpse_query_marks_the_dungeon_entrance_when_terrain_is_available", rung = "durable_module" },
     { path = "module/src/corpse.rs", function = "reclaim_includes_both_radii_but_excludes_the_outer_boundary", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/corpse.rs", function = "corpse_query_distinguishes_the_entrance_from_the_corpse_map", rung = "unit" },
