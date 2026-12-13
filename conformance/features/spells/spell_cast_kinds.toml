@@ -2473,11 +2473,20 @@ path = "module/src/spell/cast/scripted_effect.rs"
 symbol = "apply"
 evidence = "vmangos d9173eca SpellEffects.cpp:4285 passes the original caster. The Module’s TargetSelfCast uses the target as caster without a separate credit field."
 
-[[known_gaps]]
-description = "Winter Veil spells 26532, 26541, 26469 and 26528 fail to dismiss a matching mini-pet of entry 15698, 15705, 15710 or 15706 respectively."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 4329, 4330, 4331, 4332. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
+[[tests]]
+path = "module/src/spell/winter_veil.rs"
+function = "winter_veil_pairs_each_dismissal_with_its_snowball_spell"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/winter_veil.rs"
+function = "unrelated_effects_skip_the_mini_pet_lookup"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "winter_veil_children_import_as_self_targeted_mini_pets"
+rung = "unit"
 
 [[tests]]
 path = "module/src/spell/cast/scripted_effect.rs"

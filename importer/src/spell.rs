@@ -2902,6 +2902,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn winter_veil_children_import_as_self_targeted_mini_pets() {
+        for (spell, entry) in [
+            (26533, 15698),
+            (26536, 15705),
+            (26045, 15710),
+            (26529, 15706),
+        ] {
+            let summon = temporary_enchantment_effect(&format!(
+                "UPDATE spell_template SET entry={spell}, effect1=97, effectMiscValue1={entry},
+                 effectImplicitTargetA1=32, effectRadiusIndex1=7, effect2=0"
+            ));
+            assert_eq!(
+                (summon.kind, summon.target, summon.p0_kind, summon.p0),
+                (E_SUMMON_CRITTER, T_SELF, P_ENTRY, entry)
+            );
+        }
+    }
+
+    #[test]
     fn cupids_dart_selects_the_hit_unit_and_peddlefeet_summons_on_self() {
         let dart = temporary_enchantment_effect(
             "UPDATE spell_template SET entry=27662, effect1=3, effectImplicitTargetA1=25, effect2=0",
