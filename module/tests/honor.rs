@@ -731,6 +731,69 @@ fn the_weekly_pass_ranks_each_team_and_turns_standings_into_rank_points() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_operator_can_set_the_weekly_kill_minimum_decay_and_faction_pool() {
+    let (shard, account) = realm("honor-settings");
+    let ranked = character(&shard, &account, "Ranked", HUMAN);
+    let idle = character(&shard, &account, "Idle", HUMAN);
+    shard.assert_call("set_honor_config", &["0", "2", "5", "0.1", "2", "false"]);
+    set_honor(&shard, ranked, "0.0", 5, 1000);
+    set_honor(&shard, idle, "10000.0", 4, 2000);
+    shard.assert_call("debug_roll_honor_week", &[]);
+
+    // A fixed pool of two gives the lone qualifier the sixth bracket.
+    let top = honor(&shard, ranked).unwrap();
+    assert_eq!(count(&top, "standing"), 1);
+    assert_eq!(number::<f32>(&top, "rank_points"), 5000.0);
+    let inactive = honor(&shard, idle).unwrap();
+    assert_eq!(count(&inactive, "standing"), 0);
+    assert_eq!(number::<f32>(&inactive, "rank_points"), 9500.0);
+
+    // Restoring the patch defaults requires fifteen kills again.
+    shard.assert_call("set_honor_config", &["0", "2", "0", "0.2", "0", "false"]);
+    set_honor(&shard, ranked, "0.0", 5, 1000);
+    shard.assert_call("debug_roll_honor_week", &[]);
+    assert_eq!(count(&honor(&shard, ranked).unwrap(), "standing"), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn city_protector_uses_the_best_stored_standing_per_race_before_the_weekly_flush() {
+    let (shard, account) = realm("honor-title");
+    let first = character(&shard, &account, "First", HUMAN);
+    let second = character(&shard, &account, "Second", HUMAN);
+    let orc = character(&shard, &account, "Orcish", ORC);
+    spawn(&shard, first);
+    spawn(&shard, second);
+    let title = |guid| {
+        let bytes: u32 = number(
+            &shard.query_rows(&format!(
+                "SELECT player_bytes_3 FROM game_world_entity WHERE guid = {guid}"
+            ))[0],
+            "player_bytes_3",
+        );
+        (bytes >> 16) & 0xff
+    };
+    shard.assert_call("set_honor_config", &["3", "0", "0", "0.2", "0", "true"]);
+    set_honor(&shard, first, "0.0", 15, 1000);
+    set_honor(&shard, second, "0.0", 15, 500);
+    set_honor(&shard, orc, "0.0", 15, 600);
+    shard.assert_call("debug_roll_honor_week", &[]);
+    assert_eq!(title(first), 0);
+
+    set_honor(&shard, second, "0.0", 15, 800);
+    shard.assert_call("debug_roll_honor_week", &[]);
+    spawn(&shard, orc);
+    assert_eq!((title(first), title(second), title(orc)), (1, 0, 2));
+    assert_eq!(rank_byte(&shard, first), 6);
+
+    shard.assert_call("debug_roll_honor_week", &[]);
+    assert_eq!((title(first), title(second), title(orc)), (0, 1, 0));
+    shard.assert_call("set_honor_config", &["3", "0", "0", "0.2", "0", "false"]);
+    assert_eq!(title(second), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_vendor_asks_an_honor_rank_item_for_the_rank_held_now() {
     let (shard, buyer, vendor) = vendor_stage("honor-vendor-rank");
     // Rank byte 7 is the third rank.
