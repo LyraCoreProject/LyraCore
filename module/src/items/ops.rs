@@ -8,7 +8,6 @@ use lyracore_shared::item::{is_equipment_slot, ItemRefusal};
 use super::{next_item_guid, refuse, select_property};
 use crate::game_character;
 use crate::game_spell;
-use crate::game_spell_effect;
 use crate::game_start_item;
 use crate::game_world_entity;
 
@@ -486,12 +485,19 @@ pub(crate) fn destroy_all_copies(ctx: &ReducerContext, owner_guid: u64, item_ent
 // HandleUseItemOpcode validates the client's index, then CastItemUseSpell starts
 // with the first on-use spell in template order. Internal callers have no index.
 fn use_spell_for(tmpl: &ItemTemplate, spell_index: Option<u8>) -> Option<u32> {
-    let spells = super::equip::spells(tmpl);
-    let on_use = |(spell, trigger)| (spell != 0 && trigger == 0).then_some(spell);
     if let Some(index) = spell_index {
-        on_use(*spells.get(usize::from(index))?)?;
+        let (spell, trigger) = *super::equip::spells(tmpl).get(usize::from(index))?;
+        if spell == 0 || trigger != 0 {
+            return None;
+        }
     }
-    spells.into_iter().find_map(on_use)
+    on_use_spells(tmpl).next()
+}
+
+fn on_use_spells(tmpl: &ItemTemplate) -> impl Iterator<Item = u32> {
+    super::equip::spells(tmpl)
+        .into_iter()
+        .filter_map(|(spell, trigger)| (spell != 0 && trigger == 0).then_some(spell))
 }
 
 pub(crate) fn use_up_one(ctx: &ReducerContext, item_guid: u64) {
@@ -518,14 +524,6 @@ fn is_mana_class(ctx: &ReducerContext, player_guid: u64) -> bool {
         .unwrap_or(false)
 }
 
-fn spell_restores_power(ctx: &ReducerContext, spell_id: u32) -> bool {
-    ctx.db
-        .game_spell_effect()
-        .by_spell()
-        .filter(&spell_id)
-        .any(|e| e.kind == crate::spell::E_ENERGIZE || e.kind == crate::spell::A_PERIODIC_ENERGIZE)
-}
-
 pub(crate) fn apply_item_use(
     ctx: &ReducerContext,
     player_guid: u64,
@@ -534,16 +532,18 @@ pub(crate) fn apply_item_use(
     apply_item_use_on(ctx, player_guid, slot, None, ItemUseTarget::User)?.into_result()
 }
 
-/// A form refusal commits the binding even though the spell never starts.
+/// Native use must commit a new binding even when the spell is refused.
 pub(crate) enum ItemUseOutcome {
     Cast,
     Shapeshifted(u32),
+    BoundRefusal(ItemRefusal),
 }
 
 impl ItemUseOutcome {
     pub(crate) fn into_result(self) -> Result<(), ItemRefusal> {
         match self {
             Self::Cast => Ok(()),
+            Self::BoundRefusal(reason) => Err(reason),
             Self::Shapeshifted(_) => Err(ItemRefusal::NotRightNow),
         }
     }
@@ -629,6 +629,9 @@ pub(crate) fn apply_item_use_on(
             format!("requires level {}", tmpl.required_level),
         ));
     }
+    if !super::inventory::has_proficiency(ctx, &player, &tmpl) {
+        return Err(ItemRefusal::NoProficiency);
+    }
     if !meets_required_reputation(
         tmpl.required_reputation_faction,
         tmpl.required_reputation_rank,
@@ -659,9 +662,9 @@ pub(crate) fn apply_item_use_on(
             format!("item {} cannot be used in combat", inst.entry),
         ));
     }
-    if !inst.soulbound
-        && (tmpl.bonding == super::rules::bonding::BIND_ON_USE || binds_on_grant(tmpl.bonding))
-    {
+    let binds = !inst.soulbound
+        && (tmpl.bonding == super::rules::bonding::BIND_ON_USE || binds_on_grant(tmpl.bonding));
+    if binds {
         inst.soulbound = true;
         inst = inst.update(ctx);
     }
@@ -674,29 +677,45 @@ pub(crate) fn apply_item_use_on(
             .unwrap_or(spell_id);
         return Ok(ItemUseOutcome::Shapeshifted(requested));
     }
+    match cast_item_spells(ctx, &player, &inst, &tmpl, target) {
+        Ok(()) => Ok(ItemUseOutcome::Cast),
+        Err(reason) if binds => Ok(ItemUseOutcome::BoundRefusal(reason)),
+        Err(reason) => Err(reason),
+    }
+}
+
+fn cast_item_spells(
+    ctx: &ReducerContext,
+    player: &crate::WorldEntity,
+    inst: &ItemInstance,
+    tmpl: &ItemTemplate,
+    target: ItemUseTarget,
+) -> Result<(), ItemRefusal> {
+    let player_guid = player.guid;
+    let mut spells = on_use_spells(tmpl);
+    // CastItemUseSpell skips unknown spell entries without counting them as casts.
+    let first = spells
+        .find_map(|id| crate::spell::LoadedSpell::load(ctx, id).ok())
+        .ok_or(ItemRefusal::NotRightNow)?;
+    let spell_id = first.header.spell_id;
     // Energize restores rage or energy on non-mana classes, allowing out-of-combat preloading.
-    if spell_restores_power(ctx, spell_id) && !is_mana_class(ctx, player_guid) {
+    let restores_power = first.effects.iter().any(|effect| {
+        matches!(
+            effect.kind,
+            crate::spell::E_ENERGIZE | crate::spell::A_PERIODIC_ENERGIZE
+        )
+    });
+    if restores_power && !is_mana_class(ctx, player_guid) {
         return Err(refuse(
             ItemRefusal::ItemNotUsable,
             "only mana users can use that",
         ));
     }
-    if ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(spell_id)
-        .is_some_and(|spell| {
-            spell.attributes & crate::spell::SPELL_ATTR_PASSIVE == 0
-                && spell.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_RANGED_AUTO_REPEAT
-                    == 0
-        })
-        && !super::equip::spell_ready(
-            ctx,
-            player_guid,
-            spell_id,
-            super::equip::use_category(&tmpl, spell_id),
-        )
+    let category = super::equip::use_category(tmpl, spell_id);
+    if first.header.attributes & crate::spell::SPELL_ATTR_PASSIVE == 0
+        && first.header.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_RANGED_AUTO_REPEAT
+            == 0
+        && !super::equip::spell_ready(ctx, player_guid, spell_id, category)
     {
         return Err(ItemRefusal::SpellCooldown(spell_id));
     }
@@ -726,18 +745,18 @@ pub(crate) fn apply_item_use_on(
         }
         ItemUseTarget::Unit(unit_guid) => (unit_guid, None),
     };
-    crate::spell::begin_cast(
+    crate::spell::begin_loaded_cast(
         ctx,
         &crate::spell::CastRequest {
             item_target,
             dest: target.destination(spell_id),
             cast_item: Some(inst.guid),
-            cooldown_category: Some(super::equip::use_category(&tmpl, spell_id)),
+            cooldown_category: Some(category),
             ..crate::spell::CastRequest::new(player_guid, spell_id, player.level as u8, unit_guid)
         },
+        &first,
         crate::spell::CreatureSpellCasterAdmission::Living,
     )
-    .map(|_| ItemUseOutcome::Cast)
     .map_err(|detail| {
         use crate::spell::CastRefusalReason as R;
         let cast_result = ItemRefusal::CastRefused {
@@ -758,7 +777,20 @@ pub(crate) fn apply_item_use_on(
             _ => detail.item_refusal.unwrap_or(ItemRefusal::NotRightNow),
         };
         refuse(refusal, detail)
-    })
+    })?;
+
+    // Player::CastItemUseSpell triggers later slots. Only the direct cast spends
+    // the item (Spell::TakeCastItem), even if it consumed the last copy.
+    if matches!(target, ItemUseTarget::User | ItemUseTarget::Unit(_)) {
+        for spell in spells {
+            if let Err(reason) =
+                crate::spell::cast_triggered(ctx, player_guid, spell, player.level as u8, unit_guid)
+            {
+                spacetimedb::log::debug!("item {} trigger {spell} refused: {reason}", inst.entry);
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn resistance_items(
