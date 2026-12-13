@@ -742,6 +742,28 @@ impl IdleSink for CtxWorld<'_> {
             return None;
         }
         let creature = crate::pass::unit(self.ctx, guid)?;
+        if let Some(target) = crate::creatures::kernobee::following(self.ctx, &creature) {
+            use crate::combat::reach::bounding_radius;
+            let from = self.point_of(&creature);
+            let aim =
+                crate::pass::unit(self.ctx, target)
+                    .filter(|u| {
+                        u.guid != guid
+                            && crate::helpers::in_same_partition(
+                                u,
+                                creature.map_id,
+                                creature.instance_id,
+                            )
+                    })
+                    .and_then(|u| {
+                        let (at, orientation, moving) = self.follow_pose(&u);
+                        let radii =
+                            bounding_radius(self.ctx, &creature) + bounding_radius(self.ctx, &u);
+                        super::follow_aim(from, at, orientation, radii, moving)
+                            .map(|(x, y)| Point { x, y, z: at.z })
+                    });
+            return Some(super::FollowTarget::Escort(aim.unwrap_or(from)));
+        }
         let mound = creature.map_id == 531 && creature.entry == crate::creatures::ouro::MOUND;
         let target_guid = if mound {
             crate::creatures::ouro::following(self.ctx, guid)?

@@ -9,7 +9,8 @@ use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
 use crate::creatures::{
-    ame, barrens_escorts, demetria, erland, grark, ignatz, piznik, rinji, thousand_needles,
+    ame, barrens_escorts, demetria, erland, grark, ignatz, kernobee, piznik, rinji,
+    thousand_needles,
 };
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
 use crate::{
@@ -233,6 +234,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     if creature.entry == barrens_escorts::GILTHARES {
         barrens_escorts::spawn(ctx, creature.guid);
     }
+    if creature.entry == kernobee::ENTRY { kernobee::spawn(ctx, creature.guid); }
     if creature.entry == piznik::PIZNIK {
         piznik::spawn(ctx, creature.guid);
     }
@@ -261,6 +263,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     ) {
         ignatz::died(ctx, payload.creature_guid);
     }
+    if payload.entry == kernobee::ENTRY { kernobee::died(ctx, payload.creature_guid); }
     if payload.entry == piznik::PIZNIK {
         piznik::died(ctx, payload.creature_guid, payload.instance_id);
     }

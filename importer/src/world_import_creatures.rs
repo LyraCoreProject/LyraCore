@@ -428,6 +428,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (6626, "npc_plucky_johnson")
             | (7780, "npc_rinji")
             | (9520, "npc_grark_lorkrub")
+            | (7850, "npc_kernobee")
             | (9598, "npc_arei")
             | (9623, "npc_ame01")
             | (10427, "npc_paoka_swiftmountain")
@@ -2419,6 +2420,9 @@ pub(crate) mod tests {
             (9520, "npc_grark_lorkrub", false),
             (9522, "npc_grark_lorkrub", true),
             (9520, "npc_other", true),
+            (7850, "npc_kernobee", false),
+            (7897, "npc_kernobee", true),
+            (7850, "npc_other", true),
             (9623, "npc_ame01", false),
             (9618, "npc_ame01", true),
             (9623, "npc_other", true),

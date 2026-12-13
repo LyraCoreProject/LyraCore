@@ -53,6 +53,9 @@ tests = [
     { path = "module/src/creatures/grark.rs", function = "grark_outro_keeps_the_executioner_and_lexlort_in_speaker_order", rung = "unit" },
     { path = "module/src/spell/cast/scripted_effect.rs", function = "capture_grark_only_handles_the_first_dummy_effect", rung = "unit" },
     { path = "importer/src/world_import_creatures.rs", function = "grark_imports_three_ambushes_and_both_outro_speakers", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness.rs", function = "kernobee_runs_to_the_follow_offset_and_walks_short_adjustments", rung = "unit" },
+    { path = "module/src/creatures/kernobee.rs", function = "kernobee_requires_the_hall_before_the_exit", rung = "unit" },
+    { path = "module/src/creatures/kernobee.rs", function = "kernobee_waits_for_the_bomb_then_switches_to_the_short_countdown", rung = "unit" },
     { path = "module/src/creatures/stitches.rs", function = "selkin_wait_excludes_combat_and_return_time", rung = "unit" },
     { path = "module/src/creatures/stitches/selkin.rs", function = "waits_five_minutes_on_the_road_then_finishes_at_point_24", rung = "unit" },
     { path = "module/src/creatures/stitches/selkin.rs", function = "three_watchers_keep_their_spawn_bearings_at_four_yards", rung = "unit" },
@@ -730,12 +733,6 @@ description = "Blastmaster Emi Shortfuse's gossip does not start or restart the 
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_blastmaster_emi_shortfuse src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp:165-174,265-270,411-463,630-645. Patch 10 creature_template 7998. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Kernobee does not follow the quest taker and award group credit for A Fine Mess after reaching the two exit checkpoints in order."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_kernobee src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp:780-799,857-890. Patch 10 creature_template 7850. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
 
 [[known_gaps]]
 description = "A Dark Touched Warrior below half health does not try once to flee to the nearest living 16067 within 100 yards."
