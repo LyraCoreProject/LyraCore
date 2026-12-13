@@ -1344,6 +1344,7 @@ pub fn debug_seat_on_world(
     use crate::native::realm_shard::{game_native_away, NativeAway};
     crate::helpers::require_operator(ctx)?;
     for guid in first..first + u64::from(count) {
+        crate::native::chat::begin_whispers(ctx, guid, crate::auth::gm_level(ctx, guid));
         ctx.db.game_character_directory().guid().delete(guid);
         ctx.db
             .game_character_directory()
@@ -1390,6 +1391,22 @@ pub fn debug_submit_who(
     } else {
         super::try_send(ctx, realm, &Message::Request(request))?;
     }
+    Ok(())
+}
+
+#[reducer]
+pub fn debug_staff_whispers(ctx: &ReducerContext, actor: u64, enabled: bool) -> Result<(), String> {
+    use crate::native::realm_communication::{fixture_parts, Message, StaffWhispers};
+    crate::helpers::require_operator(ctx)?;
+    let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
+    super::try_send(
+        ctx,
+        realm,
+        &Message::StaffWhispers(StaffWhispers {
+            actor: fixture_parts::participant(actor),
+            change: Some(enabled),
+        }),
+    )?;
     Ok(())
 }
 

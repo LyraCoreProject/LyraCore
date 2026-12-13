@@ -160,6 +160,16 @@ pub(super) fn whisper(
     })
 }
 
+pub(super) fn staff_whispers(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    change: Option<bool>,
+) -> Result<bool, Rollback> {
+    submit(ctx, connection, |actor| {
+        Message::StaffWhispers(StaffWhispers { actor, change })
+    })
+}
+
 fn whisper_message(actor: Participant, request: Whisper, mute: Option<i64>) -> Message {
     match mute {
         Some(seconds) => Message::MutedWhisper(MutedWhisper {
@@ -202,6 +212,13 @@ pub enum Message {
     HandBack(HandBackCall),
     // Appended so queued kind 9 requests and queries retain their wire layout.
     MutedWhisper(MutedWhisper),
+    StaffWhispers(StaffWhispers),
+}
+
+#[derive(SpacetimeType)]
+pub struct StaffWhispers {
+    pub(super) actor: Participant,
+    pub(super) change: Option<bool>,
 }
 
 #[derive(SpacetimeType)]
@@ -238,6 +255,9 @@ impl peer_call::Call for Message {
     fn subject(&self) -> String {
         match self {
             Self::Request(request) => format!("request of Character {}", request.actor.guid),
+            Self::StaffWhispers(call) => {
+                format!("whisper preference of Character {}", call.actor.guid)
+            }
             Self::MutedWhisper(call) => format!("muted whisper of Character {}", call.actor.guid),
             Self::Query(call) => format!("query {}", call.query_id),
             Self::Answer(call) => format!("answer to query {}", call.query_id),
@@ -316,6 +336,21 @@ pub struct WorldQueryAnswer {
 pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
     match message {
         Message::Request(request) => start_query(ctx, request, 0),
+        Message::StaffWhispers(StaffWhispers { actor, change }) => {
+            require_session(ctx, &actor)?;
+            if crate::auth::gm_level(ctx, actor.account_id) == 0 {
+                return Err("Whisper acceptance requires staff rank".into());
+            }
+            let reply = super::chat::staff_whispers(ctx, actor.guid, change);
+            deliver_message(
+                ctx,
+                actor,
+                ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(codec::build_gm_system_message(
+                    reply.into(),
+                ))),
+            );
+            Ok(())
+        }
         Message::MutedWhisper(call) => {
             if call.seconds <= 0 {
                 return Err("invalid whisper mute".into());
@@ -347,6 +382,7 @@ pub(super) fn answered(
     }
     match message {
         Message::Request(request) => tell_unavailable(ctx, &request.actor),
+        Message::StaffWhispers(call) => tell_unavailable(ctx, &call.actor),
         Message::MutedWhisper(call) => tell_unavailable(ctx, &call.actor),
         Message::Query(call) => shard_failed(ctx, call.query_id, target),
         // The Realm Shard's deadline settles the query without this part.
@@ -357,11 +393,16 @@ pub(super) fn answered(
     Answer::Settled
 }
 
-fn start_query(ctx: &ReducerContext, request: Request, mute_seconds: i64) -> Result<(), String> {
+fn require_session(ctx: &ReducerContext, actor: &Participant) -> Result<(), String> {
     directory::require_world(ctx)?;
-    if current_world(ctx, &request.actor) != Some(ctx.sender()) {
+    if current_world(ctx, actor) != Some(ctx.sender()) {
         return Err("World Shard no longer holds this Character's World Session".into());
     }
+    Ok(())
+}
+
+fn start_query(ctx: &ReducerContext, request: Request, mute_seconds: i64) -> Result<(), String> {
+    require_session(ctx, &request.actor)?;
     // A query goes only to Peer Shards: a call to another Shard could wait in the outbox for ever.
     let every_world = || {
         directory::worlds(ctx)
@@ -2025,7 +2066,7 @@ pub(super) mod fixture_parts {
         }
     }
 
-    fn participant(guid: u64) -> Participant {
+    pub(in crate::native) fn participant(guid: u64) -> Participant {
         Participant {
             account_id: guid,
             connection: u128::from(guid),

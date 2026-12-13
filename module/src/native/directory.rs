@@ -282,6 +282,9 @@ pub(super) fn revision(ctx: &ReducerContext) -> u64 {
 }
 
 pub(crate) fn changed(ctx: &ReducerContext, account_id: u64, guid: u64, present: bool) {
+    if !present {
+        super::chat::forget_whispers(ctx, guid);
+    }
     send_changes(ctx, account_id, vec![(guid, present)]);
 }
 
@@ -448,6 +451,7 @@ pub(super) fn apply(
             world: ctx.sender(),
         });
         if !present {
+            super::chat::forget_whispers(ctx, guid);
             super::character_names::deleted(ctx, guid);
             super::instance_allocation::forget(ctx, guid, false);
             super::realm_party::deleted(ctx, guid)?;

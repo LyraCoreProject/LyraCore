@@ -196,6 +196,22 @@ fn server_motd(ctx: &ReducerContext) -> String {
     reply
 }
 
+// "w" selects wchange. Keep staff preferences out of the player command tree.
+fn is_staff_whispers(body: &str) -> bool {
+    abbreviation(command_parts(body).0, "whispers", 2)
+}
+
+const INVALID_ON_OFF: &str = "Incorrect value, use on or off";
+
+fn on_off(arg: &str) -> Result<Option<bool>, ()> {
+    match arg {
+        "" => Ok(None),
+        "on" | "ON" => Ok(Some(true)),
+        "off" | "OFF" => Ok(Some(false)),
+        _ => Err(()),
+    }
+}
+
 // FindCommand takes the first prefix in table order, before checking availability.
 // "s" belongs to server, "d" to debug and "di" to die. Never expand tool names.
 fn player_command(body: &str) -> Option<PlayerCommand> {
@@ -211,11 +227,9 @@ fn player_command(body: &str) -> Option<PlayerCommand> {
             None
         }
     } else if name.eq_ignore_ascii_case("wr") {
-        Some(match subcommand {
-            "" => PlayerCommand::WhisperRestriction(None),
-            "on" | "ON" => PlayerCommand::WhisperRestriction(Some(true)),
-            "off" | "OFF" => PlayerCommand::WhisperRestriction(Some(false)),
-            _ => PlayerCommand::InvalidWhisperRestriction,
+        Some(match on_off(subcommand) {
+            Ok(change) => PlayerCommand::WhisperRestriction(change),
+            Err(_) => PlayerCommand::InvalidWhisperRestriction,
         })
     } else if abbreviation(name, "save", 2) {
         Some(PlayerCommand::Save)
@@ -287,6 +301,16 @@ pub(super) fn receive(
                     )?);
                 }
                 let reply = match command {
+                    None if route == CommandRoute::DotSay
+                        && is_staff_whispers(&chat.message[1..]) =>
+                    {
+                        let Some(reply) =
+                            staff_whisper_reply(ctx, connection, guid, &chat.message[1..])?
+                        else {
+                            return Ok(());
+                        };
+                        Some(reply.into())
+                    }
                     Some(PlayerCommand::Account) => {
                         let Some(account_id) = connection.state.account_id() else {
                             return Ok(());
@@ -317,9 +341,7 @@ pub(super) fn receive(
                     Some(PlayerCommand::Help) => Some(format!("{NO_HELP}\n{COMMANDS}")),
                     Some(PlayerCommand::HelpTopic(text)) => Some(text.into()),
                     Some(PlayerCommand::ServerMotd) => Some(server_motd(ctx)),
-                    Some(PlayerCommand::InvalidWhisperRestriction) => {
-                        Some("Incorrect value, use on or off".into())
-                    }
+                    Some(PlayerCommand::InvalidWhisperRestriction) => Some(INVALID_ON_OFF.into()),
                     Some(PlayerCommand::WhisperRestriction(change)) => {
                         let on = crate::realm_chat::whisper_preference(ctx, guid, change);
                         let state = if on { "ON" } else { "OFF" };
@@ -648,8 +670,83 @@ pub(super) fn end_whispers(ctx: &ReducerContext, staff: u64) {
     ctx.db.game_staff_whisper_reply().by_staff().delete(staff);
 }
 
-fn accepts_whispers(ctx: &ReducerContext) -> bool {
-    crate::realm_chat::level_setting(ctx, "GM.WhisperingTo", 2) == 1
+// The Realm saves the effective flag immediately. A fresh login can override
+// it, while a World transfer keeps both this flag and the session reply list.
+#[table(accessor = game_staff_accept_whispers)]
+pub struct StaffAcceptWhispers {
+    #[primary_key]
+    pub staff: u64,
+}
+crate::outside_table_catalog!(game_staff_accept_whispers);
+
+pub(super) fn forget_whispers(ctx: &ReducerContext, staff: u64) {
+    end_whispers(ctx, staff);
+    ctx.db.game_staff_accept_whispers().staff().delete(staff);
+}
+
+pub(super) fn begin_whispers(ctx: &ReducerContext, guid: u64, rank: u8) {
+    if rank > 0 {
+        match crate::realm_chat::level_setting(ctx, "GM.WhisperingTo", 2) {
+            2 => {}
+            1 => {
+                staff_whispers(ctx, guid, Some(true));
+            }
+            _ => forget_whispers(ctx, guid),
+        }
+    }
+}
+
+fn accepts_whispers(ctx: &ReducerContext, staff: u64) -> bool {
+    ctx.db
+        .game_staff_accept_whispers()
+        .staff()
+        .find(staff)
+        .is_some()
+}
+
+fn staff_whisper_reply(
+    ctx: &ReducerContext,
+    connection: &NativeWorldConnection,
+    guid: u64,
+    body: &str,
+) -> Result<Option<&'static str>, Rollback> {
+    let Some(account) = connection.state.account_id() else {
+        return Ok(None);
+    };
+    if crate::auth::gm_level(ctx, account) == 0 {
+        return Ok(Some("This command is not available to you."));
+    }
+    let (_, args) = command_parts(body);
+    let Ok(change) = on_off(command_parts(args).0) else {
+        return Ok(Some(INVALID_ON_OFF));
+    };
+    if super::realm_communication::staff_whispers(ctx, connection.connection_id, change)? {
+        return Ok(None);
+    }
+    Ok(Some(staff_whispers(ctx, guid, change)))
+}
+
+pub(super) fn staff_whispers(
+    ctx: &ReducerContext,
+    staff: u64,
+    change: Option<bool>,
+) -> &'static str {
+    match change {
+        Some(true) => {
+            if !accepts_whispers(ctx, staff) {
+                ctx.db
+                    .game_staff_accept_whispers()
+                    .insert(StaffAcceptWhispers { staff });
+            }
+            "Accepting Whisper: ON"
+        }
+        Some(false) => {
+            forget_whispers(ctx, staff);
+            "Accepting Whisper: OFF"
+        }
+        None if accepts_whispers(ctx, staff) => "Accepting Whisper: on",
+        None => "Accepting Whisper: off",
+    }
 }
 
 impl WhisperRanks {
@@ -660,7 +757,7 @@ impl WhisperRanks {
         target: u64,
         lines: &[RealmChatLine],
     ) {
-        if !lines.is_empty() && self.speaker > 0 && !accepts_whispers(ctx) {
+        if !lines.is_empty() && self.speaker > 0 && !accepts_whispers(ctx, speaker) {
             let replies = ctx.db.game_staff_whisper_reply();
             let pair = reply_key(speaker, target);
             if replies.pair().find(pair).is_none() {
@@ -683,7 +780,7 @@ impl WhisperRanks {
             return mute.map_or(WhisperAccess::Allowed, WhisperAccess::Muted);
         }
         if self.speaker > 0
-            || accepts_whispers(ctx)
+            || accepts_whispers(ctx, target)
             || ctx
                 .db
                 .game_staff_whisper_reply()
@@ -1421,6 +1518,17 @@ mod tests {
             player_command("He   S   M"),
             Some(PlayerCommand::HelpTopic(NO_HELP))
         );
+    }
+
+    #[test]
+    fn whispers_is_a_staff_only_prefix_distinct_from_whisper_restriction() {
+        for body in ["wh", "WHISPER on", "Whispers OFF"] {
+            assert!(is_staff_whispers(body));
+            assert_eq!(player_command(body), None);
+        }
+        for body in ["w", "wr", "whispersx", "whispering"] {
+            assert!(!is_staff_whispers(body));
+        }
     }
 
     #[test]

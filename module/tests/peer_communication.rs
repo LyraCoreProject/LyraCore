@@ -436,6 +436,7 @@ fn a_muted_whisper_checks_the_online_targets_realm_rank_and_acceptance() {
         ("whisper-muted", false, false, "muted"),
         ("whisper-hidden", true, false, "not found"),
         ("whisper-open", true, true, "whisper"),
+        ("whisper-command", true, false, "whisper"),
     ] {
         let realm = Realm::start(name);
         let target = if staff {
@@ -457,6 +458,20 @@ fn a_muted_whisper_checks_the_online_targets_realm_rank_and_acceptance() {
             );
         }
         realm.seat(target, 1, &realm.second);
+        if name == "whisper-command" {
+            realm.call(
+                &realm.second,
+                "debug_staff_whispers",
+                &[&target.to_string(), "true"],
+            );
+            assert!(poll_until(Duration::from_secs(30), || !realm
+                .shard
+                .query_database_rows(
+                    &realm.realm,
+                    &format!("SELECT staff FROM game_staff_accept_whispers WHERE staff = {target}")
+                )
+                .is_empty()));
+        }
         let target_name = format!(r#""Crowd{target}""#);
         realm.call(
             &realm.realm,

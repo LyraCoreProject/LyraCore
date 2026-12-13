@@ -368,7 +368,9 @@ Requests, queries and answers travel as Peer Calls of the Communication kind in 
 `game_world_delivery` is an IDC outbox. `game_realm_query` joins replies from the configured World
 Shards and expires after 15 seconds; `game_realm_query_tally` counts the World Shards that answered
 a query and the matches they counted but did not list. It retains the sender’s mute duration until
-whisper lookup finishes. `game_staff_whisper_reply` indexes the Characters a staff member has
+whisper lookup finishes. A row in `game_staff_accept_whispers` means the staff Character accepts
+whispers. The Realm saves changes immediately and applies `GM.WhisperingTo` on login. Turning
+acceptance off clears `game_staff_whisper_reply`, which indexes the Characters a staff member has
 whispered during this World Session. The Realm keeps those permissions through World transfers
 and clears them when the staff session ends. `game_realm_delivery` holds a reply batch for
 one Account, Character and connection, with a 15-second expiry; `game_realm_delivery_retry`
