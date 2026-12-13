@@ -354,6 +354,8 @@ fn wyvern_sting_removal_casts_the_matching_damage_aura_from_the_player() {
 
     let mut shard = Standalone::start("wyvern-sting");
     shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     let wolf = spawn_wolf(&shard);
     shard.assert_sql(&format!(
