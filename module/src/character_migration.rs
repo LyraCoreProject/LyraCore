@@ -880,6 +880,7 @@ fn insert_character(
         power: 0,
         respec_count: 0,
         last_respec_secs: 0,
+        rename_required: false,
         death_expire_micros: 0,
         pending_instance_id: 0,
         gm_level: 0,

@@ -3,7 +3,7 @@ use lyracore_protocol::messages::vanilla::{opcodes::ServerOpcodeMessage, CMSG_CH
 use lyracore_shared::guild::Script;
 use spacetimedb::ReducerContext;
 
-use super::Rollback;
+use super::{name_policy, Rollback};
 use crate::character::{Appearance, CreateCharacterRefusal};
 
 // ObjectMgr.cpp normalizePlayerName, before lookup or reporting a missing player.
@@ -24,32 +24,6 @@ pub(super) fn player_name(name: &str) -> Option<String> {
         }
     }
     Some(normalized)
-}
-
-// vmangos normalizes the game alphabet before comparing consecutive letters.
-fn creation_name(raw: &str) -> Result<String, codec::CharCreateOutcome> {
-    let name = player_name(raw).ok_or(codec::CharCreateOutcome::NoName)?;
-    match name.chars().count() {
-        1 => return Err(codec::CharCreateOutcome::TooShort),
-        13.. => return Err(codec::CharCreateOutcome::TooLong),
-        _ => {}
-    }
-    let mut previous = None;
-    let mut run = 0;
-    for letter in name.chars() {
-        run = if previous == Some(letter) { run + 1 } else { 1 };
-        if run == 3 {
-            return Err(codec::CharCreateOutcome::ThreeConsecutive);
-        }
-        previous = Some(letter);
-    }
-    if !Script::ALL
-        .iter()
-        .any(|script| name.chars().all(|c| script.holds(c)))
-    {
-        return Err(codec::CharCreateOutcome::MixedLanguages);
-    }
-    Ok(name)
 }
 
 // In build 5875 each available face covers every skin, and each hairstyle covers
@@ -84,7 +58,32 @@ fn valid_appearance(race: u8, a: Appearance) -> bool {
 }
 
 pub(super) fn validate_creation(
+    ctx: &ReducerContext,
+    account_id: u64,
     request: &CMSG_CHAR_CREATE,
+) -> Result<(String, Appearance), Rollback> {
+    validate_request(request, |name| {
+        name_policy::check(
+            ctx,
+            name,
+            name_policy::Usage::Create,
+            crate::auth::gm_level(ctx, account_id),
+        )
+    })
+}
+
+fn checked_name(
+    raw: &str,
+    check: impl FnOnce(&str) -> Result<(), codec::CharCreateOutcome>,
+) -> Result<String, codec::CharCreateOutcome> {
+    let name = player_name(raw).ok_or(codec::CharCreateOutcome::NoName)?;
+    check(&name)?;
+    Ok(name)
+}
+
+fn validate_request(
+    request: &CMSG_CHAR_CREATE,
+    check: impl FnOnce(&str) -> Result<(), codec::CharCreateOutcome>,
 ) -> Result<(String, Appearance), Rollback> {
     let appearance = Appearance {
         gender: request.gender.as_int(),
@@ -95,7 +94,7 @@ pub(super) fn validate_creation(
         facial_hair: request.facial_hair,
     };
     let result = if valid_appearance(request.race.as_int(), appearance) {
-        creation_name(&request.name)
+        checked_name(&request.name, check)
     } else {
         Err(codec::CharCreateOutcome::InvalidAppearance)
     };
@@ -112,7 +111,7 @@ pub(super) fn create(
     account_id: u64,
     request: CMSG_CHAR_CREATE,
 ) -> Result<ServerOpcodeMessage, Rollback> {
-    let (name, appearance) = validate_creation(&request)?;
+    let (name, appearance) = validate_creation(ctx, account_id, &request)?;
     crate::character::insert_new_character(
         ctx,
         account_id,
@@ -186,6 +185,39 @@ mod tests {
                     && replies[0].opcode == codec::SMSG_CHAR_DELETE_OPCODE
                     && replies[0].body == [0x3a]
         ));
+    }
+
+    fn creation_name(raw: &str) -> Result<String, codec::CharCreateOutcome> {
+        checked_name(raw, |name| {
+            name_policy::PlayerNamePolicy::default().check(
+                name,
+                name_policy::Usage::Create,
+                0,
+                |_| false,
+            )
+        })
+    }
+
+    #[test]
+    fn creation_reports_pattern_failures_after_normalizing() {
+        use lyracore_protocol::messages::vanilla::Race;
+        let request = CMSG_CHAR_CREATE {
+            name: "kEEper".into(),
+            race: Race::Human,
+            ..Default::default()
+        };
+        for (reason, code) in [
+            (codec::CharCreateOutcome::Profane, 0x4a),
+            (codec::CharCreateOutcome::Reserved, 0x4b),
+        ] {
+            let Err(Rollback::Refusal { replies, .. }) = validate_request(&request, |name| {
+                assert_eq!(name, "Keeper");
+                Err(reason)
+            }) else {
+                panic!("expected a name refusal")
+            };
+            assert_eq!(replies[0].body, [code]);
+        }
     }
 
     #[test]
@@ -291,7 +323,8 @@ mod tests {
             face: 12,
             ..Default::default()
         };
-        let Err(Rollback::Refusal { replies, .. }) = validate_creation(&request) else {
+        let Err(Rollback::Refusal { replies, .. }) = validate_request(&request, |_| panic!())
+        else {
             panic!("expected an appearance refusal");
         };
         assert_eq!(replies.len(), 1);

@@ -20,6 +20,7 @@ pub struct SelectionPet {
 pub struct CharacterView {
     pub guid: u64,
     pub name: String,
+    pub rename_required: bool,
     pub race: u8,
     pub class: u8,
     pub gender: u8,
@@ -56,6 +57,7 @@ pub struct CharacterView {
 const CHARACTER_FLAG_RESTING: u32 = 0x2;
 const CHARACTER_FLAG_PVP_ENABLED: u32 = 0x40;
 const CHARACTER_FLAG_HAS_PVP_RANK: u32 = 0x200;
+const CHARACTER_FLAG_RENAME: u32 = 0x4000;
 const CHARACTER_FLAG_GHOST: u32 = 0x2000;
 const CHARACTER_FLAG_PVP_DESIRED: u32 = 0x1_0000;
 
@@ -64,6 +66,7 @@ fn character_flags(c: &CharacterView) -> CharacterFlags {
         (c.resting, CHARACTER_FLAG_RESTING),
         (c.pvp_flagged, CHARACTER_FLAG_PVP_ENABLED),
         (c.has_honor_rank, CHARACTER_FLAG_HAS_PVP_RANK),
+        (c.rename_required, CHARACTER_FLAG_RENAME),
         (c.ghost, CHARACTER_FLAG_GHOST),
         (c.pvp_desired, CHARACTER_FLAG_PVP_DESIRED),
     ];
@@ -92,6 +95,8 @@ pub enum CharCreateOutcome {
     TooShort,
     TooLong,
     MixedLanguages,
+    Profane,
+    Reserved,
     ThreeConsecutive,
     Success,
     NameInUse,
@@ -106,6 +111,8 @@ pub fn build_char_create_response(outcome: CharCreateOutcome) -> SMSG_CHAR_CREAT
             CharCreateOutcome::NoName => WorldResult::CharNameNoName,
             CharCreateOutcome::TooShort => WorldResult::CharNameTooShort,
             CharCreateOutcome::TooLong => WorldResult::CharNameTooLong,
+            CharCreateOutcome::Profane => WorldResult::CharNameProfane,
+            CharCreateOutcome::Reserved => WorldResult::CharNameReserved,
             CharCreateOutcome::MixedLanguages => WorldResult::CharNameMixedLanguages,
             CharCreateOutcome::ThreeConsecutive => WorldResult::CharNameThreeConsecutive,
             CharCreateOutcome::Success => WorldResult::CharCreateSuccess,
@@ -741,6 +748,26 @@ mod tests {
         };
         let flags = build_char_enum(&[view]).unwrap().characters[0].flags;
         assert_eq!(flags.as_int(), 0x200);
+    }
+
+    #[test]
+    fn char_enum_preserves_rename_alongside_other_flags() {
+        let view = CharacterView {
+            guid: 1,
+            name: "Tester".into(),
+            race: 1,
+            class: 1,
+            level: 1,
+            rename_required: true,
+            ghost: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            build_char_enum(&[view]).unwrap().characters[0]
+                .flags
+                .as_int(),
+            0x6000
+        );
     }
 
     #[test]

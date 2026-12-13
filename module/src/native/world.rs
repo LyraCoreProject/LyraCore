@@ -123,15 +123,15 @@ fn enter(
     )
 }
 
-pub(super) fn enter_character(
+// None means the failure reply and the rename flag must commit together.
+fn entry_account(
     ctx: &ReducerContext,
-    connection: NativeWorldConnection,
+    connection: &NativeWorldConnection,
     account_id: u64,
     guid: u64,
     entry: crate::character::WorldEntry,
-    teleport_counter: u32,
-) -> Result<(), String> {
-    let account = super::current_account(ctx, &connection, account_id)?;
+) -> Result<Option<crate::Account>, String> {
+    let account = super::current_account(ctx, connection, account_id)?;
     account
         .identity
         .ok_or("Account has no authenticated identity")?;
@@ -140,6 +140,35 @@ pub(super) fn enter_character(
     if character.account_id != account_id || account.banned {
         return Err("Account cannot log in this Character".into());
     }
+    // Split Realms check on the owning World Shard before accepting the handoff.
+    if entry == crate::character::WorldEntry::Login
+        && crate::peer::realm_shard(ctx).is_none()
+        && super::name_policy::requires_rename(ctx, &character, account.gm_level)
+    {
+        // Returning an error here would roll back the flag along with the login.
+        super::name_policy::mark_for_rename(ctx, character);
+        super::send(
+            ctx,
+            connection.connection_id,
+            ServerOpcodeMessage::SMSG_CHARACTER_LOGIN_FAILED(codec::build_character_login_failed()),
+            false,
+        )?;
+        return Ok(None);
+    }
+    Ok(Some(account))
+}
+
+pub(super) fn enter_character(
+    ctx: &ReducerContext,
+    connection: NativeWorldConnection,
+    account_id: u64,
+    guid: u64,
+    entry: crate::character::WorldEntry,
+    teleport_counter: u32,
+) -> Result<(), String> {
+    let Some(account) = entry_account(ctx, &connection, account_id, guid, entry)? else {
+        return Ok(());
+    };
     super::logout::finish_disconnected(ctx, account_id);
     // A reaped Instance sends the Character to a map this Shard may not own.
     let reaped =

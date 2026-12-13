@@ -262,9 +262,27 @@ fn entering(pending: &PendingSelection, world: Identity, now: Timestamp) -> bool
         && matches!(pending.scheduled_at, ScheduleAt::Time(due) if due > now)
 }
 
+const RENAME_REQUIRED: &str = "Character name requires a rename";
+
 #[reducer(on_result(game_world_entry))]
 pub fn world_entry_answered(ctx: &ReducerContext, entry: WorldEntry, result: Result<(), String>) {
     let connection_id = ConnectionId::from_u128(entry.connection);
+    // An IDC error rolls back the World Shard transaction. Commit the rename
+    // separately, even when the requesting connection has already gone away.
+    if result.as_ref().is_err_and(|error| error == RENAME_REQUIRED) {
+        let request = SelectionRequest {
+            id: 0,
+            database: entry.database,
+            connection: entry.connection,
+            account: entry.account,
+            opcode: CMSG_PLAYER_LOGIN_OPCODE,
+            body: entry.character_guid.to_le_bytes().to_vec(),
+            selection_id: 0,
+        };
+        if let Err(error) = crate::peer::queue(ctx.db.game_selection_request(), request) {
+            spacetimedb::log::error!("Cannot record Character rename requirement: {error}");
+        }
+    }
     let Some(connection) = at_selection(ctx, connection_id) else {
         return;
     };
@@ -374,6 +392,20 @@ pub fn idc_selection_request(
     selection_id: u64,
 ) -> Result<(), String> {
     require_sender(ctx, realm_shard(ctx))?;
+    if opcode == CMSG_PLAYER_LOGIN_OPCODE {
+        // The refused login is only a request to recheck the stored name.
+        // Never install the older Account snapshot from that request.
+        let account: Account = bsatn::from_slice(&account).map_err(|error| error.to_string())?;
+        let guid = super::world::login_guid(&body)?;
+        if let Some(character) = crate::helpers::character_by_guid(ctx, guid) {
+            if character.account_id == account.id
+                && super::name_policy::requires_rename(ctx, &character, account.gm_level)
+            {
+                super::name_policy::mark_for_rename(ctx, character);
+            }
+        }
+        return Ok(());
+    }
     let account = store_account(ctx, &account)?;
     let listed = || -> Vec<u64> {
         ctx.db
@@ -452,6 +484,12 @@ pub fn idc_world_entry(
     }
     if !directory::owns_map(ctx, character.map_id) {
         return Err("World Shard does not own the Character map".into());
+    }
+    if character.rename_required {
+        return Err("Character is locked for rename".into());
+    }
+    if super::name_policy::requires_rename(ctx, &character, account.gm_level) {
+        return Err(RENAME_REQUIRED.into());
     }
     super::handoff::expect(
         ctx,
@@ -885,7 +923,7 @@ pub(super) fn route_selection(
     };
     let creating = match &message {
         ClientOpcodeMessage::CMSG_CHAR_CREATE(request) => {
-            Some(super::character::validate_creation(request)?.0)
+            Some(super::character::validate_creation(ctx, account_id, request)?.0)
         }
         _ => None,
     };

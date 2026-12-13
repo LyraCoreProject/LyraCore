@@ -10,6 +10,8 @@ scenarios = ["world_entry"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/name_policy.rs", function = "login_checks_stored_case_without_normalizing_again", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/char.rs", function = "char_enum_preserves_rename_alongside_other_flags", rung = "unit" },
     { path = "module/src/world/character_entity.rs", function = "world_entry_uses_imported_factions_or_the_playable_race_defaults", rung = "unit" },
     { path = "module/src/character.rs", function = "opening_requires_a_login_with_zero_played_time", rung = "unit" },
     { path = "module/src/character.rs", function = "home_requires_a_continent_and_valid_coordinates", rung = "unit" },
@@ -28,12 +30,6 @@ symbol = "WorldSession::HandlePlayerLoginOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Login accepts a stored name that has become invalid or reserved. vmangos refuses entry and marks the Character for rename, which is then reported in the Character list."
-path = "module/src/character.rs"
-symbol = "apply_player_login"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:14610-14626 and BuildEnumData at 1681-1686. Module checks ownership and transfer state at character.rs:516-541 and omits the rename flag in codec/char.rs:55-70."
 
 [[known_gaps]]
 description = "A Character earns no rested XP between creation and first login. vmangos records creation time as the initial logout time and credits the elapsed offline rest on entry."

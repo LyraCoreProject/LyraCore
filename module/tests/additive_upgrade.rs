@@ -500,6 +500,7 @@ fn upgraded_character(shard: &Standalone) -> Row {
     assert_eq!(row.remove("form_power").as_deref(), Some("0"));
     assert_eq!(row.remove("level_played_start_secs").as_deref(), Some("0"));
     assert_eq!(row.remove("last_respec_secs").as_deref(), Some("0"));
+    assert_eq!(row.remove("rename_required").as_deref(), Some("false"));
     row
 }
 
