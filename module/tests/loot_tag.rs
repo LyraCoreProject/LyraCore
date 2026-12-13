@@ -566,3 +566,96 @@ fn kill_wolf(shard: &Standalone, killer: u64) {
         &[&killer.to_string(), &TEST_WOLF_ENTRY.to_string()],
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_offline_master_hands_the_kill_to_the_online_leader() {
+    let (shard, account) = realm("loot-tag-master-replaced");
+    let leader = character(&shard, &account, "Leader");
+    let master = character(&shard, &account, "Master");
+    spawn(&shard, leader);
+    jerky_drop(&shard);
+    let wolf = tagged_wolf(&shard, leader);
+    group(&shard, &[leader, master]);
+    shard.assert_sql(&format!(
+        "UPDATE game_group SET loot_method = 2, loot_threshold = 0, master_looter_guid = {master} WHERE group_id = {GROUP}"
+    ));
+    kill_wolf(&shard, leader);
+    assert_eq!(
+        guids(
+            &shard,
+            "SELECT master_looter_guid FROM game_group",
+            "master_looter_guid"
+        ),
+        [leader]
+    );
+    assert_eq!(
+        guids(
+            &shard,
+            &format!("SELECT looter_guid FROM game_corpse_kill_group WHERE corpse_guid = {wolf}"),
+            "looter_guid"
+        ),
+        [leader]
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_offline_master_without_a_replacement_switches_to_uncommon_group_loot() {
+    let (shard, account) = realm("loot-tag-master-fallback");
+    let leader = character(&shard, &account, "Leader");
+    let tagger = character(&shard, &account, "Tagger");
+    spawn(&shard, tagger);
+    jerky_drop(&shard);
+    let wolf = tagged_wolf(&shard, tagger);
+    group(&shard, &[leader, tagger]);
+    shard.assert_sql(&format!(
+        "UPDATE game_group SET loot_method = 2, loot_threshold = 0, master_looter_guid = {leader} WHERE group_id = {GROUP}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET quality = 1 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    kill_wolf(&shard, tagger);
+    let group = &shard
+        .query_rows("SELECT loot_method, loot_threshold, master_looter_guid FROM game_group")[0];
+    assert_eq!(group["loot_method"], "3");
+    assert_eq!(group["loot_threshold"], "2");
+    assert_eq!(group["master_looter_guid"], "0");
+    let row = &shard.query_rows(&format!("SELECT designated_looter_guid, under_threshold FROM game_corpse_loot WHERE corpse_guid = {wolf}"))[0];
+    assert_eq!(row["designated_looter_guid"], tagger.to_string());
+    assert_eq!(row["under_threshold"], "true");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn need_before_greed_uses_stored_armor_skill_even_for_two_of_the_same_class() {
+    let (shard, account) = realm("loot-tag-armor-skill");
+    let tagger = character(&shard, &account, "Tagger");
+    let trained = character(&shard, &account, "Trained");
+    spawn(&shard, tagger);
+    spawn_beside(&shard, trained, tagger, 3.0);
+    jerky_drop(&shard);
+    tagged_wolf(&shard, tagger);
+    group(&shard, &[tagger, trained]);
+    shard.assert_sql(&format!(
+        "UPDATE game_group SET loot_method = 4, loot_threshold = 2 WHERE group_id = {GROUP}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_item_template SET quality = 2, class = 4, subclass = 1, allowed_class = 1, allowed_race = 1 WHERE entry = {FIXTURE_JERKY}"));
+    for (guid, current) in [(tagger, 0), (trained, 1)] {
+        shard.insert_row(
+            "game_player_skill",
+            &[
+                ("id", &(GROUP * 1_000 + guid)),
+                ("character_guid", &guid),
+                ("owner_identity", &format!("0x{}", "00".repeat(32))),
+                ("skill_line", &415),
+                ("current", &current),
+                ("max_rank", &1),
+            ],
+        );
+    }
+    let before = jerky_held(&shard, trained);
+    kill_wolf(&shard, tagger);
+    assert_eq!(jerky_held(&shard, trained), before + 1);
+    assert!(shard.query_rows("SELECT id FROM game_loot_roll").is_empty());
+}

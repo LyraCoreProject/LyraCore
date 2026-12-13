@@ -56,6 +56,7 @@ pub enum LootRefusal {
     NotMasterLooter,
     RecipientUnavailable,
     RecipientInventoryFull,
+    RecipientItemNotFound,
 }
 
 impl LootRefusal {
@@ -74,6 +75,7 @@ impl LootRefusal {
             Self::RollUnavailable => "loot:roll_unavailable",
             Self::NotMasterLooter => "loot:not_master_looter",
             Self::RecipientUnavailable => "loot:recipient_unavailable",
+            Self::RecipientItemNotFound => "loot:recipient_item_not_found",
             Self::RecipientInventoryFull => "loot:recipient_inventory_full",
         }
     }
@@ -96,6 +98,7 @@ impl From<LootRefusal> for ActionRefusal {
             LootRefusal::OutOfRange => ActionRefusalKind::OutOfRange,
             LootRefusal::InventoryFull => ActionRefusalKind::InventoryFull,
             LootRefusal::UniqueItemHeld => ActionRefusalKind::DuplicateItem,
+            LootRefusal::RecipientItemNotFound => ActionRefusalKind::MissingResource,
             LootRefusal::StorageRefused => ActionRefusalKind::Other,
             LootRefusal::LootTagIneligible
             | LootRefusal::ItemUnavailable
@@ -136,6 +139,9 @@ pub struct CorpseLoot {
     // checked against it.
     #[default(0)]
     pub condition_id: u32,
+    // Loot::FillPlayerDependentLoot and Group::MasterLoot only ever set this mark.
+    #[default(false)]
+    pub under_threshold: bool,
 }
 
 #[table(accessor = game_creature_loot, public, index(accessor = by_creature, btree(columns = [creature_entry])))]
@@ -449,13 +455,10 @@ fn group_loot_listing(
     if withheld {
         return Some(LootRowListing::RollOngoing);
     }
-    if reserved_for != 0 {
-        return Some(LootRowListing::Take);
-    }
     if master_only {
         return Some(LootRowListing::MasterGive);
     }
-    (designated_looter_guid == 0 || designated_looter_guid == viewer_guid)
+    (reserved_for != 0 || designated_looter_guid == 0 || designated_looter_guid == viewer_guid)
         .then_some(LootRowListing::Take)
 }
 
@@ -482,7 +485,7 @@ impl CorpseLoot {
             let item = ctx.db.game_item_template().entry().find(self.item_entry)?;
             // Player::SendLoot chooses permissions at open. Recheck on take too, since
             // the leader can change methods while the window is open.
-            let (master_only, designated) = if self.reserved_for == 0
+            let (master_only, designated) = if item.item_flags & ITEM_FLAG_PARTY_LOOT == 0
                 && lyracore_shared::guid::is_creature(self.corpse_guid)
                 && ctx
                     .db
@@ -495,7 +498,7 @@ impl CorpseLoot {
                     None => (false, 0),
                     Some(group) => match group.loot_method {
                         loot_method::FFA => (false, 0),
-                        loot_method::MASTER => (item.quality >= group.loot_threshold, 0),
+                        loot_method::MASTER => (!self.under_threshold, 0),
                         _ => (false, self.designated_looter_guid),
                     },
                 }
@@ -744,6 +747,7 @@ pub(crate) fn insert_corpse_rows(
                 reserved_for,
                 designated_looter_guid: 0,
                 master_only: false,
+                under_threshold: false,
                 withheld: false,
                 random_property_id,
                 condition_id,
@@ -1200,7 +1204,27 @@ pub(crate) fn open_creature_corpse(
     actor_guid: u64,
     corpse_guid: u64,
 ) -> Result<(), LootRefusal> {
-    reach_corpse(ctx, actor_guid, corpse_guid).map(drop)
+    reach_corpse(ctx, actor_guid, corpse_guid)?;
+    if let Some(group) = rolls::current_group(ctx, actor_guid)
+        .filter(|group| group.loot_method == crate::group::loot_method::MASTER)
+    {
+        let loot = ctx.db.game_corpse_loot();
+        for mut row in loot.by_corpse().filter(corpse_guid) {
+            if !row.quest_only
+                && !row.under_threshold
+                && ctx
+                    .db
+                    .game_item_template()
+                    .entry()
+                    .find(row.item_entry)
+                    .is_some_and(|item| item.quality < group.loot_threshold)
+            {
+                row.under_threshold = true;
+                loot.id().update(row);
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn apply_loot_money(
@@ -1743,8 +1767,8 @@ mod tests {
         );
         assert_eq!(
             group_loot_listing(false, 7, true, 99, 7),
-            Some(Take),
-            "the reservee takes a reserved row"
+            Some(MasterGive),
+            "a Need reservation does not bypass master loot"
         );
         assert_eq!(
             group_loot_listing(false, 0, true, 42, 42),

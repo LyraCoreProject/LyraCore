@@ -2,9 +2,11 @@ use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use super::LootRefusal;
 use crate::game_corpse_loot;
+use crate::game_gameobject;
 use crate::game_group;
 use crate::game_group_member;
 use crate::game_item_template;
+use crate::game_player_skill;
 use crate::game_world_entity;
 use crate::group::{loot_method, Group};
 use lyracore_shared::loot_roll::{event_kind as roll_event_kind, vote_kind};
@@ -144,10 +146,26 @@ fn can_roll_need_before_greed(ctx: &ReducerContext, guid: u64, item: &crate::Ite
     if crate::items::check_can_use_ammo(ctx, &user, item).is_err() {
         return false;
     }
-    // ItemPrototype::GetProficiencySkill. Armor proficiency here is carried by
-    // class and learned passives, while weapons have actual skill lines.
+    // ItemPrototype::GetProficiencySkill and Player::CanUseItem.
     let skill = match (item.class, item.subclass) {
         (item_class::ARMOR, 1..=4 | 6) => {
+            let line = match item.subclass {
+                1 => 415, // Cloth
+                2 => 414, // Leather
+                3 => 413, // Mail
+                4 => 293, // Plate
+                _ => 433, // Shield
+            };
+            if ctx
+                .db
+                .game_player_skill()
+                .by_character()
+                .filter(guid)
+                .any(|skill| skill.skill_line == line)
+            {
+                return crate::skill::skill_value(ctx, guid, line, false) > 0;
+            }
+            // Characters without seeded armor lines still use their class and passives.
             return Proficiency::derive(
                 user.class(),
                 crate::spell::knows_spell(ctx, guid, PLATE_PASSIVE_SPELL_ID),
@@ -182,8 +200,30 @@ pub(crate) fn apply_group_loot_rules(
         return;
     };
 
-    if group.loot_method == crate::group::loot_method::FFA {
-        return;
+    // Unit::Kill replaces a missing master in roster order. Split Realm rosters
+    // are authoritative on the Realm Shard, not on the World Shard handling the kill.
+    let replace_master = group.loot_method == loot_method::MASTER
+        && crate::peer::world_shard(ctx).is_none()
+        && !crate::online::is_online(
+            ctx,
+            current_master(&group),
+            crate::online::Online::SessionOrBody,
+        );
+    if replace_master {
+        let replacement = crate::group::roster_members(ctx, group_id)
+            .into_iter()
+            .filter(|member| crate::group::manages_raid(&group, member))
+            .map(|member| member.character_guid)
+            .find(|&guid| {
+                crate::online::is_online(ctx, guid, crate::online::Online::SessionOrBody)
+            });
+        if let Some(guid) = replacement {
+            group.master_looter_guid = guid;
+        } else {
+            group.master_looter_guid = 0;
+            group.loot_method = loot_method::GROUP;
+            group.loot_threshold = 2;
+        }
     }
 
     let online: Vec<bool> = members
@@ -192,7 +232,7 @@ pub(crate) fn apply_group_loot_rules(
         .collect();
     let mut rr_cursor_dirty = false;
     // vmangos `Group::UpdateLooterGuid` keeps the round-robin turn under master loot.
-    let designee = if group.loot_method == loot_method::MASTER {
+    let designee = if matches!(group.loot_method, loot_method::MASTER | loot_method::FFA) {
         None
     } else {
         advance_rr_cursor(&online, group.rr_cursor).map(|(idx, next_cursor)| {
@@ -226,17 +266,22 @@ pub(crate) fn apply_group_loot_rules(
         let Some(item) = templates.entry().find(row.item_entry) else {
             continue;
         };
+        row.under_threshold |= item.quality < group.loot_threshold;
         let allowed = |guid: &u64| {
             super::conditions::holds_for(ctx, corpse_guid, *guid, condition_id)
                 && super::allows_quest_starter(ctx, *guid, &item)
         };
         match group_loot_decision_for_row(group.loot_method, item.quality, group.loot_threshold) {
-            GroupLootDecision::Ffa => continue,
+            GroupLootDecision::Ffa => {
+                if row.under_threshold {
+                    ctx.db.game_corpse_loot().id().update(row);
+                }
+            }
             GroupLootDecision::Designate => {
                 if let Some(guid) = designee.filter(allowed) {
                     row.designated_looter_guid = guid;
-                    ctx.db.game_corpse_loot().id().update(row);
                 }
+                ctx.db.game_corpse_loot().id().update(row);
             }
             GroupLootDecision::Master => {
                 row.master_only = true;
@@ -272,8 +317,11 @@ pub(crate) fn apply_group_loot_rules(
             }
         }
     }
-    if rr_cursor_dirty {
+    if rr_cursor_dirty || replace_master {
         ctx.db.game_group().group_id().update(group);
+    }
+    if replace_master {
+        crate::group::push_list_to_all(ctx, group_id);
     }
 }
 
@@ -807,7 +855,7 @@ pub(crate) fn master_loot_list(
 }
 
 /// HandleLootMasterGiveOpcode checks the giver's window and reward distance. The recipient
-/// needs original corpse eligibility, even when a condition hides this item from them.
+/// must be an eligible corpse looter or chest opener, even if a condition hides the item.
 pub(crate) fn apply_master_give(
     ctx: &ReducerContext,
     master_guid: u64,
@@ -840,17 +888,36 @@ pub(crate) fn apply_master_give(
         return Err(LootRefusal::LootTagIneligible);
     }
     // Operator requests without a native session still have to pass the corpse access gate.
-    if crate::native::loot::open_source(ctx, master_guid).is_some_and(|open| open != corpse_guid) {
+    let is_object = lyracore_shared::guid::is_gameobject(corpse_guid);
+    let open = crate::native::loot::open_source(ctx, master_guid);
+    if open.is_some_and(|source| source != corpse_guid) || (open.is_none() && is_object) {
         return Err(LootRefusal::NoLootSource);
     }
-    let corpse = entities
-        .guid()
-        .find(corpse_guid)
-        .filter(|source| source.dead && !source.is_player())
-        .filter(|source| (source.map_id, source.instance_id) == (master.map_id, master.instance_id))
-        .ok_or(LootRefusal::NoLootSource)?;
-    super::corpse_access(ctx, master_guid, corpse_guid).map_err(|_| LootRefusal::NoLootSource)?;
-    let reach = super::LootRewardReach::of_corpse(ctx, &corpse);
+    let reach = if is_object {
+        let object = ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(corpse_guid)
+            .filter(|object| {
+                !object.despawned
+                    && (object.map_id, object.instance_id) == (master.map_id, master.instance_id)
+            })
+            .ok_or(LootRefusal::NoLootSource)?;
+        super::LootRewardReach::of_gameobject(&object)
+    } else {
+        let corpse = entities
+            .guid()
+            .find(corpse_guid)
+            .filter(|source| source.dead && !source.is_player())
+            .filter(|source| {
+                (source.map_id, source.instance_id) == (master.map_id, master.instance_id)
+            })
+            .ok_or(LootRefusal::NoLootSource)?;
+        super::corpse_access(ctx, master_guid, corpse_guid)
+            .map_err(|_| LootRefusal::NoLootSource)?;
+        super::LootRewardReach::of_corpse(ctx, &corpse)
+    };
     if !(reach.includes(ctx, &master) || master.dead && reach.includes_corpse_of(ctx, master_guid))
     {
         return Err(LootRefusal::OutOfRange);
@@ -859,7 +926,20 @@ pub(crate) fn apply_master_give(
     let row = loot
         .by_corpse()
         .filter(&corpse_guid)
-        .find(|row| row.slot == loot_slot && !row.quest_only && row.reserved_for == 0)
+        .find(|row| {
+            row.slot == loot_slot
+                && !row.quest_only
+                && (row.reserved_for == 0
+                    || (row.reserved_for == target_guid
+                        && ctx
+                            .db
+                            .game_item_template()
+                            .entry()
+                            .find(row.item_entry)
+                            .is_some_and(|item| {
+                                item.item_flags & super::ITEM_FLAG_PARTY_LOOT == 0
+                            })))
+        })
         .ok_or(LootRefusal::NothingToLoot)?;
     super::tag::corpse_eligibility(ctx, target_guid, corpse_guid)?;
     // Never redirect a pending roll or a personal claim through a stale give request.
@@ -874,12 +954,15 @@ pub(crate) fn apply_master_give(
         Some(row.random_property_id),
     )
     .map_err(|cause| match cause.kind {
+        ActionRefusalKind::MissingResource => LootRefusal::RecipientItemNotFound,
         ActionRefusalKind::InventoryFull => LootRefusal::RecipientInventoryFull,
         ActionRefusalKind::DuplicateItem => LootRefusal::UniqueItemHeld,
         _ => LootRefusal::StorageRefused,
     })?;
     loot.id().delete(row.id);
-    super::refresh_lootable(ctx, corpse_guid);
+    if !is_object {
+        super::refresh_lootable(ctx, corpse_guid);
+    }
     crate::native::loot::remove_from_windows(ctx, corpse_guid, loot_slot);
     Ok(())
 }

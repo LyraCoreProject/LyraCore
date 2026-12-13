@@ -14,6 +14,14 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/group_loot.rs", function = "a_master_open_marks_below_threshold_items_even_after_the_threshold_falls", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "a_need_winner_cannot_take_a_reserved_item_under_master_loot", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "disband_does_not_transfer_an_ineligible_looters_rights", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "a_master_can_give_an_open_chests_item_only_to_an_eligible_looter", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "a_missing_master_item_template_tells_both_players_and_keeps_the_row", rung = "durable_module" },
+    { path = "module/tests/loot_tag.rs", function = "an_offline_master_hands_the_kill_to_the_online_leader", rung = "durable_module" },
+    { path = "module/tests/loot_tag.rs", function = "an_offline_master_without_a_replacement_switches_to_uncommon_group_loot", rung = "durable_module" },
+    { path = "module/tests/loot_tag.rs", function = "need_before_greed_uses_stored_armor_skill_even_for_two_of_the_same_class", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "reopening_the_same_corpse_releases_the_round_robin_turn_before_listing", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_master_give_requires_an_open_source_a_valid_recipient_and_reward_reach", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "failed_master_storage_tells_both_players_and_preserves_the_award_for_retry", rung = "durable_module" },
@@ -63,12 +71,6 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "Master assignment is limited to creature corpses. HandleLootMasterGiveOpcode also accepts a GameObject as the open source. For storage failures other than full bags and unique limits, LyraCore sends the master MASTER_OTHER but lacks the specific inventory failure for the recipient."
-path = "module/src/loot/rolls.rs"
-symbol = "apply_master_give"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/LootHandler.cpp"
-
-[[known_gaps]]
 description = "LootRewardReach leaves out a member beyond 74 yards of a dungeon boss flagged CREATURE_STATIC_FLAG_CORPSE_RAID, which LyraCore does not import. It decides who a kill pays, so such a member gets no experience, quest credit, honor, reputation or corpse eligibility from death_entitlement, and no place in SMSG_LOOT_MASTER_LIST. vmangos WorldObject::IsWithinLootXPDist counts every member in the map instance for such a creature on a non-raid dungeon map. At patch 10, 354 creature templates carry static_flags1 0x1000; 116 of them have 126 spawns (by creature.id) on non-raid dungeon maps."
 path = "module/src/loot/mod.rs"
 symbol = "LootRewardReach::includes"
@@ -82,22 +84,16 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "Shared creature rows use the current master threshold on open and take. Group::MasterLoot marks below-threshold rows on open and retains earlier marks when the threshold falls. LyraCore also preserves a Need winner’s personal take after a switch to master loot, where HandleAutostoreLootItemOpcode applies the master check to that winner."
-path = "module/src/loot/mod.rs"
-symbol = "CorpseLoot::listed_for"
-evidence = "vmangos d9173eca src/game/Group/Group.cpp Group::MasterLoot and src/game/Handlers/LootHandler.cpp WorldSession::HandleAutostoreLootItemOpcode."
-
-[[known_gaps]]
-description = "Need Before Greed derives armor proficiency from class and learned armor passives, like equipment checks. vmangos checks the actual armor skill value, so a missing or modified armor skill can change the voter list."
+description = "Need Before Greed checks the effective armor skill when stored. For a missing armor line it still derives proficiency from class and passives because LyraCore does not seed those lines. vmangos rejects a missing skill."
 path = "module/src/loot/rolls.rs"
 symbol = "can_roll_need_before_greed"
 evidence = "vmangos d9173eca src/game/Group/Group.cpp Group::StartLootRoll, src/game/Objects/Player.cpp Player::CanUseItem(ItemPrototype const*, bool) and src/game/Objects/Item.cpp ItemPrototype::GetProficiencySkill. LyraCore skill.rs seeds combat skill lines without armor."
 
 [[known_gaps]]
-description = "Once a corpse's kill Group disbands, every Character eligible at the kill may open the corpse when the kill's looter was not eligible: a master looter beyond loot reward reach at the kill, or a tagger that left the Group before it. vmangos lets only that looter open it. An offline master looter stays the looter here, as rolls.rs current_master names it, where vmangos Unit::Kill hands the loot to an online leader or assistant, or else switches the Group to group loot at Uncommon and picks the next looter."
-path = "module/src/loot/tag.rs"
-symbol = "in_kill_group"
-evidence = "At d9173eca, Unit.cpp Unit::Kill calls Creature::SetLootRecipient(looter) after Group::UpdateLooterGuid, and Player.cpp Player::SendLoot gives OWNER_PERMISSION to a groupless Character only when it is Creature::GetLootRecipient, the recipient itself once Creature::GetGroupLootRecipient finds no Group. LyraCore in_kill_group admits all eligible looters if the named looter was ineligible."
+description = "On a split Realm, an offline master remains the looter at the kill. Standalone Groups replace the master with an online leader or assistant, or switch to Group Loot at Uncommon. A World Shard cannot make that change to the authoritative Realm roster."
+path = "module/src/loot/rolls.rs"
+symbol = "apply_group_loot_rules"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp Unit::Kill replaces an offline master. LyraCore native/realm_party.rs owns roster changes on split Realms."
 
 [[known_gaps]]
 description = "On a split Realm, a dead Group member whose ghost has moved to another Shard gets no place among a corpse's looters, although its Corpse is in reach of the death; vmangos admits it through the Corpse. When that member is the tagger and no living member is in reach, the Group is not paid at all, so an unreleased dead member in reach also gets no quest credit and no reputation; vmangos finds the tagger online on any map and reaches it through its Corpse. An Instance is the usual case: 8,566 of the 53,149 spawns of creatures with loot or money at patch 10 are on a dungeon or raid map."
