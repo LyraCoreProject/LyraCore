@@ -882,6 +882,7 @@ fn arms_revenge(hit_info: AttackOutcome, blocked: u32) -> bool {
         | AttackOutcome::Glancing
         | AttackOutcome::Crushing
         | AttackOutcome::Immune
+        | AttackOutcome::Resist
         | AttackOutcome::Evade => false,
     };
     avoided || blocked > 0

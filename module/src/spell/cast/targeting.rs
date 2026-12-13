@@ -2125,16 +2125,28 @@ fn direct_spell_crit_chance(
             .crit as f32
                 / 100.0
         }
-        DAMAGE_CLASS_MAGIC => {
-            let chance = if hdr.school_mask & RESIST_ARMOR != 0 {
+        _ => nonweapon_crit_chance(hdr, || {
+            if hdr.school_mask & RESIST_ARMOR != 0 {
                 0.0
             } else {
                 magic_crit_chance(ctx, hdr, caster_guid)
-            };
+            }
+        })
+        .map_or(0.0, |chance| {
             crate::spell::modified_crit_chance(ctx, caster_guid, hdr, chance)
-        }
-        _ if hdr.school_mask & RESIST_ARMOR != 0 => 0.0,
-        _ => spell_crit_chance(ctx, caster_guid),
+        }),
+    }
+}
+
+// Unit::GetSpellCritChance returns before spell modifiers for damage class NONE.
+// Potions get a fixed base chance before the damage class switch.
+fn nonweapon_crit_chance(hdr: &Spell, magic: impl FnOnce() -> f32) -> Option<f32> {
+    if hdr.family_name == SPELL_FAMILY_POTION {
+        Some(10.0)
+    } else if hdr.damage_class == DAMAGE_CLASS_MAGIC {
+        Some(magic())
+    } else {
+        None
     }
 }
 
@@ -3067,14 +3079,10 @@ fn apply_heal(
     let scaled = points as f32
         + power as f32 * bonuses::spell_coefficient(ctx, hdr, e, caster_guid, caster_guid, true);
     let scaled = bonuses::healing_taken(ctx, hdr, e, target_guid, scaled, 1);
-    let chance = if hdr.family_name == SPELL_FAMILY_POTION {
-        crate::spell::modified_crit_chance(ctx, caster_guid, hdr, 10.0)
-    } else if hdr.damage_class == DAMAGE_CLASS_MAGIC {
-        let chance = magic_crit_chance(ctx, hdr, caster_guid);
-        crate::spell::modified_crit_chance(ctx, caster_guid, hdr, chance)
-    } else {
-        0.0
-    };
+    let chance = nonweapon_crit_chance(hdr, || magic_crit_chance(ctx, hdr, caster_guid))
+        .map_or(0.0, |chance| {
+            crate::spell::modified_crit_chance(ctx, caster_guid, hdr, chance)
+        });
     let draw = crate::conformance_rolls::draw(
         ctx,
         crate::conformance_rolls::RollStream::Caster(caster_guid),
@@ -3287,6 +3295,19 @@ fn pickpocket_copper(level: u32) -> u32 {
 
 #[cfg(test)]
 mod effect_handler_tests {
+    #[test]
+    fn class_zero_fire_damage_skips_spell_crit_and_its_modifiers() {
+        let mut hdr = super::Spell::blank(4050, "Explosive Sheep");
+        hdr.school_mask = 4;
+        hdr.damage_class = 0;
+        assert_eq!(super::nonweapon_crit_chance(&hdr, || 100.0), None);
+        hdr.family_name = super::SPELL_FAMILY_POTION;
+        assert_eq!(super::nonweapon_crit_chance(&hdr, || 100.0), Some(10.0));
+        hdr.family_name = 0;
+        hdr.damage_class = super::DAMAGE_CLASS_MAGIC;
+        assert_eq!(super::nonweapon_crit_chance(&hdr, || 100.0), Some(100.0));
+    }
+
     #[test]
     fn spell_procs_keep_damage_before_block_resist_and_absorb() {
         let roll = super::SpellDamageRoll {

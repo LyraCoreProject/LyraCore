@@ -180,6 +180,7 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | SafeFall
         | Persuaded
         | RetainComboPoints
+        | ModMechanicResistance
         | ResistPushback
         | TrackStealthed
         | ModWaterBreathing

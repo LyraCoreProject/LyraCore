@@ -1458,6 +1458,21 @@ fn pushback_cast(ctx: &ReducerContext, caster_guid: u64) {
     }
 }
 
+/// Sum the target's SPELL_AURA_MOD_MECHANIC_RESISTANCE for the spell header mechanic.
+pub(crate) fn mechanic_resistance_bp(mechanic: u8, auras: impl IntoIterator<Item = Aura>) -> u32 {
+    const MOD_MECHANIC_RESISTANCE: i32 = 117;
+    let percent: i64 = auras
+        .into_iter()
+        .filter(|aura| {
+            aura.eff_kind == A_FLAG
+                && aura.eff_p1 == MOD_MECHANIC_RESISTANCE
+                && aura.eff_p0 == i32::from(mechanic)
+        })
+        .map(|aura| i64::from(crate::modifiers::stacked_amount(aura.amount, aura.stacks)))
+        .sum();
+    percent.clamp(0, 100) as u32 * 100
+}
+
 /// vmangos `Spell::Delayed` and `Spell::DelayedChannel` resist roll.
 fn resists_pushback(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell) -> bool {
     let (flat, pct) = spell_mod(ctx, caster_guid, SPELLMOD_OP_NOT_LOSE_CASTING_TIME, spell);
@@ -2304,6 +2319,26 @@ mod tests {
             proc_ready_micros: 0,
             modifier_mask_high: 0,
         }
+    }
+
+    #[test]
+    fn mechanic_resistance_sums_only_matching_stacks_before_clamping() {
+        use super::{mechanic_resistance_bp, A_FLAG};
+        let mut stun = aura(A_FLAG, 12, 117);
+        stun.amount = 15;
+        stun.stacks = 2;
+        let mut penalty = stun.clone();
+        penalty.amount = -5;
+        let mut charm = stun.clone();
+        charm.eff_p0 = 1;
+        let mut pushback = stun.clone();
+        pushback.eff_p1 = 149;
+        assert_eq!(
+            mechanic_resistance_bp(12, [stun.clone(), penalty, charm, pushback]),
+            2000
+        );
+        stun.stacks = 7;
+        assert_eq!(mechanic_resistance_bp(12, [stun]), 10_000);
     }
 
     // Source aura ids in p1: SPELL_AURA_MOD_CONFUSE 5, SPELL_AURA_MOD_FEAR 7 and

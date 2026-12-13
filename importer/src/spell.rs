@@ -4043,6 +4043,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn mechanic_resistance_keeps_the_mechanic_and_source_aura() {
+        let mut bytes = source_spell_fixture();
+        for (column, value) in [(61, 6u32), (91, 117), (106, 26)] {
+            bytes[20 + column * 4..24 + column * 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let mut dbc = fixture_tables();
+        dbc.spells = read_spells(&bytes).unwrap();
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effect = &rows.effects[0];
+        assert_eq!((effect.kind, effect.p0, effect.p1), (A_FLAG, 26, 117));
+    }
+
+    #[test]
     fn resistance_auras_keep_their_unit_modifier_layer_in_p1() {
         let layers = |aura: u32| {
             let mut bytes = source_spell_fixture();

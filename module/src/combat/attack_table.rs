@@ -22,6 +22,7 @@ pub(crate) enum AttackOutcome {
     Normal,
     Crit,
     Miss,
+    Resist,
     Dodge,
     Parry,
     Glancing,
@@ -47,12 +48,15 @@ impl AttackOutcome {
             Self::Block => 7,
             Self::Immune => 8,
             Self::Evade => 9,
+            Self::Resist => 10,
         }
     }
 
     pub(crate) fn is_avoided(self) -> bool {
         match self {
-            Self::Miss | Self::Dodge | Self::Parry | Self::Immune | Self::Evade => true,
+            Self::Miss | Self::Resist | Self::Dodge | Self::Parry | Self::Immune | Self::Evade => {
+                true
+            }
             Self::Normal | Self::Crit | Self::Glancing | Self::Crushing | Self::Block => false,
         }
     }
@@ -156,6 +160,7 @@ pub(crate) struct Skills {
 #[derive(Clone, Copy)]
 pub(crate) struct BaseChances {
     pub(crate) miss: u32,
+    pub(crate) mechanic_resist: u32,
     pub(crate) dodge: u32,
     pub(crate) parry: u32,
     pub(crate) block: u32,
@@ -185,6 +190,7 @@ pub(crate) struct AttackFacts {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct AttackTable {
     pub(crate) miss: u32,
+    pub(crate) mechanic_resist: u32,
     pub(crate) dodge: u32,
     pub(crate) parry: u32,
     pub(crate) glancing: u32,
@@ -198,8 +204,14 @@ pub(crate) struct AttackTable {
 
 impl AttackTable {
     pub(crate) fn outcome(&self, roll: u32) -> AttackOutcome {
+        if roll < self.miss {
+            return AttackOutcome::Miss;
+        }
+        // RollMeleeOutcomeAgainst adds resistance to tmp, leaving sum at the miss threshold.
+        if roll < self.miss + self.mechanic_resist {
+            return AttackOutcome::Resist;
+        }
         let bands = [
-            (self.miss, AttackOutcome::Miss),
             (self.dodge, AttackOutcome::Dodge),
             (self.parry, AttackOutcome::Parry),
             (self.glancing, AttackOutcome::Glancing),
@@ -207,7 +219,7 @@ impl AttackTable {
             (self.crit, AttackOutcome::Crit),
             (self.crushing, AttackOutcome::Crushing),
         ];
-        let mut floor = 0;
+        let mut floor = self.miss;
         for (width, outcome) in bands {
             floor += width;
             if roll < floor {
@@ -319,12 +331,14 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
         && (crit > 0 || facts.attacker_is_creature || facts.spell.is_some())
     {
         return AttackTable {
+            mechanic_resist: base.mechanic_resist,
             crit: 10_000,
             partial_block,
             ..AttackTable::default()
         };
     }
     AttackTable {
+        mechanic_resist: base.mechanic_resist,
         miss: band(
             facts.target_standing && !facts.spell.is_some_and(|spell| spell.always_hit),
             miss,
@@ -446,6 +460,7 @@ pub(crate) fn attack_table_for(
         flags.as_ref().is_some_and(|flags| flags.no_defense),
     );
     let defense_maximum = crate::skill::skill_cap_for_level(target.level) as i32;
+    let header = spell.and_then(|spell| ctx.db.game_spell().spell_id().find(spell.spell_id));
     attack_table(&AttackFacts {
         skills: Skills {
             weapon: weapon as i32,
@@ -465,6 +480,15 @@ pub(crate) fn attack_table_for(
             } else {
                 BASE_MISS_BP
             },
+            mechanic_resist: header
+                .as_ref()
+                .filter(|hdr| hdr.mechanic != 0)
+                .map_or(0, |hdr| {
+                    crate::spell::mechanic_resistance_bp(
+                        hdr.mechanic,
+                        crate::spell::auras_on(ctx, target.guid),
+                    )
+                }),
             dodge,
             parry,
             block,
@@ -486,11 +510,9 @@ pub(crate) fn attack_table_for(
             attacker.guid,
             crate::items::EquipStat::Hit,
         ),
-        crit_modifier: spell
-            .and_then(|spell| ctx.db.game_spell().spell_id().find(spell.spell_id))
-            .map_or((0, 0), |hdr| {
-                crate::spell::spell_mod(ctx, attacker.guid, SPELLMOD_OP_CRITICAL_CHANCE, &hdr)
-            }),
+        crit_modifier: header.as_ref().map_or((0, 0), |hdr| {
+            crate::spell::spell_mod(ctx, attacker.guid, SPELLMOD_OP_CRITICAL_CHANCE, hdr)
+        }),
         attack_type,
         spell,
         attacker_is_creature: !attacker.is_player(),
@@ -678,6 +700,7 @@ mod tests {
             },
             base: BaseChances {
                 miss: 500,
+                mechanic_resist: 0,
                 dodge: 500,
                 parry: 500,
                 block: 500,
@@ -720,9 +743,32 @@ mod tests {
     }
 
     #[test]
+    fn weapon_spell_resistance_overlaps_the_next_band_without_moving_it() {
+        for attack_type in [AttackType::Melee, AttackType::Ranged] {
+            let mut facts = level_60();
+            facts.attack_type = attack_type;
+            facts.spell = Some(CAST);
+            facts.base.mechanic_resist = 300;
+            let table = attack_table(&facts);
+            let next = if attack_type == AttackType::Melee {
+                AttackOutcome::Dodge
+            } else {
+                AttackOutcome::Crit
+            };
+            assert_eq!(table.outcome(499), AttackOutcome::Miss);
+            assert_eq!(table.outcome(500), AttackOutcome::Resist);
+            assert_eq!(table.outcome(799), AttackOutcome::Resist);
+            assert_eq!(table.outcome(800), next);
+            assert_ne!(table.outcome(1000), next);
+        }
+        assert!(AttackOutcome::Resist.refuses_spell());
+    }
+
+    #[test]
     fn the_table_walks_miss_dodge_parry_glancing_block_crit_crushing_then_hit() {
         let table = AttackTable {
             miss: 100,
+            mechanic_resist: 0,
             dodge: 100,
             parry: 100,
             glancing: 100,
@@ -1188,10 +1234,11 @@ mod tests {
             AttackOutcome::Block,
             AttackOutcome::Immune,
             AttackOutcome::Evade,
+            AttackOutcome::Resist,
         ];
         assert_eq!(
             outcomes.map(AttackOutcome::wire),
-            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
         );
     }
 }
