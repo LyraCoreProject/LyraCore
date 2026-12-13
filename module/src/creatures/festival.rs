@@ -103,6 +103,10 @@ pub(super) fn on_spawn(ctx: &ReducerContext, guid: u64, entry: u32) {
             if spells.len() == 1 { 15893 } else { 15894 },
         );
     }
+    // The launcher checks range after the final display teleport.
+    if let Some(firework) = units.guid().find(guid) {
+        launch(ctx, &firework);
+    }
 }
 
 fn cast(ctx: &ReducerContext, unit: &crate::WorldEntity, spell: u32) {
@@ -141,9 +145,307 @@ pub fn grant_lunar_fortune(ctx: &ReducerContext, row: LunarFortune) {
     }
 }
 
+const OMEN: u32 = 15467;
+const LAUNCHER: u32 = 180874;
+pub(crate) const MINIONS: u32 = 43;
+const HOME: (f32, f32, f32) = (7542.5, -2870.67, 459.498);
+
+// boss_omen.cpp shares one counter across launchers. Launches during the
+// cooldown count, even while the previous corpse still holds the event open.
+#[table(accessor = game_omen)]
+#[derive(Default)]
+pub struct Omen {
+    #[primary_key]
+    pub event_entry: u32,
+    pub launches: u8,
+    pub minions: bool,
+    pub creature_guid: u64,
+    pub respawn_after: u64,
+}
+
+impl Omen {
+    fn launch(&mut self, now: u64) -> bool {
+        if self.creature_guid != 0 && self.respawn_after == 0 {
+            return false;
+        }
+        self.launches = self.launches.wrapping_add(1);
+        self.minions |= self.launches >= 3;
+        self.launches >= 20 && now > self.respawn_after
+    }
+
+    fn summoned(&mut self, guid: u64) {
+        self.launches = 0;
+        self.creature_guid = guid;
+        self.respawn_after = 0;
+    }
+
+    fn removed(&mut self, guid: u64) -> bool {
+        if self.creature_guid != guid {
+            return false;
+        }
+        self.creature_guid = 0;
+        self.minions = false;
+        true
+    }
+}
+
+pub(crate) fn minions_active(ctx: &ReducerContext) -> bool {
+    ctx.db
+        .game_omen()
+        .event_entry()
+        .find(MINIONS)
+        .is_some_and(|row| row.minions)
+}
+
+fn launch(ctx: &ReducerContext, firework: &crate::WorldEntity) {
+    use crate::game_gameobject;
+    let range = 5.0 + 0.389 + crate::combat::reach::bounding_radius(ctx, firework);
+    let nearby = ctx
+        .db
+        .game_gameobject()
+        .by_template_scope()
+        .filter((LAUNCHER, firework.map_id, firework.instance_id))
+        .any(|go| {
+            !go.despawned
+                && (go.x - firework.x).powi(2)
+                    + (go.y - firework.y).powi(2)
+                    + (go.z - firework.z).powi(2)
+                    < range * range
+        });
+    if !nearby {
+        return;
+    }
+
+    let table = ctx.db.game_omen();
+    let existing = table.event_entry().find(MINIONS);
+    let first_launch = existing.is_none();
+    let mut state = existing.unwrap_or(Omen {
+        event_entry: MINIONS,
+        ..Omen::default()
+    });
+    let was_active = state.minions;
+    let summon = state.launch(crate::time::now_secs(ctx));
+    let start_minions = !was_active && state.minions;
+    if first_launch {
+        table.insert(state);
+    } else {
+        table.event_entry().update(state);
+    }
+    if start_minions {
+        crate::game_events::reconcile(ctx);
+    }
+    if !summon {
+        return;
+    }
+
+    let location = super::SummonLocation {
+        x: 7560.01,
+        y: -2838.36,
+        z: 449.575,
+        orientation: 4.01426,
+        lifetime_ms: 7_200_000,
+        despawn: super::eventai::mobility::SummonDespawn::TimedCombatOrDead,
+    };
+    match super::place_temporary_summon(ctx, firework, OMEN, location) {
+        Ok(guid) => {
+            if let Some(mut state) = table.event_entry().find(MINIONS) {
+                state.summoned(guid);
+                table.event_entry().update(state);
+            }
+            emerge(ctx, guid);
+        }
+        Err(error) => spacetimedb::log::warn!("Omen summon failed: {error}"),
+    }
+}
+
+#[table(accessor = game_omen_entrance, scheduled(omen_entrance))]
+pub struct OmenEntrance {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub scheduled_at: ScheduleAt,
+    pub creature_guid: u64,
+    pub life: u64,
+    pub play_sounds: bool,
+}
+
+fn emerge(ctx: &ReducerContext, guid: u64) {
+    use super::eventai::{movement, HomePose, HomePosition, MovementOperation};
+    movement::apply(
+        ctx,
+        guid,
+        super::current_definition_revision(ctx, guid),
+        MovementOperation::SetHome(HomePosition::Provided(HomePose {
+            x: HOME.0.to_bits(),
+            y: HOME.1.to_bits(),
+            z: HOME.2.to_bits(),
+            facing: 1.13905f32.to_bits(),
+        })),
+    );
+    let life = super::current_life_seq(ctx, guid);
+    for (delay, play_sounds) in [(800_000, true), (4_000_000, false)] {
+        let at = crate::time::now(ctx) + TimeDuration::from_micros(delay);
+        ctx.db.game_omen_entrance().insert(OmenEntrance {
+            id: 0,
+            scheduled_at: crate::time::schedule_time(ctx, at),
+            creature_guid: guid,
+            life,
+            play_sounds,
+        });
+    }
+}
+
+#[reducer]
+pub fn omen_entrance(ctx: &ReducerContext, row: OmenEntrance) {
+    use super::eventai::{
+        movement, DefaultMovement, IdleMovementIntent, MovementOperation, RandomMovementIntent,
+        SoundPlayback,
+    };
+    let guid = row.creature_guid;
+    if !crate::time::scheduler_authorized(ctx) || super::current_life_seq(ctx, guid) != row.life {
+        return;
+    }
+    let Some(unit) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|unit| unit.entry == OMEN && !unit.dead)
+    else {
+        return;
+    };
+    if row.play_sounds {
+        for sound in [1097, 8460] {
+            crate::native::chat::script_sound(ctx, guid, sound, SoundPlayback::Distance(None));
+        }
+        return;
+    }
+    movement::apply(
+        ctx,
+        guid,
+        super::current_definition_revision(ctx, guid),
+        MovementOperation::SetDefault(DefaultMovement {
+            idle: IdleMovementIntent::RandomAroundHomePosition(RandomMovementIntent {
+                radius_yd: 10,
+            }),
+            always_replace: true,
+        }),
+    );
+    if !crate::combat::is_engaged(ctx, guid) {
+        arrived(ctx, &unit, 0);
+    }
+}
+
+pub(crate) fn arrived(ctx: &ReducerContext, unit: &crate::WorldEntity, point: u32) {
+    if unit.entry != OMEN || unit.dead {
+        return;
+    }
+    let to = match point {
+        0 => (7553.95, -2848.48, 454.56),
+        1 => (7549.98, -2855.14, 456.968),
+        2 => HOME,
+        _ => return,
+    };
+    let leg = super::leg::ScriptedMove {
+        to,
+        run: true,
+        travel_ms: 0,
+        pathfinding: point != 0,
+        inform_point: Some(point + 1),
+    };
+    if let Err(error) = leg.start(ctx, unit.guid) {
+        spacetimedb::log::warn!("Omen movement failed: {error}");
+    }
+}
+
+pub(crate) fn spell_hit(ctx: &ReducerContext, target: &crate::WorldEntity, spell: u32) {
+    if target.entry == OMEN && spell == 26374 && !target.dead {
+        cast(ctx, target, 26544);
+    }
+}
+
+pub(crate) fn died(ctx: &ReducerContext, entry: u32, guid: u64) {
+    use crate::spell::{
+        CreatureSpellCasterAdmission, CreatureSpellStart, CreatureSpellStartMode,
+        CreatureSpellTarget,
+    };
+    if entry != OMEN {
+        return;
+    }
+    let table = ctx.db.game_omen();
+    if let Some(mut state) = table
+        .event_entry()
+        .find(MINIONS)
+        .filter(|row| row.creature_guid == guid)
+    {
+        state.respawn_after = crate::time::now_secs(ctx) + 15 * 60;
+        table.event_entry().update(state);
+    }
+    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    if let Err(error) = crate::spell::start_creature_spell(
+        ctx,
+        CreatureSpellStart {
+            caster_guid: guid,
+            caster_level: unit.level as u8,
+            spell_id: 26392,
+            mode: CreatureSpellStartMode::Direct,
+            target: CreatureSpellTarget::Unit(guid),
+            interrupt_previous: false,
+            admission: CreatureSpellCasterAdmission::DeadCreatureCallback,
+        },
+    ) {
+        spacetimedb::log::warn!("Omen's Moonlight failed: {error}");
+    }
+    if let Err(error) = super::eventai::mobility::force_despawn(ctx, guid, 300_000) {
+        spacetimedb::log::warn!("Omen removal failed: {error}");
+    }
+}
+
+pub(crate) fn removed(ctx: &ReducerContext, guid: u64) {
+    use lyracore_shared::guid::{creature, creature_spawn_id};
+    if guid != creature(OMEN, creature_spawn_id(guid)) {
+        return;
+    }
+    let table = ctx.db.game_omen();
+    let Some(mut state) = table.event_entry().find(MINIONS) else {
+        return;
+    };
+    if state.removed(guid) {
+        table.event_entry().update(state);
+        crate::game_events::reconcile(ctx);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn omen_retries_failed_summons_and_counts_launches_during_cooldown() {
+        let mut state = Omen::default();
+        for n in 1..=21 {
+            assert_eq!(state.launch(100), n >= 20);
+            assert_eq!(state.minions, n >= 3);
+        }
+        state.summoned(7);
+        assert!(!state.launch(101));
+        assert_eq!(state.launches, 0);
+        state.respawn_after = 1000;
+        for _ in 0..20 {
+            assert!(!state.launch(200));
+        }
+        assert!(state.removed(7));
+        assert!(!state.minions);
+        assert!(!state.launch(1000));
+        assert!(state.minions);
+        assert!(state.launch(1001));
+        state.summoned(8);
+        assert!(!state.removed(7));
+        assert!(state.minions);
+        assert_eq!(state.creature_guid, 8);
+    }
 
     #[test]
     fn festival_displays_cover_the_twenty_five_summons_once() {

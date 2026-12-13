@@ -194,6 +194,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     notify_group_death(ctx, payload.creature_guid, payload.entry);
     super::cancel_relay_runs_for_source(ctx, payload.creature_guid);
     reset_creature_lifecycle(ctx, payload.creature_guid);
+    crate::creatures::festival::died(ctx, payload.entry, payload.creature_guid);
 });
 
 // CreatureGroup::OnMemberDied addresses the original leader before the other members.
@@ -321,6 +322,7 @@ pub(crate) fn movement_inform(
         return false;
     };
     if let super::MovementInform::Point(point) = arrival {
+        crate::creatures::festival::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
     }
     let kind = EventKind::OnMovementInform(arrival);
@@ -357,6 +359,7 @@ pub(crate) fn eventai_on_spell_hit(
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
         // Owned totems also receive their named SpellHit callback.
         super::spell_hit::on_hit(ctx, &target, spell_id);
+        crate::creatures::festival::spell_hit(ctx, &target, spell_id);
         if runs_eventai(ctx, &target) {
             let mut context = edge_context(
                 ctx,
