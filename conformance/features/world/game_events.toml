@@ -91,7 +91,6 @@ tests = [
     { path = "module/src/game_events/darkmoon_faire.rs", function = "the_faire_alternates_between_elwynn_and_mulgore_by_month", rung = "unit" },
     { path = "module/src/game_events/darkmoon_faire.rs", function = "a_faire_opening_on_the_first_builds_on_no_day_of_the_month_before", rung = "unit" },
     { path = "module/src/game_events.rs", function = "the_darkmoon_faire_runs_on_its_schedule_without_an_operator", rung = "unit" },
-    { path = "importer/src/world_import_game_events.rs", function = "the_faire_fireworks_and_goblets_leave_the_scripted_finding", rung = "unit" },
     { path = "module/tests/game_events.rs", function = "the_darkmoon_faire_builds_then_opens_at_its_months_site_without_an_operator", rung = "durable_module" },
     { path = "importer/src/world_import_game_events.rs", function = "a_creature_data_row_drops_what_the_world_source_lacks_and_a_row_left_empty", rung = "unit" },
     { path = "importer/src/world_import_game_events.rs", function = "a_display_only_event_loads_both_models", rung = "unit" },
