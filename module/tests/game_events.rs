@@ -954,11 +954,76 @@ fn holding_a_holiday_controls_its_hourly_show() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn scourge_zone_events_resume_saved_counts_and_stop_with_the_campaign() {
     let (shard, at) = realm("game-event-scourge-zones");
+    shard.insert_row(
+        "game_creature_template",
+        &[
+            ("entry", &16995u32),
+            ("name", &"Mouth of Kel'Thuzad"),
+            ("level", &60),
+            ("max_level", &60),
+            ("health", &100),
+            ("max_level_health", &100),
+            ("scale", &1),
+            ("base_attack_time_ms", &2000),
+            ("faction_template", &35),
+        ],
+    );
+    for (id, line) in [
+        (13121, "start"),
+        (13125, "start"),
+        (13122, "periodic"),
+        (13123, "periodic"),
+        (13124, "periodic"),
+        (13126, "periodic"),
+        (13163, "end"),
+        (13164, "end"),
+        (13165, "end"),
+    ] {
+        shard.insert_row(
+            "game_creature_ai_broadcast_text",
+            &[("id", &id), ("male_text", &line), ("chat_type", &1)],
+        );
+    }
+    let speech = support::subscribe_with_fence(
+        &shard,
+        &["SELECT * FROM game_chat_event_live WHERE chat_type = 6"],
+    );
+    let mouths = || {
+        shard
+            .query_rows("SELECT creature_guid FROM game_invasion_mouth")
+            .len()
+    };
+    let speakers = || {
+        shard
+            .query_rows("SELECT guid FROM game_world_entity WHERE entry = 16995")
+            .len()
+    };
     for entry in [17, 90, 91, 92, 93, 94, 95] {
         scripted_event(&shard, entry);
     }
     shard.assert_call("debug_event_start", &["17"]);
+    // Bring the new one-shot Mouth timers into the next tick without moving any other schedules.
+    let timers = || {
+        shard.query_rows("SELECT parked_micros, due_micros FROM game_conformance_arming WHERE interval_micros = 0")
+    };
+    let before = timers();
     shard.assert_call("debug_run_game_event_pass", &["100"]);
+    let yells: Vec<_> = timers()
+        .into_iter()
+        .filter(|row| {
+            let delay = number::<i64>(row, "due_micros") - VIRTUAL_START_SECS * 1_000_000;
+            (150_000_000..=3_600_000_000).contains(&delay) && !before.contains(row)
+        })
+        .collect();
+    assert_eq!(yells.len(), 6);
+    for timer in yells {
+        shard.assert_sql(&format!(
+            "UPDATE game_conformance_arming SET due_micros = {} WHERE parked_micros = {}",
+            VIRTUAL_START_SECS * 1_000_000 + 50_000,
+            timer["parked_micros"]
+        ));
+    }
+    shard.assert_call("debug_advance_virtual_clock", &["50000"]);
     assert_eq!(active_events(&shard), [17, 90, 91, 92, 93, 94, 95]);
     let saved = |key: u32| -> u32 {
         let rows = shard.query_rows(&format!(
@@ -968,6 +1033,7 @@ fn scourge_zone_events_resume_saved_counts_and_stop_with_the_campaign() {
     };
     let remaining = || [17090, 17091, 17092, 17093, 17094, 17095].map(saved);
     assert_eq!(remaining(), [3, 3, 2, 2, 2, 2]);
+    assert_eq!((mouths(), speakers()), (6, 6));
     shard.assert_sql("UPDATE game_saved_variable SET value = 1 WHERE variable_id = 17091");
     shard.assert_call("debug_run_game_event_pass", &["100"]);
     assert_eq!(remaining(), [3, 1, 2, 2, 2, 2]);
@@ -983,14 +1049,34 @@ fn scourge_zone_events_resume_saved_counts_and_stop_with_the_campaign() {
         "debug_kill_creature",
         &[&CHARACTER.to_string(), &health.to_string()],
     );
+    assert_eq!(remaining(), [3, 0, 2, 2, 2, 2]);
+    assert_eq!((mouths(), speakers()), (6, 6));
+    assert!(shard
+        .query_rows("SELECT value FROM game_saved_variable WHERE variable_id = 17000")
+        .is_empty());
     shard.assert_call("debug_run_game_event_pass", &["100"]);
+    assert_eq!((mouths(), speakers()), (5, 5));
     assert_eq!(remaining(), [3, 0, 2, 2, 2, 2]);
     assert_eq!(saved(17000), 1);
     assert_eq!(saved(17001), 440);
+    // settle advanced the virtual clock by ten seconds before the last death.
+    assert!((2700..=3600).contains(&(saved(17440) - (VIRTUAL_START_SECS as u32 + 10))));
+    shard.assert_call("debug_run_game_event_pass", &["100"]);
+    assert_eq!(saved(17000), 1);
     assert_eq!(active_events(&shard), [17, 90, 92, 93, 94, 95]);
     shard.assert_call("debug_event_stop", &["17"]);
     assert!(active_events(&shard).is_empty());
     assert_eq!(remaining(), [0; 6]);
+    assert_eq!((mouths(), speakers()), (0, 0));
+    support::fence_subscription(&shard, &speech);
+    let lines = support::event_rows(&speech, "game_chat_event_live");
+    let count = |message: &str| {
+        lines
+            .iter()
+            .filter(|line| line["message"] == message)
+            .count()
+    };
+    assert_eq!((count("start"), count("periodic"), count("end")), (6, 6, 1));
 }
 
 #[test]

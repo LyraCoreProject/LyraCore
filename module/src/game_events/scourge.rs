@@ -1,7 +1,9 @@
-//! vmangos ScourgeInvasionEvent::HandleDefendedZones and UpdateWorldState.
-use spacetimedb::{rand::Rng, table, ReducerContext, Table};
+//! vmangos ScourgeInvasionEvent outdoor zones, MouthAI and world states.
+use spacetimedb::{rand::Rng, reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use super::{game_event, game_event_link, GameEventState, GameEventState::Active};
+use crate::creatures::eventai::{mobility, SummonLocation};
+use crate::game_world_entity;
 use crate::saved_variable::{get, SavedVariable};
 
 pub(crate) mod cities;
@@ -33,7 +35,7 @@ fn defer(ctx: &ReducerContext, zone: u32, now: u32) {
 pub(super) fn state(ctx: &ReducerContext, entry: u32) -> GameEventState {
     let wins = get(ctx, VICTORIES);
     if (90..=95).contains(&entry) {
-        return super::active_if(wins < 150 && get(ctx, VICTORIES + entry) > 0);
+        return super::active_if(wins < 150 && mouth(ctx, entry).is_some());
     }
     milestone(entry, wins)
 }
@@ -66,17 +68,123 @@ fn attack(
     Attack::Start(if entry <= 91 { 3 } else { 2 })
 }
 
+// The Mouth stays in the zone between the last death and HandleActiveZone.
+// Its next yell doubles as the indexed record of the active invasion.
+#[table(accessor = game_invasion_mouth, scheduled(invasion_yell))]
+pub struct InvasionMouth {
+    #[primary_key]
+    #[auto_inc]
+    pub scheduled_id: u64,
+    pub scheduled_at: ScheduleAt,
+    #[unique]
+    pub event_entry: u32,
+    pub creature_guid: u64,
+}
+crate::outside_table_catalog!(game_invasion_mouth);
+
+const MOUTH: u32 = 16995;
+const START: &[u32] = &[13121, 13125];
+const END: &[u32] = &[13165, 13164, 13163];
+const PERIODIC: &[u32] = &[13126, 13124, 13122, 13123];
+
+// HardcodedEvents.cpp invasionPoints, in local event order.
+const POSITIONS: [(u32, [f32; 4]); 6] = [
+    (1, [7736.56, -4033.75, 696.327, 5.51524]),
+    (1, [-8352.68, -3972.68, 10.0753, 2.14675]),
+    (1, [3273.75, -4276.98, 125.509, 5.44543]),
+    (0, [-11429.3, -3327.82, 7.73628, 1.0821]),
+    (0, [2014.55, -4934.52, 73.9846, 0.0698132]),
+    (0, [-8229.53, -1118.11, 144.012, 6.17846]),
+];
+
+fn mouth(ctx: &ReducerContext, entry: u32) -> Option<InvasionMouth> {
+    ctx.db.game_invasion_mouth().event_entry().find(entry)
+}
+
+fn schedule_yell(ctx: &ReducerContext, event_entry: u32, creature_guid: u64) {
+    let delay_ms = ctx.rng().gen_range(150_000i64..=3_600_000);
+    let now = crate::time::now(ctx);
+    let due = now
+        .checked_add(TimeDuration::from_micros(delay_ms * 1000))
+        .unwrap_or(now);
+    ctx.db.game_invasion_mouth().insert(InvasionMouth {
+        scheduled_id: 0,
+        scheduled_at: crate::time::schedule_time(ctx, due),
+        event_entry,
+        creature_guid,
+    });
+}
+
+fn yell(ctx: &ReducerContext, guid: u64, lines: &[u32]) {
+    if let Some(unit) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|u| u.entry == MOUTH && !u.dead)
+    {
+        let text = lines[ctx.rng().gen_range(0..lines.len())];
+        crate::encounter::dungeons::dialogue::zone_yell(ctx, unit, text);
+    }
+}
+
+#[reducer]
+pub fn invasion_yell(ctx: &ReducerContext, timer: InvasionMouth) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
+    if !ctx
+        .db
+        .game_invasion_mouth()
+        .scheduled_id()
+        .delete(timer.scheduled_id)
+    {
+        return;
+    }
+    yell(ctx, timer.creature_guid, PERIODIC);
+    schedule_yell(ctx, timer.event_entry, timer.creature_guid);
+}
+
+fn summon(ctx: &ReducerContext, entry: u32) -> bool {
+    let (map, [x, y, z, orientation]) = POSITIONS[(entry - 90) as usize];
+    let location = SummonLocation {
+        x,
+        y,
+        z,
+        orientation,
+        lifetime_ms: 0,
+        despawn: mobility::SummonDespawn::WithCorpse,
+    };
+    let Ok(guid) = mobility::place_delayed_summon(ctx, 0, map, 0, MOUTH, location) else {
+        return false;
+    };
+    schedule_yell(ctx, entry, guid);
+    true
+}
+
+fn remove(ctx: &ReducerContext, row: InvasionMouth) {
+    ctx.db
+        .game_invasion_mouth()
+        .scheduled_id()
+        .delete(row.scheduled_id);
+    crate::creatures::despawn_creature_entity(ctx, row.creature_guid);
+}
+
+fn defended(remaining: u32, due: u32, now: u32) -> bool {
+    remaining == 0 && due < now
+}
+
 pub(super) fn progress(ctx: &ReducerContext, now: u32) {
     if !super::script_enabled(ctx, INVASION) {
         return;
     }
-    let wins = get(ctx, VICTORIES);
+    let mut wins = get(ctx, VICTORIES);
     if wins >= 150 {
         return;
     }
-    let last = get(ctx, LAST_ZONE);
-    let counts = [90, 91, 92, 93, 94, 95].map(|entry| get(ctx, VICTORIES + entry));
-    let mut active = counts.iter().filter(|&&n| n > 0).count();
+    let mut last = get(ctx, LAST_ZONE);
+    let mut mouths = [90, 91, 92, 93, 94, 95].map(|entry| mouth(ctx, entry));
+    let mut active = mouths.iter().flatten().count();
     let opening = active == 0 && wins == 0;
     let order = if opening {
         OPENING
@@ -84,8 +192,24 @@ pub(super) fn progress(ctx: &ReducerContext, now: u32) {
         [90, 91, 92, 93, 94, 95]
     };
     for entry in order {
-        let remaining = counts[(entry - 90) as usize];
-        if remaining != 0
+        let index = (entry - 90) as usize;
+        let zone = ZONES[index];
+        let remaining = get(ctx, VICTORIES + entry);
+        let due = get(ctx, VICTORIES + zone);
+        if let Some(row) = mouths[index].take() {
+            if defended(remaining, due, now) {
+                defer(ctx, zone, now);
+                wins += 1;
+                last = zone;
+                save(ctx, VICTORIES, wins);
+                save(ctx, LAST_ZONE, last);
+                yell(ctx, row.creature_guid, END);
+                remove(ctx, row);
+                active -= 1;
+            }
+            continue;
+        }
+        if wins >= 150
             || ctx
                 .db
                 .game_event()
@@ -96,21 +220,19 @@ pub(super) fn progress(ctx: &ReducerContext, now: u32) {
         {
             continue;
         }
-        let zone = ZONES[(entry - 90) as usize];
-        match attack(
-            entry,
-            now,
-            get(ctx, VICTORIES + zone),
-            last,
-            active,
-            opening,
-            wins,
-        ) {
+        let action = if remaining > 0 {
+            Attack::Start(remaining)
+        } else {
+            attack(entry, now, due, last, active, opening, wins)
+        };
+        match action {
             Attack::Wait => (),
             Attack::Defer => defer(ctx, zone, now),
             Attack::Start(count) => {
-                save(ctx, VICTORIES + entry, count);
-                active += 1;
+                if summon(ctx, entry) {
+                    save(ctx, VICTORIES + entry, count);
+                    active += 1;
+                }
             }
         }
     }
@@ -136,16 +258,18 @@ pub(crate) fn necropolis_destroyed(ctx: &ReducerContext, source: u64) {
         return;
     };
     save(ctx, key, left);
-    if left == 0 {
-        let zone = ZONES[(link.event_entry - 90) as usize];
-        defer(ctx, zone, crate::time::now_secs(ctx) as u32);
-        save(ctx, LAST_ZONE, zone);
-        save(ctx, VICTORIES, get(ctx, VICTORIES).saturating_add(1));
-    }
 }
 
 pub(super) fn zone_changed(ctx: &ReducerContext, entry: u32, active: bool) {
     crate::weather::invasion(ctx, ZONES[(entry - 90) as usize], active);
+    if let Some(row) = mouth(ctx, entry) {
+        if active {
+            yell(ctx, row.creature_guid, START);
+        } else {
+            // A local Operator stop also cancels the pending yell.
+            remove(ctx, row);
+        }
+    }
 }
 
 pub(crate) fn storm(ctx: &ReducerContext, zone: u32) -> bool {
@@ -228,11 +352,13 @@ pub(super) fn follow(ctx: &ReducerContext, running: bool) {
         .collect();
     let changed = counters_changed(previous.as_ref().map(|old| old.counts.as_slice()), &counts);
     if !running {
-        for zone in ZONES {
+        for (index, zone) in ZONES.into_iter().enumerate() {
+            let entry = 90 + index as u32;
+            if let Some(row) = mouth(ctx, entry) {
+                remove(ctx, row);
+            }
             save(ctx, VICTORIES + zone, crate::time::now_secs(ctx) as u32);
-        }
-        for count in REMAINING {
-            save(ctx, count, 0);
+            save(ctx, VICTORIES + entry, 0);
         }
         updates.event_entry().delete(INVASION);
     } else if previous.is_none() || changed {
@@ -254,6 +380,14 @@ pub(super) fn follow(ctx: &ReducerContext, running: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn defense_requires_an_empty_zone_and_a_strictly_elapsed_attack_timer() {
+        assert!(!defended(1, 49, 50));
+        assert!(!defended(0, 51, 50));
+        assert!(!defended(0, 50, 50));
+        assert!(defended(0, 49, 50));
+    }
 
     #[test]
     fn opening_wave_and_reinforcements_respect_capacity_and_cooldowns() {

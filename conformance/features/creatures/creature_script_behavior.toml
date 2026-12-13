@@ -194,6 +194,7 @@ tests = [
     { path = "module/src/creatures/eventai/spell_hit.rs", function = "hunter_demons_react_only_to_their_sting_ranks", rung = "unit" },
     { path = "module/src/creatures/eventai/spell_hit.rs", function = "grounding_exempts_both_of_its_own_spells_and_only_the_yeti_unsummons", rung = "unit" },
     { path = "module/src/creatures/eventai/spell_hit.rs", function = "necropolis_messages_return_through_the_proxy_without_consuming_the_links", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "outdoor_mouth_imports_all_nine_yells_without_local_speaker_spawns", rung = "unit" },
     { path = "module/src/creatures/eventai/scourge.rs", function = "three_camps_destroy_one_necropolis_and_only_bound_minions_cast_on_death", rung = "unit" },
     { path = "module/src/creatures/eventai/scourge/camp_events.rs", function = "each_spawner_draws_only_its_two_families_in_both_rarity_bands", rung = "unit" },
     { path = "module/src/creatures/eventai/spell_hit.rs", function = "camp_death_moves_from_relay_to_proxy_to_health_and_consumes_only_the_senders", rung = "unit" },
@@ -1109,10 +1110,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_goblin_bomb_dispenser at src/scripts/world/npcs_special.cpp:1819-1876. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
 
 [[known_gaps]]
-description = "Outdoor Scourge events control the local storm directly. The Mouth of Kel’Thuzad does not deliver start, end or periodic zone yells."
+description = "The six capital city placements of the Mouth of Kel’Thuzad linked to event 17 lack the periodic zone yells delivered by outdoor invasion summons."
 path = "module/src/game_events/scourge.rs"
-symbol = "zone_changed"
-evidence = "vmangos d9173eca scourge_invasion.cpp:308-345 MouthAI and HardcodedEvents.cpp:1116-1143 SummonMouth."
+symbol = "schedule_yell"
+evidence = "vmangos d9173eca scourge_invasion.cpp:296-345 MouthAI and HardcodedEvents.cpp:1116-1143 SummonMouth. World Source creature 16995 has event 17 placements 67196, 67197, 67207, 67218, 67222 and 67228."
 
 [[known_gaps]]
 description = "Camp finders summon the trap helpers directly and check nearby minions by center distance. Spawner summons lack the one-yard wander override. Cultists apply the shard aura without the channel fields. Event 7166 handles the rune exchange but lacks the summoned boss dialogue and player spell visual."
