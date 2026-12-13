@@ -318,6 +318,16 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/spell/proc.rs"
+function = "an_immune_projectile_keeps_trigger_eligibility_and_masks_each_side"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "flash_bomb_requires_a_landed_effect_to_raise_a_fear_hit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
 function = "shaman_dummy_procs_participate_without_charges_and_cool_down_only_on_success"
 rung = "unit"
 
@@ -489,18 +499,6 @@ description = "A Follow-up Cast fires when its spell resolves, not when a spell 
 path = "module/src/spell/cast/resolve.rs"
 symbol = "cast_follow_up"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp runs a spell script's OnAfterHit from DoAllEffectOnTarget, at impact for a spell with speed; run_spell_effects calls cast_follow_up for every hit target before a scheduled impact lands."
-
-[[known_gaps]]
-description = "A projectile first refused as immune at impact skips helpful and triggered casts and ignores the two proc suppression flags."
-path = "module/src/spell/cast/impact.rs"
-symbol = "answer_immune_impact"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp prepareDataForTriggerSystem selects eligible casts and DoAllEffectOnTarget masks each side separately. answer_immune_impact checks only harmful and triggered before calling run_immune_proc_pass."
-
-[[known_gaps]]
-description = "A non-damaging fear that lands at projectile impact skips the proc pass that can consume Fear Ward."
-path = "module/src/spell/cast/impact.rs"
-symbol = "land_spell_impact"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp DoAllEffectOnTarget runs ProcDamageAndSpell for landed control and UnitAuraProcHandler.cpp accepts mechanic 5 for 6346. Build 5875 Flash Bomb spells 5134 and 29419 have mechanic 5 and speed 14. land_spell_impact applies their auras without raising a landed proc event."
 
 [[known_gaps]]
 description = "Lucifron's Curse (19703) imports as a helpful spell (is_negative = false): spell_is_negative reads effects and aura types but not targets, and its one effect is an aura 72 on an enemy area. vmangos makes a spell with no positive target harmful."

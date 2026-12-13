@@ -1731,6 +1731,11 @@ pub struct PendingSpellImpact {
     // Only a triggering aura splits the stun and root groups.
     #[default(false)]
     pub aura_triggered: bool,
+    // The launch origin and target order decide refusal and control procs independently of damage.
+    #[default(false)]
+    pub can_trigger: bool,
+    #[default(false)]
+    pub secondary_target: bool,
 }
 
 #[table(

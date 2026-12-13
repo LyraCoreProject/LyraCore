@@ -874,7 +874,8 @@ fn spell_starts_combat(hdr: &Spell, miss: u8, aura_triggered: bool) -> bool {
 // The immune proc pass is independent of whether the unit enters combat.
 fn answer_whole_refusals(
     targets: &CastTargets,
-    item: bool,
+    harmful: bool,
+    can_trigger: bool,
     landed: &[(u64, u8)],
     in_flight: &[u64],
 ) {
@@ -887,8 +888,6 @@ fn answer_whole_refusals(
     );
     let hdr = &spell.header;
     // The landed list combines effects, so a multi-effect fear raises one event per unit.
-    let harmful = crate::spell::spell_is_harmful(hdr, &spell.effects);
-    let can_trigger = proc::cast_can_trigger(origin, item, hdr, harmful);
     let raise = |target, result| {
         if can_trigger {
             proc::run_no_damage_cast_pass(
@@ -1532,10 +1531,13 @@ fn run_spell_effects(
             }
         }
     });
-    let in_flight = flights.launch(ctx);
+    let harmful = crate::spell::spell_is_harmful(hdr, effects);
+    let can_trigger =
+        crate::spell::proc::cast_can_trigger(origin, request.is_item_cast(), hdr, harmful);
+    let in_flight = flights.launch(ctx, can_trigger, |unit| targets.is_secondary(unit));
     targets.answer_rest();
     targets.refund_avoided_cost();
-    answer_whole_refusals(&targets, request.is_item_cast(), &landed, &in_flight);
+    answer_whole_refusals(&targets, harmful, can_trigger, &landed, &in_flight);
     raise_trap_activation_on_landing(ctx, origin, spell, caster_guid, &landed);
     // Spend after every effect has read the points; vmangos keeps them when a finisher misses.
     if hdr.cast_flags & CAST_FLAG_COMBO_FINISHER != 0

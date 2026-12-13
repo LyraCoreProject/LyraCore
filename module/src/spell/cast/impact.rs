@@ -3,6 +3,7 @@ use spacetimedb::{ReducerContext, Table, TimeDuration};
 use super::resolve::{engage_refusing_unit, CastRequest, LoadedSpell, UnitLogs};
 use super::targeting::{apply_effect, roll_spell_damage, SpellDamageRoll};
 use crate::geometry::projectile_travel_ms;
+use crate::spell::proc;
 use crate::spell::{
     CAST_MISS_EVADE, E_DAMAGE, E_ENERGIZE, E_FINISHER_DAMAGE, E_HEAL, E_HEAL_MAX_HEALTH,
     E_JUDGEMENT, E_POWER_BURN, E_WEAPON_STRIKE, KIND_AURA_BIT,
@@ -70,9 +71,16 @@ impl<'a> SpellFlights<'a> {
     }
 
     /// Schedules each impact, and returns the units they fly to.
-    pub(super) fn launch(self, ctx: &ReducerContext) -> Vec<u64> {
+    pub(super) fn launch(
+        self,
+        ctx: &ReducerContext,
+        can_trigger: bool,
+        is_secondary: impl Fn(u64) -> bool,
+    ) -> Vec<u64> {
         let mut in_flight = Vec::new();
-        for impact in self.flights.into_iter().filter_map(|(_, impact)| impact) {
+        for mut impact in self.flights.into_iter().filter_map(|(_, impact)| impact) {
+            impact.can_trigger = can_trigger;
+            impact.secondary_target = is_secondary(impact.target_guid);
             in_flight.push(impact.target_guid);
             ctx.db.game_pending_spell_impact().insert(impact);
         }
@@ -132,6 +140,8 @@ impl<'a> SpellFlights<'a> {
             effect_1_points: 0,
             effect_2_points: 0,
             aura_triggered: self.aura_triggered,
+            can_trigger: false,
+            secondary_target: false,
         })
     }
 }
@@ -169,6 +179,19 @@ impl PendingSpellImpact {
         self.blocked = self.blocked.saturating_add(blocked);
     }
 
+    fn raise_proc(&self, ctx: &ReducerContext, spell: &LoadedSpell, harmful: bool, result: u32) {
+        if self.can_trigger {
+            proc::run_no_damage_cast_pass(
+                ctx,
+                (self.caster_guid, self.target_guid),
+                spell,
+                harmful,
+                self.secondary_target,
+                result,
+            );
+        }
+    }
+
     fn damage_roll(&self) -> SpellDamageRoll {
         SpellDamageRoll {
             is_crit: self.is_crit,
@@ -203,11 +226,12 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         log_absorbed_impact(ctx, &impact);
         return;
     }
-    if let Some(LoadedSpell { header, effects }) = &spell {
+    if let Some(spell) = &spell {
+        let LoadedSpell { header, effects } = spell;
         if crate::spell::is_immune_to_spell(ctx, impact.caster_guid, target.guid, header, effects)
             || crate::spell::school_refuses_spell(ctx, impact.caster_guid, &target, header, harmful)
         {
-            answer_immune_impact(ctx, &impact, &target, header, harmful);
+            answer_immune_impact(ctx, &impact, &target, spell, harmful);
             return;
         }
     }
@@ -245,7 +269,7 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         return;
     }
     let mut logs = UnitLogs::default();
-    let landed = spell.as_ref().is_some_and(|spell| {
+    let landed = spell.as_ref().map_or(0, |spell| {
         crate::native::aura::relay_scope(ctx, || {
             apply_impact_effects(ctx, &mut impact, &target, spell, &mut logs)
         })
@@ -255,7 +279,13 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
     } else if impact.carries_damage {
         deal_impact_damage(ctx, &impact);
     }
-    if let Some(spell) = spell.as_ref().filter(|_| landed) {
+    if let Some(spell) = spell
+        .as_ref()
+        .filter(|_| impact.carries_damage || landed != 0)
+    {
+        if !impact.carries_damage && proc::non_damaging_fear(spell, landed) {
+            impact.raise_proc(ctx, spell, harmful, proc::PROC_EX_NORMAL_HIT);
+        }
         let hdr = &spell.header;
         super::resolve::on_unit_hit(ctx, impact.caster_guid, impact.target_guid, spell);
         logs.log_each(ctx, impact.caster_guid, hdr);
@@ -269,9 +299,9 @@ fn apply_impact_effects(
     target: &WorldEntity,
     LoadedSpell { header, effects }: &LoadedSpell,
     logs: &mut UnitLogs,
-) -> bool {
+) -> u8 {
     let mut burn_damage = 0u32;
-    let mut landed = impact.carries_damage;
+    let mut landed = 0;
     let mut dr = crate::spell::stacking::DrHits::new(header, effects, impact.aura_triggered);
     for e in effects.iter().filter(|e| impact.lands(e)) {
         let (caster_guid, target_guid) = (impact.caster_guid, impact.target_guid);
@@ -299,14 +329,14 @@ fn apply_impact_effects(
                     );
                 },
             );
-            landed = true;
+            landed |= 1 << e.effect_index;
             continue;
         }
         // EffectPowerBurn adds damage at impact. It never sends an energize log.
         if e.kind == E_POWER_BURN {
             if let Some(burn) = super::targeting::burn_mana(ctx, target_guid, points, e.p1) {
                 burn_damage = burn_damage.saturating_add(burn);
-                landed = true;
+                landed |= 1 << e.effect_index;
             }
             continue;
         }
@@ -328,7 +358,7 @@ fn apply_impact_effects(
             false,
         );
         logs.add(target_guid, &hit);
-        landed = true;
+        landed |= 1 << e.effect_index;
     }
 
     if burn_damage > 0 {
@@ -372,36 +402,27 @@ fn refused_by_dead_unit(kind: u8) -> bool {
 }
 
 /// vmangos `DoAllEffectOnTarget` for an immune unit: no effect lands, the unit absorbs the damage
-/// left after its block, and a harmful spell still procs and draws the unit in.
+/// left after its block, and only a harmful spell draws the unit into combat.
 fn answer_immune_impact(
     ctx: &ReducerContext,
     impact: &PendingSpellImpact,
     target: &WorldEntity,
-    header: &Spell,
+    spell: &LoadedSpell,
     harmful: bool,
 ) {
     if impact.carries_damage && !target.dead {
         let unblocked = u32::try_from(impact.after_resist).unwrap_or(0);
         log_impact_damage(ctx, impact, 0, unblocked.saturating_add(impact.resisted), 0);
     }
+    impact.raise_proc(ctx, spell, harmful, proc::PROC_EX_IMMUNE);
     if !harmful {
         return;
-    }
-    // A triggered impact may be a proc missile, which raises no further procs.
-    if !impact.triggered {
-        crate::spell::proc::run_immune_proc_pass(
-            ctx,
-            impact.caster_guid,
-            impact.target_guid,
-            impact.spell_id,
-            false,
-        );
     }
     engage_refusing_unit(
         ctx,
         impact.caster_guid,
         impact.target_guid,
-        header,
+        &spell.header,
         crate::spell::CAST_MISS_IMMUNE,
         impact.aura_triggered,
     );

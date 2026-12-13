@@ -1435,6 +1435,8 @@ pub fn debug_stage_virtual_spell_impact(
             effect_1_points: 0,
             effect_2_points: 0,
             aura_triggered: false,
+            can_trigger: true,
+            secondary_target: false,
         });
     Ok(())
 }
