@@ -205,3 +205,126 @@ fn a_spawn_greeting_only_applies_without_an_entry_menu() {
     ));
     assert_eq!(greeting_text(&mut wire, npc), 0xff_ffff);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn amorous_switches_guard_menus_by_display_and_restores_the_template_flags() {
+    use lyracore_package_delta::packed_spell_effect_id;
+    use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, T_SELF};
+
+    const AMOROUS: u32 = 26869;
+    let (shard, mut wire, npc) = stage("gossip-amorous");
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET entry = 68 WHERE entry = {SCENARIO_VENDOR_ENTRY}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_gossip_menu SET entry = 68 WHERE entry = {SCENARIO_VENDOR_ENTRY}"
+    ));
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &AMOROUS),
+            ("name", &"Amorous"),
+            ("gcd_ms", &0),
+            ("duration_ms", &u32::MAX),
+        ],
+    );
+    // A permanent self Aura isolates the insert and removal callbacks from periodic casts.
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(AMOROUS, 0)),
+            ("spell_id", &AMOROUS),
+            ("effect_index", &0),
+            ("kind", &A_MOD_HEALTH_REGEN_PCT),
+            ("target", &T_SELF),
+        ],
+    );
+    let flags = || {
+        shard.query_rows(&format!(
+            "SELECT npc_flags FROM game_world_entity WHERE guid = {npc}"
+        ))[0]["npc_flags"]
+            .parse::<u32>()
+            .unwrap()
+    };
+    let caster = npc.to_string();
+    let spell = AMOROUS.to_string();
+    for (gender, menu, text, original) in [
+        (0u8, 6957, LOW_TEXT, 0),
+        (1, 6958, HIGH_TEXT, GOSSIP_NPC_FLAG),
+    ] {
+        let display = MENU + u32::from(gender);
+        shard.insert_row(
+            "game_creature_display",
+            &[
+                ("id", &display),
+                ("entry", &68),
+                ("display_id", &display),
+                ("gender", &gender),
+            ],
+        );
+        shard.insert_row(
+            "game_gossip_menu_profile",
+            &[("menu_id", &menu), ("text_id", &text)],
+        );
+        shard.assert_sql(&format!(
+            "UPDATE game_creature_template SET npc_flags = {original} WHERE entry = 68"
+        ));
+        shard.assert_sql(&format!("UPDATE game_world_entity SET entry = 68, native_display_id = {display}, npc_flags = {original} WHERE guid = {npc}"));
+        shard.assert_call("debug_cast_at", &[&caster, &spell, &caster]);
+        assert_eq!(flags(), GOSSIP_NPC_FLAG);
+        assert_eq!(greeting_text(&mut wire, npc), text);
+        shard.assert_call("debug_shed_spell_auras", &[&caster, &spell]);
+        assert_eq!(flags(), original);
+        assert!(shard.query_rows(&format!("SELECT menu_id FROM game_creature_gossip_menu_override WHERE creature_guid = {npc}")).is_empty());
+    }
+    assert_eq!(greeting_text(&mut wire, npc), FALLBACK_TEXT);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_collector_reports_faction_stock_then_clears_quests_and_bows_at_the_goal() {
+    let (shard, mut wire, npc) = stage("gossip-collector");
+    shard.assert_sql("UPDATE game_world_entity SET unit_bytes_0 = 257 WHERE guid = 1");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET entry = 15383, faction_template = 55, npc_flags = 3 WHERE guid = {npc}"
+    ));
+    for (variable, value) in [(30024, 89_999), (30025, 90_000)] {
+        shard.insert_row(
+            "game_saved_variable",
+            &[("variable_id", &variable), ("value", &value)],
+        );
+    }
+    let mut greet = || {
+        wire.drain_packets();
+        wire.call(
+            "native_world_receive",
+            json!([GOSSIP_HELLO, npc.to_le_bytes().to_vec()]),
+        )
+        .unwrap();
+        wire.drain_packets()
+            .into_iter()
+            .filter(|packet| matches!(packet.opcode, Some(0x2c3 | GOSSIP_MESSAGE | 0x103)))
+            .map(|packet| (packet.opcode.unwrap(), packet.body))
+            .collect::<Vec<_>>()
+    };
+    let menu = |text: u32| {
+        let mut body = npc.to_le_bytes().to_vec();
+        body.extend(text.to_le_bytes());
+        body.extend([0; 8]);
+        (GOSSIP_MESSAGE, body)
+    };
+    let mut stock = 1997u32.to_le_bytes().to_vec();
+    stock.extend(89_999u32.to_le_bytes());
+    assert_eq!(greet(), [(0x2c3, stock), menu(7824)]);
+    shard.assert_sql("UPDATE game_saved_variable SET value = 90000 WHERE variable_id = 30024");
+    let mut bow = 2u32.to_le_bytes().to_vec();
+    bow.extend(npc.to_le_bytes());
+    assert_eq!(greet(), [menu(7823), (0x103, bow)]);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT npc_flags FROM game_world_entity WHERE guid = {npc}"
+        ))[0]["npc_flags"],
+        "1"
+    );
+}

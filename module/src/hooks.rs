@@ -96,6 +96,8 @@ pub struct GossipSelectPayload {
     // option_id is a per-viewer menu position; use option_row_id for stable option identity.
     pub option_id: u32,
     pub option_row_id: u32,
+    /// The answer for a coded option, empty for ordinary options.
+    pub code: String,
 }
 
 pub struct CreatureDeathPayload {

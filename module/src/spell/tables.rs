@@ -809,6 +809,9 @@ impl Aura {
         if aura.spell_id == crate::pvp::silithyst::CARRY && aura.effect_id & 3 == 1 {
             crate::pvp::silithyst::flag_changed(ctx, aura.target_guid, true);
         }
+        if aura.spell_id == crate::gossip::AMOROUS {
+            crate::gossip::amorous_changed(ctx, aura.target_guid, true);
+        }
         aura.update_animation_flag(ctx, true);
         crate::hunter_trap::aura_changed(ctx, &aura);
         crate::skill::aura_changed(ctx, None, Some(&aura));
@@ -939,6 +942,9 @@ impl Aura {
             }
             if aura.spell_id == crate::pvp::silithyst::CARRY && aura.effect_id & 3 == 1 {
                 crate::pvp::silithyst::flag_changed(ctx, aura.target_guid, false);
+            }
+            if aura.spell_id == crate::gossip::AMOROUS {
+                crate::gossip::amorous_changed(ctx, aura.target_guid, false);
             }
             aura.update_animation_flag(ctx, false);
             crate::hunter_trap::aura_changed(ctx, aura);

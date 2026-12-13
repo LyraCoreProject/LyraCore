@@ -318,6 +318,11 @@
         "name": "optionRowId",
         "type": "number",
         "source": "payload.option_row_id"
+      },
+      {
+        "name": "code",
+        "type": "string",
+        "source": "payload.code"
       }
     ]
   },

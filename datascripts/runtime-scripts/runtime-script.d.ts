@@ -122,6 +122,7 @@ interface PlayerGossipSelectEvent extends ScriptEvent {
   readonly name: "on_gossip_select";
   readonly optionId: number;
   readonly optionRowId: number;
+  readonly code: string;
 }
 
 interface CreatureDeathEvent extends ScriptEvent {

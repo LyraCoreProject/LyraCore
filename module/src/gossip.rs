@@ -380,6 +380,53 @@ pub(crate) fn select_gate(
     Ok(target_menu)
 }
 
+/// Aura::HandlePeriodicTriggerSpell restores the template, even after a scripted menu change.
+pub(crate) fn amorous_changed(ctx: &ReducerContext, guid: u64, applied: bool) {
+    use crate::{game_creature_template, game_world_entity};
+
+    let Some(mut npc) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|npc| !npc.is_player())
+    else {
+        return;
+    };
+    let Some(menus) = lyracore_shared::gossip::amorous_menus(npc.entry) else {
+        return;
+    };
+    let before = npc.npc_flags;
+    if applied {
+        let gender = crate::creatures::catalogue::display_gender(ctx, npc.native_display_id);
+        let menu = menus[usize::from(gender != 0)];
+        if let Err(error) = crate::creatures::set_creature_gossip_menu(ctx, guid, menu) {
+            spacetimedb::log::warn!("Amorous: {error}");
+            return;
+        }
+        npc.npc_flags |= npc_flags::GOSSIP;
+    } else {
+        if crate::spell::has_aura(ctx, guid, AMOROUS) {
+            return;
+        }
+        crate::creatures::clear_gossip_menu_override(ctx, guid);
+        if ctx
+            .db
+            .game_creature_template()
+            .entry()
+            .find(npc.entry)
+            .is_some_and(|template| template.npc_flags & npc_flags::GOSSIP == 0)
+        {
+            npc.npc_flags &= !npc_flags::GOSSIP;
+        }
+    }
+    if before != npc.npc_flags {
+        npc.update(ctx);
+    }
+}
+
+pub(crate) const AMOROUS: u32 = 26869;
+
 pub(crate) fn active_menu(
     ctx: &ReducerContext,
     npc: &crate::WorldEntity,
@@ -672,7 +719,14 @@ pub(crate) fn apply_gossip_select(
     selection: Selection,
 ) -> Result<u32, String> {
     let (actor, npc) = interaction(ctx, character_guid, npc_guid, selection.action)?;
-    apply_selection(ctx, &actor, &npc, selection, OptionSource::Unchecked)
+    apply_selection(
+        ctx,
+        &actor,
+        &npc,
+        selection,
+        OptionSource::Unchecked,
+        String::new(),
+    )
 }
 
 pub(crate) fn apply_selection(
@@ -681,6 +735,7 @@ pub(crate) fn apply_selection(
     npc: &crate::WorldEntity,
     selection: Selection,
     source: OptionSource,
+    code: String,
 ) -> Result<u32, String> {
     let target_menu = select_gate(ctx, actor, npc, &selection, source)?;
     let character_guid = actor.guid;
@@ -692,6 +747,7 @@ pub(crate) fn apply_selection(
             npc_guid,
             option_id: selection.option_id,
             option_row_id: selection.row_id,
+            code,
         },
     );
     // u32::MAX denotes a synthesized service line, which has no source option.

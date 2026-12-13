@@ -49,7 +49,7 @@ fn hello(
     let spirit_healer = (character.player_flags & player_flags::GHOST != 0)
         .then(|| crate::ghost::spirit_healer_gate(ctx, guid, npc))
         .and_then(Result::ok);
-    let (actor, npc) = match spirit_healer {
+    let (actor, mut npc) = match spirit_healer {
         Some(pair) => pair,
         None => crate::npc_interaction::gate(
             ctx,
@@ -58,6 +58,45 @@ fn hello(
             crate::npc_interaction::NpcService::Gossip,
         )?,
     };
+    // GossipHello_npc_AQwar_collector handles this hello before ordinary menu preparation.
+    if let Some((item, texts)) = lyracore_shared::gossip::collector(npc.entry) {
+        use lyracore_shared::faction::{team_for_race, TEAM_HORDE};
+        let (state, stock, goal) =
+            crate::game_events::war_effort::collector_stock(ctx, item, npc.faction_template)
+                .ok_or("missing War Effort collector objective")?;
+        crate::spell::interrupt_on_npc_interaction(ctx, guid);
+        clear_menu(ctx, connection)?;
+        let reached = stock >= goal;
+        let quests = if reached {
+            if npc.npc_flags & npc_flags::QUESTGIVER != 0 {
+                npc.npc_flags &= !npc_flags::QUESTGIVER;
+                npc = npc.update(ctx);
+            }
+            Vec::new()
+        } else {
+            let (opcode, body) = codec::build_update_world_state(state, stock as i32);
+            super::send_raw(ctx, connection, opcode, body, false);
+            if npc.npc_flags & npc_flags::QUESTGIVER == 0 {
+                return Ok(());
+            }
+            codec::quest_menu_items(&super::quest::evaluations(ctx, npc.guid, guid))
+        };
+        let horde = team_for_race(actor.race()) == TEAM_HORDE;
+        let text = texts[2 * usize::from(reached) + usize::from(horde)];
+        let message =
+            codec::build_gossip_message(npc.guid, if text == 0 { 2 } else { text }, quests, &[]);
+        super::send(
+            ctx,
+            connection,
+            ServerOpcodeMessage::SMSG_GOSSIP_MESSAGE(Box::new(message)),
+            false,
+        )?;
+        if reached {
+            const EMOTE_ONESHOT_BOW: u32 = 2;
+            crate::creatures::rest::play_emote(ctx, npc, EMOTE_ONESHOT_BOW, 0)?;
+        }
+        return Ok(());
+    }
     prepare(ctx, connection, &actor, &npc)
 }
 
@@ -285,7 +324,7 @@ fn select(
     guid: u64,
     npc: u64,
     index: u32,
-    has_code: bool,
+    code: String,
 ) -> Result<(), String> {
     let player = ctx
         .db
@@ -303,11 +342,10 @@ fn select(
                 .map(|option| (option.row_id, option.action, menu.source_menu_id))
         });
     // HandleGossipSelectOptionOpcode rejects an empty answer before interrupting auras.
-    if !has_code
-        && clicked.is_some_and(|(row, _, source)| {
-            crate::gossip::option_detail(ctx, source, row).is_some_and(|detail| detail.coded)
-        })
-    {
+    let coded = clicked.is_some_and(|(row, _, source)| {
+        crate::gossip::option_detail(ctx, source, row).is_some_and(|detail| detail.coded)
+    });
+    if coded && code.is_empty() {
         return Ok(());
     }
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
@@ -333,6 +371,7 @@ fn select(
             action,
         },
         OptionSource::Displayed,
+        if coded { code } else { String::new() },
     )?;
     // vmangos `Player::OnGossipSelect` marks the point before the next menu, for this action only.
     if action == gossip_option::GOSSIP {
@@ -480,7 +519,7 @@ pub(super) fn receive(
             guid,
             c.guid.guid(),
             c.gossip_list_id,
-            c.unknown.is_some_and(|answer| !answer.code.is_empty()),
+            c.unknown.map(|answer| answer.code).unwrap_or_default(),
         )
         .map_err(|reason| Rollback::reply(ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE, reason)),
         ClientOpcodeMessage::CMSG_BINDER_ACTIVATE(c) => {

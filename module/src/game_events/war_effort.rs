@@ -34,20 +34,20 @@ const FACTION: [(u32, u32, u32, u32); 20] = [
     (6450, 2082, 2083, 600_000),
     (8544, 2085, 2086, 250_000),
 ];
-// Shared stock uses consecutive saved variables, Alliance first.
-const SHARED: [(u32, u32, u32, u32, u32); 5] = [
-    (30024, 1997, 2018, 1998, 90_000),
-    (30026, 2053, 2054, 2055, 26_000),
-    (30028, 2069, 2070, 2071, 80_000),
-    (30030, 2101, 2102, 2103, 17_000),
-    (30032, 2088, 2089, 2090, 400_000),
+// Item, Alliance stock variable (Horde follows), current states, goal state and goal.
+const SHARED: [(u32, u32, u32, u32, u32, u32); 5] = [
+    (2840, 30024, 1997, 2018, 1998, 90_000),
+    (8831, 30026, 2053, 2054, 2055, 26_000),
+    (4304, 30028, 2069, 2070, 2071, 80_000),
+    (6887, 30030, 2101, 2102, 2103, 17_000),
+    (14529, 30032, 2088, 2089, 2090, 400_000),
 ];
 
 fn collected(read: impl Fn(u32) -> u32) -> bool {
     FACTION.into_iter().all(|(id, _, _, goal)| read(id) >= goal)
         && SHARED
             .into_iter()
-            .all(|(id, _, _, _, goal)| read(id) >= goal && read(id + 1) >= goal)
+            .all(|(_, id, _, _, _, goal)| read(id) >= goal && read(id + 1) >= goal)
 }
 
 // HardcodedEvents.cpp warEffortStageEvents. Transport days accumulate.
@@ -121,6 +121,28 @@ pub(crate) fn append(ctx: &ReducerContext, states: &mut Vec<(u32, i32)>) {
     }
 }
 
+/// Current world state, stock and goal for one collector. Shared stock belongs
+/// to the collector's faction, while the greeting follows the visiting player.
+pub(crate) fn collector_stock(
+    ctx: &ReducerContext,
+    item: u32,
+    faction: u32,
+) -> Option<(u32, u32, u32)> {
+    let (variable, state, goal) = if let Some((_, variable, alliance, horde, _, goal)) =
+        SHARED.into_iter().find(|row| row.0 == item)
+    {
+        if matches!(faction, 12 | 55 | 80 | 875) {
+            (variable, alliance, goal)
+        } else {
+            (variable + 1, horde, goal)
+        }
+    } else {
+        let (_, state, _, goal) = FACTION.into_iter().find(|row| row.0 == item)?;
+        (item, state, goal)
+    };
+    Some((state, crate::saved_variable::get(ctx, variable), goal))
+}
+
 fn objectives(
     states: &mut Vec<(u32, i32)>,
     stock: impl Fn(u32) -> u32,
@@ -129,7 +151,7 @@ fn objectives(
     for (variable, current, required, goal) in FACTION {
         states.extend([(current, stock(variable) as i32), (required, goal as i32)]);
     }
-    for (variable, alliance, horde, required, goal) in SHARED {
+    for (_, variable, alliance, horde, required, goal) in SHARED {
         states.extend([
             (alliance, stock(variable) as i32),
             (horde, stock(variable + 1) as i32),

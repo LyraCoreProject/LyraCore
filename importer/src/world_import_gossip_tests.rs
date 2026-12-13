@@ -239,7 +239,7 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
             .map(|((name, _), value)| (*name, N(value)))
             .collect::<Vec<_>>()
     };
-    sqlite_fixture(&[
+    let source = sqlite_fixture(&[
         FixtureTable {
             name: "npc_gossip",
             columns: &[("npc_guid", "INTEGER"), ("textid", "INTEGER")],
@@ -369,7 +369,45 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
             ],
         },
     ])
-    .unwrap()
+    .unwrap();
+    for table in std::iter::once("creature_ai_scripts")
+        .chain(ScriptTable::ALL.map(ScriptTable::source_table))
+    {
+        source
+            .fixture_connection()
+            .execute_batch(&format!(
+                "CREATE TABLE {table} (id INTEGER PRIMARY KEY, command INTEGER, datalong INTEGER)"
+            ))
+            .unwrap();
+    }
+    source
+}
+
+#[test]
+fn replacement_menus_retain_their_scripts_and_follow_only_gossip_links() {
+    let source = source_with_scripts(&[([900, 2], 40)], &[([899, 73], 43)]);
+    source.fixture_connection().execute_batch("
+        UPDATE creature_template SET entry = 68, gossip_menu_id = 0 WHERE entry = 100;
+        UPDATE gossip_menu_option SET menu_id = 6958, action_menu_id = 900 WHERE menu_id = 900 AND id = 9;
+        UPDATE gossip_menu_option SET action_menu_id = 899 WHERE option_id = 3;
+    ").unwrap();
+    let entries = std::collections::HashSet::from([68]);
+    assert_eq!(
+        creature_menus(&source, &entries).unwrap(),
+        BTreeSet::from([0, 6957, 6958, 900])
+    );
+    assert_eq!(
+        script_roots(&source, &entries).unwrap(),
+        BTreeSet::from([(ScriptTable::Gossip, 40)])
+    );
+    source
+        .fixture_connection()
+        .execute_batch("INSERT INTO creature_movement_scripts VALUES (1, 84, 899)")
+        .unwrap();
+    assert_eq!(
+        script_roots(&source, &entries).unwrap(),
+        BTreeSet::from([(ScriptTable::Gossip, 40), (ScriptTable::Gossip, 43)])
+    );
 }
 
 /// A Character whose quests are all complete while Game Event 12 runs.
@@ -448,6 +486,7 @@ fn named_gossip_rows_preserve_slots_literal_text_flags_and_default_options() {
     }));
     let manifest = plan.world_source_manifest.unwrap();
     assert!(!manifest.contains("gossip.option-input"));
+    assert!(!manifest.contains("gossip.broadcast-metadata"));
     for code in ["gossip.conditional-greeting", "gossip.condition-kind"] {
         assert!(manifest.contains(code), "missing {code} in {manifest}");
     }
