@@ -82,6 +82,9 @@ pub struct CreatureFormation {
     /// Older imports retained only groups with formation movement.
     #[default(1)]
     pub options: u32,
+    /// CreatureGroup::Respawn checks the member's own movement flag.
+    #[default(false)]
+    pub respawn_in_formation: bool,
 }
 
 crate::outside_table_catalog!(game_creature_formation);
@@ -90,7 +93,18 @@ const FORMATION_MOVE: u32 = 1;
 pub(crate) const AGGRO_TOGETHER: u32 = 2;
 pub(crate) const EVADE_TOGETHER: u32 = 4;
 
+pub(crate) const RESPAWN_TOGETHER: u32 = 0x08;
+const RESPAWN_ON_LEADER_EVADE: u32 = 0x10;
+const RESPAWN_ON_ANY_EVADE: u32 = 0x20;
+
 impl CreatureFormation {
+    pub(crate) fn respawn_on_evade(&self, leader_alive: impl FnOnce() -> bool) -> bool {
+        self.options & RESPAWN_ON_ANY_EVADE != 0
+            || (self.options & RESPAWN_ON_LEADER_EVADE != 0
+                && (self.source_guid == self.leader_guid
+                    || (self.options & EVADE_TOGETHER != 0 && leader_alive())))
+    }
+
     pub(crate) fn moves_in_formation(&self) -> bool {
         self.options & FORMATION_MOVE != 0
     }
@@ -100,6 +114,10 @@ impl CreatureFormation {
         if self.options & option == 0 {
             return Vec::new();
         }
+        self.ordered_peers(members)
+    }
+
+    pub(crate) fn ordered_peers(&self, members: impl Iterator<Item = u64>) -> Vec<u64> {
         let mut recipients: Vec<_> = members
             .filter(|&guid| guid != self.source_guid && guid != self.leader_guid)
             .collect();
@@ -119,6 +137,7 @@ fn group_aggro_and_evade_are_independent_and_send_to_the_original_leader_last() 
         distance: 0.0,
         angle: 0.0,
         options: 1,
+        respawn_in_formation: false,
     };
     let peers =
         |slot: &CreatureFormation, option| slot.recipients(option, [4, 2, 1, 3].into_iter());
@@ -136,6 +155,29 @@ fn group_aggro_and_evade_are_independent_and_send_to_the_original_leader_last() 
     assert_eq!(peers(&slot, AGGRO_TOGETHER), [2, 3, 4]);
     assert!(slot.moves_in_formation());
     assert_eq!(peers(&slot, EVADE_TOGETHER), [2, 3, 4]);
+}
+
+#[test]
+fn a_shared_evade_counts_as_the_leaders_only_when_the_leader_can_evade() {
+    let mut slot = CreatureFormation {
+        source_guid: 2,
+        leader_guid: 1,
+        distance: 0.0,
+        angle: 0.0,
+        options: RESPAWN_TOGETHER,
+        respawn_in_formation: false,
+    };
+    assert!(!slot.respawn_on_evade(|| true));
+    slot.options = RESPAWN_ON_LEADER_EVADE;
+    assert!(!slot.respawn_on_evade(|| true));
+    slot.options |= EVADE_TOGETHER;
+    assert!(!slot.respawn_on_evade(|| false));
+    assert!(slot.respawn_on_evade(|| true));
+    slot.options = RESPAWN_ON_ANY_EVADE;
+    assert!(slot.respawn_on_evade(|| false));
+    slot.source_guid = 1;
+    slot.options = RESPAWN_ON_LEADER_EVADE;
+    assert!(slot.respawn_on_evade(|| false));
 }
 
 pub(crate) fn group_peers(ctx: &ReducerContext, guid: u64, option: u32) -> Vec<u64> {

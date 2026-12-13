@@ -705,3 +705,17 @@ fn gordok_charges_a_player_below_the_top_threat_after_his_melee_spells() {
         ]
     );
 }
+
+#[test]
+fn core_hound_retries_serrated_bite_until_success_then_rolls_again() {
+    let mut f = fight(11671, 100, 0.).rolling([0, 3000]);
+    f.passes([T0, T0 + 3999]);
+    assert!(f.casts.is_empty());
+    f.refused.borrow_mut().insert(19771);
+    f.pass(T0 + 4000);
+    assert!(f.casts.is_empty());
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 4100);
+    assert_eq!(f.casts, [(CREATURE, 19771, VICTIM)]);
+    assert_eq!(f.timers().ready_ms, [T0 + 11100]);
+}

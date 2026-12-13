@@ -2656,6 +2656,10 @@ mod creature_teardown_architecture_test {
         ),
         ("game_creature_corpse_timer", &[]),
         (
+            "game_core_hound_revival",
+            &[("module/src/instance/molten_core/core_hound.rs", "forget")],
+        ),
+        (
             "game_creature_gossip_menu_override",
             &[(
                 "module/src/creatures/spawn.rs",

@@ -1609,11 +1609,9 @@ fn formations(
     spawns: &[CreatureSpawnRow],
     findings: &mut Findings,
 ) -> Result<TableLoad> {
+    // ALL_CREATURE_GROUP_OPTIONS, including the three group respawn triggers.
+    const GROUP_OPTIONS: u32 = 0xff;
     const FORMATION_MOVE: u32 = 1;
-    const AGGRO_TOGETHER: u32 = 2;
-    const EVADE_TOGETHER: u32 = 4;
-    const INFORM_LEADER: u32 = 0x40;
-    const INFORM_MEMBERS: u32 = 0x80;
     let retained: HashMap<_, _> = spawns.iter().map(|s| (s.0, (s.1, s.8))).collect();
     let mut options = HashMap::<u64, u32>::new();
     let mut members = BTreeMap::new();
@@ -1632,15 +1630,15 @@ fn formations(
         // A leader belongs to its group even without an explicit self row.
         // LoadCreatureGroup takes the first group in leader GUID order. Spawns
         // 88473 and 88474 name each other as leader in the World Source.
-        let mut register = |source, distance, angle| {
+        let mut register = |source, distance, angle, moves| {
             let slot = members
                 .entry(source)
-                .or_insert((leader_guid, distance, angle));
+                .or_insert((leader_guid, distance, angle, moves));
             if leader_guid < slot.0 {
-                *slot = (leader_guid, distance, angle);
+                *slot = (leader_guid, distance, angle, moves);
             }
         };
-        register(leader_guid, 0.0, 0.0);
+        register(leader_guid, 0.0, 0.0, false);
         if member == leader {
             continue;
         }
@@ -1651,19 +1649,25 @@ fn formations(
             continue;
         }
         // CreatureGroup::AddMember accumulates options across the whole group.
-        *options.entry(leader_guid).or_default() |= row.number::<u32>("flags")?
-            & (FORMATION_MOVE | AGGRO_TOGETHER | EVADE_TOGETHER | INFORM_LEADER | INFORM_MEMBERS);
-        register(world_guid(entry, member), distance, angle);
+        let flags = row.number::<u32>("flags")?;
+        *options.entry(leader_guid).or_default() |= flags & GROUP_OPTIONS;
+        register(
+            world_guid(entry, member),
+            distance,
+            angle,
+            flags & FORMATION_MOVE != 0,
+        );
     }
     let rows = members
         .into_iter()
-        .map(|(source, (leader, distance, angle))| {
+        .map(|(source, (leader, distance, angle, moves))| {
             crate::load::Row::new()
                 .with("source_guid", source)
                 .with("leader_guid", leader)
                 .with("distance", distance)
                 .with("angle", angle)
                 .with("options", options.get(&leader).copied().unwrap_or_default())
+                .with("respawn_in_formation", moves)
         })
         .collect();
     Ok(TableLoad::new(
@@ -1884,7 +1888,7 @@ pub(crate) mod tests {
         let source = crate::world_source::fixture_sql(
             "CREATE TABLE creature_groups (leader_guid INTEGER, member_guid INTEGER, dist REAL, angle REAL, flags INTEGER);
              INSERT INTO creature_groups VALUES (1,2,3,-1.25,2),(1,3,5,0,11),(1,1,0,0,1),
-               (1,4,2,0,1),(1,99,2,0,1),(5,6,1,0,64),(5,7,1,0,128),(99,7,1,0,1),(8,9,1,0,6);"
+               (1,4,2,0,1),(1,99,2,0,1),(5,6,1,0,80),(5,7,1,0,160),(99,7,1,0,1),(8,9,1,0,6);"
         );
         let spawns: Vec<_> = (1..=9)
             .map(|guid| {
@@ -1920,10 +1924,14 @@ pub(crate) mod tests {
                 i128::from(world_guid(100 + leader, leader))
             );
             assert_eq!(
+                row.get("respawn_in_formation"),
+                Some(&crate::load::Value::Bool(guid == 3))
+            );
+            assert_eq!(
                 int(row, "options"),
                 match leader {
-                    1 => 3,
-                    5 => 0xc0,
+                    1 => 11,
+                    5 => 0xf0,
                     _ => 6,
                 }
             );
