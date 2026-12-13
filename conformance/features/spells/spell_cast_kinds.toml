@@ -72,6 +72,31 @@ symbol = "Spell::cast"
 status = "unverified"
 
 [[tests]]
+path = "module/src/spell/cast/scripted_effect/summon.rs"
+function = "wild_objects_keep_the_tribute_entries_and_ice_block_lifetime"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect/summon.rs"
+function = "bone_minions_take_cardinal_positions_and_mages_take_the_diagonals"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "wondervolt_clears_all_old_forms_and_rolls_one_self_cast"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "raid_drains_restore_twice_the_actual_loss_except_on_self"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "wild_ice_block_is_unowned_and_placed_at_the_caster"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/spell/cast/scripted_effect.rs"
 function = "quest_despawns_distinguish_dead_creatures_from_live_captures"
 rung = "unit"
@@ -1905,16 +1930,22 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:958 spell_ubrs_freeze_rookery_egg (registration 1001). importer/src/vmangos_spell.rs:343-348 records this binding as unsupported and the generic effect lacks this rule."
 
 [[known_gaps]]
-description = "Corrupted Totems can choose 23419, but its wild summon of creature 14662 remains unsupported."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "World Source 46417908 spell_template through build 5875, effect1 = 41. vmangos d9173eca src/game/Spells/SpellEffects.cpp:101. The importer leaves this effect scripted and module/src/spell/cast/scripted_effect.rs handles the parent cast only."
+description = "Winter Wondervolt (26275) replaces the target’s transformations, but a GameObject trap cast measures the one-yard limit from the user instead of the trap."
+path = "module/src/spell/cast/scripted_effect/holiday.rs"
+symbol = "wondervolt"
+evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1487-1498 uses the unowned trap as caster and src/game/Spells/SpellEffects.cpp:4040 checks its distance. Module gameobject.rs cast_object_spell passes the user as both units and the trap position as a destination unavailable to scripted_effect::apply."
 
 [[known_gaps]]
-description = "Nefarian’s warlock call triggers 23426 twice per target. Its demon summon of 14668 remains unsupported."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "World Source 46417908 spell_template through build 5875, effect1 = 112. vmangos d9173eca src/game/Spells/SpellEffects.cpp:172. The importer leaves this effect scripted and module/src/spell/cast/scripted_effect.rs handles the parent cast only."
+description = "Directional summons 23419, 27690–27693 and 27696–27699 snap to terrain and stop before collision, but do not follow the pathfinder’s endpoint or transport offsets."
+path = "module/src/spell/cast/scripted_effect/summon.rs"
+symbol = "offset"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:2981-3022 and src/game/Objects/Object.cpp:2146-2186 use MovePositionToFirstCollision. Module offset projects the imported radius and uses the collision ray directly."
+
+[[known_gaps]]
+description = "Wild creature and object summons lack their creating spell ID, including the bone summons, Lava Bomb, tributes and Ice Block."
+path = "module/src/spell/cast/scripted_effect/summon.rs"
+symbol = "place"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:2750-2755 sets UNIT_CREATED_BY_SPELL and :3636-3641 calls SetSpellId. Module place_temporary_summon and ObjectSummon::place_at carry lifetime and placement without that spell metadata."
 
 [[known_gaps]]
 description = "Nefarian’s Paralyze (23414) lacks the teleport that places each affected Character at a random angle up to five yards from the caster, limited by collision and facing back toward the caster."
@@ -2206,12 +2237,6 @@ symbol = "push_spell_effect_rows"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1320-1328 Aura::TriggerSpell. The periodic effect has a zero trigger in spell_template. Core preserves zero in push_spell_effect_rows. Neither resolve_effect_kind nor module/src/spell/scheduler.rs tick_due supplies this fallback."
 
 [[known_gaps]]
-description = "Icebolt triggers 28535, whose wild object summon does not place ice block 181247."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "World Source 46417908 spell_template through build 5875, effect1 = 76. vmangos d9173eca src/game/Spells/SpellEffects.cpp:136. The importer leaves this effect scripted and module/src/spell/cast/scripted_effect.rs handles the parent cast only."
-
-[[known_gaps]]
 description = "Dispelling Huhuran’s Wyvern Sting (26180) does not trigger 26233 on the victim from the aura caster, falling back to the victim if the caster is gone."
 path = "module/src/spell/tables.rs"
 symbol = "shed_in_scope"
@@ -2272,12 +2297,6 @@ symbol = "arcane_vacuum"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp EffectTeleUnitsFaceCaster uses GetClosePoint. src/game/Objects/Object.cpp:2742-2800 checks occupied positions and line of sight when DetectPosCollision is enabled. The Module projects the two bounding radii and snaps the height without that search."
 
 [[known_gaps]]
-description = "Polly Eats the E.C.A.C. (9976) omits target self-cast 9998 and despawn after 100 ms. Merging Oozes (16032) fails to replace both creatures with 9621 for up to 420 seconds."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 731, 1426. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
 description = "Deep Wounds (12162, 12850, 12868) does not cast 12721 with one quarter of 20%, 40% or 60% of average weapon damage. vmangos uses the off hand when equipped and the main attack timer exceeds the off-hand timer."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
@@ -2288,12 +2307,6 @@ description = "Last Stand (12975) and Gift of Life (23725) omit custom self-cast
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 777, 1147. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Lava Bomb children 20494 and 20495 do not place object 177704."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "World Source 46417908 spell_template through build 5875, effect1 = 76. vmangos d9173eca src/game/Spells/SpellEffects.cpp:136. The importer leaves this effect scripted and module/src/spell/cast/scripted_effect.rs handles the parent cast only."
 
 [[known_gaps]]
 description = "Egg Explosion (19593) omits the original caster’s custom 5255 hit for 100–500 damage by player distance up to 25 yards or 15% of Buru’s current health, with a threat wipe for Buru’s current victim."
@@ -2350,34 +2363,10 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1377, 1394. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Tribute children 24101–24108 lack their wild object summons."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "World Source 46417908 spell_template through build 5875, effect1 = 76. vmangos d9173eca src/game/Spells/SpellEffects.cpp:136. The importer leaves this effect scripted and module/src/spell/cast/scripted_effect.rs handles the parent cast only."
-
-[[known_gaps]]
 description = "RC Tank Control (24936) does not set the closest living tonk 15328 within five yards to run and cast 24937 on it."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 3988. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Drain Mana children 25671 and 25755 cast the return visual through the drained unit, but lack the mana drain and double restoration."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "World Source 46417908 spell_template through build 5875, effect1 = 8. vmangos d9173eca src/game/Spells/SpellEffects.cpp:68. The importer leaves this effect scripted and module/src/spell/cast/scripted_effect.rs handles the parent cast only."
-
-[[known_gaps]]
-description = "Winter Wondervolt (26275) does not cancel existing transformations within one yard and roll a new self-cast among 26272, 26157, 26273 and 26274."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 4040. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Summon Bone Minion children 27690–27693 and Summon Bone Mage children 27696–27699 lack their wild creature summons."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "World Source 46417908 spell_template through build 5875, effect1 = 41. vmangos d9173eca src/game/Spells/SpellEffects.cpp:101. The importer leaves this effect scripted and module/src/spell/cast/scripted_effect.rs handles the parent cast only."
 
 [[known_gaps]]
 description = "Summon Blizzard (28560) does not make the target cast 28561 on itself with credit to the original caster."

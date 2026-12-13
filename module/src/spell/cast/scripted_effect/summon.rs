@@ -1,0 +1,197 @@
+//! Child spells whose imported scripted effect has no template entry or directional target.
+use std::f32::consts::FRAC_PI_4;
+
+use spacetimedb::{log, ReducerContext};
+
+use crate::creatures::{eventai::mobility::SummonDespawn, place_temporary_summon, SummonLocation};
+use crate::gameobject::script::ObjectSummon;
+use crate::{game_spell, game_world_entity, SpellEffect, WorldEntity};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Summon {
+    Object(u32),
+    Wild(u32, Option<i8>),
+    Infernal,
+}
+
+// Build 5875 spell_template EffectMiscValue1 and EffectImplicitTargetA1.
+// Directional targets use eighths of a turn relative to the caster's facing.
+pub(super) fn child(spell: u32) -> Option<Summon> {
+    use Summon::*;
+    Some(match spell {
+        9998 => Wild(7168, None),
+        20494 | 20495 => Object(177704),
+        23419 => Wild(14662, Some(1)),
+        23426 => Infernal,
+        24101..=24108 => Object(
+            [
+                180206, 180209, 180208, 180207, 180210, 180211, 180214, 180213,
+            ][(spell - 24101) as usize],
+        ),
+        27690..=27693 => Wild(16119, Some([0, 4, -2, 2][(spell - 27690) as usize])),
+        27696..=27699 => Wild(16120, Some([1, -1, -3, 3][(spell - 27696) as usize])),
+        28535 => Object(181247),
+        _ => return None,
+    })
+}
+
+fn object_seconds(spell: u32, duration_ms: u32) -> u32 {
+    match spell {
+        // Sapphiron's ice block must outlast Ice Bomb.
+        28535 => 30,
+        _ if duration_ms == u32::MAX => 0,
+        _ => duration_ms / 1000,
+    }
+}
+
+fn location(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    lifetime_ms: u32,
+    despawn: SummonDespawn,
+) -> SummonLocation {
+    let at = crate::world::position(ctx, unit);
+    SummonLocation {
+        x: at.x,
+        y: at.y,
+        z: at.z,
+        orientation: at.orientation,
+        lifetime_ms,
+        despawn,
+    }
+}
+
+fn offset(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    at: &mut SummonLocation,
+    turns: i8,
+    radius: f32,
+) {
+    let angle = at.orientation + f32::from(turns) * FRAC_PI_4;
+    let (sin, cos) = angle.sin_cos();
+    let x = at.x + radius * cos;
+    let y = at.y + radius * sin;
+    let ground = |x, y| crate::terrain::snap_z(ctx, unit.map_id, unit.instance_id, x, y, at.z);
+    let z = ground(x, y);
+    let from = [at.x, at.y, at.z + 1.0];
+    let to = [x, y, z + 1.0];
+    if let Some(hit) = crate::vmap::collision_ray(ctx, unit.map_id, unit.instance_id, from, to) {
+        let distance = ((hit[0] - at.x).hypot(hit[1] - at.y) - 1.0).max(0.0);
+        at.x += distance * cos;
+        at.y += distance * sin;
+        at.z = ground(at.x, at.y);
+    } else {
+        (at.x, at.y, at.z) = (x, y, z);
+    }
+}
+
+pub(super) fn place(ctx: &ReducerContext, caster: u64, effect: &SpellEffect, summon: Summon) {
+    let Some(unit) = ctx.db.game_world_entity().guid().find(caster) else {
+        return;
+    };
+    let Some(spell) = ctx.db.game_spell().spell_id().find(effect.spell_id) else {
+        return;
+    };
+    let duration = spell.duration_ms;
+    let result = match summon {
+        Summon::Object(entry) => {
+            let object = ObjectSummon {
+                entry,
+                seconds: object_seconds(effect.spell_id, duration),
+                x_bits: 0,
+                y_bits: 0,
+                z_bits: 0,
+                orientation_bits: 0,
+            };
+            // EffectSummonObjectWild leaves the object unowned.
+            object
+                .place_at(
+                    ctx,
+                    (unit.map_id, unit.instance_id),
+                    crate::world::position(ctx, &unit),
+                    0,
+                    [0.0; 4],
+                )
+                .map(drop)
+        }
+        Summon::Wild(entry, turns) => {
+            let rule = if duration == 0 {
+                SummonDespawn::WithCorpse
+            } else {
+                SummonDespawn::TimedDeath
+            };
+            let mut at = location(ctx, &unit, duration, rule);
+            if let Some(turns) = turns {
+                offset(ctx, &unit, &mut at, turns, effect.radius_yd);
+            }
+            place_temporary_summon(ctx, &unit, entry, at).map(|_| ())
+        }
+        Summon::Infernal => {
+            let lifetime = if duration == 0 { 3_600_000 } else { duration };
+            let at = location(ctx, &unit, lifetime, SummonDespawn::TimedCombatOrDead);
+            place_temporary_summon(ctx, &unit, 14668, at).map(|guid| {
+                if let Some(mut demon) = ctx.db.game_world_entity().guid().find(guid) {
+                    demon.level = unit.level;
+                    demon.update(ctx);
+                }
+            })
+        }
+    };
+    if let Err(err) = result {
+        log::info!("spell {} summon failed: {err}", effect.spell_id);
+    }
+}
+
+pub(super) fn merge_oozes(ctx: &ReducerContext, caster: u64, target: u64) {
+    let Some(unit) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(caster)
+        .filter(|u| !u.is_player())
+    else {
+        return;
+    };
+    let at = location(ctx, &unit, 420_000, SummonDespawn::TimedOrDead);
+    if let Err(err) = place_temporary_summon(ctx, &unit, 9621, at) {
+        log::info!("Merging Oozes summon failed: {err}");
+    }
+    crate::creatures::despawn_creature_entity(ctx, caster);
+    if target != caster {
+        crate::creatures::despawn_creature_entity(ctx, target);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{child, object_seconds, Summon::*};
+
+    #[test]
+    fn wild_objects_keep_the_tribute_entries_and_ice_block_lifetime() {
+        assert_eq!(child(20494), Some(Object(177704)));
+        assert_eq!(child(20495), child(20494));
+        assert_eq!(object_seconds(20494, 30_999), 30);
+        assert_eq!(child(28535), Some(Object(181247)));
+        assert_eq!(object_seconds(28535, 12_000), 30);
+        for (spell, entry) in (24101..=24108).zip([
+            180206, 180209, 180208, 180207, 180210, 180211, 180214, 180213,
+        ]) {
+            assert_eq!(child(spell), Some(Object(entry)));
+        }
+    }
+
+    #[test]
+    fn bone_minions_take_cardinal_positions_and_mages_take_the_diagonals() {
+        for (spell, direction) in (27690..=27693).zip([0, 4, -2, 2]) {
+            assert_eq!(child(spell), Some(Wild(16119, Some(direction))));
+        }
+        for (spell, direction) in (27696..=27699).zip([1, -1, -3, 3]) {
+            assert_eq!(child(spell), Some(Wild(16120, Some(direction))));
+        }
+        assert_eq!(child(27695), None);
+        assert_eq!(child(23419), Some(Wild(14662, Some(1))));
+        assert_eq!(child(23426), Some(Infernal));
+        assert_eq!(child(9998), Some(Wild(7168, None)));
+    }
+}

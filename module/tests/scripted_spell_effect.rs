@@ -563,6 +563,108 @@ fn both_dragon_auras_trigger_both_marks_and_strip_bandage_and_stealth() {
     assert_eq!(xp(&shard, PLAYER), before + 20);
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn wondervolt_clears_all_old_forms_and_rolls_one_self_cast() {
+    let mut shard = Standalone::start("winter-wondervolt");
+    shard.publish_module();
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    insert_spell(&shard, 26275, "Winter Wondervolt", 0);
+    insert_effect(
+        &shard,
+        26275,
+        0,
+        E_SCRIPTED.into(),
+        0,
+        T_TARGET_ANY.into(),
+        0,
+    );
+    insert_script(
+        &shard,
+        HEAL_SCRIPT,
+        "fixture.spellscript.wondervolt",
+        true,
+        "grant_xp(event.actor, 7)",
+    );
+    shard.assert_call("debug_fill_aura_slots", &["1", "1", "false", "5"]);
+    for (old, id) in (9000000..).zip([26272, 26157, 26273, 26274]) {
+        insert_spell(&shard, id, "Wondervolt form", 0);
+        insert_effect(
+            &shard,
+            id,
+            0,
+            E_SCRIPTED.into(),
+            0,
+            T_SELF.into(),
+            HEAL_SCRIPT,
+        );
+        shard.assert_sql(&format!(
+            "UPDATE game_aura SET spell_id = {id} WHERE spell_id = {old}"
+        ));
+    }
+    let before = xp(&shard, PLAYER);
+    shard.assert_call("debug_force_cast_at", &["1", "26275", "1"]);
+    assert_eq!(xp(&shard, PLAYER), before + 7);
+    let remaining = shard.query_rows("SELECT spell_id FROM game_aura WHERE target_guid = 1");
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["spell_id"], "9000004");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn raid_drains_restore_twice_the_actual_loss_except_on_self() {
+    let mut shard = Standalone::start("raid-drains");
+    shard.publish_module();
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let wolf = spawn_wolf(&shard);
+    for guid in [PLAYER, wolf] {
+        prevent_scheduled_regeneration(&shard, guid);
+        give_mana_pool(&shard, guid);
+        shard.assert_call("debug_set_power", &[&guid.to_string(), "100"]);
+    }
+    for (id, amount) in [(25671, 500), (25755, 250)] {
+        insert_spell(&shard, id, "Drain Mana", 0);
+        insert_effect(
+            &shard,
+            id,
+            0,
+            E_SCRIPTED.into(),
+            amount,
+            T_TARGET_ANY.into(),
+            0,
+        );
+    }
+    shard.assert_call("debug_force_cast_at", &["1", "25671", &wolf.to_string()]);
+    assert_eq!(power(&shard, wolf), 0);
+    assert_eq!(power(&shard, PLAYER), 300);
+    shard.assert_call("debug_force_cast_at", &["1", "25755", "1"]);
+    assert_eq!(power(&shard, PLAYER), 50);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn wild_ice_block_is_unowned_and_placed_at_the_caster() {
+    let mut shard = Standalone::start("ice-block");
+    shard.publish_module();
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    insert_spell(&shard, 28535, "Summon Ice Block", 0);
+    insert_effect(&shard, 28535, 0, E_SCRIPTED.into(), 0, T_SELF.into(), 0);
+    shard.assert_call("debug_force_cast_at", &["1", "28535", "1"]);
+    let blocks = shard.query_rows("SELECT * FROM game_gameobject WHERE template_entry = 181247");
+    assert_eq!(blocks.len(), 1);
+    let block = &blocks[0];
+    let player = entity(&shard, PLAYER);
+    for field in ["map_id", "instance_id", "x", "y", "z", "orientation"] {
+        assert_eq!(block[field], player[field], "{field}");
+    }
+    assert_ne!(block["respawn_at_micros"], "0");
+    let owners = shard.query_rows(&format!(
+        "SELECT owner_guid FROM game_script_object WHERE guid = {}",
+        block["guid"]
+    ));
+    assert_eq!(owners[0]["owner_guid"], "0");
+}
+
 fn insert_spell(standalone: &Standalone, spell_id: u32, name: &str, cost: u32) {
     standalone.insert_row(
         "game_spell",

@@ -105,6 +105,29 @@ pub(super) fn timer(ctx: &ReducerContext, target: u64, child: u32) {
     trigger_self(ctx, target, child);
 }
 
+const WONDERVOLT_FORMS: [u32; 4] = [26272, 26157, 26273, 26274];
+
+pub(super) fn wondervolt(ctx: &ReducerContext, caster: u64, target: u64) {
+    let units = ctx.db.game_world_entity();
+    let (Some(source), Some(unit)) = (units.guid().find(caster), units.guid().find(target)) else {
+        return;
+    };
+    let limit = 1.0
+        + crate::combat::reach::bounding_radius(ctx, &source)
+        + crate::combat::reach::bounding_radius(ctx, &unit);
+    if !crate::helpers::in_same_partition(&unit, source.map_id, source.instance_id)
+        || crate::world::distance_sq(ctx, &source, &unit) >= limit * limit
+    {
+        return;
+    }
+    super::clear(ctx, target, &WONDERVOLT_FORMS);
+    trigger_self(
+        ctx,
+        target,
+        WONDERVOLT_FORMS[caster_roll(ctx, caster, 3) as usize],
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
