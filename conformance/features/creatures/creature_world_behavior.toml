@@ -3634,7 +3634,7 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/feralas.cpp:721-815 (npc_captured_sprite_darter)."
 
 [[known_gaps]]
-description = "Eranikus’s redemption emote reaches Moonglade only. The reference sends broadcast 11313 worldwide."
+description = "Eranikus’s redemption announcement reaches all local World Sessions. Split Realms still need delivery to other Shards."
 path = "module/src/creatures/remulos.rs"
 symbol = "redemption"
 evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/moonglade.cpp:1164-1177 (SendBroadcastTextToWorld)."
