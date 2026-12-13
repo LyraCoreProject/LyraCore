@@ -13,7 +13,7 @@ use crate::encounter::get_encounter_data;
 use crate::time;
 use spacetimedb::{reducer, table, ScheduleAt, Timestamp};
 
-pub(super) const MAP: u32 = 48;
+pub(in crate::encounter) const MAP: u32 = 48;
 const KELRIS: u32 = key(MAP, 10);
 const SHRINE: u32 = key(MAP, 11);
 pub(super) const AQUANIS: u32 = key(MAP, 12);
