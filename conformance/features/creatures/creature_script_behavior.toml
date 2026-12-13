@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/raid_lockout.rs", function = "blackwing_progress_survives_restart_until_raid_reset", rung = "durable_module" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "lucifron_retries_doom_after_100_ms_then_repeats_from_success", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "gehennas_retries_only_the_refused_shadow_bolt", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "geddon_interrupts_and_holds_position_once_strictly_below_five_percent", rung = "unit" },
@@ -653,12 +654,6 @@ description = "Nefarian's corrupted totems do not roll their maximum and startin
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_corrupted_totem src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:398-408. Patch 10 creature_template 14662,14663,14664,14666. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Killing Razorgore before the egg phase ends resets the eggs and reopens the entrance, but does not trigger Explosion on every living player in the map or immediately respawn him."
-path = "module/src/instance/blackwing_lair.rs"
-symbol = "fail_razorgore"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_razorgore.cpp:141-170. MortPhaseUn casts Explosion, fails the encounter and calls Respawn. LyraCore handles only the encounter reset."
 
 [[known_gaps]]
 description = "When the eggs are gone, the Orb of Command trigger does not reset Razorgore's threat and give the recorded controller one million threat if present."

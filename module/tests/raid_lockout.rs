@@ -637,6 +637,31 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET entry = 12435 WHERE entry = {TEST_WOLF_ENTRY}"
     ));
+    // A harmless self aura makes the Explosion casts observable across runs.
+    use lyracore_shared::spell::taxonomy::{A_FLAG, T_SELF};
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &20038u32),
+            ("name", &"Explosion"),
+            ("duration_ms", &30_000),
+            ("spell_level", &1),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(20038, 0),
+            ),
+            ("spell_id", &20038u32),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_1", &159),
+        ],
+    );
     let attempt = eggs(&shard, run);
     assert_eq!(attempt.len(), 30);
     let mut wire = shard.connect_reducers(&[]);
@@ -651,6 +676,17 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     );
     assert_eq!(eggs(&shard, run).len(), 1);
     shard.assert_call("debug_spawn_corpse_at_feet", &["1", "12435", "2"]);
+    let explosions =
+        shard.query_rows("SELECT caster_guid, target_guid FROM game_aura WHERE spell_id = 20038");
+    assert_eq!(explosions.len(), 1);
+    assert_eq!(explosions[0]["caster_guid"], "1");
+    assert_eq!(explosions[0]["target_guid"], "1");
+    let bosses = shard.query_rows(&format!(
+        "SELECT guid, dead FROM game_world_entity WHERE entry = 12435 AND instance_id = {run}"
+    ));
+    assert_eq!(bosses.len(), 1);
+    assert_eq!(bosses[0]["dead"], "false");
+    let razorgore = &bosses[0]["guid"];
     assert_eq!(done(&shard, run), 0);
     assert_eq!(states(&shard, run), [0; 6]);
     let entrance = shard.query_rows(&format!(
@@ -668,7 +704,13 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     assert_eq!(eggs(&shard, 0).len(), 30);
     assert_eq!(done(&shard, run), 0);
     assert_eq!(states(&shard, run), [0; 6]);
-    shard.assert_call("debug_spawn_corpse_at_feet", &["1", "12435", "2"]);
+    shard.assert_call("debug_kill_creature", &["1", razorgore]);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT dead FROM game_world_entity WHERE guid = {razorgore}"
+        ))[0]["dead"],
+        "true"
+    );
     assert_eq!(done(&shard, run), 1);
     assert_eq!(states(&shard, run), [1, 0, 0, 0, 0, 0]);
 

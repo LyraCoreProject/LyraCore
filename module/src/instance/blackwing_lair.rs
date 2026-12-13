@@ -4,7 +4,11 @@
 use spacetimedb::ReducerContext;
 
 use super::{game_creature_spawn, game_gameobject, game_instance, live_instance_for};
-use crate::{CreatureSpawn, GameObject, WorldEntity};
+use crate::encounter::{
+    get_encounter_state, set_encounter_state, ENCOUNTER_DONE, ENCOUNTER_FAILED,
+    ENCOUNTER_IN_PROGRESS,
+};
+use crate::{game_world_entity, CreatureSpawn, GameObject, WorldEntity};
 
 const MAP: u32 = 469;
 const EGG: u32 = 177807;
@@ -44,17 +48,34 @@ fn opened_by(entry: u32) -> u8 {
     }
 }
 
+// GetData addresses the eight bosses in TYPE_* order. Completed kills survive
+// population eviction in the run mask, while attempts belong to the population.
+const BOSSES: [u32; 8] = [12435, 13020, 12017, 11983, 14601, 11981, 14020, 11583];
+
 fn boss(entry: u32) -> u8 {
-    match entry {
-        12435 => RAZORGORE,
-        13020 => VAELASTRASZ,
-        12017 => LASHLAYER,
-        11983 => FIREMAW,
-        14601 => EBONROC,
-        11981 => FLAMEGOR,
-        14020 => CHROMAGGUS,
-        11583 => NEFARIAN,
-        _ => 0,
+    BOSSES
+        .iter()
+        .position(|&id| id == entry)
+        .map_or(0, |index| 1 << index)
+}
+
+pub(crate) fn data(ctx: &ReducerContext, instance: u64, field: u32) -> Option<u32> {
+    let entry = *BOSSES.get(field as usize)?;
+    let run = live_instance_for(ctx, instance, MAP)?;
+    let state = if run.blackwing_done & (1 << field) != 0 {
+        ENCOUNTER_DONE
+    } else {
+        get_encounter_state(ctx, instance, entry)
+    };
+    Some(script_state(state))
+}
+
+// vmangos FAIL and DONE have the opposite numbering to the native states.
+fn script_state(state: u8) -> u32 {
+    match state {
+        ENCOUNTER_FAILED => 2,
+        ENCOUNTER_DONE => 3,
+        state => u32::from(state),
     }
 }
 
@@ -97,20 +118,73 @@ fn set_doors(ctx: &ReducerContext, instance_id: u64, entries: &[u32], open: bool
     }
 }
 
-fn fail_razorgore(ctx: &ReducerContext, instance_id: u64) {
-    for egg in destroyed_eggs(ctx, instance_id) {
+fn record(ctx: &ReducerContext, instance: u64, entry: u32, state: u8) {
+    set_encounter_state(ctx, instance, entry, state)
+        .expect("boss entries are outside reserved IDs");
+}
+
+fn fail_razorgore(ctx: &ReducerContext, unit: &WorldEntity) {
+    let instance = unit.instance_id;
+    if unit.dead {
+        // MortPhaseUn: each living player casts Explosion on themselves.
+        for guid in super::players_in(ctx, MAP, instance) {
+            let Some(player) = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(guid)
+                .filter(|p| !p.dead)
+            else {
+                continue;
+            };
+            if let Err(error) =
+                crate::spell::cast_triggered(ctx, guid, 20038, player.level as u8, guid)
+            {
+                spacetimedb::log::warn!("Razorgore Explosion failed on {guid}: {error}");
+            }
+        }
+    }
+    record(ctx, instance, 12435, ENCOUNTER_FAILED);
+    for egg in destroyed_eggs(ctx, instance) {
         crate::gameobject::respawn(ctx, egg);
     }
-    set_doors(ctx, instance_id, &[ENTRANCE], true);
+    set_doors(ctx, instance, &[ENTRANCE], true);
+    if unit.dead {
+        crate::creatures::tick::respawn_corpse(ctx, unit.guid);
+    }
+    // SituationInitiale runs on both a premature kill and a return home.
+    for entry in [12557u32, 14456, 12416, 12420, 12422] {
+        for add in ctx.db.game_world_entity().by_entry().filter(entry) {
+            if add.map_id != MAP || add.instance_id != instance {
+                continue;
+            }
+            let distance = crate::world::distance_sq(ctx, unit, &add);
+            if matches!(entry, 12557 | 14456) {
+                if add.dead && distance <= 150.0 * 150.0 {
+                    crate::creatures::tick::respawn_corpse(ctx, add.guid);
+                }
+            } else if distance <= 250.0 * 250.0 {
+                crate::creatures::despawn_creature_entity(ctx, add.guid);
+            }
+        }
+    }
+}
+
+fn pull_partner(entry: u32) -> Option<u32> {
+    match entry {
+        12557 | 14456 => Some(12435),
+        12435 => Some(12557),
+        _ => None,
+    }
 }
 
 // Victor starts the final encounter. His temporary copy in Vaelastrasz's
 // introduction is unrelated. Nefarian himself reopens the door on evade.
-fn entrance(entry: u32) -> Option<(u8, u32)> {
+fn entrance(entry: u32) -> Option<u32> {
     match entry {
-        12435 => Some((RAZORGORE, ENTRANCE)),
-        13020 => Some((VAELASTRASZ, 176965)),
-        10162 => Some((NEFARIAN, 176966)),
+        12435 => Some(ENTRANCE),
+        13020 => Some(176965),
+        10162 => Some(176966),
         _ => None,
     }
 }
@@ -119,21 +193,33 @@ pub(crate) fn evade(ctx: &ReducerContext, unit: &WorldEntity) {
     if unit.map_id == MAP
         && unit.entry == 11583
         && unit.instance_id != 0
-        && super::run_is_live(ctx, unit.instance_id, MAP)
+        && live_instance_for(ctx, unit.instance_id, MAP)
+            .is_some_and(|run| run.blackwing_done & NEFARIAN == 0)
     {
+        record(ctx, unit.instance_id, unit.entry, ENCOUNTER_FAILED);
         set_doors(ctx, unit.instance_id, &[176966], true);
     }
 }
 
+fn encounter_entry(entry: u32, engaged: bool) -> Option<u32> {
+    match entry {
+        10162 => Some(11583),
+        11583 => None,
+        12557 | 14456 if engaged => Some(12435),
+        _ => (boss(entry) != 0).then_some(entry),
+    }
+}
+
 pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
-    let Some((encounter, door)) = entrance(unit.entry) else {
+    if unit.map_id != MAP || unit.instance_id == 0 {
+        return;
+    }
+    let Some(entry) = encounter_entry(unit.entry, engaged) else {
         return;
     };
-    if unit.map_id != MAP
-        || unit.instance_id == 0
-        || live_instance_for(ctx, unit.instance_id, MAP)
-            .is_none_or(|run| run.blackwing_done & encounter != 0)
-        || (encounter == NEFARIAN
+    if live_instance_for(ctx, unit.instance_id, MAP)
+        .is_none_or(|run| run.blackwing_done & boss(entry) != 0)
+        || (unit.entry == 10162
             && ctx
                 .db
                 .game_creature_spawn()
@@ -143,34 +229,68 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
     {
         return;
     }
-    if !engaged && encounter == RAZORGORE {
-        fail_razorgore(ctx, unit.instance_id);
-    } else {
+    if !engaged && entry == 12435 {
+        fail_razorgore(ctx, unit);
+        return;
+    }
+    record(
+        ctx,
+        unit.instance_id,
+        entry,
+        if engaged {
+            ENCOUNTER_IN_PROGRESS
+        } else {
+            ENCOUNTER_FAILED
+        },
+    );
+    if let Some(door) = entrance(unit.entry) {
         set_doors(ctx, unit.instance_id, &[door], !engaged);
+    }
+    if !engaged {
+        return;
+    }
+    let Some(partner) = pull_partner(unit.entry) else {
+        return;
+    };
+    let units = ctx.db.game_world_entity();
+    if let Some(other) = units
+        .by_entry()
+        .filter(partner)
+        .find(|other| other.map_id == MAP && other.instance_id == unit.instance_id && !other.dead)
+    {
+        if !crate::combat::is_engaged(ctx, other.guid) {
+            crate::creatures::eventai::start_zone_combat(ctx, other.guid);
+        }
+    }
+    if unit.entry == 12435 {
+        crate::creatures::eventai::start_zone_combat(ctx, unit.guid);
     }
 }
 
-pub(crate) fn creature_died(ctx: &ReducerContext, victim: &WorldEntity) {
-    if victim.map_id != MAP || victim.instance_id == 0 {
+pub(crate) fn creature_died(ctx: &ReducerContext, map: u32, instance: u64, entry: u32, guid: u64) {
+    if map != MAP || instance == 0 {
         return;
     }
-    let killed = boss(victim.entry);
+    let killed = boss(entry);
     if killed == 0 {
         return;
     }
-    let Some(mut run) = live_instance_for(ctx, victim.instance_id, MAP) else {
+    let Some(mut run) = live_instance_for(ctx, instance, MAP) else {
         return;
     };
     if run.blackwing_done & killed != 0 {
         return;
     }
-    if killed == RAZORGORE && destroyed_eggs(ctx, victim.instance_id).count() < EGGS_COUNT {
-        fail_razorgore(ctx, victim.instance_id);
+    if killed == RAZORGORE && destroyed_eggs(ctx, instance).count() < EGGS_COUNT {
+        if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+            fail_razorgore(ctx, &unit);
+        }
         return;
     }
+    record(ctx, instance, entry, ENCOUNTER_DONE);
     run.blackwing_done |= killed;
     ctx.db.game_instance().instance_id().update(run);
-    set_doors(ctx, victim.instance_id, doors_on_death(killed), true);
+    set_doors(ctx, instance, doors_on_death(killed), true);
 }
 
 pub(crate) fn restore_object(ctx: &ReducerContext, object: &mut GameObject) {
@@ -252,11 +372,32 @@ mod tests {
 
     #[test]
     fn only_encounter_starters_control_their_entrances() {
-        assert_eq!(entrance(12435), Some((RAZORGORE, 176964)));
-        assert_eq!(entrance(13020), Some((VAELASTRASZ, 176965)));
-        assert_eq!(entrance(10162), Some((NEFARIAN, 176966)));
+        assert_eq!(entrance(12435), Some(176964));
+        assert_eq!(entrance(13020), Some(176965));
+        assert_eq!(entrance(10162), Some(176966));
         for entry in [11583, 12017, 11983, 14601, 11981, 14020] {
             assert_eq!(entrance(entry), None);
+        }
+    }
+
+    #[test]
+    fn blackwing_pulls_and_returns_use_the_boss_encounter() {
+        assert_eq!(script_state(ENCOUNTER_IN_PROGRESS), 1);
+        assert_eq!(script_state(ENCOUNTER_FAILED), 2);
+        assert_eq!(script_state(ENCOUNTER_DONE), 3);
+        for guard in [12557, 14456] {
+            assert_eq!(pull_partner(guard), Some(12435));
+            assert_eq!(encounter_entry(guard, true), Some(12435));
+            assert_eq!(encounter_entry(guard, false), None);
+        }
+        assert_eq!(pull_partner(12435), Some(12557));
+        for engaged in [true, false] {
+            for boss in [12435, 13020, 12017, 11983, 14601, 11981, 14020] {
+                assert_eq!(encounter_entry(boss, engaged), Some(boss));
+            }
+            assert_eq!(encounter_entry(10162, engaged), Some(11583));
+            assert_eq!(encounter_entry(11583, engaged), None);
+            assert_eq!(encounter_entry(12416, engaged), None);
         }
     }
 
