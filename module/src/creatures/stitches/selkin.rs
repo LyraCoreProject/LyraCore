@@ -3,7 +3,7 @@ use super::{game_stitches_watchman, mobility, watchmen};
 use crate::creatures::patrol::{CreatureFormation, AGGRO_TOGETHER, EVADE_TOGETHER, FORMATION_MOVE};
 use spacetimedb::ReducerContext;
 
-pub(super) const ENTRY: u32 = 1100;
+pub(in crate::creatures) const ENTRY: u32 = 1100;
 
 // script_waypoint 1100, indexed by point ID.
 pub(super) const ROUTE: [(f32, f32, f32); 25] = [
