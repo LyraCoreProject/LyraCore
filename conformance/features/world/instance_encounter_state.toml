@@ -175,7 +175,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/encounter/dungeons.rs"
-function = "dire_maul_north_distinguishes_moldar_from_the_king_and_observer"
+function = "dire_maul_north_counts_the_observer_and_moldar_but_not_the_king"
 rung = "unit"
 
 [[tests]]
@@ -223,11 +223,20 @@ path = "module/src/encounter/dungeons/zulgurub.rs"
 function = "hakkar_counts_unfinished_priests_only"
 rung = "unit"
 
-[[known_gaps]]
-description = "Dire Maul does not count surviving guards for Gordok Tribute or record the final count when the tribute chest appears."
-path = "module/src/instance.rs"
-symbol = "GameInstance"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:149-171,332-349. OnCreatureDeath reports five possible deaths before completion. SetData decrements the guard count and snapshots it at DONE. The run has no Gordok Tribute counters."
+[[tests]]
+path = "module/src/encounter/dungeons/dire_maul/tribute.rs"
+function = "tribute_freezes_each_loot_tier_at_mizzles_gossip"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos_scripts.rs"
+function = "mizzle_keeps_the_tribute_completion_guard"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/eventai/relay.rs"
+function = "mizzle_gossip_can_only_complete_tribute"
+rung = "unit"
 
 [[known_gaps]]
 description = "The first Majordomo summon lacks the rune announcement. Defeating his guards does not trigger surrender or unlock the later summon in Ragnaros’s chamber."

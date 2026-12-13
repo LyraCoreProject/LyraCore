@@ -353,7 +353,9 @@ fn roll_corpse_loot(
     entitlement: Option<&crate::loot::tag::DeathEntitlement>,
 ) {
     crate::loot::purge_corpse_residue(ctx, target_guid);
-    let Some(entitlement) = entitlement else {
+    let Some(entitlement) = entitlement
+        .filter(|_| !crate::encounter::dungeons::dire_maul::tribute::forfeits_loot(ctx, target))
+    else {
         target.money = 0;
         target.dynamic_flags &= !lyracore_shared::constants::unit_dynamic_flags::LOOTABLE;
         return;

@@ -331,6 +331,11 @@ path = "module/tests/game_events.rs"
 function = "omen_minions_stay_until_the_boss_leaves_the_world"
 rung = "durable_module"
 
+[[tests]]
+path = "module/src/encounter/dungeons/dire_maul/tribute.rs"
+function = "only_guards_and_kromcrush_protest_betrayal"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -1876,18 +1881,6 @@ symbol = "plan"
 evidence = "Bucket 1, creatures.auras rest spell holds no Aura: creature_template 14081 auras 22391 spawn_spell_id 0. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 14321 Guard Fengus does not speak the betrayal line or forfeit loot on death after Gordok Tribute completion."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:1185-1194 boss_guardsAI::JustDied."
-
-[[known_gaps]]
-description = "Creature 14323 Guard Slip'kik does not speak the betrayal line or forfeit loot on death after Gordok Tribute completion."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:1185-1194 boss_guardsAI::JustDied."
-
-[[known_gaps]]
 description = "Creature 14324 Cho'Rush the Observer: missing casts, movement or combat controls, phase or HP rules; vmangos C++ AI `boss_chorush`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -1898,12 +1891,6 @@ description = "Creature 14325 Captain Kromcrush: missing casts (Gordok Ogre Suit
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2337 `boss_kromcrush` (GetAI_boss_kromcrush, GossipHello_boss_kromcrush, GossipSelect_boss_kromcrush). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 14326 Guard Mol'dar does not speak the betrayal line or forfeit loot on death after Gordok Tribute completion."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:1185-1194 boss_guardsAI::JustDied."
 
 [[known_gaps]]
 description = "Creature 14351 Gordok Bushwacker: missing speech; Refused translation: `eventai.condition:14351`. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
@@ -3320,12 +3307,6 @@ description = "Arei does not lead the quest 4261 escort through the Irontree amb
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/felwood/felwood.cpp:410-421,458-463,499-506 (npc_arei)."
-
-[[known_gaps]]
-description = "Mizzle the Crafty does not walk to his new home in Dire Maul North and enable gossip on arrival."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:828-851 (npc_mizzle_the_crafty)."
 
 [[known_gaps]]
 description = "Turning in quest 5525 or 7429 does not remove Knot Thimblejack’s nearby ball and chain, disable his gossip and quest offers and start his escape."

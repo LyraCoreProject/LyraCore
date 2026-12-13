@@ -461,7 +461,6 @@ pub(crate) fn condition_gate(
     npc: &crate::WorldEntity,
     option: (u32, u32, u32),
 ) -> Result<(), String> {
-    // Only Doom'rel's challenge has a reader here for CONDITION_INSTANCE_DATA.
     // Check the imported operands as well as the id before using the instance script.
     if npc.entry == crate::encounter::blackrock_depths::DOOMREL
         && option

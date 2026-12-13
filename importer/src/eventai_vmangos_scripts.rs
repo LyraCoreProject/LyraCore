@@ -283,11 +283,11 @@ pub(super) fn creature_selection(
 fn parties(
     source: &Source,
     imported: &HashSet<u64>,
-    table: Option<ScriptTable>,
+    initial: Option<(Party, Party)>,
     command: &Command,
 ) -> Result<(Party, Party), String> {
-    let delayed = table.is_some();
-    let (mut actor, mut target) = roles(table.unwrap_or(ScriptTable::Generic));
+    let delayed = initial.is_some();
+    let (mut actor, mut target) = initial.unwrap_or_else(|| roles(ScriptTable::Generic));
     if command.flags
         & !(SWAP_INITIAL | SWAP_FINAL | TARGET_SELF | ABORT_ON_FAILURE | SKIP_MISSING_TARGETS)
         != 0
@@ -565,7 +565,7 @@ fn compile_with_roles(
     let mut script = Script::default();
     let mut policy = None;
     for (order, command) in commands.iter().enumerate() {
-        let (actor, target) = parties(source, imported, Some(table), command)?;
+        let (actor, target) = parties(source, imported, Some(roles), command)?;
         let offset = command.delay.checked_mul(1000).ok_or("delay-overflow")?;
         let aborts = command.flags & ABORT_ON_FAILURE != 0;
         let header = |step_order| format!("{offset},{},{step_order}", command.priority);
@@ -616,15 +616,14 @@ fn compile_with_roles(
             actor: &actor,
             target: &target,
         };
-        let instruction = if table == ScriptTable::Gossip
-            && id == 1947
-            && command.kind == 37
-            && command.longs == [3, 1, 0, 0]
-            && command.flags == 0
-        {
-            source.encounter_command(9039, command)?
-        } else {
-            compiling.instruction(&mut script)?
+        let instruction = match (table, id, command.kind, command.longs, command.flags) {
+            (ScriptTable::Gossip, 1947, 37, [3, 1, 0, 0], 0) => {
+                source.encounter_command(9039, command)?
+            }
+            (ScriptTable::Gossip, 574000, 37, [6, 3, 0, 0], 0) if command.condition == 5740 => {
+                source.encounter_command(14353, command)?
+            }
+            _ => compiling.instruction(&mut script)?,
         };
         if command.kind == 18 && matches!(actor, Party::Source(_)) {
             source_stays_for(command, &commands[order + 1..])?;
@@ -2017,6 +2016,28 @@ mod tests {
         command.longs[0] = 99;
         assert!(compile(&command).is_err());
         assert!(compiled(&source, &[command]).is_err());
+    }
+
+    #[test]
+    fn mizzle_keeps_the_tribute_completion_guard() {
+        let mut source = source();
+        source.evaluable.insert(5740);
+        let mut award = step(37, [6, 3, 0, 0]);
+        award.condition = 5740;
+        let compile = |command| {
+            compile_script(
+                &source,
+                &HashSet::new(),
+                ScriptTable::Gossip,
+                574000,
+                &[command],
+            )
+        };
+        let script = compile(award.clone()).unwrap();
+        assert!(script.steps[1].ends_with(",skip-unless:5740"));
+        assert!(script.steps[2].ends_with(",notify-encounter:dire-maul-gordok-tribute:complete"));
+        award.condition = 0;
+        assert!(compile(award).is_err());
     }
 
     #[test]

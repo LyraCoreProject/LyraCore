@@ -1,5 +1,7 @@
 //! Dire Maul. A world port drops the entity before the relocation hook
 //! and recreates it at login. Remember only players currently inside the run.
+pub(crate) mod tribute;
+
 use super::*;
 use crate::creatures::{eventai::mobility::SummonDespawn, place_temporary_summon, SummonLocation};
 use spacetimedb::table;
@@ -7,7 +9,7 @@ use spacetimedb::table;
 pub(super) const MOLDAR: u32 = key(DIRE_MAUL, 10);
 const INNER_KEY: u32 = 18268;
 const KING_AURA: u32 = 22799;
-const CHORUSH: u32 = 14324;
+pub(super) const CHORUSH: u32 = 14324;
 
 #[table(accessor = game_dire_maul_visit, index(accessor = by_instance, btree(columns = [instance_id])))]
 pub struct DireMaulVisit {
@@ -160,10 +162,10 @@ pub(super) fn tendris_died(ctx: &ReducerContext, boss: &WorldEntity, killer: u64
 }
 
 pub(super) fn king_died(ctx: &ReducerContext, king: &WorldEntity) {
-    if let Err(error) = place_temporary_summon(
+    match place_temporary_summon(
         ctx,
         king,
-        14353,
+        tribute::MIZZLE,
         SummonLocation {
             x: 693.44,
             y: 480.806,
@@ -173,7 +175,8 @@ pub(super) fn king_died(ctx: &ReducerContext, king: &WorldEntity) {
             lifetime_ms: 3_000_000,
         },
     ) {
-        spacetimedb::log::warn!("Mizzle the Crafty: {error}");
+        Ok(guid) => tribute::summoned(ctx, guid),
+        Err(error) => spacetimedb::log::warn!("Mizzle the Crafty: {error}"),
     }
     let Some(observer) = living(ctx, king, CHORUSH) else {
         return;

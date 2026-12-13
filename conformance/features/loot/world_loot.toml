@@ -26,6 +26,7 @@ tests = [
     { path = "importer/src/world_import_loot_tests.rs", function = "vmangos_loot_selects_patch_rows_expands_nested_references_and_excludes_forbidden_items", rung = "unit" },
     { path = "importer/src/world_import_loot_tests.rs", function = "vmangos_equal_chance_group_shares_the_remainder_after_forbidden_items", rung = "unit" },
     { path = "module/src/loot/mod.rs", function = "a_refused_explicit_member_leaves_its_chance_to_the_allowed_equal_chance_members", rung = "unit" },
+    { path = "module/src/encounter/dungeons/dire_maul/tribute.rs", function = "mizzles_condition_closes_once_and_chest_references_accumulate", rung = "unit" },
     { path = "module/src/loot/mod.rs", function = "ordinary_and_quest_candidates_have_independent_limits_in_drop_order", rung = "unit" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "a_full_loot_window_hides_and_refuses_a_seventeenth_quest_candidate", rung = "durable_module" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "each_member_takes_an_ordinary_party_drop_without_a_quest", rung = "durable_module" },
@@ -49,12 +50,6 @@ symbol = "LootTemplate::Process"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "loot.condition full-world 7: gameobject_loot_template 16577, the Gordok Tribute chest (gameobject 179564, Dire Maul North), gates 5 reference rows (conditions 1600 to 1604) and 2 item rows (condition 1605) on CONDITION_INSTANCE_DATA (34), which reads data 15 of the Dire Maul North instance script. The Module keeps no instance script data, so those 7 rows never drop and the chest gives only its 2 unconditional rows (items 8766 and 8952), where every tier dropped before conditions were checked."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind"
-evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
 description = "Quest reward mail requires one unconditional, guaranteed attachment with a maximum count of one. Grouped drops and references are also rejected."
