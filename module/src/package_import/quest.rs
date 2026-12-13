@@ -11,7 +11,9 @@ use crate::quest::{
     QuestObjective, QuestRewardChoice, QuestRewardItem,
 };
 use crate::world_rows::defaulted;
-use crate::{game_creature_template, game_gameobject_template, game_item_template, game_spell};
+use crate::{
+    game_creature_template, game_faction, game_gameobject_template, game_item_template, game_spell,
+};
 
 use super::{insert_claimed, missing_reference, updated, ClaimOps};
 
@@ -111,6 +113,12 @@ fn check_objective_reference(ctx: &ReducerContext, row: &TracedRow) -> Result<()
             .find(target)
             .is_some(),
         crate::quest::objective_kind::EXPLORE_AREATRIGGER => target != 0,
+        crate::quest::objective_kind::REPUTATION => ctx
+            .db
+            .game_faction()
+            .faction_id()
+            .find(target)
+            .is_some_and(|faction| faction.reputation_index >= 0),
         _ => {
             return Err(format!(
                 "`{}` row {} has unsupported objective kind {kind}",

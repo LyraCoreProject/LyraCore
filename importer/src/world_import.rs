@@ -838,6 +838,7 @@ fn build_quests(
     let mut quest_emote_rows = Vec::new();
     let mut quest_text_rows: Vec<Row> = Vec::new();
     let mut objective_rows: Vec<Row> = Vec::new();
+    let mut reputation_objectives = Vec::new();
     let mut cast_objective_rows: Vec<Row> = Vec::new();
     let mut reward_item_rows: Vec<Row> = Vec::new();
     let mut reward_choice_rows: Vec<Row> = Vec::new();
@@ -1068,6 +1069,11 @@ fn build_quests(
             }
         }
         quest_obj_count.insert(entry, obj_index);
+        let faction: u32 = row.number("RepObjectiveFaction")?;
+        if faction != 0 {
+            let standing: i32 = row.number("RepObjectiveValue")?;
+            reputation_objectives.push((entry, faction, standing));
+        }
         for i in 0..4 {
             let item: u64 = row.number(&format!("RewItemId{}", i + 1))?;
             let count: u32 = row.number(&format!("RewItemCount{}", i + 1))?;
@@ -1111,6 +1117,19 @@ fn build_quests(
         objective_rows.push(objective(obj_id, quest, idx, 3, trigger, 1));
         obj_id += 1;
         quest_obj_count.insert(quest, idx + 1);
+    }
+
+    // Append after triggers so existing quest counters and objective row IDs stay stable.
+    for (quest, faction, standing) in reputation_objectives {
+        objective_rows.push(objective(
+            obj_id,
+            quest,
+            quest_obj_count[&quest],
+            lyracore_shared::quest::objective_kind::REPUTATION,
+            faction,
+            standing as u32,
+        ));
+        obj_id += 1;
     }
 
     let mut creature_quest_rows: Vec<Row> = Vec::new();

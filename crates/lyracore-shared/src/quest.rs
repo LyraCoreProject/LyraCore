@@ -211,6 +211,8 @@ pub mod objective_kind {
     pub const COLLECT_ITEM: u8 = 1;
     pub const USE_GAMEOBJECT: u8 = 2;
     pub const EXPLORE_AREATRIGGER: u8 = 3;
+    /// target_entry is a faction ID. required_count stores the signed standing's bits.
+    pub const REPUTATION: u8 = 4;
 }
 
 #[derive(Clone, Copy)]
@@ -225,10 +227,14 @@ pub fn objectives_complete(
     objectives: impl IntoIterator<Item = Objective>,
     counts: &[u32],
     mut carried_item_count: impl FnMut(u32) -> u32,
+    mut reputation: impl FnMut(u32) -> i32,
     requires_event_credit: bool,
     has_event_credit: bool,
 ) -> bool {
     objectives.into_iter().all(|objective| {
+        if objective.kind == objective_kind::REPUTATION {
+            return reputation(objective.target_entry) >= objective.required_count as i32;
+        }
         let have = if objective.kind == objective_kind::COLLECT_ITEM {
             carried_item_count(objective.target_entry)
         } else {
@@ -629,6 +635,7 @@ mod rule_tests {
             objectives,
             &[3, 0, 1],
             |_| 2,
+            |_| 0,
             false,
             false
         ));
@@ -636,6 +643,7 @@ mod rule_tests {
             objectives,
             &[3, 99, 1],
             |_| 1,
+            |_| 0,
             false,
             false
         ));
@@ -643,23 +651,53 @@ mod rule_tests {
             objectives,
             &[3, 99],
             |_| 2,
+            |_| 0,
             false,
             false
         ));
     }
 
     #[test]
+    fn reputation_objectives_require_signed_standing_and_other_credit() {
+        for threshold in [-3000_i32, 0, 3000] {
+            let objective = Objective {
+                kind: objective_kind::REPUTATION,
+                index: 0,
+                target_entry: 47,
+                required_count: threshold as u32,
+            };
+            let complete = |standing, event| {
+                objectives_complete(
+                    [objective],
+                    &[u32::MAX],
+                    |_| panic!("reputation is independent of inventory"),
+                    |faction| {
+                        assert_eq!(faction, 47);
+                        standing
+                    },
+                    true,
+                    event,
+                )
+            };
+            assert!(!complete(threshold - 1, true));
+            assert!(complete(threshold, true));
+            assert!(!complete(threshold + 1, false));
+            assert!(complete(threshold + 1, true));
+        }
+    }
+
+    #[test]
     fn event_credit_is_required_even_when_no_ordinary_objectives_exist() {
-        assert!(!objectives_complete([], &[], |_| 0, true, false));
-        assert!(objectives_complete([], &[], |_| 0, true, true));
-        assert!(objectives_complete([], &[], |_| 0, false, false));
+        assert!(!objectives_complete([], &[], |_| 0, |_| 0, true, false));
+        assert!(objectives_complete([], &[], |_| 0, |_| 0, true, true));
+        assert!(objectives_complete([], &[], |_| 0, |_| 0, false, false));
         let kill = Objective {
             kind: 0,
             index: 0,
             target_entry: 80,
             required_count: 3,
         };
-        assert!(!objectives_complete([kill], &[2], |_| 0, true, true));
+        assert!(!objectives_complete([kill], &[2], |_| 0, |_| 0, true, true));
     }
 
     #[derive(Default)]

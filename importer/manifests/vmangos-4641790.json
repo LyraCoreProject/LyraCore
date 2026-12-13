@@ -3205,6 +3205,8 @@
           "PrevQuestId",
           "QuestFlags",
           "QuestLevel",
+          "RepObjectiveFaction",
+          "RepObjectiveValue",
           "ReqCreatureOrGOCount1",
           "ReqCreatureOrGOCount2",
           "ReqCreatureOrGOCount3",

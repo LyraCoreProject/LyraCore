@@ -31,6 +31,7 @@ pub(super) fn quest_detail_view(
         .map(|t| t.request_items_text.clone())
         .unwrap_or_default();
     let imported_objectives = text.map(|t| t.objectives).unwrap_or_default();
+    let mut reputation_objective = (0, 0);
     let mut raw_objs: Vec<(u8, u32, u32, u32, u32)> = ctx
         .db
         .game_quest_objective()
@@ -43,6 +44,10 @@ pub(super) fn quest_detail_view(
                 objective_kind::USE_GAMEOBJECT => {
                     (0u32.wrapping_sub(o.target_entry), o.required_count, 0, 0)
                 }
+                objective_kind::REPUTATION => {
+                    reputation_objective = (o.target_entry, o.required_count as i32);
+                    return None;
+                }
                 _ => return None,
             };
             Some((o.obj_index, slot.0, slot.1, slot.2, slot.3))
@@ -53,6 +58,7 @@ pub(super) fn quest_detail_view(
         quest_id,
         quest_level: tmpl.quest_level,
         zone_or_sort: tmpl.zone_or_sort,
+        reputation_objective,
         title: tmpl.title.clone(),
         details,
         objectives_text: synthesized_objectives(ctx, quest_id, imported_objectives),
@@ -822,7 +828,7 @@ pub(super) fn receive(
     Ok(())
 }
 
-/// Items, money and event credit change only the packed state word of each affected slot.
+/// Items, money, reputation and event credit change only the packed state word of each affected slot.
 fn refresh_states(ctx: &ReducerContext, guid: u64, quests: &[u32]) {
     use codec::update_mask::{pack_quest_counts, quest_log_field, UpdateMaskValues};
     if quests.is_empty() || !super::has_world_session(ctx, guid) {
@@ -1111,6 +1117,41 @@ pub(super) fn item_changed(ctx: &ReducerContext, guid: u64, entry: u32) {
     refresh_states(ctx, guid, &quests);
 }
 
+/// Player::ReputationChanged checks both gains and losses against the full standing.
+pub(crate) fn reputation_changed(
+    ctx: &ReducerContext,
+    guid: u64,
+    faction: u32,
+    old: i32,
+    new: i32,
+) {
+    if old == new || !super::has_world_session(ctx, guid) {
+        return;
+    }
+    let crossed: Vec<_> = ctx
+        .db
+        .game_character_quest()
+        .by_character_active()
+        .filter((guid, false, false))
+        .filter(|quest| {
+            ctx.db
+                .game_quest_objective()
+                .by_quest()
+                .filter(quest.quest_entry)
+                .any(|objective| reputation_crossed(&objective, faction, old, new))
+        })
+        .map(|quest| quest.quest_entry)
+        .collect();
+    refresh_states(ctx, guid, &crossed);
+}
+
+fn reputation_crossed(objective: &QuestObjective, faction: u32, old: i32, new: i32) -> bool {
+    let required = objective.required_count as i32;
+    objective.kind == objective_kind::REPUTATION
+        && objective.target_entry == faction
+        && (old >= required) != (new >= required)
+}
+
 /// Resends the log slot of each active quest whose money cost the purse crosses.
 pub(super) fn money_changed(ctx: &ReducerContext, guid: u64, old_money: u32, new_money: u32) {
     let crossed: Vec<_> = ctx
@@ -1199,7 +1240,25 @@ fn item_batches(
 
 #[cfg(test)]
 mod tests {
-    use super::item_batches;
+    use super::{item_batches, objective_kind, reputation_crossed, QuestObjective};
+
+    #[test]
+    fn only_crossing_the_quest_factions_threshold_refreshes_the_log() {
+        let mut objective = QuestObjective {
+            id: 1,
+            quest_entry: 100,
+            obj_index: 0,
+            kind: objective_kind::REPUTATION,
+            target_entry: 47,
+            required_count: (-3000_i32) as u32,
+        };
+        assert!(reputation_crossed(&objective, 47, -3001, -3000));
+        assert!(reputation_crossed(&objective, 47, -3000, -3001));
+        assert!(!reputation_crossed(&objective, 47, -3000, 0));
+        assert!(!reputation_crossed(&objective, 72, -3001, -3000));
+        objective.kind = objective_kind::COLLECT_ITEM;
+        assert!(!reputation_crossed(&objective, 47, -3001, -3000));
+    }
 
     #[test]
     fn quest_item_updates_stop_at_the_requirement_and_skip_source_items() {

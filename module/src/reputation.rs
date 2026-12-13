@@ -767,7 +767,9 @@ fn write_standing(
         Some(row) => (row, true),
         None => (new_row(ctx, character_guid, &faction, &state)?, false),
     };
-    row.standing = clamped_standing(row.standing.saturating_add(amount));
+    let old = row.standing;
+    let new = clamped_standing(old.saturating_add(amount));
+    row.standing = new;
     row.reputation_index = faction.reputation_index;
     // vmangos SetOneFactionReputation lists the faction and declares war at Hostile or below.
     row.visible = true;
@@ -781,6 +783,7 @@ fn write_standing(
     } else {
         PlayerReputation::insert(ctx, row);
     }
+    crate::native::quest::reputation_changed(ctx, character_guid, faction_id, old, new);
     Some(sent)
 }
 
