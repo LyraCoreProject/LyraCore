@@ -312,6 +312,7 @@ pub(crate) fn select_targets(
     if e.effect_index == 0 && e.target == lyracore_shared::spell::taxonomy::T_SCRIPTED {
         let entry = match e.spell_id {
             9712 => Some(2726),
+            17190 => Some(10508), // Ras Frostwhisper
             24322 | 24323 => Some(14834),
             24731 => Some(15218),
             _ => None,
@@ -321,6 +322,12 @@ pub(crate) fn select_targets(
                 .into_iter()
                 .collect();
         }
+    }
+    // Intimidating Shout stuns the selected victim separately from its caster-centred fear.
+    if e.spell_id == 5246 && e.effect_index != 0 {
+        let mut nearby = enemies_around_caster(ctx, caster_guid, e, hdr);
+        nearby.retain(|&guid| guid != explicit);
+        return nearby;
     }
     let one = if explicit == 0 { caster_guid } else { explicit };
     match e.target {
@@ -1644,6 +1651,10 @@ pub(crate) fn place_aura(
             modifier_mask_high: e.modifier_mask_high,
         }
         .insert_from_item(ctx, source_item);
+    }
+    // Discombobulate dismounts only after the transform has successfully landed.
+    if hdr.spell_id == 4060 && e.effect_index == 0 {
+        crate::mount::dismount(ctx, target_guid);
     }
     crate::spell::immunity_purge::purge_on_land(ctx, hdr, e, target_guid);
     crate::spell::break_auras_on_aura_landed(ctx, hdr, e, target_guid);
