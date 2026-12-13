@@ -550,10 +550,7 @@ fn an_evade_tick_raises_the_dealers_always_proc_without_dealing_damage() {
         DEALT_PERIODIC_STACK,
     );
     cast(&shard, CHARACTER, DOT, wolf);
-    shard.insert_row(
-        "game_creature_ai_returning_home",
-        &[("creature_guid", &wolf)],
-    );
+    shard.assert_call("debug_stage_creature_return", &[&wolf.to_string()]);
     shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
     assert_eq!(health(&shard, wolf), HEALTH);
     assert_eq!(stacks(&shard, CHARACTER, DEALT_PERIODIC_STACK), 1);
