@@ -259,7 +259,7 @@ pub(super) fn creature_selection(
     {
         return Err("creature-selection:flags".into());
     }
-    let (actor, target) = parties(source, imported, roles(ScriptTable::Generic), command)?;
+    let (actor, target) = parties(source, imported, None, command)?;
     let (role, selected) = match (&actor, &target) {
         (Party::Source(_), found) => ("target", found),
         (found, Party::Source(_)) => ("source", found),
@@ -283,9 +283,11 @@ pub(super) fn creature_selection(
 fn parties(
     source: &Source,
     imported: &HashSet<u64>,
-    (mut actor, mut target): (Party, Party),
+    table: Option<ScriptTable>,
     command: &Command,
 ) -> Result<(Party, Party), String> {
+    let delayed = table.is_some();
+    let (mut actor, mut target) = roles(table.unwrap_or(ScriptTable::Generic));
     if command.flags
         & !(SWAP_INITIAL | SWAP_FINAL | TARGET_SELF | ABORT_ON_FAILURE | SKIP_MISSING_TARGETS)
         != 0
@@ -296,11 +298,14 @@ fn parties(
         std::mem::swap(&mut actor, &mut target);
     }
     let [first, second] = command.target_params;
-    // The Relay searches around the unit the script started from.
-    let searches_from_source = || {
-        matches!(actor, Party::Source(_))
-            .then_some(())
-            .ok_or_else(|| format!("target:{}:search-from-target", command.target))
+    // Search from the initial actor, even if the final swap or self flag hides it.
+    let origin = if matches!(actor, Party::Target(_)) {
+        if !delayed && matches!(command.target, 10 | 13 | 25) {
+            return Err(format!("target:{}:search-from-target", command.target));
+        }
+        "selected-"
+    } else {
+        ""
     };
     let unused = |parameter: u32| {
         (parameter == 0)
@@ -313,21 +318,34 @@ fn parties(
                 return Err("target:0".into());
             }
         }
-        9 if matches!(actor, Party::Source(Kind::Creature)) => {
+        1 | 8 | 9
+            if delayed && actor.kind().is_unit()
+                || command.target == 9 && matches!(actor, Party::Source(Kind::Creature)) =>
+        {
             unused(first)?;
             unused(second)?;
+            let subject = match command.target {
+                1 => "victim",
+                8 => "owner-or-self",
+                _ => "owner",
+            };
+            let unit = actor.acts();
             target = Party::Found {
-                subject: "source-owner".into(),
+                subject: format!("{unit}-{subject}"),
                 kind: Kind::Unit,
             };
         }
-        10 => {
-            searches_from_source()?;
+        10 | 28 if delayed || command.target == 10 => {
             if !imported.contains(&u64::from(first)) {
-                return Err(format!("target:10:template:{first}"));
+                return Err(format!("target:{}:template:{first}", command.target));
             }
+            let search = if command.target == 10 {
+                "nearby"
+            } else {
+                "random"
+            };
             target = Party::Found {
-                subject: format!("nearby-creature:{first}:{second}"),
+                subject: format!("{origin}{search}-creature:{first}:{second}"),
                 kind: Kind::Creature,
             };
         }
@@ -338,13 +356,17 @@ fn parties(
                 kind: Kind::Creature,
             };
         }
-        13 => {
-            searches_from_source()?;
+        13 | 29 if delayed || command.target == 13 => {
             if !source.world.object_types.contains_key(&first) {
-                return Err(format!("target:13:template:{first}"));
+                return Err(format!("target:{}:template:{first}", command.target));
             }
+            let search = if command.target == 13 {
+                "nearby"
+            } else {
+                "random"
+            };
             target = Party::Found {
-                subject: format!("nearby-gameobject:{first}:{second}"),
+                subject: format!("{origin}{search}-gameobject:{first}:{second}"),
                 kind: Kind::GameObject,
             };
         }
@@ -379,12 +401,19 @@ fn parties(
                 kind: Kind::Creature,
             };
         }
-        // Tiev Mordune turns and casts at the nearest player in consecutive steps.
-        25 if first > 0 && matches!(command.kind, 15 | 26 | 35) => {
-            searches_from_source()?;
+        25..=27
+            if first > 0
+                && (delayed || command.target == 25 && matches!(command.kind, 15 | 26 | 35))
+                && (command.target == 25 || actor.kind().is_unit()) =>
+        {
             unused(second)?;
+            let search = match command.target {
+                25 => "nearest-player",
+                26 => "nearest-hostile-player",
+                _ => "nearest-friendly-player",
+            };
             target = Party::Found {
-                subject: format!("nearest-player:{first}"),
+                subject: format!("{origin}{search}:{first}"),
                 kind: Kind::Character,
             };
         }
@@ -406,7 +435,7 @@ pub(super) fn direct_object_command(
     imported: &HashSet<u64>,
     command: &Command,
 ) -> Result<String, String> {
-    let (actor, target) = parties(source, imported, roles(ScriptTable::Generic), command)?;
+    let (actor, target) = parties(source, imported, None, command)?;
     let compiling = Compiling {
         source,
         imported,
@@ -436,7 +465,7 @@ pub(super) fn eventai_gameobject(
     imported: &HashSet<u64>,
     command: &Command,
 ) -> Result<String, String> {
-    let (actor, target) = parties(source, imported, roles(ScriptTable::Generic), command)?;
+    let (actor, target) = parties(source, imported, None, command)?;
     let subject = match (&target, &actor) {
         (
             Party::Found {
@@ -488,11 +517,10 @@ fn compile_script(
     if id == 0 || super::super::fixture_id(id) {
         return Err("script-id".into());
     }
-    let roles = roles(table);
     let mut script = Script::default();
     let mut policy = None;
     for (order, command) in commands.iter().enumerate() {
-        let (actor, target) = parties(source, imported, roles.clone(), command)?;
+        let (actor, target) = parties(source, imported, Some(table), command)?;
         let offset = command.delay.checked_mul(1000).ok_or("delay-overflow")?;
         let aborts = command.flags & ABORT_ON_FAILURE != 0;
         let header = |step_order| format!("{offset},{},{step_order}", command.priority);
@@ -888,7 +916,7 @@ impl Compiling<'_> {
         }
         let world = &self.source.world;
         let entry = match c.target {
-            13 => Some(c.target_params[0]),
+            13 | 29 => Some(c.target_params[0]),
             14 => world.gameobject_spawns.get(&c.target_params[0]).copied(),
             _ => None,
         };
@@ -2664,6 +2692,50 @@ mod tests {
     }
 
     #[test]
+    fn delayed_searches_keep_the_initial_actor_through_final_swaps_and_guards() {
+        let mut source = placed();
+        source.evaluable.insert(7);
+        for (selector, params, subject) in [
+            (1, [0, 0], "selected-victim"),
+            (8, [0, 0], "selected-owner-or-self"),
+            (9, [0, 0], "selected-owner"),
+            (10, [100, 30], "selected-nearby-creature:100:30"),
+            (13, [180, 30], "selected-nearby-gameobject:180:30"),
+            (25, [20, 0], "selected-nearest-player:20"),
+            (26, [20, 0], "selected-nearest-hostile-player:20"),
+            (27, [20, 0], "selected-nearest-friendly-player:20"),
+            (28, [100, 30], "selected-random-creature:100:30"),
+            (29, [180, 30], "selected-random-gameobject:180:30"),
+        ] {
+            let turn = aimed(35, [0; 4], (selector, params), SWAP_INITIAL);
+            assert_eq!(
+                compiled(&source, &[turn]).unwrap(),
+                [format!("selected>{subject},turn-to-target")]
+            );
+        }
+        let mut sit = aimed(
+            28,
+            [8, 0, 0, 0],
+            (28, [100, 30]),
+            SWAP_INITIAL | SWAP_FINAL | TARGET_SELF,
+        );
+        sit.condition = 7;
+        let pair = "selected-random-creature:100:30>selected-random-creature:100:30";
+        assert_eq!(
+            compiled(&source, &[sit]).unwrap(),
+            [
+                format!("{pair},skip-unless:7"),
+                format!("{pair},set-stand-state:8")
+            ]
+        );
+        let sit = aimed(28, [8, 0, 0, 0], (25, [10, 0]), 0);
+        assert_eq!(
+            compiled(&source, &[sit]).unwrap(),
+            ["source>nearest-player:10,set-stand-state:8"]
+        );
+    }
+
+    #[test]
     fn a_target_the_relay_cannot_resolve_refuses_the_script() {
         let source = placed();
         let sit = [8, 0, 0, 0];
@@ -2676,10 +2748,7 @@ mod tests {
             "command:0:target-kind"
         );
         for (command, reason) in [
-            (
-                aimed(28, sit, (10, [100, 30]), 1),
-                "target:10:search-from-target",
-            ),
+            (aimed(28, sit, (10, [100, 30]), 1), "command:28:source-kind"),
             (aimed(28, sit, (10, [555, 30]), 0), "target:10:template:555"),
             (aimed(28, sit, (11, [901, 0]), 0), "target:11:spawn:901"),
             (aimed(28, sit, (13, [181, 15]), 0), "target:13:template:181"),
@@ -2689,7 +2758,7 @@ mod tests {
                 "target:24:template:555",
             ),
             (aimed(28, sit, (23, [5944, 1]), 0), "target:23:parameters"),
-            (aimed(28, sit, (28, [100, 30]), 0), "target:28"),
+            (aimed(28, sit, (28, [555, 30]), 0), "target:28:template:555"),
             (
                 aimed(88, [0; 4], (0, [0, 0]), SWAP_FINAL),
                 "command:88:source-kind",
