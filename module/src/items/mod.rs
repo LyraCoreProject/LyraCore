@@ -52,8 +52,8 @@ pub(crate) use inventory::{
     apply_auto_bank_item, apply_autostore_item, apply_equip_item, apply_equip_profile_upgrade,
     apply_item_destroy, apply_item_move, apply_item_split, apply_unequip_item, bag_content_slot,
     can_receive, changes_equip_state_in_combat, check_can_use, check_can_use_ammo,
-    first_free_storage_slot, has_free_slot, is_bank_slot, is_carried_slot, is_equipped_bag_slot,
-    is_unequipped_carried_slot, validate_bag_dest_slot, BankTransfer,
+    expire_conjured_items, first_free_storage_slot, has_free_slot, is_bank_slot, is_carried_slot,
+    is_equipped_bag_slot, is_unequipped_carried_slot, validate_bag_dest_slot, BankTransfer,
 };
 pub(crate) use lockpicking::{check_item_lock, unlock_item_target};
 pub(crate) use ops::{

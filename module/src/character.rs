@@ -555,6 +555,13 @@ pub(crate) fn apply_player_login(
         character = chars.guid().find(character_guid).unwrap_or(character);
     }
 
+    if entry == WorldEntry::Login
+        && replaced.is_none()
+        && crate::items::expire_conjured_items(ctx, character_guid, character.last_logout_micros)
+    {
+        // Expiring worn equipment can change the saved Character before we build the entity.
+        character = chars.guid().find(character_guid).unwrap_or(character);
+    }
     if entry == WorldEntry::Login {
         crate::battleground::restore_at_login(ctx, &mut character);
     }

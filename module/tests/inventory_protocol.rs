@@ -363,3 +363,20 @@ fn armor_stays_on_in_combat_and_a_shield_comes_off() {
     shard.assert_call("gw_move_item", &[ACTOR, "16", "26"]);
     assert_eq!(slot_of(&shard, SHIELD), ["26"]);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
+fn login_expires_only_conjured_inventory_after_a_long_absence() {
+    let shard = fixture("inventory-conjured");
+    shard.assert_call("debug_grant_item", &["1", &FIXTURE_JERKY.to_string(), "3"]);
+    shard.assert_call("debug_grant_item", &["1", &FIXTURE_BLADE.to_string(), "1"]);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET item_flags = 2 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    shard.assert_call("debug_logout_character", &["1"]);
+    shard.assert_sql("UPDATE game_character SET last_logout_micros = 1 WHERE guid = 1");
+    shard.assert_call("gw_player_login", &["1", ACTOR]);
+    let remaining = shard.query_rows("SELECT entry FROM game_item_instance WHERE owner_guid = 1");
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["entry"], FIXTURE_BLADE.to_string());
+}
