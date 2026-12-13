@@ -500,10 +500,16 @@ fn prepare_fixtures(
                 "quest fixture state differs"
             );
             let counts = &row["counts"];
-            ensure!(
-                counts.bytes().all(|count| count == b'0'),
-                "quest fixture must have no objective progress"
-            );
+            if entry == 1526 {
+                // The world_loot quest grants its first delivery item (6653) on accept.
+                // The second (6655) must still be missing before opening the corpse.
+                ensure!(counts == "10", "unexpected quest 1526 progress: {counts}");
+            } else {
+                ensure!(
+                    counts.bytes().all(|count| count == b'0'),
+                    "quest fixture {entry} has unexpected progress: {counts}"
+                );
+            }
         }
     }
     Ok(fixtures)
