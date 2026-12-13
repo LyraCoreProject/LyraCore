@@ -159,6 +159,7 @@ fn open_refusal(target: u64, refusal: LootRefusal) -> Rollback {
         | LootRefusal::RollUnavailable
         | LootRefusal::NotMasterLooter
         | LootRefusal::RecipientUnavailable
+        | LootRefusal::RecipientItemNotFound
         | LootRefusal::RecipientInventoryFull => return Rollback::silent(refusal.as_tag()),
     };
     loot_error(target, failure, refusal)
@@ -191,6 +192,7 @@ fn take_refusal(target: u64, refusal: LootRefusal) -> Rollback {
         | LootRefusal::RollUnavailable
         | LootRefusal::NotMasterLooter
         | LootRefusal::RecipientUnavailable
+        | LootRefusal::RecipientItemNotFound
         | LootRefusal::RecipientInventoryFull => Rollback::silent(refusal.as_tag()),
     }
 }
@@ -536,10 +538,17 @@ fn master_refusal(
         LootRefusal::LootTagIneligible | LootRefusal::StorageRefused => {
             LootMethodError::MasterOther
         }
-        LootRefusal::RecipientInventoryFull | LootRefusal::UniqueItemHeld => {
+        LootRefusal::RecipientItemNotFound
+        | LootRefusal::RecipientInventoryFull
+        | LootRefusal::UniqueItemHeld => {
             // These refusals occur while planning storage, before any inventory mutation.
             // Commit both deliveries together since rollback replies reach only the giver.
-            let (cause, error) = if reason == LootRefusal::RecipientInventoryFull {
+            let (cause, error) = if reason == LootRefusal::RecipientItemNotFound {
+                (
+                    ActionRefusalKind::MissingResource,
+                    LootMethodError::MasterOther,
+                )
+            } else if reason == LootRefusal::RecipientInventoryFull {
                 (
                     ActionRefusalKind::InventoryFull,
                     LootMethodError::MasterInvFull,
@@ -569,6 +578,9 @@ pub(crate) fn roll_storage_failure(
     let failure = match cause {
         ActionRefusalKind::InventoryFull => {
             codec::build_inventory_refusal(ItemRefusal::InventoryFull, 0, 0)
+        }
+        ActionRefusalKind::MissingResource => {
+            codec::build_inventory_refusal(ItemRefusal::ItemNotFound, 0, 0)
         }
         ActionRefusalKind::DuplicateItem => codec::build_cant_carry_more_of_this(),
         _ => return,

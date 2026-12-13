@@ -911,3 +911,161 @@ fn switching_to_master_loot_cannot_redirect_an_unresolved_roll() {
     assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 0);
     assert_eq!(stage.loot_rows(), 0);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_master_open_marks_below_threshold_items_even_after_the_threshold_falls() {
+    let mut stage = stage("group-loot-master-threshold");
+    let (second, mut other) = stage.second_looter();
+    master_loot_by(&mut stage, &[second]);
+    assert_eq!(open_window(&mut other, stage.corpse).rows, [(0, MASTER)]);
+    let mut body = MASTER_LOOT.to_le_bytes().to_vec();
+    body.extend(stage.character.to_le_bytes());
+    body.extend(3u32.to_le_bytes());
+    request(&mut stage.connection, CMSG_LOOT_METHOD, body);
+    // Raising the threshold alone does not mark a row in an existing window.
+    take(&mut other);
+    assert_eq!(stage.loot_rows(), 1);
+    assert_eq!(
+        open_window(&mut other, stage.corpse).rows,
+        [(0, ALLOW_LOOT)]
+    );
+    set_loot_method(&mut stage.connection, MASTER_LOOT, stage.character);
+    assert_eq!(
+        open_window(&mut other, stage.corpse).rows,
+        [(0, ALLOW_LOOT)]
+    );
+    take(&mut other);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_need_winner_cannot_take_a_reserved_item_under_master_loot() {
+    let mut stage = stage("group-loot-master-reserved");
+    let (second, _other) = stage.second_looter();
+    master_loot_by(&mut stage, &[second]);
+    let winner = stage.character;
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_corpse_loot SET reserved_for = {winner}, master_only = false WHERE id = {JERKY_ROW}"
+    ));
+    assert_eq!(
+        open_window(&mut stage.connection, stage.corpse).rows,
+        [(0, MASTER)]
+    );
+    take(&mut stage.connection);
+    assert_eq!(stage.loot_rows(), 1);
+    master_give(&mut stage.connection, stage.corpse, winner);
+    assert_eq!(stage.carried(FIXTURE_JERKY), 1);
+    assert_eq!(stage.loot_rows(), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn disband_does_not_transfer_an_ineligible_looters_rights() {
+    let mut stage = stage("group-loot-disband-ineligible");
+    let (second, _other) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    stage.shard.assert_sql(&format!(
+        "DELETE FROM game_corpse_loot_eligible WHERE eligible_guid = {second}"
+    ));
+    stage.shard.insert_row(
+        "game_corpse_kill_group",
+        &[
+            ("corpse_guid", &stage.corpse),
+            ("group_id", &group.parse::<u64>().unwrap()),
+            ("looter_guid", &second),
+        ],
+    );
+    assert_eq!(stage.open_corpse(), [0]);
+    uninvite(&mut stage.connection, second);
+    assert!(stage
+        .shard
+        .query_rows("SELECT group_id FROM game_group")
+        .is_empty());
+    let mut replies = request(
+        &mut stage.connection,
+        CMSG_LOOT,
+        stage.corpse.to_le_bytes().into(),
+    );
+    replies.retain(|(opcode, _)| *opcode != SMSG_MONSTER_MOVE);
+    assert_loot_error(&replies, stage.corpse, LOOT_ERROR_DIDNT_KILL);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_master_can_give_an_open_chests_item_only_to_an_eligible_looter() {
+    const CHEST: u32 = 917_101;
+    let mut stage = stage("group-loot-master-chest");
+    let (second, _other) = stage.second_looter();
+    master_loot_by(&mut stage, &[second]);
+    stage.shard.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &CHEST),
+            ("type_id", &3),
+            ("name", &"Master chest"),
+            ("data_0", &FIXTURE_JERKY),
+        ],
+    );
+    let at = &stage.shard.query_rows(&format!(
+        "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {}",
+        stage.character
+    ))[0];
+    stage.shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            &CHEST.to_string(),
+            "3",
+            "0",
+            "0",
+            &at["map_id"],
+            &at["x"],
+            &at["y"],
+            &at["z"],
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let chest: u64 = stage.shard.query_rows(&format!(
+        "SELECT guid FROM game_gameobject WHERE template_entry = {CHEST}"
+    ))[0]["guid"]
+        .parse()
+        .unwrap();
+    request(&mut stage.connection, 0x0b1, chest.to_le_bytes().into());
+    let refused = master_give(&mut stage.connection, chest, second);
+    assert_loot_error(&refused, chest, 14);
+    master_give(&mut stage.connection, chest, stage.character);
+    assert_eq!(stage.carried(FIXTURE_JERKY), 1);
+    assert_eq!(stage.loot_rows(), 1, "the creature still holds its item");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_missing_master_item_template_tells_both_players_and_keeps_the_row() {
+    let mut stage = stage("group-loot-master-missing");
+    let (second, other) = stage.second_looter();
+    master_loot_by(&mut stage, &[second]);
+    stage.open_corpse();
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_corpse_loot SET item_entry = 4294967294 WHERE id = {JERKY_ROW}"
+    ));
+    let delivered = exchange(
+        &mut stage.connection,
+        CMSG_LOOT_MASTER_GIVE,
+        master_give_body(stage.corpse, second),
+    );
+    let mut failure = vec![0x17];
+    failure.extend([0; 17]);
+    assert!(delivered.contains(&(
+        other.connection_id(),
+        SMSG_INVENTORY_CHANGE_FAILURE,
+        failure
+    )));
+    let mut error = stage.corpse.to_le_bytes().to_vec();
+    error.extend([0, 14]);
+    assert!(delivered.contains(&(stage.connection.connection_id(), SMSG_LOOT_RESPONSE, error)));
+    assert_eq!(stage.loot_rows(), 1);
+}

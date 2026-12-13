@@ -517,7 +517,7 @@ pub(crate) fn corpse_access(
 ) -> Result<(), LootRefusal> {
     let eligible = corpse_eligible_recipients(ctx, corpse_guid);
     if corpse_eligible_for_access(&eligible, actor_guid)
-        && in_kill_group(ctx, &eligible, actor_guid, corpse_guid)
+        && in_kill_group(ctx, actor_guid, corpse_guid)
     {
         return Ok(());
     }
@@ -537,13 +537,8 @@ pub(crate) fn corpse_eligibility(
 }
 
 // vmangos `Player::SendLoot`: the kill Group's current members; once it disbands, the kill's
-// looter, or every eligible Character when that looter was not eligible.
-fn in_kill_group(
-    ctx: &ReducerContext,
-    eligible: &[u64],
-    actor_guid: u64,
-    corpse_guid: u64,
-) -> bool {
+// looter alone. An ineligible looter does not transfer its rights to everyone else.
+fn in_kill_group(ctx: &ReducerContext, actor_guid: u64, corpse_guid: u64) -> bool {
     let Some(kill) = ctx
         .db
         .game_corpse_kill_group()
@@ -555,7 +550,7 @@ fn in_kill_group(
     if ctx.db.game_group().group_id().find(kill.group_id).is_some() {
         current_group_id(ctx, actor_guid) == Some(kill.group_id)
     } else {
-        actor_guid == kill.looter_guid || !corpse_eligible_for_access(eligible, kill.looter_guid)
+        actor_guid == kill.looter_guid
     }
 }
 
@@ -687,6 +682,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
         reserved_for: 0,
         designated_looter_guid: 0,
         master_only: false,
+        under_threshold: false,
         withheld: false,
         random_property_id: 0,
         condition_id: 0,
@@ -1229,6 +1225,7 @@ fn verify_corpse_loot_gates(
         reserved_for: 0,
         designated_looter_guid: 0,
         master_only: false,
+        under_threshold: false,
         withheld: false,
         random_property_id: 0,
         condition_id: 0,
@@ -1286,6 +1283,7 @@ fn verify_corpse_loot_gates(
         reserved_for: 0,
         designated_looter_guid: 0,
         master_only: false,
+        under_threshold: false,
         withheld: false,
         random_property_id: 0,
         condition_id: 0,
