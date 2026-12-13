@@ -844,22 +844,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_arlokk.cpp:391-438 mob_prowler (15101). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
-description = "Hakkar lacks the five timed Aspect casts that each stop when the corresponding high priest encounter is complete."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_hakkar.cpp:227-285 boss_hakkar (14834). Spells 24686 through 24690. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
 description = "Gurubashi Bat Riders lack the one-time fear immunity and explosion sequence below 40% health."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_jeklik.cpp:519-527 npc_guru_bat_rider (14750). EventAI 1475005 instead triggers 24024 and 23968 at 50% without granting fear immunity. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Jin’do’s Brain Wash Totem does not check for a second attacker on Jin’do’s threat list and select from that list while excluding Hexed and already controlled players."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_jindo.cpp:387-414 mob_brain_wash (15112). EventAI 1511202 casts 24261 without those checks. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
 description = "Bloodlord Mandokir does not gain a level and queue the victim for revival when he or his nearby fighting raptor Ohgan kills a player."
@@ -874,12 +862,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_mandokir.cpp:416-448,754-788 mob_chained_spirit (15117). Revive 24341. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
-description = "Mar’li does not activate up to four eggs on the opening pull and summon a spider at each egg."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_marli.cpp:131-150 boss_marli (14510). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
 description = "Renataki does not periodically vanish and emerge with Ambush against a random attacker."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -890,18 +872,6 @@ description = "Venoxis does not reset threat and switch to snake form below half
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_venoxis.cpp:184-195,243-278 boss_venoxis (14507). Snake Form 23849. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Gurubashi Berserkers lack their one-time Enrage below half health."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/zulgurub_trash.cpp:148-152 npc_gurubashi_berserker (11352). EventAI 1135204 uses a repeatable 30% threshold for 8269. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Voodoo Spirit (15009) does not make its victim self-cast 24050 within five yards and then disappear."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_esprit_vaudou src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/zulgurub_trash.cpp:266-291."
 
 [[known_gaps]]
 description = "In Sunken Temple, Malfurion (15362) lacks the timed appearance and speech sequence that withholds gossip and quests until he finishes speaking."

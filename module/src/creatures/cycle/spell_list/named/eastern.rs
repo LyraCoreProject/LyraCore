@@ -208,6 +208,20 @@ const CAPTAIN: &[Action] = &[
 ];
 
 // Zul'Gurub and Duskwood
+const BERSERKER: &[Action] = &[
+    retry(11130, Victim, (10000, 10000), (10000, 10000)),
+    retry(15588, Victim, (5000, 5000), (14000, 16000)),
+    retry(16508, Victim, (15000, 15000), (25000, 30000)),
+    fixed(8269, Caster, 0, 0).below(50),
+];
+const HAKKAR: &[Action] = &[
+    retry(24687, Victim, (4000, 4000), (10000, 14000)),
+    retry(24688, Victim, (7000, 7000), (8000, 8000)),
+    retry(24686, Victim, (12000, 12000), (10000, 10000)),
+    retry(24689, Caster, (8000, 8000), (15000, 15000)),
+    retry(24690, Caster, (18000, 18000), (10000, 15000)),
+];
+const JINDO: &[Action] = &[retry(24262, Caster, (10000, 20000), (10000, 30000))];
 const JINDO_SHADE: &[Action] = &[fixed(24458, Victim, 1000, 2000)];
 const GAHZRANKA: &[Action] = &[
     retry(16099, Victim, (8000, 8000), (8000, 20000)),
@@ -269,6 +283,8 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         10808 => TIMMY,
         11143 => MALOWN,
         11261 => KRASTINOV,
+        11352 => BERSERKER,
+        11380 => JINDO,
         11439 => ILLUSION,
         11668 => FIRELORD,
         11671 => CORE_HOUND,
@@ -276,6 +292,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         12461 => OVERSEER,
         12464 => SEETHER,
         12467 => CAPTAIN,
+        14834 => HAKKAR,
         14986 => JINDO_SHADE,
         15114 => GAHZRANKA,
         15625 => CORRUPTER,

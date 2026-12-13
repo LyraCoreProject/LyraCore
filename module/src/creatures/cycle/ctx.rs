@@ -1898,6 +1898,16 @@ impl SpellListSink for CtxWorld<'_> {
         ) else {
             return false;
         };
+        if caster.named.is_some()
+            && matches!(unit.entry, 11380 | 14834)
+            && !crate::encounter::dungeons::zulgurub::creatures::cast_enabled(
+                ctx,
+                &unit,
+                slot.spell_id,
+            )
+        {
+            return false;
+        }
         // Lava Surger measures horizontal surface distance only after picking the farthest player.
         if unit.entry == 12101 && slot.spell_id == 19196 && caster.named.is_some() {
             let minimum = 7.0
@@ -1981,6 +1991,13 @@ impl SpellListSink for CtxWorld<'_> {
             pass_ms,
         )
         .ok()?;
+        if unit.map_id == 309 && caster.named.is_some() {
+            crate::encounter::dungeons::zulgurub::creatures::cast_started(
+                self.ctx,
+                &unit,
+                slot.spell_id,
+            );
+        }
         if unit.map_id == 409
             && unit.entry == 12264
             && slot.spell_id == 23138

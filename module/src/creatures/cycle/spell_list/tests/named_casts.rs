@@ -721,6 +721,43 @@ fn gordok_charges_a_player_below_the_top_threat_after_his_melee_spells() {
 }
 
 #[test]
+fn berserker_spends_enrage_once_strictly_below_half_health() {
+    let mut f = fight(11352, 50, 4.0);
+    f.pass(T0);
+    assert!(f.casts.is_empty());
+    actor(&mut f, 11352, 49, 4.0);
+    f.pass(T0 + 500);
+    assert_eq!(f.casts, [(CREATURE, 8269, CREATURE)]);
+    actor(&mut f, 11352, 99, 4.0);
+    f.pass(T0 + 1000);
+    actor(&mut f, 11352, 20, 4.0);
+    f.pass(T0 + 121000);
+    assert_eq!(f.cast_spells(), [8269, 11130, 15588, 16508]);
+}
+
+#[test]
+fn hakkar_retries_refused_aspects_and_casts_thekal_and_arlokk_on_himself() {
+    let mut f = fight(14834, 100, 4.0);
+    f.refused.borrow_mut().insert(24687);
+    f.passes([T0, T0 + 4000]);
+    assert!(f.casts.is_empty());
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 4500, T0 + 7000, T0 + 8000, T0 + 12000, T0 + 18000]);
+    assert_eq!(
+        f.casts,
+        [
+            (CREATURE, 24687, VICTIM),
+            (CREATURE, 24688, VICTIM),
+            (CREATURE, 24689, CREATURE),
+            (CREATURE, 24686, VICTIM),
+            (CREATURE, 24687, VICTIM),
+            (CREATURE, 24688, VICTIM),
+            (CREATURE, 24690, CREATURE),
+        ]
+    );
+}
+
+#[test]
 fn core_hound_retries_serrated_bite_until_success_then_rolls_again() {
     let mut f = fight(11671, 100, 0.).rolling([0, 3000]);
     f.passes([T0, T0 + 3999]);
@@ -732,4 +769,17 @@ fn core_hound_retries_serrated_bite_until_success_then_rolls_again() {
     f.pass(T0 + 4100);
     assert_eq!(f.casts, [(CREATURE, 19771, VICTIM)]);
     assert_eq!(f.timers().ready_ms, [T0 + 11100]);
+}
+
+#[test]
+fn jindo_retries_the_totem_until_allowed_then_rearms_it() {
+    let mut f = fight(11380, 100, 4.0);
+    f.refused.borrow_mut().insert(24262);
+    f.passes([T0, T0 + 9999, T0 + 10000]);
+    assert!(f.casts.is_empty());
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 10500, T0 + 20499]);
+    assert_eq!(f.casts, [(CREATURE, 24262, CREATURE)]);
+    f.pass(T0 + 20500);
+    assert_eq!(f.cast_spells(), [24262, 24262]);
 }

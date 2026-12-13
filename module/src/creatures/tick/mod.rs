@@ -189,6 +189,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     crate::instance::molten_core::ragnaros::update(ctx, &tick.scope);
     critter::update(ctx, &tick.scope);
     super::totem::update(ctx, &tick.scope);
+    crate::encounter::dungeons::zulgurub::creatures::update(ctx, &tick.scope);
     let outcome = crate::creatures::cycle::run(ctx, tick);
 
     log_pass_stats(
