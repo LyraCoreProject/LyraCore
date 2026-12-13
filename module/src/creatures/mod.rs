@@ -4,6 +4,7 @@ pub(crate) mod assistance;
 pub(crate) mod blackwing;
 pub(crate) mod catalogue;
 pub(crate) mod cycle;
+mod demetria;
 pub(crate) mod distraction;
 pub(crate) mod event_data;
 pub(crate) mod eventai;

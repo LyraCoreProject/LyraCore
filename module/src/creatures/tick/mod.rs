@@ -14,7 +14,8 @@ pub(crate) mod critter;
 mod lifecycle;
 
 pub(crate) use lifecycle::{
-    pass_decay, pass_gameobject_respawn, pass_respawn, respawn_corpse, respawn_on_evade,
+    game_creature_corpse_timer, pass_decay, pass_gameobject_respawn, pass_respawn, respawn_corpse,
+    respawn_on_evade,
 };
 
 pub(crate) use lifecycle::{
@@ -189,6 +190,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     let scope_label = scope_label(&tick.scope);
 
     crate::instance::molten_core::ragnaros::update(ctx, &tick.scope);
+    super::demetria::update(ctx, &tick.scope);
     super::onyxia::update(ctx, &tick.scope);
     super::blackwing::update(ctx, &tick.scope);
     critter::update(ctx, &tick.scope);

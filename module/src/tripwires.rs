@@ -2687,6 +2687,10 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/blackwing.rs", "forget")],
         ),
         (
+            "game_demetria",
+            &[("module/src/creatures/demetria.rs", "forget")],
+        ),
+        (
             "game_onyxia",
             &[("module/src/creatures/onyxia.rs", "forget")],
         ),

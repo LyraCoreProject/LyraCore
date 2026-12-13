@@ -297,22 +297,33 @@ impl Named {
                 timers.ready_ms[index] = ready.saturating_add(elapsed);
                 continue;
             }
-            // Malicia, Jadespine and Celebras check timer < diff. Equality leaves zero for the next update.
-            if now < ready
-                || outside
-                || ((action.condition == Condition::HealingTouch
-                    || matches!(self.entry, 4863 | 12225))
-                    && now == ready)
-            {
+            // Scripts using timer < diff leave zero for the next update on equality.
+            let strict = match self.entry {
+                4863 | 12225 => true,
+                // Dispel starts ready. Shadowform and Psychic Scream have no countdown.
+                12339 => {
+                    action.slot.initial_ms.0 != 0
+                        || (action.slot.spell_id == 17201 && caster.timers.is_some())
+                }
+                _ => action.condition == Condition::HealingTouch,
+            };
+            if now < ready || outside || (strict && now == ready) {
                 continue;
             }
-            let slot = &action.slot;
+            let mut slot = action.slot;
             let result = if caster.fleeing
                 || (slot.cast_flags & INTERRUPTING == 0 && w.list_caster_is_casting(caster.guid))
             {
                 Attempt::Refused
             } else {
-                attempt(w, caster, slot, timers, now)
+                match attempt(w, caster, &slot, timers, now) {
+                    Attempt::NoTarget if self.entry == 12339 && slot.spell_id == 17201 => {
+                        slot.spell_id = 19476;
+                        slot.target = SlotTarget::Victim;
+                        attempt(w, caster, &slot, timers, now)
+                    }
+                    result => result,
+                }
             };
             match result {
                 Attempt::Started { busy_ms } => {
