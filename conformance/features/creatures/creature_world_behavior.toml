@@ -269,6 +269,21 @@ function = "only_the_true_prophet_suppresses_sentinel_and_eradicator_respawns"
 rung = "unit"
 
 [[tests]]
+path = "module/src/creatures/anubisath.rs"
+function = "guardian_rolls_independently_and_checks_health_before_damage"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/anubisath.rs"
+function = "sentinel_pack_expands_through_buddies_and_deals_distinct_powers"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/anubisath.rs"
+function = "sentinel_death_heals_only_survivors_and_they_cast_the_inherited_power"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/ahnqiraj.rs"
 function = "death_callbacks_use_the_source_cast_mode_and_raid"
 rung = "unit"
@@ -3535,12 +3550,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_moam.cpp:154-190 (boss_moam)."
 
 [[known_gaps]]
-description = "Anubisath Guardians do not randomly choose a reflection for combat and an enrage or explosion response to damage below 10% health."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:78-105,118-135 (mob_anubisath_guardian)."
-
-[[known_gaps]]
 description = "Flesh Hunter does not track the consumed victim and, on each successful Consume damage cast, clear that victim’s threat and subtract 10% of maximum health."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -3677,12 +3686,6 @@ description = "Viscidus Trigger (15922) does not turn hostile and nonattackable 
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_viscidus.cpp:146-175 `mob_viscidus_trigger` (binding at 590). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
-
-[[known_gaps]]
-description = "A dying Anubisath Sentinel (15264) does not heal surviving pack members and pass its selected ability to them."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/mob_anubisath_sentinel.cpp:282-300 `mob_anubisath_sentinel` (binding at 346). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
 [[known_gaps]]
 description = "Accepting quest 1090 does not start Piznik’s three-wave defense, with group credit after three minutes of out-of-combat event time and failure on his death."

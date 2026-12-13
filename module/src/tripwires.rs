@@ -2683,6 +2683,16 @@ mod creature_teardown_architecture_test {
             &[("module/src/instance/stratholme/residents.rs", "forget")],
         ),
         (
+            "game_anubisath",
+            &[
+                (
+                    "module/src/creatures/eventai/edges.rs",
+                    "reset_creature_lifecycle",
+                ),
+                ("module/src/creatures/anubisath.rs", "forget"),
+            ],
+        ),
+        (
             "game_blackwing_technician",
             &[("module/src/creatures/blackwing.rs", "forget")],
         ),

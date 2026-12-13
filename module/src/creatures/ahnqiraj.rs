@@ -18,7 +18,7 @@ const STRENGTH: u32 = 25176;
 const MINDSLAYER: u32 = 15246;
 const YAUJ: u32 = 15543;
 
-fn cast(
+pub(super) fn cast(
     ctx: &ReducerContext,
     unit: &WorldEntity,
     spell_id: u32,

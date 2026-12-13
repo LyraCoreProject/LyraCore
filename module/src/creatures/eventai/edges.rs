@@ -113,6 +113,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     if let Some(target) = victim {
         crate::creatures::cycle::gargoyle::aggro(ctx, &unit);
         crate::creatures::ahnqiraj::reset_boss_aura(ctx, &unit);
+        crate::creatures::anubisath::aggro(ctx, &unit, target);
         if unit.map_id == 409 {
             crate::instance::molten_core::ragnaros::aggro(ctx, &unit, target);
             crate::instance::molten_core::reactions::aggro(ctx, &unit);
@@ -214,6 +215,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     dungeons::died(ctx, payload);
     crate::instance::stratholme::residents::died(ctx, payload);
     crate::creatures::ahnqiraj::died(ctx, payload);
+    crate::creatures::anubisath::died(ctx, payload);
     crate::instance::molten_core::reactions::died(ctx, payload);
     if matches!(payload.entry, blackrock_depths::DOOMREL | blackrock_depths::MAGMUS | blackrock_depths::DOOMGRIP) {
         if let Some(unit) = ctx.db.game_world_entity().guid().find(payload.creature_guid) {
@@ -643,6 +645,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::spell::source_behavior::remove_auras_on_evade(ctx, creature_guid);
     let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
     crate::instance::molten_core::ragnaros::reset(ctx, &creature);
+    crate::creatures::anubisath::reset(ctx, &creature);
     if creature.dead || !runs_eventai(ctx, &creature) {
         return None;
     }
@@ -686,6 +689,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
 /// and a patroller back to the waypoint where it left its path.
 pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntity) {
     crate::instance::molten_core::ragnaros::reset(ctx, creature);
+    crate::creatures::anubisath::reset(ctx, creature);
     if creature.dead || !runs_eventai(ctx, creature) {
         return;
     }
@@ -1029,6 +1033,7 @@ fn beneficiary_guid(ctx: &ReducerContext, guid: u64) -> Option<u64> {
 }
 
 pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64) {
+    crate::creatures::anubisath::forget(ctx, creature_guid);
     crate::creatures::presentation::clear_eventai_presentation(ctx, creature_guid);
     crate::creatures::distraction::clear(ctx, creature_guid);
     crate::creatures::distraction::clear_alert(ctx, creature_guid);
