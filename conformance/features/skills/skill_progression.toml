@@ -10,6 +10,9 @@ scenarios = ["skill_enchant_bracer"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/skill.rs", function = "defense_practice_scales_from_grey_level_to_five_levels_above", rung = "unit" },
+    { path = "module/src/skill.rs", function = "defense_practice_uses_target_relative_level_only_for_world_bosses", rung = "unit" },
+    { path = "module/src/skill.rs", function = "defense_practice_requires_a_learned_skill_below_the_level_cap", rung = "unit" },
     { path = "module/src/skill.rs", function = "weapon_practice_respects_forms_poles_and_empty_hands", rung = "unit" },
     { path = "module/src/skill.rs", function = "weapon_practice_tapers_before_adding_capped_intellect", rung = "unit" },
     { path = "module/src/skill.rs", function = "fishing_uses_whole_percent_chances_after_apprentice", rung = "unit" },
@@ -23,12 +26,6 @@ symbol = "Player::UpdateCombatSkills"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Defense practice uses the defender’s skill, cap and level. vmangos also scales the chance by the attacker’s level relative to the defender’s gray level."
-path = "module/src/skill.rs"
-symbol = "defense_skillup_chance_bp"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::UpdateCombatSkills. gain_defense_skill receives no attacker level."
 
 [[known_gaps]]
 description = "Crafting skill gains use a linear chance between the recipe thresholds and a guaranteed gain when the upper threshold is no higher than the lower one. vmangos uses four difficulty bands with default chances of 100%, 75%, 25% and 0%."

@@ -640,7 +640,9 @@ pub(crate) fn apply_hit(
     }
     let accrues_threat = !target_is_player && reward_source.is_some();
     if weapon && target_is_player && reward_source.is_none() {
-        crate::skill::gain_defense_skill(ctx, &target);
+        if let Some(attacker) = &attacker {
+            crate::skill::gain_defense_skill(ctx, &target, attacker);
+        }
     }
     let before = target.health;
     target.health = crate::spell::damaged_value(target.health, dmg as i32);

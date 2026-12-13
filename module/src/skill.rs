@@ -6,7 +6,10 @@ use lyracore_shared::race_class::{mask_admits, ZeroMask};
 use lyracore_shared::spell::taxonomy::{A_MOD_SKILL, E_SKILL};
 
 use crate::skilldata::{game_skill_ability, game_skill_availability, SkillAbility};
-use crate::{game_player_spell, game_spell_effect, game_world_entity, Aura, WorldEntity};
+use crate::{
+    game_creature_template, game_player_spell, game_spell_effect, game_world_entity, Aura,
+    WorldEntity,
+};
 
 mod riding;
 mod unlearn;
@@ -103,41 +106,26 @@ fn next_skill(current: u16, cap: u16) -> Option<u16> {
     (current > 0 && current < cap).then(|| current + 1)
 }
 
-const BP_SCALE: f64 = 10_000.0;
-
-const SEAM_HEADROOM: u32 = 7;
-
-const CATCH_UP_LOG_OFFSET: f64 = 5.0;
-
-const CATCH_UP_BASE_SLOPE: f64 = 0.22;
-const CATCH_UP_LOW_LEVEL_LIFT: f64 = 12.0;
-
-fn combat_headroom(current: u32, cap: u32, level: u32) -> Option<u32> {
-    if cap == 0 || level == 0 {
-        return None;
-    }
-    cap.checked_sub(current).filter(|&headroom| headroom > 0)
-}
-
-fn combat_practice_fraction(headroom: u32, cap: u32, level: u32) -> f64 {
-    let seam = SEAM_HEADROOM as f64;
-    let headroom_f = headroom as f64;
-    let cap_f = cap as f64;
-    let seam_floor = seam / cap_f;
-    if headroom >= SEAM_HEADROOM {
-        let slope = CATCH_UP_BASE_SLOPE * (1.0 + CATCH_UP_LOW_LEVEL_LIFT / level as f64);
-        seam_floor
-            + slope * ((headroom_f + CATCH_UP_LOG_OFFSET) / (seam + CATCH_UP_LOG_OFFSET)).ln()
+// SpellCaster::GetLevelForTarget with the default WorldBossLevelDiff.
+fn defense_attacker_level(level: u32, attacker_level: u32, rank: Option<u8>) -> u32 {
+    const WORLD_BOSS: u8 = 3;
+    if rank == Some(WORLD_BOSS) {
+        (level + 3).min(255)
     } else {
-        (headroom_f * headroom_f) / (seam * cap_f)
+        attacker_level
     }
 }
 
-fn defense_skillup_chance_bp(current: u32, cap: u32, level: u32) -> u32 {
-    let Some(headroom) = combat_headroom(current, cap, level) else {
+fn defense_skillup_chance_bp(current: u32, level: u32, attacker_level: u32) -> u32 {
+    let cap = skill_cap_for_level(level);
+    if current == 0 || current >= cap {
         return 0;
-    };
-    (combat_practice_fraction(headroom, cap, level).clamp(0.0, 1.0) * BP_SCALE) as u32
+    }
+    let difference = attacker_level
+        .min(level + 5)
+        .saturating_sub(crate::xp::grey_level(level))
+        .max(3);
+    ((300 * difference * (cap - current) + level / 2) / level).min(10_000)
 }
 
 // Player::UpdateCombatSkills normalizes the last tenth to a level-60 skill range.
@@ -384,7 +372,7 @@ fn roll_and_raise_skill(
     ctx: &ReducerContext,
     guid: u64,
     line: u32,
-    chance_bp: impl FnOnce(u32, u32) -> u32,
+    chance_bp: impl FnOnce(u32) -> u32,
 ) -> Option<u32> {
     let mut row = ctx
         .db
@@ -393,7 +381,7 @@ fn roll_and_raise_skill(
         .filter(&guid)
         .find(|s| s.skill_line == line)?;
     let next = next_skill(row.current, row.max_rank)?;
-    let chance = chance_bp(row.current.into(), row.max_rank.into());
+    let chance = chance_bp(row.current.into());
     if chance == 0 || ctx.random::<u32>() % 10_000 >= chance {
         return None;
     }
@@ -434,15 +422,36 @@ pub(crate) fn gain_weapon_skill(
         crate::form::shapeshift_state(ctx, attacker).is_some_and(|form| form.acts_as_shapeshifted);
     let subclass = equipped_weapon_subclass(ctx, attacker.guid, slot);
     if let Some(line) = weapon_practice_line(source, shifted, subclass) {
-        roll_and_raise_skill(ctx, attacker.guid, line, |current, _| {
+        roll_and_raise_skill(ctx, attacker.guid, line, |current| {
             weapon_skillup_chance_bp(current, attacker.level, attacker.intellect)
         });
     }
 }
 
-pub(crate) fn gain_defense_skill(ctx: &ReducerContext, target: &WorldEntity) {
-    roll_and_raise_skill(ctx, target.guid, skill_line::DEFENSE, |current, cap| {
-        defense_skillup_chance_bp(current, cap, target.level)
+pub(crate) fn gain_defense_skill(
+    ctx: &ReducerContext,
+    target: &WorldEntity,
+    attacker: &WorldEntity,
+) {
+    if attacker.is_player() || attacker.has_character_owner() {
+        return;
+    }
+    roll_and_raise_skill(ctx, target.guid, skill_line::DEFENSE, |current| {
+        // Pets never count as world bosses, even when summoned from a boss template.
+        let pet = attacker.owner_guid != 0
+            && (attacker.guid == crate::creatures::pet_guid_for(attacker.owner_guid)
+                || crate::creatures::guardian::is_guardian(ctx, attacker.guid));
+        let rank = if pet {
+            None
+        } else {
+            ctx.db
+                .game_creature_template()
+                .entry()
+                .find(attacker.entry)
+                .map(|t| t.rank)
+        };
+        let level = defense_attacker_level(target.level, attacker.level, rank);
+        defense_skillup_chance_bp(current, target.level, level)
     });
 }
 
@@ -748,8 +757,7 @@ fn roll_skill_point(
     line: u32,
     chance_bp: impl FnOnce(u32) -> u32,
 ) {
-    let Some(new_current) = roll_and_raise_skill(ctx, guid, line, |current, _| chance_bp(current))
-    else {
+    let Some(new_current) = roll_and_raise_skill(ctx, guid, line, chance_bp) else {
         return;
     };
     if ctx.db.game_world_entity().guid().find(guid).is_some() {
@@ -1281,65 +1289,30 @@ mod tests {
     }
 
     #[test]
-    fn defense_skillup_chance_zero_on_degenerate_inputs() {
-        assert_eq!(defense_skillup_chance_bp(10, 0, 10), 0, "cap=0 never rolls");
-        assert_eq!(
-            defense_skillup_chance_bp(10, 300, 0),
-            0,
-            "level=0 never rolls"
-        );
-        assert_eq!(
-            defense_skillup_chance_bp(300, 300, 60),
-            0,
-            "at cap never rolls"
-        );
-        assert_eq!(
-            defense_skillup_chance_bp(305, 300, 60),
-            0,
-            "over cap (shouldn't happen) never rolls"
-        );
-    }
-
-    #[test]
-    fn defense_skillup_chance_meets_at_the_seam_headroom_of_seven() {
-        // Headroom 6 tapers as 36/(7*cap); headroom 7 starts catch-up at 7/cap.
-        assert_eq!(defense_skillup_chance_bp(294, 300, 60), 171);
-        assert_eq!(defense_skillup_chance_bp(293, 300, 60), 233);
-        assert_eq!(defense_skillup_chance_bp(54, 60, 12), 857);
-        assert_eq!(defense_skillup_chance_bp(53, 60, 12), 1_166);
-    }
-
-    #[test]
-    fn defense_skillup_catch_up_is_faster_at_low_level() {
-        let cap = 300u32;
-        let headroom = 60u32;
-        let current = cap - headroom;
-        let low = defense_skillup_chance_bp(current, cap, 10);
-        let mid = defense_skillup_chance_bp(current, cap, 30);
-        let high = defense_skillup_chance_bp(current, cap, 60);
-        assert!(
-            low > mid,
-            "level 10 must catch up faster than level 30 ({low} vs {mid})"
-        );
-        assert!(
-            mid > high,
-            "level 30 must catch up faster than level 60 ({mid} vs {high})"
-        );
-    }
-
-    #[test]
-    fn defense_skillup_chance_is_non_increasing_as_current_climbs() {
-        let cap = 300u32;
-        let level = 60;
-        let mut prev = 10_001u32;
-        for current in 0..=cap {
-            let c = defense_skillup_chance_bp(current, cap, level);
-            assert!(
-                c <= prev,
-                "chance must not rise: at {current}/{cap} got {c} after {prev}"
-            );
-            prev = c;
+    fn defense_practice_scales_from_grey_level_to_five_levels_above() {
+        // At 60, grey is 47. One remaining point gives 5 bp per level above grey.
+        for (attacker, expected) in [(1, 15), (50, 15), (51, 20), (60, 65), (65, 90), (80, 90)] {
+            assert_eq!(defense_skillup_chance_bp(299, 60, attacker), expected);
         }
+        assert_eq!(defense_skillup_chance_bp(298, 60, 60), 130);
+        assert_eq!(defense_skillup_chance_bp(1, 60, 60), 10_000);
+        assert_eq!(defense_skillup_chance_bp(4, 1, 1), 900);
+        assert_eq!(defense_skillup_chance_bp(34, 7, 7), 214);
+    }
+
+    #[test]
+    fn defense_practice_uses_target_relative_level_only_for_world_bosses() {
+        assert_eq!(defense_attacker_level(40, 63, Some(3)), 43);
+        assert_eq!(defense_attacker_level(40, 63, Some(1)), 63);
+        assert_eq!(defense_attacker_level(40, 63, None), 63);
+    }
+
+    #[test]
+    fn defense_practice_requires_a_learned_skill_below_the_level_cap() {
+        assert_eq!(defense_skillup_chance_bp(1, 0, 60), 0);
+        assert_eq!(defense_skillup_chance_bp(0, 60, 60), 0);
+        assert_eq!(defense_skillup_chance_bp(300, 60, 60), 0);
+        assert_eq!(defense_skillup_chance_bp(305, 60, 60), 0);
     }
 
     #[test]
@@ -1499,17 +1472,5 @@ mod tests {
         assert_eq!(lines(11), [54, 136, 160, 173, 473]);
         assert!(lines(0).is_empty());
         assert!(lines(6).is_empty());
-    }
-
-    #[test]
-    fn defense_skillup_chance_matches_worked_examples() {
-        // 7/300 + 0.22*(1 + 12/60)*ln(205/12) = 0.7726
-        assert_eq!(defense_skillup_chance_bp(100, 300, 60), 7_725);
-        // 1/(7*300) = 0.00048
-        assert_eq!(defense_skillup_chance_bp(299, 300, 60), 4);
-        // 7/60 + 0.22*(1 + 12/12)*ln(45/12) = 0.6982
-        assert_eq!(defense_skillup_chance_bp(20, 60, 12), 6_982);
-        // 1/(7*5) = 0.0286
-        assert_eq!(defense_skillup_chance_bp(4, 5, 1), 285);
     }
 }
