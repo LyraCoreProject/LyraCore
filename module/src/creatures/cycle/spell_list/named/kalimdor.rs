@@ -168,7 +168,7 @@ const MOAM: &[Action] = &[
     retry(18941, Caster, (8000, 13000), (8000, 13000)),
     fixed(25754, Caster, 6000, 6000),
 ];
-// Trap placement and cleanup need the encounter object. Enrage uses inclusive <= 30%.
+// The spell places the trap, and the successful cast arms cleanup in ruins.rs.
 const KURINNAXX: &[Action] = &[
     retry(25646, Victim, (8000, 8000), (8000, 8000)),
     retry(26524, Caster, (8000, 8000), (8000, 8000)).flags(TRIGGERED),

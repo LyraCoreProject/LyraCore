@@ -319,6 +319,40 @@ function = "yauj_replaces_obstructed_points_until_ten_brood_can_spawn"
 rung = "unit"
 
 [[tests]]
+path = "module/src/creatures/ruins.rs"
+function = "egg_hatches_in_place_for_thirty_seconds_out_of_combat"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ruins.rs"
+function = "ayamiss_lands_at_seventy_percent_without_rounding_down"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ruins.rs"
+function = "larva_waits_for_each_arrival_and_feeds_on_the_original_victim"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ruins.rs"
+function = "only_kurinnaxx_sand_trap_in_a_run_arms_five_second_cleanup"
+rung = "unit"
+
+# Rajaxx (15341) has no separate threat change in vmangos d9173eca.
+# World Source 46417908 uses zone combat (1534101, command 49) on aggro.
+# Spell list 153410 casts Thundercrash and Disarm. RajaxxThundercrashScript
+# sets damage, and the second effect of 25599 knocks victims back.
+[[tests]]
+path = "module/src/creatures/cycle/harness/eventai_profile.rs"
+function = "an_initial_pulse_picks_a_nearby_player_only_if_the_creature_has_no_victim"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/encounter.rs"
+function = "decimate_preserves_five_percent_and_thundercrash_has_a_damage_floor"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/ahnqiraj.rs"
 function = "both_larva_positions_have_a_fixed_lifetime_even_in_combat"
 rung = "unit"
@@ -2408,12 +2442,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:2011 `mob_giant_eye_tentacle` (GetAI_giant_eye_tentacle). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15341 General Rajaxx: missing threat; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Instance population 509, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.h:61 `NPC_RAJAXX`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15368 Tonk Mine: missing casts, speech; vmangos C++ AI `npc_tonk_mine`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -3564,24 +3592,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/mulgore/mulgore.cpp:28-48 (npc_plains_vision). Patch 10 template 2983 has movement_type 0 and 19 script_waypoint rows."
 
 [[known_gaps]]
-description = "Hive’Zara Larvae do not pursue a paralyzed player along the four scripted points and cast Feed (25721) at the last point while Paralyze is present."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ayamiss.cpp:347-405 (mob_zara_larva)."
-
-[[known_gaps]]
-description = "Damaging a Buru Egg does not engage Buru with the zone, and killing it does not trigger the explosion and summon a hostile Hive’Zara Hatchling."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_buru.cpp:344-367 (mob_buru_egg)."
-
-[[known_gaps]]
-description = "Kurinnaxx lacks random attacker placement for Summon Sand Trap (26524) and cleanup of an untriggered trap five seconds after a successful cast."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_kurinnaxx.cpp:81-95,120-130,155-174 (boss_kurinnaxx)."
-
-[[known_gaps]]
 description = "Flesh Hunter does not track the consumed victim and, on each successful Consume damage cast, clear that victim’s threat and subtract 10% of maximum health."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -3633,12 +3643,6 @@ description = "Keeper Remulos does not lead the quest 8447 escort, summon Malfur
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/moonglade.cpp:714,887,922-927 (npc_keeper_remulos)."
-
-[[known_gaps]]
-description = "At 70% health or less Ayamiss does not switch to chasing the victim and wipe player threat."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ayamiss.cpp:195-210 (boss_ayamiss)."
 
 [[known_gaps]]
 description = "When a member of the Bug Trio dies before the last kill, the Module does not clear the loot recipient, despawn the corpse after four seconds and send the survivors to devour it."

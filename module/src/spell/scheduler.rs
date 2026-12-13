@@ -859,6 +859,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                         Some(&mut pending),
                     );
                     crate::encounter::dungeons::scholomance::damage(ctx, &target, amount);
+                    crate::creatures::ruins::damage_taken(ctx, &target);
                     crate::honor::damaged(ctx, Some(&caster), &target, amount);
                     if !target.is_player() && caster.is_player() {
                         crate::threat::add_threat(

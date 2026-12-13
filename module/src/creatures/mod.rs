@@ -30,6 +30,7 @@ pub(crate) mod pet_training;
 pub(crate) mod population;
 pub(crate) mod presentation;
 pub(crate) mod rest;
+pub(crate) mod ruins;
 pub(crate) mod spawn;
 pub(crate) mod spell_list;
 pub(crate) mod stable;
