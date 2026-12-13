@@ -30,6 +30,18 @@ pub(crate) mod character_owned_tripwire {
             "GameObject spawns, Instance copies, activation and use counts refer to object guids. Object deletion clears activation and uses.",
         ),
         (
+            &["game_plaguelands_banner"],
+            "The banner guid identifies a GameObject whose art reflects control of the tower.",
+        ),
+        (
+            &["game_tervosh_arrival"],
+            "The map and Instance own the pending visit. The summoner identifies who triggered it.",
+        ),
+        (
+            &["game_scourge_action"],
+            "The scheduled action checks the creature's life sequence and rejects players.",
+        ),
+        (
             &["game_murloc_wave"],
             "The camp owns the wave timer. Each wave checks that the entrant is still alive beside the bonfire.",
         ),
@@ -2663,6 +2675,10 @@ mod creature_teardown_architecture_test {
             ],
         ),
         (
+            "game_stratholme_dancer",
+            &[("module/src/instance/stratholme/residents.rs", "forget")],
+        ),
+        (
             "game_onyxia",
             &[("module/src/creatures/onyxia.rs", "forget")],
         ),
@@ -3195,6 +3211,7 @@ mod stored_position_tripwire {
         ("module/src/quest/fixtures.rs", 1, "debug fixtures stage stored rows"),
         ("module/src/rest.rs", 1, "a debug reducer stands the unit at a point"),
         ("module/src/taxi.rs", 6, "a taxi flight writes and reads its flyer's stored position"),
+        ("module/src/transport/mod.rs", 1, "a passenger holds its stored position until the crossing reducer changes maps"),
         ("module/src/world.rs", 1, "the world module owns the stored position"),
         ("module/src/world/position.rs", 1, "`world::position` falls back to the stored position"),
     ];

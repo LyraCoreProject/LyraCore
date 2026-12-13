@@ -48,7 +48,7 @@ impl From<ItemInstance> for StoredItem {
         Self {
             guid: item.guid,
             entry: item.entry,
-            owner_identity: item.owner_identity,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: item.owner_guid,
             slot: item.slot,
             stack_count: item.stack_count,
