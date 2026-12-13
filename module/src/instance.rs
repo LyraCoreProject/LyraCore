@@ -1261,6 +1261,7 @@ pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, de
     crate::creatures::onyxia::clear(ctx, instance_id);
     molten_core::ragnaros::clear_instance(ctx, instance_id);
     crate::encounter::dungeons::naxxramas::clear(ctx, instance_id);
+    crate::encounter::dungeons::naxxramas::sapphiron::clear(ctx, instance_id);
     let doomed: Vec<u64> = entities
         .iter()
         .filter(|e| e.instance_id == instance_id && !e.is_player())

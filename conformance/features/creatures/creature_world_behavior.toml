@@ -3336,17 +3336,15 @@ path = "module/src/creatures/eventai/edges.rs"
 function = "only_the_understudy_calls_for_help_on_aggro"
 rung = "unit"
 
-[[known_gaps]]
-description = "Sapphiron does not enter the flight sequence above 10% health that targets distinct players with Icebolt, casts Frost Breath and clears ice blocks on landing."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_sapphiron.cpp:212-249,365-444 boss_sapphiron. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/sapphiron.rs"
+function = "sapphiron_counts_empty_bolt_attempts_and_waits_for_breath_before_landing"
+rung = "unit"
 
-[[known_gaps]]
-description = "Sapphiron’s Blizzard does not move toward previously untargeted players at least 15 yards away while skipping the first threat slot."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_sapphiron.cpp:525-598 npc_sapphiron_blizzard. Template 16474 supplies aura 28534. PickNewTarget chooses destinations from Sapphiron’s threat list and remembers past targets."
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/sapphiron.rs"
+function = "sapphiron_blizzard_skips_top_threat_and_remembers_its_own_targets"
+rung = "unit"
 
 [[known_gaps]]
 description = "Thaddius does not repeatedly cast Ball Lightning at his victim when the victim stays out of melee reach."

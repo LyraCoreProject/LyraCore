@@ -367,6 +367,7 @@ pub(crate) fn movement_inform(
         return false;
     };
     if let super::MovementInform::Point(point) = arrival {
+        dungeons::naxxramas::sapphiron::arrived(ctx, &creature, point);
         dungeons::thermaplugg::landed(ctx, &creature, point);
         dungeons::zulfarrak::arrived(ctx, &creature, point);
         dungeons::maraudon::arrived(ctx, &creature, point);

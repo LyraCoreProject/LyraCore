@@ -198,6 +198,9 @@ fn fight(ctx: &ReducerContext, boss: &WorldEntity, id: u32, state: u8) {
 }
 
 pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
+    if unit.map_id == naxxramas::MAP && unit.entry == naxxramas::sapphiron::ENTRY {
+        naxxramas::sapphiron::combat(ctx, unit, engaged);
+    }
     if unit.map_id == naxxramas::MAP && unit.entry == naxxramas::HEIGAN_ENTRY {
         naxxramas::combat(ctx, unit, engaged);
     }
@@ -292,6 +295,9 @@ pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
             dire_maul::tribute::observer_created(ctx, unit)
         }
         SHADOWFANG => shadowfang::created(ctx, unit),
+        naxxramas::MAP if unit.entry == naxxramas::sapphiron::BLIZZARD => {
+            naxxramas::sapphiron::created(ctx, unit)
+        }
         deadmines::MAP => deadmines::created(ctx, unit),
         ULDAMAN => uldaman::created(ctx, unit),
         scholomance::MAP => scholomance::reset(ctx, unit),
@@ -369,6 +375,7 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         15263 => authored().then_some((AQ, SKERAM)),
         15509 => Some((AQ, HUHURAN)),
         15954 => Some((naxxramas::MAP, naxxramas::NOTH)),
+        naxxramas::sapphiron::ENTRY => Some((naxxramas::MAP, naxxramas::sapphiron::ID)),
         naxxramas::HEIGAN_ENTRY => Some((naxxramas::MAP, naxxramas::HEIGAN)),
         _ => scholomance::encounter(entry)
             .map(|id| (scholomance::MAP, id))
@@ -431,6 +438,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         return;
     };
     match id {
+        naxxramas::sapphiron::ID => naxxramas::sapphiron::died(ctx, &boss),
         _ if map == naxxramas::MAP => naxxramas::died(ctx, &boss, id),
         _ if map == blackrock_spire::MAP => blackrock_spire::halycon_died(ctx, boss),
         _ if map == wailing_caverns::MAP => wailing_caverns::died(ctx, &boss, id),
