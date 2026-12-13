@@ -218,6 +218,13 @@ pub(crate) trait EventAiWorld {
         target: u64,
         command: super::MapEventCommand,
     ) -> bool;
+    fn eventai_start_for_all(
+        &mut self,
+        source: u64,
+        target: u64,
+        command: super::relay::StartForAll,
+        catalogue_version: u64,
+    ) -> bool;
     fn eventai_start_relay(
         &mut self,
         relay_id: u32,
@@ -501,6 +508,7 @@ fn evaluate_rule<W: EventAiWorld>(
                                 | CreatureInstruction::AsSelectedCreature(_)
                                 | CreatureInstruction::Speak(_)
                                 | CreatureInstruction::StartRelay(_)
+                                | CreatureInstruction::StartForAll(_)
                         )
                         && !world.eventai_condition_holds(
                             context.creature_guid,
@@ -1008,6 +1016,17 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             };
             execute_instruction(world, &swapped, &action, linked_choice)
         }
+        CreatureInstruction::StartForAll(start) => {
+            let Some((source, target)) = script_pair(start.target) else {
+                return ActionResult::Refused;
+            };
+            action_outcome(world.eventai_start_for_all(
+                source,
+                target,
+                start.command,
+                start.catalogue_version,
+            ))
+        }
         CreatureInstruction::StartRelay(start) => {
             let Some((source, target)) = script_pair(start.target) else {
                 return ActionResult::Refused;
@@ -1335,6 +1354,10 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         CreatureInstruction::ScaleSelectedThreat(scale) => random_target(scale.target),
         CreatureInstruction::SetFacing(facing) => random_target(facing.target),
         CreatureInstruction::RandomPhase(_) | CreatureInstruction::RandomPhaseRange(_) => true,
+        CreatureInstruction::StartForAll(start) => {
+            random_target(start.target)
+                || matches!(start.target, super::InstructionTarget::NearbyRelaySource(_))
+        }
         CreatureInstruction::StartRelay(_) => true,
         CreatureInstruction::FleeForAssist
         | CreatureInstruction::FleeWithText(_)
@@ -2547,6 +2570,27 @@ impl EventAiWorld for DatabaseWorld<'_> {
         command: super::MapEventCommand,
     ) -> bool {
         command.execute(self.ctx, source, target)
+    }
+
+    fn eventai_start_for_all(
+        &mut self,
+        source: u64,
+        target: u64,
+        command: super::relay::StartForAll,
+        catalogue_version: u64,
+    ) -> bool {
+        let Some(actor) = self.ctx.db.game_world_entity().guid().find(source) else {
+            return false;
+        };
+        command
+            .queue(
+                self.ctx,
+                (actor.map_id, actor.instance_id),
+                super::relay::SearchCenter::unit(self.ctx, &actor),
+                target,
+                catalogue_version,
+            )
+            .is_ok()
     }
 
     fn eventai_start_relay(

@@ -124,7 +124,7 @@ pub(crate) fn entities_near(
 // Past this many cells, one partition read beats a lookup per cell; radii reach 50,000 yd.
 const AREA_CELL_LIMIT: i64 = 100;
 
-fn within_area_cell_limit(x: f32, y: f32, radius: f32) -> bool {
+pub(crate) fn within_area_cell_limit(x: f32, y: f32, radius: f32) -> bool {
     let (gx0, gx1, gy0, gy1) = lyracore_shared::spatial::covering_cell_box(x, y, radius);
     let span = |low: i32, high: i32| i64::from(high) - i64::from(low) + 1;
     span(gx0, gx1).saturating_mul(span(gy0, gy1)) <= AREA_CELL_LIMIT

@@ -117,7 +117,7 @@ fn validate_definition_dependencies(
         for rule in &definition.rules {
             let rule_id = rule.source_rule_id;
             for instruction in &rule.instructions {
-                let start = match instruction {
+                let (version, ids) = match instruction {
                     CreatureInstruction::CreateItem(create) => {
                         let entry = create.item.entry;
                         if ctx.db.game_item_template().entry().find(entry).is_none() {
@@ -234,20 +234,24 @@ fn validate_definition_dependencies(
                         }
                         continue;
                     }
-                    CreatureInstruction::StartRelay(start) => start,
+                    CreatureInstruction::StartRelay(start) => {
+                        (start.catalogue_version, start.relay_ids.as_slice())
+                    }
+                    CreatureInstruction::StartForAll(start) => (
+                        start.catalogue_version,
+                        std::slice::from_ref(&start.command.relay_id),
+                    ),
                     _ => continue,
                 };
-                if start.catalogue_version == 0 || Some(start.catalogue_version) != current {
+                if version == 0 || Some(version) != current {
                     return Err(format!(
-                        "EventAI rule {rule_id} pins relay catalogue {}, current is {:?}",
-                        start.catalogue_version, current
+                        "EventAI rule {rule_id} pins relay catalogue {version}, current is {current:?}"
                     ));
                 }
-                for relay_id in start.relay_ids.iter().filter(|id| **id != 0) {
-                    if !super::relay::catalogue_contains(ctx, start.catalogue_version, *relay_id) {
+                for relay_id in ids.iter().filter(|id| **id != 0) {
+                    if !super::relay::catalogue_contains(ctx, version, *relay_id) {
                         return Err(format!(
-                            "EventAI rule {rule_id} relay dependency {relay_id} is missing from catalogue {}",
-                            start.catalogue_version
+                            "EventAI rule {rule_id} relay dependency {relay_id} is missing from catalogue {version}"
                         ));
                     }
                 }
@@ -1472,6 +1476,19 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 signal: parse_encounter_signal(signal)?,
             },
         )),
+        ["start-for-all", id, kind, entry, radius, target, catalogue] => {
+            let catalogue_version = parse_u64(catalogue)?;
+            if catalogue_version == 0 {
+                return Err("start-for-all needs a nonzero catalogue version".into());
+            }
+            Ok(CreatureInstruction::StartForAll(
+                super::model::DirectStartForAll {
+                    command: super::relay::StartForAll::parse(id, kind, entry, radius)?,
+                    target: parse_relay_target(target)?,
+                    catalogue_version,
+                },
+            ))
+        }
         [kind @ ("start-relay" | "start-script"), relays, target, catalogue] => {
             let relay_ids = relays
                 .split('.')
@@ -1487,17 +1504,7 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
             if catalogue_version == 0 {
                 return Err("start-relay needs a nonzero catalogue version".to_string());
             }
-            let target = if let Some(params) = target.strip_prefix("nearby-source.") {
-                let (entry, radius) = params
-                    .split_once('.')
-                    .ok_or("missing relay search radius")?;
-                InstructionTarget::NearbyRelaySource(super::relay::RelayNearby {
-                    entry: nonzero_u32(entry, "relay source entry")?,
-                    radius_yd: nonzero_u32(radius, "relay search radius")?,
-                })
-            } else {
-                parse_script_target(target, true)?
-            };
+            let target = parse_relay_target(target)?;
             Ok(CreatureInstruction::StartRelay(StartRelayInstruction {
                 relay_ids,
                 target,
@@ -1605,6 +1612,22 @@ fn parse_encounter_signal(value: &str) -> Result<crate::encounter::EncounterSign
         "interrupt-avatar-suppression" => Ok(InterruptAvatarSuppression),
         "send-mandokir-downstairs" => Ok(SendMandokirDownstairs),
         _ => Err(format!("unknown encounter signal: {value}")),
+    }
+}
+
+fn parse_relay_target(target: &str) -> Result<InstructionTarget, String> {
+    if let Some(params) = target.strip_prefix("nearby-source.") {
+        let (entry, radius) = params
+            .split_once('.')
+            .ok_or("missing relay search radius")?;
+        Ok(InstructionTarget::NearbyRelaySource(
+            super::relay::RelayNearby {
+                entry: nonzero_u32(entry, "relay source entry")?,
+                radius_yd: nonzero_u32(radius, "relay search radius")?,
+            },
+        ))
+    } else {
+        parse_script_target(target, true)
     }
 }
 
@@ -2446,6 +2469,27 @@ mod tests {
             vec!["7"; 101].join(".")
         ))
         .is_err());
+    }
+
+    #[test]
+    fn area_starts_require_a_generic_script_search_and_catalogue_pin() {
+        let CreatureInstruction::StartForAll(start) =
+            parse_instruction("start-for-all:690902:3:0:15:self:17").unwrap()
+        else {
+            panic!("expected start-for-all");
+        };
+        assert_eq!(start.command.relay_id, 690902);
+        assert_eq!(start.target, InstructionTarget::SelfActor);
+        assert_eq!(start.catalogue_version, 17);
+        for encoded in [
+            "start-for-all:0:3:0:15:self:17",
+            "start-for-all:536870912:3:0:15:self:17",
+            "start-for-all:690902:4:0:15:self:17",
+            "start-for-all:690902:3:0:0:self:17",
+            "start-for-all:690902:3:0:15:self:0",
+        ] {
+            assert!(parse_instruction(encoded).is_err());
+        }
     }
 
     #[test]

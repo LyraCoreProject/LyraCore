@@ -284,6 +284,7 @@ struct Scenario {
     eventai_objects: Vec<(u64, CreatureInstruction)>,
     eventai_door_commands: Vec<(u64, eventai::ObjectCommand)>,
     eventai_map_events: Vec<(u64, u64, eventai::MapEventCommand)>,
+    eventai_area_starts: RefCell<Vec<(u64, u64, eventai::relay::StartForAll, u64)>>,
     eventai_relay_starts: RefCell<Vec<(u32, u64, u64, u64)>>,
     eventai_next_summon: Cell<u64>,
     eventai_speech: RefCell<Vec<(u64, u8, String)>>,
@@ -3031,6 +3032,19 @@ impl EventAiWorld for Scenario {
         }
         self.eventai_map_events.push((source, target, command));
         exists || command.command == 61
+    }
+
+    fn eventai_start_for_all(
+        &mut self,
+        source: u64,
+        target: u64,
+        command: eventai::relay::StartForAll,
+        catalogue_version: u64,
+    ) -> bool {
+        self.eventai_area_starts
+            .borrow_mut()
+            .push((source, target, command, catalogue_version));
+        true
     }
 
     fn eventai_start_relay(

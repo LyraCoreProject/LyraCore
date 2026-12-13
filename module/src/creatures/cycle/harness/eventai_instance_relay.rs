@@ -173,6 +173,37 @@ fn rajaxx_combat_and_death_notify_only_his_ahnqiraj_instance() {
 }
 
 #[test]
+fn area_starts_keep_the_final_target_even_without_an_invoker() {
+    let command = relay::StartForAll::parse("690902", "3", "0", "15").unwrap();
+    for (target, expected) in [
+        (InstructionTarget::SelfActor, CREATURE),
+        (InstructionTarget::ProvidedTarget, 0),
+    ] {
+        let instruction = CreatureInstruction::StartForAll(DirectStartForAll {
+            command,
+            target,
+            catalogue_version: 17,
+        });
+        let mut world = Scenario::new(1_000_000)
+            .creature(
+                CREATURE,
+                Point {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            )
+            .entry(CREATURE, ENTRY)
+            .eventai_native_definition(definition(instruction));
+        fire(&mut world);
+        assert_eq!(
+            world.eventai_area_starts.borrow().as_slice(),
+            &[(CREATURE, expected, command, 17)]
+        );
+    }
+}
+
+#[test]
 fn random_relay_selection_keeps_the_invocations_linked_random_state() {
     let instruction = CreatureInstruction::StartRelay(StartRelayInstruction {
         relay_ids: vec![9_989, 9_990, 9_991],

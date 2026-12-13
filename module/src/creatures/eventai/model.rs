@@ -898,6 +898,14 @@ pub enum CreatureInstruction {
     AsSelectedCreature(SelectedCreatureInstruction),
     MoveTo(PointMove),
     LethalSelfDamage,
+    StartForAll(DirectStartForAll),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DirectStartForAll {
+    pub command: super::relay::StartForAll,
+    pub target: InstructionTarget,
+    pub catalogue_version: u64,
 }
 
 /// Store coordinates as IEEE bits like HomePose so authored rules retain exact equality.

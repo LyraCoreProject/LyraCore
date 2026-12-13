@@ -1,3 +1,6 @@
+mod start_for_all;
+pub use start_for_all::StartForAll;
+
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use super::loader::{nonzero_u32, parse_i32, parse_u32, parse_u64, parse_u8};
@@ -516,6 +519,7 @@ pub enum RelayInstruction {
     RemoveObject,
     MeetingStone(u32),
     ChoosePhase(Vec<u8>),
+    StartForAll(StartForAll),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1239,10 +1243,11 @@ fn validate_definition_graph(
             }
             *scheduled_count += usize::from(matches!(
                 &step.instruction,
-                RelayInstruction::MoveDynamic(RelayDynamicMove {
-                    arrival_relay_id: 1..,
-                    ..
-                })
+                RelayInstruction::StartForAll(_)
+                    | RelayInstruction::MoveDynamic(RelayDynamicMove {
+                        arrival_relay_id: 1..,
+                        ..
+                    })
             ));
             if *step_count > 4_096 {
                 return Err("relay graph exceeds the 4096-step budget".to_string());
@@ -1253,6 +1258,7 @@ fn validate_definition_graph(
             let dependencies = match &step.instruction {
                 RelayInstruction::MapEvent(event) => event.callbacks()?,
                 RelayInstruction::StartRelay(start) => vec![start.relay_id],
+                RelayInstruction::StartForAll(start) => vec![start.relay_id],
                 RelayInstruction::StartChoices(choices) => choices
                     .relay_ids
                     .iter()
@@ -1791,6 +1797,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["failure-policy", "abort"] => Ok(RelayInstruction::SetFailurePolicy(
             RelayFailurePolicy::Abort,
         )),
+        ["start-for-all", id, kind, entry, radius] => Ok(RelayInstruction::StartForAll(
+            StartForAll::parse(id, kind, entry, radius)?,
+        )),
         ["start-choices", ids] => Ok(RelayInstruction::StartChoices(RelayChoices {
             relay_ids: ids.split('.').map(parse_u32).collect::<Result<_, _>>()?,
         })),
@@ -1959,23 +1968,34 @@ pub(crate) fn start_script(
     {
         return;
     }
-    match open_run(
+    if let Err(error) = queue_script(ctx, relay_id, source_guid, target_guid, None) {
+        spacetimedb::log::error!(
+            "{} script {script_id} from {source_guid} for {target_guid} did not start: {error}",
+            table.source_table()
+        );
+    }
+}
+
+// vmangos Map::ScriptsStart queues independent runs for the next map update.
+fn queue_script(
+    ctx: &ReducerContext,
+    relay_id: u32,
+    source_guid: u64,
+    target_guid: u64,
+    catalogue_version: Option<u64>,
+) -> Result<(), String> {
+    if let OpenedRun::New(run_id) = open_run(
         ctx,
         relay_id,
         source_guid,
         target_guid,
         ctx.random(),
         0,
-        None,
-    ) {
-        // vmangos `Map::ScriptsStart` queues every command for the map's next update.
-        Ok(OpenedRun::New(run_id)) => schedule_run(ctx, run_id, crate::time::now_ms(ctx)),
-        Ok(OpenedRun::Running(_)) => {}
-        Err(error) => spacetimedb::log::error!(
-            "{} script {script_id} from {source_guid} for {target_guid} did not start: {error}",
-            table.source_table()
-        ),
+        catalogue_version,
+    )? {
+        schedule_run(ctx, run_id, crate::time::now_ms(ctx));
     }
+    Ok(())
 }
 
 pub(crate) fn current_catalogue_version(ctx: &ReducerContext) -> Option<u64> {
@@ -2662,6 +2682,13 @@ fn apply_leaf_for_pair(
             )
             .map(|_| ())
         }
+        RelayInstruction::StartForAll(start) => start.queue(
+            ctx,
+            (run.map_id, run.instance_id),
+            search_center(ctx, run, guid)?,
+            target_guid,
+            run.catalogue_version,
+        ),
         RelayInstruction::RespawnCreature(even_alive) => {
             super::mobility::respawn(ctx, run.map_id, run.instance_id, guid, *even_alive)
         }
@@ -3594,29 +3621,47 @@ fn objects_in_range(
     nearby: RelayNearby,
 ) -> Vec<u64> {
     let radius = nearby.radius_yd as f32;
-    let (gx0, gx1, gy0, gy1) = lyracore_shared::spatial::covering_cell_box(
-        center.position.x,
-        center.position.y,
-        radius + center.radius + OBJECT_RADIUS,
-    );
-    let objects = ctx.db.game_gameobject();
     let mut candidates = Vec::new();
+    visit_objects(ctx, (map, instance), &center, radius, |object| {
+        if object.template_entry == nearby.entry {
+            let point = (object.x, object.y, object.z);
+            if let Some(distance) = center.distance(point, OBJECT_RADIUS, radius) {
+                candidates.push((distance, object.guid));
+            }
+        }
+    });
+    nearest_first(candidates)
+}
+
+fn visit_objects(
+    ctx: &ReducerContext,
+    (map, instance): (u32, u64),
+    center: &SearchCenter,
+    radius: f32,
+    mut visit: impl FnMut(crate::gameobject::GameObject),
+) {
+    let at = &center.position;
+    let range = radius + center.radius + OBJECT_RADIUS;
+    let objects = ctx.db.game_gameobject();
+    if !crate::helpers::within_area_cell_limit(at.x, at.y, range) {
+        for object in objects.by_cell().filter((map, instance)) {
+            if !object.despawned {
+                visit(object);
+            }
+        }
+        return;
+    }
+    let (gx0, gx1, gy0, gy1) = lyracore_shared::spatial::covering_cell_box(at.x, at.y, range);
     for gx in gx0..=gx1 {
         for gy in gy0..=gy1 {
             let cell = lyracore_shared::spatial::grid_cell_id(gx, gy);
-            candidates.extend(
-                objects
-                    .by_cell()
-                    .filter((map, instance, cell))
-                    .filter(|object| !object.despawned && object.template_entry == nearby.entry)
-                    .filter_map(|object| {
-                        let point = (object.x, object.y, object.z);
-                        Some((center.distance(point, OBJECT_RADIUS, radius)?, object.guid))
-                    }),
-            );
+            for object in objects.by_cell().filter((map, instance, cell)) {
+                if !object.despawned {
+                    visit(object);
+                }
+            }
         }
     }
-    nearest_first(candidates)
 }
 
 fn distance_sq(first: (f32, f32, f32), second: (f32, f32, f32)) -> f32 {
@@ -3840,18 +3885,19 @@ pub(crate) fn reap_unused_definitions(ctx: &ReducerContext) {
     if unused.is_empty() {
         return;
     }
-    for start in ctx
+    for version in ctx
         .db
         .game_creature_ai_definition()
         .iter()
         .flat_map(|definition| definition.rules)
         .flat_map(|rule| rule.instructions)
         .filter_map(|instruction| match instruction {
-            super::CreatureInstruction::StartRelay(start) => Some(start),
+            super::CreatureInstruction::StartRelay(start) => Some(start.catalogue_version),
+            super::CreatureInstruction::StartForAll(start) => Some(start.catalogue_version),
             _ => None,
         })
     {
-        active_catalogues.insert(start.catalogue_version);
+        active_catalogues.insert(version);
     }
     for definition in unused {
         if !definition_is_retained(&definition, &active_catalogues) {
@@ -4253,6 +4299,19 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![(1, 2), (1, 9), (2, 3)]
         );
+    }
+
+    #[test]
+    fn area_starts_cannot_bypass_graph_checks() {
+        let start = step(0, parse_instruction("start-for-all:2:2:8585:50").unwrap());
+        let mut graph = std::collections::BTreeMap::from([(1, vec![start])]);
+        assert!(validate_definition_graph(&graph)
+            .unwrap_err()
+            .contains("dependency 2 is missing"));
+        graph.insert(2, vec![nested(1)]);
+        assert!(validate_definition_graph(&graph)
+            .unwrap_err()
+            .contains("relay cycle"));
     }
 
     #[test]
