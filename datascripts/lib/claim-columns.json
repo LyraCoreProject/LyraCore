@@ -165,7 +165,8 @@
         {"column":"spellcharges_5","defaultValue":0,"type":"i32"},
         {"column":"required_spell","defaultValue":0,"type":"u32"},
         {"column":"required_honor_rank","defaultValue":0,"type":"u32"},
-        {"column":"duration_secs","defaultValue":0,"type":"u32"}
+        {"column":"duration_secs","defaultValue":0,"type":"u32"},
+        {"column":"extra_flags","defaultValue":0,"type":"u32"}
       ]
     },
     "game_quest_template": {
@@ -261,7 +262,8 @@
         {"column":"group_id","type":"u32"},
         {"column":"quest_only","type":"bool"},
         {"column":"min_count","defaultValue":0,"type":"u32"},
-        {"column":"condition_id","defaultValue":0,"type":"u32"}
+        {"column":"condition_id","defaultValue":0,"type":"u32"},
+        {"column":"equal_chance","defaultValue":false,"type":"bool"}
       ]
     },
     "game_gameobject_loot": {
@@ -274,7 +276,8 @@
         {"column":"group_id","type":"u32"},
         {"column":"quest_only","type":"bool"},
         {"column":"min_count","defaultValue":0,"type":"u32"},
-        {"column":"condition_id","defaultValue":0,"type":"u32"}
+        {"column":"condition_id","defaultValue":0,"type":"u32"},
+        {"column":"equal_chance","defaultValue":false,"type":"bool"}
       ]
     },
     "game_skinning_loot": {
@@ -286,7 +289,9 @@
         {"column":"count","type":"u32"},
         {"column":"group_id","type":"u32"},
         {"column":"min_count","defaultValue":0,"type":"u32"},
-        {"column":"condition_id","defaultValue":0,"type":"u32"}
+        {"column":"condition_id","defaultValue":0,"type":"u32"},
+        {"column":"quest_only","defaultValue":false,"type":"bool"},
+        {"column":"equal_chance","defaultValue":false,"type":"bool"}
       ]
     },
     "game_fishing_loot": {
@@ -301,7 +306,8 @@
         {"column":"event_entry","defaultValue":0,"type":"u32"},
         {"column":"event_reversed","defaultValue":false,"type":"bool"},
         {"column":"equal_chance","defaultValue":false,"type":"bool"},
-        {"column":"condition_id","defaultValue":0,"type":"u32"}
+        {"column":"condition_id","defaultValue":0,"type":"u32"},
+        {"column":"quest_only","defaultValue":false,"type":"bool"}
       ]
     },
     "game_creature_cast": {
