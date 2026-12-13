@@ -13,6 +13,22 @@ pub struct Packet {
 
 /// SMSG_UPDATE_OBJECT has its own writer in `codec::update_object` and is refused here.
 pub fn encode(message: &ServerOpcodeMessage) -> Result<Packet> {
+    if let ServerOpcodeMessage::SMSG_SET_FORCED_REACTIONS(list) = message {
+        // Build 5875 uses a full word for both faction and rank. The generated
+        // writer uses the two-byte Faction enum and misaligns every rank.
+        let count = list.reactions.len();
+        ensure!(count <= (u16::MAX as usize - 6) / 8, "too many reactions");
+        let mut body = Vec::with_capacity(4 + count * 8);
+        body.extend_from_slice(&(count as u32).to_le_bytes());
+        for reaction in &list.reactions {
+            body.extend_from_slice(&u32::from(reaction.faction.as_int()).to_le_bytes());
+            body.extend_from_slice(&reaction.reputation_rank.to_le_bytes());
+        }
+        return Ok(Packet {
+            opcode: 0x02A5,
+            body,
+        });
+    }
     encode_with_gameobject_data(message, &[0; 24])
 }
 
