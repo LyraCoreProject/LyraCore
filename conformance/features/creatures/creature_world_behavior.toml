@@ -3682,11 +3682,15 @@ path = "module/src/creatures/cycle/harness.rs"
 function = "outdoor_creatures_and_guards_remain_on_their_first_victim"
 rung = "unit"
 
-[[known_gaps]]
-description = "A mobile humanoid with no authored flee action can flee once below 15 percent health for a ten-second window. vmangos BasicAI has no automatic low-health flight rule for humanoids."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "rout"
-evidence = "vmangos d9173eca src/game/AI/BasicAI.cpp BasicAI::UpdateAI selects a victim, updates spells and attacks. Module cycle/ctx.rs routers, tick/mod.rs wounded_to_flee and ai.rs rout_close_ms supply the fallback."
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_wounded_creature_without_a_flee_action_still_pulls_and_fights"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/paladin_judgements.rs"
+function = "a_wounded_humanoid_without_a_flee_action_stays_in_melee"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "Ordinary critters lack their escape and combat timer. In vmangos a surviving hit or a harmful non-direct-damage spell can send a critter fleeing and reset its 30-second combat timer. When that expires in combat it evades."

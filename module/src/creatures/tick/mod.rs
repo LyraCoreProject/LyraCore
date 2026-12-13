@@ -414,21 +414,6 @@ pub(crate) fn feared_creature(
     Some(c)
 }
 
-pub(crate) fn rout_eligible(ctx: &ReducerContext, c: &WorldEntity) -> bool {
-    wounded_to_flee(ctx, c) && !crate::spell::prevents_fleeing(ctx, c.guid)
-}
-
-fn wounded_to_flee(ctx: &ReducerContext, c: &WorldEntity) -> bool {
-    should_flee(c.health, c.max_health)
-        && !c.has_trait(lyracore_shared::constants::creature_traits::SESSILE)
-        && ctx
-            .db
-            .game_creature_template()
-            .entry()
-            .find(c.entry)
-            .is_some_and(|t| flee_eligible(t.creature_type))
-}
-
 // A delayed script can open a flee window on a healthy creature with no EventAI rule.
 // Eligibility is checked when the window opens.
 pub(crate) fn creature_is_routing(ctx: &ReducerContext, c: &WorldEntity) -> bool {

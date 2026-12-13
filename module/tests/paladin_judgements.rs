@@ -209,9 +209,24 @@ fn a_feared_creature_under_judgement_of_justice_stands_until_the_judgement_ends(
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_wounded_humanoid_without_a_flee_action_stays_in_melee() {
+    let mut shard = Standalone::start("humanoid-no-flee");
+    stage(&mut shard);
+    let wolf = spawn_wounded_humanoid(&shard);
+    strike(&shard, wolf, PLAYER);
+    shard.assert_call("debug_engage", &[&wolf.to_string(), "1"]);
+
+    advance_seconds(&shard, 3);
+    assert_eq!(rout_ends_ms(&shard, wolf), 0);
+    assert!(wolf_distance(&shard, wolf) < MELEE_YD);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_wounded_humanoid_under_judgement_of_justice_fights_on_until_the_judgement_ends() {
     let mut shard = Standalone::start("judgement-of-justice-rout");
     stage(&mut shard);
+    author_flee(&shard, "repeat:500:500");
     let wolf = spawn_wounded_humanoid(&shard);
     justice_and_fear(&shard);
     cast(&shard, PLAYER, JUDGEMENT_OF_JUSTICE, wolf);
@@ -231,6 +246,8 @@ fn a_wounded_humanoid_under_judgement_of_justice_fights_on_until_the_judgement_e
     );
     advance_seconds(&shard, 1);
     assert_ne!(rout_ends_ms(&shard, wolf), 0, "the wounded humanoid flees");
+    advance_seconds(&shard, 2);
+    assert!(wolf_distance(&shard, wolf) > MELEE_YD);
 }
 
 #[test]
@@ -238,16 +255,23 @@ fn a_wounded_humanoid_under_judgement_of_justice_fights_on_until_the_judgement_e
 fn judgement_of_justice_ends_the_flee_of_a_fleeing_creature_for_good() {
     let mut shard = Standalone::start("judgement-of-justice-ends-rout");
     stage(&mut shard);
+    author_flee(&shard, "once");
     let wolf = spawn_wounded_humanoid(&shard);
     justice_and_fear(&shard);
     strike(&shard, wolf, PLAYER);
     shard.assert_call("debug_engage", &[&wolf.to_string(), "1"]);
     advance_seconds(&shard, 3);
     assert!(wolf_distance(&shard, wolf) > MELEE_YD, "the wolf flees");
+    let deadline = rout_ends_ms(&shard, wolf);
 
-    // The 10 s rout window is still open when the Judgement ends.
+    // Even the final position check precedes the original seven-second deadline.
     cast(&shard, PLAYER, JUDGEMENT_OF_JUSTICE, wolf);
-    advance_seconds(&shard, 4);
+    assert_ne!(
+        rout_ends_ms(&shard, wolf),
+        deadline,
+        "the flee ends on landing"
+    );
+    advance_seconds(&shard, 1);
     shard.assert_call(
         "debug_shed_spell_auras",
         &[&wolf.to_string(), &JUDGEMENT_OF_JUSTICE.to_string()],
@@ -292,7 +316,15 @@ fn spawn_wolf(shard: &Standalone) -> u64 {
     wolf
 }
 
-/// A wolf the Realm ticks, wounded low enough to flee as a humanoid does.
+fn author_flee(shard: &Standalone, recurrence: &str) {
+    let rules =
+        format!("900001,health:0:15,100,4294967295,{recurrence},all,ordinary,any-posture,flee");
+    let definition =
+        lyracore_shared::eventai::encode_definition(&format!("entry:{TEST_WOLF_ENTRY}"), &rules);
+    shard.assert_call("import_creature_ai_definitions", &[&definition]);
+}
+
+/// A simulated humanoid at ten percent health.
 fn spawn_wounded_humanoid(shard: &Standalone) -> u64 {
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET creature_type = {HUMANOID} \

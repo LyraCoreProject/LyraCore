@@ -975,7 +975,6 @@ impl EngageSink for CtxWorld<'_> {
                         .map(|t| t.aggro_range),
                     detect_range_mod,
                     detect_bonus,
-                    would_rout: tick::rout_eligible(self.ctx, &c),
                     cannot_act: crate::spell::is_action_blocked(self.ctx, c.guid),
                     react_state: crate::creatures::react_state(self.ctx, c.guid),
                 })
@@ -1970,22 +1969,12 @@ impl RoutSink for CtxWorld<'_> {
                         .map(|t| self.point_of(&t)),
                     health: c.health,
                     max_health: c.max_health,
-                    eligible: tick::rout_eligible(self.ctx, &c)
-                        && !eventai::authored_combat(self.ctx, c.guid).flee,
                     rout_ends_ms: row.rout_ends_ms,
                     routing: tick::creature_is_routing(self.ctx, &c),
                     committed: splines.guid().find(c.guid).is_some(),
                 })
             })
             .collect()
-    }
-    fn start_rout(&mut self, guid: u64, ends_ms: u32) {
-        self.combat_rows.forget();
-        let melee = self.ctx.db.game_melee_attack();
-        if let Some(mut row) = melee.attacker_guid().find(guid) {
-            row.rout_ends_ms = ends_ms;
-            crate::MeleeAttack::update(self.ctx, row);
-        }
     }
 }
 
