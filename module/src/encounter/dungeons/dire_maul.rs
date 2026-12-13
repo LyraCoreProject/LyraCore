@@ -137,6 +137,18 @@ pub(crate) fn check_observer(ctx: &ReducerContext, guid: u64, victim: u64) {
     }
 }
 
+pub(crate) fn invocation(
+    boss: crate::world::Position,
+    victim: crate::world::Position,
+    radii: f32,
+) -> Option<crate::world::Position> {
+    (boss.dist_sq(&victim).sqrt() - radii > 7.0).then_some(crate::world::Position {
+        z: boss.z + 1.0,
+        orientation: victim.orientation,
+        ..boss
+    })
+}
+
 fn spirit_location(at: crate::world::Position) -> SummonLocation {
     SummonLocation {
         x: at.x,
@@ -211,4 +223,25 @@ fn tendris_spirit_uses_the_killers_pose_and_a_corpse_timer() {
     );
     assert_eq!(spirit.despawn, SummonDespawn::CorpseTimed);
     assert_eq!(spirit.lifetime_ms, 60_000);
+}
+
+#[test]
+fn tendris_invokes_beyond_seven_yards_of_surface_distance_and_keeps_victim_facing() {
+    let boss = crate::world::Position {
+        x: 12.0,
+        y: -4.0,
+        z: 2.0,
+        orientation: 1.5,
+    };
+    let mut victim = crate::world::Position {
+        x: 21.0,
+        orientation: 0.3,
+        ..boss
+    };
+    assert_eq!(invocation(boss, victim, 2.0), None);
+    victim.z += 1.0;
+    assert_eq!(
+        invocation(boss, victim, 2.0).unwrap().pose(),
+        [12.0, -4.0, 3.0, 0.3]
+    );
 }

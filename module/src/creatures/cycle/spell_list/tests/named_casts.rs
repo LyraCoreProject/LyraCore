@@ -1382,3 +1382,50 @@ fn a_jandice_illusion_retries_cleave_until_it_lands() {
     assert_eq!(f.casts, [(CREATURE, 15584, VICTIM)]);
     assert_eq!(f.timers().ready_ms, [T0 + 23002]);
 }
+
+#[test]
+fn tendris_invokes_before_entangle_and_waits_even_on_refusal() {
+    let mut f = fight(11489, 100, 0.0);
+    f.pass(T0);
+    assert!(f.steps.borrow().is_empty());
+    f.can_invoke = true;
+    f.refused.borrow_mut().insert(22994);
+    f.pass(T0 + 1);
+    assert_eq!(
+        *f.steps.borrow(),
+        [Step::Invoke(VICTIM), Step::Gates(22994)]
+    );
+    f.refused.borrow_mut().clear();
+    f.casters[0].victim = HEALER;
+    f.pass(T0 + 10001);
+    assert_eq!(f.cast_spells(), [5568, 22916, 22924]);
+    f.steps.borrow_mut().clear();
+    f.pass(T0 + 10002);
+    assert_eq!(
+        *f.steps.borrow(),
+        [Step::Invoke(HEALER), Step::Gates(22994), Step::Start(22994)]
+    );
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 22994, HEALER)));
+}
+
+#[test]
+fn tendris_pauses_while_casting_and_reapplies_missing_enrage_below_thirty() {
+    let mut f = fight(11489, 30, 0.0);
+    f.can_invoke = true;
+    f.pass(T0);
+    assert_eq!(f.cast_spells(), [22994]);
+    actor(&mut f, 11489, 29, 0.0);
+    f.casting.borrow_mut().insert(CREATURE);
+    f.pass(T0 + 11000);
+    assert_eq!(f.cast_spells(), [22994]);
+    f.casting.borrow_mut().clear();
+    f.pass(T0 + 11001);
+    f.auras.insert((CREATURE, 8269));
+    f.pass(T0 + 13000);
+    assert_eq!(f.cast_spells(), [22994, 8269]);
+    f.auras.clear();
+    f.pass(T0 + 13001);
+    assert_eq!(f.cast_spells(), [22994, 8269, 22916, 8269]);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 8269, CREATURE)));
+    assert_eq!(f.timers().ready_ms[4], T0 + 21000);
+}

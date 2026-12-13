@@ -256,6 +256,7 @@ impl Named {
                 .iter()
                 .map(|a| match a.condition {
                     Condition::InitiallyDormant => u64::MAX,
+                    _ if self.entry == 11489 && a.slot.spell_id == 22994 => 0,
                     _ => now + rolled(w, a.slot.initial_ms),
                 })
                 .collect();
@@ -268,6 +269,10 @@ impl Named {
             for due in &mut timers.ready_ms {
                 *due = due.saturating_add(elapsed);
             }
+            return;
+        }
+        if self.entry == 11489 {
+            self.update_tendris(w, caster, timers, now);
             return;
         }
         for (index, action) in self.actions.iter().enumerate() {

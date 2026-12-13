@@ -1751,6 +1751,7 @@ impl SpellListSink for CtxWorld<'_> {
                 );
                 if (c.entry == 13282 && (c.map_id != 349 || c.instance_id == 0))
                     || (matches!(c.entry, 10503 | 11439) && (c.map_id != 289 || c.instance_id == 0))
+                    || (c.entry == 11489 && (c.map_id != 429 || c.instance_id == 0))
                 {
                     named = None;
                 }
@@ -1974,6 +1975,56 @@ impl SpellListSink for CtxWorld<'_> {
                 spacetimedb::log::warn!("Creature {caster} could not summon {entry}: {error}")
             }
         }
+    }
+    fn tendris_invoke(&mut self, caster: &ListCaster) -> bool {
+        let entities = self.ctx.db.game_world_entity();
+        let (Some(boss), Some(victim)) = (
+            entities.guid().find(caster.guid),
+            entities.guid().find(caster.victim),
+        ) else {
+            return false;
+        };
+        if boss.entry != 11489
+            || boss.map_id != 429
+            || boss.instance_id == 0
+            || victim.map_id != boss.map_id
+            || victim.instance_id != boss.instance_id
+            || boss.dead
+            || victim.dead
+        {
+            return false;
+        }
+        let radii = crate::combat::reach::bounding_radius(self.ctx, &boss)
+            + crate::combat::reach::bounding_radius(self.ctx, &victim);
+        let Some(at) = crate::encounter::dungeons::dire_maul::invocation(
+            self.position_of(&boss),
+            self.position_of(&victim),
+            radii,
+        ) else {
+            return false;
+        };
+        // Casting 25681 would summon a Mana Fiend. Tendris sends only its GO.
+        crate::native::spell::send_spell_go(self.ctx, boss.guid, 25681, victim.guid);
+        if victim.is_player() {
+            let _ = crate::world::leap(
+                self.ctx,
+                victim.guid,
+                boss.map_id,
+                boss.instance_id,
+                at.pose(),
+            );
+        } else {
+            self.teleport_facing(
+                victim.guid,
+                Point {
+                    x: at.x,
+                    y: at.y,
+                    z: at.z,
+                },
+                Some(at.orientation),
+            );
+        }
+        true
     }
     fn guard_enraged(&mut self, caster: &ListCaster) {
         self.combat_rows.forget();
