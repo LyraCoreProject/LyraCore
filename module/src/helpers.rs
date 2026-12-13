@@ -19,20 +19,25 @@ pub(crate) fn character_by_guid(ctx: &ReducerContext, guid: u64) -> Option<Chara
     gate_by_guid(ctx, ctx.db.game_character().guid().find(guid), |c| c.guid)
 }
 
+fn character_account(ctx: &ReducerContext, guid: u64) -> Option<u64> {
+    use crate::native::directory::game_character_profile;
+    crate::helpers::character_by_guid(ctx, guid)
+        .map(|character| character.account_id)
+        .or_else(|| {
+            ctx.db
+                .game_character_profile()
+                .guid()
+                .find(guid)
+                .map(|profile| profile.account_id)
+        })
+}
+
+pub(crate) fn account_rank(ctx: &ReducerContext, guid: u64) -> u8 {
+    character_account(ctx, guid).map_or(0, |account| crate::auth::gm_level(ctx, account))
+}
+
 pub(crate) fn same_account(ctx: &ReducerContext, first: u64, second: u64) -> bool {
-    fn account(ctx: &ReducerContext, guid: u64) -> Option<u64> {
-        use crate::native::directory::game_character_profile;
-        crate::helpers::character_by_guid(ctx, guid)
-            .map(|character| character.account_id)
-            .or_else(|| {
-                ctx.db
-                    .game_character_profile()
-                    .guid()
-                    .find(guid)
-                    .map(|profile| profile.account_id)
-            })
-    }
-    matches!((account(ctx, first), account(ctx, second)), (Some(a), Some(b)) if a != 0 && a == b)
+    matches!((character_account(ctx, first), character_account(ctx, second)), (Some(a), Some(b)) if a != 0 && a == b)
 }
 
 /// Credits the live purse, or the stored Character's, and returns the copper that did not fit.

@@ -612,6 +612,7 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
             }
             let target = characters.pop().expect("one whisper target");
             let lines = crate::realm_chat::whisper_lines(
+                ctx,
                 actor.guid,
                 WhisperRequest {
                     language: request.language,

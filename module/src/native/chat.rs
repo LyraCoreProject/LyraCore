@@ -472,7 +472,7 @@ fn whisper(
             away_message: away.map_or_else(String::new, |away| away.message),
         },
     };
-    match crate::realm_chat::whisper_lines(guid, request) {
+    match crate::realm_chat::whisper_lines(ctx, guid, request) {
         Ok(lines) => {
             for line in lines {
                 crate::realm_chat::emit(ctx, line);
