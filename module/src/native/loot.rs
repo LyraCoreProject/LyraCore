@@ -83,6 +83,10 @@ pub(crate) fn remove_from_windows(ctx: &ReducerContext, source: u64, slot: u8) {
     }
 }
 
+pub(crate) fn open_source(ctx: &ReducerContext, guid: u64) -> Option<u64> {
+    super::world_session(ctx, guid).map(|player| player.open_loot)
+}
+
 fn open_loot(ctx: &ReducerContext, connection: ConnectionId) -> u64 {
     ctx.db
         .game_native_player()
@@ -383,8 +387,10 @@ pub(super) fn receive(
                 crate::loot::open_creature_corpse(ctx, guid, target)
             };
             reached.map_err(|reason| open_refusal(target, reason))?;
+            // Player::SendLoot releases even a window on this same corpse. This can
+            // free the round-robin turn before we compute the new listing.
+            close_window(ctx, guid);
             let items = items(ctx, target, guid);
-            release_other(ctx, connection, guid, target);
             let master_list = master_list(ctx, guid, target);
             let skinning = items.is_empty() && money == 0;
             if skinning {
@@ -491,17 +497,67 @@ pub(super) fn receive(
         }
         ClientOpcodeMessage::CMSG_LOOT_MASTER_GIVE(c) => {
             super::actor(ctx, guid)?;
-            Ok(crate::loot::apply_master_give(
-                ctx,
-                guid,
-                c.loot.guid(),
-                c.slot_id,
-                c.player.guid(),
-            )?)
+            let corpse = c.loot.guid();
+            let target = c.player.guid();
+            match crate::loot::apply_master_give(ctx, guid, corpse, c.slot_id, target) {
+                Ok(()) => Ok(()),
+                Err(reason) => master_refusal(ctx, connection, corpse, target, reason),
+            }
         }
         other => return Err(Unhandled::Declined(other)),
     };
     Ok(handled?)
+}
+
+fn master_refusal(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    corpse: u64,
+    target: u64,
+    reason: LootRefusal,
+) -> Result<(), Rollback> {
+    use crate::actor::ActionRefusalKind;
+    let error = match reason {
+        LootRefusal::NothingToLoot => {
+            return Err(Rollback::messages(
+                [
+                    release_response(corpse),
+                    inventory_failure(codec::build_inventory_refusal(
+                        ItemRefusal::ItemNotFound,
+                        0,
+                        0,
+                    )),
+                ],
+                reason.as_tag(),
+            ));
+        }
+        LootRefusal::RecipientUnavailable => LootMethodError::PlayerNotFound,
+        LootRefusal::OutOfRange => LootMethodError::TooFar,
+        LootRefusal::LootTagIneligible | LootRefusal::StorageRefused => {
+            LootMethodError::MasterOther
+        }
+        LootRefusal::RecipientInventoryFull | LootRefusal::UniqueItemHeld => {
+            // These refusals occur while planning storage, before any inventory mutation.
+            // Commit both deliveries together since rollback replies reach only the giver.
+            let (cause, error) = if reason == LootRefusal::RecipientInventoryFull {
+                (
+                    ActionRefusalKind::InventoryFull,
+                    LootMethodError::MasterInvFull,
+                )
+            } else {
+                (
+                    ActionRefusalKind::DuplicateItem,
+                    LootMethodError::MasterUniqueItem,
+                )
+            };
+            roll_storage_failure(ctx, target, cause);
+            let (opcode, body) = codec::build_loot_error_response(corpse, error);
+            super::send_raw(ctx, connection, opcode, body, false);
+            return Ok(());
+        }
+        _ => LootMethodError::DidntKill,
+    };
+    Err(loot_error(corpse, error, reason))
 }
 
 pub(crate) fn roll_storage_failure(

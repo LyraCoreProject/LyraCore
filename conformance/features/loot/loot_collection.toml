@@ -2,17 +2,23 @@ schema_version = 1
 id = "loot_collection"
 system = "loot"
 scope = "Eligible Characters can collect, assign and roll for loot from an open source."
-requests = ["0x015F", "0x02A3", "0x02A0", "0x0109"]
-replies = ["0x0112", "0x0162", "0x029F", "0x02A2", "0x02A4"]
+requests = ["0x015D", "0x0108", "0x015F", "0x02A3", "0x02A0", "0x0109"]
+replies = ["0x0112", "0x0160", "0x0161", "0x0162", "0x029F", "0x02A2", "0x02A4"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["loot_collection"]
 deliberate_deviations = [
+  { id = "master_give_preserves_open_rolls", result = "A switch to master loot cannot redirect a shared item while its roll is open. HandleLootMasterGiveOpcode does not check is_blocked before storage.", reason = "Only roll settlement may grant the contested item, so the winner and the master cannot both distribute it.", source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/LootHandler.cpp" },
   { id = "open_rolls_resolve_when_loot_is_removed", result = "Instance teardown resolves a Loot Source's open Loot Rolls, with missing votes as Pass, before it removes the loot. The roll result is sent even when the winner cannot take the item. vmangos resolves rolls this way on a despawn (Creature::RemoveCorpse) but drops them without a result when a map unloads (Group::CountTheRoll).", reason = "A group's item under roll goes to its winner instead of disappearing with no roll result.", source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp" },
   { id = "a_roll_winner_out_of_the_world_keeps_the_item", result = "A Loot Roll won by a Character who is not in the world leaves the item reserved for that Character. vmangos Group::CountTheRoll leaves it blocked, so no looter, not even the returning winner, can take it.", reason = "The winner can still take the item it won while the corpse lasts; every other looter is refused either way.", source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp" },
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/group_loot.rs", function = "reopening_the_same_corpse_releases_the_round_robin_turn_before_listing", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "a_master_give_requires_an_open_source_a_valid_recipient_and_reward_reach", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "failed_master_storage_tells_both_players_and_preserves_the_award_for_retry", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "current_loot_method_controls_an_already_open_shared_row", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "switching_to_master_loot_cannot_redirect_an_unresolved_roll", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/loot.rs", function = "loot_roll_separates_choice_markers_from_dice", rung = "codec" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_need_vote_closes_the_roll_without_drawing_a_greed_die", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_need_winner_already_holding_the_unique_item_hears_the_storage_error", rung = "durable_module" },
@@ -57,13 +63,13 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "A refused master give answers nothing, and the give needs neither an open Loot Window nor range. vmangos HandleLootMasterGiveOpcode answers SMSG_LOOT_RESPONSE with LOOT_ERROR_DIDNT_KILL, PLAYER_NOT_FOUND, MASTER_OTHER, TOO_FAR, MASTER_INV_FULL or MASTER_UNIQUE_ITEM, sends the target SMSG_INVENTORY_CHANGE_FAILURE when it cannot store the item, and refuses a master whose Loot Window is not open on the source or who is beyond group reward distance of it. It also answers MASTER_OTHER for a target flagged PLAYER_FLAGS_NO_PLAY_TIME."
+description = "Master assignment is limited to creature corpses. HandleLootMasterGiveOpcode also accepts a GameObject as the open source. For storage failures other than full bags and unique limits, LyraCore sends the master MASTER_OTHER but lacks the specific inventory failure for the recipient."
 path = "module/src/loot/rolls.rs"
 symbol = "apply_master_give"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/LootHandler.cpp"
 
 [[known_gaps]]
-description = "LootRewardReach leaves out a member beyond 74 yards of a dungeon boss flagged CREATURE_STATIC_FLAG_CORPSE_RAID, which LyraCore does not import. It decides who a kill pays, so such a member gets no experience, quest credit, honor, reputation or corpse eligibility from death_entitlement, and no place in SMSG_LOOT_MASTER_LIST. vmangos WorldObject::IsWithinLootXPDist counts every member in the map instance for such a creature on a non-raid dungeon map. At patch 10, 354 creature templates carry static_flags1 0x1000; 116 of them have 126 spawns (by creature.id) on non-raid dungeon maps. The reach also adds the default player bounding radius of 0.389 yards, as shares_loot_money does, where vmangos adds each model's own."
+description = "LootRewardReach leaves out a member beyond 74 yards of a dungeon boss flagged CREATURE_STATIC_FLAG_CORPSE_RAID, which LyraCore does not import. It decides who a kill pays, so such a member gets no experience, quest credit, honor, reputation or corpse eligibility from death_entitlement, and no place in SMSG_LOOT_MASTER_LIST. vmangos WorldObject::IsWithinLootXPDist counts every member in the map instance for such a creature on a non-raid dungeon map. At patch 10, 354 creature templates carry static_flags1 0x1000; 116 of them have 126 spawns (by creature.id) on non-raid dungeon maps."
 path = "module/src/loot/mod.rs"
 symbol = "LootRewardReach::includes"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
@@ -76,10 +82,10 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "Loot rules keep the loot method of the kill. A master-loot row stays locked to the master's give after the leader switches away from master loot, because apply_group_loot_rules marks the rows once, at the kill. A switch to master loot after the kill locks nothing, and a row keeps the round-robin designation it got at the kill. vmangos HandleAutostoreLootItemOpcode refuses auto-store of every creature item at or above the threshold, other than quest and party-loot copies, while the taker's current Group uses master loot, free-for-all, round-robin and a Need winner's reserved rows included, and allows it otherwise; a groupless original tagger has OWNER_PERMISSION and no master check. Player::SendLoot takes the permission from the method at each open, so after a switch to free-for-all every looter takes round-robin rows. The loot threshold also stays the one of the kill: vmangos Group::MasterLoot marks the rows below the current threshold as is_underthreshold at each open."
+description = "Shared creature rows use the current master threshold on open and take. Group::MasterLoot marks below-threshold rows on open and retains earlier marks when the threshold falls. LyraCore also preserves a Need winner’s personal take after a switch to master loot, where HandleAutostoreLootItemOpcode applies the master check to that winner."
 path = "module/src/loot/mod.rs"
-symbol = "CorpseLoot::takeable_by"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+symbol = "CorpseLoot::listed_for"
+evidence = "vmangos d9173eca src/game/Group/Group.cpp Group::MasterLoot and src/game/Handlers/LootHandler.cpp WorldSession::HandleAutostoreLootItemOpcode."
 
 [[known_gaps]]
 description = "Need Before Greed derives armor proficiency from class and learned armor passives, like equipment checks. vmangos checks the actual armor skill value, so a missing or modified armor skill can change the voter list."
@@ -98,12 +104,6 @@ description = "On a split Realm, a dead Group member whose ghost has moved to an
 path = "module/src/loot/tag.rs"
 symbol = "death_entitlement"
 evidence = "At d9173eca, LootMgr.cpp Loot::FillPlayerDependentLoot admits each in-world member that Player.cpp Player::IsAtGroupRewardDistance accepts, which reads the Corpse of a dead Character. Creature.cpp Creature::GetOriginalLootRecipient finds the tagger with ObjectAccessor::FindPlayer, and Group::RewardGroupAtKill pays when it is at that distance. death_entitlement takes each candidate from this Shard's game_world_entity, a Transfer moves no game_corpse row, and DeathEntitlement::pays needs the tagger in DeathEntitlement::fallen when no member is alive in reach. vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature (by id, patch_min and patch_max), creature_template loot_id and gold_max, and map_template map_type 1 or 2, each at patch 10."
-
-[[known_gaps]]
-description = "Reopening the same corpse skips the release of its current Loot Window. vmangos calls DoLootRelease even for the same GUID and sends a release response before reopening."
-path = "module/src/native/loot.rs"
-symbol = "release_other"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:7631-7632 Player::SendLoot and src/game/Handlers/LootHandler.cpp:390-402 WorldSession::DoLootRelease."
 
 [[known_gaps]]
 description = "A voter who reconnects before voting receives no refreshed roll countdown. When SendLootRollUponReconnect is enabled and the Character is still online, vmangos resends each pending roll with the time remaining on the creature. The option defaults to off."
