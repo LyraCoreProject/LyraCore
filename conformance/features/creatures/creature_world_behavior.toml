@@ -3695,8 +3695,8 @@ rung = "durable_module"
 [[known_gaps]]
 description = "Ordinary critters lack their escape and combat timer. In vmangos a surviving hit or a harmful non-direct-damage spell can send a critter fleeing and reset its 30-second combat timer. When that expires in combat it evades."
 path = "module/src/creatures/tick/mod.rs"
-symbol = "wounded_to_flee"
-evidence = "vmangos d9173eca src/game/AI/CritterAI.cpp CritterAI::DamageTaken, CritterAI::SpellHit and CritterAI::UpdateAI use ESCAPE_TIMER. Module ai.rs flee_eligible admits only humanoids to automatic flight."
+symbol = "creature_is_routing"
+evidence = "vmangos d9173eca src/game/AI/CritterAI.cpp CritterAI::DamageTaken, CritterAI::SpellHit and CritterAI::UpdateAI use ESCAPE_TIMER. The Module checks an existing scripted flee window and has no corresponding critter escape timer."
 
 [[known_gaps]]
 description = "Training dummies using custom_npc_training_dummy lack the 15-second combat check that drops threat for attackers inactive for more than ten seconds since damage or a spell hit and evades when threat is empty."
