@@ -3044,7 +3044,7 @@ mod combat_rows_forget_tripwire {
         "note_spread",
         "patrol_step",
         "queue_mound_player", // Only changes the target queue in game_ouro_mound.
-        "reached_owner", // Only clears command_follow on game_pet_command.
+        "reached_owner",      // Only clears command_follow on game_pet_command.
         "restore",
         "retry_escape_at",
         "set_autocast_due",
