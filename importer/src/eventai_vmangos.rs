@@ -543,6 +543,22 @@ impl Source {
         let mut definitions: BTreeMap<u32, Vec<String>> = BTreeMap::new();
         let mut findings = Findings::new();
         let mut used_texts = BTreeSet::new();
+        // These lines are addressed directly by instance scripts, outside the
+        // EventAI and relay command graph. Ysida is summoned, not a DB spawn.
+        for (speaker, lines) in [
+            (14324, &[9472][..]),
+            (10440, &[11812, 11813, 11814, 11815]),
+            (16031, &[11816, 11817, 11931]),
+        ] {
+            if templates.contains(&speaker) {
+                used_texts.extend(
+                    lines
+                        .iter()
+                        .copied()
+                        .filter(|id| self.broadcasts.get(id).is_some_and(|line| line.supported)),
+                );
+            }
+        }
         let mut summons = BTreeMap::new();
         let mut emitted = 0;
         let mut excluded = 0;
@@ -2478,6 +2494,25 @@ mod tests {
         assert!(plan.definition_rows.is_empty());
         assert_eq!(manifest["summon_commands"][0]["supported"], false);
         assert_eq!(manifest["summon_commands"][0]["reason"], "target:10");
+    }
+
+    #[test]
+    fn dungeon_speech_follows_speaker_templates_without_an_eventai_command() {
+        let mut source = source();
+        for id in [9472u32, 11812, 11816, 11817, 11931, 11932] {
+            source.broadcasts.insert(
+                id,
+                Broadcast {
+                    row: crate::load::Row::new().with("id", id),
+                    supported: true,
+                },
+            );
+        }
+        let entries = HashSet::new();
+        for (speaker, count) in [(14324, 1), (10440, 1), (16031, 3), (100, 0)] {
+            let (plan, _) = source.assemble(&entries, &HashSet::from([speaker]));
+            assert_eq!(plan.broadcast_rows.len(), count);
+        }
     }
 
     #[test]
