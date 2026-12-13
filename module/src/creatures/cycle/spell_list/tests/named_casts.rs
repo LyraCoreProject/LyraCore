@@ -1284,3 +1284,65 @@ fn acid_volley_countdown_wraps_when_it_expires_during_a_cast() {
     assert!(f.casts.is_empty());
     assert_eq!(f.timers().ready_ms, [T0 + 2800 + (1_u64 << 32)]);
 }
+
+#[test]
+fn demetria_retries_friendly_dispel_before_switching_to_the_victim_on_the_same_timer() {
+    let mut f = fight(12339, 30, 4.0);
+    f.auras.insert((CREATURE, 16592));
+    f.near.push(ListUnit {
+        controlled: true,
+        ..friend(FRIEND)
+    });
+    f.refused.borrow_mut().insert(17201);
+    f.pass(T0);
+    assert!(f.casts.is_empty());
+    assert_eq!(f.searched_radius.get(), 15);
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 1);
+    assert_eq!(f.casts, [(CREATURE, 17201, FRIEND)]);
+    f.near.clear();
+    f.pass(T0 + 6001);
+    assert!(!f.cast_spells().contains(&19476));
+    f.pass(T0 + 6002);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 19476, VICTIM)));
+}
+
+#[test]
+fn demetria_skips_top_threat_for_dominate_and_screams_once_below_thirty_percent() {
+    let mut f = fight(12339, 30, 4.0);
+    f.threat = vec![unit(VICTIM), unit(HEALER)];
+    f.pass(T0);
+    assert_eq!(f.cast_spells(), [16592, 19476]);
+    f.auras.insert((CREATURE, 16592));
+    f.pass(T0 + 3000);
+    assert!(!f.cast_spells().contains(&17194));
+    f.pass(T0 + 3001);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 17194, VICTIM)));
+    f.pass(T0 + 6000);
+    assert!(!f.cast_spells().contains(&14515));
+    actor(&mut f, 12339, 29, 4.0);
+    f.refused.borrow_mut().insert(13704);
+    f.pass(T0 + 6001);
+    assert!(f.casts.contains(&(CREATURE, 14515, HEALER)));
+    assert!(!f.cast_spells().contains(&13704));
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 6002, T0 + 9001, T0 + 15001, T0 + 35000]);
+    let spells = f.cast_spells();
+    assert!(spells.contains(&17146) && spells.contains(&17165));
+    assert_eq!(spells.iter().filter(|&&id| id == 13704).count(), 1);
+}
+
+#[test]
+fn scarlet_troopers_use_the_imported_heal_on_a_friend_missing_over_eighty_percent() {
+    // creature_spells 123520, slot 3 (17233). The trooper has no named rotation.
+    assert!(named::Named::for_entry(12352, 100, 100, || 4.0).is_none());
+    let mut f = Fight::of(Vec::new());
+    let heal = SlotTarget::of(17, 0, 80);
+    f.near.push(ListUnit {
+        missing_health_pct: 80,
+        ..friend(FRIEND)
+    });
+    assert_eq!(target_of(&f, heal), None);
+    f.near[0].missing_health_pct = 81;
+    assert_eq!(target_of(&f, heal), Some(FRIEND));
+}

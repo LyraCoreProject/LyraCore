@@ -26,6 +26,22 @@ const fn on_attempt(
     action
 }
 
+// Demetria shares one cooldown between friendly and offensive Dispel Magic.
+const DEMETRIA: &[Action] = &[
+    retry(16592, Caster, (0, 0), NEXT_UPDATE).flags(AURA_NOT_PRESENT),
+    retry(17194, Victim, (3000, 3000), (4000, 5000)),
+    retry(17146, RANDOM, (9000, 9000), (18000, 24000)),
+    retry(17165, RANDOM, (15000, 15000), (15000, 18000)),
+    retry(14515, OTHER, (6000, 6000), (20000, 25000)),
+    retry(
+        17201,
+        SlotTarget::ControlledFriend { radius_yd: 15 },
+        (0, 0),
+        (6000, 6000),
+    ),
+    retry(13704, Caster, (0, 0), (0, 0)).when(Condition::HealthBelow(30)),
+];
+
 // Western Plaguelands, Scarlet Monastery and Wetlands
 const LORIK: &[Action] = &[
     retry(8990, Caster, (0, 0), NEXT_UPDATE).flags(TRIGGERED | AURA_NOT_PRESENT),
@@ -293,6 +309,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         11439 => ILLUSION,
         11668 => FIRELORD,
         11671 => CORE_HOUND,
+        12339 => DEMETRIA,
         12460 => WYRMGUARD,
         12461 => OVERSEER,
         12464 => SEETHER,

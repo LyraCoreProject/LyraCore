@@ -921,7 +921,10 @@ fn restore_definition(
             .rules
             .into_iter()
             .filter(|rule| {
-                !crate::encounter::dungeons::zulgurub::creatures::replaces(
+                !matches!(
+                    (row.creature_entry, rule.source_rule_id),
+                    (12339, 1233905 | 1233906)
+                ) && !crate::encounter::dungeons::zulgurub::creatures::replaces(
                     row.creature_entry,
                     rule.source_rule_id,
                 )

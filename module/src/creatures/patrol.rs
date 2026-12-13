@@ -180,9 +180,20 @@ fn a_shared_evade_counts_as_the_leaders_only_when_the_leader_can_evade() {
     assert!(slot.respawn_on_evade(|| false));
 }
 
+fn summoned_squad(ctx: &ReducerContext, guid: u64) -> Option<(CreatureFormation, Vec<u64>)> {
+    let entry = crate::pass::unit(ctx, guid)?.entry;
+    match entry {
+        super::demetria::DEMETRIA | super::demetria::TROOPER => {
+            super::demetria::squad(ctx, guid, entry)
+        }
+        17635 | 17647 | 17995 | 17996 => crate::pvp::plaguelands::eastwall_squad(ctx, guid),
+        _ => None,
+    }
+}
+
 pub(crate) fn group_peers(ctx: &ReducerContext, guid: u64, option: u32) -> Vec<u64> {
     let Some(spawn) = ctx.db.game_creature_spawn().guid().find(guid) else {
-        return crate::pvp::plaguelands::eastwall_squad(ctx, guid)
+        return summoned_squad(ctx, guid)
             .map(|(slot, members)| {
                 slot.recipients(option, members.into_iter().filter(|&id| id != 0))
             })
@@ -211,8 +222,8 @@ pub(crate) fn formation(
             return Some((slot, Some(leader)));
         }
     }
-    if matches!(member.entry, 17647 | 17996) {
-        if let Some((slot, _)) = crate::pvp::plaguelands::eastwall_squad(ctx, member.guid) {
+    if matches!(member.entry, 17647 | 17996 | super::demetria::TROOPER) {
+        if let Some((slot, _)) = summoned_squad(ctx, member.guid) {
             let leader = living_peer(ctx, member, slot.leader_guid);
             return Some((slot, leader));
         }
@@ -234,10 +245,11 @@ pub(crate) fn living_peer(
     member: &crate::WorldEntity,
     source: u64,
 ) -> Option<u64> {
-    if matches!(member.entry, 17635 | 17647 | 17995 | 17996)
-        && source != member.guid
-        && crate::pvp::plaguelands::eastwall_squad(ctx, member.guid)
-            .is_some_and(|(_, members)| members.contains(&source))
+    if matches!(
+        member.entry,
+        17635 | 17647 | 17995 | 17996 | super::demetria::DEMETRIA | super::demetria::TROOPER
+    ) && source != member.guid
+        && summoned_squad(ctx, member.guid).is_some_and(|(_, members)| members.contains(&source))
     {
         return crate::pass::unit(ctx, source)
             .filter(|unit| {

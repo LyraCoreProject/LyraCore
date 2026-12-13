@@ -6,6 +6,7 @@ use spacetimedb::{table, Table};
 use super::mobility::game_creature_ai_summon_origin;
 use super::{EventAiRequest, EventCondition, EventContext, EventKind};
 use crate::creatures::cycle::{formation_slot, Home, Point};
+use crate::creatures::demetria;
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
@@ -192,6 +193,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
             ctx.db.game_creature_ai_state().insert(state);
         }
     }
+    demetria::reset(ctx, &creature, true);
     super::scourge::created(ctx, &creature);
     evaluate_edge(
         ctx,
@@ -205,6 +207,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
 });
 
 crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, payload) {
+    if payload.entry == demetria::DEMETRIA {
+        demetria::forget(ctx, payload.creature_guid);
+    }
     super::scourge::died(ctx, payload);
     dungeons::died(ctx, payload);
     crate::instance::stratholme::residents::died(ctx, payload);
@@ -388,6 +393,11 @@ pub(crate) fn movement_inform(
     let Some(creature) = ctx.db.game_world_entity().guid().find(guid) else {
         return false;
     };
+    if let super::MovementInform::Waypoint(point) = arrival {
+        if demetria::arrived(ctx, &creature, point) {
+            return true;
+        }
+    }
     if let super::MovementInform::Point(point) = arrival {
         dungeons::naxxramas::sapphiron::arrived(ctx, &creature, point);
         if creature.entry == 4781 && point == 1 {
@@ -639,6 +649,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     if matches!(creature.entry, 14887..=14890) {
         crate::creatures::nightmare::evade(ctx, &creature);
     }
+    demetria::reset(ctx, &creature, false);
     dungeons::scholomance::reset(ctx, &creature);
     crate::gameobject::named_use::boss_reset(ctx, &creature, false);
     crate::creatures::onyxia::evade(ctx, &creature);

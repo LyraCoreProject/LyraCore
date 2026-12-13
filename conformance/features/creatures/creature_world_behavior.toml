@@ -42,6 +42,31 @@ reason = "The Module has no unloaded areas, so a replacement has one timing: the
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
 [[tests]]
+path = "module/src/creatures/demetria.rs"
+function = "a_resurrected_trooper_stands_at_its_corpse_with_full_health_and_no_loot"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "scarlet_troopers_use_the_imported_heal_on_a_friend_missing_over_eighty_percent"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/demetria.rs"
+function = "demetria_keeps_nine_relative_slots_and_groups_only_her_own_troopers"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "demetria_retries_friendly_dispel_before_switching_to_the_victim_on_the_same_timer"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "demetria_skips_top_threat_for_dominate_and_screams_once_below_thirty_percent"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/cycle/harness.rs"
 function = "stoneform_wakes_for_a_visible_player_inside_seventeen_yards_from_the_model_edges"
 rung = "unit"
@@ -1949,12 +1974,6 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 1234702 command 3, rule 1234702, refused eventai.condition:187. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 12352 Scarlet Trooper: missing phase or HP rules; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:738 `NPC_SCARLET_TROOPER`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 12460 Death Talon Wyrmguard: missing flee or help, presentation or state; vmangos C++ AI `npc_death_talon`. Bucket 2: C++ script_name. Instance population 469, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -3298,12 +3317,6 @@ description = "Speaking to Joseph Redpath while quest 5721 is incomplete does no
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:1582-1660,1716-1727 npc_joseph_redpath. Template 10936 supplies menu 3861. The gossip callback grants KilledMonsterCredit and calls BeginEvent."
-
-[[known_gaps]]
-description = "Demetria does not summon nine Scarlet Troopers at waypoint zero to move, fight and evade with her when no living trooper is nearby."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:760-790 npc_demetria. The two creature_ai_events for 12339 cover Dispel Magic and Psychic Scream only."
 
 [[known_gaps]]
 description = "When Guard Didier returns home after a caravan member dies, he does not switch to the mule-death gossip menu and schedule the survivors to despawn after 90 seconds."

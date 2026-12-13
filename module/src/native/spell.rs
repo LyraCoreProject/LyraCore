@@ -45,16 +45,19 @@ pub(crate) enum GoDelivery {
 /// vmangos `Spell::SendSpellStart` and `SendSpellGo` of an instant cast at one unit, for a cast the
 /// spell engine does not run.
 pub(crate) fn instant_cast(ctx: &ReducerContext, caster: u64, spell: u32, target: u64) {
-    for packet in [
-        ServerOpcodeMessage::SMSG_SPELL_START(Box::new(codec::build_spell_start(
-            caster, spell, 0, target, None,
-        ))),
-        ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(codec::build_spell_go(
-            caster, spell, target, None,
-        ))),
-    ] {
-        deliver(ctx, caster, EventAudience::Everyone, message(packet));
-    }
+    let start = ServerOpcodeMessage::SMSG_SPELL_START(Box::new(codec::build_spell_start(
+        caster, spell, 0, target, None,
+    )));
+    deliver(ctx, caster, EventAudience::Everyone, message(start));
+    send_spell_go(ctx, caster, spell, target);
+}
+
+/// Scripted SendSpellGo can show an effect without starting a cast.
+pub(crate) fn send_spell_go(ctx: &ReducerContext, caster: u64, spell: u32, target: u64) {
+    let go = ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(codec::build_spell_go(
+        caster, spell, target, None,
+    )));
+    deliver(ctx, caster, EventAudience::Everyone, message(go));
 }
 
 /// vmangos `MovementPacketSender::SendKnockBackToController`: the client throws its Character.
