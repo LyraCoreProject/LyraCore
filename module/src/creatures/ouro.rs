@@ -27,11 +27,12 @@ use spacetimedb::{log, table, ReducerContext, Table};
 const MAP: u32 = 531;
 const BOSS: u32 = 15517;
 const TRIGGER: u32 = 15717;
-const MOUND: u32 = 15712;
+pub(super) const MOUND: u32 = 15712;
 pub(super) const SPAWNER: u32 = 15957;
 pub(super) const SCARAB: u32 = 15718;
 const SUBMERGED: u32 = NOT_SELECTABLE | 2; // UNIT_FLAG_SPAWNING
 const SAND_BLAST: u32 = 26102;
+const NATURE: u8 = 1 << 3;
 const UNDERGROUND_MS: u64 = 30000;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -74,6 +75,129 @@ pub struct Ouro {
 }
 crate::outside_table_catalog!(game_ouro);
 
+#[table(accessor = game_ouro_mound, index(accessor = by_instance, btree(columns = [instance_id])))]
+pub struct DirtMound {
+    #[primary_key]
+    pub creature_guid: u64,
+    pub instance_id: u64,
+    pub queued: u64,
+    pub current: u64,
+    pub change_at: u64,
+    pub despawn_at: u64,
+}
+crate::outside_table_catalog!(game_ouro_mound);
+
+impl DirtMound {
+    fn new(creature_guid: u64, instance_id: u64, now: u64) -> Self {
+        Self {
+            creature_guid,
+            instance_id,
+            queued: 0,
+            current: 0,
+            change_at: 0,
+            despawn_at: now + UNDERGROUND_MS,
+        }
+    }
+
+    fn queue(&mut self, player: u64) -> bool {
+        if self.queued != 0 {
+            return false;
+        }
+        self.queued = player;
+        true
+    }
+
+    fn must_change(&self, now: u64, alive: bool, immune: bool) -> bool {
+        self.current == 0 || !alive || immune || now > self.change_at
+    }
+
+    // GetUnit checks only presence for the queued player. Death and immunity
+    // force another decision on the next update, even with time left.
+    fn change(&mut self, now: u64, present: bool, roll: u64) {
+        self.current = if present {
+            std::mem::take(&mut self.queued)
+        } else {
+            0
+        };
+        self.change_at = now + roll % 10001;
+    }
+}
+
+pub(super) fn queue_player(ctx: &ReducerContext, mound: u64, player: u64) {
+    let rows = ctx.db.game_ouro_mound();
+    if let Some(mut row) = rows.creature_guid().find(mound) {
+        if row.queue(player) {
+            rows.creature_guid().update(row);
+        }
+    }
+}
+
+pub(super) fn following(ctx: &ReducerContext, guid: u64) -> Option<u64> {
+    let row = ctx.db.game_ouro_mound().creature_guid().find(guid)?;
+    (row.current != 0).then_some(row.current)
+}
+
+fn update_mounds(ctx: &ReducerContext, scope: &TickScope, now: u64) {
+    let rows = ctx.db.game_ouro_mound();
+    let due: Vec<_> = match scope {
+        TickScope::Only(instance) => rows.by_instance().filter(*instance).collect(),
+        TickScope::CatchAll { .. } => rows
+            .by_instance()
+            .filter(1u64..)
+            .filter(|r| scope.owns(r.creature_guid, r.instance_id))
+            .collect(),
+    };
+    let units = ctx.db.game_world_entity();
+    for mut row in due {
+        let guid = row.creature_guid;
+        let Some(mut mound) = units.guid().find(guid).filter(|u| {
+            u.entry == MOUND && temple(u) && u.instance_id == row.instance_id && !u.dead
+        }) else {
+            rows.creature_guid().delete(guid);
+            continue;
+        };
+        if now > row.despawn_at {
+            cast(ctx, &mound, 26060, guid, Triggered);
+            summon(ctx, &mound, 26060, SCARAB, 3);
+            let _ = mobility::force_despawn(ctx, guid, 0);
+            continue;
+        }
+        let player = |g: u64| {
+            if g == 0 {
+                return None;
+            }
+            units
+                .guid()
+                .find(g)
+                .filter(|u| u.is_player() && u.map_id == MAP && u.instance_id == mound.instance_id)
+        };
+        // Without either GUID the random generator is already running.
+        if row.current == 0 && row.queued == 0 {
+            continue;
+        }
+        let alive = player(row.current).filter(|u| !u.dead);
+        let immune = alive
+            .as_ref()
+            .is_some_and(|u| spell::immune_to_school(ctx, u, NATURE));
+        if row.must_change(now, alive.is_some(), immune) {
+            let present = player(row.queued).is_some();
+            // An absent queued player stays queued. With no current target,
+            // the timer cannot delay a retry, so there is no state to write.
+            if row.current == 0 && !present {
+                continue;
+            }
+            let previous = row.current;
+            row.change(now, present, ctx.random());
+            if previous != row.current {
+                leg::stop(ctx, &mut mound);
+                mound.leg_ends_ms = 0;
+                mound.update(ctx);
+            }
+            rows.creature_guid().update(row);
+        }
+    }
+}
+
 fn temple(unit: &WorldEntity) -> bool {
     unit.map_id == MAP && unit.instance_id != 0
 }
@@ -94,6 +218,7 @@ pub(crate) fn hidden(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
 
 pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
     ctx.db.game_ouro().creature_guid().delete(guid);
+    ctx.db.game_ouro_mound().creature_guid().delete(guid);
 }
 
 fn record(ctx: &ReducerContext, instance: u64, state: u8) {
@@ -106,6 +231,29 @@ pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
     }
     match unit.entry {
         SPAWNER => cast(ctx, unit, 26092, unit.guid, Direct),
+        MOUND => {
+            let rows = ctx.db.game_ouro_mound();
+            rows.creature_guid().delete(unit.guid);
+            rows.insert(DirtMound::new(
+                unit.guid,
+                unit.instance_id,
+                time::now_ms(ctx),
+            ));
+            // The cycle gives follow priority over wandering around the summon point.
+            eventai::movement::apply(
+                ctx,
+                unit.guid,
+                eventai::current_definition_revision(ctx, unit.guid),
+                MovementOperation::ReplaceIdle(
+                    eventai::IdleMovementIntent::RandomAroundHomePosition(
+                        eventai::RandomMovementIntent { radius_yd: 0 },
+                    ),
+                ),
+            );
+            flags(ctx, unit.guid, true);
+            cast(ctx, unit, 26092, unit.guid, Direct);
+            return true;
+        }
         SCARAB => {
             let delay = if encounter::get_encounter_state(ctx, unit.instance_id, BOSS)
                 == ENCOUNTER_IN_PROGRESS
@@ -139,7 +287,7 @@ fn ruptures(dx: f32, dy: f32, radii: f32) -> bool {
     dx.hypot(dy) < 20.0 + radii
 }
 
-// The spawner and scarabs receive MoveInLineOfSight independently of normal aggro range.
+// The spawner, mounds and scarabs receive MoveInLineOfSight independently of normal aggro range.
 pub(super) fn notice<W: EngageSink + IdleSink>(
     w: &W,
     s: &Sensor,
@@ -161,10 +309,10 @@ pub(super) fn notice<W: EngageSink + IdleSink>(
                     radius + p.bounding_radius,
                 )
                 && w.line_of_sight(s.guid, Some(s.at), p.at)
-                && if s.entry == SCARAB {
-                    attacks(w.roll())
-                } else {
-                    w.can_spawn_ouro(p.guid)
+                && match s.entry {
+                    SCARAB => attacks(w.roll()),
+                    MOUND => true,
+                    _ => w.can_spawn_ouro(p.guid),
                 }
         })
         .map(|p| p.guid)
@@ -612,6 +760,8 @@ impl Ouro {
 
 pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
     let now = time::now_ms(ctx);
+    // Mounds hatch before an emergence on the same tick clears the arena.
+    update_mounds(ctx, scope, now);
     let rows = ctx.db.game_ouro();
     let due: Vec<_> = match scope {
         TickScope::Only(instance) => rows.by_instance().filter(*instance).collect(),
@@ -660,6 +810,42 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mound_keeps_the_first_sighting_until_a_strict_timeout_or_forced_change() {
+        let mut row = DirtMound::new(1, 2, 1000);
+        assert!(row.queue(7));
+        assert!(!row.queue(8));
+        assert!(row.must_change(1000, false, false));
+        row.change(1000, true, 10000);
+        assert_eq!((row.current, row.queued), (7, 0));
+        assert!(row.queue(8));
+        assert!(!row.must_change(11000, true, false));
+        assert!(row.must_change(11001, true, false));
+        assert!(row.must_change(1001, false, false));
+        assert!(row.must_change(1001, true, true));
+        row.change(1001, true, 0);
+        assert_eq!((row.current, row.queued), (8, 0));
+        assert!(!row.must_change(1001, true, false));
+        assert!(row.must_change(1002, true, false));
+        assert_eq!(row.despawn_at, 31000);
+    }
+
+    #[test]
+    fn mound_wanders_without_a_player_and_retries_an_unresolved_queue() {
+        let mut row = DirtMound::new(1, 2, 0);
+        row.queue(7);
+        row.change(1, true, 0);
+        row.change(2, false, 9000);
+        assert_eq!((row.current, row.queued), (0, 0));
+        assert!(row.queue(8));
+        assert!(row.must_change(3, false, false));
+        row.change(3, false, 9000);
+        assert_eq!((row.current, row.queued), (0, 8));
+        assert!(!row.queue(9));
+        row.change(4, true, 5000);
+        assert_eq!((row.current, row.queued), (8, 0));
+    }
 
     #[test]
     fn sight_checks_include_model_edges_and_only_one_scarab_roll_in_six() {

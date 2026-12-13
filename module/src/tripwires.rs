@@ -2738,6 +2738,10 @@ mod creature_teardown_architecture_test {
         ),
         ("game_ouro", &[("module/src/creatures/ouro.rs", "forget")]),
         (
+            "game_ouro_mound",
+            &[("module/src/creatures/ouro.rs", "forget")],
+        ),
+        (
             "game_ragnaros_phase",
             &[
                 ("module/src/combat/engage.rs", "disengage"),

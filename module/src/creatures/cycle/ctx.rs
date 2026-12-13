@@ -737,17 +737,28 @@ impl IdleSink for CtxWorld<'_> {
     fn returning_home(&self, guid: u64) -> bool {
         eventai::movement::returning_home(self.ctx, guid)
     }
-    fn follow_target_at(&self, guid: u64) -> Option<Point> {
+    fn follow_target_at(&self, guid: u64) -> Option<super::FollowTarget> {
         if distraction::active(self.ctx, guid) {
             return None;
         }
         let creature = crate::pass::unit(self.ctx, guid)?;
-        let target_guid = eventai::movement::follow_target(self.ctx, &creature)?;
+        let mound = creature.map_id == 531 && creature.entry == crate::creatures::ouro::MOUND;
+        let target_guid = if mound {
+            crate::creatures::ouro::following(self.ctx, guid)?
+        } else {
+            eventai::movement::follow_target(self.ctx, &creature)?
+        };
         crate::pass::unit(self.ctx, target_guid)
             .filter(|target| {
                 target.map_id == creature.map_id && target.instance_id == creature.instance_id
             })
-            .map(|target| self.point_of(&target))
+            .map(|target| {
+                if mound {
+                    super::FollowTarget::MoundPlayer(self.point_of(&target))
+                } else {
+                    super::FollowTarget::Summoner(self.point_of(&target))
+                }
+            })
     }
     fn pending_facing(&self, guid: u64) -> Option<f32> {
         eventai::movement::facing(self.ctx, guid)
@@ -1130,6 +1141,9 @@ impl EngageSink for CtxWorld<'_> {
     }
     fn can_spawn_ouro(&self, player: u64) -> bool {
         !crate::auth::is_game_master(self.ctx, player)
+    }
+    fn queue_mound_player(&mut self, mound: u64, player: u64) {
+        crate::creatures::ouro::queue_player(self.ctx, mound, player);
     }
     fn spawn_ouro(&mut self, spawner: u64) {
         self.combat_rows.forget();

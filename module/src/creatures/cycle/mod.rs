@@ -382,7 +382,7 @@ pub(crate) trait IdleSink {
     fn returning_home(&self, _guid: u64) -> bool {
         false
     }
-    fn follow_target_at(&self, _guid: u64) -> Option<Point> {
+    fn follow_target_at(&self, _guid: u64) -> Option<FollowTarget> {
         None
     }
     fn pending_facing(&self, _guid: u64) -> Option<f32> {
@@ -514,6 +514,7 @@ pub(crate) trait EngageSink {
     fn can_wake_gargoyle(&self, player: u64) -> bool;
     fn can_spawn_ouro(&self, player: u64) -> bool;
     fn spawn_ouro(&mut self, spawner: u64);
+    fn queue_mound_player(&mut self, mound: u64, player: u64);
     fn alert(&mut self, creature: u64, invoker: u64, target: Point);
     fn engage(&mut self, creature: u64, victim: u64, pull: Pull);
     fn engagements(&self) -> Vec<Engagement>;
@@ -1251,13 +1252,16 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
     for s in &sensors {
         if s.map_id == 531
             && s.instance_id != 0
-            && matches!(s.entry, super::ouro::SPAWNER | super::ouro::SCARAB)
+            && matches!(
+                s.entry,
+                super::ouro::SPAWNER | super::ouro::SCARAB | super::ouro::MOUND
+            )
         {
             if let Some(player) = super::ouro::notice(w, s, targets) {
-                if s.entry == super::ouro::SPAWNER {
-                    spawners.push(s.guid);
-                } else {
-                    pulls.push((s.guid, player));
+                match s.entry {
+                    super::ouro::SPAWNER => spawners.push(s.guid),
+                    super::ouro::MOUND => w.queue_mound_player(s.guid, player),
+                    _ => pulls.push((s.guid, player)),
                 }
             }
             continue;
@@ -2214,20 +2218,31 @@ fn follow_formation<W: IdleSink + MotionSink>(
     );
 }
 
-const FOLLOW_ARRIVE_YD: f32 = 3.0;
+pub(crate) enum FollowTarget {
+    Summoner(Point),
+    MoundPlayer(Point),
+}
 
-fn follow_authored<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, target: Point) {
+fn follow_authored<W: IdleSink>(
+    w: &mut W,
+    tick: &TickContext,
+    c: &IdleCreature,
+    target: FollowTarget,
+) {
     if leg_in_flight(tick.now_ms, c.leg_ends_ms) {
         return;
     }
+    let (target, gap, gait) = match target {
+        FollowTarget::Summoner(at) => (at, 3.0, w.idle_gait(c.guid, Gait::Walk)),
+        FollowTarget::MoundPlayer(at) => (at, 0.0, Gait::Run),
+    };
     let distance_sq = dist_sq(c.at, target);
-    if distance_sq <= FOLLOW_ARRIVE_YD * FOLLOW_ARRIVE_YD {
+    if distance_sq <= gap * gap {
         return;
     }
     let distance = distance_sq.sqrt();
-    let gait = w.idle_gait(c.guid, Gait::Walk);
     let speed = w.speed_of(c.guid, gait);
-    let max_step = (distance - FOLLOW_ARRIVE_YD).min(speed * tick.tick_secs);
+    let max_step = (distance - gap).min(speed * tick.tick_secs);
     let step = w.navigate(c.guid, (target.x, target.y), max_step, 0.0);
     let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
         return;

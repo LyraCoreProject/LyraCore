@@ -873,7 +873,12 @@ fn composed_definition(ctx: &ReducerContext, creature_guid: u64) -> ComposedDefi
     // CreatureAISelector gives these named scripts priority over EventAI.
     if matches!(
         (creature.map_id, creature.entry),
-        (409, 11666) | (90, 7800) | (531, crate::creatures::ouro::SCARAB)
+        (409, 11666)
+            | (90, 7800)
+            | (
+                531,
+                crate::creatures::ouro::SCARAB | crate::creatures::ouro::MOUND
+            )
     ) || crate::creatures::cycle::aq_trash::scripted(&creature)
         || !super::runs_eventai(ctx, &creature)
     {

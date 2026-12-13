@@ -209,6 +209,7 @@ struct Scenario {
     blind: RefCell<HashSet<(u64, u64)>>,
     pulls: RefCell<Vec<(u64, u64, Pull)>>,
     ouro_spawns: Vec<u64>,
+    mound_sight: Vec<(u64, u64)>,
     game_masters: HashSet<u64>,
     flagged: RefCell<Vec<u64>>,
     combat_flags: RefCell<HashMap<u64, u64>>,
@@ -3207,7 +3208,7 @@ impl IdleSink for Scenario {
     fn returning_home(&self, guid: u64) -> bool {
         self.eventai_returning_home.borrow().contains(&guid)
     }
-    fn follow_target_at(&self, guid: u64) -> Option<Point> {
+    fn follow_target_at(&self, guid: u64) -> Option<FollowTarget> {
         if self
             .movement_intent(guid)
             .and_then(|intent| intent.follow_movement)
@@ -3223,7 +3224,7 @@ impl IdleSink for Scenario {
             .filter(|target| {
                 target.map_id == creature.map_id && target.instance_id == creature.instance_id
             })
-            .map(|target| self.drawn_of(target_guid, target))
+            .map(|target| FollowTarget::Summoner(self.drawn_of(target_guid, target)))
     }
     fn pending_facing(&self, guid: u64) -> Option<f32> {
         let creature = self.creatures.borrow().get(&guid).copied()?;
@@ -3615,6 +3616,9 @@ impl EngageSink for Scenario {
     }
     fn can_spawn_ouro(&self, player: u64) -> bool {
         !self.game_masters.contains(&player)
+    }
+    fn queue_mound_player(&mut self, mound: u64, player: u64) {
+        self.mound_sight.push((mound, player));
     }
     fn spawn_ouro(&mut self, spawner: u64) {
         self.ouro_spawns.push(spawner);
@@ -5713,6 +5717,43 @@ fn ouro_spawner_ignores_gms_and_other_runs_and_fires_once_without_attacking() {
     }
     assert_eq!(w.ouro_spawns, [WOLF]);
     assert!(w.pulls().is_empty());
+}
+
+#[test]
+fn ouro_mound_queues_only_visible_players_in_its_run_and_follows_to_zero_gap() {
+    let at = p(1., 0., 10.);
+    let mut w = wolf_and_player(at)
+        .entry(WOLF, 15712)
+        .tweak(WOLF, |c| {
+            c.map_id = 531;
+            c.instance_id = 7;
+        })
+        .tweak_player(HUNTER, |p| {
+            p.map_id = 531;
+            p.instance_id = 7;
+        })
+        .player(RANGER, p(2., 0., 10.))
+        .tweak_player(RANGER, |p| {
+            p.map_id = 531;
+            p.instance_id = 8;
+        })
+        .wall_between(WOLF, HUNTER);
+    let active = HashSet::from([WOLF]);
+    aggro(&mut w, &catch_all(), &active);
+    assert!(w.mound_sight.is_empty());
+    w.blind.borrow_mut().clear();
+    aggro(&mut w, &catch_all(), &active);
+    assert_eq!(w.mound_sight, [(WOLF, HUNTER)]);
+    assert!(w.pulls().is_empty());
+
+    let mut tick = w.tick(false, catch_all());
+    tick.tick_secs = 1.0;
+    let mound = w.idle_creatures(&active).pop().unwrap();
+    follow_authored(&mut w, &tick, &mound, FollowTarget::MoundPlayer(at));
+    let legs = w.effects();
+    assert_eq!(legs.len(), 1);
+    assert!(legs[0].run);
+    assert_eq!(legs[0].dest, at);
 }
 
 #[test]
