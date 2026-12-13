@@ -111,6 +111,7 @@ pub(crate) trait SpellListSink {
     }
     fn list_text(&mut self, _guid: u64, _text: u32) {}
     fn paralyzed(&mut self, _guid: u64) {}
+    fn scale_victim_threat(&mut self, _caster: &ListCaster, _percent: i32) {}
     fn guard_enraged(&mut self, _caster: &ListCaster) {}
     fn stop_ice_locked_guard(&mut self, _guid: u64) {}
     fn check_observer(&mut self, _caster: &ListCaster) {}
@@ -561,6 +562,7 @@ mod tests {
         casts: Vec<(u64, u32, u64)>,
         texts: Vec<(u64, u32)>,
         larvae: Vec<u64>,
+        threat_changes: Vec<(u64, u64, i32)>,
         guard_calls: Vec<(u64, u64)>,
         observer_checks: Vec<u64>,
         sunder_stacks: u8,
@@ -680,6 +682,10 @@ mod tests {
         }
         fn paralyzed(&mut self, guid: u64) {
             self.larvae.push(guid);
+        }
+        fn scale_victim_threat(&mut self, caster: &ListCaster, percent: i32) {
+            self.threat_changes
+                .push((caster.guid, caster.victim, percent));
         }
         fn guard_enraged(&mut self, caster: &ListCaster) {
             self.guard_calls.push((caster.guid, caster.victim));

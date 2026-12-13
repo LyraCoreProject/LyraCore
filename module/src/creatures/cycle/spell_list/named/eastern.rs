@@ -150,7 +150,7 @@ const MALOWN: &[Action] = &[
 ];
 
 // Scholomance
-const CORPSE: &[Action] = &[fixed(12038, Caster, 0, 0).flags(TRIGGERED | AURA_NOT_PRESENT)];
+const JANDICE: &[Action] = &[fixed(16098, Victim, 10000, 30000)];
 const MALICIA: &[Action] = &[
     fixed(17831, Victim, 4000, 65000),
     fixed(11672, RANDOM, 8000, 24000),
@@ -160,7 +160,7 @@ const MALICIA: &[Action] = &[
     fixed(10917, Caster, 27000, 40000),
     fixed(10917, Caster, 32000, 40000),
     // Healing Touch chooses its next delay from the timer remainder, not TouchCounter.
-    fixed(9889, Caster, 25000, 0),
+    fixed(9889, Caster, 25000, 30000).when(Condition::HealingTouch),
 ];
 const RAVENIAN: &[Action] = &[
     fixed(15550, Victim, 24000, 10000),
@@ -278,7 +278,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         10435 => BARTHILAS,
         10437 => NERUBENKAN,
         10439 => RAMSTEIN,
-        10480 | 10481 => CORPSE,
+        10503 => JANDICE,
         10505 => MALICIA,
         10507 => RAVENIAN,
         10508 => RAS,
@@ -337,8 +337,7 @@ mod tests {
             (10435, &[16793, 10887, 14099]),
             (10437, &[4962, 6016]),
             (10439, &[5568, 17307]),
-            (10480, &[12038]),
-            (10481, &[12038]),
+            (10503, &[16098]),
             (10505, &[17831, 11672, 10929, 10917, 10917, 10917, 9889]),
             (10507, &[15550, 20691, 25174, 10101]),
             (10508, &[18100, 21369, 18763, 26070, 18099, 8398]),
@@ -415,7 +414,6 @@ mod tests {
             (rotation(9237)[5], 1000),
             (rotation(9237)[6], 9000),
             (rotation(9819)[0], 0),
-            (rotation(10505)[6], 25000),
         ] {
             assert_eq!(action.slot.initial_ms, (delay, delay));
             assert_eq!(action.slot.repeat_ms, (0, 0));

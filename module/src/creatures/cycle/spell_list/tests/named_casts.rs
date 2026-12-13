@@ -75,6 +75,41 @@ fn doomrel_summons_once_at_half_health_even_between_whole_percentages() {
 }
 
 #[test]
+fn krastinov_drops_threat_on_attempt_but_emotes_only_on_frenzy_success() {
+    let mut f = fight(11261, 25, 4.0);
+    f.refused.borrow_mut().extend([8269, 18103]);
+    f.passes([T0, T0 + 1000, T0 + 9000]);
+    assert!(f.texts.is_empty());
+    assert_eq!(f.threat_changes, [(CREATURE, VICTIM, -100)]);
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 9001);
+    assert_eq!(f.texts, [(CREATURE, 7797)]);
+    assert_eq!(f.threat_changes.len(), 1);
+    f.pass(T0 + 19000);
+    assert_eq!(f.threat_changes, [(CREATURE, VICTIM, -100); 2]);
+    assert_eq!(f.texts.len(), 1);
+}
+
+#[test]
+fn malicia_repeats_healing_touch_from_the_timer_left_before_the_update() {
+    for (remaining, delay) in [(0, 5500), (1, 5500), (2, 30000)] {
+        let mut f = fight(10505, 100, 4.0);
+        let due = T0 + 25000;
+        f.passes([T0, due - remaining]);
+        assert!(!f.cast_spells().contains(&9889));
+        f.refused.borrow_mut().insert(9889);
+        f.pass(due + 1);
+        let repeat = due + 1 + delay;
+        assert_eq!(f.timers().ready_ms[6], repeat);
+        f.refused.borrow_mut().clear();
+        f.pass(repeat);
+        assert!(!f.cast_spells().contains(&9889));
+        f.pass(repeat + 1);
+        assert_eq!(f.casts.last(), Some(&(CREATURE, 9889, CREATURE)));
+    }
+}
+
+#[test]
 fn dungeon_scripts_keep_their_first_delays_and_distinguish_victim_from_random_threat() {
     for (entry, delay, spell, target) in [
         (9031, 3000, 13787, CREATURE),
@@ -83,7 +118,10 @@ fn dungeon_scripts_keep_their_first_delays_and_distinguish_victim_from_random_th
         (10385, 20000, 16336, VICTIM),
         (10432, 2000, 18399, CREATURE),
         (10502, 5000, 15487, VICTIM),
+        (10503, 10000, 16098, VICTIM),
         (10504, 7000, 15570, HEALER),
+        (10507, 15000, 20691, VICTIM),
+        (10508, 2000, 18100, CREATURE),
         (15327, 3000, 25190, HEALER),
         (15343, 2000, 25174, VICTIM),
     ] {

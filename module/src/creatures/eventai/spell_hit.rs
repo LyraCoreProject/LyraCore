@@ -19,6 +19,7 @@ enum Reaction {
     StopAndDespawn(u32),
     RestoreAura(u32),
     ForwardDeath(u32),
+    ProjectionLeech,
 }
 
 fn reaction(entry: u32, spell: u32) -> Option<Reaction> {
@@ -33,6 +34,7 @@ fn reaction(entry: u32, spell: u32) -> Option<Reaction> {
             remove: 23257,
             cast: 23260,
         },
+        (11263, 17652) => ProjectionLeech,
         (10980, 17163) => StopAndDespawn(1000),
         (5925, 8178 | 8179) => return None,
         (5925, _) => ClearAuras([spell, 8178]),
@@ -48,7 +50,7 @@ fn reaction(entry: u32, spell: u32) -> Option<Reaction> {
     })
 }
 
-pub(super) fn on_hit(ctx: &ReducerContext, target: &WorldEntity, spell_id: u32) {
+pub(super) fn on_hit(ctx: &ReducerContext, target: &WorldEntity, caster_guid: u64, spell_id: u32) {
     if target.is_player() {
         return;
     }
@@ -98,6 +100,14 @@ pub(super) fn on_hit(ctx: &ReducerContext, target: &WorldEntity, spell_id: u32) 
                 spell::cast::resolve::apply_script_auras(ctx, id, guid, target, false);
             }
         }
+        Reaction::ProjectionLeech => {
+            // scholo_trash.cpp adds health directly, even when the caster is already full.
+            if let Some(mut caster) = ctx.db.game_world_entity().guid().find(caster_guid) {
+                caster.health = caster.health.saturating_add(1000).min(caster.max_health);
+                caster.update(ctx);
+                crate::creatures::despawn_creature_entity(ctx, guid);
+            }
+        }
         Reaction::ForwardDeath(entry) => {
             let links = relay::creatures_in_range(
                 ctx,
@@ -124,6 +134,14 @@ pub(super) fn despawn_after_hit(entry: u32, spell_id: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{despawn_after_hit, reaction, Reaction::*};
+
+    #[test]
+    fn only_projection_leech_consumes_the_spectral_projection() {
+        assert_eq!(reaction(11263, 17652), Some(ProjectionLeech));
+        assert_eq!(reaction(11263, 17651), None);
+        assert_eq!(reaction(11263, 17653), None);
+        assert_eq!(reaction(10480, 17652), None);
+    }
 
     #[test]
     fn hunter_demons_react_only_to_their_sting_ranks() {

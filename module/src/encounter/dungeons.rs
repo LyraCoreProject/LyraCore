@@ -5,7 +5,7 @@ pub(crate) mod dialogue;
 pub(crate) mod dire_maul;
 pub(crate) mod naxxramas;
 mod razorfen_kraul;
-mod scholomance;
+pub(crate) mod scholomance;
 pub(crate) mod uldaman;
 mod wailing_caverns;
 pub(crate) mod zulgurub;
@@ -193,6 +193,9 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
         (DIRE_MAUL, 11489 | 11501) if engaged && unit.instance_id != 0 => {
             return dire_maul::aggro(ctx, unit);
         }
+        (scholomance::MAP, _) if engaged && unit.instance_id != 0 => {
+            return scholomance::aggro(ctx, unit);
+        }
         (GNOMEREGAN, 7800) => THERMAPLUGG,
         (ULDAMAN, 2748) => ARCHAEDAS,
         _ => return,
@@ -250,6 +253,7 @@ pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
         }
         deadmines::MAP => deadmines::created(ctx, unit),
         ULDAMAN => uldaman::created(ctx, unit),
+        scholomance::MAP => scholomance::reset(ctx, unit),
         razorfen_kraul::MAP => razorfen_kraul::created(ctx, unit),
         wailing_caverns::MAP => wailing_caverns::created(ctx, unit),
         zulgurub::MAP => zulgurub::created(ctx, unit),
@@ -364,6 +368,9 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     if death.entry == 11831 {
         zulgurub::creatures::doctor_died(ctx, death);
         return;
+    }
+    if death.entry == scholomance::UNSTABLE_CORPSE {
+        return scholomance::explode(ctx, death);
     }
     let Some((map, id)) = death_event(death.entry, || {
         ctx.db
