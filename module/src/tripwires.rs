@@ -3195,7 +3195,6 @@ mod combat_rows_forget_tripwire {
         "face",
         "follow_leg",
         "halt",
-        "list_text", // Dialogue sends a message without changing combat.
         "note_spread",
         "patrol_step",
         "queue_mound_player", // Only changes the target queue in game_ouro_mound.

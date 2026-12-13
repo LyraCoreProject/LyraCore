@@ -90,7 +90,8 @@ const TORTHELDRIN: &[Action] = &[
 const KALENDRIS: &[Action] = &[
     retry(17146, Victim, (5000, 10000), (9000, 11000)).flags(AURA_NOT_PRESENT),
     retry(22919, Victim, (10000, 20000), (18000, 23000)),
-    // Mind Blast's cooldown depends on the AI's melee movement state.
+    // Sample victim distance for the movement switch after Mind Blast in dire_maul.
+    retry(17287, Victim, (0, 0), (7000, 10000)).within(30),
     retry(7645, OTHER_PLAYER, (20000, 30000), (25000, 35000)),
     retry(22917, Caster, (0, 0), (0, 0)).below(50),
 ];
@@ -444,7 +445,7 @@ mod tests {
             (11483, &[14514, 15659]),
             (11484, &[13748, 22940]),
             (11486, &[22995, 22920]),
-            (11487, &[17146, 22919, 7645, 22917]),
+            (11487, &[17146, 22919, 17287, 7645, 22917]),
             (11489, &[5568, 22916, 22924, 8269, 22994]),
             (11490, &[22478]),
             (11496, &[5568, 16128]),
@@ -550,7 +551,7 @@ mod tests {
         assert_eq!(celebras[2].slot.target, Caster);
         assert_eq!(celebras[2].slot.cast_flags, INTERRUPT_PREVIOUS);
         assert_eq!(
-            actions(11487).unwrap()[2].slot.target,
+            actions(11487).unwrap()[3].slot.target,
             RandomThreatNotTop {
                 select_flags: PLAYER
             }
