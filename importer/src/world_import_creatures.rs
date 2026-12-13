@@ -1682,7 +1682,7 @@ fn formations(
     ))
 }
 
-/// Totems, target dummies and festival displays can be summoned without a world spawn in the slice.
+/// Orphans, totems, target dummies and festival displays can be summoned without a world spawn in the slice.
 fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
     if entries.contains(&7607) {
         entries.extend([7789, 7787, 8876, 7788, 8877, 7275, 7796]);
@@ -1705,8 +1705,14 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     for row in dump.columns("spell_template", &columns)?.iter() {
         for (effect, misc) in columns[..3].iter().zip(&columns[3..6]) {
             let kind = row.number::<u32>(effect)?;
-            if matches!(kind, 41 | 42 | 87..=90) {
+            if matches!(kind, 41 | 42 | 87..=90 | 97) {
                 if let Ok(entry @ 1..) = u32::try_from(row.number::<i64>(misc)?) {
+                    if kind == 97
+                        && lyracore_importer::spell_kind::effect_kind_by_misc_value(97, entry)
+                            .is_none()
+                    {
+                        continue;
+                    }
                     if kind == 41 && crate::spell::festival_focus(entry).is_none() {
                         continue;
                     }
@@ -1859,13 +1865,14 @@ pub(crate) mod tests {
              effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));
              INSERT INTO spell_template VALUES (1,5875,87,88,89,2523,3579,3527),
              (2,5875,90,74,0,6112,22,33), (4071,5875,42,0,0,2673,0,0), (5200,5875,42,0,0,636,0,0),
-             (15092,5875,42,64,64,8996,0,0);",
+             (15092,5875,42,64,64,8996,0,0), (23012,5875,97,0,0,14444,0,0),
+             (23013,5875,97,0,0,14305,0,0), (30152,5875,97,0,0,17254,0,0);",
         );
         let mut entries = HashSet::from([416]);
         include_summon_templates(&source, &mut entries).unwrap();
         assert_eq!(
             entries,
-            HashSet::from([416, 2523, 3579, 3527, 6112, 2673, 8996])
+            HashSet::from([416, 2523, 3579, 3527, 6112, 2673, 8996, 14444, 14305])
         );
     }
 

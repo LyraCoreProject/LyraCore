@@ -304,16 +304,8 @@ pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameArea
     let entrant = Entrant { ctx, player };
     let guid = player.guid;
     if let Some(&(_, orphan, quest)) = CHILDRENS_WEEK.iter().find(|&&(id, _, _)| id == trigger.id) {
-        let accompanied = ctx
-            .db
-            .game_world_entity()
-            .by_owner_guid()
-            .filter(guid)
-            .any(|pet| {
-                pet.entry == orphan
-                    && !pet.dead
-                    && crate::helpers::in_same_partition(&pet, player.map_id, player.instance_id)
-            });
+        let accompanied =
+            crate::creatures::mini_pet::current(ctx, player).is_some_and(|pet| pet.entry == orphan);
         if accompanied {
             crate::quest::event_happened(ctx, guid, quest);
         }

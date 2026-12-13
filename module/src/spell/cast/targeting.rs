@@ -1814,6 +1814,10 @@ pub(crate) fn apply_effect(
         }
     };
     match kind {
+        EffectKind::SummonCritter => {
+            crate::creatures::mini_pet::summon(ctx, caster_guid, e);
+            EffectHit::none()
+        }
         EffectKind::SummonTotem => {
             if let Err(error) =
                 crate::creatures::eventai::mobility::summon_totem(ctx, caster_guid, hdr, e, points)

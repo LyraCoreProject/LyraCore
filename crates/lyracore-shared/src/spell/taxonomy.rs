@@ -174,6 +174,8 @@ effect_kinds! {
     // Passive defenses granted while their spell is learned.
     E_PARRY => Parry = 0x42,
     E_BLOCK => Block = 0x43,
+    // Spell.dbc effect 97: p0 names the creature in the caster's mini-pet slot.
+    E_SUMMON_CRITTER => SummonCritter = 0x44,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -406,6 +408,7 @@ mod tests {
         assert_eq!(E_SKILL, 0x41);
         assert_eq!(E_PARRY, 0x42);
         assert_eq!(E_BLOCK, 0x43);
+        assert_eq!(E_SUMMON_CRITTER, 0x44);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_PERIODIC_SELF_TRIGGER, 0x94);

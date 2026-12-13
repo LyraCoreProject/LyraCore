@@ -1076,15 +1076,114 @@ fn sentry_point_extends_the_waiting_mages_visit_only_for_a_new_quest_entrant() {
     assert_eq!(credits.len(), 2);
 }
 
+fn orphan_spell(shard: &Standalone, spell: u32, orphan: u32, kind: u8) {
+    use lyracore_shared::spell::taxonomy::{P_ENTRY, T_SELF};
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Summon Orphan"),
+            ("spell_level", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(spell, 0),
+            ),
+            ("spell_id", &spell),
+            ("kind", &kind),
+            ("target", &T_SELF),
+            ("p_0", &orphan),
+            ("p_0_kind", &P_ENTRY),
+        ],
+    );
+}
+
+fn orphan_whistle(shard: &Standalone, item: u32, spell: u32, orphan: u32) -> String {
+    use lyracore_shared::spell::taxonomy::E_SUMMON_CRITTER;
+    trigger_creature(shard, orphan);
+    orphan_spell(shard, spell, orphan, E_SUMMON_CRITTER);
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &item),
+            ("name", &"Orphan Whistle"),
+            ("max_stack", &1),
+            ("spellid_1", &spell),
+        ],
+    );
+    shard.assert_call("debug_grant_item", &["1", &item.to_string(), "1"]);
+    shard.query_rows(&format!(
+        "SELECT slot FROM game_item_instance WHERE owner_guid = 1 AND entry = {item}"
+    ))[0]["slot"]
+        .clone()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn mini_pets_leave_on_death_map_change_and_logout() {
+    let shard = realm("orphan-lifetime");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let slot = orphan_whistle(&shard, 18598, 23013, 14305);
+    let count = || {
+        shard
+            .query_rows("SELECT guid FROM game_world_entity WHERE owner_guid = 1 AND entry = 14305")
+            .len()
+    };
+    let summon = || {
+        shard.assert_call("debug_use_item", &["1", &slot]);
+        assert_eq!(count(), 1);
+    };
+    shard.assert_call("debug_teleport", &["1", "0", "0", "20", "30", "0"]);
+    summon();
+    shard.assert_call("debug_teleport", &["1", "0", "10", "20", "30", "0"]);
+    shard.assert_call("debug_advance_roll_batch", &["80"]);
+    assert_eq!(count(), 1);
+    shard.assert_call("debug_teleport", &["1", "0", "210", "20", "30", "0"]);
+    shard.assert_call("debug_advance_roll_batch", &["80"]);
+    assert_eq!(count(), 0);
+    summon();
+    shard.assert_call("debug_teleport", &["1", "1", "10", "20", "30", "0"]);
+    assert_eq!(count(), 0);
+    summon();
+    shard.assert_call("debug_set_health", &["1", "0"]);
+    assert_eq!(count(), 0);
+    shard.assert_call("debug_set_health", &["1", "100"]);
+    summon();
+    shard.assert_call("debug_logout_character", &["1"]);
+    assert_eq!(count(), 0);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_the_entrants_matching_orphan_credits_each_sightseeing_quest() {
     let shard = realm("trigger-orphans");
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
-    for entry in [14305, 14444] {
-        trigger_creature(&shard, entry);
-        spawn_beside(&shard, entry);
-    }
+    let human = orphan_whistle(&shard, 18598, 23013, 14305);
+    let orc = orphan_whistle(&shard, 18597, 23012, 14444);
+    // Neither a combat pet nor an arbitrary owned creature may stand in for the mini-pet.
+    orphan_spell(
+        &shard,
+        931002,
+        14305,
+        lyracore_shared::spell::taxonomy::E_SUMMON_PET,
+    );
+    shard.assert_call("debug_force_cast_at", &["1", "931002", "1"]);
+    let guid = spawn_beside(&shard, 14444);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET owner_guid = 1 WHERE guid = {guid}"
+    ));
+    let whistle = |slot: &str| shard.assert_call("debug_use_item", &["1", slot]);
+    let owned = || {
+        shard
+            .query_rows("SELECT guid FROM game_world_entity WHERE owner_guid = 1")
+            .len()
+    };
+    let before = owned();
+    assert_eq!(before, 2);
     for (id, orphan, quest) in [
         (3546, 14305, 1479),
         (3547, 14444, 1800),
@@ -1099,22 +1198,24 @@ fn only_the_entrants_matching_orphan_credits_each_sightseeing_quest() {
         let credits = || {
             shard.query_rows(&format!("SELECT character_guid FROM game_character_quest_event_credit WHERE quest_entry = {quest}"))
         };
-        let other = if orphan == 14305 { 14444 } else { 14305 };
-        shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET owner_guid = 2 WHERE entry = {orphan}"
-        ));
-        shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET owner_guid = 1 WHERE entry = {other}"
-        ));
+        let (matching, other) = if orphan == 14305 {
+            (&human, &orc)
+        } else {
+            (&orc, &human)
+        };
         enter();
-        assert!(credits().is_empty());
-        shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET owner_guid = 1 WHERE entry = {orphan}"
-        ));
+        assert!(credits().is_empty(), "mere ownership credited {id}");
+        whistle(other);
+        enter();
+        assert!(credits().is_empty(), "wrong mini-pet credited {id}");
+        whistle(matching);
+        assert_eq!(owned(), before + 1, "replacement left two mini-pets");
         enter();
         enter();
         assert_eq!(credits().len(), 1);
         assert_eq!(credits()[0]["character_guid"], "1");
+        whistle(matching);
+        assert_eq!(owned(), before, "repeating the whistle must dismiss");
     }
 }
 

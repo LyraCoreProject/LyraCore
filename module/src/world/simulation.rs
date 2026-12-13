@@ -9,6 +9,7 @@ impl WorldEntity {
         crate::summoning_ritual::character_left(ctx, guid);
         crate::gameobject::script::remove_owned(ctx, guid);
         if lyracore_shared::guid::high(guid) == 0 {
+            crate::creatures::mini_pet::remove(ctx, guid);
             crate::pvp::forget_contested(ctx, guid);
             crate::ghost::cancel_release(ctx, guid);
             super::clear_fall(ctx, guid);

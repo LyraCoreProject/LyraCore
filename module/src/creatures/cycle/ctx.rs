@@ -2506,12 +2506,15 @@ impl PetSink for CtxWorld<'_> {
             })
             .map(|p| {
                 let (pet_at, _, pet_moving) = self.follow_pose(&p);
+                let mini = crate::creatures::mini_pet::is_mini_pet(p.guid, p.owner_guid);
                 let guardian = crate::creatures::guardian::is_guardian(self.ctx, p.guid);
                 let victim = melee
                     .attacker_guid()
                     .find(p.guid)
                     .map(|row| row.target_guid);
-                let (command, react, attack_target, command_follow, resume_follow) = if guardian {
+                let (command, react, attack_target, command_follow, resume_follow) = if mini {
+                    (PetOrder::Follow, PetReact::Passive, 0, false, false)
+                } else if guardian {
                     let own_victim = crate::threat::top_threat_target(self.ctx, p.guid)
                         .or(victim)
                         .filter(|target| pet::may_attack(self.ctx, p.owner_guid, p.guid, *target));
@@ -2568,7 +2571,21 @@ impl PetSink for CtxWorld<'_> {
                         .find(p.owner_guid)
                         .filter(|o| !o.dead || (guardian && attack_target != 0))
                         .and_then(|o| {
-                            let (at, orientation, moving) = self.follow_pose(&o);
+                            let (at, mut orientation, moving) = self.follow_pose(&o);
+                            let combined_radii =
+                                crate::combat::reach::bounding_radius(self.ctx, &o)
+                                    + crate::combat::reach::bounding_radius(self.ctx, &p);
+                            if mini {
+                                // Pet::Update measures the leash from the edges of both models.
+                                if !crate::helpers::in_same_partition(&p, o.map_id, o.instance_id)
+                                    || super::dist_sq(at, pet_at)
+                                        >= (120.0 + combined_radii).powi(2)
+                                {
+                                    return None;
+                                }
+                                // MINI_PET_FOLLOW_ANGLE is π, a quarter turn past PET_FOLLOW_ANGLE.
+                                orientation += std::f32::consts::FRAC_PI_2;
+                            }
                             if guardian
                                 && (o.map_id != p.map_id
                                     || o.instance_id != p.instance_id
@@ -2580,8 +2597,7 @@ impl PetSink for CtxWorld<'_> {
                                 guid: o.guid,
                                 at,
                                 orientation,
-                                combined_radii: crate::combat::reach::bounding_radius(self.ctx, &o)
-                                    + crate::combat::reach::bounding_radius(self.ctx, &p),
+                                combined_radii,
                                 either_moving: moving || pet_moving,
                                 map_id: o.map_id,
                                 instance_id: o.instance_id,
