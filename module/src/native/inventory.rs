@@ -54,22 +54,31 @@ pub(super) fn item_refusal_packet(refusal: ItemRefusal) -> Packet {
 
 fn slot(
     ctx: &ReducerContext,
-    guid: u64,
-    slot: u8,
+    item: &ItemInstance,
     view: &codec::ItemInstanceView,
     packets: &mut Vec<Packet>,
 ) {
-    packets.extend(codec::build_inv_slot_values(guid, slot, view.guid).map(update));
-    if let Some(values) = codec::build_visible_item_values(guid, slot, view) {
-        let packet = update(values);
-        super::visibility::broadcast(ctx, guid, packet.opcode, packet.body.clone(), true);
-        packets.push(packet);
+    let guid = item.owner_guid;
+    let slot = item.slot;
+    if item.bank_position == 0 {
+        packets.extend(codec::build_inv_slot_values(guid, slot, view.guid).map(update));
+        if let Some(values) = codec::build_visible_item_values(guid, slot, view) {
+            let packet = update(values);
+            super::visibility::broadcast(ctx, guid, packet.opcode, packet.body.clone(), true);
+            packets.push(packet);
+        }
     }
-    if let Some((bag_slot, position)) = codec::bag_content_parts(slot) {
+    if let Some((bag_slot, position)) = item.address().container() {
         if let Some(bag) = item_in_slot(ctx, guid, bag_slot) {
             let (opcode, body) = codec::build_container_slot_values(bag.guid, position, view.guid);
             packets.push(Packet { opcode, body });
         }
+    }
+}
+
+pub(crate) fn bag_item_crossed_bank(ctx: &ReducerContext, owner: u64, entry: u32) {
+    if super::has_world_session(ctx, owner) {
+        super::quest::item_changed(ctx, owner, entry);
     }
 }
 
@@ -97,19 +106,13 @@ pub(crate) fn bag_replaced(
 
 fn clear_slot(ctx: &ReducerContext, item: &ItemInstance, packets: &mut Vec<Packet>) {
     // A swap can already have filled the vacated slot with another item.
-    if item_in_slot(ctx, item.owner_guid, item.slot).is_none() {
-        slot(
-            ctx,
-            item.owner_guid,
-            item.slot,
-            &codec::ItemInstanceView::default(),
-            packets,
-        );
+    if item_in_slot(ctx, item.owner_guid, item.address()).is_none() {
+        slot(ctx, item, &codec::ItemInstanceView::default(), packets);
     }
 }
 
 fn receipt(row: &ItemInstance, count: u32, stack_add: bool, push: ItemPush) -> Packet {
-    let (bag, position) = codec::bag_content_parts(row.slot).unwrap_or((255, row.slot));
+    let (bag, position) = row.address().container().unwrap_or((255, row.slot));
     let mut receipt = codec::build_item_push_result(
         row.owner_guid,
         bag,
@@ -258,7 +261,7 @@ pub(crate) fn item_restored(ctx: &ReducerContext, item: &ItemInstance, new_slot:
     let view = super::view::item(ctx, item);
     create_item(&view, &mut packets);
     if new_slot {
-        slot(ctx, item.owner_guid, item.slot, &view, &mut packets);
+        slot(ctx, item, &view, &mut packets);
     }
     if item.slot <= 18 {
         armor_and_resistances(ctx, item.owner_guid, &mut packets);
@@ -278,7 +281,7 @@ pub(crate) fn item_changed(
     }
     if previous.zip(current).is_some_and(|(old, row)| {
         old.owner_guid == row.owner_guid
-            && old.slot == row.slot
+            && old.address() == row.address()
             && old.stack_count == row.stack_count
             && old.durability == row.durability
             && old.enchant_id == row.enchant_id
@@ -308,7 +311,7 @@ pub(crate) fn item_changed(
         (None, Some(row)) => {
             let view = super::view::item(ctx, row);
             create_item(&view, &mut packets);
-            slot(ctx, row.owner_guid, row.slot, &view, &mut packets);
+            slot(ctx, row, &view, &mut packets);
             if let Some(push) = push {
                 gain(ctx, row, row.stack_count, false, push, &mut packets);
             }
@@ -329,10 +332,10 @@ pub(crate) fn item_changed(
                     codec::build_destroy_object(row.guid),
                 )));
                 create_item(&view, &mut packets);
-                if old.slot == row.slot {
-                    slot(ctx, row.owner_guid, row.slot, &view, &mut packets);
+                if old.address() == row.address() {
+                    slot(ctx, row, &view, &mut packets);
                 }
-            } else if old.slot != row.slot {
+            } else if old.address() != row.address() {
                 // vmangos sends the create block again when `Player::RemoveItem` takes an Item
                 // out of its slot, and again when the next slot gets it.
                 let removed = codec::ItemInstanceView {
@@ -345,9 +348,9 @@ pub(crate) fn item_changed(
                 // `Player::SplitItem`, `_StoreItem` and `DestroyItemCount` do so for a new count.
                 create_item(&view, &mut packets);
             }
-            if old.slot != row.slot {
+            if old.address() != row.address() {
                 clear_slot(ctx, old, &mut packets);
-                slot(ctx, row.owner_guid, row.slot, &view, &mut packets);
+                slot(ctx, row, &view, &mut packets);
                 let mut mask = codec::update_mask::UpdateMaskValues::new();
                 mask.set_u64(
                     codec::update_mask::idx::ITEM_CONTAINED,
@@ -366,8 +369,8 @@ pub(crate) fn item_changed(
                         row.guid,
                         view.enchantment,
                     )));
-                    if old.slot == row.slot {
-                        slot(ctx, row.owner_guid, row.slot, &view, &mut packets);
+                    if old.address() == row.address() {
+                        slot(ctx, row, &view, &mut packets);
                     }
                 }
             }
@@ -378,7 +381,7 @@ pub(crate) fn item_changed(
                     (old.durability != row.durability).then_some(row.durability),
                 )));
             }
-            if let Some(push) = push.filter(|_| old.slot == row.slot) {
+            if let Some(push) = push.filter(|_| old.address() == row.address()) {
                 gain(
                     ctx,
                     row,
@@ -394,7 +397,7 @@ pub(crate) fn item_changed(
     let affects_resistances = match (previous, current) {
         (Some(old), Some(row)) => {
             (old.slot <= 18 || row.slot <= 18)
-                && (old.slot != row.slot
+                && (old.address() != row.address()
                     || (old.durability == 0) != (row.durability == 0)
                     || old.enchant_id != row.enchant_id
                     || old.random_property_id != row.random_property_id)
@@ -405,9 +408,14 @@ pub(crate) fn item_changed(
         armor_and_resistances(ctx, row.owner_guid, &mut packets);
     }
     super::send_packets_to_character(ctx, row.owner_guid, packets);
-    if previous.map(|row| (row.entry, row.stack_count))
-        != current.map(|row| (row.entry, row.stack_count))
-    {
+    let quest_state = |row: &ItemInstance| {
+        (
+            row.entry,
+            row.stack_count,
+            crate::items::is_carried_slot(row.slot),
+        )
+    };
+    if previous.map(quest_state) != current.map(quest_state) {
         super::quest::item_changed(ctx, row.owner_guid, row.entry);
         if let Some(old) = previous.filter(|old| old.entry != row.entry) {
             super::quest::item_changed(ctx, old.owner_guid, old.entry);
@@ -454,7 +462,7 @@ pub(crate) fn item_flags_changed(ctx: &ReducerContext, item: &ItemInstance) {
 
 fn wrap(ctx: &ReducerContext, guid: u64, request: &CMSG_WRAP_ITEM) -> Result<(), Rollback> {
     let find = |bag, position| {
-        codec::inventory_slot(bag, position).and_then(|slot| item_in_slot(ctx, guid, slot))
+        codec::inventory_address(bag, position).and_then(|slot| item_in_slot(ctx, guid, slot))
     };
     let paper = find(request.gift_bag_index, request.gift_slot);
     let item = find(request.item_bag_index, request.item_slot);
@@ -508,7 +516,7 @@ fn read_item(
     ctx: &ReducerContext,
     connection: ConnectionId,
     guid: u64,
-    slot: Option<u8>,
+    slot: Option<lyracore_shared::item::ItemSlot>,
 ) -> Result<(), Rollback> {
     let missing = || {
         Rollback::replies(
@@ -552,7 +560,7 @@ pub(super) fn receive(
     message: ClientOpcodeMessage,
 ) -> Result<(), Unhandled> {
     let slots = match &message {
-        ClientOpcodeMessage::CMSG_DESTROYITEM(c) => [codec::inventory_slot(c.bag, c.slot), None],
+        ClientOpcodeMessage::CMSG_DESTROYITEM(c) => [codec::inventory_address(c.bag, c.slot), None],
         ClientOpcodeMessage::CMSG_SPLIT_ITEM(c)
             if c.amount == 0
                 || (c.source_bag, c.source_slot) == (c.destination_bag, c.destination_slot) =>
@@ -560,8 +568,8 @@ pub(super) fn receive(
             return Ok(())
         }
         ClientOpcodeMessage::CMSG_SPLIT_ITEM(c) => [
-            codec::inventory_slot(c.source_bag, c.source_slot),
-            codec::inventory_slot(c.destination_bag, c.destination_slot),
+            codec::inventory_address(c.source_bag, c.source_slot),
+            codec::inventory_address(c.destination_bag, c.destination_slot),
         ],
         ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM_SLOT(c) => {
             let slot = c.destination_slot;
@@ -577,31 +585,32 @@ pub(super) fn receive(
             else {
                 return Ok(());
             };
-            [Some(item.slot), Some(slot)]
+            [Some(item.address()), Some(slot.into())]
         }
         ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM(c) => {
-            [codec::inventory_slot(c.source_bag, c.source_slot), None]
+            [codec::inventory_address(c.source_bag, c.source_slot), None]
         }
         ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(c) => {
-            [codec::inventory_slot(c.source_bag, c.source_slot), None]
+            [codec::inventory_address(c.source_bag, c.source_slot), None]
         }
         ClientOpcodeMessage::CMSG_SWAP_INV_ITEM(c) => [
-            codec::inventory_slot(u8::MAX, c.source_slot.as_int()),
-            codec::inventory_slot(u8::MAX, c.destination_slot.as_int()),
+            codec::inventory_address(u8::MAX, c.source_slot.as_int()),
+            codec::inventory_address(u8::MAX, c.destination_slot.as_int()),
         ],
         ClientOpcodeMessage::CMSG_SWAP_ITEM(c) => [
-            codec::inventory_slot(c.source_bag, c.source_slot),
-            codec::inventory_slot(c.destination_bag, c.destionation_slot),
+            codec::inventory_address(c.source_bag, c.source_slot),
+            codec::inventory_address(c.destination_bag, c.destionation_slot),
         ],
-        ClientOpcodeMessage::CMSG_USE_ITEM(c) => {
-            [codec::inventory_slot(c.bag_index, c.bag_slot), None]
-        }
+        ClientOpcodeMessage::CMSG_USE_ITEM(c) => [
+            codec::inventory_slot(c.bag_index, c.bag_slot).map(Into::into),
+            None,
+        ],
         ClientOpcodeMessage::CMSG_READ_ITEM(c) => {
             return Ok(read_item(
                 ctx,
                 connection,
                 guid,
-                codec::inventory_slot(c.bag_index, c.slot),
+                codec::inventory_address(c.bag_index, c.slot),
             )?);
         }
         ClientOpcodeMessage::CMSG_ITEM_NAME_QUERY(c) => {
@@ -760,7 +769,7 @@ pub(super) fn receive(
                 let outcome = crate::items::apply_item_use_on(
                     ctx,
                     guid,
-                    source,
+                    source.slot,
                     Some(c.spell_index),
                     target,
                 )?;

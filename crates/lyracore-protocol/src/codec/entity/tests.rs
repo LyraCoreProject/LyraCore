@@ -1518,3 +1518,18 @@ fn a_create_carries_the_shown_pool_and_the_reserve_pool_to_owner_and_peers() {
         );
     }
 }
+
+#[test]
+fn bank_contents_never_replace_the_bag_or_write_buyback_fields() {
+    for socket in 63..=68 {
+        let bag = worn_item(socket, 1234, 4496, 0);
+        let mut child = worn_item(socket, 5678, 25, 0);
+        child.bank_position = 36;
+        child.contained_guid = Some(bag.guid);
+        let create = self_sent(&warrior_entity(), &[bag, child], &[]);
+        assert_eq!(inventory_guid(&create, u16::from(socket)), 1234);
+        for slot in 69..=80 {
+            assert_eq!(inventory_guid(&create, slot), 0);
+        }
+    }
+}

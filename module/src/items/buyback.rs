@@ -5,6 +5,63 @@ use crate::{game_character_buyback, ItemInstance, ItemTemplate};
 pub(crate) const BUYBACK_START: u8 = 69;
 pub(crate) const BUYBACK_END: u8 = 81;
 
+/// Keep the original nested product in buyback rows and pre-bank transfer payloads.
+/// A sold item has no bank address.
+#[derive(Clone, spacetimedb::SpacetimeType)]
+pub struct StoredItem {
+    pub guid: u64,
+    pub entry: u32,
+    pub owner_identity: spacetimedb::Identity,
+    pub owner_guid: u64,
+    pub slot: u8,
+    pub stack_count: u32,
+    pub durability: u32,
+    pub created_at: Timestamp,
+    pub enchant_id: u32,
+    pub soulbound: bool,
+    pub random_property_id: u32,
+    pub item_text_id: u32,
+}
+
+impl From<StoredItem> for ItemInstance {
+    fn from(row: StoredItem) -> Self {
+        Self {
+            guid: row.guid,
+            entry: row.entry,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+            owner_guid: row.owner_guid,
+            slot: row.slot,
+            stack_count: row.stack_count,
+            durability: row.durability,
+            created_at: row.created_at,
+            enchant_id: row.enchant_id,
+            soulbound: row.soulbound,
+            random_property_id: row.random_property_id,
+            bank_position: 0,
+            item_text_id: row.item_text_id,
+        }
+    }
+}
+
+impl From<ItemInstance> for StoredItem {
+    fn from(item: ItemInstance) -> Self {
+        Self {
+            guid: item.guid,
+            entry: item.entry,
+            owner_identity: item.owner_identity,
+            owner_guid: item.owner_guid,
+            slot: item.slot,
+            stack_count: item.stack_count,
+            durability: item.durability,
+            created_at: item.created_at,
+            enchant_id: item.enchant_id,
+            soulbound: item.soulbound,
+            random_property_id: item.random_property_id,
+            item_text_id: item.item_text_id,
+        }
+    }
+}
+
 #[table(accessor = game_buyback_item, index(accessor = by_character, btree(columns = [character_guid])))]
 pub struct BuybackItem {
     #[primary_key]
@@ -13,7 +70,7 @@ pub struct BuybackItem {
     pub slot: u8,
     pub price: u32,
     pub timestamp: u32,
-    pub item: ItemInstance,
+    pub item: StoredItem,
     pub temporary_enchantment: Option<super::temporary_enchantment::PausedEnchantment>,
 }
 
@@ -58,7 +115,7 @@ pub(crate) fn clear(ctx: &ReducerContext, character_guid: u64) {
         if !crate::transfer::is_in_transit(ctx, character_guid) {
             crate::native::economy::buyback_removed(ctx, &row);
             crate::native::economy::buyback_destroyed(ctx, &row);
-            crate::native::realm_petition::charter_discarded(ctx, character_guid, &row.item);
+            crate::native::realm_petition::charter_discarded(ctx, character_guid, &row.item.into());
         }
     }
     ctx.db
@@ -167,7 +224,7 @@ pub(super) fn sell(
         slot,
         price,
         timestamp: (elapsed as u32).wrapping_add(30 * 3600),
-        item,
+        item: item.into(),
         temporary_enchantment: if partial {
             None
         } else {

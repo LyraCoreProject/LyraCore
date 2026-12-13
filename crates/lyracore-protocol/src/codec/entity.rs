@@ -601,7 +601,9 @@ fn set_character_fields(
         }
     }
     for item in inventory {
-        if let Some(field) = inventory_field(item.slot).filter(|_| is_self) {
+        if let Some(field) =
+            inventory_field(item.slot).filter(|_| is_self && item.bank_position == 0)
+        {
             fields.set_u64(field, item.guid);
         }
         if let Some(field) = visible_item_field(item.slot) {

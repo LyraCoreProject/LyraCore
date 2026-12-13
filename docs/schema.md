@@ -1104,7 +1104,15 @@ Each bag in equipment slots 19 to 22 has three indexed runs in `game_item_instan
 | 18 to 31 | 192–205 | 206–219 | 220–233 | 234–247 |
 | 32 to 35 | 69–72 | 73–76 | 77–80 | 113–116 |
 
-The first two runs keep their original addresses. No row or schema migration is needed.
+The six bank bags use slots 63 to 68. The appended `bank_position` column defaults to zero
+for every existing row and for the bags themselves. Contents share the bag slot and store
+the client position plus one (1 to 36). The address is `(owner_guid, slot, bank_position)`.
+The existing `by_owner_slot` index limits a lookup to one bag and its contents, at most 37
+rows. Use `ItemInstance::address` and `item_in_slot` to distinguish rows in this range.
+The nested buyback item retains its previous shape. Transfer tag
+`game_item_instance@bank-position-1` carries the new column and older payloads decode with zero.
+
+The three carried runs keep their original addresses.
 Walk a bag through `bag_content_runs` or sort by `bag_content_parts` to preserve position order.
 Slots 69 to 80 in `game_buyback_item` belong to a separate table. Only buyback writes the
 corresponding vendor fields on the player. Bag contents always use the bag GUID and position

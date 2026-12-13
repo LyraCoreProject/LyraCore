@@ -81,12 +81,11 @@ fn item_projection(
     view: &codec::ItemInstanceView,
     full: bool,
 ) -> Result<(String, String, u8, u64), String> {
-    let mut contents: Vec<_> = if view.container_slots == 0 {
+    let mut contents: Vec<_> = if view.container_slots == 0 || view.bank_position != 0 {
         Vec::new()
     } else {
-        lyracore_shared::item::bag_content_runs(view.slot)
-            .flat_map(|run| crate::items::items_in_slots(ctx, view.owner_guid, run))
-            .map(|item| (codec::bag_content_parts(item.slot).unwrap().1, item.guid))
+        crate::items::bag_contents(ctx, view.owner_guid, view.slot)
+            .map(|item| (item.address().container().unwrap().1, item.guid))
             .collect()
     };
     contents.sort_unstable();

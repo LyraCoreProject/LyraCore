@@ -247,11 +247,26 @@ path = "module/tests/bag_families.rs"
 function = "a_full_36_slot_bag_accepts_a_swap_at_position_35"
 rung = "durable_module"
 
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/item/tests.rs"
+function = "bank_addresses_cover_six_sockets_and_36_positions_each"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
+function = "bank_contents_never_replace_the_bag_or_write_buyback_fields"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "purchased_bank_bags_keep_positions_through_swaps_splits_and_withdrawal"
+rung = "durable_module"
+
 [[known_gaps]]
-description = "Bank bag slots 63 to 68 are not modelled, so an auto-bank uses only the 24 bank slots. vmangos Player::CanBankItem also merges into the bank bags' partial stacks and fills them, the item's specialised bank bags first."
-path = "module/src/items/inventory.rs"
-symbol = "bank_placement"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9956-L10023"
+description = "CMSG_USE_ITEM cannot address items inside bank bags. The item-use handler still resolves flat slots and requires a carried item."
+path = "module/src/native/inventory.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/SpellHandler.cpp:44 resolves the source through GetItemByPos, which accepts bank bags in Player.cpp lines 8475-8479."
 
 [[tests]]
 path = "module/tests/bag_families.rs"

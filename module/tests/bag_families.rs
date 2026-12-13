@@ -1230,3 +1230,110 @@ fn splitting_to_equipment_binds_only_the_new_stack_and_never_displaces_a_target(
     assert_eq!(bound.len(), 1);
     assert_eq!(number::<u64>(&bound[0], "guid"), equipped);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn purchased_bank_bags_keep_positions_through_swaps_splits_and_withdrawal() {
+    let (shard, mut wire) = stage("bank-bag-addresses");
+    let banker = spawn_banker(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET container_slots = 36 WHERE entry = {FIXTURE_REINS}"
+    ));
+    grant(&shard, FIXTURE_JERKY, 10);
+    let quiver = item_guid(&shard, QUIVER);
+    let arrows = item_guid(&shard, 120);
+    let mount = vec![INVENTORY, 63, INVENTORY, QUIVER];
+    assert_eq!(
+        refusals(&mut wire, CMSG_SWAP_ITEM, mount.clone()),
+        [TOO_FAR_FROM_BANK]
+    );
+    open_bank(&mut wire, banker);
+    assert_eq!(refusals(&mut wire, CMSG_SWAP_ITEM, mount.clone()), [0x22]);
+    shard.assert_call("debug_set_money", &["1", "1000"]);
+    wire.call("debug_buy_bank_slot", json!([1, banker]))
+        .unwrap();
+    assert!(refusals(&mut wire, CMSG_SWAP_ITEM, mount).is_empty());
+
+    let contents = || {
+        let rows = shard.query_rows(
+            "SELECT bank_position, stack_count FROM game_item_instance WHERE owner_guid = 1 AND slot = 63"
+        );
+        let mut rows: Vec<(u8, u32)> = rows
+            .iter()
+            .map(|row| (number(row, "bank_position"), number(row, "stack_count")))
+            .collect();
+        rows.sort_unstable();
+        rows
+    };
+    assert_eq!(contents(), [(0, 1), (1, 10)]);
+    assert!(refusals(&mut wire, CMSG_SPLIT_ITEM, vec![63, 0, 63, 35, 4]).is_empty());
+    assert_eq!(contents(), [(0, 1), (1, 6), (36, 4)]);
+    assert_eq!(
+        refusals(&mut wire, CMSG_DESTROYITEM, vec![INVENTORY, 63, 0, 0, 0, 0]),
+        [ONLY_EMPTY_BAGS]
+    );
+    assert!(refusals(&mut wire, CMSG_AUTOSTORE_BANK_ITEM, vec![63, 35]).is_empty());
+    assert_eq!(contents(), [(0, 1), (1, 6)]);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(23, 4), (63, 6)]);
+    assert!(refusals(&mut wire, CMSG_AUTOBANK_ITEM, vec![INVENTORY, 23]).is_empty());
+    assert_eq!(contents(), [(0, 1), (1, 10)]);
+    wire.drain_packets();
+    wire.call(
+        "native_world_receive",
+        json!([CMSG_SWAP_ITEM, [63, 35, 63, 0]]),
+    )
+    .unwrap();
+    let packets = wire.drain_packets();
+    for (opcode, body) in [
+        codec::build_container_slot_values(quiver, 0, 0),
+        codec::build_container_slot_values(quiver, 35, arrows),
+    ] {
+        assert!(packets
+            .iter()
+            .any(|packet| packet.opcode == Some(opcode) && packet.body == body));
+    }
+    for guid in [0, arrows] {
+        let (_, body) = codec::build_inv_slot_values(1, 63, guid).unwrap();
+        assert!(packets.iter().all(|packet| packet.body != body));
+    }
+    assert!(refusals(
+        &mut wire,
+        CMSG_SWAP_ITEM,
+        vec![INVENTORY, QUIVER, INVENTORY, 63]
+    )
+    .is_empty());
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(72, 10)]);
+    assert!(contents().is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn auto_bank_prefers_a_matching_bank_bag_and_rejects_the_wrong_family() {
+    let (shard, mut wire) = stage("bank-bag-family");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET bonding = 2 WHERE entry = {FIXTURE_REINS}"
+    ));
+    open_bank(&mut wire, spawn_banker(&shard));
+    shard.assert_sql("UPDATE game_world_entity SET bank_bag_slots = 6 WHERE guid = 1");
+    assert!(refusals(
+        &mut wire,
+        CMSG_SWAP_ITEM,
+        vec![INVENTORY, 68, INVENTORY, QUIVER]
+    )
+    .is_empty());
+    assert_eq!(shard.query_rows("SELECT guid FROM game_item_instance WHERE owner_guid = 1 AND slot = 68 AND soulbound = true").len(), 1);
+    grant(&shard, FIXTURE_JERKY, 5);
+    assert!(refusals(&mut wire, CMSG_AUTOBANK_ITEM, vec![INVENTORY, 23]).is_empty());
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(68, 5)]);
+    grant(&shard, FIXTURE_BLADE, 1);
+    assert_eq!(
+        refusals(&mut wire, CMSG_SWAP_ITEM, vec![68, 1, INVENTORY, 23]),
+        [DOESNT_GO_INTO_BAG]
+    );
+    assert_eq!(
+        refusals(&mut wire, CMSG_SWAP_ITEM, vec![68, 4, INVENTORY, 23]),
+        [DOESNT_GO_TO_SLOT]
+    );
+    assert!(refusals(&mut wire, CMSG_AUTOBANK_ITEM, vec![INVENTORY, 23]).is_empty());
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(BANK_SLOT, 1)]);
+}

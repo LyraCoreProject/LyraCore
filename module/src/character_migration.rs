@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use lyracore_shared::item::{ItemSlot, BANK_BAGS};
 use spacetimedb::{reducer, table, ReducerContext, SpacetimeType, Table, Timestamp};
 
 use crate::auth::next_character_guid;
@@ -284,7 +285,7 @@ pub fn migrate_character(
         source: &migration.source,
         guid: character_guid,
     };
-    character.items(&migration.items)?;
+    character.items(&migration.items, migration.bank_bag_slots)?;
     character.skills(&migration.skills)?;
     character.spells_and_talents(&migration.spells, migration.level)?;
     character.reputations(&migration.reputations)?;
@@ -932,7 +933,7 @@ struct Arrival<'a> {
 }
 
 impl Arrival<'_> {
-    fn items(&self, items: &[MigratedItem]) -> Result<(), String> {
+    fn items(&self, items: &[MigratedItem], purchased: u8) -> Result<(), String> {
         let mut occupied = HashSet::new();
         let mut displaced = Vec::new();
         let (outside_bags, inside_bags): (Vec<_>, Vec<_>) = items
@@ -942,7 +943,10 @@ impl Arrival<'_> {
             match addressed_slot(item.location)? {
                 Some(slot) => {
                     if !occupied.insert(slot) {
-                        return Err(format!("two Items arrive in slot {slot}"));
+                        return Err(format!("two Items arrive in slot {slot:?}"));
+                    }
+                    if slot.bank_socket() && slot.slot - *BANK_BAGS.start() >= purchased {
+                        return Err(format!("unpurchased bank bag slot {}", slot.slot));
                     }
                     let row = self.item(item, slot)?;
                     if matches!(item.location, MigratedItemLocation::Bag(_)) {
@@ -977,8 +981,11 @@ impl Arrival<'_> {
         Ok(())
     }
 
-    fn item(&self, item: &MigratedItem, slot: u8) -> Result<ItemInstance, String> {
+    fn item(&self, item: &MigratedItem, slot: ItemSlot) -> Result<ItemInstance, String> {
         let template = checked_template(self.ctx, item.entry, item.stack_count)?;
+        if slot.bank_socket() && template.container_slots == 0 {
+            return Err(format!("Item {} is not a bank bag", item.entry));
+        }
         let durability = item
             .durability
             .min(durability_cap(self.ctx, &template, item.gift)?);
@@ -990,13 +997,14 @@ impl Arrival<'_> {
             entry: item.entry,
             owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: self.guid,
-            slot,
+            slot: slot.slot,
             stack_count: item.stack_count,
             durability,
             created_at: self.ctx.timestamp,
             enchant_id: item.enchant_id,
             soulbound: item.soulbound,
             random_property_id: item.random_property_id,
+            bank_position: slot.bank_position,
             item_text_id: letter_text(self.ctx, item.text.clone())?,
         })
     }
@@ -1353,23 +1361,22 @@ impl Arrival<'_> {
     }
 }
 
-const BANK_BAG_SLOTS: std::ops::RangeInclusive<u8> = 63..=68;
 const KEYRING_SLOTS: std::ops::RangeInclusive<u8> = 81..=112;
 const EQUIPPED_BAG_SLOTS: std::ops::RangeInclusive<u8> = 19..=22;
-const LAST_BANK_SLOT: u8 = 62;
+const LAST_BANK_SLOT: u8 = 68;
 
 // Returns None for an Item that this model cannot hold where the source kept it.
-fn addressed_slot(location: MigratedItemLocation) -> Result<Option<u8>, String> {
+fn addressed_slot(location: MigratedItemLocation) -> Result<Option<ItemSlot>, String> {
     match location {
         MigratedItemLocation::Slot(slot)
             if slot <= LAST_BANK_SLOT || KEYRING_SLOTS.contains(&slot) =>
         {
-            Ok(Some(slot))
+            Ok(Some(slot.into()))
         }
-        MigratedItemLocation::Slot(slot) if BANK_BAG_SLOTS.contains(&slot) => Ok(None),
-        MigratedItemLocation::Bag(bag) if BANK_BAG_SLOTS.contains(&bag.bag_slot) => Ok(None),
-        MigratedItemLocation::Bag(bag) if EQUIPPED_BAG_SLOTS.contains(&bag.bag_slot) => {
-            Ok(crate::items::bag_content_slot(bag.bag_slot, bag.slot))
+        MigratedItemLocation::Bag(bag)
+            if EQUIPPED_BAG_SLOTS.contains(&bag.bag_slot) || BANK_BAGS.contains(&bag.bag_slot) =>
+        {
+            Ok(ItemSlot::in_bag(bag.bag_slot, bag.slot))
         }
         MigratedItemLocation::Bag(bag) => Err(format!("bag position {bag:?} has no address")),
         MigratedItemLocation::Slot(slot) => Err(format!("slot {slot} cannot hold an Item")),
@@ -1385,20 +1392,26 @@ mod tests {
         for slot in [0, 18, 19, 22, 23, 38, 39, 62, 81, 112] {
             assert_eq!(
                 addressed_slot(MigratedItemLocation::Slot(slot)),
-                Ok(Some(slot))
+                Ok(Some(slot.into()))
             );
         }
     }
 
     #[test]
-    fn bank_bags_and_their_contents_are_displaced() {
-        assert_eq!(addressed_slot(MigratedItemLocation::Slot(63)), Ok(None));
+    fn bank_bags_and_their_contents_keep_distinct_addresses() {
+        assert_eq!(
+            addressed_slot(MigratedItemLocation::Slot(63)),
+            Ok(Some(63u8.into()))
+        );
         assert_eq!(
             addressed_slot(MigratedItemLocation::Bag(MigratedBagSlot {
                 bag_slot: 68,
                 slot: 3
             })),
-            Ok(None)
+            Ok(Some(ItemSlot {
+                slot: 68,
+                bank_position: 4
+            }))
         );
     }
 
@@ -1409,7 +1422,7 @@ mod tests {
                 bag_slot: 20,
                 slot: 5
             })),
-            Ok(Some(120 + 18 + 5))
+            Ok(Some(ItemSlot::from(120u8 + 18 + 5)))
         );
     }
 
@@ -1421,7 +1434,7 @@ mod tests {
                 slot,
             }))
         };
-        assert_eq!(address(35), Ok(Some(116)));
+        assert_eq!(address(35), Ok(Some(116u8.into())));
         assert_eq!(address(36), Ok(None));
     }
 

@@ -482,8 +482,15 @@ fn replay_item_details(
         if let Some(message) = item_time_update(ctx, item) {
             super::send(ctx, connection_id, message, false)?;
         }
-        if let Some((bag_slot, position)) = codec::bag_content_parts(item.slot) {
-            if let Some(bag) = items.iter().find(|bag| bag.slot == bag_slot) {
+        let address = lyracore_shared::item::ItemSlot {
+            slot: item.slot,
+            bank_position: item.bank_position,
+        };
+        if let Some((bag_slot, position)) = address.container() {
+            if let Some(bag) = items
+                .iter()
+                .find(|bag| bag.slot == bag_slot && bag.bank_position == 0)
+            {
                 let (opcode, body) =
                     codec::build_container_slot_values(bag.guid, position, item.guid);
                 super::send_raw(ctx, connection_id, opcode, body, false);

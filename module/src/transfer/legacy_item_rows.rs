@@ -8,7 +8,7 @@ use crate::mail_escrow::MailEscrow;
 use crate::{BuybackEntry, HunterPet, ItemInstance};
 
 const FORMATS: &[(&str, &str)] = &[
-    ("game_item_instance", "game_item_instance@item-text-1"),
+    ("game_item_instance", "game_item_instance@bank-position-1"),
     (
         "game_character_buyback",
         "game_character_buyback@random-property-1",
@@ -53,6 +53,10 @@ pub(super) fn prepare(payload: &[TableRows]) -> Result<Vec<TableRows>, String> {
             entry.rows = upgrade::<PresenceHunterPet, HunterPet>(&entry.rows)
                 .map_err(|error| format!("table {}: {error}", entry.table))?;
             entry.table = "game_hunter_pet".to_owned();
+        } else if entry.table == "game_item_instance@item-text-1" {
+            entry.rows = upgrade::<crate::items::StoredItem, ItemInstance>(&entry.rows)
+                .map_err(|error| format!("table {}: {error}", entry.table))?;
+            entry.table = "game_item_instance".to_owned();
         } else if entry.table == RANDOM_PROPERTY_ITEM_INSTANCE {
             entry.rows = upgrade::<RandomPropertyItemInstance, ItemInstance>(&entry.rows)
                 .map_err(|error| format!("table {}: {error}", entry.table))?;
@@ -129,6 +133,7 @@ impl From<LegacyItemInstance> for ItemInstance {
             enchant_id: row.enchant_id,
             soulbound: row.soulbound,
             random_property_id: 0,
+            bank_position: 0,
             item_text_id: 0,
         }
     }
@@ -163,6 +168,7 @@ impl From<RandomPropertyItemInstance> for ItemInstance {
             enchant_id: row.enchant_id,
             soulbound: row.soulbound,
             random_property_id: row.random_property_id,
+            bank_position: 0,
             item_text_id: 0,
         }
     }

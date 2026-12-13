@@ -33,7 +33,7 @@ pub(crate) use buyback::{
     discard_legacy as discard_legacy_buyback, entries as buyback_entries, game_buyback_item,
     game_buyback_state, sweep_delete_game_buyback_item, sweep_delete_game_buyback_state,
     sweep_transfer_game_buyback_item, sweep_transfer_game_buyback_state, BuybackItem, BuybackState,
-    BUYBACK_START,
+    StoredItem, BUYBACK_START,
 };
 pub(crate) use dynflags::{sweep_delete_game_item_dynflags, sweep_transfer_game_item_dynflags};
 #[cfg(feature = "debug_reducers")]
@@ -48,12 +48,14 @@ pub(crate) use economy::{
 pub(crate) use equipped::{equipped_in_slot, forget as forget_equipped_summary, EquippedSummary};
 pub(crate) use exchange::{exchange_items, ItemStoragePlan};
 pub(crate) use guids::{allocate_item_guids, item_guid_exists, next_item_guid};
+#[cfg(feature = "conformance_test_fixture")]
+pub(crate) use inventory::bag_contents;
 pub(crate) use inventory::{
     apply_auto_bank_item, apply_autostore_item, apply_equip_item, apply_equip_profile_upgrade,
-    apply_item_destroy, apply_item_move, apply_item_split, apply_unequip_item, bag_content_slot,
-    can_receive, changes_equip_state_in_combat, check_can_use, check_can_use_ammo,
-    expire_conjured_items, first_free_storage_slot, has_free_slot, is_bank_slot, is_carried_slot,
-    is_equipped_bag_slot, is_unequipped_carried_slot, validate_bag_dest_slot, BankTransfer,
+    apply_item_destroy, apply_item_move, apply_item_split, apply_unequip_item, can_receive,
+    changes_equip_state_in_combat, check_can_use, check_can_use_ammo, expire_conjured_items,
+    first_free_storage_slot, has_free_slot, is_bank_slot, is_carried_slot, is_equipped_bag_slot,
+    is_unequipped_carried_slot, validate_bag_dest_slot, BankTransfer,
 };
 pub(crate) use lockpicking::{check_item_lock, unlock_item_target};
 pub(crate) use ops::{
