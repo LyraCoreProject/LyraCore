@@ -9,6 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["guild_roster"]
 prerequisites = []
 tests = [
+    { path = "module/tests/native_conformance.rs", function = "guild_queries_at_selection_return_the_unbought_emblem_or_a_command_error", rung = "durable_module" },
+    { path = "module/src/native/guild.rs", function = "founding_roster_matches_the_ten_member_trace", rung = "unit" },
+    { path = "module/src/native/guild.rs", function = "only_a_direct_roster_with_permission_includes_officer_notes", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/guild.rs", function = "roster_presence_controls_the_offline_time_field", rung = "unit" },
     { path = "module/tests/client_strings.rs", function = "a_guild_info_text_of_500_characters_is_stored_whole", rung = "durable_module" },
     { path = "module/src/native/realm_party.rs", function = "a_member_reported_online_by_the_shard_it_left_counts_online", rung = "unit" },
     { path = "module/src/native/realm_party.rs", function = "a_member_reported_offline_by_the_shard_it_left_counts_online", rung = "unit" },
@@ -41,33 +45,3 @@ description = "Not yet compared field by field with guild_roster; the implemente
 path = "module/src/native/guild.rs"
 symbol = "roster"
 evidence = "guild_roster step public_note; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:492 WorldSession::HandleGuildSetPublicNoteOpcode"
-
-[[known_gaps]]
-description = "The ten founding members appear in a different order from the Golden Trace after a note change and when a member requests the roster."
-path = "module/src/native/guild.rs"
-symbol = "roster_lines"
-evidence = "guild_roster steps public_note, officer_note and member_roster, packet 138, members list order (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Guild/Guild.cpp:803 SendGuildRoster."
-
-[[known_gaps]]
-description = "Before the guild buys an emblem, a guild query reports zero for both styles and all three colors. vmangos reports -1 for all five fields."
-path = "module/src/guild/mod.rs"
-symbol = "create_guild"
-evidence = "guild_roster step guild_query, packet 85, also guild_authority step edit_rank (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Guild/Guild.cpp:86-90."
-
-[[known_gaps]]
-description = "After a rank change the Module includes officer notes for recipients with VIEWOFFNOTE. vmangos omits them for everyone in a broadcast roster and checks the right only for an individual roster request."
-path = "module/src/native/guild.rs"
-symbol = "rosters"
-evidence = "vmangos d9173eca src/game/Guild/Guild.cpp:819-859 SendGuildRoster, Handlers/GuildHandler.cpp:595 HandleGuildRankOpcode calls it without a session."
-
-[[known_gaps]]
-description = "The Module reports an online guild member as online only. vmangos also sets the AFK or DND bit in the roster when the member has that status."
-path = "module/src/native/guild.rs"
-symbol = "roster_lines"
-evidence = "vmangos d9173eca src/game/Guild/Guild.cpp:770-777 GetGuildRosterFlagsForPlayer and 827 SendGuildRoster. crates/lyracore-protocol/src/codec/guild.rs:134-137 build_guild_roster selects Online for every live member."
-
-[[known_gaps]]
-description = "An authenticated client at Character selection gets no answer to CMSG_GUILD_QUERY. vmangos returns guild information for a known guild and a guild command error for a missing one."
-path = "module/src/native/mod.rs"
-symbol = "select"
-evidence = "vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:165 registers STATUS_AUTHED and PacketProcessing.h:121 routes guild traffic to the world queue. Server/WorldSession.cpp:595-608 permits it past the login queue. Handlers/GuildHandler.cpp:36-45 looks up the guild by ID. Core c16fa4b8f native/mod.rs:794-830 falls through to Ok(()) at selection despite native/guild.rs:117 decoding the request in world."

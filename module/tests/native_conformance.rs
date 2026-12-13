@@ -482,6 +482,49 @@ fn operator_connection_enters_world_and_receives_pong() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn guild_queries_at_selection_return_the_unbought_emblem_or_a_command_error() {
+    let (shard, guid, _) = fixture("native-guild-query");
+    let create = json!({"gmCreate": {
+        "leader_guid": guid, "leader_name": "Conformance", "leader_team": 469,
+        "leader_realm_account": guid, "gm_level": 1, "name": "Tracer Guild"
+    }});
+    shard.assert_call(
+        "realm_guild_op",
+        &[&lyracore_test_support::actor(guid), &create.to_string()],
+    );
+    let id: u32 = shard.query_rows("SELECT guild_id FROM game_guild")[0]["guild_id"]
+        .parse()
+        .unwrap();
+    let mut connection = enter(&shard, guid);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = 32 WHERE guid = {guid}"
+    ));
+    let logout = connection
+        .call("native_world_receive", json!([0x004bu32, []]))
+        .unwrap();
+    assert_eq!(count_opcode(logout.packets(), 0x004d), 1);
+    let mut query = |guild_id: u32| {
+        let result = connection
+            .call(
+                "native_world_receive",
+                json!([0x0054u32, guild_id.to_le_bytes()]),
+            )
+            .unwrap();
+        let packets = result.packets();
+        assert_eq!(packets.len(), 1);
+        packets[0].clone()
+    };
+    let known = query(id);
+    assert_eq!(known.opcode, Some(0x0055));
+    assert_eq!(known.body[..4], id.to_le_bytes());
+    assert!(known.body.ends_with(&[0xff; 20]));
+    let missing = query(id + 1);
+    assert_eq!(missing.opcode, Some(0x0093));
+    assert_eq!(missing.body, [0, 0, 0, 0, 0, 9, 0, 0, 0]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn query_time_stops_at_character_selection() {
     let (shard, guid, _) = fixture("native-query-time");
     let mut connection = enter(&shard, guid);

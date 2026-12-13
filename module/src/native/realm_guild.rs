@@ -601,9 +601,14 @@ fn run(ctx: &ReducerContext, facts: Facts, work: Work) -> Result<(), String> {
         .map(|event| event.id)
         .max()
         .unwrap_or(0);
+    let encode = |message: ServerOpcodeMessage| {
+        lyracore_protocol::world::encode(&message).map_err(|error| error.to_string())
+    };
     let reply = match work {
         Work::Transaction(operation) => super::realm_petition::apply(ctx, &actor, operation)
-            .map_err(Rollback::into_reducer_error)?,
+            .map_err(Rollback::into_reducer_error)?
+            .map(encode)
+            .transpose()?,
         Work::Create(leader, target, name) => {
             let leader =
                 create(ctx, &actor, leader, target, name).map_err(Rollback::into_reducer_error)?;
@@ -616,6 +621,8 @@ fn run(ctx: &ReducerContext, facts: Facts, work: Work) -> Result<(), String> {
             if super::realm_petition::is_request(&message) {
                 super::realm_petition::request(ctx, &actor, message)
                     .map_err(Rollback::into_reducer_error)?
+                    .map(encode)
+                    .transpose()?
             } else {
                 let request = super::guild::GuildRequest::of(&message)
                     .ok_or("opcode is not a guild request")?;
@@ -633,8 +640,7 @@ fn run(ctx: &ReducerContext, facts: Facts, work: Work) -> Result<(), String> {
             .map(|event| event.guild_id),
     );
     publish(ctx, guilds);
-    if let Some(reply) = reply {
-        let packet = lyracore_protocol::world::encode(&reply).map_err(|error| error.to_string())?;
+    if let Some(packet) = reply {
         deliver(ctx, actor.guid, vec![(packet.opcode, packet.body)], None);
     }
     Ok(())
@@ -914,23 +920,24 @@ pub(super) fn event(ctx: &ReducerContext, event: &guild::GuildEvent) -> bool {
         super::realm_communication::fan_out(ctx, recipients, vec![packet], None, false);
         return true;
     }
+    let roster = if matches!(
+        event.kind,
+        event_kind::ROSTER_REFRESH | event_kind::ROSTER_TO_ACTOR
+    ) {
+        let Some(packet) = super::guild::event_roster(ctx, event) else {
+            return true;
+        };
+        Some(packet)
+    } else {
+        None
+    };
     for guid in recipients {
         let mut packets = Vec::new();
-        if matches!(
-            event.kind,
-            event_kind::ROSTER_REFRESH | event_kind::ROSTER_TO_ACTOR
-        ) {
+        if let Some(packet) = &roster {
             if let Some(query) = super::guild::rank_query(ctx, event, guid) {
                 packets.push((query.opcode, query.body));
             }
-            if let Some(member) =
-                guild::member(ctx, guid).filter(|member| member.guild_id == event.guild_id)
-            {
-                if let Some(packet) = super::guild::roster(ctx, event.guild_id, member.rank_id) {
-                    let packet = super::bounded(packet);
-                    packets.push((packet.opcode, packet.body));
-                }
-            }
+            packets.push((packet.opcode, packet.body.clone()));
         } else if event.kind == event_kind::INVITE {
             let packet = super::bounded(ServerOpcodeMessage::SMSG_GUILD_INVITE(Box::new(
                 codec::build_guild_invite(
@@ -962,6 +969,7 @@ pub(super) fn roster_line(ctx: &ReducerContext, line: &mut codec::GuildRosterLin
     };
     let character = row.facts.character;
     line.name = character.name.clone();
+    line.chat_tag = character.chat_tag;
     line.level = row.level;
     line.zone_id = row.zone;
     line.class = character.class;

@@ -1,7 +1,6 @@
 use wow_world_messages::vanilla::{
-    Area, Class, GuildCommand, GuildCommandResult, GuildMember, GuildMember_GuildMemberStatus,
-    Level, PetitionResult, PetitionShowlist, PetitionSignature, SMSG_GUILD_COMMAND_RESULT,
-    SMSG_GUILD_INFO, SMSG_GUILD_INVITE, SMSG_GUILD_QUERY_RESPONSE, SMSG_GUILD_ROSTER,
+    GuildCommand, GuildCommandResult, PetitionResult, PetitionShowlist, PetitionSignature,
+    SMSG_GUILD_COMMAND_RESULT, SMSG_GUILD_INFO, SMSG_GUILD_INVITE, SMSG_GUILD_QUERY_RESPONSE,
     SMSG_PETITION_QUERY_RESPONSE, SMSG_PETITION_SHOWLIST, SMSG_PETITION_SHOW_SIGNATURES,
     SMSG_PETITION_SIGN_RESULTS,
 };
@@ -10,6 +9,7 @@ use wow_world_messages::Guid;
 // SMSG_GUILD_EVENT needs a trailing guid that gtker's vanilla type omits.
 pub const SMSG_GUILD_EVENT_OPCODE: u16 = 0x0092;
 
+pub const CMSG_GUILD_QUERY_OPCODE: u32 = 0x0054;
 pub const GUILD_ROSTER_MAX_BODY: usize = 0x8000 - 4;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -64,6 +64,7 @@ pub struct GuildRosterLine {
     pub level: u8,
     pub class: u8,
     pub zone_id: u32,
+    pub chat_tag: u8,
     pub days_offline: Option<f32>,
     pub public_note: String,
     pub officer_note: String,
@@ -115,40 +116,48 @@ pub fn build_guild_info(
     }
 }
 
+/// The generated vanilla member status only represents offline and online.
+/// SendGuildRoster also combines online with AFK or DND.
 pub fn build_guild_roster(
     guild: &GuildView,
     lines: impl IntoIterator<Item = GuildRosterLine>,
-) -> SMSG_GUILD_ROSTER {
-    let rights: Vec<u32> = guild.ranks.iter().map(|rank| rank.rights).collect();
-    let mut room = GUILD_ROSTER_MAX_BODY
-        .saturating_sub(4 + guild.motd.len() + 1 + guild.info.len() + 1 + 4 + 4 * rights.len());
-    let mut members = Vec::new();
+) -> crate::world::Packet {
+    use lyracore_shared::chat::chat_tag;
+
+    let mut count = 0u32;
+    let mut body = count.to_le_bytes().to_vec();
+    super::push_cstr(&mut body, &guild.motd);
+    super::push_cstr(&mut body, &guild.info);
+    body.extend_from_slice(&(guild.ranks.len() as u32).to_le_bytes());
+    for rank in &guild.ranks {
+        body.extend_from_slice(&rank.rights.to_le_bytes());
+    }
     for line in lines {
-        let size = roster_line_size(&line);
-        if size > room {
+        if body.len() + roster_line_size(&line) > GUILD_ROSTER_MAX_BODY {
             break;
         }
-        room -= size;
-        members.push(GuildMember {
-            guid: Guid::new(line.guid),
-            status: match line.days_offline {
-                Some(time_offline) => GuildMember_GuildMemberStatus::Offline { time_offline },
-                None => GuildMember_GuildMemberStatus::Online,
-            },
-            name: line.name,
-            rank: line.rank_id,
-            level: Level::new(line.level),
-            class: Class::try_from(line.class).unwrap_or_default(),
-            area: Area::try_from(line.zone_id).unwrap_or(Area::None),
-            public_note: line.public_note,
-            officer_note: line.officer_note,
+        count += 1;
+        body.extend_from_slice(&line.guid.to_le_bytes());
+        body.push(match (line.days_offline, line.chat_tag) {
+            (Some(_), _) => 0,
+            (None, chat_tag::AFK) => 0x03,
+            (None, chat_tag::DND) => 0x05,
+            (None, _) => 0x01,
         });
+        super::push_cstr(&mut body, &line.name);
+        body.extend_from_slice(&line.rank_id.to_le_bytes());
+        body.extend_from_slice(&[line.level, line.class]);
+        body.extend_from_slice(&line.zone_id.to_le_bytes());
+        if let Some(days) = line.days_offline {
+            body.extend_from_slice(&days.to_le_bytes());
+        }
+        super::push_cstr(&mut body, &line.public_note);
+        super::push_cstr(&mut body, &line.officer_note);
     }
-    SMSG_GUILD_ROSTER {
-        motd: guild.motd.clone(),
-        guild_info: guild.info.clone(),
-        rights,
-        members,
+    body[..4].copy_from_slice(&count.to_le_bytes());
+    crate::world::Packet {
+        opcode: 0x008a,
+        body,
     }
 }
 
@@ -483,16 +492,49 @@ mod tests {
             level: 60,
             class: 1,
             zone_id: 12,
+            chat_tag: 0,
             days_offline: Some(1.5),
             public_note: long_note.clone(),
             officer_note: long_note.clone(),
         };
         let roster = build_guild_roster(&guild(), (1..=600).map(line));
-        let message = ServerOpcodeMessage::SMSG_GUILD_ROSTER(Box::new(roster.clone()));
-        let mut wire = Vec::new();
-        message.write_unencrypted_server(&mut wire).unwrap();
-        assert_eq!(roster.members.len(), 333);
-        assert_eq!(wire.len() - 4, 32_679);
+        assert_eq!(roster.body[..4], 333u32.to_le_bytes());
+        assert_eq!(roster.body.len(), 32_679);
+    }
+
+    #[test]
+    fn roster_presence_controls_the_offline_time_field() {
+        for (tag, days, flags) in [
+            (0, None, 1),
+            (1, None, 3),
+            (2, None, 5),
+            (2, Some(1.5f32), 0),
+        ] {
+            let member = GuildRosterLine {
+                guid: 42,
+                name: "Ada".into(),
+                rank_id: 2,
+                level: 60,
+                class: 1,
+                zone_id: 12,
+                chat_tag: tag,
+                days_offline: days,
+                public_note: "Hi".into(),
+                officer_note: "Ok".into(),
+            };
+            let roster = build_guild_roster(&GuildView::default(), [member]);
+            assert_eq!(roster.opcode, 0x008a);
+            let mut expected = vec![1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            expected.extend_from_slice(&42u64.to_le_bytes());
+            expected.push(flags);
+            expected.extend_from_slice(b"Ada\0");
+            expected.extend_from_slice(&[2, 0, 0, 0, 60, 1, 12, 0, 0, 0]);
+            if let Some(days) = days {
+                expected.extend_from_slice(&days.to_le_bytes());
+            }
+            expected.extend_from_slice(b"Hi\0Ok\0");
+            assert_eq!(roster.body, expected);
+        }
     }
 
     fn client_packet(opcode: u32, body: &[u8]) -> ClientOpcodeMessage {
