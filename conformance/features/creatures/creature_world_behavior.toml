@@ -3678,7 +3678,7 @@ rung = "unit"
 
 [[tests]]
 path = "importer/src/world_import_creatures.rs"
-function = "only_the_plains_vision_template_claims_its_escort_script"
+function = "only_matching_escort_templates_claim_their_scripts"
 rung = "unit"
 
 [[known_gaps]]
@@ -3881,11 +3881,15 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:255-277,310-325 `npc_plucky_johnson` (binding at 532). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
-[[known_gaps]]
-description = "Accepting quest 4245 does not start A-Me 01’s escort and award group credit at waypoint 37."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:61-75,105-115 `npc_ame01` (binding at 940). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+[[tests]]
+path = "module/src/creatures/ame.rs"
+function = "ame_credits_at_home_before_the_two_final_legs"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/ame.rs"
+function = "ame_ignores_players_and_the_escort_owners_victim"
+rung = "unit"
 
 [[known_gaps]]
 description = "Ringo’s quest 4491 follow event lacks fainting pauses cleared by spell 15591 and group credit on reaching Spraggle (9997)."

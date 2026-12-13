@@ -424,6 +424,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (4276, "npc_piznik")
             | (4880, "npc_stinky_ignatz")
             | (9598, "npc_arei")
+            | (9623, "npc_ame01")
             | (10427, "npc_paoka_swiftmountain")
             | (10646, "npc_lakota_windsong")
             | (11016, "npc_captured_arkonarin")
@@ -1830,8 +1831,8 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
                 immunities.insert(entry, 0x40);
             }
         }
-        // Gilthares and Piznik drop only NPC immunity on accept. The pilot stays immune.
-        for entry in [3465, 4276, 3451] {
+        // Gilthares, Piznik and A-Me drop only NPC immunity on accept. The pilot stays immune.
+        for entry in [3465, 4276, 3451, 9623] {
             if entries.contains(&entry) {
                 immunities.insert(entry, 0x60);
             }
@@ -2376,11 +2377,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn only_the_plains_vision_template_claims_its_escort_script() {
+    fn only_matching_escort_templates_claim_their_scripts() {
         for (entry, script, unsupported) in [
             (2983, "npc_plains_vision", false),
             (2984, "npc_plains_vision", true),
             (2983, "npc_other", true),
+            (9623, "npc_ame01", false),
+            (9618, "npc_ame01", true),
+            (9623, "npc_other", true),
         ] {
             let source = template_source();
             source
