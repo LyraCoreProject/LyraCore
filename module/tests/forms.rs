@@ -1152,6 +1152,11 @@ fn logged_in(name: &str, class: u8, base_mana: u32) -> (Standalone, ReducerConne
 /// A Shard on the virtual clock whose Character 1 is a `class` with level 20 stats.
 fn class_fixture(name: &str, class: u8, base_mana: u32) -> Standalone {
     let shard = fixture(name);
+    // Changing class leaves the original Northshire home valid on the world map.
+    shard.insert_row(
+        "game_map",
+        &[("id", &0), ("map_type", &0), ("name", &"Eastern Kingdoms")],
+    );
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     shard.assert_sql(&format!(
         "UPDATE game_character SET class = {class} WHERE guid = 1"
