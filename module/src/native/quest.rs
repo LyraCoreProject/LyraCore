@@ -929,6 +929,14 @@ pub(crate) fn changed(
     };
     let before: Vec<_> = in_slot(old).into_iter().collect();
     let after: Vec<_> = in_slot(new)
+        .map(|mut log| {
+            // AddQuest initializes the log before AdjustQuestReqItemCount. Existing
+            // items can complete the quest without firing SendQuestUpdateAddItem.
+            if !old.is_some_and(CharacterQuest::is_active) && row.is_active() {
+                log.counts.clone_from(&row.counts);
+            }
+            log
+        })
         .or_else(|| {
             let entry = crate::quest::quest_log_entries(ctx, row.character_guid)
                 .get(usize::from(slot))
@@ -1192,7 +1200,7 @@ pub(super) fn item_gains(
     already_stored: u32,
 ) -> Vec<u32> {
     let mut updates = Vec::new();
-    let mut carried = None;
+    let mut owned = None;
     for quest in ctx
         .db
         .game_character_quest()
@@ -1212,7 +1220,7 @@ pub(super) fn item_gains(
         let Some(template) = ctx.db.game_quest_template().entry().find(quest.quest_entry) else {
             continue;
         };
-        let total = *carried.get_or_insert_with(|| crate::items::item_count(ctx, guid, entry));
+        let total = *owned.get_or_insert_with(|| delivery_count(ctx, guid, entry));
         updates.extend(item_batches(
             objective.required_count,
             total.saturating_sub(already_stored),

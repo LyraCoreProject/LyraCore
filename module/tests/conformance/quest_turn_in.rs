@@ -949,6 +949,82 @@ fn log_slot_state(replies: &[(u16, Vec<u8>)], guid: u64) -> Option<u32> {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn banked_delivery_items_complete_the_log_but_cannot_pay_for_the_reward() {
+    const CMSG_QUESTGIVER_ACCEPT_QUEST: u32 = 0x189;
+    let (shard, mut connection, guid, giver) = stage("quest-banked-delivery");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = {REQUIRED_COUNT} WHERE entry = {FIXTURE_REINS}"
+    ));
+    let stack = grant(&shard, guid, FIXTURE_REINS, REQUIRED_COUNT, 39);
+    shard.insert_row(
+        "game_creature_quest",
+        &[
+            ("id", &(u64::from(OBJECTIVE_QUEST) + 1_000_000)),
+            ("creature_entry", &SCENARIO_QUESTGIVER_ENTRY),
+            ("quest_entry", &OBJECTIVE_QUEST),
+            ("role", &0),
+        ],
+    );
+    let accepted = quest_request(
+        &mut connection,
+        CMSG_QUESTGIVER_ACCEPT_QUEST,
+        giver,
+        OBJECTIVE_QUEST,
+        None,
+    );
+    assert!(character_updates(&accepted, guid).iter().any(|fields| {
+        fields.get(&PLAYER_QUEST_LOG_1_2) == Some(&(QUEST_STATE_COMPLETE << 24))
+    }));
+
+    let choose = |connection: &mut ReducerConnection| {
+        quest_request(
+            connection,
+            CMSG_QUESTGIVER_CHOOSE_REWARD,
+            giver,
+            OBJECTIVE_QUEST,
+            Some(0),
+        )
+    };
+    assert_equip_error_then_offer(&choose(&mut connection), EQUIP_ERR_ITEM_NOT_FOUND);
+    assert_eq!(item_slots(&shard, guid, FIXTURE_REINS), ["39"]);
+    assert!(item_slots(&shard, guid, FIXTURE_BLADE).is_empty());
+
+    shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = 23 WHERE guid = {stack}"
+    ));
+    assert!(opcodes(&choose(&mut connection)).contains(&SMSG_QUESTGIVER_QUEST_COMPLETE));
+    assert!(item_slots(&shard, guid, FIXTURE_REINS).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn delivery_updates_credit_only_the_remainder_after_banked_items() {
+    const SMSG_QUESTUPDATE_ADD_ITEM: u16 = 0x19A;
+    let (shard, mut connection, guid, _) = stage("quest-partial-bank");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = {REQUIRED_COUNT} WHERE entry = {FIXTURE_REINS}"
+    ));
+    grant(&shard, guid, FIXTURE_REINS, REQUIRED_COUNT - 1, 39);
+    grant_quest(&shard, guid, OBJECTIVE_QUEST);
+    connection.drain_packets();
+    connection
+        .call("debug_grant_item", json!([guid, FIXTURE_REINS, 2]))
+        .unwrap();
+    let replies = delivered(&mut connection);
+    let gains: Vec<_> = replies
+        .iter()
+        .filter(|(opcode, _)| *opcode == SMSG_QUESTUPDATE_ADD_ITEM)
+        .map(|(_, body)| (word(body, 0), word(body, 4)))
+        .collect();
+    assert_eq!(gains, [(FIXTURE_REINS, 1)]);
+    let packed = (QUEST_STATE_COMPLETE << 24) | REQUIRED_COUNT;
+    assert!(character_updates(&replies, guid)
+        .iter()
+        .any(|fields| fields.get(&PLAYER_QUEST_LOG_1_2) == Some(&packed)));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_quest_log_slot_follows_the_money_when_it_crosses_a_quest_cost() {
     let (shard, mut connection, guid, _) = stage("quest-turn-in-cost-slot");
     shard.assert_sql(&format!(

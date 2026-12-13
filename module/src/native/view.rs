@@ -341,10 +341,10 @@ pub(super) fn quest_slot(
         match objective.kind {
             // vmangos `ItemAddedQuestCheck` skips the counter for the quest's source item.
             objective_kind::COLLECT_ITEM if objective.target_entry == source_item => *count = 0,
-            // Carried items fill their objective counter so the client redraws its quest tracker.
+            // SendQuestUpdateAddItem advances from the bank-inclusive delivery count.
             objective_kind::COLLECT_ITEM => {
                 *count =
-                    crate::items::item_count(ctx, quest.character_guid, objective.target_entry)
+                    crate::quest::delivery_count(ctx, quest.character_guid, objective.target_entry)
                         .min(objective.required_count);
             }
             // vmangos `AreaExploredOrEventHappens` sets the quest state and no slot counter.

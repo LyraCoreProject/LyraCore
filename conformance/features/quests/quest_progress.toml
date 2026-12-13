@@ -319,6 +319,16 @@ path = "importer/src/spell.rs"
 function = "actual_taming_rods_charm_the_beast_and_complete_their_quest_when_the_channel_ends"
 rung = "unit"
 
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "delivery_updates_credit_only_the_remainder_after_banked_items"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "banked_delivery_items_complete_the_log_but_cannot_pay_for_the_reward"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "Before command 19 support, quests.complete-script kept 126 of 252 full-world scripts. Alliance-single was not measured. The import keeps a completion script only when a placed creature rewards the quest and every command translates. 23 are rewarded only by a GameObject. The compiler then refused 103, most often for a scripted map event (command 61, 21 scripts), a GameObject respawn (9, 18), a command condition (13), a movement type (20, 10), a kept equipment slot (19, 7) or waypoints (60, 6)."
 path = "importer/src/eventai_vmangos_scripts.rs"
@@ -468,9 +478,3 @@ description = "Draw Water Sample (19565) does not summon the three Burning Blade
 path = "module/src/spell/send_event.rs"
 symbol = "send"
 evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:730–774 event_the_principle_source. Event 5246 has no event_scripts rows at patch 10."
-
-[[known_gaps]]
-description = "When the Character accepts a delivery quest with all required items already in the bank and all other objectives met, the log shows it as incomplete. vmangos counts banked copies on acceptance and still requires carried copies for payment."
-path = "module/src/quest.rs"
-symbol = "quest_is_complete"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12918,13819-13832 Player::AdjustQuestReqItemCount includes bank storage. Handlers/QuestHandler.cpp:197-198 runs CanCompleteQuest using the stored counts at Player.cpp:12626-12633. At e5550d70a quest.rs:680-712 and native/view.rs:261-275 use items/ops.rs:408-417 item_count for carried copies only."
