@@ -1,10 +1,10 @@
 use spacetimedb::{log, table, ReducerContext, Table};
 
 use crate::game_world_entity;
-use lyracore_shared::spell::taxonomy::M_CHARM;
+use lyracore_shared::spell::taxonomy::{M_CHARM, SPELL_FAMILY_ROGUE};
 
 use super::*;
-use crate::{game_aura, game_spell, game_spell_chain, game_spell_effect, Aura};
+use crate::{game_aura, game_spell, game_spell_chain, game_spell_effect, Aura, Spell, SpellEffect};
 
 #[table(accessor = game_spell_group, index(accessor = by_group, btree(columns = [group_id])), index(accessor = by_spell, btree(columns = [spell_id])))]
 pub struct SpellGroup {
@@ -32,7 +32,7 @@ pub(crate) const RULE_EXCLUSIVE: u8 = 1;
 pub(crate) const RULE_EXCLUSIVE_PER_CASTER: u8 = 2;
 pub(crate) const RULE_EXCLUSIVE_STRONGER: u8 = 3;
 
-// Apply-time expiry keeps recasts in the window; aura removal resets it from the removal time.
+// A hit starts the window even if stacking refuses the holder. Active auras keep it open.
 #[table(accessor = game_dr_state, index(accessor = by_target, btree(columns = [target_guid])))]
 pub struct DrState {
     #[primary_key]
@@ -44,13 +44,32 @@ pub struct DrState {
     pub window_expires_micros: i64,
 }
 
-// DR category numbers follow cmangos, not the M_* mechanic constants.
+#[table(accessor = game_dr_aura, index(accessor = by_state, btree(columns = [state_id])))]
+struct DrAura {
+    #[primary_key]
+    aura_id: u64,
+    state_id: u64,
+}
+
+crate::outside_table_catalog!(game_dr_aura);
+
+// Keep the original persisted category numbers stable.
 pub(crate) const DR_CAT_STUN: u8 = 1;
 pub(crate) const DR_CAT_FEAR: u8 = 2;
 pub(crate) const DR_CAT_ROOT: u8 = 4;
 pub(crate) const DR_CAT_POLY: u8 = 6;
-/// vmangos `DIMINISHING_CHARM`.
 pub(crate) const DR_CAT_CHARM: u8 = 7;
+const DR_TRIGGER_STUN: u8 = 8;
+const DR_KIDNEY_SHOT: u8 = 9;
+const DR_TRIGGER_ROOT: u8 = 10;
+const DR_WARLOCK_FEAR: u8 = 11;
+const DR_SLEEP: u8 = 12;
+const DR_SILENCE: u8 = 13;
+const DR_DISARM: u8 = 14;
+const DR_FREEZE: u8 = 15;
+const DR_KNOCKOUT: u8 = 16;
+const DR_BANISH: u8 = 17;
+const DR_HORROR: u8 = 18;
 
 // The 15-second window starts when crowd control ends.
 pub(crate) const DR_WINDOW_MICROS: i64 = 15_000_000;
@@ -250,7 +269,8 @@ pub(crate) fn buff_group_status(
     }
 }
 
-pub(crate) fn resolve_dr(prior: Option<DrWindow>, now_micros: i64) -> ApplyDecision {
+#[cfg(test)]
+fn resolve_dr(prior: Option<DrWindow>, now_micros: i64) -> ApplyDecision {
     match dr_scale_bp(dr_pre_level(prior, now_micros)) {
         Some(bp) => ApplyDecision::Apply {
             duration_scale_bp: bp,
@@ -267,19 +287,20 @@ pub(crate) fn dr_pre_level(prior: Option<DrWindow>, now_micros: i64) -> u8 {
     }
 }
 
-pub(crate) fn dr_bump(
-    prior: Option<DrWindow>,
-    now_micros: i64,
-    expires_at_micros: i64,
-) -> DrWindow {
+// Only the first hit starts a timer. A refused hit cannot extend an existing window.
+fn dr_bump(prior: Option<DrWindow>, now_micros: i64) -> DrWindow {
+    let current = prior.filter(|row| now_micros <= row.window_expires_micros);
     DrWindow {
-        level: (dr_pre_level(prior, now_micros) + 1).min(3),
-        window_expires_micros: dr_window_expires(expires_at_micros),
+        level: current.map_or(1, |row| row.level.saturating_add(1).min(3)),
+        window_expires_micros: current.map_or_else(
+            || dr_window_expires(now_micros),
+            |row| row.window_expires_micros,
+        ),
     }
 }
 
 pub(crate) fn dr_window_expires(control_ends_micros: i64) -> i64 {
-    control_ends_micros + DR_WINDOW_MICROS
+    control_ends_micros.saturating_add(DR_WINDOW_MICROS)
 }
 
 pub(crate) fn dr_scaled_duration_ms(duration_ms: u32, duration_scale_bp: u32) -> u32 {
@@ -322,27 +343,80 @@ pub(crate) fn rank_of(ctx: &ReducerContext, spell_id: u32) -> u8 {
         .unwrap_or(0)
 }
 
-pub(crate) fn dr_category_for_effect(
-    ctx: &ReducerContext,
-    eff_kind: u8,
-    eff_p0_kind: u8,
-    eff_p0: i32,
-    target_guid: u64,
-) -> Option<u8> {
-    if eff_kind != A_CONTROL || eff_p0_kind != P_MECHANIC {
-        return None;
+/// SpellEntry::GetDiminishingReturnsGroup, including its priority over the whole spell.
+/// The raw DBC mechanics and the compact A_CONTROL parameters use different numbering.
+fn dr_category(hdr: &Spell, effects: &[SpellEffect], aura_triggered: bool) -> Option<u8> {
+    let flags = hdr.family_flags;
+    match hdr.family_name {
+        SPELL_FAMILY_ROGUE if flags & (1 << 21) != 0 => return Some(DR_KIDNEY_SHOT),
+        SPELL_FAMILY_ROGUE if flags & (1 << 24) != 0 => return None, // Blind
+        9 if flags & (1 << 3) != 0 => return Some(DR_FREEZE),        // Freezing Trap
+        5 if hdr.spell_id == 6358 => return Some(DR_WARLOCK_FEAR),   // Seduction
+        5 if flags & (1 << 31) != 0 => return (hdr.mechanic == 5).then_some(DR_WARLOCK_FEAR),
+        4 if flags & (1 << 1) != 0 => return None, // Hamstring is duration-limited only.
+        11 if flags & (1 << 31) != 0 => return Some(DR_CAT_ROOT), // Frost Shock
+        3 if hdr.visual_id == 4325 => return None, // Ice Block
+        0 if matches!(hdr.spell_id, 12355 | 18093) => return Some(DR_TRIGGER_STUN),
+        _ => {}
     }
-    let is_player = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(target_guid)
-        .map(|t| t.is_player())
-        .unwrap_or(false);
-    if !is_player {
-        return None;
+    if matches!(hdr.spell_id, 7922 | 20253 | 20614 | 20615) {
+        return Some(DR_CAT_STUN); // Charge and Intercept
     }
-    dr_category_for_mechanic(eff_p0)
+    let bit = |mechanic: u8| 1u32.checked_shl(u32::from(mechanic)).unwrap_or(0);
+    let mut mask = bit(hdr.mechanic);
+    for effect in effects {
+        mask |= bit(effect.effect_mechanic);
+    }
+    // Authored fixtures can supply only the normalized control mechanic.
+    if mask == 1 {
+        for effect in effects {
+            if effect.kind == A_CONTROL && effect.p0_kind == P_MECHANIC {
+                mask |= bit(match effect.p0 {
+                    M_STUN => 12,
+                    M_ROOT => 7,
+                    M_FEAR => 5,
+                    M_POLY => 17,
+                    M_CHARM => 1,
+                    _ => 0,
+                });
+            }
+        }
+    }
+    [
+        (
+            12,
+            if aura_triggered {
+                DR_TRIGGER_STUN
+            } else {
+                DR_CAT_STUN
+            },
+        ),
+        (10, DR_SLEEP),
+        (17, DR_CAT_POLY),
+        (
+            7,
+            if aura_triggered {
+                DR_TRIGGER_ROOT
+            } else {
+                DR_CAT_ROOT
+            },
+        ),
+        (5, DR_CAT_FEAR),
+        (1, DR_CAT_CHARM),
+        (9, DR_SILENCE),
+        (3, DR_DISARM),
+        (13, DR_FREEZE),
+        (14, DR_KNOCKOUT),
+        (30, DR_KNOCKOUT),
+        (18, DR_BANISH),
+        (24, DR_HORROR),
+    ]
+    .into_iter()
+    .find_map(|(mechanic, category)| (mask & bit(mechanic) != 0).then_some(category))
+}
+
+fn all_targets(category: u8) -> bool {
+    matches!(category, DR_CAT_STUN | DR_TRIGGER_STUN | DR_KIDNEY_SHOT)
 }
 
 /// vmangos `Unit::ApplyDiminishingToDuration`: a caster friendly to the target never shortens;
@@ -367,23 +441,12 @@ pub(crate) fn shortens_for(
     ) {
         return false;
     }
-    category == DR_CAT_STUN || like_a_character(&caster)
+    all_targets(category) || like_a_character(&caster)
 }
 
 /// vmangos `WorldObject::IsLikePlayer`: a Character, or a Character's pet.
 fn like_a_character(unit: &crate::WorldEntity) -> bool {
     unit.is_player() || crate::creatures::pet_power::is_character_pet(unit)
-}
-
-const fn dr_category_for_mechanic(mechanic: i32) -> Option<u8> {
-    match mechanic {
-        M_STUN => Some(DR_CAT_STUN),
-        M_ROOT => Some(DR_CAT_ROOT),
-        M_FEAR => Some(DR_CAT_FEAR),
-        M_POLY => Some(DR_CAT_POLY),
-        M_CHARM => Some(DR_CAT_CHARM),
-        _ => None,
-    }
 }
 
 pub(crate) fn apply_group_conflict(
@@ -462,90 +525,121 @@ pub(crate) fn apply_group_conflict(
     true
 }
 
-pub(crate) fn resolve_dr_for_target(
-    ctx: &ReducerContext,
-    target_guid: u64,
-    category: u8,
-    now_micros: i64,
-) -> ApplyDecision {
-    let prior = ctx
-        .db
-        .game_dr_state()
-        .by_target()
-        .filter(&target_guid)
-        .find(|r| r.category == category)
-        .map(|r| DrWindow {
-            level: r.level,
-            window_expires_micros: r.window_expires_micros,
-        });
-    resolve_dr(prior, now_micros)
+/// Effects are dispatched in effect order. Remember the pre-hit scale for each unit.
+pub(crate) struct DrHits {
+    category: Option<u8>,
+    hits: std::collections::BTreeMap<u64, DrHit>,
 }
 
-pub(crate) fn bump_dr_level(
-    ctx: &ReducerContext,
-    target_guid: u64,
-    category: u8,
-    now_micros: i64,
-    expires_at_micros: i64,
-) {
-    let table = ctx.db.game_dr_state();
-    let existing = table
-        .by_target()
-        .filter(&target_guid)
-        .find(|r| r.category == category);
-    let prior = existing.as_ref().map(|r| DrWindow {
-        level: r.level,
-        window_expires_micros: r.window_expires_micros,
-    });
-    let bumped = dr_bump(prior, now_micros, expires_at_micros);
-    let new_level = bumped.level;
-    let new_window = bumped.window_expires_micros;
-    match existing {
-        Some(mut row) => {
-            row.level = new_level;
-            row.window_expires_micros = new_window;
-            table.id().update(row);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DrHit {
+    state_id: u64,
+    scale: Option<u32>,
+}
+
+impl DrHits {
+    pub(crate) fn new(hdr: &Spell, effects: &[SpellEffect], aura_triggered: bool) -> Self {
+        Self {
+            category: dr_category(hdr, effects, aura_triggered),
+            hits: Default::default(),
         }
-        None => {
-            table.insert(DrState {
-                id: 0,
-                target_guid,
-                category,
-                level: new_level,
-                window_expires_micros: new_window,
+    }
+
+    pub(crate) fn on_aura(
+        &mut self,
+        ctx: &ReducerContext,
+        caster: u64,
+        target: u64,
+    ) -> Option<DrHit> {
+        let category = self.category?;
+        if !all_targets(category) && !ctx.db.game_world_entity().guid().find(target)?.is_player() {
+            return None;
+        }
+        Some(self.once(target, || {
+            let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+            let table = ctx.db.game_dr_state();
+            let existing = table
+                .by_target()
+                .filter(&target)
+                .find(|row| row.category == category);
+            let prior = existing.as_ref().map(|row| DrWindow {
+                level: row.level,
+                window_expires_micros: row.window_expires_micros,
             });
+            let scale = if shortens_for(ctx, category, caster, target) {
+                dr_scale_bp(dr_pre_level(prior, now))
+            } else {
+                Some(10_000)
+            };
+            let bumped = dr_bump(prior, now);
+            let state_id = if let Some(mut row) = existing {
+                row.level = bumped.level;
+                row.window_expires_micros = bumped.window_expires_micros;
+                table.id().update(row).id
+            } else {
+                table
+                    .insert(DrState {
+                        id: 0,
+                        target_guid: target,
+                        category,
+                        level: bumped.level,
+                        window_expires_micros: bumped.window_expires_micros,
+                    })
+                    .id
+            };
+            DrHit { state_id, scale }
+        }))
+    }
+
+    fn once(&mut self, target: u64, hit: impl FnOnce() -> DrHit) -> DrHit {
+        *self.hits.entry(target).or_insert_with(hit)
+    }
+}
+
+impl DrHit {
+    pub(crate) fn duration(self, ms: u32) -> Option<u32> {
+        if ms == 0 || ms == u32::MAX {
+            return Some(ms);
+        }
+        self.scale
+            .map(|scale| dr_scaled_duration_ms(ms, scale))
+            .filter(|&duration| duration != 0)
+    }
+
+    pub(crate) fn placed(self, ctx: &ReducerContext, aura_id: u64) {
+        let links = ctx.db.game_dr_aura();
+        if let Some(link) = links.aura_id().find(aura_id) {
+            if link.state_id == self.state_id {
+                return;
+            }
+            dr_window_on_removal(ctx, aura_id);
+        }
+        links.insert(DrAura {
+            aura_id,
+            state_id: self.state_id,
+        });
+        let table = ctx.db.game_dr_state();
+        if let Some(mut row) = table.id().find(self.state_id) {
+            row.window_expires_micros = i64::MAX;
+            table.id().update(row);
         }
     }
 }
 
-/// Opens the window only once no Aura of `category` remains on the target, as vmangos
-/// `Unit::ApplyDiminishingAura` does.
-pub(crate) fn dr_window_on_removal(
-    ctx: &ReducerContext,
-    target_guid: u64,
-    category: u8,
-    removed_at_micros: i64,
-) {
-    let held = ctx
-        .db
-        .game_aura()
-        .by_target()
-        .filter(&target_guid)
-        .any(|aura| {
-            aura.eff_kind == A_CONTROL
-                && aura.eff_p0_kind == P_MECHANIC
-                && dr_category_for_mechanic(aura.eff_p0) == Some(category)
-        });
-    if held {
+/// Unit::ApplyDiminishingAura starts the reset timer when the last holder leaves.
+pub(crate) fn dr_window_on_removal(ctx: &ReducerContext, aura_id: u64) {
+    let links = ctx.db.game_dr_aura();
+    let Some(link) = links.aura_id().find(aura_id) else {
+        return;
+    };
+    links.aura_id().delete(aura_id);
+    if links.by_state().filter(&link.state_id).next().is_some() {
         return;
     }
     let table = ctx.db.game_dr_state();
-    if let Some(mut row) = table
-        .by_target()
-        .filter(&target_guid)
-        .find(|r| r.category == category)
-    {
-        row.window_expires_micros = dr_window_expires(removed_at_micros);
+    if let Some(mut row) = table.id().find(link.state_id) {
+        row.window_expires_micros =
+            dr_window_expires(crate::time::now(ctx).to_micros_since_unix_epoch());
         table.id().update(row);
     }
 }
@@ -837,7 +931,10 @@ mod tests {
                     assert!(evict.is_empty(), "a DR decision never evicts another aura");
                     let expires =
                         now + i64::from(dr_scaled_duration_ms(base_ms, duration_scale_bp)) * 1_000;
-                    self.row = Some(dr_bump(self.row, now, expires));
+                    self.row = Some(DrWindow {
+                        window_expires_micros: i64::MAX,
+                        ..dr_bump(self.row, now)
+                    });
                     Some(expires)
                 }
             }
@@ -864,13 +961,13 @@ mod tests {
         assert_eq!(expiry_1, 20 * S);
         let row_1 = probe.row.expect("a successful application persists a row");
         assert_eq!(row_1.level, 1);
-        assert_eq!(row_1.window_expires_micros, 35 * S);
+        assert_eq!(row_1.window_expires_micros, i64::MAX);
 
         let expiry_2 = probe.apply(3 * S, POLY_MS).expect("level 1 still applies");
         assert_eq!(expiry_2, 13 * S);
         let row_2 = probe.row.expect("row persists");
         assert_eq!(row_2.level, 2);
-        assert_eq!(row_2.window_expires_micros, 28 * S);
+        assert_eq!(row_2.window_expires_micros, i64::MAX);
 
         let provisional = row_2.window_expires_micros;
         probe.remove(5 * S);
@@ -905,21 +1002,24 @@ mod tests {
     }
 
     #[test]
-    fn creature_target_skips_dr_entirely_full_duration_both_casts() {
-        assert_eq!(
-            resolve_dr(None, 0),
-            ApplyDecision::Apply {
-                duration_scale_bp: 10_000,
-                evict: vec![]
-            }
-        );
-        assert_eq!(
-            resolve_dr(None, 999_999_999),
-            ApplyDecision::Apply {
-                duration_scale_bp: 10_000,
-                evict: vec![]
-            }
-        );
+    fn all_three_stun_groups_also_diminish_on_creatures_and_pets() {
+        for category in [DR_CAT_STUN, DR_KIDNEY_SHOT, DR_TRIGGER_STUN] {
+            assert!(all_targets(category));
+        }
+        for category in [DR_CAT_ROOT, DR_TRIGGER_ROOT, DR_CAT_FEAR, DR_CAT_POLY] {
+            assert!(!all_targets(category));
+        }
+    }
+
+    #[test]
+    fn a_refused_holder_advances_the_level_without_extending_the_timer() {
+        let first = dr_bump(None, 0);
+        assert_eq!(first.level, 1);
+        assert_eq!(first.window_expires_micros, DR_WINDOW_MICROS);
+        let second = dr_bump(Some(first), DR_WINDOW_MICROS);
+        assert_eq!(second.level, 2);
+        assert_eq!(second.window_expires_micros, first.window_expires_micros);
+        assert_eq!(dr_bump(Some(second), DR_WINDOW_MICROS + 1).level, 1);
     }
 
     #[test]
@@ -940,14 +1040,96 @@ mod tests {
     }
 
     #[test]
-    fn dr_category_mapping_covers_every_current_mechanic() {
-        assert_eq!(dr_category_for_mechanic(M_STUN), Some(DR_CAT_STUN));
-        assert_eq!(dr_category_for_mechanic(M_ROOT), Some(DR_CAT_ROOT));
-        assert_eq!(dr_category_for_mechanic(M_FEAR), Some(DR_CAT_FEAR));
-        assert_eq!(dr_category_for_mechanic(M_POLY), Some(DR_CAT_POLY));
-        assert_eq!(dr_category_for_mechanic(M_CHARM), Some(DR_CAT_CHARM));
-        assert_eq!(dr_category_for_mechanic(0), None);
-        assert_eq!(dr_category_for_mechanic(999), None);
+    fn raw_mechanics_take_priority_over_normalized_control_parameters() {
+        let spell = Spell::blank(1, "Control");
+        let mut effect = SpellEffect::blank(1, 0);
+        effect.kind = A_CONTROL;
+        effect.p0_kind = P_MECHANIC;
+        effect.p0 = M_STUN;
+        for (mechanic, group) in [
+            (0, DR_CAT_STUN),
+            (10, DR_SLEEP),
+            (17, DR_CAT_POLY),
+            (7, DR_CAT_ROOT),
+            (5, DR_CAT_FEAR),
+            (1, DR_CAT_CHARM),
+            (9, DR_SILENCE),
+            (3, DR_DISARM),
+            (13, DR_FREEZE),
+            (14, DR_KNOCKOUT),
+            (30, DR_KNOCKOUT),
+            (18, DR_BANISH),
+            (24, DR_HORROR),
+        ] {
+            effect.effect_mechanic = mechanic;
+            assert_eq!(
+                dr_category(&spell, std::slice::from_ref(&effect), false),
+                Some(group)
+            );
+        }
+    }
+
+    #[test]
+    fn aura_procs_split_roots_and_stuns_except_for_explicit_spell_groups() {
+        let mut spell = Spell::blank(1, "Control");
+        spell.mechanic = 7;
+        assert_eq!(dr_category(&spell, &[], false), Some(DR_CAT_ROOT));
+        assert_eq!(dr_category(&spell, &[], true), Some(DR_TRIGGER_ROOT));
+        spell.mechanic = 12;
+        assert_eq!(dr_category(&spell, &[], false), Some(DR_CAT_STUN));
+        assert_eq!(dr_category(&spell, &[], true), Some(DR_TRIGGER_STUN));
+        for id in [7922, 20253, 20614, 20615] {
+            spell.spell_id = id;
+            assert_eq!(dr_category(&spell, &[], true), Some(DR_CAT_STUN));
+        }
+        for id in [12355, 18093] {
+            spell.spell_id = id;
+            assert_eq!(dr_category(&spell, &[], false), Some(DR_TRIGGER_STUN));
+        }
+    }
+
+    #[test]
+    fn family_overrides_separate_kidney_shot_and_share_fear_and_seduction() {
+        for (id, family, flags, mechanic, expected) in [
+            (1833, SPELL_FAMILY_ROGUE, 0, 12, Some(DR_CAT_STUN)),
+            (408, SPELL_FAMILY_ROGUE, 1 << 21, 12, Some(DR_KIDNEY_SHOT)),
+            (2094, SPELL_FAMILY_ROGUE, 1 << 24, 14, None),
+            (5782, 5, 1 << 31, 5, Some(DR_WARLOCK_FEAR)),
+            (6358, 5, 0, 1, Some(DR_WARLOCK_FEAR)),
+            (5484, 5, 0, 5, Some(DR_CAT_FEAR)),
+            (8056, 11, 1 << 31, 11, Some(DR_CAT_ROOT)),
+            (3355, 9, 1 << 3, 0, Some(DR_FREEZE)),
+        ] {
+            let mut spell = Spell::blank(id, "Family override");
+            spell.family_name = family;
+            spell.family_flags = flags;
+            spell.mechanic = mechanic;
+            assert_eq!(dr_category(&spell, &[], false), expected, "spell {id}");
+        }
+    }
+
+    #[test]
+    fn mixed_effects_share_one_pre_hit_scale_per_target_even_after_refusal() {
+        let mut spell = Spell::blank(1, "Mixed control");
+        spell.mechanic = 7;
+        let mut stun = SpellEffect::blank(1, 1);
+        stun.effect_mechanic = 12;
+        let mut hits = DrHits::new(&spell, &[SpellEffect::blank(1, 0), stun], true);
+        assert_eq!(hits.category, Some(DR_TRIGGER_STUN));
+        let first = hits.once(10, || DrHit {
+            state_id: 1,
+            scale: Some(5_000),
+        });
+        assert_eq!(first.duration(8000), Some(4000));
+        assert_eq!(first.duration(1), None);
+        let other = hits.once(20, || DrHit {
+            state_id: 2,
+            scale: None,
+        });
+        assert_eq!(other.duration(8000), None);
+        assert_eq!(other.duration(u32::MAX), Some(u32::MAX));
+        assert_eq!(hits.once(10, || panic!("double increment")), first);
+        assert_eq!(hits.once(20, || panic!("immune hit retried")), other);
     }
 
     #[test]

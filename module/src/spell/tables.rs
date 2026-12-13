@@ -923,6 +923,7 @@ impl Aura {
         if let Some(aura) = &previous {
             crate::pass::forget_auras(aura.target_guid);
         }
+        super::stacking::dr_window_on_removal(ctx, id);
         ctx.db.game_item_aura().aura_id().delete(id);
         ctx.db.game_item_aura_expiry().aura_id().delete(id);
         if let Some(aura) = &previous {
@@ -1056,7 +1057,6 @@ pub(super) fn shed(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
 
 fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
     let now = crate::time::now(ctx);
-    let now_micros = now.to_micros_since_unix_epoch();
     let mut touched = std::collections::BTreeMap::<u64, AuraProjections>::new();
     let mut exited = Vec::new();
     let mut shed_spells =
@@ -1084,15 +1084,6 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
             } else {
                 loss.record_expiry(ctx, &aura, cause == Shed::Expiry);
             }
-        }
-        if let Some(category) = super::stacking::dr_category_for_effect(
-            ctx,
-            aura.eff_kind,
-            aura.eff_p0_kind,
-            aura.eff_p0,
-            aura.target_guid,
-        ) {
-            super::stacking::dr_window_on_removal(ctx, aura.target_guid, category, now_micros);
         }
         let projections = touched.entry(aura.target_guid).or_default();
         *projections = projections.union(AuraProjections::of(
@@ -1700,6 +1691,9 @@ pub struct PendingSpellImpact {
     pub effect_1_points: i32,
     #[default(0i32)]
     pub effect_2_points: i32,
+    // Only a triggering aura splits the stun and root groups.
+    #[default(false)]
+    pub aura_triggered: bool,
 }
 
 #[table(
