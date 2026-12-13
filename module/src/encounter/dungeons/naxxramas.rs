@@ -1,4 +1,6 @@
 //! vMaNGOS boss_heigan.cpp, instance_naxxramas.cpp and boss_kelthuzad.cpp.
+pub(crate) mod sapphiron;
+
 use super::*;
 use crate::combat::reach::in_melee_reach;
 use crate::creatures::{
@@ -282,17 +284,23 @@ pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
     ctx.db.game_heigan_timer().instance_id().delete(instance);
 }
 
-fn posture(ctx: &ReducerContext, guid: u64, dance: bool) {
+fn suspend_attacks(ctx: &ReducerContext, guid: u64, suspended: bool) {
     mobility::change_state(ctx, guid, |s| {
-        s.melee_enabled = !dance;
-        s.react_state = if dance { 0 } else { 2 };
+        s.melee_enabled = !suspended;
+        s.react_state = if suspended { 0 } else { 2 };
     });
     eventai::movement::apply(
         ctx,
         guid,
         eventai::current_definition_revision(ctx, guid),
-        MovementOperation::SetCombatMovement(MovementSwitch { enabled: !dance }),
+        MovementOperation::SetCombatMovement(MovementSwitch {
+            enabled: !suspended,
+        }),
     );
+}
+
+fn posture(ctx: &ReducerContext, guid: u64, dance: bool) {
+    suspend_attacks(ctx, guid, dance);
     if !dance {
         spell::interrupt_cast(ctx, guid);
         spell::strip_spell_auras(ctx, guid, &[CLOUD]);
@@ -300,6 +308,9 @@ fn posture(ctx: &ReducerContext, guid: u64, dance: bool) {
 }
 
 pub(crate) fn evade(ctx: &ReducerContext, boss: &WorldEntity) {
+    if boss.entry == sapphiron::ENTRY && boss.map_id == MAP {
+        sapphiron::combat(ctx, boss, false);
+    }
     if boss.entry == HEIGAN_ENTRY && boss.map_id == MAP && boss.instance_id != 0 {
         clear(ctx, boss.instance_id);
         posture(ctx, boss.guid, false);
@@ -375,6 +386,10 @@ const STALKS: [[f32; 3]; 20] = [
 ];
 
 fn cast(ctx: &ReducerContext, boss: &WorldEntity, spell_id: u32) -> bool {
+    cast_at(ctx, boss, spell_id, boss.guid)
+}
+
+fn cast_at(ctx: &ReducerContext, boss: &WorldEntity, spell_id: u32, target: u64) -> bool {
     spell::start_creature_spell(
         ctx,
         spell::CreatureSpellStart {
@@ -382,7 +397,7 @@ fn cast(ctx: &ReducerContext, boss: &WorldEntity, spell_id: u32) -> bool {
             caster_level: boss.level as u8,
             spell_id,
             mode: spell::CreatureSpellStartMode::Direct,
-            target: spell::CreatureSpellTarget::Unit(boss.guid),
+            target: spell::CreatureSpellTarget::Unit(target),
             interrupt_previous: false,
             admission: spell::CreatureSpellCasterAdmission::Living,
         },

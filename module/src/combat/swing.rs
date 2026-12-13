@@ -387,7 +387,12 @@ fn resolve_attack(
     if crate::encounter::dungeons::maraudon::hidden(&attacker) {
         return Some(attacker);
     }
-    if attacker.dead || target.dead || !crate::combat::may_harm(ctx, &attacker, &target) {
+    if attacker.dead
+        || target.dead
+        || !crate::combat::may_harm(ctx, &attacker, &target)
+        || (atk.ranged_spell_id == 0
+            && crate::encounter::dungeons::naxxramas::sapphiron::airborne(ctx, &target))
+    {
         crate::MeleeAttack::delete(ctx, atk.attacker_guid);
         return None;
     }
