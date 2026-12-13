@@ -1,6 +1,7 @@
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::creatures::eventai::movement::returning_home;
+use crate::creatures::twins;
 use crate::{game_spell, game_spell_effect, game_world_entity, WorldEntity};
 use lyracore_shared::spell::taxonomy::A_DAMAGE_SHIELD;
 
@@ -573,6 +574,7 @@ pub(crate) fn apply_hit(
         return miss;
     }
     crate::encounter::dungeons::scholomance::damage(ctx, &target, dmg);
+    twins::mirror(ctx, &target, twins::Change::Damage(dmg), None);
     crate::creatures::anubisath::damage_taken(ctx, &mut target);
     if crate::instance::molten_core::reactions::prevent_damage(ctx, &mut target, dmg) {
         return miss;

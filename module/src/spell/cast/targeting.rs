@@ -1,3 +1,4 @@
+use crate::creatures::twins;
 use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
@@ -2389,6 +2390,7 @@ fn apply_restore_effect(
         E_HEAL_MAX_HEALTH => {
             if let Some(mut t) = ctx.db.game_world_entity().guid().find(target_guid) {
                 let before = t.health;
+                twins::mirror(ctx, &t, twins::Change::Heal(t.max_health), None);
                 t.health = t.max_health;
                 let effective = t.health.saturating_sub(before);
                 t.update(ctx);
@@ -3103,6 +3105,7 @@ fn heal_unit(ctx: &ReducerContext, target_guid: u64, basis: i32) -> u32 {
         return 0;
     }
     let before = t.health;
+    twins::mirror(ctx, &t, twins::Change::Heal(basis.max(0) as u32), None);
     t.health = healed_value(t.health, t.max_health, basis);
     let effective = t.health.saturating_sub(before);
     t.update(ctx);

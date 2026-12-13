@@ -1494,3 +1494,21 @@ fn tendris_pauses_while_casting_and_reapplies_missing_enrage_below_thirty() {
     assert_eq!(f.casts.last(), Some(&(CREATURE, 8269, CREATURE)));
     assert_eq!(f.timers().ready_ms[4], T0 + 21000);
 }
+
+#[test]
+fn emperors_retry_until_a_bug_is_available_then_restart_the_countdown() {
+    for (entry, spell, delay) in [(15275, 802, 10000), (15276, 804, 7000)] {
+        let mut f = fight(entry, 100, 4.0);
+        f.casting.borrow_mut().insert(CREATURE);
+        f.passes([T0, T0 + delay]);
+        assert!(f.bug_attempts.is_empty());
+        f.pass(T0 + delay + 1);
+        assert_eq!(f.bug_attempts, [spell]);
+        f.near.push(unit(FRIEND));
+        f.passes([T0 + delay + 2, T0 + 2 * delay + 2]);
+        assert_eq!(f.bug_attempts, [spell, spell]);
+        f.pass(T0 + 2 * delay + 3);
+        assert_eq!(f.bug_attempts, [spell, spell, spell]);
+        assert!(f.casts.is_empty());
+    }
+}

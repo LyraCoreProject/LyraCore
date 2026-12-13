@@ -184,6 +184,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     }
     crate::creatures::cycle::gargoyle::at_home(ctx, &creature, true);
     crate::creatures::ahnqiraj::created(ctx, &creature);
+    crate::creatures::twins::reset(ctx, &creature);
     // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
     if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {
         if spawn.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0
@@ -218,6 +219,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     crate::instance::stratholme::residents::died(ctx, payload);
     crate::creatures::ahnqiraj::died(ctx, payload);
     crate::creatures::anubisath::died(ctx, payload);
+    crate::creatures::twins::died(ctx, payload);
     crate::instance::molten_core::reactions::died(ctx, payload);
     if matches!(payload.entry, blackrock_depths::DOOMREL | blackrock_depths::MAGMUS | blackrock_depths::DOOMGRIP) {
         if let Some(unit) = ctx.db.game_world_entity().guid().find(payload.creature_guid) {
@@ -656,6 +658,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::instance::molten_core::ragnaros::reset(ctx, &creature);
     crate::creatures::anubisath::reset(ctx, &creature);
     crate::creatures::viscidus::reset(ctx, &creature);
+    crate::creatures::twins::reset(ctx, &creature);
     if creature.dead || !runs_eventai(ctx, &creature) {
         return None;
     }
@@ -702,6 +705,7 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
     crate::instance::molten_core::ragnaros::reset(ctx, creature);
     crate::creatures::anubisath::reset(ctx, creature);
     crate::creatures::viscidus::reset(ctx, creature);
+    crate::creatures::twins::reset(ctx, creature);
     if creature.dead || !runs_eventai(ctx, creature) {
         return;
     }
