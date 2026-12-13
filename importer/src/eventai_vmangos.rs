@@ -1098,10 +1098,14 @@ impl Source {
                 crate::world_import::go_guid(spawn)
             ));
         }
-        // In Dreams swaps a scripted event participant into the source slot.
-        // Keep the lookup on each step, since an earlier action can change the event.
+        // Resolve each step independently. The initial swap without a selector
+        // makes the supplied unit (e.g. Whitemane on resurrection) the actor.
         if c.extra_creature_action() {
-            let source = delayed::creature_selection(self, templates, c)?;
+            let source = if c.target == 0 {
+                "provided".to_owned()
+            } else {
+                delayed::creature_selection(self, templates, c)?
+            };
             let local = Command {
                 target: 0,
                 target_params: [0; 2],
@@ -1201,6 +1205,7 @@ impl Source {
                 (37, 0) => Ok("virtual-main-hand:clear".into()),
                 _ => Err(unsupported()),
             },
+            3 if actor => Ok(format!("point-move:{}:{}", e & 1, c.move_to()?)),
             4 if actor && a == 147 && b != 0 && b & !3 == 0 && d <= 2 => Ok(format!(
                 "npc-flags:{b}:{}",
                 ["toggle", "add", "remove"][d as usize]
@@ -1333,6 +1338,9 @@ impl Source {
             }),
             45 | 46 if actor => c.random_phase(),
             47 if actor && a == 0 => self.flee(&mut compiled.texts),
+            48 if actor && target == "self" && c.longs == [100, 1, 0, 0] => {
+                Ok("lethal-self-damage".into())
+            }
             49 if c.target <= 1 && a == 1 => Ok("zone-combat".into()),
             49 if c.target <= 1 && a == 0 => Ok("zone-combat-refresh".into()),
             50 if c.target <= 1 => Ok(format!("help:{}", c.help_radius()?)),
@@ -1572,9 +1580,16 @@ impl Command {
     }
 
     fn extra_creature_action(&self) -> bool {
-        self.target == 24
-            && self.flags & 7 == 2
-            && (matches!(self.kind, 5 | 42 | 55 | 73)
+        let swapped = match self.target {
+            0 => self.target_params == [0; 2] && matches!(self.flags & 7, 1 | 2),
+            10 | 11 | 24 => self.flags & 7 == 2,
+            _ => false,
+        };
+        swapped
+            && (matches!(self.kind, 5 | 34 | 42 | 43 | 52 | 55 | 60 | 67 | 73)
+                || (self.kind == 0 && self.target == 0)
+                || (self.kind == 4 && self.longs[0] == 147)
+                || (self.kind == 1 && self.ints[0] == 0 && self.longs[1] == 0)
                 || (self.kind == 20 && matches!(self.longs, [0, 0, 0, 0 | 1]))
                 || (self.kind == 44 && self.longs[1] == 0))
     }

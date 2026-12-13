@@ -95,3 +95,18 @@ fn forced_death_bypasses_and_clears_the_floor() {
     assert_eq!(world.eventai_lethal_floor(CREATURE), None);
     assert!(world.corpses.borrow().contains(&CREATURE));
 }
+
+#[test]
+fn a_full_health_self_hit_respects_the_lethal_floor() {
+    for enabled in [false, true] {
+        let mut world = scenario(definition(vec![
+            CreatureInstruction::SetLethalDamageFloor(SetLethalDamageFloorInstruction { enabled }),
+            CreatureInstruction::LethalSelfDamage,
+        ]));
+        aggro(&mut world);
+        assert_eq!(world.corpses.borrow().contains(&CREATURE), !enabled);
+        if enabled {
+            assert_eq!(world.eventai_unit(CREATURE).unwrap().health, 1);
+        }
+    }
+}

@@ -559,7 +559,7 @@ fn friendly_health_requires_a_strict_deficit_and_honors_exclude_caster() {
 }
 
 #[test]
-fn friendly_health_percent_mode_ranks_by_percent_missing() {
+fn friendly_health_takes_the_newest_qualifying_reference_on_the_same_victim() {
     let larger_absolute_deficit = SECOND_TARGET;
     let scenario = world()
         .creature(FRIEND, point(4.0))
@@ -569,13 +569,19 @@ fn friendly_health_percent_mode_ranks_by_percent_missing() {
             friend.max_health = 100;
         })
         .attacking(FRIEND, TARGET)
-        .creature(larger_absolute_deficit, point(5.0))
+        .creature(larger_absolute_deficit, point(8.5))
         .entry(larger_absolute_deficit, ENTRY + 2)
         .tweak(larger_absolute_deficit, |friend| {
             friend.health = 500;
             friend.max_health = 1_000;
         })
-        .attacking(larger_absolute_deficit, TARGET);
+        .attacking(larger_absolute_deficit, TARGET)
+        .creature(8_105, point(1.0))
+        .hurt(8_105, 1)
+        .attacking(8_105, 8_106)
+        .creature(8_107, point(9.0))
+        .hurt(8_107, 1)
+        .attacking(8_107, TARGET);
     let rule = condition_rule(
         509_01033,
         EventCondition::FriendlyHealthDeficit(FriendlyHealthDeficitCondition {
@@ -594,7 +600,7 @@ fn friendly_health_percent_mode_ranks_by_percent_missing() {
 
     assert_eq!(
         selected.and_then(|context| context.event_target_guid),
-        Some(FRIEND)
+        Some(larger_absolute_deficit)
     );
 }
 

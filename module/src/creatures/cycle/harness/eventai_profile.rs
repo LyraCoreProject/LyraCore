@@ -909,6 +909,73 @@ fn attack_start_uses_the_map_event_source_instead_of_the_aggro_target() {
 }
 
 #[test]
+fn a_direct_move_only_overrides_a_root_when_forced() {
+    let step = PointMove {
+        movement: RelayForcedMovement::Run,
+        x: 1.0_f32.to_bits(),
+        y: 2.0_f32.to_bits(),
+        z: 3.0_f32.to_bits(),
+        facing: None,
+        travel_ms: 500,
+        pathfinding: true,
+        inform_point: Some(7),
+        forced: false,
+    };
+    let forced = PointMove {
+        forced: true,
+        ..step
+    };
+    let ai = definition(
+        EventAiSubject::Entry(ENTRY),
+        444402,
+        InstructionSelection::All,
+        vec![
+            CreatureInstruction::MoveTo(step),
+            CreatureInstruction::MoveTo(forced),
+        ],
+    );
+    let mut scenario = world().rooted(CREATURE).eventai_native_definition(ai);
+    dispatch(&mut scenario, CREATURE);
+    assert_eq!(scenario.eventai_moves, [(CREATURE, forced)]);
+}
+
+#[test]
+fn a_swapped_spell_list_requires_a_creature_and_keeps_the_caller_unchanged() {
+    let ai = definition(
+        EventAiSubject::Entry(ENTRY),
+        397606,
+        InstructionSelection::All,
+        vec![CreatureInstruction::AsSelectedCreature(
+            SelectedCreatureInstruction {
+                source: InstructionTarget::ProvidedTarget,
+                action: ExtraCreatureAction::SpellList(vec![39770; 100]),
+            },
+        )],
+    );
+    for invoker in [ALLY, TARGET] {
+        let mut scenario = world()
+            .creature(ALLY, point(3.0))
+            .rolls([0])
+            .eventai_native_definition(ai.clone());
+        evaluate(
+            &mut scenario,
+            EventAiRequest::Edge(EventContext {
+                current_target_guid: Some(TARGET),
+                invoker_guid: Some(invoker),
+                engaged: true,
+                ..EventContext::empty(EventKind::OnAggro, CREATURE, 1_000)
+            }),
+        );
+        assert_eq!(
+            scenario.eventai_spell_lists.get(&ALLY).copied(),
+            (invoker == ALLY).then_some(39770)
+        );
+        assert!(!scenario.eventai_spell_lists.contains_key(&CREATURE));
+        assert!(!scenario.eventai_spell_lists.contains_key(&TARGET));
+    }
+}
+
+#[test]
 fn extra_creature_actions_use_the_first_matching_participant_and_never_the_caller() {
     let extra = relay::MapEventExtraCreature {
         event: 5944,

@@ -340,7 +340,27 @@ pub struct RelayMoveInform {
 }
 
 impl RelayMove {
-    fn parse(fields: &[&str]) -> Result<Self, String> {
+    pub(super) fn start(
+        self,
+        ctx: &ReducerContext,
+        guid: u64,
+        inform_point: Option<u32>,
+    ) -> Result<(), String> {
+        crate::creatures::leg::ScriptedMove {
+            to: (self.x, self.y, self.z),
+            run: relay_runs(ctx, guid, self.movement),
+            travel_ms: self.travel_ms,
+            pathfinding: self.pathfinding,
+            inform_point,
+        }
+        .start(ctx, guid)?;
+        match self.facing {
+            Some(facing) => super::movement::apply_relay_orientation(ctx, guid, facing),
+            None => Ok(()),
+        }
+    }
+
+    pub(super) fn parse(fields: &[&str]) -> Result<Self, String> {
         let [movement, x, y, z, facing, travel_ms, route] = fields else {
             return Err(format!(
                 "relay move needs a gait, a point, a facing, a travel time and a route: {}",
@@ -603,7 +623,7 @@ impl EventAiGameObject {
             RelaySubject::Source => 0,
             RelaySubject::GameObjectGuid(guid) => crate::gameobject::spawn_in(ctx, guid, scope.1),
             RelaySubject::NearbyGameObject(nearby) => {
-                objects_in_range(ctx, scope, crate::world::position(ctx, creature), nearby)
+                objects_in_range(ctx, scope, SearchCenter::unit(ctx, creature), nearby)
                     .into_iter()
                     .next()
                     .ok_or("no nearby gameobject")?
@@ -2392,24 +2412,8 @@ fn apply_leaf_for_pair(
                 super::movement::turn(ctx, guid, orientation, false)
             }
         },
-        RelayInstruction::Move(movement)
-        | RelayInstruction::MoveInform(RelayMoveInform { movement, .. }) => {
-            crate::creatures::leg::ScriptedMove {
-                to: (movement.x, movement.y, movement.z),
-                run: relay_runs(ctx, guid, movement.movement),
-                travel_ms: movement.travel_ms,
-                pathfinding: movement.pathfinding,
-                inform_point: match instruction {
-                    RelayInstruction::MoveInform(RelayMoveInform { point, .. }) => Some(*point),
-                    _ => None,
-                },
-            }
-            .start(ctx, guid)?;
-            match movement.facing {
-                Some(facing) => super::movement::apply_relay_orientation(ctx, guid, facing),
-                None => Ok(()),
-            }
-        }
+        RelayInstruction::Move(movement) => movement.start(ctx, guid, None),
+        RelayInstruction::MoveInform(step) => step.movement.start(ctx, guid, Some(step.point)),
         RelayInstruction::SpawnCreature(spawn) => place_summon(
             ctx,
             guid,
@@ -3247,15 +3251,41 @@ fn live_participant_in_run(ctx: &ReducerContext, run: &RelayRun, guid: u64) -> R
     }
 }
 
-fn search_center(ctx: &ReducerContext, run: &RelayRun) -> Result<crate::world::Position, String> {
-    if let Ok(source) = live_unit_in_run(ctx, run, run.source_guid) {
-        return Ok(crate::world::position(ctx, &source));
+// GameObject::GetObjectBoundingRadius uses DEFAULT_WORLD_OBJECT_SIZE in 1.12.
+const OBJECT_RADIUS: f32 = 0.389;
+
+pub(super) struct SearchCenter {
+    position: crate::world::Position,
+    radius: f32,
+}
+
+impl SearchCenter {
+    pub(super) fn unit(ctx: &ReducerContext, unit: &crate::WorldEntity) -> Self {
+        Self {
+            position: crate::world::position(ctx, unit),
+            radius: crate::combat::reach::bounding_radius(ctx, unit),
+        }
     }
-    live_gameobject_in_run(ctx, run, run.source_guid).map(|object| crate::world::Position {
-        x: object.x,
-        y: object.y,
-        z: object.z,
-        orientation: object.orientation,
+
+    fn distance(&self, point: (f32, f32, f32), radius: f32, limit: f32) -> Option<f32> {
+        let squared = distance_sq(self.position.point(), point);
+        let radii = self.radius + radius;
+        (squared < (limit + radii).powi(2)).then(|| (squared.sqrt() - radii).max(0.0))
+    }
+}
+
+fn search_center(ctx: &ReducerContext, run: &RelayRun) -> Result<SearchCenter, String> {
+    if let Ok(source) = live_unit_in_run(ctx, run, run.source_guid) {
+        return Ok(SearchCenter::unit(ctx, &source));
+    }
+    live_gameobject_in_run(ctx, run, run.source_guid).map(|object| SearchCenter {
+        position: crate::world::Position {
+            x: object.x,
+            y: object.y,
+            z: object.z,
+            orientation: object.orientation,
+        },
+        radius: OBJECT_RADIUS,
     })
 }
 
@@ -3270,22 +3300,22 @@ pub(super) fn creatures_in_range(
     ctx: &ReducerContext,
     map: u32,
     instance: u64,
-    center: crate::world::Position,
+    center: SearchCenter,
     nearby: RelayNearby,
 ) -> Vec<u64> {
     let radius = nearby.radius_yd as f32;
-    let radius_sq = radius * radius;
+    let at = &center.position;
     nearest_first(
-        crate::helpers::entities_near(ctx, map, instance, center.x, center.y, radius)
+        crate::helpers::entities_near(ctx, map, instance, at.x, at.y, radius + center.radius)
             .into_iter()
-            .filter(|candidate| candidate.entry == nearby.entry && !candidate.dead)
-            .map(|candidate| {
-                (
-                    crate::world::position(ctx, &candidate).dist_sq(&center),
-                    candidate.guid,
-                )
+            .filter(|candidate| {
+                !candidate.is_player() && candidate.entry == nearby.entry && !candidate.dead
             })
-            .filter(|(distance_sq, _)| *distance_sq <= radius_sq)
+            .filter_map(|candidate| {
+                let point = crate::world::position(ctx, &candidate).point();
+                let size = crate::combat::reach::bounding_radius(ctx, &candidate);
+                Some((center.distance(point, size, radius)?, candidate.guid))
+            })
             .collect(),
     )
 }
@@ -3321,7 +3351,7 @@ pub(super) fn direct_object_command(
     let guid = match selector {
         RelaySubject::GameObjectGuid(spawn) => crate::gameobject::spawn_in(ctx, spawn, scope.1),
         RelaySubject::NearbyGameObject(nearby) => {
-            objects_in_range(ctx, scope, crate::world::position(ctx, &actor), nearby)
+            objects_in_range(ctx, scope, SearchCenter::unit(ctx, &actor), nearby)
                 .into_iter()
                 .next()
                 .ok_or("missing nearby gameobject")?
@@ -3338,13 +3368,15 @@ pub(super) fn direct_object_command(
 fn objects_in_range(
     ctx: &ReducerContext,
     (map, instance): (u32, u64),
-    center: crate::world::Position,
+    center: SearchCenter,
     nearby: RelayNearby,
 ) -> Vec<u64> {
     let radius = nearby.radius_yd as f32;
-    let radius_sq = radius * radius;
-    let (gx0, gx1, gy0, gy1) =
-        lyracore_shared::spatial::covering_cell_box(center.x, center.y, radius);
+    let (gx0, gx1, gy0, gy1) = lyracore_shared::spatial::covering_cell_box(
+        center.position.x,
+        center.position.y,
+        radius + center.radius + OBJECT_RADIUS,
+    );
     let objects = ctx.db.game_gameobject();
     let mut candidates = Vec::new();
     for gx in gx0..=gx1 {
@@ -3355,13 +3387,10 @@ fn objects_in_range(
                     .by_cell()
                     .filter((map, instance, cell))
                     .filter(|object| !object.despawned && object.template_entry == nearby.entry)
-                    .map(|object| {
-                        (
-                            distance_sq(center.point(), (object.x, object.y, object.z)),
-                            object.guid,
-                        )
-                    })
-                    .filter(|(distance_sq, _)| *distance_sq <= radius_sq),
+                    .filter_map(|object| {
+                        let point = (object.x, object.y, object.z);
+                        Some((center.distance(point, OBJECT_RADIUS, radius)?, object.guid))
+                    }),
             );
         }
     }
@@ -4290,6 +4319,26 @@ mod tests {
         assert_eq!(summon_limit_radius(0, 10.0), 120.0);
         assert_eq!(summon_limit_radius(0, 0.0), 100.0);
         assert_eq!(summon_limit_radius(300, 10.0), 300.0);
+    }
+
+    #[test]
+    fn script_searches_rank_by_surface_distance_and_exclude_the_outer_boundary() {
+        let center = SearchCenter {
+            position: crate::world::Position {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+                orientation: 0.0,
+            },
+            radius: 0.5,
+        };
+        assert_eq!(center.distance((0.0, 0.0, 6.0), 0.5, 5.0), None);
+        assert_eq!(center.distance((0.0, 0.0, 5.5), 1.5, 5.0), Some(3.5));
+        assert_eq!(center.distance((5.0, 0.0, 0.0), 0.5, 5.0), Some(4.0));
+        assert_eq!(
+            center.distance((0.5, 0.0, 0.0), OBJECT_RADIUS, 5.0),
+            Some(0.0)
+        );
     }
 
     #[test]

@@ -32,6 +32,9 @@ pub(crate) trait EventAiWorld {
     fn eventai_spawner_guid(&self, creature_guid: u64) -> Option<u64>;
     /// The living units in the cells around `center`; callers check the distance.
     fn eventai_units_near(&self, center: &EventAiUnit, radius_yd: f32) -> Vec<EventAiUnit>;
+    /// Unit::AddHatedBy inserts at the front, independently of threat amount.
+    fn eventai_hostile_references(&self, victim: u64) -> Vec<u64>;
+    fn eventai_selectable(&self, guid: u64) -> bool;
     /// Threat on the creature in `threat::rank` order.
     fn eventai_threat(&self, creature_guid: u64) -> Vec<(u64, i64)>;
     fn eventai_has_aura(&self, guid: u64, spell_id: u32) -> bool;
@@ -119,6 +122,8 @@ pub(crate) trait EventAiWorld {
         creature_guid: u64,
         operation: super::MovementOperation,
     ) -> bool;
+    fn eventai_move_to(&mut self, guid: u64, step: super::model::PointMove) -> bool;
+    fn eventai_change_npc_flags(&mut self, guid: u64, change: super::RelayFlagChange) -> bool;
     fn eventai_nearest_player(&self, guid: u64, radius: u32) -> Option<u64>;
     fn eventai_turn(&mut self, guid: u64, angle: f32, only_stopped: bool) -> bool;
     fn eventai_distance_from(&mut self, guid: u64, target: u64, yards: f32) -> bool;
@@ -188,6 +193,7 @@ pub(crate) trait EventAiWorld {
         revision: DefinitionRevision,
         enabled: bool,
     ) -> bool;
+    fn eventai_lethal_self_damage(&mut self, guid: u64) -> bool;
     fn eventai_force_death(&mut self, creature_guid: u64) -> bool;
     fn eventai_notify_encounter(
         &mut self,
@@ -445,7 +451,10 @@ fn evaluate_rule<W: EventAiWorld>(
         |state| (state.invocation_seed, state.invocation_branch),
     );
     let linked_choice = invocation_choice(seed, branch, 1);
-    let context = if context.kind == super::EventKind::OutOfCombatSight {
+    let context = if matches!(
+        context.kind,
+        super::EventKind::OutOfCombatSight | super::EventKind::FriendlyHpDeficit
+    ) {
         eligible
     } else {
         super::combat::condition(world, context, rule, linked_choice)
@@ -489,6 +498,7 @@ fn evaluate_rule<W: EventAiWorld>(
                                 | CreatureInstruction::ForcedCast(_)
                                 | CreatureInstruction::MapEvent(_)
                                 | CreatureInstruction::AsExtraCreature(_)
+                                | CreatureInstruction::AsSelectedCreature(_)
                                 | CreatureInstruction::Speak(_)
                                 | CreatureInstruction::StartRelay(_)
                         )
@@ -648,6 +658,12 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         .then_some((source, target))
     };
     match instruction {
+        CreatureInstruction::LethalSelfDamage => {
+            action_outcome(world.eventai_lethal_self_damage(context.creature_guid))
+        }
+        CreatureInstruction::MoveTo(step) => {
+            action_outcome(world.eventai_move_to(context.creature_guid, *step))
+        }
         CreatureInstruction::FleeWithText(text) => {
             flee_with_text(world, context, *text, linked_choice)
         }
@@ -920,15 +936,54 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             };
             action_outcome(world.eventai_map_event(source, target, event.command))
         }
-        CreatureInstruction::AsExtraCreature(step) => {
+        CreatureInstruction::AsExtraCreature(_) | CreatureInstruction::AsSelectedCreature(_) => {
             use super::model::ExtraCreatureAction;
-            let selector = super::relay::RelaySubject::MapEventExtraCreature(step.source);
-            let Some((source, target)) =
-                script_pair(super::InstructionTarget::CreatureSource(selector))
-            else {
+            let (selector, action) = match instruction {
+                CreatureInstruction::AsExtraCreature(step) => (
+                    super::InstructionTarget::CreatureSource(
+                        super::relay::RelaySubject::MapEventExtraCreature(step.source),
+                    ),
+                    &step.action,
+                ),
+                CreatureInstruction::AsSelectedCreature(step) => (step.source, &step.action),
+                _ => unreachable!(),
+            };
+            let pair = if selector == super::InstructionTarget::ProvidedTarget {
+                script_target(selector)
+                    .filter(|&guid| {
+                        world
+                            .eventai_unit(guid)
+                            .is_some_and(|unit| !unit.is_player && !unit.dead)
+                    })
+                    .filter(|&guid| {
+                        condition == 0
+                            || world.eventai_condition_holds(
+                                guid,
+                                Some(context.creature_guid),
+                                condition,
+                            )
+                    })
+                    .map(|guid| (guid, context.creature_guid))
+            } else {
+                script_pair(selector)
+            };
+            let Some((source, target)) = pair else {
                 return ActionResult::Refused;
             };
-            let action = match &step.action {
+            let action = match action {
+                ExtraCreatureAction::NpcFlags(change) => {
+                    return action_outcome(world.eventai_change_npc_flags(source, *change));
+                }
+                ExtraCreatureAction::Speak(speech) => {
+                    return action_outcome(speak(world, source, speech, target, linked_choice));
+                }
+                ExtraCreatureAction::Emote(id) => {
+                    return action_outcome(world.eventai_deliver_emote(source, *id, target));
+                }
+                ExtraCreatureAction::Movement(op) => CreatureInstruction::Movement(*op),
+                ExtraCreatureAction::LethalFloor(floor) => {
+                    CreatureInstruction::SetLethalDamageFloor(*floor)
+                }
                 ExtraCreatureAction::Phase(phase) => CreatureInstruction::SetPhase(*phase),
                 ExtraCreatureAction::Idle => CreatureInstruction::Movement(
                     super::MovementOperation::ReplaceIdle(super::IdleMovementIntent::Stationary),
@@ -1248,7 +1303,15 @@ fn rule_uses_linked_random(rule: &EventAiRule) -> bool {
 
 fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
     match instruction {
-        CreatureInstruction::Speak(speech) => speech.broadcast_ids.len() > 1,
+        CreatureInstruction::Speak(speech)
+        | CreatureInstruction::AsSelectedCreature(super::model::SelectedCreatureInstruction {
+            action: super::model::ExtraCreatureAction::Speak(speech),
+            ..
+        })
+        | CreatureInstruction::AsExtraCreature(super::model::ExtraCreatureInstruction {
+            action: super::model::ExtraCreatureAction::Speak(speech),
+            ..
+        }) => speech.broadcast_ids.len() > 1,
         CreatureInstruction::Cast(cast) | CreatureInstruction::ForcedCast(cast) => {
             random_target(cast.target)
         }
@@ -1282,6 +1345,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::SetRangedPosture(_)
         | CreatureInstruction::SetLethalDamageFloor(_)
         | CreatureInstruction::ForceDeath
+        | CreatureInstruction::LethalSelfDamage
         | CreatureInstruction::SendNearbyEvent(_)
         | CreatureInstruction::RespawnCreature(_)
         | CreatureInstruction::ForceDespawn(_)
@@ -1294,6 +1358,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::UpdateCreatureTemplate(_)
         | CreatureInstruction::SetVariable(_)
         | CreatureInstruction::AsExtraCreature(_)
+        | CreatureInstruction::AsSelectedCreature(_)
         | CreatureInstruction::SetSpellList(_)
         | CreatureInstruction::SetAutoAttack(_)
         | CreatureInstruction::SummonObject(_)
@@ -1309,6 +1374,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::TerminateCondition(_)
         | CreatureInstruction::QuestCredit(_)
         | CreatureInstruction::Movement(_)
+        | CreatureInstruction::MoveTo(_)
         | CreatureInstruction::TurnTo(_)
         | CreatureInstruction::DistanceFromTarget(_)
         | CreatureInstruction::Object(_)
@@ -1511,6 +1577,31 @@ impl EventAiWorld for DatabaseWorld<'_> {
         .filter(|unit| !unit.dead)
         .map(|unit| unit_of(self.ctx, unit))
         .collect()
+    }
+
+    fn eventai_hostile_references(&self, victim: u64) -> Vec<u64> {
+        use crate::threat::game_threat;
+        let mut references: Vec<_> = self
+            .ctx
+            .db
+            .game_threat()
+            .by_source()
+            .filter(&victim)
+            .map(|row| (row.id, row.creature_guid))
+            .collect();
+        references.sort_unstable_by_key(|&(id, _)| std::cmp::Reverse(id));
+        references.into_iter().map(|(_, guid)| guid).collect()
+    }
+
+    fn eventai_selectable(&self, guid: u64) -> bool {
+        self.ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .is_some_and(|unit| {
+                unit.unit_flags & lyracore_shared::constants::unit_flags::NOT_SELECTABLE == 0
+            })
     }
 
     fn eventai_threat(&self, creature_guid: u64) -> Vec<(u64, i64)> {
@@ -2022,6 +2113,40 @@ impl EventAiWorld for DatabaseWorld<'_> {
         });
     }
 
+    fn eventai_change_npc_flags(&mut self, guid: u64, change: super::RelayFlagChange) -> bool {
+        crate::creatures::presentation::apply_relay_npc_flags(
+            self.ctx,
+            guid,
+            change.flags,
+            change.operation,
+        )
+        .is_ok()
+    }
+
+    fn eventai_move_to(&mut self, guid: u64, step: super::model::PointMove) -> bool {
+        if !step.forced
+            && (crate::spell::auras_on(self.ctx, guid).any(|a| {
+                crate::modifiers::holds_in_place(a.eff_kind, a.eff_p0)
+                    && !crate::spell::flees_or_confuses(a.eff_kind, a.eff_p0, a.eff_p1)
+            }) || super::movement::intent(self.ctx, guid)
+                .is_some_and(|intent| intent.immobilized))
+        {
+            return false;
+        }
+        let [x, y, z] = [step.x, step.y, step.z].map(f32::from_bits);
+        super::relay::RelayMove {
+            movement: step.movement,
+            x,
+            y,
+            z,
+            facing: step.facing.map(f32::from_bits),
+            travel_ms: step.travel_ms,
+            pathfinding: step.pathfinding,
+        }
+        .start(self.ctx, guid, step.inform_point)
+        .is_ok()
+    }
+
     fn apply_eventai_movement(
         &mut self,
         creature_guid: u64,
@@ -2058,8 +2183,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
             operation => super::movement::apply(
                 self.ctx,
                 creature_guid,
-                self.eventai_creature_state(creature_guid)
-                    .definition_revision,
+                super::current_definition_revision(self.ctx, creature_guid),
                 operation,
             ),
         }
@@ -2218,7 +2342,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
             self.ctx,
             actor.map_id,
             actor.instance_id,
-            crate::world::position(self.ctx, &actor),
+            super::relay::SearchCenter::unit(self.ctx, &actor),
             send.search,
         )
         .into_iter()
@@ -2355,6 +2479,25 @@ impl EventAiWorld for DatabaseWorld<'_> {
         enabled: bool,
     ) -> bool {
         crate::combat::set_lethal_damage_floor(self.ctx, creature_guid, revision.value, enabled)
+    }
+
+    fn eventai_lethal_self_damage(&mut self, guid: u64) -> bool {
+        let Some(mut unit) = self.ctx.db.game_world_entity().guid().find(guid) else {
+            return false;
+        };
+        if unit.is_player() || unit.dead {
+            return false;
+        }
+        // The authored 100% hit is direct damage, so an invincibility floor
+        // still applies. Ordinary hostile spell admission rejects self hits.
+        let damage = crate::combat::final_damage(self.ctx, guid, unit.max_health);
+        if damage.amount >= unit.health {
+            return self.eventai_force_death(guid);
+        }
+        unit.health -= damage.amount;
+        unit.update(self.ctx);
+        crate::combat::commit_death_prevention(self.ctx, guid, guid);
+        true
     }
 
     fn eventai_force_death(&mut self, creature_guid: u64) -> bool {

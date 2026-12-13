@@ -23,6 +23,7 @@ pub enum RelayCreatureControl {
     ScaleSelectedThreat(super::ScaleSelectedThreatInstruction),
     ScaleAllThreat(super::ScaleAllThreatInstruction),
     FleeWithText(u32),
+    LethalSelfDamage,
 }
 
 impl RelayCreatureControl {
@@ -53,6 +54,9 @@ impl RelayCreatureControl {
                     },
                 },
             ));
+        }
+        if let ["lethal-self-damage"] = fields {
+            return Ok(Self::LethalSelfDamage);
         }
         if let ["talk-credit"] = fields {
             return Ok(Self::TalkCredit);
@@ -106,6 +110,7 @@ impl RelayCreatureControl {
 
     pub(super) fn instruction(self) -> CreatureInstruction {
         match self {
+            Self::LethalSelfDamage => CreatureInstruction::LethalSelfDamage,
             Self::ScaleSelectedThreat(scale) => CreatureInstruction::ScaleSelectedThreat(scale),
             Self::ScaleAllThreat(scale) => CreatureInstruction::ScaleAllThreat(scale),
             Self::FailQuest(quest) => {

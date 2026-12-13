@@ -113,8 +113,14 @@ pub(crate) fn condition<W: EventAiWorld>(
                     }) if world.eventai_spell_excludes_caster(*spell_id)
                 )
             });
-            wounded_friendly(world, &creature, deficit, exclude_actor)
-                .map(|guid| event_target_context(context, guid))
+            wounded_friendly(
+                world,
+                &creature,
+                context.current_target_guid,
+                deficit,
+                exclude_actor,
+            )
+            .map(|guid| event_target_context(context, guid))
         }
         EventCondition::FriendlyHealthDeficit(_) => None,
         EventCondition::TargetHealth(health) => {
@@ -975,47 +981,49 @@ fn in_inclusive_pct(value: u32, max: u32, min_pct: u32, max_pct: u32) -> bool {
 fn wounded_friendly<W: EventAiWorld>(
     world: &W,
     creature: &EventAiUnit,
+    victim: Option<u64>,
     condition: super::FriendlyHealthDeficitCondition,
     exclude_actor: bool,
 ) -> Option<u64> {
-    let radius = condition.radius_yd;
+    let radius = condition.radius_yd as f32 + world.eventai_bounding_radius(creature.guid)?;
+    let qualifies = |other: &EventAiUnit| {
+        let missing = other.max_health.saturating_sub(other.health);
+        let wounded = if condition.percent {
+            u64::from(missing) * 100
+                > u64::from(condition.missing_health) * u64::from(other.max_health)
+        } else {
+            missing > condition.missing_health
+        };
+        wounded
+            && !other.dead
+            && !other.is_player
+            && other.owner_guid == 0
+            && (!exclude_actor || other.guid != creature.guid)
+            && other.map_id == creature.map_id
+            && other.instance_id == creature.instance_id
+            && (other.guid == creature.guid
+                || world
+                    .eventai_factions_friendly(creature.faction_template, other.faction_template))
+            && world.eventai_selectable(other.guid)
+            && world
+                .eventai_bounding_radius(other.guid)
+                .is_some_and(|other_radius| {
+                    distance_sq(creature, other) < (radius + other_radius).powi(2)
+                })
+    };
+    if let Some(victim) = victim {
+        return world
+            .eventai_hostile_references(victim)
+            .into_iter()
+            .filter_map(|guid| world.eventai_unit(guid))
+            .find(qualifies)
+            .map(|unit| unit.guid);
+    }
     world
-        .eventai_units_near(creature, radius as f32)
+        .eventai_units_near(creature, radius)
         .into_iter()
-        .filter(|other| {
-            !other.dead
-                && !other.is_player
-                && other.owner_guid == 0
-                && (!exclude_actor || other.guid != creature.guid)
-                && world.eventai_is_engaged(other.guid)
-                && other.map_id == creature.map_id
-                && other.instance_id == creature.instance_id
-                && (other.guid == creature.guid
-                    || world.eventai_factions_friendly(
-                        creature.faction_template,
-                        other.faction_template,
-                    ))
-                && distance_yd(creature, other) <= radius as f32
-                && if condition.percent {
-                    other.max_health != 0
-                        && u64::from(other.max_health.saturating_sub(other.health)) * 100
-                            > u64::from(condition.missing_health) * u64::from(other.max_health)
-                } else {
-                    other.max_health.saturating_sub(other.health) > condition.missing_health
-                }
-        })
-        .min_by(|a, b| {
-            let a_missing = a.max_health - a.health;
-            let b_missing = b.max_health - b.health;
-            if condition.percent {
-                let a_scaled = u64::from(a_missing) * u64::from(b.max_health);
-                let b_scaled = u64::from(b_missing) * u64::from(a.max_health);
-                b_scaled.cmp(&a_scaled).then(a.guid.cmp(&b.guid))
-            } else {
-                b_missing.cmp(&a_missing).then(a.guid.cmp(&b.guid))
-            }
-        })
-        .map(|other| other.guid)
+        .find(|unit| qualifies(unit) && world.eventai_is_engaged(unit.guid))
+        .map(|unit| unit.guid)
 }
 
 fn friendly_candidate<W: EventAiWorld>(
