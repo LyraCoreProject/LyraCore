@@ -332,6 +332,10 @@ fn a_full_backpack_can_receive_a_whole_stack_once_in_its_last_partial_stack() {
     f.accept_both();
     assert_eq!(f.events(&f.other, event_kind::INV_FULL_SELF).len(), 1);
     assert_eq!(f.offered_rows().len(), 2);
+    assert!(f
+        .shard
+        .query_rows("SELECT id FROM game_trade_transaction")
+        .is_empty());
     f.shard.assert_call("gw_clear_trade_item", &[ACTOR, "1"]);
     f.accept_both();
     assert_eq!(f.events(&f.other, event_kind::TRADE_COMPLETE).len(), 1);
@@ -382,6 +386,10 @@ fn a_trade_tops_up_partial_stacks_and_keeps_the_offered_guid_on_the_remainder() 
 fn a_trade_counts_banked_items_and_the_whole_offer_against_the_unique_limit() {
     let f = fixture("trade-unique");
     f.shard.assert_call(
+        "set_package_config",
+        &["\"trade\"", "\"LogsDB.Transactions\"", "\"true\"", "true"],
+    );
+    f.shard.assert_call(
         "debug_grant_item",
         &[&f.other, &FIXTURE_JERKY.to_string(), "1"],
     );
@@ -403,9 +411,19 @@ fn a_trade_counts_banked_items_and_the_whole_offer_against_the_unique_limit() {
     f.accept_both();
     assert_eq!(f.events(&f.other, event_kind::INV_FULL_SELF).len(), 1);
     assert_eq!(f.offered_rows().len(), 2);
+    let attempts = || f.shard.query_rows("SELECT * FROM game_trade_transaction");
+    let refused = attempts();
+    assert_eq!(refused.len(), 1);
+    assert_eq!(refused[0]["initiator_guid"], "1");
+    assert_eq!(refused[0]["target_guid"], f.other);
+    assert_eq!(refused[0]["initiator_spell"], "0");
+    for offered in f.offered_rows() {
+        assert!(refused[0]["items"].contains(offered["item_guid"].as_str()));
+    }
     f.shard.assert_call("gw_clear_trade_item", &[ACTOR, "1"]);
     f.accept_both();
     assert_eq!(f.events(&f.other, event_kind::TRADE_COMPLETE).len(), 1);
+    assert_eq!(attempts().len(), 2);
     let rows = f.shard.query_rows(&format!(
         "SELECT slot, stack_count FROM game_item_instance WHERE owner_guid = {}",
         f.other

@@ -96,9 +96,3 @@ description = "Local Auction listings and bids have no trial restriction. vmango
 path = "module/src/native/auction.rs"
 symbol = "receive"
 evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 125-168 sends local requests through module/src/auction/native.rs list and bid without trial status. Handlers/AuctionHouseHandler.cpp:255-259,420-424 checks HasTrialRestrictions before either operation."
-
-[[known_gaps]]
-description = "A local Auction sold at expiry generates Mail and notices without a separate sale record pairing the original item GUID and count with seller, winner and price. vmangos writes a Bid transaction when transaction logging is enabled."
-path = "module/src/auction.rs"
-symbol = "complete_expiry"
-evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 1402-1431 settles the sale and closes the Listing. AuctionHouse/AuctionHouseMgr.cpp:640-661 AuctionHouseObject::Update emits Bid through World.cpp:3151-3178 World::LogTransaction when LogsDB.Transactions is enabled."
