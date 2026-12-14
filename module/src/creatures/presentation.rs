@@ -1128,6 +1128,28 @@ mod tests {
     }
 
     #[test]
+    fn taelans_permanent_dismount_survives_a_temporary_mount_and_combat() {
+        let mut entity = crate::WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        let mut state = presentation();
+        // Movement scripts 184213 and 184232 set and clear the home mount.
+        for model in [239, 0] {
+            apply_display(
+                &mut entity,
+                &mut state,
+                ScriptDisplayAction::DefaultMount,
+                model,
+            );
+            assert_eq!(entity.mount_display_id, model);
+            assert_eq!(state.default_mount_override, Some(model));
+        }
+        apply_display(&mut entity, &mut state, ScriptDisplayAction::Mount, 2404);
+        assert_eq!(entity.mount_display_id, 2404);
+        entity.leave_rest();
+        assert_eq!(entity.mount_display_id, 0);
+        assert_eq!(state.default_mount_override, Some(0));
+    }
+
+    #[test]
     fn spectral_stalker_loses_attack_protection_in_one_step() {
         let mut state = presentation();
         let base = 0x302 | NOT_SELECTABLE;

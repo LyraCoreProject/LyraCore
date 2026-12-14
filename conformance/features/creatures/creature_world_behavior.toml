@@ -1550,12 +1550,6 @@ symbol = "cast_unseen_on_self"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadDefaultAuras casts CastSpell(this, spell, true), Spell::IsNeedSendToClient and Spell::SendSpellGo."
 
 [[known_gaps]]
-description = "Script command 24 (SCRIPT_COMMAND_MOUNT) is not translated: 10 generic_scripts, 4 creature_ai_scripts and 3 creature_movement_scripts rows at the pin mount or dismount nothing, and 5 of them are permanent, which also changes the mount the creature takes back at home."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 script rows with command 24, by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Map::ScriptCommand_Mount."
-
-[[known_gaps]]
 description = "A spawn whose creature_addon row names no rest state of its own is read as having no row, so it takes the new template's Auras when it takes another template in place, where the Reference Server leaves them. 44 of 3416 spawns with a row are such; no game_event_creature_data row and no creature_ai_scripts command 27 at the pin gives one of them another entry. The command 27 rows of the other script tables were not traced to spawns."
 path = "module/src/creatures/spawn.rs"
 symbol = "has_own_rest_state"
@@ -3751,4 +3745,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/tick/lifecycle.rs"
 function = "battleground_groups_revive_active_corpses_and_waiting_copies_but_not_hidden_copies"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/presentation.rs"
+function = "taelans_permanent_dismount_survives_a_temporary_mount_and_combat"
 rung = "unit"
