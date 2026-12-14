@@ -14,6 +14,7 @@ use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType};
 
 use super::{game_native_player, Rollback, Unhandled};
 use crate::creatures::simone;
+use crate::creatures::windsor;
 use crate::creatures::{darkshore_follow, obsidion, omarion, plucky};
 use crate::encounter::dungeons::zulfarrak;
 use crate::gameobject::{game_gameobject_query, GameObject};
@@ -120,6 +121,50 @@ pub(super) fn prepare(
 ) -> Result<(), Refusal> {
     let guid = actor.guid;
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
+    if let Some((text, line)) = windsor::greeting(ctx, npc, guid) {
+        return scripted_menu(ctx, connection, npc.guid, 0, text, line);
+    }
+    if npc.entry == windsor::WINDSOR {
+        use crate::game_creature_ai_broadcast_text;
+        let mut options = Vec::new();
+        let mut quests = Vec::new();
+        if windsor::can_continue(ctx, npc.guid, guid) {
+            let text = ctx
+                .db
+                .game_creature_ai_broadcast_text()
+                .id()
+                .find(8256u32)
+                .map_or_else(
+                    || "I am ready, Marshal Windsor.".to_owned(),
+                    |line| line.male_text,
+                );
+            options.push(codec::GossipOptionView {
+                row_id: codec::SYNTHESIZED_ROW_ID,
+                icon: 0,
+                text,
+                action: gossip_option::GOSSIP,
+                action_menu_id: gossip_option::CLOSE_MENU,
+                cond_type: 0,
+                cond_value1: 0,
+                cond_value2: 0,
+            });
+        } else if npc.npc_flags & npc_flags::QUESTGIVER != 0 {
+            quests = codec::quest_menu_items(&super::quest::evaluations(ctx, npc.guid, guid));
+        }
+        return publish(
+            ctx,
+            connection,
+            guid,
+            Menu {
+                guid: npc.guid,
+                root: 0,
+                source: 0,
+            },
+            5633,
+            quests,
+            &options,
+        );
+    }
     if npc.entry == simone::ENTRY {
         let text = crate::gossip::open_entry_greeting(ctx, actor, npc);
         return scripted_menu(
@@ -726,6 +771,11 @@ fn select(
         return Ok(());
     };
     if row_id == codec::SYNTHESIZED_ROW_ID && action == gossip_option::GOSSIP {
+        if matches!(target.entry, windsor::ROWE | windsor::WINDSOR) {
+            clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
+            windsor::select(ctx, &target, guid);
+            return complete(ctx, connection);
+        }
         if target.entry == simone::ENTRY {
             clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
             simone::begin(ctx, target, guid);

@@ -833,7 +833,8 @@ pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bo
     if !holds_required_money(ctx, cq) {
         return false;
     }
-    let requires_event_credit = crate::areatrigger::requires_trigger_event(cq.quest_entry)
+    let requires_event_credit = cq.quest_entry == crate::creatures::windsor::MASQUERADE
+        || crate::areatrigger::requires_trigger_event(cq.quest_entry)
         || ctx
             .db
             .game_quest_event_requirement()
@@ -1714,6 +1715,7 @@ pub(crate) fn accept_offered_quest(
         ScriptTable::QuestStart,
     );
     if let GiverKind::Creature(entry) = giver {
+        crate::creatures::windsor::accept(ctx, giver_guid, player_guid, entry, quest_entry);
         crate::creatures::stormwind_duels::accept(ctx, giver_guid, player_guid, entry, quest_entry);
         crate::creatures::ignatz::accept(ctx, giver_guid, player_guid, entry, quest_entry);
         crate::creatures::u2_e::follow::accept(ctx, giver_guid, player_guid, entry, quest_entry);
