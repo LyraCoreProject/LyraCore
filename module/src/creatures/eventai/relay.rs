@@ -1731,6 +1731,7 @@ fn validate_definition_graph(
             .get(&relay_id)
             .ok_or_else(|| format!("relay dependency {relay_id} is missing"))?;
         path.push(relay_id);
+        let mut map_events = lyracore_shared::eventai::MapEventDependencies::default();
         for step in steps {
             validate_step_capability(relay_id, step)?;
             *step_count += 1;
@@ -1753,7 +1754,9 @@ fn validate_definition_graph(
                 return Err("relay graph exceeds the 2048 scheduled-work budget".to_string());
             }
             let dependencies = match &step.instruction {
-                RelayInstruction::MapEvent(event) => event.callbacks()?,
+                RelayInstruction::MapEvent(event) => {
+                    map_events.charge(event.command, event.event_id, event.callbacks()?)
+                }
                 RelayInstruction::StartRelay(start) => vec![start.relay_id],
                 RelayInstruction::StartForAll(start) => vec![start.relay_id],
                 RelayInstruction::StartChoices(choices) => choices
@@ -5844,6 +5847,18 @@ mod tests {
             .unwrap_err()
             .contains("dependency 3 is missing"));
         graph.insert(3, vec![emote(0)]);
+        validate_definition_graph(&graph).unwrap();
+    }
+
+    #[test]
+    fn editing_a_wave_does_not_double_the_remaining_wave_graph() {
+        let start = parse_instruction("map-event:61:15391:180:0:0:0:2:0:3").unwrap();
+        let edit = parse_instruction("map-event:69:15391:0:0:0:0:2:15391:3").unwrap();
+        let graph = std::collections::BTreeMap::from([
+            (1, vec![step(0, start), step(0, edit)]),
+            (2, vec![emote(0); 1500]),
+            (3, vec![emote(0); 1500]),
+        ]);
         validate_definition_graph(&graph).unwrap();
     }
 

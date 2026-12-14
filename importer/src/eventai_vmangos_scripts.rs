@@ -77,6 +77,7 @@ fn roles(table: ScriptTable) -> (Party, Party) {
 pub(super) struct Script {
     steps: Vec<String>,
     dependencies: Vec<u32>,
+    map_events: lyracore_shared::eventai::MapEventDependencies,
     pub(super) texts: BTreeSet<u32>,
     pub(super) quests: BTreeSet<u32>,
     scheduled: usize,
@@ -1247,7 +1248,9 @@ impl Compiling<'_> {
             )),
             61..=66 | 69 => {
                 let (instruction, callbacks) = source.map_event(c)?;
-                script.dependencies.extend(callbacks);
+                script
+                    .dependencies
+                    .extend(script.map_events.charge(c.kind, a, callbacks));
                 Ok(instruction)
             }
             78 | 79 | 91 => group_command(source, c),
@@ -6705,6 +6708,26 @@ mod tests {
             assert!(plan.relay_definition_rows.is_empty());
             assert_eq!(report["counts"]["dropped_rules"], 1);
         }
+    }
+
+    #[test]
+    fn andorov_wave_edits_charge_each_outcome_once() {
+        let mut start = step(61, [15391, 180, 0, 0]);
+        start.ints = [0, 153912, 0, 153921];
+        let mut edit = step(69, [15391, 0, 0, 0]);
+        edit.ints = [0, 153912, 15391, 153921];
+        let mut source = source();
+        source.evaluable.insert(15391);
+        let script = compile_script(
+            &source,
+            &HashSet::new(),
+            ScriptTable::Generic,
+            153911,
+            &[start, edit],
+        )
+        .unwrap();
+        assert_eq!(script.dependencies, [153912, 153921]);
+        assert!(script.steps.last().unwrap().contains("map-event:69:15391"));
     }
 
     #[test]

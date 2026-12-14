@@ -145,6 +145,28 @@ pub fn map_event_callbacks(
     Err(format!("command:{command}:parameters"))
 }
 
+/// A map event finishes once. Editing its rules can introduce new callbacks,
+/// but repeating an existing callback does not start a second child script.
+#[derive(Default)]
+pub struct MapEventDependencies(std::collections::BTreeMap<u32, std::collections::BTreeSet<u32>>);
+
+impl MapEventDependencies {
+    pub fn charge(&mut self, command: u32, event: u32, mut callbacks: Vec<u32>) -> Vec<u32> {
+        match command {
+            61 => {
+                self.0.insert(event, callbacks.iter().copied().collect());
+            }
+            69 => {
+                if let Some(known) = self.0.get_mut(&event) {
+                    callbacks.retain(|id| known.insert(*id));
+                }
+            }
+            _ => {}
+        }
+        callbacks
+    }
+}
+
 /// The `scope` of a `game_gossip_script` row, and of a `game_gossip_option_detail` row.
 pub mod gossip_script_scope {
     /// `owner` is a `game_gossip_option` row id.
