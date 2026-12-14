@@ -453,6 +453,9 @@ pub(super) fn receive(
                         help::reply(ctx, guid, "")
                     )),
                     Some(PlayerCommand::Help) => Some(help::reply(ctx, guid, args)),
+                    Some(PlayerCommand::GmInGame) => Some(info::staff(ctx, guid)),
+                    Some(PlayerCommand::ServerInfo) => Some(info::server(ctx, guid)),
+                    Some(PlayerCommand::ServerMotd) => Some(server_motd(ctx, guid)),
                     Some(PlayerCommand::InvalidWhisperRestriction) => Some(INVALID_ON_OFF.into()),
                     Some(PlayerCommand::WhisperRestriction(change)) => {
                         let on = crate::realm_chat::whisper_preference(ctx, guid, change);

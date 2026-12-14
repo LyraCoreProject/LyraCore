@@ -59,13 +59,16 @@ crate::outside_table_catalog!(game_ticket_queue_ages, game_ticket_queue_policy);
 pub(in crate::native) enum Message {
     Report(Report),
     Policy(Policy),
-    Resolve {
-        guid: u64,
-        name: String,
-        operator: Identity,
-        issued: u64,
-        answer: Option<String>,
-    },
+    Resolve(Resolution),
+}
+
+#[derive(SpacetimeType)]
+pub(in crate::native) struct Resolution {
+    guid: u64,
+    name: String,
+    operator: Identity,
+    issued: u64,
+    answer: Option<String>,
 }
 
 impl peer_call::Call for Message {
@@ -75,7 +78,7 @@ impl peer_call::Call for Message {
         match self {
             Self::Report(row) => format!("ticket ages {}", row.revision),
             Self::Policy(row) => format!("ticket policy {}", row.revision),
-            Self::Resolve { guid, .. } => format!("resolve ticket for {guid}"),
+            Self::Resolve(Resolution { guid, .. }) => format!("resolve ticket for {guid}"),
         }
     }
 }
@@ -218,13 +221,13 @@ pub(super) fn resolve(
     peer_call::send(
         ctx,
         world,
-        &Message::Resolve {
+        &Message::Resolve(Resolution {
             guid: profile.guid,
             name,
             operator: ctx.sender(),
             issued: crate::time::now_micros(ctx),
             answer,
-        },
+        }),
     );
     Ok(())
 }
@@ -238,13 +241,13 @@ impl Message {
             require_sender(ctx, realm_shard(ctx))?;
         }
         match self {
-            Self::Resolve {
+            Self::Resolve(Resolution {
                 guid,
                 name,
                 operator,
                 issued,
                 answer,
-            } => {
+            }) => {
                 if authority {
                     return Err("only the Realm can dispatch ticket actions".into());
                 }
