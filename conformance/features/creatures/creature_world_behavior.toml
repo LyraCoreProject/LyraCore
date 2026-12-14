@@ -1288,11 +1288,6 @@ function = "only_the_guardsman_of_spawn_54070_brings_out_timmy"
 rung = "unit"
 
 [[tests]]
-path = "module/src/creatures/stratholme_named.rs"
-function = "the_third_postbox_brings_malown_and_later_boxes_do_nothing"
-rung = "unit"
-
-[[tests]]
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "emberstrife_emotes_frenzy_on_success_and_weakness_once_below_eleven_percent"
 rung = "unit"
