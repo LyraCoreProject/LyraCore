@@ -439,6 +439,8 @@ pub struct NativePlayer {
     pub movement_tail: Option<movement_orders::MovementTail>,
     #[default(0i64)]
     pub next_save_micros: i64,
+    #[default(None::<u8>)]
+    pub invisibility_rank: Option<u8>,
 }
 
 pub(crate) fn group_event(

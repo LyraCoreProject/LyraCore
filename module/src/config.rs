@@ -64,6 +64,8 @@ pub struct ServerConfig {
     pub restrict_unverified_accounts: bool,
     #[default(false)]
     pub limit_play_time: bool,
+    #[default(3u8)]
+    pub gm_level_in_who_list: u8,
 }
 
 /// The stored row, or the column defaults when the Shard has none yet.
@@ -85,6 +87,7 @@ pub(crate) fn server_config(ctx: &ReducerContext) -> ServerConfig {
         skinning_skill_chance_steps: 75,
         restrict_unverified_accounts: false,
         limit_play_time: false,
+        gm_level_in_who_list: 3,
     })
 }
 
@@ -366,4 +369,13 @@ mod realm_address_tests {
             Ok("[::1]:8085".to_string())
         );
     }
+}
+
+#[reducer]
+pub fn set_gm_level_in_who_list(ctx: &ReducerContext, level: u8) -> Result<(), String> {
+    require_operator(ctx)?;
+    let mut config = server_config(ctx);
+    config.gm_level_in_who_list = level;
+    save_server_config(ctx, config);
+    Ok(())
 }

@@ -118,7 +118,11 @@ fn online(ctx: &ReducerContext, character: &Character) -> Option<codec::FriendOn
     })
 }
 
-fn remote_online(ctx: &ReducerContext, guid: u64) -> Option<(u8, codec::FriendOnline)> {
+fn remote_online(
+    ctx: &ReducerContext,
+    guid: u64,
+    limit: u8,
+) -> Option<(Listing, codec::FriendOnline)> {
     let character = ctx.db.game_party_character().guid().find(guid)?;
     if ctx
         .db
@@ -130,7 +134,15 @@ fn remote_online(ctx: &ReducerContext, guid: u64) -> Option<(u8, codec::FriendOn
         return None;
     }
     let fields = friend_online(&character)?;
-    Some((crate::auth::gm_level(ctx, character.account_id), fields))
+    Some((
+        Listing::for_character(
+            ctx,
+            guid,
+            crate::auth::gm_level(ctx, character.account_id),
+            limit,
+        ),
+        fields,
+    ))
 }
 
 fn target_race(ctx: &ReducerContext, guid: u64) -> Option<u8> {
@@ -142,13 +154,25 @@ fn target_race(ctx: &ReducerContext, guid: u64) -> Option<u8> {
     crate::helpers::character_by_guid(ctx, guid).map(|character| character.race)
 }
 
-fn target_online(ctx: &ReducerContext, guid: u64) -> Option<(u8, codec::FriendOnline)> {
+fn target_online(
+    ctx: &ReducerContext,
+    guid: u64,
+    limit: u8,
+) -> Option<(Listing, codec::FriendOnline)> {
     crate::helpers::character_by_guid(ctx, guid)
         .and_then(|character| {
             let fields = online(ctx, &character)?;
-            Some((crate::auth::gm_level(ctx, character.account_id), fields))
+            Some((
+                Listing::for_character(
+                    ctx,
+                    guid,
+                    crate::auth::gm_level(ctx, character.account_id),
+                    limit,
+                ),
+                fields,
+            ))
         })
-        .or_else(|| crate::peer::realm_shard(ctx).and_then(|_| remote_online(ctx, guid)))
+        .or_else(|| crate::peer::realm_shard(ctx).and_then(|_| remote_online(ctx, guid, limit)))
 }
 
 fn named(ctx: &ReducerContext, name: &str) -> Option<(u64, u8)> {
@@ -174,29 +198,64 @@ fn named(ctx: &ReducerContext, name: &str) -> Option<(u64, u8)> {
         .flatten()
 }
 
-// GM.InWhoList.Level in the distributed vmangos configuration.
-const MAX_LISTED_GM_LEVEL: u8 = 3;
-
-// MasterPlayer::IsVisibleGloballyFor compares ranks only for staff viewers.
-// Player initializes its invisibility rank to session security.
-fn globally_visible(viewer: u8, subject: u8) -> bool {
-    viewer == 0 || subject <= viewer
+#[spacetimedb::reducer]
+pub fn set_session_invisibility_rank(
+    ctx: &ReducerContext,
+    guid: u64,
+    rank: Option<u8>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let mut player = super::world_session(ctx, guid).ok_or("Character is offline")?;
+    let security = crate::auth::gm_level(ctx, player.account_id);
+    if security == 0 || rank.is_some_and(|r| r == 0 || r > security) {
+        return Err("Invisibility rank must be within the staff account's security level".into());
+    }
+    player.invisibility_rank = rank;
+    ctx.db.game_native_player().connection_id().update(player);
+    Ok(())
 }
 
-pub(super) fn listed_for(viewer: u8, subject: u8) -> bool {
-    globally_visible(viewer, subject) && (viewer != 0 || subject <= MAX_LISTED_GM_LEVEL)
+#[derive(Clone, Copy)]
+pub(super) struct Listing {
+    security: u8,
+    rank: u8,
+    limit: u8,
 }
 
-fn shows_presence(viewer: u8, subject: u8, same_faction: bool) -> bool {
-    listed_for(viewer, subject) && (viewer != 0 || same_faction)
+impl Listing {
+    pub(super) fn for_character(ctx: &ReducerContext, guid: u64, security: u8, limit: u8) -> Self {
+        let rank = if security == 0 {
+            None
+        } else {
+            super::world_session(ctx, guid).and_then(|player| player.invisibility_rank)
+        };
+        Self {
+            security,
+            rank: rank.unwrap_or(security),
+            limit,
+        }
+    }
+
+    // MasterPlayer::IsVisibleGloballyFor applies the invisibility rank only to staff.
+    fn globally_visible(self, viewer: u8) -> bool {
+        viewer == 0 || self.rank <= viewer
+    }
+
+    pub(super) fn listed_for(self, viewer: u8) -> bool {
+        self.globally_visible(viewer) && (viewer != 0 || self.security <= self.limit)
+    }
+}
+
+fn shows_presence(viewer: u8, subject: Listing, same_faction: bool) -> bool {
+    subject.listed_for(viewer) && (viewer != 0 || same_faction)
 }
 
 fn friend_added(
     viewer: u8,
     same_faction: bool,
-    target: Option<(u8, codec::FriendOnline)>,
+    target: Option<(Listing, codec::FriendOnline)>,
 ) -> (FriendResult, Option<codec::FriendOnline>) {
-    let Some((subject, fields)) = target.filter(|(rank, _)| globally_visible(viewer, *rank)) else {
+    let Some((subject, fields)) = target.filter(|(rank, _)| rank.globally_visible(viewer)) else {
         return (FriendResult::AddedOffline, None);
     };
     // GetFriendInfo can still
@@ -215,6 +274,7 @@ fn friend_list(
     account_id: u64,
 ) -> Result<(), String> {
     let viewer = crate::auth::gm_level(ctx, account_id);
+    let limit = crate::config::server_config(ctx).gm_level_in_who_list;
     let mut friends = Vec::new();
     for contact in ctx
         .db
@@ -224,7 +284,7 @@ fn friend_list(
         .filter(|contact| !contact.is_ignore)
     {
         let online = target_race(ctx, contact.target_guid).and_then(|other_race| {
-            let (subject, fields) = target_online(ctx, contact.target_guid)?;
+            let (subject, fields) = target_online(ctx, contact.target_guid, limit)?;
             shows_presence(viewer, subject, same_team(race, other_race)).then_some(fields)
         });
         friends.push(codec::FriendView {
@@ -320,7 +380,11 @@ fn add(
         friend_added(
             crate::auth::gm_level(ctx, account_id),
             same_faction,
-            target_online(ctx, target_guid),
+            target_online(
+                ctx,
+                target_guid,
+                crate::config::server_config(ctx).gm_level_in_who_list,
+            ),
         )
     };
     result(ctx, connection, status, target_guid, online);
@@ -392,7 +456,12 @@ fn notify_presence(
     race: u8,
     fields: Option<codec::FriendOnline>,
 ) {
-    let subject = crate::auth::gm_level(ctx, account_id);
+    let subject = Listing::for_character(
+        ctx,
+        guid,
+        crate::auth::gm_level(ctx, account_id),
+        crate::config::server_config(ctx).gm_level_in_who_list,
+    );
     for contact in ctx
         .db
         .game_character_contact()
@@ -549,6 +618,7 @@ pub(super) fn who_matches(
     filter: &WhoFilter<'_>,
 ) -> Vec<(u64, codec::WhoPlayerView)> {
     let viewer = crate::auth::gm_level(ctx, account_id);
+    let limit = crate::config::server_config(ctx).gm_level_in_who_list;
     // Each battleground map has one World owner. On that World compare instances
     // only when the client supplied a zone list.
     let battle = if filter.zones.is_empty() {
@@ -578,8 +648,14 @@ pub(super) fn who_matches(
         else {
             continue;
         };
+        let security = crate::auth::gm_level(ctx, player.account_id);
+        let listing = Listing {
+            security,
+            rank: player.invisibility_rank.unwrap_or(security),
+            limit,
+        };
         if !same_battleground(battle, entity.zone_id, entity.instance_id)
-            || !listed_for(viewer, crate::auth::gm_level(ctx, player.account_id))
+            || !listing.listed_for(viewer)
         {
             continue;
         }
@@ -630,9 +706,31 @@ pub(super) fn who_matches(
 mod tests {
     use super::*;
 
-    fn online_friend(rank: u8) -> (u8, codec::FriendOnline) {
-        (
+    fn default_listing(rank: u8) -> Listing {
+        Listing {
+            security: rank,
             rank,
+            limit: 3,
+        }
+    }
+
+    #[test]
+    fn staff_rank_and_public_listing_limit_are_independent() {
+        let gm = Listing {
+            security: 3,
+            rank: 1,
+            limit: 2,
+        };
+        assert!(!gm.listed_for(0));
+        assert!(gm.listed_for(1));
+        assert!(!default_listing(3).listed_for(1));
+        assert!(Listing { limit: 3, ..gm }.listed_for(0));
+        assert!(!shows_presence(0, gm, true));
+    }
+
+    fn online_friend(rank: u8) -> (Listing, codec::FriendOnline) {
+        (
+            default_listing(rank),
             codec::FriendOnline {
                 away: AwayStatus::Dnd,
                 zone_id: 12,
@@ -659,12 +757,12 @@ mod tests {
 
     #[test]
     fn lists_and_notifications_share_the_staff_and_faction_limits() {
-        assert!(shows_presence(0, 3, true));
-        assert!(!shows_presence(0, 4, true));
-        assert!(!shows_presence(0, 0, false));
-        assert!(!shows_presence(1, 2, true));
-        assert!(shows_presence(4, 4, false));
-        assert!(shows_presence(5, 4, true));
+        assert!(shows_presence(0, default_listing(3), true));
+        assert!(!shows_presence(0, default_listing(4), true));
+        assert!(!shows_presence(0, default_listing(0), false));
+        assert!(!shows_presence(1, default_listing(2), true));
+        assert!(shows_presence(4, default_listing(4), false));
+        assert!(shows_presence(5, default_listing(4), true));
     }
 
     #[test]

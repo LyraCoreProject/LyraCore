@@ -20,6 +20,11 @@ status = "unverified"
 
 [[tests]]
 path = "module/src/native/social.rs"
+function = "staff_rank_and_public_listing_limit_are_independent"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/social.rs"
 function = "who_total_switches_to_population_above_the_list_limit"
 rung = "unit"
 
@@ -54,7 +59,7 @@ function = "a_filtered_battleground_zone_only_lists_the_requesters_instance"
 rung = "unit"
 
 [[known_gaps]]
-description = "Who applies the shipped staff limit and Account ranks. A separate invisibility rank or missing requester Account on another World Shard can still change visibility."
+description = "A missing requester Account on another World Shard can change staff visibility in Who."
 path = "module/src/native/social.rs"
 symbol = "who_matches"
 evidence = "Static comparison at e5550d70a module/src/native/social.rs:476 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:106-115, src/game/Handlers/MiscHandler.cpp:130-132."
