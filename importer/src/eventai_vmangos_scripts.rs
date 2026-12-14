@@ -5409,6 +5409,18 @@ mod tests {
     }
 
     #[test]
+    fn zumrah_selector_can_be_encoded_without_importing_his_instance() {
+        let mut source = source();
+        source.named_creatures.insert(81524, 7271);
+        assert_eq!(
+            source.script_creature_guid(81524).unwrap(),
+            crate::world_import::world_guid(7271, 81524)
+        );
+        assert!(!source.world.creature_spawns.contains_key(&81524));
+        assert!(source.script_creature_guid(81525).is_err());
+    }
+
+    #[test]
     fn thekal_revives_the_selected_zealot_instead_of_the_caster() {
         let mut flag = step(4, [46, 33816576, 2, 0]);
         flag.flags = SWAP_INITIAL;
