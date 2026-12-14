@@ -26,6 +26,7 @@ pub struct CreatureReaction {
     pub creature_guid: u64,
     pub instance_id: u64,
     pub due_ms: u64,
+    pub linked_add: Option<u64>,
     pub web: web::WebCycle,
     pub peon: peon::Peon,
     pub origin_x: f32,
@@ -35,11 +36,16 @@ pub struct CreatureReaction {
 crate::outside_table_catalog!(game_creature_reaction);
 
 fn arm(ctx: &ReducerContext, unit: &WorldEntity, due_ms: u64) {
+    arm_linked(ctx, unit, due_ms, None);
+}
+
+fn arm_linked(ctx: &ReducerContext, unit: &WorldEntity, due_ms: u64, linked_add: Option<u64>) {
     let origin = world::position(ctx, unit);
     ctx.db.game_creature_reaction().insert(CreatureReaction {
         creature_guid: unit.guid,
         instance_id: unit.instance_id,
         due_ms,
+        linked_add,
         peon: peon::Peon::Sleeping,
         web: web::WebCycle::Ready,
         origin_x: origin.x,
@@ -64,7 +70,8 @@ fn ectoplasm(entry: u32) -> bool {
 }
 
 pub(super) fn spawned(ctx: &ReducerContext, unit: &WorldEntity) {
-    if unit.entry == naxx::INSTRUCTOR {
+    if matches!(unit.entry, naxx::INSTRUCTOR | THADDIUS) {
+        reset(ctx, unit);
         naxx::respawn(ctx, unit);
     } else if unit.entry == peon::ENTRY {
         forget(ctx, unit.guid);
@@ -279,6 +286,10 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
             forget(ctx, guid);
             continue;
         };
+        if unit.entry == naxx::COIL {
+            naxx::coil(ctx, row, &unit, now);
+            continue;
+        }
         if unit.entry == peon::ENTRY {
             peon::update(ctx, row, unit, now);
             continue;
