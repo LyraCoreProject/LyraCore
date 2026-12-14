@@ -112,6 +112,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::scripted_text::aggro(ctx, &unit);
     }
     match (unit.entry, victim) {
+        (crate::encounter::sylvanas::ENTRY, _) => {
+            crate::encounter::sylvanas::combat(ctx, guid, victim.is_some())
+        }
         (412 | crate::creatures::stitches::selkin::ENTRY, _) => {
             crate::creatures::stitches::combat(ctx, guid, victim.is_some())
         }

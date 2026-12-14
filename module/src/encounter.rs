@@ -1,6 +1,7 @@
 pub(crate) mod blackrock_depths;
 pub(crate) mod conditions;
 pub(crate) mod dungeons;
+pub(crate) mod sylvanas;
 
 pub(crate) use blackrock_depths::dark_keeper_portrait;
 pub(crate) use dungeons::dire_maul::{
