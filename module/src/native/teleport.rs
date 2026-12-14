@@ -179,16 +179,7 @@ pub(crate) fn changed(
     let result = messages
         .map_err(|error| error.to_string())
         .and_then(|messages| {
-            // vmangos `Player::TeleportTo` stops combat before a far teleport.
-            if far {
-                super::send(
-                    ctx,
-                    player.connection_id,
-                    ServerOpcodeMessage::SMSG_CANCEL_COMBAT,
-                    false,
-                )?;
-            }
-            for message in messages {
+            for message in teleport_messages(far, messages) {
                 super::send(ctx, player.connection_id, message, false)?;
             }
             if far {
@@ -200,6 +191,33 @@ pub(crate) fn changed(
         spacetimedb::log::error!("native teleport failed for {}: {error}", event.mover_guid);
         super::disconnect(ctx, player.connection_id);
     }
+}
+
+fn teleport_messages(
+    far: bool,
+    messages: Vec<ServerOpcodeMessage>,
+) -> impl Iterator<Item = ServerOpcodeMessage> {
+    far.then_some(ServerOpcodeMessage::SMSG_CANCEL_COMBAT)
+        .into_iter()
+        .chain(messages)
+}
+
+#[test]
+fn stockade_crossings_cancel_combat_once_before_transfer_pending() {
+    use ServerOpcodeMessage::*;
+    for map in [34, 0] {
+        let messages = codec::build_cross_map_teleport(map, 0.0, 0.0, 0.0, 0.0, None).unwrap();
+        let packets: Vec<_> = teleport_messages(true, messages.into()).collect();
+        assert!(matches!(
+            packets.as_slice(),
+            [
+                SMSG_CANCEL_COMBAT,
+                SMSG_TRANSFER_PENDING(_),
+                SMSG_NEW_WORLD(_)
+            ]
+        ));
+    }
+    assert_eq!(teleport_messages(false, Vec::new()).count(), 0);
 }
 
 /// vmangos `Player::SendSavedInstances`, which follows `SMSG_NEW_WORLD`: whether the Character is
