@@ -80,7 +80,7 @@ crate::character_owned!(delete, fn sweep_delete_game_battleground_entry_point(ct
 // Only the Shard that offers the queue uses its entry points.
 crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_entry_point());
 
-/// A `broadcast_text` line a battleground sends.
+/// A battleground broadcast or Alterac Valley server string.
 #[table(accessor = game_battleground_text)]
 pub struct BattlegroundText {
     #[primary_key]
@@ -264,7 +264,7 @@ pub struct BattlegroundPlayer {
     pub deaths: u32,
     pub bonus_honor: u32,
     /// The battleground's own scoreboard columns: flag captures and returns in Warsong Gulch,
-    /// bases assaulted and defended in Arathi Basin.
+    /// bases assaulted and defended in Arathi Basin, graveyards assaulted and defended in AV.
     pub objective_1: u32,
     pub objective_2: u32,
     pub return_map: u32,
@@ -275,6 +275,10 @@ pub struct BattlegroundPlayer {
     /// The Current Pet remembered for Spirit Heal at the owner's death.
     #[default(0u64)]
     pub spirit_heal_pet_id: u64,
+    #[default(0u32)]
+    pub towers_assaulted: u32,
+    #[default(0u32)]
+    pub towers_defended: u32,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_battleground_player(ctx, character_guid) {
@@ -304,6 +308,10 @@ pub struct BattlegroundScore {
     pub bonus_honor: u32,
     pub objective_1: u32,
     pub objective_2: u32,
+    #[default(0u32)]
+    pub towers_assaulted: u32,
+    #[default(0u32)]
+    pub towers_defended: u32,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_battleground_score(ctx, character_guid) {
@@ -422,6 +430,34 @@ pub struct ArathiNode {
     pub capture_due_micros: i64,
 }
 
+/// AV event variants encode owner * 2 + controlled. Permanent ownership changes on expiry.
+#[table(accessor = game_alterac_node, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[derive(Clone)]
+pub struct AlteracNode {
+    #[primary_key]
+    pub key: u64,
+    pub instance_id: u64,
+    pub node: u8,
+    pub variant: u8,
+    pub permanent_owner: u8,
+    pub capture_due_micros: i64,
+}
+
+#[table(accessor = game_alterac_valley)]
+#[derive(Clone)]
+pub struct AlteracValley {
+    #[primary_key]
+    pub instance_id: u64,
+    pub mine_owners: Vec<u8>,
+    pub previous_owners: Vec<u8>,
+    pub mine_tick: Vec<i64>,
+    pub mine_reclaim: Vec<i64>,
+    pub dead_captains: u8,
+    pub dead_commanders: u8,
+    pub captain_buff: Vec<i64>,
+    pub snivvle_spoke: bool,
+}
+
 /// Drives every battleground and queue deadline; it exists only while one is pending.
 #[table(accessor = game_battleground_tick, scheduled(tick_battlegrounds))]
 pub struct BattlegroundTick {
@@ -454,6 +490,8 @@ crate::outside_table_catalog!(
     game_battleground_opening,
     game_battleground_object,
     game_warsong_flag,
+    game_alterac_node,
+    game_alterac_valley,
     game_arathi_basin,
     game_arathi_node,
     game_battleground_tick

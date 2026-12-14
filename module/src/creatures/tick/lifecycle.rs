@@ -522,6 +522,7 @@ fn respawn(
     if (spawn.instance_id == 0 && lyracore_shared::instance::has_instance_population(spawn.map_id))
         || entities.guid().find(guid).is_some()
         || !crate::game_events::spawn_shows(ctx, source_of(&spawn))
+        || crate::battleground::blocks_respawn(ctx, &spawn)
         || crate::instance::blackwing_lair::blocks_respawn(ctx, &spawn)
         || crate::instance::molten_core::blocks_respawn(ctx, &spawn)
         || crate::encounter::dungeons::hidden(ctx, &spawn)

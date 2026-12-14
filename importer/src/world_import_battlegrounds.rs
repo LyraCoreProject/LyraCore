@@ -268,6 +268,7 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
     let mut missing_texts: BTreeSet<u32> = shared::warsong::text::ALL
         .into_iter()
         .chain(shared::arathi::text::ALL)
+        .chain([7335, 7336, 10638, 10639, 10640])
         .collect();
     let mut texts = Vec::new();
     for row in parse_table(dump, "broadcast_text")?.iter() {
@@ -277,6 +278,21 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
                 Row::new()
                     .with("id", id)
                     .with("text", row.text("male_text")?),
+            );
+        }
+    }
+
+    // AV herald lines are server strings, disjoint from the selected broadcast IDs.
+    for row in dump
+        .columns("mangos_string", &["entry", "content_default"])?
+        .iter()
+    {
+        let id: u32 = row.number("entry")?;
+        if matches!(id, 650 | 651 | 759..=782 | 789..=793) {
+            texts.push(
+                Row::new()
+                    .with("id", id)
+                    .with("text", row.text("content_default")?),
             );
         }
     }

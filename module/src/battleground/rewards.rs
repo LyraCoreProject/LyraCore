@@ -24,6 +24,7 @@ pub(crate) enum Reward {
 /// vmangos `BattleGroundMgr::IsBgWeekend` uses Call to Arms holiday IDs.
 pub(super) fn holiday(ctx: &ReducerContext, kind: u8) -> bool {
     let id = match kind {
+        shared::ALTERAC_VALLEY => 283,
         shared::WARSONG_GULCH => 284,
         shared::ARATHI_BASIN => 285,
         _ => return false,

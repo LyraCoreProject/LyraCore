@@ -88,6 +88,7 @@ pub(super) trait Rules {
 
 pub(super) fn of(kind: u8) -> Option<&'static dyn Rules> {
     match kind {
+        shared::ALTERAC_VALLEY => Some(&super::alterac::Alterac),
         shared::WARSONG_GULCH => Some(&super::warsong::Warsong),
         shared::ARATHI_BASIN => Some(&super::arathi::Arathi),
         _ => None,

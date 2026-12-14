@@ -808,13 +808,29 @@ fn shuffle_sides(sides: &mut [Vec<QueuedGroup>; 2], seed: u64) {
 /// vmangos `BattleGroundQueue::Update`: fills running battlegrounds, then starts a new one.
 pub(super) fn update(ctx: &ReducerContext, template: &BattlegroundTemplate, bracket: u8) {
     let settings = super::tables::queue_settings(ctx);
-    let [alliance, horde] = fill_running(ctx, template, bracket, &settings);
+    let mut sides = fill_running(ctx, template, bracket, &settings);
+    let testing = cfg!(feature = "debug_reducers") && settings.testing;
+    let mut maximum = template.max_players_per_team;
+    if template.kind == shared::ALTERAC_VALLEY && !testing {
+        let minimum = setting(ctx, "Alterac.MinPlayersInQueue", 0);
+        if minimum != 0 {
+            if sides.iter().any(|side| side.len() < minimum as usize) {
+                return;
+            }
+            shuffle_sides(&mut sides, ctx.random());
+        }
+        let initial = setting(ctx, "Alterac.InitMaxPlayers", 0);
+        if initial > template.min_players_per_team && initial < maximum {
+            maximum = initial;
+        }
+    }
+    let [alliance, horde] = sides;
     let Some(picked) = shared::new_match(
         &alliance,
         &horde,
         template.min_players_per_team,
-        template.max_players_per_team,
-        cfg!(feature = "debug_reducers") && settings.testing,
+        maximum,
+        testing,
         settings.balanced_invitations,
     ) else {
         return;
