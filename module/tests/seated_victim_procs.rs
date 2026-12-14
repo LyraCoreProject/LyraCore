@@ -13,6 +13,8 @@ const PLAYER_HEALTH: u32 = 100_000;
 const CRIT_WATCH: u32 = 5_136_402;
 const WOLF_STRIKE: u32 = 5_136_403;
 const WATCH_CHARGES: u8 = 3;
+// Sixteen 50 ms ticks cover the attacker's next 800 ms victim proc update.
+const VICTIM_PROC_TICKS: &str = "16";
 // vmangos SpellDefines.h ProcFlags and ProcFlagsEx.
 const TAKEN_MELEE_HIT: u32 = 0x08;
 const PROC_EX_CRITICAL_HIT: u32 = 0x02;
@@ -29,6 +31,7 @@ fn a_sitting_character_gains_no_crit_proc_from_a_forced_white_crit_but_does_from
     standalone.assert_call("debug_engage", &[&wolf.to_string(), "1"]);
 
     let white = wolf_swing_at_the_sitting_player(&standalone, wolf);
+    standalone.assert_call("debug_advance_roll_batch", &[VICTIM_PROC_TICKS]);
     assert_eq!(white["hit_info"], CRIT, "{white:?}");
     assert_eq!(white["spell_swing"], "false", "{white:?}");
     assert_eq!(
@@ -46,6 +49,7 @@ fn a_sitting_character_gains_no_crit_proc_from_a_forced_white_crit_but_does_from
         "UPDATE game_world_entity SET next_swing_spell = {WOLF_STRIKE} WHERE guid = {wolf}"
     ));
     let strike = wolf_swing_at_the_sitting_player(&standalone, wolf);
+    standalone.assert_call("debug_advance_roll_batch", &[VICTIM_PROC_TICKS]);
     assert_eq!(strike["hit_info"], CRIT, "{strike:?}");
     assert_eq!(strike["spell_swing"], "true", "{strike:?}");
     assert_eq!(

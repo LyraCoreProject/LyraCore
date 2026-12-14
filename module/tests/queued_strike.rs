@@ -265,6 +265,7 @@ fn a_queued_strike_raises_the_victims_melee_ability_proc_and_a_white_swing_does_
     assert_eq!(watch_charges(&standalone, wolf), Some(WATCH_CHARGES));
 
     landed_swing(&standalone, || stage_power(&standalone, 0));
+    settle_victim_procs(&standalone, wolf);
     assert_eq!(
         watch_charges(&standalone, wolf),
         Some(WATCH_CHARGES),
@@ -280,6 +281,7 @@ fn a_queued_strike_raises_the_victims_melee_ability_proc_and_a_white_swing_does_
             break;
         }
     }
+    settle_victim_procs(&standalone, wolf);
     assert_eq!(
         watch_charges(&standalone, wolf),
         Some(WATCH_CHARGES - 1),
@@ -852,17 +854,6 @@ fn an_evading_creature_drops_its_queued_strike() {
         poll_until(POLL_TIMEOUT, || !wolf_melee(&standalone, wolf).is_empty()),
         "the wolf never fought back"
     );
-    let now_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u32;
-    standalone.assert_sql(&format!(
-        "UPDATE game_melee_attack SET last_swing_ms = {now_ms} WHERE attacker_guid = {wolf}"
-    ));
-    standalone.assert_sql(&format!(
-        "UPDATE game_world_entity SET next_swing_spell = {STRIKE} WHERE guid = {wolf}"
-    ));
-
     let x: f32 = standalone.query_rows(&format!(
         "SELECT x FROM game_world_entity WHERE guid = {PLAYER}"
     ))[0]["x"]
@@ -873,9 +864,23 @@ fn an_evading_creature_drops_its_queued_strike() {
         x + 200.0
     ));
 
+    // Either combatant near the combat start keeps the fight alive. Stage the
+    // pursuing wolf outside that radius too, then expire its pursuit window.
+    standalone.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {}, next_swing_spell = {STRIKE} WHERE guid = {wolf}",
+        x + 100.0
+    ));
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u32;
+    standalone.assert_sql(&format!(
+        "UPDATE game_melee_attack SET pursuit_ends_ms = {} WHERE attacker_guid = {wolf}",
+        now_ms.max(1)
+    ));
     assert!(
         poll_until(POLL_TIMEOUT, || wolf_melee(&standalone, wolf).is_empty()),
-        "the wolf must evade once its target is beyond the combat backstop"
+        "the wolf must evade after both combatants leave the threat area"
     );
     let queued = standalone.query_rows(&format!(
         "SELECT next_swing_spell FROM game_world_entity WHERE guid = {wolf}"
@@ -962,6 +967,19 @@ fn stage_on_next_swing_spell(standalone: &Standalone, strike: QueuedStrike) {
             ("base_points", &11),
             ("target", &T_TARGET_ENEMY),
         ],
+    );
+}
+
+// These swings use the real clock. Wait for the player's pending hits on this wolf
+// to resolve before checking either the white swing or the queued strike.
+fn settle_victim_procs(standalone: &Standalone, wolf: u64) {
+    let pending = format!(
+        "SELECT scheduled_id FROM game_delayed_spell_action \
+         WHERE caster_guid = {PLAYER} AND target_guid = {wolf}"
+    );
+    assert!(
+        poll_until(POLL_TIMEOUT, || standalone.query_rows(&pending).is_empty()),
+        "the victim's pending procs never resolved"
     );
 }
 
