@@ -98,6 +98,15 @@ impl WorldEntity {
         if let Some(previous) = old.as_ref().filter(|_| self.is_player()) {
             crate::pvp::update_contested(ctx, previous, &mut self);
         }
+        if !self.is_player()
+            && self.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
+            && old.as_ref().is_some_and(|before| {
+                before.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
+                    && super::Position::stored(before) != super::Position::stored(&self)
+            })
+        {
+            crate::transport::creature_moved(ctx, &self);
+        }
         let entity = ctx.db.game_world_entity().guid().update(self);
         crate::pass::forget_unit(entity.guid);
         crate::aoi::entity_changed(ctx, old.as_ref(), &entity);

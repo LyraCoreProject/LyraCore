@@ -38,8 +38,7 @@ path = "module/src/transport/mod.rs"
 function = "a_follower_boards_at_the_targets_offset_and_lands_with_it_ashore"
 rung = "unit"
 
-[[known_gaps]]
-description = "Viewers cannot place a creature's chase spline relative to a moving Transport. When the creature and its victim are already aboard, vmangos sends SMSG_MONSTER_MOVE_TRANSPORT with the Transport GUID and deck-relative movement. LyraCore sends ordinary SMSG_MONSTER_MOVE without the Transport GUID."
+[[tests]]
 path = "module/src/native/creature.rs"
-symbol = "packet"
-evidence = "vmangos d9173eca src/game/Movement/TargetedMovementGenerator.cpp:101-110,181-184,234-241 passes the shared Transport to the chase path and launches the spline. src/game/Movement/spline/MoveSplineInit.cpp:54-58,69-88,139-154,169-178 converts the start position to passenger offsets, selects the Transport opcode and broadcasts the packed GUID for build 5875. src/game/Server/Protocol/Opcodes_1_12_1.h:224,687 assigns 221 and 686. LyraCore module/src/creatures/tick/mod.rs:36-74 stores no Transport GUID. module/src/native/creature.rs:15-35,70-80,103-117,142-143 broadcasts ordinary splines, including the path encoded with opcode 0x00DD by crates/lyracore-protocol/src/codec/movement.rs:315-352."
+function = "a_chase_aboard_packs_the_ship_and_replays_in_deck_coordinates"
+rung = "unit"

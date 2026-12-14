@@ -47,8 +47,11 @@ impl Course {
         duration_ms: u32,
         run: bool,
     ) -> Self {
-        let z =
-            crate::terrain::snap_z(ctx, mover.map_id, mover.instance_id, to.0, to.1, z_fallback);
+        let z = if mover.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
+            z_fallback
+        } else {
+            crate::terrain::snap_z(ctx, mover.map_id, mover.instance_id, to.0, to.1, z_fallback)
+        };
         Self::straight((to.0, to.1, z), duration_ms, run)
     }
 

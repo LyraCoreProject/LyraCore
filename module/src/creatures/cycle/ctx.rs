@@ -240,6 +240,13 @@ impl<'a> CtxWorld<'a> {
             return None;
         }
         let victim = self.ctx.db.game_world_entity().guid().find(target)?;
+        if (c.movement_flags | victim.movement_flags)
+            & lyracore_shared::movement_flags::ON_TRANSPORT
+            != 0
+            && self.different_transports(guid, target)
+        {
+            return None;
+        }
         let now_micros = crate::time::now_micros(self.ctx);
         let leg = self.leg_of(&c);
         if distraction::active(self.ctx, c.guid)
@@ -1027,6 +1034,11 @@ impl IdleSink for CtxWorld<'_> {
         };
         // The step starts a leg, and a leg starts where the client draws its mover.
         let from = self.position_of(&c);
+        if c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
+            return Some(lyracore_shared::movement_path::chase_step(
+                from.x, from.y, to.0, to.1, max_step, stop_dist,
+            ));
+        }
         let (step, spent) = crate::nav::nav_step_within(
             self.ctx,
             c.map_id,
@@ -1048,6 +1060,11 @@ impl IdleSink for CtxWorld<'_> {
             .find(guid)
             .map_or(to, |c| {
                 let from = self.position_of(&c);
+                if c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
+                    return lyracore_shared::movement_path::chase_step(
+                        from.x, from.y, to.0, to.1, max_step, stop_dist,
+                    );
+                }
                 crate::nav::nav_step(
                     self.ctx,
                     c.map_id,

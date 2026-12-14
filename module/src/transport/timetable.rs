@@ -27,6 +27,18 @@ pub(crate) struct Pose {
 }
 
 impl Pose {
+    /// Deck coordinates of a world pose, the inverse of carry.
+    pub(crate) fn relative(&self, [x, y, z, o]: [f32; 4]) -> [f32; 4] {
+        let (sin, cos) = self.orientation.sin_cos();
+        let (x, y) = (x - self.position[0], y - self.position[1]);
+        [
+            x * cos + y * sin,
+            y * cos - x * sin,
+            z - self.position[2],
+            (o - self.orientation).rem_euclid(TAU),
+        ]
+    }
+
     /// World pose of a Passenger standing at `offset` (x, y, z, orientation) on this Transport.
     pub(crate) fn carry(&self, offset: [f32; 4]) -> [f32; 4] {
         let (sin, cos) = self.orientation.sin_cos();
