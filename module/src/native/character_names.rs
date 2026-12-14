@@ -14,6 +14,8 @@ pub struct CharacterName {
     pub world: Identity,
     pub selection_id: u64,
     pub guid: u64,
+    #[default(0u8)]
+    pub race: u8,
 }
 
 #[table(accessor = game_character_names_ready)]
@@ -91,6 +93,7 @@ pub(super) fn reserve(
     account_id: u64,
     world: Identity,
     selection_id: u64,
+    race: u8,
 ) -> Result<(), CreateCharacterRefusal> {
     if directory::worlds(ctx).iter().any(|world| {
         ctx.db
@@ -111,8 +114,28 @@ pub(super) fn reserve(
     if !account_has_room(ctx, account_id) {
         return Err(CreateCharacterRefusal::AccountFull);
     }
+    // Include pending reservations so two simultaneous first creations cannot
+    // pick opposing teams on different World Shards.
+    let first = names
+        .by_account()
+        .filter(account_id)
+        .min_by_key(|r| (r.guid == 0, r.guid, r.selection_id))
+        .map(|r| {
+            use super::directory::game_character_profile;
+            if r.race != 0 {
+                r.race
+            } else {
+                ctx.db
+                    .game_character_profile()
+                    .guid()
+                    .find(r.guid)
+                    .map_or(0, |p| p.race)
+            }
+        });
+    crate::character::check_creation_team(ctx, account_id, race, first)?;
     names.insert(CharacterName {
         name,
+        race,
         account_id,
         world,
         selection_id,
@@ -169,6 +192,7 @@ pub(super) fn observe(ctx: &ReducerContext, profile: &CharacterProfile) -> Resul
     names.insert(CharacterName {
         name,
         account_id: profile.account_id,
+        race: profile.race,
         world: profile.world,
         selection_id: 0,
         guid: profile.guid,

@@ -177,6 +177,8 @@ pub(crate) enum CreateCharacterRefusal {
     NameInUse,
     InvalidRaceClass,
     AccountFull,
+    FactionDisabled,
+    OppositeTeam,
     Refused(crate::Refusal),
 }
 
@@ -192,6 +194,8 @@ impl std::fmt::Display for CreateCharacterRefusal {
         match self {
             Self::NameInUse => "NAME_IN_USE".fmt(f),
             Self::InvalidRaceClass => "INVALID_RACE_CLASS".fmt(f),
+            Self::FactionDisabled => "CHAR_CREATE_DISABLED".fmt(f),
+            Self::OppositeTeam => "CHAR_CREATE_PVP_TEAMS_VIOLATION".fmt(f),
             Self::AccountFull => "SERVER_LIMIT".fmt(f),
             Self::Refused(refusal) => refusal.fmt(f),
         }
@@ -290,6 +294,67 @@ fn starting_position(
     lookup(packed_race_class_id(race, class) as u16).ok_or(CreateCharacterRefusal::InvalidRaceClass)
 }
 
+fn faction_gate(
+    disabled: u8,
+    one_team: bool,
+    security: u8,
+    race: u8,
+    first: Option<u8>,
+) -> Result<(), CreateCharacterRefusal> {
+    use lyracore_shared::faction::{same_team, team_for_race, TEAM_HORDE};
+    if security != 0 {
+        return Ok(());
+    }
+    let bit = if team_for_race(race) == TEAM_HORDE {
+        2
+    } else {
+        1
+    };
+    if disabled & bit != 0 {
+        return Err(CreateCharacterRefusal::FactionDisabled);
+    }
+    if one_team && first.is_some_and(|existing| existing == 0 || !same_team(existing, race)) {
+        return Err(CreateCharacterRefusal::OppositeTeam);
+    }
+    Ok(())
+}
+
+pub(crate) fn check_creation_team(
+    ctx: &ReducerContext,
+    account_id: u64,
+    race: u8,
+    first: Option<u8>,
+) -> Result<(), CreateCharacterRefusal> {
+    use crate::config::game_realm;
+    use lyracore_shared::constants::realm_type;
+    let config = crate::config::server_config(ctx);
+    let one_team = !config.allow_two_side_accounts
+        && ctx.db.game_realm().iter().any(|r| {
+            matches!(
+                r.realm_type,
+                realm_type::PVP | realm_type::RP_PVP | realm_type::FFA_PVP
+            )
+        });
+    faction_gate(
+        config.disabled_creation_teams,
+        one_team,
+        crate::auth::gm_level(ctx, account_id),
+        race,
+        first,
+    )
+}
+
+#[test]
+fn character_creation_obeys_the_faction_mask_and_the_first_pvp_team_except_for_staff() {
+    use CreateCharacterRefusal::*;
+    assert_eq!(faction_gate(1, false, 0, 3, None), Err(FactionDisabled));
+    assert_eq!(faction_gate(2, false, 0, 5, None), Err(FactionDisabled));
+    assert_eq!(faction_gate(2, true, 0, 1, Some(2)), Err(OppositeTeam));
+    assert_eq!(faction_gate(0, true, 0, 1, Some(3)), Ok(()));
+    assert_eq!(faction_gate(0, false, 0, 1, Some(2)), Ok(()));
+    assert_eq!(faction_gate(3, true, 1, 2, Some(1)), Ok(()));
+}
+
 pub(crate) fn insert_new_character(
     ctx: &ReducerContext,
     account_id: u64,
@@ -324,6 +389,15 @@ fn insert_with_start(
         .find(account_id)
         .ok_or_else(|| format!("no such account id: {account_id}"))?;
 
+    // A Realm reservation has already checked the full account across Worlds.
+    if crate::peer::realm_shard(ctx).is_none() {
+        let first = chars
+            .by_account()
+            .filter(account_id)
+            .min_by_key(|c| c.guid)
+            .map(|c| c.race);
+        check_creation_team(ctx, account_id, race, first)?;
+    }
     let sp = starting_position(race, class, lookup)?;
 
     if !crate::native::directory::owns_map(ctx, sp.map_id) {

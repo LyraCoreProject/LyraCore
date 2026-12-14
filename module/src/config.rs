@@ -66,6 +66,10 @@ pub struct ServerConfig {
     pub limit_play_time: bool,
     #[default(3u8)]
     pub gm_level_in_who_list: u8,
+    #[default(0u8)]
+    pub disabled_creation_teams: u8,
+    #[default(false)]
+    pub allow_two_side_accounts: bool,
 }
 
 /// The stored row, or the column defaults when the Shard has none yet.
@@ -88,6 +92,8 @@ pub(crate) fn server_config(ctx: &ReducerContext) -> ServerConfig {
         restrict_unverified_accounts: false,
         limit_play_time: false,
         gm_level_in_who_list: 3,
+        disabled_creation_teams: 0,
+        allow_two_side_accounts: false,
     })
 }
 
@@ -105,6 +111,24 @@ pub fn set_restrict_unverified_accounts(ctx: &ReducerContext, enabled: bool) -> 
     require_operator(ctx)?;
     let mut config = server_config(ctx);
     config.restrict_unverified_accounts = enabled;
+    save_server_config(ctx, config);
+    Ok(())
+}
+
+/// CharacterCreating.Disabled uses bit zero for Alliance and bit one for Horde.
+#[reducer]
+pub fn set_character_faction_rules(
+    ctx: &ReducerContext,
+    disabled_creation_teams: u8,
+    allow_two_side_accounts: bool,
+) -> Result<(), String> {
+    require_operator(ctx)?;
+    if disabled_creation_teams > 3 {
+        return Err("unknown faction creation mask".into());
+    }
+    let mut config = server_config(ctx);
+    config.disabled_creation_teams = disabled_creation_teams;
+    config.allow_two_side_accounts = allow_two_side_accounts;
     save_server_config(ctx, config);
     Ok(())
 }
