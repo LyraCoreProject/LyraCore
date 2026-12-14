@@ -52,6 +52,8 @@ pub struct ScepterRun {
     #[primary_key]
     pub instance_id: u64,
     pub champion_guid: u64,
+    #[default(0i64)]
+    pub deadline_micros: i64,
     pub state: u32,
 }
 crate::outside_table_catalog!(game_scepter_run);
@@ -583,18 +585,23 @@ pub(crate) fn accept_scepter(ctx: &ReducerContext, player: u64) {
         return;
     };
     let instance = unit.instance_id;
-    match scepter_state(ctx, instance) {
-        0 => {
-            ctx.db.game_scepter_run().insert(ScepterRun {
-                instance_id: instance,
-                champion_guid: player,
-                state: 4,
-            });
-            arm(ctx, instance, InstanceAction::Scepter(0), 1);
-        }
-        4 => {}
-        _ => crate::quest::fail_incomplete(ctx, player, 8730),
+    let rows = ctx.db.game_scepter_run();
+    let existing = rows.instance_id().find(instance);
+    let (state, champion) = existing.map_or((0, 0), |row| (row.state, row.champion_guid));
+    let Some(champion_guid) = reserve(state, champion, player) else {
+        crate::quest::fail_incomplete(ctx, player, 8730);
+        return;
+    };
+    if state == 0 {
+        rows.insert(ScepterRun {
+            instance_id: instance,
+            champion_guid,
+            state: PREPARED,
+            deadline_micros: 0,
+        });
+        arm(ctx, instance, InstanceAction::Scepter(0), 1);
     }
+    crate::raid_lockout::bind_player(ctx, player, 469, instance);
 }
 
 pub(crate) fn vael_engaged(ctx: &ReducerContext, instance: u64) {
@@ -602,6 +609,7 @@ pub(crate) fn vael_engaged(ctx: &ReducerContext, instance: u64) {
         ctx.db.game_scepter_run().insert(ScepterRun {
             instance_id: instance,
             champion_guid: 0,
+            deadline_micros: 0,
             state: 2,
         });
     }
@@ -620,14 +628,10 @@ pub(crate) fn nefarian_died(ctx: &ReducerContext, instance: u64) {
         .is_some_and(|player| {
             player.is_player() && player.instance_id == instance && player.map_id == 469
         });
-    run.state = if run.state == 1
-        && champion_present
-        && crate::quest::quest_is_incomplete(ctx, run.champion_guid, 8730)
-    {
-        3
-    } else {
-        2
-    };
+    let remaining = run.deadline_micros - crate::time::now(ctx).to_micros_since_unix_epoch();
+    run.state = outcome(run.state, remaining, || {
+        champion_present && crate::quest::quest_is_incomplete(ctx, run.champion_guid, 8730)
+    });
     rows.instance_id().update(run);
 }
 
@@ -698,7 +702,8 @@ fn scepter(ctx: &ReducerContext, instance: u64, step: u8) {
     };
     match step {
         0 => {
-            run.state = 1;
+            run.state = ACTIVE;
+            run.deadline_micros = crate::time::now(ctx).to_micros_since_unix_epoch() + DURATION;
             say(11267);
         }
         1..=5 => {
@@ -767,4 +772,54 @@ fn scepter_failure_rewards_the_raid_but_only_the_champion_wins_the_shard() {
     assert!(!reward(3, 11, 10, 2));
     assert!(reward(3, 11, 11, 2));
     assert!(!reward(3, 11, 11, 1));
+}
+
+const PREPARED: u32 = 4;
+const ACTIVE: u32 = 1;
+const FAILED: u32 = 2;
+const WON: u32 = 3;
+const MINUTE: i64 = 60_000_000;
+const DURATION: i64 = 300 * MINUTE;
+
+fn reserve(state: u32, champion: u64, player: u64) -> Option<u64> {
+    match state {
+        0 => Some(player),
+        PREPARED => Some(champion),
+        _ => None,
+    }
+}
+
+fn outcome(state: u32, remaining: i64, eligible: impl FnOnce() -> bool) -> u32 {
+    if state == ACTIVE && remaining > 0 && eligible() {
+        WON
+    } else {
+        FAILED
+    }
+}
+
+#[test]
+fn preparation_binds_later_acceptors_without_replacing_the_champion() {
+    assert_eq!(reserve(0, 0, 17), Some(17));
+    assert_eq!(reserve(PREPARED, 17, 31), Some(17));
+    for state in [ACTIVE, FAILED, WON] {
+        assert_eq!(reserve(state, 17, 31), None);
+    }
+}
+
+#[test]
+fn nefarian_requires_the_eligible_champion_before_five_hours() {
+    assert_eq!(outcome(PREPARED, 1, || true), FAILED);
+    assert_eq!(outcome(ACTIVE, 0, || true), FAILED);
+    assert_eq!(outcome(ACTIVE, 1, || false), FAILED);
+    assert_eq!(outcome(ACTIVE, 1, || true), WON);
+}
+
+#[test]
+fn the_shard_is_personal_but_a_failed_runs_letter_is_shared() {
+    assert!(!reward(FAILED, 0, 31, 1));
+    assert!(reward(FAILED, 17, 31, 1));
+    assert!(!reward(FAILED, 17, 17, 2));
+    assert!(reward(WON, 17, 17, 2));
+    assert!(!reward(WON, 17, 31, 2));
+    assert!(!reward(WON, 17, 17, 1));
 }

@@ -2837,6 +2837,10 @@ pub(crate) fn use_picked_chest(
     target: u64,
 ) -> Result<bool, crate::actor::ActionRefusal> {
     let (object, template) = reachable_go(ctx, guid, target)?;
+    if object.template_entry == 179784 && object.map_id == 469 && object.instance_id != 0 {
+        lifecycle::suppress(ctx, object);
+        return Ok(false);
+    }
     // Spell::SendLoot invokes Use before the GOOpen callback, including on
     // doors, buttons and goobers. Only a chest can request a loot window.
     if !matches!(
@@ -2982,6 +2986,10 @@ fn use_resolved_gameobject(
     let player = user.is_player();
     let name = settings.as_ref().map_or("", |s| s.script_name.as_str());
     // GameObjectAI::OnUse runs before the mounted check and the player's GOHello hook.
+    if name == "go_suppression" && go.map_id == 469 && go.instance_id != 0 {
+        lifecycle::suppress(ctx, go);
+        return Ok(false);
+    }
     if name == "go_fire_of_akumai" && blackfathom::enabled(ctx, &go) {
         blackfathom::light(ctx, go);
         return Ok(false);
@@ -3044,6 +3052,9 @@ fn use_resolved_gameobject(
                 return Ok(false);
             }
             "go_gnomeface_button" => named_use::gnomeface_button(ctx, &go),
+            "go_thunderbrew_laguer_keg" => {
+                crate::encounter::blackrock_depths::thunderbrew::use_keg(ctx, &user, &go)
+            }
             "go_bar_ale_mug" => crate::encounter::blackrock_depths::bar::stolen(ctx, &user),
             "go_door_lever_dm" if !deadmines::lever_ready(ctx, &go) => return Ok(false),
             "go_field_repair_bot_74A" => {
@@ -3259,6 +3270,9 @@ fn use_resolved_gameobject(
             {
                 dreadsteed::repair(ctx, go);
                 return Ok(false);
+            }
+            if name == "go_cell_door" {
+                crate::creatures::jail_break::opened(ctx, &go)?;
             }
             if name == "go_viewing_room_door" && go.instance_id != 0 {
                 crate::encounter::set_encounter_state(

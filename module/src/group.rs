@@ -1607,6 +1607,90 @@ pub(crate) enum Departure {
     Kicked,
 }
 
+// ObjectMgr::LoadGroups drops orphan members before checking the total raid limit.
+// A World Shard can hold a partial roster. Only the authority can judge its size.
+#[derive(Debug, PartialEq, Eq)]
+enum SavedRoster {
+    Orphan,
+    Disband,
+    Keep,
+}
+
+fn saved_roster(group_exists: bool, members: usize) -> SavedRoster {
+    if !group_exists {
+        SavedRoster::Orphan
+    } else if !(2..=GroupKind::Raid.member_cap()).contains(&members) {
+        SavedRoster::Disband
+    } else {
+        SavedRoster::Keep
+    }
+}
+
+pub(crate) fn restore_membership(ctx: &ReducerContext, guid: u64) {
+    if crate::peer::realm_shard(ctx).is_some() {
+        return;
+    }
+    let Some(member) = group_of(ctx, guid) else {
+        return;
+    };
+    let id = member.group_id;
+    let exists = ctx.db.game_group().group_id().find(id).is_some();
+    let roster = members_of(ctx, id);
+    match saved_roster(exists, roster.len()) {
+        SavedRoster::Keep => return,
+        SavedRoster::Orphan => {
+            for row in roster {
+                crate::loot::tag::revoke_group_member(ctx, id, row.character_guid);
+                crate::quest::share::forget_quest_shares(ctx, row.character_guid);
+                ctx.db.game_group_member().id().delete(row.id);
+                crate::hunter_trap::reaction_changed(ctx, row.character_guid);
+            }
+        }
+        SavedRoster::Disband => disband(ctx, id, &roster, None),
+    }
+    advance_group_revision(ctx, id, exists, false);
+}
+
+fn disband(ctx: &ReducerContext, group_id: u64, remaining: &[GroupMember], leaver: Option<u64>) {
+    // Include the leaver in the former roster when resolving rolls after disband.
+    let mut all_guids: Vec<u64> = remaining.iter().map(|r| r.character_guid).collect();
+
+    let survivor = if leaver.is_some() && all_guids.len() == 1 {
+        Some(all_guids[0])
+    } else {
+        None
+    };
+    all_guids.extend(leaver);
+    crate::native::realm_party::disbanded(ctx, group_id, &all_guids, survivor);
+    crate::loot::force_resolve_rolls_for_disband(ctx, &all_guids, survivor, None);
+    for r in remaining {
+        if leaver.is_none() {
+            crate::loot::tag::revoke_group_member(ctx, group_id, r.character_guid);
+        }
+        push_event(
+            ctx,
+            r.character_guid,
+            group_event_kind::DESTROYED,
+            0,
+            String::new(),
+        );
+        crate::quest::share::forget_quest_shares(ctx, r.character_guid);
+        ctx.db.game_group_member().id().delete(r.id);
+        crate::hunter_trap::reaction_changed(ctx, r.character_guid);
+    }
+    crate::meeting_stone::party_disbanded(ctx, group_id, &all_guids);
+    clear_target_icons(ctx, group_id);
+    clear_group_invites(ctx, group_id);
+    ctx.db.game_group().group_id().delete(group_id);
+    if let Some(survivor) = survivor {
+        crate::instance::hand_run_to_survivor(ctx, group_id, survivor);
+    }
+    crate::native::health::group_changed(ctx, all_guids.iter().copied());
+    for guid in all_guids {
+        crate::instance::reconcile_instance_removal(ctx, guid);
+    }
+}
+
 pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure: Departure) {
     let Some(m) = group_of(ctx, character_guid) else {
         return;
@@ -1642,40 +1726,7 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
         group.as_ref().map_or(0, |g| g.leader_guid),
     ) {
         None => {
-            // Include the leaver in the former roster when resolving rolls after disband.
-            let survivors: Vec<u64> = remaining.iter().map(|r| r.character_guid).collect();
-            let mut all_guids = survivors.clone();
-            all_guids.push(character_guid);
-            let survivor = if survivors.len() == 1 {
-                Some(survivors[0])
-            } else {
-                None
-            };
-            crate::native::realm_party::disbanded(ctx, group_id, &all_guids, survivor);
-            crate::loot::force_resolve_rolls_for_disband(ctx, &all_guids, survivor, None);
-            for r in &remaining {
-                push_event(
-                    ctx,
-                    r.character_guid,
-                    group_event_kind::DESTROYED,
-                    0,
-                    String::new(),
-                );
-                crate::quest::share::forget_quest_shares(ctx, r.character_guid);
-                ctx.db.game_group_member().id().delete(r.id);
-                crate::hunter_trap::reaction_changed(ctx, r.character_guid);
-            }
-            crate::meeting_stone::party_disbanded(ctx, group_id, &all_guids);
-            clear_target_icons(ctx, group_id);
-            clear_group_invites(ctx, group_id);
-            ctx.db.game_group().group_id().delete(group_id);
-            if let Some(survivor) = survivor {
-                crate::instance::hand_run_to_survivor(ctx, group_id, survivor);
-            }
-            crate::native::health::group_changed(ctx, all_guids.iter().copied());
-            for guid in all_guids {
-                crate::instance::reconcile_instance_removal(ctx, guid);
-            }
+            disband(ctx, group_id, &remaining, Some(character_guid));
             return;
         }
         Some(new_leader) => {
@@ -2357,6 +2408,22 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_missing_group_invalidates_even_a_full_roster_of_saved_members() {
+        assert_eq!(saved_roster(false, 40), SavedRoster::Orphan);
+        assert_eq!(saved_roster(false, 1), SavedRoster::Orphan);
+    }
+
+    #[test]
+    fn only_saved_groups_of_two_to_forty_members_survive_loading() {
+        for size in [0, 1, 41] {
+            assert_eq!(saved_roster(true, size), SavedRoster::Disband);
+        }
+        for size in [2, 5, 6, 40] {
+            assert_eq!(saved_roster(true, size), SavedRoster::Keep);
+        }
+    }
 
     #[test]
     fn broken_group_relationship_is_not_a_gameplay_refusal() {

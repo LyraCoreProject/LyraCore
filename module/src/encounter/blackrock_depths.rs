@@ -2,6 +2,7 @@
 pub(crate) mod bar;
 pub(crate) mod exploding_heart;
 pub(crate) mod seven;
+pub(crate) mod thunderbrew;
 
 use lyracore_package_delta::packed_gameobject_spawn_guid;
 use spacetimedb::ReducerContext;

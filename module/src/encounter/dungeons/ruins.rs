@@ -82,7 +82,7 @@ fn changes(
     let mut result = Changes::default();
     match (binding, signal) {
         (Andorov, Reset | Fail) if entry == ANDOROV => result.menu = Some(6629),
-        (Andorov, Begin) => {
+        (Andorov | Rajaxx, Begin) => {
             result.immunity = Some(Remove);
             if entry == ANDOROV {
                 result.menu = Some(7048);
@@ -108,6 +108,17 @@ fn changes(
         };
     }
     result
+}
+
+fn offers_supplies(signal: EncounterSignal, patch: u32) -> bool {
+    signal != EncounterSignal::Complete || patch >= 8
+}
+
+#[test]
+fn andorov_offers_supplies_after_victory_from_patch_one_ten() {
+    assert!(!offers_supplies(EncounterSignal::Complete, 7));
+    assert!(offers_supplies(EncounterSignal::Complete, 8));
+    assert!(offers_supplies(EncounterSignal::Begin, 7));
 }
 
 pub(crate) fn notify(
@@ -138,7 +149,12 @@ pub(crate) fn notify(
                     log::warn!("Andorov squad immunity: {err}");
                 }
             }
-            if let Some(op) = change.vendor {
+            if let Some(op) = change.vendor.filter(|_| {
+                offers_supplies(
+                    signal,
+                    crate::realm_chat::level_setting(ctx, "WowPatch", 10),
+                )
+            }) {
                 if let Err(err) = apply_relay_npc_flags(ctx, guid, VENDOR, op) {
                     log::warn!("Andorov vendor: {err}");
                 }

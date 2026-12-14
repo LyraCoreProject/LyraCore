@@ -167,11 +167,8 @@ pub(super) fn edit_rank(
     if !fits_length(&edit.name, MAX_RANK_NAME) {
         return Err(GuildRefusal::TooLong);
     }
-    if let Some(mut rank) = ctx
-        .db
-        .game_guild_rank()
-        .by_guild()
-        .filter(actor.guild_id)
+    if let Some(mut rank) = super::ranks(ctx, actor.guild_id)
+        .into_iter()
         .find(|rank| rank.rank_id == edit.rank_id)
     {
         rank.name = edit.name;

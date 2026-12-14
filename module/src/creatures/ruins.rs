@@ -1,4 +1,4 @@
-//! Ruins of Ahn'Qiraj, vmangos d9173eca, boss_{buru,ayamiss,kurinnaxx}.cpp.
+//! Ahn'Qiraj callbacks, vmangos d9173eca, boss_{buru,ayamiss,kurinnaxx,bug_trio}.cpp.
 use super::{
     ahnqiraj::cast,
     eventai::{self, mobility::SummonDespawn, MovementOperation, MovementSwitch},
@@ -20,6 +20,65 @@ const BURU: u32 = 15370;
 const AYAMISS: u32 = 15369;
 const LARVA: u32 = 15555;
 const KURINNAXX: u32 = 15348;
+
+const TEMPLE: u32 = 531;
+const TRIO: [u32; 3] = [15511, 15543, 15544];
+
+fn trio(unit: &WorldEntity) -> bool {
+    unit.map_id == TEMPLE && unit.instance_id != 0 && TRIO.contains(&unit.entry)
+}
+
+fn leaves_room(x: f32, y: f32) -> bool {
+    y < 2060.0 && x > -8600.0
+}
+
+// boss_bug_trioAI::LeashEncounter explicitly resets all three bosses, even decayed corpses.
+fn check_room(ctx: &ReducerContext, unit: &WorldEntity) {
+    forget(ctx, unit.guid);
+    if !combat::is_engaged(ctx, unit.guid) {
+        return;
+    }
+    let entities = ctx.db.game_world_entity();
+    let fighting = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(unit.guid)
+        .and_then(|attack| entities.guid().find(attack.target_guid))
+        .is_some_and(|target| {
+            !target.dead && target.map_id == TEMPLE && target.instance_id == unit.instance_id
+        });
+    let at = world::position(ctx, unit);
+    if !fighting || !leaves_room(at.x, at.y) {
+        arm(ctx, unit, 2501);
+        return;
+    }
+    use crate::game_creature_spawn;
+    let spawns: Vec<_> = ctx
+        .db
+        .game_creature_spawn()
+        .by_instance()
+        .filter(unit.instance_id)
+        .filter(|spawn| spawn.map_id == TEMPLE && TRIO.contains(&spawn.entry))
+        .collect();
+    for entry in TRIO {
+        let Some(spawn) = spawns.iter().find(|spawn| spawn.entry == entry) else {
+            continue;
+        };
+        forget(ctx, spawn.guid);
+        if entities
+            .guid()
+            .find(spawn.guid)
+            .is_some_and(|boss| !boss.dead)
+        {
+            eventai::edges::script_evade(ctx, spawn.guid, false);
+        } else if let Err(error) =
+            eventai::mobility::respawn(ctx, TEMPLE, unit.instance_id, spawn.guid, false)
+        {
+            log::warn!("Bug Trio respawn: {error}");
+        }
+    }
+}
 
 fn in_ruins(unit: &WorldEntity) -> bool {
     unit.map_id == MAP && unit.instance_id != 0
@@ -54,6 +113,7 @@ pub(super) fn hatchling((x, y, z): (f32, f32, f32)) -> SummonLocation {
 }
 
 pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
+    crate::encounter::ruins::died(ctx, death);
     if matches!(death.entry, AYAMISS | LARVA | KURINNAXX) {
         forget(ctx, death.creature_guid);
         return;
@@ -110,6 +170,10 @@ fn chase(ctx: &ReducerContext, guid: u64, enabled: bool) {
 }
 
 pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
+    if trio(unit) {
+        forget(ctx, unit.guid);
+        return;
+    }
     if !in_ruins(unit) || unit.dead {
         return;
     }
@@ -128,6 +192,11 @@ pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
 }
 
 pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
+    if trio(unit) {
+        // The source tests timer < diff, so equality waits for the next tick.
+        arm(ctx, unit, 2501);
+        return;
+    }
     if unit.entry == AYAMISS
         && in_ruins(unit)
         && eventai::movement::intent_of(ctx, unit)
@@ -277,17 +346,16 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
         .collect();
     for row in due {
         let guid = row.creature_guid;
-        let Some(unit) = ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(guid)
-            .filter(|u| !u.dead && in_ruins(u) && u.instance_id == row.instance_id)
+        let Some(unit) =
+            ctx.db.game_world_entity().guid().find(guid).filter(|u| {
+                !u.dead && (in_ruins(u) || trio(u)) && u.instance_id == row.instance_id
+            })
         else {
             forget(ctx, guid);
             continue;
         };
         match unit.entry {
+            _ if trio(&unit) => check_room(ctx, &unit),
             AYAMISS => {
                 if lands(unit.health, unit.max_health)
                     && ctx
@@ -314,6 +382,20 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bug_trio_leash_requires_both_strict_room_boundaries() {
+        assert!(!leaves_room(-8600., 2059.));
+        assert!(!leaves_room(-8599., 2060.));
+        assert!(leaves_room(-8599., 2059.));
+        let mut unit = crate::helpers::tests::entity(7, TEMPLE, 1, 0, 0);
+        for entry in TRIO {
+            unit.entry = entry;
+            assert!(trio(&unit));
+        }
+        unit.map_id = MAP;
+        assert!(!trio(&unit));
+    }
 
     #[test]
     fn egg_hatches_in_place_for_thirty_seconds_out_of_combat() {

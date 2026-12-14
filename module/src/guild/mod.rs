@@ -384,14 +384,8 @@ pub(crate) fn create_guild(
         background_color: u32::MAX,
         created_micros: crate::time::now(ctx).to_micros_since_unix_epoch(),
     });
-    for (rank_id, (rank_name, rights)) in (0u32..).zip(DEFAULT_RANKS) {
-        ctx.db.game_guild_rank().insert(GuildRank {
-            id: 0,
-            guild_id: guild.guild_id,
-            rank_id,
-            name: rank_name.to_string(),
-            rights,
-        });
+    for rank in default_ranks(guild.guild_id) {
+        ctx.db.game_guild_rank().insert(rank);
     }
     add_member(
         ctx,
@@ -438,32 +432,63 @@ pub(crate) fn member(ctx: &ReducerContext, character_guid: u64) -> Option<GuildM
         .find(character_guid)
 }
 
+fn default_ranks(guild_id: u32) -> Vec<GuildRank> {
+    (0u32..)
+        .zip(DEFAULT_RANKS)
+        .map(|(rank_id, (name, rights))| GuildRank {
+            id: 0,
+            guild_id,
+            rank_id,
+            name: name.to_string(),
+            rights,
+        })
+        .collect()
+}
+
+// Guild::LoadRanksFromDB repairs ranks in their saved order, without remapping member IDs.
+fn repair_ranks(guild_id: u32, ranks: &mut Vec<GuildRank>) -> bool {
+    use lyracore_shared::guild::{rights, MIN_RANKS};
+
+    if ranks.len() < MIN_RANKS {
+        *ranks = default_ranks(guild_id);
+        return true;
+    }
+    let mut changed = false;
+    for (id, rank) in (0u32..).zip(ranks) {
+        let rights = if id == LEADER_RANK {
+            rank.rights | rights::ALL
+        } else {
+            rank.rights
+        };
+        changed |= rank.rank_id != id || rank.rights != rights;
+        rank.rank_id = id;
+        rank.rights = rights;
+    }
+    changed
+}
+
 pub(crate) fn ranks(ctx: &ReducerContext, guild_id: u32) -> Vec<GuildRank> {
-    let mut ranks: Vec<GuildRank> = ctx
-        .db
-        .game_guild_rank()
-        .by_guild()
-        .filter(guild_id)
-        .collect();
+    let rows = ctx.db.game_guild_rank();
+    let mut ranks: Vec<_> = rows.by_guild().filter(guild_id).collect();
     ranks.sort_by_key(|rank| rank.rank_id);
+    // A disband report also reads ranks for a guild that no longer exists.
+    if ctx.db.game_guild().guild_id().find(guild_id).is_some() && repair_ranks(guild_id, &mut ranks)
+    {
+        rows.by_guild().delete(guild_id);
+        return ranks.into_iter().map(|rank| rows.insert(rank)).collect();
+    }
     ranks
 }
 
 pub(crate) fn lowest_rank(ctx: &ReducerContext, guild_id: u32) -> u32 {
-    ctx.db
-        .game_guild_rank()
-        .by_guild()
-        .filter(guild_id)
-        .map(|rank| rank.rank_id)
-        .max()
-        .unwrap_or(LEADER_RANK)
+    ranks(ctx, guild_id)
+        .last()
+        .map_or(LEADER_RANK, |rank| rank.rank_id)
 }
 
 pub(crate) fn rank_rights(ctx: &ReducerContext, guild_id: u32, rank_id: u32) -> u32 {
-    ctx.db
-        .game_guild_rank()
-        .by_guild()
-        .filter(guild_id)
+    ranks(ctx, guild_id)
+        .into_iter()
         .find(|rank| rank.rank_id == rank_id)
         .map_or(0, |rank| rank.rights)
 }
@@ -497,6 +522,28 @@ pub(crate) fn sweep_expired(ctx: &ReducerContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loading_ranks_closes_holes_and_replaces_short_lists() {
+        let mut ranks = default_ranks(17);
+        ranks[0].rights = 0;
+        ranks[4].rank_id = 7;
+        ranks[4].name = "Recruit".into();
+        assert!(repair_ranks(17, &mut ranks));
+        assert_eq!(ranks[0].rights, lyracore_shared::guild::rights::ALL);
+        assert_eq!(ranks[4].rank_id, 4);
+        assert_eq!(ranks[4].name, "Recruit");
+        assert!(!repair_ranks(17, &mut ranks));
+        ranks.remove(1);
+        assert!(repair_ranks(17, &mut ranks));
+        assert_eq!(ranks.len(), DEFAULT_RANKS.len());
+        for (rank, (name, rights)) in ranks.iter().zip(DEFAULT_RANKS) {
+            assert_eq!(
+                (rank.guild_id, rank.name.as_str(), rank.rights),
+                (17, name, rights)
+            );
+        }
+    }
 
     #[test]
     fn guild_op_variant_bsatn_tags_are_pinned_by_position() {

@@ -179,6 +179,7 @@ pub struct GameInstance {
     pub blackwing_done: u8,
     #[default(0u32)]
     pub molten_core_progress: u32,
+    // Instance history survives the champion leaving or deleting the Character.
 }
 
 #[table(
@@ -1355,9 +1356,7 @@ pub fn reap_instances(ctx: &ReducerContext, _schedule: InstanceReaperSchedule) {
     let reap_after = empty_reap_micros(hosts_instance_populations(ctx));
     // A reset can succeed as soon as the last Character leaves. Keep the map until
     // the pet pass has moved its pet to the destination or dismissed it.
-    let occupied = occupied_by(ctx, |e| {
-        e.is_player() || crate::creatures::pet_power::is_character_pet(e)
-    });
+    let occupied = occupied_by(ctx, holds_population);
     let mut reaped = 0usize;
     for mut inst in instances {
         match occupancy_action(
@@ -1386,6 +1385,10 @@ pub fn reap_instances(ctx: &ReducerContext, _schedule: InstanceReaperSchedule) {
             OccupancyAction::Wait => {}
         }
     }
+}
+
+fn holds_population(entity: &crate::WorldEntity) -> bool {
+    entity.is_player() || crate::creatures::pet_power::is_character_pet(entity)
 }
 
 pub(crate) fn occupied_instances(ctx: &ReducerContext) -> HashSet<u64> {
@@ -1911,6 +1914,27 @@ mod tests {
             "a zero limit excludes even the first entrant"
         );
         assert!(instance_full(100, 0));
+    }
+
+    #[test]
+    fn a_reset_waits_for_the_departing_characters_pet_before_reaping() {
+        let owner = 42;
+        let mut pet =
+            crate::helpers::tests::entity(crate::creatures::pet_guid_for(owner), 36, 1, 0, 0);
+        pet.owner_guid = owner;
+        assert!(!pet.is_player());
+        let reap = |entity| {
+            occupancy_action(
+                holds_population(entity),
+                0,
+                true,
+                60_000_000,
+                INSTANCE_EMPTY_REAP_MICROS,
+            )
+        };
+        assert_eq!(reap(&pet), OccupancyAction::Wait);
+        let npc = crate::helpers::tests::entity(13, 36, 1, 0, 0);
+        assert_eq!(reap(&npc), OccupancyAction::Reap);
     }
 
     #[test]

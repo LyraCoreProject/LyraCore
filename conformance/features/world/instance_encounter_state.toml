@@ -308,6 +308,11 @@ path = "module/src/encounter/dungeons/zulgurub.rs"
 function = "only_a_fished_gahzranka_can_leave_the_water"
 rung = "unit"
 
+[[tests]]
+path = "module/src/encounter/blackrock_depths/thunderbrew.rs"
+function = "only_the_third_keg_calls_hurley_and_four_cronies"
+rung = "unit"
+
 [[known_gaps]]
 description = "The first Majordomo summon lacks the rune announcement. Defeating his guards does not trigger surrender or unlock the later summon in Ragnaros’s chamber."
 path = "module/src/instance/molten_core.rs"
@@ -320,11 +325,10 @@ path = "module/src/instance/blackwing_lair.rs"
 symbol = "use_egg"
 evidence = "vmangos d9173eca instance_blackwing_lair.cpp:790-806 SetData DATA_EGG, 886-909 Load and 1022 go_egg_razAI::OnUse Delete. LyraCore counts consumed copies until failure or raid reset."
 
-[[known_gaps]]
-description = "Blackwing Lair does not distinguish the Red Scepter Shard champion from the rest of the raid when evaluating reward conditions. After a failed attempt vmangos instead allows the letter condition for everyone."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:846-872 CheckConditionCriteriaMeet. LyraCore 9b976670f has no Scepter run status or champion GUID binding. The reference rejects both conditions when no champion was recorded."
+[[tests]]
+path = "module/src/encounter/dungeons/notifications.rs"
+function = "the_shard_is_personal_but_a_failed_runs_letter_is_shared"
+rung = "unit"
 
 [[known_gaps]]
 description = "An Onyxia whelp spawner (176510) now summons a whelp at its location on creation. Egg proximity and spell 17647 still need to create the spawner, and the direct summon lacks the GameObject spell cast and created-by-spell attribution for 17646."
@@ -362,17 +366,10 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca boss_plugger_spazzring, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1560-1574."
 
-[[known_gaps]]
-description = "The third Thunderbrew Lager Keg use does not bring Hurley Blackbreath and four cronies into the bar."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1200-1238 (go_thunderbrew_laguer_keg). instance_blackrock_depths.cpp:836-843 counts uses of 164911. The Module has no TYPE_THUNDERBREW counter or summon for 9537."
-
-[[known_gaps]]
-description = "Opening the Blackrock Depths cell doors does not signal the Jail Break escort to resume or start the corresponding prisoner encounter."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:2271-2294 (go_cell_door). blackrock_depths.cpp:1987-2029 and 2167-2170 read the door flags set in instance_blackrock_depths.cpp:939-944. The Module only toggles door state."
+[[tests]]
+path = "module/src/creatures/jail_break.rs"
+function = "each_cell_waits_for_its_own_signal_and_all_its_prisoners"
+rung = "unit"
 
 [[known_gaps]]
 description = "Challenge to Urok does not spawn six runes and waves of ogres, summon Urok Doomhowl on the eighth add death, or let players strike a nearby ogre every 30 seconds."
@@ -386,11 +383,10 @@ path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:923-936 (go_father_flame). The same file at 715-758 advances TYPE_SOLAKAR. The Module handles 175245 as a chest without this encounter."
 
-[[known_gaps]]
-description = "Blackwing Lair suppression devices do not pulse every five seconds or pause on use for 30–120 seconds before Broodlord Lashlayer dies and a week afterward."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:1040-1096 (go_suppression). Template 179784 supplies spell 22247. module/src/gameobject.rs activate_trap_from_relay has no periodic cast or boss-dependent reset."
+[[tests]]
+path = "module/src/gameobject/lifecycle.rs"
+function = "suppression_devices_pause_for_thirty_to_one_twenty_seconds_then_a_week"
+rung = "unit"
 
 [[known_gaps]]
 description = "Destroy Spear (16558) does not end an active Challenge to Urok. vmangos clears the challenge, removes its runes and despawns the challenge object even when the underling has to find the object itself."
@@ -425,11 +421,10 @@ path = "importer/src/world_import_creatures.rs"
 function = "kelris_imports_all_four_shrine_waves_without_static_spawns"
 rung = "unit"
 
-[[known_gaps]]
-description = "The Ruins of Ahn’Qiraj encounter does not disable General Andorov’s vendor service during the battle or switch him to his completed menu and supply sales after Rajaxx falls."
-path = "module/src/encounter.rs"
-symbol = "notify_from_eventai"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/instance_ruins_of_ahnqiraj.cpp:353-390 instance_ruins_of_ahnqiraj. The Rajaxx signal in importer/src/eventai_vmangos.rs:744 has no bundled handler for Andorov 15471. The vendor flag applies from patch 1.10."
+[[tests]]
+path = "module/src/encounter/dungeons/ruins.rs"
+function = "andorov_offers_supplies_after_victory_from_patch_one_ten"
+rung = "unit"
 
 [[tests]]
 path = "module/src/encounter/dungeons/zulfarrak.rs"
@@ -452,29 +447,25 @@ path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:302-308 npc_grimstoneAI::WaypointReached and instance_blackrock_depths.cpp:893-907 SetData. LyraCore c16fa4b8f binds only the Tomb of the Seven in Blackrock Depths."
 
-[[known_gaps]]
-description = "Quest 8730 acceptance does not reserve the first player as champion, bind players who accept during preparation to the raid or fail the quest for players who accept after preparation ends."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_vaelastrasz.cpp:471-500,731 QuestAccept_vaelastrasz and blackwing_lair.h:93. LyraCore c16fa4b8f has no Blackwing Lair binding."
+[[tests]]
+path = "module/src/encounter/dungeons/notifications.rs"
+function = "preparation_binds_later_acceptors_without_replacing_the_champion"
+rung = "unit"
 
-[[known_gaps]]
-description = "Victor Nefarius does not start the five-hour Scepter run from the prepared state or announce failure at expiry. Nefarian’s death should mark success only during an active run with the recorded champion on the map and quest 8730 still incomplete."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_victor_nefarius.cpp:65-66,219-227,273-297,338-356,587-607 boss_victor_nefariusAI::HandleScepterRun and SummonedCreatureJustDied. LyraCore c16fa4b8f has no Blackwing Lair binding."
+[[tests]]
+path = "module/src/encounter/dungeons/notifications.rs"
+function = "nefarian_requires_the_eligible_champion_before_five_hours"
+rung = "unit"
 
-[[known_gaps]]
-description = "Andorov and his Kaldorei Elites lack the death rule that sets a four-day respawn before Kurinnaxx falls or during the Rajaxx fight and fifteen minutes otherwise. Andorov also loses gossip on death."
-path = "module/src/encounter.rs"
-symbol = "notify_from_eventai"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/instance_ruins_of_ahnqiraj.cpp:305-314 instance_ruins_of_ahnqiraj::OnCreatureDeath. LyraCore c16fa4b8f The Rajaxx notification has no installed package handler for the squad respawn timers."
+[[tests]]
+path = "module/src/encounter/ruins.rs"
+function = "the_squad_respawns_quickly_only_between_kurinnaxx_and_an_active_battle"
+rung = "unit"
 
-[[known_gaps]]
-description = "The Bug Trio lacks the room check every 2.5 seconds that respawns dead members and sends surviving members into evade when a fighting member crosses the leash boundary."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_bug_trio.cpp:139-163,197-205 boss_bug_trioAI::LeashEncounter and UpdateAI check Y below 2060 and X above -8600. LyraCore c16fa4b8f The Module has no binding for this encounter transition."
+[[tests]]
+path = "module/src/creatures/ruins.rs"
+function = "the_bug_trio_leash_requires_both_strict_room_boundaries"
+rung = "unit"
 
 [[known_gaps]]
 description = "C’Thun lacks the stomach grab that interrupts a random eligible player, applies Mouth Tentacle (26332) and after 3.25 seconds teleports the player, clears the tentacle and applies Digestive Acid (26476). Acid repeats on a five-second timer while inside."

@@ -204,6 +204,7 @@ pub(crate) struct LegacyCharacter {
     pub(crate) actions: Vec<LegacyAction>,
     pub(crate) quests: Vec<LegacyQuest>,
     pub(crate) letters: Vec<LegacyLetter>,
+    pub(crate) restorations: Vec<Restoration>,
     pub(crate) pets: Vec<LegacyPet>,
     pub(crate) contacts: Vec<LegacyContact>,
 }
@@ -246,7 +247,16 @@ struct SavedFlags {
     pvp_desired: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Restoration {
+    pub(crate) id: u32,
+    pub(crate) recipient: u64,
+    pub(crate) entry: u32,
+    pub(crate) count: u32,
+}
+
 pub(crate) struct Dialect {
+    deleted_items: bool,
     appearance: Appearance,
     character_flags: CharacterFlags,
     taxi_mask: &'static str,
@@ -290,6 +300,7 @@ pub(crate) struct Dialect {
 }
 
 const VMANGOS: Dialect = Dialect {
+    deleted_items: true,
     appearance: Appearance::Columns,
     character_flags: CharacterFlags::CharacterFlags,
     taxi_mask: "known_taxi_mask",
@@ -339,6 +350,7 @@ const VMANGOS: Dialect = Dialect {
 };
 
 const CMANGOS: Dialect = Dialect {
+    deleted_items: false,
     appearance: Appearance::PlayerBytes,
     character_flags: CharacterFlags::LogoutResting,
     taxi_mask: "taximask",
@@ -506,7 +518,7 @@ impl Dialect {
             ("timer", Integer),
         ];
         quest.extend(self.quest_mob_count.iter().map(|column| (*column, Integer)));
-        vec![
+        let mut tables = vec![
             ("characters", self.character_columns()),
             (
                 "character_homebind",
@@ -634,7 +646,19 @@ impl Dialect {
                     (self.guild_member_notes[1], Text),
                 ],
             ),
-        ]
+        ];
+        if self.deleted_items {
+            tables.push((
+                "character_deleted_items",
+                vec![
+                    ("id", Integer),
+                    ("player_guid", Integer),
+                    ("item_id", Integer),
+                    ("stack_count", Integer),
+                ],
+            ));
+        }
+        tables
     }
 
     fn guild_columns(&self) -> Vec<(&'static str, ColumnType)> {
@@ -992,6 +1016,26 @@ fn read_character(
             .collect::<Result<_>>()?,
         quests: read_quests(database, dialect, guid)?,
         letters: read_letters(database, dialect, guid)?,
+        restorations: if dialect.deleted_items {
+            database
+                .select(
+                    "character_deleted_items",
+                    &["id", "item_id", "stack_count"],
+                    Filter::Equals("player_guid", guid),
+                )?
+                .into_iter()
+                .map(|row| {
+                    Ok(Restoration {
+                        id: row.number("id")?,
+                        recipient: guid,
+                        entry: row.number("item_id")?,
+                        count: row.number::<u32>("stack_count")?.max(1),
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?
+        } else {
+            Vec::new()
+        },
         pets: read_pets(database, dialect, guid)?,
         contacts: database
             .select("character_social", &["friend", "flags"], by_guid)?
@@ -1462,6 +1506,47 @@ pub(crate) mod tests {
             .map(|character| (character.pvp_flagged, character.pvp_desired))
             .collect();
         assert_eq!(flags, [(true, false), (true, true), (false, false)]);
+    }
+
+    #[test]
+    fn pending_restorations_keep_the_source_row_and_default_empty_stacks_to_one() {
+        let mut database = source(SourceKind::Vmangos);
+        database.row(
+            "characters",
+            &[("guid", Value::Int(10)), ("account", Value::Int(1))],
+        );
+        for (id, owner, count) in [(5, 10, 0), (6, 20, 3), (7, 10, 4)] {
+            database.row(
+                "character_deleted_items",
+                &[
+                    ("id", Value::Int(id)),
+                    ("player_guid", Value::Int(owner)),
+                    ("item_id", Value::Int(2589)),
+                    ("stack_count", Value::Int(count)),
+                ],
+            );
+        }
+        for _ in 0..2 {
+            let characters =
+                read_characters(&mut database, Dialect::of(SourceKind::Vmangos), &[1]).unwrap();
+            assert_eq!(
+                characters[0].restorations,
+                [
+                    Restoration {
+                        id: 5,
+                        recipient: 10,
+                        entry: 2589,
+                        count: 1
+                    },
+                    Restoration {
+                        id: 7,
+                        recipient: 10,
+                        entry: 2589,
+                        count: 4
+                    },
+                ]
+            );
+        }
     }
 
     #[test]

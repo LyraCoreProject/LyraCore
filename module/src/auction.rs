@@ -1208,6 +1208,7 @@ impl CtxBidMarket<'_> {
             .game_auction()
             .id()
             .find(auction_id)
+            .filter(|auction| known_house(self.ctx, auction.house))
             .map(|auction| BidAuction {
                 id: auction.id,
                 house: auction.house,
@@ -1403,6 +1404,30 @@ pub struct AuctionSale {
 }
 crate::outside_table_catalog!(game_auction_sale);
 
+// Realm Shards can hold listings without the World Shard's DBC rows. The
+// seven vanilla houses remain valid there, including during a world reimport.
+pub(crate) fn known_house(ctx: &ReducerContext, id: u32) -> bool {
+    (1..=7).contains(&id) || (id != 0 && ctx.db.game_auction_house().id().find(id).is_some())
+}
+
+// AuctionHouseMgr::LoadAuctions cancels through the goblin house without
+// settling a sale, returning the deposit or sending a normal expiry notice.
+fn missing_house_mail(listing: &PreparedListing) -> AuctionMail {
+    AuctionMail {
+        recipient_guid: listing.request.seller_guid,
+        house: 7,
+        action: AuctionMailAction::Cancelled,
+        item_entry: listing.snapshot.entry,
+        money: 0,
+        attached_item: listing.snapshot,
+        counterparty_guid: 0,
+        bid: 0,
+        buyout: 0,
+        deposit: 0,
+        cut: 0,
+    }
+}
+
 struct CtxExpiry<'a> {
     ctx: &'a ReducerContext,
 }
@@ -1424,6 +1449,12 @@ impl ExpirySink for CtxExpiry<'_> {
             })?;
         let mut listing = receipt.listing;
         listing.snapshot.dynflags = listed_dynflags(self.ctx, auction.listing_operation_id);
+        if !known_house(self.ctx, auction.house) || !known_house(self.ctx, listing.request.house.id)
+        {
+            insert_auction_mail(self.ctx, missing_house_mail(&listing));
+            close_listing(self.ctx, auction.id, auction.listing_operation_id);
+            return Ok(None);
+        }
         Ok(Some(ActiveAuction {
             id: auction.id,
             listing,
@@ -1774,6 +1805,25 @@ mod fixtures;
 
 pub(crate) fn sweep_expired(ctx: &ReducerContext) {
     crate::gc::reap_expired!(ctx, game_auction_notice, crate::EVENT_TTL_MICROS);
+    if crate::peer::realm_shard(ctx).is_some() {
+        return;
+    }
+    // The first scheduled sweep after restart handles invalid listings even
+    // when their expiry is hours away. Both index ranges skip normal listings.
+    let auctions = ctx.db.game_auction();
+    let houses = auctions.by_house();
+    let invalid: Vec<_> = houses
+        .filter(0u32)
+        .chain(houses.filter(8u32..))
+        .filter(|row| !known_house(ctx, row.house))
+        .map(|row| row.id)
+        .collect();
+    let market = CtxExpiry { ctx };
+    for id in invalid {
+        if let Err(error) = market.auction(id) {
+            spacetimedb::log::warn!("Auction recovery: {error}");
+        }
+    }
 }
 
 #[cfg(test)]

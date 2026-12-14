@@ -684,6 +684,26 @@ impl ExpirySink for FakeExpiry {
 }
 
 #[test]
+fn missing_auction_house_returns_the_exact_item_through_house_seven() {
+    let mut request = request();
+    request.house.id = 999;
+    let listing = PreparedListing {
+        request,
+        snapshot: item(23).snapshot,
+        deposit: 10,
+        created_micros: 0,
+        expires_micros: 123,
+    };
+    let mail = missing_house_mail(&listing);
+    assert_eq!(mail.house, 7);
+    assert_eq!(mail.recipient_guid, request.seller_guid);
+    assert_eq!(mail.attached_item, listing.snapshot);
+    assert_eq!(mail.action, AuctionMailAction::Cancelled);
+    assert_eq!(mail.money, 0);
+    assert!(auction_mail_body(&mail).is_empty());
+}
+
+#[test]
 fn replayed_unbid_expiry_returns_the_exact_item_once_and_forfeits_the_deposit() {
     let listing = PreparedListing {
         request: request(),

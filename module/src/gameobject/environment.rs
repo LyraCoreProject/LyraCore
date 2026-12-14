@@ -62,10 +62,6 @@ pub(super) fn allowed(
     entry: u32,
     proximity: bool,
 ) -> bool {
-    if alterac_mine(object.template_entry) && owner.is_none() {
-        trigger_mine(ctx, target, object, data.faction, trap.spell_id);
-        return;
-    }
     let settings = ctx.db.game_gameobject_script_start().entry().find(entry);
     admits(
         settings.as_ref().map_or("", |s| s.script_name.as_str()),
@@ -104,6 +100,10 @@ fn activate(
     owner: Option<&crate::WorldEntity>,
     target: &crate::WorldEntity,
 ) {
+    if alterac_mine(object.template_entry) && owner.is_none() {
+        trigger_mine(ctx, target, object, data.faction, trap.spell_id);
+        return;
+    }
     let settings = ctx
         .db
         .game_gameobject_script_start()

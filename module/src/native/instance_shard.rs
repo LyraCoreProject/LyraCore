@@ -965,6 +965,12 @@ pub(super) fn return_from_reaped(
         orientation: character.orientation,
     };
     let mut character = character;
+    // Resolve a saved battleground exit before choosing the destination World Shard.
+    if entry == crate::character::WorldEntry::Login
+        && crate::battleground::restore_at_login(ctx, &mut character)
+    {
+        character = ctx.db.game_character().guid().update(character);
+    }
     crate::character::restore_reaped_instance(ctx, &mut character, entry)?;
     if entry == crate::character::WorldEntry::Login {
         let _ = crate::transport::restore(ctx, &mut character);

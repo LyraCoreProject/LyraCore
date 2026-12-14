@@ -213,6 +213,15 @@ fn open_lock(
         None => return Err("pick_lock: no GameObject target in cast".to_string().into()),
     };
     let object = super::object::server_id(ctx, object);
+    if spell == 1842
+        && caster.map_id == 469
+        && caster.instance_id != 0
+        && crate::spell::knows_spell(ctx, caster.guid, spell)
+        && crate::gameobject::usable_go(ctx, caster.guid, object)
+            .is_ok_and(|(go, _)| go.template_entry == 179784)
+    {
+        return Ok(Some(object));
+    }
     match crate::battleground::start_opening(ctx, caster.guid, spell, caster.level as u8, object) {
         Some(started) => started.map(|()| None),
         None => {

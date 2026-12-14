@@ -108,7 +108,17 @@ fn firing(mail: &Mail, due: Timestamp, now: Timestamp, deadline: Option<Timestam
         return Firing::Rearm(delivery(mail));
     }
     let expires = capped_expiry(mail, deadline);
+    // ObjectMgr::ReturnOrDeleteOldMails selects expire_time < basetime in whole seconds.
     if now >= expires {
+        let next_second = (expires
+            .to_micros_since_unix_epoch()
+            .div_euclid(MICROS_PER_SEC)
+            + 1)
+        .saturating_mul(MICROS_PER_SEC);
+        let eligible = Timestamp::from_micros_since_unix_epoch(next_second);
+        if now < eligible {
+            return Firing::Rearm(eligible);
+        }
         Firing::Expire(expiry_of(mail))
     } else if due.to_micros_since_unix_epoch() == mail.deliver_micros {
         Firing::Deliver { expires }
@@ -428,7 +438,7 @@ mod tests {
         let cap = at(SENT + 4 * DAY);
         assert_eq!(next_due(&mail, at(SENT + DAY), Some(cap)), cap);
         assert_eq!(
-            firing(&mail, cap, cap, Some(cap)),
+            firing(&mail, cap, at(SENT + 4 * DAY + MICROS_PER_SEC), Some(cap)),
             Firing::Expire(Expiry::Return)
         );
         assert_eq!(
@@ -438,13 +448,9 @@ mod tests {
     }
 
     #[test]
-    fn a_firing_before_the_end_of_life_waits_and_at_the_end_the_mail_expires() {
+    fn a_firing_before_the_end_of_life_waits_and_a_late_firing_expires() {
         let m = with_item(MailSender::Character(9));
         let end = SENT + 30 * DAY;
-        assert_eq!(
-            firing(&m, at(end), at(end), None),
-            Firing::Expire(Expiry::Return)
-        );
         assert_eq!(
             firing(&m, at(end), at(end + DAY), None),
             Firing::Expire(Expiry::Return),
@@ -455,6 +461,24 @@ mod tests {
             Firing::Rearm(at(end)),
             "an early timer without a deadline waits for normal expiry"
         );
+    }
+
+    #[test]
+    fn mail_expires_only_after_the_entire_expiry_second() {
+        let end = SENT + 30 * DAY;
+        let next = at(end + MICROS_PER_SEC);
+        for letter in [
+            mail(MailSender::Character(9)),
+            with_item(MailSender::Character(9)),
+        ] {
+            for now in [at(end), at(end + MICROS_PER_SEC - 1)] {
+                assert_eq!(firing(&letter, at(end), now, None), Firing::Rearm(next));
+            }
+            assert_eq!(
+                firing(&letter, next, next, None),
+                Firing::Expire(expiry_of(&letter))
+            );
+        }
     }
 
     #[test]

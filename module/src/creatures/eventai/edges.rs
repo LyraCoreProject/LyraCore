@@ -1153,7 +1153,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     move_targeted_home(ctx, &creature)
 }
 
-pub(super) fn script_evade(ctx: &ReducerContext, guid: u64, combat_only: bool) {
+pub(in crate::creatures) fn script_evade(ctx: &ReducerContext, guid: u64, combat_only: bool) {
     if !combat_only {
         super::movement::resume_escort(ctx, guid);
     }

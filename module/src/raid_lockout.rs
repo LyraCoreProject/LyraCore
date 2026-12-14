@@ -274,6 +274,21 @@ fn save_run(ctx: &ReducerContext, map_id: u32, instance_id: u64, reset_days: u32
         }
         return;
     }
+    let reset_at = save_deadline(ctx, map_id, instance_id, reset_days);
+    for guid in crate::instance::players_in(ctx, map_id, instance_id) {
+        lock(ctx, guid, map_id, instance_id, reset_at);
+    }
+}
+
+/// BindToInstanceOrRaid can bind a single quest accepter before the next boss kill.
+pub(crate) fn bind_player(ctx: &ReducerContext, guid: u64, map_id: u32, instance_id: u64) {
+    if let Some(days) = reset_days(ctx, map_id) {
+        let reset_at = save_deadline(ctx, map_id, instance_id, days);
+        lock(ctx, guid, map_id, instance_id, reset_at);
+    }
+}
+
+fn save_deadline(ctx: &ReducerContext, map_id: u32, instance_id: u64, reset_days: u32) -> i64 {
     let reset_at = ensure_schedule(ctx, map_id, reset_days);
     let save = InstanceSave {
         instance_id,
@@ -290,9 +305,7 @@ fn save_run(ctx: &ReducerContext, map_id: u32, instance_id: u64, reset_days: u32
             saves.insert(save);
         }
     }
-    for guid in crate::instance::players_in(ctx, map_id, instance_id) {
-        lock(ctx, guid, map_id, instance_id, reset_at);
-    }
+    reset_at
 }
 
 /// A Character keeps a lockout until its reset, as vmangos binds only `if (!bind || !bind->perm)`:

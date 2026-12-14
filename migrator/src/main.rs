@@ -135,7 +135,7 @@ fn write_plan(args: Args, shard: &Shard) -> Result<()> {
         "plan {out}: {} Accounts, {} Characters and {} letters to migrate, {refused} refused",
         plan.accounts.len(),
         plan.characters.len(),
-        plan.letters.len()
+        plan.letters.len() + plan.restorations.len()
     );
     Ok(())
 }
@@ -209,6 +209,24 @@ fn apply(path: &str, shard: &Shard) -> Result<()> {
                 "refused: letter {}/{}: {refusal}",
                 letter.source_mail_id, letter.source_item_guid
             );
+        }
+    }
+    for pending in &plan.restorations {
+        let what = format!("restoration {}", pending.id);
+        if deferred(&what, &[pending.recipient], &failed) {
+            refusals += 1;
+            continue;
+        }
+        let arguments = [
+            serde_json::to_string(&plan.source)?,
+            pending.id.to_string(),
+            pending.recipient.to_string(),
+            pending.entry.to_string(),
+            pending.count.to_string(),
+        ];
+        if let Err(refusal) = shard.call_with("migrate_restoration", &arguments)? {
+            refusals += 1;
+            eprintln!("refused: {what}: {refusal}");
         }
     }
     for list in &plan.contacts {

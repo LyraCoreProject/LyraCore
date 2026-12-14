@@ -1,5 +1,6 @@
 //! A spawn patrol's state between its waypoints, as vmangos `WaypointMovementGenerator<Creature>`.
 
+use crate::encounter::blackrock_depths::thunderbrew;
 use spacetimedb::{table, ReducerContext, Table};
 
 use super::cycle::{Home, PatrolProgress, PatrolStep, Point, Waypoint};
@@ -185,8 +186,10 @@ fn a_shared_evade_counts_as_the_leaders_only_when_the_leader_can_evade() {
 }
 
 fn summoned_squad(ctx: &ReducerContext, guid: u64) -> Option<(CreatureFormation, Vec<u64>)> {
-    let entry = crate::pass::unit(ctx, guid)?.entry;
+    let unit = crate::pass::unit(ctx, guid)?;
+    let entry = unit.entry;
     match entry {
+        thunderbrew::HURLEY | thunderbrew::CRONY => thunderbrew::squad(ctx, guid, unit.instance_id),
         super::demetria::DEMETRIA | super::demetria::TROOPER => {
             super::demetria::squad(ctx, guid, entry)
         }
@@ -240,7 +243,15 @@ pub(crate) fn formation(
     }
     if matches!(
         member.entry,
-        1098 | 1099 | 1101 | 6215 | 11564 | 11626 | 17647 | 17996 | super::demetria::TROOPER
+        1098 | 1099
+            | 1101
+            | 6215
+            | thunderbrew::CRONY
+            | 11564
+            | 11626
+            | 17647
+            | 17996
+            | super::demetria::TROOPER
     ) {
         if let Some((slot, _)) = summoned_squad(ctx, member.guid) {
             let leader = living_peer(ctx, member, slot.leader_guid);

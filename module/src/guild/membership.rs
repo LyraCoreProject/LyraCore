@@ -470,10 +470,8 @@ pub(super) fn disband_guild(ctx: &ReducerContext, guild_id: u32) {
 }
 
 fn rank_name(ctx: &ReducerContext, guild_id: u32, rank_id: u32) -> String {
-    ctx.db
-        .game_guild_rank()
-        .by_guild()
-        .filter(guild_id)
+    super::ranks(ctx, guild_id)
+        .into_iter()
         .find(|rank| rank.rank_id == rank_id)
         .map_or(String::new(), |rank| rank.name)
 }
