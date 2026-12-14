@@ -2592,10 +2592,10 @@ symbol = "place_aura"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2065-2088. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
 
 [[known_gaps]]
-description = "Permanent Feign Death 29266 now stops creature movement and combat, clears threat and toggles the feigned state and dead display. It does not interrupt incoming casts or explicitly restore movement when removed."
+description = "Permanent Feign Death 29266 stops creature movement and combat, interrupts the casts and channels that hostile units aim at the creature, clears threat and toggles the feigned state and dead display. It does not explicitly restore movement when removed."
 path = "module/src/spell/scripted_aura.rs"
 symbol = "permanent_feign"
-evidence = "vmangos d9173eca SpellAuras.cpp:2103 and Unit::SetFeignDeath interrupt spells cast at the target and call RestoreMovement on exit. scripted_aura.rs updates the target and its own cast."
+evidence = "vmangos d9173eca SpellAuras.cpp:2103 and Unit::SetFeignDeath call RestoreMovement on exit. scripted_aura.rs updates the target, its own cast and the casts aimed at it."
 
 [[known_gaps]]
 description = "Sentry Totem 6495 does not switch the player camera to the air totem on application or reset it on removal."
