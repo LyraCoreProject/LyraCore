@@ -191,7 +191,7 @@ def report(run):
     coordinated = sum(r["group"] == "coordinated" for r in scope)
     distinct = len({r[1] for r in completed})
     rejected = sum(1 for row in read("delivery.tsv")
-                   if (D / "recordings" / f"{row['id']}.{row['sha256']}").exists()
+                   if (D / "recordings" / f"{row['id']}.{digest(D / 'cases' / (row['id'] + '.toml'))}").exists()
                    and not (D / "traces" / f"{row['id']}.json").exists())
     headline = f"Ordinary quest transactions {passed}/{n} passed ({pct}) across {distinct} distinct quest{"s" if distinct != 1 else ""}."
     print(headline)

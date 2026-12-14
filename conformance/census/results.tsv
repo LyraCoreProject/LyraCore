@@ -7,6 +7,8 @@ census_chain_1372_2981/q2981	2981	fail	1	6
 census_chain_3790_4243_5066/q3790	3790	fail	1	6
 census_chain_3790_4243_5066/q4243	4243	pass	0	5
 census_chain_3790_4243_5066/q5066	5066	fail	1	6
+census_chain_742_6541/q742	742	pass	0	5
+census_chain_742_6541/q6541	6541	fail	2	7
 census_chain_783_40_85/q783	783	fail	1	6
 census_chain_783_40_85/q40	40	pass	0	5
 census_chain_783_40_85/q85	85	pass	0	6
@@ -38,4 +40,6 @@ census_quest_5601_delivery	5601	pass	0	5
 census_quest_583_delivery	583	pass	0	2
 census_quest_5_delivery	5	pass	0	5
 census_quest_6141_delivery	6141	pass	0	5
+census_quest_6382_delivery	6382	pass	0	5
 census_quest_65_delivery	65	fail	1	6
+census_quest_752_delivery	752	fail	2	7
