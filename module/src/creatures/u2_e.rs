@@ -1,0 +1,319 @@
+//! Named creature callbacks from vmangos d9173eca, Wailing Caverns and Naxxramas.
+use super::ahnqiraj::cast;
+use super::TickScope;
+use crate::{
+    combat::{
+        self,
+        reach::{bounding_radius, in_melee_reach, MeleeBody},
+    },
+    game_melee_attack, game_world_entity, spell, time, world, WorldEntity,
+};
+use spacetimedb::{table, ReducerContext, Table};
+
+const GUARDIAN: u32 = 16441;
+const SHACKLES: [u32; 3] = [9484, 9485, 10955];
+const THADDIUS: u32 = 15928;
+const DISEASED: u32 = 16056;
+const ROTTING: u32 = 16057;
+const FORMS: [u32; 8] = [7943, 7944, 7945, 7946, 7942, 7940, 7941, 7743];
+
+#[table(accessor = game_creature_reaction, index(accessor = by_instance, btree(columns = [instance_id])))]
+pub struct CreatureReaction {
+    #[primary_key]
+    pub creature_guid: u64,
+    pub instance_id: u64,
+    pub due_ms: u64,
+    pub origin_x: f32,
+    pub origin_y: f32,
+    pub origin_z: f32,
+}
+crate::outside_table_catalog!(game_creature_reaction);
+
+fn arm(ctx: &ReducerContext, unit: &WorldEntity, due_ms: u64) {
+    let origin = world::position(ctx, unit);
+    ctx.db.game_creature_reaction().insert(CreatureReaction {
+        creature_guid: unit.guid,
+        instance_id: unit.instance_id,
+        due_ms,
+        origin_x: origin.x,
+        origin_y: origin.y,
+        origin_z: origin.z,
+    });
+}
+
+pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
+    ctx.db.game_creature_reaction().creature_guid().delete(guid);
+}
+
+fn ectoplasm(entry: u32) -> bool {
+    matches!(entry, 3640 | 5776..=5778)
+}
+
+pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
+    if ectoplasm(unit.entry) {
+        spell::strip_spell_auras(ctx, unit.guid, &FORMS);
+    } else if !matches!(unit.entry, THADDIUS | ROTTING | DISEASED) {
+        return;
+    }
+    forget(ctx, unit.guid);
+}
+
+fn evolution(school: u32, locked: bool) -> Option<[u32; 2]> {
+    if locked {
+        return None;
+    }
+    match school {
+        4 => Some([7943, 7942]),
+        16 => Some([7944, 7940]),
+        8 => Some([7945, 7941]),
+        32 => Some([7946, 7743]),
+        _ => None,
+    }
+}
+
+// boss_kelthuzad.cpp counts guardians, not auras. DispellShackle removes
+// just the first matching rank per guardian, in ascending rank order.
+fn release_shackles(shackled: &[(u64, u32)]) -> &[(u64, u32)] {
+    if shackled.len() > 3 {
+        shackled
+    } else {
+        &[]
+    }
+}
+
+fn check_shackles(ctx: &ReducerContext, unit: &WorldEntity) {
+    let at = world::position(ctx, unit);
+    let reach = 130.0 + bounding_radius(ctx, unit);
+    let shackled: Vec<_> = ctx
+        .db
+        .game_world_entity()
+        .by_entry()
+        .filter(GUARDIAN)
+        .filter(|g| g.map_id == unit.map_id && g.instance_id == unit.instance_id && !g.is_player())
+        .filter(|g| {
+            at.dist_sq(&world::position(ctx, g)) < (reach + bounding_radius(ctx, g)).powi(2)
+        })
+        .filter_map(|g| {
+            SHACKLES
+                .into_iter()
+                .find(|&id| spell::has_aura(ctx, g.guid, id))
+                .map(|id| (g.guid, id))
+        })
+        .collect();
+    for &(guid, rank) in release_shackles(&shackled) {
+        spell::strip_spell_auras(ctx, guid, &[rank]);
+    }
+}
+
+pub(super) fn spell_hit(ctx: &ReducerContext, unit: &WorldEntity, id: u32, school: u32) {
+    if unit.dead || unit.is_player() {
+        return;
+    }
+    if unit.entry == GUARDIAN && unit.map_id == 533 && SHACKLES.contains(&id) {
+        check_shackles(ctx, unit);
+    } else if ectoplasm(unit.entry) {
+        let locked = ctx
+            .db
+            .game_creature_reaction()
+            .creature_guid()
+            .find(unit.guid)
+            .is_some();
+        if let Some(pair) = evolution(school, locked) {
+            // Record before the triggered casts, which themselves deliver SpellHit.
+            arm(ctx, unit, time::now_ms(ctx) + 10001);
+            for spell_id in pair {
+                if !spell::has_aura(ctx, unit.guid, spell_id) {
+                    cast(
+                        ctx,
+                        unit,
+                        spell_id,
+                        unit.guid,
+                        spell::CreatureSpellStartMode::Triggered,
+                    );
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn maggot_sight(entry: u32) -> Option<f32> {
+    matches!(entry, ROTTING | DISEASED).then_some(1.5)
+}
+
+pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
+    if unit.map_id == 533
+        && matches!(unit.entry, THADDIUS | ROTTING | DISEASED)
+        && ctx
+            .db
+            .game_creature_reaction()
+            .creature_guid()
+            .find(unit.guid)
+            .is_none()
+    {
+        arm(ctx, unit, time::now_ms(ctx) + 1000);
+    }
+}
+
+fn beyond_leash(distance_sq: f32, radius: f32) -> bool {
+    distance_sq > (40.0 + radius).powi(2)
+}
+
+fn maggot(ctx: &ReducerContext, row: &CreatureReaction, unit: &WorldEntity) {
+    if unit.entry == DISEASED && !spell::has_aura(ctx, unit.guid, 30079) {
+        cast(
+            ctx,
+            unit,
+            30079,
+            unit.guid,
+            spell::CreatureSpellStartMode::Triggered,
+        );
+    }
+    let at = world::position(ctx, unit);
+    let d2 = (at.x - row.origin_x).powi(2)
+        + (at.y - row.origin_y).powi(2)
+        + (at.z - row.origin_z).powi(2);
+    if beyond_leash(d2, bounding_radius(ctx, unit)) {
+        combat::swing::evade(ctx, unit.guid);
+    }
+}
+
+fn lightning_deadline(now: u64, due: u64, melee: bool, cast: impl FnOnce() -> bool) -> u64 {
+    if melee {
+        now + 1000
+    } else if now >= due && cast() {
+        now + 1500
+    } else {
+        due
+    }
+}
+
+fn lightning(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    victim: &WorldEntity,
+    now: u64,
+    due: u64,
+) -> u64 {
+    let melee = in_melee_reach(&MeleeBody::of(ctx, unit), &MeleeBody::of(ctx, victim));
+    lightning_deadline(now, due, melee, || {
+        !spell::is_non_melee_spell_casting(ctx, unit.guid)
+            && spell::start_creature_spell(
+                ctx,
+                spell::CreatureSpellStart {
+                    caster_guid: unit.guid,
+                    caster_level: unit.level as u8,
+                    spell_id: 28299,
+                    mode: spell::CreatureSpellStartMode::Direct,
+                    target: spell::CreatureSpellTarget::Unit(victim.guid),
+                    interrupt_previous: false,
+                    admission: spell::CreatureSpellCasterAdmission::Living,
+                },
+            )
+            .is_ok()
+    })
+}
+
+pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
+    let now = time::now_ms(ctx);
+    let rows = ctx.db.game_creature_reaction();
+    let active: Vec<_> = match scope {
+        TickScope::Only(instance) => rows.by_instance().filter(*instance).collect(),
+        TickScope::CatchAll { .. } => rows
+            .by_instance()
+            .filter(0u64..)
+            .filter(|r| scope.owns(r.creature_guid, r.instance_id))
+            .collect(),
+    };
+    let units = ctx.db.game_world_entity();
+    for mut row in active {
+        let guid = row.creature_guid;
+        let Some(unit) = units
+            .guid()
+            .find(guid)
+            .filter(|u| !u.dead && u.instance_id == row.instance_id)
+        else {
+            forget(ctx, guid);
+            continue;
+        };
+        if ectoplasm(unit.entry) {
+            if now >= row.due_ms {
+                reset(ctx, &unit);
+            }
+            continue;
+        }
+        let Some(victim) = ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(guid)
+            .and_then(|a| units.guid().find(a.target_guid))
+            .filter(|u| !u.dead)
+        else {
+            continue;
+        };
+        match unit.entry {
+            ROTTING | DISEASED => maggot(ctx, &row, &unit),
+            THADDIUS => {
+                let due = lightning(ctx, &unit, &victim, now, row.due_ms);
+                if due != row.due_ms && rows.creature_guid().find(guid).is_some() {
+                    row.due_ms = due;
+                    rows.creature_guid().update(row);
+                }
+            }
+            _ => forget(ctx, guid),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ectoplasm_locks_the_first_element_and_ignores_other_schools() {
+        for entry in [3640, 5776, 5777, 5778] {
+            assert!(ectoplasm(entry));
+        }
+        for (school, form, immunity) in [
+            (4, 7943, 7942),
+            (8, 7945, 7941),
+            (16, 7944, 7940),
+            (32, 7946, 7743),
+        ] {
+            assert_eq!(evolution(school, false), Some([form, immunity]));
+            assert_eq!(evolution(school, true), None);
+            assert!(FORMS.contains(&form) && FORMS.contains(&immunity));
+        }
+        for school in [1, 2, 64] {
+            assert_eq!(evolution(school, false), None);
+        }
+    }
+
+    #[test]
+    fn fourth_shackle_releases_every_rank_including_the_new_hit() {
+        let hits = [(1, 9484), (2, 10955), (3, 9485), (4, 9484), (5, 9485)];
+        assert!(release_shackles(&hits[..3]).is_empty());
+        assert_eq!(release_shackles(&hits[..4]), &hits[..4]);
+        assert_eq!(release_shackles(&hits), &hits);
+    }
+
+    #[test]
+    fn both_maggots_notice_at_short_range_and_evade_beyond_forty() {
+        assert_eq!(maggot_sight(16056), Some(1.5));
+        assert_eq!(maggot_sight(16057), Some(1.5));
+        assert_eq!(maggot_sight(16030), None);
+        assert!(!beyond_leash(40.5f32.powi(2), 0.5));
+        assert!(beyond_leash(40.51f32.powi(2), 0.5));
+    }
+
+    #[test]
+    fn ball_lightning_retries_failures_and_resets_on_melee_contact() {
+        let due = lightning_deadline(700, 500, true, || panic!());
+        assert_eq!(due, 1700);
+        assert_eq!(lightning_deadline(1699, due, false, || panic!()), due);
+        assert_eq!(lightning_deadline(1700, due, false, || false), due);
+        let next = lightning_deadline(1800, due, false, || true);
+        assert_eq!(next, 3300);
+        assert_eq!(lightning_deadline(next, next, false, || true), 4800);
+    }
+}

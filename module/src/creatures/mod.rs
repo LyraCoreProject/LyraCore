@@ -83,6 +83,7 @@ pub(crate) mod tapoke;
 pub(crate) mod target_dummy;
 mod thousand_needles;
 pub(crate) mod twins;
+pub(crate) mod u2_e;
 pub(crate) mod unbagwa;
 mod venture_co;
 pub(crate) mod volcor;

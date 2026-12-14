@@ -1349,6 +1349,7 @@ fn nearest_noticed<W: EngageSink>(
                     let sight = match s.map_id {
                         30 => super::alterac_command::sight(s.entry),
                         533 if s.entry == 16236 => Some(19.0),
+                        533 => super::u2_e::maggot_sight(s.entry),
                         _ => None,
                     };
                     if let Some(range) = sight {
