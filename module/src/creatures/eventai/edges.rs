@@ -281,6 +281,7 @@ crate::creatures::death_talon::reset(ctx,&creature);
         {
             let mut state = super::mobility::initial_state(payload.guid, spawn.life_seq);
             state.active_object = true;
+            state.react_state = super::mobility::initial_react_state(ctx, payload.guid);
             ctx.db.game_creature_ai_state().insert(state);
         }
     }

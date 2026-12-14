@@ -355,10 +355,27 @@ fn spawn_at_actor<W: EventAiWorld>(
 }
 
 pub(super) fn default_state(ctx: &ReducerContext, creature_guid: u64) -> CreatureAiState {
-    initial_state(
-        creature_guid,
-        crate::creatures::current_life_seq(ctx, creature_guid),
-    )
+    CreatureAiState {
+        react_state: initial_react_state(ctx, creature_guid),
+        ..initial_state(
+            creature_guid,
+            crate::creatures::current_life_seq(ctx, creature_guid),
+        )
+    }
+}
+
+/// vmangos `Creature::InitializeReactState`: a life starts passive under the PASSIVE trait
+/// (NO_TARGET, IGNORE_COMBAT or INVISIBLE), else aggressive.
+pub(super) fn initial_react_state(ctx: &ReducerContext, creature_guid: u64) -> u8 {
+    react_state_of_traits(crate::pass::unit(ctx, creature_guid).map_or(0, |unit| unit.traits))
+}
+
+fn react_state_of_traits(traits: u32) -> u8 {
+    if traits & lyracore_shared::constants::creature_traits::PASSIVE != 0 {
+        0
+    } else {
+        2
+    }
 }
 
 pub(super) fn initial_state(creature_guid: u64, lifecycle_id: u64) -> CreatureAiState {
@@ -501,7 +518,7 @@ pub(crate) fn scripted_react_state(ctx: &ReducerContext, creature_guid: u64) -> 
         .creature_guid()
         .find(creature_guid)
         .map(|state| state.react_state)
-        .unwrap_or(2)
+        .unwrap_or_else(|| initial_react_state(ctx, creature_guid))
     {
         0 => CreatureReactState::Passive,
         1 => CreatureReactState::Defensive,
@@ -1462,6 +1479,15 @@ pub(super) fn set_auto_attack(ctx: &ReducerContext, creature_guid: u64, enabled:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_passive_template_starts_each_life_passive_and_others_aggressive() {
+        use lyracore_shared::constants::creature_traits::{NO_PROXIMITY, PASSIVE};
+        assert_eq!(react_state_of_traits(PASSIVE), 0);
+        assert_eq!(react_state_of_traits(PASSIVE | NO_PROXIMITY), 0);
+        assert_eq!(react_state_of_traits(NO_PROXIMITY), 2);
+        assert_eq!(react_state_of_traits(0), 2);
+    }
 
     #[test]
     fn totem_slots_run_clockwise_from_the_casters_front_left() {

@@ -82,11 +82,18 @@ impl Concealment {
                 || crate::creatures::viscidus::hidden(ctx, entity)
                 || crate::creatures::ouro::hidden(ctx, entity)
                 || crate::areatrigger::named::timed::hidden_murkdeep(entity)
-                || crate::spell::is_stealthed(ctx, entity.guid),
+                || crate::spell::is_stealthed(ctx, entity.guid)
+                || invisible_trigger(entity),
             // vmangos `Unit::IsVisibleForOrDetect`: a dead unit is hidden from nobody this way.
             from_living: !entity.dead && crate::npc_interaction::invisible_to_living(ctx, entity),
         }
     }
+}
+
+/// vmangos `Creature::IsVisibleInGridForPlayer`: a CREATURE_FLAG_EXTRA_INVISIBLE creature is
+/// shown to no Character.
+fn invisible_trigger(entity: &WorldEntity) -> bool {
+    !entity.is_player() && entity.has_trait(lyracore_shared::constants::creature_traits::INVISIBLE)
 }
 
 impl AoiViewer {
@@ -800,6 +807,20 @@ mod tests {
         assert!(!viewer.in_sight(&entity, stealthed));
         entity.guid = viewer.guid;
         assert!(viewer.in_sight(&entity, stealthed));
+    }
+
+    #[test]
+    fn an_invisible_trigger_creature_is_concealed_like_a_stealthed_unit() {
+        use lyracore_shared::constants::creature_traits::INVISIBLE;
+        let mut trigger = crate::helpers::tests::entity(2, 0, 7, 0, 0);
+        assert!(!invisible_trigger(&trigger));
+        trigger.traits = INVISIBLE;
+        assert!(invisible_trigger(&trigger));
+        let concealment = Concealment {
+            stealthed: invisible_trigger(&trigger),
+            ..Default::default()
+        };
+        assert!(!viewer().in_sight(&trigger, concealment));
     }
 
     #[test]

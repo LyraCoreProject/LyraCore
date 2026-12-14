@@ -178,6 +178,68 @@ pub(crate) fn credit_threat(
             temporary_threat: 0,
         });
     }
+    if amount >= 0 {
+        list_owner_of(ctx, creature_guid, source_guid);
+    }
+}
+
+/// vmangos `HostileReference::addThreat`: a nonnegative gain against a unit with an owner, such
+/// as a pet, a guardian or a totem, puts that owner on the creature's threat list at zero threat
+/// when the creature can target it. The owner can stay a target after its pet dies.
+fn list_owner_of(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) {
+    let entities = ctx.db.game_world_entity();
+    let Some(owner_guid) = entities
+        .guid()
+        .find(source_guid)
+        .map(|source| source.owner_guid)
+        .filter(|&owner| owner != 0 && owner != creature_guid && owner != source_guid)
+    else {
+        return;
+    };
+    let (Some(creature), Some(owner)) = (
+        entities.guid().find(creature_guid),
+        entities.guid().find(owner_guid),
+    ) else {
+        return;
+    };
+    if !owner_listable(
+        &creature,
+        &owner,
+        crate::combat::flags_allow_harm(ctx, &creature, &owner),
+        crate::spell::feigns_death(ctx, owner_guid),
+    ) {
+        return;
+    }
+    let threats = ctx.db.game_threat();
+    if !threats
+        .by_creature()
+        .filter(&creature_guid)
+        .any(|row| row.source_guid == owner_guid)
+    {
+        threats.insert(ThreatEntry {
+            id: 0,
+            creature_guid,
+            source_guid: owner_guid,
+            threat: 0,
+            temporary_threat: 0,
+        });
+    }
+}
+
+/// vmangos `Unit::IsTargetableBy` and `ThreatManager::addThreat` for an owner: alive, on the
+/// creature's map and Instance, not a Game Master, not feigning death and not refused by unit
+/// flags.
+fn owner_listable(
+    creature: &WorldEntity,
+    owner: &WorldEntity,
+    flags_allow_harm: bool,
+    feigns_death: bool,
+) -> bool {
+    flags_allow_harm
+        && !owner.dead
+        && !feigns_death
+        && !(owner.is_player() && owner.godmode)
+        && (owner.map_id, owner.instance_id) == (creature.map_id, creature.instance_id)
 }
 
 fn source_threat_pct(ctx: &ReducerContext, source_guid: u64) -> i64 {
@@ -711,8 +773,41 @@ fn add_assist_threat(ctx: &ReducerContext, helper_guid: u64, helped_guid: u64, t
     creatures.dedup();
     let each = threat_share(threat, creatures.len());
     for creature in creatures {
-        add_threat(ctx, creature, helper_guid, each);
+        let share = if refuses_assist_threat(ctx, creature) {
+            0
+        } else {
+            each
+        };
+        add_threat(ctx, creature, helper_guid, share);
     }
+}
+
+// vmangos SPELL_AURA_MOD_STUN, the source aura an A_CONTROL Aura keeps in the low byte of p1.
+const SOURCE_AURA_MOD_STUN: i32 = 12;
+
+/// vmangos `ThreatManager::addThreat` with `isAssistThreat`: a creature that is confused,
+/// fleeing, banished, or stunned by a stun that breaks on damage takes a zero share.
+fn refuses_assist_threat(ctx: &ReducerContext, creature_guid: u64) -> bool {
+    let auras: Vec<Aura> = crate::spell::auras_on(ctx, creature_guid).collect();
+    let spells = ctx.db.game_spell();
+    crate::spell::isolated(ctx, creature_guid)
+        || held_out_of_assist_threat(&auras, |spell_id| {
+            spells
+                .spell_id()
+                .find(spell_id)
+                .is_some_and(|spell| crate::spell::breaks_on_damage(spell.aura_interrupt))
+        })
+}
+
+/// vmangos UNIT_STATE_CONFUSED or UNIT_STATE_FLEEING, or UNIT_STATE_STUNNED with
+/// `HasBreakableByDamageAuraType(SPELL_AURA_MOD_STUN)`.
+fn held_out_of_assist_threat(auras: &[Aura], breaks_on_damage: impl Fn(u32) -> bool) -> bool {
+    crate::spell::fleeing_or_confused_by(auras)
+        || auras.iter().any(|aura| {
+            aura.eff_kind == A_CONTROL
+                && aura.eff_p1 & 0xff == SOURCE_AURA_MOD_STUN
+                && breaks_on_damage(aura.spell_id)
+        })
 }
 
 /// vmangos `Spell::HandleThreatSpells`; `landed` pairs each target with its landed effect mask.
@@ -976,6 +1071,93 @@ mod tests {
             0.5
         );
         assert_eq!(heal_threat_per_point(warrior, HealDelivery::Direct), 0.5);
+    }
+
+    fn control_aura(spell_id: u32, control: i32, source_aura: i32) -> Aura {
+        Aura {
+            id: 0,
+            target_guid: 1,
+            caster_guid: 2,
+            spell_id,
+            slot: 0,
+            level: 60,
+            flags: 0,
+            applied_at: spacetimedb::Timestamp::UNIX_EPOCH,
+            expires_at: spacetimedb::Timestamp::UNIX_EPOCH,
+            effect_id: 0,
+            eff_kind: A_CONTROL,
+            amount: 0,
+            eff_p0: control,
+            eff_p0_kind: 0,
+            eff_p1: source_aura,
+            period_ms: 0,
+            amount_remaining: 0,
+            stacks: 1,
+            next_tick_micros: 0,
+            channel_target: 0,
+            enters_combat: false,
+            proc_flags: 0,
+            proc_chance: 0,
+            proc_ppm: 0.0,
+            proc_ex: 0,
+            proc_school_mask: 0,
+            proc_family_name: 0,
+            proc_family_flags: 0,
+            proc_charges: 0,
+            proc_icd_ms: 0,
+            proc_ready_micros: 0,
+            modifier_mask_high: 0,
+        }
+    }
+
+    #[test]
+    fn a_fleeing_confused_or_sapped_creature_takes_no_share_of_heal_threat() {
+        use lyracore_shared::spell::taxonomy::M_STUN;
+        const SAP: u32 = 6770;
+        const HAMMER_OF_JUSTICE: u32 = 853;
+        let breaks = |spell_id| spell_id == SAP;
+        let held = |aura: Aura| held_out_of_assist_threat(&[aura], breaks);
+        // vmangos aura 7 (fear), 5 (confuse) and 12 (stun) as A_CONTROL keeps them in p1.
+        assert!(held(control_aura(5782, M_FEAR, 7)), "fear");
+        assert!(held(control_aura(118, M_POLY, 5)), "polymorph");
+        assert!(
+            held(control_aura(SAP, M_POLY, 12)),
+            "a stun that breaks on damage"
+        );
+        assert!(
+            !held(control_aura(HAMMER_OF_JUSTICE, M_STUN, 12)),
+            "a stun that holds through damage"
+        );
+        assert!(!held(control_aura(1, M_POLY, 0)), "pacify");
+        assert!(!held_out_of_assist_threat(&[], breaks));
+    }
+
+    #[test]
+    fn a_pets_owner_joins_the_threat_list_only_when_the_creature_can_target_it() {
+        let creature = crate::helpers::tests::entity(1, 0, 0, 0, 0);
+        let owner = crate::helpers::tests::entity(2, 0, 0, 0, 0);
+        assert!(owner_listable(&creature, &owner, true, false));
+        assert!(
+            !owner_listable(&creature, &owner, false, false),
+            "unit flags"
+        );
+        assert!(
+            !owner_listable(&creature, &owner, true, true),
+            "feigning death"
+        );
+        let dead = WorldEntity {
+            dead: true,
+            ..crate::helpers::tests::entity(2, 0, 0, 0, 0)
+        };
+        assert!(!owner_listable(&creature, &dead, true, false), "dead");
+        let elsewhere = WorldEntity {
+            instance_id: 7,
+            ..crate::helpers::tests::entity(2, 0, 0, 0, 0)
+        };
+        assert!(
+            !owner_listable(&creature, &elsewhere, true, false),
+            "another Instance"
+        );
     }
 
     #[test]

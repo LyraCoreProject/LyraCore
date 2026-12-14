@@ -26,7 +26,7 @@ use crate::creatures::catalogue::{
     game_pet_teach_spell,
 };
 use crate::creatures::eventai::tables::game_creature_ai_spell_metadata;
-use crate::creatures::linking::game_creature_spawn_link;
+use crate::creatures::linking::{game_creature_aggro_link, game_creature_spawn_link};
 use crate::creatures::patrol::{game_creature_formation, game_creature_script_waypoint};
 use crate::creatures::population::{
     game_creature_population, game_creature_population_member, game_creature_population_selection,
@@ -727,6 +727,13 @@ fn creature_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Resul
             mode,
             rows,
             game_creature_spawn_link.source_guid,
+            |row| row.source_guid > 0
+        ),
+        "game_creature_aggro_link" => keyed!(
+            db,
+            mode,
+            rows,
+            game_creature_aggro_link.source_guid,
             |row| row.source_guid > 0
         ),
         "game_creature_population_member" => {

@@ -1,5 +1,7 @@
 use crate::creatures::catalogue::game_display_combat_reach;
-use crate::{game_aura, game_creature_template, game_world_entity, CreatureTemplate, WorldEntity};
+use crate::{
+    game_aura, game_creature_template, game_spell, game_world_entity, CreatureTemplate, WorldEntity,
+};
 use lyracore_shared::faction::{team_for_race, TEAM_HORDE};
 use lyracore_shared::spell::taxonomy::{A_TRANSFORM, P_ENTRY};
 use spacetimedb::ReducerContext;
@@ -11,12 +13,23 @@ pub(crate) fn recompute_display(ctx: &ReducerContext, guid: u64) {
 }
 
 /// vmangos `Aura::HandleAuraTransform`: the model, and the equipment a creature wears with it.
+/// An Aura that is not the current transform changes nothing as it ends, so the equipment is
+/// chosen again only when the model changes.
 pub(crate) fn project_transform(ctx: &ReducerContext, guid: u64) {
     let transform = transform_template(ctx, guid);
+    let shown = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .map(|unit| (unit.display_id, unit.scale_x));
     let Some(unit) = show_model(ctx, guid, transform.as_ref()).filter(|unit| !unit.is_player())
     else {
         return;
     };
+    if shown == Some((unit.display_id, unit.scale_x)) {
+        return;
+    }
     let entry = transform.map_or(unit.entry, |template| template.entry);
     crate::creatures::presentation::wear_template_equipment(ctx, &unit, entry);
 }
@@ -49,19 +62,35 @@ fn template_model(template: &CreatureTemplate) -> (u32, f32) {
     (template.display_id, scale)
 }
 
-/// The creature template of the newest transform Aura that names one with a model.
+/// The creature template of the current transform among the Auras that name one with a model.
 fn transform_template(ctx: &ReducerContext, guid: u64) -> Option<CreatureTemplate> {
-    ctx.db
-        .game_aura()
-        .by_target()
-        .filter(&guid)
-        .filter(|a| a.eff_kind == A_TRANSFORM && a.eff_p0_kind == P_ENTRY)
-        .filter_map(|a| {
-            let entry = u32::try_from(a.eff_p0).ok()?;
-            let template = ctx.db.game_creature_template().entry().find(entry)?;
-            (template.display_id != 0).then_some((a.applied_at, a.id, template))
+    let spells = ctx.db.game_spell();
+    current_transform(
+        ctx.db
+            .game_aura()
+            .by_target()
+            .filter(&guid)
+            .filter(|a| a.eff_kind == A_TRANSFORM && a.eff_p0_kind == P_ENTRY)
+            .filter_map(|a| {
+                let entry = u32::try_from(a.eff_p0).ok()?;
+                let template = ctx.db.game_creature_template().entry().find(entry)?;
+                let negative = spells
+                    .spell_id()
+                    .find(a.spell_id)
+                    .is_some_and(|spell| spell.negative());
+                (template.display_id != 0).then_some(((a.applied_at, a.id), negative, template))
+            }),
+    )
+}
+
+/// vmangos `Aura::HandleAuraTransform`: a positive transform never replaces a negative one, and
+/// when the current one ends the newest negative takes over, else the newest. Whatever order the
+/// Auras landed and ended in, that leaves the newest negative transform current, else the newest.
+fn current_transform<K: Ord, T>(transforms: impl Iterator<Item = (K, bool, T)>) -> Option<T> {
+    transforms
+        .max_by(|(a_key, a_negative, _), (b_key, b_negative, _)| {
+            a_negative.cmp(b_negative).then_with(|| a_key.cmp(b_key))
         })
-        .max_by_key(|&(applied_at, id, _)| (applied_at, id))
         .map(|(_, _, template)| template)
 }
 
@@ -118,4 +147,34 @@ fn base_scale(ctx: &ReducerContext, unit: &WorldEntity) -> Option<f32> {
         &template,
         unit.native_display_id,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_newest_negative_transform_stays_current_over_any_newer_positive_one() {
+        let current = |auras: &[(u32, bool, &'static str)]| {
+            current_transform(
+                auras
+                    .iter()
+                    .map(|&(at, negative, name)| (at, negative, name)),
+            )
+        };
+        assert_eq!(current(&[]), None);
+        assert_eq!(current(&[(1, false, "a"), (2, false, "b")]), Some("b"));
+        assert_eq!(
+            current(&[(1, true, "hex"), (2, false, "costume")]),
+            Some("hex")
+        );
+        assert_eq!(
+            current(&[(1, true, "old"), (2, false, "costume"), (3, true, "new")]),
+            Some("new")
+        );
+        assert_eq!(
+            current(&[(1, false, "costume"), (2, true, "hex")]),
+            Some("hex")
+        );
+    }
 }
