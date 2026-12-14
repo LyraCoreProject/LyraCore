@@ -2782,6 +2782,9 @@ fn vmangos_creature_entries(
     if entries.contains(&11501) {
         entries.insert(14353); // King Gordok summons Mizzle, whose gossip reveals the tribute.
     }
+    if args.scope.contains_map(230) {
+        entries.extend([9437, 9438, 9439, 9441, 9442, 9443]); // Dark Keeper Portrait
+    }
     entries.insert(9937); // The summoned Common Kitten needs its spawn and sight events.
     entries.insert(634); // Defias Gunpowder summons an Overseer.
     entries.extend([10441, 10461, 10536, 11876]); // Supply Crates and Hand of Iruxos
