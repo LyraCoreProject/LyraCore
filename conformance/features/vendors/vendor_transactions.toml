@@ -10,6 +10,11 @@ scenarios = ["vendor_transactions"]
 prerequisites = []
 
 [[tests]]
+path = "module/tests/operator_items.rs"
+function = "vendor_replacement_allocates_above_imported_ids_and_preserves_list_order"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/conformance/buy_in_slot.rs"
 function = "buyback_ends_feign_death_only_after_vendor_validation_even_for_an_empty_slot"
 rung = "durable_module"

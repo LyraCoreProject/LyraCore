@@ -10,6 +10,11 @@ scenarios = ["mailbox"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/mail_delivery.rs", function = "mail_logs_gifts_at_send_and_cod_at_collection_without_extending_expiry", rung = "durable_module" },
+    { path = "module/tests/mail_delivery.rs", function = "valuables_wait_an_hour_on_send_and_only_cross_account_items_wait_on_return", rung = "durable_module" },
+    { path = "module/tests/client_strings.rs", function = "repeated_mail_reads_decrement_the_session_count_until_the_list_refreshes", rung = "durable_module" },
+    { path = "crates/lyracore-protocol/src/codec/mail.rs", function = "a_mailed_items_first_spell_charge_keeps_its_sign_on_the_wire", rung = "unit" },
+    { path = "module/src/mail_timer.rs", function = "online_recipients_keep_expired_letters_until_a_pass_after_logout", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/mail.rs", function = "the_list_holds_the_254_newest_mails", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/mail.rs", function = "long_subjects_keep_the_inbox_within_one_world_frame", rung = "unit" },
     { path = "module/src/mail.rs", function = "a_mail_with_a_cash_on_delivery_price_cannot_be_deleted", rung = "unit" },
