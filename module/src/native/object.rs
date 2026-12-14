@@ -287,20 +287,29 @@ pub(crate) fn self_cast(ctx: &ReducerContext, guid: u64, spell: u32) {
     );
 }
 
+pub(crate) fn spell_start(ctx: &ReducerContext, guid: u64, spell: u32, ms: u32, target: u64) {
+    let mut start = codec::build_spell_start(client_id(ctx, guid), spell, ms, target, None);
+    start.caster = Guid::new(0);
+    broadcast_message(
+        ctx,
+        guid,
+        ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start)),
+    );
+}
+
 // Spell::SendSpellGo leaves unitCasterGuid empty for a GameObject.
 fn object_launch(
     guid: u64,
     spell: u32,
     target: u64,
 ) -> lyracore_protocol::messages::vanilla::SMSG_SPELL_GO {
-    let mut go = codec::build_spell_go_area(guid, spell);
+    let mut go = codec::build_spell_go(guid, spell, target, None);
     go.caster = Guid::new(0);
-    go.hits.push(Guid::new(target));
     go
 }
 
 pub(crate) fn spell_go(ctx: &ReducerContext, guid: u64, spell: u32, target: u64) {
-    let go = object_launch(guid, spell, target);
+    let go = object_launch(client_id(ctx, guid), spell, client_id(ctx, target));
     broadcast_message(ctx, guid, ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go)));
 }
 

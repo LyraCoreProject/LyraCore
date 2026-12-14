@@ -1862,6 +1862,9 @@ fn start_giver_script(
     if !matches!(giver, GiverKind::Creature(_) | GiverKind::GameObject(_)) {
         return;
     }
+    if table == ScriptTable::QuestStart && matches!(giver, GiverKind::GameObject(_)) {
+        crate::gameobject::pawn::accept(ctx, giver_guid, character_guid, quest_entry);
+    }
     // Sirra suppresses the database end script if the summon fails. Reward spells still run.
     if table == ScriptTable::QuestEnd
         && quest_entry == 401

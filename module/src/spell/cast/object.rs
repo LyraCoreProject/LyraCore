@@ -1,4 +1,4 @@
-//! Triggered casts without a Unit caster. The object owns the cast and supplies its grid.
+//! Casts without a Unit caster. The object owns the cast and supplies its grid.
 use super::resolve::CastOrigin;
 use crate::creatures::{
     eventai::mobility::{self, SummonDespawn},
@@ -127,6 +127,16 @@ pub(crate) fn on_unit(
     rank: &crate::spell::LoadedSpell,
     target: &crate::WorldEntity,
 ) {
+    cast_on_unit(ctx, object, rank, target, true);
+}
+
+pub(crate) fn cast_on_unit(
+    ctx: &ReducerContext,
+    object: &GameObject,
+    rank: &crate::spell::LoadedSpell,
+    target: &crate::WorldEntity,
+    triggered: bool,
+) {
     use crate::spell;
     let hdr = &rank.header;
     let caster = object.guid;
@@ -137,7 +147,7 @@ pub(crate) fn on_unit(
         object,
         hdr.spell_id,
         target.guid,
-        CastOrigin::Triggered.sends_launch(hdr),
+        !triggered || CastOrigin::Triggered.sends_launch(hdr),
     );
     let mut landed = false;
     for effect in &rank.effects {
@@ -163,7 +173,7 @@ pub(crate) fn on_unit(
             level,
             points,
             Some((object.x, object.y, object.z)),
-            true,
+            triggered,
             &mut dr,
             None,
             None,

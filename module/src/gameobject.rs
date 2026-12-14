@@ -1,4 +1,6 @@
+mod casting;
 mod chest;
+pub(crate) mod darrowshire;
 pub(crate) mod deadmines;
 pub(crate) mod dreadsteed;
 pub(crate) mod endurance;
@@ -8,6 +10,7 @@ pub(crate) mod foulweald;
 pub(crate) mod lifecycle;
 pub(crate) mod named_use;
 pub(crate) mod ossirian;
+pub(crate) mod pawn;
 pub(crate) mod razorfen_downs;
 pub(crate) mod scarab;
 pub(crate) mod script;
@@ -528,6 +531,7 @@ impl GameObject {
                     if object.template_entry == 181136 {
                         crate::creatures::eventai::scourge::circle(ctx, &object, false);
                     }
+                    casting::cancel(ctx, object.guid);
                     lifecycle::cancel(ctx, object.guid);
                     script::clear_flags(ctx, object.guid);
                     chest::clear(ctx, object.guid);
@@ -542,6 +546,7 @@ impl GameObject {
 
     pub(crate) fn delete(ctx: &ReducerContext, guid: impl std::borrow::Borrow<u64>) -> bool {
         let guid = *guid.borrow();
+        casting::cancel(ctx, guid);
         lifecycle::cancel(ctx, guid);
         chest::clear(ctx, guid);
         if script::is_summon(guid) {
@@ -2729,6 +2734,17 @@ impl InteractionBounds {
     }
 }
 
+// Object.cpp, IsWithinLOSInMap. Overlapping objects already have sight.
+fn interaction_sight_origin(
+    [x, y, z]: [f32; 3],
+    delta: [f32; 3],
+    radius: f32,
+    height: impl FnOnce() -> f32,
+) -> Option<[f32; 3]> {
+    let overlap = radius + 0.389;
+    (delta.iter().map(|d| d * d).sum::<f32>() >= overlap * overlap).then(|| [x, y, z + height()])
+}
+
 fn reachable_go(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -2796,16 +2812,24 @@ fn reachable_go(
     if !within {
         return Err(ReachRefusal::OutOfRange);
     }
-    if (tmpl.type_id == go_type::CHAIR
-        || (tmpl.type_id == go_type::BUTTON && tmpl.display_id == 295))
-        && !crate::vmap::static_los_clear(
-            ctx,
-            go.map_id,
-            [at.x, at.y, at.z + lyracore_shared::nav::LOS_EYE_HEIGHT],
-            bounds.sight_target([go.x, go.y, go.z]),
-        )
+    if tmpl.type_id == go_type::CHAIR || (tmpl.type_id == go_type::BUTTON && tmpl.display_id == 295)
     {
-        return Err(ReachRefusal::OutOfRange);
+        let eye = interaction_sight_origin(
+            [at.x, at.y, at.z],
+            delta,
+            crate::combat::reach::bounding_radius(ctx, &player),
+            || crate::combat::reach::collision_height(ctx, &player),
+        );
+        if eye.is_some_and(|from| {
+            !crate::vmap::static_los_clear(
+                ctx,
+                go.map_id,
+                from,
+                bounds.sight_target([go.x, go.y, go.z]),
+            )
+        }) {
+            return Err(ReachRefusal::OutOfRange);
+        }
     }
     if !requirement_met(ctx, &go, caster_guid) {
         return Err(ReachRefusal::Refused(ActionRefusal::new(
@@ -3198,6 +3222,7 @@ fn use_resolved_gameobject(
     let mut script = use_script(ctx, &go, &tmpl);
     let mut show_loot = false;
     let mut use_spell = 0;
+    let mut spent = false;
     match tmpl.type_id {
         go_type::QUESTGIVER if player => {
             crate::native::gossip::open_object(ctx, &user, &go, tmpl.type_id)?;
@@ -3407,19 +3432,16 @@ fn use_resolved_gameobject(
             use_door_or_button(ctx, go, &tmpl);
         }
         go_type::SPELLCASTER => {
-            if settings.as_ref().is_some_and(|s| s.party_only) {
-                let owner = script::creator(ctx, go.guid);
-                if !player
-                    || owner == 0
-                    || (owner != caster_guid && !crate::group::same_group(ctx, owner, caster_guid))
-                {
-                    return Ok(false);
-                }
+            if settings.as_ref().is_some_and(|s| s.party_only)
+                && !script::party_member(ctx, &user, &go)
+            {
+                return Ok(false);
+            }
+            if casting::exhausted(ctx, go.guid) {
+                return Ok(false);
             }
             use_spell = tmpl.data0;
-            if spend_use(ctx, go.guid, tmpl.data1) {
-                deactivate_from_script(ctx, go, 0);
-            }
+            spent = spend_use(ctx, go.guid, tmpl.data1);
         }
         go_type::SUMMONING_RITUAL => crate::summoning_ritual::assist(ctx, caster_guid, go)?,
         go_type::FLAG_STAND | go_type::FLAG_DROP => {
@@ -3460,8 +3482,8 @@ fn use_resolved_gameobject(
     if linked_trap != 0 {
         trigger_linked_trap(ctx, &user, linked_trap, origin);
     }
-    if use_spell != 0 {
-        cast_object_spell(ctx, &user, used_go_guid, origin.2, use_spell);
+    if use_spell != 0 || spent {
+        casting::direct(ctx, &user, used_go_guid, use_spell, spent);
     }
     crate::hooks::fire_on_go_used(
         ctx,
@@ -3530,26 +3552,32 @@ fn gordunni_child(spell: u32, roll: impl FnOnce() -> bool) -> Option<u32> {
     (spell == 19395).then(|| if roll() { 19394 } else { 11756 })
 }
 
-/// Returns whether the spell itself deactivated the object, regardless of remaining charges.
+/// Scripted activations enter the same cast paths as GameObject::Use.
 pub(crate) fn cast_object_spell(
     ctx: &ReducerContext,
     user: &crate::WorldEntity,
     guid: u64,
-    [x, y, z]: [f32; 3],
+    _origin: [f32; 3],
     spell_id: u32,
-) -> bool {
-    let owner = script::creator(ctx, guid);
-    let caster = (owner != 0)
-        .then(|| ctx.db.game_world_entity().guid().find(owner))
-        .flatten();
-    let caster = caster.as_ref().unwrap_or(user);
-    let mut request =
-        crate::spell::CastRequest::new(caster.guid, spell_id, caster.level as u8, user.guid);
-    request.dest = Some((x, y, z));
-    if let Err(reason) = crate::spell::cast_from_trap(ctx, &request) {
-        spacetimedb::log::info!("gameobject {guid} spell {spell_id}: {reason}");
-        return false;
+) {
+    let Some(object) = ctx.db.game_gameobject().guid().find(guid) else {
+        return;
+    };
+    if ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+        .is_some_and(|t| matches!(t.type_id, go_type::GOOBER | go_type::SPELLCASTER))
+    {
+        casting::direct(ctx, user, guid, spell_id, false);
+    } else {
+        casting::trap(ctx, user, &object, spell_id);
     }
+}
+
+/// Returns whether the spell itself deactivated the object, regardless of remaining charges.
+fn after_cast(ctx: &ReducerContext, user: &crate::WorldEntity, guid: u64, spell_id: u32) -> bool {
     crate::battleground::spells::banner_trigger(ctx, guid, user.guid, spell_id);
     lifecycle::cannon_prep(ctx, guid, user.guid, spell_id);
     let Some(child) = gordunni_child(spell_id, || {
@@ -3619,15 +3647,7 @@ fn trigger_trap(
         }
         start_trap_cooldown(ctx, &object, trap.cooldown_secs);
     }
-    let deactivated = spell.is_some_and(|spell| {
-        cast_object_spell(
-            ctx,
-            user,
-            object.guid,
-            [object.x, object.y, object.z],
-            spell.spell_id,
-        )
-    });
+    let deactivated = spell.is_some_and(|spell| casting::trap(ctx, user, &object, spell.spell_id));
     if template.data1 & go_activation::CUSTOM_ANIM != 0 {
         crate::native::object::custom_anim(ctx, object.guid, 0);
     }
@@ -3647,6 +3667,7 @@ crate::game_hook!(on_creature_death, fn object_boss_died(ctx, payload) {
     {
         razorfen_downs::died(ctx, payload.instance_id, payload.entry);
     }
+    darrowshire::died(ctx, payload.creature_guid, payload.entry);
     foulweald::died(ctx, payload.creature_guid, payload.entry);
     urok::died(ctx, payload.creature_guid, payload.entry);
     ossirian::reset(ctx, payload.instance_id, payload.entry);
@@ -4230,6 +4251,21 @@ mod tests {
             closest_chair_slot(rotated, 5, 1.5, user),
             Position { x: 11.5, ..rotated }
         );
+    }
+
+    #[test]
+    fn lever_and_chair_sight_starts_at_current_collision_height_unless_overlapping() {
+        let at = [2.0, 3.0, 4.0];
+        assert_eq!(
+            interaction_sight_origin(at, [0.5, 0., 0.], 0.4, || unreachable!()),
+            None
+        );
+        for height in [0.75, 3.25] {
+            assert_eq!(
+                interaction_sight_origin(at, [0., 0., 1.], 0.4, || height),
+                Some([2., 3., 4. + height])
+            );
+        }
     }
 
     #[test]

@@ -120,14 +120,107 @@ fn spell_duration_micros(ctx: &ReducerContext, spell_id: u32) -> Option<i64> {
     (duration_ms != u32::MAX && duration_ms != 0).then_some(i64::from(duration_ms) * 1_000)
 }
 
-/// Places an `E_SUMMON_OBJECT` object; only a ritual that summons a player has a cast path.
-pub(crate) fn place(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, entry: u32) {
-    let is_ritual = ctx
+// GetLosHitPosition backs off from a wall by 1.5 yards, clamped at the ray origin.
+fn before_wall(from: [f32; 3], hit: [f32; 3]) -> [f32; 3] {
+    let distance = (hit[0] - from[0])
+        .hypot(hit[1] - from[1])
+        .hypot(hit[2] - from[2]);
+    if distance <= 1.5 {
+        return from;
+    }
+    std::array::from_fn(|i| hit[i] - (hit[i] - from[i]) * 1.5 / distance)
+}
+
+fn portal_position(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &crate::Spell,
+    radius: f32,
+    dest: Option<(f32, f32, f32)>,
+) -> crate::world::Position {
+    let at = crate::world::position(ctx, caster);
+    let orientation = at.orientation;
+    if let Some((x, y, z)) = dest {
+        return crate::world::Position {
+            x,
+            y,
+            z,
+            orientation,
+        };
+    }
+    let (distance, angle, rise) = if radius > 0.0 && spell.speed_yps == 0.0 {
+        (radius, orientation, 0.5)
+    } else {
+        let max = spell.range_yd as f32;
+        let spread = max - spell.min_range_yd;
+        let arc =
+            spread / (max + crate::combat::reach::bounding_radius(ctx, caster)).max(f32::EPSILON);
+        (
+            spell.min_range_yd + ctx.random::<f32>() * spread,
+            orientation + arc * (ctx.random::<f32>() - 0.5),
+            2.0,
+        )
+    };
+    let from = [at.x, at.y, at.z + rise];
+    let to = [
+        at.x + distance * angle.cos(),
+        at.y + distance * angle.sin(),
+        at.z,
+    ];
+    let [x, y, z] = crate::vmap::los_ray(ctx, caster.map_id, caster.instance_id, from, to)
+        .map_or(to, |hit| before_wall(from, hit));
+    crate::world::Position {
+        x,
+        y,
+        z,
+        orientation,
+    }
+}
+
+/// EffectTransmitted creates both party portals and summoning rituals.
+pub(crate) fn place(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell: &crate::Spell,
+    effect: &crate::SpellEffect,
+    dest: Option<(f32, f32, f32)>,
+) {
+    let spell_id = spell.spell_id;
+    let entry = effect.p0.max(0) as u32;
+    let kind = ctx
         .db
         .game_gameobject_template()
         .entry()
         .find(entry)
-        .is_some_and(|template| template.type_id == go_type::SUMMONING_RITUAL);
+        .map(|template| template.type_id);
+    if kind == Some(go_type::SPELLCASTER) {
+        let Some(duration) = spell_duration_micros(ctx, spell_id) else {
+            return;
+        };
+        let portal = crate::gameobject::script::ObjectSummon {
+            entry,
+            seconds: (duration / 1_000_000).max(1) as u32,
+            x_bits: 0,
+            y_bits: 0,
+            z_bits: 0,
+            orientation_bits: 0,
+        };
+        let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
+            return;
+        };
+        let at = portal_position(ctx, &caster, spell, effect.radius_yd, dest);
+        if let Err(error) = portal.place_at(
+            ctx,
+            (caster.map_id, caster.instance_id),
+            at,
+            caster_guid,
+            [0.0; 4],
+        ) {
+            log::warn!("spell {spell_id} failed to place portal {entry}: {error}");
+        }
+        return;
+    }
+    let is_ritual = kind == Some(go_type::SUMMONING_RITUAL);
     let summons = ctx
         .db
         .game_gameobject_ritual()
@@ -734,6 +827,13 @@ mod tests {
         assert!(active_offer(offer(), at(120_999_999)).unwrap().is_some());
         assert!(active_offer(offer(), at(121_000_000)).unwrap().is_none());
         assert!(active_offer(None, at(0)).is_err());
+    }
+
+    #[test]
+    fn a_portal_stops_short_of_the_wall_without_backtracking_through_its_owner() {
+        let at = [1.0, 2.0, 3.0];
+        assert_eq!(super::before_wall(at, [2.0, 2.0, 3.0]), at);
+        assert_eq!(super::before_wall(at, [1.0, 6.0, 3.0]), [1.0, 4.5, 3.0]);
     }
 
     #[test]

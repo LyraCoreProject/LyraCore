@@ -34,6 +34,8 @@ pub enum ObjectAction {
     Fireworks(fireworks::Show),
     Urok(urok::Challenge),
     Finale(dreadsteed::Finale),
+    Darrowshire(darrowshire::Battle),
+    Pawn(pawn::PawnScene),
 }
 
 #[table(accessor = game_gameobject_ai_timer, index(accessor = by_due, btree(columns = [due_micros])))]
@@ -81,6 +83,10 @@ pub(super) fn shown(ctx: &ReducerContext, object: &GameObject, respawning: bool)
     crate::quest::replacements::returned(ctx, object);
     if object.template_entry == urok::BANNER {
         return urok::start(ctx, object);
+    }
+    if object.template_entry == darrowshire::BUNDLE {
+        darrowshire::start(ctx, object);
+        return;
     }
     if let Some((action, delay)) = beacon_timer(object.template_entry) {
         schedule(ctx, object.guid, action, delay);
@@ -133,8 +139,15 @@ pub(super) fn cancel(ctx: &ReducerContext, guid: u64) {
     let timers = ctx.db.game_gameobject_ai_timer();
     if let Some(timer) = timers.go_guid().find(guid) {
         timers.go_guid().delete(guid);
-        if let ObjectAction::Urok(mut challenge) = timer.action {
-            challenge.clear(ctx);
+        match timer.action {
+            ObjectAction::Darrowshire(battle) => {
+                if let Some(go) = ctx.db.game_gameobject().guid().find(guid) {
+                    battle.cleanup(ctx, &go);
+                }
+            }
+            ObjectAction::Pawn(scene) => scene.cleanup(ctx),
+            ObjectAction::Urok(mut challenge) => challenge.clear(ctx),
+            _ => {}
         }
     }
 }
@@ -240,13 +253,7 @@ fn pulse(ctx: &ReducerContext, object: GameObject) {
             && center.dist_sq(&crate::world::position(ctx, &unit)) <= radius * radius
             && !crate::spell::is_stealthed(ctx, unit.guid)
         {
-            cast_object_spell(
-                ctx,
-                &unit,
-                object.guid,
-                [object.x, object.y, object.z],
-                trap.spell_id,
-            );
+            casting::trap(ctx, &unit, &object, trap.spell_id);
         }
     }
 }
@@ -282,6 +289,13 @@ fn rings(sound: u32, hour: u64) -> u8 {
     }
 }
 
+// Use the realm's configured UTC offset, also used to calculate honor days.
+// The realm-list timezone is a client category, not an offset.
+fn local_bell_hour(now: u64, offset_hours: i8) -> u64 {
+    let utc = (now.saturating_add(1_000_000) / 3_600_000_000) as i64;
+    (utc + i64::from(offset_hours)).rem_euclid(24) as u64
+}
+
 fn check_bell(ctx: &ReducerContext, object: &GameObject, now: u64) {
     // Event-linked bells reappear on each start. The two Arathi Basin bells can
     // already be present when event 78 starts, including an Operator start.
@@ -295,7 +309,9 @@ fn check_bell(ctx: &ReducerContext, object: &GameObject, now: u64) {
             [object.x, object.y, object.z],
         ) {
             // EVENT_TIME after one second, then the first strike one second later.
-            let count = rings(sound, (now + 1_000_000) / 3_600_000_000);
+            use crate::honor::game_honor_config;
+            let config = ctx.db.game_honor_config().id().find(0).unwrap_or_default();
+            let count = rings(sound, local_bell_hour(now, config.timezone_hours));
             schedule(
                 ctx,
                 object.guid,
@@ -365,7 +381,7 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
         .by_due()
         .filter(..=now)
         .collect();
-    let count = pending + due.len() + environment::advance(ctx);
+    let count = pending + due.len() + environment::advance(ctx) + casting::advance(ctx, now);
     for timer in due {
         let guid = timer.go_guid;
         let action = timer.action.clone();
@@ -426,6 +442,8 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
             ObjectAction::ScarabGong(stage) => scarab::advance(ctx, &object, stage),
             ObjectAction::Urok(state) => state.open(ctx, &object),
             ObjectAction::Finale(stage) => dreadsteed::finale(ctx, &object, stage),
+            ObjectAction::Darrowshire(battle) => battle.advance(ctx, &object, now),
+            ObjectAction::Pawn(scene) => scene.advance(ctx, &object),
             ObjectAction::Dreadsteed(ritual) => dreadsteed::advance(ctx, &object, ritual),
             ObjectAction::RitualAura(player) => dreadsteed::refresh(ctx, &object, player),
             ObjectAction::Suppression => pulse(ctx, object),
@@ -533,6 +551,18 @@ mod tests {
             }
         }
         assert_eq!(beacon_timer(178546), None);
+    }
+
+    #[test]
+    fn bells_read_local_time_one_second_after_the_event_starts() {
+        let before = 3_599_000_000;
+        assert_eq!(super::local_bell_hour(before - 1, -5), 19);
+        assert_eq!(rings(6594, super::local_bell_hour(before, -5)), 8);
+        assert_eq!(
+            rings(6594, super::local_bell_hour(22 * 3_600_000_000, 2)),
+            12
+        );
+        assert_eq!(super::local_bell_hour(before, 0), 1);
     }
 
     #[test]

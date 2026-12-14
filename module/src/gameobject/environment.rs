@@ -52,12 +52,15 @@ pub(super) fn trigger_mine(
     spell: u32,
 ) {
     let guid = object.guid;
-    let origin = [object.x, object.y, object.z];
     mine_on_use(
         crate::faction::is_hostile(ctx, faction, user.faction_template),
-        || deactivate_from_script(ctx, object, 0),
         || {
-            cast_object_spell(ctx, user, guid, origin, spell);
+            if let Some(mine) = ctx.db.game_gameobject().guid().find(guid) {
+                deactivate_from_script(ctx, mine, 0);
+            }
+        },
+        || {
+            casting::trap(ctx, user, &object, spell);
         },
     );
 }
@@ -128,17 +131,9 @@ fn activate(
         return;
     }
     start_trap_cooldown(ctx, &object, trap_cooldown_secs(trap.cooldown_secs));
-    if let Some(owner) = owner {
-        crate::hunter_trap::spring(ctx, owner, &object, target.guid);
-    } else if object.map_id == 249 && object.template_entry == 176511 && trap.spell_id == 17647 {
+    if object.map_id == 249 && object.template_entry == 176511 && trap.spell_id == 17647 {
         crate::spell::cast::object::hatch(ctx, &object, target.guid);
-    } else if cast_object_spell(
-        ctx,
-        target,
-        object.guid,
-        [object.x, object.y, object.z],
-        trap.spell_id,
-    ) {
+    } else if casting::trap(ctx, target, &object, trap.spell_id) {
         return;
     }
     let charges = data.data.get(4).copied().unwrap_or(0).max(0) as u32;
