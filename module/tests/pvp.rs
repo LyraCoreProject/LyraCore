@@ -652,6 +652,11 @@ fn silithus_flag_click_marks_the_recipient_contested_without_starting_combat() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_pvp_flag_and_pvp_desired_survive_logout_and_login_restarts_the_countdown() {
     let (shard, account) = realm("pvp-relog");
+    // Closing the test socket should log out immediately even with the virtual clock stopped.
+    shard.assert_call(
+        "native_set_world_settings",
+        &[r#""Welcome to LyraCore.""#, "false", "1", "false"],
+    );
     shard.clear_schedule("game_creature_move_schedule");
     let guid = character(&shard, &account, "Relogger", HUMAN);
     let mut connection = enter(&shard, guid);

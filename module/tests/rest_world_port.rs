@@ -56,6 +56,10 @@ fn first_login_credits_time_since_creation() {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.insert_row(
+        "game_map",
+        &[("id", &0), ("map_type", &0), ("name", &"Eastern Kingdoms")],
+    );
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     shard.assert_call(
         "create_character",
