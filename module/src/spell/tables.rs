@@ -1194,6 +1194,9 @@ impl AuraProjections {
 
     pub(crate) fn for_effect(spell: u32, kind: u8, parameter: i32, source: i32) -> Self {
         let mut changes = Self::of(spell, kind, parameter);
+        if kind == super::A_FLAG && source == 45 {
+            changes.sheet = true;
+        }
         if kind == lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER {
             changes.pet_health_percent = source == 133;
             changes.pet_power_percent = source == 132;

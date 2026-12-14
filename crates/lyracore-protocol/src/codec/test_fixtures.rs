@@ -31,6 +31,10 @@ pub(super) fn ranged_sheet_stats(
         ranged_dmg_max: ranged_dmg_max as f32,
         crit_pct: 5.0,
         ranged_crit_pct: 5.0,
+        track_resources: 0,
+        block_pct: 0.0,
+        dodge_pct: 0.0,
+        parry_pct: 0.0,
         ranged_attack_time_ms: 0,
     }
 }

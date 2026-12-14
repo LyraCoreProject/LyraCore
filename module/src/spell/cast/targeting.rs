@@ -1754,6 +1754,14 @@ pub(crate) fn aura_points(
                 true,
             ) as i32
         } else {
+            let points = if e.kind == A_PERIODIC_HEAL
+                && hdr.custom_flags & custom::FIXED_DAMAGE == 0
+                && hdr.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS == 0
+            {
+                points.saturating_add(bonuses::scripted_healing(ctx, hdr, caster_guid))
+            } else {
+                points
+            };
             source_behavior::bonus_magnitude(points, power, e.bonus_coefficient, hdr.custom_flags)
         }
     } else {
@@ -3949,6 +3957,11 @@ fn apply_heal(
         0
     } else {
         healing_power(ctx, caster_guid, hdr.school_mask)
+    };
+    let points = if fixed {
+        points
+    } else {
+        points.saturating_add(bonuses::scripted_healing(ctx, hdr, caster_guid))
     };
     let scaled = points as f32
         + power as f32 * bonuses::spell_coefficient(ctx, hdr, e, caster_guid, caster_guid, true);

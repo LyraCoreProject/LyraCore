@@ -2772,9 +2772,13 @@ shapes whose units, selection and consumer have been audited. Existing and autho
 inert on equip until reimport or an explicit supported claim. This does not enable instant effects.
 At patch 10 / build 5875, 2,645 Item entries name 640 equip spells. Of these, 2,643 entries
 name 638 spells with the 52 aura types below; two entries name spells without an aura type. Counts
-are distinct Item entries per type and overlap. One weapon-dependent crit Item stays inert; the
-other 383 use the shared melee/ranged crit bonus. One area stat Item, one area spell-crit Item and the area damage aura on Atiesh
-also stay inert. Only ordinary self-targeted effect-6 shapes are enabled. Healing retains its
+are distinct Item entries per type and overlap. Weapon-dependent crit uses the equipped weapon mask.
+Self-targeted party effects (35) for stats, spell crit, damage, healing and mana regeneration
+use the wearer's aura as the source. Removing the item removes its copies. Resource tracking
+uses a one-based resource index in the owner's tracking mask. The owner's block, dodge and
+parry fields store percentages before attack-specific restrictions and rounding. Healing scripts
+4415 and 3736 add a quarter of the relic amount per Rejuvenation tick and the full amount
+per Lesser Healing Wave respectively. Healing retains its
 school mask in `A_MOD_HEALING`. This is a source-to-consumer audit, not a claim that every
 spell or baseline combat calculation is complete.
 

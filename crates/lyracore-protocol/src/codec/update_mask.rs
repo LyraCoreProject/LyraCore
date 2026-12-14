@@ -135,6 +135,10 @@ pub mod idx {
     pub const SKILL_SLOTS: u16 = 128;
     pub const PLAYER_CHARACTER_POINTS1: u16 = 1102;
     pub const PLAYER_CHARACTER_POINTS2: u16 = 1103;
+    pub const PLAYER_TRACK_RESOURCES: u16 = 1105;
+    pub const PLAYER_BLOCK_PERCENTAGE: u16 = 1106;
+    pub const PLAYER_DODGE_PERCENTAGE: u16 = 1107;
+    pub const PLAYER_PARRY_PERCENTAGE: u16 = 1108;
     pub const PLAYER_CRIT_PERCENTAGE: u16 = 1109;
     pub const PLAYER_RANGED_CRIT_PERCENTAGE: u16 = 1110;
     pub const PLAYER_EXPLORED_ZONES_1: u16 = 1111;

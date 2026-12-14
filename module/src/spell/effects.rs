@@ -174,6 +174,10 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
     let ranged_min_fraction = ranged_dmg_min.fract();
     let ranged_max_fraction = ranged_dmg_max.fract();
     let (ranged_dmg_min, ranged_dmg_max) = (ranged_dmg_min as u32, ranged_dmg_max as u32);
+    let (dodge_pct, parry_pct, block_pct) = crate::combat::sheet_avoidance(ctx, &e, eff_agi);
+    let track_resources = super::auras_on(ctx, unit_guid)
+        .filter(|a| a.eff_kind == super::A_FLAG && a.eff_p1 == 45 && (1..=32).contains(&a.eff_p0))
+        .fold(0u32, |mask, a| mask | (1u32 << (a.eff_p0 - 1)));
     let crit_bp = crate::combat::effective_crit_bp(ctx, &e);
     let ranged_crit_bp = crate::combat::effective_ranged_crit_bp(ctx, &e);
     let swing_times = crate::combat::visible_swing_times(ctx, &e);
@@ -190,6 +194,10 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
         && ranged_ap_modifiers == e.sheet_ranged_ap_modifiers
         && dmg_min == e.sheet_dmg_min
         && dmg_max == e.sheet_dmg_max
+        && track_resources == e.sheet_track_resources
+        && block_pct == e.sheet_block_pct
+        && dodge_pct == e.sheet_dodge_pct
+        && parry_pct == e.sheet_parry_pct
         && crit_bp == e.sheet_crit_bp
         && ranged_crit_bp == e.sheet_ranged_crit_bp
         && ranged_ap == e.sheet_ranged_ap
@@ -215,6 +223,10 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
     e.sheet_ranged_ap_modifiers = ranged_ap_modifiers;
     e.sheet_dmg_min = dmg_min;
     e.sheet_dmg_max = dmg_max;
+    e.sheet_track_resources = track_resources;
+    e.sheet_block_pct = block_pct;
+    e.sheet_dodge_pct = dodge_pct;
+    e.sheet_parry_pct = parry_pct;
     e.sheet_crit_bp = crit_bp;
     e.sheet_ranged_crit_bp = ranged_crit_bp;
     e.sheet_ranged_ap = ranged_ap;

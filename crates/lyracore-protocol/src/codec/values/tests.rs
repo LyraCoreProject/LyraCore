@@ -583,6 +583,25 @@ fn sheet_values_carry_the_private_ranged_attack_time_when_known() {
 }
 
 #[test]
+fn equipment_sheet_changes_send_tracking_and_avoidance_and_clear_removed_bonuses() {
+    let old = ranged_sheet_stats(0, 0, 0);
+    let mut new = ranged_sheet_stats(0, 0, 0);
+    new.track_resources = 64;
+    new.block_pct = 6.0;
+    new.dodge_pct = 7.25;
+    new.parry_pct = 8.0;
+    let update = sent_raw(&build_sheet_change_values(1, &old, &new, None).unwrap());
+    assert_eq!(update.field(0x451), Some(64));
+    assert_eq!(update.float(0x452), Some(6.0));
+    assert_eq!(update.float(0x453), Some(7.25));
+    assert_eq!(update.float(0x454), Some(8.0));
+    let removed = sent_raw(&build_sheet_change_values(1, &new, &old, None).unwrap());
+    for field in 0x451..=0x454 {
+        assert_eq!(removed.field(field), Some(0));
+    }
+}
+
+#[test]
 fn spell_7598_updates_both_melee_and_ranged_crit_fields() {
     let mut stats = ranged_sheet_stats(180, 48, 68);
     stats.crit_pct = 7.0;

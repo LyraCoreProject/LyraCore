@@ -651,6 +651,42 @@ fn has_parry_weapon(ctx: &ReducerContext, guid: u64) -> bool {
         })
 }
 
+// Player::Update*Percentage checks learned abilities. Temporary attack-table
+// restrictions (casting, facing, weapon and shield state) do not change these fields.
+pub(crate) fn sheet_avoidance(
+    ctx: &ReducerContext,
+    target: &WorldEntity,
+    agility: u32,
+) -> (f32, f32, f32) {
+    use crate::items::EquipStat;
+    use crate::spell::{COMBAT_BLOCK, COMBAT_DODGE, COMBAT_PARRY};
+    use lyracore_shared::spell::taxonomy::{E_BLOCK, E_PARRY};
+    let delta = i64::from(crate::skill::effective_defense_skill(ctx, target))
+        - i64::from(crate::skill::skill_cap_for_level(target.level));
+    let bonus = |field, gear| {
+        crate::modifiers::combat_field_bonus(ctx, target.guid, field)
+            .saturating_add(crate::items::equipped_stat_bonus(ctx, target.guid, gear))
+    };
+    let learned = |kind, field, gear| {
+        if learned_defense(ctx, target.guid, kind) {
+            (5.0 + delta as f32 * 0.04 + bonus(field, gear) as f32 / 100.0).max(0.0)
+        } else {
+            0.0
+        }
+    };
+    (
+        super::tables::dodge_percent(
+            agility,
+            target.class(),
+            crate::stats::dodge_per_agility_for(ctx, target.class(), target.level),
+            delta,
+            bonus(COMBAT_DODGE, EquipStat::Dodge),
+        ),
+        learned(E_PARRY, COMBAT_PARRY, EquipStat::Parry),
+        learned(E_BLOCK, COMBAT_BLOCK, EquipStat::Block),
+    )
+}
+
 // vmangos GetUnitDodgeChance, GetUnitParryChance and GetUnitBlockChance.
 fn defense_chances(ctx: &ReducerContext, target: &WorldEntity) -> (u32, u32, u32) {
     use crate::items::EquipStat;

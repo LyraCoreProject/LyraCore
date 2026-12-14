@@ -271,6 +271,7 @@ pub fn equip_aura_supported(aura: u32, misc: u32, equipment: [u32; 3]) -> bool {
         ) => misc != 0,
         Some(ModCritPercent) => equipment[0] == u32::MAX || equipment[0] == 2,
         Some(ModParryPercent) => equipment[0] == u32::MAX,
+        Some(TrackResources) => (1..=32).contains(&misc),
         Some(Transform) => misc != 0,
         Some(ModPowerRegen) => misc == 0,
         Some(

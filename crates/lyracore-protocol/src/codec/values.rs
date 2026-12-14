@@ -440,6 +440,10 @@ pub struct SheetStatsValues {
     pub ranged_attack_power: i32,
     pub ranged_dmg_min: f32,
     pub ranged_dmg_max: f32,
+    pub track_resources: u32,
+    pub block_pct: f32,
+    pub dodge_pct: f32,
+    pub parry_pct: f32,
     pub crit_pct: f32,
     pub ranged_crit_pct: f32,
     /// 0 leaves UNIT_FIELD_RANGEDATTACKTIME unset, which the client reads as 0.
@@ -476,6 +480,10 @@ pub fn set_sheet_stats(fields: &mut UpdateMaskValues, s: &SheetStatsValues) {
         .set_u32(idx::UNIT_RANGED_ATTACK_POWER_MODS, s.ranged_ap_modifiers)
         .set_f32(idx::UNIT_MINRANGEDDAMAGE, s.ranged_dmg_min)
         .set_f32(idx::UNIT_MAXRANGEDDAMAGE, s.ranged_dmg_max)
+        .set_u32(idx::PLAYER_TRACK_RESOURCES, s.track_resources)
+        .set_f32(idx::PLAYER_BLOCK_PERCENTAGE, s.block_pct)
+        .set_f32(idx::PLAYER_DODGE_PERCENTAGE, s.dodge_pct)
+        .set_f32(idx::PLAYER_PARRY_PERCENTAGE, s.parry_pct)
         .set_f32(idx::PLAYER_CRIT_PERCENTAGE, s.crit_pct)
         .set_f32(idx::PLAYER_RANGED_CRIT_PERCENTAGE, s.ranged_crit_pct);
     if s.ranged_attack_time_ms != 0 {
