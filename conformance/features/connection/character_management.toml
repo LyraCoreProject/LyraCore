@@ -10,6 +10,7 @@ scenarios = ["character_management"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/character_creation_rules.rs", function = "realm_creation_rules_apply_at_creation", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/char.rs", function = "rename_only_sends_the_guid_and_name_on_success", rung = "unit" },
     { path = "module/tests/native_conformance.rs", function = "rename_requires_an_owned_flagged_character_and_swaps_the_folded_name", rung = "durable_module" },
     { path = "module/src/native/name_policy.rs", function = "strict_masks_combine_basic_latin_with_the_realm_script", rung = "unit" },
@@ -58,18 +59,6 @@ description = "The Module has no per-faction creation switch. vmangos can disabl
 path = "module/src/native/character.rs"
 symbol = "create"
 evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:189-216 HandleCharCreateOpcode checks the creation mask before validating the request. Module passes the request directly to character.rs:228-259."
-
-[[known_gaps]]
-description = "The Account limit is fixed at ten Characters per Realm. A Realm configured for fewer slots in vmangos refuses creation at its lower limit."
-path = "module/src/character.rs"
-symbol = "account_has_room"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:276-282 and World.cpp:630 CharactersPerRealm. Both character.rs:111,219-226 and native/character_names.rs:124-137 use the same constant."
-
-[[known_gaps]]
-description = "New Characters always start at level 1 with no money. vmangos uses the configured starting level and starting money."
-path = "module/src/character.rs"
-symbol = "insert_new_character"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:16216-16220 SaveNewPlayer and World.cpp:639-640. Module initializes both values in character.rs:275-288."
 
 [[known_gaps]]
 description = "Character selection still lacks a saved current pet for Warlocks. The Module reads the Hunter current slot, while summoned pets only have a live kind."
