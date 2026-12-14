@@ -1,8 +1,9 @@
+use crate::config::{game_cinematic_waypoint, CinematicWaypoint};
 use lyracore_protocol::{
     codec,
     messages::vanilla::{opcodes::ServerOpcodeMessage, WeatherChangeType},
 };
-use spacetimedb::{ConnectionId, ReducerContext, Table};
+use spacetimedb::{reducer, table, ConnectionId, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use super::game_native_player;
 use crate::{game_world_entity, BreathRelayEvent, WorldEntity, ZoneWeather};
@@ -22,6 +23,7 @@ pub(crate) fn trigger_cinematic(ctx: &ReducerContext, guid: u64, sequence: u32) 
         player.cinematic_active = sequence != 0;
         let connection = player.connection_id;
         ctx.db.game_native_player().connection_id().update(player);
+        start_camera(ctx, connection, guid, sequence);
         let (opcode, body) = codec::build_trigger_cinematic(sequence);
         super::send_raw(ctx, connection, opcode, body, false);
     }
@@ -177,4 +179,132 @@ pub(crate) fn damage_log(
         ),
     ));
     super::visibility::broadcast(ctx, guid, packet.opcode, packet.body, false);
+}
+
+#[table(accessor = game_cinematic_camera, scheduled(tick_cinematic))]
+pub struct CinematicCamera {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub scheduled_at: ScheduleAt,
+    #[unique]
+    pub connection_id: ConnectionId,
+    pub sequence: u32,
+    pub started_ms: u64,
+    pub start_x: f32,
+    pub start_y: f32,
+}
+crate::outside_table_catalog!(game_cinematic_camera);
+
+pub(super) fn clear_cinematic(ctx: &ReducerContext, connection: ConnectionId) {
+    ctx.db
+        .game_cinematic_camera()
+        .connection_id()
+        .delete(connection);
+}
+
+pub(super) fn start_camera(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    guid: u64,
+    sequence: u32,
+) {
+    clear_cinematic(ctx, connection_id);
+    if sequence == 0 {
+        crate::aoi::cinematic_view(ctx, guid, None);
+        return;
+    }
+    if ctx
+        .db
+        .game_cinematic_waypoint()
+        .by_sequence()
+        .filter(sequence)
+        .next()
+        .is_none()
+    {
+        return;
+    }
+    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    let start = crate::world::position(ctx, &unit);
+    ctx.db.game_cinematic_camera().insert(CinematicCamera {
+        id: 0,
+        scheduled_at: crate::time::schedule_interval(ctx, TimeDuration::from_micros(1_000_000)),
+        connection_id,
+        sequence,
+        started_ms: crate::time::now_ms(ctx),
+        start_x: start.x,
+        start_y: start.y,
+    });
+}
+
+// ObjectMgr::GetCinematicPosition chooses a strictly earlier marker, falling back to timer zero.
+// The camera's vertical offset has no effect on the two-dimensional interest grid.
+fn cinematic_cell(
+    path: impl Iterator<Item = CinematicWaypoint>,
+    elapsed_ms: u64,
+    start_x: f32,
+    start_y: f32,
+) -> Option<i64> {
+    let point = path
+        .filter(|p| p.timer == 0 || u64::from(p.timer) < elapsed_ms)
+        .max_by_key(|p| p.timer)?;
+    let (dx, dy) = (start_x - point.x, start_y - point.y);
+    (dx * dx > 20.0 && dy * dy > 20.0)
+        .then(|| lyracore_shared::spatial::cell_id_at(point.x, point.y))
+}
+
+#[reducer]
+pub fn tick_cinematic(ctx: &ReducerContext, camera: CinematicCamera) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
+    let Some(viewer) = ctx
+        .db
+        .game_native_player()
+        .connection_id()
+        .find(camera.connection_id)
+        .filter(|v| v.cinematic_active)
+    else {
+        clear_cinematic(ctx, camera.connection_id);
+        return;
+    };
+    let elapsed = crate::time::now_ms(ctx).saturating_sub(camera.started_ms) + 1;
+    let cell = cinematic_cell(
+        ctx.db
+            .game_cinematic_waypoint()
+            .by_sequence()
+            .filter(camera.sequence),
+        elapsed,
+        camera.start_x,
+        camera.start_y,
+    );
+    crate::aoi::cinematic_view(ctx, viewer.character_guid, cell);
+}
+
+#[test]
+fn cinematic_uses_the_last_earlier_marker_and_resets_near_either_start_axis() {
+    let point = |timer, x, y| CinematicWaypoint {
+        key: timer as u64,
+        sequence: 81,
+        timer,
+        x,
+        y,
+        z: 50.0,
+    };
+    let path = || {
+        [
+            point(1000, 4.0, 500.0),
+            point(0, 250.0, 800.0),
+            point(2000, 500.0, 4.0),
+        ]
+        .into_iter()
+    };
+    assert_eq!(
+        cinematic_cell(path(), 1000, 0.0, 0.0),
+        Some(lyracore_shared::spatial::cell_id_at(250.0, 800.0))
+    );
+    assert_eq!(cinematic_cell(path(), 1001, 0.0, 0.0), None);
+    assert_eq!(cinematic_cell(path(), 2001, 0.0, 0.0), None);
 }

@@ -348,6 +348,9 @@ pub(super) fn enter_character(
         release_timer,
         cinematic.is_some(),
     );
+    if let Some(sequence) = cinematic {
+        super::environment::start_camera(ctx, connection_id, guid, sequence);
+    }
 
     if entry == crate::character::WorldEntry::Login {
         if crate::peer::realm_shard(ctx).is_none() {
@@ -603,6 +606,7 @@ pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: Cha
     }
     super::clear_audience(ctx, connection_id);
     super::charm::clear_camera(ctx, connection_id);
+    super::environment::clear_cinematic(ctx, connection_id);
     super::member_stats::stop(ctx, connection_id);
     super::mail::close(ctx, connection_id);
     if crate::peer::realm_shard(ctx).is_some() {
@@ -891,6 +895,8 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_COMPLETE_CINEMATIC => {
             if let Some(mut viewer) = super::world_session(ctx, guid).filter(|v| v.cinematic_active)
             {
+                super::environment::clear_cinematic(ctx, viewer.connection_id);
+                crate::aoi::cinematic_view(ctx, guid, None);
                 viewer.cinematic_active = false;
                 ctx.db.game_native_player().connection_id().update(viewer);
             }

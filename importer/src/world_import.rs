@@ -339,6 +339,28 @@ fn build_areatrigger_teleport(dump: &(impl crate::dump::TableRows + ?Sized)) -> 
     Ok(global("game_areatrigger_teleport", rows))
 }
 
+fn build_cinematic_waypoints(dump: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
+    let mut rows = std::collections::BTreeMap::new();
+    for row in dump.rows("cinematic_waypoints")?.iter() {
+        let sequence = row.number::<u32>("cinematic")?;
+        let timer = row.number::<u32>("timer")?;
+        let key = (u64::from(sequence) << 32) | u64::from(timer);
+        rows.entry(key).or_insert(
+            Row::new()
+                .with("key", key)
+                .with("sequence", sequence)
+                .with("timer", timer)
+                .with("x", Value::numeric(row.numeric_text("position_x")?)?)
+                .with("y", Value::numeric(row.numeric_text("position_y")?)?)
+                .with("z", Value::numeric(row.numeric_text("position_z")?)?),
+        );
+    }
+    Ok(global(
+        "game_cinematic_waypoint",
+        rows.into_values().collect(),
+    ))
+}
+
 fn build_tavern_area_trigger(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
     let ids = parse_table(dump, "areatrigger_tavern")?
         .iter()
@@ -2778,6 +2800,7 @@ pub(crate) fn globals_loads(
         build_areatrigger_teleport(dump)?,
         build_areatrigger_locales(dump)?,
         build_tavern_area_trigger(dump)?,
+        build_cinematic_waypoints(dump)?,
         build_onkill_reputation(dump)?,
         build_reputation_reward_rate(dump)?,
         build_reputation_spillover(dump)?,

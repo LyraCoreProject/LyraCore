@@ -1193,6 +1193,7 @@ mod tests {
         ("gameobjects", "game_transport"),
         ("globals", "game_areatrigger_locale"),
         ("globals", "game_areatrigger_teleport"),
+        ("globals", "game_cinematic_waypoint"),
         ("globals", "game_class_level_stats"),
         ("globals", "game_createinfo_action"),
         ("globals", "game_createinfo_spell"),

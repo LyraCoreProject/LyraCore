@@ -20,6 +20,7 @@ use crate::battleground::tables::{
     game_battleground_entrance, game_battleground_spawn, game_battleground_template,
     game_battleground_text, game_battlemaster,
 };
+use crate::config::game_cinematic_waypoint;
 use crate::creatures::catalogue::{
     game_creature_charm_spell, game_creature_defense, game_creature_display,
     game_creature_equipment, game_creature_level_stats, game_creature_pet_spell_list,
@@ -679,6 +680,7 @@ fn whole_globals_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> 
             keyed!(db, mode, rows, game_reputation_spillover.faction, |_| true)
         }
         "game_start_position" => keyed!(db, mode, rows, game_start_position.race_class, |_| true),
+        "game_cinematic_waypoint" => keyed!(db, mode, rows, game_cinematic_waypoint.key, |_| true),
         "game_tavern_area_trigger" => {
             keyed!(db, mode, rows, game_tavern_area_trigger.trigger_id, |_| {
                 true
