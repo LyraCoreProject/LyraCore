@@ -18,6 +18,10 @@ pub(crate) mod character_owned_tripwire {
 
     const NOT_CHARACTER_OWNED: &[(&[&str], &str)] = &[
         (
+            &["game_auction_dynflags", "game_mail_dynflags"],
+            "The listing or letter owns the Item signature. It still names the original crafter after that Character leaves or is deleted.",
+        ),
+        (
             &["game_deleted_item"],
             "The realm retains recovery records after the owner transfers or is deleted.",
         ),

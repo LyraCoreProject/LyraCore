@@ -722,6 +722,13 @@ pub(crate) fn entity_changed(
             refresh_camera(ctx, charm.charmer_guid);
         }
     }
+    // Compare the two writes. Live positions for both would sample the same
+    // spline and miss an update. Visibility below uses the current pose.
+    let moved = old.is_some_and(|old| {
+        old.map_id != entity.map_id
+            || old.instance_id != entity.instance_id
+            || (old.x, old.y, old.z) != (entity.x, entity.y, entity.z)
+    });
     let viewers = ctx.db.game_aoi_viewer();
     if let Some(previous) = viewers.guid().find(entity.guid) {
         if entity.is_player() {
@@ -759,7 +766,8 @@ pub(crate) fn entity_changed(
             }
             if previous != viewer
                 || old.is_none_or(|o| {
-                    Position::stored(o) != Position::stored(entity)
+                    moved
+                        || o.orientation != entity.orientation
                         || o.level != entity.level
                         || o.dead != entity.dead
                         || o.player_bytes_3 != entity.player_bytes_3
@@ -775,11 +783,6 @@ pub(crate) fn entity_changed(
             remove_viewer_grants(ctx, entity.guid);
         }
     }
-    let moved = old.is_some_and(|old| {
-        old.map_id != entity.map_id
-            || old.instance_id != entity.instance_id
-            || (old.x, old.y, old.z) != (entity.x, entity.y, entity.z)
-    });
     if moved {
         follow_cameras(ctx, entity.guid, Some(entity));
     }
