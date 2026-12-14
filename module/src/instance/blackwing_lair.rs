@@ -83,7 +83,7 @@ fn script_state(state: u8) -> u32 {
 
 // go_egg_razAI::OnUse consumes the egg for any user. Keep the hidden copies
 // until failure so each GUID contributes once and no timer brings it back.
-pub(crate) fn use_egg(ctx: &ReducerContext, egg: &mut GameObject) -> bool {
+pub(crate) fn use_egg(ctx: &ReducerContext, egg: &mut GameObject, user: &WorldEntity) -> bool {
     if egg.template_entry != EGG || egg.map_id != MAP || egg.instance_id == 0 {
         return false;
     }
@@ -94,11 +94,57 @@ pub(crate) fn use_egg(ctx: &ReducerContext, egg: &mut GameObject) -> bool {
         egg.despawned = true;
         egg.respawn_at_micros = 0;
         // The caller persists this egg after the use callback.
-        if destroyed_eggs(ctx, egg.instance_id).count() + 1 == EGGS_COUNT {
+        let last = destroyed_eggs(ctx, egg.instance_id).count() + 1 == EGGS_COUNT;
+        if last {
             blackwing::retreat(ctx, egg.instance_id);
+        }
+        if user.entry == BOSSES[0] && !user.is_player() {
+            razorgore_broke_egg(ctx, user, last);
         }
     }
     true
+}
+
+// go_egg_razAI::OnUse: a possessed Razorgore sometimes boasts. Breaking the
+// last egg strips his auras, which ends the possession, before Warming Flames.
+const EGG_LINES: [u32; 3] = [9961, 9962, 9963];
+const MAX_HEALTH_DURING_POSSESSION: u32 = 450_000;
+const WARMING_FLAMES: u32 = 23040;
+
+fn egg_line(roll: u32) -> Option<u32> {
+    EGG_LINES.get(roll as usize).copied()
+}
+
+fn razorgore_broke_egg(ctx: &ReducerContext, razorgore: &WorldEntity, last: bool) {
+    use spacetimedb::rand::Rng;
+    if let Some(text) = egg_line(ctx.rng().gen_range(0..=5)) {
+        crate::encounter::dungeons::dialogue::say_by_guid(ctx, razorgore.guid, text);
+    }
+    if !last {
+        return;
+    }
+    let auras: Vec<_> = crate::spell::auras_on(ctx, razorgore.guid).collect();
+    crate::spell::shed_auras(ctx, auras);
+    if let Some(mut unit) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(razorgore.guid)
+        .filter(|u| !u.dead && u.max_health != MAX_HEALTH_DURING_POSSESSION)
+    {
+        unit.max_health = MAX_HEALTH_DURING_POSSESSION;
+        unit.health = unit.health.min(MAX_HEALTH_DURING_POSSESSION);
+        let _ = unit.update(ctx);
+    }
+    if let Err(error) = crate::spell::cast_triggered(
+        ctx,
+        razorgore.guid,
+        WARMING_FLAMES,
+        razorgore.level as u8,
+        razorgore.guid,
+    ) {
+        spacetimedb::log::warn!("Razorgore Warming Flames: {error}");
+    }
 }
 
 fn destroyed_eggs(ctx: &ReducerContext, instance_id: u64) -> impl Iterator<Item = GameObject> + '_ {
@@ -361,6 +407,17 @@ pub(crate) fn blocks_respawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn razorgore_boasts_on_half_of_his_egg_breaks() {
+        assert_eq!(
+            (0..=5).map(egg_line).collect::<Vec<_>>(),
+            [Some(9961), Some(9962), Some(9963), None, None, None]
+        );
+        assert_eq!(BOSSES[0], 12435);
+        assert_eq!(MAX_HEALTH_DURING_POSSESSION, 450_000);
+        assert_eq!(WARMING_FLAMES, 23040);
+    }
 
     #[test]
     fn blackwing_doors_distinguish_death_from_creation() {
