@@ -1,7 +1,7 @@
 //! vmangos WarEffortEvent and BuildWarEffortWorldStates.
 use lyracore_shared::constants::npc_flags;
 use lyracore_shared::faction::{team_for_race, TEAM_HORDE};
-use spacetimedb::ReducerContext;
+use spacetimedb::{reducer, table, ReducerContext, Table};
 
 use super::{active_if, GameEventState};
 use crate::saved_variable::{get, SavedVariable};
@@ -45,6 +45,79 @@ const SHARED: [(u32, u32, u32, u32, u32, u32); 5] = [
     (6887, 30030, 2101, 2102, 2103, 17_000),
     (14529, 30032, 2088, 2089, 2090, 400_000),
 ];
+
+#[table(accessor = game_war_effort_contributions)]
+pub struct WarEffortContributions {
+    #[primary_key]
+    pub id: u8,
+    pub rate: f32,
+    pub period_secs: u32,
+}
+crate::outside_table_catalog!(game_war_effort_contributions);
+
+/// Rate.WarEffortResourceComplete is a fraction of each goal per period.
+#[reducer]
+pub fn set_war_effort_contributions(
+    ctx: &ReducerContext,
+    rate: f32,
+    period_secs: u32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    if !rate.is_finite() || rate < 0.0 {
+        return Err("War Effort rate must be finite and nonnegative".into());
+    }
+    let settings = ctx.db.game_war_effort_contributions();
+    settings.id().delete(0);
+    settings.insert(WarEffortContributions {
+        id: 0,
+        rate,
+        period_secs,
+    });
+    Ok(())
+}
+
+fn contribute(amount: u32, goal: u32, rate: f32) -> u32 {
+    if amount >= goal {
+        return amount;
+    }
+    amount.saturating_add((goal as f32 * rate) as u32).min(goal)
+}
+
+fn automatic_stock(ctx: &ReducerContext, now: u32) {
+    const LAST: u32 = 30054;
+    let settings = ctx
+        .db
+        .game_war_effort_contributions()
+        .id()
+        .find(0)
+        .unwrap_or(WarEffortContributions {
+            id: 0,
+            rate: 0.0,
+            period_secs: 86_400,
+        });
+    if now.saturating_sub(get(ctx, LAST)) <= settings.period_secs {
+        return;
+    }
+    SavedVariable {
+        variable_id: LAST,
+        value: now,
+    }
+    .save(ctx);
+    if settings.rate == 0.0 {
+        return;
+    }
+    let faction = FACTION.into_iter().map(|(id, _, _, goal)| (id, goal));
+    let shared = SHARED
+        .into_iter()
+        .flat_map(|(_, id, _, _, _, goal)| [(id, goal), (id + 1, goal)]);
+    for (variable_id, goal) in faction.chain(shared) {
+        let old = get(ctx, variable_id);
+        let value = contribute(old, goal, settings.rate);
+        if value != old {
+            SavedVariable { variable_id, value }.save(ctx);
+        }
+    }
+}
 
 fn collected(read: impl Fn(u32) -> u32) -> bool {
     FACTION.into_iter().all(|(id, _, _, goal)| read(id) >= goal)
@@ -111,6 +184,9 @@ pub(crate) fn gong_opened(ctx: &ReducerContext) {
 pub(super) fn progress(ctx: &ReducerContext, now: u32) {
     let stage = get(ctx, STAGE);
     let gong = get(ctx, GONG);
+    if stage == 0 {
+        automatic_stock(ctx, now);
+    }
     if ready(stage, now, get(ctx, TRANSITION), gong, || {
         collected(|id| get(ctx, id))
     }) {
@@ -121,8 +197,150 @@ pub(super) fn progress(ctx: &ReducerContext, now: u32) {
             }
             .save(ctx);
         }
+        match stage {
+            8 => broadcast(ctx, 11432),
+            11 => broadcast(ctx, 11649),
+            _ => {}
+        }
         for (variable_id, value) in [(STAGE, stage + 1), (TRANSITION, now)] {
             SavedVariable { variable_id, value }.save(ctx);
+        }
+    }
+}
+
+pub(super) fn waiting_for_gong(ctx: &ReducerContext) -> bool {
+    matches!(get(ctx, STAGE), 7 | 8)
+}
+
+fn broadcast(ctx: &ReducerContext, id: u32) {
+    use crate::{game_creature_ai_broadcast_text, native::game_native_player};
+    use lyracore_protocol::codec::BattlegroundChat;
+    let Some(line) = ctx.db.game_creature_ai_broadcast_text().id().find(id) else {
+        return;
+    };
+    for player in ctx.db.game_native_player().iter() {
+        let translated = lyracore_shared::chat::localized_broadcast_id(id, player.locale)
+            .and_then(|key| ctx.db.game_creature_ai_broadcast_text().id().find(key));
+        crate::native::battleground::chat(
+            ctx,
+            player.character_guid,
+            BattlegroundChat::SystemNeutral,
+            0,
+            translated.as_ref().unwrap_or(&line).text_for_gender(0),
+        );
+    }
+}
+
+// world_event_wareffort.h, in SHARED order. Each category has two faction
+// objectives per side and one shared objective with separate stock.
+const PILES: [[[u32; 5]; 2]; 5] = [
+    [
+        [180780, 180781, 180782, 180783, 180784],
+        [180839, 180840, 180841, 180842, 180843],
+    ],
+    [
+        [180801, 180802, 180803, 180804, 180805],
+        [180819, 180820, 180821, 180822, 180823],
+    ],
+    [
+        [180692, 180693, 180694, 180695, 180696],
+        [180813, 180814, 180815, 180816, 180817],
+    ],
+    [
+        [180800, 180806, 180807, 180808, 180809],
+        [180833, 180834, 180835, 180836, 180837],
+    ],
+    [
+        [180674, 180675, 180676, 180677, 180678],
+        [180827, 180828, 180829, 180830, 180831],
+    ],
+];
+
+fn tiers(category: usize, team: usize, transport: Option<u32>, read: impl Fn(u32) -> u32) -> usize {
+    if let Some(day) = transport {
+        return (59 - day) as usize;
+    }
+    let (_, shared, _, _, _, mut goal) = SHARED[category];
+    let mut stock = read(shared + team as u32);
+    for index in [category * 4 + team, category * 4 + team + 2] {
+        let (variable, _, _, required) = FACTION[index];
+        goal += required;
+        stock = stock.saturating_add(read(variable));
+    }
+    (0..5u32)
+        .filter(|&i| stock >= goal - i * (goal / 5))
+        .count()
+}
+
+fn transport_day(ctx: &ReducerContext) -> Option<u32> {
+    (54..=58).rev().find(|&entry| super::running(ctx, entry))
+}
+
+pub(super) fn update_collectors(ctx: &ReducerContext) {
+    const COLLECTORS: [u32; 30] = [
+        15383, 15459, 15437, 15512, 15450, 15522, 15457, 15534, 15453, 15532, 15431, 15432, 15445,
+        15434, 15446, 15448, 15456, 15455, 15451, 15452, 15460, 15469, 15477, 15508, 15515, 15525,
+        15533, 15535, 15528, 15529,
+    ];
+    let transport = transport_day(ctx);
+    for entry in COLLECTORS {
+        let Some((item, _)) = lyracore_shared::gossip::collector(entry) else {
+            continue;
+        };
+        for mut npc in ctx
+            .db
+            .game_world_entity()
+            .by_entry()
+            .filter(entry)
+            .filter(|npc| !npc.dead)
+        {
+            update_piles(ctx, &npc, item, transport);
+            if npc.npc_flags & npc_flags::QUESTGIVER != 0 && close_if_supplied(ctx, &mut npc, item)
+            {
+                npc.update(ctx);
+            }
+        }
+    }
+}
+
+fn update_piles(ctx: &ReducerContext, npc: &WorldEntity, item: u32, transport: Option<u32>) {
+    use crate::game_gameobject;
+    let category = SHARED
+        .iter()
+        .position(|row| row.0 == item)
+        .or_else(|| FACTION.iter().position(|row| row.0 == item).map(|i| i / 4));
+    let Some(category) = category else { return };
+    let team = usize::from(!matches!(npc.faction_template, 12 | 55 | 80 | 875));
+    let count = tiers(category, team, transport, |id| get(ctx, id));
+    let at = crate::world::position(ctx, npc);
+    for (i, entry) in PILES[category][team].into_iter().enumerate() {
+        let pile = ctx
+            .db
+            .game_gameobject()
+            .by_template_scope()
+            .filter((entry, npc.map_id, npc.instance_id))
+            .filter_map(|go| {
+                let distance =
+                    (go.x - at.x).powi(2) + (go.y - at.y).powi(2) + (go.z - at.z).powi(2);
+                (distance <= 50.0 * 50.0).then_some((distance, go))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.guid.cmp(&b.1.guid)));
+        let Some((_, go)) = pile else { continue };
+        if i < count && go.despawned {
+            let spawn = crate::gameobject::spawn_guid_of(ctx, &go);
+            if crate::gameobject::summon_from_relay(
+                ctx,
+                (go.map_id, go.instance_id),
+                spawn,
+                1_209_600,
+            )
+            .is_err()
+                && super::spawn_shows(ctx, spawn)
+            {
+                crate::gameobject::show_for_events(ctx, go.guid, true);
+            }
+        } else if i >= count && !go.despawned {
+            crate::gameobject::show_for_events(ctx, go.guid, false);
         }
     }
 }
@@ -165,6 +383,8 @@ fn objective(item: u32, horde: bool) -> Option<(u32, u32, u32)> {
 
 pub(crate) fn prepare_collector(ctx: &ReducerContext, npc: &mut WorldEntity) {
     if let Some((item, _)) = lyracore_shared::gossip::collector(npc.entry) {
+        // npc_AQwar_collectorAI starts with a zero timer before its minute cadence.
+        update_piles(ctx, npc, item, transport_day(ctx));
         close_if_supplied(ctx, npc, item);
     }
 }
@@ -253,6 +473,23 @@ fn objectives(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_stock_caps_each_goal_and_piles_follow_the_latest_transport_day() {
+        assert_eq!(contribute(90, 100, 0.25), 100);
+        assert_eq!(contribute(110, 100, 0.25), 110);
+        assert_eq!(contribute(0, 99, 0.1), 9);
+        assert_eq!(
+            tiers(0, 0, None, |id| if id == 30024 { 28_400 } else { 0 }),
+            1
+        );
+        assert_eq!(
+            tiers(0, 1, None, |id| if id == 30024 { 28_400 } else { 0 }),
+            0
+        );
+        assert_eq!(tiers(3, 1, Some(54), |_| 0), 5);
+        assert_eq!(tiers(3, 1, Some(58), |_| u32::MAX), 1);
+    }
 
     #[test]
     fn only_shared_supplies_use_separate_team_counters() {

@@ -3,6 +3,7 @@ use spacetimedb::{
     SpacetimeType, Table, TimeDuration,
 };
 
+use super::realm_events;
 use super::{
     directory, fact_report, instance_shard, package_creation, package_guild, package_relocation,
     realm_auction, realm_communication, realm_guild, realm_mail, realm_party, realm_report,
@@ -53,10 +54,11 @@ pub(crate) enum CallKind {
     RankedRealmReport = 15,
     /// A Who query with the requester's authoritative Realm rank and locale.
     WhoQuery = 16,
+    GameEvent = 62,
 }
 
 impl CallKind {
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 17] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
@@ -73,6 +75,7 @@ impl CallKind {
         Self::TransferResolve,
         Self::RankedRealmReport,
         Self::WhoQuery,
+        Self::GameEvent,
     ];
 
     fn of(kind: u16) -> Option<Self> {
@@ -251,6 +254,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::Instance => instance_shard::apply(ctx, decode(payload)?),
         CallKind::Mail => realm_mail::apply(ctx, decode(payload)?),
         CallKind::Transfer => transfer_call::apply(ctx, decode(payload)?),
+        CallKind::GameEvent => realm_events::apply(ctx, decode(payload)?),
         CallKind::TransferResolve => transfer_resolve::apply(ctx, decode(payload)?),
     }
     .map_err(refused)
@@ -375,6 +379,10 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Ok(message) => return realm_mail::answered(ctx, target, message, outcome),
             Err(error) => error,
         },
+        Some(CallKind::GameEvent) => match decode(&call.payload) {
+            Ok(message) => return realm_events::answered(ctx, message, outcome),
+            Err(error) => error,
+        },
         Some(CallKind::TransferResolve) => match decode(&call.payload) {
             Ok(message) => return transfer_resolve::answered(ctx, target, message, outcome),
             Err(error) => error,
@@ -436,6 +444,9 @@ fn subject(call: &PeerCall) -> String {
         }
         Some(CallKind::Mail) => {
             decode::<realm_mail::Message>(&call.payload).map(|message| message.subject())
+        }
+        Some(CallKind::GameEvent) => {
+            decode::<realm_events::Message>(&call.payload).map(|message| message.subject())
         }
         Some(CallKind::TransferResolve) => {
             decode::<transfer_resolve::Message>(&call.payload).map(|message| message.subject())
@@ -661,6 +672,11 @@ mod tests {
                 CallKind::Transfer,
                 layout::<transfer_call::Message>(),
                 "<Import:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),traveller:<Package:String|WorldSession:(connection:U128,connected:Bool,adoption:<some:(server_seed:U32,client_seed:U32,client_proof:[U8],session:[U8],teleport_counter:U32,world_port:Bool)|none:()>)>,account:[U8],blob:[U8])|Moved:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),traveller:<Package:String|WorldSession:(connection:U128,connected:Bool,adoption:<some:(server_seed:U32,client_seed:U32,client_proof:[U8],session:[U8],teleport_counter:U32,world_port:Bool)|none:()>)>)|Release:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),traveller:<Package:String|WorldSession:(connection:U128,connected:Bool,adoption:<some:(server_seed:U32,client_seed:U32,client_proof:[U8],session:[U8],teleport_counter:U32,world_port:Bool)|none:()>)>)>",
+            ),
+            (
+                CallKind::GameEvent,
+                layout::<realm_events::Message>(),
+                "<Hold:(event_entry:U32,revision:U64,origin:(__identity__:U256),running:<some:Bool|none:()>,scripted:Bool)|StartMail:(id:U64,event_entry:U32,race_mask:U32,quest_entry:U32,mail_template_id:U32,sender_entry:U32)|Letter:(mail:(id:U64,event_entry:U32,race_mask:U32,quest_entry:U32,mail_template_id:U32,sender_entry:U32),recipient:U64)>",
             ),
             (
                 CallKind::TransferResolve,

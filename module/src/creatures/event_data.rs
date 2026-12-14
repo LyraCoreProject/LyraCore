@@ -49,16 +49,38 @@ fn shows_model(entity: &WorldEntity, data: &GameEventCreatureData) -> bool {
         || (data.alternate_display_id != 0 && entity.native_display_id == data.alternate_display_id)
 }
 
+fn addon_scale(ctx: &ReducerContext, display_id: u32) -> Option<f32> {
+    use super::catalogue::game_display_combat_reach;
+    ctx.db
+        .game_display_combat_reach()
+        .display_id()
+        .find(display_id)
+        .map(|addon| {
+            if addon.display_scale > 0.0 {
+                addon.display_scale
+            } else {
+                1.0
+            }
+        })
+}
+
 /// Creature::InitEntry chooses scale before rolling the alternate gender.
-fn wear_display(ctx: &ReducerContext, entity: &mut WorldEntity, data: &GameEventCreatureData) {
-    let display = if data.alternate_display_id != 0 && ctx.random::<bool>() {
+fn wear_display(
+    ctx: &ReducerContext,
+    entity: &mut WorldEntity,
+    (data, scale): (&GameEventCreatureData, f32),
+) {
+    let display = if data.alternate_display_id != 0
+        && ctx.random::<bool>()
+        && addon_scale(ctx, data.alternate_display_id).is_some()
+    {
         data.alternate_display_id
     } else {
         data.display_id
     };
     entity.display_id = display;
     entity.native_display_id = display;
-    entity.scale_x = crate::spell::native_character_scale(ctx, data.display_id);
+    entity.scale_x = scale;
 }
 
 /// A transform or form coming off must recover the event model's scale, even if the
@@ -67,7 +89,7 @@ pub(crate) fn display_scale(ctx: &ReducerContext, entity: &WorldEntity) -> Optio
     let spawn = ctx.db.game_creature_spawn().guid().find(entity.guid)?;
     let worn = creature_data_worn(ctx, source_guid(&spawn));
     if let Some(data) = worn_display(&worn).filter(|row| shows_model(entity, row)) {
-        return Some(crate::spell::native_character_scale(ctx, data.display_id));
+        return addon_scale(ctx, data.display_id);
     }
     super::catalogue::addon_display(ctx, source_guid(&spawn))
         .filter(|row| row.display_id == entity.native_display_id)
@@ -87,11 +109,15 @@ fn source_guid(spawn: &crate::CreatureSpawn) -> u64 {
 pub(crate) fn wear_at_spawn(
     ctx: &ReducerContext,
     entity: &mut WorldEntity,
-) -> Vec<GameEventCreatureData> {
+) -> Option<Vec<GameEventCreatureData>> {
     let Some(spawn) = ctx.db.game_creature_spawn().guid().find(entity.guid) else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let worn = creature_data_worn(ctx, source_guid(&spawn));
+    let model = match worn_display(&worn) {
+        Some(data) => Some((data, addon_scale(ctx, data.display_id)?)),
+        None => None,
+    };
     if let Some(template) = worn_template(ctx, &worn, entity.entry) {
         let mount = spawn.rest_mount(&template);
         if mount != entity.mount_display_id {
@@ -103,10 +129,10 @@ pub(crate) fn wear_at_spawn(
             super::rest::holds_aura(ctx, spell_id)
         });
     }
-    if let Some(data) = worn_display(&worn) {
-        wear_display(ctx, entity, data);
+    if let Some(model) = model {
+        wear_display(ctx, entity, model);
     }
-    worn
+    Some(worn)
 }
 
 pub(crate) fn cast_at_spawn(
@@ -153,6 +179,15 @@ fn follow_one(
     let Some(entity) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return false;
     };
+    let model = match worn_display(worn) {
+        Some(row) => {
+            let Some(scale) = addon_scale(ctx, row.display_id) else {
+                return false;
+            };
+            Some((row, scale))
+        }
+        None => None,
+    };
     let mut changed = false;
     let entry = worn_template(ctx, worn, own_entry).map_or(own_entry, |template| template.entry);
     if entity.entry != entry {
@@ -168,11 +203,10 @@ fn follow_one(
             }
         }
     }
-    let model = worn_display(worn);
     // A template change always resets the model. Otherwise only the first
     // display row can change what the creature wears on a start or stop.
     let update_display = match model {
-        Some(winner) => changed || (data.display_id != 0 && data.data_id <= winner.data_id),
+        Some((winner, _)) => changed || (data.display_id != 0 && data.data_id <= winner.data_id),
         None => !changed && !running && data.display_id != 0,
     };
     if update_display {
@@ -203,7 +237,7 @@ fn follow_one(
 fn follow_display(
     ctx: &ReducerContext,
     guid: u64,
-    model: Option<&GameEventCreatureData>,
+    model: Option<(&GameEventCreatureData, f32)>,
     data: &GameEventCreatureData,
 ) -> bool {
     let Some(mut creature) = ctx.db.game_world_entity().guid().find(guid) else {

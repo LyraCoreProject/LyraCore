@@ -167,7 +167,7 @@ pub struct GameEventStatus {
     pub next_creature_data_id: u64,
 }
 
-/// An Operator hold lasts until cleared. Script commands yield at the next calendar pass.
+/// Scheduled events release Operator holds on restart. Script commands yield at the next calendar pass.
 #[table(accessor = game_event_override)]
 pub struct GameEventOverride {
     #[primary_key]
@@ -204,6 +204,15 @@ pub struct GameEventSchedule {
     pub scheduled_at: ScheduleAt,
 }
 
+// Campaign loot delays count GameEventMgr updates, independent of the mail and spawn budget.
+#[table(accessor = game_campaign_schedule, scheduled(tick_campaigns))]
+pub struct CampaignSchedule {
+    #[primary_key]
+    #[auto_inc]
+    pub scheduled_id: u64,
+    pub scheduled_at: ScheduleAt,
+}
+
 // No Package claims or reads Game Event rows.
 crate::outside_table_catalog!(
     game_event,
@@ -214,7 +223,8 @@ crate::outside_table_catalog!(
     game_event_status,
     game_event_override,
     game_event_announcements,
-    game_event_schedule
+    game_event_schedule,
+    game_campaign_schedule
 );
 
 #[derive(SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,7 +240,7 @@ pub(crate) const GAME_EVENT_TICK_MICROS: i64 = 60_000_000;
 
 // One pass changes at most this many spawns, pools and creatures and sends at most this many
 // letters; the next pass carries on there.
-const CHANGES_PER_PASS: usize = 500;
+pub(crate) const CHANGES_PER_PASS: usize = 500;
 
 const DAY_SECS: i64 = 86_400;
 const YEAR_MINS: u32 = 525_600;
@@ -488,7 +498,7 @@ pub(crate) fn script_event(
     Ok(())
 }
 
-fn progress(ctx: &ReducerContext) {
+fn clear_script_commands(ctx: &ReducerContext) {
     let overrides = ctx.db.game_event_override();
     for row in overrides
         .iter()
@@ -497,6 +507,9 @@ fn progress(ctx: &ReducerContext) {
     {
         overrides.event_entry().delete(row.event_entry);
     }
+}
+
+fn progress(ctx: &ReducerContext) {
     let now = crate::time::now_secs(ctx) as u32;
     if script_enabled(ctx, war_effort::CAMPAIGN) {
         war_effort::progress(ctx, now);
@@ -651,12 +664,17 @@ struct Calendar {
 impl Calendar {
     fn load(ctx: &ReducerContext) -> Self {
         let now = crate::time::now_secs(ctx) as i64;
+        let mut next = DAY_SECS;
         let states = ctx
             .db
             .game_event()
             .iter()
-            .map(|event| (event.event_entry, resolved_state(ctx, &event, now)))
+            .map(|event| {
+                next = next.min(next_check(&event, now));
+                (event.event_entry, resolved_state(ctx, &event, now))
+            })
             .collect();
+        schedule_campaigns(ctx, next);
         Self { states }
     }
 
@@ -688,29 +706,42 @@ fn announce_start(ctx: &ReducerContext, event_entry: u32, recipients: &mut Optio
     }
 }
 
-// GameEventMgr::ApplyNewEvent announces on resume too, without a new mail edge.
-pub(crate) fn announce_resumed(ctx: &ReducerContext) {
-    use mail::game_event_started;
-    if ctx.db.game_event_announcements().id().find(0u8).is_none() {
-        return;
-    }
-    let calendar = Calendar::load(ctx);
-    let mut recipients = None;
-    for event in ctx.db.game_event_started().iter() {
-        if calendar.state(event.event_entry) == GameEventState::Active {
-            announce_start(ctx, event.event_entry, &mut recipients);
-        }
-    }
-}
-
 /// Queues the mail of each event that started and sends a budget of the queued letters, then brings
 /// the spawns, pools and creature data of every event whose state is not yet applied toward that
 /// state, through the spawn lifecycle; docs/schema.md#game-events.
 pub(crate) fn reconcile(ctx: &ReducerContext) {
-    reconcile_within(ctx, CHANGES_PER_PASS);
+    reconcile_within(ctx, CHANGES_PER_PASS, Pass::Ordinary);
 }
 
-fn reconcile_within(ctx: &ReducerContext, mut budget: usize) {
+fn release_on_restart(event: Option<&GameEvent>) -> bool {
+    event.is_some_and(|event| !event.scripted)
+}
+
+/// The previous start markers suppress duplicate mail, even when a resumed event announces.
+pub(crate) fn restart(ctx: &ReducerContext) {
+    crate::native::realm_events::restart(ctx);
+    let overrides = ctx.db.game_event_override();
+    for row in overrides.iter().collect::<Vec<_>>() {
+        let event = ctx.db.game_event().event_entry().find(row.event_entry);
+        if release_on_restart(event.as_ref()) {
+            overrides.event_entry().delete(row.event_entry);
+        }
+    }
+    reconcile_within(ctx, CHANGES_PER_PASS, Pass::Restart);
+}
+
+fn announces(state: GameEventState, was_running: bool, restarting: bool) -> bool {
+    state == GameEventState::Active && (restarting || !was_running)
+}
+
+#[derive(PartialEq)]
+enum Pass {
+    Ordinary,
+    Restart,
+    Campaign,
+}
+
+fn reconcile_within(ctx: &ReducerContext, mut budget: usize, pass: Pass) {
     let calendar = Calendar::load(ctx);
     scourge::follow(
         ctx,
@@ -721,11 +752,16 @@ fn reconcile_within(ctx: &ReducerContext, mut budget: usize) {
     let statuses = ctx.db.game_event_status();
     let mut pending = Vec::new();
     for (&event_entry, &state) in &calendar.states {
+        if pass == Pass::Campaign
+            && !matches!(event_entry, 13 | 17 | 22 | 52..=66 | 68..=75 | 83..=86 | 90..=99)
+        {
+            continue;
+        }
         let was_running = mail::follow(ctx, event_entry, state);
         if (90..=95).contains(&event_entry) && was_running != (state == GameEventState::Active) {
             scourge::zone_changed(ctx, event_entry, !was_running);
         }
-        if announce && !was_running && state == GameEventState::Active {
+        if announce && announces(state, was_running, pass == Pass::Restart) {
             announce_start(ctx, event_entry, &mut recipients);
         }
         let status = retarget(
@@ -738,7 +774,9 @@ fn reconcile_within(ctx: &ReducerContext, mut budget: usize) {
             pending.push(status);
         }
     }
-    mail::deliver(ctx, budget);
+    if pass != Pass::Campaign {
+        mail::deliver(ctx, budget);
+    }
     let share = fair_share(budget, pending.len());
     for round_share in [Some(share), None] {
         for status in &mut pending {
@@ -865,12 +903,98 @@ fn advance(
     }
 }
 
+// GameEventMgr::NextCheck, in seconds. Each hardcoded event shares the earliest
+// requested delay, including calendar boundaries, plus one second in Update.
+fn next_check(event: &GameEvent, now: i64) -> i64 {
+    if event.disabled
+        || event.scripted
+        || event.occurrence_mins == 0
+        || event.length_mins == 0
+        || now > event.end_secs
+    {
+        return DAY_SECS;
+    }
+    if event.start_secs > now {
+        return event.start_secs - now;
+    }
+    let skipped = if event.occurrence_mins == YEAR_MINS && event.length_mins < YEAR_MINS {
+        leap_days(event.start_secs, now) * DAY_SECS
+    } else {
+        0
+    };
+    let period = i64::from(event.occurrence_mins) * 60;
+    let length = i64::from(event.length_mins) * 60;
+    let elapsed = (now - event.start_secs - skipped).rem_euclid(period);
+    let boundary = if elapsed < length { length } else { period };
+    (boundary - elapsed).min(event.end_secs - now)
+}
+
+fn campaign_delay(scourge: bool, gong: bool, calendar: i64) -> i64 {
+    let max = if gong {
+        10
+    } else if scourge {
+        20
+    } else {
+        DAY_SECS
+    };
+    calendar.min(max) + 1
+}
+
+fn schedule_campaigns(ctx: &ReducerContext, next: i64) {
+    let timers = ctx.db.game_campaign_schedule();
+    let previous = timers.iter().next();
+    let scourge = script_enabled(ctx, scourge::INVASION);
+    let war = script_enabled(ctx, war_effort::CAMPAIGN);
+    if !scourge && !war && !script_enabled(ctx, 13) && !script_enabled(ctx, 66) {
+        if let Some(row) = previous {
+            timers.scheduled_id().delete(row.scheduled_id);
+        }
+        return;
+    }
+    let now = crate::time::now(ctx);
+    let delay = campaign_delay(scourge, war && war_effort::waiting_for_gong(ctx), next);
+    let due = now + TimeDuration::from_micros(delay * 1_000_000);
+    if let Some(row) = previous {
+        if let ScheduleAt::Time(at) = row.scheduled_at {
+            if crate::time::scheduled_time(ctx, at) <= due {
+                return;
+            }
+        }
+        timers.scheduled_id().delete(row.scheduled_id);
+    }
+    timers.insert(CampaignSchedule {
+        scheduled_id: 0,
+        scheduled_at: crate::time::schedule_time(ctx, due),
+    });
+}
+
+#[reducer]
+pub fn tick_campaigns(ctx: &ReducerContext, schedule: CampaignSchedule) {
+    if !crate::time::scheduler_authorized(ctx)
+        || !ctx
+            .db
+            .game_campaign_schedule()
+            .scheduled_id()
+            .delete(schedule.scheduled_id)
+    {
+        return;
+    }
+    progress(ctx);
+    reconcile_within(ctx, CHANGES_PER_PASS, Pass::Campaign);
+}
+
 #[reducer]
 pub fn tick_game_events(ctx: &ReducerContext, _schedule: GameEventSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
-    progress(ctx);
+    clear_script_commands(ctx);
+    if ctx.db.game_campaign_schedule().count() == 0 {
+        progress(ctx);
+    }
+    if script_enabled(ctx, war_effort::CAMPAIGN) {
+        war_effort::update_collectors(ctx);
+    }
     reconcile(ctx);
 }
 
@@ -889,6 +1013,18 @@ pub(crate) fn rearm_schedule(ctx: &ReducerContext) {
     });
 }
 
+pub(crate) fn set_override(ctx: &ReducerContext, event_entry: u32, running: Option<bool>) {
+    let overrides = ctx.db.game_event_override();
+    overrides.event_entry().delete(event_entry);
+    if let Some(running) = running {
+        overrides.insert(GameEventOverride {
+            event_entry,
+            running,
+            until_next_pass: false,
+        });
+    }
+}
+
 fn hold(ctx: &ReducerContext, event_entry: u32, running: bool) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     let Some(event) = ctx.db.game_event().event_entry().find(event_entry) else {
@@ -897,24 +1033,19 @@ fn hold(ctx: &ReducerContext, event_entry: u32, running: bool) -> Result<(), Str
     if event.length_mins == 0 {
         return Err(format!("game event {event_entry} has zero length"));
     }
-    let overrides = ctx.db.game_event_override();
-    overrides.event_entry().delete(event_entry);
-    overrides.insert(GameEventOverride {
-        event_entry,
-        running,
-        until_next_pass: false,
-    });
+    set_override(ctx, event_entry, Some(running));
+    crate::native::realm_events::publish(ctx, event_entry, Some(running), event.scripted);
     reconcile(ctx);
     Ok(())
 }
 
-/// Runs the event until `debug_event_clear`, whatever its calendar says.
+/// Runs the event until `debug_event_clear` or a scheduled event’s restart.
 #[reducer]
 pub fn debug_event_start(ctx: &ReducerContext, event_entry: u32) -> Result<(), String> {
     hold(ctx, event_entry, true)
 }
 
-/// Stops the event until `debug_event_clear`, whatever its calendar says.
+/// Stops the event until `debug_event_clear` or a scheduled event’s restart.
 #[reducer]
 pub fn debug_event_stop(ctx: &ReducerContext, event_entry: u32) -> Result<(), String> {
     hold(ctx, event_entry, false)
@@ -932,7 +1063,8 @@ pub fn debug_event_clear(ctx: &ReducerContext, event_entry: u32) -> Result<(), S
     {
         return Err(format!("game event {event_entry} has no Operator hold"));
     }
-    overrides.event_entry().delete(event_entry);
+    set_override(ctx, event_entry, None);
+    crate::native::realm_events::publish(ctx, event_entry, None, false);
     reconcile(ctx);
     Ok(())
 }
@@ -943,8 +1075,9 @@ pub fn debug_event_clear(ctx: &ReducerContext, event_entry: u32) -> Result<(), S
 #[reducer]
 pub fn debug_run_game_event_pass(ctx: &ReducerContext, budget: u32) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    clear_script_commands(ctx);
     progress(ctx);
-    reconcile_within(ctx, budget as usize);
+    reconcile_within(ctx, budget as usize, Pass::Ordinary);
     Ok(())
 }
 
@@ -1026,6 +1159,20 @@ mod tests {
         assert!(!in_window(e.occurrence(), now));
         overwrite_window(&mut e, true, end);
         assert_eq!(e.end_secs, end + 720);
+    }
+
+    #[test]
+    fn campaigns_take_the_shortest_script_or_calendar_delay_plus_one_second() {
+        let calendar = event(false, false, night());
+        assert_eq!(campaign_delay(true, false, 60), 21);
+        assert_eq!(campaign_delay(true, true, 60), 11);
+        assert_eq!(campaign_delay(false, false, DAY_SECS), DAY_SECS + 1);
+        assert_eq!(
+            campaign_delay(true, true, next_check(&calendar, NIGHT_START - 3)),
+            4
+        );
+        assert_eq!(next_check(&calendar, NIGHT_START + 12 * HOUR - 1), 1);
+        assert_eq!(next_check(&calendar, NIGHT_START + 12 * HOUR), 12 * HOUR);
     }
 
     #[test]
@@ -1148,6 +1295,30 @@ mod tests {
                 GameEventState::Unscheduled
             );
         }
+    }
+
+    #[test]
+    fn restart_returns_forced_starts_and_stops_to_the_calendar() {
+        let scheduled = event(false, false, night());
+        let scripted = event(true, false, night());
+        assert!(!release_on_restart(Some(&scripted)));
+        for (now, forced, expected) in [
+            (NIGHT_START - 1, true, GameEventState::Inactive),
+            (NIGHT_START, false, GameEventState::Active),
+        ] {
+            let retained = (!release_on_restart(Some(&scheduled))).then_some(forced);
+            assert_eq!(event_state(Some(&scheduled), retained, now), expected);
+        }
+    }
+
+    #[test]
+    fn a_resumed_event_announces_once_at_restart() {
+        use GameEventState::*;
+        assert!(announces(Active, false, false));
+        assert!(announces(Active, true, true));
+        assert!(!announces(Active, true, false));
+        assert!(!announces(Inactive, true, true));
+        assert!(!announces(Unscheduled, false, true));
     }
 
     #[test]

@@ -1451,6 +1451,19 @@ fn a_corpse_changes_template_and_equipment_without_returning_to_life() {
         }
     };
     shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    // A display without its model addon fails InitEntry before the costume changes.
+    assert_dead(false);
+    assert_eq!(wear(&shard, wolf), own_wear());
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    shard.insert_row(
+        "game_display_combat_reach",
+        &[
+            ("display_id", &model),
+            ("display_scale", &1.0),
+            ("combat_reach", &1.5),
+        ],
+    );
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
     assert_dead(true);
     assert_eq!(
         wear(&shard, wolf),

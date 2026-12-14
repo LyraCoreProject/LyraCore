@@ -647,12 +647,22 @@ pub(crate) fn scale_health_for_rank(base_health: u32, rank: u8) -> u32 {
     ((base_health as u64 * permille as u64) / 1000).min(u32::MAX as u64) as u32
 }
 
+pub(crate) fn insert_creature_entity(ctx: &ReducerContext, entity: WorldEntity) {
+    try_insert_creature_entity(ctx, entity);
+}
+
 #[expect(
     clippy::disallowed_fields,
     reason = "a spawn places the row it inserts"
 )]
-pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut entity: WorldEntity) {
-    let worn = super::event_data::wear_at_spawn(ctx, &mut entity);
+pub(crate) fn try_insert_creature_entity(ctx: &ReducerContext, mut entity: WorldEntity) -> bool {
+    let Some(worn) = super::event_data::wear_at_spawn(ctx, &mut entity) else {
+        spacetimedb::log::warn!(
+            "creature {} cannot spawn with a missing event display addon",
+            entity.guid
+        );
+        return false;
+    };
     super::regional_ai::prepare_summon(&mut entity);
     if entity.owner_guid == 0 && !entity.has_trait(constants::creature_traits::ALWAYS_RUN) {
         entity.movement_flags |= lyracore_shared::movement_flags::WALK_MODE;
@@ -712,6 +722,7 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
         super::plains_vision::start(ctx, payload.guid);
     }
     super::festival::on_spawn(ctx, payload.guid, payload.entry);
+    true
 }
 
 fn starting_pool(full: u32, percent: u8) -> u32 {

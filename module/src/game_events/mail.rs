@@ -14,6 +14,7 @@ use crate::transfer::game_transfer_in;
 /// One vmangos `game_event_mail` row: a letter to each Character of `race_mask` when its event
 /// starts.
 #[table(accessor = game_event_mail, index(accessor = by_event, btree(columns = [event_entry])))]
+#[derive(Clone)]
 pub struct GameEventMail {
     #[primary_key]
     pub id: u64,
@@ -141,6 +142,12 @@ fn enqueue(ctx: &ReducerContext, event_entry: u32) {
     if rows.is_empty() {
         return;
     }
+    if crate::peer::role(ctx).is_some() {
+        for mail in rows {
+            crate::native::realm_events::start_mailing(ctx, mail);
+        }
+        return;
+    }
     let Some(&(last_guid, _)) = held_characters(ctx).last() else {
         return;
     };
@@ -164,6 +171,9 @@ fn enqueue(ctx: &ReducerContext, event_entry: u32) {
 /// Sends at most `budget` letters of the queued mailings, oldest first, each Character once; a
 /// mailing that has reached its last Character leaves the queue.
 pub(super) fn deliver(ctx: &ReducerContext, mut budget: usize) {
+    if crate::peer::world_shard(ctx).is_some() {
+        crate::native::realm_events::deliver(ctx, &mut budget);
+    }
     let mailings = ctx.db.game_event_mailing();
     let mut queue: Vec<GameEventMailing> = mailings.iter().collect();
     if queue.is_empty() {
@@ -216,23 +226,72 @@ fn send_next(
                 }
             };
         *budget -= 1;
-        crate::mail::insert_letter(
+        send(
             ctx,
-            Letter {
-                recipient_guid: guid,
-                sender: MailSender::Creature(mailing.sender_entry),
-                subject: String::new(),
-                body,
-                money: 0,
-                cod: 0,
-                item,
-                mail_template_id: mailing.mail_template_id,
-                check_flags: CHECK_MASK_RETURNED,
-                deliver_micros: 0,
-            },
+            guid,
+            mailing.sender_entry,
+            mailing.mail_template_id,
+            body.clone(),
+            item,
         );
     }
     true
+}
+
+fn send(
+    ctx: &ReducerContext,
+    guid: u64,
+    sender_entry: u32,
+    mail_template_id: u32,
+    body: String,
+    item: crate::items::ItemSnapshot,
+) {
+    crate::mail::insert_letter(
+        ctx,
+        Letter {
+            recipient_guid: guid,
+            sender: MailSender::Creature(sender_entry),
+            subject: String::new(),
+            body,
+            money: 0,
+            cod: 0,
+            item,
+            mail_template_id,
+            check_flags: CHECK_MASK_RETURNED,
+            deliver_micros: 0,
+        },
+    );
+}
+
+/// A transfer fence refuses the entire call so the Realm can route it again.
+/// An ineligible settled Character consumes its turn without receiving a letter.
+pub(crate) fn receive(ctx: &ReducerContext, mail: GameEventMail, guid: u64) -> Result<(), String> {
+    let character = crate::helpers::character_by_guid(ctx, guid)
+        .ok_or("event mail recipient has moved or is in transit")?;
+    if mask_admits(mail.race_mask, character.race, ZeroMask::AdmitsNone)
+        && (mail.quest_entry == 0 || rewarded(ctx, guid, mail.quest_entry))
+    {
+        let (body, item) = match crate::mail_reward::template_letter(ctx, mail.mail_template_id) {
+            Ok(contents) => contents,
+            Err(missing) => {
+                log::error!(
+                    "game event {}: mail template {} not sent ({missing})",
+                    mail.event_entry,
+                    mail.mail_template_id
+                );
+                return Ok(());
+            }
+        };
+        send(
+            ctx,
+            guid,
+            mail.sender_entry,
+            mail.mail_template_id,
+            body,
+            item,
+        );
+    }
+    Ok(())
 }
 
 fn rewarded(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) -> bool {
