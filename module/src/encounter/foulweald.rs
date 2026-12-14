@@ -138,9 +138,8 @@ pub(crate) fn spell_hit(ctx: &ReducerContext, unit: &WorldEntity, spell: u32) {
     let Some(mound) = nearest(ctx, unit, MOUND, [pos.x, pos.y, pos.z], range) else {
         return;
     };
-    if let Some(go) = nearest(ctx, unit, BANNER, [mound.x, mound.y, mound.z], 10.0) {
-        let _ = gameobject::remove_from_script(ctx, &go);
-    }
+    // EventEnded clears the timer even if the banner has already despawned.
+    gameobject::foulweald::end(ctx, &mound);
 }
 
 #[test]

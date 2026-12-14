@@ -165,6 +165,7 @@ pub(crate) fn dispatch(ctx: &ReducerContext, caster: &WorldEntity, event: u32, t
 #[test]
 fn object_events_offer_each_slot_to_named_handlers_before_database_fallback() {
     use Handler::*;
+    assert_eq!(handler(6721, 1), Foulweald);
     assert_eq!(
         [5246, 8502, 9104, 5246, 123].map(|event| handler(event, 109)),
         [WaterSample, Hakkar, Database, WaterSample, Database]
