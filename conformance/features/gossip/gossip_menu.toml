@@ -92,7 +92,7 @@ symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
 [[known_gaps]]
-description = "Condition 31 reads unit and NPC flags, including the quest giver bit in condition 14871 for menu 6227. Other source update fields and GameObject flags are unavailable."
+description = "Condition 31 reads unit and NPC flags, including the quest giver bit in condition 14871 for menu 6227. It also reads projected GameObject flags. Other source update fields remain unavailable."
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
@@ -170,7 +170,7 @@ symbol = "line_of_sight"
 evidence = "vmangos d9173eca Conditions.cpp:445-466 and Object.cpp:1754-1774. Snapshot 46417908 uses 2319 for reversed sight and 981 and 268 for movement."
 
 [[known_gaps]]
-description = "Condition 50 cannot look up a copied GameObject by original spawn GUID inside an instance. Condition 49 distinguishes ready and activated objects but lacks separate not-ready and just-deactivated states."
+description = "Condition 49 distinguishes ready and activated objects but lacks separate not-ready and just-deactivated states."
 path = "module/src/condition.rs"
-symbol = "with_object"
-evidence = "vmangos d9173eca Conditions.cpp:554-568. All seven condition 50 rows in World Source 46417908 reference placed objects on map 0 or 1."
+symbol = "object_loot_state"
+evidence = "vmangos d9173eca Conditions.cpp:554-568. The Module projects two loot states in object_loot_state."
