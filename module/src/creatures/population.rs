@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use spacetimedb::{log, table, ReducerContext, SpacetimeType, Table, Timestamp};
 
-use crate::{game_creature_spawn, game_creature_template, CreatureSpawn};
+use crate::{game_creature_spawn, game_creature_template, game_world_entity, CreatureSpawn};
 
 // Creature guid lows below these bits belong to authored, Operator, Package and wave spawns.
 // Bit 23 holds Instance copies; respawning copies still reserve their sequence.
@@ -537,13 +537,7 @@ fn select_tree(
     let mut selected = Vec::new();
     let mut held = BTreeSet::new();
     while held.len() < population.max_count as usize {
-        let Some(child) = crate::pool::roll_one(
-            population.max_count,
-            &children,
-            |child| child.chance_bp,
-            |child| !held.contains(&child.population_id),
-            draw,
-        ) else {
+        let Some(child) = roll_child(&children, population.max_count, &held, draw) else {
             break;
         };
         held.insert(child.population_id);
@@ -642,9 +636,10 @@ pub(crate) fn is_pool_member(ctx: &ReducerContext, source_guid: u64) -> bool {
         .is_some_and(|population| population.is_pool)
 }
 
-/// The rolled open-world pool the creature spawn source is a member of.
-fn rolled_world_pool(
+/// Selections live at the root, even for a member of a nested pack.
+fn rolled_pool(
     ctx: &ReducerContext,
+    instance: u64,
     source_guid: u64,
 ) -> Option<(CreaturePopulation, CreaturePopulationSelection)> {
     let member = ctx
@@ -666,7 +661,10 @@ fn rolled_world_pool(
         .db
         .game_creature_population_selection()
         .id()
-        .find(selection_id(member.population_id, 0))?;
+        .find(selection_id(
+            root_population(ctx, member.population_id)?.population_id,
+            instance,
+        ))?;
     Some((population, selection))
 }
 
@@ -755,7 +753,12 @@ pub(crate) fn follow_events(ctx: &ReducerContext, source_guid: u64, shows: bool)
             let _ = entry_for_spawn(ctx, &source);
             if let Some(selection) = selections.id().find(&id) {
                 for place in selection.assignments {
-                    changed += usize::from(arm_copy(ctx, run.instance_id, &place));
+                    changed += usize::from(arm_copy(
+                        ctx,
+                        run.instance_id,
+                        &place,
+                        crate::time::now(ctx),
+                    ));
                 }
             }
         }
@@ -763,8 +766,13 @@ pub(crate) fn follow_events(ctx: &ReducerContext, source_guid: u64, shows: bool)
     changed
 }
 
-fn arm_copy(ctx: &ReducerContext, instance: u64, place: &PopulationAssignment) -> bool {
-    match crate::instance::arm_pool_copy(ctx, instance, place.source_guid, place.entry) {
+fn arm_copy(
+    ctx: &ReducerContext,
+    instance: u64,
+    place: &PopulationAssignment,
+    deadline: Timestamp,
+) -> bool {
+    match crate::instance::arm_pool_copy(ctx, instance, place.source_guid, place.entry, deadline) {
         Ok(armed) => armed,
         Err(error) => {
             log::error!(
@@ -816,7 +824,12 @@ fn refill_event_pool(
             arm_place(ctx, &place, crate::time::now(ctx));
             taken += 1;
         } else {
-            taken += usize::from(arm_copy(ctx, selection.instance_id, &place));
+            taken += usize::from(arm_copy(
+                ctx,
+                selection.instance_id,
+                &place,
+                crate::time::now(ctx),
+            ));
         }
         selection.assignments.push(place);
     }
@@ -826,40 +839,119 @@ fn refill_event_pool(
     taken
 }
 
-/// Rolls a gone member's place again, at its corpse decay or its taming. The Reference Server rolls
-/// it as the member respawns (vmangos `PoolManager::UpdatePool`), so `spawn`'s armed respawn moves
-/// to the winner. Instances keep their places.
-pub(crate) fn reroll_dead_members_place(ctx: &ReducerContext, spawn: &mut CreatureSpawn) {
-    if spawn.instance_id != 0 {
-        return;
+fn roll_child<'a>(
+    children: &'a [CreaturePopulation],
+    limit: u32,
+    held: &BTreeSet<u64>,
+    draw: &mut impl FnMut() -> u64,
+) -> Option<&'a CreaturePopulation> {
+    crate::pool::roll_one(
+        limit,
+        children,
+        |child| child.chance_bp,
+        |child| !held.contains(&child.population_id),
+        draw,
+    )
+}
+
+fn retire_place(ctx: &ReducerContext, instance: u64, source: u64) {
+    let spawns = ctx.db.game_creature_spawn();
+    let copies: Vec<_> = spawns
+        .guid()
+        .find(source)
+        .into_iter()
+        .chain(spawns.by_source_guid().filter(source))
+        .filter(|s| s.instance_id == instance)
+        .collect();
+    for mut copy in copies {
+        if ctx.db.game_world_entity().guid().find(copy.guid).is_some() {
+            crate::creatures::despawn_creature_entity(ctx, copy.guid);
+        }
+        copy.respawn_at = crate::time::timer_never(ctx);
+        copy.despawn_at = copy.respawn_at;
+        spawns.guid().update(copy);
     }
+}
+
+/// PoolManager::UpdatePool rolls the member or its parent pack. At decay or
+/// taming the winner inherits the departing member's armed respawn.
+pub(crate) fn reroll_dead_members_place(ctx: &ReducerContext, spawn: &mut CreatureSpawn) {
     let source_guid = crate::creatures::source_of(spawn);
-    let Some((population, mut selection)) = rolled_world_pool(ctx, source_guid) else {
+    let instance = spawn.instance_id;
+    let Some((population, mut selection)) = rolled_pool(ctx, instance, source_guid) else {
         return;
     };
     let Some(place) = selection
         .assignments
         .iter()
-        .position(|place| place.source_guid == source_guid)
+        .position(|p| p.source_guid == source_guid)
     else {
         return;
     };
-    let Ok(mut members) = rollable_members(ctx, &population, false) else {
-        return;
-    };
     selection.assignments.remove(place);
-    keep_out_holders(&mut members, &selection.assignments);
+    let honour_events = !crate::game_events::links_exist(ctx);
     let mut draw = || ctx.random::<u64>();
-    let Some(member) = roll_one(population.max_count, &members, &mut draw) else {
-        return;
+    let mut retired = Vec::new();
+    let winners = if population.parent_id == 0 {
+        let Ok(mut members) = rollable_members(ctx, &population, honour_events) else {
+            return;
+        };
+        keep_out_holders(&mut members, &selection.assignments);
+        let Some(member) = roll_one(population.max_count, &members, &mut draw) else {
+            return;
+        };
+        if member.guid == source_guid {
+            return;
+        }
+        vec![assignment(member, &mut draw)]
+    } else {
+        let pools = ctx.db.game_creature_population();
+        let Some(parent) = pools.population_id().find(population.parent_id) else {
+            return;
+        };
+        let mut children: Vec<_> = pools.by_parent().filter(parent.population_id).collect();
+        children.sort_by_key(|child| child.population_id);
+        // PoolGroup::SpawnObject rolls while the old child is still marked
+        // spawned. It releases that pack only once a sibling has won.
+        let mut held = BTreeSet::from([population.population_id]);
+        let members = ctx.db.game_creature_population_member();
+        selection.assignments.retain(|p| {
+            let Some(member) = members.source_guid().find(p.source_guid) else {
+                return true;
+            };
+            if member.population_id == population.population_id {
+                retired.push(p.source_guid);
+                return false;
+            }
+            held.insert(member.population_id);
+            true
+        });
+        let Some(child) = roll_child(&children, parent.max_count, &held, &mut draw) else {
+            return;
+        };
+        let Ok(winners) = select_tree(ctx, child, None, honour_events, &mut draw) else {
+            return;
+        };
+        winners
     };
-    if member.guid == source_guid {
+    if winners.is_empty() {
         return;
     }
-    let next = assignment(member, &mut draw);
-    arm_place(ctx, &next, spawn.respawn_at);
+    for (index, next) in winners.iter().enumerate() {
+        if instance == 0 {
+            arm_place(ctx, next, spawn.respawn_at);
+        } else if !arm_copy(ctx, instance, next, spawn.respawn_at) {
+            for armed in &winners[..index] {
+                retire_place(ctx, instance, armed.source_guid);
+            }
+            return;
+        }
+    }
+    for source in retired {
+        retire_place(ctx, instance, source);
+    }
     spawn.respawn_at = crate::time::timer_never(ctx);
-    selection.assignments.push(next);
+    selection.assignments.extend(winners);
     ctx.db
         .game_creature_population_selection()
         .id()
@@ -902,6 +994,24 @@ mod tests {
             parent_id: 0,
             chance_bp: 0,
         }
+    }
+
+    #[test]
+    fn instance_pack_reroll_leaves_other_holders_in_place() {
+        let children = [11, 12, 13].map(|population_id| CreaturePopulation {
+            population_id,
+            parent_id: 4294,
+            is_pool: true,
+            ..definition(4, "")
+        });
+        let held = BTreeSet::from([11, 12]);
+        let pick = |roll| {
+            roll_child(&children, 2, &held, &mut || roll)
+                .unwrap()
+                .population_id
+        };
+        assert_eq!((pick(0), pick(1)), (13, 13));
+        assert_ne!(selection_id(4294, 1), selection_id(4294, 2));
     }
 
     fn member(guid: u64, entry: u32) -> Member {

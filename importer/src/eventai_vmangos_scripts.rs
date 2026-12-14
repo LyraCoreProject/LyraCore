@@ -3589,6 +3589,92 @@ mod tests {
         }
     }
 
+    fn spell_list_speech(script: u32, chat: u32, text: u32) -> String {
+        let mut src = source();
+        spoken(&mut src, text);
+        let mut talk = step(0, [chat, 0, 0, 0]);
+        talk.ints[0] = text as i32;
+        start_from(&mut src, ScriptTable::CreatureSpell, script, vec![talk]);
+        let scripts = Scripts::compile(&src, &HashSet::from([100]));
+        let id = ScriptTable::CreatureSpell.relay_id(script).unwrap();
+        let definition = &scripts.definitions[&id];
+        assert_eq!(definition.texts, BTreeSet::from([text]));
+        definition.steps.last().unwrap().clone()
+    }
+
+    #[test]
+    fn nathanos_spell_list_leaves_half_the_yell_rolls_silent() {
+        let mut src = source();
+        let mut launch = launch_script(19096);
+        launch.ints[0] = 50;
+        start_from(&mut src, ScriptTable::CreatureSpell, 19096, vec![launch]);
+        spoken(&mut src, 7462);
+        let mut yell = step(0, [0; 4]);
+        yell.ints[0] = 7462;
+        src.delayed
+            .insert("generic_scripts", BTreeMap::from([(19096, vec![yell])]));
+        let scripts = Scripts::compile(&src, &HashSet::from([11878]));
+        let root = ScriptTable::CreatureSpell.relay_id(19096).unwrap();
+        assert_eq!(
+            scripts.closure([root]).unwrap(),
+            BTreeSet::from([root, 19096])
+        );
+        let mut rolls = [0; 100];
+        rolls[..50].fill(19096);
+        assert!(scripts.definitions[&root]
+            .steps
+            .last()
+            .unwrap()
+            .ends_with(&format!("start-choices:{}", joined(&rolls))));
+        assert!(scripts.definitions[&19096]
+            .steps
+            .last()
+            .unwrap()
+            .ends_with("talk:7462"));
+    }
+
+    #[test]
+    fn azuregos_arcane_vacuum_starts_its_broadcast() {
+        assert!(spell_list_speech(21147, 0, 9071).ends_with("source>optional-selected,talk:9071"));
+    }
+
+    #[test]
+    fn enrage_lists_share_the_same_broadcast_script() {
+        assert!(spell_list_speech(3019, 0, 7798).ends_with("source>optional-selected,talk:7798"));
+    }
+
+    #[test]
+    fn guardian_of_blizzard_overrides_the_broadcast_with_a_yell() {
+        let yell = lyracore_shared::chat::broadcast_chat::YELL;
+        assert!(spell_list_speech(57640, 1, 2077)
+            .ends_with(&format!("source>optional-selected,talk-as:{yell}:2077")));
+    }
+
+    #[test]
+    fn arugals_curse_addresses_the_selected_unit() {
+        assert!(spell_list_speech(7621, 0, 6535).ends_with("source>optional-selected,talk:6535"));
+    }
+
+    #[test]
+    fn arugal_moves_around_the_thundershock_target_after_one_second() {
+        let mut movement = step(3, [2, 0, 0, 0]);
+        movement.position[0] = 10.;
+        movement.delay = 1;
+        let script = compile_script(
+            &source(),
+            &HashSet::from([4275]),
+            ScriptTable::CreatureSpell,
+            7803,
+            &[movement],
+        )
+        .unwrap();
+        let step = script.steps.last().unwrap();
+        assert!(step.starts_with("1000,"));
+        assert!(
+            step.ends_with("source>optional-selected,move:around:inherit:10:0:0:none:0:straight")
+        );
+    }
+
     #[test]
     fn spell_list_threat_scripts_keep_the_cast_target_in_their_own_namespace() {
         let source = source();

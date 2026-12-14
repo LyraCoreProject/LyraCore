@@ -357,7 +357,9 @@ def create_template(host, outfit=False):
                     'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader',
                     'mount_display_id', 'aura_1', 'aura_2', 'aura_3', 'aura_4',
                     'damage_school', 'immunity_flags', 'spawn_spell_id', 'traits',
-                    'run_speed_rate', 'totem_spell_id', 'xp_multiplier'):
+                    'run_speed_rate', 'totem_spell_id', 'xp_multiplier', 'aggro_shortfall', 'visibility_mod',
+                 'combat_ping', 'force_raid_combat', 'calls_guards', 'training_dummy',
+                 'creator_loot', 'no_owner_threat', 'inhabit_type', 'extra_flags'):
         del fields[dropped]
     host.sql(f'INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,'
              f'friend_0,friend_1,friend_2,friend_3) VALUES ({NEUTRAL_FACTION_TEMPLATE},0,0,0,0,0,0,0,0,0,0,0,0)')
@@ -484,7 +486,7 @@ def outfit(host, characters, creatures, item_entries, raid=False):
 
 def spawn_creatures(host, entry, layout):
     edits = [{'createCreature': {'entry': entry, 'placement': dict(map_id=0, x=x, y=y, z=z, orientation=o,
-              movement_type=MOVEMENT_IDLE, respawn_secs=WANDERING_RESPAWN_SECS if wanders else STANDING_RESPAWN_SECS)}}
+              movement_type=MOVEMENT_IDLE, rest=None, respawn_secs=WANDERING_RESPAWN_SECS if wanders else STANDING_RESPAWN_SECS)}}
              for (x, y, z, o), wanders in layout.creatures]
     for start in range(0, len(edits), SPAWN_BATCH):
         host.call('operator_apply_spawn_edits', [edits[start:start + SPAWN_BATCH]])

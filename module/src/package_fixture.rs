@@ -104,6 +104,7 @@ pub(crate) fn emit_move_spline(
         inform_point: None,
         flying: false,
         ignore_ground: false,
+        scripted_point: false,
     }
     .replace(ctx);
 }

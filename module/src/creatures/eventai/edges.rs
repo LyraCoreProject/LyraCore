@@ -284,6 +284,7 @@ crate::game_hook!(on_aggro, fn creature_ai_on_aggro(ctx, payload) {
             .map(|attack| attack.target_guid),
         payload.assist,
     );
+    crate::creatures::spell_list::first_pass(ctx, payload.creature_guid);
 });
 
 crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, payload) {
@@ -845,6 +846,7 @@ pub(crate) fn movement_inform(
         breen::arrived(ctx, &creature, point);
         crate::creatures::festival::arrived(ctx, &creature, point);
         crate::gameobject::darrowshire::arrived(ctx, &creature, point);
+        crate::creatures::onyxia::arrived(ctx, &creature, point);
         crate::gameobject::foulweald::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
     }
@@ -1131,17 +1133,14 @@ fn formation_home(ctx: &ReducerContext, member: &WorldEntity) -> Option<Home> {
     }
     let leader = crate::pass::unit(ctx, leader?)?;
     let pos = crate::world::position(ctx, &leader);
-    let mut at = formation_slot(
-        Point {
-            x: pos.x,
-            y: pos.y,
-            z: pos.z,
-        },
-        pos.orientation,
-        slot.distance,
-        slot.angle,
-    );
-    at.z = crate::terrain::snap_z(ctx, member.map_id, member.instance_id, at.x, at.y, at.z);
+    let origin = Point {
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+    };
+    let at = formation_slot(origin, pos.orientation, slot.distance, slot.angle);
+    let at =
+        crate::creatures::patrol::ground_slot(ctx, member.map_id, member.instance_id, origin, at);
     Some(Home::fixed(at))
 }
 
@@ -1302,6 +1301,36 @@ pub(in crate::creatures) fn script_evade(ctx: &ReducerContext, guid: u64, combat
     }
 }
 
+fn interrupted_home(start: Option<CreaturePathPoint>) -> Option<Home> {
+    start.map(|p| {
+        Home::fixed(Point {
+            x: p.x,
+            y: p.y,
+            z: p.z,
+        })
+    })
+}
+
+#[test]
+fn evade_returns_to_the_interrupted_route_at_its_original_height() {
+    let home = interrupted_home(Some(CreaturePathPoint {
+        x: 5.,
+        y: 8.,
+        z: 13.,
+    }))
+    .unwrap();
+    assert_eq!(
+        home.at,
+        Point {
+            x: 5.,
+            y: 8.,
+            z: 13.
+        }
+    );
+    assert!(!home.wanders);
+    assert!(interrupted_home(None).is_none());
+}
+
 // HOME_MOTION_TYPE returns without clearing combat or sending another evade event.
 pub(super) fn move_targeted_home(
     ctx: &ReducerContext,
@@ -1312,7 +1341,17 @@ pub(super) fn move_targeted_home(
     if super::movement::resume_escort(ctx, creature_guid) {
         return None;
     }
-    let formation = formation_home(ctx, creature);
+    let formation = formation_home(ctx, creature).or_else(|| {
+        let states = ctx.db.game_creature_ai_state();
+        let mut state = states.creature_guid().find(creature_guid)?;
+        if !state.interrupted_route {
+            return None;
+        }
+        state.interrupted_route = false;
+        let start = state.combat_start.take();
+        states.creature_guid().update(state);
+        interrupted_home(start)
+    });
     let home = formation.or_else(|| crate::creatures::patrol::return_point(ctx, creature_guid))?;
     if crate::creatures::patrol::can_stay(ctx, creature, home) {
         return Some(HomeArrival);
@@ -1321,61 +1360,17 @@ pub(super) fn move_targeted_home(
     None
 }
 
-/// vmangos `Creature::OnLeaveCombat`: a fight that ends with no evade also takes a rester home,
-/// and a patroller back to the waypoint where it left its path.
+/// A natural combat exit already cleared its combat flag and references.
 pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntity) {
-    super::mobility::combat_changed(ctx, creature.guid);
-    crate::instance::molten_core::ragnaros::reset(ctx, creature);
-    crate::creatures::anubisath::reset(ctx, creature);
-    crate::creatures::alterac_command::reset(ctx, creature);
-    crate::creatures::alterac_troops::reset(ctx, creature);
-    crate::creatures::death_talon::reset(ctx, creature);
-    crate::creatures::naxx_hazards::reset(ctx, creature);
-    crate::creatures::brood_afflictions::reset(ctx, creature);
-    crate::creatures::stormwind_duels::reset(ctx, creature);
-    crate::creatures::nefarian::reset(ctx, creature);
-    crate::creatures::doan::reset(ctx, creature);
-    crate::creatures::willey::reset(ctx, creature);
-    crate::creatures::maleki::reset(ctx, creature);
-    crate::creatures::dark_touched::reset(ctx, creature);
-    crate::creatures::wyrmthalak::reset(ctx, creature);
-    crate::creatures::bat_rider::reset(ctx, creature);
-    crate::creatures::smite::reset(ctx, creature);
-    crate::creatures::dathrohan::reset(ctx, creature);
-    crate::creatures::chicken::reset(ctx, creature);
-    crate::creatures::wing_buffet::reset(ctx, creature);
-    if crate::creatures::maws::reset(ctx, creature) {
-        return;
-    }
-    crate::creatures::regional_ai::reset(ctx, creature);
-    crate::creatures::renataki::reset(ctx, creature);
-    crate::creatures::stratholme_named::anastari::reset(ctx, creature.entry, creature.guid);
-    crate::creatures::mandokir::reset(ctx, creature);
-    crate::creatures::arlokk::reset(ctx, creature);
-    crate::creatures::venoxis::reset(ctx, creature);
-    crate::creatures::vaelastrasz::reset(ctx, creature);
-    crate::creatures::viscidus::reset(ctx, creature);
-    crate::creatures::twins::reset(ctx, creature);
-    crate::creatures::ruins::reset(ctx, creature);
-    if creature.dead || !runs_eventai(ctx, creature) {
-        return;
-    }
-    crate::combat::swing::evade_group_peers(ctx, creature);
-    if !creature.needs_rest_reset() && !crate::creatures::patrol::left_its_path(ctx, creature.guid)
+    if creature.dead
+        || !runs_eventai(ctx, creature)
+        || super::movement::returning_home(ctx, creature.guid)
     {
         return;
     }
-    if super::movement::returning_home(ctx, creature.guid) {
-        return;
-    }
-    let Some(home) = crate::creatures::patrol::return_point(ctx, creature.guid) else {
-        return;
-    };
-    if crate::creatures::patrol::can_stay(ctx, creature, home) {
-        eventai_arrived_home(ctx, creature.guid, HomeArrival);
-    } else {
-        await_arrival(ctx, creature.guid, None);
-    }
+    crate::combat::swing::evade_group_peers(ctx, creature);
+    crate::combat::swing::stop_casting_for_evade(ctx, creature.guid);
+    crate::combat::swing::finish_evade(ctx, creature.guid);
 }
 
 pub(crate) fn await_arrival(ctx: &ReducerContext, creature_guid: u64, formation: Option<Point>) {

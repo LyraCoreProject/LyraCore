@@ -115,16 +115,14 @@ pub(crate) fn wear_default_equipment(
     show_equipment(ctx, creature, TemplateEquipment::Items(items));
 }
 
-/// `choice` with the weapons a living wielder takes up from the loot it rolls now; any other
+/// `choice` with the weapons a wielder takes up from the loot it rolls now; any other
 /// creature keeps `choice` and rolls nothing.
 fn wield_loot(
     ctx: &ReducerContext,
     creature: &crate::WorldEntity,
     choice: TemplateEquipment,
 ) -> TemplateEquipment {
-    if creature.dead
-        || !creature.has_trait(lyracore_shared::constants::creature_traits::WIELDS_LOOT)
-    {
+    if !creature.has_trait(lyracore_shared::constants::creature_traits::WIELDS_LOOT) {
         return choice;
     }
     let worn = match choice {
@@ -157,6 +155,52 @@ fn wield_loot(
         choice
     } else {
         TemplateEquipment::Items(items)
+    }
+}
+
+/// Only the virtual item's class determines whether a creature has a weapon.
+pub(crate) fn has_weapon(ctx: &ReducerContext, guid: u64, off_hand: bool) -> bool {
+    let Some(row) = ctx.db.game_encounter_equip().creature_guid().find(guid) else {
+        return false;
+    };
+    let entry = if off_hand {
+        row.off_hand_item
+    } else {
+        row.main_hand_item
+    };
+    entry != 0 && held_item(ctx, entry).is_some_and(|item| item.class == item_class::WEAPON)
+}
+
+pub(crate) fn projectile(ctx: &ReducerContext, guid: u64) -> Option<(u32, u32)> {
+    let row = ctx.db.game_encounter_equip().creature_guid().find(guid)?;
+    [
+        (row.main_hand_item, row.main_hand),
+        (row.off_hand_item, row.off_hand),
+        (row.ranged_item, row.ranged),
+    ]
+    .into_iter()
+    .filter(|(entry, _)| *entry != 0)
+    .find_map(|(entry, display)| {
+        let item = ctx.db.game_item_template().entry().find(entry)?;
+        weapon_projectile(item.class, item.subclass, item.inventory_type, display)
+    })
+}
+
+fn weapon_projectile(
+    class: u8,
+    subclass: u8,
+    inventory_type: u8,
+    display: u32,
+) -> Option<(u32, u32)> {
+    use crate::items::weapon_subclass as weapon;
+    if class != item_class::WEAPON {
+        return None;
+    }
+    match subclass {
+        weapon::BOW | weapon::CROSSBOW => Some((5996, u32::from(invtype::AMMO))),
+        weapon::GUN => Some((5998, u32::from(invtype::AMMO))),
+        weapon::THROWN if display != 0 => Some((display, u32::from(inventory_type))),
+        _ => None,
     }
 }
 
@@ -1377,6 +1421,17 @@ mod tests {
         );
         let worn_staff = [staff, HeldItem::default(), HeldItem::default()];
         assert_eq!(wielded_slots(worn_staff, [shield]), [None; 3]);
+    }
+
+    #[test]
+    fn virtual_weapons_choose_ammo_by_class_and_keep_the_thrown_display() {
+        use crate::items::weapon_subclass as weapon;
+        let shot = |subclass| weapon_projectile(item_class::WEAPON, subclass, invtype::THROWN, 456);
+        assert_eq!(shot(weapon::BOW), Some((5996, 24)));
+        assert_eq!(shot(weapon::CROSSBOW), Some((5996, 24)));
+        assert_eq!(shot(weapon::GUN), Some((5998, 24)));
+        assert_eq!(shot(weapon::THROWN), Some((456, 25)));
+        assert_eq!(weapon_projectile(0, weapon::BOW, 0, 0), None);
     }
 
     #[test]

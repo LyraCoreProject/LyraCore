@@ -81,6 +81,121 @@ pub(super) fn save(ctx: &ReducerContext, pet_id: u64, live: &crate::WorldEntity,
     }
 }
 
+/// Rebuild the imported effect from this Realm's spell data, then use the ordinary
+/// saved-pet path so only harmful Auras age while the Hunter waits to call the pet.
+pub(crate) fn migrate(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+    pet: &crate::character_migration::MigratedHunterPet,
+    caster_guid: u64,
+    item_guid: u64,
+    saved: &crate::character_migration::MigratedPetAura,
+) -> Result<(), String> {
+    use crate::game_spell_effect;
+    use lyracore_shared::spell::taxonomy::{
+        A_ABSORB, A_PERIODIC_DAMAGE, KIND_AURA_BIT, P_COMBAT_PERCENT,
+    };
+    let target_guid = lyracore_shared::guid::character_pet(owner_guid);
+    let Some(spell) = ctx.db.game_spell().spell_id().find(saved.spell_id) else {
+        return Ok(());
+    };
+    if !kept_by_pet(&spell, caster_guid == target_guid) || saved.effect_index >= 3 {
+        return Ok(());
+    }
+    let Some(effect) = ctx
+        .db
+        .game_spell_effect()
+        .by_spell()
+        .filter(saved.spell_id)
+        .find(|e| {
+            e.effect_index == saved.effect_index
+                && e.kind & KIND_AURA_BIT != 0
+                && e.kind != A_STEALTH
+        })
+    else {
+        return Ok(());
+    };
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    let saved_at = i64::try_from(pet.saved_at_secs)
+        .unwrap_or(i64::MAX)
+        .saturating_mul(1_000_000)
+        .min(now);
+    let elapsed = i64::from(
+        saved
+            .max_duration_ms
+            .saturating_sub(saved.duration_ms)
+            .max(0),
+    ) * 1000;
+    let expires = match saved.duration_ms {
+        -1 => i64::MAX,
+        ms if ms > 0 => saved_at.saturating_add(i64::from(ms) * 1000),
+        _ => return Ok(()),
+    };
+    let amount = if saved.amount == 0 {
+        effect.base_points
+    } else if effect.p0_kind == P_COMBAT_PERCENT {
+        saved.amount.saturating_mul(100)
+    } else {
+        saved.amount
+    };
+    let proc = crate::spell::proc::freeze_profile(ctx, &spell, caster_guid, effect.effect_index);
+    let aura = Aura {
+        id: 0,
+        target_guid,
+        caster_guid,
+        spell_id: spell.spell_id,
+        slot: if spell.negative() { BUFF_SLOT_COUNT } else { 0 },
+        level: pet.level as u8,
+        flags: crate::spell::cast::aura_flags(&spell, effect.effect_index),
+        applied_at: at(saved_at.saturating_sub(elapsed)),
+        expires_at: at(expires),
+        effect_id: effect.id,
+        eff_kind: effect.kind,
+        amount,
+        eff_p0: effect.p0,
+        eff_p0_kind: effect.p0_kind,
+        eff_p1: crate::spell::cast::frozen_eff_p1(&effect),
+        period_ms: saved.period_ms,
+        amount_remaining: match effect.kind {
+            A_ABSORB => amount.max(0),
+            A_PERIODIC_DAMAGE => crate::spell::scheduler::progressive_ticks(&spell),
+            _ => 0,
+        },
+        stacks: saved.stacks.clamp(1, spell.max_stacks.max(1)),
+        next_tick_micros: if saved.period_ms == 0 {
+            0
+        } else {
+            saved_at.saturating_add(i64::from(saved.period_ms) * 1000)
+        },
+        channel_target: 0,
+        enters_combat: effect.enters_combat,
+        proc_flags: proc.flags,
+        proc_chance: proc.chance,
+        proc_ppm: proc.ppm,
+        proc_ex: proc.proc_ex,
+        proc_school_mask: proc.school_mask,
+        proc_family_name: proc.family_name,
+        proc_family_flags: proc.family_flags,
+        proc_charges: saved.charges.min(proc.charges),
+        proc_icd_ms: proc.icd_ms,
+        proc_ready_micros: 0,
+        modifier_mask_high: effect.modifier_mask_high,
+    };
+    let mut encoded =
+        bsatn::to_vec(&aura).map_err(|err| format!("cannot encode migrated pet Aura: {err}"))?;
+    if item_guid != 0 {
+        encoded.extend(item_guid.to_le_bytes());
+    }
+    ctx.db.game_hunter_pet_aura().insert(HunterPetAura {
+        id: 0,
+        pet_id: owner_guid,
+        owner_guid,
+        saved_at: at(saved_at),
+        aura: encoded,
+    });
+    Ok(())
+}
+
 // Older rows have no item GUID. Reject partial rows and unknown suffixes.
 fn decode_saved_aura(bytes: &[u8]) -> Option<(Aura, u64)> {
     let mut rest = bytes;

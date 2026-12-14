@@ -70,6 +70,10 @@ pub struct ServerConfig {
     pub disabled_creation_teams: u8,
     #[default(false)]
     pub allow_two_side_accounts: bool,
+    #[default(true)]
+    pub corpse_reclaim_delay_pve: bool,
+    #[default(true)]
+    pub corpse_reclaim_delay_pvp: bool,
 }
 
 /// The stored row, or the column defaults when the Shard has none yet.
@@ -94,6 +98,8 @@ pub(crate) fn server_config(ctx: &ReducerContext) -> ServerConfig {
         gm_level_in_who_list: 3,
         disabled_creation_teams: 0,
         allow_two_side_accounts: false,
+        corpse_reclaim_delay_pve: true,
+        corpse_reclaim_delay_pvp: true,
     })
 }
 
@@ -104,6 +110,16 @@ pub(crate) fn save_server_config(ctx: &ReducerContext, config: ServerConfig) {
     } else {
         table.insert(config);
     }
+}
+
+#[reducer]
+pub fn set_corpse_reclaim_delay(ctx: &ReducerContext, pve: bool, pvp: bool) -> Result<(), String> {
+    require_operator(ctx)?;
+    let mut config = server_config(ctx);
+    config.corpse_reclaim_delay_pve = pve;
+    config.corpse_reclaim_delay_pvp = pvp;
+    save_server_config(ctx, config);
+    Ok(())
 }
 
 #[reducer]

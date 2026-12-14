@@ -164,6 +164,12 @@ pub enum PrimaryKey {
     CreatureSpell {
         id: u64,
     },
+    CreatureSpellList {
+        creature_entry: u32,
+    },
+    CreatureSpellListSlot {
+        id: u64,
+    },
     TrainerSpell {
         id: u64,
     },
@@ -413,6 +419,16 @@ impl PrimaryKey {
     pub fn creature_spell(id: u64) -> Result<Self, DeltaError> {
         check_claimable(PackageRange::Cast, Table::CreatureSpell, "id", id)?;
         Ok(Self::CreatureSpell { id })
+    }
+
+    pub fn creature_spell_list(creature_entry: u32) -> Result<Self, DeltaError> {
+        check_claimable_creature_entry(Table::CreatureSpellList, "creature_entry", creature_entry)?;
+        Ok(Self::CreatureSpellList { creature_entry })
+    }
+
+    pub fn creature_spell_list_slot(id: u64) -> Result<Self, DeltaError> {
+        check_claimable(PackageRange::Cast, Table::CreatureSpellListSlot, "id", id)?;
+        Ok(Self::CreatureSpellListSlot { id })
     }
 
     pub fn trainer_spell(id: u64) -> Result<Self, DeltaError> {
@@ -697,7 +713,12 @@ impl PrimaryKey {
             | Self::GameobjectLoot { id }
             | Self::SkinningLoot { id }
             | Self::FishingLoot { id } => (PackageRange::Loot, id),
-            Self::CreatureSpell { id } => (PackageRange::Cast, id),
+            Self::CreatureSpell { id } | Self::CreatureSpellListSlot { id } => {
+                (PackageRange::Cast, id)
+            }
+            Self::CreatureSpellList { creature_entry } => {
+                (PackageRange::Creature, u64::from(creature_entry))
+            }
             Self::TrainerSpell { id } => (PackageRange::Trainer, id),
             Self::GossipMenuProfile { menu_id: id }
             | Self::GossipMenuProfileOption { row_id: id }
@@ -752,6 +773,8 @@ impl PrimaryKey {
             Self::FishingLoot { .. } => Table::FishingLoot,
             Self::CreatureCast { .. } => Table::CreatureCast,
             Self::CreatureSpell { .. } => Table::CreatureSpell,
+            Self::CreatureSpellList { .. } => Table::CreatureSpellList,
+            Self::CreatureSpellListSlot { .. } => Table::CreatureSpellListSlot,
             Self::TrainerSpell { .. } => Table::TrainerSpell,
             Self::GossipMenu { .. } => Table::GossipMenu,
             Self::GossipMenuProfile { .. } => Table::GossipMenuProfile,
@@ -806,6 +829,8 @@ impl PrimaryKey {
             | Self::FishingLoot { .. }
             | Self::CreatureCast { .. }
             | Self::CreatureSpell { .. }
+            | Self::CreatureSpellList { .. }
+            | Self::CreatureSpellListSlot { .. }
             | Self::TrainerSpell { .. }
             | Self::GossipMenu { .. }
             | Self::GossipMenuProfile { .. }
@@ -914,12 +939,15 @@ impl PrimaryKey {
             | Self::SkinningLoot { id }
             | Self::FishingLoot { id }
             | Self::CreatureSpell { id }
+            | Self::CreatureSpellListSlot { id }
             | Self::TrainerSpell { id }
             | Self::NpcTextSlot { id }
             | Self::CreateinfoSpell { id }
             | Self::SpellLearn { id }
             | Self::QuestEventRequirement { id } => id,
-            Self::CreatureCast { creature_entry } => creature_entry as u64,
+            Self::CreatureCast { creature_entry } | Self::CreatureSpellList { creature_entry } => {
+                creature_entry as u64
+            }
             Self::GossipMenuProfile { menu_id } => menu_id as u64,
             Self::GossipMenuProfileOption { row_id } | Self::GossipOption { row_id } => {
                 row_id as u64
@@ -985,12 +1013,13 @@ impl fmt::Display for PrimaryKey {
             | Self::SkinningLoot { id }
             | Self::FishingLoot { id }
             | Self::CreatureSpell { id }
+            | Self::CreatureSpellListSlot { id }
             | Self::TrainerSpell { id }
             | Self::NpcTextSlot { id }
             | Self::CreateinfoSpell { id }
             | Self::SpellLearn { id }
             | Self::QuestEventRequirement { id } => write!(f, "{{id={id}}}"),
-            Self::CreatureCast { creature_entry } => {
+            Self::CreatureCast { creature_entry } | Self::CreatureSpellList { creature_entry } => {
                 write!(f, "{{creature_entry={creature_entry}}}")
             }
             Self::GossipMenuProfile { menu_id } => write!(f, "{{menu_id={menu_id}}}"),
@@ -1399,7 +1428,9 @@ impl PackageDelta {
                     | Table::SkinningLoot
                     | Table::FishingLoot
                     | Table::CreatureCast
+                    | Table::CreatureSpellList
                     | Table::CreatureSpell
+                    | Table::CreatureSpellListSlot
                     | Table::TrainerSpell
                     | Table::GossipMenuProfile
                     | Table::GossipMenuProfileOption
@@ -1495,6 +1526,7 @@ fn expected_key_members(table: Table) -> &'static [&'static str] {
         | Table::SkinningLoot
         | Table::FishingLoot
         | Table::CreatureSpell
+        | Table::CreatureSpellListSlot
         | Table::TrainerSpell
         | Table::NpcTextSlot
         | Table::CreateinfoSpell
@@ -1502,7 +1534,7 @@ fn expected_key_members(table: Table) -> &'static [&'static str] {
         | Table::CreatureAiBroadcastText
         | Table::CreatureAiSummon
         | Table::QuestEventRequirement => &["id"],
-        Table::CreatureCast => &["creature_entry"],
+        Table::CreatureCast | Table::CreatureSpellList => &["creature_entry"],
         Table::GossipMenuProfile => &["menu_id"],
         Table::GossipMenuProfileOption
         | Table::GossipOption
@@ -1578,6 +1610,12 @@ fn build_key(key: &Map<String, Value>, table: Table) -> Result<PrimaryKey, Delta
         Table::SkinningLoot => PrimaryKey::skinning_loot(key_u64(key, table, "id")?),
         Table::FishingLoot => PrimaryKey::fishing_loot(key_u64(key, table, "id")?),
         Table::CreatureCast => PrimaryKey::creature_cast(key_u32(key, table, "creature_entry")?),
+        Table::CreatureSpellList => {
+            PrimaryKey::creature_spell_list(key_u32(key, table, "creature_entry")?)
+        }
+        Table::CreatureSpellListSlot => {
+            PrimaryKey::creature_spell_list_slot(key_u64(key, table, "id")?)
+        }
         Table::CreatureSpell => PrimaryKey::creature_spell(key_u64(key, table, "id")?),
         Table::TrainerSpell => PrimaryKey::trainer_spell(key_u64(key, table, "id")?),
         Table::GossipMenu => PrimaryKey::gossip_menu(key_u32(key, table, "entry")?),

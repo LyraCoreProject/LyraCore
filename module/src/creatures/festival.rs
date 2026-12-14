@@ -57,6 +57,31 @@ fn display(entry: u32) -> Option<(&'static [Offset], &'static [u32])> {
 }
 
 pub(super) fn on_spawn(ctx: &ReducerContext, guid: u64, entry: u32) {
+    if display(entry).is_some() {
+        schedule(ctx, guid, true);
+    }
+}
+
+fn delay_us(first_update: bool) -> i64 {
+    if first_update {
+        50_000
+    } else {
+        3_000_000
+    }
+}
+
+fn schedule(ctx: &ReducerContext, guid: u64, first_update: bool) {
+    let at = crate::time::now(ctx) + TimeDuration::from_micros(delay_us(first_update));
+    ctx.db.game_lunar_fortune().insert(LunarFortune {
+        id: 0,
+        scheduled_at: crate::time::schedule_time(ctx, at),
+        creature_guid: guid,
+        life: super::current_life_seq(ctx, guid),
+        first_update,
+    });
+}
+
+fn fire(ctx: &ReducerContext, guid: u64, entry: u32) {
     let Some((offsets, spells)) = display(entry) else {
         return;
     };
@@ -81,13 +106,7 @@ pub(super) fn on_spawn(ctx: &ReducerContext, guid: u64, entry: u32) {
         cast(ctx, &unit, spell);
     }
     if entry == ELUNE {
-        let at = crate::time::now(ctx) + TimeDuration::from_micros(3_000_000);
-        ctx.db.game_lunar_fortune().insert(LunarFortune {
-            id: 0,
-            scheduled_at: crate::time::schedule_time(ctx, at),
-            creature_guid: guid,
-            life: super::current_life_seq(ctx, guid),
-        });
+        schedule(ctx, guid, false);
     }
     if let Some(owner) = ctx
         .db
@@ -125,6 +144,8 @@ pub struct LunarFortune {
     pub scheduled_at: ScheduleAt,
     pub creature_guid: u64,
     pub life: u64,
+    #[default(false)]
+    pub first_update: bool,
 }
 
 #[reducer]
@@ -139,9 +160,13 @@ pub fn grant_lunar_fortune(ctx: &ReducerContext, row: LunarFortune) {
         .game_world_entity()
         .guid()
         .find(row.creature_guid)
-        .filter(|unit| !unit.dead && unit.entry == ELUNE)
+        .filter(|unit| !unit.dead)
     {
-        cast(ctx, &unit, 26522);
+        if row.first_update {
+            fire(ctx, unit.guid, unit.entry);
+        } else if unit.entry == ELUNE {
+            cast(ctx, &unit, 26522);
+        }
     }
 }
 
@@ -477,4 +502,10 @@ mod tests {
             &[26487, 26509, 26508, 26484, 26483]
         );
     }
+}
+
+#[test]
+fn lunar_display_waits_one_update_before_starting_the_fortune_timer() {
+    assert_eq!(delay_us(true), 50_000);
+    assert_eq!(delay_us(false), 3_000_000);
 }

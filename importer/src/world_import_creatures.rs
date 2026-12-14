@@ -765,7 +765,27 @@ fn template_traits(row: &Row) -> Result<u32> {
             | creature_traits::NO_MELEE
             | creature_traits::IGNORES_SIGHT;
     }
-    if !scripted
+    // Creature registrations at d9173eca with quest, gossip or other hooks but no GetAI.
+    // CreatureAISelector continues to the named AI or guard fallback for these.
+    let supplies_ai = scripted
+        && !matches!(
+            script,
+            "custom_enchant_npc"
+                | "custom_premade_gear_npc"
+                | "custom_premade_spec_npc"
+                | "custom_professions_npc"
+                | "custom_teleport_npc"
+                | "mob_craftsman_omarion"
+                | "npc_argent_emissary"
+                | "npc_dying_archaeologist"
+                | "npc_mikhail"
+                | "npc_ram_wolf_master"
+                | "npc_res_fixes"
+                | "npc_rigger_gizelton"
+                | "npc_screecher_spirit"
+                | "npc_terenthis"
+        );
+    if !supplies_ai
         && (matches!(ai, "GuardAI" | "GuardEventAI")
             || (traits & creature_traits::GUARD != 0 && matches!(ai, "" | "EventAI")))
     {
@@ -780,6 +800,7 @@ fn template_traits(row: &Row) -> Result<u32> {
 /// What a spawn carries beyond its place: its own `creature` columns and its `creature_addon` row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SpawnRest {
+    has_addon: bool,
     pub(crate) wander_distance: f32,
     pub(crate) visibility_mod: f32,
     pub(crate) respawn_max_secs: u32,
@@ -798,6 +819,7 @@ pub(crate) struct SpawnRest {
 impl Default for SpawnRest {
     fn default() -> Self {
         Self {
+            has_addon: false,
             wander_distance: 0.0,
             visibility_mod: 0.0,
             respawn_max_secs: 0,
@@ -819,6 +841,9 @@ impl SpawnRest {
     /// Names each column that differs from its published default on `loaded`.
     pub(crate) fn name_on(&self, mut loaded: crate::load::Row) -> crate::load::Row {
         let plain = Self::default();
+        if self.has_addon {
+            loaded = loaded.with("has_addon", true);
+        }
         if self.visibility_mod != 0. {
             loaded = loaded.with("visibility_mod", self.visibility_mod);
         }
@@ -974,9 +999,7 @@ fn spawn_rests(
         }
         rest.display_id = row.number("display_id")?;
         rest.equipment_id = u32::try_from(row.number::<i32>("equipment_id")?).ok();
-        if *rest == SpawnRest::default() {
-            rests.remove(&guid);
-        }
+        rest.has_addon = true;
     }
     Ok(rests)
 }
@@ -3425,6 +3448,9 @@ pub(crate) mod tests {
             (32768, "", "", creature_traits::NO_BACKING),
             (65536, "", "", creature_traits::NO_ASSIST),
             (1024, "", "npc_custom", GUARD),
+            (1024, "", "npc_mikhail", GUARD | GUARD_AI),
+            (0, "GuardAI", "npc_terenthis", GUARD_AI),
+            (1024, "", "npc_doctor", GUARD),
         ] {
             let source = template_source();
             source
@@ -3754,6 +3780,7 @@ pub(crate) mod tests {
         assert_eq!(
             rests[&2],
             SpawnRest {
+                has_addon: true,
                 stand_state: 3,
                 sheath_state: 0,
                 emote_state: 233,
@@ -3765,10 +3792,12 @@ pub(crate) mod tests {
         );
         assert_eq!(
             rests.keys().copied().collect::<BTreeSet<_>>(),
-            BTreeSet::from([1, 2]),
-            "a plain spawn, a plain addon row and an addon row of no retained spawn name nothing"
+            BTreeSet::from([1, 2, 3]),
+            "a plain addon still belongs to its retained spawn"
         );
         assert!(findings.is_empty());
+        let plain = spawn_load(&[(3, 5090042, 0.0, 0.0, 0.0, 0.0, 0, 300, 0)], &rests);
+        assert_eq!(plain.rows[0].get("has_addon"), Some(&Value::Bool(true)));
         let active = spawn_load(&[(1, 5090042, 0.0, 0.0, 0.0, 0.0, 1, 300, 0)], &rests);
         assert_eq!(active.rows[0].get("spawn_flags"), Some(&Value::Int(5)));
         let loaded = spawn_load(&[(2, 5090042, 0.0, 0.0, 0.0, 0.0, 0, 300, 0)], &rests);

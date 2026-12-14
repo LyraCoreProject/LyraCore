@@ -3,8 +3,7 @@ use spacetimedb::ReducerContext;
 
 use crate::conformance_rolls::{draw, RollStream};
 use crate::{
-    game_creature_template, game_spell, game_spell_effect, game_world_entity, Spell, SpellEffect,
-    WorldEntity,
+    game_creature_template, game_spell, game_spell_effect, Spell, SpellEffect, WorldEntity,
 };
 
 use super::folds::{
@@ -173,7 +172,43 @@ pub(crate) struct BaseChances {
     pub(crate) crushing: u32,
 }
 
+// vmangos d9173eca SpellAuraDefines.h:322-326. A_FLAG keeps the aura type in p1
+// and the signed amount in percentage points.
+#[derive(Default)]
+struct TargetChances {
+    hit: i32,
+    crit: i32,
+}
+
+fn target_chances(
+    attack: AttackType,
+    spell: Option<DeliveredSpell>,
+    auras: impl Iterator<Item = crate::modifiers::AuraAmount>,
+) -> TargetChances {
+    let hit = if attack == AttackType::Ranged {
+        185
+    } else {
+        184
+    };
+    let crit =
+        if attack == AttackType::Ranged && !spell.is_some_and(DeliveredSpell::uses_melee_crit) {
+            188
+        } else {
+            187
+        };
+    let mut chances = TargetChances::default();
+    for aura in auras.filter(|a| a.kind == lyracore_shared::spell::taxonomy::A_FLAG) {
+        if aura.p1 == hit {
+            chances.hit += aura.total() * 100;
+        } else if aura.p1 == crit {
+            chances.crit += aura.total() * 100;
+        }
+    }
+    chances
+}
+
 pub(crate) struct AttackFacts {
+    target_chances: TargetChances,
     pub(crate) skills: Skills,
     pub(crate) base: BaseChances,
     pub(crate) hit_bonus: i32,
@@ -268,6 +303,8 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
     } else {
         facts.hit_bonus
     };
+    // SpellCaster.cpp:395-424 suppresses only the attacker's first point of hit.
+    let hit_bonus = hit_bonus + facts.target_chances.hit;
     let miss = (((base.miss as i32 - full * miss_per_skill) as f32 * low_level) - hit_bonus as f32)
         .clamp(0.0, MAX_MISS_BP) as u32;
     let dodge =
@@ -308,7 +345,8 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
     {
         0
     } else {
-        let crit = (base.crit as i32 + crit_bonus).max(0) as u32;
+        // Unit.cpp:2579-2594 clamps after both target auras and skill.
+        let crit = (base.crit as i32 + facts.target_chances.crit + crit_bonus).max(0) as u32;
         if facts.crit_modifier == (0, 0) {
             crit
         } else {
@@ -417,7 +455,11 @@ pub(crate) fn attack_table_for(
 
     let target_is_character = target.is_player();
     let spell = spell.map(|spell| spell.cast_by(attacker));
-    let maximum = crate::skill::skill_cap_for_level(attacker.level);
+    let maximum = crate::skill::skill_cap_for_level(crate::skill::level_for_opponent(
+        ctx,
+        attacker,
+        target.level,
+    ));
     let offhand = (attack_type != AttackType::Ranged && attacker.is_player() && spell.is_none())
         .then(|| {
             super::folds::weapon_profile_in_slot(
@@ -429,6 +471,10 @@ pub(crate) fn attack_table_for(
         .flatten();
     let (weapon, crit) = match attack_type {
         AttackType::Melee => (
+            crate::skill::effective_weapon_skill(ctx, attacker),
+            effective_crit_bp(ctx, attacker),
+        ),
+        AttackType::OffHand if !attacker.is_player() => (
             crate::skill::effective_weapon_skill(ctx, attacker),
             effective_crit_bp(ctx, attacker),
         ),
@@ -449,6 +495,11 @@ pub(crate) fn attack_table_for(
             },
         ),
     };
+    let weapon = if attacker.is_player() {
+        weapon
+    } else {
+        maximum
+    };
     let school_mask = match (spell, attack_type) {
         (Some(spell), _) => spell.school_mask,
         (None, AttackType::Ranged) => 1 << super::folds::ranged_school(ctx, attacker.guid),
@@ -462,20 +513,27 @@ pub(crate) fn attack_table_for(
         .flatten();
     let (dodge, parry, block) = defense_chances(ctx, target);
     let dual_wield_penalty = offhand.is_some() && attacker.next_swing_spell == 0;
-    let defense = defense_skill(
+    let defense_maximum = crate::skill::skill_cap_for_level(crate::skill::level_for_opponent(
         ctx,
-        attacker,
         target,
-        flags.as_ref().is_some_and(|flags| flags.no_defense),
-    );
-    let defense_maximum = crate::skill::skill_cap_for_level(target.level) as i32;
+        attacker.level,
+    )) as i32;
+    let defense = if flags.as_ref().is_some_and(|flags| flags.no_defense) {
+        0
+    } else if target_is_character {
+        crate::skill::defense_skill(ctx, target, attacker.is_player()) as i32
+    } else {
+        defense_maximum
+    };
     let header = spell.and_then(|spell| ctx.db.game_spell().spell_id().find(spell.spell_id));
     attack_table(&AttackFacts {
         skills: Skills {
             weapon: weapon as i32,
             block_weapon: match attack_type {
-                AttackType::Melee | AttackType::OffHand => weapon,
-                AttackType::Ranged => crate::skill::effective_weapon_skill(ctx, attacker),
+                AttackType::Ranged if attacker.is_player() => {
+                    crate::skill::effective_weapon_skill(ctx, attacker)
+                }
+                _ => weapon,
             } as i32,
             maximum: maximum as i32,
             defense,
@@ -510,6 +568,11 @@ pub(crate) fn attack_table_for(
                 || crate::creatures::guardian::is_guardian(ctx, attacker.guid),
             ),
         },
+        target_chances: target_chances(
+            attack_type,
+            spell,
+            crate::modifiers::aura_amounts(ctx, target.guid),
+        ),
         hit_bonus: crate::modifiers::combat_field_bonus(
             ctx,
             attacker.guid,
@@ -535,15 +598,14 @@ pub(crate) fn attack_table_for(
     })
 }
 
-fn character_controls(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
-    unit.is_player()
-        || unit.owner_guid != 0
-            && ctx
-                .db
-                .game_world_entity()
-                .guid()
-                .find(unit.owner_guid)
-                .is_some_and(|owner| owner.is_player())
+pub(super) fn character_controls(_ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    controlled_by_character(unit)
+}
+
+// Unit.h:1232-1233 checks the direct GUID even when its owner is absent.
+// Creature charm stores the charmer in owner_guid.
+fn controlled_by_character(unit: &WorldEntity) -> bool {
+    unit.is_player() || unit.has_character_owner()
 }
 
 fn creature_crushing_bp(
@@ -656,19 +718,6 @@ fn defense_chances(ctx: &ReducerContext, target: &WorldEntity) -> (u32, u32, u32
     (dodge, parry, block)
 }
 
-fn defense_skill(
-    ctx: &ReducerContext,
-    attacker: &WorldEntity,
-    target: &WorldEntity,
-    no_defense: bool,
-) -> i32 {
-    if no_defense {
-        0
-    } else {
-        crate::skill::defense_skill(ctx, target, attacker.is_player()) as i32
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -716,6 +765,7 @@ mod tests {
                 crit: 500,
                 crushing: 0,
             },
+            target_chances: TargetChances::default(),
             hit_bonus: hit,
             crit_modifier: (0, 0),
             attack_type: AttackType::Melee,
@@ -736,6 +786,142 @@ mod tests {
 
     fn level_63() -> AttackFacts {
         facts(300, 300, 315, 63, 0)
+    }
+
+    // Every possible draw, in table order, with the remainder counted as normal.
+    fn sweep(facts: &AttackFacts) -> [u32; 8] {
+        let table = attack_table(facts);
+        let mut counts = [0; 8];
+        for roll in 0..10_000 {
+            let index = match table.outcome(roll) {
+                AttackOutcome::Miss => 0,
+                AttackOutcome::Dodge => 1,
+                AttackOutcome::Parry => 2,
+                AttackOutcome::Glancing => 3,
+                AttackOutcome::Block => 4,
+                AttackOutcome::Crit => 5,
+                AttackOutcome::Crushing => 6,
+                AttackOutcome::Normal => 7,
+                other => panic!("unexpected outcome {other:?} at {roll}"),
+            };
+            counts[index] += 1;
+        }
+        counts
+    }
+
+    fn skilled_attack(rank: u16, temporary: i16, permanent: i16) -> AttackFacts {
+        let weapon = i32::from(crate::skill::skill_with_bonuses(rank, temporary, permanent));
+        let mut attack = facts(weapon, 300, 315, 63, 0);
+        attack.base.crit =
+            super::super::tables::sheet_crit_bp(100, 3, 60, Some(20.0), weapon, 300, 0);
+        attack
+    }
+
+    #[test]
+    fn skill_bonuses_change_hit_and_sheet_crit_but_leave_glancing_capped() {
+        // SpellCaster.cpp:116-140, 390-400, 629-644. Crossing -10 restores +1% hit.
+        let mut below = skilled_attack(300, 2, 2);
+        below.hit_bonus = 100;
+        assert_eq!(sweep(&below), [720, 610, 1400, 4000, 500, 216, 0, 2554]);
+        let mut at = skilled_attack(300, 2, 3);
+        at.hit_bonus = 100;
+        assert_eq!(sweep(&at), [500, 600, 1400, 4000, 500, 220, 0, 2780]);
+    }
+
+    #[test]
+    fn bow_and_crossbow_roll_their_own_ranks_and_bonuses() {
+        use crate::skill::{skill_line, weapon_subclass_to_skill_line};
+        let shoot = |subclass| {
+            let mut shot = match weapon_subclass_to_skill_line(subclass) {
+                skill_line::BOW => skilled_attack(290, 5, 0),
+                skill_line::CROSSBOW => skilled_attack(300, 0, 5),
+                line => panic!("unexpected skill {line}"),
+            };
+            shot.attack_type = AttackType::Ranged;
+            sweep(&shot)
+        };
+        assert_eq!(shoot(2), [900, 0, 0, 0, 0, 80, 0, 9020]);
+        assert_eq!(shoot(18), [600, 0, 0, 0, 0, 220, 0, 9180]);
+    }
+
+    #[test]
+    fn only_character_controlled_attackers_glance_against_uncontrolled_creatures() {
+        use lyracore_shared::{constants::type_mask::PLAYER_BIT, guid};
+        let mut player = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+        player.type_mask |= PLAYER_BIT;
+        let mut pet = WorldEntity::blank(guid::character_pet(1), 0, 0, [0.0; 4]);
+        pet.owner_guid = player.guid;
+        let wild = WorldEntity::blank(guid::creature(1, 2), 0, 0, [0.0; 4]);
+        let mut summon = WorldEntity::blank(guid::creature(1, 3), 0, 0, [0.0; 4]);
+        summon.owner_guid = pet.guid;
+        // SpellCaster.cpp:548 checks the direct controller on both sides.
+        let swing = |attacker: &WorldEntity, target: &WorldEntity| {
+            let mut attack = level_60();
+            attack.attacker_is_creature = !attacker.is_player();
+            attack.attacker_can_glance =
+                controlled_by_character(attacker) && !controlled_by_character(target);
+            sweep(&attack)
+        };
+        let glances = [500, 500, 500, 1000, 500, 500, 0, 6500];
+        let ordinary = [500, 500, 500, 0, 500, 500, 0, 7500];
+        assert_eq!(swing(&player, &wild), glances);
+        assert_eq!(swing(&pet, &wild), glances);
+        assert_eq!(swing(&pet, &summon), glances);
+        assert_eq!(swing(&summon, &wild), ordinary);
+        assert_eq!(swing(&player, &pet), ordinary);
+        assert_eq!(swing(&wild, &pet), ordinary);
+    }
+
+    #[test]
+    fn target_hit_and_crit_auras_select_the_weapon_and_stack_after_hit_suppression() {
+        use crate::modifiers::AuraAmount;
+        use lyracore_shared::spell::taxonomy::A_FLAG;
+        let aura = |p1, amount, stacks| AuraAmount {
+            kind: A_FLAG,
+            parameter: 0,
+            p1,
+            amount,
+            stacks,
+        };
+        let auras = [
+            aura(184, 1, 2),
+            aura(185, -1, 1),
+            aura(187, 3, 1),
+            aura(188, -1, 1),
+            aura(186, 100, 1), // spell hit
+            AuraAmount {
+                kind: 0,
+                ..aura(184, 100, 1)
+            },
+        ];
+        let roll = |attack_type, spell| {
+            let mut attack = level_63();
+            attack.attack_type = attack_type;
+            attack.spell = spell;
+            attack.target_chances = target_chances(attack_type, spell, auras.into_iter());
+            sweep(&attack)
+        };
+        for hand in [AttackType::Melee, AttackType::OffHand] {
+            assert_eq!(roll(hand, None), [600, 650, 1400, 4000, 500, 500, 0, 2350]);
+        }
+        assert_eq!(
+            roll(AttackType::Ranged, None),
+            [900, 0, 0, 0, 0, 100, 0, 9000]
+        );
+        let hammer = DeliveredSpell {
+            spell_id: 24239,
+            ..CAST
+        };
+        assert_eq!(
+            roll(AttackType::Ranged, Some(hammer)),
+            [900, 0, 0, 0, 0, 500, 0, 8600]
+        );
+
+        // A negative target modifier must survive until after the positive skill bonus.
+        let mut skilled = facts(310, 300, 300, 60, 0);
+        skilled.target_chances =
+            target_chances(AttackType::Melee, None, [aura(187, -6, 1)].into_iter());
+        assert_eq!(sweep(&skilled), [400, 400, 500, 1000, 400, 0, 0, 7300]);
     }
 
     fn bands(t: AttackTable) -> [u32; 8] {
@@ -829,6 +1015,32 @@ mod tests {
             bands(attack_table(&facts(310, 300, 300, 60, 0))),
             [400, 400, 500, 1000, 400, 540, 0, 0]
         );
+    }
+
+    #[test]
+    fn rear_offhand_rolls_keep_dual_wield_miss_and_skip_parry_and_block() {
+        let mut off = level_63();
+        off.attack_type = AttackType::OffHand;
+        off.base.miss = DUAL_WIELD_MISS_BP;
+        off.target_faces_attacker = false;
+        let table = attack_table(&off);
+        assert_eq!(bands(table), [2700, 650, 0, 4000, 0, 200, 0, 0]);
+        assert_eq!(table.outcome(2699), AttackOutcome::Miss);
+        assert_eq!(table.outcome(2700), AttackOutcome::Dodge);
+        assert_eq!(table.outcome(3350), AttackOutcome::Glancing);
+    }
+
+    #[test]
+    fn weapon_skill_bonus_crosses_the_ten_point_miss_threshold_for_ranged_attacks() {
+        let mut shot = level_63();
+        shot.attack_type = AttackType::Ranged;
+        shot.hit_bonus = 100;
+        shot.skills.weapon += 4;
+        assert_eq!(attack_table(&shot).miss, 720);
+        shot.skills.weapon += 1;
+        let table = attack_table(&shot);
+        assert_eq!(table.miss, 500);
+        assert_eq!(table.crit, 200);
     }
 
     #[test]

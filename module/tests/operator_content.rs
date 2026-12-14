@@ -69,6 +69,7 @@ fn placement(map_id: u32, x: f32, y: f32, z: f32) -> Value {
         "orientation": 1.5,
         "movement_type": 0,
         "respawn_secs": 120,
+        "rest": null,
     })
 }
 
@@ -147,10 +148,16 @@ fn a_created_creature_spawn_takes_the_operator_range_and_appears() {
     )
     .is_some()));
 
+    let point = |x: f32, y: f32, source_point: u32| {
+        json!({
+            "x": x, "y": y, "z": z, "wait_ms": 750, "orientation": 0.5,
+            "wander_yd": 1.0, "script_id": 0, "source_point": source_point,
+        })
+    };
     let points = json!([
-        {"x": x - 10.0, "y": y, "z": z},
-        {"x": x - 10.0, "y": y + 6.0, "z": z},
-        {"x": x - 4.0, "y": y + 6.0, "z": z},
+        point(x - 10.0, y, 1),
+        point(x - 10.0, y + 6.0, 2),
+        point(x - 4.0, y + 6.0, 3),
     ]);
     shard.assert_call(
         "operator_set_creature_waypoints",

@@ -66,7 +66,7 @@ def benchmark(client=None, visible=0):
     call('operator_apply_creature_edits', [[{'createCreature': {'fields': fields}}]])
     entry = sql('SELECT entry FROM game_creature_template WHERE entry = 5200500')[0][0]
     placement = dict(map_id=0, x=10000.0, y=10000.0, z=0.0, orientation=0.0,
-                     movement_type=0, respawn_secs=120)
+                     movement_type=0, respawn_secs=120, rest=None)
     count = 0
     print('| Live spawns | Empty median ms | Edit median / max ms | Recovery median s | Ticks | Tick mean / upper bound ms |', flush=True)
     print('| ---: | ---: | ---: | ---: | ---: | ---: |', flush=True)
@@ -128,7 +128,9 @@ if __name__ == '__main__':
                          'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader',
                          'mount_display_id', 'aura_1', 'aura_2', 'aura_3', 'aura_4',
                          'damage_school', 'immunity_flags', 'spawn_spell_id', 'traits',
-                         'run_speed_rate', 'totem_spell_id', 'xp_multiplier'):
+                         'run_speed_rate', 'totem_spell_id', 'xp_multiplier', 'aggro_shortfall', 'visibility_mod',
+                         'combat_ping', 'force_raid_combat', 'calls_guards', 'training_dummy',
+                         'creator_loot', 'no_owner_threat', 'inhabit_type', 'extra_flags'):
                 del fields[kept]
             host.sql('INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3) VALUES (50909,0,0,0,0,0,0,0,0,0,0,0,0)')
             fields['faction_template'] = 50909

@@ -25,6 +25,8 @@ pub(crate) struct LootConditions<'a> {
     looters: Vec<u64>,
     /// A representative of the body or chest loot team. None means TEAM_CROSSFACTION.
     owner: Option<u64>,
+    // TEAM_NONE on a pre-rolled body differs from a cross-faction chest.
+    no_team: bool,
     unattended: Option<Check<'a>>,
     checks: Vec<Check<'a>>,
 }
@@ -37,8 +39,16 @@ impl<'a> LootConditions<'a> {
             source,
             looters: looters.to_vec(),
             owner: None,
+            no_team: false,
             unattended: None,
             checks: Vec::new(),
+        }
+    }
+
+    pub(super) fn wielded(ctx: &'a ReducerContext, guid: u64) -> Self {
+        Self {
+            no_team: true,
+            ..Self::new(ctx, source_of(guid), &[])
         }
     }
 
@@ -69,7 +79,7 @@ impl<'a> LootConditions<'a> {
     /// members without their conditions, and each viewer's check then hides the ones it refuses.
     pub(crate) fn at_roll(&mut self, row: &super::LootRow) -> bool {
         let id = row.condition_id;
-        if id == 0 || (row.equal_chance && self.owner.is_none()) {
+        if id == 0 || (row.equal_chance && self.owner.is_none() && !self.no_team) {
             return true;
         }
         let ctx = self.ctx;
@@ -81,7 +91,7 @@ impl<'a> LootConditions<'a> {
                     .find(owner)
                     .map(|unit| lyracore_shared::faction::team_for_race(unit.race()))
             });
-            if loot_team.is_some_and(|loot_team| loot_team != team) {
+            if self.no_team || loot_team.is_some_and(|loot_team| loot_team != team) {
                 return false;
             }
         }

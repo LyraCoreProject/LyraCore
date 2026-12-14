@@ -42,7 +42,7 @@ pub(crate) use death::{
     force_creature_death, kill_creature, kill_player, kill_player_by_hit, DRAIN_SOUL_SPELL_ID,
     RESPAWN_MICROS, SOUL_SHARD_ENTRY,
 };
-pub(crate) use leash::{beyond_combat_backstop, pursuit_deadline_ms, should_evade};
+pub(crate) use leash::pursuit_deadline_ms;
 #[cfg(test)]
 pub(crate) use tables::PURSUIT_WINDOW_MS;
 

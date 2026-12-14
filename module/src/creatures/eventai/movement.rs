@@ -516,7 +516,9 @@ pub(crate) fn apply(
             } else {
                 true
             };
-            if enabled == switch.enabled {
+            let released = switch.enabled
+                && crate::creatures::spell_list::release_movement(ctx, creature_guid);
+            if enabled == switch.enabled && !released {
                 return false;
             }
             intent.combat_movement_active = true;
@@ -978,6 +980,18 @@ fn path_exists(ctx: &ReducerContext, creature_guid: u64, path_id: u32) -> bool {
         .filter((creature.entry, creature.map_id, path_id))
         .next()
         .is_some()
+}
+
+pub(in crate::creatures) fn resume_combat_movement(ctx: &ReducerContext, guid: u64) {
+    let table = ctx.db.game_creature_ai_movement_intent();
+    if let Some(mut intent) = table
+        .creature_guid()
+        .find(guid)
+        .filter(|i| i.combat_movement_active && !i.combat_movement_enabled)
+    {
+        intent.combat_movement_enabled = true;
+        table.creature_guid().update(intent);
+    }
 }
 
 pub(crate) fn intent(ctx: &ReducerContext, creature_guid: u64) -> Option<CreatureAiMovementIntent> {

@@ -424,6 +424,30 @@ pub(crate) fn last_waypoint(ctx: &ReducerContext, creature_guid: u64) -> Option<
         })
 }
 
+pub(crate) fn ground_slot(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    origin: Point,
+    slot: Point,
+) -> Point {
+    let z = crate::terrain::snap_z(ctx, map, instance, slot.x, slot.y, slot.z);
+    let Some([x, y, z]) = crate::nav::walk_hit(
+        ctx,
+        map,
+        instance,
+        [origin.x, origin.y, origin.z],
+        [slot.x, slot.y, z],
+    ) else {
+        return Point { z, ..slot };
+    };
+    Point {
+        x,
+        y,
+        z: crate::terrain::snap_z(ctx, map, instance, x, y, z),
+    }
+}
+
 /// Whether the creature patrols and arrived at a waypoint before its fight.
 pub(crate) fn left_its_path(ctx: &ReducerContext, creature_guid: u64) -> bool {
     last_waypoint(ctx, creature_guid).is_some()

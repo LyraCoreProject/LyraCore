@@ -107,6 +107,7 @@ fn write_key(out: &mut String, key: PrimaryKey) {
         | PrimaryKey::SkinningLoot { id }
         | PrimaryKey::FishingLoot { id }
         | PrimaryKey::CreatureSpell { id }
+        | PrimaryKey::CreatureSpellListSlot { id }
         | PrimaryKey::TrainerSpell { id }
         | PrimaryKey::NpcTextSlot { id }
         | PrimaryKey::CreateinfoSpell { id }
@@ -115,7 +116,8 @@ fn write_key(out: &mut String, key: PrimaryKey) {
         PrimaryKey::CreatureAiBroadcastText { id } | PrimaryKey::CreatureAiSummon { id } => {
             write_members(out, &[("id", id.into())]);
         }
-        PrimaryKey::CreatureCast { creature_entry } => {
+        PrimaryKey::CreatureCast { creature_entry }
+        | PrimaryKey::CreatureSpellList { creature_entry } => {
             write_members(out, &[("creature_entry", creature_entry.into())]);
         }
         PrimaryKey::GossipMenuProfile { menu_id } => {

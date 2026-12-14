@@ -40,7 +40,7 @@ mod guardian_scripts;
 mod habitat;
 mod hostile_summon;
 pub(crate) mod hunter_pet;
-mod hunter_pet_aura;
+pub(crate) mod hunter_pet_aura;
 pub(crate) mod ignatz;
 pub(crate) mod jail_break;
 pub(crate) mod kernobee;
@@ -202,10 +202,11 @@ pub(crate) use hunter_pet::{
 
 pub(crate) use pet::{
     apply_pet_command, caster_pet, check_caster_pet, despawn_pets, despawn_pets_on_departure,
-    dismiss_live_pet, pet_chase_distance, pet_guid_for, pet_of, rekey_legacy_character_pets,
-    summon_pet,
+    dismiss_live_pet, pet_chase_distance, pet_of, rekey_legacy_character_pets, summon_pet,
 };
 
+#[cfg(test)]
+pub(crate) use pet::pet_guid_for;
 pub use pet_care::CARE_INTERVAL_MICROS;
 
 pub(crate) use pet_care::{
@@ -244,7 +245,10 @@ pub(crate) use hunter_pet_aura::{
     sweep_delete_game_hunter_pet_aura, sweep_transfer_game_hunter_pet_aura,
 };
 
-pub(crate) use pet::{sweep_delete_game_pet_command, sweep_transfer_game_pet_command};
+pub(crate) use pet::{
+    sweep_delete_game_pet_command, sweep_delete_game_pet_world_guid,
+    sweep_transfer_game_pet_command, sweep_transfer_game_pet_world_guid,
+};
 
 pub(crate) use pet_spell::{sweep_delete_game_pet_bar, sweep_transfer_game_pet_bar};
 

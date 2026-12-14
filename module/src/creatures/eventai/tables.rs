@@ -1,3 +1,4 @@
+use crate::creatures::tick::CreaturePathPoint;
 use spacetimedb::table;
 
 // The flat EventAI row shape the cycle harness decodes; runtime uses CreatureAiDefinition.
@@ -133,6 +134,12 @@ pub struct CreatureAiState {
     pub fog_retarget_ms: u64,
     #[default(None::<u64>)]
     pub called_guard: Option<u64>,
+    #[default(None::<CreaturePathPoint>)]
+    pub combat_start: Option<CreaturePathPoint>,
+    #[default(false)]
+    pub interrupted_route: bool,
+    #[default(0u32)]
+    pub arcing_remaining_ms: u32,
 }
 
 #[table(

@@ -201,6 +201,23 @@ fn request(ctx: &ReducerContext, guid: u64, target: u64) -> Option<u64> {
 mod tests {
     use super::*;
     #[test]
+    fn ten_civilian_calls_exhaust_the_area_until_the_next_recharge() {
+        let mut post = GuardPost {
+            area: 1519,
+            last_call: 60_000,
+            remaining: 10,
+        };
+        for tick in 1..=11 {
+            assert!(post.spend(60_000 + tick * 10_000));
+        }
+        assert_eq!(post.remaining, 0);
+        assert!(!post.spend(179_999));
+        assert!(post.spend(180_000));
+        assert_eq!(post.remaining, 0);
+        assert!(!post.spend(190_000));
+    }
+
+    #[test]
     fn benedictus_calls_a_stormwind_guard_and_shares_the_area_cooldown() {
         assert_eq!(guards(1519), Some((68, 0)));
         assert_eq!(cry(1519, 12), 4403);

@@ -170,7 +170,7 @@ pub(super) fn parry_haste(ctx: &ReducerContext, defender: &WorldEntity) {
     if main == 0 {
         return;
     }
-    let off = super::swing::usable_offhand(ctx, guid)
+    let off = super::swing::usable_offhand(ctx, defender)
         .map(|_| wait(Hand::Off, melee.as_ref().map(MeleeAttack::offhand_stamp)));
     let (hand, remaining) = parried_hand(main, off);
     let delay = if hand == Hand::Off {

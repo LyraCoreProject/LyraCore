@@ -1088,6 +1088,7 @@ fn settle(ctx: &ReducerContext, operation: u64) {
         .game_auction_transaction()
         .operation()
         .delete(operation);
+    crate::ghost::payment_settled(ctx, row.guid);
 }
 
 fn later(ctx: &ReducerContext, retry: Retry) {

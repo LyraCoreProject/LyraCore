@@ -4631,6 +4631,7 @@ impl FearSink for Scenario {
                 let c = creatures.get(&guid)?;
                 scope.covers(c.instance_id).then_some(Panicked {
                     aura_id: guid,
+                    deck: None,
                     confusion_origin: self.confusion_origins.get(&guid).copied(),
                     guid,
                     at: self.drawn_of(guid, c),
@@ -6030,6 +6031,46 @@ fn wolf_and_player(player_at: Point) -> Scenario {
 type Twist = fn(Scenario) -> Scenario;
 
 type CastEffect = (u64, u32, u64);
+
+#[test]
+fn guards_notice_hostile_creatures_without_a_player_owner() {
+    let mut world = wolf_and_player(p(75., 0., 10.)).tweak(WOLF, |c| c.guard = true);
+    let player = world.players.borrow()[0];
+    world.npc_targets.push(AggroTarget {
+        guid: 11713,
+        is_player: false,
+        at: p(8., 0., 10.),
+        ..player
+    });
+    aggro(&mut world, &catch_all(), &HashSet::from([WOLF]));
+    assert_eq!(world.pulls(), [(WOLF, 11713, Pull::Noticed)]);
+}
+
+#[test]
+fn relocation_limits_normal_aggro_even_with_the_full_level_bonus() {
+    for (distance, pulls) in [(39.9, 1), (40.1, 0)] {
+        let mut w = wolf_and_player(p(distance, 0., 10.))
+            .level(WOLF, 60)
+            .player_level(HUNTER, 1);
+        aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+        assert_eq!(w.pulls().len(), pulls);
+    }
+}
+
+#[test]
+fn stealth_relocation_warns_before_the_next_scheduled_scan() {
+    let at = p(4., 0., 10.);
+    let mut w = wolf_and_player(at).stealthed(HUNTER);
+    let stopped = w.players.borrow()[0];
+    assert!(!stopped.moving);
+    aggro_with_targets(
+        &mut w,
+        &HashSet::from([WOLF]),
+        &[stopped.relocated(FORWARD)],
+    );
+    assert_eq!(w.alerts, [(WOLF, at)]);
+    assert!(w.pulls().is_empty());
+}
 
 #[test]
 fn aynasha_notices_the_hostile_wave_before_it_has_a_victim() {

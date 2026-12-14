@@ -25,10 +25,15 @@ mod pet_autocast;
 pub(crate) mod spell_list;
 pub(in crate::creatures) use spell_list::named::{angerforge, aq_trash, gargoyle, lorik};
 
+pub(crate) use ctx::instance_target::created as instance_creature_created;
+#[cfg(test)]
 pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;
+pub(in crate::creatures) use ctx::instance_target::{lookup as instance_target, shield_member};
+pub(in crate::creatures) use ctx::wake_list;
 pub(crate) use ctx::{
     character_arrived, direct_attack, home_of, leg_position, pet_lost_victim, refresh_follow,
-    reselect_victim, run, start_follow, start_pet_chase, stop_on_stored_leg, unforced_cast_refused,
+    reselect_victim, run, start_follow, start_pet_chase, stealth_relocated, stop_on_stored_leg,
+    unforced_cast_refused,
 };
 pub(in crate::creatures) use ctx::{selectable_for_attack, set_chase_mode};
 pub(crate) use pet_autocast::PetAutocastSink;
@@ -370,6 +375,9 @@ impl Formation {
 
 pub(crate) trait IdleSink {
     fn formation(&self, guid: u64) -> Option<Formation>;
+    fn ground_slot(&self, _leader: &LegInFlight, slot: Point) -> Point {
+        slot
+    }
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature>;
     fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64>;
     fn route_of(&self, guid: u64) -> Vec<Waypoint>;
@@ -470,6 +478,14 @@ pub(crate) struct AggroTarget {
     pub moving: bool,
     pub detected_range_mod: f32,
     pub bounding_radius: f32,
+}
+
+impl AggroTarget {
+    // A stop can carry the last displacement before the next proximity pass.
+    fn relocated(mut self, previous_flags: u32) -> Self {
+        self.moving |= previous_flags & lyracore_shared::movement_flags::MASK_MOVING != 0;
+        self
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -726,6 +742,7 @@ pub(crate) struct Panicked {
     pub at: Point,
     pub source_at: Option<Point>,
     pub confusion_origin: Option<Point>,
+    pub deck: Option<crate::transport::timetable::Pose>,
     pub applied_micros: u64,
     pub fear_started_micros: u64,
     pub leg_started_micros: Option<u64>,
@@ -1468,7 +1485,7 @@ fn nearest_noticed<W: EngageSink>(
     let mut sensor_radius = None;
     // Creature::EnableMoveInLosEvent also lets BasicAI notice hostile NPCs
     // before they have a victim, including the waves approaching Aynasha.
-    let npcs = if s.can_assist && s.aggro_range.is_some() {
+    let npcs = if (s.guard || s.can_assist) && s.aggro_range.is_some() {
         w.npc_targets(s)
     } else {
         Vec::new()
@@ -1530,6 +1547,10 @@ fn nearest_noticed<W: EngageSink>(
                         radius = range
                             + p.bounding_radius
                             + *sensor_radius.get_or_insert_with(|| w.sensor_radius(s.guid));
+                    } else {
+                        // The relocation notifier bounds normal aggro, independently of
+                        // GetAttackDistance (also used for the threat area).
+                        radius = radius.min(40.0);
                     }
                     // GuardAI and GuardEventAI extend the radius only for a non-friendly
                     // aggressor. Their vertical check applies only to creature targets.
@@ -2517,6 +2538,7 @@ fn follow_formation<W: IdleSink + MotionSink>(
         return;
     };
     let dest = formation_slot(leader.dest, heading, slot.distance, slot.angle);
+    let dest = w.ground_slot(&leader, dest);
     let target = (dest.x, dest.y);
     let distance = (target.0 - c.at.x).hypot(target.1 - c.at.y);
     if distance < 0.2 {
@@ -2532,7 +2554,7 @@ fn follow_formation<W: IdleSink + MotionSink>(
         c.guid,
         Leg {
             to: (x, y),
-            z_fallback: leader.dest.z,
+            z_fallback: dest.z,
             dur_ms,
             gait: w.idle_gait(c.guid, if leader.run { Gait::Run } else { Gait::Walk }),
             hold_until_landed: true,
@@ -2800,6 +2822,34 @@ fn rout<W: RoutSink + MotionSink + IdleSink + EngageSink>(w: &mut W, tick: &Tick
     visited
 }
 
+fn deck_walk(
+    deck: crate::transport::timetable::Pose,
+    origin: Point,
+    x: u32,
+    y: u32,
+) -> (f32, f32, f32) {
+    let offset = |draw: u32| 4.0 * (draw as f32 / u32::MAX as f32) - 2.0;
+    let [x, y, z, _] = deck.carry([origin.x + offset(x), origin.y + offset(y), origin.z, 0.0]);
+    (x, y, z)
+}
+
+#[test]
+fn confusion_draws_each_deck_axis_from_the_original_passenger_offset() {
+    let deck = crate::transport::timetable::Pose {
+        map_id: 1,
+        position: [100.0, 20.0, 5.0],
+        orientation: std::f32::consts::FRAC_PI_2,
+    };
+    let origin = Point {
+        x: 4.0,
+        y: 1.0,
+        z: 2.0,
+    };
+    let (x, y, z) = deck_walk(deck, origin, u32::MAX, 0);
+    assert!((x - 101.0).abs() < 0.001 && (y - 26.0).abs() < 0.001);
+    assert_eq!(z, 7.0);
+}
+
 fn fear<W: FearSink + IdleSink>(w: &mut W, tick: &TickContext) -> usize {
     let mut panicked = w.panicked(&tick.scope);
     // Collapse multiple fear auras to one movement leg per creature per firing.
@@ -2813,23 +2863,32 @@ fn fear<W: FearSink + IdleSink>(w: &mut W, tick: &TickContext) -> usize {
         if c.frozen || c.leg_started_micros.is_some_and(|start| start >= started) {
             continue;
         }
-        let (target, gait) = match c.confusion_origin {
-            Some(origin) => (
-                wander_point(origin.x, origin.y, w.roll(), w.roll(), 4.0),
+        let (points, gait) = match (c.confusion_origin, c.deck) {
+            (Some(origin), Some(deck)) => (
+                vec![deck_walk(deck, origin, w.roll(), w.roll())],
                 Gait::Walk,
             ),
-            None => (
-                feared_flee_step(
-                    (c.at.x, c.at.y),
-                    c.source_at.map(|s| (s.x, s.y)),
-                    tick.now_micros.saturating_sub(started),
-                    w.roll(),
-                    w.roll(),
+            (Some(origin), None) => (
+                w.escape_path(
+                    &c,
+                    wander_point(origin.x, origin.y, w.roll(), w.roll(), 4.0),
+                ),
+                Gait::Walk,
+            ),
+            (None, _) => (
+                w.escape_path(
+                    &c,
+                    feared_flee_step(
+                        (c.at.x, c.at.y),
+                        c.source_at.map(|s| (s.x, s.y)),
+                        tick.now_micros.saturating_sub(started),
+                        w.roll(),
+                        w.roll(),
+                    ),
                 ),
                 Gait::Run,
             ),
         };
-        let points = w.escape_path(&c, target);
         let length = lyracore_shared::movement_path::length((c.at.x, c.at.y, c.at.z), &points);
         let limit = if gait == Gait::Walk { 4.0 } else { 45.0 };
         if !length.is_finite() || length <= 0.0 || length > limit {

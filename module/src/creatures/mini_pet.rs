@@ -41,12 +41,7 @@ pub(crate) fn remove(ctx: &ReducerContext, owner: u64) {
 /// Spell::EffectSummonCritter checks the template before dismissing the previous occupant.
 pub(crate) fn summon(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) -> Option<u64> {
     let guid = slot(caster)?;
-    if effect.p0_kind != crate::spell::P_ENTRY
-        || !matches!(
-            effect.p0,
-            14305 | 14444 | 14878 | 15429 | 15698 | 15705 | 15706 | 15710 | 16085
-        )
-    {
+    if effect.p0_kind != crate::spell::P_ENTRY || effect.p0 <= 0 {
         return None;
     }
     let entities = ctx.db.game_world_entity();
@@ -72,7 +67,6 @@ pub(crate) fn summon(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) ->
     let mut pet = super::pet::build_owned_pet(ctx, &owner, &template, guid, pose);
     // Pet::Create makes mini-pets immune to both players and NPCs.
     pet.unit_flags |= 0x100 | 0x200;
-    let level = pet.level as u8;
     super::spawn::insert_creature_entity(ctx, pet);
     if template.entry == 15429 {
         let _ = crate::spell::cast_triggered(ctx, guid, 25163, level, guid);

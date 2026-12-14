@@ -51,9 +51,10 @@ fn presence(shard: &Standalone) -> String {
 }
 
 fn live_pet(shard: &Standalone) -> Option<Row> {
+    let pet = support::live_pet_guid(shard, 1)?;
     shard
         .query_rows(&format!(
-            "SELECT owner_guid, entry, level, health, max_health, display_id FROM game_world_entity WHERE guid = {HUNTER_PET}"
+            "SELECT guid, owner_guid, entry, level, health, max_health, display_id FROM game_world_entity WHERE guid = {pet}"
         ))
         .pop()
 }
@@ -481,10 +482,12 @@ fn call_pet_builds_the_dismissed_pet_from_its_durable_identity() {
         (0, 0),
         "the built pet holds its vitals"
     );
+    let called = number::<u64>(&live, "guid");
+    assert_ne!(called, HUNTER_PET);
     assert_eq!(live["display_id"], tamed_display);
     assert_eq!(
         shard.query_rows(&format!(
-            "SELECT hunter_pet_id FROM game_live_pet_kind WHERE pet_guid = {HUNTER_PET}"
+            "SELECT hunter_pet_id FROM game_live_pet_kind WHERE pet_guid = {called}"
         ))[0]["hunter_pet_id"],
         shard.query_rows("SELECT pet_id FROM game_hunter_pet WHERE owner_guid = 1")[0]["pet_id"]
     );
@@ -493,7 +496,7 @@ fn call_pet_builds_the_dismissed_pet_from_its_durable_identity() {
             "SELECT live_pet_guid, name, level, loyalty_level, happiness FROM game_hunter_pet_protocol WHERE owner_guid = 1",
         )
         .remove(0);
-    assert_eq!(number::<u64>(&protocol, "live_pet_guid"), HUNTER_PET);
+    assert_eq!(number::<u64>(&protocol, "live_pet_guid"), called);
     assert_eq!(protocol["name"], "Fang");
     assert_eq!(protocol["level"], "12");
     assert_eq!(protocol["loyalty_level"], "3");
@@ -612,8 +615,9 @@ fn the_pet_bar_dismiss_leaves_a_hunter_pet_and_dismisses_a_summoned_pet() {
         "UPDATE game_spell_effect SET p0 = {BOAR} WHERE spell_id = {TAME}"
     ));
     cast_at_self(&shard);
+    let summoned = support::live_pet_guid(&shard, 1).unwrap();
     let kind = shard.query_rows(&format!(
-        "SELECT hunter_pet_id FROM game_live_pet_kind WHERE pet_guid = {HUNTER_PET}"
+        "SELECT hunter_pet_id FROM game_live_pet_kind WHERE pet_guid = {summoned}"
     ));
     assert_eq!(
         kind[0]["hunter_pet_id"], "0",
@@ -661,7 +665,8 @@ fn a_spell_aimed_at_the_caster_pet_heals_the_pet_and_is_refused_without_a_live_p
 
     make_tame_call_pet(&shard);
     cast_at_self(&shard);
-    shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    let called = support::live_pet_guid(&shard, 1).unwrap();
+    shard.assert_call("debug_kill_creature", &[HUNTER, &called.to_string()]);
     assert_eq!(presence(&shard), DEAD);
     aim_tame_at_pet(&shard, lyracore_shared::spell::taxonomy::E_HEAL, 100_000);
     assert_cast_refused(&shard, "the caster's pet is dead");
@@ -1054,8 +1059,9 @@ fn cast_until_resolved(shard: &Standalone, spell_id: u32) {
 
 /// When the pet's buff expires, in Unix microseconds; `None` while the pet does not hold it.
 fn pet_buff_expiry(shard: &Standalone) -> Option<i64> {
+    let pet = support::live_pet_guid(shard, 1)?;
     let rows = shard.query_rows(&format!(
-        "SELECT expires_at FROM game_aura WHERE target_guid = {HUNTER_PET} AND spell_id = {PET_BUFF}"
+        "SELECT expires_at FROM game_aura WHERE target_guid = {pet} AND spell_id = {PET_BUFF}"
     ));
     assert!(rows.len() <= 1, "one buff Aura at most: {rows:?}");
     rows.first().map(|row| {
@@ -1109,7 +1115,8 @@ fn revive_pet_restores_only_death_persistent_buffs() {
         }
         cast_until_resolved(&shard, PET_BUFF);
         assert!(pet_buff_expiry(&shard).is_some());
-        shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+        let pet = support::live_pet_guid(&shard, 1).unwrap();
+        shard.assert_call("debug_kill_creature", &[HUNTER, &pet.to_string()]);
         assert!(pet_buff_expiry(&shard).is_none());
         cast_at_self(&shard);
         assert!(live_pet(&shard).is_some());
@@ -1139,8 +1146,9 @@ fn call_pet_restores_the_cast_item_of_a_saved_buff() {
     )[0];
     shard.assert_call("gw_use_item", &[&actor(HUNTER), &item["slot"]]);
     let source = || {
+        let pet = support::live_pet_guid(&shard, 1).unwrap();
         let aura = &shard.query_rows(&format!(
-            "SELECT id FROM game_aura WHERE target_guid = {HUNTER_PET} AND spell_id = {PET_BUFF}"
+            "SELECT id FROM game_aura WHERE target_guid = {pet} AND spell_id = {PET_BUFF}"
         ))[0];
         shard.query_rows(&format!(
             "SELECT item_guid FROM game_item_aura WHERE aura_id = {}",
@@ -1517,7 +1525,7 @@ fn live_pet_flags(shard: &Standalone) -> u32 {
     let row = shard
         .query_rows(&format!(
             "SELECT unit_flags FROM game_world_entity WHERE guid = {}",
-            HUNTER_PET
+            support::live_pet_guid(shard, 1).unwrap()
         ))
         .remove(0);
     number(&row, "unit_flags")

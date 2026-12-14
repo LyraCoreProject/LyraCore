@@ -233,7 +233,8 @@ fn owner(name: &str) -> Owner {
 
 impl Owner {
     fn pet(&self) -> u64 {
-        guid::character_pet(self.guid)
+        support::live_pet_guid(&self.shard, self.guid)
+            .unwrap_or_else(|| guid::character_pet(self.guid))
     }
 
     fn wild_boar(&self) -> u64 {
@@ -1739,7 +1740,7 @@ fn a_pet_keeps_its_cooldowns_through_a_dismissal_and_another_pet_starts_without_
         "vmangos saves a pet's cooldowns in pet_spell_cooldown"
     );
 
-    // A summon with a creature entry replaces the Hunter pet behind the same pet GUID.
+    // A summon with a creature entry replaces the Hunter pet.
     hunter.cast_on_self(&SUMMON.to_string());
     assert_eq!(
         number::<u32>(&hunter.pet_rows("entry")[0], "entry"),

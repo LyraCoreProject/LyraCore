@@ -219,7 +219,12 @@ fn equipment_is_current(ctx: &ReducerContext, row: &crate::EncounterEquip) -> bo
         .is_some_and(|entity| !entity.is_player() && entity.instance_id == row.instance_id)
 }
 
+fn virtual_material(material: Option<i32>) -> u8 {
+    material.unwrap_or_default() as u8
+}
+
 fn shown_items(ctx: &ReducerContext, row: &crate::EncounterEquip) -> [codec::VirtualItemView; 3] {
+    use crate::items::tables::game_item_query;
     let item = |display_id: u32, entry: u32| {
         let template = if entry == 0 {
             None
@@ -235,8 +240,13 @@ fn shown_items(ctx: &ReducerContext, row: &crate::EncounterEquip) -> [codec::Vir
                 display_id,
                 class: template.class,
                 subclass: template.subclass,
-                // The item template keeps no material.
-                material: 0,
+                material: virtual_material(
+                    ctx.db
+                        .game_item_query()
+                        .entry()
+                        .find(entry)
+                        .map(|query| query.material),
+                ),
                 inventory_type: template.inventory_type,
                 sheath: template.sheath,
             },
@@ -276,6 +286,13 @@ mod tests {
     use super::*;
     use crate::creatures::tick::{CreaturePath, CreaturePathPoint};
 
+    #[test]
+    fn virtual_items_pack_the_low_byte_of_the_signed_material() {
+        assert_eq!(virtual_material(Some(-1)), 255);
+        assert_eq!(virtual_material(Some(7)), 7);
+        assert_eq!(virtual_material(None), 0);
+    }
+
     fn leg() -> CreatureSpline {
         CreatureSpline {
             guid: 1,
@@ -301,6 +318,7 @@ mod tests {
             inform_point: None,
             flying: false,
             ignore_ground: false,
+            scripted_point: false,
         }
     }
 

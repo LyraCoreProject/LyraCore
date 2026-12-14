@@ -149,15 +149,46 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
     let Some(character) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
+    notice_character(
+        ctx,
+        &character,
+        crate::world::position(ctx, &character),
+        None,
+    );
+}
+
+pub(crate) fn stealth_relocated(ctx: &ReducerContext, mover: &WorldEntity, old_flags: u32) {
+    if crate::modifiers::concealment(crate::modifiers::aura_amounts(ctx, mover.guid))
+        .1
+        .is_none()
+    {
+        return;
+    }
+    if let Some(character) = ctx.db.game_world_entity().guid().find(mover.guid) {
+        // Small moves need not have crossed the position persistence threshold.
+        notice_character(ctx, &character, Position::stored(mover), Some(old_flags));
+    }
+}
+
+fn notice_character(
+    ctx: &ReducerContext,
+    character: &WorldEntity,
+    at: Position,
+    previous: Option<u32>,
+) {
     if !character.detectable_at(crate::time::now_ms(ctx)) {
         return;
     }
-    let at = crate::world::position(ctx, &character);
-    let target = aggro_target(ctx, &character, at);
+    let guid = character.guid;
+    let target = aggro_target(ctx, character, at).relocated(previous.unwrap_or_default());
     if !super::is_aggro_candidate(target.dead, target.godmode, target.taxi_flying) {
         return;
     }
-    let radius = lyracore_shared::spatial::DEFAULT_VISIBILITY_RADIUS;
+    let radius = if previous.is_some() {
+        30.
+    } else {
+        lyracore_shared::spatial::DEFAULT_VISIBILITY_RADIUS
+    };
     let active = crate::helpers::entities_near(
         ctx,
         character.map_id,
@@ -388,7 +419,14 @@ impl<'a> CtxWorld<'a> {
             last_move_ms: c.last_move_ms,
             routing: tick::creature_is_routing(self.ctx, &c),
             leg: leg.map(|s| as_leg(s, false)),
-            sessile: (c.has_trait(constants::creature_traits::SESSILE)
+            sessile: ((c.has_trait(constants::creature_traits::SESSILE)
+                && !self
+                    .ctx
+                    .db
+                    .game_creature_spell_list_state()
+                    .creature_guid()
+                    .find(c.guid)
+                    .is_some_and(|state| state.movement_released))
                 || crate::instance::molten_core::ragnaros::is_boss(&c))
                 && !crate::spell::charm::runs_pet_ai(self.ctx, &c),
             stay: crate::creatures::pet_power::is_character_pet(&c) && {
@@ -759,7 +797,67 @@ pub(crate) fn home_of(ctx: &ReducerContext, guid: u64) -> Option<Home> {
     spawn().map(Home::spawn_idle)
 }
 
+// MoveSplineInit replaces vertex zero with the current position. Continue at the
+// first unsent vertex when the wire format requires more than one spline.
+fn cyclic_segment(
+    route: &[Waypoint],
+    cursor: Option<usize>,
+) -> Option<(u64, Vec<lyracore_shared::movement_path::Point>)> {
+    use lyracore_shared::movement_path;
+    let start = cursor.unwrap_or(1);
+    let vertices: Vec<_> = route
+        .get(start..)?
+        .iter()
+        .take(movement_path::MAX_POINTS)
+        .map(|wp| (wp.at.x, wp.at.y, wp.at.z))
+        .collect();
+    (1..=vertices.len()).rev().find_map(|n| {
+        movement_path::wire_points(&vertices[..n])
+            .map(|points| (route.get(start + n).map_or(0, |wp| wp.id), points))
+    })
+}
+
+#[test]
+fn cyclic_splines_resume_at_the_first_unsent_vertex_and_wrap_to_the_start() {
+    let mut route: Vec<_> = (0..=65)
+        .map(|i| {
+            Waypoint::passing(
+                i + 100,
+                Point {
+                    x: i as f32,
+                    y: 0.,
+                    z: 0.,
+                },
+            )
+        })
+        .collect();
+    route.push(Waypoint::passing(166, route[0].at));
+    let (next, first) = cyclic_segment(&route, None).unwrap();
+    assert_eq!((next, first.len()), (165, 64));
+    assert_eq!(first[0], (1., 0., 0.));
+    assert_eq!(first[63], (64., 0., 0.));
+    let cursor = route.iter().position(|p| p.id == next);
+    let (next, last) = cyclic_segment(&route, cursor).unwrap();
+    assert_eq!(last, [(65., 0., 0.), (0., 0., 0.)]);
+    assert_eq!(next, 0);
+    assert_eq!(
+        cyclic_segment(&route, route.iter().position(|p| p.id == next))
+            .unwrap()
+            .1,
+        first
+    );
+}
+
 impl IdleSink for CtxWorld<'_> {
+    fn ground_slot(&self, leader: &LegInFlight, slot: Point) -> Point {
+        crate::creatures::patrol::ground_slot(
+            self.ctx,
+            leader.map_id,
+            leader.instance_id,
+            leader.dest,
+            slot,
+        )
+    }
     fn formation(&self, guid: u64) -> Option<super::Formation> {
         let member = crate::pass::unit(self.ctx, guid)?;
         let (slot, leader) = crate::creatures::patrol::formation(self.ctx, &member)?;
@@ -919,21 +1017,10 @@ impl IdleSink for CtxWorld<'_> {
             .start_with_options(self.ctx, guid, None, if flying { 0x48 } else { 0x40 })
             .is_ok();
         }
-        // MoveSplineInit replaces vertex zero with the current position. Split only
-        // where the vanilla packet's count or signed offsets require another leg.
-        let start = cursor.unwrap_or(1);
-        let vertices: Vec<_> = route[start..]
-            .iter()
-            .take(movement_path::MAX_POINTS)
-            .map(point)
-            .collect();
-        let Some((count, points)) = (1..=vertices.len())
-            .rev()
-            .find_map(|n| movement_path::wire_points(&vertices[..n]).map(|p| (n, p)))
-        else {
+        let Some((next, points)) = cyclic_segment(route, cursor) else {
             return false;
         };
-        actor.wp_target = route.get(start + count).map_or(0, |wp| wp.id);
+        actor.wp_target = next;
         let duration =
             (movement_path::length(origin, &points) / self.speed_of(guid, gait) * 1000.) as u32;
         let course = leg::path_course(self.ctx, actor.map_id, &points, duration.max(1), run)
@@ -1307,8 +1394,14 @@ impl IdleSink for CtxWorld<'_> {
         held: bool,
     ) {
         if let Some(e) = self.ctx.db.game_world_entity().guid().find(guid) {
-            let course = leg::path_course(self.ctx, e.map_id, points, dur_ms, gait == Gait::Run)
-                .held_until_landed(held);
+            let course = if e.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
+                && points.len() == 1
+            {
+                leg::Course::straight(points[0], dur_ms, gait == Gait::Run)
+            } else {
+                leg::path_course(self.ctx, e.map_id, points, dur_ms, gait == Gait::Run)
+            }
+            .held_until_landed(held);
             leg::start(self.ctx, e, course);
         }
     }
@@ -2196,25 +2289,26 @@ fn dismounts(effect: &crate::SpellEffect) -> bool {
 }
 
 /// vmangos `SpellEntry::IsTargetPowerTypeValid`: a spell whose every effect burns, drains or leeches
-/// a power the target lacks has nothing to do. Effect 8 with another power imports as scripted.
+/// a power the target lacks has nothing to do.
 fn target_power_type_valid(effects: &[crate::SpellEffect], target_power: u8) -> bool {
     use lyracore_shared::packing::power_type::{HAPPINESS, MANA};
     use lyracore_shared::spell::taxonomy::{
-        A_PERIODIC_ENERGIZE, E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_POWER_BURN,
+        A_PERIODIC_ENERGIZE, E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_POWER_BURN, E_SCRIPTED,
+        P_POWER_TYPE,
     };
+    const POWER_BURN_MANA: i32 = 162;
     effects.is_empty()
         || effects.iter().any(|effect| {
             let needs = match effect.kind {
-                // The importer drops the power type of effect 62; the Module burns mana only.
-                E_POWER_BURN | E_DRAIN_MANA => MANA,
-                E_DRAIN_HAPPINESS => HAPPINESS,
-                // A negative p1 marks SPELL_AURA_PERIODIC_MANA_LEECH; p0 holds its power type.
-                A_PERIODIC_ENERGIZE if effect.p1 < 0 => {
-                    return effect.p0 == i32::from(target_power)
-                }
+                E_DRAIN_MANA => i32::from(MANA),
+                E_DRAIN_HAPPINESS => i32::from(HAPPINESS),
+                E_POWER_BURN => effect.p0,
+                E_SCRIPTED if effect.p0_kind == P_POWER_TYPE => effect.p0,
+                // Negative p1 denotes periodic leech. Burn retains the source aura id.
+                A_PERIODIC_ENERGIZE if effect.p1 < 0 || effect.p1 == POWER_BURN_MANA => effect.p0,
                 _ => return true,
             };
-            needs == target_power
+            needs == i32::from(target_power)
         })
 }
 
@@ -2265,19 +2359,30 @@ fn missing_health_pct(health: u32, max_health: u32) -> u32 {
     100u64.saturating_sub(u64::from(health) * 100 / u64::from(max_health)) as u32
 }
 
-impl SpellListSink for CtxWorld<'_> {
-    fn alterac_special(&mut self, guid: u64, now: u64, initial_whirlwind: Option<u64>) -> u64 {
-        self.combat_rows.forget();
-        crate::creatures::alterac_command::special(self.ctx, guid, now, initial_whirlwind)
-    }
-    fn arena_invoke(&mut self, guid: u64, target: u64) -> bool {
-        self.combat_rows.forget();
-        crate::creatures::dire_maul_reactions::arena_invoke(self.ctx, guid, target)
-    }
-    fn due_list_casters(&self, scope: &TickScope, now_ms: u64) -> Vec<ListCaster> {
+pub(in crate::creatures) fn wake_list(ctx: &ReducerContext, actor: u64) {
+    let Some(attack) = ctx.db.game_melee_attack().attacker_guid().find(actor) else {
+        return;
+    };
+    let Some(unit) = ctx.db.game_world_entity().guid().find(actor) else {
+        return;
+    };
+    let now = crate::time::now_ms(ctx);
+    let mut world = CtxWorld::between_ticks(ctx);
+    let mut casters = world.list_casters(&TickScope::Only(unit.instance_id), now, &[attack]);
+    // Named encounter AI has its own UpdateAI cadence.
+    casters.retain(|caster| caster.named.is_none());
+    super::spell_list::run_casters(&mut world, casters, now);
+}
+
+impl CtxWorld<'_> {
+    fn list_casters(
+        &self,
+        scope: &TickScope,
+        now_ms: u64,
+        attacks: &[MeleeAttack],
+    ) -> Vec<ListCaster> {
         let states = self.ctx.db.game_creature_spell_list_state();
-        self.combat_rows
-            .melee(self.ctx)
+        attacks
             .iter()
             .filter(|row| !row.unreachable_evade(now_ms))
             .filter_map(|row| {
@@ -2380,6 +2485,7 @@ impl SpellListSink for CtxWorld<'_> {
                     timers: state.map(|state| ListTimers {
                         next_pass_ms: state.next_pass_ms,
                         ready_ms: state.slot_ready_ms,
+                        main_attempted: false,
                         holds_position: state.holds_position,
                         cast_spell_id: state.cast_spell_id,
                         cast_ends_ms: state.cast_ends_ms,
@@ -2388,6 +2494,29 @@ impl SpellListSink for CtxWorld<'_> {
                 })
             })
             .collect()
+    }
+}
+
+impl SpellListSink for CtxWorld<'_> {
+    fn arcing_remaining(&self, guid: u64) -> u32 {
+        use crate::game_creature_ai_state;
+        self.ctx
+            .db
+            .game_creature_ai_state()
+            .creature_guid()
+            .find(guid)
+            .map_or(0, |s| s.arcing_remaining_ms)
+    }
+    fn alterac_special(&mut self, guid: u64, now: u64, initial_whirlwind: Option<u64>) -> u64 {
+        self.combat_rows.forget();
+        crate::creatures::alterac_command::special(self.ctx, guid, now, initial_whirlwind)
+    }
+    fn arena_invoke(&mut self, guid: u64, target: u64) -> bool {
+        self.combat_rows.forget();
+        crate::creatures::dire_maul_reactions::arena_invoke(self.ctx, guid, target)
+    }
+    fn due_list_casters(&self, scope: &TickScope, now_ms: u64) -> Vec<ListCaster> {
+        self.list_casters(scope, now_ms, &self.combat_rows.melee(self.ctx))
     }
     fn list_caster_is_casting(&self, guid: u64) -> bool {
         crate::spell::is_non_melee_spell_casting(self.ctx, guid)
@@ -2504,7 +2633,7 @@ impl SpellListSink for CtxWorld<'_> {
     fn list_instance_creature(&self, caster: u64, key: u32) -> Option<u64> {
         let entities = self.ctx.db.game_world_entity();
         let caster = entities.guid().find(caster)?;
-        instance_target::resolve(&caster, key, |entry| entities.by_entry().filter(entry))
+        instance_target::lookup(self.ctx, &caster, key)
     }
     fn list_event_unit(
         &self,
@@ -2965,6 +3094,21 @@ impl SpellListSink for CtxWorld<'_> {
             return Some(0);
         }
         started.ok()?;
+        if slot.cast_flags & cast_flag::MAIN_RANGED_SPELL != 0 {
+            // A scheduled cast can begin between movement ticks.
+            if let Some(mut mover) = self
+                .ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(caster.guid)
+                .filter(|u| !u.dead && self.leg_of(u).is_some())
+            {
+                leg::stop(self.ctx, &mut mover);
+                mover.leg_ends_ms = 0;
+                mover.update(self.ctx);
+            }
+        }
         if slot.spell_id == 13736 && caster.named.is_some() {
             crate::creatures::alterac_command::whirlwind(self.ctx, &unit, pass_ms);
         }
@@ -3026,13 +3170,28 @@ impl SpellListSink for CtxWorld<'_> {
         {
             return;
         }
-        let held_before = stored.as_ref().is_some_and(|row| row.holds_position);
+        let held_before = stored.as_ref().is_some_and(|row| row.holds_melee);
+        let script_melee = eventai::melee_enabled(self.ctx, caster.guid);
+        let holds_melee = if timers.main_attempted || caster.named.is_some() {
+            timers.holds_position
+        } else {
+            held_before
+        };
+        let released = timers.main_attempted && !timers.holds_position;
+        if released {
+            eventai::movement::resume_combat_movement(self.ctx, caster.guid);
+            if !script_melee {
+                eventai::mobility::set_auto_attack(self.ctx, caster.guid, true);
+            }
+        }
         let state = CreatureSpellListState {
             creature_guid: caster.guid,
             list_id: caster.list_id,
             next_pass_ms: timers.next_pass_ms,
             slot_ready_ms: timers.ready_ms,
             holds_position: timers.holds_position,
+            holds_melee,
+            movement_released: released || stored.as_ref().is_some_and(|row| row.movement_released),
             victim_unreachable_ms: stored
                 .as_ref()
                 .map_or(0, |stored| stored.victim_unreachable_ms),
@@ -3044,11 +3203,10 @@ impl SpellListSink for CtxWorld<'_> {
         } else {
             states.insert(state);
         }
-        if let Some(enabled) = spell_list::melee_toggled(
-            held_before,
-            timers.holds_position,
-            eventai::melee_enabled(self.ctx, caster.guid),
-        ) {
+        if caster.named.is_none() {
+            spell_list::arm(self.ctx, caster.guid, timers.next_pass_ms);
+        }
+        if let Some(enabled) = spell_list::melee_toggled(held_before, holds_melee, script_melee) {
             crate::native::combat::melee_toggled(self.ctx, caster.guid, enabled);
         }
     }
@@ -3450,6 +3608,7 @@ pub struct CreatureControlMotion {
     pub retry_micros: u64,
     #[default(0u64)]
     pub fear_started_micros: u64,
+    pub carrier: u64,
 }
 
 crate::outside_table_catalog!(game_creature_control_motion);
@@ -3485,16 +3644,32 @@ impl FearSink for CtxWorld<'_> {
                     return None;
                 }
                 let at = self.point_of(&c);
-                let state = motions.aura_id().find(a.id).unwrap_or_else(|| {
-                    motions.insert(CreatureControlMotion {
-                        aura_id: a.id,
-                        x: at.x,
-                        y: at.y,
-                        z: at.z,
-                        retry_micros: 0,
-                        fear_started_micros: if confused { 0 } else { now },
-                    })
-                });
+                let (carrier, deck) = if confused
+                    && c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
+                {
+                    let (carrier, pose) = crate::transport::control_deck(self.ctx, &c)?;
+                    (carrier, Some(pose))
+                } else {
+                    (0, None)
+                };
+                let state = motions
+                    .aura_id()
+                    .find(a.id)
+                    .filter(|state| state.carrier == carrier)
+                    .unwrap_or_else(|| {
+                        let world = [at.x, at.y, at.z, 0.0];
+                        let [x, y, z, _] = deck.map_or(world, |pose| pose.relative(world));
+                        motions.aura_id().delete(a.id);
+                        motions.insert(CreatureControlMotion {
+                            aura_id: a.id,
+                            carrier,
+                            x,
+                            y,
+                            z,
+                            retry_micros: 0,
+                            fear_started_micros: if confused { 0 } else { now },
+                        })
+                    });
                 Some(Panicked {
                     aura_id: a.id,
                     guid: c.guid,
@@ -3503,6 +3678,7 @@ impl FearSink for CtxWorld<'_> {
                         .guid()
                         .find(a.caster_guid)
                         .map(|s| self.point_of(&s)),
+                    deck,
                     confusion_origin: confused.then_some(Point {
                         x: state.x,
                         y: state.y,
@@ -3554,7 +3730,10 @@ impl PetSink for CtxWorld<'_> {
             // Cannonball Runner has no AttackStart, follow or sight attack.
             .filter(|p| !matches!(p.entry, 11199 | 15224))
             // Totem::Update keeps an elemental totem idle even while its owner moves.
-            .filter(|p| crate::creatures::eventai::mobility::totem_slot(self.ctx, p.guid).is_none())
+            .filter(|p| {
+                crate::creatures::eventai::mobility::totem_slot(self.ctx, p.guid).is_none()
+                    || crate::spell::charm::is_charmed(self.ctx, p.guid)
+            })
             .filter(|p| !p.dead || !crate::creatures::guardian::is_guardian(self.ctx, p.guid))
             // An owner between maps has no entity, so its pet waits rather than being dismissed.
             .filter(|p| {
@@ -3564,7 +3743,8 @@ impl PetSink for CtxWorld<'_> {
             .map(|p| {
                 let (pet_at, _, pet_moving) = self.follow_pose(&p);
                 let mini = crate::creatures::mini_pet::is_mini_pet(p.guid, p.owner_guid);
-                let guardian = crate::creatures::guardian::is_guardian(self.ctx, p.guid);
+                let guardian = crate::creatures::guardian::is_guardian(self.ctx, p.guid)
+                    && !crate::spell::charm::is_charmed(self.ctx, p.guid);
                 let victim = melee
                     .attacker_guid()
                     .find(p.guid)
@@ -3921,6 +4101,28 @@ mod spell_target_tests {
             combat_reach: 1.5,
             is_character: false,
             moving: false,
+        }
+    }
+
+    #[test]
+    fn creature_casts_require_the_imported_resource_for_burn_and_scripted_drain() {
+        use lyracore_shared::packing::power_type::{ENERGY, MANA};
+        use lyracore_shared::spell::taxonomy::{
+            A_PERIODIC_ENERGIZE, E_POWER_BURN, E_SCRIPTED, P_POWER_TYPE,
+        };
+        for (kind, p1) in [
+            (E_SCRIPTED, 0),
+            (E_POWER_BURN, 50),
+            (A_PERIODIC_ENERGIZE, 162),
+        ] {
+            let mut effect = crate::SpellEffect::blank(1, 0);
+            effect.kind = kind;
+            effect.p0_kind = P_POWER_TYPE;
+            effect.p0 = i32::from(ENERGY);
+            effect.p1 = p1;
+            let effects = [effect];
+            assert!(!target_power_type_valid(&effects, MANA));
+            assert!(target_power_type_valid(&effects, ENERGY));
         }
     }
 

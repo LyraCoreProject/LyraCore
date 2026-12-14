@@ -29,6 +29,19 @@ fn actor(fight: &mut Fight, entry: u32, health: u32, distance: f32) {
 }
 
 #[test]
+fn ironaya_rearms_arcing_smash_on_refusal_and_waits_past_thirteen_seconds() {
+    let mut f = fight(7228, 100, 4.0);
+    f.refused.borrow_mut().insert(8374);
+    f.pass(T0);
+    assert_eq!(f.timers().ready_ms[1], T0 + 13000);
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 13000);
+    assert!(f.casts.is_empty());
+    f.pass(T0 + 13001);
+    assert_eq!(f.casts, [(CREATURE, 8374, CREATURE)]);
+}
+
+#[test]
 fn uldaman_threat_switches_on_refusal_and_only_slumber_repeats() {
     for (entry, spell, delay) in [(7228, 10101, 0), (4863, 3636, 2001)] {
         let mut f = fight(entry, 49, 4.0);

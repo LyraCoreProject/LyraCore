@@ -32,7 +32,7 @@ pub(super) use scripted_effect::start_self;
 pub(crate) use targeting::blink_forward;
 pub(super) use targeting::roll_spell_damage;
 pub(crate) use targeting::{
-    apply_direct_heal, apply_effect, aura_apply, aura_has_visible_slot, aura_points,
+    apply_direct_heal, apply_effect, aura_apply, aura_flags, aura_has_visible_slot, aura_points,
     displaces_other_rank, faction_target_violation, frozen_eff_p1, helps_units, place_aura,
     queued_strike_chain, recipe_reagents, resurrection_percent, select_targets, spell_misses,
     AuraPlacement, ItemGrantOutcome, Selection,

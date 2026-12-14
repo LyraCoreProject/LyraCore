@@ -55,6 +55,8 @@ pub enum Table {
     FishingLoot,
     CreatureCast,
     CreatureSpell,
+    CreatureSpellList,
+    CreatureSpellListSlot,
     TrainerSpell,
     GossipMenu,
     GossipMenuProfile,
@@ -104,6 +106,8 @@ impl Table {
         Self::FishingLoot,
         Self::CreatureCast,
         Self::CreatureSpell,
+        Self::CreatureSpellList,
+        Self::CreatureSpellListSlot,
         Self::TrainerSpell,
         Self::GossipMenu,
         Self::GossipMenuProfile,
@@ -154,6 +158,8 @@ impl Table {
             Self::FishingLoot => "game_fishing_loot",
             Self::CreatureCast => "game_creature_cast",
             Self::CreatureSpell => "game_creature_spell",
+            Self::CreatureSpellList => "game_creature_spell_list",
+            Self::CreatureSpellListSlot => "game_creature_spell_list_slot",
             Self::TrainerSpell => "game_trainer_spell",
             Self::GossipMenu => "game_gossip_menu",
             Self::GossipMenuProfile => "game_gossip_menu_profile",
@@ -207,7 +213,10 @@ impl Table {
             | Self::GameobjectLoot
             | Self::SkinningLoot
             | Self::FishingLoot => LOOT_FAMILY,
-            Self::CreatureCast | Self::CreatureSpell => CAST_FAMILY,
+            Self::CreatureCast
+            | Self::CreatureSpell
+            | Self::CreatureSpellList
+            | Self::CreatureSpellListSlot => CAST_FAMILY,
             Self::TrainerSpell => TRAINER_FAMILY,
             Self::GossipMenu
             | Self::GossipMenuProfile
@@ -252,6 +261,8 @@ impl Table {
             "game_fishing_loot" => Some(Self::FishingLoot),
             "game_creature_cast" => Some(Self::CreatureCast),
             "game_creature_spell" => Some(Self::CreatureSpell),
+            "game_creature_spell_list" => Some(Self::CreatureSpellList),
+            "game_creature_spell_list_slot" => Some(Self::CreatureSpellListSlot),
             "game_trainer_spell" => Some(Self::TrainerSpell),
             "game_gossip_menu" => Some(Self::GossipMenu),
             "game_gossip_menu_profile" => Some(Self::GossipMenuProfile),
@@ -348,6 +359,7 @@ impl Table {
             | Self::SkinningLoot
             | Self::FishingLoot
             | Self::CreatureSpell
+            | Self::CreatureSpellListSlot
             | Self::TrainerSpell
             | Self::NpcTextSlot
             | Self::CreateinfoSpell
@@ -355,7 +367,7 @@ impl Table {
             | Self::CreatureAiBroadcastText
             | Self::CreatureAiSummon
             | Self::QuestEventRequirement => name == "id",
-            Self::CreatureCast => name == "creature_entry",
+            Self::CreatureCast | Self::CreatureSpellList => name == "creature_entry",
             Self::GossipMenuProfile => name == "menu_id",
             Self::GossipMenuProfileOption
             | Self::GossipOption

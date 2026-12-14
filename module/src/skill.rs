@@ -110,13 +110,34 @@ fn next_skill(current: u16, cap: u16) -> Option<u16> {
 }
 
 // SpellCaster::GetLevelForTarget with the default WorldBossLevelDiff.
-fn defense_attacker_level(level: u32, attacker_level: u32, rank: Option<u8>) -> u32 {
+fn relative_level(opponent_level: u32, unit_level: u32, rank: Option<u8>) -> u32 {
     const WORLD_BOSS: u8 = 3;
     if rank == Some(WORLD_BOSS) {
-        (level + 3).min(255)
+        opponent_level.saturating_add(3).min(255)
     } else {
-        attacker_level
+        unit_level
     }
+}
+
+pub(crate) fn level_for_opponent(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    opponent_level: u32,
+) -> u32 {
+    if unit.is_player()
+        || crate::creatures::pet::is_pet(unit.guid, unit.owner_guid, || {
+            crate::creatures::guardian::is_guardian(ctx, unit.guid)
+        })
+    {
+        return unit.level;
+    }
+    let rank = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(unit.entry)
+        .map(|t| t.rank);
+    relative_level(opponent_level, unit.level, rank)
 }
 
 fn defense_skillup_chance_bp(current: u32, level: u32, attacker_level: u32) -> u32 {
@@ -358,6 +379,10 @@ pub(crate) fn effective_skill(ctx: &ReducerContext, skill: &PlayerSkill, maximum
     } else {
         skill.current
     };
+    skill_with_bonuses(base, temporary, permanent)
+}
+
+pub(crate) fn skill_with_bonuses(base: u16, temporary: i16, permanent: i16) -> u16 {
     (i32::from(base) + i32::from(temporary) + i32::from(permanent)).max(0) as u16
 }
 
@@ -468,20 +493,7 @@ pub(crate) fn gain_defense_skill(
         return;
     }
     roll_and_raise_skill(ctx, target.guid, skill_line::DEFENSE, |current| {
-        // Pets never count as world bosses, even when summoned from a boss template.
-        let pet = attacker.owner_guid != 0
-            && (attacker.guid == crate::creatures::pet_guid_for(attacker.owner_guid)
-                || crate::creatures::guardian::is_guardian(ctx, attacker.guid));
-        let rank = if pet {
-            None
-        } else {
-            ctx.db
-                .game_creature_template()
-                .entry()
-                .find(attacker.entry)
-                .map(|t| t.rank)
-        };
-        let level = defense_attacker_level(target.level, attacker.level, rank);
+        let level = level_for_opponent(ctx, attacker, target.level);
         defense_skillup_chance_bp(current, target.level, level)
     });
 }
@@ -1461,10 +1473,25 @@ mod tests {
     }
 
     #[test]
+    fn world_boss_skill_uses_the_opponent_even_for_low_level_templates() {
+        for template in [5, 63] {
+            assert_eq!(
+                skill_cap_for_level(relative_level(40, template, Some(3))),
+                215
+            );
+            assert_eq!(
+                skill_cap_for_level(relative_level(60, template, Some(3))),
+                315
+            );
+            assert_eq!(relative_level(254, template, Some(3)), 255);
+        }
+    }
+
+    #[test]
     fn defense_practice_uses_target_relative_level_only_for_world_bosses() {
-        assert_eq!(defense_attacker_level(40, 63, Some(3)), 43);
-        assert_eq!(defense_attacker_level(40, 63, Some(1)), 63);
-        assert_eq!(defense_attacker_level(40, 63, None), 63);
+        assert_eq!(relative_level(40, 63, Some(3)), 43);
+        assert_eq!(relative_level(40, 63, Some(1)), 63);
+        assert_eq!(relative_level(40, 63, None), 63);
     }
 
     #[test]

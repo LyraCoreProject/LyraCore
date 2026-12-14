@@ -333,7 +333,8 @@ fn hunter(name: &str) -> Hunter {
 
 impl Hunter {
     fn pet(&self) -> u64 {
-        guid::character_pet(self.guid)
+        support::live_pet_guid(&self.shard, self.guid)
+            .unwrap_or_else(|| guid::character_pet(self.guid))
     }
 
     fn wild_boar_at(&self, offset_yd: u32) -> u64 {
@@ -1313,7 +1314,7 @@ fn untraining_costs_10_silver_then_50_empties_the_spell_buttons_and_returns_the_
     hunter.cast(TEACH_DIVE);
     assert_eq!(
         bodies(&hunter.ask_to_untrain(npc), SMSG_PET_UNLEARN_CONFIRM),
-        [untrain_confirm(pet, 50 * SILVER)],
+        [untrain_confirm(hunter.pet(), 50 * SILVER)],
         "vmangos Pet::GetResetTalentsCost: 50 silver within a day of the first"
     );
     hunter.unlearn();
@@ -1428,7 +1429,7 @@ fn each_pet_keeps_its_own_react_state_through_a_dismissal() {
         "vmangos saves character_pet.reactstate for each pet"
     );
 
-    // A summon with a creature entry replaces the Hunter pet behind the same pet GUID.
+    // A summon with a creature entry replaces the Hunter pet.
     hunter.cast(SUMMON);
     assert_eq!(hunter.pet_values(["entry"]), [TEST_WOLF_ENTRY]);
     assert_eq!(

@@ -1,14 +1,16 @@
 //! A charmed Character's body under its charmer, vmangos `PlayerControlledAI`. It acts on each
-//! tick of the charm Aura; conformance/features/pets/charm.toml lists what it leaves out.
+//! world update while the charm holds.
 
 use spacetimedb::ReducerContext;
 
-use super::{held, Charm};
+use super::{game_charm, held, Charm};
 use crate::combat::reach::{in_melee_reach, melee_reach_yd, placed};
 use crate::creatures::cycle::{follow_aim, Point};
 use crate::creatures::leg::{self, Course};
 use crate::creatures::pet::{pet_command_state, CMD_FOLLOW, REACT_PASSIVE};
-use crate::{game_melee_attack, game_threat, game_world_entity, WorldEntity};
+use crate::spell::{self, CastRequest, CreatureSpellCasterAdmission, LoadedSpell};
+use crate::tables::game_creature_spline;
+use crate::{game_melee_attack, game_spell_chain, game_threat, game_world_entity, WorldEntity};
 
 fn melee_victim(ctx: &ReducerContext, guid: u64) -> Option<u64> {
     ctx.db
@@ -95,8 +97,106 @@ pub(super) fn act(ctx: &ReducerContext, charm: &Charm) -> bool {
     };
     if let Some(victim) = victim.filter(|victim| victim.guid != body.guid) {
         engage(ctx, charm, &body, &victim);
+        if melee_victim(ctx, body.guid) == Some(victim.guid) {
+            cast(ctx, charm, &body, &charmer, &victim);
+        }
     }
     false
+}
+
+fn usable(header: &crate::Spell) -> bool {
+    const NO_AUTOCAST_AI: u32 = 0x0002_0000;
+    header.family_name != 0
+        && header.attributes & (spell::SPELL_ATTR_PASSIVE | 0x80) == 0
+        && header.attributes_ex & NO_AUTOCAST_AI == 0
+        && !spell::control::breaks_on_damage(header.aura_interrupt)
+}
+
+/// PlayerControlledAI takes one snapshot at landing. PlayerAI defaults to
+/// enablePositiveSpells off, though mixed spells can still target the controller.
+pub(super) fn spellbook(ctx: &ReducerContext, guid: u64) -> Vec<u32> {
+    let mut ranks = std::collections::BTreeMap::new();
+    for id in spell::active_spells(ctx, guid) {
+        let Ok(s) = LoadedSpell::load(ctx, id) else {
+            continue;
+        };
+        if !usable(&s.header) || !spell::spell_is_harmful(&s.header, &s.effects) {
+            continue;
+        }
+        let (first, rank) = ctx
+            .db
+            .game_spell_chain()
+            .spell_id()
+            .find(id)
+            .map_or((id, 0), |row| (row.first_spell, row.rank));
+        let best = ranks.entry(first).or_insert((rank, id));
+        *best = (*best).max((rank, id));
+    }
+    ranks.into_values().map(|(_, id)| id).collect()
+}
+
+fn cast(
+    ctx: &ReducerContext,
+    charm: &Charm,
+    body: &WorldEntity,
+    charmer: &WorldEntity,
+    victim: &WorldEntity,
+) {
+    let now = crate::time::now_ms(ctx);
+    if now < charm.next_cast_ms || spell::is_action_blocked(ctx, body.guid) {
+        return;
+    }
+    let delay = if spell::is_non_melee_spell_casting(ctx, body.guid) {
+        200
+    } else {
+        let spells = &charm.bar_spells;
+        if spells.is_empty() {
+            return;
+        }
+        let pick = spell::rolls::integer_roll(ctx, body.guid, (spells.len() - 1) as u32);
+        let Ok(chosen) = LoadedSpell::load(ctx, spells[pick as usize]) else {
+            return;
+        };
+        let target = if chosen.effects.iter().any(|e| spell::helps_units(e.target)) {
+            charmer.guid
+        } else if chosen.effects.iter().all(|e| e.target == spell::T_SELF) {
+            body.guid
+        } else {
+            victim.guid
+        };
+        let request = CastRequest::new(body.guid, chosen.header.spell_id, body.level as u8, target);
+        if spell::begin_loaded_cast(ctx, &request, &chosen, CreatureSpellCasterAdmission::Living)
+            .is_err()
+        {
+            return;
+        }
+        1500
+    };
+    // An instant cast may itself have ended the charm.
+    if let Some(mut active) = held(ctx, body.guid)
+        .filter(|row| row.charmer_guid == charmer.guid && row.spell_id == charm.spell_id)
+    {
+        active.next_cast_ms = now.saturating_add(delay);
+        ctx.db.game_charm().charmed_guid().update(active);
+    }
+}
+
+#[test]
+fn controlled_spellbook_excludes_generic_passive_hidden_and_damage_cancelled_spells() {
+    let mut spell = crate::Spell::blank(133, "Fireball");
+    assert!(!usable(&spell));
+    spell.family_name = 3;
+    assert!(usable(&spell));
+    for attr in [spell::SPELL_ATTR_PASSIVE, 0x80] {
+        spell.attributes = attr;
+        assert!(!usable(&spell));
+    }
+    spell.attributes = 0;
+    spell.attributes_ex = 0x0002_0000;
+    assert!(!usable(&spell));
+    spell.attributes_ex = 0;
+    spell.aura_interrupt = 1;
+    assert!(!usable(&spell));
 }
 
 /// vmangos `PlayerControlledAI::UpdateTarget`: the body attacks `victim` and runs to it, unless
@@ -109,11 +209,15 @@ fn engage(ctx: &ReducerContext, charm: &Charm, body: &WorldEntity, victim: &Worl
         crate::spell::interrupt_cast(ctx, body.guid);
         return;
     }
-    if crate::combat::request_attack(ctx, body.guid, victim.guid).is_err() {
+    if melee_victim(ctx, body.guid) != Some(victim.guid)
+        && crate::combat::request_attack(ctx, body.guid, victim.guid).is_err()
+    {
         return;
     }
     if let Some(body) = unit(ctx, body.guid) {
-        chase(ctx, &body, victim);
+        let ranged = lyracore_shared::guid::high(charm.charmer_guid) != 0
+            && !matches!(body.class(), 1 | 2 | 4 | 11);
+        chase(ctx, &body, victim, ranged);
     }
 }
 
@@ -159,18 +263,30 @@ fn follow(ctx: &ReducerContext, body: &WorldEntity, charmer: &WorldEntity) {
     }
 }
 
-/// Sends the body to within melee reach of `victim`; nothing when it is already there.
-fn chase(ctx: &ReducerContext, body: &WorldEntity, victim: &WorldEntity) {
+/// Creature-controlled casters chase to 25 yards and hold within 30.
+fn chase(ctx: &ReducerContext, body: &WorldEntity, victim: &WorldEntity, ranged: bool) {
     if body.map_id != victim.map_id || body.instance_id != victim.instance_id {
         return;
     }
     let (from, to) = (placed(ctx, body), placed(ctx, victim));
-    if in_melee_reach(&from.body, &to.body) {
-        return;
-    }
     let (dx, dy) = (to.at.x - from.at.x, to.at.y - from.at.y);
     let distance = dx.hypot(dy);
-    let travel = distance - melee_reach_yd(&from.body, &to.body) * 0.5;
+    if in_melee_reach(&from.body, &to.body) || (ranged && distance <= 30.0 && !moving(ctx, body)) {
+        let arc = if ranged { 0.5 } else { 0.2 };
+        if (dy.atan2(dx) - from.at.orientation).cos() < (arc * 0.5_f32).cos() || moving(ctx, body) {
+            if let Some(mut mover) = unit(ctx, body.guid) {
+                leg::stop_facing(ctx, &mut mover, (to.at.x, to.at.y));
+                mover.update(ctx);
+            }
+        }
+        return;
+    }
+    let travel = distance
+        - if ranged {
+            25.0
+        } else {
+            melee_reach_yd(&from.body, &to.body) * 0.5
+        };
     if travel <= 0.5 {
         return;
     }
@@ -181,6 +297,11 @@ fn chase(ctx: &ReducerContext, body: &WorldEntity, victim: &WorldEntity) {
     run_leg(ctx, body, from.at, aim, to.at.z);
 }
 
+fn moving(ctx: &ReducerContext, body: &WorldEntity) -> bool {
+    let leg = ctx.db.game_creature_spline().guid().find(body.guid);
+    crate::world::leg_in_flight(body, leg.as_ref(), crate::time::now_micros(ctx))
+}
+
 fn run_leg(
     ctx: &ReducerContext,
     body: &WorldEntity,
@@ -188,6 +309,23 @@ fn run_leg(
     aim: (f32, f32),
     z: f32,
 ) {
+    if spell::is_movement_blocked(ctx, body.guid)
+        || spell::is_non_melee_spell_casting(ctx, body.guid)
+    {
+        return;
+    }
+    if ctx
+        .db
+        .game_creature_spline()
+        .guid()
+        .find(body.guid)
+        .is_some_and(|leg| {
+            (leg.dx - aim.0).hypot(leg.dy - aim.1) < 1.0
+                && crate::world::leg_in_flight(body, Some(&leg), crate::time::now_micros(ctx))
+        })
+    {
+        return;
+    }
     let speed = crate::modifiers::effective_move_speed(
         ctx,
         body.guid,
@@ -196,11 +334,36 @@ fn run_leg(
     if speed <= 0.0 {
         return;
     }
-    let travel = (aim.0 - from.x).hypot(aim.1 - from.y);
+    let start = (from.x, from.y, from.z);
+    let aboard = body.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0;
+    let points = if aboard {
+        vec![(aim.0, aim.1, z)]
+    } else {
+        crate::nav::route_path(
+            ctx,
+            body.map_id,
+            body.instance_id,
+            start,
+            (aim.0, aim.1, z),
+            0.0,
+        )
+        .points
+    };
+    let travel = lyracore_shared::movement_path::length(start, &points);
+    if !travel.is_finite() || travel <= 0.0 {
+        return;
+    }
     let duration_ms = (travel / speed * 1_000.0) as u32;
     let Some(mover) = unit(ctx, body.guid) else {
         return;
     };
-    let course = Course::on_ground(ctx, &mover, aim, z, duration_ms, true);
+    let course = if aboard {
+        if crate::transport::control_deck(ctx, &mover).is_none() {
+            return;
+        }
+        Course::straight(points[0], duration_ms, true)
+    } else {
+        leg::path_course(ctx, mover.map_id, &points, duration_ms, true)
+    };
     leg::start(ctx, mover, course);
 }

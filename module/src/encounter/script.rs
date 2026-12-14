@@ -217,7 +217,7 @@ pub struct InstanceScriptGuid {
 }
 crate::outside_table_catalog!(game_instance_script_guid);
 
-pub(super) fn remember(ctx: &ReducerContext, instance: u64, field: u32, value: u64) {
+pub(crate) fn remember(ctx: &ReducerContext, instance: u64, field: u32, value: u64) {
     let rows = ctx.db.game_instance_script_guid();
     let key = guid_key(instance, field);
     rows.key().delete(key);

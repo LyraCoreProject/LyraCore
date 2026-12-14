@@ -191,6 +191,7 @@ pub(crate) fn arm_pool_copy(
     instance: u64,
     source: u64,
     entry: u32,
+    deadline: Timestamp,
 ) -> Result<bool, String> {
     let spawns = ctx.db.game_creature_spawn();
     if let Some(mut copy) = spawns
@@ -203,7 +204,7 @@ pub(crate) fn arm_pool_copy(
         {
             return Ok(false);
         }
-        copy.respawn_at = crate::time::now(ctx);
+        copy.respawn_at = deadline;
         spawns.guid().update(copy);
         return Ok(true);
     }
@@ -225,7 +226,7 @@ pub(crate) fn arm_pool_copy(
     copy.entry = entry;
     copy.guid = population_guid(ctx, &mut 0, entry)?;
     copy.life_seq = 0;
-    copy.respawn_at = crate::time::now(ctx);
+    copy.respawn_at = deadline;
     copy.despawn_at = crate::time::timer_never(ctx);
     copy_spawn_waypoints(ctx, source, copy.guid, &mut None)?;
     spawns.insert(copy);

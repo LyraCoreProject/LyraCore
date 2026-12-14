@@ -584,6 +584,7 @@ pub(crate) struct WeaponStrike {
     pub(crate) bonus: i32,
     pub(crate) percent: u32,
     pub(crate) normalized: bool,
+    pub(crate) flat_percent: bool,
     pub(crate) ranged: bool,
 }
 
@@ -595,10 +596,15 @@ pub(crate) fn weapon_strike_spell_damage(
     spell: &crate::Spell,
     crit: bool,
 ) -> u32 {
-    let (min, max) = strike_weapon_range(ctx, attacker, strike);
-    let marked = strike_marked_damage(ctx, attacker, target, strike);
-    let (min, max) = (min + marked, max + marked);
-    let weapon = min + ctx.random::<u32>() % (max.saturating_sub(min) + 1);
+    let (weapon, bonus, percent) = if strike.flat_percent {
+        (0, strike.bonus.saturating_add_unsigned(strike.percent), 100)
+    } else {
+        let (min, max) = strike_weapon_range(ctx, attacker, strike);
+        let marked = strike_marked_damage(ctx, attacker, target, strike);
+        let (min, max) = (min + marked, max + marked);
+        let weapon = min + ctx.random::<u32>() % (max.saturating_sub(min) + 1);
+        (weapon, strike.bonus, strike.percent)
+    };
     let mods = crate::spell::spell_mod(ctx, attacker.guid, crate::spell::SPELLMOD_OP_DAMAGE, spell);
     let mit_pct = if spell.school_mask == SCHOOL_MASK_PHYSICAL
         && spell.custom_flags & lyracore_shared::spell_custom::IGNORE_ARMOR == 0
@@ -615,9 +621,8 @@ pub(crate) fn weapon_strike_spell_damage(
     } else {
         crate::items::equip_slot::MAINHAND
     };
-    let bonus =
-        crate::spell::bonuses::weapon_strike_bonus(ctx, attacker, slot, strike.bonus as f32);
-    let base = strike_amount(weapon, bonus as i32, strike.percent, (0, 0), false, 0);
+    let bonus = crate::spell::bonuses::weapon_strike_bonus(ctx, attacker, slot, bonus as f32);
+    let base = strike_amount(weapon, bonus as i32, percent, (0, 0), false, 0);
     let versus = crate::spell::bonuses::CreatureBonus::weapon(ctx, attacker, target.guid, slot);
     let base = crate::spell::apply_spell_mod(versus.apply(base), mods.0, mods.1);
     let base = crate::spell::bonuses::weapon_spell_damage_taken(ctx, spell, target.guid, base);
@@ -890,6 +895,8 @@ pub(crate) fn ranged_projectile(ctx: &ReducerContext, player_guid: u64) -> Optio
 }
 
 pub(crate) struct SwingRoll {
+    pub can_dodge: bool,
+    pub can_parry: bool,
     pub rolled: u32,
     pub hit_info: AttackOutcome,
     pub blocked: u32,
@@ -900,6 +907,8 @@ pub(crate) struct SwingRoll {
 impl SwingRoll {
     fn zero(hit_info: AttackOutcome) -> Self {
         Self {
+            can_dodge: false,
+            can_parry: false,
             rolled: 0,
             hit_info,
             blocked: 0,
@@ -996,14 +1005,17 @@ pub(crate) fn roll_swing_with_range(
         reduction,
         block_value: defender_block_value(ctx, target),
     };
-    resolve_swing(
+    let mut swing = resolve_swing(
         outcome,
         table.partial_block,
         rolls,
         range,
         strike.map(|strike| strike.damage),
         defender,
-    )
+    );
+    swing.can_dodge = table.dodge > 0;
+    swing.can_parry = table.parry > 0;
+    swing
 }
 
 fn effective_block_value(shield: u32, strength: u32) -> u32 {

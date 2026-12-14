@@ -198,6 +198,10 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | SafeFall
         | Persuaded
         | RetainComboPoints
+        | ModAttackerMeleeHitChance
+        | ModAttackerRangedHitChance
+        | ModAttackerMeleeCritChance
+        | ModAttackerRangedCritChance
         | RangedAttackPowerAttackerBonus
         | ModMechanicResistance
         | ResistPushback
@@ -205,6 +209,9 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | ModWaterBreathing
         | NoPvpCredit
         | Empathy
+        | ModSpellHitChance
+        | ModDebuffResistance
+        | ModAttackerSpellHitChance
         | ModAoeAvoidance
         | FeignDeath
         | ModSilence
@@ -244,6 +251,7 @@ pub fn equip_aura_supported(aura: u32, misc: u32, equipment: [u32; 3]) -> bool {
         Some(ModPowerRegen) => misc == 0,
         Some(
             ModHitChance
+            | ModSpellHitChance
             | ModAttackPower
             | ModRangedAttackPower
             | ModHealingDone
@@ -261,9 +269,7 @@ pub fn equip_aura_supported(aura: u32, misc: u32, equipment: [u32; 3]) -> bool {
 
 pub fn effect_kind_by_misc_value(effect_id: i32, misc: u32) -> Option<u8> {
     match (effect_id, misc) {
-        (97, 14305 | 14444 | 14878 | 15429 | 15698 | 15705 | 15706 | 15710 | 16085) => {
-            Some(E_SUMMON_CRITTER)
-        }
+        (97, 1..) => Some(E_SUMMON_CRITTER),
         (108, 1..=32) => Some(E_DISMOUNT),
         (8, m) if m == u32::from(power_type::MANA) => Some(E_DRAIN_MANA),
         (8, m) if m == u32::from(power_type::HAPPINESS) => Some(E_DRAIN_HAPPINESS),

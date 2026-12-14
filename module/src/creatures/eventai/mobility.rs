@@ -476,6 +476,9 @@ pub(super) fn initial_state(creature_guid: u64, lifecycle_id: u64) -> CreatureAi
         channel_shard: None,
         fog_retarget_ms: 0,
         called_guard: None,
+        combat_start: None,
+        interrupted_route: false,
+        arcing_remaining_ms: 0,
     }
 }
 
@@ -2119,12 +2122,19 @@ pub(in crate::creatures) fn set_auto_attack(
     }
     let table = ctx.db.game_creature_ai_state();
     let existing = table.creature_guid().find(creature_guid);
+    let was_enabled = crate::creatures::spell_list::melee_enabled(ctx, creature_guid);
     let mut state = existing.unwrap_or_else(|| default_state(ctx, creature_guid));
+    if enabled {
+        crate::creatures::spell_list::release_melee(ctx, creature_guid);
+    }
     state.melee_enabled = enabled;
     if table.creature_guid().find(creature_guid).is_some() {
         table.creature_guid().update(state);
     } else {
         table.insert(state);
+    }
+    if enabled != was_enabled {
+        crate::native::combat::melee_toggled(ctx, creature_guid, enabled);
     }
     true
 }

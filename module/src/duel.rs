@@ -1,5 +1,6 @@
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table};
 
+use crate::gameobject::script::game_script_object_client;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 use crate::{game_character_contact, game_spell, game_world_entity};
 
@@ -328,7 +329,12 @@ fn push_event(
         kind,
         completion_kind,
         duel_id: duel.id,
-        flag_guid: duel.flag_guid,
+        flag_guid: ctx
+            .db
+            .game_script_object_client()
+            .go_guid()
+            .find(duel.flag_guid)
+            .map_or(duel.flag_guid, |row| row.client_id),
         flag_entry: duel.flag_entry,
         initiator_guid: duel.initiator_guid,
         challenged_guid: duel.challenged_guid,
@@ -408,6 +414,11 @@ pub(crate) fn request_duel(
         ctx.db.game_duel().id().delete(duel.id);
         return;
     };
+    // The shard-wide identity stays private. All flag and arbiter packets use the same client id.
+    if crate::gameobject::script::reserve_client_id(ctx, flag_guid, flag_entry, duel.id).is_none() {
+        ctx.db.game_duel().id().delete(duel.id);
+        return;
+    }
     duel.flag_guid = flag_guid;
     let duel = ctx.db.game_duel().id().update(duel);
     push_both(ctx, &duel, event_kind::REQUESTED);
@@ -675,6 +686,10 @@ fn complete_duel(
         winner_guid,
         loser_guid,
     );
+    ctx.db
+        .game_script_object_client()
+        .go_guid()
+        .delete(duel.flag_guid);
 }
 
 /// A Duel that starts or ends changes how its duelists see each other's placed traps.

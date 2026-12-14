@@ -3,7 +3,7 @@
 use lyracore_shared::spell::taxonomy::SPELLMOD_OP_RESIST_MISS_CHANCE;
 use spacetimedb::ReducerContext;
 
-use super::{charm_auras, game_charm, Charm, Hold};
+use super::{charm_auras, game_charm, Charm};
 use crate::spell::{rolls, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_BINARY};
 use crate::{game_spell, Aura, Spell, WorldEntity};
 
@@ -12,9 +12,8 @@ const GNOMISH_MIND_CONTROL_CAP: u32 = 13181;
 const RECKLESS_CHARGE: u32 = 13327;
 const SPELL_ATTR_HEARTBEAT_RESIST: u32 = 0x4000_0000;
 /// vmangos rolls the creature-side heartbeat every 5 s and compares the player-side one on
-/// every update; the Module compares it on each Aura pass.
+/// every update.
 const CREATURE_SIDE_MS: u32 = 5_000;
-const PLAYER_SIDE_MS: u32 = 1_000;
 /// vmangos gives no heartbeat to an Aura of 10 s or less.
 const MIN_DURATION_MS: u32 = 10_000;
 
@@ -101,32 +100,51 @@ pub(super) fn at_landing(
     let modifiers = owner.map_or((0, 0), |guid| {
         crate::spell::spell_mod(ctx, guid, SPELLMOD_OP_RESIST_MISS_CHANCE, &spell)
     });
-    // Unlike the melee table, MagicSpellHitChance keeps signed resistance until the final clamp.
-    let mechanic_resist = if spell.mechanic == 0 {
-        0
-    } else {
-        crate::spell::control::mechanic_resistance_percent(
-            spell.mechanic,
-            crate::spell::auras_on(ctx, unit.guid),
-        )
-    };
+    let area = crate::spell::cast::is_area_spell(ctx, spell.spell_id);
+    let victim_resist: i64 = crate::spell::auras_on(ctx, unit.guid)
+        .filter(|a| a.eff_kind == A_FLAG)
+        .map(|a| {
+            victim_resistance(
+                &spell,
+                area,
+                a.eff_p1,
+                a.eff_p0,
+                crate::modifiers::stacked_amount(a.amount, a.stacks),
+            )
+        })
+        .sum();
+    let caster_hit: i64 = crate::spell::auras_on(ctx, caster.guid)
+        .filter(|a| a.eff_kind == A_FLAG && a.eff_p1 == 55)
+        .map(|a| i64::from(crate::modifiers::stacked_amount(a.amount, a.stacks)))
+        .sum();
     (
         creature_miss_bp(
             caster.level,
             unit.level,
             modifiers,
-            mechanic_resist,
+            victim_resist - caster_hit,
             resistance,
         ),
         CREATURE_SIDE_MS,
     )
 }
 
+// MagicSpellHitChance keeps signed modifiers until the final clamp.
+fn victim_resistance(spell: &Spell, area: bool, aura: i32, misc: i32, amount: i32) -> i64 {
+    match aura {
+        186 if misc & i32::from(spell.school_mask) != 0 => -i64::from(amount),
+        160 if area => i64::from(amount),
+        117 if spell.mechanic != 0 && misc == i32::from(spell.mechanic) => i64::from(amount),
+        178 if misc == i32::from(spell.dispel_type) => i64::from(amount),
+        _ => 0,
+    }
+}
+
 fn creature_miss_bp(
     caster: u32,
     target: u32,
     (flat, pct): (i32, i32),
-    mechanic_resist: i64,
+    net_resist: i64,
     resistance: f32,
 ) -> u32 {
     let difference = i64::from(target) - i64::from(caster);
@@ -137,20 +155,16 @@ fn creature_miss_bp(
         94 - (difference - 2) * 11
     };
     let hit = (base.max(22) as f32 + flat as f32) * (100.0 + pct as f32) / 100.0;
-    let hit = (hit - mechanic_resist as f32) * (1.0 - resistance);
+    let hit = (hit - net_resist as f32) * (1.0 - resistance);
     10_000 - ((hit * 100.0) as u32).clamp(100, 9900)
 }
 
-/// Makes the charm Aura tick, so its heartbeat and the charmed Character's actions run.
+/// Characters run on world updates. Creatures roll every five seconds.
 pub(super) fn arm(ctx: &ReducerContext, unit: &WorldEntity, charm: &Charm) {
-    if charm.heartbeat_bp == 0 && !(unit.is_player() && Hold::of_row(charm) == Hold::Charm) {
+    if unit.is_player() || charm.heartbeat_bp == 0 {
         return;
     }
-    let period_ms = if unit.is_player() {
-        PLAYER_SIDE_MS
-    } else {
-        CREATURE_SIDE_MS
-    };
+    let period_ms = CREATURE_SIDE_MS;
     let now_micros = crate::time::now_micros(ctx) as i64;
     for mut aura in charm_auras(ctx, unit.guid) {
         if aura.period_ms != 0 {
@@ -220,6 +234,24 @@ pub(super) fn creature_breaks(ctx: &ReducerContext, mut charm: Charm, elapsed_ms
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heartbeat_matches_school_area_and_dispel_before_binary_resistance() {
+        let spell = Spell {
+            school_mask: 32,
+            dispel_type: 1,
+            ..Spell::blank(605, "Mind Control")
+        };
+        let resist = |area, aura, misc| victim_resistance(&spell, area, aura, misc, 5);
+        assert_eq!(resist(false, 186, 36), -5);
+        assert_eq!(resist(false, 186, 4), 0);
+        assert_eq!(resist(false, 160, 0), 0);
+        assert_eq!(resist(true, 160, 0), 5);
+        assert_eq!(resist(false, 178, 2), 0);
+        assert_eq!(resist(false, 178, 1), 5);
+        let net = resist(true, 160, 0) + resist(true, 178, 1) - 4;
+        assert_eq!(creature_miss_bp(60, 60, (0, 0), net, 0.5), 5500);
+    }
 
     #[test]
     fn creature_heartbeat_applies_hit_modifiers_before_resistance_and_caps_last() {

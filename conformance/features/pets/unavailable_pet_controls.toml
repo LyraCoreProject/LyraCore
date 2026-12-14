@@ -18,11 +18,10 @@ symbol = "WorldSession::HandlePetSetAction"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "A Hunter pet that arrives by Character Migration leaves its spell cooldowns and its saved Auras behind. vmangos keeps them in pet_spell_cooldown and pet_aura."
-path = "module/src/character_migration.rs"
-symbol = "hunter_pet"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::LoadPetFromDB; MigratedHunterPet carries no cooldown or Aura."
+[[tests]]
+path = "migrator/src/read.rs"
+function = "pet_migration_reads_only_its_deadlines_and_masked_aura_effects"
+rung = "unit"
 
 [[known_gaps]]
 description = "Not yet compared field by field with unavailable_pet_controls; the implementer measures it with tier 1."
@@ -94,3 +93,8 @@ rung = "unit"
 path = "module/tests/pet_training.rs"
 function = "a_mounted_owners_pet_bar_is_disabled_and_its_orders_are_dropped_until_the_owner_dismounts"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/pet_spell.rs"
+function = "swapping_follow_and_attack_survives_a_lone_command_and_preserves_family_passives"
+rung = "unit"

@@ -24,6 +24,8 @@ fn every_table_in_the_catalogue_parses_back_to_itself() {
             Table::FishingLoot => "game_fishing_loot",
             Table::CreatureCast => "game_creature_cast",
             Table::CreatureSpell => "game_creature_spell",
+            Table::CreatureSpellList => "game_creature_spell_list",
+            Table::CreatureSpellListSlot => "game_creature_spell_list_slot",
             Table::TrainerSpell => "game_trainer_spell",
             Table::GossipMenu => "game_gossip_menu",
             Table::GossipMenuProfile => "game_gossip_menu_profile",
@@ -61,7 +63,7 @@ fn every_table_in_the_catalogue_parses_back_to_itself() {
 
     assert_eq!(
         Table::ALL.len(),
-        45,
+        47,
         "a table reached the enum without reaching `Table::ALL`"
     );
 }
@@ -118,7 +120,12 @@ fn the_loot_tables_belong_to_the_loot_import_family() {
 
 #[test]
 fn the_cast_tables_belong_to_the_casts_import_family() {
-    for table in [Table::CreatureCast, Table::CreatureSpell] {
+    for table in [
+        Table::CreatureCast,
+        Table::CreatureSpell,
+        Table::CreatureSpellList,
+        Table::CreatureSpellListSlot,
+    ] {
         assert_eq!(table.family(), CAST_FAMILY, "{table}");
     }
     assert_eq!(CAST_FAMILY, "casts");

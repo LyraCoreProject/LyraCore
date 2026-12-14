@@ -62,8 +62,24 @@ pub fn debug_compute_swing(ctx: &ReducerContext, attacker_guid: u64, target_guid
         crate::combat::target_faces(ctx, &attacker, &target),
     );
     let crit_bp = table.crit;
-    let attacker_weapon_skill = crate::skill::effective_weapon_skill(ctx, &attacker);
-    let defender_defense_skill = crate::skill::effective_defense_skill(ctx, &target);
+    let attacker_weapon_skill = if attacker.is_player() {
+        crate::skill::effective_weapon_skill(ctx, &attacker)
+    } else {
+        crate::skill::skill_cap_for_level(crate::skill::level_for_opponent(
+            ctx,
+            &attacker,
+            target.level,
+        ))
+    };
+    let defender_defense_skill = if target.is_player() {
+        crate::skill::effective_defense_skill(ctx, &target)
+    } else {
+        crate::skill::skill_cap_for_level(crate::skill::level_for_opponent(
+            ctx,
+            &target,
+            attacker.level,
+        ))
+    };
     let hit_miss_bp = table.miss;
     let dodge_bp = table.dodge;
     let parry_bp = table.parry;
@@ -152,7 +168,12 @@ pub fn debug_compute_spell(
     let Some(hdr) = ctx.db.game_spell().spell_id().find(spell_id) else {
         return;
     };
-    let spell_miss_bp = crate::spell::magic_miss_bp(caster.level, target.level, false, 0.0);
+    let spell_miss_bp = crate::spell::magic_miss_bp(
+        crate::skill::level_for_opponent(ctx, &caster, target.level),
+        crate::skill::level_for_opponent(ctx, &target, caster.level),
+        target.is_player(),
+        0.0,
+    );
     let Some(eff) = ctx
         .db
         .game_spell_effect()

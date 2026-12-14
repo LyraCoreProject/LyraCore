@@ -99,6 +99,31 @@ fn packed(entry: u32, counter: u64) -> u64 {
     gameobject_guid((u64::from(entry) << 24) | counter)
 }
 
+fn temporary_id(entry: u32, seed: u64, mut available: impl FnMut(u64) -> bool) -> Option<u64> {
+    if entry > 0xff_ffff {
+        return None;
+    }
+    let start = seed % TEMP_COUNT;
+    (0..TEMP_COUNT)
+        .map(|offset| packed(entry, FIRST_TEMP + (start + offset) % TEMP_COUNT))
+        .find(|id| available(*id))
+}
+
+pub(crate) fn reserve_client_id(
+    ctx: &ReducerContext,
+    guid: u64,
+    entry: u32,
+    seed: u64,
+) -> Option<u64> {
+    let ids = ctx.db.game_script_object_client();
+    let client_id = temporary_id(entry, seed, |id| ids.client_id().find(id).is_none())?;
+    ids.insert(ClientObject {
+        go_guid: guid,
+        client_id,
+    });
+    Some(client_id)
+}
+
 pub(crate) fn client_id(ctx: &ReducerContext, object: &GameObject) -> u64 {
     let counter = lyracore_shared::guid::low(object.guid);
     if counter < FIRST_TEMP && object.template_entry <= 0xff_ffff {
@@ -581,23 +606,15 @@ impl ObjectSummon {
         };
         // Insertion publishes the create to nearby viewers, including GAMEOBJECT_CREATED_BY.
         if let Some(mask) = inherited_mask {
-            let ids = ctx.db.game_script_object_client();
-            let Some(client_id) = (0..TEMP_COUNT)
-                .map(|offset| packed(self.entry, FIRST_TEMP + (row.id + offset) % TEMP_COUNT))
-                .find(|id| ids.client_id().find(*id).is_none())
-            else {
+            if reserve_client_id(ctx, guid, self.entry, row.id).is_none() {
                 objects.id().delete(row.id);
                 return Err("script object client guid range exhausted".into());
-            };
+            }
             if mask != DEFAULT_WORLD {
                 ctx.db
                     .game_world_object_mask()
                     .insert(WorldObjectMask { guid, mask });
             }
-            ids.insert(ClientObject {
-                go_guid: guid,
-                client_id,
-            });
         }
         row.guid = guid;
         objects.id().update(row);
@@ -696,6 +713,15 @@ mod tests {
         assert_eq!(next_delay(Some(41), 0), Some(41));
         assert_eq!(next_delay(Some(41), 12), Some(12));
         assert_eq!(next_delay(Some(0), 0), Some(0));
+    }
+
+    #[test]
+    fn duel_flag_uses_its_entry_and_skips_live_temporary_counters() {
+        let first = temporary_id(21680, TEMP_COUNT - 1, |_| true).unwrap();
+        assert_eq!(first >> 32, 0xf110_0054);
+        assert_eq!((first >> 24) & 0xff_ffff, 21680);
+        let next = temporary_id(21680, TEMP_COUNT - 1, |id| id != first).unwrap();
+        assert_eq!(next, packed(21680, FIRST_TEMP));
     }
 
     #[test]

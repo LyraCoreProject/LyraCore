@@ -45,11 +45,20 @@ pub struct Charm {
     pub heartbeat_bp: u32,
     /// The Pet Bar a Character charmer is shown for a creature: ten `action | state << 24`.
     pub bar_buttons: Vec<u32>,
-    /// The spells that bar knows, each `spell | state << 24`.
+    /// Creature bar entries (`spell | state << 24`) or a controlled Character’s usable spell IDs.
     pub bar_spells: Vec<u32>,
     /// Aura age at the next creature roll or the Character's break, in milliseconds.
     #[default(0u32)]
     pub heartbeat_due_ms: u32,
+    // WorldEntity uses the controller for combat and commands. Keep the summoner separately.
+    #[default(0u64)]
+    pub summoner_guid: u64,
+    #[default(0u32)]
+    pub own_control_flags: u32,
+    #[default(false)]
+    pub camera_reset: bool,
+    #[default(0u64)]
+    pub next_cast_ms: u64,
 }
 
 crate::outside_table_catalog!(game_charm);
@@ -453,14 +462,14 @@ pub(crate) fn mover_returned(ctx: &ReducerContext, character_guid: u64, unit_gui
 }
 
 /// UNIT_FIELD_CHARM, UNIT_FIELD_CHARMEDBY and UNIT_FIELD_SUMMONEDBY as a viewer's CREATE shows
-/// them; a charmed creature's `owner_guid` names its charmer, which no SUMMONEDBY shows.
+/// them. The summoner remains visible even while another unit controls the creature.
 pub(crate) fn create_fields(ctx: &ReducerContext, unit: &WorldEntity) -> (u64, u64, u64) {
     if ctx.db.game_charm().count() == 0 {
         return (0, 0, unit.owner_guid);
     }
     let charm = charm_of(ctx, unit.guid).map_or(0, |charm| charm.charmed_guid);
     match held(ctx, unit.guid) {
-        Some(held) if !held.holds_own_pet() => (charm, held.charmer_guid, 0),
+        Some(held) if !held.holds_own_pet() => (charm, held.charmer_guid, held.summoner_guid),
         Some(held) => (charm, held.charmer_guid, unit.owner_guid),
         None => (charm, 0, unit.owner_guid),
     }
@@ -560,7 +569,37 @@ pub(crate) fn release_dying(ctx: &ReducerContext, unit_guid: u64) -> bool {
     true
 }
 
-/// A tick of a charm Aura: its heartbeat resist, then the charmed Character's next action.
+/// Compare Character draws on each world update, including between channel range checks.
+pub(crate) fn update_characters(ctx: &ReducerContext, covers: impl Fn(u64) -> bool) {
+    for charm in ctx.db.game_charm().iter() {
+        if lyracore_shared::guid::high(charm.charmed_guid) != 0 {
+            continue;
+        }
+        let Some(unit) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(charm.charmed_guid)
+            .filter(|unit| !unit.dead && covers(unit.instance_id))
+        else {
+            continue;
+        };
+        let Some(aura) = charm_auras(ctx, unit.guid)
+            .into_iter()
+            .find(|a| a.spell_id == charm.spell_id && a.caster_guid == charm.charmer_guid)
+        else {
+            continue;
+        };
+        if aura.expires_at <= crate::time::now(ctx)
+            || heartbeat::due(ctx, &charm, &aura).is_some()
+            || (Hold::of_row(&charm) == Hold::Charm && body::act(ctx, &charm))
+        {
+            shed_auras(ctx, vec![aura]);
+        }
+    }
+}
+
+/// A tick of a charm Aura, including a channel range check.
 /// True when the charm breaks.
 pub(super) fn tick(ctx: &ReducerContext, aura: &Aura, unit: &WorldEntity) -> bool {
     if !projects(aura.eff_kind, aura.eff_p0) {
@@ -572,7 +611,7 @@ pub(super) fn tick(ctx: &ReducerContext, aura: &Aura, unit: &WorldEntity) -> boo
     if let Some(age) = heartbeat::due(ctx, &charm, aura) {
         return unit.is_player() || heartbeat::creature_breaks(ctx, charm, age);
     }
-    unit.is_player() && Hold::of_row(&charm) == Hold::Charm && body::act(ctx, &charm)
+    false
 }
 
 // Unit::ModPossess and Aura::HandleModCharm remove the dummy holders left by
@@ -587,6 +626,10 @@ pub(crate) fn set_walk(flags: &mut u32, walking: bool) -> bool {
     walking != was_walking
 }
 
+fn owner_allows(hold: Hold, owner: u64, caster: u64) -> bool {
+    hold != Hold::PetPossession || owner == caster
+}
+
 fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
     let entities = ctx.db.game_world_entity();
     let (Some(unit), Some(charmer)) = (
@@ -599,10 +642,7 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
     let refused = unit.guid == charmer.guid
         || unit.dead
         || (hold.moves_the_unit() && !charmer.is_player())
-        || match hold {
-            Hold::PetPossession => unit.owner_guid != charmer.guid,
-            _ => !unit.is_player() && unit.owner_guid != 0,
-        };
+        || !owner_allows(hold, unit.owner_guid, charmer.guid);
     if refused {
         return;
     }
@@ -633,8 +673,16 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
         own_faction: unit.faction_template,
         heartbeat_bp,
         bar_buttons: Vec::new(),
-        bar_spells: Vec::new(),
+        bar_spells: if unit.is_player() && hold == Hold::Charm {
+            body::spellbook(ctx, unit.guid)
+        } else {
+            Vec::new()
+        },
         heartbeat_due_ms,
+        summoner_guid: unit.owner_guid,
+        own_control_flags: unit.unit_flags & (PLAYER_CONTROLLED | PVP),
+        camera_reset: false,
+        next_cast_ms: 0,
     });
     if charm.kind == AURA_MOD_CHARM {
         crate::creatures::eventai::mobility::charm_changed(ctx, unit.guid, true);
@@ -668,6 +716,7 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
         }
         if hold != Hold::PetPossession {
             unit.owner_guid = charmer.guid;
+            unit.unit_flags &= !PLAYER_CONTROLLED;
             if charmer.is_player() {
                 unit.unit_flags |= PLAYER_CONTROLLED;
             }
@@ -807,7 +856,7 @@ fn restore(ctx: &ReducerContext, unit: &mut WorldEntity, charm: &Charm, hold: Ho
     if unit.is_player() {
         unit.unit_flags |= PLAYER_CONTROLLED;
     } else {
-        unit.owner_guid = 0;
+        unit.owner_guid = charm.summoner_guid;
         unit.unit_flags &= !PLAYER_CONTROLLED;
         // vmangos clears the PvP flag its charmer gave it unless the creature is PvP by itself.
         let own_pvp = ctx
@@ -817,6 +866,9 @@ fn restore(ctx: &ReducerContext, unit: &mut WorldEntity, charm: &Charm, hold: Ho
             .find(unit.entry)
             .map_or(0, |template| template.unit_flags & PVP);
         unit.unit_flags = (unit.unit_flags & !PVP) | own_pvp;
+        if charm.summoner_guid != 0 {
+            unit.unit_flags |= charm.own_control_flags;
+        }
     }
     if hold.moves_the_unit() {
         // The possessing client's clock leaves with it.
@@ -888,6 +940,14 @@ fn refresh_motion_permits(ctx: &ReducerContext, charm: &Charm) {
 mod tests {
     use super::*;
     use lyracore_shared::spell::taxonomy::M_POLY;
+
+    #[test]
+    fn only_pet_possession_requires_the_summoner_to_cast() {
+        assert!(owner_allows(Hold::Charm, 17, 23));
+        assert!(owner_allows(Hold::Possession, 17, 23));
+        assert!(!owner_allows(Hold::PetPossession, 17, 23));
+        assert!(owner_allows(Hold::PetPossession, 17, 17));
+    }
 
     #[test]
     fn charm_cooldowns_draw_inclusive_milliseconds_and_reject_out_of_range_samples() {

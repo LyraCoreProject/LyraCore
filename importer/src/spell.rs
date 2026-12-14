@@ -214,6 +214,7 @@ struct WeaponStrikeRow {
     die_sides: i32,
     per_level: f32,
     percent: i32,
+    has_percent: bool,
     normalized: bool,
 }
 
@@ -231,11 +232,13 @@ fn weapon_strike_row(s: &Spell, resolved: &[(usize, ResolvedEffect)]) -> Option<
             die_sides: 0,
             per_level: 0.0,
             percent: WEAPON_DAMAGE_FULL_PCT,
+            has_percent: false,
             normalized: false,
         });
         strike.effect_index = *i;
         if effect_id == EFFECT_WEAPON_PERCENT_DAMAGE {
             strike.percent = effect.base_points;
+            strike.has_percent = true;
         } else {
             strike.base_points += effect.base_points;
             strike.die_sides = strike.die_sides.max(effect.die_sides);
@@ -1436,7 +1439,11 @@ fn push_spell_effect_rows(
             effect_id
         } else if matches!(kind, A_FLAG | A_CONTROL)
             // Minor Tremor names this source, not every kind of power tick.
-            || (kind == A_PERIODIC_ENERGIZE && s.effect_aura[i] == AuraMod::PeriodicEnergize as u32)
+            || (kind == A_PERIODIC_ENERGIZE
+                && matches!(
+                    AuraMod::from_int(s.effect_aura[i]),
+                    Ok(AuraMod::PeriodicEnergize | AuraMod::PowerBurnMana)
+                ))
             || (kind == A_MOD_SPEED && s.effect_aura[i] == AuraMod::ModDecreaseSpeed as u32)
         {
             // Vanish needs the source type too. A negative ModIncreaseSpeed (Tendon Slice)
@@ -1501,7 +1508,8 @@ fn push_spell_effect_rows(
             modifier_mask_high = (mask >> 32) as u32;
             mask as i32
         } else if let Some(row) = strike_row {
-            i32::from(row.normalized)
+            // An explicit 100% still gives an unarmed creature 100 flat damage.
+            i32::from(row.normalized) | (i32::from(row.has_percent) << 1)
         } else {
             0
         };
@@ -1830,6 +1838,9 @@ fn resolve_effect_kind(
         } else if effect_id == 111 {
             // Negative slots address all equipment (-1) or inventory as well (-2).
             (k, (s.effect_misc_value[i] as i32, P_RAW))
+        } else if (effect_id == 8 && k == E_SCRIPTED) || k == E_POWER_BURN {
+            // Creature::TryToCast checks the target resource even for scripted drains.
+            (k, (s.effect_misc_value[i] as i32, P_POWER_TYPE))
         } else if k == E_RESURRECT && effect_id == 113 {
             // EffectResurrectNew carries flat mana even when the amount is zero.
             (k, (s.effect_misc_value[i] as i32, P_FLAT_MANA))
@@ -1958,6 +1969,15 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
     let channeled = header.channeled;
     let target_a = s.implicit_target_a[i];
     let target_b = s.implicit_target_b[i];
+    // The next segment must fire once even when the preceding area hit no units.
+    if kind == E_TRIGGER
+        && i == 1
+        && (target_a, target_b) == (0, 0)
+        && (s.implicit_target_a[0], s.implicit_target_b[0]) == (17, 16)
+        && matches!(s.effect[0], 2 | 27)
+    {
+        return T_SELF;
+    }
     if kind == E_ADD_FARSIGHT {
         return if target_a == 17 {
             T_GROUND_AREA_AT_TARGET_POSITION
@@ -1965,7 +1985,8 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
             T_GROUND_AREA
         };
     }
-    if (matches!(s.id, 12766 | 16031) && s.effect[i] == 41)
+    if s.effect[i] == 46
+        || (matches!(s.id, 12766 | 16031) && s.effect[i] == 41)
         || (s.id == 14814 && s.effect[i] == 76)
         || kind == E_SUMMON_POSSESSED
     {
@@ -2841,9 +2862,7 @@ pub(crate) mod tests {
 
     #[test]
     fn equip_review_unsupported_cast_modifiers_retain_an_aura_kind() {
-        for (spell, aura, points, mask) in
-            [(23727, 55, 0, 0), (14097, 102, 44, 4), (14097, 131, 44, 4)]
-        {
+        for (spell, aura, points, mask) in [(14097, 102, 44, 4), (14097, 131, 44, 4)] {
             let effect = equip_review_effect(spell, aura, points, mask, (6, 1, 0));
             assert!(
                 effect.kind & 0x80 != 0,
@@ -3362,6 +3381,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn spawn_effect_preserves_its_landing_action_on_the_caster() {
+        let effect = temporary_enchantment_effect(
+            "UPDATE spell_template SET entry=12980, effect1=46, effectApplyAuraName1=0,
+             effectImplicitTargetA1=1, effectImplicitTargetB1=0, effect2=0",
+        );
+        assert_eq!(
+            (effect.kind, effect.target, effect.p1),
+            (E_SCRIPTED, T_SELF, 46)
+        );
+    }
+
+    #[test]
     fn winter_veil_children_import_as_self_targeted_mini_pets() {
         for (spell, entry) in [
             (26533, 15698),
@@ -3482,14 +3513,10 @@ pub(crate) mod tests {
                  effectMiscValue1={entry}, effectImplicitTargetA1=32, effectImplicitTargetB1=0,
                  effect2=0"
             ));
-            if entry == 17254 {
-                assert_eq!(effect.kind, E_SCRIPTED);
-            } else {
-                assert_eq!(
-                    (effect.kind, effect.target, effect.p0_kind, effect.p0),
-                    (E_SUMMON_CRITTER, T_SELF, P_ENTRY, entry)
-                );
-            }
+            assert_eq!(
+                (effect.kind, effect.target, effect.p0_kind, effect.p0),
+                (E_SUMMON_CRITTER, T_SELF, P_ENTRY, entry)
+            );
         }
     }
 
@@ -4682,6 +4709,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn target_weapon_chances_keep_their_aura_type() {
+        for aura in [184, 185, 187, 188] {
+            let mut bytes = source_spell_fixture();
+            for (column, value) in [(61, 6u32), (91, aura)] {
+                bytes[20 + column * 4..24 + column * 4].copy_from_slice(&value.to_le_bytes());
+            }
+            let mut dbc = fixture_tables();
+            dbc.spells = read_spells(&bytes).unwrap();
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let effect = &rows.effects[0];
+            assert_eq!((effect.kind, effect.p1), (A_FLAG, aura as i32));
+        }
+    }
+
+    #[test]
     fn hunters_mark_attacker_bonus_imports_as_a_flag_aura_the_ranged_swing_reads() {
         let mut bytes = source_spell_fixture();
         // Effect 0 applies SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS, as Hunter's Mark does.
@@ -5549,6 +5591,38 @@ pub(crate) mod tests {
         rows.effects.remove(0)
     }
 
+    #[test]
+    fn onyxia_breath_and_heated_ground_trigger_the_next_location_once() {
+        for (id, kind, child) in [(17086, 2, 17087), (22191, 27, 22192)] {
+            let mut dbc = fixture_tables();
+            dbc.spells = vec![
+                Spell {
+                    id,
+                    effect: [kind, 64, 0],
+                    effect_aura: [if kind == 27 { 3 } else { 0 }, 0, 0],
+                    implicit_target_a: [17, 0, 0],
+                    implicit_target_b: [16, 0, 0],
+                    effect_trigger_spell: [0, child, 0],
+                    ..Default::default()
+                },
+                Spell {
+                    id: child,
+                    ..Default::default()
+                },
+            ];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let link = rows
+                .effects
+                .iter()
+                .find(|row| row.spell_id == id && row.effect_index == 1)
+                .unwrap();
+            assert_eq!(
+                (link.kind, link.target, link.trigger_spell),
+                (E_TRIGGER, T_SELF, child)
+            );
+        }
+    }
+
     fn area_aura_effect(
         effect: i32,
         aura: u32,
@@ -5954,7 +6028,7 @@ pub(crate) mod tests {
             (51, 13674, 0, 0, (6, 1, 0), false),
             (52, 7597, 0, 0, (6, 1, 0), true),
             (54, 15464, 0, 0, (6, 1, 0), true),
-            (55, 23727, 0, 0, (6, 1, 0), false),
+            (55, 23727, 0, 0, (6, 1, 0), true),
             (56, 8299, 0, 10697, (6, 1, 0), false),
             (57, 23434, 49, 0, (6, 1, 0), true),
             (58, 8747, 14, 0, (6, 1, 0), false),
@@ -6693,12 +6767,12 @@ pub(crate) mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(strikes(53), [(1, 10, 1, 150, 1)]);
+        assert_eq!(strikes(53), [(1, 10, 1, 150, 3)]);
         assert!(rows
             .effects
             .iter()
             .any(|effect| effect.spell_id == 53 && effect.kind == E_ADD_COMBO));
-        assert_eq!(strikes(14251), [(0, 0, 0, 150, 0)]);
+        assert_eq!(strikes(14251), [(0, 0, 0, 150, 2)]);
     }
 
     #[test]

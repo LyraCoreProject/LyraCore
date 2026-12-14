@@ -306,6 +306,33 @@ pub(crate) fn enter(
     true
 }
 
+// A resurrection has a server-recorded destination instead of an entrance volume.
+// Only a dead recipient with an accepted offer can complete this request.
+const RESURRECTION: u32 = 0;
+
+pub(crate) fn queue_resurrection(
+    ctx: &ReducerContext,
+    guid: u64,
+    map: u32,
+    pose: [f32; 4],
+) -> bool {
+    if !super::has_world_session(ctx, guid)
+        || ctx.db.game_instance_entry().guid().find(guid).is_some()
+    {
+        return false;
+    }
+    enter(ctx, guid, RESURRECTION, map, pose)
+}
+
+pub(crate) fn resurrection_pending(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_instance_entry()
+        .guid()
+        .find(guid)
+        .and_then(|entry| admission(&entry.request).ok())
+        .is_some_and(|a| a.request.trigger == RESURRECTION && a.request.actor.connection != 0)
+}
+
 pub(super) fn enter_package(
     ctx: &ReducerContext,
     id: u64,
@@ -572,19 +599,8 @@ fn admit(
         if crate::taxi::is_in_flight(ctx, guid) || super::payment_pending(ctx, guid) {
             return Err("Character cannot enter an Instance yet".into());
         }
-        let trigger = ctx
-            .db
-            .game_area_trigger()
-            .id()
-            .find(decoded.trigger)
-            .ok_or("Instance entrance is missing")?;
         let actor = super::available_entity(ctx, guid).map_err(|error| error.to_string())?;
-        if actor.map_id != trigger.map_id
-            || !crate::areatrigger::AreaTriggerVolume::of(&trigger).contains_client_position(
-                [trigger.x, trigger.y, trigger.z],
-                crate::world::position(ctx, &actor).point().into(),
-            )
-        {
+        if !entry_origin_valid(ctx, &decoded, &actor) {
             return Err("Character left the Instance entrance".into());
         }
     } else if crate::helpers::character_by_guid(ctx, guid).is_some()
@@ -771,6 +787,12 @@ fn finish(
     let decoded = admission(request)?.request;
     if decoded.actor.connection != 0 {
         finish_native(ctx, request, admitted, world);
+        if decoded.trigger == RESURRECTION
+            && !resurrection_pending(ctx, decoded.actor.guid)
+            && !super::is_teleporting(ctx, decoded.actor.guid)
+        {
+            crate::spell::scheduler::finish_delayed_resurrection(ctx, decoded.actor.guid);
+        }
     } else if ctx
         .db
         .game_instance_entry()
@@ -803,6 +825,21 @@ fn finish(
         ctx.db.game_instance_entry().id().delete(decoded.id);
     }
     Ok(())
+}
+
+fn entry_origin_valid(ctx: &ReducerContext, request: &Request, actor: &crate::WorldEntity) -> bool {
+    if request.trigger == RESURRECTION && request.actor.connection != 0 {
+        return actor.dead
+            && crate::ghost::death(ctx, actor.guid).is_some_and(|row| row.accepted.is_some());
+    }
+    let Some(trigger) = ctx.db.game_area_trigger().id().find(request.trigger) else {
+        return false;
+    };
+    actor.map_id == trigger.map_id
+        && crate::areatrigger::AreaTriggerVolume::of(&trigger).contains_client_position(
+            [trigger.x, trigger.y, trigger.z],
+            crate::world::position(ctx, actor).point().into(),
+        )
 }
 
 fn finish_native(
@@ -862,6 +899,9 @@ fn finish_native(
     if saved.is_some_and(|(run, host)| run != instance_id || Some(host) != world) {
         return;
     }
+    if !entry_origin_valid(ctx, &decoded, &actor) {
+        return;
+    }
     if decoded.trigger == 0 {
         // A spent Summon Offer, with no entrance volume. Recheck that its
         // lockout and the accepting player's standing still permit the port.
@@ -900,7 +940,20 @@ fn finish_native(
         decoded.map,
         world.unwrap_or(ctx.database_identity()),
     );
-    let (x, y, z, o) = (decoded.x, decoded.y, decoded.z, decoded.o);
+    let (x, y, z, o) = if decoded.trigger == RESURRECTION
+        && crate::ghost::death(ctx, pending.guid)
+            .and_then(|row| row.accepted)
+            .is_some_and(|offer| offer.offered_run != instance_id)
+    {
+        let Some(portal) = crate::areatrigger::resurrection_entrance(ctx, decoded.map)
+            .filter(|portal| portal.target_map == decoded.map)
+        else {
+            return;
+        };
+        (portal.x, portal.y, portal.z, portal.o)
+    } else {
+        (decoded.x, decoded.y, decoded.z, decoded.o)
+    };
     if let Err(refusal) =
         crate::world::teleport(ctx, pending.guid, decoded.map, instance_id, [x, y, z, o])
     {
@@ -939,6 +992,9 @@ pub fn expire_instance_entry(ctx: &ReducerContext, entry: InstanceEntry) {
             if request.actor.connection == 0 {
                 super::package_relocation::expired(ctx, request.id);
                 return;
+            }
+            if request.trigger == RESURRECTION {
+                crate::spell::scheduler::finish_delayed_resurrection(ctx, pending.guid);
             }
             let connection = ConnectionId::from_u128(request.actor.connection);
             if super::rollback::connection_holds(ctx, connection, pending.guid) {

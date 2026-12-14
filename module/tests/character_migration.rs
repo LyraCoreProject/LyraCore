@@ -726,6 +726,9 @@ fn hunter(catalogue: &Catalogue) -> Value {
         "react_state": 1,
         "untrain_cost": 0,
         "untrained_at_secs": 0,
+        "saved_at_secs": 0,
+        "cooldowns": [],
+        "auras": [],
     }});
     plan
 }

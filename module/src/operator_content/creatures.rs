@@ -20,6 +20,10 @@ use crate::{
     game_creature_loot, game_pickpocket_loot, game_skinning_loot, CreatureLoot, GamePickpocketLoot,
     GameSkinningLoot,
 };
+use crate::{
+    game_creature_spell_list, game_creature_spell_list_slot, CreatureSpellList,
+    CreatureSpellListSlot,
+};
 use crate::{game_spell, game_world_entity};
 
 const MAX_EDITS: usize = 64;
@@ -48,15 +52,6 @@ macro_rules! creature_fields {
                     unit_class: kept.unit_class,
                     civilian: kept.civilian,
                     racial_leader: kept.racial_leader,
-                    mount_display_id: kept.mount_display_id,
-                    aura_1: kept.aura_1,
-                    aura_2: kept.aura_2,
-                    aura_3: kept.aura_3,
-                    aura_4: kept.aura_4,
-                    damage_school: kept.damage_school,
-                    immunity_flags: kept.immunity_flags,
-                    spawn_spell_id: kept.spawn_spell_id,
-                    traits: kept.traits,
                     run_speed_rate: kept.run_speed_rate,
                     totem_spell_id: kept.totem_spell_id,
                     visibility_mod: kept.visibility_mod,
@@ -119,6 +114,15 @@ creature_fields! {
     trainer_class: u8,
     trainer_race: u8,
     trainer_spell: u32,
+    mount_display_id: u32,
+    aura_1: u32,
+    aura_2: u32,
+    aura_3: u32,
+    aura_4: u32,
+    damage_school: u8,
+    immunity_flags: u32,
+    spawn_spell_id: u32,
+    traits: u32,
 }
 
 #[derive(SpacetimeType, Clone)]
@@ -197,6 +201,13 @@ pub struct CreatureSpells {
 }
 
 #[derive(SpacetimeType, Clone)]
+pub struct CreatureSpellListEdit {
+    pub creature_entry: u32,
+    pub list_id: u32,
+    pub slots: Vec<CreatureSpellListSlot>,
+}
+
+#[derive(SpacetimeType, Clone)]
 pub struct CreatureCastEdit {
     pub creature_entry: u32,
     pub spell_id: Option<u32>,
@@ -220,6 +231,7 @@ pub enum CreatureEdit {
     SetCreatureSpells(CreatureSpells),
     SetCreatureCast(CreatureCastEdit),
     SetCreatureHonorFlags(CreatureHonorFlags),
+    SetCreatureSpellList(CreatureSpellListEdit),
 }
 
 /// Applies edits in order; a Refusal rolls back rows, despawns and queued packets.
@@ -267,6 +279,7 @@ fn check_batch(edits: &[CreatureEdit]) -> Result<(), String> {
             }
             CreatureEdit::SetSkinningLoot(edit) => edit.rows.len(),
             CreatureEdit::SetCreatureSpells(edit) => edit.spells.len(),
+            CreatureEdit::SetCreatureSpellList(edit) => edit.slots.len(),
             _ => 0,
         };
         if rows > MAX_LIST_ROWS {
@@ -428,6 +441,9 @@ fn apply(
         CreatureEdit::SetCreatureSpells(edit) => {
             replace_spells(ctx, ids, edit).map(|log| (log, None))
         }
+        CreatureEdit::SetCreatureSpellList(edit) => {
+            replace_spell_list(ctx, edit).map(|log| (log, None))
+        }
         CreatureEdit::SetCreatureHonorFlags(edit) => {
             let entry = edit.creature_entry;
             let mut row = editable_creature(ctx, entry)?;
@@ -481,9 +497,21 @@ fn check_fields(
     if let Some(reason) = violations(fields, old).into_iter().next() {
         return Err(reason);
     }
-    if fields.trainer_spell != 0 && old.is_none_or(|old| old.trainer_spell != fields.trainer_spell)
-    {
-        check_spell(ctx, fields.trainer_spell)?;
+    let spells = |row: &CreatureFields| {
+        [
+            row.trainer_spell,
+            row.spawn_spell_id,
+            row.aura_1,
+            row.aura_2,
+            row.aura_3,
+            row.aura_4,
+        ]
+    };
+    let previous = old.map(spells).unwrap_or_default();
+    for (spell, was) in spells(fields).into_iter().zip(previous) {
+        if spell != 0 && spell != was {
+            check_spell(ctx, spell)?;
+        }
     }
     if old.is_none_or(|old| old.faction_template != fields.faction_template)
         && ctx
@@ -565,6 +593,11 @@ fn violations(fields: &CreatureFields, old: Option<&CreatureFields>) -> Vec<Stri
         CreatureFamily::try_from(fields.creature_family).is_ok(),
         "unsupported creature_family",
         creature_family
+    );
+    check!(
+        fields.damage_school <= 6,
+        "damage_school must be in 0..=6",
+        damage_school
     );
     check!(fields.rank <= 4, "rank must be in 0..=4", rank);
     check!(
@@ -923,11 +956,70 @@ fn replace_skinning_loot(
     Ok(format!("skin loot {skin} {old:?} -> {rows:?}"))
 }
 
-fn check_spell(ctx: &ReducerContext, spell: u32) -> Result<(), String> {
+pub(super) fn check_spell(ctx: &ReducerContext, spell: u32) -> Result<(), String> {
     if ctx.db.game_spell().spell_id().find(spell).is_none() {
         return Err(format!("spell {spell} does not exist"));
     }
     Ok(())
+}
+
+fn replace_spell_list(ctx: &ReducerContext, edit: CreatureSpellListEdit) -> Result<String, String> {
+    let CreatureSpellListEdit {
+        creature_entry,
+        list_id,
+        slots,
+    } = edit;
+    editable_creature(ctx, creature_entry)?;
+    let links = ctx.db.game_creature_spell_list();
+    let table = ctx.db.game_creature_spell_list_slot();
+    let previous = links
+        .creature_entry()
+        .find(creature_entry)
+        .map(|link| link.list_id);
+    let count = slots.len();
+    if slots.is_empty() {
+        if !crate::creatures::spell_list::list_exists(ctx, list_id) {
+            return Err(format!("creature spell list {list_id} does not exist"));
+        }
+    } else {
+        let mut seen = std::collections::BTreeSet::new();
+        for slot in &slots {
+            crate::creatures::spell_list::validate_slot(slot)?;
+            if slot.list_id != list_id
+                || !seen.insert(slot.slot)
+                || RowBand::Cast.protected(slot.id)
+            {
+                return Err("mismatched, duplicate or reserved creature spell list slot".into());
+            }
+            check_spell(ctx, slot.spell_id)?;
+        }
+        let old: Vec<_> = table
+            .by_list()
+            .filter(list_id)
+            .map(|slot| slot.id)
+            .collect();
+        if old.iter().any(|&id| RowBand::Cast.protected(id)) {
+            return Err("the spell list contains Package or Fixture-Reserved rows".into());
+        }
+        for id in old {
+            table.id().delete(id);
+        }
+        for slot in slots {
+            table
+                .try_insert(slot)
+                .map_err(|e| format!("cannot insert spell list slot: {e}"))?;
+        }
+    }
+    links.creature_entry().delete(creature_entry);
+    if list_id != 0 {
+        links.insert(CreatureSpellList {
+            creature_entry,
+            list_id,
+        });
+    }
+    Ok(format!(
+        "creature {creature_entry} spell list {previous:?} -> {list_id}, {count} slots written"
+    ))
 }
 
 fn replace_spells(
@@ -976,6 +1068,40 @@ fn replace_spells(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn template_edits_set_and_clear_rest_and_combat_fields() {
+        let edit = CreatureFields {
+            mount_display_id: 15,
+            aura_4: 42,
+            damage_school: 6,
+            immunity_flags: 3,
+            spawn_spell_id: 99,
+            traits: 8,
+            ..fields()
+        };
+        let row = edit.into_template(&CreatureTemplate::blank(10, ""));
+        assert_eq!(
+            (
+                row.mount_display_id,
+                row.aura_4,
+                row.damage_school,
+                row.immunity_flags,
+                row.spawn_spell_id,
+                row.traits
+            ),
+            (15, 42, 6, 3, 99, 8)
+        );
+        let cleared = fields().into_template(&row);
+        assert_eq!(
+            (
+                cleared.mount_display_id,
+                cleared.aura_4,
+                cleared.spawn_spell_id
+            ),
+            (0, 0, 0)
+        );
+    }
 
     fn fields() -> CreatureFields {
         CreatureFields {

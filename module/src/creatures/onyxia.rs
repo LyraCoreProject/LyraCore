@@ -125,6 +125,7 @@ pub(crate) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
         return;
     }
     clear(ctx, unit.instance_id);
+    set_flight(ctx, unit.guid, false);
     spell::strip_spell_auras(ctx, unit.guid, &[HOVER]);
     let _ = apply_relay_stand_state(ctx, unit.guid, 3);
     record(ctx, unit.instance_id, ENCOUNTER_NOT_STARTED);
@@ -268,8 +269,27 @@ fn summon(ctx: &ReducerContext, unit: &WorldEntity, (x, y, z): Point, lifetime_m
     true
 }
 
-fn travel(ctx: &ReducerContext, unit: &WorldEntity, to: Point, speed: f32) -> u64 {
-    // Hover and interrupts can change the unit in the same update.
+const DEPART: u32 = 20;
+const LAND: u32 = 21;
+const FLY_FLAGS: u32 =
+    lyracore_shared::movement_flags::LEVITATING | lyracore_shared::movement_flags::FLYING;
+
+fn set_flight(ctx: &ReducerContext, guid: u64, flying: bool) {
+    if let Some(mut actor) = ctx.db.game_world_entity().guid().find(guid) {
+        let flags = if flying {
+            actor.movement_flags | FLY_FLAGS
+        } else {
+            actor.movement_flags & !FLY_FLAGS
+        };
+        if flags != actor.movement_flags {
+            actor.movement_flags = flags;
+            actor.update(ctx);
+        }
+    }
+}
+
+fn travel(ctx: &ReducerContext, unit: &WorldEntity, to: Point, speed: f32, point: u32) -> u64 {
+    use lyracore_shared::movement_path;
     let Some(mut mover) = ctx
         .db
         .game_world_entity()
@@ -280,15 +300,78 @@ fn travel(ctx: &ReducerContext, unit: &WorldEntity, to: Point, speed: f32) -> u6
         return time::now_ms(ctx);
     };
     mover.target_guid = 0;
-    let at = world::position(ctx, &mover);
-    let distance = (at.x - to.0).hypot(at.y - to.1).hypot(at.z - to.2);
-    let ms = (distance * 1000.0 / speed).ceil().max(1.0) as u32;
+    leg::place_where_rendered(ctx, &mut mover);
+    let from = world::position(ctx, &mover).point();
+    let flying = point != DEPART;
+    // LANDING_FLIGHT is the only MovePoint without MOVE_PATHFINDING.
+    let path = (point != LAND)
+        .then(|| leg::route_to(ctx, &mover, to, if flying { 0x48 } else { 0 }))
+        .flatten();
+    let distance = path.as_ref().map_or_else(
+        || movement_path::distance(from, to),
+        |p| movement_path::length(from, p),
+    );
+    let ms = (distance * 1000. / speed).ceil().max(1.) as u32;
+    let mut course = match path {
+        Some(points) => leg::path_course(ctx, mover.map_id, &points, ms, true),
+        None => leg::Course::straight(to, ms, true),
+    };
+    if flying {
+        course = course.flying(true).authored_path();
+    }
     leg::start(
         ctx,
         mover,
-        leg::Course::straight(to, ms, true).held_until_landed(true),
+        course.inform_on_landing(point).held_until_landed(true),
     );
     time::now_ms(ctx) + u64::from(ms)
+}
+
+fn transition_point(phase: OnyxiaPhase) -> Option<u32> {
+    match phase {
+        OnyxiaPhase::Departing => Some(DEPART),
+        OnyxiaPhase::Landing => Some(LAND),
+        _ => None,
+    }
+}
+
+pub(crate) fn arrived(ctx: &ReducerContext, unit: &WorldEntity, point: u32) {
+    if !boss(unit) || unit.dead {
+        return;
+    }
+    let table = ctx.db.game_onyxia();
+    let Some(mut row) = table.creature_guid().find(unit.guid) else {
+        return;
+    };
+    if transition_point(row.phase) == Some(point) {
+        row.finish_transition(ctx, unit, time::now_ms(ctx));
+    } else if row.phase == OnyxiaPhase::Air && point == u32::from(row.waypoint) {
+        row.arrival = 0;
+        if let Some(attack) = ctx.db.game_melee_attack().attacker_guid().find(unit.guid) {
+            if let Some(mut actor) = ctx.db.game_world_entity().guid().find(unit.guid) {
+                actor.target_guid = attack.target_guid;
+                actor.update(ctx);
+            }
+        }
+    } else {
+        return;
+    }
+    table.creature_guid().update(row);
+}
+
+fn recall(ctx: &ReducerContext, victim: &WorldEntity) {
+    const CENTER: [f32; 4] = [-12.866907, -216.626, -88.05781, 0.];
+    if victim.is_player() {
+        let _ = world::leap(ctx, victim.guid, MAP, victim.instance_id, CENTER);
+    } else if let Some(mut actor) = ctx.db.game_world_entity().guid().find(victim.guid) {
+        actor
+            .place(CENTER[0], CENTER[1], CENTER[2], world::MoveClock::Unchanged)
+            .unexplored();
+        actor.turn(CENTER[3]);
+        actor.leg_ends_ms = 0;
+        let moved = actor.update(ctx);
+        leg::park(ctx, &moved);
+    }
 }
 
 fn face(ctx: &ReducerContext, guid: u64, angle: f32) -> Option<WorldEntity> {
@@ -421,13 +504,19 @@ impl Onyxia {
                 self.movement = now + roll(ctx, 20000, 25000);
                 self.fireball = now + 10000;
             } else {
-                self.arrival = travel(ctx, unit, FLIGHT[point as usize].0, 9.0);
+                self.arrival = travel(ctx, unit, FLIGHT[point as usize].0, 9.0, u32::from(point));
                 self.movement = now + roll(ctx, 15000, 25000);
                 self.fireball = now + 5000;
             }
         }
         if self.breath != 0 && now >= self.breath {
-            self.arrival = travel(ctx, unit, FLIGHT[self.waypoint as usize].0, 21.0);
+            self.arrival = travel(
+                ctx,
+                unit,
+                FLIGHT[self.waypoint as usize].0,
+                21.0,
+                u32::from(self.waypoint),
+            );
             for id in [22191, 22197] {
                 cast(ctx, unit, id, unit.guid, Triggered);
             }
@@ -488,6 +577,24 @@ impl Onyxia {
         }
     }
 
+    fn finish_transition(&mut self, ctx: &ReducerContext, unit: &WorldEntity, now: u64) {
+        use OnyxiaPhase::*;
+        let guid = unit.guid;
+        set_flight(ctx, guid, self.phase == Departing);
+
+        let landing = self.phase == Landing;
+        if let Some(facing) = face(ctx, guid, 0.0) {
+            let _ = super::rest::play_emote(ctx, facing, if landing { 293 } else { 254 }, 0);
+        }
+        if landing {
+            cast(ctx, unit, ROAR, guid, Triggered);
+            self.roar = roll(ctx, 15000, 30000);
+        }
+        self.phase = if landing { Touchdown } else { Lifting };
+        self.due_ms = now + 1000;
+        self.arrival = 0;
+    }
+
     fn fight(&mut self, ctx: &ReducerContext, unit: &WorldEntity, victim: &WorldEntity, now: u64) {
         use OnyxiaPhase::*;
         let guid = unit.guid;
@@ -510,14 +617,8 @@ impl Onyxia {
                     (target.x - at.x).hypot(target.y - at.y)
                         > 90.0 + bounding_radius(ctx, unit) + bounding_radius(ctx, victim)
                 };
-                if far && victim.is_player() {
-                    let _ = world::leap(
-                        ctx,
-                        victim.guid,
-                        MAP,
-                        unit.instance_id,
-                        [-12.866907, -216.626, -88.05781, 0.0],
-                    );
+                if far {
+                    recall(ctx, victim);
                 }
             }
         }
@@ -544,38 +645,26 @@ impl Onyxia {
                     (-8.86, -212.752, -88.542)
                 }
             };
-            self.due_ms = travel(ctx, unit, to, 9.0);
+            travel(ctx, unit, to, 9., transition_point(phase).unwrap());
+            self.due_ms = now + 60_000;
             return;
         }
         match self.phase {
             Ground | Final => self.ground(ctx, unit, victim, now),
-            Departing | Landing => {
-                let landing = self.phase == Landing;
-                if let Some(facing) = face(ctx, guid, 0.0) {
-                    let _ =
-                        super::rest::play_emote(ctx, facing, if landing { 293 } else { 254 }, 0);
-                }
-                if landing {
-                    cast(ctx, unit, ROAR, guid, Triggered);
-                    self.roar = roll(ctx, 15000, 30000);
-                }
-                self.phase = if landing { Touchdown } else { Lifting };
-                self.due_ms = now + 1000;
-                self.arrival = 0;
-            }
+            Departing | Landing => self.finish_transition(ctx, unit, now),
             Lifting | Touchdown if self.arrival == 0 => {
                 let to = if self.phase == Lifting {
                     (-57.204933, -215.59215, -85.15693)
                 } else {
                     (-8.860, -212.752, -87.482)
                 };
-                self.arrival = travel(ctx, unit, to, 9.0);
+                self.arrival = travel(ctx, unit, to, 9.0, 0);
                 self.due_ms = now + 2000;
             }
             Lifting => {
                 cast(ctx, unit, HOVER, guid, Triggered);
                 self.phase = Air;
-                self.arrival = travel(ctx, unit, FLIGHT[7].0, 9.0);
+                self.arrival = travel(ctx, unit, FLIGHT[7].0, 9.0, 7);
                 self.movement = now + 20000;
                 self.fireball = now + 3000;
                 self.wave = now + 5000;
@@ -745,5 +834,19 @@ mod tests {
         assert!(!spawner(249, 0, 176510));
         assert!(!spawner(249, 1, 176511));
         assert!(!spawner(1, 1, 176510));
+    }
+}
+
+#[test]
+fn flight_informs_distinguish_liftoff_and_landing_from_the_eight_air_points() {
+    assert_eq!(transition_point(OnyxiaPhase::Departing), Some(20));
+    assert_eq!(transition_point(OnyxiaPhase::Landing), Some(21));
+    assert_eq!(transition_point(OnyxiaPhase::Air), None);
+    assert_eq!(FLY_FLAGS, 0x01000400);
+    for (i, (_, spell)) in FLIGHT.iter().enumerate() {
+        assert_eq!(
+            flight_choice(i as u8, 99),
+            (((i + 4) % 8) as u8, Some(*spell))
+        );
     }
 }

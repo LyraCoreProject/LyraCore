@@ -302,7 +302,7 @@ pub(super) fn modified_range(
     let owner = if caster.is_player() {
         caster.guid
     } else if caster.has_character_owner()
-        && (caster.guid == crate::creatures::pet_guid_for(caster.owner_guid)
+        && (crate::creatures::pet::is_pet_guid(caster.guid, caster.owner_guid)
             || crate::combat::is_totem(ctx, caster))
     {
         caster.owner_guid

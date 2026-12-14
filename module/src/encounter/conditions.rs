@@ -278,6 +278,15 @@ mod tests {
         assert_eq!(script_state(4), 4);
     }
     #[test]
+    fn serpentis_notifications_use_native_field_three_for_aggro_and_evade() {
+        let boss = EncounterBinding::WailingCavernsSerpentis;
+        assert_eq!((boss.map_id(), field(boss)), (43, Some(3)));
+        assert!(native_field(43, 3));
+        assert_eq!(script_state(super::super::ENCOUNTER_IN_PROGRESS), 1);
+        assert_eq!(script_state(super::super::ENCOUNTER_NOT_STARTED), 0);
+    }
+
+    #[test]
     fn instance_fields_are_unique_within_each_map() {
         let mut keys = std::collections::HashSet::new();
         for b in EncounterBinding::ALL {

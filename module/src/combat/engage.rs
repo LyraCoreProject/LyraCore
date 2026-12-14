@@ -166,6 +166,7 @@ pub(crate) fn enter_combat(ctx: &ReducerContext, guid: u64) {
     e.unit_flags |= lyracore_shared::constants::unit_flags::IN_COMBAT;
     let is_player = e.is_player();
     if !already && !is_player {
+        super::leash::remember_start(ctx, &e);
         e.leave_rest();
         crate::creatures::training_dummy::engage(ctx, &e);
     }
@@ -455,11 +456,8 @@ pub(crate) fn refresh_leash(ctx: &ReducerContext, guid_a: u64, guid_b: u64) {
         if e.is_player() {
             continue;
         }
-        let at = crate::world::position(ctx, &e);
         let deadline = crate::combat::pursuit_deadline_ms(now_ms);
         row.pursuit_ends_ms = deadline;
-        row.leash_x = at.x;
-        row.leash_y = at.y;
         crate::MeleeAttack::update(ctx, row);
 
         let pursuits = ctx.db.game_creature_group_pursuit();
@@ -473,14 +471,6 @@ pub(crate) fn refresh_leash(ctx: &ReducerContext, guid_a: u64, guid_b: u64) {
             let Some(mut peer) = melee.attacker_guid().find(member.creature_guid) else {
                 continue;
             };
-            if peer.pursuit_ends_ms == 0 {
-                let Some(unit) = crate::pass::unit(ctx, member.creature_guid) else {
-                    continue;
-                };
-                let start = crate::world::position(ctx, &unit);
-                peer.leash_x = start.x;
-                peer.leash_y = start.y;
-            }
             peer.pursuit_ends_ms = deadline;
             crate::MeleeAttack::update(ctx, peer);
         }
@@ -1092,7 +1082,15 @@ pub struct CombatEvent {
 
 impl CombatEvent {
     pub(crate) fn insert(ctx: &ReducerContext, row: Self) -> Self {
-        crate::native::combat::combat_event(ctx, &row);
+        Self::insert_swing(ctx, row, Default::default())
+    }
+
+    pub(crate) fn insert_swing(
+        ctx: &ReducerContext,
+        row: Self,
+        swing: lyracore_protocol::codec::WhiteSwing,
+    ) -> Self {
+        crate::native::combat::combat_event(ctx, &row, swing);
         ctx.db.game_combat_event_live().insert(row)
     }
 

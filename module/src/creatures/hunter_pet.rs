@@ -836,7 +836,7 @@ pub(crate) fn abandon_pet(
             .game_world_entity()
             .guid()
             .find(owner_guid)
-            .filter(|owner| super::pet_guid_for(owner.guid) == pet_guid)
+            .filter(|owner| super::pet::last_pet_guid(ctx, owner.guid) == pet_guid)
             .and_then(|owner| super::pet::corpse(ctx, &owner));
         if let Some(corpse) = corpse {
             if corpse.hunter_pet_id == 0 {
@@ -1339,6 +1339,30 @@ mod tests {
         ] {
             assert!(!is_valid_pet_name(name), "{name:?} should be refused");
         }
+    }
+
+    #[test]
+    fn rename_clears_only_the_rename_bit_and_the_query_uses_the_published_second() {
+        use lyracore_protocol::codec;
+        let stamp = unix_seconds(Timestamp::from_micros_since_unix_epoch(
+            1_796_935_650_900_000,
+        ));
+        assert!(!is_valid_pet_name("X1"));
+        assert!(is_valid_pet_name("Bramblefang"));
+        assert_eq!(hunter_pet_flags(0x38, false), 40);
+        let (_, body) = codec::build_pet_name_timestamp(73, stamp);
+        let updates = codec::values_mask::parse_values_updates(&body);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].guid, 73);
+        assert_eq!(updates[0].fields, [(140, 1_796_935_650)]);
+        let query = codec::build_pet_name_query_response(&codec::PetNameView {
+            pet_number: 15,
+            name: "Bramblefang".into(),
+            name_timestamp: stamp,
+        });
+        assert_eq!(query.pet_number, 15);
+        assert_eq!(query.name, "Bramblefang");
+        assert_eq!(query.pet_name_timestamp, updates[0].fields[0].1);
     }
 
     #[test]

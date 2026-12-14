@@ -223,7 +223,7 @@ fn pool_from_stat(create_pool: u32, create_stat: u32, stat: u32, per_point: i64)
 
 /// Caps what the pet has at its refolded pools; `false` for no create stats or no change.
 pub(crate) fn refold_pools(ctx: &ReducerContext, pet: &mut WorldEntity) -> bool {
-    if pet.owner_guid == 0 || pet.guid != super::pet_guid_for(pet.owner_guid) {
+    if pet.owner_guid == 0 || !super::pet::is_pet_guid(pet.guid, pet.owner_guid) {
         return false;
     }
     let live = ctx.db.game_live_pet_kind().pet_guid().find(pet.guid);
@@ -358,7 +358,7 @@ pub(crate) fn pet_swing_range(ctx: &ReducerContext, pet: &WorldEntity) -> Option
     // the owner's low GUID but have no live pet record.
     let is_pet = super::pet_power::is_character_pet(pet)
         || (pet.owner_guid != 0
-            && pet.guid == super::pet_guid_for(pet.owner_guid)
+            && super::pet::is_pet_guid(pet.guid, pet.owner_guid)
             && ctx
                 .db
                 .game_live_pet_kind()

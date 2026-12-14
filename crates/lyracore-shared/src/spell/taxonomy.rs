@@ -34,7 +34,7 @@ effect_kinds! {
     E_TRIGGER => Trigger = 0x05,
     E_TAUNT => Taunt = 0x06,
     E_CREATE_ITEM => CreateItem = 0x07,
-    // WeaponStrike p0 is the weapon damage percent; p1 is 1 when the weapon speed is normalized.
+    // WeaponStrike p0 is the weapon damage percent; p1 bit 0 normalizes speed and bit 1 marks an explicit percent effect.
     E_WEAPON_STRIKE => WeaponStrike = 0x08,
     E_CHARGE => Charge = 0x09,
     E_CONVERT_RESOURCE => ConvertResource = 0x0A,

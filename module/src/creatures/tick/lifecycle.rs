@@ -304,7 +304,10 @@ pub(crate) fn pass_decay(ctx: &ReducerContext) -> usize {
         crate::loot::sweep_loot_rolls(ctx);
     }
     for guid in decaying {
-        if corpse_loot_is_open(ctx, guid) {
+        // A previous decay can retire the whole pack, including this corpse.
+        if !entities.guid().find(guid).is_some_and(|entity| entity.dead)
+            || corpse_loot_is_open(ctx, guid)
+        {
             continue;
         }
 

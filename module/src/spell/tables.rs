@@ -2006,10 +2006,20 @@ pub struct ResurrectRequest {
     pub site: Option<ResurrectionSite>,
 }
 
+crate::character_owned!(delete, fn sweep_delete_game_resurrect_request(ctx, character_guid) {
+    ResurrectRequest::delete(ctx, character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_resurrect_request(ctx, character_guid, io) {
+    table = game_resurrect_request,
+    primary_key = target_guid,
+});
+
 impl ResurrectRequest {
     pub(crate) fn insert(self, ctx: &ReducerContext) {
         let requests = ctx.db.game_resurrect_request();
-        if requests.target_guid().find(self.target_guid).is_some() {
+        if requests.target_guid().find(self.target_guid).is_some()
+            || crate::ghost::death(ctx, self.target_guid).is_some_and(|row| row.accepted.is_some())
+        {
             return;
         }
         let row = requests.insert(self);

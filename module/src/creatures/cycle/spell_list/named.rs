@@ -320,6 +320,9 @@ impl Named {
                 .iter()
                 .map(|a| match a.condition {
                     Condition::InitiallyDormant => u64::MAX,
+                    _ if self.entry == 7228 && a.slot.spell_id == 8374 => {
+                        now + u64::from(w.arcing_remaining(caster.guid))
+                    }
                     _ if self.entry == 11489 && a.slot.spell_id == 22994 => 0,
                     _ => now + rolled(w, a.slot.initial_ms),
                 })
@@ -422,6 +425,8 @@ impl Named {
                     phalanx::strict(action, caster.timers.is_none())
                 }
                 4863 | 8400 | 8983 | 11439 | 12225 => true,
+                // Arcing_Timer < diff. Its initial value is undefined in the source.
+                7228 => action.slot.spell_id == 8374 && caster.timers.is_some(),
                 // Dispel starts ready. Shadowform and Psychic Scream have no countdown.
                 12339 => {
                     action.slot.initial_ms.0 != 0

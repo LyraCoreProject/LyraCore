@@ -1,4 +1,5 @@
 schema_version = 1
+known_gaps = []
 id = "duel_response"
 system = "combat"
 scope = "Only the challenged Character can start or restart the countdown before combat. Either participant can cancel their current Duel regardless of the GUID in the reply. Cancelling during combat forfeits the Duel. A new challenge to a free opponent replaces the old Duel. From the request onward each participant has ten seconds to return after leaving the flag boundary or disembarking from the original transport."
@@ -14,11 +15,15 @@ deliberate_deviations = [
 ]
 prerequisites = []
 
-[[known_gaps]]
-description = "When the countdown ends the initiator gets Duel team 1 and the challenged Character 2. The recorded trace has the opposite. vmangos gives 1 to whichever player updates first, so this is update order and not a game rule: match it or record a deliberate deviation."
+[[tests]]
 path = "module/src/native/duel.rs"
-symbol = "participant"
-evidence = "Scenario duel_response, step accept (field 188). vmangos d9173eca src/game/Objects/Player.cpp:17248-17263 (UpdateDuelFlag)."
+function = "countdown_assigns_the_recorded_duel_teams_independent_of_guid_order"
+rung = "unit"
+
+[[tests]]
+path = "module/src/gameobject/script.rs"
+function = "duel_flag_uses_its_entry_and_skips_live_temporary_counters"
+rung = "unit"
 
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/duel.rs"
@@ -127,9 +132,3 @@ symbol = "WorldSession::HandleDuelAcceptedOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "The Duel flag's GUID high word and the high word of PLAYER_DUEL_ARBITER are 0xF1102000 in the duel fixture. vmangos sends 0xF1100054 for flag entry 21680."
-path = "module/src/duel.rs"
-symbol = "duel_flag_guid"
-evidence = "LyraCore 867dc2487 duel.rs:339-342 uses DUEL_FLAG_BAND. Observed on the modified branch at 20676413a1. vmangos d9173eca SpellEffects.cpp::EffectDuel creates the flag from its entry and a map-local GUID. Compare fields 1 and 189 at challenge and challenge_two in https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/duel_response.toml"

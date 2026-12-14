@@ -67,6 +67,25 @@ pub struct CreatureSpawnPlacement {
     pub orientation: f32,
     pub movement_type: u8,
     pub respawn_secs: u32,
+    pub rest: Option<CreatureSpawnRest>,
+}
+
+#[derive(SpacetimeType, Clone, Copy, Debug)]
+pub struct CreatureSpawnRest {
+    pub wander_distance: f32,
+    pub respawn_max_secs: u32,
+    pub spawn_flags: u32,
+    pub health_percent: u8,
+    pub mana_percent: u8,
+    pub stand_state: u8,
+    pub sheath_state: u8,
+    pub emote_state: u32,
+    pub mount_display_id: i32,
+    pub aura_1: u32,
+    pub aura_2: u32,
+    pub aura_3: u32,
+    pub aura_4: u32,
+    pub has_addon: bool,
 }
 
 #[derive(SpacetimeType, Clone, Copy)]
@@ -83,6 +102,11 @@ pub struct CreatureSpawnUpdate {
 
 #[derive(SpacetimeType, Clone, Copy)]
 pub struct WaypointPoint {
+    pub wait_ms: u32,
+    pub orientation: f32,
+    pub wander_yd: f32,
+    pub script_id: u32,
+    pub source_point: u32,
     pub x: f32,
     pub y: f32,
     pub z: f32,
@@ -428,34 +452,27 @@ fn set_waypoints(
         ));
     }
     for point in &points {
-        check_position(point.x, point.y, point.z, 0.0)?;
+        check_position(point.x, point.y, point.z, point.orientation)?;
+        if !point.wander_yd.is_finite() || point.wander_yd < 0.0 {
+            return Err("waypoint wander distance must be finite and nonnegative".into());
+        }
     }
     let waypoints = ctx.db.game_creature_waypoint();
     let mut old: Vec<CreatureWaypoint> = waypoints.by_creature().filter(guid).collect();
     old.sort_by_key(|waypoint| waypoint.id);
     retire_live_creature(ctx, guid);
     crate::instance::remove_spawn_waypoints(ctx, guid);
-    for point in &points {
-        waypoints.insert(CreatureWaypoint {
-            id: ids.next_waypoint_id(ctx)?,
-            creature_guid: guid,
-            x: point.x,
-            y: point.y,
-            z: point.z,
-            wait_ms: 0,
-            orientation: 0.0,
-            wander_yd: 0.0,
-            script_id: 0,
-            source_point: 0,
-        });
+    let mut written = Vec::with_capacity(points.len());
+    for point in points {
+        written.push(waypoints.insert(point.row(ids.next_waypoint_id(ctx)?, guid)));
     }
     let mut respawned = spawn;
     rearm_respawn(ctx, &mut respawned);
     ctx.db.game_creature_spawn().guid().update(respawned);
     Ok(format!(
         "set the patrol of creature spawn {guid}: [{}] -> [{}]",
-        describe_route(old.iter().map(|w| (w.x, w.y, w.z))),
-        describe_route(points.iter().map(|p| (p.x, p.y, p.z)))
+        describe_route(old.iter()),
+        describe_route(written.iter())
     ))
 }
 
@@ -617,6 +634,26 @@ fn check_creature_placement(
     placement: &CreatureSpawnPlacement,
 ) -> Result<(), String> {
     check_position(placement.x, placement.y, placement.z, placement.orientation)?;
+    if let Some(rest) = placement.rest {
+        if !rest.wander_distance.is_finite()
+            || rest.wander_distance < 0.0
+            || (rest.respawn_max_secs != 0 && rest.respawn_max_secs < placement.respawn_secs)
+            || !(1..=100).contains(&rest.health_percent)
+            || rest.mana_percent > 100
+            || rest.stand_state >= 9
+            || rest.sheath_state >= 3
+            || rest.mount_display_id < -1
+        {
+            return Err(
+                "invalid creature wander distance, respawn range, resources or rest state".into(),
+            );
+        }
+        for spell in [rest.aura_1, rest.aura_2, rest.aura_3, rest.aura_4] {
+            if spell != 0 {
+                creatures::check_spell(ctx, spell)?;
+            }
+        }
+    }
     check_map(ctx, placement.map_id, placement.x, placement.y)?;
     if ![MOVEMENT_IDLE, MOVEMENT_RANDOM, MOVEMENT_WAYPOINT].contains(&placement.movement_type) {
         return Err(format!(
@@ -719,6 +756,9 @@ fn place_creature(
     spawn.orientation = placement.orientation;
     spawn.movement_type = placement.movement_type;
     spawn.set_respawn_secs(placement.respawn_secs);
+    if let Some(rest) = placement.rest {
+        rest.apply(spawn);
+    }
     rearm_respawn(ctx, spawn);
     let maps = ctx.db.game_creature_spawn_map();
     if maps.map_id().find(placement.map_id).is_none() {
@@ -798,9 +838,47 @@ fn insert_gameobject(
     .map_err(|e| format!("gameobject spawn {guid} cannot be inserted: {e}"))
 }
 
+impl CreatureSpawnRest {
+    fn from_spawn(spawn: &CreatureSpawn) -> Self {
+        CreatureSpawnRest {
+            wander_distance: spawn.wander_distance,
+            respawn_max_secs: spawn.respawn_max_secs,
+            spawn_flags: spawn.spawn_flags,
+            health_percent: spawn.health_percent,
+            mana_percent: spawn.mana_percent,
+            stand_state: spawn.stand_state,
+            sheath_state: spawn.sheath_state,
+            emote_state: spawn.emote_state,
+            mount_display_id: spawn.mount_display_id,
+            aura_1: spawn.aura_1,
+            aura_2: spawn.aura_2,
+            aura_3: spawn.aura_3,
+            aura_4: spawn.aura_4,
+            has_addon: spawn.has_addon,
+        }
+    }
+
+    fn apply(self, spawn: &mut CreatureSpawn) {
+        spawn.wander_distance = self.wander_distance;
+        spawn.respawn_max_secs = self.respawn_max_secs;
+        spawn.spawn_flags = self.spawn_flags;
+        spawn.health_percent = self.health_percent;
+        spawn.mana_percent = self.mana_percent;
+        spawn.stand_state = self.stand_state;
+        spawn.sheath_state = self.sheath_state;
+        spawn.emote_state = self.emote_state;
+        spawn.mount_display_id = self.mount_display_id;
+        spawn.aura_1 = self.aura_1;
+        spawn.aura_2 = self.aura_2;
+        spawn.aura_3 = self.aura_3;
+        spawn.aura_4 = self.aura_4;
+        spawn.has_addon = self.has_addon;
+    }
+}
+
 fn describe_creature(spawn: &CreatureSpawn) -> String {
     format!(
-        "entry {} map {} at ({}, {}, {}) facing {} movement {} respawn {}s",
+        "entry {} map {} at ({}, {}, {}) facing {} movement {} respawn {}s rest {:?}",
         spawn.entry,
         spawn.map_id,
         spawn.x,
@@ -808,7 +886,8 @@ fn describe_creature(spawn: &CreatureSpawn) -> String {
         spawn.z,
         spawn.orientation,
         spawn.movement_type,
-        spawn.respawn_secs
+        spawn.respawn_secs,
+        CreatureSpawnRest::from_spawn(spawn)
     )
 }
 
@@ -829,9 +908,31 @@ fn describe_gameobject(go: &GameObject) -> String {
     )
 }
 
-fn describe_route(points: impl Iterator<Item = (f32, f32, f32)>) -> String {
+impl WaypointPoint {
+    fn row(self, id: u64, creature_guid: u64) -> CreatureWaypoint {
+        CreatureWaypoint {
+            id,
+            creature_guid,
+            x: self.x,
+            y: self.y,
+            z: self.z,
+            wait_ms: self.wait_ms,
+            orientation: self.orientation,
+            wander_yd: self.wander_yd,
+            script_id: self.script_id,
+            source_point: self.source_point,
+        }
+    }
+}
+
+fn describe_route<'a>(points: impl Iterator<Item = &'a CreatureWaypoint>) -> String {
     points
-        .map(|(x, y, z)| format!("({x}, {y}, {z})"))
+        .map(|p| {
+            format!(
+                "#{} ({}, {}, {}) wait {} facing {} wander {} script {}",
+                p.source_point, p.x, p.y, p.z, p.wait_ms, p.orientation, p.wander_yd, p.script_id
+            )
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -839,6 +940,61 @@ fn describe_route(points: impl Iterator<Item = (f32, f32, f32)>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placement_overrides_resources_and_rest_without_changing_identity() {
+        let mut spawn: CreatureSpawn = crate::world_rows::defaulted(42);
+        let rest = CreatureSpawnRest {
+            wander_distance: 9.,
+            respawn_max_secs: 180,
+            health_percent: 60,
+            mana_percent: 0,
+            stand_state: 3,
+            aura_2: 123,
+            mount_display_id: 0,
+            ..CreatureSpawnRest::from_spawn(&spawn)
+        };
+        rest.apply(&mut spawn);
+        assert_eq!(
+            (spawn.guid, spawn.wander_distance, spawn.respawn_max_secs),
+            (42, 9., 180)
+        );
+        assert_eq!(
+            (
+                spawn.health_percent,
+                spawn.mana_percent,
+                spawn.stand_state,
+                spawn.aura_2,
+                spawn.mount_display_id
+            ),
+            (60, 0, 3, 123, 0)
+        );
+    }
+
+    #[test]
+    fn edited_patrol_keeps_arrival_actions() {
+        let row = WaypointPoint {
+            x: 1.,
+            y: 2.,
+            z: 3.,
+            wait_ms: 4000,
+            orientation: 1.25,
+            wander_yd: 5.,
+            script_id: 42,
+            source_point: 7,
+        }
+        .row(10, 20);
+        assert_eq!(
+            (
+                row.wait_ms,
+                row.orientation,
+                row.wander_yd,
+                row.script_id,
+                row.source_point
+            ),
+            (4000, 1.25, 5., 42, 7)
+        );
+    }
 
     #[test]
     fn an_edited_loot_row_keeps_the_condition_of_its_own_old_row() {
