@@ -239,6 +239,13 @@ fn resolve_offhand_swing(
     )
     .with_avoided_damage(ctx, attacker_guid, avoided);
     let killing_blow = is_killing_blow(ctx, attacker_guid, target, damage.amount());
+    roll_daze(
+        ctx,
+        attacker,
+        target,
+        damage.amount(),
+        target_faces_attacker,
+    );
 
     CombatEvent::insert(
         ctx,
@@ -905,6 +912,64 @@ fn arms_revenge(hit_info: AttackOutcome, blocked: u32) -> bool {
     avoided || blocked > 0
 }
 
+// Unit::RollDazeOutcome. ChrRaces.dbc field 11 names 1604 for every playable race,
+// also the default for non-player victims.
+const DAZE: u32 = 1604;
+
+fn daze_chance_bp(level: u32, melee: u32, defense: u32) -> u32 {
+    let base = 50 + 65 * level.min(30);
+    (i64::from(base) + 20 * (i64::from(melee) - i64::from(defense))).clamp(0, 4000) as u32
+}
+
+fn can_daze(
+    attacker: &WorldEntity,
+    damage: u32,
+    facing: bool,
+    charmed: impl FnOnce() -> bool,
+) -> bool {
+    damage != 0 && !facing && !attacker.is_player() && attacker.owner_guid == 0 && !charmed()
+}
+
+fn roll_daze(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    target: &WorldEntity,
+    damage: u32,
+    target_faces_attacker: bool,
+) {
+    use crate::conformance_rolls::{draw, RollStream};
+    use crate::creatures::catalogue::game_creature_defense;
+
+    if !can_daze(attacker, damage, target_faces_attacker, || {
+        crate::spell::charm::held(ctx, attacker.guid).is_some()
+    }) {
+        return;
+    }
+    let defense = if !target.is_player()
+        && ctx
+            .db
+            .game_creature_defense()
+            .entry()
+            .find(target.entry)
+            .is_some_and(|flags| flags.no_defense)
+    {
+        0
+    } else {
+        crate::skill::effective_defense_skill(ctx, target)
+    };
+    let melee = crate::skill::skill_cap_for_level(attacker.level);
+    let chance = daze_chance_bp(target.level, melee, defense);
+    if chance != 0 && draw(ctx, RollStream::Swing(attacker.guid)) % 10_000 < chance {
+        let _ = crate::spell::cast_triggered(
+            ctx,
+            attacker.guid,
+            DAZE,
+            attacker.level as u8,
+            target.guid,
+        );
+    }
+}
+
 // vmangos AttackerStateUpdate; an extra attack never fires the queued strike.
 fn fire_melee_swing(
     ctx: &ReducerContext,
@@ -1056,6 +1121,14 @@ fn fire_melee_swing(
             },
             hit_info,
             &chained,
+        );
+    } else {
+        roll_daze(
+            ctx,
+            attacker,
+            target,
+            damage.amount(),
+            target_faces_attacker,
         );
     }
     CombatEvent::insert(
@@ -1839,6 +1912,33 @@ mod swing_check_tests {
             swing_interval_ms: 0,
             offhand_swing_interval_ms: 0,
         }
+    }
+
+    #[test]
+    fn only_damaging_rear_swings_by_uncontrolled_creatures_can_daze() {
+        use super::can_daze;
+        let mut attacker = crate::WorldEntity::blank(2, 0, 0, [0.0; 4]);
+        assert!(can_daze(&attacker, 1, false, || false));
+        assert!(!can_daze(&attacker, 0, false, || false));
+        assert!(!can_daze(&attacker, 1, true, || false));
+        assert!(!can_daze(&attacker, 1, false, || true));
+        attacker.owner_guid = 1;
+        assert!(!can_daze(&attacker, 1, false, || false));
+        attacker.owner_guid = 0;
+        attacker.type_mask = lyracore_shared::constants::type_mask::PLAYER;
+        assert!(!can_daze(&attacker, 1, false, || false));
+    }
+
+    #[test]
+    fn daze_uses_the_victims_level_and_current_defense_and_caps_at_forty_percent() {
+        use super::daze_chance_bp;
+        assert_eq!(daze_chance_bp(10, 50, 50), 700);
+        assert_eq!(daze_chance_bp(29, 145, 145), 1935);
+        assert_eq!(daze_chance_bp(30, 150, 150), 2000);
+        assert_eq!(daze_chance_bp(60, 300, 295), 2100);
+        assert_eq!(daze_chance_bp(60, 300, 305), 1900);
+        assert_eq!(daze_chance_bp(60, 300, 0), 4000);
+        assert_eq!(daze_chance_bp(60, 5, 300), 0);
     }
 
     #[test]

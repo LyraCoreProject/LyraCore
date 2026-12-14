@@ -301,6 +301,9 @@ impl Subject {
                 (unit.view.health, unit.view.max_health) = variant.health;
                 let mut message = codec::build_peer_create_object(&unit.view, &unit.items)
                     .map_err(|error| error.to_string())?;
+                if let Some(attack) = &unit.attack {
+                    message.set_melee_victim(attack.target_guid);
+                }
                 if let Some(movement) = &unit.passenger_movement {
                     message
                         .set_passenger_movement(movement)

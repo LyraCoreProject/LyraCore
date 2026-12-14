@@ -337,7 +337,7 @@ fn level_stats(
 }
 
 /// vmangos `CreatureStaticFlags` bits and the `constants::creature_traits` bit each imports as.
-const STATIC_FLAGS_1_TRAITS: [(u32, u32); 9] = [
+const STATIC_FLAGS_1_TRAITS: [(u32, u32); 10] = [
     (0x0000_0002, creature_traits::NO_KILL_XP),
     (STATIC_FLAG_UNKILLABLE, creature_traits::UNKILLABLE),
     (0x0000_0080, creature_traits::WIELDS_LOOT),
@@ -347,6 +347,7 @@ const STATIC_FLAGS_1_TRAITS: [(u32, u32); 9] = [
         creature_traits::NO_REGENERATION,
     ),
     (0x0000_0800, creature_traits::DESPAWNS_INSTANTLY),
+    (0x0000_1000, creature_traits::CORPSE_RAID),
     (0x0010_0000, creature_traits::NO_MELEE),
     (STATIC_FLAG_IGNORE_COMBAT, creature_traits::IGNORES_SIGHT),
     (STATIC_FLAG_IGNORE_COMBAT, creature_traits::PASSIVE),
@@ -3030,6 +3031,15 @@ pub(crate) mod tests {
             !findings.contains_key("creatures.static-behavior"),
             "both static flags are read"
         );
+    }
+
+    #[test]
+    fn corpse_raid_maps_to_a_template_trait() {
+        assert_eq!(
+            mapped_traits(0x1000, &STATIC_FLAGS_1_TRAITS),
+            creature_traits::CORPSE_RAID
+        );
+        assert_ne!(STATIC_FLAGS_1_READ & 0x1000, 0);
     }
 
     #[test]

@@ -318,7 +318,7 @@ fn sends_attack_start(ctx: &ReducerContext, attacker_guid: u64) -> bool {
 /// A melee attacker's SMSG_ATTACKSTART, which every viewer but its victim receives after the
 /// attacker's CREATE.
 pub(super) struct AttackReplay {
-    target_guid: u64,
+    pub(super) target_guid: u64,
     packet: lyracore_protocol::world::Packet,
 }
 
@@ -328,7 +328,7 @@ pub(super) fn replay_of(ctx: &ReducerContext, guid: u64) -> Option<AttackReplay>
         .game_melee_attack()
         .attacker_guid()
         .find(guid)
-        .filter(|row| row.ranged_spell_id == 0)
+        .filter(|row| row.ranged_spell_id == 0 && row.target_guid != 0)
         .filter(|_| sends_attack_start(ctx, guid))?;
     Some(AttackReplay {
         target_guid: row.target_guid,

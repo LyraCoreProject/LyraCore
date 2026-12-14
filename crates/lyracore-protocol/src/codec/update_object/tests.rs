@@ -1075,3 +1075,23 @@ fn a_transport_refresh_removes_one_packed_guid() {
         [1, 0, 0, 0, 0, 4, 1, 0, 0, 0, 0xc1, 0x42, 0xc0, 0x1f]
     );
 }
+
+#[test]
+fn a_melee_create_appends_the_packed_victim_after_the_all_word() {
+    let mut create = build_peer_create_object(&minimal_character(), &[]).unwrap();
+    let mut idle = Vec::new();
+    create.movement.write(&mut idle);
+    assert_eq!(idle[0], 0x70);
+    assert_eq!(&idle[idle.len() - 4..], &1u32.to_le_bytes());
+    create.set_melee_victim(0xf130_0000_0000_002a);
+    let mut attacking = Vec::new();
+    create.movement.write(&mut attacking);
+    let mut expected = idle.clone();
+    expected[0] |= 0x04;
+    expected.extend([0xc1, 0x2a, 0x30, 0xf1]);
+    assert_eq!(attacking, expected);
+    create.set_melee_victim(0);
+    let mut stopped = Vec::new();
+    create.movement.write(&mut stopped);
+    assert_eq!(stopped, idle);
+}

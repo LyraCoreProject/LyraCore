@@ -19,6 +19,10 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/combat/swing.rs", function = "only_damaging_rear_swings_by_uncontrolled_creatures_can_daze", rung = "unit" },
+    { path = "module/src/combat/swing.rs", function = "daze_uses_the_victims_level_and_current_defense_and_caps_at_forty_percent", rung = "unit" },
+    { path = "module/src/native/spell.rs", function = "a_ground_cast_reports_immediate_hits_and_misses_before_its_destination", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/update_object/tests.rs", function = "a_melee_create_appends_the_packed_victim_after_the_all_word", rung = "unit" },
     { path = "importer/src/world_import_source_tests.rs", function = "dodge_rates_interpolate_by_class_and_reject_duplicate_levels", rung = "unit" },
     { path = "importer/src/world_import_creatures.rs", function = "a_template_carries_its_rest_and_behaviour_columns", rung = "unit" },
     { path = "importer/src/spell_kind.rs", function = "learned_defenses_have_distinct_effects", rung = "unit" },
@@ -108,25 +112,7 @@ symbol = "build_queued_strike_swing"
 evidence = "Source reading at d9173eca: Spell.cpp Spell::SendMeleeAttackingStateUpdate, SpellCaster.cpp RollMeleeOutcomeAgainst sets the ROLLED_* flags, Unit.cpp SetDamageIndependentHitInfoFlags and SetDamageDependentHitInfoFlags."
 
 [[known_gaps]]
-description = "A GO at a ground point lists no unit. vmangos Spell::WriteSpellGoTargets lists every unit target with its own hit or miss result, so the GO of a ground-point spell that hits units at once, such as Flamestrike, differs."
-path = "module/src/native/spell.rs"
-symbol = "spell_go"
-evidence = "Source reading at d9173eca: Spell.cpp:4625-4653 Spell::WriteSpellGoTargets writes m_UniqueTargetInfo. LyraCore: spell_go builds GoTargets::GroundPoint through codec::build_spell_go_dest, which writes no hit or miss."
-
-[[known_gaps]]
 description = "Weapon skill bonuses, controlled units and target-side hit and crit auras still need coverage. Bow and crossbow skill selection has no measured roll context."
 path = "module/src/combat/attack_table.rs"
 symbol = "attack_table_for"
 evidence = "vmangos d9173eca SpellCaster.cpp RollMeleeOutcomeAgainst and Unit.cpp GetUnitCriticalChance. LyraCore attack_table_for reads attacker hit and school crit bonuses and character_controls checks the direct owner. The measured roll contexts are listed in docs/adr/0007-statistical-roll-conformance.md."
-
-[[known_gaps]]
-description = "A damaging rear swing from an uncontrolled creature never rolls the automatic Daze spell. vmangos uses the victim's level and defense and the attacker's melee skill, with a 40% cap."
-path = "module/src/combat/swing.rs"
-symbol = "fire_melee_swing"
-evidence = "LyraCore 9b976670f combat/swing.rs:836-970 passes facing to roll_swing but has no Daze roll or cast before reporting damage. vmangos d9173eca Unit.cpp:1655-1699,2265-2266 calls RollDazeOutcome before the swing packet and selects the race's Daze spell for a Character."
-
-[[known_gaps]]
-description = "A viewer entering range of a unit already swinging misses the melee attack flag and packed victim GUID in the CREATE movement block. Core can replay an attack start separately."
-path = "crates/lyracore-protocol/src/codec/update_object.rs"
-symbol = "CreateMovement::write"
-evidence = "vmangos d9173eca src/game/Objects/Object.cpp:328-329,577-588 sets UPDATEFLAG_MELEE_ATTACKING and writes the packed victim when the unit is melee attacking with a victim. Core c16fa4b8f codec/update_object.rs:95-132 writes only position, living, all and optional self flags for living units. native/visibility.rs:269 and native/combat.rs:288-304 handle a separate attack replay."

@@ -225,6 +225,17 @@ fn ghost_speed_changes_precede_water_walking_and_only_release_unroots() {
             })
             .collect::<Vec<_>>()
     };
+    // All five orders start with the mover's packed guid followed by a shared u32 counter.
+    let counters = |packets: &[NativePacket]| {
+        packets
+            .iter()
+            .filter(|packet| matches!(packet.opcode, Some(RUN | SWIM | WATER | LAND | UNROOT)))
+            .map(|packet| {
+                let start = 1 + packet.body[0].count_ones() as usize;
+                u32::from_le_bytes(packet.body[start..start + 4].try_into().unwrap())
+            })
+            .collect::<Vec<_>>()
+    };
     let shard = fixture("ghost-movement-orders", 1);
     let (guid, mut wire) = enter_viewer(&shard, "Walker");
     shard.assert_call("debug_set_health", &[&guid.to_string(), "0"]);
@@ -233,8 +244,16 @@ fn ghost_speed_changes_precede_water_walking_and_only_release_unroots() {
         movement(released.packets()),
         [RUN, SWIM, WATER, UNROOT, SMSG_CORPSE_RECLAIM_DELAY]
     );
+    let release_orders = counters(released.packets());
+    let first = release_orders[0];
+    assert_ne!(first, 0, "death already issued a root order");
+    assert_eq!(release_orders, [first, first + 1, first + 2, first + 3]);
     let revived = wire.call("debug_spirit_healer_res", json!([guid])).unwrap();
     assert_eq!(movement(revived.packets()), [RUN, SWIM, LAND]);
+    let revive_orders = counters(revived.packets());
+    let next = revive_orders[0];
+    assert!(next > first + 3);
+    assert_eq!(revive_orders, [next, next + 1, next + 2]);
 }
 
 #[test]
