@@ -9,7 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["mount_flourish"]
 deliberate_deviations = []
 prerequisites = []
+known_gaps = []
 tests = [
+    { path = "module/src/native/spell.rs", function = "felsteed_nightmare_reaches_rider_and_observers_with_unit_and_destination", rung = "unit" },
     { path = "module/tests/taxi_activation.rs", function = "mount_flourish_includes_the_rider_and_observers_even_on_foot", rung = "durable_module" },
 ]
 
@@ -20,9 +22,3 @@ symbol = "WorldSession::HandleMountSpecialAnimOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "After Summon Felsteed (5784), the rider and watcher miss the second SMSG_SPELL_GO for Summon Nightmare (31725). The rider also misses the five-second Aura duration."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "run_spell_effects"
-evidence = "mount_flourish, mount. The vmangos d9173eca Golden Trace at harness 050b2854 has 0x0132 for 31725 and 0x0137 for 5000 ms. The comparison at 521c7f9e4 lacks both. This was a modified branch with a Felsteed fixture. Main has no Tier 1 result for this scenario."
