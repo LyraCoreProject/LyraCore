@@ -4761,7 +4761,9 @@ pub(crate) mod tests {
     #[test]
     fn cannon_fire_imports_a_flat_five_hundred_damage_at_the_database_destination() {
         let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell::default()];
         let spell = &mut dbc.spells[0];
+        spell.school = 2;
         spell.id = 17278;
         spell.name = "Cannon Fire".into();
         spell.effect = [2, 0, 0];
