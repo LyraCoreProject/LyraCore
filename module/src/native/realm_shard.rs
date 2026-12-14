@@ -77,8 +77,25 @@ pub(super) fn store_account(ctx: &ReducerContext, account: &[u8]) -> Result<Acco
     Ok(accounts.insert(account))
 }
 
+// Keep the original Session bytes for the default language and accept sessions
+// from peers predating locale negotiation. Non-default locales carry a tagged envelope.
+const LOCALIZED_SESSION: &[u8] = b"LYRA-LOCALE\x01";
+pub(super) fn session_blob(ctx: &ReducerContext, session: &Session) -> Vec<u8> {
+    let locale = crate::auth::account_locale(ctx, session.account_id);
+    let bytes = blob(session);
+    if locale == 0 {
+        return bytes;
+    }
+    [LOCALIZED_SESSION, &[locale], bytes.as_slice()].concat()
+}
+
 pub(super) fn store_session(ctx: &ReducerContext, session: &[u8]) -> Result<(), String> {
-    let session: Session = bsatn::from_slice(session).map_err(|error| error.to_string())?;
+    let (locale, bytes) = match session.strip_prefix(LOCALIZED_SESSION) {
+        Some([locale @ 1..=8, bytes @ ..]) => (*locale, bytes),
+        _ => (0, session),
+    };
+    let session: Session = bsatn::from_slice(bytes).map_err(|error| error.to_string())?;
+    crate::auth::set_account_locale(ctx, session.account_id, locale);
     let sessions = ctx.db.game_session();
     sessions.account_id().delete(session.account_id);
     sessions.insert(session);
@@ -238,7 +255,7 @@ pub(super) fn enter_world(
             connection: connection.connection_id.to_u128(),
             server_seed: connection.server_seed,
             account: blob(&account),
-            session: blob(&session),
+            session: session_blob(ctx, &session),
             client_seed: cipher.client_seed,
             client_proof: cipher.client_proof,
             character_guid,
@@ -380,7 +397,7 @@ pub(crate) fn account_changed(ctx: &ReducerContext, account_id: u64) {
             id: 0,
             database: remote::Identity(world),
             account: blob(&account),
-            session: blob(&session),
+            session: session_blob(ctx, &session),
         };
         if let Err(oversized) = crate::peer::queue(ctx.db.game_account_update(), update) {
             spacetimedb::log::error!("Account {account_id} is not updated on {world}: {oversized}");

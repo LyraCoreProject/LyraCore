@@ -82,8 +82,29 @@ pub struct Session {
     pub identity: Option<Identity>,
     pub created_at: Timestamp,
     pub expires_at: Timestamp,
-    #[default(0u8)]
+}
+
+#[table(accessor=game_account_locale)]
+pub struct AccountLocale {
+    #[primary_key]
+    pub account_id: u64,
     pub locale: u8,
+}
+
+pub(crate) fn account_locale(ctx: &ReducerContext, account_id: u64) -> u8 {
+    ctx.db
+        .game_account_locale()
+        .account_id()
+        .find(account_id)
+        .map_or(0, |row| row.locale)
+}
+
+pub(crate) fn set_account_locale(ctx: &ReducerContext, account_id: u64, locale: u8) {
+    let table = ctx.db.game_account_locale();
+    table.account_id().delete(account_id);
+    if locale != 0 {
+        table.insert(AccountLocale { account_id, locale });
+    }
 }
 
 pub(crate) const SESSION_TTL_MICROS: i64 = 3_600_000_000;
@@ -434,8 +455,8 @@ pub(crate) fn establish_session_with_locale(
         .checked_add(TimeDuration::from_micros(SESSION_TTL_MICROS))
         .unwrap_or(now);
     let sessions = ctx.db.game_session();
+    set_account_locale(ctx, account_id, locale);
     let row = Session {
-        locale,
         account_id,
         session_key,
         identity: Some(bound_identity),
