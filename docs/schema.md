@@ -2877,7 +2877,7 @@ Flattened defense enchantments contribute to the temporary skill bonus. Combat a
 | 52 ModCritPercent | 384 | effective_crit_bp / effective_ranged_crit_bp and both wire fields; percent to basis points | Checks weapon subclass and source item for restricted effects such as 9132 | 7597 |
 | 54 ModHitChance | 192 | effective_miss_bp; percent to basis points | Correct | 15464 |
 | 55 ModSpellHitChance | 76 | spell hit before binary resistance | Enabled | 23727 |
-| 56 Transform | 7 | transform by creature entry | Requires a creature entry | 8299 |
+| 56 Transform | 7 | transform by creature entry or Orb of Deception script | Requires an entry or script | 8299 |
 | 57 ModSpellCritChance | 2 | spell_crit_bp; separate spell basis points | Includes the party aura | 23434 |
 | 58 ModIncreaseSwimSpeed | 1 | swim bonus and strongest slow | Enabled | 8747 |
 | 64 PeriodicManaLeech | 1 | mana drain and gain | Requires a period | 19307 |

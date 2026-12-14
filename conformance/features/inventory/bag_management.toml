@@ -163,7 +163,7 @@ function = "equip_review_9329_sends_ranged_ap_as_a_modifier_without_changing_its
 rung = "durable_module"
 
 [[known_gaps]]
-description = "Equip still skips unaudited spell modifier operations or missing masks, transforms without a creature entry and triggers lacking required metadata. An equip scenario and real-client checks remain open."
+description = "Equip still skips unaudited spell modifier operations or missing masks, entryless transforms other than Orb of Deception and triggers lacking required metadata. An equip scenario and real-client checks remain open."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "apply_item_auras"
 evidence = "Unsupported casts retain inert Aura holders and publish repair updates stale cast metadata automatically. Source-backed durable equip tests cover supported aura effects at ItemInstance writes and world entry. The 52-type source-to-consumer audit is in docs/schema.md#equip-aura-support; pinned vmangos Player::ApplyEquipSpell performs a triggered cast of the full spell."
@@ -684,4 +684,14 @@ rung = "unit"
 [[tests]]
 path = "module/src/items/equip.rs"
 function = "well_cleansing_and_sharp_dresser_trigger_only_on_the_equipped_item"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/spell_modifier.rs"
+function = "chain_modifiers_add_jumps_before_scaling_and_never_wrap"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "equip_uses_the_scripted_orb_display_and_masked_jump_cooldown_and_resistance_modifiers"
 rung = "unit"

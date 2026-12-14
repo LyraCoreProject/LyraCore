@@ -944,6 +944,12 @@ pub(crate) fn queued_strike_chain(
     };
     let chain = SpellEffect {
         target: T_CHAIN_ENEMY,
+        chain_targets: crate::spell::spell_modifier::jump_targets(
+            ctx,
+            attacker_guid,
+            strike,
+            chain.chain_targets,
+        ),
         ..chain
     };
     select_targets(
