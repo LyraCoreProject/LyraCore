@@ -572,13 +572,22 @@ pub(crate) fn kill_player_by_hit(
     } else {
         DurabilityLoss::Applied
     };
-    kill_character(ctx, victim_guid, attacker_guid, durability_loss)
+    if spell_id == 27965 && finish_redemption(ctx, victim_guid) {
+        return true;
+    }
+    kill_character(ctx, victim_guid, attacker_guid, durability_loss, false)
 }
 
 /// A Character dies to the environment or without a killer, and loses durability, as vmangos
 /// `Player::EnvironmentalDamage` adds the loss that `Unit::Kill` spares a self-inflicted death.
 pub(crate) fn kill_player(ctx: &ReducerContext, victim_guid: u64, killer_guid: u64) -> bool {
-    kill_character(ctx, victim_guid, killer_guid, DurabilityLoss::Applied)
+    kill_character(
+        ctx,
+        victim_guid,
+        killer_guid,
+        DurabilityLoss::Applied,
+        false,
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -587,25 +596,115 @@ enum DurabilityLoss {
     Spared,
 }
 
+/// Unit::Kill saves the self-resurrection choice before shedding the priest's Auras.
+fn enter_redemption(
+    ctx: &ReducerContext,
+    victim: &WorldEntity,
+    killer: u64,
+    loss: DurabilityLoss,
+) -> bool {
+    use crate::form::game_form;
+    use crate::game_spell_effect;
+    const PRIEST: u8 = 5;
+    let guid = victim.guid;
+    if victim.class() != PRIEST
+        || !crate::spell::has_aura(ctx, guid, 20711)
+        || ctx.db.game_form().form_id().find(32u32).is_none()
+        || !ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(27827u32)
+            .is_some_and(|spell| spell.duration_ms > 0 && spell.duration_ms < u32::MAX)
+        || !ctx
+            .db
+            .game_spell_effect()
+            .by_spell()
+            .filter(27827u32)
+            .any(|effect| {
+                effect.kind == lyracore_shared::spell::taxonomy::A_SHAPESHIFT && effect.p0 == 32
+            })
+    {
+        return false;
+    }
+    crate::spell::interrupt_cast(ctx, guid);
+    crate::spell::break_channel(ctx, guid);
+    crate::spell::record_self_resurrect_option(ctx, guid);
+    crate::spell::remove_auras_on_death(ctx, guid);
+    crate::world::stand_up_on_damage(ctx, guid);
+    let Some(mut priest) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|unit| !unit.dead)
+    else {
+        return false;
+    };
+    priest.redemption_killer = Some(killer);
+    priest.redemption_durability_loss = loss == DurabilityLoss::Applied;
+    priest.health = priest.max_health;
+    priest.power = priest.max_power;
+    let priest = priest.update(ctx);
+    crate::spell::apply_spell_auras_with_amount(
+        ctx,
+        27827,
+        guid,
+        priest.level as u8,
+        priest.max_health as i32,
+    );
+    if !crate::spell::has_aura(ctx, guid, 27827) {
+        return finish_redemption(ctx, guid);
+    }
+    crate::spell::delayed_script::SpellAction::RedemptionVisual.queue(ctx, guid, guid);
+    true
+}
+
+pub(crate) fn finish_redemption(ctx: &ReducerContext, guid: u64) -> bool {
+    let Some(priest) = ctx.db.game_world_entity().guid().find(guid) else {
+        return false;
+    };
+    let Some(killer) = priest.redemption_killer else {
+        return false;
+    };
+    let loss = if priest.redemption_durability_loss {
+        DurabilityLoss::Applied
+    } else {
+        DurabilityLoss::Spared
+    };
+    kill_character(ctx, guid, killer, loss, true)
+}
+
 fn kill_character(
     ctx: &ReducerContext,
     victim_guid: u64,
     killer_guid: u64,
     durability_loss: DurabilityLoss,
+    finishing_spirit: bool,
 ) -> bool {
     let entities = ctx.db.game_world_entity();
-    if !entities
+    let Some(victim) = entities
         .guid()
         .find(victim_guid)
-        .is_some_and(|victim| victim.is_player() && !victim.dead)
-    {
+        .filter(|victim| victim.is_player() && !victim.dead)
+    else {
         return false;
+    };
+    if !finishing_spirit {
+        if victim.redemption_killer.is_some() {
+            return false;
+        }
+        if enter_redemption(ctx, &victim, killer_guid, durability_loss) {
+            return true;
+        }
     }
     crate::duel::interrupt_duel_on_death(ctx, victim_guid);
     // Ending the Duel stops the victim's combat, which rewrites its entity row.
     let Some(mut victim) = entities.guid().find(victim_guid) else {
         return false;
     };
+    victim.redemption_killer = None;
+    victim.redemption_durability_loss = false;
     victim.health = 0;
     victim.dead = true;
     crate::ghost::died(ctx, &mut victim);
@@ -627,7 +726,9 @@ fn kill_character(
     crate::spell::break_channel(ctx, victim_guid);
     crate::spell::charm::uncharm(ctx, victim_guid);
     crate::creatures::mini_pet::remove(ctx, victim_guid);
-    crate::spell::record_self_resurrect_option(ctx, victim_guid);
+    if !finishing_spirit {
+        crate::spell::record_self_resurrect_option(ctx, victim_guid);
+    }
     crate::spell::remove_auras_on_death(ctx, victim_guid);
     crate::trade::cancel_trade_for(ctx, victim_guid);
     crate::native::loot::close_window(ctx, victim_guid);

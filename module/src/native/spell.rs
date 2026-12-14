@@ -52,6 +52,16 @@ pub(crate) fn instant_cast(ctx: &ReducerContext, caster: u64, spell: u32, target
     send_spell_go(ctx, caster, spell, target);
 }
 
+pub(crate) fn channel_visual(ctx: &ReducerContext, caster: u64, kit: u32) {
+    let packet = ServerOpcodeMessage::SMSG_PLAY_SPELL_VISUAL(Box::new(
+        wow_world_messages::vanilla::SMSG_PLAY_SPELL_VISUAL {
+            guid: Guid::new(caster),
+            spell_art_kit: kit,
+        },
+    ));
+    deliver(ctx, caster, EventAudience::Everyone, message(packet));
+}
+
 /// Scripted SendSpellGo can show an effect without starting a cast.
 pub(crate) fn send_spell_go(ctx: &ReducerContext, caster: u64, spell: u32, target: u64) {
     let go = ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(codec::build_spell_go(
@@ -340,20 +350,23 @@ pub(crate) fn feed_pet_log(ctx: &ReducerContext, caster: u64, spell: u32, item: 
     }
 }
 
-pub(crate) fn item_creation_log(
+pub(crate) fn execute_log(
     ctx: &ReducerContext,
     caster: u64,
     spell: u32,
-    items: &[(u8, u32)],
+    entries: &[(u8, codec::ExecuteLog)],
 ) {
-    if items.is_empty() || ctx.db.game_native_player().count() == 0 {
+    if entries.is_empty() || ctx.db.game_native_player().count() == 0 {
         return;
     }
     deliver(
         ctx,
         caster,
         EventAudience::Everyone,
-        item_creation_log_message(caster, spell, items),
+        Packet {
+            opcode: codec::SMSG_SPELLLOGEXECUTE_OPCODE,
+            body: codec::build_execute_log(caster, spell, entries),
+        },
     );
 }
 

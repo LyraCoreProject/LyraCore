@@ -461,12 +461,38 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn redemption_keeps_the_priests_mana_pool_and_grants_both_passives_in_order() {
+        assert!(imports_shapeshift(32));
+        let rows = form_rows(&[ShapeshiftFormEntry {
+            id: 32,
+            name: "Spirit of Redemption".into(),
+            flags: 0,
+        }]);
+        let form = &rows.forms[0];
+        assert_eq!(
+            (form.spell_id, form.client_form, form.power_type),
+            (27827, 32, lyracore_shared::form::OWN_POOL)
+        );
+        assert_eq!(
+            (form.alliance_display_id, form.horde_display_id),
+            (16031, 16031)
+        );
+        assert_eq!(
+            rows.passives
+                .iter()
+                .map(|(id, passive)| (*id, passive.spell_id))
+                .collect::<Vec<_>>(),
+            [(32, 27792), (32, 27795)]
+        );
+    }
+
+    #[test]
     fn only_declared_forms_import_as_shapeshift_auras() {
         for form in [1, 3, 4, 5, 8, 16, 17, 18, 19, 28, 30, 31] {
             assert!(imports_shapeshift(form));
         }
-        // Tree Form, the creature forms and Spirit of Redemption keep their old import.
-        for form in [2, 6, 7, 14, 15, 32] {
+        // Tree Form and the creature forms keep their old import.
+        for form in [2, 6, 7, 14, 15] {
             assert!(!imports_shapeshift(form));
         }
     }

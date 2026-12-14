@@ -237,6 +237,14 @@ pub const FORM_FACTS: &[FormFact] = &[
         ..OWN_POOL_FORM
     },
     FormFact {
+        form_id: 32,
+        spell_id: 27827,
+        passives: &[passive(27792), passive(27795)],
+        alliance_display_id: 16031,
+        horde_display_id: 16031,
+        ..OWN_POOL_FORM
+    },
+    FormFact {
         form_id: 30,
         spell_id: 1784,
         ..OWN_POOL_FORM

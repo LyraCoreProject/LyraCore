@@ -40,6 +40,12 @@ pub struct CreatureLevelStats {
     pub intellect: u32,
     #[default(0u32)]
     pub spirit: u32,
+    #[default(0u32)]
+    pub agility: u32,
+    #[default(0u32)]
+    pub base_health: u32,
+    #[default(0u32)]
+    pub base_mana: u32,
 }
 
 /// The spells a pet of this entry casts from its first tame or summon; zero ends the list.
@@ -278,6 +284,9 @@ pub(crate) fn level_stats(
         mana: super::template_mana(template, level),
         intellect: imported.as_ref().map_or(0, |stats| stats.intellect),
         spirit: imported.as_ref().map_or(0, |stats| stats.spirit),
+        agility: imported.as_ref().map_or(0, |stats| stats.agility),
+        base_health: imported.as_ref().map_or(0, |stats| stats.base_health),
+        base_mana: imported.as_ref().map_or(0, |stats| stats.base_mana),
     })
 }
 

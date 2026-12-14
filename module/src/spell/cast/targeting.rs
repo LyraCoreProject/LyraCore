@@ -4,6 +4,7 @@ mod warrior;
 use crate::creatures::twins;
 use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
+use lyracore_protocol::codec::ExecuteLog;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
     E_ADD_HONOR, E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_INSTAKILL,
@@ -40,8 +41,9 @@ pub(crate) enum ItemGrantOutcome {
     Refused,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub(crate) struct EffectHit {
+    pub execute: Vec<ExecuteLog>,
     pub item: ItemGrantOutcome,
     pub dealt: u32,
     pub resisted: u32,
@@ -53,6 +55,15 @@ pub(crate) struct EffectHit {
     pub power_type: u8,
 }
 impl EffectHit {
+    fn logged(entry: ExecuteLog) -> Self {
+        Self {
+            execute: vec![entry],
+            ..Self::default()
+        }
+    }
+    fn target(effect: u32, guid: u64) -> Self {
+        Self::logged(ExecuteLog::Target { effect, guid })
+    }
     fn none() -> Self {
         Self::default()
     }
@@ -377,6 +388,46 @@ fn caster_master(charmer: Option<u64>, owner: u64) -> Option<u64> {
     charmer.or((owner != 0).then_some(owner))
 }
 
+fn area_leeway(mode: u8, player: bool, movement: u32) -> f32 {
+    if player
+        && matches!(mode, 15 | 20 | 24)
+        && (crate::combat::reach::moving_without_walking(movement)
+            || movement & lyracore_shared::movement_flags::JUMPING != 0)
+    {
+        crate::combat::reach::LEEWAY_BONUS_YD
+    } else {
+        0.0
+    }
+}
+
+fn modified_area(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    e: &SpellEffect,
+    hdr: &Spell,
+) -> (u8, f32) {
+    use crate::spell::tables::game_spell_area_mode;
+    let mode = ctx
+        .db
+        .game_spell_area_mode()
+        .id()
+        .find(e.id)
+        .map_or(0, |row| row.mode);
+    let radius = crate::spell::area_aura::cast_radius(ctx, caster, hdr, area_radius(e));
+    (
+        mode,
+        radius + area_leeway(mode, caster.is_player(), caster.movement_flags),
+    )
+}
+
+fn area_reach(ctx: &ReducerContext, unit: &WorldEntity, radius: f32) -> f32 {
+    if crate::pvp::affecting_character(ctx, unit).is_some() {
+        radius
+    } else {
+        radius + crate::combat::reach::combat_reach(ctx, unit)
+    }
+}
+
 /// `sight_from_dest` checks an area's line of sight from `dest`, as vmangos does from the trap
 /// that casts a Hunter Trap's spell.
 pub(crate) fn select_targets(
@@ -421,14 +472,14 @@ pub(crate) fn select_targets(
         if let Some(point) = dest.filter(|_| e.spell_id == 20863 && selection.sight_from_dest) {
             (center.x, center.y, center.z) = point;
         }
-        let radius = area_radius(e);
+        let radius = modified_area(ctx, &caster, e, hdr).1;
         return crate::helpers::area_candidates(
             ctx,
             caster.map_id,
             caster.instance_id,
             center.x,
             center.y,
-            radius,
+            radius + lyracore_shared::spatial::GRID_CELL_SIZE,
         )
         .into_iter()
         .filter(|u| {
@@ -436,7 +487,7 @@ pub(crate) fn select_targets(
         })
         .filter(|u| {
             let at = crate::world::position(ctx, u);
-            at.dist_sq(&center) <= radius * radius
+            at.dist_sq(&center) <= area_reach(ctx, u, radius).powi(2)
                 && caster_sees(ctx, &caster, center.point(), u, at, hdr)
         })
         .map(|u| u.guid)
@@ -518,7 +569,7 @@ pub(crate) fn select_targets(
             let raid = e.target == T_RAID_AREA;
             let area = PartyArea {
                 raid,
-                radius: area_radius(e),
+                radius: modified_area(ctx, &caster, e, hdr).1,
                 selected: caster.guid,
                 by_level: selection.by_level,
             };
@@ -534,11 +585,16 @@ pub(crate) fn select_targets(
                 return vec![one];
             };
             // vmangos gathers a chain with `IsWithinDistInMap`, which adds both bounding radii.
+            const CHAIN_FROM_CASTER: u32 = 0x1000;
+            let (mode, base_radius) = modified_area(ctx, &caster, e, hdr);
+            let from_caster = matches!(mode, 15 | 30)
+                || (e.target == T_CHAIN_ENEMY && hdr.attributes_ex_2 & CHAIN_FROM_CASTER != 0);
+            let dest = dest.filter(|_| !from_caster && e.target != T_CHAIN_ENEMY);
             let mut anchor_radius = 0.0;
             let (a_map, a_inst, ax, ay, az) = if let Some((dx, dy, dz)) = dest {
                 (caster.map_id, caster.instance_id, dx, dy, dz)
             } else {
-                let anchor_guid = if explicit == 0 || explicit == caster_guid {
+                let anchor_guid = if from_caster || explicit == 0 || explicit == caster_guid {
                     caster_guid
                 } else {
                     explicit
@@ -553,58 +609,78 @@ pub(crate) fn select_targets(
                 (anchor.map_id, anchor.instance_id, at.x, at.y, at.z)
             };
             let radius = if e.target == T_CHAIN_ENEMY {
-                enemy_chain_reach(e, hdr)
+                crate::spell::area_aura::cast_radius(ctx, &caster, hdr, enemy_chain_reach(e, hdr))
             } else {
-                crate::spell::grobbulus::poison_radius(ctx, caster_guid, e.spell_id, area_radius(e))
+                crate::spell::grobbulus::poison_radius(ctx, caster_guid, e.spell_id, base_radius)
             };
-            let r2 = radius * radius;
             let want_enemy = matches!(e.target, T_AREA_ENEMY | T_CHAIN_ENEMY);
             let seen_from = (e.target != T_CHAIN_ENEMY).then(|| match dest {
                 Some(at) if selection.sight_from_dest => at,
                 _ => crate::world::position(ctx, &caster).point(),
             });
 
-            let units: Vec<WorldEntity> =
-                crate::helpers::area_candidates(ctx, a_map, a_inst, ax, ay, radius)
-                    .into_iter()
-                    .filter(|c| !c.dead)
-                    .filter(|c| {
-                        let at = crate::world::position(ctx, c);
-                        let (dx, dy, dz) = (at.x - ax, at.y - ay, at.z - az);
-                        let d2 = dx * dx + dy * dy + dz * dz;
-                        let reach_sq = if e.target == T_CHAIN_ENEMY {
-                            (radius + anchor_radius + crate::combat::reach::bounding_radius(ctx, c))
-                                .powi(2)
-                        } else {
-                            r2
-                        };
-                        if d2 > reach_sq
-                            || !cannon_target_allowed(e.spell_id, c.is_player(), || {
-                                crate::pvp::affecting_character(ctx, c).is_some()
-                            })
-                        {
-                            return false;
-                        }
-                        let (harmed, helped) = if want_enemy {
-                            (crate::combat::area_may_harm(ctx, &caster, c), false)
-                        } else {
-                            // `may_help` also keeps an outsider from helping a duelist.
-                            let helped = crate::combat::may_help(ctx, &caster, c)
-                                && (e.target == T_AREA_NOT_HOSTILE
-                                    || crate::combat::area_may_help(ctx, &caster, c));
-                            (false, helped)
-                        };
-                        aoe_keep(
-                            d2,
-                            reach_sq,
-                            want_enemy,
-                            c.guid == caster_guid,
-                            harmed,
-                            helped,
-                        ) && seen_from
-                            .is_none_or(|from| caster_sees(ctx, &caster, from, c, at, hdr))
+            let units: Vec<WorldEntity> = crate::helpers::area_candidates(
+                ctx,
+                a_map,
+                a_inst,
+                ax,
+                ay,
+                radius + lyracore_shared::spatial::GRID_CELL_SIZE,
+            )
+            .into_iter()
+            .filter(|c| !c.dead)
+            .filter(|c| {
+                let at = crate::world::position(ctx, c);
+                let (dx, dy, dz) = (at.x - ax, at.y - ay, at.z - az);
+                let d2 = dx * dx + dy * dy + dz * dz;
+                let reach_sq = if e.target == T_CHAIN_ENEMY {
+                    (radius + anchor_radius + crate::combat::reach::bounding_radius(ctx, c)).powi(2)
+                } else {
+                    area_reach(ctx, c, radius).powi(2)
+                };
+                if d2 > reach_sq
+                    || !cannon_target_allowed(e.spell_id, c.is_player(), || {
+                        crate::pvp::affecting_character(ctx, c).is_some()
                     })
-                    .collect();
+                {
+                    return false;
+                }
+                if !want_enemy
+                    && (!crate::combat::flags_allow_help(ctx, &caster, c)
+                        || crate::combat::immune_to_area(ctx, c))
+                {
+                    return false;
+                }
+                let (harmed, helped) = if want_enemy {
+                    let visible = e.target != T_CHAIN_ENEMY
+                        || (c.detectable_at(crate::time::now_ms(ctx))
+                            && crate::aoi::AoiViewer::of(&caster).sees_entity(
+                                ctx,
+                                c,
+                                crate::aoi::Concealment::of(ctx, c),
+                            ));
+                    (
+                        visible && crate::combat::area_may_harm(ctx, &caster, c),
+                        false,
+                    )
+                } else {
+                    let helped = if e.target == T_AREA_NOT_HOSTILE && mode != 30 {
+                        crate::combat::may_help(ctx, &caster, c)
+                    } else {
+                        crate::combat::area_may_help(ctx, &caster, c)
+                    };
+                    (false, helped)
+                };
+                aoe_keep(
+                    d2,
+                    reach_sq,
+                    want_enemy,
+                    c.guid == caster_guid,
+                    harmed,
+                    helped,
+                ) && seen_from.is_none_or(|from| caster_sees(ctx, &caster, from, c, at, hdr))
+            })
+            .collect();
 
             if e.target == T_CHAIN_ENEMY {
                 let Some(first) = selected_unit(ctx, caster_guid, explicit)
@@ -617,7 +693,10 @@ pub(crate) fn select_targets(
             }
             let mut hits: Vec<u64> = units.iter().map(|c| c.guid).collect();
             // Missing faction data can make the caster appear unfriendly to itself.
-            if !want_enemy && !hits.contains(&caster_guid) {
+            if !want_enemy
+                && !hits.contains(&caster_guid)
+                && crate::combat::flags_allow_help(ctx, &caster, &caster)
+            {
                 hits.push(caster_guid);
             }
             // Falling back to the explicit target on an empty enemy AoE would damage the caster.
@@ -641,7 +720,7 @@ fn enemies_around_caster(
         return Vec::new();
     };
     let from = crate::world::position(ctx, &caster);
-    let radius = area_radius(e);
+    let radius = modified_area(ctx, &caster, e, hdr).1;
     let cone = (e.target == T_CONE_ENEMY).then(|| {
         ctx.db
             .game_spell_cone()
@@ -657,17 +736,19 @@ fn enemies_around_caster(
         caster.instance_id,
         from.x,
         from.y,
-        radius,
+        radius + lyracore_shared::spatial::GRID_CELL_SIZE,
     )
     .into_iter()
     .filter(|unit| !unit.dead && unit.guid != caster_guid)
     .filter(|unit| {
         let at = crate::world::position(ctx, unit);
-        from.dist_sq(&at) <= radius * radius
+        from.dist_sq(&at) <= area_reach(ctx, unit, radius).powi(2)
             && cone.is_none_or(|(degrees, turn)| {
                 let facing = from.orientation + f32::from(turn).to_radians();
                 in_cone(facing, (at.x - from.x, at.y - from.y), degrees)
             })
+            && (e.target != T_AREA_ENEMY_AT_CASTER
+                || crate::combat::reaction_to(ctx, &caster, unit) <= 1)
             && crate::combat::area_may_harm(ctx, &caster, unit)
             && caster_sees(ctx, &caster, from.point(), unit, at, hdr)
     })
@@ -853,8 +934,7 @@ fn subgroup_targets(
                 .filter_map(|m| entities.guid().find(m.character_guid))
             {
                 if member.level + 10 < u32::from(hdr.spell_level)
-                    || crate::combat::relation(ctx, caster, &member)
-                        == crate::combat::Relation::Hostile
+                    || crate::combat::reaction_to(ctx, caster, &member) <= 1
                 {
                     continue;
                 }
@@ -935,7 +1015,7 @@ fn party_area_targets(
         if group.is_some() && member.level + 10 < u32::from(hdr.spell_level) {
             continue;
         }
-        if crate::combat::relation(ctx, caster, &member) == crate::combat::Relation::Hostile {
+        if crate::combat::reaction_to(ctx, caster, &member) <= 1 {
             continue;
         }
         let pet = crate::creatures::pet_of(ctx, member.guid);
@@ -986,6 +1066,9 @@ fn helps_by_check_target(
     by_level: bool,
     hdr: &Spell,
 ) -> bool {
+    if !hdr.negative() && !crate::combat::flags_allow_help(ctx, caster, unit) {
+        return false;
+    }
     if unit.guid == caster.guid || hdr.negative() {
         return true;
     }
@@ -1384,7 +1467,7 @@ pub(crate) fn aura_apply(
     points: i32,
     source_item: u64,
 ) {
-    let amount = aura_points(ctx, e, hdr, caster_guid, points);
+    let amount = aura_points(ctx, e, hdr, caster_guid, target_guid, points);
     aura_apply_amount(
         ctx,
         e,
@@ -1395,6 +1478,7 @@ pub(crate) fn aura_apply(
         level,
         amount,
         source_item,
+        false,
         None,
     );
 }
@@ -1411,6 +1495,7 @@ pub(crate) fn aura_apply_amount(
     level: u8,
     amount: i32,
     source_item: u64,
+    triggered: bool,
     dr: Option<stacking::DrHit>,
 ) {
     let now = crate::time::now(ctx);
@@ -1447,6 +1532,7 @@ pub(crate) fn aura_apply_amount(
         source_item,
         expires,
         relays_overflow: true,
+        triggered,
     };
     place_aura_with_dr(ctx, e, hdr, &placement, dr);
 }
@@ -1457,6 +1543,7 @@ pub(crate) fn aura_points(
     e: &SpellEffect,
     hdr: &Spell,
     caster_guid: u64,
+    target_guid: u64,
     points: i32,
 ) -> i32 {
     if e.spell_id == 13493 && e.kind == A_PERIODIC_DAMAGE {
@@ -1505,7 +1592,15 @@ pub(crate) fn aura_points(
             spell_power(ctx, caster_guid, hdr.school_mask)
         };
         if e.kind == A_PERIODIC_DAMAGE {
-            bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, points as f32, true) as i32
+            bonuses::spell_damage_done_float(
+                ctx,
+                hdr,
+                e,
+                caster_guid,
+                target_guid,
+                points as f32,
+                true,
+            ) as i32
         } else {
             source_behavior::bonus_magnitude(points, power, e.bonus_coefficient, hdr.custom_flags)
         }
@@ -1525,6 +1620,7 @@ pub(crate) struct AuraPlacement {
     pub(crate) expires: Timestamp,
     // vmangos drops an area Aura copy quietly when the unit's slots are full.
     pub(crate) relays_overflow: bool,
+    pub(crate) triggered: bool,
 }
 
 /// vmangos `Spell::GetChannelTarget`: a channel whose first effect aims at the caster's pet is
@@ -1651,6 +1747,7 @@ fn place_aura_with_dr(
         source_item,
         expires,
         relays_overflow,
+        triggered,
     } = placement;
     let now = crate::time::now(ctx);
     // Channels without periodic effects still need the indexed cadence for range checks.
@@ -1783,7 +1880,7 @@ fn place_aura_with_dr(
                     hdr.max_level,
                     draw,
                 );
-                let amount = aura_points(ctx, e, hdr, caster.guid, base);
+                let amount = aura_points(ctx, e, hdr, caster.guid, target_guid, base);
                 Some(crate::spell::area_aura::own_points(
                     ctx,
                     hdr,
@@ -1929,6 +2026,14 @@ fn place_aura_with_dr(
         .insert_from_item(ctx, source_item)
         .id
     };
+    if !refreshing && triggered && hdr.negative() {
+        use crate::spell::tables::{game_triggered_debuff, TriggeredDebuff};
+        ctx.db
+            .game_triggered_debuff()
+            .insert(TriggeredDebuff { aura_id });
+    }
+    let _holder =
+        super::depth::ActiveHolder::enter(ctx.timestamp, target_guid, caster_guid, hdr.spell_id);
     if hdr.aura_interrupt & crate::spell::control::BREAK_ON_STANDING != 0 {
         crate::world::sit_for_aura(ctx, target_guid);
     }
@@ -2060,6 +2165,7 @@ pub(crate) fn apply_effect(
                 level,
                 points,
                 cast_item,
+                triggered,
                 dr,
             );
         }
@@ -2088,20 +2194,25 @@ pub(crate) fn apply_effect(
             }
             EffectHit::none()
         }
-        EffectKind::SummonCritter => {
-            crate::creatures::mini_pet::summon(ctx, caster_guid, e);
-            EffectHit::none()
-        }
+        EffectKind::SummonCritter => crate::creatures::mini_pet::summon(ctx, caster_guid, e)
+            .map_or_else(EffectHit::none, |guid| EffectHit::target(97, guid)),
         EffectKind::SummonTotem => {
-            if let Err(error) =
-                crate::creatures::eventai::mobility::summon_totem(ctx, caster_guid, hdr, e, points)
-            {
-                spacetimedb::log::warn!("totem summon refused: {error}");
+            match crate::creatures::eventai::mobility::summon_totem(
+                ctx,
+                caster_guid,
+                hdr,
+                e,
+                points,
+            ) {
+                Ok(guid) => EffectHit::target(if e.p1 == 4 { 74 } else { 87 + e.p1 as u32 }, guid),
+                Err(error) => {
+                    spacetimedb::log::warn!("totem summon refused: {error}");
+                    EffectHit::none()
+                }
             }
-            EffectHit::none()
         }
         EffectKind::SummonGuardians => {
-            if let Err(error) = crate::creatures::guardian::summon(
+            match crate::creatures::guardian::summon(
                 ctx,
                 caster_guid,
                 hdr,
@@ -2110,25 +2221,46 @@ pub(crate) fn apply_effect(
                 dest,
                 triggered,
             ) {
-                spacetimedb::log::warn!("guardian summon refused: {error}");
+                Ok(guids) => EffectHit {
+                    execute: guids
+                        .into_iter()
+                        .map(|guid| ExecuteLog::Target { effect: 42, guid })
+                        .collect(),
+                    ..EffectHit::default()
+                },
+                Err(error) => {
+                    spacetimedb::log::warn!("guardian summon refused: {error}");
+                    EffectHit::none()
+                }
             }
-            EffectHit::none()
         }
         EffectKind::SummonHostile => {
-            if let Err(error) = crate::creatures::summon_hostile(ctx, caster_guid, hdr, e) {
-                spacetimedb::log::warn!("hostile summon refused: {error}");
+            match crate::creatures::summon_hostile(ctx, caster_guid, hdr, e) {
+                // Binding summons are scripted by EffectSendEvent, not EffectSummonWild.
+                Ok(_) if matches!(hdr.spell_id, 7728 | 8674) => EffectHit::none(),
+                Ok(guid) => EffectHit::target(41, guid),
+                Err(error) => {
+                    spacetimedb::log::warn!("hostile summon refused: {error}");
+                    EffectHit::none()
+                }
             }
-            EffectHit::none()
         }
         EffectKind::Distract => {
             if let Some(point) = dest {
                 crate::creatures::distraction::distract(ctx, target_guid, point, points);
+                return EffectHit::target(69, target_guid);
             }
             EffectHit::none()
         }
         EffectKind::AddExtraAttacks => {
-            crate::combat::grant_extra_attacks(ctx, target_guid, points);
-            EffectHit::none()
+            if crate::combat::grant_extra_attacks(ctx, target_guid, points) {
+                EffectHit::logged(ExecuteLog::ExtraAttacks {
+                    guid: target_guid,
+                    count: points as u32,
+                })
+            } else {
+                EffectHit::none()
+            }
         }
         EffectKind::Duel => {
             if e.p0_kind == P_GAMEOBJECT_ENTRY {
@@ -2220,7 +2352,7 @@ pub(crate) fn apply_effect(
         EffectKind::Dispel => apply_dispel(ctx, e, hdr, caster_guid, target_guid, level, points),
         EffectKind::Sanctuary => {
             crate::spell::sanctuary::apply(ctx, hdr, target_guid);
-            EffectHit::none()
+            EffectHit::target(79, target_guid)
         }
         EffectKind::EnchantItemTemporary => {
             enchant_item_temporarily(ctx, e, caster_guid, item_target, points);
@@ -2307,6 +2439,7 @@ pub(crate) fn apply_effect(
             level,
             points,
             cast_item,
+            triggered,
             dr,
         ),
     }
@@ -2323,10 +2456,11 @@ fn apply_aura_effect(
     level: u8,
     points: i32,
     cast_item: Option<u64>,
+    triggered: bool,
     dr: &mut stacking::DrHits,
 ) -> EffectHit {
     let hit = dr.on_aura(ctx, caster_guid, target_guid);
-    let amount = aura_points(ctx, e, hdr, caster_guid, points);
+    let amount = aura_points(ctx, e, hdr, caster_guid, target_guid, points);
     aura_apply_amount(
         ctx,
         e,
@@ -2342,6 +2476,7 @@ fn apply_aura_effect(
                     || lyracore_shared::guid::high(target_guid) == lyracore_shared::guid::PET
             })
             .unwrap_or(0),
+        triggered,
         hit,
     );
     // Check action blocking after placement so the new control aura participates.
@@ -2522,7 +2657,15 @@ pub(super) fn roll_spell_damage(
         Some(adjusted) => adjusted,
         None => super::judgement::base_points_against(ctx, hdr, target_guid, points),
     };
-    let scaled = bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, points as f32, false);
+    let scaled = bonuses::spell_damage_done_float(
+        ctx,
+        hdr,
+        e,
+        caster_guid,
+        target_guid,
+        points as f32,
+        false,
+    );
     let is_crit = landed_crit(ctx, hdr, caster_guid, target_guid, weapon_crit);
     let scaled = bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, scaled, 1);
     let scaled = bonuses::scripted_melee_bonuses(ctx, hdr, e, caster_guid, target_guid, scaled);
@@ -2566,8 +2709,15 @@ fn apply_damage_effect(
             let Some(burn) = burn_mana(ctx, target_guid, points, e.p1) else {
                 return EffectHit::none();
             };
-            let damage =
-                bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, burn as f32, false);
+            let damage = bonuses::spell_damage_done_float(
+                ctx,
+                hdr,
+                e,
+                caster_guid,
+                target_guid,
+                burn as f32,
+                false,
+            );
             let damage =
                 bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, damage, 1);
             let (dealt, absorbed) = crate::combat::deal_damage(
@@ -2755,14 +2905,8 @@ fn apply_restore_effect(
             convert_health_to_power(ctx, caster_guid, points);
             EffectHit::none()
         }
-        E_DRAIN_MANA => {
-            drain_mana(ctx, hdr, e, caster_guid, target_guid, points);
-            EffectHit::none()
-        }
-        E_DRAIN_HAPPINESS => {
-            drain_happiness(ctx, hdr, e, caster_guid, target_guid, points);
-            EffectHit::none()
-        }
+        E_DRAIN_MANA => drain_mana(ctx, hdr, e, caster_guid, target_guid, points),
+        E_DRAIN_HAPPINESS => drain_happiness(ctx, hdr, e, caster_guid, target_guid, points),
         E_ADD_COMBO => {
             crate::combo::add_combo_point(ctx, caster_guid, target_guid, points);
             EffectHit::none()
@@ -2789,7 +2933,7 @@ fn apply_dispel(
         "dispel (cat {}) on {target_guid} removed {removed} stack(s)",
         e.p0
     );
-    EffectHit::none()
+    EffectHit::target(38, target_guid)
 }
 
 /// vmangos `Spell::EffectPowerDrain` for happiness: the amount takes the spell damage bonuses.
@@ -2800,14 +2944,30 @@ fn drain_happiness(
     caster_guid: u64,
     target_guid: u64,
     points: i32,
-) {
+) -> EffectHit {
     if points < 0 {
-        return;
+        return EffectHit::none();
     }
-    let amount = bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, points as f32, false);
+    let amount = bonuses::spell_damage_done_float(
+        ctx,
+        hdr,
+        e,
+        caster_guid,
+        target_guid,
+        points as f32,
+        false,
+    );
     let amount = bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, amount, 1);
     let amount = bonuses::round_damage(ctx, target_guid, amount);
-    crate::creatures::drain_pet_happiness(ctx, target_guid, amount);
+    let Some(amount) = crate::creatures::drain_pet_happiness(ctx, target_guid, amount) else {
+        return EffectHit::none();
+    };
+    EffectHit::logged(ExecuteLog::PowerDrain {
+        guid: target_guid,
+        amount,
+        power: lyracore_shared::packing::power_type::HAPPINESS,
+        multiplier: 0.0,
+    })
 }
 
 fn mana_return(drained: u32, multiplier: i32, flat: i32, pct: i32) -> f32 {
@@ -2828,28 +2988,35 @@ fn drain_mana(
     caster: u64,
     target: u64,
     points: i32,
-) {
+) -> EffectHit {
     if points < 0 {
-        return;
+        return EffectHit::none();
     }
-    let damage = bonuses::spell_damage_done_float(ctx, hdr, e, caster, points as f32, false);
+    let damage =
+        bonuses::spell_damage_done_float(ctx, hdr, e, caster, target, points as f32, false);
     let damage = bonuses::spell_damage_taken(ctx, hdr, e, caster, target, damage, 1);
     let Some(drained) = burn_mana(ctx, target, damage as i32, 100) else {
-        return;
+        return EffectHit::none();
     };
-    if target == caster {
-        return;
+    let mut multiplier = 0.0;
+    if target != caster {
+        let (flat, pct) = crate::spell::spell_mod(ctx, caster, 27, hdr);
+        multiplier = mana_return(1, e.p1, flat, pct);
+        if let Some(mut unit) = ctx.db.game_world_entity().guid().find(caster) {
+            let gain = bonuses::round_damage(ctx, caster, mana_return(drained, e.p1, flat, pct));
+            unit.gain_power(
+                lyracore_shared::packing::power_type::MANA,
+                gain.max(0) as u32,
+            );
+            unit.update(ctx);
+        }
     }
-    let Some(mut unit) = ctx.db.game_world_entity().guid().find(caster) else {
-        return;
-    };
-    let (flat, pct) = crate::spell::spell_mod(ctx, caster, 27, hdr);
-    let gain = bonuses::round_damage(ctx, caster, mana_return(drained, e.p1, flat, pct));
-    unit.gain_power(
-        lyracore_shared::packing::power_type::MANA,
-        gain.max(0) as u32,
-    );
-    unit.update(ctx);
+    EffectHit::logged(ExecuteLog::PowerDrain {
+        guid: target,
+        amount: drained,
+        power: lyracore_shared::packing::power_type::MANA,
+        multiplier,
+    })
 }
 
 fn apply_threat_effect(
@@ -2871,6 +3038,7 @@ fn apply_threat_effect(
                 .unwrap_or(false)
             {
                 crate::threat::taunt(ctx, target_guid, caster_guid);
+                return EffectHit::target(114, target_guid);
             }
             EffectHit::none()
         }
@@ -2889,13 +3057,20 @@ fn apply_threat_effect(
                     i64::from(points),
                     hdr.attributes_ex & crate::spell::tables::SPELL_ATTR_EX_NO_THREAT == 0,
                 );
+                return EffectHit::target(63, target_guid);
             }
             EffectHit::none()
         }
-        E_INTERRUPT => {
-            interrupt_cast_and_lock(ctx, target_guid, hdr.duration_ms);
-            EffectHit::none()
-        }
+        E_INTERRUPT => EffectHit {
+            execute: interrupt_cast_and_lock(ctx, target_guid, hdr.duration_ms)
+                .into_iter()
+                .map(|spell| ExecuteLog::Interrupt {
+                    guid: target_guid,
+                    spell,
+                })
+                .collect(),
+            ..EffectHit::default()
+        },
         E_NEXT_SWING => {
             // Vanilla charges a queued strike when its swing fires, including a miss.
             crate::combat::queued_strike::queue(ctx, caster_guid, e.spell_id);
@@ -2954,9 +3129,7 @@ fn apply_reposition_effect(
     }
 }
 
-/// vmangos `Spell::EffectTeleportUnits` for TARGET_LOCATION_DATABASE: a Character not in flight
-/// goes to the spell's stored position, with a near teleport on its own map. The stored row has
-/// no facing, so the Character keeps its own, as `recall_to_home` does.
+/// vmangos `Spell::EffectTeleportUnits` allows only players to change maps.
 fn teleport_to_spell_position(ctx: &ReducerContext, spell_id: u32, target_guid: u64) {
     let Some(to) = ctx
         .db
@@ -2967,18 +3140,23 @@ fn teleport_to_spell_position(ctx: &ReducerContext, spell_id: u32, target_guid: 
         log::info!("spell {spell_id} E_TELEPORT_UNITS has no target position");
         return;
     };
-    let Some(unit) = ctx.db.game_world_entity().guid().find(target_guid) else {
+    let Some(mut unit) = ctx.db.game_world_entity().guid().find(target_guid) else {
         return;
     };
-    if !unit.is_player() || crate::taxi::is_in_flight(ctx, target_guid) {
+    if !unit.is_player() {
+        if unit.map_id == to.map_id {
+            unit.leg_ends_ms = 0;
+            unit.turn(to.orientation);
+            unit.place(to.x, to.y, to.z, crate::world::MoveClock::Unchanged)
+                .unexplored();
+            crate::creatures::leg::park_facing(ctx, &unit.update(ctx), to.orientation);
+        }
         return;
     }
-    let pose = [
-        to.x,
-        to.y,
-        to.z,
-        crate::world::position(ctx, &unit).orientation,
-    ];
+    if crate::taxi::is_in_flight(ctx, target_guid) {
+        return;
+    }
+    let pose = [to.x, to.y, to.z, to.orientation];
     let moved = if to.map_id == unit.map_id {
         crate::world::leap(ctx, target_guid, unit.map_id, unit.instance_id, pose)
     } else {
@@ -3401,6 +3579,10 @@ fn apply_character_effect(
                         created_at: crate::time::now(ctx),
                     }
                     .insert(ctx);
+                    return EffectHit::target(
+                        if e.p0_kind == P_FLAT_MANA { 113 } else { 18 },
+                        target_guid,
+                    );
                 }
             }
             EffectHit::none()
@@ -3411,15 +3593,18 @@ fn apply_character_effect(
                 0 => crate::creatures::call_hunter_pet(ctx, caster_guid),
                 entry => crate::creatures::summon_pet(ctx, caster_guid, entry, e.spell_id),
             }
-            EffectHit::none()
+            crate::creatures::pet_of(ctx, caster_guid)
+                .filter(|pet| !pet.dead && (e.p0 == 0 || pet.entry == e.p0 as u32))
+                .map_or_else(EffectHit::none, |pet| EffectHit::target(56, pet.guid))
         }
         E_REVIVE_PET => {
             crate::creatures::revive_hunter_pet(ctx, caster_guid, points);
             EffectHit::none()
         }
         E_DISMISS_PET => {
+            let pet = crate::creatures::pet_of(ctx, caster_guid).filter(|pet| !pet.dead);
             crate::creatures::dismiss_live_pet(ctx, caster_guid);
-            EffectHit::none()
+            pet.map_or_else(EffectHit::none, |pet| EffectHit::target(102, pet.guid))
         }
         E_TAME_CREATURE => {
             crate::creatures::tame_effect(ctx, caster_guid, target_guid);
@@ -3595,8 +3780,15 @@ pub(super) fn leech_to_caster(
     ) else {
         return;
     };
-    let damage =
-        bonuses::spell_damage_done_float(ctx, hdr, effect, caster_guid, points as f32, false);
+    let damage = bonuses::spell_damage_done_float(
+        ctx,
+        hdr,
+        effect,
+        caster_guid,
+        target_guid,
+        points as f32,
+        false,
+    );
     let damage = bonuses::spell_damage_taken(ctx, hdr, effect, caster_guid, target_guid, damage, 1);
     let multiple = crate::spell::leech::effect_multiple(
         ctx,
@@ -3644,7 +3836,8 @@ fn consume_leech(
     else {
         return;
     };
-    let damage = bonuses::spell_damage_done_float(ctx, hdr, effect, holder, points as f32, false);
+    let damage =
+        bonuses::spell_damage_done_float(ctx, hdr, effect, holder, holder, points as f32, false);
     let damage = bonuses::spell_damage_taken(ctx, hdr, effect, holder, holder, damage, 1);
     let heal = bonuses::round_damage(ctx, holder, consume_heal(damage, unit.health));
     heal_unit(ctx, holder, heal);
@@ -4122,6 +4315,21 @@ mod effect_handler_tests {
         assert_eq!(super::next_stacks(0, 5), 2);
         assert_eq!(super::next_stacks(0, 0), 1);
         assert_eq!(super::next_stacks(u8::MAX, u8::MAX), u8::MAX);
+    }
+
+    #[test]
+    fn only_moving_player_source_areas_party_and_forward_cones_gain_leeway() {
+        use super::area_leeway;
+        use lyracore_shared::movement_flags::{FORWARD, JUMPING, WALK_MODE};
+        for mode in [15, 20, 24] {
+            assert_eq!(area_leeway(mode, true, FORWARD), 2.66);
+            assert_eq!(area_leeway(mode, true, JUMPING), 2.66);
+            assert_eq!(area_leeway(mode, true, FORWARD | WALK_MODE), 0.0);
+            assert_eq!(area_leeway(mode, false, FORWARD), 0.0);
+        }
+        for mode in [16, 30, 36, 54] {
+            assert_eq!(area_leeway(mode, true, FORWARD), 0.0);
+        }
     }
 
     #[test]

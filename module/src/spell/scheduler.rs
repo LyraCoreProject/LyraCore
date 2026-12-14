@@ -672,7 +672,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     let mut duel_losers: std::collections::HashSet<u64> = std::collections::HashSet::new();
     let mut duel_finishes: Vec<(u64, u64, u64)> = Vec::new();
     // Defer channel effects that may kill targets until folds and cadence updates finish.
-    let mut channel_fires: Vec<(u32, u64, u32, u8, u64)> = Vec::new();
+    let mut channel_fires = Vec::new();
     let mut channel_end: Vec<u64> = Vec::new();
     let mut ray_charges = std::collections::HashMap::new();
     let mut doom_kills = Vec::new();
@@ -682,6 +682,12 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     let mut targets_gone: Vec<(u64, u32)> = Vec::new();
     let now = crate::time::now(ctx);
     for a in &due {
+        let _holder = super::cast::depth::ActiveHolder::enter(
+            ctx.timestamp,
+            a.target_guid,
+            a.caster_guid,
+            a.spell_id,
+        );
         let Some(target) = entities.guid().find(a.target_guid) else {
             continue;
         };
@@ -876,7 +882,11 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     },
                 );
                 let absorbed = incoming - left;
-                let amount = if target.godmode { 0 } else { left };
+                let amount = if target.godmode || target.redemption_killer.is_some() {
+                    0
+                } else {
+                    left
+                };
                 if enters_combat {
                     crate::pvp::harmed(ctx, &caster, &target);
                     crate::combat::engage_hit_units(ctx, caster.guid, target.guid);
@@ -1164,13 +1174,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 } else if is_action_blocked(ctx, a.caster_guid) {
                     channel_end.push(a.id);
                 } else {
-                    channel_fires.push((
-                        a.spell_id,
-                        a.caster_guid,
-                        a.eff_p1 as u32,
-                        a.level,
-                        a.channel_target,
-                    ));
+                    channel_fires.push(a.id);
                 }
             }
             A_PERIODIC_SELF_TRIGGER => self_triggers.push(a.id),
@@ -1261,17 +1265,27 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
             }
         }
     }
-    for (source_spell, caster_guid, trigger_spell, level, channel_target) in channel_fires {
-        // A death or a damage-cancelled channel earlier in this pass may have ended the channel.
-        if trigger_spell == 0
-            || !entities.guid().find(caster_guid).is_some_and(|c| !c.dead)
-            || !auras
-                .by_caster()
-                .filter(caster_guid)
-                .any(|aura| aura.spell_id == source_spell)
-        {
+    for id in channel_fires {
+        // A death or damage cancellation earlier in this pass may have removed this holder.
+        let Some(aura) = auras.id().find(id) else {
+            continue;
+        };
+        let (source_spell, caster_guid, trigger_spell, level, channel_target) = (
+            aura.spell_id,
+            aura.caster_guid,
+            aura.eff_p1 as u32,
+            aura.level,
+            aura.channel_target,
+        );
+        if trigger_spell == 0 || !entities.guid().find(caster_guid).is_some_and(|c| !c.dead) {
             continue;
         }
+        let _holder = super::cast::depth::ActiveHolder::enter(
+            ctx.timestamp,
+            aura.target_guid,
+            caster_guid,
+            source_spell,
+        );
         let result = cast_periodic_trigger(
             ctx,
             source_spell,
@@ -1291,6 +1305,12 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         .into_iter()
         .filter_map(|id| auras.id().find(id))
     {
+        let _holder = super::cast::depth::ActiveHolder::enter(
+            ctx.timestamp,
+            aura.target_guid,
+            aura.caster_guid,
+            aura.spell_id,
+        );
         if aura.eff_kind == A_FLAG {
             scripted_aura::tick(ctx, &aura);
         } else {

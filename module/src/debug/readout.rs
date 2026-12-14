@@ -167,6 +167,7 @@ pub fn debug_compute_spell(
         &hdr,
         &eff,
         caster_guid,
+        target_guid,
         eff.base_points as f32,
         false,
     ) as i32;

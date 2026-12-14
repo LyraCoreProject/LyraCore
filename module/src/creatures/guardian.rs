@@ -82,7 +82,7 @@ pub(crate) fn summon(
     points: i32,
     dest: Option<(f32, f32, f32)>,
     triggered: bool,
-) -> Result<(), String> {
+) -> Result<Vec<u64>, String> {
     let caster = crate::helpers::live_entity(ctx, caster_guid)?;
     check(ctx, &caster, effect)?;
     let entry = effect.p0 as u32;
@@ -103,12 +103,12 @@ pub(crate) fn summon(
                 super::despawn_creature_entity(ctx, guid);
             }
             if spell.spell_id != 13049 {
-                return Ok(());
+                return Ok(Vec::new());
             }
         }
     }
     if let Some((x, y, z)) = placement {
-        super::eventai::mobility::place_spell_guardian(
+        let guid = super::eventai::mobility::place_spell_guardian(
             ctx,
             &caster,
             entry,
@@ -123,10 +123,10 @@ pub(crate) fn summon(
             ctx.random(),
             spell.spell_id,
         )?;
-        return Ok(());
+        return Ok(vec![guid]);
     }
     if !caster.is_player() && guardians_of(ctx, caster_guid, entry).count() > 15 {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let summons = points.max(1) as usize;
     let level_roll = ctx.random();
@@ -144,6 +144,7 @@ pub(crate) fn summon(
     } else {
         None
     };
+    let mut created = Vec::new();
     for index in 0..summons {
         let (x, y, z) = if let Some(pos) = &raised {
             (pos.x, pos.y, pos.z)
@@ -200,9 +201,10 @@ pub(crate) fn summon(
             level_roll,
             spell.spell_id,
         )?;
+        created.push(guid);
         super::guardian_scripts::summoned(ctx, &caster, spell.spell_id, entry, guid);
     }
-    Ok(())
+    Ok(created)
 }
 
 pub(crate) fn die(ctx: &ReducerContext, guid: u64) -> bool {

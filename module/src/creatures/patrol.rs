@@ -201,6 +201,13 @@ fn summoned_squad(ctx: &ReducerContext, guid: u64) -> Option<(CreatureFormation,
     }
 }
 
+/// Area Auras use membership even when the group shares no movement or combat options.
+pub(crate) fn group_leader(ctx: &ReducerContext, guid: u64) -> Option<u64> {
+    slot(ctx, guid)
+        .or_else(|| summoned_squad(ctx, guid).map(|(member, _)| member))
+        .map(|member| member.leader_guid)
+}
+
 pub(crate) fn group_peers(ctx: &ReducerContext, guid: u64, option: u32) -> Vec<u64> {
     let Some(unit) = crate::pass::unit(ctx, guid) else {
         return Vec::new();

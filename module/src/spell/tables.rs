@@ -538,6 +538,23 @@ pub struct SpellThreat {
     pub inverse_effect_mask: u8,
 }
 
+// Implicit targets that share a target kind but use a distinct centre or player leeway.
+#[table(accessor = game_spell_area_mode)]
+pub struct SpellAreaMode {
+    #[primary_key]
+    pub id: u64,
+    pub spell_id: u32,
+    pub mode: u8,
+}
+
+// SpellVisual.dbc channelKit for SPELL_CUSTOM_SEND_CHANNEL_VISUAL.
+#[table(accessor = game_spell_channel_visual)]
+pub struct SpellChannelVisual {
+    #[primary_key]
+    pub spell_id: u32,
+    pub kit: u32,
+}
+
 // vmangos `spell_target_position`: where a spell aimed at TARGET_LOCATION_DATABASE (17) goes.
 #[table(accessor = game_spell_target_position)]
 pub struct SpellTargetPosition {
@@ -547,6 +564,8 @@ pub struct SpellTargetPosition {
     pub x: f32,
     pub y: f32,
     pub z: f32,
+    #[default(0.0f32)]
+    pub orientation: f32,
 }
 
 // vmangos `spell_cone`: a cone spell's width in degrees; a negative width is the cone behind.
@@ -838,11 +857,21 @@ pub(crate) fn resume_saved_auras(ctx: &ReducerContext, guid: u64) {
     }
 }
 
+/// Only triggered debuffs need an origin marker for visible-slot eviction.
+#[table(accessor = game_triggered_debuff)]
+pub struct TriggeredDebuff {
+    #[primary_key]
+    pub aura_id: u64,
+}
+
 crate::outside_table_catalog!(
+    game_triggered_debuff,
     game_paused_aura,
     game_item_aura,
     game_item_aura_expiry,
     game_spell_book_successor,
+    game_spell_channel_visual,
+    game_spell_area_mode,
     game_spell_cone,
     game_spell_form,
     game_spell_target_position,
@@ -1056,6 +1085,7 @@ impl Aura {
         }
         super::stacking::dr_window_on_removal(ctx, id);
         ctx.db.game_paused_aura().aura_id().delete(id);
+        ctx.db.game_triggered_debuff().aura_id().delete(id);
         ctx.db.game_item_aura().aura_id().delete(id);
         ctx.db.game_item_aura_expiry().aura_id().delete(id);
         if let Some(aura) = &previous {
@@ -1663,7 +1693,7 @@ pub struct GroundArea {
     pub y: f32,
     pub z: f32,
     pub radius_yd: f32,
-    // The amount of the Aura the area gives, with the caster's bonus as the cast took it.
+    // Level-scaled points before each entering unit rolls its die and takes caster bonuses.
     pub amount: i32,
     // Unread: the area's Aura holds its school, period and next tick.
     pub school_mask: u8,

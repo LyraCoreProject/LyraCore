@@ -731,6 +731,8 @@ fn a_spell_reimport_replaces_spells_below_50_000_the_curated_offers_and_the_form
             below_on("game_spell_reagent", "id", "spell_id", floor),
             past_fixtures("game_creature_ai_spell_metadata", "spell_id"),
             past_fixtures("game_spell_follow_up", "spell_id"),
+            past_fixtures("game_spell_channel_visual", "spell_id"),
+            below_on("game_spell_area_mode", "id", "spell_id", floor),
             below_on("game_spell_form", "id", "spell_id", floor),
             Bound {
                 table: "game_trainer_spell",

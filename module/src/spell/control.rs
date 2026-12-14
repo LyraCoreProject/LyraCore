@@ -2222,7 +2222,12 @@ pub(super) fn channel_spell_ids(ctx: &ReducerContext, unit_guid: u64) -> Vec<u32
 
 /// vmangos `Spell::EffectInterruptCast`: ends the target's cast and channel that yield to an
 /// interrupt effect and locks the school of each.
-pub(crate) fn interrupt_cast_and_lock(ctx: &ReducerContext, target_guid: u64, lockout_ms: u32) {
+pub(crate) fn interrupt_cast_and_lock(
+    ctx: &ReducerContext,
+    target_guid: u64,
+    lockout_ms: u32,
+) -> Vec<u32> {
+    let mut interrupted = Vec::new();
     if ctx
         .db
         .game_world_entity()
@@ -2230,7 +2235,7 @@ pub(crate) fn interrupt_cast_and_lock(ctx: &ReducerContext, target_guid: u64, lo
         .find(target_guid)
         .is_none_or(|unit| unit.dead)
     {
-        return;
+        return interrupted;
     }
 
     // Lock before cancellation hooks can start another spell in the same school.
@@ -2246,20 +2251,23 @@ pub(crate) fn interrupt_cast_and_lock(ctx: &ReducerContext, target_guid: u64, lo
         }
         true
     };
-    if ctx
+    if let Some(cast) = ctx
         .db
         .game_pending_cast()
         .by_caster()
         .filter(&target_guid)
-        .any(|cast| lock_if_interruptible(cast.spell_id))
+        .find(|cast| lock_if_interruptible(cast.spell_id))
     {
+        interrupted.push(cast.spell_id);
         interrupt_cast(ctx, target_guid);
     }
     for spell_id in channel_spell_ids(ctx, target_guid) {
         if lock_if_interruptible(spell_id) {
+            interrupted.push(spell_id);
             end_channel(ctx, target_guid, spell_id);
         }
     }
+    interrupted
 }
 
 // Player::LockOutSpells checks the spell's own expiry, independently of

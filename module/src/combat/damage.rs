@@ -529,7 +529,7 @@ pub(crate) fn apply_hit(
         return miss;
     };
     // vmangos `DealDamageMods` zeroes damage to an evading creature.
-    if target.dead || evading(ctx, target_guid) {
+    if target.dead || target.redemption_killer.is_some() || evading(ctx, target_guid) {
         return miss;
     }
     let weapon = hit.source.is_weapon();
@@ -899,7 +899,7 @@ pub(crate) fn deal_damage(
     let Some(target) = entities.guid().find(target_guid) else {
         return (0, 0);
     };
-    if target.dead || evading(ctx, target_guid) {
+    if target.dead || target.redemption_killer.is_some() || evading(ctx, target_guid) {
         return (0, 0);
     }
     if entities
@@ -1044,7 +1044,10 @@ pub(crate) fn environmental_hit(
     let entities = ctx.db.game_world_entity();
     let hurtable = || {
         entities.guid().find(victim_guid).filter(|victim| {
-            !victim.dead && !victim.godmode && !crate::spell::immune_to_school(ctx, victim, school)
+            !victim.dead
+                && victim.redemption_killer.is_none()
+                && !victim.godmode
+                && !crate::spell::immune_to_school(ctx, victim, school)
         })
     };
     if hurtable().is_none() {

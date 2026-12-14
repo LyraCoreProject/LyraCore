@@ -3,7 +3,7 @@ id = "cast_and_interrupt"
 system = "spells"
 scope = "The unit inside a Ground Area casts the periodic child on itself with the source caster credited unless the wearer owns the trigger. Moving Characters cannot cast Auras that standing cancels, including Food and Drink. At cast start a spell requiring peaceful targets, including Duel and Sap, refuses another selected unit in combat with result 0x66. Summon Player bypasses the taxi target refusal. Gouge requires its caster in the target’s forward half-circle, including its boundary. A failed Gouge or behind requirement sends the caster SMSG_SPELL_FAILED_OTHER before the cast result. Queuing a next-swing strike leaves a channel running. A projectile ends an unfriendly unit’s hostile-action Auras once at launch even on an immune miss. A damaging impact checks again before applying its own Auras. At cast start the stealth-only attribute requires stealth even for a self-cast, and a player-only spell refuses a creature selected as its single target unless the creature is the caster. A mounted unit refuses a single-target Aura that mounting cancels, including on completion and triggered casts. Mongoose Bite and Counterattack require the attacker that opened the Hunter’s four-second defense or parry window respectively. Feral shapeshifting preserves icon-15 slows with dispel type zero and no snare mechanic. A Character can cast and interrupt spells and cancel active auras. At cast start and completion a different unit below the spell's minimum combat distance is too close. A destination alone with three nonzero coordinates checks the minimum from the caster's bounding radius. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura. A spell that lands on a unit its caster is not friendly to, a Hunter Trap's spell as its owner's, ends the unit's stealth and non-passive invisibility unless the spell is allowed while stealthed, allowed while invisible or not an action. A cast spares stealth by attribute or icon. At cast start and completion, a Character casting a spell with the Sap icon rolls separately for Improved Sap at 30, 60 or 90 percent by rank."
 requests = ["0x012E", "0x012F", "0x0136", "0x013B", "0x026D", "0x029B"]
-replies = ["0x0131", "0x0134", "0x02A6", "0x0130", "0x0132", "0x0166", "0x024C", "0x0250"]
+replies = ["0x01F3", "0x0131", "0x0134", "0x02A6", "0x0130", "0x0132", "0x0166", "0x024C", "0x0250"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["cast_and_interrupt", "spell_direct_damage_outcomes"]
@@ -317,7 +317,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/channelled_ground_area.rs"
-function = "a_teleport_spell_moves_its_target_to_the_spells_position_and_keeps_its_facing"
+function = "a_teleport_spell_moves_its_target_to_the_stored_position_and_facing"
 rung = "durable_module"
 
 [[tests]]
@@ -1704,22 +1704,26 @@ path = "module/src/spell/scheduler.rs"
 function = "ground_area_children_keep_source_credit_unless_the_wearer_owns_the_trigger"
 rung = "unit"
 
-[[known_gaps]]
-description = "Percentage health and mana costs use pool maxima for creatures and for Characters missing class-level stats. The maximum can differ from the creation value."
-path = "module/src/spell/spell_modifier.rs"
-symbol = "percentage_pool"
-evidence = "Source reading at d9173eca. Spell.cpp:6986-6989 reads GetCreateHealth and GetCreateMana. Creature.cpp:1802-1819 sets creation values separately from the scaled maxima. The creature import carries only scaled health and mana."
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "percentage_cost_pools_ignore_creature_template_multipliers"
+rung = "unit"
 
 [[tests]]
 path = "module/src/spell/periodic_tick.rs"
 function = "a_finite_buff_wakes_on_its_first_map_update_without_a_periodic_tick"
 rung = "unit"
 
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/combat.rs"
+function = "execute_log_groups_happiness_drain_and_pet_dismissal_by_effect_index"
+rung = "unit"
+
 [[known_gaps]]
-description = "Only a create-item effect sends the SMSG_SPELLLOGEXECUTE execute log; vmangos also logs power drain (including Dismiss Pet's happiness drain, EffectPowerDrain), heal, energize, extra attacks, interrupt, dispel, resurrect, summon and other effects."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "finish_item_creation"
-evidence = "vmangos SpellEffects.cpp calls AddExecuteLogInfo from many effect handlers; EffectCreateItem is the only one covered. cast_and_interrupt tier 1 with conformance.19 has no remaining signatures, so the scenario cannot show the difference."
+description = "Execute logs still omit some object summons, open lock, durability damage and other scripted effects."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "At d9173eca, SpellEffects.cpp records the created object GUID for these summons and logs other successful effects. Heal and energize execute blocks are compiled only through client build 1.9.4. Build 5875 uses their separate packets."
 
 [[tests]]
 path = "module/src/spell/cast/resolve.rs"
@@ -1731,17 +1735,15 @@ path = "crates/lyracore-protocol/src/codec/combat.rs"
 function = "created_items_share_a_block_only_within_the_same_effect_index"
 rung = "unit"
 
-[[known_gaps]]
-description = "A creature's or pet's armor takes nothing from its Agility: creature entities carry no class-level Agility, where vmangos adds 1 armor per point of Agility to a creature and a hunter pet 2 per point."
-path = "module/src/modifiers/resistance.rs"
-symbol = "EntityArmor"
-evidence = "Source reading, not measured. At d9173eca, Creature::UpdateArmor adds GetStat(STAT_AGILITY), set from the class-level stats of Creature::InitStatsForLevel, and Pet::UpdateArmor adds it, doubled for a hunter pet, to the armor modifier. EntityArmor::TemplateArmor holds the template armor only."
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "creature_agility_is_independent_of_the_template_armor_multiplier"
+rung = "unit"
 
-[[known_gaps]]
-description = "Spirit of Redemption is not a Form: its shapeshift effect for Form 32 still imports as a flag, so a priest who dies with the talent neither becomes the spirit nor gets passives 27792 and 27795."
-path = "crates/lyracore-shared/src/form.rs"
-symbol = "FORM_FACTS"
-evidence = "Source reading, not measured. At d9173eca, 27827 enters FORM_SPIRITOFREDEMPTION when the priest would die (Unit::Kill) and Aura::HandleShapeshiftBoosts adds 27792 and 27795; the Module has no building block that replaces a death."
+[[tests]]
+path = "importer/src/spell_form.rs"
+function = "redemption_keeps_the_priests_mana_pool_and_grants_both_passives_in_order"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/spawn.rs"
@@ -1763,35 +1765,36 @@ path = "module/src/hunter_trap.rs"
 function = "traps_follow_slopes_but_stop_before_walls_and_cliffs"
 rung = "unit"
 
-[[known_gaps]]
-description = "No melee swing, melee Spell, magic Spell or Judgement of Command reads SPELL_AURA_MOD_DAMAGE_DONE_CREATURE (59, 59 spells) or MOD_DAMAGE_DONE_VERSUS (168, 19 spells). Each imports as an inert effect. vmangos adds both in its melee damage bonuses and in SpellDamageBonusDone for magic Spells."
+[[tests]]
 path = "module/src/spell/bonuses.rs"
-symbol = "damage_done"
-evidence = "Source reading, not measured. At d9173eca, SpellCaster.cpp SpellCaster::MeleeDamageBonusDone and SpellCaster::SpellDamageBonusDone (1619-1628) read auras 59 and 168 and Unit.cpp Unit::MeleeDamageBonusTaken reads 125 and 126. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the highest build <= 5875 of each entry: the counts of spells with each aura in an effect slot."
+function = "creature_damage_masks_stack_flat_and_multiply_percent_for_matching_targets"
+rung = "unit"
 
-[[known_gaps]]
-description = "An E_TELEPORT_UNITS effect (Spell.dbc effect 5 with target B 17, 134 effects such as the Mage Teleports and Teleport: Moonglade) moves only a Character, and keeps its facing because game_spell_target_position stores no orientation. vmangos also near-teleports a creature on the position's map and turns the unit to the row's target_orientation. The 3 effects that name target 17 in A alone, such as Teleport to Blackwing Lair DND, still import as E_SCRIPTED and move no one."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "teleport_to_spell_position"
-evidence = "Source reading, not measured. At d9173eca, SpellEffects.cpp Spell::EffectTeleportUnits calls NearTeleportTo for any unit when spell_target_position names its map, and Player::TeleportTo otherwise, with the row's orientation. The Module's row lacks the orientation column; adding it changes a row struct and needs a paired Packages change."
+[[tests]]
+path = "importer/src/spell.rs"
+function = "database_teleports_with_script_area_targets_select_the_area"
+rung = "unit"
 
-[[known_gaps]]
-description = "A Ground Area picks its units with no contested PvP and no forced reaction, measures its radius to the unit's centre, and takes no SPELLMOD_RADIUS modifier. Its Aura takes the amount that the cast rolled once, with the caster's bonus at the cast, and shows the area's remaining time. vmangos reads contested PvP and forced ranks in GetReactionTo, adds the unit's bounding radius, applies the caster's radius modifiers, rolls each unit's amount when the unit enters, and gives an Aura of an area that is not channelled the spell's full duration. A Character that hides with GM visibility off is not modelled; godmode stands for the Game Master state."
+[[tests]]
 path = "module/src/spell/ground_area.rs"
-symbol = "admits"
-evidence = "Source reading, not measured. At d9173eca, GridNotifiersImpl.h DynamicObjectUpdater::VisitHelper calls IsWithinDistInMap, which adds bounding radii in Object.cpp WorldObject::_IsWithinDist, skips a Player with IsGameMaster or VISIBILITY_OFF, and calls IsValidAttackTarget. SpellEffects.cpp Spell::EffectPersistentAA applies SPELLMOD_RADIUS. SpellAuras.cpp Aura::Aura calls CalculateSpellEffectValue for each new PersistentAreaAura, and SpellAuraHolder::SpellAuraHolder takes CalculateDuration."
+function = "late_ground_area_entrants_receive_full_duration_except_during_channels"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "only_moving_player_source_areas_party_and_forward_cones_gain_leeway"
+rung = "unit"
 
 [[known_gaps]]
-description = "An instant area spell reads no contested PvP or forced reaction. Its radius does not grow by a creature's combat reach, and a caster-centred area adds no leeway for a moving caster. An enemy area around the caster (target 36) hits every unit the caster may attack, where vmangos SPELL_TARGETS_HOSTILE hits only units hostile to it; its 5 effects at build 5875, in Biletoad Infection, Walking Bomb Effect, Exploding Cadaver, Summon Nightmare Ectoplasm and Sand Storms, are dummy and summon effects that import as E_SCRIPTED. A script area (targets 7 and 8) ignores spell_script_target: a harmful one hits by the attack-target rule and a helpful one every unit not hostile to the caster, where vmangos hits only the spell's script targets, or every unit when it has none. Target 30 (FRIEND_AOE_AT_SRC_LOC) helps every unit not hostile to the caster where vmangos helps only friendly ones, because the caster of its world buffs cannot be told from the data (Spirit of Zandalar 24425 comes from a gameobject). A friendly area (targets 29 and 31) reads no forced reaction, contested PvP or Game Master state and treats a Character's cross-faction Group member by faction. An enemy chain (T_CHAIN_ENEMY) gathers around its selected unit, where vmangos gathers around the caster for a spell with SPELL_ATTR_EX2_CHAIN_FROM_CASTER, and reads no stealth or invisibility visibility check on a jump candidate. A friendly or party area does not check the unit flags that IsTargetableBy refuses help on."
+description = "Script areas (targets 7 and 8) use named exceptions instead of importing spell_script_target and its effect masks. Target 30 uses a unit as the source even for a GameObject world buff. The Module has no independent GM visibility switch and area spells also spare entities whose damage immunity was set directly. Chain visibility uses the available concealment state."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "select_targets"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp SpellNotifierCreatureAndPlayer skips a unit out of line of sight unless SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT and adds GetCombatReach to the radius for a unit no Character controls; SetTargetMap adds GetLeewayBonusRadius for targets 15, 20 and 24, fills targets 2 and 6 by chain jumps of at most 10 yd, searched within the radius plus 10 yd per jump for a spell that is not melee, checked for line of sight between jumps unless SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT and for SPELL_ATTR_EX3_ONLY_ON_PLAYER, and targets 7 and 8 from spell_script_target. SetTargetMap fills TARGET_ENUM_UNITS_ENEMY_WITHIN_CASTER_RANGE (36) with SPELL_TARGETS_HOSTILE. importer/src/spell.rs resolve_target maps 24 and 54 to T_CONE_ENEMY and 36 to T_AREA_ENEMY_AT_CASTER. spell_template at build 5875 in the vmangos 4641790 snapshot, counted by query: target 54 in 12 effects of 11 spells, target 36 in 5 effects of 5 spells as target A."
 
-[[known_gaps]]
-description = "A single-target harmful spell lands on a Character in godmode, where an area spell passes over it: durable tests have creatures cast single-target spells at Characters in godmode, so the single-target gate reads only unit flags. vmangos refuses a game master as the target of every harmful spell. A harmful spell, single or area, also lands on a Character watching a cinematic, and a single-target harmful spell lands on a unit its caster cannot detect. vmangos refuses both."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_target_faction"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::IsTargetableBy refuses for a harmful target a game master (L6131-L6132), a Character with a current cinematic (L6134-L6135) and, when not forAoE, a unit that CanBeDetected refuses (L6141-L6142); for a caster no Character controls it refuses, when not forAoE, a unit in UNIT_STATE_FEIGN_DEATH (L6158-L6159). Spell.cpp Spell::CheckCast (L5604-L5610) returns SPELL_FAILED_BAD_TARGETS when IsValidAttackTarget fails for TARGET_UNIT_ENEMY. check_target_faction reads the unit flags through combat::flags_allow_harm and feign death, and not godmode, detection or cinematics."
+[[tests]]
+path = "module/src/combat/area_target.rs"
+function = "gm_and_cinematic_protection_cover_areas_but_vanish_only_prevents_direct_targeting"
+rung = "unit"
 
 [[tests]]
 path = "module/src/spell/proc.rs"
@@ -1803,11 +1806,10 @@ path = "module/src/spell/cast/impact.rs"
 function = "proc_missile_spares_the_raising_spell_after_the_cast_stack_unwinds"
 rung = "unit"
 
-[[known_gaps]]
-description = "A creature's party area Aura reaches the units of its faction template within the radius even when the creature belongs to a creature group, because the importer leaves creature groups out. vmangos gives a grouped creature's Aura only to the members of its group in range."
+[[tests]]
 path = "module/src/spell/area_aura.rs"
-symbol = "same_faction_units"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp AreaAura::Update (708-724) searches AnyCreatureGroupMembersInObjectRangeCheck when GetCreatureGroup() is set and AnySameFactionUnitInObjectRangeCheck otherwise. importer/src/world_import_creatures.rs records each creature_groups row as a creatures.formation finding and imports no group."
+function = "a_grouped_creatures_party_aura_uses_membership_even_across_factions"
+rung = "unit"
 
 [[tests]]
 path = "module/src/spell/scheduler.rs"
@@ -1854,11 +1856,10 @@ path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
 function = "create_shows_cast_speed_to_the_caster_and_observers"
 rung = "unit"
 
-[[known_gaps]]
-description = "A mount cast checks active Forms but omits the transformed display check. With no blocking Form, vmangos still returns SPELL_FAILED_NOT_SHAPESHIFT for a changed display with no extended display record, or when both the model and race disallow mounting."
+[[tests]]
 path = "module/src/mount.rs"
-symbol = "check_mount_cast"
-evidence = "At c16fa4b8f mount.rs:178-225 and form/mod.rs:107-109 check the active Form without consulting display, model or race flags. vmangos d9173eca src/game/Spells/Spell.cpp:6389 and Objects/Unit.cpp:5870-5895 Unit::IsInDisallowedMountForm look up CreatureDisplayInfo, CreatureDisplayInfoExtra, CreatureModelData and ChrRaces when the display differs from the native one."
+function = "mounts_check_only_transformed_displays_and_refuse_missing_extensions"
+rung = "unit"
 
 [[tests]]
 path = "module/src/spell/scheduler.rs"
@@ -1870,16 +1871,14 @@ path = "module/src/spell/scheduler.rs"
 function = "logout_preserves_duration_and_tick_unless_the_aura_expires_offline"
 rung = "unit"
 
-[[known_gaps]]
-description = "Debuff eviction now ranks holders. Missing triggered-origin and in-use state prevent demoting triggered debuffs and protecting holders in use."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "pick_aura_slot"
-evidence = "Core c16fa4b8f targeting.rs:1039-1058,1454-1500,3232-3245 reuses a matching slot or searches for a free one and drops the spell on overflow. vmangos d9173eca src/game/World.cpp:999-1007 resolves DebuffLimit 0 to 16 at patch 10. src/game/Objects/Unit.cpp:3298-3347 RemoveAuraDueToVisibleSlotLimit skips in-use holders and compares same-sign candidates via src/game/Spells/SpellAuras.cpp:396-403 IsMoreImportantVisualAuraThan."
-[[known_gaps]]
-description = "Tranquility and Starshards channel without their repeating visual. vmangos marks 17 spells with custom flag 0x800 and resends the channel visual kit through SMSG_PLAY_SPELL_VISUAL at a fixed interval while they channel. LyraCore does not import the flag and sends no visual kit."
-path = "module/src/native/aura.rs"
-symbol = "channel_started"
-evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:4248-4258 resends m_channeledVisualKit, Spell.cpp:4918-4931 reads SPELL_CUSTOM_SEND_CHANNEL_VISUAL from src/game/Spells/SpellDefines.h:1013. World Source spell_template has 17 entries with customFlags & 2048, all Tranquility or Starshards ranks. LyraCore importer/src/spell_polarity.rs:104-107 reads only the polarity custom flags, and module/src/native/aura.rs:178 channel_started sends no visual."
+[[tests]]
+path = "module/src/spell/cast/targeting/priority.rs"
+function = "triggered_debuffs_lose_priority_and_nested_callbacks_protect_their_holders"
+rung = "unit"
+[[tests]]
+path = "module/src/spell/periodic_tick.rs"
+function = "channel_visuals_wait_eight_hundred_ms_and_skip_the_final_update"
+rung = "unit"
 
 [[known_gaps]]
 description = "A default Realm has no world-model line of sight, height or indoor checks. game_config.vmap_enabled defaults to false, so buildings, caves and other world models do not block spells, aggro or blink, and do not count as indoors until an operator turns the setting on. vmangos ships with vmap line of sight, height and indoor checks on."

@@ -170,6 +170,7 @@ fn take_template_level(ctx: &ReducerContext, pet: &mut WorldEntity, level: u32) 
     if let Some(stats) = stats {
         pet.max_health = stats.health.max(1);
         pet.armor = stats.armor;
+        pet.agility = stats.agility;
         pet.init_creature_power(stats.mana);
     }
     pet.health = pet.max_health;

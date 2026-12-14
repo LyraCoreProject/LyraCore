@@ -329,6 +329,11 @@ pub struct WorldEntity {
     // Heartbeat and pending proc windows keep running between interested auras.
     #[default(0i64)]
     pub world_entry_micros: i64,
+    /// The fatal hit deferred while a priest is in Spirit of Redemption.
+    #[default(None::<u64>)]
+    pub redemption_killer: Option<u64>,
+    #[default(false)]
+    pub redemption_durability_loss: bool,
 }
 
 impl WorldEntity {
@@ -414,6 +419,8 @@ impl WorldEntity {
             no_kill_reward: false,
             undetectable_until_ms: 0,
             world_entry_micros: 0,
+            redemption_killer: None,
+            redemption_durability_loss: false,
             stance: 0,
             owner_guid: 0,
             skinned: false,

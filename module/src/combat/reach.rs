@@ -11,7 +11,7 @@ use crate::WorldEntity;
 pub(crate) const DEFAULT_COMBAT_REACH_YD: f32 = 1.5;
 const BASE_MELEERANGE_OFFSET_YD: f32 = 4.0 / 3.0;
 pub(crate) const MELEE_REACH_FLOOR_YD: f32 = 5.0;
-const LEEWAY_BONUS_YD: f32 = 2.66;
+pub(crate) const LEEWAY_BONUS_YD: f32 = 2.66;
 // UNIT_DEFAULT_MELEE_Z_LIMIT; vmangos compares it with the squared height difference.
 const MELEE_Z_LIMIT_SQ: f32 = 36.0;
 // Deliberate Deviation `moving_character_reach_floor`, conformance/features/combat/auto_attack.toml

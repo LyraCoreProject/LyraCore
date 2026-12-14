@@ -71,6 +71,7 @@ pub(crate) fn seal_holy_on_swing(
             &header,
             &effect,
             attacker.guid,
+            target,
             base,
             false,
         );
@@ -616,7 +617,9 @@ pub(crate) fn weapon_strike_spell_damage(
     };
     let bonus =
         crate::spell::bonuses::weapon_strike_bonus(ctx, attacker, slot, strike.bonus as f32);
-    let base = strike_amount(weapon, bonus as i32, strike.percent, mods, false, 0);
+    let base = strike_amount(weapon, bonus as i32, strike.percent, (0, 0), false, 0);
+    let versus = crate::spell::bonuses::CreatureBonus::weapon(ctx, attacker, target.guid, slot);
+    let base = crate::spell::apply_spell_mod(versus.apply(base), mods.0, mods.1);
     let base = crate::spell::bonuses::weapon_spell_damage_taken(ctx, spell, target.guid, base);
     armor_mitigated(if crit { base * CRIT_MULT } else { base }, mit_pct)
 }
@@ -977,7 +980,13 @@ pub(crate) fn roll_swing_with_range(
     } else {
         0.0
     };
+    let slot = match attack_type {
+        AttackType::Melee => crate::items::equip_slot::MAINHAND,
+        AttackType::OffHand => crate::items::equip_slot::OFFHAND,
+        AttackType::Ranged => crate::items::equip_slot::RANGED,
+    };
     let defender = Defender {
+        versus: crate::spell::bonuses::CreatureBonus::weapon(ctx, attacker, target.guid, slot),
         taken: crate::spell::bonuses::WeaponDamageTaken::of(
             ctx,
             target.guid,
@@ -1023,6 +1032,7 @@ struct SwingRolls {
 }
 
 struct Defender {
+    versus: crate::spell::bonuses::CreatureBonus,
     taken: crate::spell::bonuses::WeaponDamageTaken,
     reduction: f32,
     block_value: u32,
@@ -1037,13 +1047,16 @@ fn resolve_swing(
     defender: Defender,
 ) -> SwingRoll {
     let weapon = min + rolls.weapon % (max - min + 1);
-    let base = strike.map_or(weapon, |strike| {
-        crate::spell::apply_spell_mod(
-            weapon.saturating_add(strike.bonus),
-            strike.mod_flat,
-            strike.mod_pct,
-        )
-    });
+    let base = strike.map_or_else(
+        || defender.versus.apply(weapon),
+        |strike| {
+            crate::spell::apply_spell_mod(
+                defender.versus.apply(weapon.saturating_add(strike.bonus)),
+                strike.mod_flat,
+                strike.mod_pct,
+            )
+        },
+    );
     let base = defender.taken.apply(base);
     let dmg = match outcome {
         AttackOutcome::Dodge | AttackOutcome::Parry => {
@@ -1247,6 +1260,13 @@ pub(crate) fn roll_ranged_swing(
         crate::conformance_rolls::RollStream::Swing(attacker.guid),
     );
     let base = dmin + weapon % (dmax.saturating_sub(dmin) + 1);
+    let base = crate::spell::bonuses::CreatureBonus::weapon(
+        ctx,
+        attacker,
+        target.guid,
+        crate::items::equip_slot::RANGED,
+    )
+    .apply(base);
     let base = if school == 0 {
         crate::spell::bonuses::weapon_damage_taken(ctx, target.guid, base, true)
     } else {
@@ -1417,6 +1437,7 @@ mod queued_strike_tests {
             range,
             strike,
             super::Defender {
+                versus: crate::spell::bonuses::CreatureBonus::NONE,
                 taken: crate::spell::bonuses::WeaponDamageTaken::NONE,
                 reduction: armor_pct as f32 / 100.0,
                 block_value,
@@ -1454,6 +1475,7 @@ mod queued_strike_tests {
                 (100, 110),
                 strike,
                 super::Defender {
+                    versus: crate::spell::bonuses::CreatureBonus::NONE,
                     taken: crate::spell::bonuses::WeaponDamageTaken::NONE,
                     reduction: 0.5,
                     block_value: 200,
@@ -1499,6 +1521,7 @@ mod queued_strike_tests {
                 (base, base),
                 strike,
                 super::Defender {
+                    versus: crate::spell::bonuses::CreatureBonus::NONE,
                     taken: crate::spell::bonuses::WeaponDamageTaken::NONE,
                     reduction: super::armor_reduction(100, 10),
                     block_value: 0,

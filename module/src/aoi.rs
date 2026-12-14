@@ -111,7 +111,7 @@ fn invisible_trigger(entity: &WorldEntity) -> bool {
 }
 
 impl AoiViewer {
-    fn of(ctx: &ReducerContext, entity: &WorldEntity) -> Self {
+    pub(crate) fn of(ctx: &ReducerContext, entity: &WorldEntity) -> Self {
         Self {
             guid: entity.guid,
             map_id: entity.map_id,

@@ -761,7 +761,7 @@ pub(crate) fn reckoning(ctx: &ReducerContext, guid: u64) {
 }
 
 // vmangos SPELL_EFFECT_ADD_EXTRA_ATTACKS: a unit that still holds Extra Attacks gains none.
-pub(crate) fn grant_extra_attacks(ctx: &ReducerContext, guid: u64, count: i32) {
+pub(crate) fn grant_extra_attacks(ctx: &ReducerContext, guid: u64, count: i32) -> bool {
     let alive = ctx
         .db
         .game_world_entity()
@@ -775,13 +775,14 @@ pub(crate) fn grant_extra_attacks(ctx: &ReducerContext, guid: u64, count: i32) {
         .find(guid)
         .is_some_and(|atk| atk.ranged_spell_id == 0);
     if !alive || !meleeing || count <= 0 || has_extra_attacks(ctx, guid) {
-        return;
+        return false;
     }
     ctx.db.game_extra_attack().insert(ExtraAttack {
         attacker_guid: guid,
         count: count.min(i32::from(u8::MAX)) as u8,
     });
     crate::MeleeAttack::wake(ctx, guid);
+    true
 }
 
 pub(crate) fn has_extra_attacks(ctx: &ReducerContext, guid: u64) -> bool {

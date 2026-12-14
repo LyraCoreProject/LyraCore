@@ -70,6 +70,11 @@ pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -
         ),
         player_bytes_3: crate::drunk::player_bytes_3(character.gender, character.drunk_value),
         player_flags: character.hide_equipment_flags
+            | if character.pending_godmode {
+                lyracore_shared::constants::player_flags::GM
+            } else {
+                0
+            }
             | if character.resting {
                 lyracore_shared::constants::player_flags::RESTING
             } else {

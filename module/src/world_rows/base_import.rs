@@ -59,6 +59,7 @@ use crate::items::tables::{
 };
 use crate::items::temporary_enchantment::game_spell_enchant_charges;
 use crate::meeting_stone::game_meeting_stone;
+use crate::mount::game_mountable_display;
 use crate::operator_content::spells::game_operator_spell_source;
 use crate::quest::{
     game_quest_acceptance, game_quest_availability, game_quest_emote, game_quest_flags,
@@ -71,7 +72,8 @@ use crate::spell::tables::{
     game_spell, game_spell_effect, game_spell_follow_up, game_spell_form, game_spell_reagent,
 };
 use crate::spell::tables::{
-    game_spell_book_successor, game_spell_cone, game_spell_target_position, game_spell_threat,
+    game_spell_area_mode, game_spell_book_successor, game_spell_channel_visual, game_spell_cone,
+    game_spell_target_position, game_spell_threat,
 };
 use crate::stats::{game_crit_per_agility, game_dodge_per_agility};
 use crate::trainer::{game_trainer_greeting, game_trainer_prerequisite, game_trainer_race};
@@ -627,6 +629,9 @@ fn whole_dbc_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Resu
         "game_lock" => keyed!(db, mode, rows, game_lock.id, |_| true),
         "game_mail_template" => keyed!(db, mode, rows, game_mail_template.id, |_| true),
         "game_map" => keyed!(db, mode, rows, game_map.id, |_| true),
+        "game_mountable_display" => {
+            keyed!(db, mode, rows, game_mountable_display.display_id, |_| true)
+        }
         "game_race_info" => keyed!(db, mode, rows, game_race_info.race, |_| true),
         "game_skill_ability" => keyed!(db, mode, rows, game_skill_ability.id, |_| true),
         "game_skill_availability" => keyed!(db, mode, rows, game_skill_availability.id, |_| true),
@@ -940,6 +945,22 @@ fn spell_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(
             mode,
             rows,
             game_spell_follow_up.spell_id,
+            |row| source_spell(row.spell_id),
+            |row| spell(row.spell_id)
+        ),
+        "game_spell_channel_visual" => scoped!(
+            db,
+            mode,
+            rows,
+            game_spell_channel_visual.spell_id,
+            |row| source_spell(row.spell_id),
+            |row| spell(row.spell_id)
+        ),
+        "game_spell_area_mode" => scoped!(
+            db,
+            mode,
+            rows,
+            game_spell_area_mode.id,
             |row| source_spell(row.spell_id),
             |row| spell(row.spell_id)
         ),

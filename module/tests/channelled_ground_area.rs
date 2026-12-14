@@ -1283,6 +1283,7 @@ fn an_area_at_its_target_position_lands_there_on_the_casters_map_only() {
                 ("x", &(x + 30.0)),
                 ("y", &y),
                 ("z", &z),
+                ("orientation", &1.75f32),
             ],
         );
     };
@@ -1312,7 +1313,7 @@ fn an_area_at_its_target_position_lands_there_on_the_casters_map_only() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_teleport_spell_moves_its_target_to_the_spells_position_and_keeps_its_facing() {
+fn a_teleport_spell_moves_its_target_to_the_stored_position_and_facing() {
     let (shard, _) = stage("teleport-units");
     let (x, y, z) = position(&shard, CHARACTER);
     let pose = |shard: &Standalone| {
@@ -1342,6 +1343,7 @@ fn a_teleport_spell_moves_its_target_to_the_spells_position_and_keeps_its_facing
                 ("x", &(x + 30.0)),
                 ("y", &y),
                 ("z", &z),
+                ("orientation", &1.75f32),
             ],
         );
     };
@@ -1353,7 +1355,7 @@ fn a_teleport_spell_moves_its_target_to_the_spells_position_and_keeps_its_facing
         (number::<f32>(&after, "x") - (x + 30.0)).abs() < 0.01,
         "vmangos EffectTeleportUnits moves the unit to spell_target_position: {after:?}"
     );
-    assert_eq!(after["orientation"], before["orientation"]);
+    assert_eq!(number::<f32>(&after, "orientation"), 1.75);
 
     let other_map: u32 = OTHER_MAP.parse().unwrap();
     place(other_map);

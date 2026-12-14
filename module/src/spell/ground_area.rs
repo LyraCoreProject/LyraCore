@@ -166,7 +166,7 @@ pub(crate) fn place(
     if farsight && !caster.is_player() {
         return;
     }
-    let radius_yd = if farsight { 0.0 } else { e.radius_yd };
+    let radius_yd = if farsight { 0.0 } else { super::area_aura::cast_radius(ctx, &caster, hdr, e.radius_yd) };
     let dest = if e.target == T_GROUND_AREA_AT_TARGET_POSITION {
         target_position(ctx, e.spell_id, caster.map_id).or(dest)
     } else {
@@ -196,11 +196,6 @@ pub(crate) fn place(
     else {
         return;
     };
-    let amount = if gives_aura(e.kind) {
-        aura_points(ctx, e, hdr, caster_guid, points)
-    } else {
-        points
-    };
     let channel_running = holds_channel(ctx, caster_guid, e.spell_id);
     crate::spell::scheduler::arm_ground_area_tick(ctx);
     let area = ctx.db.game_ground_area().insert(GroundArea {
@@ -213,7 +208,7 @@ pub(crate) fn place(
         y,
         z,
         radius_yd,
-        amount,
+        amount: points,
         school_mask: 0,
         period_ms: 0,
         next_tick_micros: 0,
@@ -345,6 +340,20 @@ fn auras_of(ctx: &ReducerContext, area_id: u64) -> Vec<Aura> {
         .collect()
 }
 
+// A late entrant sees the full Aura duration, but the DynamicObject stops its ticks.
+fn tick_before_end(aura: &Aura, end: Timestamp) -> bool {
+    owes_last_tick(aura) && aura.next_tick_micros <= end.to_micros_since_unix_epoch()
+}
+
+fn aura_end(now: Timestamp, area_end: Timestamp, duration_ms: u32, channelled: bool) -> Timestamp {
+    if channelled {
+        area_end
+    } else {
+        now.checked_add(TimeDuration::from_micros(i64::from(duration_ms) * 1000))
+            .unwrap_or(area_end)
+    }
+}
+
 /// One vmangos `DynamicObject::Update` for every area: leavers, newcomers, due ticks, ended areas.
 pub(crate) fn run_pass(ctx: &ReducerContext) {
     let now = crate::time::now(ctx);
@@ -376,8 +385,12 @@ pub(crate) fn run_pass(ctx: &ReducerContext) {
 
     let due: Vec<Aura> = areas
         .iter()
-        .flat_map(|area| auras_of(ctx, area.id))
-        .filter(|aura| owes_last_tick(aura) && aura.next_tick_micros <= now_micros)
+        .flat_map(|area| {
+            auras_of(ctx, area.id)
+                .into_iter()
+                .filter(move |aura| tick_before_end(aura, area.expires_at))
+        })
+        .filter(|aura| aura.next_tick_micros <= now_micros)
         .collect();
     if !due.is_empty() {
         super::scheduler::tick_due(ctx, due).apply(ctx);
@@ -386,7 +399,10 @@ pub(crate) fn run_pass(ctx: &ReducerContext) {
     for area in areas {
         let live = ctx.db.game_ground_area().id().find(area.id);
         if let Some(area) = live.filter(|area| area.expires_at <= now) {
-            if !auras_of(ctx, area.id).iter().any(owes_last_tick) {
+            if !auras_of(ctx, area.id)
+                .iter()
+                .any(|aura| tick_before_end(aura, area.expires_at))
+            {
                 end(ctx, &area);
             }
         }
@@ -467,7 +483,8 @@ impl Reach {
         }
         let at = crate::world::position(ctx, unit);
         let (dx, dy, dz) = (at.x - area.x, at.y - area.y, at.z - area.z);
-        dx * dx + dy * dy + dz * dz <= area.radius_yd * area.radius_yd
+        let radius = area.radius_yd + crate::combat::reach::bounding_radius(ctx, unit);
+        dx * dx + dy * dy + dz * dz < radius * radius
     }
 
     /// vmangos `PersistentAreaAura::Update`: a unit outside the radius loses the area's Aura.
@@ -522,7 +539,7 @@ impl Reach {
             area.instance_id,
             area.x,
             area.y,
-            area.radius_yd,
+            area.radius_yd + lyracore_shared::spatial::GRID_CELL_SIZE,
         );
         for unit in candidates {
             let due = visited
@@ -608,6 +625,19 @@ impl Reach {
         } else {
             unit.guid
         };
+        let roll = if effect.die_sides > 1 {
+            super::rolls::integer_roll(ctx, unit.guid, (effect.die_sides - 1) as u32) as i32
+        } else {
+            0
+        };
+        let points = aura_points(
+            ctx,
+            effect,
+            spell,
+            caster.guid,
+            unit.guid,
+            area.amount.saturating_add(roll),
+        );
         let placed = place_aura(
             ctx,
             effect,
@@ -617,10 +647,11 @@ impl Reach {
                 target_guid: unit.guid,
                 cast_target_guid,
                 level: caster.level.min(u32::from(u8::MAX)) as u8,
-                points: area.amount,
+                points,
                 source_item: 0,
-                expires: area.expires_at,
+                expires: aura_end(now, area.expires_at, spell.duration_ms, spell.channelled()),
                 relays_overflow: false,
+                triggered: false,
             },
         );
         let given = ctx
@@ -782,6 +813,19 @@ mod tests {
         for kind in [A_PERIODIC_TRIGGER, E_TRIGGER, E_SCRIPTED, E_PERSISTENT_AREA] {
             assert!(!gives_aura(kind), "kind {kind:#x}");
         }
+    }
+
+    #[test]
+    fn late_ground_area_entrants_receive_full_duration_except_during_channels() {
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let now = at(3_000_000);
+        let end = at(8_000_000);
+        assert_eq!(aura_end(now, end, 8000, false), at(11_000_000));
+        assert_eq!(aura_end(now, end, 8000, true), end);
+        assert_eq!(
+            super::super::area_aura::modified_radius(10.0, (2, 25)),
+            15.0
+        );
     }
 
     #[test]

@@ -78,6 +78,7 @@ pub(crate) fn reflect(ctx: &ReducerContext, attacker_guid: u64, bearer_guid: u64
             &spell,
             &effect,
             bearer_guid,
+            attacker_guid,
             points as f32,
             false,
         );

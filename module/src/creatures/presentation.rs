@@ -1062,6 +1062,7 @@ pub(crate) fn take_template(
             );
         }
     }
+    entity.agility = stats.as_ref().map_or(0, |stats| stats.agility);
     entity.armor = stats.map_or(template.armor, |stats| stats.armor);
 }
 

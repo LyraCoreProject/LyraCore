@@ -122,9 +122,8 @@ pub(crate) fn summon_hostile(
     caster_guid: u64,
     spell: &Spell,
     effect: &SpellEffect,
-) -> Result<(), String> {
+) -> Result<u64, String> {
     let caster = crate::helpers::live_entity(ctx, caster_guid)?;
     let location = check_hostile_summon(ctx, &caster, spell, effect)?;
-    super::place_temporary_summon(ctx, &caster, effect.p0 as u32, location)?;
-    Ok(())
+    super::place_temporary_summon(ctx, &caster, effect.p0 as u32, location)
 }
