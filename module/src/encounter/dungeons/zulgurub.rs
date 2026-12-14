@@ -1,6 +1,10 @@
 //! instance_zulgurub::UpdateHakkarPowerStacks. Thekal uses field 6, skipping Ohgan.
-use super::{key, living, upsert_state_row, ENCOUNTER_DONE};
-use crate::{encounter::get_encounter_data, spell, WorldEntity};
+use super::{
+    get_encounter_state, key, living, upsert_state_row, ENCOUNTER_DONE, ENCOUNTER_IN_PROGRESS,
+};
+use crate::creatures::eventai::mobility;
+use crate::encounter::{get_encounter_data, ENCOUNTER_NOT_STARTED};
+use crate::{game_creature_spawn, game_world_entity, spell, WorldEntity};
 use spacetimedb::ReducerContext;
 
 pub(crate) mod creatures;
@@ -11,6 +15,75 @@ const POWER: u32 = 24692;
 const PRIESTS: [(u32, u32); 5] = [(14515, 1), (14517, 2), (14507, 3), (14510, 4), (14509, 6)];
 // Thekal's EventAI notification also writes the raw field through conditions::record.
 const DONE: u32 = 3;
+
+pub(super) const GAHZRANKA: u32 = key(MAP, 12);
+const GAHZRANKA_ENTRY: u32 = 15114;
+const CAMERA_SHAKE: u32 = 12816;
+
+/// ProcessEventId_event_summon_gahzranka (event 9104 from the Mudskunk Lure). Only an
+/// unstarted encounter accepts it. The shake precedes the lookup, as in vmangos.
+pub(crate) fn fished(ctx: &ReducerContext, caster: &WorldEntity) {
+    let instance = caster.instance_id;
+    if !caster.is_player()
+        || caster.map_id != MAP
+        || instance == 0
+        || !crate::instance::run_is_live(ctx, instance, MAP)
+        || get_encounter_state(ctx, instance, GAHZRANKA) != ENCOUNTER_NOT_STARTED
+    {
+        return;
+    }
+    let _ = spell::cast_triggered(
+        ctx,
+        caster.guid,
+        CAMERA_SHAKE,
+        caster.level as u8,
+        caster.guid,
+    );
+    let Some(spawn) = ctx
+        .db
+        .game_creature_spawn()
+        .by_entry_map()
+        .filter((GAHZRANKA_ENTRY, MAP))
+        .find(|spawn| spawn.instance_id == instance)
+    else {
+        return;
+    };
+    upsert_state_row(ctx, instance, GAHZRANKA, ENCOUNTER_IN_PROGRESS, 0);
+    // Creature::Respawn leaves a living Gahz'ranka where he is.
+    let living = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(spawn.guid)
+        .is_some_and(|unit| !unit.dead);
+    if !living {
+        if let Err(error) = mobility::respawn(ctx, MAP, instance, spawn.guid, false) {
+            spacetimedb::log::warn!("Gahz'ranka in instance {instance}: {error}");
+        }
+    }
+}
+
+/// boss_gahzrankaAI: Aggro marks the encounter in progress and Reset clears an unfinished one.
+pub(super) fn gahzranka_combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
+    let instance = unit.instance_id;
+    if unit.entry != GAHZRANKA_ENTRY
+        || instance == 0
+        || !crate::instance::run_is_live(ctx, instance, MAP)
+    {
+        return;
+    }
+    if let Some(state) = gahzranka_state(get_encounter_state(ctx, instance, GAHZRANKA), engaged) {
+        upsert_state_row(ctx, instance, GAHZRANKA, state, 0);
+    }
+}
+
+fn gahzranka_state(state: u8, engaged: bool) -> Option<u8> {
+    match (state, engaged) {
+        (ENCOUNTER_DONE, _) => None,
+        (_, true) => Some(ENCOUNTER_IN_PROGRESS),
+        (_, false) => Some(ENCOUNTER_NOT_STARTED),
+    }
+}
 
 pub(super) fn encounter(entry: u32) -> Option<u32> {
     PRIESTS
@@ -81,4 +154,24 @@ fn hakkar_counts_unfinished_priests_only() {
     for entry in [11347, 11348, 11391, HAKKAR] {
         assert_eq!(encounter(entry), None);
     }
+}
+
+#[test]
+fn gahzranka_resets_until_he_dies_and_answers_only_an_unstarted_lure() {
+    assert_eq!(
+        gahzranka_state(ENCOUNTER_NOT_STARTED, true),
+        Some(ENCOUNTER_IN_PROGRESS)
+    );
+    assert_eq!(
+        gahzranka_state(ENCOUNTER_IN_PROGRESS, false),
+        Some(ENCOUNTER_NOT_STARTED)
+    );
+    assert_eq!(gahzranka_state(ENCOUNTER_DONE, true), None);
+    assert_eq!(gahzranka_state(ENCOUNTER_DONE, false), None);
+    assert_eq!(GAHZRANKA, key(309, 12));
+    assert_eq!(
+        super::death_event(GAHZRANKA_ENTRY, || true),
+        Some((MAP, GAHZRANKA))
+    );
+    assert_eq!(encounter(GAHZRANKA_ENTRY), None);
 }

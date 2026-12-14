@@ -57,6 +57,9 @@ pub(crate) fn send(ctx: &ReducerContext, caster_guid: u64, effect: &SpellEffect)
         }
         return;
     }
+    if event_id == 9104 && caster.map_id == crate::encounter::dungeons::zulgurub::MAP {
+        return crate::encounter::dungeons::zulgurub::fished(ctx, &caster);
+    }
     crate::creatures::start_script(
         ctx,
         ScriptTable::Event,

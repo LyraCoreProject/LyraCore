@@ -2667,7 +2667,9 @@ pub(crate) fn use_picked_chest(
             .entry()
             .find(template.entry)
             .is_some_and(|s| s.script_name == "go_brazier_herald");
+    let entry = template.entry;
     let show = use_resolved_gameobject(ctx, guid, object, template, UseSource::Spell)?;
+    crate::encounter::dungeons::stratholme::opened(ctx, guid, entry);
     if brazier {
         let user = crate::helpers::live_entity(ctx, guid)?;
         if let Some(object) = ctx.db.game_gameobject().guid().find(target) {
@@ -2846,6 +2848,7 @@ fn use_resolved_gameobject(
                 return Ok(false);
             }
             "go_gnomeface_button" => named_use::gnomeface_button(ctx, &go),
+            "go_bar_ale_mug" => crate::encounter::blackrock_depths::bar::stolen(ctx, &user),
             "go_door_lever_dm" if !deadmines::lever_ready(ctx, &go) => return Ok(false),
             "go_field_repair_bot_74A" => {
                 named_use::repair_bot(ctx, &user)?;
@@ -2922,7 +2925,7 @@ fn use_resolved_gameobject(
             if !scripted && locked_shut(ctx, go.guid, tmpl.lock_id) {
                 return Err("it is locked".to_string());
             }
-            if crate::instance::blackwing_lair::use_egg(ctx, &mut go) {
+            if crate::instance::blackwing_lair::use_egg(ctx, &mut go, &user) {
                 go.update(ctx);
                 return Ok(false);
             }
