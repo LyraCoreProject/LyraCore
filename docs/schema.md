@@ -1909,9 +1909,10 @@ applied in the same Durable Request survives.
 | 12 | `ANIM_CANCELS` 0x20 | the Character makes an allowed stand state request, even for its current posture |
 | 13 | `STANDING_CANCELS` 0x40000 | the Character stands up by request or after damage |
 | 14 | `LOOTING_CANCELS` 0x800 | the Character directly uses an interactive GameObject |
+| 15 | `ITEM_USE_CANCELS` 0x2000 | the Character uses an item, before each on-use slot's cast, whether or not the cast succeeds; a spell with `SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED` spares stealth Auras |
 
 An allowed stand state request also ends a channel whose `channel_interrupt_flags` holds 0x20.
-Reimport `spell` with `--dbc` to populate bits 12 through 14 on existing Shards. Older rows keep their
+Reimport `spell` with `--dbc` to populate bits 12 through 15 on existing Shards. Older rows keep their
 previous flags.
 
 Using an NPC also ends a channel whose `channel_interrupt_flags` holds 0x400. It happens on the
