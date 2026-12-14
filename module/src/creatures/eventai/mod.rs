@@ -1,5 +1,6 @@
 mod engine;
 mod fixtures;
+mod friendly;
 mod loader;
 mod model;
 mod presentation;
@@ -39,6 +40,8 @@ pub(crate) use edges::{
 #[cfg(test)]
 pub(crate) use engine::{evaluate, EventAiWorld};
 pub(crate) use fixtures::seed_on_aggro_fixtures;
+#[cfg(test)]
+pub(crate) use loader::parse_instruction as parse_eventai_instruction;
 #[cfg(feature = "debug_reducers")]
 pub(crate) use loader::replace_definition_for_debug;
 #[cfg(test)]

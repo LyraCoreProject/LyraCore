@@ -630,6 +630,250 @@ fn friendly_health_ignores_wounded_characters_and_owned_pets() {
     assert!(condition(&scenario, &context, &rule, 0).is_none());
 }
 
+fn friendly_cast(
+    scenario: Scenario,
+    selector: &str,
+    victim: Option<u64>,
+    provided: Option<u64>,
+) -> Vec<CastEffect> {
+    let action = parse_eventai_instruction(&format!(
+        "cast:42:friendly.{selector}:0:direct:actor:selected:0:0:0:0:0:0"
+    ))
+    .unwrap();
+    let mut scenario = scenario
+        .rolls([0])
+        .eventai_native_definition(aggro_threat_definition(vec![action]));
+    evaluate(
+        &mut scenario,
+        EventAiRequest::Edge(EventContext {
+            current_target_guid: victim,
+            event_target_guid: provided,
+            engaged: true,
+            ..EventContext::empty(EventKind::OnAggro, CREATURE, 0)
+        }),
+    );
+    scenario.casts()
+}
+
+#[test]
+fn friendly_cast_guard_sees_the_actor_after_the_final_swap() {
+    let action =
+        parse_eventai_instruction("cast:42:friendly.21.30.0:0:direct:selected:actor:0:0:0:0:0:0")
+            .unwrap();
+    let mut definition = aggro_threat_definition(vec![action]);
+    definition.rules[0].selection = InstructionSelection::GuardedLists(GuardedLists {
+        lists: CommandLists {
+            ends: vec![1],
+            abort_on_failure: vec![],
+            random: false,
+        },
+        conditions: vec![500],
+    });
+    definition.revision = normalized_revision(definition.subject, &definition.rules);
+    let mut scenario = world()
+        .creature(FRIEND, point(4.0))
+        .attacking(FRIEND, TARGET)
+        .crowd_controlled(FRIEND)
+        .eventai_condition_held(500, Some(CREATURE))
+        .eventai_native_definition(definition);
+    dispatch_aggro(&mut scenario, Some(TARGET));
+    assert_eq!(scenario.casts(), vec![(FRIEND, 42, CREATURE)]);
+}
+
+#[test]
+fn initial_swap_searches_from_the_provided_caster_and_excludes_the_original_actor() {
+    let scenario = world()
+        .creature(FRIEND, point(4.0))
+        .attacking(FRIEND, TARGET);
+    assert_eq!(
+        friendly_cast(scenario, "swap.20.30.700", Some(TARGET), Some(FRIEND)),
+        vec![(FRIEND, 42, FRIEND)]
+    );
+}
+
+#[test]
+fn friendly_events_visit_the_standing_cell_before_lower_guids() {
+    let scenario = world()
+        .carrying(CREATURE, 700)
+        .creature(FRIEND, point(-1.0))
+        .attacking(FRIEND, TARGET)
+        .crowd_controlled(FRIEND)
+        .creature(SECOND_TARGET, point(5.0))
+        .attacking(SECOND_TARGET, TARGET)
+        .crowd_controlled(SECOND_TARGET);
+    for (kind, event) in [
+        (
+            EventKind::FriendlyCrowdControlled,
+            EventCondition::FriendlyCrowdControlled(FriendlyCrowdControlCondition { radius_yd: 8 }),
+        ),
+        (
+            EventKind::FriendlyMissingAura,
+            EventCondition::FriendlyMissingAura(FriendlyMissingAuraCondition {
+                spell_id: 700,
+                radius_yd: 8,
+                selection: FriendlyAuraSelection::NearbyWhileEngaged,
+            }),
+        ),
+    ] {
+        let context = EventContext {
+            engaged: true,
+            current_target_guid: Some(TARGET),
+            ..EventContext::empty(kind, CREATURE, 0)
+        };
+        assert_eq!(
+            condition(&scenario, &context, &condition_rule(509_01036, event), 0)
+                .and_then(|selected| selected.event_target_guid),
+            Some(SECOND_TARGET)
+        );
+    }
+}
+
+#[test]
+fn random_friendly_cast_excludes_the_supplied_unit_and_requires_combat_and_sight() {
+    let action =
+        parse_eventai_instruction("cast:42:friendly.16.30.0:0:direct:actor:selected:0:0:0:0:0:0")
+            .unwrap();
+    for (roll, expected) in [(0, FRIEND), (1, CREATURE)] {
+        let mut scenario = world()
+            .creature(FRIEND, point(3.0))
+            .attacking(FRIEND, TARGET)
+            .rolls([roll])
+            .eventai_native_definition(aggro_threat_definition(vec![action.clone()]));
+        dispatch_aggro(&mut scenario, Some(TARGET));
+        assert_eq!(scenario.casts(), vec![(CREATURE, 42, expected)]);
+    }
+    let scenario = world()
+        .creature(FRIEND, point(4.0))
+        .attacking(FRIEND, TARGET)
+        .creature(SECOND_TARGET, point(2.0))
+        .creature(8105, point(3.0))
+        .attacking(8105, TARGET)
+        .wall_between(CREATURE, 8105);
+    assert_eq!(
+        friendly_cast(scenario, "16.30.1", Some(TARGET), Some(CREATURE)),
+        vec![(CREATURE, 42, FRIEND)]
+    );
+    assert_eq!(
+        friendly_cast(world(), "16.30.0", Some(TARGET), Some(CREATURE)),
+        vec![(CREATURE, 42, CREATURE)]
+    );
+}
+
+#[test]
+fn injured_cast_takes_the_first_reference_strictly_over_the_default_threshold() {
+    let scenario = world()
+        .hurt(CREATURE, 1)
+        .creature(FRIEND, point(3.0))
+        .hurt(FRIEND, 49)
+        .attacking(FRIEND, TARGET)
+        .creature(SECOND_TARGET, point(4.0))
+        .hurt(SECOND_TARGET, 50)
+        .attacking(SECOND_TARGET, TARGET);
+    assert_eq!(
+        friendly_cast(scenario, "17.30.0", Some(TARGET), Some(FRIEND)),
+        vec![(CREATURE, 42, FRIEND)]
+    );
+}
+
+#[test]
+fn injured_except_skips_the_supplied_ally_and_searches_the_grid_without_a_victim() {
+    for victim in [Some(TARGET), None] {
+        let scenario = if victim.is_some() {
+            world()
+        } else {
+            Scenario::new(0)
+                .creature(CREATURE, point(0.0))
+                .entry(CREATURE, ENTRY)
+                .player(TARGET, point(3.0))
+                .attacking(TARGET, CREATURE)
+        };
+        let scenario = scenario
+            .hurt(CREATURE, 60)
+            .creature(FRIEND, point(3.0))
+            .hurt(FRIEND, 10)
+            .attacking(FRIEND, TARGET);
+        assert_eq!(
+            friendly_cast(scenario, "18.30.35", victim, Some(FRIEND)),
+            vec![(CREATURE, 42, CREATURE)]
+        );
+    }
+}
+
+#[test]
+fn missing_buff_cast_checks_the_requested_aura_and_spell_range() {
+    let scenario = || {
+        world()
+            .carrying(CREATURE, 700)
+            .creature(FRIEND, point(9.0))
+            .attacking(FRIEND, TARGET)
+    };
+    assert_eq!(
+        friendly_cast(
+            scenario().spell_range(42, 10),
+            "19.0.700",
+            Some(TARGET),
+            Some(FRIEND)
+        ),
+        vec![(CREATURE, 42, FRIEND)]
+    );
+    assert!(friendly_cast(
+        scenario().spell_range(42, 8),
+        "19.0.700",
+        Some(TARGET),
+        None
+    )
+    .is_empty());
+}
+
+#[test]
+fn missing_buff_except_skips_the_provided_ally_and_idle_units() {
+    let scenario = world()
+        .creature(FRIEND, point(3.0))
+        .attacking(FRIEND, TARGET)
+        .creature(SECOND_TARGET, point(2.0));
+    assert_eq!(
+        friendly_cast(scenario, "20.30.700", Some(TARGET), Some(FRIEND)),
+        vec![(CREATURE, 42, CREATURE)]
+    );
+}
+
+#[test]
+fn controlled_friend_cast_requires_an_engaged_grid_creature() {
+    let scenario = world()
+        .creature(FRIEND, point(3.0))
+        .attacking(FRIEND, TARGET)
+        .crowd_controlled(FRIEND)
+        .creature(SECOND_TARGET, point(2.0))
+        .crowd_controlled(SECOND_TARGET)
+        .pet(8105, TARGET, point(1.0))
+        .attacking(8105, TARGET)
+        .crowd_controlled(8105);
+    assert_eq!(
+        friendly_cast(scenario, "21.30.0", Some(TARGET), None),
+        vec![(CREATURE, 42, FRIEND)]
+    );
+}
+
+#[test]
+fn nearest_friendly_player_cast_ignores_closer_enemies_and_creatures() {
+    let scenario = || {
+        world()
+            .creature(FRIEND, point(1.0))
+            .player(SECOND_TARGET, point(6.0))
+            .tweak_player(SECOND_TARGET, |player| player.faction_template = BEASTS)
+            .player(8105, point(10.0))
+            .tweak_player(8105, |player| player.faction_template = BEASTS)
+    };
+    assert_eq!(
+        friendly_cast(scenario(), "27.30.0", Some(TARGET), None),
+        vec![(CREATURE, 42, SECOND_TARGET)]
+    );
+    assert!(friendly_cast(scenario(), "27.5.0", Some(TARGET), None).is_empty());
+    // Selection happens before cast admission. A dead nearest player blocks a reroll.
+    let dead = scenario().tweak_player(SECOND_TARGET, |player| player.dead = true);
+    assert!(friendly_cast(dead, "27.30.0", Some(TARGET), None).is_empty());
+}
+
 #[test]
 fn friendly_crowd_control_selects_an_engaged_creature_not_a_character() {
     let pet = CREATURE - 1;
