@@ -1640,8 +1640,10 @@ fn enter_request() -> Vec<u8> {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_world_port_into_a_battleground_and_back_sends_no_raid_group_reminder() {
+fn a_world_port_into_a_battleground_and_back_plays_the_login_effect_without_a_raid_reminder() {
     const SMSG_RAID_GROUP_ONLY: u16 = 0x0286;
+    const SMSG_SPELL_GO: u16 = 0x0132;
+    const LOGIN_EFFECT: u32 = 836;
     let shard = warsong("battleground-no-raid-group-only", 1);
     deserter_spell(&shard);
     let (mut connection, guid) = world_session(&shard);
@@ -1664,10 +1666,23 @@ fn a_world_port_into_a_battleground_and_back_sends_no_raid_group_reminder() {
             .unwrap()
             .packets()
             .iter()
-            .filter(|packet| packet.opcode == Some(SMSG_RAID_GROUP_ONLY))
-            .count()
+            .filter_map(|packet| match packet.opcode {
+                Some(SMSG_RAID_GROUP_ONLY) => Some(None),
+                // SMSG_SPELL_GO: packed caster, packed item, then the spell id.
+                Some(SMSG_SPELL_GO) => Some(Some(packet.body.clone())),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
     };
-    assert_eq!(port(&mut connection), 0, "arrival starts no countdown");
+    let login_effect = |packets: &[Option<Vec<u8>>]| {
+        packets.iter().flatten().any(|body| {
+            body.windows(4)
+                .any(|word| *word == LOGIN_EFFECT.to_le_bytes())
+        })
+    };
+    let arrival = port(&mut connection);
+    assert!(!arrival.contains(&None), "arrival starts no countdown");
+    assert!(login_effect(&arrival), "arrival plays the login effect");
     assert_eq!(map_of(&shard, guid), WARSONG_GULCH);
     connection
         .call(
@@ -1675,7 +1690,9 @@ fn a_world_port_into_a_battleground_and_back_sends_no_raid_group_reminder() {
             json!([CMSG_LEAVE_BATTLEFIELD, WARSONG_GULCH.to_le_bytes()]),
         )
         .unwrap();
-    assert_eq!(port(&mut connection), 0, "the return starts none either");
+    let back = port(&mut connection);
+    assert!(!back.contains(&None), "the return starts none either");
+    assert!(login_effect(&back), "the return plays it again");
     assert_ne!(map_of(&shard, guid), WARSONG_GULCH);
 }
 

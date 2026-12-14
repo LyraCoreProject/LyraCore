@@ -369,12 +369,12 @@ pub(super) fn enter_character(
     replay_features(ctx, connection.connection_id, account_id, guid, entry)?;
     crate::pvp::plaguelands::enter(ctx, &live);
     crate::pvp::silithyst::enter(ctx, &live);
-    if entry == crate::character::WorldEntry::Login {
-        let go = super::bounded(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(
-            codec::build_login_effect_go(guid),
-        )));
-        super::visibility::broadcast(ctx, guid, go.opcode, go.body, false);
-    }
+    // vmangos `SendInitialPacketsAfterAddToMap` defaults `login` to true, so the World Port ack
+    // casts LOGINEFFECT as a login does.
+    let go = super::bounded(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(
+        codec::build_login_effect_go(guid),
+    )));
+    super::visibility::broadcast(ctx, guid, go.opcode, go.body, false);
     if reaped == super::instance_shard::ReapedReturn::Refuge {
         super::teleport::too_large_to_travel(ctx, guid);
     }
