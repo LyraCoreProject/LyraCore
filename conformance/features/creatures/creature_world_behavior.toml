@@ -1358,6 +1358,11 @@ function = "scarshield_spellbinders_assist_their_group_without_formation_motion"
 rung = "unit"
 
 [[tests]]
+path = "importer/src/u2_c_muigin.rs"
+function = "muigin_sends_all_five_pests_on_the_guarded_route_every_six_minutes"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/u2_c.rs"
 function = "either_scarshield_roll_uses_the_authored_spawns_weapons"
 rung = "unit"
@@ -1951,12 +1956,6 @@ description = "Creature 8916 Arena Spectator: missing movement or combat control
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:82 `NPC_ARENA_SPECTATOR`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9157 Bloodpetal Pest: missing movement or combat controls; No vmangos EventAI. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 915701 command 20, rule 911901, refused eventai.command:10:parameters; generic_scripts 915701 command 3, rule 911901, refused eventai.command:10:parameters; generic_scripts 915701 command 59, rule 911901, refused eventai.command:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 9237 War Master Voone: missing extra throws after misses, hit-driven weapon changes and Unarmed Passive; vmangos C++ AI `boss_warmaster_voone`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
