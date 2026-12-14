@@ -3,7 +3,7 @@
 // battlemasters and its two start locations (WorldSafeLocs.dbc positions, facing from
 // world_safe_locs_facing).
 pub const STATEMENTS: &[&str] = &[
-    "INSERT INTO game_battleground_template (kind,map_id,min_players_per_team,max_players_per_team,min_level,max_level,alliance_win_spell,alliance_lose_spell,horde_win_spell,horde_lose_spell,alliance_start_loc,horde_start_loc,alliance_start_o,horde_start_o) VALUES (2,489,4,10,10,60,24951,24950,24951,24950,769,770,3.14159,0.0)",
+    "INSERT INTO game_battleground_template (kind,map_id,min_players_per_team,max_players_per_team,min_level,max_level,alliance_win_spell,alliance_lose_spell,horde_win_spell,horde_lose_spell,alliance_start_loc,horde_start_loc,alliance_start_o,horde_start_o,player_loot_id) VALUES (2,489,4,10,10,60,24951,24950,24951,24950,769,770,3.14159,0.0,0)",
     "INSERT INTO game_graveyard (id,map_id,x,y,z,o,name) VALUES (769,489,1523.81,1481.76,352.008,3.14159,'Warsong Gulch Alliance start')",
     "INSERT INTO game_graveyard (id,map_id,x,y,z,o,name) VALUES (770,489,933.331,1433.72,345.536,0.0,'Warsong Gulch Horde start')",
     "INSERT INTO game_battlemaster (creature_entry,kind) VALUES (2302,2)",

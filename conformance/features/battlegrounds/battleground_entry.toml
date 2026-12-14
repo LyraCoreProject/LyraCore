@@ -237,12 +237,6 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "battleground_template.player_loot_id, the loot of a skinned Character in Alterac Valley, is not imported."
-path = "importer/src/world_import_battlegrounds.rs"
-symbol = "template_rows"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundMgr.cpp BattleGroundMgr::CreateInitialBattleGrounds"
-
-[[known_gaps]]
 description = "Not yet compared field by field with battleground_entry; the implementer measures it with tier 1."
 path = "module/src/native/battleground.rs"
 symbol = "receive"

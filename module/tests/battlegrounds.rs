@@ -152,6 +152,7 @@ fn template(shard: &Standalone, kind: u8, map: u32, min_per_team: u32, starts: [
             ("horde_start_loc", &starts[1]),
             ("alliance_start_o", &0.0),
             ("horde_start_o", &0.0),
+            ("player_loot_id", &0),
         ],
     );
 }
