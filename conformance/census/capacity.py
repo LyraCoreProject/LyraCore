@@ -56,7 +56,7 @@ def invoke(command, log, minimum=8192):
             resources()
             fcntl.flock(gate, fcntl.LOCK_EX)
             gate.seek(0)
-            if time.time() - float(gate.read() or 0) > 75 and available() >= (6000 if replay else minimum):
+            if time.time() - float(gate.read() or 0) > (75 if replay else 35) and available() >= (6000 if replay else minimum):
                 break
             fcntl.flock(gate, fcntl.LOCK_UN)
             time.sleep(10)

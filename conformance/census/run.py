@@ -35,7 +35,7 @@ def group_cases(todo, size):
                 yield combine(members)
 
 
-def record(count, lanes, size):
+def record(count, lanes, size, family):
     with lock("record"):
         log = D / "recordings"
         log.mkdir(exist_ok=True)
@@ -47,6 +47,8 @@ def record(count, lanes, size):
                 seen.update(entries.split(","))
         ids = ["census_quest_2158_choice_0", "census_quest_2158_choice_1"]
         ids.extend(r["id"] for r in read("delivery.tsv") if r["members"] not in seen)
+        if family == "collection":
+            ids = [r["id"] for r in read("collection.tsv")]
         todo = []
         for name in ids:
             if name in os.getenv("CENSUS_IN_FLIGHT", "").split():
@@ -90,7 +92,7 @@ def record(count, lanes, size):
         with ThreadPoolExecutor(max_workers=lanes) as pool:
             pending = list(group_cases(todo[:count], size))
             while pending:
-                batches = [pending[i:i+4] for i in range(0, len(pending), 4)]
+                batches = [pending[i:i+8] for i in range(0, len(pending), 8)]
                 pending = [case for retry in pool.map(worker, batches) for case in retry]
 
 
@@ -132,6 +134,7 @@ def replay(nightly):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["record", "replay", "nightly"])
+    parser.add_argument("--family", choices=["delivery", "collection"], default="delivery")
     parser.add_argument("--count", type=int, default=8)
     parser.add_argument("--lanes", type=int, choices=range(1, 7), default=1)
     parser.add_argument("--pack", type=int, choices=range(1, 11), default=3)
@@ -139,6 +142,6 @@ if __name__ == "__main__":
     resources()
     os.environ.setdefault("ARGUS_TIER1_JOBS", "1")
     if args.action == "record":
-        record(args.count, args.lanes, args.pack)
+        record(args.count, args.lanes, args.pack, args.family)
     else:
         replay(args.action == "nightly")
