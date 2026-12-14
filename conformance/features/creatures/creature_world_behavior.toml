@@ -1267,6 +1267,21 @@ path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "lorik_blocks_holy_light_for_a_second_after_divine_shield"
 rung = "unit"
 
+[[tests]]
+path = "module/src/creatures/argelmach.rs"
+function = "argelmach_calls_protectors_whose_bounding_spheres_are_within_eighty_yards"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/named/depths.rs"
+function = "argelmach_keeps_the_script_order_and_resets_only_on_success"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos.rs"
+function = "argelmach_and_tervosh_scripts_replace_their_eventai"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -1769,18 +1784,6 @@ symbol = "plan"
 evidence = "Bucket 1, creature_linking: creature_linking 45955 flag 0x407; creature_linking 45956 flag 0x407; creature_linking 45958 flag 0x407; creature_linking 45959 flag 0x407. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 8906 Ragereaver Golem: missing presentation or state; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:84 `NPC_GOLEM_RAVAGE`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 8907 Wrath Hammer Construct: missing movement or combat controls, presentation or state; No vmangos EventAI. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:85 `NPC_WRATH_HAMMER_CONSTRUCT`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 8913 Twilight Emissary: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_groups. Instance population 230, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -1793,10 +1796,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:82 `NPC_ARENA_SPECTATOR`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 8983 Golem Lord Argelmach: missing speech; vmangos C++ AI `npc_golem_lord_argelmach`. Bucket 2: C++ script_name. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:2387 `npc_golem_lord_argelmach` (GetAI_npc_golem_lord_argelmach). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "Creature 8983 Golem Lord Argelmach: Aggro does not walk him to (846.80, 16.28, -53.64) as the script's MovePoint does. His three timed casts, the protector call and the replaced EventAI run."
+path = "module/src/creatures/argelmach.rs"
+symbol = "aggro"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1384 npc_golem_lord_argelmachAI::Aggro calls GetMotionMaster()->MovePoint before setting DATA_ARGELMACH_AGGRO. The commented MonsterYell lines make it say nothing."
 
 [[known_gaps]]
 description = "Creature 9036 Vile'rel: missing phase or HP rules. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."

@@ -380,7 +380,7 @@ impl Named {
                 phalanx::ENTRY | 9018 | 9499 | 9938 => {
                     phalanx::strict(action, caster.timers.is_none())
                 }
-                4863 | 8400 | 11439 | 12225 => true,
+                4863 | 8400 | 8983 | 11439 | 12225 => true,
                 // Dispel starts ready. Shadowform and Psychic Scream have no countdown.
                 12339 => {
                     action.slot.initial_ms.0 != 0
