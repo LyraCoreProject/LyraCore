@@ -1478,7 +1478,10 @@ fn fire_holder(
 // vmangos starts the internal cooldown in TriggerProccedSpell: only a Proc row that fired starts it.
 fn starts_cooldown(holder: &[Aura], results: &[AuraProc]) -> bool {
     holder.iter().zip(results).any(|(row, result)| {
-        (is_proc_kind(row.eff_kind) || super::shaman::heal_proc(row) || set_bonus::handles(row))
+        (is_proc_kind(row.eff_kind)
+            || super::shaman::heal_proc(row)
+            || set_bonus::handles(row)
+            || (row.eff_kind == A_FLAG && matches!(row.spell_id, 27539 | 28847)))
             && *result == AuraProc::Fired
     })
 }
@@ -1716,6 +1719,18 @@ fn ignite(
 }
 
 // vmangos HandleDummyAuraProc and the spell's AuraScript, where LyraCore has one.
+fn armor_resistance(school_mask: u8) -> Option<u32> {
+    match school_mask.trailing_zeros() {
+        1 => Some(27536),
+        2 => Some(27533),
+        3 => Some(27538),
+        4 => Some(27534),
+        5 => Some(27535),
+        6 => Some(27540),
+        _ => None,
+    }
+}
+
 fn dummy_proc(
     ctx: &ReducerContext,
     row: &Aura,
@@ -1723,6 +1738,24 @@ fn dummy_proc(
     victim: u64,
     hit: &ProcHit,
 ) -> AuraProc {
+    if matches!(row.spell_id, 27539 | 28847) {
+        let Some(source) = hit.spell else {
+            return AuraProc::Failed;
+        };
+        let child = if row.spell_id == 27539 {
+            let Some(resistance) = armor_resistance(source.school_mask) else {
+                return AuraProc::Failed;
+            };
+            resistance
+        } else {
+            28848
+        };
+        return if cast_proc(ctx, row, child, row.target_guid, source.spell_id) {
+            AuraProc::Fired
+        } else {
+            AuraProc::Failed
+        };
+    }
     if row.spell_id == 15286 {
         if row.caster_guid != victim || !living(ctx, victim) {
             return AuraProc::Failed;
@@ -2007,7 +2040,7 @@ fn takes_part(holder: &[Aura]) -> bool {
             is_proc_kind(row.eff_kind)
                 || class_script(row).is_some()
                 || periodic_class_script(row).is_some()
-                || (row.eff_kind == A_FLAG && row.spell_id == 15286)
+                || (row.eff_kind == A_FLAG && matches!(row.spell_id, 15286 | 27539 | 28847))
                 || set_bonus::handles(row)
                 || super::shaman::heal_proc(row)
                 || (row.eff_kind == A_FLAG
@@ -2020,7 +2053,8 @@ fn takes_part(holder: &[Aura]) -> bool {
 // The direct E_HEAL path calls this before overheal is capped. Only opt in the
 // handlers that consume this event, including priest and item procs on non-shaman casts.
 fn direct_heal_proc(row: &Aura, family: u8) -> bool {
-    set_bonus::on_heal(row)
+    (family == 7 && row.eff_kind == A_FLAG && row.spell_id == 28847)
+        || set_bonus::on_heal(row)
         || (family == super::shaman::SHAMAN && super::shaman::heal_proc(row))
         || (row.eff_kind == A_PROC_TRIGGER && row.spell_id == 26467)
         || class_script(row) == Some(ClassScript::CorruptedHealing)
@@ -3730,6 +3764,29 @@ mod tests {
             proc_ready_micros: 0,
             modifier_mask_high: 0,
         }
+    }
+
+    #[test]
+    fn obsidian_armor_uses_the_first_magic_school_and_healing_touch_refunds_only_druids() {
+        assert_eq!(
+            [1, 2, 4, 8, 16, 32, 64, 6, 0].map(armor_resistance),
+            [
+                None,
+                Some(27536),
+                Some(27533),
+                Some(27538),
+                Some(27534),
+                Some(27535),
+                Some(27540),
+                Some(27536),
+                None
+            ]
+        );
+        let armor = [aura(27539, A_FLAG, 0)];
+        assert!(takes_part(&armor) && starts_cooldown(&armor, &[AuraProc::Fired]));
+        let refund = aura(28847, A_FLAG, 0);
+        assert!(direct_heal_proc(&refund, 7));
+        assert!(!direct_heal_proc(&refund, 11));
     }
 
     #[test]

@@ -2769,7 +2769,7 @@ The source bytes stay local to the Shard and are excluded from Character records
 
 `game_spell_effect.equip_supported` defaults to false. The spell importer enables only source
 shapes whose units, selection and consumer have been audited. Existing and authored rows stay
-inert on equip until reimport or an explicit supported claim. This does not enable instant effects.
+inert on equip until reimport or an explicit supported claim. Thunderhorn cleansing and Sharp Dresser use triggered casts on equip, outside aura repair.
 At patch 10 / build 5875, 2,645 Item entries name 640 equip spells. Of these, 2,643 entries
 name 638 spells with the 52 aura types below; two entries name spells without an aura type. Counts
 are distinct Item entries per type and overlap. Weapon-dependent crit uses the equipped weapon mask.
@@ -2856,29 +2856,29 @@ Flattened defense enchantments contribute to the temporary skill bonus. Combat a
 | Source aura type | Items | Consumer or missing behavior | Equip result | Example spell |
 | --- | ---: | --- | --- | ---: |
 | 3 PeriodicDamage | 1 | periodic damage | Requires a period | 19307 |
-| 4 Dummy | 12 | A_FLAG placeholder | Inert | 16372 |
+| 4 Dummy | 12 | A_FLAG holder | Preserved for conditions, scripts and procs | 16372 |
 | 8 PeriodicHeal | 8 | periodic healing | Requires a period | 5707 |
-| 13 ModDamageDone | 928 | signed school damage; weapon-slot restrictions; spell coefficients | Correct for 927 Items; area aura 28143 on Atiesh stays inert | 7685 |
+| 13 ModDamageDone | 928 | signed school damage; weapon-slot restrictions; spell coefficients | Includes the Atiesh party aura | 7685 |
 | 14 ModDamageTaken | 2 | flat incoming damage by school; spell coefficients and half-damage floor | Correct | 5102 |
 | 15 DamageShield | 10 | qualifying melee hits reflect school damage; SMSG_SPELLDAMAGESHIELD | Correct | 15438 |
 | 17 ModStealthDetect | 8 | stealth detection | Enabled | 12418 |
 | 19 ModInvisibilityDetection | 2 | invisibility detection | Enabled | 17623 |
 | 22 ModResistance | 74 | resistance_bonus; flat school mask | Correct | 12956 |
 | 23 PeriodicTriggerSpell | 9 | periodic child spell | Requires a period and child | 758 |
-| 29 ModStat | 1 | effective_stat supports self auras; selected effect 35 needs area mechanics | Inert for the selected Item | 7363 |
+| 29 ModStat | 1 | effective_stat and party aura copies | Enabled | 7363 |
 | 30 ModSkill | 206 | signed skill points; combat, skill requirements and client bonuses | Includes native fishing success | 7515 |
 | 31 ModIncreaseSpeed | 62 | unmounted run bonus and strongest slow | Enabled | 17625 |
 | 42 ProcTriggerSpell | 52 | proc spell with source Item | Requires a child or supported script | 4070 |
 | 43 ProcTriggerDamage | 1 | proc damage | Enabled | 16550 |
-| 45 TrackResources | 2 | tracking placeholder | Inert | 4152 |
-| 47 ModParryPercent | 28 | unrestricted parry chance | Attack table only | 13665 |
-| 49 ModDodgePercent | 89 | dodge chance | Attack table only | 13669 |
-| 51 ModBlockPercent | 24 | block chance | Attack table only | 13674 |
+| 45 TrackResources | 2 | owner tracking mask | Enabled | 4152 |
+| 47 ModParryPercent | 28 | unrestricted parry chance | Attack table and owner sheet | 13665 |
+| 49 ModDodgePercent | 89 | dodge chance | Attack table and owner sheet | 13669 |
+| 51 ModBlockPercent | 24 | block chance | Attack table and owner sheet | 13674 |
 | 52 ModCritPercent | 384 | effective_crit_bp / effective_ranged_crit_bp and both wire fields; percent to basis points | Checks weapon subclass and source item for restricted effects such as 9132 | 7597 |
 | 54 ModHitChance | 192 | effective_miss_bp; percent to basis points | Correct | 15464 |
 | 55 ModSpellHitChance | 76 | spell hit before binary resistance | Enabled | 23727 |
 | 56 Transform | 7 | transform by creature entry | Requires a creature entry | 8299 |
-| 57 ModSpellCritChance | 2 | spell_crit_bp; separate spell basis points | Correct for 1 Item; 1 area Item inert | 23434 |
+| 57 ModSpellCritChance | 2 | spell_crit_bp; separate spell basis points | Includes the party aura | 23434 |
 | 58 ModIncreaseSwimSpeed | 1 | swim bonus and strongest slow | Enabled | 8747 |
 | 64 PeriodicManaLeech | 1 | mana drain and gain | Requires a period | 19307 |
 | 71 ModSpellCritChanceSchool | 215 | spell crit by school; source percent units | Correct | 18382 |
@@ -2891,7 +2891,7 @@ Flattened defense enchantments contribute to the temporary skill bonus. Combat a
 | 107 AddFlatModifier | 50 | flat spell modifier | Supported operations with a family mask | 18388 |
 | 108 AddPctModifier | 16 | percent spell modifier | Supported operations with a family mask | 23043 |
 | 109 AddTargetTrigger | 2 | one roll per hit target | Requires a child and family mask | 17768 |
-| 112 OverrideClassScripts | 6 | class scripts need mechanics | Inert | 27853 |
+| 112 OverrideClassScripts | 6 | family-filtered healing and damage relics | Enabled | 27853 |
 | 117 ModMechanicResistance | 5 | mechanic resistance | Enabled | 18985 |
 | 123 ModTargetResistance | 30 | school penetration | Enabled | 25717 |
 | 124 ModRangedAttackPower | 305 | class-specific ranged_sheet_values and ranged attacks; flat AP | Correct | 9138 |

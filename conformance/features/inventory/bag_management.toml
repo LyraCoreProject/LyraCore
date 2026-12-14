@@ -163,7 +163,7 @@ function = "equip_review_9329_sends_ranged_ap_as_a_modifier_without_changing_its
 rung = "durable_module"
 
 [[known_gaps]]
-description = "Equip still skips unscripted Dummy effects, class scripts other than the supported healing relics, unsupported spell modifier operations or masks, transforms without a creature entry and triggers lacking required metadata. Non-aura equip effects, a scenario and real-client checks remain open."
+description = "Equip still skips unaudited spell modifier operations or missing masks, transforms without a creature entry and triggers lacking required metadata. An equip scenario and real-client checks remain open."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "apply_item_auras"
 evidence = "Unsupported casts retain inert Aura holders and publish repair updates stale cast metadata automatically. Source-backed durable equip tests cover supported aura effects at ItemInstance writes and world entry. The 52-type source-to-consumer audit is in docs/schema.md#equip-aura-support; pinned vmangos Player::ApplyEquipSpell performs a triggered cast of the full spell."
@@ -643,7 +643,7 @@ rung = "unit"
 
 [[tests]]
 path = "importer/src/spell.rs"
-function = "equip_healing_scripts_require_their_matching_family_and_mask"
+function = "equip_relic_scripts_require_their_matching_family_and_mask"
 rung = "unit"
 
 [[tests]]
@@ -659,4 +659,29 @@ rung = "unit"
 [[tests]]
 path = "module/src/combat/tables.rs"
 function = "sheet_dodge_preserves_the_fraction_lost_by_attack_rolls"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "source_dummy_holders_include_the_cloak_relics_and_party_disguises"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/bonuses.rs"
+function = "relics_distinguish_shocks_lightning_and_the_two_moonfire_divisors"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "obsidian_armor_uses_the_first_magic_school_and_healing_touch_refunds_only_druids"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/spell_modifier.rs"
+function = "relic_modifiers_select_attack_power_and_movement_without_swing_haste"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/equip.rs"
+function = "well_cleansing_and_sharp_dresser_trigger_only_on_the_equipped_item"
 rung = "unit"

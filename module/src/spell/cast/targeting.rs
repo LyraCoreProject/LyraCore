@@ -1651,6 +1651,8 @@ pub(crate) fn aura_apply_amount(
         hdr.duration_ms
     };
 
+    let duration_ms =
+        crate::spell::spell_modifier::aura_duration(ctx, caster_guid, hdr, duration_ms);
     let duration_ms = match dr {
         Some(hit) => {
             let Some(ms) = hit.duration(duration_ms) else {

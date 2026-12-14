@@ -80,6 +80,63 @@ pub(super) fn modifier_owner(ctx: &ReducerContext, caster: &WorldEntity) -> Opti
         .map(|owner| owner.guid)
 }
 
+fn effect_operation(kind: u8, parameter: i32) -> Option<i32> {
+    use lyracore_shared::spell::taxonomy::*;
+    if kind == A_MOD_SPEED
+        && [SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK]
+            .into_iter()
+            .any(|speed| i32::from(speed) == parameter)
+    {
+        Some(12)
+    } else if kind == A_MOD_COMBAT
+        && [
+            COMBAT_ATTACK_POWER,
+            COMBAT_ATTACK_POWER_PCT,
+            COMBAT_RANGED_ATTACK_POWER,
+            COMBAT_RANGED_ATTACK_POWER_PCT,
+        ]
+        .into_iter()
+        .any(|field| i32::from(field) == parameter)
+    {
+        Some(3)
+    } else {
+        None
+    }
+}
+
+pub(super) fn effect_points(
+    ctx: &ReducerContext,
+    caster: u64,
+    hdr: &Spell,
+    e: &SpellEffect,
+    points: i32,
+) -> i32 {
+    let Some(owner) = owner_for_modifiers(ctx, caster, hdr) else {
+        return points;
+    };
+    let mut value = signed_modified_value(ctx, owner, 8, hdr, i64::from(points));
+    if let Some(op) = effect_operation(e.kind, e.p0) {
+        value = signed_modified_value(ctx, owner, op, hdr, value);
+    }
+    value.clamp(i32::MIN as i64, i32::MAX as i64) as i32
+}
+
+fn owner_for_modifiers(ctx: &ReducerContext, caster: u64, hdr: &Spell) -> Option<u64> {
+    use crate::game_world_entity;
+    if hdr.family_name == 0 || hdr.family_flags == 0 {
+        return None;
+    }
+    modifier_owner(ctx, &ctx.db.game_world_entity().guid().find(caster)?)
+}
+
+pub(super) fn aura_duration(ctx: &ReducerContext, caster: u64, hdr: &Spell, ms: u32) -> u32 {
+    if ms == 0 || ms == u32::MAX {
+        return ms;
+    }
+    owner_for_modifiers(ctx, caster, hdr)
+        .map_or(ms, |owner| spell_modified_value(ctx, owner, 1, hdr, ms))
+}
+
 /// The summed flat and percent `op` modifiers of the caster that affect `hdr`.
 pub(crate) fn spell_mod(
     ctx: &ReducerContext,
@@ -675,6 +732,18 @@ mod tests {
         ];
         let used = used_rows(rows, &spell(0, 2000), cast(), 0);
         assert_eq!(used.iter().map(|row| row.spell_id).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
+    fn relic_modifiers_select_attack_power_and_movement_without_swing_haste() {
+        use lyracore_shared::spell::taxonomy::*;
+        assert_eq!(effect_operation(A_MOD_SPEED, SPEED_MOVE.into()), Some(12));
+        assert_eq!(effect_operation(A_MOD_SPEED, SPEED_SWING.into()), None);
+        assert_eq!(
+            effect_operation(A_MOD_COMBAT, COMBAT_ATTACK_POWER.into()),
+            Some(3)
+        );
+        assert_eq!(effect_operation(A_MOD_COMBAT, COMBAT_CRIT.into()), None);
     }
 
     #[test]
