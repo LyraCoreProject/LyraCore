@@ -1632,3 +1632,143 @@ fn sartura_royal_guard_knocks_back_outside_whirlwind_and_switches_targets_inside
     assert_eq!(f.cast_spells(), [19813, 26038, 19813]);
     assert_eq!(f.timers().ready_ms[..2], [T0 + 18001, 0]);
 }
+
+#[test]
+fn crimson_guardsman_flees_once_below_fifteen_percent_before_casting() {
+    let mut f = fight(10418, 90, 3.0);
+    f.pass(T0);
+    actor(&mut f, 10418, 14, 3.0);
+    f.pass(T0 + 1);
+    assert_eq!(f.flees, [CREATURE]);
+    assert!(f.casts.is_empty());
+    f.passes([T0 + 2000, T0 + 5000, T0 + 7000]);
+    assert_eq!(f.flees, [CREATURE]);
+    assert_eq!(f.cast_spells(), [15749, 11972, 6713]);
+}
+
+#[test]
+fn ramstein_knockout_drops_the_victims_threat_only_when_it_starts() {
+    let mut f = fight(10439, 100, 4.0);
+    f.pass(T0);
+    f.refused.borrow_mut().insert(17307);
+    f.pass(T0 + 12000);
+    assert!(f.threat_changes.is_empty());
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 12001);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 17307, VICTIM)));
+    assert_eq!(f.threat_changes, [(CREATURE, VICTIM, -100)]);
+}
+
+#[test]
+fn barthilas_casts_furious_anger_every_four_seconds_for_twenty_six_attempts() {
+    let mut f = fight(10435, 100, 4.0);
+    f.pass(T0);
+    f.pass(T0 + 5000);
+    assert!(!f.cast_spells().contains(&16791));
+    let mut now = T0 + 5001;
+    for _ in 0..30 {
+        f.pass(now);
+        now += 4001;
+    }
+    let angers: Vec<_> = f.casts.iter().filter(|c| c.1 == 16791).collect();
+    assert_eq!(angers.len(), 26);
+    assert!(angers
+        .iter()
+        .all(|&&cast| cast == (CREATURE, 16791, CREATURE)));
+}
+
+#[test]
+fn nerubenkan_webs_restore_the_victims_threat_and_scarabs_attack_a_random_attacker() {
+    let mut f = fight(10437, 100, 4.0).rolling([0, 1, 2]);
+    f.victim_threat = 500;
+    f.pass(T0);
+    f.pass(T0 + 3001);
+    assert_eq!(f.scarabs, [(CREATURE, 10577, 8, HEALER)]);
+    f.pass(T0 + 7001);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 4962, VICTIM)));
+    assert_eq!(f.threat_changes, [(CREATURE, VICTIM, -100)]);
+    f.auras.insert((VICTIM, 4962));
+    f.pass(T0 + 7002);
+    assert!(f.restored_threat.is_empty());
+    f.auras.clear();
+    f.pass(T0 + 7003);
+    assert_eq!(f.restored_threat, [(CREATURE, VICTIM, 500)]);
+    f.pass(T0 + 7004);
+    assert_eq!(f.restored_threat.len(), 1);
+    f.pass(T0 + 9002);
+    assert_eq!(f.scarabs[1], (CREATURE, 10876, 1, HEALER));
+}
+
+#[test]
+fn emberstrife_emotes_frenzy_on_success_and_weakness_once_below_eleven_percent() {
+    let mut f = fight(10321, 70, 4.0);
+    f.refused.borrow_mut().extend([19983, 9573]);
+    f.passes([T0, T0 + 5000]);
+    assert!(f.casts.is_empty());
+    actor(&mut f, 10321, 59, 4.0);
+    f.refused.borrow_mut().insert(8269);
+    f.pass(T0 + 5001);
+    assert!(f.texts.is_empty());
+    f.refused.borrow_mut().remove(&8269);
+    f.pass(T0 + 5002);
+    assert_eq!(f.casts, [(CREATURE, 8269, CREATURE)]);
+    assert_eq!(f.texts, [(CREATURE, 7797)]);
+    f.pass(T0 + 125_502);
+    assert_eq!(f.cast_spells(), [8269]);
+    f.pass(T0 + 125_503);
+    assert_eq!(f.cast_spells(), [8269, 8269]);
+    actor(&mut f, 10321, 10, 4.0);
+    f.passes([T0 + 125_504, T0 + 125_505]);
+    assert_eq!(
+        f.texts,
+        [(CREATURE, 7797), (CREATURE, 7797), (CREATURE, 11476)]
+    );
+}
+
+#[test]
+fn emberstrife_frenzy_waits_while_above_sixty_percent() {
+    let mut f = fight(10321, 61, 4.0);
+    f.refused.borrow_mut().extend([19983, 9573]);
+    f.passes([T0, T0 + 60_000, T0 + 120_000]);
+    assert!(f.casts.is_empty());
+    assert!(f.texts.is_empty());
+}
+
+#[test]
+fn high_priestess_heals_the_emperor_only_while_he_is_hurt() {
+    let mut f = fight(10076, 100, 4.0);
+    f.pass(T0);
+    f.pass(T0 + 12000);
+    assert!(f.casts.is_empty());
+    f.pass(T0 + 12001);
+    assert_eq!(f.cast_spells(), [15654, 10934]);
+    f.hurt.insert(FRIEND);
+    f.pass(T0 + 22001);
+    assert!(!f.cast_spells().contains(&15586));
+    f.pass(T0 + 22002);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 15586, FRIEND)));
+    assert_eq!(f.cast_spells(), [15654, 10934, 15587, 10934, 15586]);
+}
+
+#[test]
+fn gordok_brute_trades_bruising_blow_for_backhand_once_it_enrages_below_thirty_percent() {
+    let mut f = fight(11441, 50, 4.0);
+    f.pass(T0);
+    assert_eq!(f.cast_spells(), [18072]);
+    f.pass(T0 + 5001);
+    assert_eq!(f.cast_spells(), [18072]);
+    f.casting.borrow_mut().insert(VICTIM);
+    f.pass(T0 + 6001);
+    assert_eq!(f.cast_spells(), [18072, 22572, 15615, 18072]);
+    f.casting.borrow_mut().clear();
+    actor(&mut f, 11441, 29, 4.0);
+    f.pass(T0 + 6002);
+    assert_eq!(f.brute_enrages, [CREATURE]);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 15716, CREATURE)));
+    f.passes([T0 + 9002, T0 + 20_000]);
+    assert_eq!(f.brute_enrages.len(), 1);
+    let spells = f.cast_spells();
+    assert!(spells[5..].contains(&6253));
+    assert!(!spells[5..].contains(&22572));
+    assert_eq!(spells.iter().filter(|&&s| s == 15716).count(), 1);
+}

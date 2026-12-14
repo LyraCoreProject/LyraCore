@@ -2102,6 +2102,28 @@ impl SpellListSink for CtxWorld<'_> {
             }
         }
     }
+    fn gordok_brute_enrage(&mut self, guid: u64) {
+        crate::creatures::dire_maul_brute::enrage(self.ctx, guid);
+    }
+    fn list_unit_hurt(&self, guid: u64) -> bool {
+        self.ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .is_some_and(|unit| !unit.dead && unit.health < unit.max_health)
+    }
+    fn victim_threat(&self, caster: &ListCaster) -> i64 {
+        crate::threat::threat_of(self.ctx, caster.guid, caster.victim)
+    }
+    fn restore_threat(&mut self, caster: u64, target: u64, amount: i64) {
+        self.combat_rows.forget();
+        crate::creatures::stratholme_named::restore_threat(self.ctx, caster, target, amount);
+    }
+    fn raise_scarabs(&mut self, caster: u64, entry: u32, count: u32, target: u64) {
+        self.combat_rows.forget();
+        crate::creatures::stratholme_named::raise_scarabs(self.ctx, caster, entry, count, target);
+    }
     fn tendris_invoke(&mut self, caster: &ListCaster) -> bool {
         let entities = self.ctx.db.game_world_entity();
         let (Some(boss), Some(victim)) = (
