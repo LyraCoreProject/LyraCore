@@ -210,7 +210,8 @@ pub(crate) fn reset_statistics(ctx: &ReducerContext) {
 pub(super) fn statistics(ctx: &ReducerContext) -> (u32, u32, u32, u32, u64) {
     let state = limits(ctx);
     let mut queued = 0;
-    let admitted = ctx.db.game_native_admission().iter().filter_map(|a| {
+    let admissions = ctx.db.game_native_admission();
+    let admitted = admissions.iter().filter_map(|a| {
         if a.admitted {
             Some(a.account_id)
         } else {
