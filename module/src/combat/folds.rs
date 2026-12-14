@@ -674,9 +674,8 @@ pub(crate) fn weapon_strike_spell_damage(
     } else {
         crate::items::equip_slot::MAINHAND
     };
-    let bonus =
-        crate::spell::bonuses::weapon_strike_bonus(ctx, attacker, slot, strike.bonus as f32);
-    let base = strike_amount(weapon, bonus as i32, strike.percent, (0, 0), false, 0);
+    let bonus = crate::spell::bonuses::weapon_strike_bonus(ctx, attacker, slot, bonus as f32);
+    let base = strike_amount(weapon, bonus as i32, percent, (0, 0), false, 0);
     let versus = creature_bonus(ctx, attacker, target.guid, slot, strike.normalized);
     let base = crate::spell::apply_spell_mod(versus.apply(base), mods.0, mods.1);
     let base = crate::spell::bonuses::weapon_spell_damage_taken(ctx, spell, target.guid, base);
