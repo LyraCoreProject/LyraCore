@@ -191,7 +191,7 @@ pub(super) fn reached(ctx: &ReducerContext, unit: &WorldEntity, player: u64, poi
                     .db
                     .game_world_entity()
                     .by_entry()
-                    .filter(2712)
+                    .filter(2712u32)
                     .filter(|u| {
                         !u.dead && u.map_id == unit.map_id && u.instance_id == unit.instance_id
                     })
