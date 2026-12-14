@@ -1496,12 +1496,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/the_barrens/wailing_caverns/instance_wailing_caverns.cpp:71 `case 3673`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 3695 Grimclaw: missing speech; Bucket 1: quest_end_scripts the importer refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, quest_end_scripts the importer refuses: quest_end_scripts 985 now accepts waypoint movement. At 23 seconds command 5 requests withDelayed, which Source::interrupt_casts rejects. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 3974 Houndmaster Loksey: missing speech; vmangos C++ AI `boss_houndmaster_loksey`. Bucket 2: C++ script_name. Instance population 189, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
