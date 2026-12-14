@@ -76,21 +76,26 @@ impl<'a> SpellFlights<'a> {
         true
     }
 
-    /// Schedules each impact, and returns the units they fly to.
+    /// Schedules each impact, and returns the units they fly to and the scheduled impacts.
     pub(super) fn launch(
         self,
         ctx: &ReducerContext,
         can_trigger: bool,
         is_secondary: impl Fn(u64) -> bool,
-    ) -> Vec<u64> {
-        let mut in_flight = Vec::new();
+    ) -> (Vec<u64>, Vec<u64>) {
+        let (mut in_flight, mut scheduled) = (Vec::new(), Vec::new());
         for mut impact in self.flights.into_iter().filter_map(|(_, impact)| impact) {
             impact.can_trigger = can_trigger;
             impact.secondary_target = is_secondary(impact.target_guid);
             in_flight.push(impact.target_guid);
-            ctx.db.game_pending_spell_impact().insert(impact);
+            scheduled.push(
+                ctx.db
+                    .game_pending_spell_impact()
+                    .insert(impact)
+                    .scheduled_id,
+            );
         }
-        in_flight
+        (in_flight, scheduled)
     }
 
     fn flight(
@@ -224,6 +229,7 @@ impl PendingSpellImpact {
 
 /// Lands a travelling spell on its unit, as vmangos `CheckAtDelay` and `DoAllEffectOnTarget` do.
 pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellImpact) {
+    crate::spell::control::generic_impact_landed(ctx, impact.caster_guid, impact.scheduled_id);
     let entities = ctx.db.game_world_entity();
     let Some(target) = entities.guid().find(impact.target_guid) else {
         return;

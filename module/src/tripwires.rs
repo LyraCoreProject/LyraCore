@@ -233,6 +233,7 @@ pub(crate) mod character_owned_tripwire {
                 "game_creature_targeted_emote",
                 "game_creature_quest_tap",
                 "game_creature_quest_tap_member",
+                "game_creature_script_follow",
                 "game_maleki",
                 "game_scarlet_trainee",
                 "game_zulian_prowler",
@@ -254,6 +255,7 @@ pub(crate) mod character_owned_tripwire {
             &[
                 "game_channel_delay",
                 "game_dynamic_object",
+                "game_generic_launch",
                 "game_global_cooldown",
                 "game_ground_area",
                 "game_ground_area_visit",
@@ -2625,6 +2627,17 @@ mod creature_teardown_architecture_test {
                 ),
                 ("module/src/creatures/eventai/movement.rs", "drop_lifecycle"),
                 ("module/src/creatures/eventai/movement.rs", "reset_revision"),
+            ],
+        ),
+        (
+            "game_creature_script_follow",
+            &[
+                (
+                    "module/src/creatures/eventai/edges.rs",
+                    "reset_creature_lifecycle",
+                ),
+                ("module/src/creatures/eventai/movement.rs", "drop_lifecycle"),
+                ("module/src/creatures/eventai/movement.rs", "stop_follow"),
             ],
         ),
         (

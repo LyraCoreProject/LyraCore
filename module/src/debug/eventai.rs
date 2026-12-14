@@ -263,3 +263,21 @@ pub fn debug_script_speech_override(ctx: &ReducerContext) -> Result<(), String> 
     crate::creatures::start_imported_relay(ctx, 90_104, FIXTURE_OWNER_GUID, 0, 1, version)?;
     Ok(())
 }
+
+/// Runs one delayed script step from `source_guid` to `selected_guid` at once.
+#[reducer]
+pub fn debug_run_script_step(
+    ctx: &ReducerContext,
+    participants: String,
+    instruction: String,
+    source_guid: u64,
+    selected_guid: u64,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let version = crate::creatures::replace_relays_for_debug(
+        ctx,
+        &[(90_105, participants.as_str(), instruction.as_str())],
+    )?;
+    crate::creatures::start_imported_relay(ctx, 90_105, source_guid, selected_guid, 1, version)?;
+    Ok(())
+}
