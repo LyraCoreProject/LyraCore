@@ -2819,6 +2819,7 @@ fn use_resolved_gameobject(
                 return Ok(false);
             }
             "go_gnomeface_button" => named_use::gnomeface_button(ctx, &go),
+            "go_bar_ale_mug" => crate::encounter::blackrock_depths::bar::stolen(ctx, &user),
             "go_door_lever_dm" if !deadmines::lever_ready(ctx, &go) => return Ok(false),
             "go_field_repair_bot_74A" => {
                 named_use::repair_bot(ctx, &user)?;

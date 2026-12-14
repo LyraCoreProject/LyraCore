@@ -446,6 +446,9 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     if death.entry == 13282 && crate::instance::run_is_live(ctx, instance, MARAUDON) {
         return maraudon::reset(ctx, death.creature_guid);
     }
+    if death.entry == 9499 {
+        return super::blackrock_depths::bar::plugger_died(ctx, death);
+    }
     if death.entry == 11831 {
         zulgurub::creatures::doctor_died(ctx, death);
         return;

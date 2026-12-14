@@ -288,6 +288,11 @@ path = "module/src/encounter/dungeons/stratholme.rs"
 function = "the_third_postbox_summons_malown_and_later_ones_do_nothing"
 rung = "unit"
 
+[[tests]]
+path = "module/src/encounter/blackrock_depths/bar.rs"
+function = "plugger_warns_twice_and_attacks_the_third_thief"
+rung = "unit"
+
 [[known_gaps]]
 description = "The first Majordomo summon lacks the rune announcement. Defeating his guards does not trigger surrender or unlock the later summon in Ragnaros’s chamber."
 path = "module/src/instance/molten_core.rs"
@@ -353,12 +358,6 @@ description = "The third Thunderbrew Lager Keg use does not bring Hurley Blackbr
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1200-1238 (go_thunderbrew_laguer_keg). instance_blackrock_depths.cpp:836-843 counts uses of 164911. The Module has no TYPE_THUNDERBREW counter or summon for 9537."
-
-[[known_gaps]]
-description = "Stealing Dark Iron Ale Mugs does not provoke Plugger’s warnings and his attack on the third theft."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1696-1719 (go_bar_ale_mug). instance_blackrock_depths.cpp:915-925 counts thefts. Chest use for 165738 and 165739 has no Plugger response."
 
 [[known_gaps]]
 description = "Opening the Blackrock Depths cell doors does not signal the Jail Break escort to resume or start the corresponding prisoner encounter."
