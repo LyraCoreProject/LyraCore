@@ -172,7 +172,7 @@ fn entity_projection(
         Vec::new()
     };
     let quests = if viewer == guid {
-        native::view::quests(ctx, guid)
+        native::view::quests(ctx, guid, native::view::QuestProjection::Fresh)
     } else {
         Vec::new()
     };

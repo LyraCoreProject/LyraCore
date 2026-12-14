@@ -267,7 +267,7 @@ pub(super) fn enter_character(
             false,
         );
     }
-    let quests = super::view::quests(ctx, guid);
+    let quests = super::view::quests(ctx, guid, super::view::QuestProjection::Fresh);
     let mut self_create = codec::build_self_create_object(
         &entity,
         &super::view::defence(ctx, &live),
