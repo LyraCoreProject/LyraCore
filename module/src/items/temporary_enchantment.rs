@@ -174,8 +174,9 @@ fn forget_owner(ctx: &ReducerContext, item_guid: u64) {
 }
 
 // vmangos Player::UpdateEnchantTime counts only online time, so an enchantment whose owner is
-// offline waits, parked this long, for the owner's next login.
-const OFFLINE_PARK_MICROS: i64 = 10 * 365 * 24 * 3600 * 1_000_000;
+// offline waits, parked this long, for the owner's next login. A park that runs out while the owner
+// is still away parks again. SpacetimeDB refuses a schedule more than about 2.18 years away.
+const OFFLINE_PARK_MICROS: i64 = 365 * 24 * 3600 * 1_000_000;
 
 fn owner_is_offline(ctx: &ReducerContext, item_guid: u64) -> bool {
     ctx.db
@@ -236,6 +237,7 @@ pub(crate) fn expire_temporary_enchantment(ctx: &ReducerContext, row: TemporaryE
             scheduled_at: crate::time::schedule_time(ctx, parked),
             ..row
         });
+        forget_owner(ctx, row.item_guid);
         return;
     }
     ctx.db
