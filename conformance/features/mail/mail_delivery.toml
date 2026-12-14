@@ -97,7 +97,7 @@ symbol = "delivery_subject"
 evidence = "vmangos d9173eca Handlers/MailHandler.cpp:168-170 checks GetAccountMaxLevel. CharacterProfile in module/src/native/directory.rs carries the Account ID without the level."
 
 [[known_gaps]]
-description = "MailSpam counts distinct recipient Accounts on the sending Shard. A sender using Characters on different Shards can exceed a Realm-wide limit. The staff report reaches local GMs and identifies both Characters but lacks the vmangos log link and message excerpt."
+description = "MailSpam counts distinct recipient Accounts on the sending Shard. A sender using Characters on different Shards can exceed a Realm-wide limit. Local GMs see both Characters and a message excerpt, but no log ID for the full message."
 path = "module/src/mail.rs"
 symbol = "allow_send"
-evidence = "vmangos d9173eca AccountMgr.cpp:512-530 stores one history per Account. Handlers/MailHandler.cpp:330-353 logs message details and reports the log ID to GMs. LyraCore stores game_mail_contact on the sending Shard and reports through native/mail.rs report_to_staff."
+evidence = "vmangos d9173eca AccountMgr.cpp:512-530 stores one history per Account. Handlers/MailHandler.cpp:330-353 logs message details and reports the log ID to GMs. LyraCore stores game_mail_contact on the sending Shard and reports through native/mail.rs notify_staff."
