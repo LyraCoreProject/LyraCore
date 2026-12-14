@@ -495,10 +495,7 @@ fn match_bucket(ctx: &ReducerContext, bucket: Bucket) -> Result<(), String> {
             .game_meeting_stone_seeker()
             .by_group()
             .filter(0u64)
-            .any(|other| {
-                other.character_guid < leader.character_guid
-                    && crate::group::group_of(ctx, other.character_guid).is_none()
-            })
+            .any(|other| other.character_guid < leader.character_guid)
         {
             return Ok(());
         }
@@ -517,9 +514,7 @@ fn read_bucket(
         .collect();
     let mut solos = Vec::new();
     for seeker in rows {
-        if seeker.group_id != 0 || crate::group::group_of(ctx, seeker.character_guid).is_some() {
-            // Manual membership does not consume a solo reservation. Keep its
-            // original area and queue time until the Character is free again.
+        if seeker.group_id != 0 {
             continue;
         } else if is_online(ctx, seeker.character_guid, Online::SessionOrClaim) {
             solos.push(seeker);
@@ -591,6 +586,22 @@ fn fill_party(
             return Ok(());
         };
         let joiner = solos.remove(pick);
+        // FindRoleToGroup consumes the reservation even if the subsequent
+        // AddMember sees an existing member and declines the duplicate.
+        if members.contains(&joiner.character_guid) {
+            ctx.db
+                .game_meeting_stone_seeker()
+                .character_guid()
+                .delete(joiner.character_guid);
+            upsert_seeker(
+                ctx,
+                joiner.character_guid,
+                bucket,
+                joiner.class,
+                party.group_id,
+            );
+            continue;
+        }
         let plan = plan_stone_add(ctx, &joiner, JoinTarget::Group(party.group_id))?;
         push_to_each(
             ctx,
@@ -615,7 +626,21 @@ fn party_class(ctx: &ReducerContext, guid: u64, group_id: u64) -> u8 {
         .character_guid()
         .find(guid)
         .filter(|seeker| seeker.group_id == group_id || seeker.group_id == 0)
-        .map_or(0, |seeker| seeker.class)
+        .map_or_else(
+            || {
+                use crate::native::realm_party::game_party_character;
+                ctx.db
+                    .game_party_character()
+                    .guid()
+                    .find(guid)
+                    .map(|member| member.class)
+                    .or_else(|| {
+                        crate::helpers::character_by_guid(ctx, guid).map(|member| member.class)
+                    })
+                    .unwrap_or(0)
+            },
+            |seeker| seeker.class,
+        )
 }
 
 fn form_party(
@@ -644,6 +669,31 @@ fn form_party(
         .character_guid()
         .delete(leader.character_guid);
     let group_id = stone_add(ctx, member, plan)?;
+    // LFGMgr::AddToQueue consults the leader's active party after creation.
+    let active = crate::group::group_of(ctx, leader.character_guid);
+    if let Some(active) = active.filter(|row| row.group_id != group_id) {
+        if ctx
+            .db
+            .game_group()
+            .group_id()
+            .find(active.group_id)
+            .is_some_and(|group| group.leader_guid == leader.character_guid)
+        {
+            let members = member_guids(ctx, active.group_id)
+                .into_iter()
+                .map(|guid| {
+                    let class = if guid == leader.character_guid {
+                        leader.class
+                    } else {
+                        party_class(ctx, guid, active.group_id)
+                    };
+                    (guid, class)
+                })
+                .collect::<Vec<_>>();
+            queue_party(ctx, active.group_id, bucket, &members, next_reminder_at);
+        }
+        return Ok(());
+    }
     queue_party(
         ctx,
         group_id,
@@ -662,7 +712,7 @@ fn plan_stone_add(
     joiner: &MeetingStoneSeeker,
     target: JoinTarget,
 ) -> Result<JoinPlan, String> {
-    crate::group::plan_join(ctx, joiner.character_guid, target).map_err(|error| {
+    crate::group::plan_stone_join(ctx, joiner.character_guid, target).map_err(|error| {
         format!(
             "stone add of {} to {target:?} failed: {error:?}",
             joiner.character_guid
@@ -691,8 +741,13 @@ fn stone_add(
         GroupAction::StoneAdd(plan),
     )
     .map_err(|error| error.to_string())?;
-    crate::native::party::roster(ctx, joiner.character_guid, true);
-    crate::group::group_of(ctx, joiner.character_guid)
+    let added = crate::group::memberships(ctx, joiner.character_guid).max_by_key(|row| row.id);
+    if added.as_ref().map(|row| row.id)
+        == crate::group::group_of(ctx, joiner.character_guid).map(|row| row.id)
+    {
+        crate::native::party::roster(ctx, joiner.character_guid, true);
+    }
+    added
         .map(|member| member.group_id)
         .ok_or_else(|| format!("stone add left {} outside a group", joiner.character_guid))
 }
@@ -813,7 +868,6 @@ fn ready_bucket(ctx: &ReducerContext) -> Option<Bucket> {
     let leader = seekers
         .by_group()
         .filter(0u64)
-        .filter(|row| crate::group::group_of(ctx, row.character_guid).is_none())
         .min_by_key(|row| row.character_guid)?;
     let bucket = Bucket {
         area_id: leader.area_id,
@@ -822,9 +876,7 @@ fn ready_bucket(ctx: &ReducerContext) -> Option<Bucket> {
     seekers
         .by_bucket()
         .filter((bucket.area_id, bucket.team))
-        .filter(|row| {
-            row.group_id == 0 && crate::group::group_of(ctx, row.character_guid).is_none()
-        })
+        .filter(|row| row.group_id == 0)
         .nth(GROUP_MAX_MEMBERS - 1)
         .map(|_| bucket)
 }

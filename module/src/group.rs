@@ -103,16 +103,18 @@ crate::character_owned!(not_transported, fn sweep_transfer_game_group_member_par
 
 crate::character_owned!(delete, fn sweep_delete_game_group_member(ctx, character_guid) {
     if group_of(ctx, character_guid).is_none() {
+        detach_for_transfer(ctx,character_guid);
         return;
     }
     let deleted = GroupAction::Leave {
         cause: leave_cause::CHARACTER_DELETED,
     };
     let left = apply_action(ctx, Plane::Shard, character_guid, deleted);
-    // A member row whose Group is missing still goes with its Character.
+    // Orphaned and projected slots still go with their Character.
     if let Err(GroupOpError::Invariant(_)) = left {
         remove_member(ctx, character_guid, Departure::Left);
     }
+    detach_for_transfer(ctx,character_guid);
 });
 
 // Membership snapshots must not travel because they can overwrite a newer roster.
@@ -358,7 +360,7 @@ pub(crate) fn group_kind_of(group: &Group) -> GroupKind {
 }
 
 pub(crate) fn raid_slot_of(member: &GroupMember) -> RaidSlot {
-    RaidSlot::from_wire_or_default(member.raid_slot)
+    RaidSlot::from_wire_or_default(member.raid_slot & !SECONDARY_SLOT)
 }
 
 pub(crate) fn in_raid(ctx: &ReducerContext, character_guid: u64) -> bool {
@@ -402,6 +404,11 @@ pub(crate) fn group_broadcast(
         return;
     };
     for member in members_of(ctx, group_id) {
+        if kind == group_event_kind::LIST
+            && group_of(ctx, member.character_guid).is_none_or(|row| row.group_id != group_id)
+        {
+            continue;
+        }
         if audience.includes(&group, &member) {
             push_event(
                 ctx,
@@ -419,11 +426,22 @@ fn has_room(kind: GroupKind, member_count: usize) -> bool {
 }
 
 pub(crate) fn group_of(ctx: &ReducerContext, character_guid: u64) -> Option<GroupMember> {
-    ctx.db
-        .game_group_member()
-        .by_character()
-        .filter(&character_guid)
-        .next()
+    // A pending solo search may have added a second roster slot. The
+    // earlier manual group remains Player::GetGroup until it is left.
+    primary_member(memberships(ctx, character_guid))
+}
+
+// A Realm report uses a spare slot bit for membership in a second roster.
+// Ordinary subgroup numbers use bits 0..2, and assistant uses bit 7.
+pub(crate) const SECONDARY_SLOT: u8 = 0x40;
+
+fn primary_member(rows: impl Iterator<Item = GroupMember>) -> Option<GroupMember> {
+    rows.filter(|row| row.raid_slot & SECONDARY_SLOT == 0)
+        .min_by_key(|row| row.id)
+}
+
+pub(crate) fn memberships(ctx: &ReducerContext, guid: u64) -> impl Iterator<Item = GroupMember> {
+    ctx.db.game_group_member().by_character().filter(guid)
 }
 
 /// Player::GetGroup while fighting in a battleground. Invitations, queueing and
@@ -1246,8 +1264,26 @@ pub(crate) fn plan_join(
     if checked_group_membership(ctx, joiner_guid)?.is_some() {
         return Err(GroupRefusal::AlreadyInGroup.into());
     }
+    if let JoinTarget::NewParty { leader_guid } = target {
+        if checked_group_membership(ctx, leader_guid)?.is_some() {
+            return Err(GroupRefusal::InviterUnavailable.into());
+        }
+    }
+    plan_stone_join(ctx, joiner_guid, target)
+}
+
+// LFGQueue consumes a solo reservation independently of manual invitations.
+// Group::_addMember rejects a duplicate in this group, not another roster.
+pub(crate) fn plan_stone_join(
+    ctx: &ReducerContext,
+    joiner_guid: u64,
+    target: JoinTarget,
+) -> Result<JoinPlan, GroupOpError> {
     let slot = match target {
         JoinTarget::Group(group_id) => {
+            if memberships(ctx, joiner_guid).any(|m| m.group_id == group_id) {
+                return Err(GroupRefusal::AlreadyInGroup.into());
+            }
             let current = members_of(ctx, group_id);
             let Some(group) = ctx.db.game_group().group_id().find(group_id) else {
                 if current.is_empty() {
@@ -1267,12 +1303,7 @@ pub(crate) fn plan_join(
                     .ok_or(GroupRefusal::GroupFull)?,
             }
         }
-        JoinTarget::NewParty { leader_guid } => {
-            if checked_group_membership(ctx, leader_guid)?.is_some() {
-                return Err(GroupRefusal::InviterUnavailable.into());
-            }
-            RaidSlot::default()
-        }
+        JoinTarget::NewParty { .. } => RaidSlot::default(),
     };
     Ok(JoinPlan {
         joiner_guid,
@@ -1425,8 +1456,12 @@ fn leave_group_on(ctx: &ReducerContext, leaver_guid: u64, cause: u8) -> Result<(
     }
     if cause == leave_cause::CHARACTER_DELETED {
         delete_target_icons_on(ctx, leaver_guid);
+        for slot in memberships(ctx, leaver_guid).collect::<Vec<_>>() {
+            remove_slot(ctx, slot, Departure::Left);
+        }
+    } else {
+        remove_member(ctx, leaver_guid, Departure::Left);
     }
-    remove_member(ctx, leaver_guid, Departure::Left);
     Ok(())
 }
 
@@ -1439,7 +1474,7 @@ fn uninvite_on(
     if !manages_raid(&group, &m) {
         return Err(GroupRefusal::NotLeader.into());
     }
-    let Some((target, _)) = checked_group_membership(ctx, target_guid)? else {
+    let Some(target) = memberships(ctx, target_guid).find(|row| row.group_id == m.group_id) else {
         let invites = ctx.db.game_group_invite();
         let invite = invites
             .by_target()
@@ -1449,16 +1484,13 @@ fn uninvite_on(
         invites.id().delete(invite.id);
         return Ok(RosterChange::Unchanged);
     };
-    if target.group_id != m.group_id {
-        return Err(GroupRefusal::TargetNotInGroup.into());
-    }
     if target_guid == actor_guid {
         return Err(GroupRefusal::KickSelf.into());
     }
     if target_guid == group.leader_guid {
         return Err(GroupRefusal::NotLeader.into());
     }
-    remove_member(ctx, target_guid, Departure::Kicked);
+    remove_slot(ctx, target, Departure::Kicked);
     Ok(RosterChange::Changed)
 }
 
@@ -1772,6 +1804,11 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
     let Some(m) = group_of(ctx, character_guid) else {
         return;
     };
+    remove_slot(ctx, m, departure);
+}
+
+fn remove_slot(ctx: &ReducerContext, m: GroupMember, departure: Departure) {
+    let character_guid = m.character_guid;
     let group_id = m.group_id;
     crate::loot::tag::revoke_group_member(ctx, group_id, character_guid);
     crate::quest::share::forget_quest_shares(ctx, character_guid);
@@ -2158,14 +2195,7 @@ pub(crate) fn action_groups(
     }
     guids
         .into_iter()
-        .filter_map(|guid| {
-            ctx.db
-                .game_group_member()
-                .by_character()
-                .filter(&guid)
-                .next()
-                .map(|member| member.group_id)
-        })
+        .flat_map(|guid| memberships(ctx, guid).map(|member| member.group_id))
         .chain(joined)
         .filter(|group_id| ctx.db.game_group().group_id().find(*group_id).is_some())
         .collect()
@@ -2618,6 +2648,26 @@ mod tests {
         assert_eq!(
             GroupOpError::Refused(GroupRefusal::NotLeader).to_string(),
             GroupRefusal::NotLeader.as_tag()
+        );
+    }
+
+    #[test]
+    fn a_stone_assignment_preserves_the_earlier_manual_party_on_both_shards() {
+        let manual = member_row(4, 7, false);
+        let matched = GroupMember {
+            group_id: 10,
+            ..member_row(9, 7, false)
+        };
+        assert_eq!(primary_member([matched, manual].into_iter()).unwrap().id, 4);
+        let mut projected = member_row(1, 7, true);
+        projected.group_id = 10;
+        projected.raid_slot |= SECONDARY_SLOT;
+        assert!(raid_slot_of(&projected).is_assistant());
+        assert_eq!(
+            primary_member([projected, member_row(6, 7, false)].into_iter())
+                .unwrap()
+                .id,
+            6
         );
     }
 

@@ -1141,7 +1141,13 @@ fn roster(ctx: &ReducerContext, id: u64, guids: &mut BTreeSet<u64>) -> Roster {
             guids.insert(member.character_guid);
             Member {
                 guid: member.character_guid,
-                raid_slot: member.raid_slot,
+                raid_slot: if group::group_of(ctx, member.character_guid)
+                    .is_some_and(|primary| primary.id != member.id)
+                {
+                    member.raid_slot | group::SECONDARY_SLOT
+                } else {
+                    member.raid_slot
+                },
             }
         })
         .collect();
@@ -1297,7 +1303,7 @@ fn publish_change(
     groups.extend(
         guids
             .iter()
-            .filter_map(|guid| group::group_of(ctx, *guid).map(|member| member.group_id)),
+            .flat_map(|guid| group::memberships(ctx, *guid).map(|member| member.group_id)),
     );
     let keys: Vec<_> = (groups.into_iter().map(ReportKey::Group))
         .chain(guids.into_iter().map(ReportKey::GroupCharacter))
@@ -1321,7 +1327,7 @@ pub(super) fn group_report(
     groups.extend(
         guids
             .iter()
-            .filter_map(|guid| group::group_of(ctx, *guid).map(|member| member.group_id)),
+            .flat_map(|guid| group::memberships(ctx, *guid).map(|member| member.group_id)),
     );
     let rosters = groups
         .into_iter()
@@ -1598,6 +1604,30 @@ fn project(ctx: &ReducerContext, roster: Roster, revision: u64) {
         return;
     }
     let memberships = ctx.db.game_party_membership();
+    // A second LFG slot is part of this roster, but must never replace the
+    // active party in the Character projection, even on out-of-order reports.
+    let slots = ctx.db.game_group_member();
+    for old in slots
+        .by_group()
+        .filter(roster.group_id)
+        .filter(|row| row.raid_slot & group::SECONDARY_SLOT != 0)
+        .collect::<Vec<_>>()
+    {
+        slots.id().delete(old.id);
+    }
+    for member in roster
+        .members
+        .iter()
+        .filter(|m| m.raid_slot & group::SECONDARY_SLOT != 0)
+    {
+        slots.insert(GroupMember {
+            id: 0,
+            character_guid: member.guid,
+            group_id: roster.group_id,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+            raid_slot: member.raid_slot,
+        });
+    }
     let mut affected: BTreeSet<_> = memberships
         .by_group()
         .filter(roster.group_id)
@@ -1659,6 +1689,7 @@ fn project(ctx: &ReducerContext, roster: Roster, revision: u64) {
     for guid in roster
         .members
         .iter()
+        .filter(|m| m.raid_slot & group::SECONDARY_SLOT == 0)
         .map(|member| member.guid)
         .chain(affected)
     {
@@ -1715,7 +1746,11 @@ pub(crate) fn restore(ctx: &ReducerContext, guid: u64) {
         return;
     };
     let members = ctx.db.game_group_member();
-    let previous: Vec<_> = members.by_character().filter(guid).collect();
+    let previous: Vec<_> = members
+        .by_character()
+        .filter(guid)
+        .filter(|m| m.raid_slot & group::SECONDARY_SLOT == 0)
+        .collect();
     if previous.len() == 1
         && previous[0].group_id == membership.group_id
         && membership.group_id != 0
