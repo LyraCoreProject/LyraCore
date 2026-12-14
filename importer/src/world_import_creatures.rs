@@ -433,6 +433,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (4276, "npc_piznik")
             | (4880, "npc_stinky_ignatz")
             | (6626, "npc_plucky_johnson")
+            | (2610, "npc_shakes_o_breen")
             | (2768, "npc_professor_phizzlethorpe")
             | (14026..=14031, "npc_av_trigger_for_quest")
             | (7780, "npc_rinji")
@@ -1912,6 +1913,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&3439) {
         entries.extend([3282, 3451]);
     }
+    if entries.contains(&2610) {
+        entries.extend([2595, 2596]);
+    }
     if entries.contains(&2768) {
         entries.insert(2776);
     }
@@ -2377,6 +2381,7 @@ pub(crate) mod tests {
             (10812, HashSet::from([10812, 10813])),
             (9033, HashSet::from([9033, 8901, 8894])),
             (3465, HashSet::from([3465])),
+            (2610, HashSet::from([2610, 2595, 2596])),
             (2768, HashSet::from([2768, 2776])),
             (7780, HashSet::from([7780, 2691, 2694])),
             (

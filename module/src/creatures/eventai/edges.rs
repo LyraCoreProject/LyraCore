@@ -5,7 +5,6 @@ use spacetimedb::{table, Table};
 
 use super::mobility::game_creature_ai_summon_origin;
 use super::{EventAiRequest, EventCondition, EventContext, EventKind};
-use crate::creatures::arathi_escorts;
 use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
@@ -14,6 +13,7 @@ use crate::creatures::{
     ignatz, kernobee, miran, obsidion, piznik, quest_escorts, remtravel, rinji, tapoke,
     thousand_needles, volcor,
 };
+use crate::creatures::{arathi_escorts, breen};
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
 use crate::{
     game_creature_ai_rule_state, game_creature_ai_state, game_creature_spawn, game_melee_attack,
@@ -375,7 +375,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         remtravel::ENTRY |
         tapoke::ENTRY |
         volcor::ENTRY |
-        arathi_escorts::KINELORY | arathi_escorts::PROFESSOR |
+        arathi_escorts::KINELORY | arathi_escorts::PROFESSOR | breen::ENTRY |
         ame::ENTRY | erland::ENTRY | grark::ENTRY | ignatz::ENTRY | miran::ENTRY | rinji::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
             | thousand_needles::LAKOTA | thousand_needles::PAOKA
     ) {
@@ -614,6 +614,9 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
             kind == EventKind::OnSummonedDespawn && !unit.dead,
         );
     }
+    if owner.entry == breen::ENTRY && kind == EventKind::OnSummonedDeath {
+        breen::died(ctx, summoner, summon);
+    }
     if owner.entry == grark::ENTRY && kind == EventKind::OnSummonedDeath {
         grark::summon_died(ctx, summoner, summon);
     }
@@ -703,6 +706,7 @@ pub(crate) fn movement_inform(
         crate::creatures::magrami::arrived(ctx, &creature, point);
         crate::creatures::mandokir::arrived(ctx, &creature, point);
         piznik::arrived(ctx, &creature, point);
+        breen::arrived(ctx, &creature, point);
         crate::creatures::festival::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
     }
