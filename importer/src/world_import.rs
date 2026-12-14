@@ -3013,11 +3013,72 @@ fn transport_load(dump: &impl TableRows, client: Option<&str>) -> Result<Option<
     Ok(Some(catalogue.load))
 }
 
+fn gameobject_requirements(
+    dump: &impl TableRows,
+    placements: &[GoPlacement],
+    pools: &gameobject_pools::GameobjectPools,
+) -> Result<TableLoad> {
+    let object_guid = |id| {
+        if pools.owns(id) {
+            gameobject_pools::point_guid(id)
+        } else {
+            go_guid(id)
+        }
+    };
+    let mut requirements = Vec::new();
+    let mut creatures = HashMap::new();
+    for row in dump.rows("gameobject_requirement")?.iter() {
+        let guid = row.number::<u32>("guid")?;
+        if !placements.iter().any(|p| p.db_guid == guid) {
+            continue;
+        }
+        let required = row.number::<u32>("reqGuid")?;
+        match row.number::<u8>("reqType")? {
+            0 => {
+                creatures.insert(required, None);
+                requirements.push((object_guid(guid), required, true));
+            }
+            1 => requirements.push((object_guid(guid), required, false)),
+            kind => bail!("gameobject_requirement {guid}: unknown requirement {kind}"),
+        }
+    }
+    // A creature's packed guid includes its entry. Resolve only referenced placements.
+    if !creatures.is_empty() {
+        for row in dump.columns("creature", &["guid", "id"])?.iter() {
+            let id = row.number::<u32>("guid")?;
+            if let Some(slot) = creatures.get_mut(&id) {
+                *slot = Some(packed_creature_spawn_guid(row.number("id")?, id));
+            }
+        }
+    }
+    let rows = requirements
+        .into_iter()
+        .filter_map(|(guid, required, creature)| {
+            let target = if creature {
+                creatures[&required]?
+            } else {
+                object_guid(required)
+            };
+            Some(
+                Row::new()
+                    .with("go_guid", guid)
+                    .with("required_guid", target),
+            )
+        })
+        .collect();
+    Ok(TableLoad::new(
+        lyracore_package_delta::GAMEOBJECT_FAMILY,
+        "game_gameobject_requirement",
+        rows,
+    ))
+}
+
 fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let spawns = collect_gameobject_spawns(dump, &args.scope)?;
     let pools = gameobject_pools::collect(dump, &spawns.placements)?;
     let templates = gameobject_template_rows(dump, &spawns, &Default::default())?;
     let mut loads = gameobject_loads(templates);
+    loads.push(gameobject_requirements(dump, &spawns.placements, &pools)?);
     // A pooled placement spawns under its pool point's guid; the World Source pools no such spawn.
     loads.push(TableLoad::new(
         lyracore_package_delta::GAMEOBJECT_FAMILY,

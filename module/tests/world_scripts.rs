@@ -267,6 +267,61 @@ fn shown(shard: &Standalone, guid: u64) -> bool {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_button_checks_the_required_objects_pose_and_the_guard_life_before_use() {
+    let shard = publish("button-requirements");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {CHARACTER}"
+    ));
+    spawn_gameobject(&shard, BUTTON_ENTRY, BUTTON, 100.0);
+    spawn_gameobject(&shard, SUMMONED_ENTRY, BUTTON, 101.0);
+    let button = packed_gameobject_spawn_guid(BUTTON_ENTRY);
+    let other = packed_gameobject_spawn_guid(SUMMONED_ENTRY);
+    shard.insert_row(
+        "game_gameobject_requirement",
+        &[("go_guid", &button), ("required_guid", &other)],
+    );
+    let entry = BUTTON_ENTRY.to_string();
+    let args = ["1", entry.as_str()];
+    let blocked = || {
+        support::refused(
+            &shard,
+            "debug_use_gameobject_entry",
+            &args,
+            "requirement not met",
+        )
+    };
+    blocked();
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET state = 2 WHERE guid = {other}"
+    ));
+    blocked();
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET state = 1 WHERE guid = {other}"
+    ));
+    shard.assert_call("debug_use_gameobject_entry", &args);
+
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
+    );
+    let guard: u64 = number(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))[0],
+        "guid",
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject_requirement SET required_guid = {guard} WHERE go_guid = {button}"
+    ));
+    blocked();
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = true WHERE guid = {guard}"
+    ));
+    shard.assert_call("debug_use_gameobject_entry", &args);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn another_pull_does_not_extend_a_buttons_auto_close_timer() {
     let shard = publish("button-auto-close");
     shard.assert_sql(&format!(

@@ -18,6 +18,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "use_requirements_pack_creatures_and_objects_and_skip_disabled_placements", rung = "unit" },
+    { path = "module/tests/world_scripts.rs", function = "a_button_checks_the_required_objects_pose_and_the_guard_life_before_use", rung = "durable_module" },
     { path = "module/src/creatures/silithus_summons.rs", function = "every_wind_stone_choice_stays_in_its_rank_and_uses_the_source_element_order", rung = "unit" },
     { path = "module/src/creatures/silithus_summons.rs", function = "only_dukes_use_fixed_wind_stone_positions", rung = "unit" },
     # GameObject.cpp:2512-2535,2611-2641. spell_template entries 1804, 2366
@@ -177,12 +179,6 @@ description = "Using Harpy Foodstuffs (20447) for Test of Endurance does not sta
 path = "module/src/gameobject.rs"
 symbol = "use_script"
 evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:387–448,488–513 event_test_of_endurance. Event 747 has no event_scripts rows at patch 10."
-
-[[known_gaps]]
-description = "An ordinary Character can use a spawn despite its gameobject_requirement when the required creature is still alive or the required object is present but inactive. vmangos checks both kinds of prerequisite before use."
-path = "module/src/gameobject.rs"
-symbol = "request_use_gameobject"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/ObjectMgr.cpp:8402 and src/game/Objects/GameObject.cpp:2168-2187 GameObject::IsUseRequirementMet, :2241 GameObject::PlayerCanUse."
 
 [[known_gaps]]
 description = "A grouped opener always rolls chest loot without a team or Group. For a chest with groupLootRules, vmangos sets the Group team, fills non-personal loot and advances the Group’s round-robin turn."
