@@ -1,5 +1,7 @@
 //! Named scripts keyed by the build 5875 areatrigger_template IDs.
+pub(crate) mod blackrock;
 mod naxxramas;
+pub(crate) mod temple;
 pub(crate) mod timed;
 use spacetimedb::ReducerContext;
 
@@ -321,6 +323,26 @@ pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameArea
         4089 => {
             return crate::encounter::dungeons::scarlet_monastery::ashbringer::enter(ctx, player)
         }
+        // TYPE_BRIDGE becomes DONE even when the summon fails.
+        blackrock::BRIDGE_TRIGGER
+            if player.map_id == blackrock::DEPTHS
+                && player.instance_id != 0
+                && !player.dead
+                && !crate::auth::is_game_master(ctx, guid)
+                && super::take_trigger_cooldown(ctx, player.instance_id, trigger.id, u32::MAX) =>
+        {
+            entrant.shadowforge_bridge()
+        }
+        blackrock::UBRS_TRIGGER
+            if player.map_id == blackrock::SPIRE
+                && player.instance_id != 0
+                && !player.dead
+                && !crate::auth::is_game_master(ctx, guid)
+                && blackrock::holds_seal(ctx, player)
+                && super::take_trigger_cooldown(ctx, player.instance_id, trigger.id, u32::MAX) =>
+        {
+            blackrock::open_dragonspine_door(ctx, player.instance_id)
+        }
         1447 => {
             return entrant
                 .creature(8127, Some(100.0))
@@ -404,6 +426,16 @@ pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameArea
                     .is_some();
         }
         4017 if !player.dead && quest_is_incomplete(ctx, guid, 8735) => entrant.twilight_grove(),
+        // The first living non-GM visit starts the dialogue once per Instance.
+        temple::TWINS_TRIGGER
+            if player.map_id == temple::TEMPLE
+                && player.instance_id != 0
+                && !player.dead
+                && !crate::auth::is_game_master(ctx, guid)
+                && super::take_trigger_cooldown(ctx, player.instance_id, trigger.id, u32::MAX) =>
+        {
+            temple::start(ctx, player.instance_id)
+        }
         4052 if !player.dead && !crate::auth::is_game_master(ctx, guid) => {
             if let Some(sartura) = entrant.creature(15516, None).filter(|c| !c.in_combat()) {
                 eventai::start_zone_combat(ctx, sartura.guid);
