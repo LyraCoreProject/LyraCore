@@ -472,6 +472,11 @@ pub(crate) fn ground_before(
     (previous_flags & ON_TRANSPORT == 0 && previous_clock_ms != 0).then_some(at)
 }
 
+/// A passenger offset tracks the stored origin. A running spline is carried separately.
+fn stored_pose(passenger: &WorldEntity) -> [f32; 4] {
+    crate::world::Position::stored(passenger).pose()
+}
+
 /// The caller has checked the client position, offset and their sum in valid_movement.
 /// Only the first movement chooses a ship. Subsequent movements are relative to that ship.
 pub(crate) fn passenger_moved(
@@ -504,7 +509,7 @@ pub(crate) fn passenger_moved(
     let pose = pose(ctx, &ship, crate::time::now_ms(ctx))?;
     if pose.map_id != mover.map_id {
         // The crossing reducer owns the transition between maps.
-        return aboard.map(|_| crate::world::Position::stored(mover).pose());
+        return aboard.map(|_| stored_pose(mover));
     }
     let passenger = TransportPassenger {
         character_guid: mover.guid,
@@ -847,7 +852,7 @@ pub(crate) fn creature_moved(ctx: &ReducerContext, entity: &WorldEntity) {
     };
     let Some(frame) = row.deck else { return };
     let deck = frame.pose(entity.map_id);
-    let world = crate::world::Position::stored(entity).pose();
+    let world = stored_pose(entity);
     if deck.carry(offset(&row)) == world {
         return;
     }
@@ -893,11 +898,11 @@ mod boarding_tests {
         assert_eq!(deck.transport_entry, rider.transport_entry);
         assert_eq!(super::offset(&deck), super::offset(&rider));
         assert_ne!(follower.movement_flags & ON_TRANSPORT, 0);
-        assert_eq!(crate::world::Position::stored(&follower).pose(), at);
+        assert_eq!(super::stored_pose(&follower), at);
         let pier = [37.0, -38.0, 6.0, 0.0];
         assert!(super::follow_passenger(&mut follower, pier, None).is_none());
         assert_eq!(follower.movement_flags & ON_TRANSPORT, 0);
-        assert_eq!(crate::world::Position::stored(&follower).pose(), pier);
+        assert_eq!(super::stored_pose(&follower), pier);
     }
 
     #[test]
