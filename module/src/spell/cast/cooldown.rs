@@ -178,7 +178,7 @@ impl Recovery {
         }
     }
 
-    fn record(self, ctx: &ReducerContext, caster_guid: u64, spell_id: u32) {
+    fn record(&self, ctx: &ReducerContext, caster_guid: u64, spell_id: u32) {
         let now = crate::time::now(ctx);
         let cds = ctx.db.game_spell_cd();
         let existing = cds
