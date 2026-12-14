@@ -194,6 +194,7 @@ impl TerrainCellRow {
         row.extend(self.area_id.to_le_bytes());
         row.extend(0u64.to_le_bytes());
         row.extend(0u32.to_le_bytes()); // scalar liquid surface
+        row.extend(0u64.to_le_bytes()); // magma
         row
     }
 }
