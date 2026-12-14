@@ -118,7 +118,11 @@ def signature(d):
 def report(run):
     revision = (run / "revision").read_text().strip()
     traces = [reference(p.stem) for p in sorted((D / "traces").glob("census_*.json"))]
-    table("traces.tsv", "id scenario_sha256 trace_sha256 reference database binary_sha256 ordinary_quest", traces)
+    archive, database, executable, world = [line.split()[0] for line in (HERE / "reference.sha256").read_text().splitlines()]
+    if any(row[5] != archive or row[4] != "464179081673cfd240f7ffe7f0daf96bca0b5a70" for row in traces):
+        raise ValueError("Trace provenance differs from the pinned archives")
+    table("traces.tsv", "id scenario_sha256 trace_sha256 reference database binary_sha256 ordinary_quest database_sha256 mangosd_sha256 world_sql_sha256",
+          [(*row, database, executable, world) for row in traces])
     if len({row[3:6] for row in traces}) > 1:
         raise ValueError("Reference pins changed. Refresh recordings before combining results.")
     clusters = defaultdict(set)
