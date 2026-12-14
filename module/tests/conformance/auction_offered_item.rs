@@ -591,3 +591,54 @@ fn another_character_on_the_account_counts_toward_the_market_limit() {
         1
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn both_inventory_auctioneers_can_list_in_stormwind() {
+    let (shard, guid, _) = fixture("auction-inventory-world");
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    for statement in super::inventory_world::STATEMENTS {
+        shard.assert_sql(statement);
+    }
+    shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET money = {SELLER_MONEY} WHERE guid = {guid}"
+    ));
+    let mut connection = enter(&shard, guid);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    for entry in ["8670", "8719"] {
+        shard.assert_call("debug_spawn_at_feet", &[&guid.to_string(), entry, "2.0"]);
+        let npc = shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {entry}"
+        ))[0]["guid"]
+            .parse::<u64>()
+            .unwrap();
+        shard.assert_call(
+            "debug_grant_item",
+            &[&guid.to_string(), &FIXTURE_BLADE.to_string(), "1"],
+        );
+        let item = shard.query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE owner_guid = {guid}"
+        ))[0]["guid"]
+            .parse::<u64>()
+            .unwrap();
+        let packets = request(
+            &mut connection,
+            CMSG_AUCTION_SELL_ITEM,
+            sell_item_body(npc, item),
+        );
+        let listing = shard.query_rows(&format!(
+            "SELECT id FROM game_auction WHERE house = 1 AND item_guid = {item}"
+        ));
+        assert_eq!(listing.len(), 1, "auctioneer {entry}: {packets:?}");
+        let mut ok = listing[0]["id"]
+            .parse::<u32>()
+            .unwrap()
+            .to_le_bytes()
+            .to_vec();
+        ok.extend([0; 8]);
+        assert!(packets.contains(&(SMSG_AUCTION_COMMAND_RESULT, ok)));
+    }
+}
