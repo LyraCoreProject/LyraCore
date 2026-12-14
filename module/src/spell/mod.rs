@@ -56,6 +56,9 @@ mod winter_veil;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "debug_reducers")]
+pub(crate) use cast::blink_forward;
+pub(crate) use cast::resolve_cast;
 pub(crate) use cast::{
     apply_direct_heal, apply_effect, apply_item_auras, apply_spell_auras,
     apply_spell_auras_with_amount, aura_apply, begin_cast, begin_loaded_cast, cast_aura_triggered,
@@ -68,8 +71,6 @@ pub(crate) use cast::{
     CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget, ItemGrantOutcome, LoadedSpell,
     Selection,
 };
-#[cfg(feature = "debug_reducers")]
-pub(crate) use cast::{blink_forward, resolve_cast};
 #[cfg(test)]
 pub(crate) use control::cc_blocks;
 pub(crate) use control::hidden_without_detection;

@@ -16,7 +16,6 @@ mod targeting;
 
 pub(crate) use impact::land_spell_impact;
 pub(crate) use judgement::refresh_on_melee_damage;
-#[cfg(feature = "debug_reducers")]
 pub(crate) use resolve::resolve_cast;
 pub(crate) use resolve::{
     apply_item_auras, apply_spell_auras, apply_spell_auras_with_amount, begin_cast,
