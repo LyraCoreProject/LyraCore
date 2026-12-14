@@ -352,3 +352,43 @@ fn unlearning_independent_abilities_sends_removals_in_dbc_order() {
         .collect();
     assert_eq!(sent, spells.map(|spell| spell as u16));
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_online_staff_receive_the_forbidden_skill_report() {
+    use lyracore_test_support::NativeAudience;
+    use serde_json::json;
+
+    let mut stage = stage("skill-unlearning-staff");
+    let observer = super::add_observer(&stage.shard, 0, 0);
+    stage
+        .shard
+        .assert_call("set_gm_level", &[r#""Observer""#, "1"]);
+    let staff = enter(&stage.shard, observer);
+    availability(&stage.shard, 1, 0, 0);
+    let transaction = stage
+        .connection
+        .call(
+            "native_world_receive",
+            json!([CMSG_UNLEARN_SKILL, ALCHEMY.to_le_bytes()]),
+        )
+        .unwrap();
+    let reports: Vec<_> = transaction
+        .packets()
+        .iter()
+        .filter(|p| p.opcode == Some(0x96))
+        .collect();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(
+        reports[0].audience,
+        NativeAudience::Connection(staff.connection_id())
+    );
+    let reason = format!(
+        "Character {}: Attempt to unlearn not unlearnable skill #{ALCHEMY}",
+        stage.character
+    );
+    assert!(reports[0]
+        .body
+        .windows(reason.len())
+        .any(|text| text == reason.as_bytes()));
+}

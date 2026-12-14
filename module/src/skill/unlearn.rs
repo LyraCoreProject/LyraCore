@@ -59,11 +59,15 @@ fn forgetting_order(
 
 /// CMSG_UNLEARN_SKILL (vmangos `HandleUnlearnSkillOpcode`): drops a skill the Character's race and
 /// class may unlearn, with every spell of the skill line and every quest that requires it. Any
-/// other request is ignored.
+/// other request is reported to staff without changing the skill.
 pub(crate) fn unlearn_skill(ctx: &ReducerContext, entity: &WorldEntity, skill_line: u32) {
     let guid = entity.guid;
     if !unlearnable(ctx, entity, skill_line) {
-        spacetimedb::log::warn!("character {guid} tried to unlearn skill {skill_line}");
+        let report = format!(
+            "[PassiveAnticheat] Character {guid}: Attempt to unlearn not unlearnable skill #{skill_line}"
+        );
+        spacetimedb::log::warn!("{report}");
+        crate::native::mail::notify_staff(ctx, report);
         return;
     }
     drop_skill(ctx, guid, skill_line);
