@@ -6,7 +6,7 @@ use lyracore_shared::spell::taxonomy::{
     T_AREA_NOT_HOSTILE, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 use lyracore_shared::spell_custom::FACE_TARGET;
-use spacetimedb::{table, ReducerContext, Table};
+use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use super::catalogue::{game_creature_charm_spell, game_pet_create_spell, CreatureCharmSpell};
 use super::hunter_pet::PetKind;
@@ -122,7 +122,69 @@ pub struct PetAutocast {
 
 pub(crate) const NEVER_DUE: u64 = u64::MAX;
 
-crate::outside_table_catalog!(game_pet_bar, game_pet_autocast);
+// One pending wake per pet. A new identity protects a replacement timer
+// when an earlier callback and a cast completion share the same deadline.
+#[table(accessor = game_pet_cast_wake, scheduled(wake_pet_cast))]
+pub struct PetCastWake {
+    #[primary_key]
+    #[auto_inc]
+    pub scheduled_id: u64,
+    pub scheduled_at: ScheduleAt,
+    #[unique]
+    pub pet_guid: u64,
+}
+
+crate::outside_table_catalog!(game_pet_bar, game_pet_autocast, game_pet_cast_wake);
+
+fn arm_cast(ctx: &ReducerContext, pet_guid: u64, due: u64) {
+    let wakes = ctx.db.game_pet_cast_wake();
+    wakes.pet_guid().delete(pet_guid);
+    if let Ok(micros) = i64::try_from(due) {
+        wakes.insert(PetCastWake {
+            scheduled_id: 0,
+            scheduled_at: crate::time::schedule_time(
+                ctx,
+                Timestamp::from_micros_since_unix_epoch(micros),
+            ),
+            pet_guid,
+        });
+    }
+}
+
+#[reducer]
+pub(crate) fn wake_pet_cast(ctx: &ReducerContext, wake: PetCastWake) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
+    ctx.db
+        .game_pet_cast_wake()
+        .scheduled_id()
+        .delete(wake.scheduled_id);
+    cast_if_due(ctx, wake.pet_guid);
+}
+
+pub(crate) fn cast_if_due(ctx: &ReducerContext, pet_guid: u64) {
+    let now = crate::time::now_micros(ctx);
+    if ctx
+        .db
+        .game_pet_autocast()
+        .pet_guid()
+        .find(pet_guid)
+        .is_some_and(|row| row.due_micros <= now)
+    {
+        super::cycle::visit_autocaster(ctx, pet_guid, now);
+    }
+}
+
+/// WorldRunnable aims for a 50 ms update. A blocked or instant cast cannot
+/// spin at the current timestamp. Cast times and cooldowns have exact deadlines.
+fn next_cast_visit(now: u64, due: u64) -> u64 {
+    if due <= now {
+        now.saturating_add(50_000)
+    } else {
+        due
+    }
+}
 
 crate::character_owned!(delete, fn sweep_delete_game_pet_bar(ctx, character_guid) {
     let bars: Vec<u64> = ctx
@@ -679,6 +741,7 @@ fn consider_autocast(ctx: &ReducerContext, pet: &WorldEntity, bar: &Bar) {
     } else {
         NEVER_DUE
     };
+    arm_cast(ctx, pet.guid, due_micros);
     let autocasts = ctx.db.game_pet_autocast();
     if let Some(row) = autocasts.pet_guid().find(pet.guid) {
         autocasts
@@ -717,6 +780,7 @@ pub(crate) fn watch_autocast(ctx: &ReducerContext, pet_guid: u64) {
 }
 
 pub(crate) fn stop_autocast(ctx: &ReducerContext, pet_guid: u64) {
+    ctx.db.game_pet_cast_wake().pet_guid().delete(pet_guid);
     ctx.db.game_pet_autocast().pet_guid().delete(pet_guid);
 }
 
@@ -738,6 +802,7 @@ pub(crate) fn cast_cut_short(ctx: &ReducerContext, pet_guid: u64) {
         .find(pet_guid)
         .filter(|row| row.due_micros != NEVER_DUE && row.due_micros > now_micros);
     if let Some(row) = waiting {
+        arm_cast(ctx, pet_guid, now_micros);
         autocasts.pet_guid().update(PetAutocast {
             due_micros: now_micros,
             ..row
@@ -755,6 +820,7 @@ pub(crate) fn victim_taken(ctx: &ReducerContext, pet_guid: u64) {
         .find(pet_guid)
         .filter(|row| row.due_micros > now_micros);
     if let Some(row) = waiting {
+        arm_cast(ctx, pet_guid, now_micros);
         autocasts.pet_guid().update(PetAutocast {
             due_micros: now_micros,
             ..row
@@ -766,6 +832,9 @@ pub(crate) fn victim_taken(ctx: &ReducerContext, pet_guid: u64) {
 pub(crate) fn set_autocast_due(ctx: &ReducerContext, pet_guid: u64, due_micros: u64) {
     let autocasts = ctx.db.game_pet_autocast();
     if let Some(row) = autocasts.pet_guid().find(pet_guid) {
+        let now = crate::time::now_micros(ctx);
+        let due_micros = next_cast_visit(now, due_micros);
+        arm_cast(ctx, pet_guid, due_micros);
         if row.due_micros != due_micros {
             autocasts
                 .pet_guid()
@@ -1863,6 +1932,15 @@ mod tests {
             (0, 17, 1000)
         );
         assert!(cooldown_view(&row, 4_000_000).is_none());
+    }
+
+    #[test]
+    fn autocast_deadlines_are_independent_of_creature_slices() {
+        let now = 1_037_000;
+        assert_eq!(next_cast_visit(now, now + 2_000_000), 3_037_000);
+        assert_eq!(next_cast_visit(now, now + 8_000), 1_045_000);
+        assert_eq!(next_cast_visit(now, now), 1_087_000);
+        assert_eq!(next_cast_visit(now, NEVER_DUE), NEVER_DUE);
     }
 
     #[test]

@@ -4,7 +4,7 @@ use crate::{game_live_pet_kind, game_world_entity, WorldEntity};
 use spacetimedb::ReducerContext;
 
 /// vmangos `Unit::GetCreatePowers(POWER_FOCUS)` for a Hunter pet.
-const MAX_FOCUS: u32 = 100;
+pub(super) const MAX_FOCUS: u32 = 100;
 /// vmangos `Pet::RegenerateFocus`: 25 focus on each tick of its 4 s focus timer.
 const FOCUS_PER_REGENERATION: u32 = 25;
 pub(super) fn next_focus(hunter_pet_id: u64, now_ms: u64) -> u64 {

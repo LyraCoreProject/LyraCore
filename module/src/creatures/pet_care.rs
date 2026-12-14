@@ -126,6 +126,7 @@ fn update_care(ctx: &ReducerContext, mut pet: HunterPet, guid: u64, now: Timesta
             super::hunter_pet::delete_live_hunter_pet(ctx, pet.owner_guid);
             return;
         };
+        super::pet_training::progress(ctx, &live, &pet, (pet.level, level));
         pet.loyalty_level = level;
         pet.loyalty_progress = progress;
     }

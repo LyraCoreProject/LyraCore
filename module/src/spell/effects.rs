@@ -36,11 +36,11 @@ pub(crate) fn arm_spell_retaliation(ctx: &ReducerContext, caster_guid: u64, targ
 }
 
 pub(crate) fn recompute_vitals(ctx: &ReducerContext, unit_guid: u64) {
-    crate::pass::run(ctx, || write_vitals(ctx, unit_guid, false));
+    pool_changed(ctx, unit_guid, super::AuraProjections::default());
 }
 
-pub(super) fn endurance_changed(ctx: &ReducerContext, unit_guid: u64) {
-    crate::pass::run(ctx, || write_vitals(ctx, unit_guid, true));
+pub(super) fn pool_changed(ctx: &ReducerContext, unit_guid: u64, changes: super::AuraProjections) {
+    crate::pass::run(ctx, || write_vitals(ctx, unit_guid, changes));
 }
 
 // Aura::HandleAuraModIncreaseHealthPercent preserves the living unit's health percentage.
@@ -52,13 +52,23 @@ fn endurance_health(health: u32, old_max: u32, new_max: u32) -> u32 {
     ((new_max as f32 * percent / 100.0) as u32).max(1)
 }
 
-fn write_vitals(ctx: &ReducerContext, unit_guid: u64, preserve_health_percent: bool) {
+fn write_vitals(ctx: &ReducerContext, unit_guid: u64, changes: super::AuraProjections) {
     let entities = ctx.db.game_world_entity();
     let Some(mut e) = entities.guid().find(unit_guid) else {
         return;
     };
     if !e.is_player() {
+        let (health, max_health, power, max_power) = (e.health, e.max_health, e.power, e.max_power);
         if crate::creatures::refold_pet_pools(ctx, &mut e) {
+            if changes.pet_health_percent && !e.dead && health > 0 && max_health != e.max_health {
+                e.health = scaled_pool(health, max_health, e.max_health).max(1);
+            }
+            if changes.pet_power_percent && !e.dead && max_power != e.max_power {
+                e.power = scaled_pool(power, max_power, e.max_power);
+            } else if changes.pet_power_flat {
+                let delta = i64::from(e.max_power) - i64::from(max_power);
+                e.power = (i64::from(power) + delta).clamp(0, i64::from(e.max_power)) as u32;
+            }
             e.update(ctx);
         }
         return;
@@ -96,7 +106,7 @@ fn write_vitals(ctx: &ReducerContext, unit_guid: u64, preserve_health_percent: b
         return;
     }
 
-    if preserve_health_percent {
+    if changes.endurance {
         e.health = endurance_health(e.health, e.max_health, new_max_health);
     }
     e.max_health = new_max_health;
@@ -104,6 +114,11 @@ fn write_vitals(ctx: &ReducerContext, unit_guid: u64, preserve_health_percent: b
     e.set_own_pool(own.current.min(new_max_power), new_max_power);
     e.spirit = new_spirit;
     e.update(ctx);
+}
+
+fn scaled_pool(current: u32, old: u32, new: u32) -> u32 {
+    let percent = current as f32 * 100.0 / old.max(1) as f32;
+    ((new as f32 * percent / 100.0) as u32).min(new)
 }
 
 pub(crate) fn recompute_sheet(ctx: &ReducerContext, unit_guid: u64) {

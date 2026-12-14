@@ -3169,6 +3169,7 @@ fn transport_load(dump: &impl TableRows, client: Option<&str>) -> Result<Option<
     let paths = dbc::read_table(&mut chain)?;
     let nodes = dbc::read_table(&mut chain)?;
     let catalogue = crate::transport::catalogue(
+        Some(std::path::Path::new(client)),
         lyracore_package_delta::GAMEOBJECT_FAMILY,
         &paths,
         &nodes,

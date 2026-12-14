@@ -134,9 +134,10 @@ pub(crate) fn max_health_for(ctx: &ReducerContext, race: u8, class: u8, level: u
     }
 }
 
-// Aura 133 imports as A_INERT, so identify Endurance by the passive and use its imported amount.
+// Older spell imports stored Endurance as A_INERT.
 pub(crate) fn is_endurance(spell_id: u32, kind: u8) -> bool {
-    spell_id == 20550 && kind == lyracore_shared::spell::taxonomy::A_INERT
+    use lyracore_shared::spell::taxonomy::{A_INERT, A_MOD_HEALTH_POWER};
+    spell_id == 20550 && matches!(kind, A_INERT | A_MOD_HEALTH_POWER)
 }
 
 pub(crate) fn effective_max_health(

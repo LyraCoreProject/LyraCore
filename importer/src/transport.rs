@@ -23,6 +23,7 @@ pub(crate) struct TransportCatalogue {
 
 /// Joins the world database's `transports` and their type-15 templates to imported taxi paths.
 pub(crate) fn catalogue(
+    data_dir: Option<&std::path::Path>,
     family: &'static str,
     paths: &TaxiPath,
     points: &TaxiPathNode,
@@ -91,19 +92,24 @@ pub(crate) fn catalogue(
         let size: f32 = template
             .number(got::SIZE)
             .with_context(|| format!("transport {entry} has an invalid size"))?;
-        rows.push(
-            Row::new()
-                .with("entry", entry)
-                .with("name", template.text(got::NAME)?.trim())
-                .with("display_id", number(got::DISPLAY_ID)?)
-                .with("size", size)
-                .with("flags", number(got::FLAGS)?)
-                .with("taxi_path_id", path_id)
-                .with("move_speed", speed)
-                .with("accel_rate", accel)
-                .with("period_ms", period_ms)
-                .with("map_id", map_id),
-        );
+        let display = number(got::DISPLAY_ID)?;
+        let mut row = Row::new()
+            .with("entry", entry)
+            .with("name", template.text(got::NAME)?.trim())
+            .with("display_id", display)
+            .with("size", size)
+            .with("flags", number(got::FLAGS)?)
+            .with("taxi_path_id", path_id)
+            .with("move_speed", speed)
+            .with("accel_rate", accel)
+            .with("period_ms", period_ms)
+            .with("map_id", map_id);
+        if let Some(dir) = data_dir {
+            if let Some(mesh) = crate::nav::mmap::deck(dir, display)? {
+                row = row.with("deck_mesh", mesh);
+            }
+        }
+        rows.push(row);
     }
     Ok(TransportCatalogue {
         load: TableLoad::new(family, "game_transport", rows),
@@ -217,6 +223,7 @@ pub(crate) mod tests {
         ])
         .unwrap();
         let catalogue = catalogue(
+            None,
             "dbc",
             &paths(&[1]),
             &TaxiPathNode {
@@ -234,6 +241,7 @@ pub(crate) mod tests {
         let mut nodes = points(293, &[1, 1, 1, 1]);
         nodes.extend(points(292, &[0, 0, 1, 1]));
         let catalogue = catalogue(
+            None,
             "dbc",
             &paths(&[292, 293]),
             &TaxiPathNode { rows: nodes },
@@ -259,6 +267,7 @@ pub(crate) mod tests {
         let mut nodes = points(293, &[1, 1, 1, 1]);
         nodes.extend(points(292, &[0, 0, 1, 1]));
         let catalogue = catalogue(
+            None,
             "dbc",
             &paths(&[292, 293]),
             &TaxiPathNode { rows: nodes },
@@ -273,6 +282,7 @@ pub(crate) mod tests {
     #[test]
     fn a_dump_without_transports_fails_instead_of_clearing_them() {
         let error = catalogue(
+            None,
             "dbc",
             &paths(&[293]),
             &TaxiPathNode { rows: vec![] },
@@ -289,6 +299,7 @@ pub(crate) mod tests {
     #[test]
     fn a_transport_without_imported_path_points_is_omitted() {
         let catalogue = catalogue(
+            None,
             "dbc",
             &paths(&[293]),
             &TaxiPathNode { rows: vec![] },
@@ -309,6 +320,7 @@ pub(crate) mod tests {
                 let mut nodes = points(293, &[1, 1, 1, 1]);
                 nodes.extend(points(292, &[0, 0, 1, 1]));
                 catalogue(
+                    None,
                     family,
                     &paths(&[292, 293]),
                     &TaxiPathNode { rows: nodes },

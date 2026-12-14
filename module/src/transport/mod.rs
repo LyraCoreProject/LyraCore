@@ -243,6 +243,9 @@ pub struct Transport {
     pub accel_rate: u32,
     pub period_ms: u32,
     pub map_id: u32,
+    /// One Detour model tile, absent on imports without this display's mesh.
+    #[default(None::<Vec<u8>>)]
+    pub deck_mesh: Option<Vec<u8>>,
 }
 
 #[derive(Clone)]

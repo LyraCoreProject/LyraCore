@@ -3633,7 +3633,7 @@ impl GateCheck<'_> {
         if effects.is_empty()
             || !effects
                 .iter()
-                .all(|effect| effect.kind == E_DISPEL && effect.radius_yd == 0.0)
+                .all(|effect| effect.kind == E_DISPEL && effect.p1 == 0 && effect.radius_yd == 0.0)
         {
             return Ok(());
         }

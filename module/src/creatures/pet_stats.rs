@@ -1,7 +1,7 @@
 //! The stats a Character's pet takes from its level: vmangos `Pet::InitStatsForLevel` writes them
 //! and the `Pet::Update*` folds read them.
 
-use lyracore_shared::packing::power_type::FOCUS;
+use lyracore_shared::packing::power_type::{FOCUS, MANA};
 use lyracore_shared::spell::taxonomy::{
     COMBAT_ATTACK_POWER, STAT_AGI, STAT_INT, STAT_SPI, STAT_STA, STAT_STR,
 };
@@ -149,11 +149,19 @@ fn init_level(
         take_template_level(ctx, pet, level);
         (pet.max_health, pet.max_power)
     };
+    if !hunter {
+        pet.init_creature_power(mana);
+    }
     let pools = pools(ctx, pet, health, mana, hunter);
     pet.max_health = pools.max_health;
     pet.health = pet.max_health;
-    if let Some(mana) = pools.max_mana {
-        pet.init_creature_power(mana);
+    if !hunter || pet.power_type() == FOCUS {
+        pet.max_power = pools.max_power;
+        if !hunter && pet.power_type() == MANA {
+            pet.power = pet.max_power;
+        } else {
+            pet.power = pet.power.min(pet.max_power);
+        }
     }
     Some((health, mana))
 }
@@ -197,11 +205,48 @@ pub(super) fn settle_vitals(
 
 struct PetPools {
     max_health: u32,
-    /// `None` for a Hunter pet, whose pool is focus.
-    max_mana: Option<u32>,
+    max_power: u32,
 }
 
-/// vmangos `Creature::UpdateMaxHealth` and `Creature::UpdateMaxPower` for a pet.
+struct Pool {
+    flat: f32,
+    multiplier: f32,
+}
+
+impl Pool {
+    fn new() -> Self {
+        Self {
+            flat: 0.0,
+            multiplier: 1.0,
+        }
+    }
+
+    fn maximum(&self, base: u32, stat_bonus: f32) -> u32 {
+        ((base as f32 + (self.flat + stat_bonus)) * self.multiplier) as u32
+    }
+}
+
+// Aura::HandleAuraModIncrease{Health,Energy} writes TOTAL_VALUE. The corresponding
+// percent handlers multiply TOTAL_PCT, after the stamina or intellect adjustment.
+fn pool_modifiers(
+    power: u8,
+    auras: impl Iterator<Item = crate::modifiers::AuraAmount>,
+) -> (Pool, Pool) {
+    let mut hp = Pool::new();
+    let mut mp = Pool::new();
+    for aura in auras.filter(|a| a.kind == lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER) {
+        let amount = aura.total() as f32;
+        match aura.p1 {
+            34 => hp.flat += amount,
+            133 => hp.multiplier *= (100.0 + amount) / 100.0,
+            35 if aura.parameter == i32::from(power) => mp.flat += amount,
+            132 if aura.parameter == i32::from(power) => mp.multiplier *= (100.0 + amount) / 100.0,
+            _ => {}
+        }
+    }
+    (hp, mp)
+}
+
 fn pools(
     ctx: &ReducerContext,
     pet: &WorldEntity,
@@ -209,16 +254,19 @@ fn pools(
     mana: u32,
     hunter: bool,
 ) -> PetPools {
-    let stat = |stat| crate::modifiers::effective_stat(ctx, pet, stat);
+    let power = if hunter { FOCUS } else { pet.power_type() };
+    let (hp, mp) = pool_modifiers(power, crate::modifiers::aura_amounts(ctx, pet.guid));
+    let stat = |stat| crate::modifiers::effective_stat(ctx, pet, stat) as f32;
+    let stamina = stat(STAT_STA) - pet.stamina as f32;
+    let (base, bonus) = match power {
+        FOCUS => (super::pet_power::MAX_FOCUS, 0.0),
+        MANA => (mana, (stat(STAT_INT) - pet.intellect as f32) * 15.0),
+        _ => (crate::world::power_pool::physical_pool_max(power), 0.0),
+    };
     PetPools {
-        max_health: pool_from_stat(health, pet.stamina, stat(STAT_STA), 10).max(1),
-        max_mana: (!hunter).then(|| pool_from_stat(mana, pet.intellect, stat(STAT_INT), 15)),
+        max_health: hp.maximum(health, stamina * 10.0).max(1),
+        max_power: mp.maximum(base, bonus),
     }
-}
-
-fn pool_from_stat(create_pool: u32, create_stat: u32, stat: u32, per_point: i64) -> u32 {
-    let gained = i64::from(stat) - i64::from(create_stat);
-    (i64::from(create_pool) + gained * per_point).clamp(0, i64::from(u32::MAX)) as u32
 }
 
 /// Caps what the pet has at its refolded pools; `false` for no create stats or no change.
@@ -243,17 +291,13 @@ pub(crate) fn refold_pools(ctx: &ReducerContext, pet: &mut WorldEntity) -> bool 
         return false;
     };
     let pools = pools(ctx, pet, health, mana, hunter);
-    let max_mana = pools
-        .max_mana
-        .filter(|_| pet.power_type() == lyracore_shared::packing::power_type::MANA)
-        .unwrap_or(pet.max_power);
-    if (pools.max_health, max_mana) == (pet.max_health, pet.max_power) {
+    if (pools.max_health, pools.max_power) == (pet.max_health, pet.max_power) {
         return false;
     }
     pet.max_health = pools.max_health;
     pet.health = pet.health.min(pet.max_health);
-    pet.max_power = max_mana;
-    pet.power = pet.power.min(max_mana);
+    pet.max_power = pools.max_power;
+    pet.power = pet.power.min(pools.max_power);
     true
 }
 
@@ -444,10 +488,35 @@ mod tests {
 
     #[test]
     fn each_point_of_a_stat_above_or_below_the_create_stat_moves_the_pool() {
-        assert_eq!(pool_from_stat(457, 60, 60, 10), 457);
-        assert_eq!(pool_from_stat(457, 60, 70, 10), 557);
-        assert_eq!(pool_from_stat(643, 70, 50, 15), 343);
-        assert_eq!(pool_from_stat(100, 70, 0, 15), 0);
+        let pool = Pool::new();
+        assert_eq!(pool.maximum(457, 0.0), 457);
+        assert_eq!(pool.maximum(457, 100.0), 557);
+        assert_eq!(pool.maximum(643, -300.0), 343);
+        assert_eq!(pool.maximum(100, -1050.0), 0);
+    }
+
+    #[test]
+    fn pet_pool_percentages_scale_flat_and_stat_bonuses_only_for_the_named_power() {
+        let aura = |p1, power: u8, amount, stacks| crate::modifiers::AuraAmount {
+            kind: lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER,
+            parameter: power.into(),
+            p1,
+            amount,
+            stacks,
+        };
+        let auras = [
+            aura(34, 0, 10, 2),
+            aura(133, 0, 25, 1),
+            aura(133, 0, -20, 1),
+            aura(35, MANA, 30, 1),
+            aura(132, MANA, 50, 1),
+            aura(35, FOCUS, 10, 1),
+        ];
+        let (hp, mana) = pool_modifiers(MANA, auras.into_iter());
+        assert_eq!(hp.maximum(100, -10.0), 110);
+        assert_eq!(mana.maximum(100, 30.0), 240);
+        let (_, focus) = pool_modifiers(FOCUS, auras.into_iter());
+        assert_eq!(focus.maximum(100, 0.0), 110);
     }
 
     #[test]

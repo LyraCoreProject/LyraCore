@@ -19,7 +19,7 @@ pub(crate) fn is_power_type(power_type: u8) -> bool {
 }
 
 /// vmangos `Unit::GetCreatePowers` for rage and energy.
-fn physical_pool_max(power_type: u8) -> u32 {
+pub(crate) fn physical_pool_max(power_type: u8) -> u32 {
     match power_type {
         power_type::RAGE => 1000,
         power_type::ENERGY => 100,

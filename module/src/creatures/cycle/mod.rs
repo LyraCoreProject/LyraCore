@@ -33,7 +33,7 @@ pub(in crate::creatures) use ctx::wake_list;
 pub(crate) use ctx::{
     character_arrived, direct_attack, home_of, leg_position, pet_lost_victim, refresh_follow,
     reselect_victim, run, start_follow, start_pet_chase, stealth_relocated, stop_on_stored_leg,
-    unforced_cast_refused,
+    unforced_cast_refused, visit_autocaster,
 };
 pub(in crate::creatures) use ctx::{selectable_for_attack, set_chase_mode};
 pub(crate) use pet_autocast::PetAutocastSink;
@@ -1778,22 +1778,24 @@ pub(super) fn pet_follow_point(
     (x - distance * sin, y + distance * cos)
 }
 
-/// Unit::ExtrapolateMovement, for straight player movement. Client timestamps are
-/// not server time, so lead from the last reported pose by the fixed half second.
-fn follow_projection(mut at: Point, facing: f32, flags: u32, speed: f32) -> Point {
+/// Unit::ExtrapolateMovement leads the owner by half a second and rotates
+/// the follow offset with the predicted heading.
+fn follow_projection(
+    mut at: Point,
+    facing: f32,
+    flags: u32,
+    speed: f32,
+    pitch: f32,
+    jump: Option<[f32; 4]>,
+) -> (Point, f32) {
     use lyracore_shared::movement_flags as mv;
     use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
-
-    let unsupported = mv::ROOT
-        | mv::ON_TRANSPORT
-        | mv::AIRBORNE
-        | mv::PITCH_UP
-        | mv::PITCH_DOWN
-        | mv::TURN_LEFT
-        | mv::TURN_RIGHT;
-    if flags & mv::STEERING == 0 || flags & unsupported != 0 {
-        return at;
+    let origin = (at, facing);
+    if flags & (mv::ROOT | mv::ON_TRANSPORT | mv::FALLING_FAR | mv::PITCH_UP | mv::PITCH_DOWN) != 0
+    {
+        return origin;
     }
+    let mut heading = facing;
     let strafe = if flags & mv::FORWARD != 0 {
         FRAC_PI_4
     } else {
@@ -1808,10 +1810,43 @@ fn follow_projection(mut at: Point, facing: f32, flags: u32, speed: f32) -> Poin
     } else {
         0.0
     };
-    let (sin, cos) = (facing + angle).sin_cos();
-    at.x += 0.5 * speed * cos;
-    at.y += 0.5 * speed * sin;
-    at
+    let direction = facing + angle;
+    let t = 0.5;
+    if flags & mv::JUMPING != 0 {
+        let Some([cos, sin, xy, vertical]) = jump else {
+            return origin;
+        };
+        if xy.abs() > 60.15 || vertical.abs() > 60.15 || cos.abs() > 1.0 || sin.abs() > 1.0 {
+            return origin;
+        }
+        at.x += cos * xy * t;
+        at.y += sin * xy * t;
+        at.z += t * (vertical - 0.5 * 19.291_105 * t);
+    } else if flags & mv::STEERING != 0 {
+        let (rise, horizontal) = pitch.sin_cos();
+        at.z += t * speed * rise;
+        if flags & (mv::TURN_LEFT | mv::TURN_RIGHT) != 0 {
+            let sign = if flags & mv::TURN_LEFT != 0 {
+                1.0
+            } else {
+                -1.0
+            };
+            let turn = sign * 0.75 * lyracore_shared::constants::speeds::TURN_RATE * t;
+            let radius = sign * 1.295 * speed / PI * horizontal;
+            heading += turn;
+            at.x += radius * ((direction + turn).sin() - direction.sin());
+            at.y += radius * (direction.cos() - (direction + turn).cos());
+        } else {
+            let (sin, cos) = direction.sin_cos();
+            at.x += t * speed * horizontal * cos;
+            at.y += t * speed * horizontal * sin;
+        }
+    }
+    if mv::valid_position(at.x, at.y, at.z, heading) {
+        (at, heading)
+    } else {
+        origin
+    }
 }
 
 fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> Option<PetAction> {
@@ -1839,7 +1874,7 @@ fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> O
                 owner.deck_radius.unwrap_or(owner.combined_radii),
                 owner.either_moving,
             )?,
-            owner.at.z,
+            owner.follow_at.z,
         ),
     };
     if aim == (pet.at.x, pet.at.y) {

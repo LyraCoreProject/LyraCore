@@ -1131,7 +1131,10 @@ impl Aura {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct AuraProjections {
     vitals: bool,
-    endurance: bool,
+    pub(super) endurance: bool,
+    pub(super) pet_health_percent: bool,
+    pub(super) pet_power_percent: bool,
+    pub(super) pet_power_flat: bool,
     sheet: bool,
     mount: bool,
     display: bool,
@@ -1143,8 +1146,11 @@ impl AuraProjections {
     pub(crate) fn of(spell_id: u32, kind: u8, parameter: i32) -> Self {
         Self {
             vitals: crate::modifiers::moves_vitals(kind, parameter)
-                || super::temporary_health(spell_id, kind),
+                || kind == lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER,
             endurance: crate::stats::is_endurance(spell_id, kind),
+            pet_health_percent: false,
+            pet_power_percent: false,
+            pet_power_flat: false,
             sheet: crate::modifiers::moves_sheet(spell_id, kind, parameter),
             mount: crate::mount::mount_aura_moves_mount(kind, parameter),
             display: kind == lyracore_shared::spell::taxonomy::A_TRANSFORM,
@@ -1153,10 +1159,23 @@ impl AuraProjections {
         }
     }
 
+    pub(crate) fn for_effect(spell: u32, kind: u8, parameter: i32, source: i32) -> Self {
+        let mut changes = Self::of(spell, kind, parameter);
+        if kind == lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER {
+            changes.pet_health_percent = source == 133;
+            changes.pet_power_percent = source == 132;
+            changes.pet_power_flat = source == 35;
+        }
+        changes
+    }
+
     pub(super) fn union(self, other: Self) -> Self {
         Self {
             vitals: self.vitals || other.vitals,
             endurance: self.endurance || other.endurance,
+            pet_health_percent: self.pet_health_percent || other.pet_health_percent,
+            pet_power_percent: self.pet_power_percent || other.pet_power_percent,
+            pet_power_flat: self.pet_power_flat || other.pet_power_flat,
             sheet: self.sheet || other.sheet,
             mount: self.mount || other.mount,
             display: self.display || other.display,
@@ -1166,10 +1185,8 @@ impl AuraProjections {
     }
 
     pub(crate) fn refresh(self, ctx: &ReducerContext, unit_guid: u64) {
-        if self.endurance {
-            super::effects::endurance_changed(ctx, unit_guid);
-        } else if self.vitals {
-            super::recompute_vitals(ctx, unit_guid);
+        if self.vitals || self.endurance {
+            super::effects::pool_changed(ctx, unit_guid, self);
         }
         if self.sheet {
             super::recompute_sheet(ctx, unit_guid);
@@ -1276,10 +1293,11 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
             }
         }
         let projections = touched.entry(aura.target_guid).or_default();
-        *projections = projections.union(AuraProjections::of(
+        *projections = projections.union(AuraProjections::for_effect(
             aura.spell_id,
             aura.eff_kind,
             aura.eff_p0,
+            aura.eff_p1,
         ));
         if aura.eff_kind == lyracore_shared::spell::taxonomy::A_SHAPESHIFT {
             exited.push(aura);

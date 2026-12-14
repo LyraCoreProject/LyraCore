@@ -1,8 +1,6 @@
 use lyracore_shared::constants;
 use lyracore_shared::guid;
-#[cfg(feature = "debug_reducers")]
-use spacetimedb::reducer;
-use spacetimedb::{table, ReducerContext, Table};
+use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use crate::{
     game_creature_template, game_melee_attack, game_world_entity, CreatureTemplate, WorldEntity,
@@ -12,6 +10,65 @@ use super::hunter_pet::PetKind;
 use super::pet_spell::{ACT_COMMAND, ACT_REACTION};
 use super::spawn::{build_creature_entity, CreatureSpawn};
 use crate::spell::{CastGateRefusal, CastRefusalReason};
+
+/// Coalesce movement reports within FollowMovementGenerator's 100 ms check.
+#[table(accessor = game_pet_follow_check, scheduled(check_follow))]
+pub struct PetFollowCheck {
+    #[primary_key]
+    #[auto_inc]
+    pub scheduled_id: u64,
+    pub scheduled_at: ScheduleAt,
+    #[unique]
+    pub pet_guid: u64,
+}
+
+crate::outside_table_catalog!(game_pet_follow_check);
+
+pub(crate) fn owner_moved(ctx: &ReducerContext, owner: u64) {
+    let guid = pet_guid_for(owner);
+    let checks = ctx.db.game_pet_follow_check();
+    if checks.pet_guid().find(guid).is_some() {
+        return;
+    }
+    let Some(pet) = pet_of(ctx, owner) else {
+        return;
+    };
+    if pet.dead || pet.target_guid != 0 || current_orders(ctx, owner).command != CMD_FOLLOW {
+        return;
+    }
+    let due = crate::time::now(ctx) + TimeDuration::from_micros(100_000);
+    checks.insert(PetFollowCheck {
+        scheduled_id: 0,
+        scheduled_at: crate::time::schedule_time(ctx, due),
+        pet_guid: guid,
+    });
+}
+
+#[reducer]
+pub(crate) fn check_follow(ctx: &ReducerContext, row: PetFollowCheck) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
+    ctx.db
+        .game_pet_follow_check()
+        .scheduled_id()
+        .delete(row.scheduled_id);
+    if let Some(pet) = ctx.db.game_world_entity().guid().find(row.pet_guid) {
+        super::cycle::refresh_follow(ctx, pet.guid, pet.instance_id);
+        if ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(pet.owner_guid)
+            .is_some_and(|owner| {
+                !owner.dead
+                    && owner.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
+            })
+        {
+            owner_moved(ctx, pet.owner_guid);
+        }
+    }
+}
 
 /// The initial world key for a Character pet and the permanent key for a creature guardian.
 pub(crate) fn pet_guid_for(owner_guid: u64) -> u64 {
@@ -1114,6 +1171,14 @@ pub(crate) fn may_attack(
         .is_some_and(|target| is_valid_pet_target(ctx, &owner, pet_guid, &target))
 }
 
+/// Each hit sees the victim chosen by earlier hits in this update. A dead
+/// victim may still have an attack row until combat cleanup runs.
+fn retaliation_target(victim: Option<&WorldEntity>, attacker: u64) -> u64 {
+    victim
+        .filter(|unit| !unit.dead)
+        .map_or(attacker, |unit| unit.guid)
+}
+
 /// PetAI::AttackedBy and OwnerAttackedBy are hit notifications. Attack timers can be
 /// inherited from another target or armed during a ranged wind-up.
 pub(crate) fn attacked_by(ctx: &ReducerContext, defended: u64, attacker: u64) {
@@ -1131,12 +1196,17 @@ pub(crate) fn attacked_by(ctx: &ReducerContext, defended: u64, attacker: u64) {
         || unit.owner_guid == attacker
         || unit.unit_flags & constants::unit_flags::POSSESSED != 0
         || crate::spell::cannot_react(ctx, unit.guid)
-        || ctx
-            .db
-            .game_melee_attack()
-            .attacker_guid()
-            .find(unit.guid)
-            .is_some()
+    {
+        return;
+    }
+    let previous = ctx.db.game_melee_attack().attacker_guid().find(unit.guid);
+    let victim = previous
+        .as_ref()
+        .and_then(|row| entities.guid().find(row.target_guid));
+    if retaliation_target(victim.as_ref(), attacker) != attacker
+        || previous
+            .as_ref()
+            .is_some_and(|row| row.target_guid == attacker)
     {
         return;
     }
@@ -1147,7 +1217,16 @@ pub(crate) fn attacked_by(ctx: &ReducerContext, defended: u64, attacker: u64) {
     else {
         return;
     };
-    let orders = current_orders(ctx, owner.guid);
+    let mut orders = current_orders(ctx, owner.guid);
+    if let Some(previous) = previous {
+        crate::MeleeAttack::delete(ctx, unit.guid);
+        crate::spell::break_channel(ctx, unit.guid);
+        if orders.command_target == previous.target_guid {
+            orders.command_target = 0;
+            set_pet_command(ctx, orders);
+            orders = current_orders(ctx, owner.guid);
+        }
+    }
     if orders.react == REACT_PASSIVE || orders.command_target != 0 {
         return;
     }
@@ -1290,6 +1369,7 @@ pub(crate) fn cancel_attack_order(ctx: &ReducerContext, owner_guid: u64) {
 }
 
 pub(crate) fn despawn_pet(ctx: &ReducerContext, pet_guid: u64) {
+    ctx.db.game_pet_follow_check().pet_guid().delete(pet_guid);
     let Some(pet) = ctx.db.game_world_entity().guid().find(pet_guid) else {
         return;
     };
@@ -1375,6 +1455,15 @@ mod tests {
     fn a_pet_walks_at_its_owners_rate_following_and_at_the_pet_rate_otherwise() {
         assert_eq!(walk_speed(true), 2.5);
         assert!((walk_speed(false) - 2.85715).abs() < 0.00001);
+    }
+
+    #[test]
+    fn simultaneous_hits_keep_the_first_living_attacker_until_it_dies() {
+        let mut first = crate::helpers::tests::entity(42, 0, 0, 0, 0);
+        assert_eq!(retaliation_target(None, 42), 42);
+        assert_eq!(retaliation_target(Some(&first), 7), 42);
+        first.dead = true;
+        assert_eq!(retaliation_target(Some(&first), 7), 7);
     }
 
     #[test]

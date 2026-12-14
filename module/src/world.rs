@@ -1258,6 +1258,9 @@ fn apply_movement(
         crate::creatures::cycle::stealth_relocated(ctx, &mover, old_flags);
     }
 
+    if mover.is_player() && (moved || old_flags != mover.movement_flags) {
+        crate::creatures::pet::owner_moved(ctx, mover.guid);
+    }
     if let Some(relay_body) = relay_body {
         crate::native::visibility::motion(ctx, mover_guid, opcode, &relay_body);
     }

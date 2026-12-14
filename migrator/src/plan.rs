@@ -179,6 +179,8 @@ pub(crate) struct MigratedHunterPet {
     pub(crate) xp: u32,
     pub(crate) loyalty_level: u8,
     pub(crate) loyalty_progress: u32,
+    #[serde(default)]
+    pub(crate) training_points: i32,
     pub(crate) happiness: u32,
     /// Each `spell | active << 24`, as the source's `pet_spell` holds them.
     #[serde(default)]
@@ -912,6 +914,7 @@ fn hunter_pet(
             xp: pet.xp,
             loyalty_level: pet.loyalty.clamp(1, 6),
             loyalty_progress: pet.loyalty_points,
+            training_points: pet.training_points,
             happiness: pet.happiness,
             spells: kept(
                 &pet.spells,
@@ -2083,6 +2086,7 @@ mod tests {
             xp: 10,
             loyalty: 3,
             loyalty_points: 100,
+            training_points: -7,
             happiness: 500_000,
             spells: vec![100 | (0xC1 << 24), 300 | (0x01 << 24)],
             buttons: Vec::new(),
@@ -2106,6 +2110,7 @@ mod tests {
         };
         assert_eq!(active.name, "Pet 2");
         assert_eq!(active.level, 20);
+        assert_eq!(active.training_points, -7);
         assert!(!active.rename_allowed);
         let details: Vec<_> = plan.findings.iter().map(|f| f.detail.as_str()).collect();
         assert!(

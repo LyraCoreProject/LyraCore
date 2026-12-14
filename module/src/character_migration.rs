@@ -160,6 +160,7 @@ pub struct MigratedHunterPet {
     pub xp: u32,
     pub loyalty_level: u8,
     pub loyalty_progress: u32,
+    pub training_points: i32,
     pub happiness: u32,
     /// Each `spell | state << 24`, as the source's `pet_spell` holds them.
     pub spells: Vec<u32>,
@@ -1498,6 +1499,7 @@ impl Arrival<'_> {
             self.guid,
             pet.creature_entry,
             pet.react_state,
+            pet.training_points,
             (pet.untrain_cost, pet.untrained_at_secs),
         );
         Ok(())
