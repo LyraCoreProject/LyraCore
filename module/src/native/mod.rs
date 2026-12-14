@@ -113,6 +113,9 @@ pub(crate) use member_stats::{
 pub(crate) use motion_permit::{
     sweep_delete_game_native_motion_permit, sweep_transfer_game_native_motion_permit,
 };
+pub(crate) use party::{
+    sweep_delete_game_group_transfer_roster, sweep_transfer_game_group_transfer_roster,
+};
 pub(crate) use realm_party::{
     sweep_delete_game_group_join_reset, sweep_transfer_game_group_join_reset,
 };
