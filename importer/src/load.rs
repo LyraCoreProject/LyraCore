@@ -1170,6 +1170,7 @@ mod tests {
         ("items", "game_creature_loot"),
         ("items", "game_item_property_weight"),
         ("items", "game_item_query"),
+        ("items", "game_item_required_target"),
         ("items", "game_item_set_item"),
         ("items", "game_item_template"),
         ("items", "game_item_wrapper"),

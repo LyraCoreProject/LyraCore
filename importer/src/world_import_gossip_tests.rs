@@ -404,6 +404,37 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
 }
 
 #[test]
+fn jail_prisoners_keep_the_escape_script_before_windsor_enables_gossip() {
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    for (entry, script) in [(9022, 2209), (9679, 2210)] {
+        let source = source_with_scripts(&[([900, 2], script)], &[]);
+        edit_source(
+            &source,
+            &format!(
+                "UPDATE creature_template SET entry = {entry}, npc_flags = 0 WHERE entry = 100"
+            ),
+        );
+        let accepted = BTreeSet::from([(ScriptTable::Gossip, script as u32)]);
+        let plan = plan_with_scripts(&source, &args, &accepted).unwrap();
+        let options = crate::load::loaded_text(&plan.loads, "game_gossip_option");
+        assert!(options
+            .iter()
+            .any(|row| row.contains(&format!("entry={entry},"))));
+        let scripts = crate::load::loaded_text(&plan.loads, "game_gossip_script");
+        assert!(scripts.iter().any(|row| row
+            .contains(&format!("scope={},", gossip_script_scope::ENTRY_OPTION))
+            && row.ends_with(&format!("script_id={script}"))));
+    }
+}
+
+#[test]
 fn disciple_imports_the_ready_menu_script_only_with_his_template() {
     let source = source_with_scripts(&[([900, 2], 202)], &[]);
     edit_source(

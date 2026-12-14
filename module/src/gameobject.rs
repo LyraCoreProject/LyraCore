@@ -234,6 +234,8 @@ pub struct GameObjectQuery {
     pub entry: u32,
     pub icon: String,
     pub data: Vec<i32>,
+    #[default(0u32)]
+    pub faction: u32,
 }
 
 // A type-18 template's vmangos summoningRitual data: data0, data1, data2, data3 and data6.

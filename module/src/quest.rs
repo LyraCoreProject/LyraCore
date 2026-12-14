@@ -1,5 +1,6 @@
 pub(crate) mod named;
 pub(crate) mod replacements;
+pub(crate) mod smokey;
 
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use lyracore_shared::condition::Unavailable;

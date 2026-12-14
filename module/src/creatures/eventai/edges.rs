@@ -10,7 +10,7 @@ use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
 use crate::creatures::{
     ame, ashenvale_escorts, barrens_escorts, daphne, darkshore_follow, demetria, erland, grark,
-    ignatz, kernobee, miran, obsidion, piznik, quest_escorts, remtravel, rinji, tapoke,
+    ignatz, jail_break, kernobee, miran, obsidion, piznik, quest_escorts, remtravel, rinji, tapoke,
     thousand_needles, volcor,
 };
 use crate::creatures::{arathi_escorts, breen};
@@ -364,6 +364,9 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         crate::creatures::clockwork::MORTAR | crate::creatures::clockwork::BOMB => crate::creatures::clockwork::forget(ctx, payload.creature_guid),
         crate::creatures::cleaner::ENTRY => crate::creatures::cleaner::forget(ctx, payload.creature_guid),
         12920 | 12939 => crate::creatures::triage::forget(ctx, payload.creature_guid),
+        jail_break::WINDSOR | jail_break::REGINALD => {
+            jail_break::died(ctx, payload.entry, payload.creature_guid, payload.instance_id);
+        }
         crate::creatures::torek::ENTRY => crate::creatures::torek::died(ctx, payload.creature_guid),
         _ => {}
     }
@@ -872,6 +875,11 @@ pub(super) fn send_script_event(
     };
     if !runs_eventai(ctx, &creature) {
         return;
+    }
+    if matches!(creature.entry, jail_break::DUGHAL | jail_break::TOBIAS) {
+        if let Some(player) = invoker {
+            jail_break::free(ctx, &creature, player);
+        }
     }
     if creature.map_id == 43 && creature.entry == 3678 {
         if let Some(player) = invoker {

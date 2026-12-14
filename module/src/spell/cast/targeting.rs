@@ -3122,6 +3122,10 @@ fn apply_delegating_effect(
             }
             EffectHit::none()
         }
+        E_SCRIPTED if crate::quest::smokey::explosives(e) => {
+            crate::quest::smokey::detonate(ctx, caster_guid);
+            EffectHit::none()
+        }
         E_SCRIPTED => {
             reset_cooldowns(ctx, caster_guid, e);
             if e.script_id != 0 {

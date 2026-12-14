@@ -52,8 +52,8 @@ use crate::gossip::{
     game_point_of_interest,
 };
 use crate::items::tables::{
-    game_durability_cost, game_durability_quality, game_item_query, game_item_set_bonus,
-    game_item_set_item, game_item_wrapper, game_page_text, game_vendor_stock,
+    game_durability_cost, game_durability_quality, game_item_query, game_item_required_target,
+    game_item_set_bonus, game_item_set_item, game_item_wrapper, game_page_text, game_vendor_stock,
 };
 use crate::items::temporary_enchantment::game_spell_enchant_charges;
 use crate::meeting_stone::game_meeting_stone;
@@ -176,6 +176,11 @@ pub(super) fn load(
             |row| row.id,
             |id| db.game_item_property_weight().id().delete(id),
         ),
+        (ITEM_FAMILY, "game_item_required_target") => {
+            keyed!(db, mode, rows, game_item_required_target.id, |row| {
+                names_only_base_templates(row.creature_entry, row.item_entry)
+            })
+        }
         (ITEM_FAMILY, "game_item_query") => {
             keyed!(db, mode, rows, game_item_query.entry, |row| row.entry > 0
                 && row.entry < OPERATOR_TEMPLATE_ID_FLOOR)

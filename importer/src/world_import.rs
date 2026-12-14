@@ -2315,7 +2315,8 @@ fn gameobject_template_rows(
             Row::new()
                 .with("entry", entry)
                 .with("icon", meta.icon.as_str())
-                .with("data", Value::I32s(meta.query_data.to_vec())),
+                .with("data", Value::I32s(meta.query_data.to_vec()))
+                .with("faction", meta.faction),
         );
         go_template_rows.push(go_template_row(entry, meta, chest_respawn_secs, bounds));
         // GameObjectInfo::IsServerOnly reads a different word for each type.
@@ -2865,6 +2866,44 @@ fn items_findings(
     )
 }
 
+// An item can name several alternative creatures, including both live and dead targets.
+// Check against the source templates, not just placements retained by this world profile.
+fn item_required_targets(
+    dump: &impl TableRows,
+    items: &std::collections::HashSet<u64>,
+) -> Result<TableLoad> {
+    let creatures = dump
+        .columns("creature_template", &["entry"])?
+        .iter()
+        .map(|row| row.number::<u32>("entry"))
+        .collect::<Result<std::collections::HashSet<_>>>()?;
+    let mut rows = Vec::new();
+    for row in dump.rows("item_required_target")?.iter() {
+        let entry = row.number::<u32>("entry")?;
+        let target = row.number::<u32>("target_entry")?;
+        let dead = match row.number::<u32>("type")? {
+            1 => false,
+            2 => true,
+            _ => continue,
+        };
+        if !items.contains(&u64::from(entry)) || target == 0 || !creatures.contains(&target) {
+            continue;
+        }
+        rows.push(
+            Row::new()
+                .with("id", rows.len() as u32 + 1)
+                .with("item_entry", entry)
+                .with("creature_entry", target)
+                .with("dead", dead),
+        );
+    }
+    Ok(TableLoad::new(
+        lyracore_package_delta::ITEM_FAMILY,
+        "game_item_required_target",
+        rows,
+    ))
+}
+
 fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let entries = vmangos_creature_entries(dump, args)?;
     let mut loot_ids = HashMap::new();
@@ -2897,6 +2936,9 @@ fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<D
     let set_item_count = items.set_items.len() as u64;
     let replacement = items.replacement.clone();
     let mut loads = item_loads(items);
+    let targets = item_required_targets(dump, &replacement.entries)?;
+    let target_count = targets.rows.len() as u64;
+    loads.push(targets);
     let weight_count = weights.as_ref().map_or(0, |load| load.rows.len() as u64);
     loads.extend(weights);
     let pages = page_text_load(dump)?;
@@ -2906,7 +2948,12 @@ fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<D
         loads,
         stamps: vec![(
             lyracore_package_delta::ITEM_FAMILY,
-            template_count + wrapper_count + set_item_count + weight_count + page_count,
+            template_count
+                + wrapper_count
+                + set_item_count
+                + weight_count
+                + page_count
+                + target_count,
         )],
         item_replacement: Some(replacement),
         world_source_manifest: Some(serde_json::to_string_pretty(&items_findings(

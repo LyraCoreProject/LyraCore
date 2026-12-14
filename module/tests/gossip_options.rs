@@ -709,13 +709,60 @@ fn gossip_object(shard: &Standalone, entry: u32, kind: u8, word: usize) -> u64 {
         "gameobjects",
         "game_gameobject_query",
         "insert",
-        &spacetimedb::sats::bsatn::to_vec(&vec![(entry, String::new(), data)]).unwrap(),
+        &spacetimedb::sats::bsatn::to_vec(&vec![(entry, String::new(), data, 5_130_101u32)])
+            .unwrap(),
     );
     shard.assert_call(
         "debug_spawn_gameobject_at_feet",
         &["1", &entry.to_string(), "1"],
     );
     lyracore_package_delta::packed_gameobject_spawn_guid(entry)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn object_gossip_checks_directional_reactions_and_nearby_players() {
+    let (shard, mut wire, _) = stage("object-reaction");
+    let giver = gossip_object(&shard, 5_130_031, 2, 3);
+    menu_with_option(&shard, MENU, "Read", 0);
+    shard.insert_row(
+        "game_faction_template",
+        &[("id", &5_130_101), ("enemy_group", &1)],
+    );
+    shard.insert_row(
+        "game_faction_template",
+        &[("id", &5_130_102), ("faction_group", &1)],
+    );
+    shard.assert_sql("UPDATE game_world_entity SET faction_template = 5130102 WHERE guid = 1");
+    shard.insert_row(
+        "game_gossip_condition",
+        &[("condition_id", &5130103), ("kind", &44), ("value_1", &3)],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_gossip_menu_profile_option SET cond_type = {}, cond_value_1 = 5130103 WHERE row_id = {PROFILE_OPTION}",
+        gossip_condition::REFERENCE
+    ));
+    let mut open = || gossip_packets(&mut wire, 0x0b1, giver.to_le_bytes().to_vec());
+    // The player sees a neutral object, while the object sees a hostile player.
+    assert_eq!(first_label(&open()), "Read");
+    shard.assert_sql(
+        "UPDATE game_gossip_condition SET flags = 2, value_1 = 1 WHERE condition_id = 5130103",
+    );
+    assert_eq!(first_label(&open()), "Read");
+    shard.assert_sql(
+        "UPDATE game_gossip_condition SET kind = 56, value_2 = 5 WHERE condition_id = 5130103",
+    );
+    assert_eq!(first_label(&open()), "Read");
+    shard.assert_sql("UPDATE game_gossip_condition SET value_1 = 2 WHERE condition_id = 5130103");
+    empty_options(&open());
+    shard.assert_sql(
+        "UPDATE game_faction_template SET enemy_group = 0, friend_group = 1 WHERE id = 5130101",
+    );
+    assert_eq!(first_label(&open()), "Read");
+    shard.assert_sql(
+        "UPDATE game_gossip_condition SET flags = 3, value_1 = 1 WHERE condition_id = 5130103",
+    );
+    assert_eq!(first_label(&open()), "Read");
 }
 
 #[test]
