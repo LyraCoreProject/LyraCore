@@ -8,8 +8,13 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
+known_gaps = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/logon/realms.rs", function = "realm_refresh_uses_seconds_and_zero_freezes_the_startup_list", rung = "unit" },
+    { path = "module/src/native/logon/realms.rs", function = "only_local_ipv4_clients_receive_the_private_endpoint", rung = "unit" },
+    { path = "module/src/native/logon/realms.rs", function = "build_and_security_gate_the_classic_offline_flag", rung = "unit" },
+    { path = "module/src/native/logon/realms.rs", function = "realm_counts_follow_the_account_and_realm_pair", rung = "unit" },
     { path = "module/src/native/logon.rs", function = "classic_realm_categories_use_the_client_zone_table", rung = "unit" },
     { path = "module/src/native/logon.rs", function = "classic_realms_are_unique_sorted_and_have_the_reference_footer", rung = "unit" },
 ]
@@ -21,27 +26,3 @@ symbol = "AuthSocket::LoadRealmlistAndWriteIntoBuffer"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "The Realm list repeats the same Account character count for every Realm. Counts should reflect the Characters on each individual Realm."
-path = "module/src/native/logon.rs"
-symbol = "native_logon_receive"
-evidence = "vmangos d9173eca src/realmd/AuthSocket.cpp:1050–1071 reads realmcharacters for the Realm and Account together. The Module counts once before iterating Realms."
-
-[[known_gaps]]
-description = "Configured flags and the Classic build suffix are visible, but unsupported builds and access restrictions do not dynamically mark a Realm offline."
-path = "module/src/native/logon.rs"
-symbol = "native_logon_receive"
-evidence = "vmangos d9173eca src/realmd/AuthSocket.cpp:1072–1091 formats the Classic name and flags for each Realm. The Module has no per-Realm build list or access threshold."
-
-[[known_gaps]]
-description = "Each Realm advertises one address to all clients. vmangos selects a local or external address according to the client’s network."
-path = "module/src/native/logon.rs"
-symbol = "native_logon_receive"
-evidence = "vmangos d9173eca src/realmd/RealmList.cpp:290 Realm::GetAddressForClient and src/realmd/AuthSocket.cpp:1092. The Module always sends realm.address."
-
-[[known_gaps]]
-description = "A change to a Realm name or address appears on the next list request. In vmangos, after a refresh the previous details remain visible until a request reaches the configured refresh deadline (20 seconds by default). With refresh disabled, the startup list stays in use."
-path = "module/src/native/logon.rs"
-symbol = "native_logon_receive"
-evidence = "vmangos d9173eca src/realmd/Main.cpp:193 and realmd.conf.dist.in:108-111,178 set RealmsStateUpdateDelay. AuthSocket.cpp:1032 calls RealmList.cpp:151-163 UpdateIfNeed, which skips reload for zero or before the deadline. Core c16fa4b8f module/src/config.rs:180-234 updates game_realm directly and logon.rs:188-199 reads current rows on each request."
