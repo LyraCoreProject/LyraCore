@@ -1515,7 +1515,7 @@ mod character_fence_tripwire {
         ("module/src/reputation.rs", 1, "a new rep row needs a live or stored Character — no write to the character"),
         ("module/src/stats.rs", 2, "set_character_level reads (race, class) and writes level/xp for a guid the caller already resolved through a fenced entity (the GM command caller's live entity) or through the FENCED `debug::debug_set_level`; the core itself also serves guids with no character row, so the gate belongs at its callers"),
         ("module/src/xp.rs", 1, "rested-pool drain keyed on the ATTACKER's guid, which came from a live entity (kill credit)"),
-        ("module/src/rest.rs", 2, "the rest-state flip takes a live `mover` entity; the 30s accrual pass is BACKGROUND (no entity anywhere in it) and so carries its OWN `is_in_transit` fence — begin_transfer persists with set_offline:false, which is the branch that would have stopped the rest clock, so an escrowed character keeps resting==true and stays in the scan"),
+        ("module/src/rest.rs", 1, "the rest-state flip looks up the live mover by guid. The indexed background scan separately checks is_in_transit"),
         ("module/src/talent.rs", 1, "the guid comes from the caller's live entity"),
         ("module/src/trainer.rs", 1, "the learn target repair after a publish reads every Character guid, one behind the Transfer Gate included, and adds missed spellbook rows; no write to the Character row"),
         ("module/src/gm.rs", 2, "set_gm_level is FENCED (character_by_name); the two raw reads are gm_command's own Account authority probe and its .money write, both on the GM command caller's live-entity guid"),
@@ -3242,6 +3242,7 @@ mod combat_rows_forget_tripwire {
         "restore",
         "retry_escape_at",
         "set_autocast_due",
+        "start_running", // Only changes WALK_MODE and broadcasts the gait.
         "store_list_timers",
         "teleport_facing",
         "watch_autocast",
