@@ -1282,6 +1282,26 @@ path = "importer/src/eventai_vmangos.rs"
 function = "argelmach_and_tervosh_scripts_replace_their_eventai"
 rung = "unit"
 
+[[tests]]
+path = "module/src/creatures/sarilus.rs"
+function = "only_sarilus_summons_take_both_passives_in_script_order"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/fairbanks.rs"
+function = "only_an_untransformed_fairbanks_answers_ashbringer"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/named/fairbanks.rs"
+function = "fairbanks_heal_wraps_its_timer_when_due_above_a_quarter_health"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/named/fairbanks.rs"
+function = "fairbanks_resets_his_other_timers_on_the_attempt"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -1576,17 +1596,6 @@ symbol = "plan"
 evidence = "Bucket 1, quest_end_scripts the importer refuses: quest_end_scripts 985 now accepts waypoint movement. At 23 seconds command 5 requests withDelayed, which Source::interrupt_casts rejects. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 3986 Sarilus Foulborne: missing casts (summoned elemental passives), movement or combat controls; vmangos C++ AI `npc_sarilus_foulborne`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/the_barrens/the_barrens.cpp:821 `npc_sarilus_foulborne` (GetAI_npc_sarilus_foulborne). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[tests]]
-path = "module/src/encounter/dungeons/scarlet_monastery.rs"
-function = "the_abbot_joins_mograines_six_assisting_entries"
-rung = "unit"
-
-[[known_gaps]]
 description = "Creature 4429 Goblin Pit Crewman: missing casts; No vmangos EventAI. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -1603,12 +1612,6 @@ description = "Creature 4490 Grenka Bloodscreech: missing casts; vmangos C++ AI 
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:544 `npc_grenka_bloodscreech` (GetAI_npc_grenka_bloodscreech). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 4542 High Inquisitor Fairbanks: missing Heal, top-threat Sleep, exact 25% shield threshold, Ashbringer transformation, despawn or emote, phase or HP rules, presentation or state; vmangos C++ AI `boss_high_inquisitor_fairbanks`. Bucket 2: C++ script_name. Instance population 189, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_high_inquisitor_fairbanks.cpp:148 `boss_high_inquisitor_fairbanks` (GetAI_boss_high_inquisitor_fairbanks). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 4551 Michael Garrett: missing casts. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."

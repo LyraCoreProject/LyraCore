@@ -59,12 +59,6 @@ const VISHAS: &[Action] = &[
     }),
     on_attempt(2767, Victim, (5000, 5000), (5000, 15000)),
 ];
-const FAIRBANKS: &[Action] = &[
-    fixed(12096, OTHER, 40000, 40000),
-    fixed(11647, Caster, 0, 0).below(26),
-    // Dispel_Timer never counts down: UpdateAI decrements DispelMagic_Timer instead.
-    fixed(8282, Victim, 10000, 25000),
-];
 const SLIMS_FRIEND: &[Action] = &[
     retry(7992, Victim, (5000, 8900), (8400, 15300)).flags(AURA_NOT_PRESENT),
     retry(15582, Victim, (500, 500), (2100, 5600)),
@@ -292,7 +286,6 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
     Some(match entry {
         3974 => LOKSEY,
         3983 => VISHAS,
-        4542 => FAIRBANKS,
         4971 => SLIMS_FRIEND,
         8400 => OBSIDION,
         9028 => GRIZZLE,
@@ -353,7 +346,6 @@ mod tests {
         let cases: &[(u32, &[u32])] = &[
             (3974, &[17164, 6742]),
             (3983, &[0, 0, 2767]),
-            (4542, &[12096, 11647, 8282]),
             (4971, &[7992, 15582]),
             (8400, &[12734, 10101]),
             (9028, &[6524, 8269]),
@@ -430,10 +422,7 @@ mod tests {
 
     #[test]
     fn eastern_one_shots_distinguish_attempts_from_successful_casts() {
-        for (action, threshold, reset) in [
-            (rotation(4542)[1], Some(26), Reset::OnAttempt),
-            (rotation(16573)[0], None, Reset::OnSuccess),
-        ] {
+        for (action, threshold, reset) in [(rotation(16573)[0], None, Reset::OnSuccess)] {
             assert_eq!(action.slot.target, Caster);
             assert_eq!(action.below_pct, threshold);
             assert_eq!(action.reset, reset);
