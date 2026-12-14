@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/nav/random.rs", function = "command_three_samples_reachable_polygons_and_clips_the_opposite_ray", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "thekal_revives_the_selected_zealot_instead_of_the_caster", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "direct_casts_accept_custom_spells_within_the_template_store", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "direct_faction_changes_restore_on_combat_stop", rung = "unit" },
@@ -717,9 +718,3 @@ description = "The eventai.command aggregate remains open pending a full-world a
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "The previous upper bounds were 456 full-world and 107 alliance-single. World Source creature_ai_scripts has 41 distinct script IDs with newly handled operands, including 20 resistance writes (1246003–1246012 and 1246103–1246112), three flag changes (649204, 981601, 1518402), two phase selections (727602, 728602), two combat-stop factions (243401, 981606) and 14 percentage thresholds. Script IDs do not count imported event rules. See vmangos d9173eca src/game/Maps/ScriptCommands.cpp ScriptCommand_FieldSet, ModifyFlags, SetPhase, SetFaction, Invincibility and Flee. Horde Laborer 1471802 requests assistance."
-
-[[known_gaps]]
-description = "Command 3 samples random ground points on the Module’s walkability grid. Near polygon boundaries the distribution and clipped endpoints can differ from Detour polygon sampling."
-path = "module/src/creatures/eventai/relay/point.rs"
-symbol = "random_position"
-evidence = "World Source 46417908 has 12 distance and six random rows in creature_ai_scripts. Rows 1103003 and 1103004 use radius 5 and report points 2 and 3. Row 397702 uses target 12 with key 2 for Mograine, entry 3976 in instance_scarlet_monastery.cpp. Generic script 2608 at four seconds adds one yard to the player’s X. Compare vmangos d9173eca Map::ScriptCommand_MoveTo, WorldObject::GetNearPointAroundPosition, WorldObject::GetRandomPoint and Map::GetWalkRandomPosition. Only SF_MOVETO_POINT_MOVEGEN reports an arrival to CreatureEventAI::MovementInform."

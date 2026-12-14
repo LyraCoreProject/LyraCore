@@ -57,12 +57,11 @@ impl Kind {
             .find(|kind| u64::from(kind.code()) == code)
     }
 
-    /// The largest BSATN size of one row; a navigation row without obstruction is 1,024 bytes
-    /// shorter.
+    /// Maximum fixed grid payload, excluding variable-length Detour polygons.
     fn row_bytes(self) -> u64 {
         match self {
             Self::Terrain => 617,
-            Self::Navigation => 1_564,
+            Self::Navigation => 1_568,
         }
     }
 
@@ -207,10 +206,10 @@ struct Generation {
 }
 
 impl Generation {
-    /// The cells it holds and the most they can weigh, as a run prints them.
+    /// The grid estimate excludes optional polygon data.
     fn size(&self) -> String {
         format!(
-            "{}/{} cells, at most {} MB",
+            "{}/{} cells, at most {} MB excluding polygons",
             self.stored_cells,
             self.expected_cells,
             self.stored_cells * Kind::from_code(self.kind).map_or(0, Kind::row_bytes) / 1_000_000

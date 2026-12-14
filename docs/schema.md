@@ -2578,7 +2578,9 @@ from the same rows. `game_terrain_cell` holds the cells, keyed by the btree
 `(generation_id, key)` with `key` = `cell_key(map, cell_x, cell_y)`: 145 MCVT heights, the MCLQ
 liquid level, the area id and a deep-water tile mask. `game_navigation_cell` holds navigation
 cells under the same key: the lowest height, the walkability bits (`WALK_BYTES`) and the
-obstruction grid, empty when nothing obstructs the cell. All three tables are private and outside
+obstruction grid, empty when nothing obstructs the cell. The `polygons` bytes are empty on
+maps without a Detour mesh. Otherwise a version byte precedes whole polygons intersecting
+the cell, including neighbour references and detail triangles for height queries. All three tables are private and outside
 the table catalog; the importer reads them by SQL as the Operator, and Packages read them through
 Core's height, area and route queries and the navigation fixture operations. Readers read only the
 active generation;
