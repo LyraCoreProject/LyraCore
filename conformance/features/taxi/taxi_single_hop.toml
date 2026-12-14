@@ -3,7 +3,7 @@ id = "taxi_single_hop"
 system = "taxi"
 scope = "A Character queries a known flight master, sees known flight nodes, pays for a direct flight from Stormwind to Sentinel Hill, follows its mount spline and lands. A reconnect resumes from the saved position after the Character enters the world. Taxi chains are outside this Behavior."
 requests = ["0x00C7", "0x01AA", "0x01AC", "0x01AD"]
-replies = ["0x00A9", "0x00C7", "0x00DD", "0x014E", "0x016E", "0x016F", "0x01A9", "0x01AB", "0x01AE"]
+replies = ["0x00A9", "0x00C5", "0x00C7", "0x00DD", "0x014E", "0x016E", "0x016F", "0x01A9", "0x01AB", "0x01AE"]
 dependencies = ["connection_identity"]
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["taxi_single_hop", "taxi_single_hop__late_observer", "taxi_single_hop__reconnect"]
@@ -170,6 +170,11 @@ path = "module/src/taxi.rs"
 function = "movement_wakeups_do_not_postpone_the_zone_check"
 rung = "unit"
 
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "a_three_node_route_pays_each_leg_on_entry_and_lands_at_the_last_node"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "Reconnect weather is not controlled by the scenario. In the 2026-11-05 narrow audit on 311a3858, zone_weather_sound / 0x02F4 expected 0 and received 8556 twice; zone_weather_type expected 0 and received 3 twice. The Golden Trace and fresh Reference capture both have fine weather, while the imported candidate has a light sandstorm. Weather::ReGenerate selects weather independently and Weather::GetSound maps that state to 8556. The after-fix audit on b38526fa instead received sound 8533 and type 1 twice (light rain), again against expected 0/0; weather remains uncontrolled. On 8f0e832f (harness 004d8d7), candidate, Golden and fresh Reference all send fine weather, sound 0 and type 0, so both data signatures are absent in this sample; no weather control was added. A scenario author must control or separately measure weather; this is a fixture difference, not a taxi rule failure."
 path = "module/src/weather.rs"
@@ -192,12 +197,6 @@ description = "LyraCore grants the AOI as a square of five 50 yd cells, so a vie
 path = "crates/lyracore-shared/src/spatial.rs"
 symbol = "BOX_HALF_SPAN"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/GridNotifiers.cpp"
-
-[[known_gaps]]
-description = "vmangos ExecuteTeleportNear sends the first MSG_MOVE_TELEPORT copy with the stored movement time of the mover and the second with the server clock. LyraCore stamps both with the server clock, so the two copies are not 200 ms apart as recorded."
-path = "module/src/native/teleport.rs"
-symbol = "finish_near"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp"
 
 [[known_gaps]]
 description = "The passenger receives the PLAYER_FLAGS update 1192 ms early on the flight with a late observer. The delivery tolerance is 1150 ms."
