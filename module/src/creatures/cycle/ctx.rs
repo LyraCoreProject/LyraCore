@@ -2975,7 +2975,13 @@ impl PetSink for CtxWorld<'_> {
                         .as_ref()
                         .map_or(pet::REACT_AGGRESSIVE, |row| row.react_state);
                     let movement = if state.is_some_and(|row| row.guardian_stay) {
-                        PetOrder::Stay(pet_at)
+                        let stay = if p.entry == 15901 {
+                            crate::creatures::patrol::summon_home(self.ctx, p.guid)
+                                .map_or(pet_at, |home| home.at)
+                        } else {
+                            pet_at
+                        };
+                        PetOrder::Stay(stay)
                     } else {
                         PetOrder::Follow
                     };

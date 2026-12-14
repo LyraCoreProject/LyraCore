@@ -673,6 +673,17 @@ pub(super) fn apply(
 ) -> bool {
     use Outcome::*;
     let caster = script_caster(e.spell_id, e.effect_index, immediate, original);
+    if e.spell_id == 12766 && e.effect_index == 1 && e.p0 > 0 {
+        summon::place(
+            ctx,
+            caster,
+            original,
+            e,
+            summon::Summon::Wild(e.p0 as u32, None),
+            dest,
+        );
+        return true;
+    }
     if crate::spell::winter_veil::apply(ctx, e, caster) {
         return true;
     }

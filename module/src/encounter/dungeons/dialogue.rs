@@ -48,7 +48,13 @@ pub(crate) fn zone_yell(ctx: &ReducerContext, unit: WorldEntity, text: u32) {
     speak(ctx, unit, text, 0, Some(CREATURE_ZONE_YELL));
 }
 
-fn speak(ctx: &ReducerContext, unit: WorldEntity, text: u32, target: u64, mode: Option<u8>) {
+pub(crate) fn speak(
+    ctx: &ReducerContext,
+    unit: WorldEntity,
+    text: u32,
+    target: u64,
+    mode: Option<u8>,
+) {
     if let Some(line) = ctx.db.game_creature_ai_broadcast_text().id().find(text) {
         let chat_type = mode.unwrap_or(line.chat_type);
         if line.sound_id != 0 {

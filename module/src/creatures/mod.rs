@@ -30,6 +30,7 @@ pub(crate) mod felwood;
 pub(crate) mod festival;
 pub(crate) mod grark;
 pub(crate) mod guardian;
+mod guardian_scripts;
 mod hostile_summon;
 pub(crate) mod hunter_pet;
 mod hunter_pet_aura;

@@ -100,6 +100,10 @@ fn offset(
     }
 }
 
+fn eranikus_line(spell: u32, roll: impl FnOnce() -> u32) -> Option<u32> {
+    (spell == 12766).then(|| 4438 + roll())
+}
+
 pub(super) fn place(
     ctx: &ReducerContext,
     caster: u64,
@@ -153,7 +157,21 @@ pub(super) fn place(
             } else {
                 None
             };
-            place_temporary_summon(ctx, credited.as_ref().unwrap_or(&unit), entry, at).map(|_| ())
+            place_temporary_summon(ctx, credited.as_ref().unwrap_or(&unit), entry, at).map(|guid| {
+                if let Some(text) =
+                    eranikus_line(effect.spell_id, || super::caster_roll(ctx, caster, 7))
+                {
+                    if let Some(speaker) = ctx.db.game_world_entity().guid().find(guid) {
+                        crate::encounter::dungeons::dialogue::speak(
+                            ctx,
+                            speaker,
+                            text,
+                            caster,
+                            Some(lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER),
+                        );
+                    }
+                }
+            })
         }
         Summon::Guardian(entry) => {
             let count = ctx
@@ -388,6 +406,13 @@ pub(super) fn merge_oozes(ctx: &ReducerContext, caster: u64, target: u64) {
 #[cfg(test)]
 mod tests {
     use super::{child, object_seconds, Summon::*};
+
+    #[test]
+    fn eranikus_whisper_draws_from_all_eight_lines_only_for_poison_cloud() {
+        assert_eq!(super::eranikus_line(12766, || 0), Some(4438));
+        assert_eq!(super::eranikus_line(12766, || 7), Some(4445));
+        assert_eq!(super::eranikus_line(28561, || unreachable!()), None);
+    }
 
     #[test]
     fn corrupt_forces_of_nature_summons_celebras_guardians() {
