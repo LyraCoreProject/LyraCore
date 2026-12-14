@@ -59,6 +59,8 @@ pub(crate) struct Source {
     events: Vec<Event>,
     event_ai_entries: BTreeSet<u32>,
     source_maps: BTreeMap<u32, BTreeSet<u32>>,
+    // Target 11 names a source spawn, even when this partition has no local copy.
+    named_creatures: BTreeMap<u32, u32>,
     scripts: BTreeMap<u32, Vec<Command>>,
     delayed: BTreeMap<&'static str, BTreeMap<u32, Vec<Command>>>,
     broadcasts: BTreeMap<u32, Broadcast>,
@@ -621,10 +623,29 @@ impl Source {
             .filter(|command| command.kind == 55)
             .flat_map(|command| command.longs)
             .collect();
+        let named: BTreeSet<_> = std::iter::once(&scripts)
+            .chain(delayed.values())
+            .flat_map(|table| table.values().flatten())
+            .filter(|c| c.target == 11)
+            .map(|c| c.target_params[0])
+            .collect();
+        let mut named_creatures = BTreeMap::new();
+        let creature_rows = source.columns(
+            "creature",
+            &["guid", "id", "id2", "id3", "id4", "id5", "map"],
+        )?;
+        for row in creature_rows.iter() {
+            let spawn = row.number::<u32>("guid")?;
+            if named.contains(&spawn) {
+                let entry = row.number::<u32>("id")?;
+                if entry != 0 {
+                    named_creatures.insert(spawn, entry);
+                }
+            }
+        }
         Ok(Self {
-            source_maps: spawn_maps(
-                &source.columns("creature", &["id", "id2", "id3", "id4", "id5", "map"])?,
-            )?,
+            named_creatures,
+            source_maps: spawn_maps(&creature_rows)?,
             events,
             event_ai_entries: source
                 .columns("creature_template", &["entry", "ai_name"])?
@@ -1618,6 +1639,7 @@ impl Source {
             .world
             .creature_spawns
             .get(&spawn)
+            .or_else(|| self.named_creatures.get(&spawn))
             .ok_or_else(|| format!("target:11:spawn:{spawn}"))?;
         Ok(crate::world_import::world_guid(
             u64::from(*entry),
@@ -2899,6 +2921,7 @@ mod tests {
     pub(super) fn source() -> Source {
         Source {
             guardian_entries: BTreeMap::new(),
+            named_creatures: BTreeMap::new(),
             source_maps: BTreeMap::new(),
             events: Vec::new(),
             event_ai_entries: BTreeSet::from([100]),
