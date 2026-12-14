@@ -60,6 +60,33 @@ pub(crate) fn credit(ctx: &ReducerContext, guid: u64, honor: i32, victim_guid: u
     super::send_raw_to_character(ctx, guid, opcode, body);
 }
 
+/// World::SendZoneText sends system chat to both factions in the named zone.
+pub(crate) fn zone_text(ctx: &ReducerContext, zone: u32, text: &str) {
+    use super::game_native_player;
+    use crate::game_world_entity;
+    use lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage;
+    let packet = super::bounded(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
+        codec::build_gm_system_message(text.into()),
+    )));
+    for session in ctx.db.game_native_player().by_zone().filter(zone) {
+        if ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(session.character_guid)
+            .is_some_and(|player| player.zone_id == zone)
+        {
+            super::send_raw(
+                ctx,
+                session.connection_id,
+                packet.opcode,
+                packet.body.clone(),
+                false,
+            );
+        }
+    }
+}
+
 /// Map::SendToPlayers filters by the opposing team across the whole map instance.
 pub(crate) fn zone_under_attack(
     ctx: &ReducerContext,
