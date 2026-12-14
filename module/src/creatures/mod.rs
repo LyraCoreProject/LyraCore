@@ -28,6 +28,7 @@ pub(crate) mod eventai;
 mod fairbanks;
 pub(crate) mod felwood;
 pub(crate) mod festival;
+pub(crate) mod gizelton;
 pub(crate) mod grark;
 pub(crate) mod guardian;
 mod guardian_scripts;

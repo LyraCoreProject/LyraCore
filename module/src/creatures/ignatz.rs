@@ -254,7 +254,11 @@ fn range_due(remaining: &mut u64, delta: u64) -> bool {
     }
 }
 
-fn within_escort_range(distance_sq: f32, escort_radius: f32, member_radius: f32) -> bool {
+pub(super) fn within_escort_range(
+    distance_sq: f32,
+    escort_radius: f32,
+    member_radius: f32,
+) -> bool {
     distance_sq < (100.0 + escort_radius + member_radius).powi(2)
 }
 

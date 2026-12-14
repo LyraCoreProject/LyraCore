@@ -1717,6 +1717,7 @@ pub(crate) fn accept_offered_quest(
     if let GiverKind::Creature(entry) = giver {
         crate::creatures::windsor::accept(ctx, giver_guid, player_guid, entry, quest_entry);
         crate::creatures::stormwind_duels::accept(ctx, giver_guid, player_guid, entry, quest_entry);
+        crate::creatures::gizelton::accept(ctx, giver_guid, player_guid, entry, quest_entry);
         crate::creatures::ignatz::accept(ctx, giver_guid, player_guid, entry, quest_entry);
         crate::creatures::u2_e::follow::accept(ctx, giver_guid, player_guid, entry, quest_entry);
     }

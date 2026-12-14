@@ -323,6 +323,7 @@ crate::creatures::death_talon::reset(ctx,&creature);
     demetria::reset(ctx, &creature, true);
     match creature.entry {
         quest_escorts::THERYLUNE | quest_escorts::DALINDA => quest_escorts::spawn(ctx, creature.guid),
+        crate::creatures::gizelton::CORK => crate::creatures::gizelton::spawn(ctx, creature.guid),
         ashenvale_escorts::FEERO => ashenvale_escorts::spawn(ctx, creature.guid),
         remtravel::ENTRY => remtravel::spawn(ctx, creature.guid),
         volcor::ENTRY => volcor::spawn(ctx, creature.guid),
@@ -370,6 +371,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         crate::creatures::clockwork::MORTAR | crate::creatures::clockwork::BOMB => crate::creatures::clockwork::forget(ctx, payload.creature_guid),
         crate::creatures::cleaner::ENTRY => crate::creatures::cleaner::forget(ctx, payload.creature_guid),
         12920 | 12939 => crate::creatures::triage::forget(ctx, payload.creature_guid),
+        crate::creatures::gizelton::CORK => crate::creatures::gizelton::failed(ctx, payload.creature_guid),
         crate::creatures::torek::ENTRY => crate::creatures::torek::died(ctx, payload.creature_guid),
         _ => {}
     }
@@ -611,6 +613,12 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
         || (owner.map_id, owner.instance_id) != (unit.map_id, unit.instance_id)
     {
         return;
+    }
+    if !owner.dead
+        && owner.entry == crate::creatures::gizelton::CORK
+        && kind == EventKind::OnSummonedDeath
+    {
+        crate::creatures::gizelton::died(ctx, summoner, summon);
     }
     if !owner.dead && owner.entry == ashenvale_escorts::FEERO && kind == EventKind::OnSummonedDeath
     {
