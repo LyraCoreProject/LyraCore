@@ -249,6 +249,15 @@ pub(crate) fn liquid_at(
     at: crate::world::Position,
 ) -> Option<Liquid> {
     let (x, y, z) = at.point();
+    if let Some((level, magma)) =
+        crate::vmap::model_liquid(ctx, map_id, x, y, z + LIQUID_SAMPLE_OFFSET)
+    {
+        return Some(Liquid {
+            level,
+            deep: false,
+            magma: magma && ((level - (z + LIQUID_SAMPLE_OFFSET)) * 10.0) as i32 >= 0,
+        });
+    }
     let (cx, cy, cell, legacy) = cell_at(ctx, map_id, x, y)?;
     let level = surface(&cell, cx, cy, x, y)?;
     let ground = lyracore_shared::terrain::interpolate(&cell.heights, cx, cy, x, y)?;

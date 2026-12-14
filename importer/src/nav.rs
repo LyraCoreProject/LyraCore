@@ -26,6 +26,7 @@ pub(crate) struct WmoTri {
     pub(crate) tri: Tri,
     pub(crate) group_id: u32,
     pub(crate) mogp_flags: u32,
+    pub(crate) liquid: Option<bool>,
 }
 
 pub(crate) enum Mesh {
@@ -40,6 +41,107 @@ impl Mesh {
             Self::M2(tris) => tris.len(),
         }
     }
+}
+
+// Classic MLIQ has a 30-byte header and 8 bytes per vertex. The WMO crate
+// retains only a header, so read this chunk from the group before placement.
+fn liquid_chunk(bytes: &[u8]) -> Option<&[u8]> {
+    let mut rest = bytes;
+    while rest.len() >= 8 {
+        let size = u32::from_le_bytes(rest[4..8].try_into().ok()?) as usize;
+        let tag = &rest[..4];
+        rest = &rest[8..];
+        if tag == b"PGOM" {
+            rest = rest.get(68..)?;
+            continue;
+        }
+        if tag == b"QILM" {
+            return rest.get(..size);
+        }
+        rest = rest.get(size..)?;
+    }
+    None
+}
+
+fn append_liquid(data: &[u8], group_id: u32, kind: u32, tris: &mut Vec<WmoTri>) -> Result<()> {
+    anyhow::ensure!(data.len() >= 30, "truncated MLIQ header");
+    let word = |i: usize| u32::from_le_bytes(data[i..i + 4].try_into().unwrap());
+    let (cols, rows, nx, ny) = (
+        word(0) as usize,
+        word(4) as usize,
+        word(8) as usize,
+        word(12) as usize,
+    );
+    if nx == 0 || ny == 0 {
+        return Ok(());
+    }
+    anyhow::ensure!(
+        cols.checked_sub(1) == Some(nx)
+            && rows.checked_sub(1) == Some(ny)
+            && cols <= (data.len() - 30) / 8 / rows,
+        "invalid MLIQ dimensions"
+    );
+    let flags = data[30 + cols * rows * 8..]
+        .get(..nx * ny)
+        .context("truncated MLIQ tiles")?;
+    let (ox, oy) = (f32::from_bits(word(16)), f32::from_bits(word(20)));
+    let vertex = |x: usize, y: usize| {
+        let z = f32::from_bits(word(30 + 8 * (x + cols * y) + 4));
+        [
+            ox + x as f32 * lyracore_shared::terrain::QUAD,
+            oy + y as f32 * lyracore_shared::terrain::QUAD,
+            z,
+        ]
+    };
+    for (i, flag) in flags.iter().enumerate() {
+        if flag & 15 == 15 {
+            continue;
+        }
+        let (x, y) = (i % nx, i / nx);
+        let (a, b, c, d) = (
+            vertex(x, y),
+            vertex(x + 1, y),
+            vertex(x + 1, y + 1),
+            vertex(x, y + 1),
+        );
+        let entry = if kind == 0 {
+            u32::from(flag & 15) + 1
+        } else {
+            kind
+        };
+        for tri in [[a, b, c], [a, c, d]] {
+            anyhow::ensure!(
+                tri.iter().flatten().all(|n| n.is_finite()),
+                "invalid MLIQ vertex"
+            );
+            tris.push(WmoTri {
+                tri,
+                group_id,
+                mogp_flags: 0,
+                liquid: Some(entry <= 20 && (entry - 1) % 4 == 2),
+            });
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn classic_model_liquid_uses_vertex_heights_and_skips_hidden_tiles() {
+    let mut bytes = Vec::new();
+    for word in [3u32, 2, 2, 1, 0, 0, 0] {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes.extend([0; 2]);
+    for height in 0..6 {
+        bytes.extend([0; 4]);
+        bytes.extend((height as f32).to_le_bytes());
+    }
+    bytes.extend([0, 0x8f]);
+    let mut tris = Vec::new();
+    append_liquid(&bytes, 7, 1, &mut tris).unwrap();
+    assert_eq!(tris.len(), 2);
+    assert_eq!(tris[0].tri[2][2], 4.0);
+    assert_eq!(tris[1].tri[1], tris[0].tri[2]);
 }
 
 // MOPY collision: 0x08 set, or neither 0x04 nor 0x02 set.
@@ -61,6 +163,16 @@ fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
             .with_context(|| format!("reading {gname}"))?;
         let group = crate::collision::parse_wmo_group(&bytes, &gname)
             .with_context(|| format!("parsing {gname}"))?;
+        if let Some(data) = liquid_chunk(&bytes) {
+            let kind = if root.flags & 4 != 0 {
+                group.group_liquid
+            } else if group.group_liquid == 15 {
+                0
+            } else {
+                group.group_liquid.saturating_add(1)
+            };
+            append_liquid(data, group.group_index, kind, &mut tris)?;
+        }
         let v = &group.vertex_positions;
         for (t, idx) in group.vertex_indices.chunks_exact(3).enumerate() {
             let collidable = group
@@ -83,6 +195,7 @@ fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
                 ],
                 group_id: group.group_index,
                 mogp_flags: group.flags,
+                liquid: None,
             });
         }
     }
@@ -786,13 +899,15 @@ fn rasterize_slice(
             ]
         };
         match &meshes[&p.name] {
-            Mesh::Wmo(rows) => world_tris.extend(rows.iter().map(|w| VmapTri {
-                verts: transform(&w.tri),
-                class: TriClass::Wmo {
-                    group_id: w.group_id,
-                    mogp_flags: w.mogp_flags,
-                },
-            })),
+            Mesh::Wmo(rows) => {
+                world_tris.extend(rows.iter().filter(|w| w.liquid.is_none()).map(|w| VmapTri {
+                    verts: transform(&w.tri),
+                    class: TriClass::Wmo {
+                        group_id: w.group_id,
+                        mogp_flags: w.mogp_flags,
+                    },
+                }))
+            }
             Mesh::M2(rows) => world_tris.extend(rows.iter().map(|t| VmapTri {
                 verts: transform(t),
                 class: TriClass::M2,

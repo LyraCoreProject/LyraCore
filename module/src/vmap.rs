@@ -1105,6 +1105,18 @@ pub(crate) fn probe_floor_z(
     ray(ctx, map_id, instance_id, top, bottom, RayFlavor::Collision).map(|hit| hit[2])
 }
 
+pub(crate) fn model_liquid(
+    ctx: &ReducerContext,
+    map_id: u32,
+    x: f32,
+    y: f32,
+    z: f32,
+) -> Option<(f32, bool)> {
+    use lyracore_shared::terrain::cell_index;
+    let triangles = fetcher(ctx, map_id)(cell_index(x)?, cell_index(y)?)?;
+    lyracore_shared::vmap::model_liquid(triangles.as_ref(), x, y, z)
+}
+
 pub(crate) fn area_info(
     ctx: &ReducerContext,
     map_id: u32,
@@ -1138,7 +1150,9 @@ fn tri_is_indoor(tri: &VmapTri) -> bool {
         lyracore_shared::vmap::TriClass::Wmo { mogp_flags, .. } => {
             lyracore_shared::vmap::group_is_indoor(mogp_flags)
         }
-        lyracore_shared::vmap::TriClass::M2 => false,
+        lyracore_shared::vmap::TriClass::M2 | lyracore_shared::vmap::TriClass::Liquid { .. } => {
+            false
+        }
     }
 }
 

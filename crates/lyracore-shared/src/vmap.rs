@@ -7,6 +7,7 @@ pub const INSTANCE_SLICE_MAPS: &[u32] = &[36];
 pub enum TriClass {
     Wmo { group_id: u32, mogp_flags: u32 },
     M2,
+    Liquid { group_id: u32, magma: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -22,6 +23,7 @@ pub const HEADER_BYTES: usize = 5;
 
 const CLASS_WMO: u8 = 0;
 const CLASS_M2: u8 = 1;
+const CLASS_LIQUID: u8 = 2;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum DecodeError {
@@ -41,6 +43,7 @@ pub fn encode(tris: &[VmapTri]) -> Vec<u8> {
                 mogp_flags,
             } => (CLASS_WMO, group_id, mogp_flags),
             TriClass::M2 => (CLASS_M2, 0, 0),
+            TriClass::Liquid { group_id, magma } => (CLASS_LIQUID, group_id, u32::from(magma)),
         };
         buf.push(tag);
         buf.extend_from_slice(&group_id.to_le_bytes());
@@ -79,6 +82,10 @@ pub fn decode(blob: &[u8]) -> Result<Vec<VmapTri>, DecodeError> {
                 mogp_flags,
             },
             CLASS_M2 => TriClass::M2,
+            CLASS_LIQUID => TriClass::Liquid {
+                group_id,
+                magma: mogp_flags != 0,
+            },
             other => return Err(DecodeError::BadClassTag(other)),
         };
         let mut verts = [[0.0f32; 3]; 3];
@@ -109,8 +116,10 @@ pub fn cast_ray<T: AsRef<[VmapTri]>>(
     b: [f32; 3],
     flavor: RayFlavor,
 ) -> Option<[f32; 3]> {
-    let want =
-        |tri: &VmapTri| flavor == RayFlavor::Collision || matches!(tri.class, TriClass::Wmo { .. });
+    let want = |tri: &VmapTri| {
+        matches!(tri.class, TriClass::Wmo { .. })
+            || (flavor == RayFlavor::Collision && matches!(tri.class, TriClass::M2))
+    };
     nearest_hit(fetch, a, b, want).map(|(t, _)| point_at(a, b, t))
 }
 
@@ -120,6 +129,9 @@ pub fn cast_floor<T: AsRef<[VmapTri]>>(
     b: [f32; 3],
 ) -> Option<[f32; 3]> {
     nearest_hit(fetch, a, b, |tri| {
+        if matches!(tri.class, TriClass::Liquid { .. }) {
+            return false;
+        }
         let normal = cross3(
             sub3(tri.verts[1], tri.verts[0]),
             sub3(tri.verts[2], tri.verts[0]),
@@ -160,6 +172,46 @@ fn nearest_hit<T: AsRef<[VmapTri]>>(
         }
     }
     best
+}
+
+// A model supplies water only over its own supporting group, never through another floor.
+pub fn model_liquid(tris: &[VmapTri], x: f32, y: f32, z: f32) -> Option<(f32, bool)> {
+    if !tris
+        .iter()
+        .any(|t| matches!(t.class, TriClass::Liquid { .. }))
+    {
+        return None;
+    }
+    let height = |t: &VmapTri| {
+        let lo = t.verts.iter().map(|v| v[2]).fold(f32::INFINITY, f32::min) - 1.0;
+        let hi = t
+            .verts
+            .iter()
+            .map(|v| v[2])
+            .fold(f32::NEG_INFINITY, f32::max)
+            + 1.0;
+        segment_tri_hit([x, y, hi], [x, y, lo], t.verts).map(|f| hi + f * (lo - hi))
+    };
+    let (floor, group) = tris
+        .iter()
+        .filter_map(|t| {
+            let TriClass::Wmo { group_id, .. } = t.class else {
+                return None;
+            };
+            let floor = height(t)?;
+            (z > floor - 2.0).then_some((floor, group_id))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))?;
+    tris.iter().find_map(|t| {
+        let TriClass::Liquid { group_id, magma } = t.class else {
+            return None;
+        };
+        if group_id != group {
+            return None;
+        }
+        let surface = height(t)?;
+        (surface > floor).then_some((surface, magma))
+    })
 }
 
 fn point_at(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
@@ -345,6 +397,35 @@ mod tests {
             verts: [[0.0, 0.0, z], [1.0, 0.0, z], [0.0, 1.0, z]],
             class,
         }
+    }
+
+    #[test]
+    fn model_water_requires_a_matching_floor_and_never_blocks_movement() {
+        let floor = tri(
+            2.0,
+            TriClass::Wmo {
+                group_id: 7,
+                mogp_flags: 0,
+            },
+        );
+        let water = tri(
+            8.0,
+            TriClass::Liquid {
+                group_id: 7,
+                magma: false,
+            },
+        );
+        let tris = decode(&encode(&[floor, water])).unwrap();
+        assert_eq!(model_liquid(&tris, 0.1, 0.1, 4.0), Some((8.0, false)));
+        assert_eq!(model_liquid(&tris, 0.1, 0.1, 0.0), None);
+        assert_eq!(model_liquid(&tris[1..], 0.1, 0.1, 4.0), None);
+        assert!(cast_ray(
+            &mut |_, _| Some(&tris),
+            [0.1, 0.1, 10.0],
+            [0.1, 0.1, 3.0],
+            RayFlavor::Collision
+        )
+        .is_none());
     }
 
     #[test]

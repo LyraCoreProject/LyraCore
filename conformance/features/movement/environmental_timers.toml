@@ -10,6 +10,8 @@ scenarios = ["environmental_timers"]
 deliberate_deviations = []
 prerequisites = []
 
+known_gaps = []
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Objects/Player.cpp"
@@ -48,12 +50,6 @@ path = "module/tests/terrain_generation.rs"
 function = "increased_breath_preserves_air_spent_and_survives_the_next_tick"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Water supplied only by a world model cannot start the breath timer. vmangos checks the liquid surface and floor at the Character’s position in that model before falling back to terrain water."
-path = "module/src/terrain.rs"
-symbol = "liquid_at"
-evidence = "module/src/breath.rs update_environment gets breath water from liquid_at, which reads only the terrain cell populated from MCNK liquid by importer/src/terrain.rs collect_cells. vmangos d9173eca src/game/Maps/GridMap.cpp TerrainInfo::getLiquidStatus queries src/game/vmap/VMapManager2.cpp GetLiquidLevel through ModelInstance::GetLiquidLevel and WmoLiquid::GetLiquidHeight."
-
 [[tests]]
 path = "module/src/terrain.rs"
 function = "breath_uses_the_local_surface_and_skips_dry_tiles"
@@ -67,4 +63,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/breath.rs"
 function = "magma_pulses_after_one_second_then_every_two_seconds"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/vmap.rs"
+function = "model_water_requires_a_matching_floor_and_never_blocks_movement"
 rung = "unit"
