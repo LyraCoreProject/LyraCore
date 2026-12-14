@@ -21,6 +21,39 @@ pub struct ItemDynFlags {
 
 crate::outside_table_catalog!(game_item_dynflags);
 
+// Keep the nested product in existing Mail and Auction rows and Peer Calls
+// unchanged. A signed attachment already carries ITEM_FIELD_CREATOR separately.
+#[derive(SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoredFlags {
+    pub unlocked: bool,
+    pub wrapped_entry: u32,
+    pub wrapped_unlocked: bool,
+    pub gift_creator_guid: u64,
+}
+
+impl StoredFlags {
+    pub(crate) fn with_crafter(self, crafter_guid: u64) -> DynFlags {
+        DynFlags {
+            unlocked: self.unlocked,
+            wrapped_entry: self.wrapped_entry,
+            wrapped_unlocked: self.wrapped_unlocked,
+            gift_creator_guid: self.gift_creator_guid,
+            crafter_guid,
+        }
+    }
+}
+
+impl DynFlags {
+    pub(crate) fn stored(self) -> StoredFlags {
+        StoredFlags {
+            unlocked: self.unlocked,
+            wrapped_entry: self.wrapped_entry,
+            wrapped_unlocked: self.wrapped_unlocked,
+            gift_creator_guid: self.gift_creator_guid,
+        }
+    }
+}
+
 /// An `ItemDynFlags` row without its Item, for an Item that is between two Item rows.
 #[derive(SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DynFlags {

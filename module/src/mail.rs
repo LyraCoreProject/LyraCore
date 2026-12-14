@@ -136,7 +136,9 @@ pub(crate) fn attach_guid(
 pub struct MailDynFlags {
     #[primary_key]
     pub mail_id: u64,
-    pub dynflags: DynFlags,
+    pub dynflags: crate::items::dynflags::StoredFlags,
+    #[default(0)]
+    pub crafter_guid: u64,
 }
 crate::outside_table_catalog!(game_mail_dynflags);
 
@@ -145,14 +147,16 @@ pub(crate) fn attached_dynflags(ctx: &ReducerContext, mail_id: u64) -> Option<Dy
         .game_mail_dynflags()
         .mail_id()
         .find(mail_id)
-        .map(|row| row.dynflags)
+        .map(|row| row.dynflags.with_crafter(row.crafter_guid))
 }
 
 fn attach_dynflags(ctx: &ReducerContext, mail_id: u64, dynflags: Option<DynFlags>) {
     if let Some(dynflags) = dynflags {
-        ctx.db
-            .game_mail_dynflags()
-            .insert(MailDynFlags { mail_id, dynflags });
+        ctx.db.game_mail_dynflags().insert(MailDynFlags {
+            mail_id,
+            dynflags: dynflags.stored(),
+            crafter_guid: dynflags.crafter_guid,
+        });
     }
 }
 
