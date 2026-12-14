@@ -1,5 +1,6 @@
 //! npc_tonk_mortarAI, npc_tonk_mineAI, npc_steam_tonkAI and npc_goblin_bomb_dispenserAI in
-//! world/npcs_special.cpp, and npc_pats_hellfire_guyAI in stranglethorn_vale.cpp.
+//! world/npcs_special.cpp, npc_pats_hellfire_guyAI in stranglethorn_vale.cpp and
+//! npc_jinxed_voodoo_pileAI in zulgurub_trash.cpp.
 use super::{ahnqiraj::cast, despawn_creature_entity, TickScope};
 use crate::{
     combat, game_world_entity,
@@ -13,11 +14,14 @@ pub(super) const BOMB: u32 = 8937;
 pub(super) const HELLFIRE_GUY: u32 = 15073;
 pub(super) const MINE: u32 = 15368;
 pub(super) const TONK: u32 = 15328;
+/// The Gurubashi a Jinxed Hoodoo Pile trap summons.
+pub(super) const VOODOO_PILE: u32 = 15047;
 const PET_BOMB_PASSIVE: u32 = 13260;
 const BOMB_EXPLOSION: u32 = 13259;
 const MORTAR_EXPLOSION: u32 = 27745;
 const HELLFIRE_CAST_VISUAL: u32 = 24207;
 const MINE_DETONATE: u32 = 25099;
+const WILL_OF_HAKKAR: u32 = 24178;
 /// npc_tonk_mineAI::MoveInLineOfSight compares `GetDistance`, which leaves out both radii.
 const MINE_REACH_YD: f32 = 2.0;
 
@@ -33,6 +37,10 @@ pub enum ClockworkAction {
     MineArmed,
     /// A Steam Tonk without a possessor dies, checked from three seconds after Reset.
     CheckTonk,
+    /// A Gurubashi looks each update for a player within five yards to mind control.
+    SeekVictim,
+    /// Once its Will of Hakkar started, a Gurubashi dies as soon as it charms nobody.
+    HoldVictim,
 }
 
 impl ClockworkAction {
@@ -43,6 +51,7 @@ impl ClockworkAction {
             Self::HellfireVisual => HELLFIRE_GUY,
             Self::ArmMine | Self::MineArmed => MINE,
             Self::CheckTonk => TONK,
+            Self::SeekVictim | Self::HoldVictim => VOODOO_PILE,
         }
     }
 }
@@ -70,6 +79,7 @@ impl Clockwork {
             HELLFIRE_GUY => (ClockworkAction::HellfireVisual, 2000, None),
             MINE => (ClockworkAction::ArmMine, 3000 + 1, None),
             TONK => (ClockworkAction::CheckTonk, 3000 + 1, None),
+            VOODOO_PILE => (ClockworkAction::SeekVictim, 0, None),
             _ => return None,
         };
         Some((
@@ -99,7 +109,9 @@ impl Clockwork {
             ClockworkAction::HellfireVisual
             | ClockworkAction::ArmMine
             | ClockworkAction::MineArmed
-            | ClockworkAction::CheckTonk => (Some(self), None),
+            | ClockworkAction::CheckTonk
+            | ClockworkAction::SeekVictim
+            | ClockworkAction::HoldVictim => (Some(self), None),
         }
     }
 }
@@ -161,6 +173,35 @@ fn poll(ctx: &ReducerContext, unit: &WorldEntity, timer: &mut Clockwork, now: u6
             combat::force_creature_death(ctx, unit.guid);
             false
         }
+        ClockworkAction::SeekVictim | ClockworkAction::HoldVictim => {
+            if spell::charm::charm_of(ctx, unit.guid).is_some() {
+                return true;
+            }
+            if timer.action == ClockworkAction::HoldVictim {
+                combat::force_creature_death(ctx, unit.guid);
+                return false;
+            }
+            let Some(player) = super::eventai::movement::nearest_player(ctx, unit.guid, 5) else {
+                return true;
+            };
+            let started = spell::start_creature_spell(
+                ctx,
+                spell::CreatureSpellStart {
+                    caster_guid: unit.guid,
+                    caster_level: unit.level as u8,
+                    spell_id: WILL_OF_HAKKAR,
+                    mode: Direct,
+                    target: spell::CreatureSpellTarget::Unit(player),
+                    interrupt_previous: false,
+                    admission: spell::CreatureSpellCasterAdmission::Living,
+                },
+            );
+            if started.is_ok() {
+                timer.action = ClockworkAction::HoldVictim;
+                super::eventai::start_zone_combat(ctx, unit.guid);
+            }
+            true
+        }
         _ => false,
     }
 }
@@ -172,6 +213,8 @@ fn polled(action: ClockworkAction) -> bool {
             | ClockworkAction::ArmMine
             | ClockworkAction::MineArmed
             | ClockworkAction::CheckTonk
+            | ClockworkAction::SeekVictim
+            | ClockworkAction::HoldVictim
     )
 }
 
@@ -197,7 +240,10 @@ pub(super) fn on_spawn(ctx: &ReducerContext, unit: &WorldEntity) {
 
 pub(super) fn on_evade(ctx: &ReducerContext, unit: &WorldEntity) {
     // The bomb's Reset is empty. Only ResetCreature renews its passive and fuse.
-    if matches!(unit.entry, MORTAR | HELLFIRE_GUY | MINE | TONK) {
+    if matches!(
+        unit.entry,
+        MORTAR | HELLFIRE_GUY | MINE | TONK | VOODOO_PILE
+    ) {
         on_spawn(ctx, unit);
     }
 }
@@ -281,6 +327,7 @@ mod tests {
             (HELLFIRE_GUY, ClockworkAction::HellfireVisual, 2100),
             (MINE, ClockworkAction::ArmMine, 3101),
             (TONK, ClockworkAction::CheckTonk, 3101),
+            (VOODOO_PILE, ClockworkAction::SeekVictim, 100),
         ] {
             unit.entry = entry;
             let (timer, passive) = Clockwork::arm(&unit, 100).unwrap();
@@ -292,6 +339,8 @@ mod tests {
             assert!(polled(action));
         }
         assert_eq!(ClockworkAction::MineArmed.entry(), MINE);
+        assert_eq!(ClockworkAction::HoldVictim.entry(), VOODOO_PILE);
+        assert!(polled(ClockworkAction::HoldVictim));
         assert!(!polled(ClockworkAction::FireMortar));
         assert!(!polled(ClockworkAction::ExplodeBomb));
     }
