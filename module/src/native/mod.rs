@@ -109,7 +109,10 @@ pub(crate) use realm_party::{
     sweep_delete_game_group_join_reset, sweep_transfer_game_group_join_reset,
 };
 pub(crate) use teleport::expire_near_teleports_pass;
-pub(crate) use ticket::{sweep_delete_game_gm_ticket, sweep_transfer_game_gm_ticket};
+pub(crate) use ticket::{
+    sweep_delete_game_gm_ticket, sweep_delete_game_gm_ticket_listener,
+    sweep_transfer_game_gm_ticket, sweep_transfer_game_gm_ticket_listener,
+};
 pub(crate) use transfer::{
     arriving_from as transfer_arriving_from, departed as forget_transfer_departure,
     departures_toward as transfer_departures_toward,
