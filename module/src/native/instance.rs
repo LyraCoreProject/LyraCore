@@ -36,9 +36,13 @@ pub(crate) fn raid_group_required(ctx: &ReducerContext, guid: u64) {
 
 /// A World Port into a raid map also shows the time to its Raid Reset, as vmangos
 /// `WorldSession::HandleMoveWorldportAckOpcode` does.
+///
+/// Only a running countdown is shown again: vmangos `Player::UpdateHomebindTime` sends
+/// SMSG_RAID_GROUP_ONLY when a countdown starts or a running one is hidden, never on arrival.
 pub(super) fn replay(ctx: &ReducerContext, guid: u64, entry: crate::character::WorldEntry) {
-    let row = ctx.db.game_instance_removal().character_guid().find(guid);
-    removal_changed(ctx, guid, row.as_ref());
+    if let Some(row) = ctx.db.game_instance_removal().character_guid().find(guid) {
+        removal_changed(ctx, guid, Some(&row));
+    }
     if entry != crate::character::WorldEntry::WorldPort {
         return;
     }

@@ -1640,6 +1640,47 @@ fn enter_request() -> Vec<u8> {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_port_into_a_battleground_and_back_sends_no_raid_group_reminder() {
+    const SMSG_RAID_GROUP_ONLY: u16 = 0x0286;
+    let shard = warsong("battleground-no-raid-group-only", 1);
+    deserter_spell(&shard);
+    let (mut connection, guid) = world_session(&shard);
+    fill_at_level(&shard, 0, 1, 1);
+    connection
+        .call(
+            "debug_queue_for_battleground",
+            json!([guid, WARSONG_GULCH, false]),
+        )
+        .unwrap();
+    connection
+        .call(
+            "native_world_receive",
+            json!([CMSG_BATTLEFIELD_PORT, enter_request()]),
+        )
+        .unwrap();
+    let port = |connection: &mut ReducerConnection| {
+        connection
+            .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+            .unwrap()
+            .packets()
+            .iter()
+            .filter(|packet| packet.opcode == Some(SMSG_RAID_GROUP_ONLY))
+            .count()
+    };
+    assert_eq!(port(&mut connection), 0, "arrival starts no countdown");
+    assert_eq!(map_of(&shard, guid), WARSONG_GULCH);
+    connection
+        .call(
+            "native_world_receive",
+            json!([CMSG_LEAVE_BATTLEFIELD, WARSONG_GULCH.to_le_bytes()]),
+        )
+        .unwrap();
+    assert_eq!(port(&mut connection), 0, "the return starts none either");
+    assert_ne!(map_of(&shard, guid), WARSONG_GULCH);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_battleground_enforces_pvp_on_a_normal_realm() {
     let shard = warsong("battleground-pvp-flag", 1);
     shard.insert_row(
