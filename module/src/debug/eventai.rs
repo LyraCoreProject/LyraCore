@@ -34,7 +34,7 @@ pub fn debug_verify_eventai_spell_guardian_cleanup(ctx: &ReducerContext) -> Resu
     .ok_or_else(|| "ordinary EventAI summon fixture was not materialized".to_string())?;
     crate::creatures::mark_summon_origin_for_debug(ctx, ordinary_summon, FIXTURE_OWNER_GUID);
 
-    crate::creatures::summon_pet(ctx, FIXTURE_OWNER_GUID, FIXTURE_OWNER_ENTRY);
+    crate::creatures::summon_pet(ctx, FIXTURE_OWNER_GUID, FIXTURE_OWNER_ENTRY, 0);
     let guardian = crate::creatures::pet_of(ctx, FIXTURE_OWNER_GUID)
         .ok_or_else(|| "spell-created guardian was not materialized".to_string())?;
     crate::creatures::remove_guardians(ctx, FIXTURE_OWNER_GUID, 0)?;

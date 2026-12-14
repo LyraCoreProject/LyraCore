@@ -3298,7 +3298,7 @@ fn apply_character_effect(
             // Call Pet (883) is SPELL_EFFECT_SUMMON_PET with no creature entry.
             match e.p0.max(0) as u32 {
                 0 => crate::creatures::call_hunter_pet(ctx, caster_guid),
-                entry => crate::creatures::summon_pet(ctx, caster_guid, entry),
+                entry => crate::creatures::summon_pet(ctx, caster_guid, entry, e.spell_id),
             }
             EffectHit::none()
         }
