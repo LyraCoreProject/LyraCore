@@ -236,7 +236,11 @@ pub(crate) fn place(
 }
 
 /// vmangos `SetTargetMap` TARGET_LOCATION_DATABASE: the spell's position, on the caster's map only.
-fn target_position(ctx: &ReducerContext, spell_id: u32, map_id: u32) -> Option<(f32, f32, f32)> {
+pub(crate) fn target_position(
+    ctx: &ReducerContext,
+    spell_id: u32,
+    map_id: u32,
+) -> Option<(f32, f32, f32)> {
     ctx.db
         .game_spell_target_position()
         .spell_id()

@@ -246,7 +246,7 @@ const SWAP_INITIAL: u32 = 1;
 const SWAP_FINAL: u32 = 2;
 const TARGET_SELF: u32 = 4;
 const ABORT_ON_FAILURE: u32 = 8;
-// Map::FindScriptFinalTargets suppresses a diagnostic only. A failed lookup still fails the step.
+// Map::FindScriptInitialTargets checks nonempty GUIDs before any swaps or searches.
 const SKIP_MISSING_TARGETS: u32 = 16;
 
 fn group_command(source: &Source, command: &Command) -> Result<String, String> {
@@ -837,11 +837,16 @@ fn compile_with_roles(
         // vmangos `Map::ScriptsProcess` checks a command's condition on its final source and
         // target, and a failed condition fails the command; the guard shares the failure-policy
         // step's place.
-        if let Some(condition) = guard(source, command.condition)? {
-            script.steps.push(format!(
-                "{},{pair},skip-unless:{condition}",
-                header(order * 2)
-            ));
+        let condition = guard(source, command.condition)?;
+        let guard = if command.flags & SKIP_MISSING_TARGETS != 0 {
+            Some(format!("require-initial:{}", condition.unwrap_or(0)))
+        } else {
+            condition.map(|id| format!("skip-unless:{id}"))
+        };
+        if let Some(guard) = guard {
+            script
+                .steps
+                .push(format!("{},{pair},{guard}", header(order * 2)));
             script.scheduled += usize::from(offset != 0);
         }
         // QuestExplored accepts the player on either side. Keep the authored pair for
@@ -972,7 +977,7 @@ impl Compiling<'_> {
         let no_extra = d == 0 && e == 0;
         let instruction = match c.kind {
             0 => {
-                self.unit_target()?;
+                // ScriptCommand_Talk converts a non-unit listener to nullptr.
                 let (_, chat) = super::speech_mode(a).ok_or_else(|| self.refused("parameters"))?;
                 let ids = source.speech_ids(c, &mut script.texts)?;
                 Ok(if a == 0 {
@@ -1047,7 +1052,15 @@ impl Compiling<'_> {
                 if !source.spells.contains(&a) {
                     return Err(self.refused("missing-spell"));
                 }
-                self.unit_target()?;
+                // ScriptCommand_CastSpell accepts SpellCaster objects. Naga Beam
+                // and the Arathi Cannon both cast on the selected object itself.
+                if !(self.actor == self.target
+                    && self.actor.kind() == Kind::GameObject
+                    && matches!(a, 4170 | 19473)
+                    && b == 0)
+                {
+                    self.unit_target()?;
+                }
                 Ok(format!(
                     "cast-options:{a}:{}:{}:{}:{}:{}",
                     u8::from(b & 2 != 0),
@@ -1169,7 +1182,9 @@ impl Compiling<'_> {
                 .into())
             }
             85 => Ok(format!("send-script-event:{a}:{b}")),
-            41 if self.actor.kind() != Kind::Character => Ok("remove-object".into()),
+            // ScriptCommand_RemoveObject fails only this step for a player
+            // (Demon Portal). Never redirect it to the used object.
+            41 => Ok("remove-object".into()),
             73 => Ok("combat-stop".into()),
             74 => source.add_aura(c),
             76 => source.summon_object(c),
@@ -1230,15 +1245,23 @@ impl Compiling<'_> {
                 || matches!(c.target, 22 | 23) => {}
             33 | 34 if self.target.kind() == Kind::Creature => {}
             20 if matches!(a, 6 | 7 | 19) && self.target.kind() == Kind::Creature => {}
-            // Sethir's generic script swaps the original speaker back from the target slot.
-            0 if matches!(self.actor, Party::Target(Kind::Unit)) => {}
-            // ScriptCommand_SummonCreature accepts a WorldObject. The valves swap
-            // the GameObject into the summoner slot and keep the player as target.
-            2 | 4 | 10 | 15 if self.actor.kind() == Kind::GameObject => {}
-            // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
-            1 | 5 | 6 | 8 | 10 | 15 | 35 | 57 | 58 | 73 | 74 | 77 | 90
+            // vMaNGOS d9173eca ScriptCommand_StartScript passes both WorldObjects
+            // unchanged, including the user and object of a GameObject script.
+            39 => {}
+            // A SEND_EVENT caster can be a creature. These commands check the
+            // concrete source in the relay, just as Map::ScriptCommand_* does.
+            3 | 18 if self.actor.kind() == Kind::Unit => {}
+            4 if a == 147 && self.actor.kind() == Kind::Unit => {}
+            20 if a == 2 && self.actor.kind() == Kind::Unit => {}
+            26 if self.actor.kind() == Kind::Any => {}
+            0 if self.actor.kind().is_unit() => {}
+            2 | 4 | 15 if self.actor.kind() == Kind::GameObject => {}
+            // ScriptCommand_SummonCreature accepts any WorldObject.
+            10 => {}
+            // A creature or a Character can interrupt spells, grant credit, turn or stop combat.
+            1 | 5 | 6 | 8 | 15 | 35 | 57 | 58 | 73 | 74 | 77 | 90
                 if self.actor.kind().is_unit() => {}
-            5 | 6 | 8 | 10 | 35 | 73 | 74 => return Err(self.refused("source-kind")),
+            5 | 6 | 8 | 35 | 73 | 74 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
         Ok(instruction)
@@ -1414,11 +1437,17 @@ impl Compiling<'_> {
         const ACTIVE: i32 = 0x2;
         const UNIQUE: i32 = 0x4;
         const UNIQUE_TEMP: i32 = 0x8;
+        const NULL_AI: i32 = 0x10;
         let c = self.command;
         let [entry, despawn_ms, unique_limit, unique_distance] = c.longs;
         let [flags, script_id, attack_target, despawn_type] = c.ints;
         self.imported_template(entry)?;
-        if flags & !(SET_RUN | ACTIVE | UNIQUE | UNIQUE_TEMP) != 0 {
+        // These are the two NULL_AI templates in the delayed tables. Neither
+        // has EventAI rules to suppress in addition to the combat controls.
+        let null_ai = flags & NULL_AI != 0;
+        if flags & !(SET_RUN | ACTIVE | UNIQUE | UNIQUE_TEMP | NULL_AI) != 0
+            || null_ai && !matches!(entry, 10936 | 15552)
+        {
             return Err(self.refused("flags"));
         }
         let despawn = despawn_rule(despawn_type).ok_or_else(|| self.refused("despawn-type"))?;
@@ -1427,16 +1456,12 @@ impl Compiling<'_> {
             8 => 8,
             // vmangos `ToUnit` of a GameObject target leaves the summon no one to attack.
             0 if self.target.kind() == Kind::GameObject => 0,
-            0 => {
-                self.unit_target()?;
-                1
-            }
+            // Event targets can be absent or a spell focus. The relay attempts
+            // AttackStart only when the final target resolves to a live unit.
+            0 => 1,
             _ => return Err(self.refused("attack-target")),
         };
         let [x, y, z, o] = c.position;
-        if [x, y, z] == [0.0; 3] {
-            return Err(self.refused("position"));
-        }
         let limit = if flags & (UNIQUE | UNIQUE_TEMP) == 0 {
             0
         } else {
@@ -1450,13 +1475,14 @@ impl Compiling<'_> {
             script.dependencies.push(script_id);
         }
         Ok(format!(
-            "summon:{entry}:{despawn_ms}:{}:{}:{x}:{y}:{z}:{o}:{despawn}:{limit}:{unique_distance}:{}:{}:{script_id}:{}",
+            "summon:{entry}:{despawn_ms}:{}:{}:{x}:{y}:{z}:{o}:{despawn}:{limit}:{unique_distance}:{}:{}:{script_id}:{}{}",
             u8::from(flags & ACTIVE != 0),
             u8::from(flags & SET_RUN != 0),
             u8::from(flags & UNIQUE == 0),
             // vmangos IsRespawnableTempSummonType: these count the dead too.
             u8::from(matches!(despawn_type, 3 | 4 | 8)),
-            attacks,
+            if null_ai {0} else {attacks},
+            if null_ai { ":null-ai" } else { "" },
         ))
     }
 }
@@ -4279,6 +4305,164 @@ mod tests {
     }
 
     #[test]
+    fn custom_send_events_start_creature_scripts_and_replace_overridden_slots() {
+        let db = crate::vmangos_spell::fixture();
+        db.fixture_connection()
+            .execute_batch(
+                "
+            UPDATE spell_template SET effect1=61, effectMiscValue1=99 WHERE entry=10;
+            INSERT INTO spell_template (entry,build,name) VALUES (33392,5875,'Last');
+            INSERT INTO spell_mod (Id) VALUES (33007),(33013);
+            INSERT INTO spell_effect_mod (Id,EffectIndex,Effect,EffectMiscValue) VALUES
+                (33007,0,61,2489),(33013,0,61,9530),(10,0,61,9543),(10,2,77,0),
+                (33008,0,61,999);
+        ",
+            )
+            .unwrap();
+        let mut source = source();
+        source.set_script_world(&db, Default::default()).unwrap();
+        assert!(source.spells.contains(&33007));
+        assert!(!source.spells.contains(&33008));
+        assert_eq!(
+            source.world.roots,
+            BTreeSet::from([
+                (ScriptTable::Event, 2489),
+                (ScriptTable::Event, 9530),
+                (ScriptTable::Event, 9543),
+                (ScriptTable::Spell, 10),
+            ])
+        );
+        spoken(&mut source, 9730);
+        let mut move_to = step(3, [0, 1000, 0, 0]);
+        move_to.position = [1672.66, 1195.93, 0.956351, 0.734422];
+        move_to.delay = 1;
+        let mut shout = step(0, [6, 0, 0, 0]);
+        shout.ints[0] = 9730;
+        source.delayed.insert(
+            "event_scripts",
+            BTreeMap::from([
+                (2489, vec![move_to]),
+                (
+                    9530,
+                    vec![
+                        shout,
+                        step(1, [5, 0, 0, 0]),
+                        step(4, [147, 1, 2, 0]),
+                        step(20, [2, 0, 0, 0]),
+                    ],
+                ),
+            ]),
+        );
+        let (plan, _) = source.assemble(&HashSet::from([100]), &HashSet::from([100]));
+        for id in [2489, 9530] {
+            assert!(plan.scripts.contains(&(ScriptTable::Event, id)));
+        }
+    }
+
+    #[test]
+    fn redpath_and_weavil_keep_their_child_scripts_without_autonomous_combat() {
+        for (table, entry, child, flags, swap) in [
+            (ScriptTable::GameObject, 10936, 10936, 24, SWAP_INITIAL),
+            (ScriptTable::Event, 15552, 9528, 16, 0),
+        ] {
+            let mut summon = step(10, [entry, 6000, 1, 30]);
+            summon.flags = swap;
+            summon.ints = [flags, child, 0, 3];
+            let script = compile_script(
+                &source(),
+                &HashSet::from([u64::from(entry)]),
+                table,
+                5,
+                &[summon],
+            )
+            .unwrap();
+            assert_eq!(script.dependencies, [child as u32]);
+            assert!(script.steps[1].ends_with(&format!(":{child}:0:null-ai")));
+        }
+    }
+
+    #[test]
+    fn object_self_casts_resolve_the_emitter_from_the_authored_search_origin() {
+        let mut source = placed();
+        source.spells.extend([4170, 19473, 42]);
+        for (spell, flags, origin) in [(4170, 6, ""), (19473, 7, "selected-")] {
+            let cast = aimed(15, [spell, 0, 0, 0], (13, [180, 5]), flags);
+            let object = format!("{origin}nearby-gameobject:180:5");
+            assert_eq!(
+                compiled_for(&source, ScriptTable::GameObject, cast).unwrap(),
+                format!("{object}>{object},cast-options:{spell}:0:0:0:0:0")
+            );
+        }
+        let cast = aimed(15, [42, 0, 0, 0], (13, [180, 5]), 6);
+        assert!(compiled_for(&source, ScriptTable::GameObject, cast).is_err());
+    }
+
+    #[test]
+    fn gameobject_users_start_children_and_summon_at_contact() {
+        let mut source = placed();
+        let mut summon = step(10, [100, 60000, 0, 0]);
+        summon.ints = [0, 0, 0, 1];
+        start_from(
+            &mut source,
+            ScriptTable::GameObject,
+            30899,
+            vec![summon.clone(), step(41, [0; 4]), step(82, [700, 0, 0, 0])],
+        );
+        start_from(
+            &mut source,
+            ScriptTable::GameObject,
+            48995,
+            vec![launch_script(175891)],
+        );
+        source
+            .delayed
+            .insert("generic_scripts", BTreeMap::from([(175891, vec![summon])]));
+        let scripts = Scripts::compile(&source, &HashSet::from([100]));
+        let portal = ScriptTable::GameObject.relay_id(30899).unwrap();
+        let relic = ScriptTable::GameObject.relay_id(48995).unwrap();
+        assert_eq!(
+            scripts.closure([portal, relic]).unwrap(),
+            BTreeSet::from([portal, relic, 175891])
+        );
+        let steps = &scripts.definitions[&portal].steps;
+        assert!(steps[1].ends_with(
+            "source>optional-selected,summon:100:60000:0:0:0:0:0:0:timed-or-dead:0:0:1:0:0:0"
+        ));
+        assert!(steps[2].ends_with("source>optional-selected,remove-object"));
+        assert!(steps[3].contains("load-gameobject:"));
+        assert!(scripts.definitions[&relic].steps[1]
+            .contains("source>optional-selected,start-choices:175891"));
+    }
+
+    #[test]
+    fn missing_participant_flag_guards_the_original_pair_before_a_search() {
+        let mut source = placed();
+        source.evaluable.insert(7);
+        let mut attack = aimed(
+            26,
+            [0; 4],
+            (22, [3379, 0]),
+            SWAP_INITIAL | SKIP_MISSING_TARGETS,
+        );
+        attack.condition = 7;
+        assert_eq!(compiled_for(&source, ScriptTable::Event, attack).unwrap(),
+            "selected>map-event-source:3379,require-initial:7~selected>map-event-source:3379,attack-start");
+        let mut despawn = step(81, [700, 60, 0, 0]);
+        despawn.flags = SKIP_MISSING_TARGETS | ABORT_ON_FAILURE;
+        let script = compile_script(
+            &source,
+            &HashSet::new(),
+            ScriptTable::CreatureMovement,
+            1066602,
+            &[despawn],
+        )
+        .unwrap();
+        assert!(script.steps[0].ends_with("failure-policy:abort"));
+        assert!(script.steps[1].ends_with("require-initial:0"));
+        assert!(script.steps[2].contains("despawn-go:"));
+    }
+
+    #[test]
     fn each_table_starts_its_scripts_from_its_own_source() {
         let mut source = source();
         source.world.summoned_gameobjects.insert(900);
@@ -5262,8 +5446,8 @@ mod tests {
         let mut speaker = placed();
         spoken(&mut speaker, 55);
         assert_eq!(
-            compiled(&speaker, &[say]).unwrap_err(),
-            "command:0:target-kind"
+            compiled(&speaker, &[say]).unwrap(),
+            ["source>nearby-gameobject:180:15,talk:55"]
         );
         for (command, reason) in [
             (aimed(28, sit, (10, [100, 30]), 1), "command:28:source-kind"),
@@ -5360,13 +5544,6 @@ mod tests {
             (with_ints([1 | 8, 20, 1, 1]), "command:10:attack-target"),
             (with_ints([1 | 8, 20, 0, 0]), "command:10:despawn-type"),
             (with_ints([1 | 8, 20, 0, 12]), "command:10:despawn-type"),
-            (
-                Command {
-                    position: [0.0; 4],
-                    ..summon.clone()
-                },
-                "command:10:position",
-            ),
         ] {
             assert_eq!(compiled(&source, &[command]).unwrap_err(), reason);
         }

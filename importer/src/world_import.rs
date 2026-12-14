@@ -3280,7 +3280,7 @@ fn vmangos_creature_ai(
     let mut entries = vmangos_creature_entries(dump, args)?;
     let world = script_world(dump, args, &entries)?;
     entries.extend(world.creature_spawns.values().copied().map(u64::from));
-    source.set_script_world(world);
+    source.set_script_world(dump, world)?;
     let (eventai, manifest) = loop {
         let (plan, manifest) = source.assemble(&entries, &templates);
         if plan
@@ -3358,7 +3358,7 @@ fn script_world(
             .filter(|placement| scripted_spawns.contains(&placement.db_guid))
             .map(|placement| (ScriptTable::GameObject, placement.db_guid)),
     );
-    roots.extend(event_script_roots(dump, &gameobjects)?);
+    roots.extend(object_event_roots(&gameobjects));
     for row in dump.columns("areatrigger_template", &["script_id"])?.iter() {
         let id = row.number::<u32>("script_id")?;
         if id != 0 {
@@ -3424,50 +3424,21 @@ fn movement_script_roots(dump: &impl TableRows) -> Result<Vec<(ScriptTable, u32)
     Ok(roots)
 }
 
-/// Keep scripts reachable from placed objects, SEND_EVENT and SCRIPT_EFFECT.
-fn event_script_roots(
-    dump: &impl TableRows,
+/// Event scripts reachable from placed objects, including capture points.
+fn object_event_roots(
     gameobjects: &GameobjectSpawns,
-) -> Result<Vec<(ScriptTable, u32)>> {
-    let mut roots: Vec<(ScriptTable, u32)> = gameobjects
+) -> impl Iterator<Item = (ScriptTable, u32)> + '_ {
+    gameobjects
         .used_go
         .iter()
-        .filter_map(|entry| gameobjects.go_meta.get(entry))
+        .filter_map(move |entry| gameobjects.go_meta.get(entry))
         .flat_map(|meta| {
             std::iter::once(meta.script_start.event_id)
                 .chain(meta.capture_events.into_iter().flatten())
         })
         .filter(|event| *event != 0)
         .map(|event| (ScriptTable::Event, event))
-        .collect();
-    let columns = [
-        "entry",
-        "effect1",
-        "effect2",
-        "effect3",
-        "effectMiscValue1",
-        "effectMiscValue2",
-        "effectMiscValue3",
-    ];
-    for row in dump.columns("spell_template", &columns)?.iter() {
-        for slot in 1..=3 {
-            let effect = row.number::<u32>(&format!("effect{slot}"))?;
-            // ScriptMgr::LoadSpellScripts (vMaNGOS d9173eca) keys effect 77 by spell ID.
-            if effect == 77 {
-                roots.push((ScriptTable::Spell, row.number("entry")?));
-            } else if effect == SEND_EVENT_EFFECT {
-                let event = row.number::<i64>(&format!("effectMiscValue{slot}"))?;
-                if let Ok(event @ 1..) = u32::try_from(event) {
-                    roots.push((ScriptTable::Event, event));
-                }
-            }
-        }
-    }
-    Ok(roots)
 }
-
-// vmangos SPELL_EFFECT_SEND_EVENT.
-const SEND_EVENT_EFFECT: u32 = 61;
 
 fn vmangos_eventai_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let (mut eventai, manifest) = vmangos_creature_ai(dump, args)?;

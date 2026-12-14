@@ -7,9 +7,8 @@ use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
     E_ADD_HONOR, E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_DRAIN_MANA,
-    E_KNOCK_BACK, E_PLACE_TRAP, E_QUEST_COMPLETE, E_REPUTATION, E_REVIVE_PET, E_SEND_EVENT,
-    E_TELEPORT_UNITS, E_THREAT, P_FLAT_MANA, SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER,
-    T_CONE_ENEMY,
+    E_KNOCK_BACK, E_PLACE_TRAP, E_QUEST_COMPLETE, E_REPUTATION, E_REVIVE_PET, E_TELEPORT_UNITS,
+    E_THREAT, P_FLAT_MANA, SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -389,6 +388,11 @@ pub(crate) fn select_targets(
         .collect();
     }
     if e.target == lyracore_shared::spell::taxonomy::T_SCRIPTED {
+        // A targetless event runs once, with no unit passed to the script.
+        // Raze Attack instead has a spell_script_target below.
+        if crate::spell::send_event::targetless(e) {
+            return vec![caster_guid];
+        }
         // Both the heal and energize effects share the same scripted recipient.
         if let Some(entry) = crate::encounter::dungeons::scarlet_monastery::spell_target(e.spell_id)
         {
@@ -404,6 +408,7 @@ pub(crate) fn select_targets(
             9439 => &[2164],
             9712 => &[2726],
             10259 => &[7077, 7309],
+            12347 => &[8442],             // Raze Attack (event 3124)
             12709 => &[6218, 6219, 6220], // Collecting Fallout
             14250 => &[crate::creatures::grark::ENTRY],
             17536 => &[11218],
@@ -2078,6 +2083,10 @@ pub(crate) fn apply_effect(
         EffectKind::CreateItem | EffectKind::Pickpocket => {
             apply_inventory_effect(ctx, e, caster_guid, target_guid, points)
         }
+        EffectKind::SendEvent => {
+            crate::spell::send_event::send(ctx, caster_guid, cast_target_guid, target_guid, e);
+            EffectHit::none()
+        }
         EffectKind::Resurrect
         | EffectKind::SummonPet
         | EffectKind::RevivePet
@@ -2086,7 +2095,6 @@ pub(crate) fn apply_effect(
         | EffectKind::SummonObject
         | EffectKind::PlaceTrap
         | EffectKind::SummonPlayer
-        | EffectKind::SendEvent
         | EffectKind::LearnSpell
         | EffectKind::QuestComplete
         | EffectKind::AddHonor
@@ -3131,6 +3139,29 @@ fn apply_delegating_effect(
             }
             EffectHit::none()
         }
+        // DeathFromBelowCannonFireScript::OnCheckTarget filters the area above.
+        // Spell::EffectInstaKill deals the target's remaining health as final damage.
+        E_SCRIPTED if e.spell_id == 4170 && e.effect_index == 0 && e.target == T_AREA_ENEMY => {
+            if let Some(unit) = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target_guid)
+                .filter(|unit| {
+                    !unit.dead
+                        && cannon_target_allowed(e.spell_id, unit.is_player(), || {
+                            crate::pvp::affecting_character(ctx, unit).is_some()
+                        })
+                })
+            {
+                crate::native::spell::instant_kill(ctx, caster_guid, target_guid, e.spell_id);
+                let damage = crate::combat::final_damage(ctx, target_guid, unit.health);
+                let hit =
+                    crate::combat::Hit::spell(crate::combat::HitSource::Spell, e.spell_id, false);
+                crate::combat::apply_hit(ctx, caster_guid, target_guid, damage, hit);
+            }
+            EffectHit::none()
+        }
         E_SCRIPTED if e.spell_id == 20178 && e.effect_index == 0 => {
             crate::combat::swing::reckoning(ctx, target_guid);
             EffectHit::none()
@@ -3327,10 +3358,6 @@ fn apply_character_effect(
         }
         E_LEARN_SPELL => {
             crate::spell::learn_from_effect(ctx, target_guid, e.trigger_spell);
-            EffectHit::none()
-        }
-        E_SEND_EVENT => {
-            crate::spell::send_event::send(ctx, caster_guid, e);
             EffectHit::none()
         }
         E_QUEST_COMPLETE => {

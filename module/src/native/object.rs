@@ -213,6 +213,25 @@ fn broadcast(ctx: &ReducerContext, guid: u64, (opcode, body): (u16, Vec<u8>)) {
     );
 }
 
+/// A GameObject casting a visual dummy spell on itself (Naga Beam).
+pub(crate) fn self_cast(ctx: &ReducerContext, guid: u64, spell: u32) {
+    let caster = client_id(ctx, guid);
+    broadcast_message(
+        ctx,
+        guid,
+        ServerOpcodeMessage::SMSG_SPELL_START(Box::new(codec::build_spell_start(
+            caster, spell, 0, caster, None,
+        ))),
+    );
+    broadcast_message(
+        ctx,
+        guid,
+        ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(codec::build_spell_go(
+            caster, spell, caster, None,
+        ))),
+    );
+}
+
 pub(crate) fn sound(ctx: &ReducerContext, guid: u64, id: u32) {
     broadcast(ctx, guid, codec::build_play_sound(id));
 }
