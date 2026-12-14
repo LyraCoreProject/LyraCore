@@ -44,6 +44,8 @@ pub mod player_flags {
     pub const PVP_DESIRED: u32 = 0x0200;
     pub const HIDE_HELM: u32 = 0x0400;
     pub const HIDE_CLOAK: u32 = 0x0800;
+    pub const PARTIAL_PLAY_TIME: u32 = 0x1000;
+    pub const NO_PLAY_TIME: u32 = 0x2000;
     pub const HIDE_EQUIPMENT: u32 = HIDE_HELM | HIDE_CLOAK;
 }
 
@@ -157,6 +159,8 @@ pub mod creature_traits {
     /// vmangos `Creature::InitializeReactState`: NO_TARGET, static IGNORE_COMBAT or INVISIBLE
     /// starts each life REACT_PASSIVE, so it neither pulls nor fights back until a script says so.
     pub const PASSIVE: u32 = 1 << 19;
+    /// A kill on an instanceable map reaches the entire instance.
+    pub const CORPSE_RAID: u32 = 1 << 23;
     /// CREATURE_FLAG_EXTRA_GUARD also controls the death alert independently of AI selection.
     pub const GUARD: u32 = 1 << 24;
     pub const GUARD_AI: u32 = 1 << 25;

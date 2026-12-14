@@ -112,9 +112,3 @@ description = "The Realm always escalates both PvE and PvP corpse reclaim delays
 path = "module/src/corpse.rs"
 symbol = "death_expiry"
 evidence = "At d9173eca World.cpp enables Death.CorpseReclaimDelay.PvE and Death.CorpseReclaimDelay.PvP by default. Player.cpp UpdateCorpseReclaimDelay and GetCorpseReclaimDelay also support disabling either setting."
-
-[[known_gaps]]
-description = "Ghost speed changes still carry counter zero. Water walking and root changes consume movement counters, but speed changes do not advance them. The reference trace carries counters 1 through 4 on release and 6 through 8 on reclaim."
-path = "crates/lyracore-protocol/src/codec/movement.rs"
-symbol = "build_move_water_walk"
-evidence = "Observed on the modified branch at 1429fc0c2 (GitHub run 48946053991). codec/movement.rs hardcodes zero for force speed changes. native/aura.rs issues root and water walking orders through movement_orders. vmangos d9173eca MovementPacketSender.cpp:73,195,250,327 calls GetMovementCounterAndInc. https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/death_and_resurrection.toml"

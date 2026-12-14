@@ -594,7 +594,7 @@ fn apply_boundary_transition(
 }
 
 /// vmangos casts Beg on the loser of a Duel that a hit or a forfeit decides.
-const BEG_SPELL: u32 = 7267;
+pub(crate) const BEG_SPELL: u32 = 7267;
 
 /// vmangos `CombatStopWithPets(true)` for both duelists, then `Player::DuelComplete`: how a hit, a
 /// death, a forfeit or fleeing the boundary ends a Duel. The loser of a `WON` Duel casts Beg first.

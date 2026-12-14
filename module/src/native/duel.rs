@@ -14,7 +14,7 @@ use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::Unhandled;
 use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
-use crate::{duel::DuelEvent, gameobject::game_gameobject_template};
+use crate::{duel::DuelEvent, game_world_entity, gameobject::game_gameobject_template};
 
 pub(super) fn receive(
     ctx: &ReducerContext,
@@ -84,9 +84,12 @@ fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent, 
                 );
                 return;
             };
+            let Some(initiator) = ctx.db.game_world_entity().guid().find(row.initiator_guid) else {
+                return;
+            };
             let flag = codec::GameObjectView {
                 guid: row.flag_guid,
-                creator_guid: 0,
+                creator_guid: row.initiator_guid,
                 template_entry: row.flag_entry,
                 x: row.flag_x,
                 y: row.flag_y,
@@ -104,10 +107,9 @@ fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent, 
                 art_kit: 0,
                 size: 1.0,
             };
-            let create = codec::build_gameobject_create_object(&flag).packet();
+            let create =
+                codec::build_duel_flag(&flag, initiator.faction_template, initiator.level).packet();
             super::send_raw(ctx, connection, create.opcode, create.body, false);
-            let (opcode, body) = codec::build_gameobject_rotation_values(&flag);
-            super::send_raw(ctx, connection, opcode, body, false);
             values(row.initiator_guid, Some(row.flag_guid), None);
             values(row.challenged_guid, Some(row.flag_guid), None);
             send(ServerOpcodeMessage::SMSG_DUEL_REQUESTED(Box::new(

@@ -96,7 +96,7 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         return;
     }
     let launch = match delivery {
-        GoDelivery::Pending => Some(go_targets(ctx, event, None)),
+        GoDelivery::Pending => Some(go_targets(ctx, event)),
         GoDelivery::Sent => None,
     };
     for (audience, packet) in cast_event_messages(event, projectile(ctx, event), launch) {
@@ -118,15 +118,20 @@ pub(crate) fn cast_launch(
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
-    let go_targets = match go_targets(ctx, launch, ground_point) {
-        GoTargets::Unit => GoTargets::Units(
-            units
+    let go_targets = if ground_point.is_none()
+        && units.is_empty()
+        && matches!(go_targets(ctx, launch), GoTargets::Area)
+    {
+        GoTargets::Area
+    } else {
+        GoTargets::Units {
+            results: units
                 .iter()
                 .map(|&(unit, miss)| (unit, cast_miss_info(miss)))
                 .collect(),
             reflect_result,
-        ),
-        other => other,
+            ground_point,
+        }
     };
     let ammo = projectile(ctx, launch);
     for (audience, packet) in launch_messages(launch, ammo, go_targets, triggered) {
@@ -180,25 +185,18 @@ fn chain_packet(
 enum GoTargets {
     /// The row's target, hit or missed by the row's own result.
     Unit,
-    /// The row's target, and every unit the cast reached as hit or missed.
-    Units(
-        Vec<(u64, Option<wow_world_messages::vanilla::SpellMissInfo>)>,
-        u8,
-    ),
-    /// A Ground Area lands on the ground, so its GO lists no unit as hit.
+    /// A destination and the units hit immediately are independent parts of the GO.
+    Units {
+        results: Vec<(u64, Option<wow_world_messages::vanilla::SpellMissInfo>)>,
+        reflect_result: u8,
+        ground_point: Option<(f32, f32, f32)>,
+    },
+    /// A Ground Area with no immediate unit targets.
     Area,
-    GroundPoint((f32, f32, f32)),
 }
 
-fn go_targets(
-    ctx: &ReducerContext,
-    event: &SpellCastEvent,
-    ground_point: Option<(f32, f32, f32)>,
-) -> GoTargets {
+fn go_targets(ctx: &ReducerContext, event: &SpellCastEvent) -> GoTargets {
     use crate::game_spell_effect;
-    if let Some(point) = ground_point {
-        return GoTargets::GroundPoint(point);
-    }
     let area = event.kind == SpellCastEventKind::Go as u8
         && ctx
             .db
@@ -605,10 +603,14 @@ fn launch_messages(
     }
     // vmangos Spell::SendSpellGo: one GO, with its hit and miss lists, to the caster and observers.
     let reflect_result = match &go_targets {
-        GoTargets::Units(_, result) => *result,
+        GoTargets::Units { reflect_result, .. } => *reflect_result,
         _ => crate::spell::CAST_MISS_NONE,
     };
-    let go = spell_go(row, ammo, go_targets);
+    // DuelHandler casts Beg on the loser with an explicit unit target.
+    let mut go = spell_go(row, ammo, go_targets);
+    if triggered && row.spell_id == crate::duel::BEG_SPELL && row.target_guid == row.caster_guid {
+        go.targets = codec::explicit_unit_targets(row.caster_guid);
+    }
     out.push((EventAudience::Everyone, go_packet(go, reflect_result)));
     out
 }
@@ -644,7 +646,6 @@ fn spell_go(
 ) -> wow_world_messages::vanilla::SMSG_SPELL_GO {
     let (caster, spell) = (row.caster_guid, row.spell_id);
     match go_targets {
-        GoTargets::GroundPoint(point) => codec::build_spell_go_dest(caster, spell, point),
         GoTargets::Area => codec::build_spell_go_area(caster, spell),
         GoTargets::Unit => {
             let swing_miss = (row.is_completion && row.damage == 0)
@@ -653,8 +654,17 @@ fn spell_go(
             let miss = cast_miss_info(row.miss_info).or(swing_miss);
             codec::build_spell_go_outcome(caster, spell, row.target_guid, ammo, miss)
         }
-        GoTargets::Units(units, _) => {
-            codec::build_spell_go_units(caster, spell, row.target_guid, ammo, &units)
+        GoTargets::Units {
+            results,
+            ground_point,
+            ..
+        } => {
+            let mut go =
+                codec::build_spell_go_units(caster, spell, row.target_guid, ammo, &results);
+            if let Some(point) = ground_point {
+                go.targets = codec::build_spell_go_dest(caster, spell, point).targets;
+            }
+            go
         }
     }
 }
@@ -939,6 +949,22 @@ mod tests {
     }
 
     #[test]
+    fn a_duel_loser_begs_without_start_and_names_itself_in_go() {
+        let mut row = event();
+        row.spell_id = crate::duel::BEG_SPELL;
+        let targets = GoTargets::Units {
+            results: vec![(row.caster_guid, None)],
+            reflect_result: crate::spell::CAST_MISS_NONE,
+            ground_point: None,
+        };
+        let packets = launch_messages(&row, None, targets, true);
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].1.opcode, 0x0132);
+        assert!(matches!(packets[0].0, EventAudience::Everyone));
+        assert_eq!(&packets[0].1.body[20..], &[2, 0, 1, 1]);
+    }
+
+    #[test]
     fn a_visible_triggered_cast_sends_go_without_start() {
         let packets = launch_messages(&event(), None, GoTargets::Unit, true);
         assert_eq!(packets.len(), 1);
@@ -987,6 +1013,31 @@ mod tests {
     }
 
     #[test]
+    fn a_ground_cast_reports_immediate_hits_and_misses_before_its_destination() {
+        let row = event();
+        let point = (1.5, -2.0, 30.25);
+        let targets = GoTargets::Units {
+            results: vec![
+                (8, None),
+                (9, cast_miss_info(crate::spell::CAST_MISS_REFLECT)),
+            ],
+            reflect_result: crate::spell::CAST_MISS_IMMUNE,
+            ground_point: Some(point),
+        };
+        let packets = launch_messages(&row, None, targets, true);
+        let go = &packets[0].1.body;
+        assert_eq!(go[10], 1);
+        assert_eq!(&go[11..19], &8u64.to_le_bytes());
+        assert_eq!(go[19], 1);
+        assert_eq!(&go[20..28], &9u64.to_le_bytes());
+        assert_eq!(&go[28..30], &[11, crate::spell::CAST_MISS_IMMUNE]);
+        assert_eq!(&go[30..32], &0x40u16.to_le_bytes());
+        assert_eq!(&go[32..36], &point.0.to_le_bytes());
+        assert_eq!(&go[36..40], &point.1.to_le_bytes());
+        assert_eq!(&go[40..], &point.2.to_le_bytes());
+    }
+
+    #[test]
     fn reflected_misses_carry_the_return_result_before_the_next_guid_and_target_block() {
         let mut row = event();
         row.target_guid = 9;
@@ -998,8 +1049,12 @@ mod tests {
             (11, reflect),
         ];
         for result in [crate::spell::CAST_MISS_NONE, crate::spell::CAST_MISS_IMMUNE] {
-            let packets =
-                launch_messages(&row, None, GoTargets::Units(units.clone(), result), true);
+            let targets = GoTargets::Units {
+                results: units.clone(),
+                reflect_result: result,
+                ground_point: None,
+            };
+            let packets = launch_messages(&row, None, targets, true);
             let go = &packets.last().unwrap().1.body;
             assert_eq!(go[19], 3);
             assert_eq!(&go[28..30], &[11, result]);
