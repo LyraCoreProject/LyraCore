@@ -55,25 +55,26 @@ use lyracore_shared::spell::taxonomy::{
     CAST_FLAG_LEVEL_SKILL, CAST_FLAG_LOCKS_FORM, CAST_FLAG_NO_AURA_CANCEL, CAST_FLAG_PET_AREA_AURA,
     CAST_FLAG_RANGED_AUTO_REPEAT, CAST_FLAG_RIGHTEOUSNESS, CAST_FLAG_WEAPON_PROCS,
     COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT, COMBAT_BLOCK, COMBAT_CRIT, COMBAT_DODGE,
-    COMBAT_HIT, COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT, COMBAT_SPELL_CRIT,
-    COMBAT_THREAT, E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_ADD_HONOR, E_BLINK, E_CAST_FRIEND_OR_FOE,
-    E_CHARGE, E_CONVERT_RESOURCE, E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET, E_DISPEL, E_DISTRACT,
-    E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_DUEL, E_ENCHANT_ITEM, E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE,
-    E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL, E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT,
-    E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL, E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA,
-    E_PICKPOCKET, E_PLACE_TRAP, E_POWER_BURN, E_QUEST_COMPLETE, E_RECALL_HOME, E_REPUTATION,
-    E_RESURRECT, E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SKILL,
-    E_SUMMON_CRITTER, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET,
-    E_SUMMON_PLAYER, E_SUMMON_TOTEM, E_TAME_CREATURE, E_TAUNT, E_TELEPORT_UNITS, E_THREAT,
-    E_TRIGGER, E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, PERIODIC_PERCENT_OF_MAX,
-    P_COMBAT_FIELD, P_COMBAT_PERCENT, P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA,
-    P_FORM, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE,
-    P_RAW, P_SCHOOL_MASK, P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID,
-    SPEED_AMMO_SWING, SPEED_EVERY_SWING, SPEED_MOUNTED, SPEED_MOVE, SPEED_MOVE_ALWAYS,
-    SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING, SPEED_SWIM, SPEED_SWING, SPELL_ATTR_PASSIVE,
-    SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY,
-    T_AREA_ENEMY, T_AREA_ENEMY_AT_CASTER, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY,
-    T_CHAIN_ENEMY, T_CONE_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
+    COMBAT_HIT, COMBAT_PARRY, COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT,
+    COMBAT_SPELL_CRIT, COMBAT_THREAT, E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_ADD_HONOR, E_BLINK,
+    E_CAST_FRIEND_OR_FOE, E_CHARGE, E_CONVERT_RESOURCE, E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET,
+    E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_DUEL, E_ENCHANT_ITEM,
+    E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL,
+    E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL,
+    E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_PLACE_TRAP, E_POWER_BURN,
+    E_QUEST_COMPLETE, E_RECALL_HOME, E_REPUTATION, E_RESURRECT, E_REVIVE_PET, E_SCRIPTED,
+    E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SKILL, E_SUMMON_CRITTER, E_SUMMON_GUARDIANS,
+    E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_SUMMON_TOTEM,
+    E_TAME_CREATURE, E_TAUNT, E_TELEPORT_UNITS, E_THREAT, E_TRIGGER, E_WEAPON_STRIKE, M_CHARM,
+    M_FEAR, M_POLY, M_ROOT, M_STUN, PERIODIC_PERCENT_OF_MAX, P_COMBAT_FIELD, P_COMBAT_PERCENT,
+    P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY,
+    P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK,
+    P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_AMMO_SWING,
+    SPEED_EVERY_SWING, SPEED_MOUNTED, SPEED_MOUNTED_ALWAYS, SPEED_MOUNTED_NOT_STACK, SPEED_MOVE,
+    SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING, SPEED_SWIM, SPEED_SWING,
+    SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE,
+    STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_ENEMY_AT_CASTER, T_AREA_NOT_HOSTILE, T_CASTER_PET,
+    T_CHAIN_ALLY, T_CHAIN_ENEMY, T_CONE_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
     T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED, T_SELF, T_TARGET_ALLY,
     T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
@@ -473,7 +474,8 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
                 ModRangedAttackPower => i32::from(COMBAT_RANGED_ATTACK_POWER),
                 ModAttackPowerPct => i32::from(COMBAT_ATTACK_POWER_PCT),
                 ModRangedAttackPowerPct => i32::from(COMBAT_RANGED_ATTACK_POWER_PCT),
-                ModHitChance | ModSpellHitChance => i32::from(COMBAT_HIT),
+                ModHitChance => i32::from(COMBAT_HIT),
+                ModParryPercent => i32::from(COMBAT_PARRY),
                 ModDodgePercent => i32::from(COMBAT_DODGE),
                 ModBlockPercent => i32::from(COMBAT_BLOCK),
                 ModTotalThreat | ModThreat => i32::from(COMBAT_THREAT),
@@ -484,6 +486,7 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
                 ModCritPercent
                     | ModSpellCritChance
                     | ModHitChance
+                    | ModParryPercent
                     | ModDodgePercent
                     | ModBlockPercent
             ) {
@@ -503,9 +506,9 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
                 ModIncreaseSwimSpeed => i32::from(SPEED_SWIM),
                 ModSpeedAlways => i32::from(SPEED_MOVE_ALWAYS),
                 ModSpeedNotStack => i32::from(SPEED_MOVE_NOT_STACK),
-                ModIncreaseMountedSpeed | ModMountedSpeedAlways | ModMountedSpeedNotStack => {
-                    i32::from(SPEED_MOUNTED)
-                }
+                ModIncreaseMountedSpeed => i32::from(SPEED_MOUNTED),
+                ModMountedSpeedAlways => i32::from(SPEED_MOUNTED_ALWAYS),
+                ModMountedSpeedNotStack => i32::from(SPEED_MOUNTED_NOT_STACK),
                 _ => i32::from(SPEED_MOVE),
             };
             (kind_v, P_SPEED_KIND)
@@ -532,12 +535,17 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
             MechanicImmunity | MechanicImmunityMask => (misc as i32, P_MECHANIC),
             _ => (misc as i32, P_RAW),
         },
-        // Creature masks, faction and class script IDs need the full field.
+        A_FLAG if aura == ModTargetResistance => (misc as i32, P_SCHOOL_MASK),
+        // Creature and family masks, faction and class script IDs need the full field.
         A_FLAG
             if matches!(
                 aura,
                 ModFactionReputationGain
+                    | AddTargetTrigger
                     | OverrideClassScripts
+                    | ModFlatSpellDamageVersus
+                    | ModMeleeAttackPowerVersus
+                    | ModRangedAttackPowerVersus
                     | ModDamageDoneCreature
                     | ModDamageDoneVersus
             ) =>
@@ -1426,7 +1434,15 @@ fn push_spell_effect_rows(
         } else {
             p0
         };
-        let mut modifier_mask_high = 0;
+        // AddTargetTrigger keeps the source aura number in p1. Its family mask uses
+        // p0 and modifier_mask_high, leaving trigger_spell for the child.
+        let (p0, mut modifier_mask_high) =
+            if kind == A_FLAG && s.effect_aura[i] == AuraMod::AddTargetTrigger as u32 {
+                let mask = s.effect_item_type[i];
+                (mask as i32, (mask >> 32) as u32)
+            } else {
+                (p0, 0)
+            };
         let p1 = if kind == E_DISPEL {
             // SpellInternal::IsNonPeriodicDispel inspects even slots we do not import.
             // Zero preserves the gate on existing single-target dispels.
@@ -1498,6 +1514,11 @@ fn push_spell_effect_rows(
         } else if kind == E_DAMAGE && effect_id == EFFECT_HEALTH_LEECH {
             health_leech_hundredths(s.effect_multiple_values[i])
         } else if kind == A_PERIODIC_DAMAGE
+            && s.effect_aura[i] == AuraMod::PeriodicDamagePercent as u32
+        {
+            // Positive values here belong to leech multipliers.
+            -1
+        } else if kind == A_PERIODIC_DAMAGE
             && (s.effect_aura[i] == AuraMod::PeriodicLeech as u32
                 || s.effect_aura[i] == AuraMod::PeriodicHealthFunnel as u32)
         {
@@ -1559,6 +1580,15 @@ fn push_spell_effect_rows(
                 && s.implicit_target_a[i] == 1
                 && s.implicit_target_b[i] == 0
                 && (equip_aura_supported(s.effect_aura[i], s.effect_misc_value[i], s.equipment)
+                    || (period_ms > 0 && matches!(s.effect_aura[i], 3 | 8 | 64 | 89))
+                    || (kind == A_PROC_TRIGGER && (trigger_spell != 0 || matches!(s.id, 27522 | 31255)))
+                    || kind == A_PROC_DAMAGE
+                    || (kind == A_FLAG && p1 == 109 && trigger_spell != 0
+                        && s.family_name != 0 && (p0 != 0 || modifier_mask_high != 0))
+                    || (matches!(kind, A_SPELLMOD_FLAT | A_SPELLMOD_PCT)
+                        && matches!(p0, 0 | 4..=7 | 9..=11 | 14 | 18 | 22 | 24 | 27)
+                        && s.family_name != 0 && (p1 != 0 || modifier_mask_high != 0))
+                    || (kind == A_PERIODIC_SELF_TRIGGER && trigger_spell != 0 && period_ms > 0)
                     // Twisting Nether and the Twilight medallion and ring have scripted dummy auras.
                     || (matches!(s.id, 23701 | 24748 | 24782) && s.effect_aura[i] == AuraMod::Dummy as u32)
                     // AshbringerAuraScript uses the holder even though faction 529 stays inert.
@@ -1932,6 +1962,13 @@ fn resolve_effect_kind(
     let period_ms = s.effect_amplitude[i];
     let period_ms = if matches!(kind, A_MOD_REGEN | A_MOD_POWER_REGEN | A_MOD_HEALTH_REGEN) {
         0
+    } else if period_ms == 0
+        && aura == AuraMod::PeriodicTriggerSpell
+        && effect_id == 6
+        && matches!(s.id, 21741 | 21922 | 21926 | 21928 | 26176 | 28756)
+    {
+        // Aura::Update ticks a zero-amplitude periodic holder once per map update.
+        100
     } else if rage_regen && period_ms == 0 {
         3000
     } else if aura == AuraMod::ObsModMana && period_ms == 0 {
@@ -2889,7 +2926,7 @@ pub(crate) mod tests {
 
     #[test]
     fn equip_review_unsupported_cast_modifiers_retain_an_aura_kind() {
-        for (spell, aura, points, mask) in [(14097, 102, 44, 4), (14097, 131, 44, 4)] {
+        for (spell, aura, points, mask) in [(14097, 102, 44, 0), (14097, 131, 44, 0)] {
             let effect = equip_review_effect(spell, aura, points, mask, (6, 1, 0));
             assert!(
                 effect.kind & 0x80 != 0,
@@ -6062,53 +6099,53 @@ pub(crate) mod tests {
             (13, 7685, 3, 4, (6, 1, 0), true),
             (14, 5102, -2, 1, (6, 1, 0), true),
             (15, 15438, 2, 0, (6, 1, 0), true),
-            (17, 12418, 17, 0, (6, 1, 0), false),
-            (19, 17623, 999, 4, (6, 1, 0), false),
+            (17, 12418, 17, 0, (6, 1, 0), true),
+            (19, 17623, 999, 4, (6, 1, 0), true),
             (22, 12956, 9, 32, (6, 1, 0), true),
             (23, 758, -1, 0, (6, 1, 0), false),
             (29, 7363, 3, 4, (35, 1, 0), false),
             (30, 7515, 2, 95, (6, 1, 0), true),
-            (31, 17625, 7, 0, (6, 1, 0), false),
+            (31, 17625, 7, 0, (6, 1, 0), true),
             (42, 4070, 0, 0, (6, 1, 0), false),
-            (43, 16550, 59, 0, (6, 1, 0), false),
+            (43, 16550, 59, 0, (6, 1, 0), true),
             (45, 4152, 0, 7, (6, 1, 0), false),
-            (47, 13665, 0, 0, (6, 1, 0), false),
-            (49, 13669, 0, 0, (6, 1, 0), false),
-            (51, 13674, 0, 0, (6, 1, 0), false),
+            (47, 13665, 0, 0, (6, 1, 0), true),
+            (49, 13669, 0, 0, (6, 1, 0), true),
+            (51, 13674, 0, 0, (6, 1, 0), true),
             (52, 7597, 0, 0, (6, 1, 0), true),
             (54, 15464, 0, 0, (6, 1, 0), true),
             (55, 23727, 0, 0, (6, 1, 0), true),
-            (56, 8299, 0, 10697, (6, 1, 0), false),
+            (56, 8299, 0, 10697, (6, 1, 0), true),
             (57, 23434, 49, 0, (6, 1, 0), true),
-            (58, 8747, 14, 0, (6, 1, 0), false),
+            (58, 8747, 14, 0, (6, 1, 0), true),
             (64, 19307, 99, 0, (6, 1, 0), false),
             (71, 18382, 1, 126, (6, 1, 0), true),
-            (77, 7219, -1, 3, (6, 1, 0), false),
-            (82, 11789, -1, 0, (6, 1, 0), false),
+            (77, 7219, -1, 3, (6, 1, 0), true),
+            (82, 11789, -1, 0, (6, 1, 0), true),
             (85, 18378, 7, 0, (6, 1, 0), true),
             (89, 28347, 9, 0, (6, 1, 0), false),
             (99, 9138, 5, 0, (6, 1, 0), true),
-            (102, 14097, 44, 4, (6, 1, 0), false),
+            (102, 14097, 44, 4, (6, 1, 0), true),
             (107, 18388, -2001, 11, (6, 1, 0), false),
             (108, 23043, 49, 9, (6, 1, 0), false),
             (109, 17768, 99, 0, (6, 1, 0), false),
             (112, 27853, 49, 4415, (6, 1, 0), false),
-            (117, 18985, 4, 9, (6, 1, 0), false),
-            (123, 25717, -301, 4, (6, 1, 0), false),
+            (117, 18985, 4, 9, (6, 1, 0), true),
+            (123, 25717, -301, 4, (6, 1, 0), true),
             (124, 9138, 5, 0, (6, 1, 0), true),
-            (130, 13587, 2, 0, (6, 1, 0), false),
-            (131, 14097, 44, 4, (6, 1, 0), false),
+            (130, 13587, 2, 0, (6, 1, 0), true),
+            (131, 14097, 44, 4, (6, 1, 0), true),
             (135, 7678, 8, 126, (6, 1, 0), true),
-            (138, 18065, 9, 0, (6, 1, 0), false),
+            (138, 18065, 9, 0, (6, 1, 0), true),
             (139, 28282, 0, 529, (6, 1, 0), true),
             (139, 999998, 0, 529, (6, 1, 0), false),
-            (140, 23674, 149, 0, (6, 1, 0), false),
-            (141, 14824, 9, 0, (6, 1, 0), false),
-            (144, 23409, 1, 0, (6, 1, 0), false),
-            (154, 17746, 4, 0, (6, 1, 0), false),
-            (158, 22852, 22, 0, (6, 1, 0), false),
+            (140, 23674, 149, 0, (6, 1, 0), true),
+            (141, 14824, 9, 0, (6, 1, 0), true),
+            (144, 23409, 1, 0, (6, 1, 0), true),
+            (154, 17746, 4, 0, (6, 1, 0), true),
+            (158, 22852, 22, 0, (6, 1, 0), true),
             (161, 12956, 2, 0, (6, 1, 0), true),
-            (180, 22849, 34, 32, (6, 1, 0), false),
+            (180, 22849, 34, 32, (6, 1, 0), true),
         ];
         for (aura, spell, points, misc, shape, supported) in cases {
             assert_eq!(
@@ -6387,13 +6424,158 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn equip_review_13669_dodge_stays_inert_until_its_paperdoll_projection_is_supported() {
-        assert!(!equip_review_effect(13669, 49, 0, 0, (6, 1, 0)).equip_supported);
+    fn equip_avoidance_bonuses_keep_percent_units_for_the_attack_table() {
+        for (spell, aura, field) in [
+            (13665, 47, COMBAT_PARRY),
+            (13669, 49, COMBAT_DODGE),
+            (13675, 51, COMBAT_BLOCK),
+        ] {
+            let e = equip_review_effect(spell, aura, 0, 0, (6, 1, 0));
+            assert!(e.equip_supported);
+            assert_eq!(
+                (e.kind, e.p0, e.p0_kind, e.base_points),
+                (A_MOD_COMBAT, i32::from(field), P_COMBAT_PERCENT, 1)
+            );
+        }
+        assert!(!equip_aura_supported(47, 0, [2, 1, 0]));
     }
 
     #[test]
-    fn equip_review_unholy_aura_speed_is_inert_until_mounted_and_slow_stacking_match() {
-        assert!(!equip_review_effect(17625, 31, 7, 0, (6, 1, 0)).equip_supported);
+    fn spell_hit_and_school_penetration_keep_their_own_signed_units() {
+        let hit = equip_review_effect(23727, 55, 0, 0, (6, 1, 0));
+        let penetration = equip_review_effect(25717, 123, -301, 4, (6, 1, 0));
+        assert!(hit.equip_supported && penetration.equip_supported);
+        assert_eq!((hit.kind, hit.p1, hit.base_points), (A_FLAG, 55, 1));
+        assert_eq!(
+            (
+                penetration.kind,
+                penetration.p0,
+                penetration.p1,
+                penetration.base_points
+            ),
+            (A_FLAG, 4, 123, -300)
+        );
+        assert!(!equip_aura_supported(123, 128, [u32::MAX, 0, 0]));
+    }
+
+    #[test]
+    fn undead_slaying_set_keeps_separate_melee_and_ranged_masks() {
+        for aura in [102, 131] {
+            let effect = equip_review_effect(20606, aura, 14, 32, (6, 1, 0));
+            assert!(effect.equip_supported);
+            assert_eq!(
+                (effect.kind, effect.p0, effect.p1),
+                (A_FLAG, 32, aura as i32)
+            );
+        }
+    }
+
+    #[test]
+    fn periodic_equipment_keeps_damage_healing_and_mana_drain_on_the_clock() {
+        for (id, aura, kind, p1) in [
+            (19307, 3, A_PERIODIC_DAMAGE, 0),
+            (5707, 8, A_PERIODIC_HEAL, 0),
+            (19307, 64, A_PERIODIC_ENERGIZE, -101),
+            (28347, 89, A_PERIODIC_DAMAGE, -1),
+        ] {
+            let mut dbc = fixture_tables();
+            dbc.spells = vec![Spell {
+                id,
+                effect: [6, 0, 0],
+                effect_aura: [aura, 0, 0],
+                effect_amplitude: [2000, 0, 0],
+                effect_multiple_values: [1.0, 0.0, 0.0],
+                implicit_target_a: [1, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let e = first_effect(&rows, id);
+            assert!(e.equip_supported);
+            assert_eq!((e.kind, e.p1, e.period_ms), (kind, p1, 2000));
+        }
+    }
+
+    #[test]
+    fn equip_proc_and_spell_modifier_require_a_child_or_a_supported_family_mask() {
+        let mut dbc = fixture_tables();
+        for (aura, child, op, mask, accepted) in [
+            (42, 42, 0, 0, true),
+            (42, 0, 0, 0, false),
+            (107, 0, 11, 1_u64 << 40, true),
+            (108, 0, 9, 0, false),
+            (108, 0, 2, 1, false),
+        ] {
+            dbc.spells = vec![Spell {
+                id: 900001,
+                family_name: 3,
+                effect: [6, 0, 0],
+                effect_aura: [aura, 0, 0],
+                effect_item_type: [mask, 0, 0],
+                effect_misc_value: [op, 0, 0],
+                effect_trigger_spell: [child, 0, 0],
+                implicit_target_a: [1, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            assert_eq!(first_effect(&rows, 900001).equip_supported, accepted);
+        }
+    }
+
+    #[test]
+    fn set_target_triggers_preserve_the_full_family_mask_and_child() {
+        let mut dbc = fixture_tables();
+        for id in [17768, 22010, 23591, 28787, 28814, 28821, 28831] {
+            dbc.spells = vec![Spell {
+                id,
+                effect: [6, 0, 0],
+                family_name: 3,
+                effect_aura: [109, 0, 0],
+                effect_item_type: [0x8000_0000_8000_0001, 0, 0],
+                effect_trigger_spell: [42, 0, 0],
+                implicit_target_a: [1, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let e = first_effect(&rows, id);
+            assert!(e.equip_supported);
+            assert_eq!((e.kind, e.p1, e.trigger_spell), (A_FLAG, 109, 42));
+            assert_eq!(
+                (e.modifier_mask_high, e.p0 as u32),
+                (0x8000_0000, 0x8000_0001)
+            );
+        }
+    }
+
+    #[test]
+    fn set_periodic_triggers_remain_holders_with_their_child_and_cadence() {
+        for id in [21741, 21922, 21926, 21928, 26176, 28756] {
+            for (period, expected) in [(3000, 3000), (0, 100)] {
+                let mut dbc = fixture_tables();
+                dbc.spells = vec![Spell {
+                    id,
+                    attributes: 192,
+                    duration: 21,
+                    effect: [6, 0, 0],
+                    effect_aura: [23, 0, 0],
+                    effect_amplitude: [period, 0, 0],
+                    effect_trigger_spell: [42, 0, 0],
+                    implicit_target_a: [1, 0, 0],
+                    ..Default::default()
+                }];
+                let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+                let e = first_effect(&rows, id);
+                assert_eq!(
+                    (e.kind, e.period_ms, e.trigger_spell),
+                    (A_PERIODIC_SELF_TRIGGER, expected, 42)
+                );
+                assert!(e.equip_supported);
+            }
+        }
+    }
+
+    #[test]
+    fn equip_review_unholy_aura_grants_ordinary_run_speed() {
+        assert!(equip_review_effect(17625, 31, 7, 0, (6, 1, 0)).equip_supported);
     }
 
     #[test]
@@ -8074,16 +8256,16 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn mounted_speed_normalizes_the_vanilla_stored_flat_amount() {
+    fn mounted_speed_distinguishes_the_mount_from_equipment_modifiers() {
         use AuraMod::*;
-        for mounted in [
-            ModIncreaseMountedSpeed,
-            ModMountedSpeedAlways,
-            ModMountedSpeedNotStack,
+        for (mounted, kind) in [
+            (ModIncreaseMountedSpeed, SPEED_MOUNTED),
+            (ModMountedSpeedAlways, SPEED_MOUNTED_ALWAYS),
+            (ModMountedSpeedNotStack, SPEED_MOUNTED_NOT_STACK),
         ] {
             assert_eq!(
                 resolve_aura_params(A_MOD_SPEED, mounted, 0),
-                (i32::from(SPEED_MOUNTED), P_SPEED_KIND)
+                (i32::from(kind), P_SPEED_KIND)
             );
         }
     }

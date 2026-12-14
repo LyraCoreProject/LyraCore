@@ -5,6 +5,50 @@ use spacetimedb::ReducerContext;
 
 use crate::{game_spell, game_world_entity};
 
+// SpellCaster::GetSpellResistChance applies penetration before level resistance. A
+// nonnegative school resistance cannot become a vulnerability from penetration.
+fn penetrated(base: i32, modifier: i32) -> i32 {
+    let result = base.saturating_add(modifier);
+    if base >= 0 {
+        result.max(0)
+    } else {
+        result
+    }
+}
+
+fn penetration(ctx: &ReducerContext, caster: u64, school: u8) -> i32 {
+    crate::modifiers::aura_total(ctx, caster, |a| {
+        a.eff_kind == super::A_FLAG && a.eff_p1 == 123 && a.eff_p0 & i32::from(school) != 0
+    })
+}
+
+pub(super) fn resistance_against(
+    ctx: &ReducerContext,
+    caster: u64,
+    target: u64,
+    school: u8,
+) -> i32 {
+    penetrated(
+        crate::modifiers::resistance_bonus(ctx, target, school),
+        penetration(ctx, caster, school),
+    )
+}
+
+pub(crate) fn armor_against(ctx: &ReducerContext, caster: u64, target: &crate::WorldEntity) -> u32 {
+    crate::modifiers::effective_armor(ctx, target).saturating_add_signed(penetration(
+        ctx,
+        caster,
+        RESIST_ARMOR,
+    ))
+}
+
+#[test]
+fn penetration_does_not_create_a_vulnerability_but_can_deepen_one() {
+    assert_eq!(penetrated(10, -30), 0);
+    assert_eq!(penetrated(50, -30), 20);
+    assert_eq!(penetrated(-5, -30), -35);
+}
+
 pub(crate) fn apply_resistance(
     ctx: &ReducerContext,
     target_guid: u64,
@@ -24,7 +68,7 @@ pub(crate) fn apply_resistance(
         ctx,
         target_guid,
         school_mask,
-        caster_level,
+        (caster_guid, caster_level),
         dmg,
         spell_id,
         false,
@@ -35,7 +79,7 @@ pub(crate) fn resist_magic_damage(
     ctx: &ReducerContext,
     target_guid: u64,
     school_mask: u8,
-    level: u32,
+    caster: (u64, u32),
     dmg: i32,
     spell_id: u32,
     periodic: bool,
@@ -44,7 +88,7 @@ pub(crate) fn resist_magic_damage(
         return dmg;
     }
     let (quarters, dither) =
-        resistance_roll(ctx, target_guid, school_mask, level, spell_id, periodic);
+        resistance_roll(ctx, target_guid, school_mask, caster, spell_id, periodic);
     super::rolls::damage_after_resistance(dmg, quarters, dither)
 }
 
@@ -52,7 +96,7 @@ pub(super) fn resistance_roll(
     ctx: &ReducerContext,
     target_guid: u64,
     school_mask: u8,
-    level: u32,
+    caster: (u64, u32),
     spell_id: u32,
     periodic: bool,
 ) -> (i8, u32) {
@@ -69,8 +113,9 @@ pub(super) fn resistance_roll(
         return (0, 0);
     }
     let target = ctx.db.game_world_entity().guid().find(target_guid);
+    let (guid, level) = caster;
     let chance = super::rolls::resistance_chance(
-        crate::modifiers::resistance_bonus(ctx, target_guid, school_mask),
+        resistance_against(ctx, guid, target_guid, school_mask),
         level,
         target.as_ref().map_or(level, |target| target.level),
         target.as_ref().is_some_and(|target| target.is_player()),

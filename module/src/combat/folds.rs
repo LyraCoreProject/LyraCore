@@ -607,6 +607,27 @@ pub(crate) fn attack_power_damage(attack_power: i32, speed_ms: u32) -> f32 {
     attack_power as f32 / 14.0 * speed_ms as f32 / 1000.0
 }
 
+fn creature_bonus(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    target: u64,
+    slot: u8,
+    normalized: bool,
+) -> crate::spell::bonuses::CreatureBonus {
+    crate::spell::bonuses::CreatureBonus::weapon(ctx, attacker, target, slot, |power| {
+        let speed = if normalized && attacker.is_player() {
+            normalized_speed_ms(ctx, attacker.guid, slot)
+        } else {
+            match slot {
+                crate::items::equip_slot::RANGED => ranged_attack_time(ctx, attacker),
+                crate::items::equip_slot::OFFHAND => off_hand_attack_time(ctx, attacker),
+                _ => main_hand_attack_time(ctx, attacker),
+            }
+        };
+        attack_power_damage(power, speed)
+    })
+}
+
 /// One weapon spell's damage terms; `percent` scales the weapon roll and `bonus` together.
 #[derive(Clone, Copy)]
 pub(crate) struct WeaponStrike {
@@ -639,7 +660,7 @@ pub(crate) fn weapon_strike_spell_damage(
         && spell.custom_flags & lyracore_shared::spell_custom::IGNORE_ARMOR == 0
     {
         armor_mitigation_pct(
-            crate::modifiers::effective_armor(ctx, target),
+            crate::spell::armor_against(ctx, attacker.guid, target),
             attacker.level,
         )
     } else {
@@ -650,9 +671,10 @@ pub(crate) fn weapon_strike_spell_damage(
     } else {
         crate::items::equip_slot::MAINHAND
     };
-    let bonus = crate::spell::bonuses::weapon_strike_bonus(ctx, attacker, slot, bonus as f32);
-    let base = strike_amount(weapon, bonus as i32, percent, (0, 0), false, 0);
-    let versus = crate::spell::bonuses::CreatureBonus::weapon(ctx, attacker, target.guid, slot);
+    let bonus =
+        crate::spell::bonuses::weapon_strike_bonus(ctx, attacker, slot, strike.bonus as f32);
+    let base = strike_amount(weapon, bonus as i32, strike.percent, (0, 0), false, 0);
+    let versus = creature_bonus(ctx, attacker, target.guid, slot, strike.normalized);
     let base = crate::spell::apply_spell_mod(versus.apply(base), mods.0, mods.1);
     let base = crate::spell::bonuses::weapon_spell_damage_taken(ctx, spell, target.guid, base);
     armor_mitigated(if crit { base * CRIT_MULT } else { base }, mit_pct)
@@ -1005,7 +1027,7 @@ pub(crate) fn roll_swing_with_range(
     };
     let reduction = if school_mask == SCHOOL_MASK_PHYSICAL {
         armor_reduction(
-            crate::modifiers::effective_armor(ctx, target),
+            crate::spell::armor_against(ctx, attacker.guid, target),
             attacker.level,
         )
     } else {
@@ -1017,7 +1039,7 @@ pub(crate) fn roll_swing_with_range(
         AttackType::Ranged => crate::items::equip_slot::RANGED,
     };
     let defender = Defender {
-        versus: crate::spell::bonuses::CreatureBonus::weapon(ctx, attacker, target.guid, slot),
+        versus: creature_bonus(ctx, attacker, target.guid, slot, false),
         taken: crate::spell::bonuses::WeaponDamageTaken::of(
             ctx,
             target.guid,
@@ -1040,11 +1062,12 @@ pub(crate) fn roll_swing_with_range(
     swing
 }
 
-fn effective_block_value(shield: u32, strength: u32) -> u32 {
+fn effective_block_value(shield: u32, strength: u32, bonus: i32) -> u32 {
     if shield == 0 {
         return 0;
     }
-    (shield + strength / 20).saturating_sub(1)
+    (i64::from(shield) + i64::from(strength / 20) + i64::from(bonus) - 1)
+        .clamp(0, i64::from(u32::MAX)) as u32
 }
 
 pub(crate) fn defender_block_value(ctx: &ReducerContext, target: &WorldEntity) -> u32 {
@@ -1052,6 +1075,9 @@ pub(crate) fn defender_block_value(ctx: &ReducerContext, target: &WorldEntity) -
         effective_block_value(
             equipped_shield_block(ctx, target),
             crate::modifiers::effective_stat(ctx, target, crate::spell::STAT_STR),
+            crate::modifiers::aura_total(ctx, target.guid, |a| {
+                a.eff_kind == crate::spell::A_FLAG && a.eff_p1 == 158
+            }),
         )
     } else {
         target.level / 2
@@ -1294,11 +1320,12 @@ pub(crate) fn roll_ranged_swing(
         crate::conformance_rolls::RollStream::Swing(attacker.guid),
     );
     let base = dmin + weapon % (dmax.saturating_sub(dmin) + 1);
-    let base = crate::spell::bonuses::CreatureBonus::weapon(
+    let base = creature_bonus(
         ctx,
         attacker,
         target.guid,
         crate::items::equip_slot::RANGED,
+        false,
     )
     .apply(base);
     let base = if school == 0 {
@@ -1355,7 +1382,7 @@ pub(crate) fn roll_ranged_swing(
         };
     }
     let mit_pct = armor_mitigation_pct(
-        crate::modifiers::effective_armor(ctx, target),
+        crate::spell::armor_against(ctx, attacker.guid, target),
         attacker.level,
     );
     let mitigated = armor_mitigated(pre_mit, mit_pct);
@@ -1539,10 +1566,11 @@ mod queued_strike_tests {
 
     #[test]
     fn a_shield_adds_one_block_value_per_twenty_strength_after_the_first_twenty() {
-        assert_eq!(super::effective_block_value(0, 100), 0);
-        assert_eq!(super::effective_block_value(20, 19), 19);
-        assert_eq!(super::effective_block_value(20, 20), 20);
-        assert_eq!(super::effective_block_value(20, 40), 21);
+        assert_eq!(super::effective_block_value(0, 100, 23), 0);
+        assert_eq!(super::effective_block_value(20, 40, 23), 44);
+        assert_eq!(super::effective_block_value(20, 19, 0), 19);
+        assert_eq!(super::effective_block_value(20, 20, 0), 20);
+        assert_eq!(super::effective_block_value(20, 40, 0), 21);
     }
 
     #[test]

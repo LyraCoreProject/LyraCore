@@ -1866,7 +1866,7 @@ fn sweeping_strikes(
             return AuraProc::Failed;
         };
         let mitigation = crate::combat::armor_mitigation_pct(
-            crate::modifiers::effective_armor(ctx, &first),
+            super::armor_against(ctx, warrior.guid, &first),
             warrior.level,
         );
         let reduced = crate::combat::armor_mitigated(100, mitigation);
@@ -1983,10 +1983,10 @@ fn group_holders(rows: impl IntoIterator<Item = (Aura, u64)>) -> Vec<Vec<Aura>> 
     let mut holders: Vec<((u32, u64, u64), Vec<Aura>)> = Vec::new();
     for (row, item_guid) in rows {
         let key = (row.spell_id, row.caster_guid, item_guid);
-        match holders
-            .iter_mut()
-            .find(|(holder_key, _)| *holder_key == key)
-        {
+        match holders.iter_mut().find(|(holder_key, rows)| {
+            *holder_key == key
+                && (item_guid != 0 || !rows.iter().any(|other| other.effect_id == row.effect_id))
+        }) {
             Some((_, holder)) => holder.push(row),
             None => holders.push((key, vec![row])),
         }
@@ -2341,14 +2341,18 @@ fn cast_proc(
         };
         return cast_triggered_with_origin(ctx, &request, &spell, origin).is_ok();
     }
-    match crate::spell::cast_aura_triggered(
+    let mut request =
+        CastRequest::new(row.target_guid, trigger_spell, row.level, counterparty_guid);
+    let item = row.item_guid(ctx);
+    request.cast_item = (item != 0).then_some(item);
+    match super::cast::resolve::cast_aura_trigger(
         ctx,
-        row.spell_id,
-        row.target_guid,
-        trigger_spell,
-        row.level,
-        counterparty_guid,
-        raising_spell,
+        &request,
+        CastOrigin::AuraTriggered {
+            source_spell: row.spell_id,
+            raising_spell,
+            added_points: 0,
+        },
     ) {
         Ok(()) => true,
         Err(err) => {
@@ -4011,6 +4015,23 @@ mod tests {
         assert!(spends_charge(burns, &[AuraProc::Failed]));
         assert!(spends_charge(0, &[AuraProc::Fired]));
         assert!(!spends_charge(0, &[AuraProc::Fired, AuraProc::Failed]));
+    }
+
+    #[test]
+    fn repeated_set_effects_roll_as_separate_holders_with_their_own_siblings() {
+        let effects = [1, 1, 2, 2].into_iter().map(|effect_id| {
+            let mut row = aura(7597, A_PROC_TRIGGER, 0);
+            row.effect_id = effect_id;
+            (row, 0)
+        });
+        let holders = group_holders(effects);
+        assert_eq!(holders.len(), 2);
+        for holder in holders {
+            assert_eq!(
+                holder.iter().map(|row| row.effect_id).collect::<Vec<_>>(),
+                [1, 2]
+            );
+        }
     }
 
     #[test]

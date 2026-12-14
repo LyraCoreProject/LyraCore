@@ -66,6 +66,13 @@ pub(crate) fn damage_power(ctx: &ReducerContext, guid: u64, school: u8) -> i32 {
         .sum()
 }
 
+/// SpellCaster::MagicSpellHitChance uses the caster's spell-only hit percentage before binary resistance.
+pub(crate) fn spell_hit_percent(ctx: &ReducerContext, caster: u64) -> i64 {
+    i64::from(crate::modifiers::aura_total(ctx, caster, |a| {
+        a.eff_kind == super::A_FLAG && a.eff_p1 == 55
+    }))
+}
+
 pub(crate) fn school_crit(ctx: &ReducerContext, guid: u64, school: u8) -> f32 {
     if ctx
         .db
@@ -153,15 +160,26 @@ pub(crate) fn target_mask(ctx: &ReducerContext, guid: u64) -> u32 {
         .unwrap_or(0)
 }
 
+// SpellCaster::MeleeDamageBonusDone selects one attack type before applying the creature mask.
+pub(crate) fn slaying_power(ctx: &ReducerContext, caster: u64, target: u64, ranged: bool) -> i32 {
+    CreatureBonus::of(ctx, caster, target).power(ranged)
+}
+
 // SpellCaster::MeleeDamageBonusDone and SpellDamageBonusDone select the same Auras.
 pub(crate) struct CreatureBonus {
     flat: f32,
+    spell_power: f32,
+    melee_power: i32,
+    ranged_power: i32,
     multiplier: f32,
 }
 
 impl CreatureBonus {
     pub(crate) const NONE: Self = Self {
         flat: 0.0,
+        spell_power: 0.0,
+        melee_power: 0,
+        ranged_power: 0,
         multiplier: 1.0,
     };
 
@@ -174,19 +192,30 @@ impl CreatureBonus {
 
     fn from_auras(auras: impl Iterator<Item = Aura>, mask: impl Fn() -> u32) -> Self {
         let mut bonus = Self::NONE;
-        for aura in
-            auras.filter(|aura| aura.eff_kind == super::A_FLAG && matches!(aura.eff_p1, 59 | 168))
-        {
+        for aura in auras.filter(|aura| {
+            aura.eff_kind == super::A_FLAG && matches!(aura.eff_p1, 59 | 102 | 131 | 168 | 180)
+        }) {
             if aura.eff_p0 as u32 & mask() == 0 {
                 continue;
             }
-            if aura.eff_p1 == 59 {
-                bonus.flat += amount(&aura) as f32;
-            } else {
-                bonus.multiplier *= (100 + amount(&aura)) as f32 / 100.0;
+            match aura.eff_p1 {
+                59 => bonus.flat += amount(&aura) as f32,
+                102 => bonus.melee_power += amount(&aura),
+                131 => bonus.ranged_power += amount(&aura),
+                168 => bonus.multiplier *= (100 + amount(&aura)) as f32 / 100.0,
+                180 => bonus.spell_power += amount(&aura) as f32,
+                _ => unreachable!(),
             }
         }
         bonus
+    }
+
+    fn power(&self, ranged: bool) -> i32 {
+        if ranged {
+            self.ranged_power
+        } else {
+            self.melee_power
+        }
     }
 
     pub(crate) fn weapon(
@@ -194,10 +223,18 @@ impl CreatureBonus {
         attacker: &crate::WorldEntity,
         target: u64,
         slot: u8,
+        power_damage: impl FnOnce(i32) -> f32,
     ) -> Self {
         let mut bonus = Self::of(ctx, attacker.guid, target);
+        let power = bonus.power(slot == crate::items::equip_slot::RANGED);
+        if power != 0 {
+            bonus.flat += power_damage(power);
+        }
         if bonus.flat != 0.0 {
             bonus.flat = weapon_strike_bonus(ctx, attacker, slot, bonus.flat);
+            if slot == crate::items::equip_slot::OFFHAND {
+                bonus.flat *= 0.5;
+            }
         }
         bonus
     }
@@ -210,7 +247,7 @@ impl CreatureBonus {
         if melee {
             self.flat * coefficient
         } else {
-            self.flat
+            self.flat + self.spell_power * coefficient
         }
     }
 }
@@ -724,6 +761,22 @@ mod tests {
     }
 
     #[test]
+    fn slaying_power_selects_the_weapon_and_target_without_counting_both_effects() {
+        let auras = || {
+            [(32, 102, 15), (32, 131, 25), (4, 102, 100), (36, 102, 5)]
+                .into_iter()
+                .map(|(mask, source, value)| Aura {
+                    eff_kind: super::super::A_FLAG,
+                    ..attack_aura(mask, source, value)
+                })
+        };
+        assert_eq!(CreatureBonus::from_auras(auras(), || 32).power(false), 20);
+        assert_eq!(CreatureBonus::from_auras(auras(), || 32).power(true), 25);
+        assert_eq!(CreatureBonus::from_auras(auras(), || 4).power(false), 105);
+        assert_eq!(CreatureBonus::from_auras(auras(), || 1).power(true), 0);
+    }
+
+    #[test]
     fn creature_damage_masks_stack_flat_and_multiply_percent_for_matching_targets() {
         let aura = |mask, source, value| Aura {
             eff_kind: super::super::A_FLAG,
@@ -733,6 +786,7 @@ mod tests {
             [
                 aura(0x201, 59, 6),
                 aura(0x200, 59, 2),
+                aura(0x200, 180, 10),
                 aura(1, 59, 100),
                 aura(0x200, 168, 25),
                 aura(0x200, 168, 20),
@@ -741,7 +795,7 @@ mod tests {
             .into_iter(),
             || 0x200,
         );
-        assert_eq!(bonus.spell_flat(false, 0.5), 8.0);
+        assert_eq!(bonus.spell_flat(false, 0.5), 13.0);
         assert_eq!(bonus.spell_flat(true, 0.5), 4.0);
         assert_eq!(bonus.apply(92), 150);
     }

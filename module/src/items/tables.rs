@@ -482,6 +482,17 @@ impl ItemInstance {
             super::equipped::forget(row.owner_guid);
         }
         super::lifetime::forget(ctx, guid);
+        if let Some(item) = previous
+            .as_ref()
+            .filter(|item| super::equip::equipped(item))
+        {
+            super::properties::temporary_defense_changed(
+                ctx,
+                item,
+                super::temporary_enchant_id(ctx, guid),
+                0,
+            );
+        }
         super::forget_temporary_enchantment(ctx, guid);
         super::spell_charges::forget_item(ctx, guid);
         super::dynflags::forget_item(ctx, guid);
@@ -510,6 +521,7 @@ fn forget_owners(previous: Option<&ItemInstance>, current: &ItemInstance) {
 
 fn written(ctx: &ReducerContext, previous: Option<&ItemInstance>, current: Option<&ItemInstance>) {
     super::equip::changed(ctx, previous, current);
+    super::properties::defense_changed(ctx, previous, current);
     if let Some(previous) = previous {
         crate::trade::offered_item_written(ctx, previous, current);
     }

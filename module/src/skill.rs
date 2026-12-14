@@ -309,16 +309,29 @@ fn equipped_weapon_subclass(ctx: &ReducerContext, guid: u64, slot: u8) -> Option
 }
 
 pub(crate) fn skill_bonuses(ctx: &ReducerContext, guid: u64, line: u32) -> (i16, i16) {
-    crate::spell::auras_on(ctx, guid)
+    // Enchantment spells flattened by the importer are ModSkill (30), never talent bonuses.
+    let gear = if line == skill_line::DEFENSE {
+        crate::items::equipped_stat_bonus(ctx, guid, crate::items::EquipStat::Defense) as i16
+    } else {
+        0
+    };
+    let bonuses = crate::spell::auras_on(ctx, guid)
         .filter(|aura| aura.eff_kind == A_MOD_SKILL && aura.eff_p0 == line as i32)
-        .fold((0i16, 0i16), |(temporary, permanent), aura| {
+        .map(|aura| {
             let amount = (aura.amount as i16).wrapping_mul(i16::from(aura.stacks.max(1)));
-            if aura.eff_p1 == 1 {
-                (temporary, permanent.wrapping_add(amount))
-            } else {
-                (temporary.wrapping_add(amount), permanent)
-            }
-        })
+            (amount, aura.eff_p1 == 1)
+        });
+    fold_skill_bonuses(gear, bonuses)
+}
+
+fn fold_skill_bonuses(gear: i16, bonuses: impl Iterator<Item = (i16, bool)>) -> (i16, i16) {
+    bonuses.fold((gear, 0i16), |(temporary, permanent), (amount, talent)| {
+        if talent {
+            (temporary, permanent.wrapping_add(amount))
+        } else {
+            (temporary.wrapping_add(amount), permanent)
+        }
+    })
 }
 
 pub(crate) fn aura_changed(ctx: &ReducerContext, previous: Option<&Aura>, current: Option<&Aura>) {
@@ -346,16 +359,20 @@ pub(crate) fn aura_changed(ctx: &ReducerContext, previous: Option<&Aura>, curren
         }
     }
     for (guid, line) in lines {
-        if let Some(skill) = ctx
-            .db
-            .game_player_skill()
-            .by_character()
-            .filter(guid)
-            .find(|skill| skill.skill_line == line)
-        {
-            crate::native::book::skill_bonus_changed(ctx, &skill);
-            refresh_weapon_crit(ctx, &skill);
-        }
+        bonus_changed(ctx, guid, line);
+    }
+}
+
+pub(crate) fn bonus_changed(ctx: &ReducerContext, guid: u64, line: u32) {
+    if let Some(skill) = ctx
+        .db
+        .game_player_skill()
+        .by_character()
+        .filter(guid)
+        .find(|skill| skill.skill_line == line)
+    {
+        crate::native::book::skill_bonus_changed(ctx, &skill);
+        refresh_weapon_crit(ctx, &skill);
     }
 }
 
@@ -419,9 +436,7 @@ pub(crate) fn defense_skill(ctx: &ReducerContext, target: &WorldEntity, maximum:
     }
     let base = skill_value(ctx, target.guid, skill_line::DEFENSE, maximum);
     let aura = crate::modifiers::combat_field_bonus(ctx, target.guid, crate::spell::COMBAT_DEFENSE);
-    let gear =
-        crate::items::equipped_stat_bonus(ctx, target.guid, crate::items::EquipStat::Defense);
-    (i64::from(base) + i64::from(aura) + i64::from(gear)).clamp(0, i64::from(u32::MAX)) as u32
+    (i64::from(base) + i64::from(aura)).clamp(0, i64::from(u32::MAX)) as u32
 }
 
 fn roll_and_raise_skill(
@@ -1458,6 +1473,14 @@ mod tests {
         assert_eq!(next_skill(299, 300), Some(300));
         assert_eq!(next_skill(300, 300), None);
         assert_eq!(next_skill(305, 300), None);
+    }
+
+    #[test]
+    fn defense_enchantment_offsets_the_penalty_before_clamping() {
+        let (temporary, permanent) = fold_skill_bonuses(5, [(-10, false), (2, true)].into_iter());
+        assert_eq!((temporary, permanent), (-5, 2));
+        assert_eq!(skill_with_bonuses(1, temporary, permanent), 0);
+        assert_eq!(skill_with_bonuses(300, temporary, permanent), 297);
     }
 
     #[test]

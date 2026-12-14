@@ -310,8 +310,14 @@ pub(crate) fn absorb_incoming(
         let share =
             left.min(crate::modifiers::stacked_amount(aura.amount, aura.stacks).max(0) as u32);
         left -= share;
-        let (damage, absorbed) =
-            mitigate_share(ctx, &caster, attacker.level, share, school_mask, spell_id);
+        let (damage, absorbed) = mitigate_share(
+            ctx,
+            &caster,
+            (attacker_guid, attacker.level),
+            share,
+            school_mask,
+            spell_id,
+        );
         crate::combat::damage::land_split_damage(
             ctx,
             attacker_guid,
@@ -328,7 +334,7 @@ pub(crate) fn absorb_incoming(
 fn mitigate_share(
     ctx: &ReducerContext,
     caster: &crate::WorldEntity,
-    attacker_level: u32,
+    attacker: (u64, u32),
     share: u32,
     school_mask: u8,
     spell_id: u32,
@@ -362,7 +368,7 @@ fn mitigate_share(
         ctx,
         caster.guid,
         school_mask,
-        attacker_level,
+        attacker,
         share as i32,
         spell_id,
         true,

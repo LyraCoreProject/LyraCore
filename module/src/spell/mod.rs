@@ -113,7 +113,7 @@ pub(crate) use formulas::{
 #[cfg(feature = "debug_reducers")]
 pub(crate) use power::spell_crit_bp;
 pub(crate) use power::{healing_power, seal_amount_and_spell, spell_crit_chance, spell_power};
-pub(crate) use resist::{apply_resistance, resist_magic_damage};
+pub(crate) use resist::{apply_resistance, armor_against, resist_magic_damage};
 #[cfg(feature = "debug_reducers")]
 pub(crate) use rolls::magic_miss_bp;
 pub(crate) use rolls::{can_crit, has_crit_effect, integer_roll};

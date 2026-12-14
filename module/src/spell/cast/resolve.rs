@@ -1374,6 +1374,108 @@ impl<'a> CastTargets<'a> {
         admission
     }
 
+    // Spell::HandleAddTargetTriggerAuras rolls once per hit unit, even if several effects hit.
+    fn fire_target_triggers(&self) {
+        let hdr = &self.spell.header;
+        if hdr.family_flags == 0 || self.units.is_empty() {
+            return;
+        }
+        let ctx = self.ctx;
+        let caster = self.caster_guid;
+        let triggers: Vec<_> = crate::spell::auras_on(ctx, caster)
+            .filter(|a| a.eff_kind == A_FLAG && a.eff_p1 == 109)
+            .filter(|a| {
+                let mask = (u64::from(a.modifier_mask_high) << 32) | u64::from(a.eff_p0 as u32);
+                mask & hdr.family_flags != 0
+            })
+            .collect();
+        for aura in triggers {
+            let Some(source) = ctx
+                .db
+                .game_spell()
+                .spell_id()
+                .find(aura.spell_id)
+                .filter(|source| source.family_name == hdr.family_name)
+            else {
+                continue;
+            };
+            let Some(effect) = ctx.db.game_spell_effect().id().find(aura.effect_id) else {
+                continue;
+            };
+            let child = effect.trigger_spell;
+            if child == 0
+                || child == hdr.spell_id
+                || ctx.db.game_spell().spell_id().find(child).is_none()
+            {
+                continue;
+            }
+            for &unit in &self.units {
+                let Some(target) =
+                    trigger_target(self.miss_info(unit), self.reflect_result, unit, caster)
+                else {
+                    continue;
+                };
+                if hdr.attributes_ex_4 & 2 != 0
+                    && ctx
+                        .db
+                        .game_world_entity()
+                        .guid()
+                        .find(caster)
+                        .is_none_or(|u| u.target_guid != target)
+                {
+                    continue;
+                }
+                let alive = is_alive(ctx, target);
+                if !alive
+                    && (target == caster
+                        || !ctx
+                            .db
+                            .game_spell_effect()
+                            .by_spell()
+                            .filter(child)
+                            .any(|e| e.effect_index == 0 && e.target == crate::spell::T_SELF))
+                {
+                    continue;
+                }
+                // CalculateSpellEffectValue reads combo points before the finisher spends them.
+                let draw = if effect.die_sides > 1 {
+                    crate::conformance_rolls::draw(
+                        ctx,
+                        crate::conformance_rolls::RollStream::Caster(caster),
+                    )
+                } else {
+                    0
+                };
+                let points = effect_amount(
+                    effect.base_points,
+                    effect.die_sides,
+                    effect.per_level,
+                    u32::from(self.level),
+                    source.spell_level,
+                    source.max_level,
+                    draw,
+                );
+                let chance =
+                    crate::combo::effect_points(ctx, &source, &effect, caster, target, points);
+                if chance > 0
+                    && (chance >= 100
+                        || crate::spell::integer_roll(ctx, caster, 99) < chance as u32)
+                {
+                    let target = if alive { target } else { caster };
+                    let _ = cast_aura_triggered(
+                        ctx,
+                        aura.spell_id,
+                        caster,
+                        child,
+                        self.level,
+                        target,
+                        hdr.spell_id,
+                    );
+                }
+            }
+        }
+    }
+
     /// Each admitted unit with the `CAST_MISS_*` code the GO reports for it.
     fn go_units(&self) -> Vec<(u64, u8)> {
         self.units.iter().map(|&t| (t, self.miss_info(t))).collect()
@@ -1600,6 +1702,16 @@ fn direct_tame_channel(hdr: &Spell, effects: &[SpellEffect]) -> bool {
             .any(|effect| effect.kind & KIND_AURA_BIT != 0)
 }
 
+fn trigger_target(miss: u8, reflected: u8, unit: u64, caster: u64) -> Option<u64> {
+    match miss {
+        crate::spell::CAST_MISS_NONE => Some(unit),
+        crate::spell::CAST_MISS_REFLECT if reflected == crate::spell::CAST_MISS_NONE => {
+            Some(caster)
+        }
+        _ => None,
+    }
+}
+
 fn run_spell_effects(
     ctx: &ReducerContext,
     spell: &LoadedSpell,
@@ -1639,6 +1751,7 @@ fn run_spell_effects(
     });
     let mut landed = Vec::new();
     if hdr.channelled() {
+        targets.fire_target_triggers();
         if hdr.duration_ms != 0 && hdr.cast_flags & CAST_FLAG_CHANNEL_TARGETS != 0 {
             // Only an item cast whose first effect targets the caster includes the caster.
             let include_caster = request.cast_item.is_some()
@@ -1899,6 +2012,9 @@ fn run_spell_effects(
     targets.refund_avoided_cost();
     answer_whole_refusals(&targets, harmful, can_trigger, &landed, &in_flight);
     raise_trap_activation_on_landing(ctx, origin, spell, caster_guid, &landed);
+    if !hdr.channelled() {
+        targets.fire_target_triggers();
+    }
     // Spend after every effect has read the points; vmangos keeps them when a finisher misses.
     if hdr.cast_flags & CAST_FLAG_COMBO_FINISHER != 0
         && !targets.roll(target_guid).refuses_spell()
@@ -2728,7 +2844,7 @@ pub(in crate::spell) fn custom_cast(
     cast_triggered_with_origin(ctx, &request, &spell, origin).map_err(String::from)
 }
 
-fn cast_aura_trigger(
+pub(in crate::spell) fn cast_aura_trigger(
     ctx: &ReducerContext,
     request: &CastRequest,
     origin: CastOrigin,
@@ -6060,6 +6176,27 @@ mod eventai_hit_tests {
             equip_supported: false,
             modifier_mask_high: 0,
         }
+    }
+
+    #[test]
+    fn set_target_trigger_follows_only_successful_hits_and_reflections() {
+        use crate::spell::{CAST_MISS_IMMUNE, CAST_MISS_NONE, CAST_MISS_REFLECT};
+        assert_eq!(
+            trigger_target(CAST_MISS_NONE, CAST_MISS_NONE, 10, 20),
+            Some(10)
+        );
+        assert_eq!(
+            trigger_target(CAST_MISS_REFLECT, CAST_MISS_NONE, 10, 20),
+            Some(20)
+        );
+        assert_eq!(
+            trigger_target(CAST_MISS_REFLECT, CAST_MISS_IMMUNE, 10, 20),
+            None
+        );
+        assert_eq!(
+            trigger_target(CAST_MISS_IMMUNE, CAST_MISS_NONE, 10, 20),
+            None
+        );
     }
 
     #[test]

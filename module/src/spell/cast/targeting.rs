@@ -120,7 +120,12 @@ pub(crate) fn spell_misses(
     let target_is_character = target.as_ref().is_some_and(|target| target.is_player());
     let binary_resistance = if spell.cast_flags & CAST_FLAG_BINARY != 0 {
         crate::spell::rolls::resistance_chance(
-            crate::modifiers::resistance_bonus(ctx, target_guid, spell.school_mask),
+            crate::spell::resist::resistance_against(
+                ctx,
+                caster_guid,
+                target_guid,
+                spell.school_mask,
+            ),
             caster_level,
             target_level,
             target_is_character,
@@ -145,7 +150,7 @@ pub(crate) fn spell_misses(
             target_level,
             target_is_character,
             binary_resistance,
-            mechanic,
+            mechanic - crate::spell::bonuses::spell_hit_percent(ctx, caster_guid),
         )
     };
     crate::spell::rolls::integer_roll(ctx, target_guid, 10_000) < miss
@@ -1638,7 +1643,6 @@ pub(crate) fn aura_apply_amount(
     triggered: bool,
     dr: Option<stacking::DrHit>,
 ) {
-    let now = crate::time::now(ctx);
     let points = crate::spell::area_aura::own_points(ctx, hdr, caster_guid, target_guid, amount);
     let duration_ms = if hdr.cast_flags & CAST_FLAG_COMBO_FINISHER != 0 {
         let combo = crate::combo::held_points(ctx, caster_guid);
@@ -1656,13 +1660,7 @@ pub(crate) fn aura_apply_amount(
         }
         None => duration_ms,
     };
-    // DBC duration -1 imports as u32::MAX; i64::MAX is the permanent expiry.
-    let expires = if duration_ms == u32::MAX {
-        Timestamp::from_micros_since_unix_epoch(i64::MAX)
-    } else {
-        now.checked_add(TimeDuration::from_micros((duration_ms as i64) * 1000))
-            .unwrap_or(now)
-    };
+    let expires = aura_expiry(ctx, duration_ms);
     let placement = AuraPlacement {
         caster_guid,
         target_guid,
@@ -1674,7 +1672,18 @@ pub(crate) fn aura_apply_amount(
         relays_overflow: true,
         triggered,
     };
-    place_aura_with_dr(ctx, e, hdr, &placement, dr);
+    place_aura_with_dr(ctx, e, hdr, &placement, dr, false);
+}
+
+fn aura_expiry(ctx: &ReducerContext, duration_ms: u32) -> Timestamp {
+    let now = crate::time::now(ctx);
+    // DBC duration -1 imports as u32::MAX; i64::MAX is the permanent expiry.
+    if duration_ms == u32::MAX {
+        Timestamp::from_micros_since_unix_epoch(i64::MAX)
+    } else {
+        now.checked_add(TimeDuration::from_micros((duration_ms as i64) * 1000))
+            .unwrap_or(now)
+    }
 }
 
 /// An Aura's amount after its source-specific scaling, before any duration or placement rule.
@@ -1720,6 +1729,9 @@ pub(crate) fn aura_points(
     }
     // SpellDamageBonusDone skips Ignite because its triggering crit already includes caster bonuses.
     if hdr.spell_id == crate::spell::proc::IGNITE {
+        return points;
+    }
+    if e.kind == A_PERIODIC_DAMAGE && e.p1 == -1 {
         return points;
     }
     // vmangos `Aura::HandleAuraModTotalHealthPercentRegen` adds no healing bonus to a percent heal.
@@ -1868,7 +1880,38 @@ pub(crate) fn place_aura(
     hdr: &Spell,
     placement: &AuraPlacement,
 ) -> bool {
-    place_aura_with_dr(ctx, e, hdr, placement, None)
+    place_aura_with_dr(ctx, e, hdr, placement, None, false)
+}
+
+/// A second qualifying set grants its own passive holder, with no cast Item.
+pub(crate) fn apply_set_effect(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    e: &SpellEffect,
+    wearer: &crate::WorldEntity,
+) {
+    let guid = wearer.guid;
+    let amount = aura_points(ctx, e, hdr, guid, guid, e.base_points);
+    let expires = aura_expiry(
+        ctx,
+        if hdr.duration_ms == 0 {
+            u32::MAX
+        } else {
+            hdr.duration_ms
+        },
+    );
+    let placement = AuraPlacement {
+        caster_guid: guid,
+        target_guid: guid,
+        cast_target_guid: guid,
+        level: wearer.level as u8,
+        points: crate::spell::area_aura::own_points(ctx, hdr, guid, guid, amount),
+        source_item: 0,
+        expires,
+        relays_overflow: true,
+        triggered: false,
+    };
+    place_aura_with_dr(ctx, e, hdr, &placement, None, hdr.equip_passive());
 }
 
 fn place_aura_with_dr(
@@ -1877,6 +1920,7 @@ fn place_aura_with_dr(
     hdr: &Spell,
     placement: &AuraPlacement,
     dr: Option<stacking::DrHit>,
+    fresh_set_holder: bool,
 ) -> bool {
     let &AuraPlacement {
         caster_guid,
@@ -1956,7 +2000,8 @@ fn place_aura_with_dr(
         shed_auras(ctx, replaced);
     }
     let mut existing = auras.by_target().filter(&target_guid).find(|a| {
-        a.effect_id == e.id
+        !fresh_set_holder
+            && a.effect_id == e.id
             && a.item_guid(ctx) == source_item
             && (cross_caster_stack || a.caster_guid == caster_guid)
     });

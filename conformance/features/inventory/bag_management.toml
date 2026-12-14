@@ -167,7 +167,7 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "Equip admits only audited aura shapes. Remaining inert source aura types (distinct Item counts overlap): ModDodgePercent 89, ModIncreaseSpeed 62, PeriodicDamage 1, Dummy 12, PeriodicHeal 8, ModStealthDetect 8, ModInvisibilityDetection 2, PeriodicTriggerSpell 9, ProcTriggerSpell 52, ProcTriggerDamage 1, TrackResources 2, ModParryPercent 28, ModBlockPercent 24, ModSpellHitChance 76, Transform 7, ModIncreaseSwimSpeed 1, PeriodicManaLeech 1, MechanicImmunity 4, WaterBreathing 3, PeriodicDamagePercent 1, ModMeleeAttackPowerVersus 40, AddFlatModifier 50, AddPctModifier 16, AddTargetTrigger 2, OverrideClassScripts 6, ModMechanicResistance 5, ModTargetResistance 30, ModMountedSpeedAlways 1, ModRangedAttackPowerVersus 39, ModMeleeHaste 3, ForceReaction 1, ModRangedHaste 1, ModRangedAmmoHaste 21, SafeFall 2, ModStealthLevel 5, ModShieldBlockvalue 21, ModFlatSpellDamageVersus 6. Weapon-dependent crit remains inert on 1 Item; area stat, area spell-crit and area damage effects also remain inert on 1 Item each. Non-aura equip effects, a scenario and real-client checks still need work."
+description = "Equip still skips unscripted Dummy effects, TrackResources, OverrideClassScripts, ForceReaction, unsupported spell modifier operations or masks, transforms without a creature entry and triggers lacking required metadata. Weapon-restricted crit and area stat, spell-crit and damage effects remain inert. Avoidance bonuses affect attack rolls but lack full character sheet projection. Non-aura equip effects, a scenario and real-client checks remain open."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "apply_item_auras"
 evidence = "Unsupported casts retain inert Aura holders and publish repair updates stale cast metadata automatically. Source-backed durable equip tests cover supported aura effects at ItemInstance writes and world entry. The 52-type source-to-consumer audit is in docs/schema.md#equip-aura-support; pinned vmangos Player::ApplyEquipSpell performs a triggered cast of the full spell."
@@ -392,23 +392,91 @@ result = "A set that requires a skill counts all its worn Items whenever the set
 reason = "The result equals the Reference Server's after a relog, and it does not depend on the order the Items were equipped in."
 source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Item.cpp#L32-L92"
 
-[[known_gaps]]
-description = "A bonus spell that two worn sets both give holds once here, and its effect does not stack. The Reference Server keeps one ItemSetEffect for each set and casts the spell once for each set that reaches its threshold, so the bonus holds once for each set and its effect stacks: Lawbringer (208) 5-piece and Blood Tiger Harness (442) 2-piece give +1% crit (7597) twice there and once here. 220 pairs of sets that one Character can wear together share a bonus spell (212 distinct pairs of sets)."
+[[tests]]
+path = "importer/src/spell.rs"
+function = "equip_avoidance_bonuses_keep_percent_units_for_the_attack_table"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "spell_hit_and_school_penetration_keep_their_own_signed_units"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "undead_slaying_set_keeps_separate_melee_and_ranged_masks"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "periodic_equipment_keeps_damage_healing_and_mana_drain_on_the_clock"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "equip_proc_and_spell_modifier_require_a_child_or_a_supported_family_mask"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "set_target_triggers_preserve_the_full_family_mask_and_child"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "set_periodic_triggers_remain_holders_with_their_child_and_cadence"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "equip_review_unholy_aura_grants_ordinary_run_speed"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "mounted_speed_distinguishes_the_mount_from_equipment_modifiers"
+rung = "unit"
+
+[[tests]]
 path = "module/src/items/set_bonus.rs"
-symbol = "reconcile"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Item.cpp#L50-L88 casts each set's spells; Unit.cpp#L3125-L3126 lets a passive Aura stack with itself; SpellMgr.cpp#L881 skips the same spell id in the no-stack check; Unit.cpp#L3688-L3700 RemoveSingleAuraDueToItemSet removes one holder. Read-only query on the pinned World Source: ItemSet.dbc set pairs that share a bonus spell, both thresholds met in disjoint equipment slots by the newest patch of at most 10 of their item_template rows, with a common allowable class: 220."
+function = "lawbringer_and_blood_tiger_each_keep_one_crit_effect"
+rung = "unit"
+
+[[tests]]
+path = "module/src/modifiers/speed.rs"
+function = "mounted_equipment_multiplies_mount_speed_and_only_the_strongest_slow_applies"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/bonuses.rs"
+function = "slaying_power_selects_the_weapon_and_target_without_counting_both_effects"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "set_target_trigger_follows_only_successful_hits_and_reflections"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "repeated_set_effects_roll_as_separate_holders_with_their_own_siblings"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/resist.rs"
+function = "penetration_does_not_create_a_vulnerability_but_can_deepen_one"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "percent_damage_uses_the_current_maximum_and_truncates_whole_points"
+rung = "unit"
 
 [[known_gaps]]
-description = "Six set bonus spells are periodic triggers (aura 23) that import as trigger effects, so the set places no Aura and nothing fires: 21741, 21922, 21926, 21928, 26176, 28756."
+description = "Set bonus 26127 still lacks its OverrideClassScripts (112) behavior."
 path = "module/src/items/set_bonus.rs"
 symbol = "reconcile"
-evidence = "Read-only query on the pinned World Source: ItemSet.dbc bonus spells with an aura 23 effect in spell_template: 6. vmangos applies them through Player::ApplyEquipSpell as ordinary Auras."
-
-[[known_gaps]]
-description = "Twelve set bonus spells still import inert effects for AddTargetTrigger 109 (22010, 23591, 28787, 28814, 28821, 28831), OverrideClassScripts 112 outside retained rage (26127, 28716, 28744), ModParryPercent 47 (13665), ModBlockPercent 51 (13675), ModMeleeAttackPowerVersus 102 and ModRangedAttackPowerVersus 131 (20606)."
-path = "module/src/items/set_bonus.rs"
-symbol = "reconcile"
-evidence = "The pinned World Source audit found 13 of 238 ItemSet.dbc bonus spells with inert effects. Ironweave Battlesuit (27733, build 5464) has only two effects, both aura 117, which aura_mod_to_kind now maps to A_FLAG."
+evidence = "The pinned ItemSet.dbc audit identified 26127. The class script handlers for set bonuses 28716 and 28744 do not cover it."
 
 [[tests]]
 path = "module/tests/bag_families.rs"
