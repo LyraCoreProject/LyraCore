@@ -197,7 +197,114 @@ pub(crate) fn eligible(entity: &WorldEntity) -> bool {
         && entity.player_flags & lyracore_shared::constants::player_flags::GHOST == 0
 }
 
+const MAGMA_DELAY: i64 = 1_000_000;
+const FIRE: u8 = 4;
+
+#[table(accessor = game_magma_state)]
+pub struct MagmaState {
+    #[primary_key]
+    pub entity_guid: u64,
+    pub remaining_micros: i64,
+    pub last_evaluated: Timestamp,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_magma_state(ctx, character_guid) {
+    ctx.db.game_magma_state().entity_guid().delete(character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_magma_state());
+
+fn update_magma(ctx: &ReducerContext, guid: u64, active: bool) {
+    let states = ctx.db.game_magma_state();
+    if !active {
+        states.entity_guid().delete(guid);
+    } else if states.entity_guid().find(guid).is_none() {
+        states.insert(MagmaState {
+            entity_guid: guid,
+            remaining_micros: MAGMA_DELAY,
+            last_evaluated: crate::time::now(ctx),
+        });
+    }
+}
+
+impl MagmaState {
+    fn tick(&mut self, now: Timestamp) -> bool {
+        let elapsed =
+            now.to_micros_since_unix_epoch() - self.last_evaluated.to_micros_since_unix_epoch();
+        let advanced = advance_mirror_timer(self.remaining_micros, MAGMA_DELAY, true, elapsed);
+        self.remaining_micros = advanced.remaining_micros;
+        self.last_evaluated = advanced.evaluated_at(now);
+        advanced.pulse
+    }
+}
+
+fn tick_magma(ctx: &ReducerContext, now: Timestamp) {
+    let states = ctx.db.game_magma_state();
+    for mut state in states.iter().collect::<Vec<_>>() {
+        let guid = state.entity_guid;
+        let Some(unit) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .filter(eligible)
+        else {
+            states.entity_guid().delete(guid);
+            continue;
+        };
+        let pulse = state.tick(now);
+        states.entity_guid().update(state);
+        if !pulse || crate::spell::immune_to_school(ctx, &unit, FIRE) {
+            continue;
+        }
+        let rolled = 605 + ctx.random::<u32>() % 6;
+        let after_resist =
+            crate::spell::apply_resistance(ctx, guid, guid, FIRE, rolled as i32, 0).max(0) as u32;
+        let damage =
+            crate::spell::absorb_incoming(ctx, guid, guid, after_resist, FIRE, 0, false, |id| {
+                ctx.db.game_world_entity().guid().find(id)
+            });
+        let hit = crate::combat::damage::environmental_hit(
+            ctx,
+            guid,
+            damage,
+            FIRE,
+            |ctx, guid, damage| {
+                crate::native::environment::damage_log(
+                    ctx,
+                    guid,
+                    lyracore_protocol::messages::vanilla::EnvironmentalDamageType::Lava,
+                    damage,
+                    after_resist.saturating_sub(damage),
+                    rolled.saturating_sub(after_resist),
+                );
+            },
+        );
+        if hit == EnvironmentalHit::Hurt {
+            crate::combat::wear_for_environmental_damage(ctx, guid, 1);
+        }
+    }
+}
+
+#[test]
+fn magma_pulses_after_one_second_then_every_two_seconds() {
+    let at = Timestamp::from_micros_since_unix_epoch;
+    let mut state = MagmaState {
+        entity_guid: 1,
+        remaining_micros: MAGMA_DELAY,
+        last_evaluated: at(0),
+    };
+    assert!(!state.tick(at(999_999)));
+    assert!(state.tick(at(1_000_000)));
+    assert!(!state.tick(at(2_999_999)));
+    assert!(state.tick(at(3_000_000)));
+}
+
 pub(crate) fn clear(ctx: &ReducerContext, guid: u64) {
+    update_magma(ctx, guid, false);
+    clear_air(ctx, guid);
+}
+
+fn clear_air(ctx: &ReducerContext, guid: u64) {
     if ctx.db.game_breath_state().entity_guid().delete(guid) {
         crate::breath_relay::stop(ctx, guid);
     }
@@ -219,6 +326,7 @@ pub(crate) fn update_environment(ctx: &ReducerContext, mover: &WorldEntity) {
         crate::fatigue::clear(ctx, mover.guid);
         return;
     };
+    update_magma(ctx, mover.guid, liquid.magma && eligible(mover));
     if eligible(mover) {
         update_breath_edge(
             ctx,
@@ -259,7 +367,7 @@ fn update_breath_edge(ctx: &ReducerContext, guid: u64, submerged: bool) {
                 return;
             }
             if !submerged && state.remaining_air_micros == full {
-                clear(ctx, guid);
+                clear_air(ctx, guid);
                 return;
             }
             states.entity_guid().update(state)
@@ -277,6 +385,7 @@ pub fn tick_breath(ctx: &ReducerContext, _schedule: BreathSchedule) {
     crate::drunk::tick_sobering(ctx);
     let now = crate::time::now(ctx);
     let states = ctx.db.game_breath_state();
+    tick_magma(ctx, now);
     let active: Vec<BreathState> = states.iter().collect();
     for mut state in active {
         let entity_guid = state.entity_guid;
@@ -291,7 +400,7 @@ pub fn tick_breath(ctx: &ReducerContext, _schedule: BreathSchedule) {
         let full = full_air(ctx, entity_guid);
         let pulse = state.tick(now, full);
         if !state.draining && state.remaining_air_micros == full {
-            clear(ctx, entity_guid);
+            clear_air(ctx, entity_guid);
             continue;
         }
         states.entity_guid().update(state);

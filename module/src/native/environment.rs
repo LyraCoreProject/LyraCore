@@ -147,14 +147,32 @@ pub(crate) fn fall_damage(ctx: &ReducerContext, guid: u64, damage: u32) {
     if damage == 0 {
         return;
     }
+    damage_log(
+        ctx,
+        guid,
+        lyracore_protocol::messages::vanilla::EnvironmentalDamageType::Fall,
+        damage,
+        0,
+        0,
+    );
+}
+
+pub(crate) fn damage_log(
+    ctx: &ReducerContext,
+    guid: u64,
+    damage_type: lyracore_protocol::messages::vanilla::EnvironmentalDamageType,
+    damage: u32,
+    absorb: u32,
+    resist: u32,
+) {
     let packet = super::bounded(ServerOpcodeMessage::SMSG_ENVIRONMENTAL_DAMAGE_LOG(
         Box::new(
             lyracore_protocol::messages::vanilla::SMSG_ENVIRONMENTAL_DAMAGE_LOG {
                 guid: lyracore_protocol::messages::Guid::new(guid),
-                damage_type: lyracore_protocol::messages::vanilla::EnvironmentalDamageType::Fall,
+                damage_type,
                 damage,
-                absorb: 0,
-                resist: 0,
+                absorb,
+                resist,
             },
         ),
     ));

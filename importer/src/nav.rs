@@ -990,6 +990,7 @@ mod tests {
             heights: vec![80.0; 145],
             deep_water_tiles: 0,
             liquid_samples: vec![],
+            magma_tiles: 0,
         }
     }
 

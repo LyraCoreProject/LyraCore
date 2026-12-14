@@ -93,6 +93,23 @@ pub(crate) struct CellRow {
     pub(crate) heights: Vec<f32>,
     pub(crate) deep_water_tiles: u64,
     pub(crate) liquid_samples: Vec<f32>,
+    pub(crate) magma_tiles: u64,
+}
+
+fn magma_tiles(flags: &[u8; 64]) -> u64 {
+    flags
+        .iter()
+        .enumerate()
+        .filter(|(_, flag)| **flag & 0xf != 0xf)
+        .fold(0, |mask, (tile, _)| mask | 1 << tile)
+}
+
+#[test]
+fn magma_skips_hidden_tiles_even_with_high_flags() {
+    let mut flags = [0xff; 64];
+    flags[0] = 6;
+    flags[63] = 0x86;
+    assert_eq!(magma_tiles(&flags), 1 | 1u64 << 63);
 }
 
 impl CellRow {
@@ -113,6 +130,7 @@ impl CellRow {
         for level in &self.liquid_samples {
             digest.update(&level.to_le_bytes());
         }
+        digest.update(&self.magma_tiles.to_le_bytes());
     }
 
     fn into_row(self) -> (u64, Row) {
@@ -124,7 +142,8 @@ impl CellRow {
             .with("has_liquid", self.has_liquid)
             .with("area_id", self.area_id)
             .with("deep_water_tiles", self.deep_water_tiles)
-            .with("liquid_samples", self.liquid_samples);
+            .with("liquid_samples", self.liquid_samples)
+            .with("magma_tiles", self.magma_tiles);
         (key, row)
     }
 }
@@ -440,6 +459,11 @@ pub(crate) fn collect_cells(
             heights,
             deep_water_tiles,
             liquid_samples,
+            magma_tiles: mcnk
+                .liquid
+                .as_ref()
+                .filter(|l| matches!(l.liquid_type, wow_adt::chunks::mcnk::LiquidType::Magma))
+                .map_or(0, |l| magma_tiles(&l.tile_flags)),
         });
     }
     Ok(())
@@ -629,6 +653,7 @@ mod tests {
             heights: vec![height; 145],
             deep_water_tiles: 0,
             liquid_samples: vec![],
+            magma_tiles: 0,
         };
         let ids = |rows: Vec<CellRow>| {
             plans(rows, "scope=test")
@@ -666,6 +691,7 @@ mod tests {
             heights: vec![0.0; 145],
             deep_water_tiles: 0,
             liquid_samples: vec![],
+            magma_tiles: 0,
         };
 
         let rows = dedup_rows(vec![
