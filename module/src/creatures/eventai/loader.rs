@@ -1082,6 +1082,10 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
             id: animation_id(id)?,
             spawn: parse_u64(spawn)?,
         })),
+        ["set-pvp", enabled, target] => Ok(CreatureInstruction::SetPvp(super::model::ScriptPvp {
+            enabled: parse_bool(enabled)?,
+            target: parse_target(target)?,
+        })),
         ["meeting-stone", area, target] => Ok(CreatureInstruction::MeetingStone(
             super::MeetingStoneInstruction {
                 area: nonzero_u32(area, "meeting stone area")?,
@@ -2952,6 +2956,15 @@ mod tests {
         assert!(RelayCreatureControl::parse(&["command-state", "2"]).is_err());
         assert!(RelayCreatureControl::parse(&["zone-combat", "2"]).is_err());
         assert!(RelayCreatureControl::parse(&["help", "-1"]).is_err());
+    }
+
+    #[test]
+    fn pvp_command_keeps_the_supplied_player_and_validates_the_flag() {
+        assert!(matches!(
+            parse_instruction("set-pvp:1:provided"),
+            Ok(CreatureInstruction::SetPvp(flag)) if flag.enabled && flag.target == InstructionTarget::ProvidedTarget
+        ));
+        assert!(parse_instruction("set-pvp:2:provided").is_err());
     }
 
     #[test]

@@ -93,6 +93,9 @@ pub(crate) trait EventAiWorld {
         message: String,
     ) -> bool;
     fn eventai_meeting_stone(&mut self, player: u64, area: u32) -> bool;
+    fn eventai_set_pvp(&mut self, _player: u64, _enabled: bool) -> bool {
+        false
+    }
     fn eventai_create_item(&mut self, player: u64, item: super::relay::ScriptItem);
     fn eventai_play_sound(&mut self, source: u64, id: u32, playback: super::SoundPlayback) -> bool;
     fn eventai_deliver_sound(&mut self, source_guid: u64, sound_id: u32, chat_type: u8);
@@ -727,6 +730,11 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         | CreatureInstruction::RandomPhase(_)
         | CreatureInstruction::RandomPhaseRange(_) => {
             execute_phase(world, context, instruction, linked_choice)
+        }
+        CreatureInstruction::SetPvp(flag) => {
+            let player =
+                super::combat::unit_target(world, context, flag.target, None, linked_choice);
+            action_outcome(player.is_some_and(|guid| world.eventai_set_pvp(guid, flag.enabled)))
         }
         CreatureInstruction::MeetingStone(stone) => {
             let joined =
@@ -1370,6 +1378,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         CreatureInstruction::Emote(emote) | CreatureInstruction::TargetedEmote(emote) => {
             random_target(emote.target)
         }
+        CreatureInstruction::SetPvp(flag) => random_target(flag.target),
         CreatureInstruction::MeetingStone(stone) => random_target(stone.target),
         CreatureInstruction::CreateItem(create) => random_target(create.target),
         CreatureInstruction::PlaySound(play) => random_target(play.target),
@@ -2074,6 +2083,17 @@ impl EventAiWorld for DatabaseWorld<'_> {
             message,
         )
         .is_ok()
+    }
+
+    fn eventai_set_pvp(&mut self, player: u64, enabled: bool) -> bool {
+        let Some(unit) = self.ctx.db.game_world_entity().guid().find(player) else {
+            return false;
+        };
+        if !unit.is_player() {
+            return false;
+        }
+        crate::pvp::script_flag(self.ctx, unit, enabled);
+        true
     }
 
     fn eventai_meeting_stone(&mut self, player: u64, area: u32) -> bool {

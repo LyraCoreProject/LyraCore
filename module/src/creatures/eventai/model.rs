@@ -908,6 +908,13 @@ pub enum CreatureInstruction {
     /// Command 20 motion type 15: follow the provided target.
     Follow(FollowInstruction),
     Teleport(super::relay::ScriptTeleport),
+    SetPvp(ScriptPvp),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptPvp {
+    pub enabled: bool,
+    pub target: InstructionTarget,
 }
 
 /// vmangos `MotionMaster::MoveFollow`: the offset from both model edges, and the angle from the

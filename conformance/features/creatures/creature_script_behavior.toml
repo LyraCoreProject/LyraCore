@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "wildhammer_message_keeps_falstads_line_and_flags_the_player", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "teleport_keeps_the_source_pose_and_refuses_unsupported_options", rung = "unit" },
     { path = "module/src/creatures/eventai/relay.rs", function = "barthilas_teleports_inside_his_own_instance_and_faces_the_exit", rung = "unit" },
     { path = "module/src/creatures/eventai/relay/start_for_all.rs", function = "zone_starts_keep_pet_inclusion_separate_from_the_zone_id", rung = "unit" },
@@ -727,12 +728,6 @@ description = "Command 85 dispatches the six EventAI death sends to the nearest 
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 12 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "Script command 86 (SCRIPT_COMMAND_SET_PVP) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
 description = "Both compilers translate command 87 for doors and buttons selected by spawn or nearby entry. The Module infers activation from the template’s starting state, so a spawn with a different initial state can reset incorrectly."
