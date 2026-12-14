@@ -1161,12 +1161,77 @@ fn seed_pet_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario
     seed_statements(shard, super::pet_world::STATEMENTS)
 }
 
+// Both spell recordings start in contested Hillsbrad on the Reference Server's PvP realm.
+// Use the opening zone and the actual fixture position without changing other scenarios.
+const SPELL_CAST_ZONE: u32 = 267;
+fn spell_cast_cell(scenario: &wire_client::scenario::Scenario) -> Result<serde_json::Value> {
+    use lyracore_shared::terrain::cell_index;
+    let FixtureVerb::Character { at, .. } = &scenario.fixtures[0] else {
+        anyhow::bail!("missing caster")
+    };
+    ensure!(at.map == 0, "caster must start in Hillsbrad");
+    Ok(serde_json::json!({
+        "cell_x":cell_index(at.x).context("caster x")?,
+        "cell_y":cell_index(at.y).context("caster y")?,
+        "heights":vec![at.z;145],
+        "liquid_level":0.0,"has_liquid":false,"deep_water_tiles":0,
+        "area_id":SPELL_CAST_ZONE,
+    }))
+}
+
+#[test]
+fn both_spell_recordings_open_in_hillsbrad_with_pvp_set_before_combat() -> Result<()> {
+    for id in ["spell_cast_kinds", "spell_cast_channel"] {
+        let golden = catalogue::get(id)?;
+        let cell = spell_cast_cell(golden.scenario())?;
+        let trace = serde_json::to_value(golden.trace())?;
+        let guid = &trace["header"]["character_guid"];
+        let packets = trace["packets"].as_array().context("trace packets")?;
+        let world = packets
+            .iter()
+            .find(|p| p["opcode"] == 706)
+            .context("initial world states")?;
+        assert_eq!(world["fields"]["zone"]["value"], cell["area_id"]);
+        let flags: Vec<_> = packets
+            .iter()
+            .filter(|p| p["opcode"] == 169)
+            .flat_map(|p| {
+                p["fields"]["objects"]["value"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+            })
+            .map(|o| &o["value"])
+            .filter(|o| &o["guid"]["value"] == guid)
+            .filter_map(|o| o["values"]["value"]["field_46"]["value"].as_u64())
+            .collect();
+        assert_eq!(flags, [0x1008, 0x81008]);
+    }
+    Ok(())
+}
+
 fn seed_spell_cast_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
 ) -> Result<()> {
     seed_home_continents(shard);
     seed_transaction_world(shard, scenario)?;
+    shard.assert_sql("UPDATE game_realm SET realm_type = 1 WHERE id = 1");
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &SPELL_CAST_ZONE),
+            ("map_id", &0),
+            ("area_bit", &-1),
+            ("faction_group", &0),
+            ("name", &"Hillsbrad Foothills"),
+        ],
+    );
+    let cell = spell_cast_cell(scenario)?;
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &["0", &serde_json::json!([cell]).to_string()],
+    );
     seed_statements(shard, super::spell_cast_world::STATEMENTS)
 }
 

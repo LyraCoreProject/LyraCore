@@ -2308,12 +2308,6 @@ function = "sacrifice_transfers_set_split_and_inherit_the_original_tick_marker"
 rung = "unit"
 
 
-[[known_gaps]]
-description = "When Corruption or Mind Flay puts the Character in combat, its UNIT_FIELD_FLAGS is 0x80008 here and 0x81008 in the Golden Trace: the Character is not flagged for PvP (UNIT_FLAG_PVP 0x1000). The Reference Server runs with vmangos's default GameType = 1, a PvP Realm, so Player::UpdateZone flags every Character; tier 1 runs the Module with realm_type 0. A fixture difference: the tier 1 Realm type is for a maintainer to decide."
-path = "module/src/pvp.rs"
-symbol = "is_pvp_realm"
-evidence = "Tier 1 signature exact_field objects.0.values.field_46 at cast_time_periodic (spell_cast_kinds) and channel (spell_cast_channel). vmangos d9173eca src/mangosd/mangosd.conf.dist.in GameType = 1; wire-harness 050b2854 adapters/vmangos/setup.py keeps it."
-
 [[tests]]
 path = "module/src/spell/proc.rs"
 function = "ranged_abilities_and_auto_attacks_raise_distinct_events_on_both_sides"
@@ -2662,4 +2656,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/spell/cast/scripted_effect/summon.rs"
 function = "directional_summons_take_partial_paths_and_preserve_deck_offsets"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/tier1.rs"
+function = "both_spell_recordings_open_in_hillsbrad_with_pvp_set_before_combat"
 rung = "unit"
