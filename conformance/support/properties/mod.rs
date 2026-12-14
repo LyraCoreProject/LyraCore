@@ -278,6 +278,52 @@ mod tests {
     }
 
     #[test]
+    fn warsong_world_port_discards_players_and_gates_only_for_the_recipient() -> Result<()> {
+        let mut first = batch(
+            vec![packet(1, 2, 9, 4, &[]), packet(2, 2, 10, 5, &[])],
+            4,
+            &[],
+        );
+        first.projections.insert(
+            10,
+            Projection {
+                object_type: 5,
+                ..Default::default()
+            },
+        );
+        first.creates.insert(
+            2,
+            CreateContext {
+                newly_added: false,
+                layer: 1,
+                gameobject_type: 0,
+            },
+        );
+        let mut second = first.clone();
+        second.recipient = 8;
+        let mut port = first.clone();
+        port.packets = vec![Packet {
+            id: 3,
+            opcode: 0x003e,
+            body: vec![],
+        }];
+        port.projections.clear();
+        let mut next = second.clone();
+        next.packets.clear();
+        assert!(run(&[first.clone(), second.clone(), port.clone(), next.clone()])?.is_empty());
+        next.projections.clear();
+        let failures = run(&[first, second, port, next])?;
+        assert_eq!(
+            failures
+                .iter()
+                .map(|v| (v.recipient, v.guid))
+                .collect::<Vec<_>>(),
+            [(8, 9), (8, 10)]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn portal_transfer_drops_both_characters_and_only_the_peers_equipment() -> Result<()> {
         let mut opening = batch(
             vec![

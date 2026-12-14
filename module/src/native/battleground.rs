@@ -448,10 +448,8 @@ pub(crate) fn list(
 
 /// SMSG_AREA_TRIGGER_MESSAGE: u32 length with its terminator, then the text.
 pub(crate) fn area_trigger_message(ctx: &ReducerContext, guid: u64, text: &str) {
-    let mut body = (text.len() as u32 + 1).to_le_bytes().to_vec();
-    body.extend_from_slice(text.as_bytes());
-    body.push(0);
-    super::send_raw_to_character(ctx, guid, 0x02B8, body);
+    let (opcode, body) = codec::build_area_trigger_message(text);
+    super::send_raw_to_character(ctx, guid, opcode, body);
 }
 
 pub(crate) fn chat(

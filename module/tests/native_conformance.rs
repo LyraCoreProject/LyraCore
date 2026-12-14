@@ -118,6 +118,8 @@ mod transport;
 mod weapon_strike_spec;
 #[path = "conformance/weapon_strikes.rs"]
 mod weapon_strikes;
+#[path = "conformance/wire_fields.rs"]
+mod wire_fields;
 #[path = "../../conformance/support/world_loot_world.rs"]
 mod world_loot_world;
 

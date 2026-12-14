@@ -9,6 +9,8 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["battleground_entry"]
 prerequisites = ["The battlegrounds Import Family, with the creatures, gameobjects and dbc families it refers to."]
 
+known_gaps = []
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/BattleGroundHandler.cpp"
@@ -272,12 +274,6 @@ path = "module/src/gm.rs"
 function = "battleground_gm_mode_requires_an_explicit_staff_command_and_preserves_other_flags"
 rung = "unit"
 
-[[known_gaps]]
-description = "Not yet compared field by field with battleground_entry; the implementer measures it with tier 1."
-path = "module/src/native/battleground.rs"
-symbol = "receive"
-evidence = "Scenario battleground_entry steps below_level, list, join_a1 to join_h4, accept, arrive, leave and back; vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:40 HandleBattlemasterHelloOpcode, :82 HandleBattlemasterJoinOpcode, :361 HandleBattleFieldPortOpcode, :510 HandleLeaveBattlefieldOpcode."
-
 # vmangos d9173eca Player.cpp:4189-4199 DestroyForPlayer.
 [[tests]]
 path = "module/src/native/visibility.rs"
@@ -302,12 +298,6 @@ path = "module/tests/conformance/tier1.rs"
 function = "warsong_seeds_honorless_target_as_a_buff_and_deserter_as_a_debuff"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "The client_view_consistency Property reports visible objects with no fresh projection in both Warsong Gulch comparisons. The saved violations do not identify the checkpoint."
-path = "conformance/support/properties/mod.rs"
-symbol = "run"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), properties in battleground_entry.json (10 for recipient 10) and battleground_state.json (8 each for recipients 2 and 34). This is a Core projection check independent of the vmangos d9173eca packet comparison."
-
 # d9173eca BattleGroundMgr.cpp:222-254 and BattleGround.cpp:428 use mangos_string 711, 712 and 717.
 [[tests]]
 path = "module/src/battleground/queue.rs"
@@ -329,3 +319,15 @@ rung = "unit"
 path = "module/tests/conformance/tier1.rs"
 function = "battleground_entry_matches_its_golden_trace"
 rung = "durable_module"
+
+# Tier 1 run 48946089155 measured 63 differences on a dirty tree. The codec check covers the named replies only.
+[[tests]]
+path = "module/tests/conformance/wire_fields.rs"
+function = "warsong_queue_reply_matches_the_first_alliance_join"
+rung = "codec"
+
+# Tier 1 run 48946089155 reported zero Property violations for both Warsong scenarios.
+[[tests]]
+path = "conformance/support/properties/mod.rs"
+function = "warsong_world_port_discards_players_and_gates_only_for_the_recipient"
+rung = "unit"

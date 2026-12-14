@@ -26,6 +26,13 @@ pub const SMSG_CLIENT_CONTROL_UPDATE_OPCODE: u16 = 0x0159;
 /// The client reads at most this many scoreboard rows.
 pub const PVP_LOG_MAX_PLAYERS: usize = 80;
 
+pub fn build_area_trigger_message(text: &str) -> (u16, Vec<u8>) {
+    let mut body = (text.len() as u32 + 1).to_le_bytes().to_vec();
+    body.extend_from_slice(text.as_bytes());
+    body.push(0);
+    (0x02B8, body)
+}
+
 /// u64 battlemaster, u32 map, u8 bracket, u32 count, then the client instance numbers.
 pub fn build_battlefield_list(
     battlemaster_guid: u64,
