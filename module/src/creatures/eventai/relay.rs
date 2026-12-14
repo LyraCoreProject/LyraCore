@@ -366,7 +366,14 @@ pub struct RelaySummon {
     pub limit: Option<RelaySummonLimit>,
     // The Relay Definition started with the summon as its source; 0 starts none.
     pub relay_id: u32,
-    pub attack_target: bool,
+    pub attack_target: SummonAttack,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
+pub enum SummonAttack {
+    None,
+    Provided,
+    OwnerOrSelf,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
@@ -401,7 +408,12 @@ impl RelaySummon {
                 })
             },
             relay_id: parse_u32(relay)?,
-            attack_target: parse_bool(attack)?,
+            attack_target: match *attack {
+                "0" => SummonAttack::None,
+                "1" => SummonAttack::Provided,
+                "8" => SummonAttack::OwnerOrSelf,
+                _ => return Err("invalid summon attack selector".into()),
+            },
         })
     }
 }
@@ -3765,8 +3777,15 @@ fn summon_creature(
         }
     }
     let guid = place_summon(ctx, summoner_guid, &summon.spawn, summon.despawn)?;
-    if summon.attack_target && live_unit_in_run(ctx, run, target_guid).is_ok() {
-        super::mobility::engage_summon(ctx, guid, target_guid);
+    let attack = match summon.attack_target {
+        SummonAttack::None => None,
+        SummonAttack::Provided => live_unit_in_run(ctx, run, target_guid)
+            .ok()
+            .map(|unit| unit.guid),
+        SummonAttack::OwnerOrSelf => owner_or_self(ctx, run, summoner_guid).ok(),
+    };
+    if let Some(victim) = attack {
+        super::mobility::engage_summon(ctx, guid, victim);
     }
     if summon.relay_id == 0 {
         return Ok(());
@@ -4190,14 +4209,7 @@ fn resolve_subject(
                 .ok_or("relay actor has no victim")?;
             live_unit_in_run(ctx, run, fight.target_guid).map(|unit| vec![unit.guid])
         }
-        RelaySubject::OwnerOrSelf(selected) => {
-            let actor = live_unit_in_run(ctx, run, origin(selected))?;
-            let controller = crate::spell::charm::held(ctx, actor.guid)
-                .map_or(actor.owner_guid, |charm| charm.charmer_guid);
-            let guid =
-                live_unit_in_run(ctx, run, controller).map_or(actor.guid, |owner| owner.guid);
-            Ok(vec![guid])
-        }
+        RelaySubject::OwnerOrSelf(selected) => Ok(vec![owner_or_self(ctx, run, origin(selected))?]),
         RelaySubject::SourceOwner | RelaySubject::SelectedOwner => {
             let actor = live_unit_in_run(ctx, run, origin(subject == RelaySubject::SelectedOwner))?;
             let (_, _, owner) = crate::spell::charm::create_fields(ctx, &actor);
@@ -4330,6 +4342,13 @@ pub(crate) fn script_unit(ctx: &ReducerContext, guid: u64) -> Option<crate::Worl
     unit.health = 0;
     unit.npc_flags = 0;
     Some(unit)
+}
+
+fn owner_or_self(ctx: &ReducerContext, run: &RelayRun, guid: u64) -> Result<u64, String> {
+    let actor = live_unit_in_run(ctx, run, guid)?;
+    let controller = crate::spell::charm::held(ctx, actor.guid)
+        .map_or(actor.owner_guid, |charm| charm.charmer_guid);
+    Ok(live_unit_in_run(ctx, run, controller).map_or(actor.guid, |owner| owner.guid))
 }
 
 fn live_unit_in_run(
@@ -5738,8 +5757,18 @@ mod tests {
             despawn: crate::creatures::eventai::mobility::SummonDespawn::TimedOrDead,
             limit,
             relay_id,
-            attack_target: true,
+            attack_target: SummonAttack::Provided,
         })
+    }
+
+    #[test]
+    fn muglash_waves_attack_the_summoner_or_controller_without_retargeting_the_child() {
+        let RelayInstruction::Summon(step) =
+            parse_instruction("summon:3713:60000:0:1:1:2:3:0:timed-or-dead:0:0:1:0:0:8").unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(step.attack_target, SummonAttack::OwnerOrSelf);
     }
 
     #[test]
