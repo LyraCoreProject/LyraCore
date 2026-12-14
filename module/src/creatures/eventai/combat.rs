@@ -621,6 +621,7 @@ pub(super) fn target<W: EventAiWorld>(
         InstructionTarget::Friendly(selector) => {
             super::friendly::select(world, &creature, provided, selector, cast, choice)
         }
+        InstructionTarget::GameObjectTarget(_) => return None,
         InstructionTarget::CreatureTarget(subject)
         | InstructionTarget::CreatureSource(subject)
         | InstructionTarget::CreatureSelf(subject) => selected_creature(world, &creature, subject),

@@ -50,6 +50,7 @@ pub enum RelaySubject {
     SelectedOwner,
     PlayerSearch(RelayPlayerSearch),
     InstanceCreature(u32),
+    InstanceGameObject(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -498,6 +499,7 @@ pub enum RelayInstruction {
     SetFly(bool),
     TaxiPath(u32),
     Change(ScriptChange),
+    InstanceWrite(crate::encounter::script::InstanceWrite),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -802,7 +804,9 @@ impl EventAiGameObject {
         let subject = parse_subject(subject)?;
         let command = GameObjectCommand::parse(&command.split(':').collect::<Vec<_>>())?;
         match subject {
-            RelaySubject::GameObjectGuid(_) | RelaySubject::NearbyGameObject(_) => {}
+            RelaySubject::GameObjectGuid(_)
+            | RelaySubject::InstanceGameObject(_)
+            | RelaySubject::NearbyGameObject(_) => {}
             RelaySubject::Source if command.named_spawn().is_some() => {}
             _ => return Err("expected a gameobject selector".into()),
         }
@@ -817,6 +821,10 @@ impl EventAiGameObject {
         let scope = (creature.map_id, creature.instance_id);
         let target = match self.subject {
             RelaySubject::Source => 0,
+            RelaySubject::InstanceGameObject(key) => {
+                crate::encounter::script::gameobject(ctx, scope, key)?
+            }
+
             RelaySubject::GameObjectGuid(guid) => crate::gameobject::spawn_in(ctx, guid, scope.1),
             RelaySubject::NearbyGameObject(nearby) => {
                 objects_in_range(ctx, scope, SearchCenter::unit(ctx, creature), nearby)
@@ -1717,7 +1725,10 @@ impl RelaySubject {
     pub(super) fn is_gameobject(self) -> bool {
         matches!(
             self,
-            Self::GameObjectGuid(_) | Self::NearbyGameObject(_) | Self::ObjectSearch(_)
+            Self::GameObjectGuid(_)
+                | Self::InstanceGameObject(_)
+                | Self::NearbyGameObject(_)
+                | Self::ObjectSearch(_)
         )
     }
 }
@@ -1741,6 +1752,7 @@ fn parse_selector(encoded: &str, delayed: bool) -> Result<RelaySubject, String> 
         ["source-owner"] => Ok(RelaySubject::SourceOwner),
         ["selected"] => Ok(RelaySubject::Selected),
         ["optional-selected"] => Ok(RelaySubject::OptionalSelected),
+        ["instance-gameobject", key] => Ok(RelaySubject::InstanceGameObject(parse_u32(key)?)),
         ["instance-creature", key] => Ok(RelaySubject::InstanceCreature(parse_u32(key)?)),
         ["creature-guid", guid] => Ok(RelaySubject::CreatureGuid(parse_u64(guid)?)),
         ["gameobject-guid", guid] => Ok(RelaySubject::GameObjectGuid(parse_u64(guid)?)),
@@ -1827,6 +1839,10 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
     }
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
+        ["instance-guid" | "eternal-flames", ..] => {
+            crate::encounter::script::InstanceWrite::parse(&fields)
+                .map(RelayInstruction::InstanceWrite)
+        }
         ["teleport", map, x, y, z, o] => Ok(RelayInstruction::Teleport(ScriptTeleport::parse(
             map,
             [x, y, z, o],
@@ -2726,6 +2742,9 @@ fn apply_leaf_for_pair(
             .ok_or("relay requires a player target or source")
     };
     match instruction {
+        RelayInstruction::InstanceWrite(write) => {
+            write.apply(ctx, run.map_id, run.instance_id, guid)
+        }
         RelayInstruction::Talk(talk) | RelayInstruction::TalkAs(RelayTalkOverride { talk, .. }) => {
             if talk.broadcast_ids.is_empty() {
                 return Err("relay talk has no broadcast text".to_string());
@@ -3805,6 +3824,17 @@ fn find_player(
 
 fn instance_creature(ctx: &ReducerContext, actor: &crate::WorldEntity, key: u32) -> Option<u64> {
     let entities = ctx.db.game_world_entity();
+    if let Some(guid) = crate::encounter::script::guid(ctx, actor.instance_id, key) {
+        return entities
+            .guid()
+            .find(guid)
+            .filter(|unit| {
+                !unit.is_player()
+                    && unit.map_id == actor.map_id
+                    && unit.instance_id == actor.instance_id
+            })
+            .map(|unit| unit.guid);
+    }
     crate::creatures::cycle::instance_creature(actor, key, |entry| {
         entities.by_entry().filter(entry)
     })
@@ -3901,6 +3931,10 @@ fn resolve_subject(
         }
         RelaySubject::Selected => {
             live_participant_in_run(ctx, run, run.selected_guid).map(|_| vec![run.selected_guid])
+        }
+        RelaySubject::InstanceGameObject(key) => {
+            crate::encounter::script::gameobject(ctx, (run.map_id, run.instance_id), key)
+                .map(|guid| vec![guid])
         }
         RelaySubject::InstanceCreature(key) => {
             let actor = live_unit_in_run(ctx, run, run.source_guid)?;
@@ -4528,6 +4562,32 @@ fn parse_f32(value: &str) -> Result<f32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delayed_instance_writes_and_runes_keep_the_resolved_participants() {
+        for wire in [
+            "instance-guid:148830:0",
+            "instance-guid:0:source",
+            "eternal-flames:1:1",
+        ] {
+            let step = parse_step(&format!("0,0,1,selected>source,{wire}")).unwrap();
+            assert_eq!(step.participants.source, RelaySubject::Selected);
+            assert!(matches!(
+                step.instruction,
+                RelayInstruction::InstanceWrite(_)
+            ));
+        }
+        let step = parse_step("0,0,1,source>instance-gameobject:175706,set-go-state:0").unwrap();
+        assert_eq!(
+            step.participants.target,
+            RelaySubject::InstanceGameObject(175706)
+        );
+        assert_eq!(
+            step.instruction,
+            RelayInstruction::GameObject(GameObjectCommand::SetState(1))
+        );
+        assert!(parse_step("0,0,1,source>instance-gameobject:bad,set-go-state:0").is_err());
+    }
 
     #[test]
     fn stormwind_patrol_commands_preserve_the_leader_and_fixed_offset() {

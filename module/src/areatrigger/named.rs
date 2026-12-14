@@ -337,11 +337,14 @@ pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameArea
             if player.map_id == blackrock::SPIRE
                 && player.instance_id != 0
                 && !player.dead
-                && !crate::auth::is_game_master(ctx, guid)
-                && blackrock::holds_seal(ctx, player)
-                && super::take_trigger_cooldown(ctx, player.instance_id, trigger.id, u32::MAX) =>
+                && !crate::auth::is_game_master(ctx, guid) =>
         {
-            blackrock::open_dragonspine_door(ctx, player.instance_id)
+            crate::encounter::dungeons::blackrock_spire::rooms::enter(ctx, player.instance_id);
+            if blackrock::holds_seal(ctx, player)
+                && super::take_trigger_cooldown(ctx, player.instance_id, trigger.id, u32::MAX)
+            {
+                blackrock::open_dragonspine_door(ctx, player.instance_id);
+            }
         }
         1447 => {
             return entrant

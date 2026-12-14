@@ -239,6 +239,13 @@ fn validate_definition_dependencies(
                         continue;
                     }
                     CreatureInstruction::StartRelay(start) => {
+                        if let InstructionTarget::GameObjectTarget(spawn) = start.target {
+                            if ctx.db.game_gameobject().guid().find(spawn).is_none() {
+                                return Err(format!(
+                                    "EventAI rule {rule_id} needs gameobject {spawn}"
+                                ));
+                            }
+                        }
                         (start.catalogue_version, start.relay_ids.as_slice())
                     }
                     CreatureInstruction::RunningSummon(start) => (
@@ -851,6 +858,9 @@ pub(crate) fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, St
         CreatureInstruction::Presentation(CreaturePresentationInstruction::ModifyNpcFlags(
             change,
         )) => ExtraCreatureAction::NpcFlags(change),
+        CreatureInstruction::Presentation(CreaturePresentationInstruction::ModifyUnitFlags(
+            change,
+        )) => ExtraCreatureAction::UnitFlags(change),
         CreatureInstruction::SetPhase(phase) => ExtraCreatureAction::Phase(phase),
         CreatureInstruction::Movement(MovementOperation::ReplaceIdle(
             IdleMovementIntent::Stationary,
@@ -905,6 +915,19 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
     }
     let fields: Vec<&str> = encoded.split(':').collect();
     match fields.as_slice() {
+        ["instance-write", target, flags, write @ ..] => {
+            let flags = parse_u8(flags)?;
+            if flags > 7 || flags & 1 != 0 && *target != "provided" {
+                return Err("invalid instance write participant flags".into());
+            }
+            Ok(CreatureInstruction::InstanceWrite(
+                super::model::DirectInstanceWrite {
+                    target: parse_relay_target(target)?,
+                    flags,
+                    write: crate::encounter::script::InstanceWrite::parse(write)?,
+                },
+            ))
+        }
         ["point-move", forced, rest @ ..] => {
             use super::relay::RelaySubject::*;
             let (target, rest) = match rest {
@@ -1807,6 +1830,13 @@ fn parse_encounter_signal(value: &str) -> Result<crate::encounter::EncounterSign
 }
 
 fn parse_relay_target(target: &str) -> Result<InstructionTarget, String> {
+    if let Some(spawn) = target.strip_prefix("gameobject-guid.") {
+        let guid = parse_u64(spawn)?;
+        if !crate::gameobject::is_gameobject_guid(guid) {
+            return Err("expected a GameObject spawn GUID".into());
+        }
+        return Ok(InstructionTarget::GameObjectTarget(guid));
+    }
     if let Some(params) = target.strip_prefix("nearby-source.") {
         let (entry, radius) = params
             .split_once('.')
@@ -2315,6 +2345,7 @@ mod tests {
             "auto-attack:0",
             "idle:stationary",
             "combat-stop:self",
+            "modify-unit-flags:131584:add",
             "interrupt-casts:0",
         ] {
             let wire = format!("as:source.map-event-extra-creature.5944.1840:{action}");
@@ -2789,6 +2820,36 @@ mod tests {
         );
         assert!(parse_instruction("start-relay:9989:self").is_err());
         assert!(parse_instruction("start-relay:9989:self:0").is_err());
+    }
+
+    #[test]
+    fn instance_writes_and_object_targets_preserve_their_wire_types() {
+        use super::super::relay::{EventAiGameObject, GameObjectCommand, RelaySubject};
+        for wire in [
+            "instance-guid:0:source",
+            "instance-guid:148830:0",
+            "eternal-flames:1:1",
+        ] {
+            assert!(matches!(
+                parse_instruction(&format!("instance-write:provided:0:{wire}")),
+                Ok(CreatureInstruction::InstanceWrite(_))
+            ));
+        }
+        assert!(parse_instruction("instance-write:provided:0:instance-guid:0:4294967296").is_err());
+        assert!(parse_instruction("instance-write:provided:0:eternal-flames:3:1").is_err());
+        let spawn = crate::gameobject::gameobject_guid(397215);
+        let start = format!("start-script:175266:gameobject-guid.{spawn}:1");
+        let CreatureInstruction::StartRelay(start) = parse_instruction(&start).unwrap() else {
+            panic!("expected relay")
+        };
+        assert_eq!(start.target, InstructionTarget::GameObjectTarget(spawn));
+        assert_eq!(
+            EventAiGameObject::parse("instance-gameobject:175706>set-go-state:0").unwrap(),
+            EventAiGameObject {
+                subject: RelaySubject::InstanceGameObject(175706),
+                command: GameObjectCommand::SetState(1)
+            }
+        );
     }
 
     #[test]

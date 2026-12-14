@@ -1,5 +1,6 @@
 //! vmangos boss_halycon.cpp and boss_the_beast.cpp.
 pub(crate) mod rookery;
+pub(crate) mod rooms;
 
 use crate::creatures::{
     eventai::{

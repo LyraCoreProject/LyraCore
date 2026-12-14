@@ -425,6 +425,13 @@ fn parties(
                 kind: Kind::GameObject,
             };
         }
+        15 => {
+            unused(second)?;
+            target = Party::Found {
+                subject: format!("instance-gameobject:{first}"),
+                kind: Kind::GameObject,
+            };
+        }
         22 | 23 if first > 0 => {
             let role = if command.target == 22 {
                 "source"
@@ -965,6 +972,7 @@ impl Compiling<'_> {
             50 => Ok(format!("creature-control:help:{}", c.help_radius()?)),
             51 if a <= 2 => Ok(format!("creature-control:sheath:{a}")),
             52 if b == 0 && a <= 1 => Ok(format!("creature-control:lethal-floor:{a}")),
+            37 | 38 => c.instance_write(),
             54 => Ok(format!("set-variable:{a}:{b}")),
             55 => source.creature_spells(c),
             56 => Ok(format!("creature-control:remove-guardians:{a}")),
@@ -1030,7 +1038,22 @@ impl Compiling<'_> {
         }?;
         match c.kind {
             // Object commands check their own participants. Termination accepts any source.
-            9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 68 | 69 | 76 | 80..=82 | 87 | 89 => {}
+            9
+            | 11..=13
+            | 16
+            | 17
+            | 31
+            | 32
+            | 37
+            | 38
+            | 54
+            | 61..=66
+            | 68
+            | 69
+            | 76
+            | 80..=82
+            | 87
+            | 89 => {}
             30 | 40 | 41 | 53 | 70 | 83 | 86 | 92 => {}
             33 | 34 if self.target.kind() == Kind::Creature => {}
             20 if a == 7 && self.target.kind() == Kind::Creature => {}
@@ -1040,7 +1063,8 @@ impl Compiling<'_> {
             // the GameObject into the summoner slot and keep the player as target.
             2 | 4 | 10 | 15 if self.actor.kind() == Kind::GameObject => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
-            1 | 5 | 6 | 8 | 10 | 15 | 35 | 57 | 58 | 73 | 74 | 77 | 90 if self.actor.kind().is_unit() => {}
+            1 | 5 | 6 | 8 | 10 | 15 | 35 | 57 | 58 | 73 | 74 | 77 | 90
+                if self.actor.kind().is_unit() => {}
             5 | 6 | 8 | 10 | 35 | 73 | 74 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
@@ -4255,6 +4279,144 @@ mod tests {
         assert!(source
             .compile_command(&command, &mut Default::default(), &HashSet::new())
             .is_err());
+    }
+
+    #[test]
+    fn instance_guid_writes_keep_the_final_source_and_raw_zero() {
+        // d9173eca ScriptCommands.cpp:1254-1286. Blackhand Summoner 981802
+        // sends its GUID, while event_scripts 3094..3100 name statue fields.
+        let source = source();
+        let write = step(38, [0, 0, 1, 0]);
+        let mut compiled = super::super::Compiled::default();
+        assert_eq!(
+            source
+                .compile_command(&write, &mut compiled, &HashSet::new())
+                .unwrap(),
+            "instance-write:provided:0:instance-guid:0:source"
+        );
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Event, step(38, [148830, 0, 0, 0])).unwrap(),
+            "source>optional-selected,instance-guid:148830:0"
+        );
+        assert_eq!(
+            compiled_for(
+                &source,
+                ScriptTable::Event,
+                Command {
+                    flags: SWAP_FINAL,
+                    ..write
+                }
+            )
+            .unwrap(),
+            "selected>source,instance-guid:0:source"
+        );
+        assert!(compiled_for(&source, ScriptTable::Event, step(38, [0, 0, 2, 0])).is_err());
+    }
+
+    #[test]
+    fn eternal_flame_850220_adds_to_the_instance_field() {
+        // d9173eca instance_sunken_temple.cpp:502-503,567-568.
+        let source = source();
+        let script = compile_script(
+            &source,
+            &HashSet::new(),
+            ScriptTable::Generic,
+            850220,
+            &[step(37, [10, 1, 1, 0])],
+        )
+        .unwrap();
+        assert!(script
+            .steps
+            .last()
+            .unwrap()
+            .ends_with(",eternal-flames:1:1"));
+        assert!(compiled_for(&source, ScriptTable::Generic, step(37, [9, 1, 1, 0])).is_err());
+    }
+
+    #[test]
+    fn incarcerator_1031602_casts_on_the_nearest_emberseer() {
+        // d9173eca ScriptMgr.cpp:2846-2852.
+        let mut source = source();
+        source.spells.insert(15281);
+        let cast = aimed(15, [15281, 0, 0, 0], (10, [9816, 30]), 0);
+        let mut result = super::super::Compiled::default();
+        assert!(source
+            .compile_command(&cast, &mut result, &HashSet::new())
+            .is_err());
+        assert_eq!(
+            source
+                .compile_command(&cast, &mut result, &HashSet::from([9816]))
+                .unwrap(),
+            "cast:15281:target.nearby-creature.9816.30:0:direct:actor:selected:0:0:0:0:0:0"
+        );
+    }
+
+    #[test]
+    fn emberseer_981604_passes_each_rune_to_its_child_script() {
+        // d9173eca ScriptMgr.cpp:2890-2897, ScriptCommands.cpp:1316-1325.
+        let mut source = source();
+        let imported = HashSet::from([100]);
+        start_from(
+            &mut source,
+            ScriptTable::Generic,
+            175266,
+            vec![step(13, [0; 4])],
+        );
+        start_from(
+            &mut source,
+            ScriptTable::Generic,
+            175267,
+            vec![step(80, [0; 4])],
+        );
+        let mut actions = Vec::new();
+        for (spawn, id) in [(397215, 175266), (397216, 175267)] {
+            source.world.gameobject_spawns.insert(spawn, id);
+            let mut start = aimed(39, [id, 0, 0, 0], (14, [spawn, 0]), 0);
+            start.ints[0] = 100;
+            actions.push(start);
+        }
+        source.scripts.insert(981604, actions);
+        let scripts = Scripts::compile(&source, &imported);
+        let trigger = event([981604, 0, 0]);
+        let (_, compiled) = source.compile_event(&trigger, &imported, &scripts).unwrap();
+        assert_eq!(compiled.relays, BTreeSet::from([175266, 175267]));
+        for (wire, spawn) in compiled.instructions.iter().zip([397215, 397216]) {
+            assert!(wire.contains(&format!(
+                ":gameobject-guid.{}:",
+                crate::world_import::go_guid(spawn)
+            )));
+        }
+        source.world.gameobject_spawns.remove(&397215);
+        assert!(source.compile_event(&trigger, &imported, &scripts).is_err());
+    }
+
+    #[test]
+    fn instance_object_state_keeps_the_lookup_key() {
+        // d9173eca ScriptMgr.cpp:2898-2905, ScriptCommands.cpp:2285-2296.
+        let source = source();
+        let set = aimed(80, [0; 4], (15, [175706, 0]), 0);
+        assert_eq!(
+            eventai_gameobject(&source, &HashSet::new(), &set).unwrap(),
+            "gameobject:instance-gameobject:175706>set-go-state:0"
+        );
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Generic, set).unwrap(),
+            "source>instance-gameobject:175706,set-go-state:0"
+        );
+    }
+
+    #[test]
+    fn taelan_184206_modifies_isilliens_unit_flags() {
+        // d9173eca ScriptMgr.cpp:2952-2959, ScriptCommands.cpp:223-251.
+        let source = source();
+        let change = aimed(4, [46, 131584, 1, 0], (24, [5944, 1840]), SWAP_FINAL);
+        let mut result = super::super::Compiled::default();
+        assert_eq!(
+            source
+                .compile_command(&change, &mut result, &HashSet::from([1840]))
+                .unwrap(),
+            "as:source.map-event-extra-creature.5944.1840:modify-unit-flags:131584:add"
+        );
     }
 
     #[test]

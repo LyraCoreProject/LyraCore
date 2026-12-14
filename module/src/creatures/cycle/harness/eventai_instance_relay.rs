@@ -469,3 +469,69 @@ fn nearest_creature_becomes_both_relay_participants_after_swap_and_self() {
     assert_eq!(starts.len(), 1);
     assert_eq!((starts[0].0, starts[0].1, starts[0].2), (10002, 8703, 8703));
 }
+
+#[test]
+fn emberseer_passes_the_local_rune_and_never_a_missing_copy() {
+    let spawn = crate::gameobject::gameobject_guid(397215);
+    let local = crate::gameobject::gameobject_guid(crate::gameobject::GO_COPY_BAND | 11);
+    let instruction = CreatureInstruction::StartRelay(StartRelayInstruction {
+        relay_ids: vec![175266],
+        target: InstructionTarget::GameObjectTarget(spawn),
+        catalogue_version: 1,
+    });
+    for instance in [6, 7] {
+        let mut world = Scenario::new(1_000_000)
+            .creature(
+                CREATURE,
+                Point {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            )
+            .entry(CREATURE, ENTRY)
+            .in_instance(CREATURE, instance)
+            .eventai_native_definition(definition(instruction.clone()))
+            .rolls([4]);
+        world.eventai_object_copies.insert((6, spawn), local);
+        fire(&mut world);
+        let starts = world.eventai_relay_starts.borrow();
+        if instance == 6 {
+            assert_eq!(starts.len(), 1);
+            assert_eq!(
+                (starts[0].0, starts[0].1, starts[0].2),
+                (175266, CREATURE, local)
+            );
+        } else {
+            assert!(starts.is_empty());
+        }
+    }
+}
+
+#[test]
+fn set_data64_keeps_the_instance_owner_and_uses_the_final_object_source() {
+    let spawn = crate::gameobject::gameobject_guid(397215);
+    let local = crate::gameobject::gameobject_guid(crate::gameobject::GO_COPY_BAND | 11);
+    let write =
+        crate::encounter::script::InstanceWrite::parse(&["instance-guid", "42", "source"]).unwrap();
+    let instruction = CreatureInstruction::InstanceWrite(DirectInstanceWrite {
+        target: InstructionTarget::GameObjectTarget(spawn),
+        flags: 2,
+        write,
+    });
+    let mut world = Scenario::new(1_000_000)
+        .creature(
+            CREATURE,
+            Point {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        )
+        .entry(CREATURE, ENTRY)
+        .in_instance(CREATURE, 6)
+        .eventai_native_definition(definition(instruction));
+    world.eventai_object_copies.insert((6, spawn), local);
+    fire(&mut world);
+    assert_eq!(world.eventai_instance_writes, [(CREATURE, local, write)]);
+}

@@ -793,6 +793,7 @@ impl Source {
             (1000, &[16]),
             (3673, &[2102]),
             (7361, &[4328]),
+            (8580, &[4485]),
             (
                 7998,
                 &[
@@ -1087,7 +1088,7 @@ impl Source {
                 {
                     // These instructions evaluate guards after resolving their participants.
                     let resolves_pair =
-                        matches!(command.kind, 0 | 39 | 61..=66 | 68 | 69 | 90 | 92)
+                        matches!(command.kind, 0 | 38 | 39 | 61..=66 | 68 | 69 | 90 | 92)
                             || command.extra_creature_action()
                             || command.friendly_cast()
                             || (command.kind == 15 && command.flags & !(4 | 8) == 0);
@@ -1129,10 +1130,15 @@ impl Source {
                     // Shadowfang's summon hook starts the script on the apparition.
                     compiled.relays.insert(427403);
                     compile_summon(command, &mut compiled)?
-                } else if command.kind == 37 {
+                } else if command.kind == 37 && command.longs[2] == 0 {
                     self.encounter_command(event.entry, command)?
                 } else if matches!(command.kind, 39 | 68 | 90 | 92) {
-                    let target = if matches!(command.target, 10 | 11 | 24) {
+                    let target = if command.kind == 39 && command.target == 14 {
+                        if command.flags & !(8 | 16) != 0 {
+                            return Err("start-script-source-target-swap".into());
+                        }
+                        self.script_gameobject_target(command)?
+                    } else if matches!(command.target, 10 | 11 | 24) {
                         delayed::creature_selection(self, templates, command)?
                     } else {
                         command.relay_target()?
@@ -1422,6 +1428,17 @@ impl Source {
         Ok(format!("set-equipment:{reset}:{main}:{off}:{ranged}"))
     }
 
+    fn script_gameobject_target(&self, command: &Command) -> Result<String, String> {
+        let [spawn, unused] = command.target_params;
+        if unused != 0 || !self.world.gameobject_spawns.contains_key(&spawn) {
+            return Err(format!("target:14:spawn:{spawn}"));
+        }
+        Ok(format!(
+            "gameobject-guid.{}",
+            crate::world_import::go_guid(spawn)
+        ))
+    }
+
     fn script_creature_guid(&self, spawn: u32) -> std::result::Result<u64, String> {
         let entry = self
             .world
@@ -1531,6 +1548,28 @@ impl Source {
             };
             return self.compile_command(&original, compiled, templates);
         }
+        if matches!(c.kind, 37 | 38) {
+            // Resolve the selector before applying the final swap. A supplied
+            // participant can be a player or an object as well as a creature.
+            let selector = Command {
+                flags: 0,
+                ..c.clone()
+            };
+            let target = match c.target {
+                0 => selector.target()?.to_owned(),
+                14 if c.flags & 1 == 0 => self.script_gameobject_target(c)?,
+                10 | 11 | 24 if c.flags & 1 == 0 => {
+                    delayed::creature_selection(self, templates, &selector)?
+                }
+                22 | 23 if c.flags & 1 == 0 => selector.map_event_unit()?,
+                _ => return Err(unsupported()),
+            };
+            return Ok(format!(
+                "instance-write:{target}:{}:{}",
+                c.flags & 7,
+                c.instance_write()?
+            ));
+        }
         if c.kind == 3 && c.flags & 3 == 0 {
             return delayed::direct_move(self, templates, c);
         }
@@ -1594,7 +1633,15 @@ impl Source {
                 flags: c.flags & 8,
                 ..c.clone()
             };
-            let action = self.compile_command(&local, compiled, templates)?;
+            let action =
+                if c.kind == 4 && a == 46 && b != 0 && b & !SCRIPT_UNIT_FLAGS == 0 && d <= 2 {
+                    format!(
+                        "modify-unit-flags:{b}:{}",
+                        ["toggle", "add", "remove"][d as usize]
+                    )
+                } else {
+                    self.compile_command(&local, compiled, templates)?
+                };
             return Ok(format!("as:{source}:{action}"));
         }
         let friendly_cast = c.friendly_cast();
@@ -1602,9 +1649,9 @@ impl Source {
             || (friendly_cast && c.flags & 2 != 0);
         let selects_creature = matches!(
             (c.kind, c.target),
-            (0 | 26, 10 | 11 | 24) | (61..=66 | 69, 24)
+            (0 | 26, 10 | 11 | 24) | (15, 10) | (61..=66 | 69, 24)
         );
-        let swaps_creature = selects_creature && c.kind != 26;
+        let swaps_creature = selects_creature && !matches!(c.kind, 15 | 26);
         if c.flags & 3 != 0 && !swaps_creature && !swapped_cast && !friendly_cast {
             return Err(format!("command:{}:source-target-swap", c.kind));
         }
@@ -2143,6 +2190,17 @@ impl Command {
     fn friendly_cast(&self) -> bool {
         self.kind == 15 && matches!(self.target, 16..=21 | 27)
     }
+    // vMaNGOS d9173eca ScriptCommands.cpp:1224-1286. The raw operand is
+    // uint32, while the final source (after swaps) supplies the entire GUID.
+    fn instance_write(&self) -> Result<String, String> {
+        let [field, value, operation, _] = self.longs;
+        match (self.kind, field, operation) {
+            (37, 10, 0..=2) => Ok(format!("eternal-flames:{operation}:{value}")),
+            (38, _, 0) => Ok(format!("instance-guid:{field}:{value}")),
+            (38, _, 1) => Ok(format!("instance-guid:{field}:source")),
+            _ => Err(format!("command:{}:parameters", self.kind)),
+        }
+    }
 
     fn extra_creature_action(&self) -> bool {
         let swapped = match self.target {
@@ -2153,7 +2211,7 @@ impl Command {
         swapped
             && (matches!(self.kind, 5 | 34 | 42 | 43 | 52 | 55 | 60 | 67 | 73)
                 || (self.kind == 0 && self.target == 0)
-                || (self.kind == 4 && self.longs[0] == 147)
+                || (self.kind == 4 && matches!(self.longs[0], 46 | 147))
                 || (self.kind == 1 && self.ints[0] == 0 && self.longs[1] == 0)
                 || (self.kind == 20 && matches!(self.longs, [0, 0, 0, 0 | 1]))
                 || (self.kind == 44 && self.longs[1] == 0))
