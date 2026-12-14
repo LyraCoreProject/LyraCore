@@ -220,6 +220,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::scarlet_trainees::update(ctx, &tick.scope);
     super::willey::update(ctx, &tick.scope);
     crate::encounter::foulweald::update(ctx, &tick.scope);
+    crate::encounter::krug::update(ctx, &tick.scope);
     crate::encounter::sylvanas::update(ctx, &tick.scope);
     super::maleki::update(ctx, &tick.scope);
     super::bat_rider::update(ctx, &tick.scope);

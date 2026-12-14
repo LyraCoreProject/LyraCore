@@ -372,6 +372,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         crate::creatures::cleaner::ENTRY => crate::creatures::cleaner::forget(ctx, payload.creature_guid),
         12920 | 12939 => crate::creatures::triage::forget(ctx, payload.creature_guid),
         crate::creatures::gizelton::CORK => crate::creatures::gizelton::failed(ctx, payload.creature_guid),
+        crate::encounter::krug::ENTRY => crate::encounter::krug::forget(ctx, payload.creature_guid),
         crate::creatures::torek::ENTRY => crate::creatures::torek::died(ctx, payload.creature_guid),
         _ => {}
     }
@@ -588,6 +589,17 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
     let Some(unit) = entities.guid().find(summon) else {
         return;
     };
+    if unit.entry == crate::encounter::krug::HUNTER {
+        match kind {
+            EventKind::OnSummonedDeath => {
+                crate::encounter::krug::hunter_died(ctx, summoner, summon)
+            }
+            EventKind::OnSummonedDespawn => {
+                crate::encounter::krug::hunter_removed(ctx, summoner, summon)
+            }
+            _ => {}
+        }
+    }
     if unit.entry == 1000 && kind == EventKind::OnSummonedDespawn {
         crate::creatures::stitches::blomberg::removed(ctx, summon);
     }
