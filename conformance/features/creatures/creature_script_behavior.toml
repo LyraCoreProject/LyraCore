@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/encounter/dungeons/zulgurub/jeklik.rs", function = "jeklik_pauses_six_bat_waves_at_half_health_and_keeps_riders_after_healing", rung = "unit" },
+    { path = "module/src/encounter/dungeons/zulgurub/jeklik.rs", function = "jeklik_rider_rearms_before_target_selection_and_bombs_the_impact_point", rung = "unit" },
     { path = "module/src/creatures/naxx_hazards.rs", function = "locust_swarm_summons_a_manual_guard_at_anubs_start", rung = "unit" },
     { path = "module/src/creatures/naxx_hazards.rs", function = "decimate_hits_living_players_even_without_a_combat_target", rung = "unit" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_group_escort_keeps_its_player_and_a_zone_script_flags_the_player", rung = "durable_module" },
@@ -893,20 +895,6 @@ description = "Emperor Dagran Thaurissan lacks his combat rotation. Hand of Thau
 path = "module/src/creatures/cycle/spell_list/named.rs"
 symbol = "for_entry"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_emperor_dagran_thaurissan.cpp:54-60,89-111 starts Hand after 5 to 7.5 seconds and resets it for 10 to 15 seconds on success. Avatar resets even on failure. The World Source binds boss_emperor_dagran_thaurissan to creature_template 9019. The template has no Spell List or EventAI. module/src/creatures/cycle/spell_list/named.rs:171-194 selects no rotation for this entry. module/src/encounter/blackrock_depths.rs:93-100 reacts to his death. Neither spell 17492 nor 15636 has a Module cast for Dagran."
-
-
-[[known_gaps]]
-description = "Above half health, High Priestess Jeklik does not call six bats at a time and send each after a random attacker."
-path = "module/src/encounter/dungeons/zulgurub/creatures.rs"
-symbol = "combat"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_jeklik.cpp:163-180 summons six creatures of entry 11368 with 15 seconds of out-of-combat lifetime and resets the wave timer to 65 seconds. The World Source binds boss_jeklik to creature_template 14517. The template has no Spell List or EventAI. module/src/creatures/cycle/spell_list/named.rs:171-194 selects no rotation for this entry. module/src/encounter/dungeons/zulgurub/creatures.rs:50-58 handles Jin’do and Mar’li. No Module summon names 11368."
-
-
-[[known_gaps]]
-description = "Jeklik’s flying bat rider never throws Liquid Fire at a random attacker of Jeklik or places the bomb at the target’s position on impact."
-path = "module/src/encounter/dungeons/zulgurub/creatures.rs"
-symbol = "created"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_jeklik.cpp:394-461 arms the first attack after two seconds, repeats after five to ten seconds while the fight runs and follows 23970 with 19629. The World Source binds mob_batrider to creature_template 14965. module/src/encounter/dungeons/zulgurub/creatures.rs:34-48 sets the selection flag. The Module has no casts of 23970 or 19629. module/src/creatures/bat_rider.rs:6 handles a different entry, 14750."
 
 
 [[known_gaps]]
