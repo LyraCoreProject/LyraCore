@@ -41,6 +41,7 @@ pub struct AoiGrant {
 #[derive(Clone, PartialEq, Eq)]
 #[table(
     accessor = game_aoi_viewer,
+    index(accessor = by_focus, btree(columns = [focus])),
     index(accessor = by_ghost, btree(columns = [map_id, instance_id, is_ghost])),
     index(accessor = by_cell, btree(columns = [map_id, instance_id, cell]))
 )]
@@ -51,6 +52,10 @@ pub struct AoiViewer {
     pub instance_id: u64,
     pub cell: i64,
     pub is_ghost: bool,
+    #[default(0u64)]
+    pub focus: u64,
+    #[default(false)]
+    pub remote: bool,
 }
 
 crate::outside_table_catalog!(game_aoi_grant, game_aoi_viewer);
@@ -112,6 +117,8 @@ impl AoiViewer {
             map_id: entity.map_id,
             instance_id: entity.instance_id,
             cell: crate::spell::ground_area::focus_cell(ctx, entity).unwrap_or(entity.cell),
+            focus: 0,
+            remote: false,
             is_ghost: entity.player_flags & GHOST != 0,
         }
     }
@@ -404,6 +411,180 @@ fn cells_within(cell: i64, span: i32) -> impl Iterator<Item = i64> {
     })
 }
 
+// Camera::SetView changes the AOI immediately. The separately batched PLAYER_FARSIGHT
+// field remains set when the client temporarily returns to its own viewpoint.
+fn focus_guid(caster: u64) -> u64 {
+    use lyracore_shared::guid::{compose, DYNAMIC_OBJECT, SIGHT_FOCUS_TAG};
+    compose(DYNAMIC_OBJECT, caster | SIGHT_FOCUS_TAG)
+}
+
+fn viewpoint(ctx: &ReducerContext, body: &WorldEntity, focus: u64) -> Option<i64> {
+    if focus == 0 {
+        return Some(body.cell);
+    }
+    if focus == focus_guid(body.guid) {
+        return ctx
+            .db
+            .game_dynamic_object()
+            .guid()
+            .find(focus)
+            .filter(|object| object.map_id == body.map_id && object.instance_id == body.instance_id)
+            .map(|object| object.cell);
+    }
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(focus)
+        .filter(|unit| unit.map_id == body.map_id && unit.instance_id == body.instance_id)
+        .map(|unit| unit.cell)
+}
+
+impl AoiViewer {
+    fn switch_view(&mut self, focus: u64, active: bool, body: i64, remote: i64) {
+        self.focus = focus;
+        self.remote = active && focus != 0;
+        self.cell = if self.remote { remote } else { body };
+    }
+}
+
+fn switch(ctx: &ReducerContext, mut viewer: AoiViewer, focus: u64, active: bool) -> bool {
+    let Some(body) = ctx.db.game_world_entity().guid().find(viewer.guid) else {
+        return false;
+    };
+    let Some(cell) = viewpoint(ctx, &body, focus) else {
+        return false;
+    };
+    let old = viewer.focus;
+    viewer.switch_view(focus, active, body.cell, cell);
+    ctx.db.game_aoi_viewer().guid().update(viewer.clone());
+    if old != focus && old == focus_guid(viewer.guid) {
+        DynamicObject::delete(ctx, old);
+    }
+    refresh_viewer(ctx, &viewer);
+    true
+}
+
+pub(crate) fn set_camera(ctx: &ReducerContext, guid: u64, focus: u64) -> bool {
+    ctx.db
+        .game_aoi_viewer()
+        .guid()
+        .find(guid)
+        .is_some_and(|viewer| switch(ctx, viewer, focus, true))
+}
+
+pub(crate) fn use_camera(ctx: &ReducerContext, guid: u64, active: bool) {
+    if let Some(viewer) = ctx
+        .db
+        .game_aoi_viewer()
+        .guid()
+        .find(guid)
+        .filter(|v| v.focus != 0)
+    {
+        let focus = viewer.focus;
+        switch(ctx, viewer, focus, active);
+    }
+}
+
+pub(crate) fn bind_sight(ctx: &ReducerContext, caster: u64, target: u64, applied: bool) {
+    if applied {
+        crate::native::charm::far_sight(ctx, caster, target);
+    } else if ctx
+        .db
+        .game_aoi_viewer()
+        .guid()
+        .find(caster)
+        .is_some_and(|v| v.focus == target)
+    {
+        crate::native::charm::far_sight(ctx, caster, 0);
+    }
+}
+
+fn ahead(body: &WorldEntity) -> (f32, f32) {
+    let range = object_range(body.map_id, 0.0, false);
+    (
+        body.x + range * body.orientation.cos(),
+        body.y + range * body.orientation.sin(),
+    )
+}
+
+pub(crate) fn long_sight(ctx: &ReducerContext, caster: u64, spell_id: u32, applied: bool) {
+    let Some(viewer) = ctx.db.game_aoi_viewer().guid().find(caster) else {
+        return;
+    };
+    let guid = focus_guid(caster);
+    if !applied {
+        if viewer.focus == guid
+            && ctx
+                .db
+                .game_dynamic_object()
+                .guid()
+                .find(guid)
+                .is_some_and(|o| o.spell_id == spell_id)
+        {
+            switch(ctx, viewer, 0, false);
+        }
+        return;
+    }
+    if viewer.focus == guid {
+        return;
+    }
+    let Some(body) = ctx.db.game_world_entity().guid().find(caster) else {
+        return;
+    };
+    let (x, y) = ahead(&body);
+    DynamicObject {
+        guid,
+        caster_guid: caster,
+        spell_id,
+        map_id: body.map_id,
+        instance_id: body.instance_id,
+        x,
+        y,
+        z: body.z,
+        radius_yd: 0.,
+        cell: 0,
+    }
+    .insert(ctx);
+    switch(ctx, viewer, guid, true);
+}
+
+fn update_focus(ctx: &ReducerContext, body: &WorldEntity) -> Option<i64> {
+    let mut object = ctx
+        .db
+        .game_dynamic_object()
+        .guid()
+        .find(focus_guid(body.guid))?;
+    if object.map_id != body.map_id || object.instance_id != body.instance_id {
+        return None;
+    }
+    (object.x, object.y) = ahead(body);
+    object.z = body.z;
+    let changed = object.cell != object.position_cell();
+    object.cell = object.position_cell();
+    let object = ctx.db.game_dynamic_object().guid().update(object);
+    if changed {
+        dynamic_object_changed(ctx, &object, false);
+    }
+    Some(object.cell)
+}
+
+fn follow_cameras(ctx: &ReducerContext, target: u64, subject: Option<&WorldEntity>) {
+    let viewers = ctx.db.game_aoi_viewer();
+    for mut viewer in viewers.by_focus().filter(target).collect::<Vec<_>>() {
+        let Some(unit) = subject
+            .filter(|unit| unit.map_id == viewer.map_id && unit.instance_id == viewer.instance_id)
+        else {
+            crate::native::charm::far_sight(ctx, viewer.guid, 0);
+            continue;
+        };
+        if viewer.remote && viewer.cell != unit.cell {
+            viewer.cell = unit.cell;
+            viewers.guid().update(viewer.clone());
+            refresh_viewer(ctx, &viewer);
+        }
+    }
+}
+
 pub(crate) fn entity_changed(
     ctx: &ReducerContext,
     old: Option<&WorldEntity>,
@@ -412,19 +593,32 @@ pub(crate) fn entity_changed(
     let viewers = ctx.db.game_aoi_viewer();
     if let Some(previous) = viewers.guid().find(entity.guid) {
         if entity.is_player() {
-            let viewer = AoiViewer::of(ctx, entity);
+            let mut viewer = AoiViewer::of(ctx, entity);
+            if previous.focus != 0 {
+                let target = if previous.focus == focus_guid(entity.guid) {
+                    update_focus(ctx, entity)
+                } else {
+                    viewpoint(ctx, entity, previous.focus)
+                };
+                if let Some(cell) = target {
+                    viewer.switch_view(previous.focus, previous.remote, entity.cell, cell);
+                } else if previous.focus == focus_guid(entity.guid) {
+                    DynamicObject::delete(ctx, previous.focus);
+                }
+            }
             let moved = AoiViewer {
                 cell: viewer.cell,
                 ..previous.clone()
             };
-            let jitter =
-                moved == viewer && near_cell(previous.cell, entity.x, entity.y, AOI_HYSTERESIS_YD);
+            let jitter = !viewer.remote
+                && moved == viewer
+                && near_cell(previous.cell, entity.x, entity.y, AOI_HYSTERESIS_YD);
             if old.is_some_and(|old| old.is_flying() && !entity.is_flying()) {
                 viewers.guid().update(viewer.clone());
                 refresh_viewer(ctx, &viewer);
             } else if previous != viewer && !jitter {
                 viewers.guid().update(viewer.clone());
-                if moved == viewer {
+                if moved == viewer && !viewer.remote {
                     shift_viewer(ctx, &previous, &viewer);
                 } else {
                     refresh_viewer(ctx, &viewer);
@@ -438,6 +632,11 @@ pub(crate) fn entity_changed(
             viewers.guid().delete(entity.guid);
             remove_viewer_grants(ctx, entity.guid);
         }
+    }
+    if old.is_some_and(|old| {
+        (old.cell, old.map_id, old.instance_id) != (entity.cell, entity.map_id, entity.instance_id)
+    }) {
+        follow_cameras(ctx, entity.guid, Some(entity));
     }
     match old {
         Some(old)
@@ -484,6 +683,8 @@ fn shift_subject(ctx: &ReducerContext, from: i64, entity: &WorldEntity) {
         instance_id: entity.instance_id,
         cell,
         is_ghost: false,
+        focus: 0,
+        remote: false,
     };
     let (before, after) = (reach(from), reach(entity.cell));
     let (map_id, instance_id) = (entity.map_id, entity.instance_id);
@@ -997,6 +1198,16 @@ pub(crate) fn transport_moved(
 }
 
 pub(crate) fn entity_removed(ctx: &ReducerContext, guid: u64) {
+    follow_cameras(ctx, guid, None);
+    if ctx
+        .db
+        .game_aoi_viewer()
+        .guid()
+        .find(guid)
+        .is_some_and(|v| v.focus == focus_guid(guid))
+    {
+        DynamicObject::delete(ctx, focus_guid(guid));
+    }
     ctx.db.game_aoi_viewer().guid().delete(guid);
     remove_viewer_grants(ctx, guid);
     remove_subject(ctx, WORLD_ENTITY, guid);
@@ -1101,7 +1312,28 @@ mod tests {
             instance_id: 7,
             cell: grid_cell_id(0, 0),
             is_ghost: false,
+            focus: 0,
+            remote: false,
         }
+    }
+
+    #[test]
+    fn far_sight_switches_grids_without_forgetting_the_bound_target() {
+        let mut viewer = viewer();
+        let body = viewer.cell;
+        let remote = grid_cell_id(9, 7);
+        viewer.switch_view(42, true, body, remote);
+        assert!(viewer.contains(0, 7, remote));
+        assert!(!viewer.contains(0, 7, body));
+        viewer.switch_view(42, false, body, remote);
+        assert_eq!(viewer.focus, 42);
+        assert!(viewer.contains(0, 7, body));
+        assert!(!viewer.contains(0, 7, remote));
+        viewer.switch_view(viewer.focus, true, body, remote);
+        assert!(viewer.contains(0, 7, remote));
+        viewer.switch_view(0, true, body, remote);
+        assert!(!viewer.remote);
+        assert_eq!(viewer.cell, body);
     }
 
     #[test]

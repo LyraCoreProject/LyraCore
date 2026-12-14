@@ -943,6 +943,10 @@ pub(super) fn receive(
             super::actor(ctx, guid)?;
             return Ok(crate::spell::do_cancel_aura(ctx, guid, request.id)?);
         }
+        ClientOpcodeMessage::CMSG_FAR_SIGHT(request) => {
+            crate::aoi::use_camera(ctx, guid, request.operation.as_int() == 1);
+            return Ok(());
+        }
         ClientOpcodeMessage::CMSG_SET_ACTIVE_MOVER(request) => {
             super::motion_permit::client_took_mover(ctx, &player, request.guid.guid());
             return Ok(());

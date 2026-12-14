@@ -866,6 +866,21 @@ pub(crate) fn carries_flag(ctx: &ReducerContext, guid: u64) -> bool {
 }
 
 pub(super) fn flag_effect_changed(ctx: &ReducerContext, aura: &Aura, applied: bool) {
+    if aura.eff_kind == A_FLAG {
+        match aura.eff_p1 & SOURCE_AURA_MASK {
+            // Channelled flags are held on the caster and retain the selected unit separately.
+            1 => {
+                let target = if aura.channel_target != 0 {
+                    aura.channel_target
+                } else {
+                    aura.target_guid
+                };
+                crate::aoi::bind_sight(ctx, aura.caster_guid, target, applied);
+            }
+            76 => crate::aoi::long_sight(ctx, aura.caster_guid, aura.spell_id, applied),
+            _ => {}
+        }
+    }
     let guid = aura.target_guid;
     if !flag_effect(ctx, aura)
         || possessed(ctx, guid)

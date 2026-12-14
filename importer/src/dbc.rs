@@ -1088,6 +1088,53 @@ fn locks(table: &DbcLock) -> (TableLoad, usize, std::collections::BTreeSet<u32>)
     (catalogue("game_lock", rows), n, unmapped_locktype_ids)
 }
 
+#[derive(Default)]
+pub(crate) struct DisplayGeometry {
+    pub scales: HashMap<u32, f32>,
+    pub heights: HashMap<u32, f32>,
+}
+
+// Unit::GetScaleForDisplayId and UpdateModelData use the model behind the display.
+fn display_geometry(scale: f32, model: f32, height: f32) -> (f32, f32) {
+    let native = scale * model;
+    let collision = if model > 0.0 && height > 0.0 {
+        height / model
+    } else {
+        2.0
+    };
+    (if native > 0.0 { native } else { 1.0 }, collision)
+}
+
+pub(crate) fn load_display_geometry(data_dir: &str) -> Result<DisplayGeometry> {
+    use wow_dbc::vanilla_tables::creature_model_data::CreatureModelData;
+    let mut chain = open_chain(Path::new(data_dir))?;
+    let displays: CreatureDisplayInfo = read_table(&mut chain)?;
+    let models: CreatureModelData = read_table(&mut chain)?;
+    let mut geometry = DisplayGeometry::default();
+    for row in displays.rows() {
+        let (scale, height) =
+            models
+                .get(row.model)
+                .map_or((row.creature_model_scale, 2.0), |model| {
+                    // CreatureModelDatafmt reads column 15 as collisionHeight. wow_dbc labels it mount_height.
+                    display_geometry(
+                        row.creature_model_scale,
+                        model.model_scale,
+                        model.mount_height,
+                    )
+                });
+        geometry.scales.insert(row.id.id, scale);
+        geometry.heights.insert(row.id.id, height);
+    }
+    Ok(geometry)
+}
+
+#[test]
+fn collision_height_is_normalized_by_the_client_model_scale() {
+    assert_eq!(display_geometry(1.25, 2.0, 5.0), (2.5, 2.5));
+    assert_eq!(display_geometry(1.0, 0.0, 5.0), (1.0, 2.0));
+}
+
 pub fn load_display_scales(data_dir: &str) -> Result<HashMap<u32, f32>> {
     let mut chain = open_chain(Path::new(data_dir))?;
     let cdi: CreatureDisplayInfo = read_table(&mut chain)?;

@@ -259,7 +259,11 @@ pub fn build_dynamicobject_create_object(
     z: f32,
     radius: f32,
 ) -> ObjectCreate {
-    let (bytes, radius) = dynamicobject_bytes_and_radius(spell_id, radius);
+    let (bytes, radius) = if guid & lyracore_shared::guid::SIGHT_FOCUS_TAG != 0 {
+        (2, 0.0)
+    } else {
+        dynamicobject_bytes_and_radius(spell_id, radius)
+    };
     let mut fields = UpdateMaskValues::new();
     fields
         .set_u32(idx::OBJECT_ENTRY, spell_id)
@@ -467,6 +471,15 @@ mod tests {
         for spell in [6196, 6197, 21171, 21425] {
             assert_eq!(super::dynamicobject_bytes_and_radius(spell, 8.0), (2, 0.0));
         }
+    }
+
+    #[test]
+    fn long_sight_uses_a_focus_instead_of_an_area_spell() {
+        use lyracore_shared::guid;
+        let focus = guid::compose(guid::DYNAMIC_OBJECT, guid::SIGHT_FOCUS_TAG | 9);
+        let create =
+            sent(&build_dynamicobject_create_object(focus, 9, 6197, 7., 3., 0., 0.).packet());
+        assert_eq!(create.field(idx::DYNAMICOBJECT_BYTES), Some(2));
     }
 
     #[test]

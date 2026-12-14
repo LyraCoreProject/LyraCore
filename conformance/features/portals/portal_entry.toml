@@ -12,6 +12,7 @@ prerequisites = []
 tests = [
     { path = "module/src/areatrigger.rs", function = "portal_translation_only_replaces_an_authored_refusal", rung = "unit" },
     { path = "importer/src/world_import_source_tests.rs", function = "portal_messages_keep_locale_slots_across_missing_translations", rung = "unit" },
+    { path = "conformance/support/properties/mod.rs", function = "portal_transfer_drops_both_characters_and_only_the_peers_equipment", rung = "unit" },
     { path = "module/src/native/teleport.rs", function = "closing_before_worldport_ack_starts_the_pending_transfer_only", rung = "unit" },
     { path = "module/tests/ghost_instance_entry.rs", function = "a_full_dungeon_interrupts_a_turn_sensitive_channel_but_spares_an_animation_channel", rung = "durable_module" },
     { path = "importer/src/world_import_source_tests.rs", function = "areatrigger_teleports_trim_the_name_and_keep_the_target", rung = "unit" },
@@ -35,9 +36,3 @@ description = "Not yet compared field by field with portal_entry; the implemente
 path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
 evidence = "portal_entry steps below_level, enter. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:622 HandleAreaTriggerOpcode"
-
-[[known_gaps]]
-description = "The portal_entry comparison reports visible objects without fresh projections for the travelling Character."
-path = "conformance/support/properties/mod.rs"
-symbol = "run"
-evidence = "portal_entry, harness 050b2854, vmangos d9173eca. The survey at af56e35f5 with local changes reports three client_view_consistency violations. On the modified branch at 521c7f9e4 with local changes, recipient 7 still has violations for GUIDs 2 and 7 despite matching packets. This is a property failure with no confirmed gameplay cause."

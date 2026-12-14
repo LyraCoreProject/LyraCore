@@ -123,6 +123,19 @@ pub(crate) fn unit_reach_and_scale(ctx: &ReducerContext, unit: &WorldEntity) -> 
     (reach, scale)
 }
 
+pub(crate) fn collision_height(ctx: &ReducerContext, unit: &WorldEntity) -> f32 {
+    ctx.db
+        .game_display_combat_reach()
+        .display_id()
+        .find(unit.display_id)
+        .filter(|display| {
+            display.display_scale > 0.0 && display.collision_height > 0.0 && unit.scale_x > 0.0
+        })
+        .map_or(2.0, |display| {
+            display.collision_height * (unit.scale_x / display.display_scale)
+        })
+}
+
 fn scaled_reach(display: &DisplayCombatReach, unit: &WorldEntity) -> f32 {
     let unit_scale = if unit.scale_x > 0.0 {
         unit.scale_x
@@ -194,6 +207,7 @@ mod tests {
             display_id: 1,
             combat_reach,
             display_scale,
+            collision_height: 2.0,
             bounding_radius: 0.389,
         }
     }
