@@ -7,7 +7,6 @@ fn ring_of_law_is_bound_by_name_and_empty_names_do_not_run_scripts() {
     assert_eq!(handler("", 1526), 0);
     assert_eq!(handler("at_naxxramas", 4115), 4115);
 }
-pub(crate) mod affray;
 pub(crate) mod blackrock;
 mod naxxramas;
 pub(crate) mod temple;
@@ -345,7 +344,6 @@ pub(super) fn run(
         1526 if player.map_id == 230 && player.instance_id != 0 && !player.dead => {
             crate::encounter::blackrock_depths::arena::enter(ctx, player);
         }
-        522 => return !affray::start(&entrant),
         962 => return entrant.zumrah(),
         4089 => {
             return crate::encounter::dungeons::scarlet_monastery::ashbringer::enter(ctx, player)

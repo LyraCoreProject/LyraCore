@@ -388,8 +388,8 @@ function = "the_twins_intro_follows_the_reference_dialogue_timings"
 rung = "unit"
 
 [[tests]]
-path = "module/src/areatrigger/named/affray.rs"
-function = "twiggy_accepts_one_living_quester_per_challenge_and_resets_on_respawn"
+path = "module/src/creatures/affray.rs"
+function = "twiggy_spaces_six_rounds_then_gives_will_fifteen_seconds_to_walk"
 rung = "unit"
 
 [[tests]]
