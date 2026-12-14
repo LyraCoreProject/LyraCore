@@ -132,6 +132,8 @@ pub(crate) trait SpellListSink {
     fn taerar_leash(&mut self, _guid: u64) {}
     fn list_attack_start(&mut self, _caster: u64, _target: u64) {}
     fn scale_victim_threat(&mut self, _caster: &ListCaster, _percent: i32) {}
+    /// ScriptedAI::DoResetThreat, then direct threat of 1000 to 2000 on a random attacker.
+    fn assign_random_threat(&mut self, _caster: &ListCaster) {}
     fn summon_attacker(
         &mut self,
         _caster: u64,
@@ -606,6 +608,7 @@ mod tests {
         leash_extensions: usize,
         source_spawn: Option<u64>,
         threat_changes: Vec<(u64, u64, i32)>,
+        random_threats: Vec<u64>,
         consume_ticks: Vec<(u64, u64)>,
         reinforcements: Vec<(u64, u32, crate::creatures::SummonLocation, u64)>,
         can_invoke: bool,
@@ -772,6 +775,9 @@ mod tests {
         fn scale_victim_threat(&mut self, caster: &ListCaster, percent: i32) {
             self.threat_changes
                 .push((caster.guid, caster.victim, percent));
+        }
+        fn assign_random_threat(&mut self, caster: &ListCaster) {
+            self.random_threats.push(caster.guid);
         }
         fn jandice_split(&mut self, guid: u64, victim: u64) {
             self.splits.push((guid, victim));

@@ -210,6 +210,8 @@ impl Named {
             self.update_moam(w, caster, &mut timers, now);
         } else if self.entry == 10323 {
             self.update_murkdeep(w, caster, &mut timers, now);
+        } else if self.entry == 15984 {
+            self.update_royal_guard(w, caster, &mut timers, now);
         } else if alterac::commander(self.entry) {
             alterac::update_commander(self, w, caster, &mut timers, now);
         } else if matches!(self.entry, 9568 | 9819 | 10430) {
