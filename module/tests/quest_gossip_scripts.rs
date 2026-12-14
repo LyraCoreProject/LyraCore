@@ -381,6 +381,58 @@ fn script_guards_see_missing_inserted_and_replaced_saved_variables() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_group_escort_keeps_its_player_and_a_zone_script_flags_the_player() {
+    let (shard, npc) = stage("quest-script-escort-zone");
+    quest_scripts(&shard, ACCEPT_SCRIPT, 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET zone_id = 1637, unit_flags = 0 WHERE guid = {CHARACTER}"
+    ));
+    load_scripts(
+        &shard,
+        &[
+            (
+                ScriptTable::QuestStart,
+                ACCEPT_SCRIPT,
+                format!(
+                    "0,0,0,source>selected,start-for-all:{SUMMON_SCRIPT}:group:0:0\
+                     ~0,0,1,source>source,start-for-all:{OPTION_SCRIPT}:zone:1637:0"
+                ),
+            ),
+            (
+                ScriptTable::Generic,
+                SUMMON_SCRIPT,
+                "0,0,0,source>source,failure-policy:abort\
+                 ~0,0,1,source>selected,follow-escort:1"
+                    .into(),
+            ),
+            (
+                ScriptTable::Generic,
+                OPTION_SCRIPT,
+                "0,0,0,source>selected,set-pvp:1".into(),
+            ),
+        ],
+    );
+    accept(&shard, npc);
+    let escort = format!(
+        "SELECT target_guid, escort_guid FROM game_creature_script_follow WHERE creature_guid = {npc}"
+    );
+    assert!(poll_until(POLL_TIMEOUT, || shard
+        .query_rows(&escort)
+        .first()
+        .is_some_and(
+            |row| row["target_guid"] == CHARACTER && row["escort_guid"] == CHARACTER
+        )));
+    let flags = format!("SELECT unit_flags FROM game_world_entity WHERE guid = {CHARACTER}");
+    assert!(poll_until(POLL_TIMEOUT, || {
+        let bits = shard.query_rows(&flags)[0]["unit_flags"]
+            .parse::<u32>()
+            .unwrap();
+        bits & lyracore_shared::constants::unit_flags::PVP != 0
+    }));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn area_scripts_queue_each_nearby_source_with_the_quest_target() {
     let (shard, npc) = stage("quest-script-area");
     let entry = SCENARIO_QUESTGIVER_ENTRY.to_string();
