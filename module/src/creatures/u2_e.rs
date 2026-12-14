@@ -1,8 +1,10 @@
 //! Named creature callbacks from vmangos d9173eca, Wailing Caverns, Naxxramas and Kalimdor.
+mod marks;
 pub(crate) mod naxx;
 pub(crate) mod orders;
 pub(crate) mod peon;
 mod web;
+mod widow;
 use super::ahnqiraj::cast;
 use super::TickScope;
 use crate::{
@@ -28,6 +30,8 @@ pub struct CreatureReaction {
     pub instance_id: u64,
     pub due_ms: u64,
     pub linked_unit: Option<u64>,
+    pub volley_ms: u64,
+    pub rain_ms: u64,
     pub web: web::WebCycle,
     pub peon: peon::Peon,
     pub origin_x: f32,
@@ -47,6 +51,8 @@ fn arm_linked(ctx: &ReducerContext, unit: &WorldEntity, due_ms: u64, linked_unit
         instance_id: unit.instance_id,
         due_ms,
         linked_unit,
+        volley_ms: time::now_ms(ctx) + 8001,
+        rain_ms: time::now_ms(ctx) + 16001,
         peon: peon::Peon::Sleeping,
         web: web::WebCycle::Ready,
         origin_x: origin.x,
@@ -90,6 +96,7 @@ pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
         THADDIUS
             | ROTTING
             | DISEASED
+            | widow::BOSS
             | web::BOSS
             | naxx::STALAGG
             | orders::CAPTAIN
@@ -154,10 +161,16 @@ pub(super) fn spell_hit(
     id: u32,
     school: u32,
 ) {
+    if unit.map_id == 533 && matches!(id, 28832..=28835) {
+        marks::hit(ctx, caster, unit.guid, id);
+        return;
+    }
     if unit.dead || unit.is_player() {
         return;
     }
-    if unit.entry == peon::ENTRY {
+    if unit.entry == widow::BOSS && id == widow::EMBRACE {
+        widow::embrace(ctx, unit.guid);
+    } else if unit.entry == peon::ENTRY {
         peon::hit(ctx, unit, caster, id);
     } else if unit.entry == GUARDIAN && unit.map_id == 533 && SHACKLES.contains(&id) {
         check_shackles(ctx, unit);
@@ -198,7 +211,7 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
     if unit.map_id == 533
         && matches!(
             unit.entry,
-            THADDIUS | ROTTING | DISEASED | web::BOSS | naxx::STALAGG
+            THADDIUS | ROTTING | DISEASED | widow::BOSS | web::BOSS | naxx::STALAGG
         )
         && ctx
             .db
@@ -208,6 +221,7 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
             .is_none()
     {
         let delay = match unit.entry {
+            widow::BOSS => 60001,
             web::BOSS => 20001,
             naxx::STALAGG => naxx::PULL_MS,
             _ => 1000,
@@ -257,22 +271,24 @@ fn lightning(
     due: u64,
 ) -> u64 {
     let melee = in_melee_reach(&MeleeBody::of(ctx, unit), &MeleeBody::of(ctx, victim));
-    lightning_deadline(now, due, melee, || {
-        !spell::is_non_melee_spell_casting(ctx, unit.guid)
-            && spell::start_creature_spell(
-                ctx,
-                spell::CreatureSpellStart {
-                    caster_guid: unit.guid,
-                    caster_level: unit.level as u8,
-                    spell_id: 28299,
-                    mode: spell::CreatureSpellStartMode::Direct,
-                    target: spell::CreatureSpellTarget::Unit(victim.guid),
-                    interrupt_previous: false,
-                    admission: spell::CreatureSpellCasterAdmission::Living,
-                },
-            )
-            .is_ok()
-    })
+    lightning_deadline(now, due, melee, || direct(ctx, unit, 28299, victim.guid))
+}
+
+fn direct(ctx: &ReducerContext, unit: &WorldEntity, spell_id: u32, target: u64) -> bool {
+    !spell::is_non_melee_spell_casting(ctx, unit.guid)
+        && spell::start_creature_spell(
+            ctx,
+            spell::CreatureSpellStart {
+                caster_guid: unit.guid,
+                caster_level: unit.level as u8,
+                spell_id,
+                mode: spell::CreatureSpellStartMode::Direct,
+                target: spell::CreatureSpellTarget::Unit(target),
+                interrupt_previous: false,
+                admission: spell::CreatureSpellCasterAdmission::Living,
+            },
+        )
+        .is_ok()
 }
 
 pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
@@ -323,6 +339,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
         };
         match unit.entry {
             orders::CAPTAIN | orders::WARRIOR => orders::update(ctx, row, &unit, now),
+            widow::BOSS => widow::update(ctx, row, &unit, victim.guid, now),
             web::BOSS => web::update(ctx, row, &unit, now),
             ROTTING | DISEASED => maggot(ctx, &row, &unit),
             THADDIUS | naxx::STALAGG => {

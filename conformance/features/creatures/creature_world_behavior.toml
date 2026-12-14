@@ -3139,18 +3139,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:1822-1859 npc_guard_didier. LyraCore daa2fe6e9 records creatures.script without installing the callback."
 
 [[known_gaps]]
-description = "Widow’s Embrace does not remove Faerlina’s Enrage, set a 30-second minimum on the remaining Enrage timer and suppress Poison Bolt Volley while active."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_faerlina.cpp:86-102,153-165,184-199 boss_faerlina. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "A Four Horsemen Mark that lands on a target already holding two or more stacks does not follow with Mark (28836) for 250, 1000 or 3000 damage at two, three or four stacks and 1000 per stack beyond."
-path = "module/src/encounter/dungeons/naxxramas/horsemen.rs"
-symbol = "cast_horseman_mark"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_four_horsemen.cpp:307-334 boss_four_horsemen_shared::SpellHitTarget. Marks 28832-28835 apply a dummy aura; the damage is the scripted CastCustomSpell."
-
-[[known_gaps]]
 description = "Noth does not cast Cripple before blinking to a random destination and resetting threat every 30 to 40 seconds during ground combat."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -3742,4 +3730,14 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/u2_e/orders.rs"
 function = "warriors_resume_threat_selection_when_their_captain_dies"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/widow.rs"
+function = "embrace_floors_enrage_at_thirty_seconds_and_rechecks_volley_after_two_and_a_half"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/marks.rs"
+function = "a_rider_or_its_spirit_triggers_damage_only_for_its_own_stacked_mark"
 rung = "unit"
