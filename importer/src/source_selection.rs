@@ -113,7 +113,9 @@ pub(crate) fn select(
     let mut versions = BTreeMap::new();
     let mut seen = BTreeSet::new();
     for row in rows {
-        if columns.contains("patch_min")
+        // GameEventMgr loads out-of-patch events disabled. Their links still gate spawns.
+        if table != "game_event"
+            && columns.contains("patch_min")
             && !in_range(
                 &row,
                 "patch_min",

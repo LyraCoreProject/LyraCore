@@ -298,6 +298,17 @@ fn source_choices(
     Ok(choices)
 }
 
+pub(crate) fn valid_events(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<BTreeSet<u32>> {
+    let mut events = BTreeSet::new();
+    for row in parse_table(dump, "game_event")?.iter() {
+        let entry = row.number::<u32>("entry")?;
+        if entry != 0 && row.number::<u32>("length")? > 0 {
+            events.insert(entry);
+        }
+    }
+    Ok(events)
+}
+
 pub(crate) fn collect(
     dump: &(impl crate::dump::TableRows + ?Sized),
     scope: &WorldImportScope,
@@ -355,11 +366,17 @@ pub(crate) fn collect_with_loads(
     let mut memberships = BTreeMap::new();
     let choices = source_choices(dump)?;
     let mut events: BTreeMap<u64, BTreeSet<i32>> = BTreeMap::new();
-    for row in parse_table(dump, "game_event_creature")?.iter() {
+    let links = parse_table(dump, "game_event_creature")?;
+    let valid = if links.is_empty() {
+        BTreeSet::new()
+    } else {
+        valid_events(dump)?
+    };
+    for row in links.iter() {
         let guid = number(row, "guid", "game_event_creature")?;
-        let event = number(row, "event", "game_event_creature")?;
-        if event == 0 {
-            bail!("game_event_creature {guid}: event zero");
+        let event: i32 = number(row, "event", "game_event_creature")?;
+        if !valid.contains(&event.unsigned_abs()) {
+            continue;
         }
         events.entry(guid).or_default().insert(event);
     }
@@ -536,6 +553,17 @@ pub(crate) mod tests {
         .unwrap()
     }
 
+    #[test]
+    fn only_defined_nonzero_duration_events_gate_spawns_even_outside_the_patch() {
+        let source = vmangos_source();
+        source
+            .fixture_connection()
+            .execute_batch("INSERT INTO game_event_creature VALUES (1,5),(1,6),(1,-6)")
+            .unwrap();
+        let plan = collect(&source, &full_scope()).unwrap();
+        assert_eq!(plan.event_links, [(world_guid(10, 1), -4)]);
+    }
+
     fn vmangos_source() -> crate::world_source::WorldSource {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
         connection.execute_batch("CREATE TABLE creature_template (entry INTEGER, patch INTEGER, PRIMARY KEY(entry,patch));
@@ -544,6 +572,8 @@ pub(crate) mod tests {
             INSERT INTO creature VALUES (1,10,20,0,0,0,0,1,2,3,0,0,60,0,0,10),(2,10,0,0,0,0,0,1,2,3,0,0,60,2,0,10),(3,20,0,0,0,0,0,1,2,3,0,0,60,0,0,9);
             CREATE TABLE creature_groups_entry_limit (leader_guid INTEGER, creature_id INTEGER, min_count INTEGER, max_count INTEGER);
             CREATE TABLE creature_groups (leader_guid INTEGER, member_guid INTEGER);
+            CREATE TABLE game_event (entry INTEGER, length INTEGER, patch_min INTEGER, patch_max INTEGER);
+            INSERT INTO game_event VALUES (4,10,0,9),(5,0,0,10);
             CREATE TABLE game_event_creature (guid INTEGER, event INTEGER);
             INSERT INTO game_event_creature VALUES (1,-4);
             CREATE TABLE pool_template (entry INTEGER, max_limit INTEGER, patch_min INTEGER, patch_max INTEGER);

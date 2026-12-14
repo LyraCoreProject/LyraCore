@@ -104,10 +104,10 @@ The gameobjects import translates source READY/ACTIVE states to the Module's clo
 A source ACTIVE chest starts lootable because vmangos tracks its loot state separately from its
 animation state. Real type-25 fishing holes remain unsupported.
 
-The `events` family reads the Game Event tables after patch selection, as `GameEventMgr::LoadFromDB`
-does, links each spawn the creatures and gameobjects families keep, and drops a link whose spawn
-they leave out. An event the selection leaves out gets a disabled row, as vmangos disables it, so
-its spawns stay hidden. A `creatures` or `gameobjects` import writes the `events` family with it.
+The `events` family keeps out-of-patch Game Events disabled, so their links still gate spawns
+and quests. It skips links to absent or zero-length events before choosing the first event for a
+pool or quest. Only spawns retained by the creatures and gameobjects families receive links.
+A `creatures` or `gameobjects` import writes the `events` family with it.
 The Module rules are in [Game events](schema.md#game-events).
 
 `--go-models <client/Data> --dump <sqlite>` resolves door, button and chest meshes through the same
