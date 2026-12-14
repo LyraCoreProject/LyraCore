@@ -68,12 +68,6 @@ reason = "LyraCore lists only from an unequipped carried slot and does not run t
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/AuctionHouseHandler.cpp"
 
 [[known_gaps]]
-description = "The inventory fixture lacks the faction and Auction House rows needed by auctioneers 8670 and 8719. The sell step returns a database error and no Auction ID for later steps."
-path = "module/tests/conformance/tier1.rs"
-symbol = "seed_inventory_world"
-evidence = "auction_house sell on modified 61d0a64b2, auction:database and no earlier reply named the auction_id. At 867dc2487 auction_house_for_interaction requires faction template 12 and house 1. vmangos d9173eca AuctionHouseHandler.cpp 230."
-
-[[known_gaps]]
 description = "Auction text search uses the imported name and random property suffix. It cannot select translations or change suffix order for the viewer’s locale."
 path = "module/src/native/auction.rs"
 symbol = "page_for"
