@@ -398,8 +398,6 @@ const STATIC_FLAGS_1_READ: u32 =
     0x51e1_4270 | 0x1 | 0x4 | (mapped_flags(&STATIC_FLAGS_1_TRAITS) & !STATIC_FLAG_IGNORE_COMBAT);
 const STATIC_FLAGS_2_READ: u32 = 0x8 | 0x1 | mapped_flags(&STATIC_FLAGS_2_TRAITS);
 const EXTRA_FLAGS_READ: u32 = 0x14 | mapped_flags(&EXTRA_FLAGS_TRAITS);
-// A disabled spawn is not retained.
-const SPAWN_FLAG_DISABLED: u32 = 0x2;
 const IMMUNITY_FLAGS_READ: u32 = CREATURE_IMMUNITY_AOE
     | creature_immunity::TAUNT
     | creature_immunity::MOD_STAT
@@ -746,11 +744,13 @@ fn spawn_rests(
         if !retained.contains(&guid) {
             continue;
         }
-        let mut rest = SpawnRest::default();
-        let spawn_flags: u32 = row.number("spawn_flags")?;
-        rest.spawn_flags = spawn_flags & !SPAWN_FLAG_DISABLED;
+        let mut rest = SpawnRest {
+            spawn_flags: row.number("spawn_flags")?,
+            ..SpawnRest::default()
+        };
         if rest.spawn_flags
-            & !(creature_spawn_flags::ACTIVE
+            & !(creature_spawn_flags::DISABLED
+                | creature_spawn_flags::ACTIVE
                 | creature_spawn_flags::RANDOM_RESPAWN_TIME
                 | creature_spawn_flags::DYNAMIC_RESPAWN_TIME
                 | creature_spawn_flags::NOT_VISIBLE)
@@ -2159,7 +2159,15 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         {
             include_summon_templates(dump, &mut entries)?;
         }
-        let population = creature_population::collect(dump, &args.scope)?;
+        let loads = creature_population::script_loads(dump)?;
+        let population = creature_population::collect_with_loads(dump, &args.scope, &loads)?;
+        entries.extend(
+            population
+                .spawns
+                .iter()
+                .filter(|row| loads.contains(&row.0))
+                .map(|row| row.1),
+        );
         immunities = eventai::vmangos::restorable_immunities(dump, &entries)?;
         // These escorts remove NPC immunity on acceptance or departure.
         for entry in [

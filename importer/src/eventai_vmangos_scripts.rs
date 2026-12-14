@@ -249,6 +249,44 @@ const ABORT_ON_FAILURE: u32 = 8;
 // Map::FindScriptFinalTargets suppresses a diagnostic only. A failed lookup still fails the step.
 const SKIP_MISSING_TARGETS: u32 = 16;
 
+fn group_command(source: &Source, command: &Command) -> Result<String, String> {
+    let [value, group, ..] = command.longs;
+    let [distance, _, _, angle] = command.position;
+    match command.kind {
+        78 if value <= 0xff && distance.is_finite() && distance >= 0.0 && angle.is_finite() => {
+            Ok(format!("join-group:{value}:{distance}:{angle}"))
+        }
+        79 => Ok("leave-group".into()),
+        91 => Ok(format!(
+            "load-creature:{}:{}",
+            source.script_creature_guid(value)?,
+            u8::from(group != 0)
+        )),
+        _ => Err(format!("command:{}:parameters", command.kind)),
+    }
+}
+
+pub(super) fn direct_group(
+    source: &Source,
+    imported: &HashSet<u64>,
+    command: &Command,
+) -> Result<String, String> {
+    let table = ScriptTable::Generic;
+    let (actor, target) = parties(source, imported, Some((table, roles(table))), command)?;
+    if command.kind == 91 && command.target == 0 && command.condition == 0 {
+        return Ok(format!(
+            "group:source>optional-selected/{}",
+            group_command(source, command)?
+        ));
+    }
+    Ok(format!(
+        "group:{}>{}/{}",
+        actor.acts(),
+        target.is_acted_on(),
+        group_command(source, command)?
+    ))
+}
+
 pub(super) fn direct_move(
     source: &Source,
     imported: &HashSet<u64>,
@@ -652,7 +690,7 @@ fn compile_with_roles(
             if command.kind == 92 && command.condition == 0 && matches!(actor, Party::Target(_)) {
                 // The zone command only needs the map and final target. A waypoint has no invoker.
                 format!("source>{}", target.is_acted_on())
-            } else if matches!(command.kind, 81 | 82)
+            } else if matches!(command.kind, 81 | 82 | 91)
                 && command.longs[0] != 0
                 && command.target == 0
                 && command.condition == 0
@@ -985,6 +1023,7 @@ impl Compiling<'_> {
                 script.dependencies.extend(callbacks);
                 Ok(instruction)
             }
+            78 | 79 | 91 => group_command(source, c),
             71 => Ok(format!("respawn-creature:{}", u8::from(a != 0))),
             70 if source.quests.contains(&a) => Ok(format!("creature-control:fail-quest:{a}")),
             83 => Ok("creature-control:talk-credit".into()),
@@ -1054,7 +1093,7 @@ impl Compiling<'_> {
             | 80..=82
             | 87
             | 89 => {}
-            30 | 40 | 41 | 53 | 70 | 83 | 86 | 92 => {}
+            30 | 40 | 41 | 53 | 70 | 78 | 79 | 83 | 86 | 91 | 92 => {}
             33 | 34 if self.target.kind() == Kind::Creature => {}
             20 if a == 7 && self.target.kind() == Kind::Creature => {}
             // Sethir's generic script swaps the original speaker back from the target slot.
@@ -4447,6 +4486,73 @@ mod tests {
         assert!(rule.contains("lists:0:3::0.0.3756"));
         source.world.creature_spawns.clear();
         assert!(compile(&source).is_err());
+    }
+
+    #[test]
+    fn group_join_keeps_the_final_pair_options_and_formation_offset() {
+        let source = placed();
+        let guid = source.script_creature_guid(900).unwrap();
+        let mut join = aimed(78, [203, 0, 0, 0], (11, [900, 0]), SWAP_FINAL);
+        join.position = [2.25, 12.0, 5.0, -1.5];
+        let direct =
+            |c: &Command| source.compile_command(c, &mut Default::default(), &HashSet::new());
+        assert_eq!(
+            direct(&join).unwrap(),
+            format!("group:creature-guid:{guid}>source/join-group:203:2.25:-1.5")
+        );
+        assert_eq!(
+            compiled(&source, std::slice::from_ref(&join)).unwrap(),
+            [format!(
+                "creature-guid:{guid}>source,join-group:203:2.25:-1.5"
+            )]
+        );
+        join.longs[0] = 256;
+        assert!(direct(&join).is_err());
+        assert!(compiled(&source, &[join]).is_err());
+    }
+
+    #[test]
+    fn group_leave_uses_the_swapped_source_without_needing_a_leader() {
+        let source = placed();
+        let guid = source.script_creature_guid(900).unwrap();
+        let leave = aimed(79, [0; 4], (11, [900, 0]), SWAP_FINAL);
+        assert_eq!(
+            source
+                .compile_command(&leave, &mut Default::default(), &HashSet::new())
+                .unwrap(),
+            format!("group:creature-guid:{guid}>source/leave-group")
+        );
+        assert_eq!(
+            compiled(&source, &[leave]).unwrap(),
+            [format!("creature-guid:{guid}>source,leave-group")]
+        );
+        assert_eq!(
+            compiled(&source, &[step(79, [0; 4])]).unwrap(),
+            ["source>optional-selected,leave-group"]
+        );
+    }
+
+    #[test]
+    fn load_creature_resolves_the_spawn_and_keeps_the_group_switch() {
+        let source = placed();
+        let guid = source.script_creature_guid(900).unwrap();
+        let direct =
+            |c: &Command| source.compile_command(c, &mut Default::default(), &HashSet::new());
+        for (value, group) in [(0, 0), (1, 1), (9, 1)] {
+            let load = step(91, [900, value, 0, 0]);
+            assert_eq!(
+                direct(&load).unwrap(),
+                format!("group:source>optional-selected/load-creature:{guid}:{group}")
+            );
+            assert_eq!(
+                compiled(&source, &[load]).unwrap(),
+                [format!(
+                    "source>optional-selected,load-creature:{guid}:{group}"
+                )]
+            );
+        }
+        assert!(direct(&step(91, [901, 1, 0, 0])).is_err());
+        assert!(compiled(&source, &[step(91, [901, 1, 0, 0])]).is_err());
     }
 
     #[test]

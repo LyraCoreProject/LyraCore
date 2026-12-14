@@ -1120,11 +1120,10 @@ impl Source {
                         != Some("always")
                 {
                     // These instructions evaluate guards after resolving their participants.
-                    let resolves_pair =
-                        matches!(command.kind, 0 | 38 | 39 | 61..=66 | 68 | 69 | 90 | 92)
-                            || command.extra_creature_action()
-                            || command.friendly_cast()
-                            || (command.kind == 15 && command.flags & !(4 | 8) == 0);
+                    let resolves_pair = matches!(command.kind, 0 | 38 | 39 | 61..=66 | 68 | 69 | 78 | 79 | 90..=92)
+                        || command.extra_creature_action()
+                        || command.friendly_cast()
+                        || (command.kind == 15 && command.flags & !(4 | 8) == 0);
                     if (!resolves_pair && (command.target != 0 || command.flags & !8 != 0))
                         || !self.evaluable.contains(&command.condition)
                     {
@@ -1612,6 +1611,9 @@ impl Source {
                 return Err(unsupported());
             }
             return Ok(format!("send-nearby-event:{entry}:{radius}:{a}:{b}"));
+        }
+        if matches!(c.kind, 78 | 79 | 91) {
+            return delayed::direct_group(self, templates, c);
         }
         if c.kind == 71 {
             let guid = match (c.target, c.target_params, c.flags & 3) {

@@ -4,9 +4,7 @@ use spacetimedb::{ReducerContext, TimeDuration, Timestamp};
 use crate::{game_corpse_loot, game_gameobject, game_loot_roll};
 
 use super::*;
-use crate::creatures::patrol::{
-    self, game_creature_formation, CreatureFormation, RESPAWN_TOGETHER,
-};
+use crate::creatures::patrol::{self, CreatureFormation, RESPAWN_TOGETHER};
 use crate::creatures::rest::game_creature_event_mount;
 use crate::creatures::stitches;
 use crate::{game_creature_spawn, game_creature_template, CreatureSpawn};
@@ -329,12 +327,7 @@ pub(crate) fn respawn_on_evade(ctx: &ReducerContext, member: &WorldEntity) {
     if !guards.is_empty() {
         respawn_peers(ctx, &spawn, guards, &mut None);
     }
-    let Some(slot) = ctx
-        .db
-        .game_creature_formation()
-        .source_guid()
-        .find(source_of(&spawn))
-    else {
+    let Some(slot) = patrol::slot(ctx, spawn.guid) else {
         return;
     };
     if slot.respawn_on_evade(|| patrol::living_peer(ctx, member, slot.leader_guid).is_some()) {
@@ -361,10 +354,8 @@ fn respawn_group(
     slot: &CreatureFormation,
     next_waypoint_id: &mut Option<u64>,
 ) {
-    let groups = ctx.db.game_creature_formation();
-    let peers = groups
-        .by_leader()
-        .filter(slot.leader_guid)
+    let peers = patrol::members(ctx, member.instance_id, slot.leader_guid)
+        .into_iter()
         .map(|row| row.source_guid);
     respawn_peers(ctx, member, slot.ordered_peers(peers), next_waypoint_id);
 }
@@ -424,11 +415,7 @@ fn respawn_peers(
 
 fn place_in_formation(ctx: &ReducerContext, spawn: &mut CreatureSpawn) {
     use crate::creatures::cycle::{formation_slot, Point};
-    let Some(slot) = ctx
-        .db
-        .game_creature_formation()
-        .source_guid()
-        .find(source_of(spawn))
+    let Some(slot) = patrol::slot(ctx, spawn.guid)
         .filter(|slot| slot.respawn_in_formation && slot.source_guid != slot.leader_guid)
     else {
         return;
@@ -482,17 +469,67 @@ pub(crate) fn pass_respawn(ctx: &ReducerContext) -> usize {
         let Some(spawn) = respawn(ctx, spawn, &mut next_waypoint_id, false) else {
             continue;
         };
-        if let Some(slot) = ctx
-            .db
-            .game_creature_formation()
-            .source_guid()
-            .find(source_of(&spawn))
-            .filter(|slot| slot.options & RESPAWN_TOGETHER != 0)
+        if let Some(slot) =
+            patrol::slot(ctx, spawn.guid).filter(|slot| slot.options & RESPAWN_TOGETHER != 0)
         {
             respawn_group(ctx, &spawn, &slot, &mut next_waypoint_id);
         }
     }
     visited
+}
+
+/// Map::LoadCreatureSpawn keeps an existing object (even a corpse) and its timers.
+/// The local spawn catalogue represents the map's resident grids.
+pub(crate) fn load_creature(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    guid: u64,
+    with_group: bool,
+) -> Result<(), String> {
+    let load = |source| {
+        let spawn = spawn_and_copies(ctx, source)
+            .into_iter()
+            .filter(|s| s.map_id == map && s.instance_id == instance)
+            .max_by_key(|s| ctx.db.game_world_entity().guid().find(s.guid).is_some())?;
+        if ctx.db.game_world_entity().guid().find(spawn.guid).is_some()
+            || group_respawn_pending(crate::time::now(ctx), spawn.respawn_at, None, |t| {
+                crate::time::is_never(ctx, t)
+            })
+        {
+            return Some(spawn);
+        }
+        if !crate::creatures::linking::can_spawn(ctx, &spawn) {
+            let mut waiting = spawn.clone();
+            waiting.respawn_at = crate::time::now(ctx);
+            ctx.db.game_creature_spawn().guid().update(waiting);
+            return Some(spawn);
+        }
+        respawn(ctx, spawn, &mut None, false)
+    };
+    let actor =
+        load(guid).ok_or_else(|| format!("cannot load creature spawn {guid} on map {map}"))?;
+    if with_group {
+        if let Some(slot) = patrol::slot(ctx, actor.guid) {
+            for member in patrol::members(ctx, instance, slot.leader_guid) {
+                if member.source_guid != slot.leader_guid && member.source_guid != slot.source_guid
+                {
+                    let _ = load(member.source_guid);
+                }
+            }
+            if slot.options & RESPAWN_TOGETHER != 0
+                && ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(actor.guid)
+                    .is_some_and(|unit| !unit.dead && unit.health > 0)
+            {
+                respawn_group(ctx, &actor, &slot, &mut None);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Scripted immediate respawns share the same teardown and life counter as timed ones.

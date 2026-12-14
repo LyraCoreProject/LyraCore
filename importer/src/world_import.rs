@@ -3275,7 +3275,9 @@ fn vmangos_creature_ai(
         .map(|row| row.number::<u64>("entry"))
         .collect::<Result<std::collections::HashSet<_>>>()?;
     let mut entries = vmangos_creature_entries(dump, args)?;
-    source.set_script_world(script_world(dump, args, &entries)?);
+    let world = script_world(dump, args, &entries)?;
+    entries.extend(world.creature_spawns.values().copied().map(u64::from));
+    source.set_script_world(world);
     let (eventai, manifest) = loop {
         let (plan, manifest) = source.assemble(&entries, &templates);
         if plan
@@ -3300,11 +3302,13 @@ fn script_world(
     let mut roots = vmangos_quests::script_roots(dump, args)?;
     let gossip = vmangos_gossip::script_roots(dump, entries)?;
     roots.extend(gossip.roots());
+    let loads = creature_population::script_loads(dump)?;
     let mut creature_spawns = std::collections::BTreeMap::new();
     for row in dump.rows("creature")?.iter() {
         let entry = row.number::<u32>("id")?;
         if entry != 0
-            && row.number::<u32>("spawn_flags")? & 2 == 0
+            && (row.number::<u32>("spawn_flags")? & 2 == 0
+                || loads.contains(&row.number::<u64>("guid")?))
             && creature_row_kept_in_scope(
                 &args.scope,
                 row.number("map")?,

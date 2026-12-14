@@ -1,19 +1,13 @@
 //! ruins_of_ahnqiraj.cpp, TuubidAI and QirajiWarriorAI.
 use super::*;
-use crate::creatures::{cycle, eventai, patrol, patrol::game_creature_formation, source_of};
-use crate::game_creature_spawn;
+use crate::creatures::{cycle, eventai, patrol};
 
 pub(super) const CAPTAIN: u32 = 15392;
 pub(super) const WARRIOR: u32 = 15387;
 const ORDER: u32 = 25471;
 
 fn leader(ctx: &ReducerContext, warrior: &WorldEntity) -> Option<u64> {
-    let spawn = ctx.db.game_creature_spawn().guid().find(warrior.guid)?;
-    let group = ctx
-        .db
-        .game_creature_formation()
-        .source_guid()
-        .find(source_of(&spawn))?;
+    let group = patrol::slot(ctx, warrior.guid)?;
     let guid = patrol::living_peer(ctx, warrior, group.leader_guid)?;
     let boss = ctx.db.game_world_entity().guid().find(guid)?;
     (boss.entry == CAPTAIN).then_some(guid)

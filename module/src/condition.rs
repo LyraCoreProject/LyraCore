@@ -9,7 +9,7 @@ use lyracore_shared::condition::{
 };
 use spacetimedb::ReducerContext;
 
-use crate::creatures::patrol::{self, game_creature_formation};
+use crate::creatures::patrol;
 use crate::creatures::spawn::game_creature_spawn;
 use crate::exploration::game_character_explored;
 use crate::gameobject::{game_gameobject_query, game_gameobject_template, GameObject};
@@ -177,21 +177,7 @@ impl<'a> Check<'a> {
             return Some(leader);
         }
         let guid = self.unit(who)?.guid;
-        let leader = self
-            .ctx
-            .db
-            .game_creature_spawn()
-            .guid()
-            .find(guid)
-            .filter(|spawn| !crate::creatures::students::unlinked(self.ctx, spawn))
-            .and_then(|spawn| {
-                self.ctx
-                    .db
-                    .game_creature_formation()
-                    .source_guid()
-                    .find(crate::creatures::source_of(&spawn))
-            })
-            .map_or(0, |row| row.leader_guid);
+        let leader = patrol::slot(self.ctx, guid).map_or(0, |row| row.leader_guid);
         self.group_leaders[index] = Some(leader);
         Some(leader)
     }

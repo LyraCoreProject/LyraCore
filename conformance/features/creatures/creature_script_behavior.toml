@@ -43,6 +43,14 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/u2_b.rs", function = "only_the_original_leader_disbands_the_whole_formation", rung = "unit" },
+    { path = "module/src/creatures/u2_b.rs", function = "joining_a_member_shares_options_but_keeps_each_respawn_offset", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "group_join_keeps_the_final_pair_options_and_formation_offset", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "group_leave_uses_the_swapped_source_without_needing_a_leader", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "load_creature_resolves_the_spawn_and_keeps_the_group_switch", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "creature_groups_share_validation_between_direct_and_delayed_actions", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "death_dispatches_the_map_spawn_load_without_an_invoker", rung = "unit" },
+    { path = "importer/src/creature_population.rs", function = "a_disabled_creature_is_retained_only_when_a_script_can_load_it", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "dark_iron_raider_uses_the_listeners_german_broadcast", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "instance_guid_writes_keep_the_final_source_and_raw_zero", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "eternal_flame_850220_adds_to_the_instance_field", rung = "unit" },
@@ -752,18 +760,6 @@ symbol = "place"
 evidence = "World Source 46417908, patch 10. 68 rows, including both Spectral Lockbox objects in quest_start_scripts 2701. vmangos d9173eca Map::ScriptCommand_SummonObject and WorldObject::SummonGameObject in Objects/Object.cpp."
 
 [[known_gaps]]
-description = "Script command 78 (SCRIPT_COMMAND_JOIN_CREATURE_GROUP) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 13 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "Script command 79 (SCRIPT_COMMAND_LEAVE_CREATURE_GROUP) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
 description = "Both compilers support command 80 on a GameObject participant. Direct EventAI needs a nearby or named GameObject. Generic scripts using an implicit object still depend on their caller supplying it."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "gameobject_command"
@@ -804,12 +800,6 @@ description = "Both compilers support command 89 by GameObject spawn or nearby e
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_command"
 evidence = "World Source 46417908, patch 10. All 83 rows are delayed. 75 select a GameObject guid, including 29 with final swap. Eight generic_scripts rows select a creature with target type 10 and require an object source for playback. See vmangos d9173eca Map::ScriptCommand_PlayCustomAnim and ScriptMgr.cpp animation bounds."
-
-[[known_gaps]]
-description = "Script command 91 (SCRIPT_COMMAND_LOAD_CREATURE_SPAWN) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 19 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
 description = "Delayed scripts resolve a map event’s source, target and first matching extra creature (selectors 22–24) only for units. GameObject participants remain unsupported for those selectors. Recursive notifications of the same event and data are suppressed and nesting stops at 16."

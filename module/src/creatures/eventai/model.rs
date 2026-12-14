@@ -936,6 +936,7 @@ pub enum CreatureInstruction {
     InstanceWrite(DirectInstanceWrite),
     Change(ScriptChangeInstruction),
     DespawnAndReturn(ScriptDespawn),
+    CreatureGroup(super::relay::DirectGroup),
     TaxiPath(ScriptTaxi),
 }
 

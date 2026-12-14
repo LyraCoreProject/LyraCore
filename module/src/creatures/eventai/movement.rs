@@ -418,6 +418,24 @@ fn waypoint_stores_are_distinct_and_default_uses_guid_then_entry() {
     assert_eq!(script_start(3, 7, 8, 1, path), Some((3, 8, 15)));
 }
 
+/// MotionMaster::Initialize replaces the current generator while preserving combat settings.
+pub(crate) fn initialize_group_motion(ctx: &ReducerContext, guid: u64) {
+    replace_motion(ctx, guid);
+    let table = ctx.db.game_creature_ai_movement_intent();
+    if let Some(mut intent) = table.creature_guid().find(guid) {
+        if intent.script_origin != 0 {
+            crate::creatures::patrol::forget(ctx, guid);
+        }
+        intent.idle = AuthoredIdleMovement::InheritSpawn;
+        intent.idle_active = false;
+        intent.patrol_paused = false;
+        intent.path_id = 0;
+        intent.script_origin = 0;
+        intent.script_repeat = false;
+        table.creature_guid().update(intent);
+    }
+}
+
 pub(crate) fn finish_script_path(ctx: &ReducerContext, guid: u64) {
     let table = ctx.db.game_creature_ai_movement_intent();
     if let Some(mut intent) = table

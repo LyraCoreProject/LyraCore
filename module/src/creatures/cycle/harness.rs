@@ -292,6 +292,7 @@ struct Scenario {
     eventai_objects: Vec<(u64, CreatureInstruction)>,
     eventai_object_copies: HashMap<(u64, u64), u64>,
     eventai_instance_writes: Vec<(u64, u64, crate::encounter::script::InstanceWrite)>,
+    eventai_group_commands: Vec<(u64, u64, eventai::relay::DirectGroup, u32)>,
     eventai_door_commands: Vec<(u64, u64, eventai::ObjectCommand)>,
     eventai_map_events: Vec<(u64, u64, eventai::MapEventCommand)>,
     eventai_area_starts: RefCell<Vec<(u64, u64, eventai::relay::StartForAll, u64)>>,
@@ -3138,6 +3139,18 @@ impl EventAiWorld for Scenario {
             .push((source, CreatureInstruction::CustomAnimation(anim)));
         true
     }
+    fn eventai_group(
+        &mut self,
+        source: u64,
+        selected: u64,
+        action: eventai::relay::DirectGroup,
+        condition: u32,
+    ) -> bool {
+        self.eventai_group_commands
+            .push((source, selected, action, condition));
+        true
+    }
+
     fn eventai_object(
         &mut self,
         source: u64,

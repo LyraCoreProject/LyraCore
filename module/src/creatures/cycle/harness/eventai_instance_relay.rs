@@ -314,6 +314,33 @@ fn object_commands_run_from_the_creature_without_an_invoker() {
     }
 }
 #[test]
+fn death_dispatches_the_map_spawn_load_without_an_invoker() {
+    let action = relay::DirectGroup {
+        participants: relay::RelayParticipants {
+            source: relay::RelaySubject::Source,
+            target: relay::RelaySubject::OptionalSelected,
+        },
+        command: relay::GroupCommand::Load(relay::GroupLoad {
+            guid: 55,
+            with_group: true,
+        }),
+    };
+    let mut world = Scenario::new(1_000_000)
+        .creature(
+            CREATURE,
+            Point {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        )
+        .entry(CREATURE, ENTRY)
+        .eventai_native_definition(definition(CreatureInstruction::CreatureGroup(action)));
+    fire(&mut world);
+    assert_eq!(world.eventai_group_commands, [(CREATURE, 0, action, 0)]);
+}
+
+#[test]
 fn object_commands_keep_the_creature_as_the_user_without_an_invoker() {
     let command = ObjectCommand::Activate(relay::RelaySubject::GameObjectGuid(55));
     let mut world = Scenario::new(1_000_000)
