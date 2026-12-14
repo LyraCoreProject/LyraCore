@@ -322,6 +322,8 @@ pub struct WorldEntity {
     pub gm_invisible: bool,
     #[default(0u32)]
     pub aura_state: u32,
+    #[default(false)]
+    pub no_kill_reward: bool,
     #[default(0u64)]
     pub undetectable_until_ms: u64,
     // Heartbeat and pending proc windows keep running between interested auras.
@@ -409,6 +411,7 @@ impl WorldEntity {
             gm_chat: false,
             gm_invisible: false,
             aura_state: 0,
+            no_kill_reward: false,
             undetectable_until_ms: 0,
             world_entry_micros: 0,
             stance: 0,

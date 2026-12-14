@@ -257,6 +257,8 @@ pub(crate) struct CharacterMigration {
     pub(crate) ammo_id: u32,
     #[serde(default)]
     pub(crate) action_bars: u8,
+    #[serde(default)]
+    pub(crate) honor: crate::read::MigratedHonor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -327,6 +329,8 @@ pub(crate) struct Plan {
     pub(crate) source: String,
     pub(crate) accounts: Vec<MigratedAccount>,
     pub(crate) characters: Vec<CharacterMigration>,
+    #[serde(default)]
+    pub(crate) honor_victims: std::collections::BTreeMap<u64, Vec<crate::read::MigratedVictim>>,
     pub(crate) letters: Vec<LetterMigration>,
     #[serde(default)]
     pub(crate) restorations: Vec<crate::read::Restoration>,
@@ -489,9 +493,19 @@ pub(crate) fn build(
             contact_list(source, &senders, &races, character, &subject, &mut report)
         })
         .collect();
+    let mut honor_victims = std::collections::BTreeMap::new();
     let mut letters = Vec::new();
     let mut restorations = Vec::new();
     for character in recipients {
+        let victims: Vec<_> = character
+            .victims
+            .iter()
+            .filter(|victim| senders.contains(&victim.victim_source_guid))
+            .cloned()
+            .collect();
+        if !victims.is_empty() {
+            honor_victims.insert(character.guid, victims);
+        }
         for pending in &character.restorations {
             if catalogue.items.contains(&pending.entry) {
                 restorations.push(pending.clone());
@@ -529,6 +543,7 @@ pub(crate) fn build(
         source: source.to_string(),
         accounts,
         characters: planned,
+        honor_victims,
         letters,
         restorations,
         contacts,
@@ -785,6 +800,7 @@ fn migrated_character(
         pvp_desired: character.pvp_desired,
         ammo_id: character.ammo_id,
         action_bars: character.action_bars,
+        honor: character.honor.clone(),
     };
     fits_one_call(&migration)?;
     Ok(migration)
@@ -1432,6 +1448,8 @@ mod tests {
             watched_faction: -1,
             ammo_id: 0,
             action_bars: 0,
+            honor: Default::default(),
+            victims: Vec::new(),
             taxi_mask: vec![0b110],
             explored_zones: vec![0b11],
             home: Some(here(0)),
@@ -2257,6 +2275,25 @@ mod tests {
                 ignore: false
             }]
         );
+    }
+
+    #[test]
+    fn a_plan_links_honor_victims_only_when_the_target_also_migrates() {
+        let mut world = catalogue();
+        world.migrated.insert("vmangos-main/13".to_string());
+        world.live_migrated.insert("vmangos-main/13".to_string());
+        let mut owner = character();
+        let guid = owner.guid;
+        let victim = |victim_source_guid| crate::read::MigratedVictim {
+            day: 20000,
+            victim_source_guid,
+            kills: 2,
+        };
+        owner.victims = vec![victim(13), victim(14)];
+        let plan = build("vmangos-main", &world, &[account()], &[owner], &[]);
+        let json = serde_json::to_string(&plan).unwrap();
+        let restored: Plan = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.honor_victims[&guid], [victim(13)]);
     }
 
     #[test]

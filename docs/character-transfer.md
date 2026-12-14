@@ -150,6 +150,11 @@ and restores the source body, as an abandoned Import does; see [Package relocati
 
 ## State carried and state dropped
 
+A saved dungeon that refuses a login sends the refusal and a World Port to the exit. The
+Character has no body until acknowledgement. `game_character_login_redirect` travels with the
+Character so the destination finishes the login once and applies the normal Honorless Target
+landing rule. A fresh login discards an abandoned redirect.
+
 The Transfer uses the existing Character-owned BSATN manifest. Items, skills, spells, quests, Auras
 and other transported Character-owned rows travel in one batch. Ordinary Auras keep their absolute
 expiry. Equip Auras from Items are excluded and rebuilt once at world entry. Spell and category

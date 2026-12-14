@@ -556,6 +556,7 @@ fn operator_creature_fields(node: &Standalone) -> serde_json::Value {
                 "no_owner_threat",
                 "inhabit_type",
                 "extra_flags",
+                "xp_multiplier",
             ]
             .contains(&column.as_str())
         })

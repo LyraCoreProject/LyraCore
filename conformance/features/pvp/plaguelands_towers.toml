@@ -9,7 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["plaguelands_towers"]
 deliberate_deviations = []
 prerequisites = ["The matching OutdoorPvP zone script is enabled at patch 1.12."]
+known_gaps = []
 tests = [
+    # vmangos d9173eca Maps/Map.cpp Map::SendDefenseMessage selects the session locale.
+    { path = "module/src/native/pvp.rs", function = "tower_defense_uses_the_session_locale_with_default_fallback", rung = "unit" },
     # vmangos d9173eca OutdoorPvP/Register.cpp:9, World.cpp:805 and OutdoorPvPEP.cpp:957-966.
     { path = "module/src/pvp/plaguelands.rs", function = "eastern_plaguelands_registers_from_patch_112_unless_disabled", rung = "unit" },
     { path = "module/src/pvp/plaguelands.rs", function = "only_a_takeover_from_grey_and_the_published_sweep_announce_control", rung = "unit" },
@@ -35,9 +38,3 @@ symbol = "OutdoorPvPEP::BuffTeams"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Tower defense announcements use the imported default text for all sessions. Players using another locale do not receive translated text."
-path = "module/src/pvp/plaguelands.rs"
-symbol = "update_plaguelands"
-evidence = "vmangos d9173eca OutdoorPvPEP.cpp ChangeState and Update call Maps/Map.cpp SendDefenseMessage. Map::SendDefenseMessage selects the session database locale. The Module imports the default male and female broadcast strings."

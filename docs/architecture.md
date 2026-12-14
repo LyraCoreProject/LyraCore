@@ -362,6 +362,16 @@ left over does not decode. A message that carries another type as bytes pins tha
 kind and decodes it as strictly, so a column appended to a table row inside it cannot pass the pin
 or be dropped in silence by an older Shard.
 
+Guard and PvP-enabling creature deaths use Peer Call kind 15. The World Shard sends the area,
+map, instance, attacking race and time of death to the Realm Shard. The Realm Shard reserves the
+area cooldown and sends the warning back only to the requesting World Shard. An undelivered
+warning retries while it is at most ten seconds old. Older warnings expire on either leg.
+
+A solo Loot Tag on another World Shard uses Peer Call kind 16. The Shard holding the victim
+sends the kill facts and the tagger's reported connection to the Realm Shard. It forwards the
+kill to the current holder of that session. Only the matching live session receives the rewards.
+A Group still earns its kill near the victim. Undelivered calls retry on either leg.
+
 The sender reads each result as one of three outcomes. Accepted is success. Refused is an error that
 the receiver starts with `peer_refusal:`, including a caller that is not a Peer Shard. The rest is
 the Gate's reason, which may be a `native_reply:` envelope. Undelivered is any other error: an

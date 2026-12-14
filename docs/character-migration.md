@@ -75,6 +75,7 @@ rerun never brings back a Character that its player deleted.
 | Home bind, rest | Kept. The last logout time and inn flag feed the normal offline rest at login. |
 | Hidden helm and cloak | Kept from a vmangos source's `character_flags`. A cmangos source has none, so its Characters show both. A plan written before this field reads as nothing hidden. |
 | PvP Flag, `/pvp` toggle | Kept from a vmangos source's `character_flags`. The first login starts a fresh 5-minute countdown. A cmangos source has none, so its Characters arrive unflagged. A plan written before these fields reads as unflagged. |
+| Honor | vmangos rank points, highest rank, standing, stored kills and last week's totals arrive with daily contributions for the destination's current week and yesterday. Use the same time zone and maintenance day on both servers. After both Characters arrive, today’s repeat kills are linked to the migrated victim GUIDs in batches of up to 512. Older plans and cmangos sources start with no honor. |
 | Items | Vanilla slots 0 to 68 and keyring slots 81 to 112 keep their address. |
 | Bank bags, large bags | Purchased bank bags and equipped bags keep positions 0 to 35. Items past position 35 move to a free compatible bank or carried storage slot. A missing bag, an unpurchased bank bag slot or insufficient room refuses the Character. |
 | Item state | Entry, stack, durability (capped at the template), permanent enchantment, random property and soulbound. A Letter Copy gets its own Item Text row. |

@@ -1133,6 +1133,18 @@ The private Character-owned `game_group_join_reset` table starts empty. A blob f
 lacks it, and the destination resets nothing on that import. An older destination refuses a blob
 that names the table, so update every World Shard before moving active World Sessions.
 
+### Kill rewards and refused dungeon logins
+
+Publish all Shards before resuming gameplay. The new `game_character_login_redirect` table
+travels with a Character. A new destination treats its absence in an older blob as no redirect.
+An older destination refuses the new manifest. Guard alerts and remote solo rewards use Peer
+Calls 15 and 16. An older receiver cannot decode them.
+
+Reimport the `creatures` family on every World Shard to load the creator-loot trait and the
+END-appended `game_creature_template.xp_multiplier` column. Existing rows default to 1 and
+retain their zero-XP trait. Damage counters start empty and the reimport respawns creatures.
+Use the matching Character Migrator to send the expanded honor data.
+
 ### Honor migration
 
 `game_character_honor` and `game_honor_damage` are new private Character-owned tables, and

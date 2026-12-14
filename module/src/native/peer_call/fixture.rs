@@ -202,7 +202,9 @@ pub fn debug_queue_peer_call_before_channel(
             | CallKind::CharacterFacts
             | CallKind::Transfer
             | CallKind::GameEvent
-            | CallKind::TransferResolve,
+            | CallKind::TransferResolve
+            | CallKind::AreaAlert
+            | CallKind::SoloKill,
             _,
         ) => return Err("this kind had no outbox before the channel".into()),
         (CallKind::CharacterProfiles, _) => {

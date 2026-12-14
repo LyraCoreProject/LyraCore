@@ -13,7 +13,7 @@ def check_operator_creatures(host):
     for kept in ('entry', 'mechanic_immune_mask', 'call_for_help_range', 'school_immune_mask', 'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader',
                  'mount_display_id', 'aura_1', 'aura_2', 'aura_3', 'aura_4',
                  'damage_school', 'immunity_flags', 'spawn_spell_id', 'traits',
-                 'run_speed_rate', 'totem_spell_id'):
+                 'run_speed_rate', 'totem_spell_id', 'xp_multiplier'):
         del fields[kept]
     host.restore('game_faction_template', 'id = 50909')
     if not host.rows('SELECT id FROM game_faction_template WHERE id = 50909'):

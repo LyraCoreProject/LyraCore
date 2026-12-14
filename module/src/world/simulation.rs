@@ -111,6 +111,11 @@ impl WorldEntity {
         crate::pass::forget_unit(entity.guid);
         crate::aoi::entity_changed(ctx, old.as_ref(), &entity);
         if let Some(old) = old {
+            if !entity.is_player()
+                && ((old.in_combat() && !entity.in_combat()) || (!old.dead && entity.dead))
+            {
+                crate::loot::tag::reset_damage(ctx, entity.guid);
+            }
             if entity.is_player() {
                 crate::combat::activate_character_regeneration(ctx, &old, &entity);
                 crate::combat::character_moved(ctx, &old, &entity);

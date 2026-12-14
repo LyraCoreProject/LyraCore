@@ -414,6 +414,91 @@ fn read(ctx: &ReducerContext, character_guid: u64) -> CharacterHonor {
         )
 }
 
+pub(crate) fn migrate(
+    ctx: &ReducerContext,
+    guid: u64,
+    source: &crate::character_migration::MigratedHonor,
+) -> Result<(), String> {
+    if source == &crate::character_migration::MigratedHonor::default() {
+        return Ok(());
+    }
+    let mut row = read(ctx, guid);
+    restore_honor(&mut row, source)?;
+    save(ctx, &mut row);
+    Ok(())
+}
+
+pub(crate) fn migrate_victims(ctx: &ReducerContext, guid: u64, victims: Vec<(u32, u64, u32)>) {
+    let mut row = read(ctx, guid);
+    if merge_victims(&mut row, victims) {
+        save(ctx, &mut row);
+    }
+}
+
+// Retrying an import must neither add the kills again nor erase later play.
+fn merge_victims(row: &mut CharacterHonor, victims: Vec<(u32, u64, u32)>) -> bool {
+    let mut changed = false;
+    for (day, victim_guid, kills) in victims {
+        if day != row.day || kills == 0 {
+            continue;
+        }
+        match row
+            .today_victims
+            .iter_mut()
+            .find(|victim| victim.victim_guid == victim_guid)
+        {
+            Some(victim) if victim.kills >= kills => continue,
+            Some(victim) => victim.kills = kills,
+            None => row.today_victims.push(VictimKills { victim_guid, kills }),
+        }
+        changed = true;
+    }
+    changed
+}
+
+fn restore_honor(
+    row: &mut CharacterHonor,
+    source: &crate::character_migration::MigratedHonor,
+) -> Result<(), String> {
+    if !source.rank_points.is_finite()
+        || source.rank_points < 0.0
+        || !matches!(source.highest_rank, 0 | rank::FIRST_RANK..=rank::TOP_RANK)
+    {
+        return Err("invalid migrated honor rank".into());
+    }
+    row.rank_points = source.rank_points;
+    row.highest_rank = source.highest_rank;
+    row.standing = source.standing;
+    row.last_week_honorable_kills = source.last_week_honorable_kills;
+    row.last_week_honor = source.last_week_honor;
+    row.stored_honorable_kills = source.stored_honorable_kills;
+    row.stored_dishonorable_kills = source.stored_dishonorable_kills;
+    let mut week_honor = 0.0;
+    for day in &source.days {
+        if !day.honor.is_finite() || day.honor < 0.0 {
+            return Err("invalid migrated honor contribution".into());
+        }
+        // The source retains yesterday across a reset. Its kills are already stored.
+        if day.day == row.day {
+            row.today_honorable_kills = day.honorable_kills;
+            row.today_dishonorable_kills = day.dishonorable_kills;
+            row.today_honor = day.honor as u32;
+        } else if day.day.checked_add(1) == Some(row.day) {
+            row.yesterday_honorable_kills = day.honorable_kills;
+            row.yesterday_honor = day.honor as u32;
+        }
+        if (row.week_start_day..=row.day).contains(&day.day) {
+            row.week_honorable_kills = row.week_honorable_kills.saturating_add(day.honorable_kills);
+            row.week_dishonorable_kills = row
+                .week_dishonorable_kills
+                .saturating_add(day.dishonorable_kills);
+            week_honor += day.honor;
+        }
+    }
+    row.week_honor = week_honor as u32;
+    Ok(())
+}
+
 /// Saves `row` with the highest rank it reaches and puts its rank on the entity for viewers.
 fn save(ctx: &ReducerContext, row: &mut CharacterHonor) {
     row.highest_rank = rank::highest(row.highest_rank, row.rank());
@@ -494,7 +579,7 @@ pub(crate) fn enter_world(ctx: &ReducerContext, character: &mut WorldEntity) {
 }
 
 /// Whether a kill of `unit_guid` yields no honor: it holds Honorless Target.
-fn has_no_pvp_credit(ctx: &ReducerContext, unit_guid: u64) -> bool {
+pub(crate) fn has_no_pvp_credit(ctx: &ReducerContext, unit_guid: u64) -> bool {
     ctx.db
         .game_aura()
         .by_target()
@@ -673,8 +758,14 @@ pub(crate) fn character_died(ctx: &ReducerContext, victim: &WorldEntity) {
 }
 
 /// vmangos `Player::IsHonorOrXPTarget`: a civilian worth neither honor nor experience.
-fn is_dishonorable(killer_level: u32, civilian_level: u32, traits: u32) -> bool {
+fn is_dishonorable(
+    killer_level: u32,
+    civilian_level: u32,
+    traits: u32,
+    xp_multiplier: f32,
+) -> bool {
     crate::xp::is_grey_kill(killer_level, civilian_level)
+        || xp_multiplier == 0.0
         || traits & creature_traits::ZERO_XP_MULTIPLIER != 0
 }
 
@@ -689,14 +780,18 @@ pub(crate) fn creature_killed(
     else {
         return;
     };
-    if has_no_pvp_credit(ctx, creature.guid) {
-        return;
-    }
     for &killer_guid in recipients {
         let Some(killer) = ctx.db.game_world_entity().guid().find(killer_guid) else {
             continue;
         };
-        if template.civilian && is_dishonorable(killer.level, creature.level, template.traits) {
+        if template.civilian
+            && (creature.no_kill_reward || is_dishonorable(
+                killer.level,
+                creature.level,
+                template.traits | creature.traits,
+                template.xp_multiplier,
+            ))
+        {
             award_dishonorable_kill(ctx, &killer, creature.guid, template.racial_leader);
         } else if template.racial_leader {
             let victim = Victim::RacialLeader {
@@ -935,10 +1030,88 @@ mod tests {
 
     #[test]
     fn a_civilian_is_dishonorable_when_grey_or_worth_no_experience() {
-        assert!(is_dishonorable(60, 47, 0));
-        assert!(!is_dishonorable(60, 48, 0));
-        assert!(is_dishonorable(60, 60, creature_traits::ZERO_XP_MULTIPLIER));
-        assert!(!is_dishonorable(60, 60, creature_traits::NO_KILL_XP));
+        assert!(is_dishonorable(60, 47, 0, 1.0));
+        assert!(!is_dishonorable(60, 48, 0, 1.0));
+        assert!(is_dishonorable(60, 60, 0, 0.0));
+        assert!(is_dishonorable(
+            60,
+            60,
+            creature_traits::ZERO_XP_MULTIPLIER,
+            1.0
+        ));
+        assert!(!is_dishonorable(60, 60, creature_traits::NO_KILL_XP, 1.0));
+    }
+
+    #[test]
+    fn a_script_can_deny_kill_rewards_for_one_civilian_life() {
+        let mut civilian = WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        civilian.level = 60;
+        civilian.no_kill_reward = true;
+        assert!(civilian.no_kill_reward || is_dishonorable(60, civilian.level, civilian.traits, 1.0));
+        assert_eq!(civilian.traits & creature_traits::ON_UNIT, 0);
+        assert!(!is_dishonorable(60, civilian.level, 0, 1.0));
+    }
+
+    #[test]
+    fn migration_restores_honor_without_counting_last_weeks_final_day_twice() {
+        use crate::character_migration::{MigratedHonor, MigratedHonorDay};
+        let mut row = row();
+        let source = MigratedHonor {
+            rank_points: 4200.5,
+            highest_rank: 9,
+            standing: 14,
+            stored_honorable_kills: 50,
+            stored_dishonorable_kills: 3,
+            last_week_honor: 821,
+            last_week_honorable_kills: 10,
+            days: vec![
+                MigratedHonorDay {
+                    day: WEDNESDAY - 1,
+                    honorable_kills: 2,
+                    dishonorable_kills: 1,
+                    honor: 81.5,
+                },
+                MigratedHonorDay {
+                    day: WEDNESDAY,
+                    honorable_kills: 4,
+                    dishonorable_kills: 1,
+                    honor: 141.5,
+                },
+            ],
+        };
+        restore_honor(&mut row, &source).unwrap();
+        assert_eq!(
+            (row.rank_points, row.highest_rank, row.standing),
+            (4200.5, 9, 14)
+        );
+        assert_eq!(
+            (row.last_week_honor, row.last_week_honorable_kills),
+            (821, 10)
+        );
+        assert_eq!(
+            (row.yesterday_honor, row.yesterday_honorable_kills),
+            (81, 2)
+        );
+        assert_eq!((row.week_honor, row.week_honorable_kills), (141, 4));
+        assert_eq!(
+            (
+                row.view().lifetime_honorable_kills,
+                row.view().lifetime_dishonorable_kills
+            ),
+            (54, 4)
+        );
+    }
+
+    #[test]
+    fn migrated_victim_decay_only_counts_today_and_survives_a_plan_retry() {
+        let mut row = row();
+        let kills = vec![(WEDNESDAY - 1, 3, 9), (WEDNESDAY, 4, 2)];
+        assert!(merge_victims(&mut row, kills.clone()));
+        assert_eq!(row.kills_today_of(3), 0);
+        assert_eq!(row.kills_today_of(4), 2);
+        row.count_kill_of(4);
+        assert!(!merge_victims(&mut row, kills));
+        assert_eq!(row.kills_today_of(4), 3);
     }
 
     #[test]

@@ -1,6 +1,10 @@
+pub(crate) mod remote_kill;
+
 use lyracore_protocol::codec;
 use lyracore_protocol::messages::vanilla::opcodes::ClientOpcodeMessage;
-use spacetimedb::ReducerContext;
+use spacetimedb::{ReducerContext, SpacetimeType};
+
+use super::peer_call::{self, Answer, Outcome};
 
 use super::Unhandled;
 
@@ -96,10 +100,24 @@ pub(crate) fn defense_message(ctx: &ReducerContext, zone: u32, text: u32) {
     };
     for player in ctx.db.game_world_entity().by_entry().filter(0u32) {
         if player.is_player() && player.map_id == 0 && player.instance_id == 0 {
-            let text = line.text_for_gender((player.unit_bytes_0 >> 16) as u8);
-            super::send_raw_to_character(ctx, player.guid, 0x033B, defense_body(zone, text));
+            let Some(session) = super::world_session(ctx, player.guid) else {
+                continue;
+            };
+            let gender = (player.unit_bytes_0 >> 16) as u8;
+            let localized = defense_line(text, session.locale, |key| {
+                ctx.db.game_creature_ai_broadcast_text().id().find(key)
+            });
+            let body = defense_body(
+                zone,
+                localized.as_ref().unwrap_or(&line).text_for_gender(gender),
+            );
+            super::send_raw(ctx, session.connection_id, 0x033B, body, false);
         }
     }
+}
+
+fn defense_line<T>(id: u32, locale: u8, lookup: impl FnOnce(u32) -> Option<T>) -> Option<T> {
+    lyracore_shared::chat::localized_broadcast_id(id, locale).and_then(lookup)
 }
 
 fn defense_body(zone: u32, text: &str) -> Vec<u8> {
@@ -111,27 +129,120 @@ fn defense_body(zone: u32, text: &str) -> Vec<u8> {
     body
 }
 
-/// Map::SendToPlayers filters by the opposing team across the whole map instance.
+#[derive(SpacetimeType)]
+pub(super) struct AreaAlert {
+    area_id: u32,
+    map_id: u32,
+    instance_id: u64,
+    tap_race: u8,
+    sent_seconds: u64,
+}
+
+#[derive(SpacetimeType)]
+pub(super) enum AlertCall {
+    Request(AreaAlert),
+    Announce(AreaAlert),
+}
+
+impl peer_call::Call for AlertCall {
+    const KIND: peer_call::CallKind = peer_call::CallKind::AreaAlert;
+
+    fn subject(&self) -> String {
+        let (Self::Request(alert) | Self::Announce(alert)) = self;
+        format!(
+            "attack on area {} in map {} instance {}",
+            alert.area_id, alert.map_id, alert.instance_id
+        )
+    }
+}
+
+impl AreaAlert {
+    // Outages must not replay a stale warning to a later population of the map.
+    fn current(&self, now: u64) -> bool {
+        now.saturating_sub(self.sent_seconds) <= 10
+    }
+
+    /// Map::SendToPlayers filters by the opposing team across the whole map instance.
+    fn broadcast(&self, ctx: &ReducerContext) {
+        use crate::game_world_entity;
+        for player in ctx.db.game_world_entity().by_entry().filter(0u32) {
+            if receives_alert(self.map_id, self.instance_id, self.tap_race, &player) {
+                // SMSG_ZONE_UNDER_ATTACK carries the raw AreaTable ID, including subzones.
+                super::send_raw_to_character(
+                    ctx,
+                    player.guid,
+                    0x0254,
+                    self.area_id.to_le_bytes().to_vec(),
+                );
+            }
+        }
+    }
+}
+
 pub(crate) fn zone_under_attack(
     ctx: &ReducerContext,
     victim: &crate::WorldEntity,
     tap_race: u8,
     area_id: u32,
 ) {
-    use crate::game_world_entity;
-    for player in ctx.db.game_world_entity().by_entry().filter(0u32) {
-        if receives_alert(victim, tap_race, &player) {
-            // SMSG_ZONE_UNDER_ATTACK carries the raw AreaTable ID, including subzones.
-            super::send_raw_to_character(ctx, player.guid, 0x0254, area_id.to_le_bytes().to_vec());
-        }
+    let alert = AreaAlert {
+        area_id,
+        map_id: victim.map_id,
+        instance_id: victim.instance_id,
+        tap_race,
+        sent_seconds: crate::time::now_secs(ctx),
+    };
+    if let Some(realm) = crate::peer::realm_shard(ctx) {
+        peer_call::send(ctx, realm, &AlertCall::Request(alert));
+    } else if crate::combat::death::reserve_alert(ctx, area_id, alert.sent_seconds) {
+        alert.broadcast(ctx);
     }
 }
 
-fn receives_alert(victim: &crate::WorldEntity, tap_race: u8, player: &crate::WorldEntity) -> bool {
+pub(super) fn apply_alert(ctx: &ReducerContext, call: AlertCall) -> Result<(), String> {
+    let now = crate::time::now_secs(ctx);
+    match call {
+        AlertCall::Request(alert) => {
+            super::directory::require_world(ctx)?;
+            if alert.current(now)
+                && crate::combat::death::reserve_alert(ctx, alert.area_id, alert.sent_seconds)
+            {
+                peer_call::send(ctx, ctx.sender(), &AlertCall::Announce(alert));
+            }
+        }
+        AlertCall::Announce(alert) => {
+            crate::peer::require_sender(ctx, crate::peer::realm_shard(ctx))?;
+            if alert.current(now) {
+                alert.broadcast(ctx);
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn alert_answered(ctx: &ReducerContext, call: AlertCall, outcome: Outcome) -> Answer {
+    let (AlertCall::Request(alert) | AlertCall::Announce(alert)) = call;
+    alert_answer(&alert, outcome, crate::time::now_secs(ctx))
+}
+
+fn alert_answer(alert: &AreaAlert, outcome: Outcome, now: u64) -> Answer {
+    if matches!(outcome, Outcome::Undelivered(_)) && alert.current(now) {
+        Answer::Resend
+    } else {
+        Answer::Settled
+    }
+}
+
+fn receives_alert(
+    map_id: u32,
+    instance_id: u64,
+    tap_race: u8,
+    player: &crate::WorldEntity,
+) -> bool {
     use lyracore_shared::faction::team_for_race;
     player.is_player()
-        && player.map_id == victim.map_id
-        && player.instance_id == victim.instance_id
+        && player.map_id == map_id
+        && player.instance_id == instance_id
         && team_for_race(player.race()) != team_for_race(tap_race)
 }
 
@@ -139,6 +250,18 @@ fn receives_alert(victim: &crate::WorldEntity, tap_race: u8, player: &crate::Wor
 mod tests {
     use super::receives_alert;
     use crate::WorldEntity;
+
+    #[test]
+    fn tower_defense_uses_the_session_locale_with_default_fallback() {
+        let key = lyracore_shared::chat::localized_broadcast_id(13629, 3).unwrap();
+        let line = |locale| {
+            super::defense_line(13629, locale, |id| (id == key).then_some("Turm"))
+                .unwrap_or("Tower")
+        };
+        assert_eq!(line(3), "Turm");
+        assert_eq!(line(0), "Tower");
+        assert_eq!(line(2), "Tower");
+    }
 
     #[test]
     fn defense_length_includes_the_terminator_and_counts_utf8_bytes() {
@@ -149,17 +272,35 @@ mod tests {
     }
 
     #[test]
+    fn a_realm_alert_only_retries_while_the_original_warning_is_current() {
+        use super::{alert_answer, Answer, AreaAlert, Outcome};
+        let alert = AreaAlert {
+            area_id: 7,
+            map_id: 1,
+            instance_id: 42,
+            tap_race: 1,
+            sent_seconds: 100,
+        };
+        let unavailable = || Outcome::Undelivered("offline".into());
+        assert!(alert_answer(&alert, unavailable(), 110) == Answer::Resend);
+        assert!(alert_answer(&alert, unavailable(), 111) == Answer::Settled);
+        assert!(alert_answer(&alert, Outcome::Accepted, 101) == Answer::Settled);
+        assert!(
+            alert_answer(&alert, Outcome::Refused("wrong world".into()), 101) == Answer::Settled
+        );
+    }
+
+    #[test]
     fn the_opposing_team_receives_the_alert_across_the_same_map_instance() {
-        let guard = WorldEntity::blank(1, 1, 42, [0.0; 4]);
         let mut player = WorldEntity::blank(2, 1, 42, [3000.0, 0.0, 0.0, 0.0]);
         player.type_mask = lyracore_shared::constants::type_mask::PLAYER_BIT;
         player.unit_bytes_0 = 2; // Orc
-        assert!(receives_alert(&guard, 1, &player));
-        assert!(!receives_alert(&guard, 6, &player));
+        assert!(receives_alert(1, 42, 1, &player));
+        assert!(!receives_alert(1, 42, 6, &player));
         player.instance_id = 43;
-        assert!(!receives_alert(&guard, 1, &player));
+        assert!(!receives_alert(1, 42, 1, &player));
         player.instance_id = 42;
         player.map_id = 0;
-        assert!(!receives_alert(&guard, 1, &player));
+        assert!(!receives_alert(1, 42, 1, &player));
     }
 }

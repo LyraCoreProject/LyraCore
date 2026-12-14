@@ -69,6 +69,7 @@ macro_rules! creature_fields {
                     inhabit_type: kept.inhabit_type,
                     extra_flags: kept.extra_flags,
                     aggro_shortfall: if self.aggro_range == kept.aggro_range { kept.aggro_shortfall } else { 0. },
+                    xp_multiplier: kept.xp_multiplier,
                     $($field: self.$field,)*
                 }
             }

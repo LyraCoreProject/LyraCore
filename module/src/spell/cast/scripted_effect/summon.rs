@@ -205,7 +205,7 @@ pub(super) fn place(
                 z_bits: 0,
                 orientation_bits: 0,
             };
-            let mut point = crate::world::position(ctx, &unit);
+            let mut point = position;
             if entry == 165578 {
                 let Some((x, y, z)) = dest else { return };
                 (point.x, point.y, point.z) = (x, y, z);
@@ -238,7 +238,18 @@ pub(super) fn place(
             } else {
                 None
             };
-            let summon = if let Some(spell) = shredder::possession(effect.spell_id) {
+            use crate::game_creature_template;
+            let creator_loot = ctx
+                .db
+                .game_creature_template()
+                .entry()
+                .find(entry)
+                .is_some_and(|template| {
+                    template.creator_loot
+                });
+            let summon = if let Some(spell) = shredder::possession(effect.spell_id)
+                .or_else(|| creator_loot.then_some(effect.spell_id))
+            {
                 crate::creatures::eventai::mobility::place_scripted_summon(
                     ctx, &unit, entry, at, spell,
                 )
@@ -252,6 +263,9 @@ pub(super) fn place(
                 )
             };
             summon.map(|guid| {
+                if creator_loot {
+                    crate::loot::tag::record_first_threat(ctx, guid, unit.guid);
+                }
                 if let Some(text) =
                     eranikus_line(effect.spell_id, || super::caster_roll(ctx, caster, 7))
                 {

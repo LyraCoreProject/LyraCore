@@ -631,6 +631,7 @@ pub(crate) fn apply_hit(
         return miss;
     }
     if !target_is_player {
+        crate::loot::tag::count_damage(ctx, &target, attacker.as_ref(), dmg);
         crate::loot::tag::record_first_threat(ctx, target_guid, attacker_guid);
     }
     crate::honor::damaged(ctx, attacker.as_ref(), &target, dmg);

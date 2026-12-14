@@ -128,7 +128,7 @@ if __name__ == '__main__':
                          'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader',
                          'mount_display_id', 'aura_1', 'aura_2', 'aura_3', 'aura_4',
                          'damage_school', 'immunity_flags', 'spawn_spell_id', 'traits',
-                         'run_speed_rate', 'totem_spell_id'):
+                         'run_speed_rate', 'totem_spell_id', 'xp_multiplier'):
                 del fields[kept]
             host.sql('INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3) VALUES (50909,0,0,0,0,0,0,0,0,0,0,0,0)')
             fields['faction_template'] = 50909

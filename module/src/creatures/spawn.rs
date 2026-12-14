@@ -144,6 +144,8 @@ pub struct CreatureTemplate {
     pub inhabit_type: u8,
     #[default(0u32)]
     pub extra_flags: u32,
+    #[default(1.0f32)]
+    pub xp_multiplier: f32,
 }
 
 impl CreatureTemplate {
@@ -188,7 +190,7 @@ impl CreatureTemplate {
     pub(crate) fn gives_kill_xp(&self) -> bool {
         let no_experience =
             constants::creature_traits::NO_KILL_XP | constants::creature_traits::ZERO_XP_MULTIPLIER;
-        self.traits & no_experience == 0
+        self.traits & no_experience == 0 && self.xp_multiplier != 0.0
     }
 }
 

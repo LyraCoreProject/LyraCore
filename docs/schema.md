@@ -520,6 +520,13 @@ gathered node stays despawned until it respawns. A chest's `game_corpse_loot_eli
 Characters who opened it since it rolled its loot; a quest row one of them can take keeps the chest
 from despawning at a Loot Release.
 
+`game_creature_damage_origin` tracks damage from players, their controlled units and the
+creature itself separately from all other damage. Direct hits and periodic ticks contribute
+before the kill. Leaving combat, death and despawn clear the counters. Above 35% the player share
+scales kill experience. At 35% or less the killing Character alone receives reputation, honor
+and quest credit, with no experience or loot. A creator-loot summon keeps its creator's rights.
+Raid corpses always use a full share.
+
 A creature corpse whose kill paid a Group keeps one `game_corpse_kill_group` row: the Group and the
 kill's looter. `record_corpse_kill` writes the tagger as the looter, and `apply_group_loot_rules`
 names the round-robin turn or the master looter in its place; under free-for-all, or with fewer than
@@ -555,6 +562,8 @@ Reimport `creatures` to populate `game_creature_template.totem_spell_id` and sel
 Existing rows default to zero. A totem takes its spell when it spawns. A timed attack keeps
 its victim in `game_active_totem` until despawn. Passive spells use the Aura schedule.
 
+Reimport `creatures` to populate `game_creature_template.xp_multiplier` (default 1) for kill
+experience and the creator-loot trait for wild summons.
 Reimport `creatures` to populate `game_creature_template.run_speed_rate` from `speed_run`.
 Existing templates retain their 1.0 multiplier until reimport. The same import sets the
 no-threat-list trait used by taunts. Existing threat rows start with zero `temporary_threat`.
@@ -825,8 +834,9 @@ entry has none.
 
 A kill pays the Loot Tag's recipients and, for a Group kill, its dead members whose body or Corpse
 is in loot reward reach (`DeathEntitlement::fallen`). A Group is paid only with a living member in
-reach, or with its tagger in reach alive or dead. The payment reads only the creature's Shard, so a
-member whose ghost has moved to another Shard gets nothing, though its Corpse stays.
+reach, or with its tagger in reach alive or dead. A Group payment reads only the creature's Shard, so
+a member whose ghost has moved to another Shard gets nothing, though its Corpse stays.
+A solo tagger on another World Shard receives its reward through Peer Call 16.
 
 `game_reputation_spillover` holds each `reputation_spillover_template` row, from the `globals`
 Import Family: up to four related factions, each with a rate and the highest rank at which it still
@@ -873,20 +883,22 @@ one tenth less for each earlier kill of that victim today. A share below 1 honor
 victim with Honorless Target, or one grey to the killer, pays that killer nothing. A teleport,
 WorldPort or taxi landing that leaves a living Character in a PvP-enforced area casts Honorless
 Target 2479 on it (`pvp::landed`), and so does accepting a Character's resurrection. A spell leap
-(`world::leap`) casts none, nor does a login; the Feature Ledger records the login where vmangos
-teleports.
+(`world::leap`) and an ordinary login skip this cast. A refused dungeon login takes a World Port
+to the go-back trigger or fallback, and the destination checks for Honorless Target.
 
 `honor::award_bonus` is vmangos `HonorMgr::Add` with `BONUS`: honor that joins today's and the
 week's honor, counts no kill and names no victim in `SMSG_PVP_CREDIT`. A battleground calls it for
 a capture and a win.
 
 A creature with kill credit pays through `honor::creature_killed`, as `Player::RewardHonor` does.
-A `civilian` template that is grey to the killer, or whose vmangos `xp_multiplier` is 0, is a
-Dishonorable Kill: it takes `DishonorableKillPoints` of the killer's level from the rank points at
-once and counts in the week. A `racial_leader` template is an honorable kill worth 488. A Loot Tag
-with no Group pays its Character wherever it is on the Shard, dead or alive, unless that Character
-has joined a Group since. `SMSG_PVP_CREDIT` carries each kill's honor, negative for a Dishonorable
-Kill.
+Killing a civilian counts as a Dishonorable Kill if it is grey to the killer, has a zero
+`xp_multiplier`, or a script disabled rewards for that life. The kill costs
+`DishonorableKillPoints` of the killer's level at once and counts in the week.
+A `racial_leader` template is an honorable kill worth 488. A Loot Tag with no Group
+pays its online Character across the Realm, dead or alive, unless that Character
+has joined a Group since. If the tagger is offline and its original Group is gone, the killing
+Character and its current Group take the rewards. `SMSG_PVP_CREDIT` carries each kill's honor,
+negative for a Dishonorable Kill.
 
 `game_honor_roll_schedule` is one interval row that fires `roll_honor` every minute, as vmangos
 `HonorMaintenancer::CheckMaintenanceDay` looks at the day once a minute. A firing returns at once

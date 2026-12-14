@@ -188,6 +188,26 @@ pub struct MigratedQuest {
     pub log: Option<MigratedQuestLogEntry>,
 }
 
+#[derive(SpacetimeType, Clone, Debug, Default, PartialEq)]
+pub struct MigratedHonor {
+    pub rank_points: f32,
+    pub highest_rank: u8,
+    pub standing: u32,
+    pub last_week_honorable_kills: u32,
+    pub last_week_honor: u32,
+    pub stored_honorable_kills: u32,
+    pub stored_dishonorable_kills: u32,
+    pub days: Vec<MigratedHonorDay>,
+}
+
+#[derive(SpacetimeType, Clone, Debug, Default, PartialEq)]
+pub struct MigratedHonorDay {
+    pub day: u32,
+    pub honorable_kills: u32,
+    pub dishonorable_kills: u32,
+    pub honor: f32,
+}
+
 #[derive(SpacetimeType, Clone, Debug, PartialEq)]
 pub struct CharacterMigration {
     pub source: String,
@@ -233,6 +253,7 @@ pub struct CharacterMigration {
     // vmangos `characters.ammo_id` and `action_bars`.
     pub ammo_id: u32,
     pub action_bars: u8,
+    pub honor: MigratedHonor,
 }
 
 const SOURCE_LABEL_MAX_LEN: usize = 64;
@@ -290,6 +311,7 @@ pub fn migrate_character(
     character.spells_and_talents(&migration.spells, migration.level)?;
     character.reputations(&migration.reputations)?;
     character.client_state(migration.ammo_id, migration.action_bars);
+    crate::honor::migrate(ctx, character_guid, &migration.honor)?;
     character.actions(&migration.actions)?;
     character.quests(&migration.quests)?;
     character.explored(&migration.explored_zones)?;
@@ -298,6 +320,34 @@ pub fn migrate_character(
         character.hunter_pet(pet, migration.class, migration.level)?;
     }
     crate::native::directory::changed(ctx, account.id, character_guid, true);
+    Ok(())
+}
+
+#[derive(SpacetimeType)]
+pub struct MigratedVictim {
+    pub day: u32,
+    pub victim_source_guid: u64,
+    pub kills: u32,
+}
+
+/// Resolve source guids only after all Characters have arrived, including later rows of the plan.
+#[reducer]
+pub fn migrate_honor_victims(
+    ctx: &ReducerContext,
+    source: String,
+    source_guid: u64,
+    victims: Vec<MigratedVictim>,
+) -> Result<(), String> {
+    require_operator(ctx)?;
+    require_single_shard(ctx)?;
+    let owner = migrated_character(ctx, &source, source_guid)?;
+    let mut resolved = Vec::new();
+    for victim in victims {
+        if let Some(guid) = migrated_guid(ctx, &source, victim.victim_source_guid)? {
+            resolved.push((victim.day, guid, victim.kills));
+        }
+    }
+    crate::honor::migrate_victims(ctx, owner.guid, resolved);
     Ok(())
 }
 

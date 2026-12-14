@@ -694,6 +694,7 @@ fn with_template_behavior(
         )
         .with("spawn_spell_id", row.number::<u32>("spawn_spell_id")?)
         .with("traits", traits)
+        .with("xp_multiplier", row.number::<f32>("xp_multiplier")?)
         .with(
             "run_speed_rate",
             if rate.is_finite() && rate > 0.0 {
@@ -3410,6 +3411,10 @@ pub(crate) mod tests {
             mapped_traits(0x1000, &STATIC_FLAGS_1_TRAITS),
             creature_traits::CORPSE_RAID
         );
+        assert_eq!(
+            mapped_traits(0x2000, &STATIC_FLAGS_1_TRAITS),
+            0
+        );
         assert_ne!(STATIC_FLAGS_1_READ & 0x1000, 0);
     }
 
@@ -3491,7 +3496,11 @@ pub(crate) mod tests {
 
     #[test]
     fn only_a_zero_xp_multiplier_marks_a_template() {
-        for (multiplier, traits) in [(0.0, creature_traits::ZERO_XP_MULTIPLIER), (0.5, 0)] {
+        for (multiplier, traits) in [
+            (0.0, creature_traits::ZERO_XP_MULTIPLIER),
+            (0.5, 0),
+            (7.0, 0),
+        ] {
             let source = template_source();
             source
                 .fixture_connection()
@@ -3514,6 +3523,10 @@ pub(crate) mod tests {
                 template_value(&loads, "traits"),
                 Value::Int(i128::from(traits)),
                 "{multiplier}"
+            );
+            assert_eq!(
+                template_value(&loads, "xp_multiplier"),
+                Value::Float(multiplier)
             );
         }
     }

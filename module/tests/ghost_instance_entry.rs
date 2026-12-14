@@ -673,7 +673,7 @@ fn a_login_into_a_full_dungeon_run_lands_at_its_go_back_trigger() {
     let run = entity(&shard, sleeper)["instance_id"].clone();
     assert_eq!(dungeon_runs(&shard), [run.clone()]);
     // Earlier connections stay open: dropping one would end the session of the next.
-    let mut rejoined = log_out_and_back_in(&shard, sleeper, &mut wire);
+    let (mut rejoined, _) = log_out_and_back_in(&shard, sleeper, &mut wire);
     let back = entity(&shard, sleeper);
     assert_eq!(
         (&back["map_id"][..], &back["instance_id"]),
@@ -682,7 +682,52 @@ fn a_login_into_a_full_dungeon_run_lands_at_its_go_back_trigger() {
     );
 
     shard.assert_sql("UPDATE game_map SET player_limit = 0 WHERE id = 36");
-    let _again = log_out_and_back_in(&shard, sleeper, &mut rejoined);
+    // Put the exit in enemy territory so the landing must cast Honorless Target.
+    support::honorless_target_spell(&shard, shard.shard_name());
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &1497),
+            ("area_bit", &1),
+            ("flags", &0x100),
+            ("faction_group", &4),
+            ("name", &"Undercity"),
+        ],
+    );
+    let cell = |at| lyracore_shared::terrain::cell_index(at).unwrap();
+    support::put_terrain_cells(
+        &shard,
+        0,
+        &[support::flat_terrain_cell(
+            cell(111.0),
+            cell(222.0),
+            333.0,
+            1497,
+        )],
+    );
+    let (mut again, opcodes) = log_out_and_back_in(&shard, sleeper, &mut rejoined);
+    let redirect: Vec<_> = opcodes
+        .into_iter()
+        .filter(|opcode| matches!(*opcode, 0x236 | 0x3e..=0x40))
+        .collect();
+    assert_eq!(redirect, [0x236, 0x40, 0x3f, 0x3e]);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE guid = {sleeper}"
+        ))
+        .is_empty());
+    let arrival = again
+        .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+        .unwrap();
+    assert!(!arrival
+        .packets()
+        .iter()
+        .any(|packet| packet.opcode == Some(0x236)));
+    assert!(support::holds_honorless_target(
+        &shard,
+        shard.shard_name(),
+        sleeper
+    ));
     let refused = entity(&shard, sleeper);
     assert_eq!(
         (&refused["map_id"][..], &refused["instance_id"][..]),
@@ -699,7 +744,7 @@ fn log_out_and_back_in(
     shard: &Standalone,
     guid: u64,
     wire: &mut support::ReducerConnection,
-) -> support::ReducerConnection {
+) -> (support::ReducerConnection, Vec<u16>) {
     // Resting, the logout is instant.
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET player_flags = 32 WHERE guid = {guid}"
@@ -708,9 +753,18 @@ fn log_out_and_back_in(
         .unwrap();
     let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     wire.call("native_world_open", json!([43])).unwrap();
-    wire.call("debug_native_enter_world", json!([guid]))
+    let login = wire
+        .call("debug_native_enter_world", json!([guid]))
         .unwrap();
-    wire
+    let mut packets: Vec<_> = login.packets().iter().collect();
+    packets.sort_by_key(|packet| packet.id);
+    (
+        wire,
+        packets
+            .into_iter()
+            .filter_map(|packet| packet.opcode)
+            .collect(),
+    )
 }
 
 fn dungeon_runs(shard: &Standalone) -> Vec<String> {

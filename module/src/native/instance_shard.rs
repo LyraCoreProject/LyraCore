@@ -1047,6 +1047,8 @@ pub(crate) fn entering(ctx: &ReducerContext) -> Vec<(u64, u64, bool)> {
 pub(super) enum ReapedReturn {
     /// The Character stays where it is, or its reaped Instance's fallback is on this Shard.
     Stays,
+    /// A refused login is waiting for the World Port acknowledgement.
+    Redirected,
     /// The Character left for another Shard.
     Departed,
     /// The Character was too large to leave for another Shard and was placed on this one.
@@ -1080,7 +1082,14 @@ pub(super) fn return_from_reaped(
     {
         character = ctx.db.game_character().guid().update(character);
     }
-    crate::character::restore_reaped_instance(ctx, &mut character, entry)?;
+    if let Some(refusal) = crate::character::restore_reaped_instance(ctx, &mut character, entry)? {
+        let remote = directory::transfer_target(ctx, character.map_id).is_some();
+        // Preserve the local refuge path below for a Character too large to move.
+        if !remote || super::transfer::measure_transfer(ctx, guid).verdict.is_ok() {
+            super::world::redirect_login(ctx, connection, character, origin, refusal)?;
+            return Ok(ReapedReturn::Redirected);
+        }
+    }
     if entry == crate::character::WorldEntry::Login {
         let _ = crate::transport::restore(ctx, &mut character);
     }

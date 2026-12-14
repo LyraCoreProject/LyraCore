@@ -549,6 +549,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_character_away",
     "game_character_client_state",
     "game_character_honor",
+    "game_character_login_redirect",
     "game_character_quest_log",
     "game_character_quest_retake",
     "game_character_regeneration",
