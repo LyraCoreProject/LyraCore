@@ -13,6 +13,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
     { path = "module/tests/operator_creatures.rs", function = "an_operator_can_name_a_mount_race_and_a_profession_prerequisite", rung = "durable_module" },
     { path = "crates/lyracore-package-delta/tests/creature_identifiers.rs", function = "a_package_can_name_a_mount_race_or_a_profession_specialization", rung = "unit" },
     { path = "module/tests/trainer_professions.rs", function = "a_trainer_uses_its_own_greeting_then_the_server_default_and_keeps_offer_order", rung = "durable_module" },
@@ -89,9 +90,3 @@ description = "Uncovered: pet trainers, mount and profession trainers, race-name
 path = "module/src/trainer.rs"
 symbol = "open_to_learner"
 evidence = "https://github.com/LyraCoreProject/wire-harness/pull/60"
-
-[[known_gaps]]
-description = "Native sessions do not carry a client locale. The trainer list uses content_default for the trainer or server greeting even when vmangos would select a nonempty translation."
-path = "module/src/native/trainer.rs"
-symbol = "list"
-evidence = "vmangos d9173eca src/game/Handlers/NPCHandler.cpp:174 WorldSession::SendTrainerList reads GetTrainerGreetingLocale and GetMangosString. ObjectMgr::LoadTrainerGreetings loads content_loc1 through content_loc8."

@@ -1,7 +1,9 @@
+use super::locale;
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
 use crate::quest::*;
 use crate::{game_creature_template, game_item_template, game_world_entity};
+use lyracore_shared::constants::localized_text as field;
 use lyracore_shared::item::ItemRefusal;
 use lyracore_shared::quest::{AcceptanceRefusal, StartSighting};
 use spacetimedb::{ConnectionId, ReducerContext};
@@ -16,6 +18,7 @@ use lyracore_protocol::{
 pub(super) fn quest_detail_view(
     ctx: &ReducerContext,
     quest_id: u32,
+    guid: u64,
 ) -> Option<lyracore_protocol::codec::QuestDetailView> {
     use lyracore_protocol::codec::QuestDetailView;
     let tmpl = ctx.db.game_quest_template().entry().find(quest_id)?;
@@ -76,7 +79,7 @@ pub(super) fn quest_detail_view(
             ],
         })
         .unwrap_or_default();
-    Some(QuestDetailView {
+    let mut view = QuestDetailView {
         presentation,
         quest_id,
         quest_level: tmpl.quest_level,
@@ -101,7 +104,22 @@ pub(super) fn quest_detail_view(
             .into_iter()
             .map(|(_, a, b, c, d)| (a, b, c, d))
             .collect(),
-    })
+    };
+    let lang = locale::viewer(ctx, guid);
+    for (field, text) in [
+        (field::TITLE, &mut view.title),
+        (field::DETAILS, &mut view.details),
+        (field::OBJECTIVES, &mut view.objectives_text),
+        (field::OFFER, &mut view.offer_reward_text),
+        (field::REQUEST, &mut view.request_items_text),
+        (field::END, &mut view.presentation.end_text),
+    ] {
+        locale::apply(ctx, lang, field, quest_id, text);
+    }
+    for (i, label) in view.presentation.labels.iter_mut().enumerate() {
+        locale::apply(ctx, lang, field::LABEL1 + i as u32, quest_id, label);
+    }
+    Some(view)
 }
 
 fn quest_emotes(ctx: &ReducerContext, quest_id: u32) -> codec::QuestEmotes {
@@ -250,8 +268,8 @@ fn packet(message: ServerOpcodeMessage) -> Result<Packet, String> {
     lyracore_protocol::world::encode(&message).map_err(|error| error.to_string())
 }
 
-fn details(ctx: &ReducerContext, giver: u64, quest: u32) -> Vec<Packet> {
-    quest_detail_view(ctx, quest)
+fn details(ctx: &ReducerContext, giver: u64, quest: u32, guid: u64) -> Vec<Packet> {
+    quest_detail_view(ctx, quest, guid)
         .map(|detail| {
             let (opcode, body) =
                 codec::build_quest_details_raw(super::object::client_id(ctx, giver), &detail);
@@ -302,7 +320,14 @@ fn evaluate_relations(
                  quest_entry: entry,
                  role,
              }| {
-                let template = ctx.db.game_quest_template().entry().find(entry)?;
+                let mut template = ctx.db.game_quest_template().entry().find(entry)?;
+                locale::apply(
+                    ctx,
+                    locale::viewer(ctx, actor.guid),
+                    field::TITLE,
+                    entry,
+                    &mut template.title,
+                );
                 let row = character_quest_row(ctx, actor.guid, entry);
                 let active = row.as_ref().is_some_and(|row| row.is_active());
                 let ender_auto_complete = role == quest_role::END && is_auto_complete(ctx, entry);
@@ -362,6 +387,7 @@ fn list_greeting(
     ctx: &ReducerContext,
     giver: u64,
     text_id: u32,
+    guid: u64,
 ) -> Option<codec::QuestListGreeting> {
     use crate::{game_gameobject, game_npc_text_slot};
 
@@ -371,7 +397,19 @@ fn list_greeting(
         None => ctx.db.game_gameobject().guid().find(giver)?.template_entry,
     };
     let id = lyracore_shared::quest::greeting_id(entry, npc.is_none());
-    if let Some(row) = ctx.db.game_quest_greeting().id().find(id) {
+    let lang = locale::viewer(ctx, guid);
+    if let Some(mut row) = ctx.db.game_quest_greeting().id().find(id) {
+        locale::apply(
+            ctx,
+            lang,
+            if npc.is_none() {
+                field::GREETING_OBJECT
+            } else {
+                field::GREETING_CREATURE
+            },
+            entry,
+            &mut row.title,
+        );
         return Some(codec::QuestListGreeting {
             title: row.title,
             emote_delay: row.emote_delay,
@@ -382,12 +420,26 @@ fn list_greeting(
     if matches!(text_id, 0 | crate::gossip::DEFAULT_GOSSIP_MESSAGE) {
         return None;
     }
-    let slot = ctx
+    let mut slot = ctx
         .db
         .game_npc_text_slot()
         .by_text_id()
         .filter(text_id)
         .find(|slot| slot.slot_index == 0)?;
+    locale::apply(
+        ctx,
+        lang,
+        field::MALE,
+        slot.broadcast_id,
+        &mut slot.text_male,
+    );
+    locale::apply(
+        ctx,
+        lang,
+        field::FEMALE,
+        slot.broadcast_id,
+        &mut slot.text_female,
+    );
     let gender = crate::creatures::catalogue::display_gender(ctx, npc.display_id);
     Some(codec::QuestListGreeting {
         title: if matches!(gender, 1 | 2) && !slot.text_female.is_empty() {
@@ -409,13 +461,13 @@ pub(super) fn menu(
 ) -> Result<Vec<Packet>, String> {
     let items = codec::quest_menu_items(evals);
     let detail = (items.len() == 1)
-        .then(|| quest_detail_view(ctx, items[0].quest_id))
+        .then(|| quest_detail_view(ctx, items[0].quest_id, guid))
         .flatten();
     let Some(detail) = detail else {
         return Ok(vec![packet(
             ServerOpcodeMessage::SMSG_QUESTGIVER_QUEST_LIST(Box::new(codec::build_quest_list(
                 super::object::client_id(ctx, giver),
-                list_greeting(ctx, giver, text_id).unwrap_or_default(),
+                list_greeting(ctx, giver, text_id, guid).unwrap_or_default(),
                 evals,
             ))),
         )?]);
@@ -430,7 +482,7 @@ pub(super) fn menu(
             }
     });
     if !turns_in {
-        return Ok(details(ctx, giver, detail.quest_id));
+        return Ok(details(ctx, giver, detail.quest_id, guid));
     }
     let check = reward_check(ctx, guid, detail.quest_id);
     turn_in_window(super::object::client_id(ctx, giver), &detail, check, true)
@@ -507,7 +559,7 @@ fn complete_quest_screen(
     guid: u64,
     quest: u32,
 ) -> Result<Vec<Packet>, String> {
-    let Some(detail) = quest_detail_view(ctx, quest) else {
+    let Some(detail) = quest_detail_view(ctx, quest, guid) else {
         return Ok(Vec::new());
     };
     let check = reward_check(ctx, guid, quest);
@@ -532,7 +584,7 @@ fn request_reward_screen(
     if !can_request_reward(ctx, &player, quest) {
         return Ok(Vec::new());
     }
-    let Some(detail) = quest_detail_view(ctx, quest) else {
+    let Some(detail) = quest_detail_view(ctx, quest, guid) else {
         return Ok(Vec::new());
     };
     Ok(vec![offer_reward(
@@ -560,7 +612,7 @@ fn refused_turn_in_screen(
     {
         return Ok(Vec::new());
     }
-    let Some(detail) = quest_detail_view(ctx, quest) else {
+    let Some(detail) = quest_detail_view(ctx, quest, guid) else {
         return Ok(Vec::new());
     };
     let notice = match refusal {
@@ -601,7 +653,7 @@ fn choose_reward(
             return Err(Rollback::replies(packets, ActionRefusal::from(refusal)).into());
         }
     };
-    if let Some(detail) = quest_detail_view(ctx, quest) {
+    if let Some(detail) = quest_detail_view(ctx, quest, guid) {
         let (xp, money) = match aftermath.completion_xp {
             Some(xp) => (xp, detail.money_reward),
             None => (
@@ -618,7 +670,7 @@ fn choose_reward(
     }
     aftermath.run(ctx);
     Ok(next_in_chain(ctx, giver, guid, quest)
-        .map(|next| details(ctx, giver, next))
+        .map(|next| details(ctx, giver, next, guid))
         .unwrap_or_default())
 }
 
@@ -756,12 +808,12 @@ pub(super) fn receive(
                     .and_then(|item| ctx.db.game_item_template().entry().find(item.entry))
                     .is_some_and(|item| item.start_quest == q.quest_id);
             if related {
-                details(ctx, giver, q.quest_id)
+                details(ctx, giver, q.quest_id, guid)
             } else {
                 vec![packet(ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE)?]
             }
         }
-        ClientOpcodeMessage::CMSG_QUEST_QUERY(q) => quest_detail_view(ctx, q.quest_id)
+        ClientOpcodeMessage::CMSG_QUEST_QUERY(q) => quest_detail_view(ctx, q.quest_id, guid)
             .map(|detail| {
                 let (opcode, body) = codec::build_quest_query_response_raw(&detail);
                 Packet { opcode, body }
@@ -1137,7 +1189,7 @@ pub(crate) fn group_event(
     let packets = match kind {
         share_event_kind::QUEST_SHARE => payload
             .parse()
-            .map(|quest| details(ctx, other, quest))
+            .map(|quest| details(ctx, other, quest, recipient))
             .unwrap_or_default(),
         share_event_kind::QUEST_PUSH_RESULT => payload
             .parse()
@@ -1152,7 +1204,7 @@ pub(crate) fn group_event(
         share_event_kind::QUEST_CONFIRM_ACCEPT => payload
             .parse()
             .ok()
-            .map(|quest| confirm_prompt(ctx, other, quest))
+            .map(|quest| confirm_prompt(ctx, other, quest, recipient))
             .unwrap_or_default(),
         _ => Vec::new(),
     };
@@ -1160,10 +1212,17 @@ pub(crate) fn group_event(
 }
 
 // vmangos closes any gossip window before `SendQuestConfirmAccept`.
-fn confirm_prompt(ctx: &ReducerContext, starter: u64, quest: u32) -> Vec<Packet> {
-    let Some(template) = ctx.db.game_quest_template().entry().find(quest) else {
+fn confirm_prompt(ctx: &ReducerContext, starter: u64, quest: u32, guid: u64) -> Vec<Packet> {
+    let Some(mut template) = ctx.db.game_quest_template().entry().find(quest) else {
         return Vec::new();
     };
+    locale::apply(
+        ctx,
+        locale::viewer(ctx, guid),
+        field::TITLE,
+        quest,
+        &mut template.title,
+    );
     [
         ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE,
         ServerOpcodeMessage::SMSG_QUEST_CONFIRM_ACCEPT(Box::new(

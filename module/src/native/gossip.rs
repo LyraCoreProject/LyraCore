@@ -606,7 +606,7 @@ fn display(
     connection: ConnectionId,
     menu: Menu,
     options: &[codec::GossipOptionView],
-    message: lyracore_protocol::messages::vanilla::SMSG_GOSSIP_MESSAGE,
+    mut message: lyracore_protocol::messages::vanilla::SMSG_GOSSIP_MESSAGE,
 ) -> Result<(), Refusal> {
     let mut player = ctx
         .db
@@ -614,6 +614,21 @@ fn display(
         .connection_id()
         .find(connection)
         .ok_or("gossip Character is unavailable")?;
+    if player.locale != 0 {
+        for item in &mut message.gossips {
+            if let Some(label) = item.message.strip_suffix(Visibility::MARKER) {
+                let mut marker = "GM mode is ON".to_owned();
+                super::locale::apply(
+                    ctx,
+                    player.locale,
+                    lyracore_shared::constants::localized_text::SYSTEM,
+                    332,
+                    &mut marker,
+                );
+                item.message = format!("{label} ({marker})");
+            }
+        }
+    }
     // A filtered list position must retain its meaning until the next menu.
     player.gossip_root_menu_id = menu.root;
     player.gossip_menu = Some(NativeGossipMenu {
@@ -657,9 +672,18 @@ fn mark_point_of_interest(
     source: u32,
     row_id: u32,
 ) -> Result<(), String> {
-    let Some(point) = crate::gossip::option_point_of_interest(ctx, npc, source, row_id) else {
+    let Some(mut point) = crate::gossip::option_point_of_interest(ctx, npc, source, row_id) else {
         return Ok(());
     };
+    if let Some(player) = ctx.db.game_native_player().connection_id().find(connection) {
+        super::locale::apply(
+            ctx,
+            player.locale,
+            lyracore_shared::constants::localized_text::POI,
+            point.entry,
+            &mut point.name,
+        );
+    }
     super::send(
         ctx,
         connection,

@@ -527,6 +527,22 @@ pub mod localized_text {
     pub const AREA: u32 = 6;
     pub const MALE: u32 = 7;
     pub const FEMALE: u32 = 8;
+    pub const TITLE: u32 = 9;
+    pub const DETAILS: u32 = 10;
+    pub const OBJECTIVES: u32 = 11;
+    pub const OFFER: u32 = 12;
+    pub const REQUEST: u32 = 13;
+    pub const END: u32 = 14;
+    pub const LABEL1: u32 = 15;
+    pub const LABEL2: u32 = 16;
+    pub const LABEL3: u32 = 17;
+    pub const LABEL4: u32 = 18;
+    pub const PAGE: u32 = 19;
+    pub const POI: u32 = 20;
+    pub const TRAINER: u32 = 21;
+    pub const SYSTEM: u32 = 22;
+    pub const GREETING_CREATURE: u32 = 23;
+    pub const GREETING_OBJECT: u32 = 24;
 
     pub fn key(field: u32, entry: u32) -> u64 {
         (u64::from(field) << 32) | u64::from(entry)

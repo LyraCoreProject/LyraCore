@@ -854,7 +854,7 @@ pub(super) fn receive(
                         .filter(|t| t.start_quest != 0)
                     {
                         if let Some(detail) =
-                            super::quest::quest_detail_view(ctx, template.start_quest)
+                            super::quest::quest_detail_view(ctx, template.start_quest, guid)
                         {
                             let (opcode, body) = codec::build_quest_details_raw(item.guid, &detail);
                             super::send_raw(ctx, connection, opcode, body, false);

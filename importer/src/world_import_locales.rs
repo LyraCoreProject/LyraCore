@@ -20,6 +20,35 @@ const SOURCES: &[(&str, &str, &[(u32, &str)])] = &[
         "entry",
         &[(MALE, "male_text_loc"), (FEMALE, "female_text_loc")],
     ),
+    (
+        "locales_quest",
+        "entry",
+        &[
+            (TITLE, "Title_loc"),
+            (DETAILS, "Details_loc"),
+            (OBJECTIVES, "Objectives_loc"),
+            (OFFER, "OfferRewardText_loc"),
+            (REQUEST, "RequestItemsText_loc"),
+            (END, "EndText_loc"),
+            (LABEL1, "ObjectiveText1_loc"),
+            (LABEL2, "ObjectiveText2_loc"),
+            (LABEL3, "ObjectiveText3_loc"),
+            (LABEL4, "ObjectiveText4_loc"),
+        ],
+    ),
+    ("locales_page_text", "entry", &[(PAGE, "Text_loc")]),
+    (
+        "locales_points_of_interest",
+        "entry",
+        &[(POI, "icon_name_loc")],
+    ),
+    ("npc_trainer_greeting", "entry", &[(TRAINER, "content_loc")]),
+    ("mangos_string", "entry", &[(SYSTEM, "content_loc")]),
+    (
+        "quest_greeting",
+        "entry",
+        &[(GREETING_CREATURE, "content_loc")],
+    ),
 ];
 
 pub(super) fn load(dump: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
@@ -29,6 +58,11 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
         for &(field, prefix) in fields {
             let columns: Vec<_> = (1..=8).map(|i| format!("{prefix}{i}")).collect();
             for record in source.iter() {
+                let field = if table == "quest_greeting" && record.number::<u8>("type")? == 1 {
+                    GREETING_OBJECT
+                } else {
+                    field
+                };
                 let mut row = Row::new().with("id", key(field, record.number(id)?));
                 let mut present = false;
                 for (i, column) in columns.iter().enumerate() {
@@ -49,6 +83,9 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
 pub(super) fn fixture(connection: &rusqlite::Connection) {
     for &(table, id, fields) in SOURCES {
         let mut columns = vec![format!("{id} INTEGER")];
+        if table == "quest_greeting" {
+            columns.push("type INTEGER".into());
+        }
         for &(_, prefix) in fields {
             columns.extend((1..=8).map(|i| format!("{prefix}{i} TEXT")));
         }
@@ -68,4 +105,35 @@ fn creature_names_and_titles_keep_independent_locale_slots() {
     assert_eq!(rows.len(), 2);
     assert!(rows[0].contains("loc2='Vermine kobold',loc3=''"));
     assert!(rows[1].contains("loc2='',loc3='Händler'"));
+}
+
+#[test]
+fn quest_two_and_greetings_keep_independent_translations() {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    fixture(&connection);
+    connection.execute_batch("INSERT INTO locales_quest (entry,Title_loc3,OfferRewardText_loc3,RequestItemsText_loc3,ObjectiveText4_loc3) VALUES (2,'Titel','Belohnung','Bitte','Ziel');
+    INSERT INTO quest_greeting (entry,type,content_loc3) VALUES (2,0,'Person'),(2,1,'Objekt');
+    INSERT INTO locales_page_text (entry,Text_loc3) VALUES (2,'Seite');
+    INSERT INTO locales_points_of_interest (entry,icon_name_loc3) VALUES (2,'Ort');
+    INSERT INTO npc_trainer_greeting (entry,content_loc3) VALUES (2,'Lehrer');
+    INSERT INTO mangos_string (entry,content_loc3) VALUES (332,'Spielmeister');").unwrap();
+    let source = crate::world_source::WorldSource::fixture(connection);
+    let rows = load(&source).unwrap().text();
+    for (field, value) in [
+        (TITLE, "Titel"),
+        (OFFER, "Belohnung"),
+        (REQUEST, "Bitte"),
+        (LABEL4, "Ziel"),
+        (GREETING_CREATURE, "Person"),
+        (GREETING_OBJECT, "Objekt"),
+        (PAGE, "Seite"),
+        (POI, "Ort"),
+        (TRAINER, "Lehrer"),
+        (SYSTEM, "Spielmeister"),
+    ] {
+        let id = key(field, if field == SYSTEM { 332 } else { 2 });
+        assert!(rows
+            .iter()
+            .any(|r| r.contains(&format!("id={id},")) && r.contains(&format!("loc3='{value}'"))));
+    }
 }

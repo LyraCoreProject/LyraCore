@@ -19,6 +19,7 @@ scenarios = [
   "gossip_world_conditions",
 ]
 deliberate_deviations = []
+known_gaps = []
 prerequisites = ["Gossip options and their referenced conditions are imported."]
 
 [vmangos]
@@ -28,6 +29,11 @@ symbol = "Player::PrepareGossipMenu"
 
 [real_client]
 status = "unverified"
+
+[[tests]]
+path = "importer/src/world_import_locales.rs"
+function = "quest_two_and_greetings_keep_independent_translations"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/gossip_conditions.rs"
@@ -43,9 +49,3 @@ rung = "durable_module"
 path = "module/tests/gossip_options.rs"
 function = "a_displayed_option_keeps_its_condition_result_until_the_next_menu"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "Game Masters see failed gossip conditions with the default English GM marker. Sessions lack locale selection for the translated marker."
-path = "module/src/gossip.rs"
-symbol = "Visibility::mark"
-evidence = "vmangos d9173eca Player.cpp:12118-12125 uses the session translation of LANG_GM_ON (mangos_string 332)."

@@ -7,8 +7,10 @@ replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_area_condition", "quest_offers"]
+known_gaps = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
     { path = "importer/src/world_import_quests_tests.rs", function = "quest_import_keeps_map_text_and_details_emotes_in_source_slots", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "quest_packets_preserve_emote_delays_map_points_closing_text_and_label_slots", rung = "unit" },
     { path = "module/tests/conformance/quest_availability.rs", function = "quest_giver_lookup_finds_bank_bag_contents_but_skips_the_mounted_bag", rung = "durable_module" },
@@ -61,28 +63,3 @@ id = "failed_quest_mark"
 result = "A quest giver shows its start mark for a failed quest the Character can take again. The Reference Server shows no start mark for a quest at QUEST_STATUS_FAILED."
 reason = "The mark follows the LyraCore failed-quest retry, which the maintainer kept, so the giver marks every quest it lets the Character take."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/QuestHandler.cpp"
-
-[[known_gaps]]
-description = "Quest queries use the same text for every session. vmangos substitutes localized titles, details, objectives, end text and individual objective strings where translations exist."
-path = "module/src/native/quest.rs"
-symbol = "quest_detail_view"
-evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:234 and src/game/Server/Packets/Quest.cpp:584-637 QuestQueryResponse::AppendBodyTo."
-
-[[known_gaps]]
-description = "Quest lists use default-language greetings and quest titles for every session. The Reference Server selects available translations for the session locale."
-path = "module/src/native/quest.rs"
-symbol = "list_greeting"
-evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:254-296 QuestGiverQuestList::AppendBodyTo. The pinned quest_greeting row for creature 823 includes translations. greeting_rows imports content_default only."
-
-[[known_gaps]]
-description = "The quest reward offer uses the base text for every client. Quest 2 has a distinct translation in locale slot 3."
-path = "module/src/native/quest.rs"
-symbol = "quest_detail_view"
-evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:413-433 selects a nonempty OfferRewardText translation for this reply and otherwise keeps the base text. World Source 46417908 supplies slot 3 for quest 2. module/src/native/quest.rs:16-32 looks up only the quest ID. crates/lyracore-protocol/src/codec/quest.rs:339-345 copies that single value. The existing localization gaps cover quest queries and lists. The locales_quest fields are OfferRewardText_loc1, OfferRewardText_loc2, OfferRewardText_loc3, OfferRewardText_loc4, OfferRewardText_loc5, OfferRewardText_loc6, OfferRewardText_loc7, OfferRewardText_loc8."
-
-
-[[known_gaps]]
-description = "The quest item request uses the base text for every client. Quest 2 has a distinct translation in locale slot 3."
-path = "module/src/native/quest.rs"
-symbol = "quest_detail_view"
-evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:494-515 selects a nonempty RequestItemsText translation for this reply and otherwise keeps the base text. World Source 46417908 supplies slot 3 for quest 2. module/src/native/quest.rs:16-32 looks up only the quest ID. crates/lyracore-protocol/src/codec/quest.rs:361-372 copies that single value. The existing localization gaps cover quest queries and lists. The locales_quest fields are RequestItemsText_loc1, RequestItemsText_loc2, RequestItemsText_loc3, RequestItemsText_loc4, RequestItemsText_loc5, RequestItemsText_loc6, RequestItemsText_loc7, RequestItemsText_loc8."

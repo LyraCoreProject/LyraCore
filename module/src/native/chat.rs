@@ -178,7 +178,7 @@ fn patch_name(patch: u32) -> &'static str {
     }
 }
 
-fn server_motd(ctx: &ReducerContext) -> String {
+fn server_motd(ctx: &ReducerContext, guid: u64) -> String {
     use crate::package_config::game_package_config;
     let welcome = ctx
         .db
@@ -191,7 +191,15 @@ fn server_motd(ctx: &ReducerContext) -> String {
             |row| row.value,
         );
     let patch = patch_name(crate::realm_chat::level_setting(ctx, "WowPatch", 10));
-    let mut reply = format!("Current Message of the day: \n{welcome}\n{patch} is now live!");
+    let mut template = "Current Message of the day: \n%s".to_owned();
+    super::locale::apply(
+        ctx,
+        super::locale::viewer(ctx, guid),
+        lyracore_shared::constants::localized_text::SYSTEM,
+        56,
+        &mut template,
+    );
+    let mut reply = template.replacen("%s", &format!("{welcome}\n{patch} is now live!"), 1);
     // PSendSysMessage formats into a 2048-byte buffer including the terminator.
     reply.truncate(reply.floor_char_boundary(2047));
     reply
@@ -468,7 +476,7 @@ pub(super) fn receive(
                     Some(PlayerCommand::Commands) => Some(COMMANDS.into()),
                     Some(PlayerCommand::Help) => Some(format!("{NO_HELP}\n{COMMANDS}")),
                     Some(PlayerCommand::HelpTopic(text)) => Some(text.into()),
-                    Some(PlayerCommand::ServerMotd) => Some(server_motd(ctx)),
+                    Some(PlayerCommand::ServerMotd) => Some(server_motd(ctx, guid)),
                     Some(PlayerCommand::InvalidWhisperRestriction) => Some(INVALID_ON_OFF.into()),
                     Some(PlayerCommand::WhisperRestriction(change)) => {
                         let on = crate::realm_chat::whisper_preference(ctx, guid, change);

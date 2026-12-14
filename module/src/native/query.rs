@@ -393,6 +393,7 @@ const MISSING_PAGE_TEXT: &str = "Item page missing.";
 /// The object GUID after the page ID is optional. A repeated page ends the chain.
 pub(super) fn page_text(
     ctx: &ReducerContext,
+    lang: u8,
     connection: ConnectionId,
     body: &[u8],
 ) -> Result<(), String> {
@@ -404,10 +405,11 @@ pub(super) fn page_text(
     let mut sent = Vec::new();
     while next_page != 0 && !sent.contains(&next_page) {
         sent.push(next_page);
-        let (text, following) = match pages.page_id().find(next_page) {
+        let (mut text, following) = match pages.page_id().find(next_page) {
             Some(page) => (page.text, page.next_page),
             None => (MISSING_PAGE_TEXT.to_owned(), 0),
         };
+        locale::apply(ctx, lang, field::PAGE, next_page, &mut text);
         let (opcode, body) = codec::build_page_text_query_response(next_page, &text, following);
         super::send_raw(ctx, connection, opcode, body, false);
         next_page = following;
