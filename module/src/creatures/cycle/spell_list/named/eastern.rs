@@ -273,6 +273,11 @@ const GROBBULUS: &[Action] = &[
         ..retry(26662, Caster, (720000, 720000), (0, 0))
     },
 ];
+const GLUTH: &[Action] = &[Action {
+    reset: super::Reset::RetryAfter(100),
+    ..fixed(28374, Caster, 105000, 105000)
+}];
+const ANUB_REKHAN: &[Action] = &[retry(28785, Caster, (80000, 120000), (90000, 110000))];
 const SPIRIT: &[Action] = &[retry(28599, Caster, (6000, 6000), (10000, 10000))];
 const EYE_STALK: &[Action] = &[retry(29407, Victim, (0, 0), NEXT_UPDATE).within(35)];
 const CRYPT_GUARD: &[Action] = &[
@@ -325,6 +330,8 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         15114 => GAHZRANKA,
         15625 => CORRUPTER,
         15931 => GROBBULUS,
+        15932 => GLUTH,
+        15956 => ANUB_REKHAN,
         16164 | 16449 => SPIRIT,
         16236 => EYE_STALK,
         16573 => CRYPT_GUARD,
@@ -380,6 +387,8 @@ mod tests {
             (15114, &[16099, 22421, 24326]),
             (15625, &[25805, 25806]),
             (15931, &[28157, 26662]),
+            (15932, &[28374]),
+            (15956, &[28785]),
             (16164, &[28599]),
             (16168, &[28995, 29325]),
             (16236, &[29407]),
@@ -395,6 +404,16 @@ mod tests {
 
     #[test]
     fn eastern_cooldowns_distinguish_attempts_from_successful_casts() {
+        let decimate = rotation(15932)[0];
+        assert_eq!(decimate.reset, Reset::RetryAfter(100));
+        assert_eq!(decimate.slot.target, Caster);
+        assert_eq!(decimate.slot.initial_ms, (105000, 105000));
+        assert_eq!(decimate.slot.repeat_ms, decimate.slot.initial_ms);
+        let swarm = rotation(15956)[0];
+        assert_eq!(swarm.reset, Reset::OnSuccess);
+        assert_eq!(swarm.slot.target, Caster);
+        assert_eq!(swarm.slot.initial_ms, (80000, 120000));
+        assert_eq!(swarm.slot.repeat_ms, (90000, 110000));
         let pain = rotation(3983)[2];
         assert_eq!(pain.reset, Reset::OnAttempt);
         assert_eq!(pain.slot.initial_ms, (5000, 5000));

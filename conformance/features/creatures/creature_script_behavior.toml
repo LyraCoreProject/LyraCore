@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/naxx_hazards.rs", function = "locust_swarm_summons_a_manual_guard_at_anubs_start", rung = "unit" },
+    { path = "module/src/creatures/naxx_hazards.rs", function = "decimate_hits_living_players_even_without_a_combat_target", rung = "unit" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_group_escort_keeps_its_player_and_a_zone_script_flags_the_player", rung = "durable_module" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "mist_starts_following_and_clears_the_escort_before_respawning_on_failure", rung = "unit" },
     { path = "module/src/creatures/eventai/movement.rs", function = "only_an_escort_restores_its_leader_and_trailing_position_on_evade", rung = "unit" },
@@ -887,24 +889,10 @@ symbol = "FleeForAssist"
 evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1519-1520 SCRIPT_COMMAND_FLEE seekAssistance, src/game/Objects/Creature.cpp:1196-1222 Creature::DoFleeToGetAssistance, src/game/Movement/PointMovementGenerator.cpp:206-213 AssistanceMovementGenerator::Finalize; World.cpp:563,741 with mangosd.conf.dist.in:1532 CreatureFamilyFleeAssistanceRadius = 30 and :1534 CreatureFamilyAssistanceDelay = 1500. LyraCore module/src/creatures/eventai/combat.rs:529-544 only stamps a SCRIPT_FLEE_MS rout window."
 
 [[known_gaps]]
-description = "Anub’Rekhan does not cast Locust Swarm and bring a new Crypt Guard into combat on a successful cast."
-path = "module/src/creatures/cycle/spell_list/named.rs"
-symbol = "for_entry"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_anubrekhan.cpp:429-454 casts 28785 on the boss, resets the cooldown on success and summons a guard at the starting position to attack a random target. The World Source binds boss_anubrekhan to creature_template 15956. The template has no Spell List or EventAI. module/src/creatures/cycle/spell_list/named.rs:171-194 selects no rotation for this entry. module/src/creatures/naxx_hazards.rs:297-324 handles the guard side only. The Module has no cast of 28785."
-
-
-[[known_gaps]]
 description = "Emperor Dagran Thaurissan lacks his combat rotation. Hand of Thaurissan needs another player on the threat list but hits the current victim. Avatar of Flame targets the Emperor every 18 seconds."
 path = "module/src/creatures/cycle/spell_list/named.rs"
 symbol = "for_entry"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_emperor_dagran_thaurissan.cpp:54-60,89-111 starts Hand after 5 to 7.5 seconds and resets it for 10 to 15 seconds on success. Avatar resets even on failure. The World Source binds boss_emperor_dagran_thaurissan to creature_template 9019. The template has no Spell List or EventAI. module/src/creatures/cycle/spell_list/named.rs:171-194 selects no rotation for this entry. module/src/encounter/blackrock_depths.rs:93-100 reacts to his death. Neither spell 17492 nor 15636 has a Module cast for Dagran."
-
-
-[[known_gaps]]
-description = "Gluth does not schedule Decimate and trigger its damage on every living player in the Naxxramas run when the spell lands on him."
-path = "module/src/creatures/naxx_hazards.rs"
-symbol = "spell_hit"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_gluth.cpp:145-161,183-192 retries a failed 28374 after 100 ms and casts 28375 on living players on hit. The World Source binds boss_gluth to creature_template 15932. The template has no Spell List or EventAI. module/src/creatures/cycle/spell_list/named.rs:171-194 selects no rotation for this entry. module/src/creatures/naxx_hazards.rs:350-382 handles 28374 on Zombie Chow only. module/src/spell/cast/encounter.rs:73 computes damage for 28375 once cast."
 
 
 [[known_gaps]]
