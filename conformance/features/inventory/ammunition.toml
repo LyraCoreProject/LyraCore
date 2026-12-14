@@ -10,6 +10,7 @@ scenarios = ["ammunition"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/ranged_impact.rs", function = "changing_to_ordinary_arrows_stops_an_exotic_repeat_before_spending", rung = "durable_module" },
     { path = "module/tests/trade_offered_items.rs", function = "auto_repeat_refuses_ordinary_arrows_for_an_exotic_shot", rung = "durable_module" },
     { path = "module/src/native/cast.rs", function = "every_cast_refusal_reason_reports_its_1_12_1_cast_result", rung = "unit" },
     { path = "module/tests/trade_offered_items.rs", function = "an_exotic_ammo_strike_checks_the_chosen_template_before_the_stack", rung = "durable_module" },
