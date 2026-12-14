@@ -18,7 +18,7 @@ tests = [
     { path = "module/src/gameobject/lifecycle/fireworks.rs", function = "speakers_cheer_at_the_edges_and_fire_ten_big_rockets_after_midnight", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "vmangos_gameobjects_select_versions_and_keep_disabled_spawns_hidden", rung = "unit" },
     { path = "module/src/creatures/dire_maul_reactions.rs", function = "fixed_trap_only_catches_slipkik_inside_two_surface_yards", rung = "unit" },
-    { path = "module/src/gameobject/darrowshire/reunion.rs", function = "joseph_stops_a_yard_beyond_both_models_without_backtracking", rung = "unit" },
+    { path = "module/src/creatures/redpath.rs", function = "joseph_stops_a_yard_beyond_both_models_without_backtracking", rung = "unit" },
     { path = "module/src/gameobject/darrowshire.rs", function = "darrowshire_advances_only_on_its_own_horgus_and_protects_the_scripted_corruption", rung = "unit" },
     { path = "module/src/gameobject/lifecycle.rs", function = "bells_read_local_time_one_second_after_the_event_starts", rung = "unit" },
     { path = "module/src/gameobject/environment.rs", function = "charged_summons_search_units_and_only_hostile_players_spring_mines", rung = "unit" },
