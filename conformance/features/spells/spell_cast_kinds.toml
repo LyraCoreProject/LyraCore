@@ -2006,7 +2006,7 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 [[known_gaps]]
 description = "A trap's spell is cast by the unit that sprang it, so a trap's knock back throws that unit backwards from its own facing; vmangos Unit::KnockBackFrom measures the angle from the GameObject that casts it. 1 trap GameObject carries a knock back: Might of Ragnaros 178424, spell 21155."
 path = "module/src/gameobject.rs"
-symbol = "activate_trap_from_relay"
+symbol = "cast_object_spell"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::KnockBackFrom; gameobject_template type 6 whose data3 spell carries effect 98 in the vmangos 4641790 snapshot, counted by query."
 
 [[known_gaps]]
@@ -2654,3 +2654,39 @@ rung = "unit"
 path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
 function = "create_object_uses_exact_entity_run_speed"
 rung = "unit"
+
+[[known_gaps]]
+description = "A summoned totem or slot GameObject appears without its spawn animation. vmangos sends SMSG_GAMEOBJECT_SPAWN_ANIM to viewers when a totem is summoned and when EffectSummonObject places a slot object. LyraCore has no producer for that reply."
+path = "module/src/native/object.rs"
+symbol = "despawn_anim"
+evidence = "vmangos d9173eca src/game/Objects/Object.cpp:2352-2357 WorldObject::SendObjectSpawnAnim, called from src/game/Objects/Totem.cpp:99 Totem::Summon and src/game/Spells/SpellEffects.cpp:5213 Spell::EffectSummonObject. LyraCore module/src/native/object.rs:251 has despawn_anim, but nothing builds opcode 0x0214."
+
+[[known_gaps]]
+description = "Eating or drinking shows no animation. When a generic Aura that standing cancels starts a food or drink effect, vmangos plays the eat emote on apply. While the Aura lasts, it sends SMSG_PLAY_SPELL_VISUAL with the food or drink visual kit on each Aura heartbeat. LyraCore sends neither."
+path = "module/src/native/aura.rs"
+symbol = "changed"
+evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1583-1625 Aura::HandlePeriodicFoodSpellVisualKit and SpellAuras.cpp:7388-7391 Aura::Heartbeat; src/game/Objects/Unit.cpp:10739-10744 Unit::SendPlaySpellVisualKit. LyraCore module/src/native/aura.rs:521 changed relays Aura state but sends no emote or visual kit."
+
+[[known_gaps]]
+description = "A Character whose Feign Death a nearby creature resists is not told. vmangos sends that Character SMSG_FEIGN_DEATH_RESISTED and SMSG_CANCEL_COMBAT. LyraCore spares the Auras that a successful Feign Death would interrupt and sends neither."
+path = "module/src/spell/control.rs"
+symbol = "feign_death_resisted"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:9228-9238 Unit::SetFeignDeath sends SendFeignDeathResisted and SendAttackSwingCancelAttack when success is false. LyraCore module/src/spell/control.rs:734-760 feign_death_resisted and control.rs:848 return early without a packet."
+
+[[known_gaps]]
+description = "A damage Proc Aura such as Lightning Shield never misses or fully resists its victim. vmangos rolls SpellHitResult for each proc. On a miss it deals nothing and sends SMSG_PROCRESIST to viewers. LyraCore applies only partial resistance and always deals the damage."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc_damage"
+evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp:1626-1640 Unit::HandleProcTriggerDamageAuraProc calls SpellHitResult then SendSpellDamageResist, src/game/Objects/SpellCaster.cpp:939-947 builds ProcResist. LyraCore module/src/spell/proc.rs:2026-2090 fire_proc_damage calls apply_resistance and deal_damage with no hit roll."
+
+[[known_gaps]]
+description = "Different flasks stack. vmangos reads spell_elixir mask 3 as SPELL_FLASK_ELIXIR, which allows one per target, so a new Flask of the Titans, Distilled Wisdom, Supreme Power, Chromatic Resistance or Petrification replaces any other. LyraCore does not import spell_elixir and keeps every flask Aura."
+path = "importer/src/spell_groups.rs"
+symbol = "loads"
+evidence = "vmangos d9173eca src/game/Spells/SpellMgr.cpp:720-760 LoadSpellElixirs, src/game/Spells/SpellMgr.h:412-423 GetSpellElixirSpecific, src/game/Spells/SpellEntry.h:163-166 and src/game/Objects/Unit.cpp:3491-3520 remove the other holder. World Source spell_elixir has mask 3 for 17624, 17626, 17627, 17628 and 17629, and no spell_group rows for them. LyraCore importer/src/spell_groups.rs:13 loads builds groups only from spell_group and two derived groups."
+
+[[known_gaps]]
+description = "A Character's non-triggered spell with delayable effects lands on another unit within the cast. vmangos holds those effects until the next 400 ms batching boundary of the world timer, so effects cast in the same window land together, and effects that must be delayed always wait. The caster's own target and Sap-style spells on creatures are exempt."
+path = "module/src/spell/cast/impact.rs"
+symbol = "impact_toward"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:829-863 CanDelaySpellDueToBatching and GetSpellBatchingEffectDelay, src/game/World.cpp:3236-3241 GetDelayUntilNextSpellBatchingInterval; World.cpp:997 and mangosd.conf.dist.in:1352 Spell.EffectDelay = 400. LyraCore module/src/spell/cast/impact.rs:118-127 returns None (lands in the cast) for a zero-speed spell."
