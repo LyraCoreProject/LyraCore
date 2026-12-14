@@ -82,16 +82,28 @@ fn flat_and_percent(
     stat: u8,
 ) -> (i128, i128) {
     let (mut flat, mut pct) = (i128::from(gear), 0i128);
+    // Recompute from all holders so a suppressed bonus returns when the winner ends.
+    // Aura::CheckExclusiveWith compares misc value, item type and sign independently.
+    let mut winners = std::collections::BTreeMap::new();
     for aura in auras {
         if !names_stat(aura.parameter, stat) {
             continue;
         }
         match aura.kind {
+            A_MOD_STAT if aura.p1 != 0 => {
+                let amount = aura.total();
+                let key = (aura.parameter, aura.p1, amount > 0);
+                let winner = winners.entry(key).or_insert(0i32);
+                if amount.unsigned_abs() > winner.unsigned_abs() {
+                    *winner = amount;
+                }
+            }
             A_MOD_STAT => flat += i128::from(aura.total()),
             A_MOD_STAT_PCT => pct += i128::from(aura.total()),
             _ => {}
         }
     }
+    flat += winners.into_values().map(i128::from).sum::<i128>();
     (flat, pct)
 }
 
@@ -175,6 +187,28 @@ mod tests {
             stat_value(10, 0, [aura(A_MOD_STAT, STAT_AGI, 9)], STAT_STR),
             10
         );
+    }
+
+    #[test]
+    fn mongoose_suppresses_only_matching_agility_bonuses_until_it_ends() {
+        let exclusive = |stat, amount| AuraAmount {
+            p1: 1,
+            ..aura(A_MOD_STAT, stat, amount)
+        };
+        let scroll = exclusive(STAT_AGI, 5);
+        let mongoose = exclusive(STAT_AGI, 25);
+        let others = [
+            scroll,
+            exclusive(STAT_ALL, 4),
+            exclusive(STAT_AGI, -6),
+            exclusive(STAT_AGI, -2),
+            aura(A_MOD_STAT, STAT_AGI, 3),
+            AuraAmount { p1: 2, ..scroll },
+        ];
+        let active = others.into_iter().chain([mongoose]);
+        assert_eq!(sheet_bonus(0, active.clone(), STAT_AGI), 31);
+        assert_eq!(stat_value(100, 0, active.rev(), STAT_AGI), 131);
+        assert_eq!(sheet_bonus(0, others, STAT_AGI), 11);
     }
 
     #[test]
