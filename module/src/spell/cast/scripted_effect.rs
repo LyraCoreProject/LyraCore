@@ -336,14 +336,14 @@ fn conditional(
 ) -> Outcome {
     use Outcome::*;
     match (spell, index) {
-        (9976 | 16032 | 11885..=11889 | 12699 | 15998 | 18954 | 7671, _) => {
+        (9976 | 16032 | 11885..=11889 | 12699 | 15998 | 18954 | 19614 | 7671, _) => {
             let Some(target) = unit().filter(|u| !u.is_player()) else {
                 return Nothing;
             };
             match spell {
                 9976 => Polly,
                 16032 => MergeOozes,
-                15998 | 18954 => Despawn(0),
+                15998 | 18954 | 19614 => Despawn(0),
                 7671 => match target.entry {
                     1891 | 1893 | 1895 | 3528 | 3530 | 3532 => Transform(target.entry + 1),
                     1892 | 1894 | 1896 | 3529 | 3531 | 3533 => Transform(target.entry - 1),
@@ -1299,7 +1299,7 @@ mod tests {
             assert_eq!(hit(spell, false, false), action);
             assert_eq!(hit(spell, true, false), Nothing);
         }
-        for spell in [15998, 18954] {
+        for spell in [15998, 18954, 19614] {
             assert_eq!(hit(spell, false, false), Despawn(0));
             assert_eq!(hit(spell, true, false), Nothing);
         }
