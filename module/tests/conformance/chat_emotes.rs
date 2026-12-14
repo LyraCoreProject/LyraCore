@@ -870,3 +870,41 @@ fn personal_xp_is_bounded_and_expires_on_a_fresh_login() {
     let _replacement = enter(&shard, guid);
     assert!(current().is_empty());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn strict_enchant_links_accept_translations_only_for_the_named_spell() {
+    use lyracore_shared::constants::localized_text::{key, SPELL_NAME};
+    let (shard, guid, _) = fixture("chat-enchant-translation");
+    for (spell, name) in [(599901u32, "Feu"), (599902, "Glace")] {
+        shard.insert_row("game_spell", &[("spell_id", &spell), ("name", &"Fixture")]);
+        shard.insert_row(
+            "game_localized_text",
+            &[("id", &key(SPELL_NAME, spell)), ("loc2", &name)],
+        );
+    }
+    for (setting, value) in [("Severity", "3"), ("Kick", "1")] {
+        shard.assert_call(
+            "set_package_config",
+            &[
+                r#""chat""#,
+                &format!(r#""ChatStrictLinkChecking.{setting}""#),
+                &format!("{value:?}"),
+                "true",
+            ],
+        );
+    }
+    let mut own = enter(&shard, guid);
+    for (caption, closed) in [("Feu", false), ("Glace", true)] {
+        let mut body = 0u32.to_le_bytes().to_vec();
+        body.extend(7u32.to_le_bytes());
+        body.extend(format!("|cffffffff|Henchant:599901|h[{caption}]|h|r\0").as_bytes());
+        let result = own
+            .call("native_world_receive", json!([0x95, body]))
+            .unwrap();
+        assert_eq!(
+            result.packets().iter().any(|packet| packet.close_after),
+            closed
+        );
+    }
+}

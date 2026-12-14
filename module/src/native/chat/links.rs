@@ -2,7 +2,7 @@
 // record, including item quality and the suffix selected by a random property.
 use super::super::locale;
 use crate::{game_item_enchantment, game_item_random_property, game_item_template, game_spell};
-use lyracore_shared::constants::localized_text::{ITEM, PROPERTY_SUFFIX};
+use lyracore_shared::constants::localized_text::{key, ITEM, PROPERTY_SUFFIX, SPELL_NAME};
 use spacetimedb::ReducerContext;
 
 const COLORS: [u32; 7] = [
@@ -124,7 +124,16 @@ pub(super) fn valid(ctx: &ReducerContext, text: &str) -> bool {
                     .parse::<u32>()
                     .ok()
                     .and_then(|spell| ctx.db.game_spell().spell_id().find(spell))
-                    .is_some_and(|spell| !spell.name.is_empty() && spell.name == caption);
+                    .is_some_and(|spell| {
+                        // SpellMgr loads name_loc1 through name_loc6 from locales_spell.
+                        !caption.is_empty()
+                            && (spell.name == caption
+                                || (1..=6).any(|column| {
+                                    locale::lookup(ctx, column, key(SPELL_NAME, spell.spell_id))
+                                        .as_deref()
+                                        == Some(caption)
+                                }))
+                    });
         }
         let Some((id, properties)) = payload
             .strip_prefix("item:")
@@ -161,11 +170,7 @@ pub(super) fn valid(ctx: &ReducerContext, text: &str) -> bool {
                         } else {
                             (ITEM, item.entry)
                         };
-                        locale::lookup(
-                            ctx,
-                            column,
-                            lyracore_shared::constants::localized_text::key(field, entry),
-                        )
+                        locale::lookup(ctx, column, key(field, entry))
                     },
                 )
             },
