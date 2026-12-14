@@ -1035,6 +1035,11 @@ fn vendor_stock_is_per_spawn_and_only_a_new_runtime_resets_it() {
     let mut connection = enter(&shard, guid);
     shard.assert_call("native_vendor_stock_runtime", &["123"]);
     assert_eq!(listed_stock(&mut connection, vendor), 2);
+    stock_time(&shard, 9);
+    assert_eq!(listed_stock(&mut connection, vendor), 2);
+    stock_time(&shard, 10);
+    assert_eq!(listed_stock(&mut connection, vendor), 4);
+    assert_eq!(listed_stock(&mut connection, other), 10);
     shard.assert_call("native_vendor_stock_runtime", &["124"]);
     assert_eq!(listed_stock(&mut connection, vendor), 10);
 }

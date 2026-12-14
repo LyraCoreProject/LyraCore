@@ -1204,6 +1204,10 @@ fn corpse_deadline(stage: &Stage) -> i64 {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn release_shortens_an_empty_corpse_only_after_the_last_item_leaves() {
     let mut stage = stage("loot-release-decay");
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET money = 17 WHERE guid = {}",
+        stage.corpse
+    ));
     let original = corpse_deadline(&stage);
     stage.open_corpse();
     stage.release(stage.corpse);
@@ -1211,10 +1215,12 @@ fn release_shortens_an_empty_corpse_only_after_the_last_item_leaves() {
     stage.open_corpse();
     request(&mut stage.connection, CMSG_LOOT_MONEY, Vec::new());
     assert_eq!(stage.corpse_money(), "0");
+    assert!(stage.corpse_flag_lootable());
     stage.take(0);
     assert_eq!(stage.loot_rows(), 0);
     assert_eq!(corpse_deadline(&stage), original);
     stage.release(stage.corpse);
+    assert!(!stage.corpse_flag_lootable());
     // The fixture respawns after 60 seconds. Releasing it leaves 20 seconds from now.
     let saved = original - corpse_deadline(&stage);
     assert!((1..=40_000_000).contains(&saved), "saved {saved} us");

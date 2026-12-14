@@ -60,7 +60,9 @@ fn killing_an_enemy_character_is_an_honorable_kill_with_pvp_credit() {
         "dying earns the victim nothing"
     );
     // vmangos HonorMgr::SendPVPCredit names an unranked victim with the first rank, 5.
-    let credit = codec::build_pvp_credit(LONE_KILL_HONOR as i32, victim, 5);
+    let mut credit = 22_i32.to_le_bytes().to_vec();
+    credit.extend(victim.to_le_bytes());
+    credit.extend(5_u32.to_le_bytes());
     let fields = codec::build_honor_values(
         killer,
         &HonorView {
@@ -73,7 +75,12 @@ fn killing_an_enemy_character_is_an_honorable_kill_with_pvp_credit() {
         Default::default(),
     );
     let sent = packets_until(&mut wire, &fields);
-    assert!(sent.contains(&credit), "SMSG_PVP_CREDIT reaches the killer");
+    let credits: Vec<_> = sent
+        .iter()
+        .filter(|(opcode, _)| *opcode == 0x028c)
+        .map(|(_, body)| body.as_slice())
+        .collect();
+    assert_eq!(credits, [credit.as_slice()]);
     assert!(
         sent.contains(&fields),
         "the Honor tab fields reach the killer"
@@ -621,6 +628,9 @@ fn a_rank_shows_to_viewers_at_world_entry_and_honor_answers_a_friends_inspect() 
     let friend = character(&shard, &account, "Friend", HUMAN);
     // 5200 rank points are the third rank, byte 7, 200 of 5000 points into it: bar 10.
     set_honor(&shard, ranked, "5200.0", 20, 3000);
+    shard.assert_sql(&format!(
+        "UPDATE game_character_honor SET standing = 42 WHERE character_guid = {ranked}"
+    ));
     spawn(&shard, ranked);
     assert_eq!(
         rank_byte(&shard, ranked),
@@ -637,6 +647,7 @@ fn a_rank_shows_to_viewers_at_world_entry_and_honor_answers_a_friends_inspect() 
     .unwrap();
 
     let view = HonorView {
+        last_week_standing: 42,
         week_honorable_kills: 20,
         week_honor: 3000,
         lifetime_honorable_kills: 20,

@@ -21,6 +21,7 @@ tests = [
     { path = "module/tests/client_strings.rs", function = "trial_mail_rejects_the_sender_and_offline_receiver_but_allows_staff_delivery", rung = "durable_module" },
     { path = "module/src/mail.rs", function = "mail_spam_excerpt_stops_before_a_split_character_and_escapes_chat_controls", rung = "unit" },
     { path = "module/tests/mail_delivery.rs", function = "mail_spam_counts_accounts_and_drops_a_new_recipient_before_charging", rung = "durable_module" },
+    # vmangos d9173eca MailHandler.cpp:553 HandleMailTakeItem.
     { path = "module/tests/mail_delivery.rs", function = "mail_logs_gifts_at_send_and_cod_at_collection_without_extending_expiry", rung = "durable_module" },
     { path = "module/src/mail.rs", function = "cod_tag_uses_the_highest_account_level_and_a_strict_threshold", rung = "unit" },
     { path = "module/src/mail.rs", function = "only_the_recipient_can_discard_a_creature_letter_by_returning_it", rung = "unit" },
@@ -32,6 +33,7 @@ tests = [
     { path = "module/tests/item_state_transfers.rs", function = "a_transfer_keeps_a_gift_in_the_inbox_wrapped", rung = "durable_module" },
     { path = "module/tests/client_strings.rs", function = "mail_checks_the_mailbox_before_the_recipient_and_drops_an_empty_name", rung = "durable_module" },
     { path = "module/tests/mail_delivery.rs", function = "valuables_wait_an_hour_on_send_and_only_cross_account_items_wait_on_return", rung = "durable_module" },
+    # vmangos d9173eca MailHandler.cpp:679 HandleMailTakeMoney.
     { path = "module/tests/mail_delivery.rs", function = "taking_money_respects_the_cap_and_an_empty_letter_succeeds", rung = "durable_module" },
     { path = "module/tests/mail_letter_copy.rs", function = "a_mailed_plain_letter_keeps_its_text_until_it_is_destroyed", rung = "durable_module" },
     { path = "module/tests/mail_letter_copy.rs", function = "a_transfer_keeps_the_text_of_the_letters_it_carries", rung = "durable_module" },
@@ -61,9 +63,3 @@ symbol = "WorldSession::HandleSendMail"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "The mail_delivery scenario does not cover collecting money or an item from a letter, or cash on delivery: vmangos holds that Mail back for one hour (MailDelivery.Delay). A scenario needs a Fixture Verb that creates an already delivered Mail on both adapters, or a Reference Server with the delay at 0."
-path = "module/src/native/mail.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:553 HandleMailTakeItem and :679 HandleMailTakeMoney"

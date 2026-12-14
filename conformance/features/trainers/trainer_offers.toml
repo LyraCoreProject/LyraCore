@@ -24,6 +24,13 @@ tests = [
     { path = "crates/lyracore-shared/src/trainer.rs", function = "a_classless_class_trainer_and_an_unknown_trainer_type_refuse_silently", rung = "unit" },
     { path = "importer/src/world_import_spellmeta.rs", function = "a_forward_target_without_an_ability_retires_the_spell_without_creating_ranks", rung = "unit" },
     { path = "module/tests/gossip_conditions.rs", function = "trainer_options_repeat_current_class_and_talent_level_gates_before_the_hook", rung = "durable_module" },
+    # vmangos d9173eca Creature::IsTrainerOf and NPCHandler.cpp SendTrainerList, HandleTrainerBuySpellOpcode.
+    { path = "module/tests/trainer_professions.rs", function = "trainers_show_their_refusal_text_and_pet_trainers_serve_hunters", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_recipe_is_refused_below_its_skill_requirement_and_learnable_at_it", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_third_primary_profession_is_refused_while_a_secondary_one_and_a_later_rank_are_not", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "an_honored_character_buys_and_lists_a_spell_for_ten_percent_less", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_rank_three_character_pays_a_capital_trainer_ten_percent_less", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "journeyman_riding_is_bought_after_apprentice_riding_taught_its_spell", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "a_profession_trainer_requires_its_specialization_before_listing_or_teaching", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "a_zero_level_offer_uses_the_taught_spells_level_for_list_and_purchase", rung = "durable_module" },
     { path = "importer/src/spell.rs", function = "a_profession_spell_retains_its_skill_effect_and_line", rung = "unit" },
@@ -71,10 +78,4 @@ symbol = "ObjectMgr::LoadTrainers"
 status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
-evidence = "benilla-re 1a97971 (WoW.exe 5875): the SMSG_TRAINER_LIST rows are re-sorted by the client (visible, group, required level, required skill, name, rank; comparators 0x4d85c0, 0x4d8760, 0x4d8850) so the server order shows only for rows tied on every key (https://samwhosung.github.io/benilla-re/systems/ui/trainerlist.md); ."
-
-[[known_gaps]]
-description = "Uncovered: pet trainers, mount and profession trainers, race-named mount trainers and the Exalted exception, offers closed by SkillLineAbility race or class rows, required skill values, the primary profession limit, successor retirement, multi-spell offers, reputation and rank discounts and the wrong-class texts of the other six classes."
-path = "module/src/trainer.rs"
-symbol = "open_to_learner"
-evidence = "https://github.com/LyraCoreProject/wire-harness/pull/60"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): the SMSG_TRAINER_LIST rows are re-sorted by the client (visible, group, required level, required skill, name, rank; comparators 0x4d85c0, 0x4d8760, 0x4d8850) so the server order shows only for rows tied on every key (https://samwhosung.github.io/benilla-re/systems/ui/trainerlist.md)."

@@ -586,6 +586,18 @@ fn mail_logs_gifts_at_send_and_cod_at_collection_without_extending_expiry() {
     let due = timer();
     assert_eq!(due.len(), 1);
     shard.assert_call("realm_mail_take_item", &[&actor(&buyer), &id]);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT money FROM game_world_entity WHERE guid = {buyer}"
+        ))[0]["money"],
+        "0"
+    );
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT owner_guid FROM game_item_instance WHERE guid = {sale}"
+        ))[0]["owner_guid"],
+        buyer
+    );
     assert_eq!(timer(), due);
     let deadline = || {
         shard.query_rows(&format!(

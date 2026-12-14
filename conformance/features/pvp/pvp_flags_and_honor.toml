@@ -179,6 +179,7 @@ path = "module/src/transfer/harness.rs"
 function = "the_pvp_flag_and_pvp_desired_cross_with_the_character"
 rung = "unit"
 
+# vmangos d9173eca HonorMgr::SendPVPCredit and Misc.cpp:509 PvpCredit::AppendBodyTo.
 [[tests]]
 path = "module/tests/honor.rs"
 function = "killing_an_enemy_character_is_an_honorable_kill_with_pvp_credit"
@@ -309,6 +310,7 @@ path = "module/tests/honor.rs"
 function = "killing_a_racial_leader_is_an_honorable_kill_worth_488"
 rung = "durable_module"
 
+# vmangos d9173eca MiscHandler.cpp:1027 HandleInspectHonorStatsOpcode.
 [[tests]]
 path = "module/tests/honor.rs"
 function = "a_rank_shows_to_viewers_at_world_entry_and_honor_answers_a_friends_inspect"
@@ -661,12 +663,6 @@ rung = "unit"
 path = "module/src/native/world.rs"
 function = "only_a_refused_login_ack_resumes_fresh_login_and_skips_a_second_verify"
 rung = "unit"
-
-[[known_gaps]]
-description = "The pvp_flags_and_honor scenario does not cover the honorable kill and SMSG_PVP_CREDIT (no kill Fixture Verb, and a melee fight to death has random swings), or Honor Rank and honor statistics with standing (no `honor` Fixture Verb)."
-path = "module/src/native/pvp.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:962 HandleInspectHonorStatsOpcode"
 
 # vmangos d9173eca Creature.cpp:2909-2923 has one area cooldown across maps.
 [[tests]]

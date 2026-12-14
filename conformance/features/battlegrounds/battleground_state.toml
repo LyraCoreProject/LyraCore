@@ -196,6 +196,7 @@ path = "module/tests/battlegrounds.rs"
 function = "the_first_arrival_starts_two_minutes_of_preparation_before_the_flags_appear"
 rung = "durable_module"
 
+# vmangos d9173eca BattleGroundWS::EventPlayerClickedOnFlag and EventPlayerCapturedFlag.
 [[tests]]
 path = "module/tests/battlegrounds.rs"
 function = "three_flag_captures_win_warsong_gulch"
@@ -291,6 +292,7 @@ path = "module/tests/battlegrounds.rs"
 function = "a_carrier_that_gains_a_school_immunity_drops_the_flag"
 rung = "durable_module"
 
+# vmangos d9173eca BattleGroundWS::StartingEventOpenDoors.
 [[tests]]
 path = "module/tests/battlegrounds.rs"
 function = "a_gate_opens_only_when_its_battleground_opens_it"
@@ -366,6 +368,12 @@ path = "module/tests/arathi_basin.rs"
 function = "the_match_end_interrupts_a_banner_opening"
 rung = "durable_module"
 
+# vmangos d9173eca BattleGroundHandler.cpp:579-613 and Creature::SendAreaSpiritHealerQueryOpcode.
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "a_ghost_can_query_and_queue_at_the_stables_spirit_guide"
+rung = "durable_module"
+
 [[tests]]
 path = "module/tests/arathi_basin.rs"
 function = "a_new_node_guide_starts_its_own_thirty_second_resurrection_cycle"
@@ -415,12 +423,6 @@ rung = "unit"
 path = "module/src/battleground/battle.rs"
 function = "buff_crossings_include_the_path_between_reports_but_exclude_tangents_and_extensions"
 rung = "unit"
-
-[[known_gaps]]
-description = "The battleground_state scenario accepts one Character per side and checks the scoreboard and positions before leaving. It has no checkpoints for the gates opening, flag pickup and capture, spirit healer requests or Arathi Basin."
-path = "module/src/native/battleground.rs"
-symbol = "receive"
-evidence = "Harness 050b2854 scenarios/battleground_state.toml steps accept_a1 through back_h1."
 
 # vmangos d9173eca Player.cpp:8156-8214 SendInitWorldStates.
 [[tests]]
