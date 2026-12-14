@@ -183,10 +183,15 @@ fn pet_reaction(pet: u64, summon_roll: Option<u32>, reason: PetTalkReason) -> Se
     }
 }
 
-pub(crate) fn speed_changed(ctx: &ReducerContext, pet: u64, run: f32, swim: f32) {
+/// vmangos FollowMovementGenerator::_updateSpeed order: run, walk, then swim.
+pub(crate) fn speed_changed(ctx: &ReducerContext, pet: u64, run: f32, walk: f32, swim: f32) {
     use codec::ObservedSpeed::{Run, Swim};
-    for (kind, speed) in [(Run, run), (Swim, swim)] {
-        let packet = super::bounded(codec::build_spline_speed(pet, kind, speed));
+    for message in [
+        codec::build_spline_speed(pet, Run, run),
+        codec::build_spline_walk_speed(pet, walk),
+        codec::build_spline_speed(pet, Swim, swim),
+    ] {
+        let packet = super::bounded(message);
         super::visibility::broadcast(ctx, pet, packet.opcode, packet.body, false);
     }
 }
