@@ -534,6 +534,56 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     }
 }
 
+/// A scripted approach with a new evade destination for this life only.
+pub(crate) fn approach_home(
+    ctx: &ReducerContext,
+    guid: u64,
+    home: (f32, f32, f32),
+    facing: f32,
+    first: (f32, f32, f32),
+    pathfinding: bool,
+) {
+    use crate::creatures::eventai::{self, HomePose, HomePosition, MovementOperation};
+    eventai::movement::apply(
+        ctx,
+        guid,
+        eventai::current_definition_revision(ctx, guid),
+        MovementOperation::SetHome(HomePosition::Provided(HomePose {
+            x: home.0.to_bits(),
+            y: home.1.to_bits(),
+            z: home.2.to_bits(),
+            facing: facing.to_bits(),
+        })),
+    );
+    approach_point(ctx, guid, first, pathfinding, 0);
+}
+
+pub(crate) fn approach_point(
+    ctx: &ReducerContext,
+    guid: u64,
+    to: (f32, f32, f32),
+    pathfinding: bool,
+    point: u32,
+) {
+    let leg = crate::creatures::leg::ScriptedMove {
+        to,
+        run: false,
+        travel_ms: 0,
+        pathfinding,
+        inform_point: Some(point),
+    };
+    if let Err(error) = leg.start(ctx, guid) {
+        spacetimedb::log::warn!("Approach for {guid}: {error}");
+    }
+}
+
+pub(crate) fn face(ctx: &ReducerContext, guid: u64, facing: f32) {
+    if let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) {
+        crate::creatures::leg::face(ctx, &mut unit, facing);
+        let _ = unit.update(ctx);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

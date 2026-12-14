@@ -303,6 +303,11 @@ path = "module/src/instance/blackwing_lair.rs"
 function = "razorgore_boasts_on_half_of_his_egg_breaks"
 rung = "unit"
 
+[[tests]]
+path = "module/src/encounter/dungeons/zulgurub.rs"
+function = "only_a_fished_gahzranka_can_leave_the_water"
+rung = "unit"
+
 [[known_gaps]]
 description = "The first Majordomo summon lacks the rune announcement. Defeating his guards does not trigger surrender or unlock the later summon in Ragnaros’s chamber."
 path = "module/src/instance/molten_core.rs"
@@ -326,12 +331,6 @@ description = "An Onyxia whelp spawner (176510) now summons a whelp at its locat
 path = "module/src/creatures/onyxia.rs"
 symbol = "created"
 evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/instance_onyxia_lair.cpp OnObjectCreate and src/game/Spells/SpellEffects.cpp EffectSummonObjectWild and EffectSummonWild. World Source map 249 has 119 eggs (176511), no static 176510. Spell 17647 effect 76 creates 176510. Spell 17646 effect 41 summons one 11262. GameObject::try_insert applies that summon with the imported duration."
-
-[[known_gaps]]
-description = "A respawned Gahz’ranka does not disappear for 72 hours unless the fishing event is in progress, and when it is he does not walk ashore and take the beach as his home."
-path = "module/src/encounter/dungeons/zulgurub.rs"
-symbol = "fished"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_gahzranka.cpp:80-108 JustRespawned, CheckSpawnStatus and MovementInform. LyraCore respawns the authored spawn without a spawn-status check."
 
 [[known_gaps]]
 description = "Grimstone does not replace the normal Ring of Law boss with Theldren, one random healer and three random damage dealers when the arena challenge is active and the challenger is present."
