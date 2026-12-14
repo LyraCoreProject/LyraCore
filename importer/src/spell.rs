@@ -1910,7 +1910,11 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
             T_TARGET_ANY
         }
         E_SCRIPTED if s.id == 25003 && s.effect[i] == 41 && target_a == 47 => T_SELF,
-        E_SCRIPTED if matches!(s.id, 19512 | 27662) && i == 0 && target_a == 25 => T_TARGET_ANY,
+        // Voodoo Charm checks Rageclaw's entry and death state in item_required_target.
+        // TARGET_UNIT on the dummy effect imposes no friendly reaction requirement.
+        E_SCRIPTED if matches!(s.id, 10617 | 19512 | 27662) && i == 0 && target_a == 25 => {
+            T_TARGET_ANY
+        }
         E_KNOCK_BACK if s.id == 28337 && target_a == 25 => T_TARGET_ANY,
         E_DUEL | E_CAST_FRIEND_OR_FOE => T_TARGET_ANY,
         _ => target,
@@ -5527,6 +5531,27 @@ pub(crate) mod tests {
         let other = taming_rod_fixture(10);
         let dummy = other.iter().find(|e| e.effect_index == 1).unwrap();
         assert_eq!((dummy.kind, dummy.trigger_spell), (A_FLAG, 0));
+    }
+
+    #[test]
+    fn release_rageclaw_accepts_a_hostile_corpse_and_credits_the_caster() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 10617,
+            name: "Release Rageclaw".to_string(),
+            effect: [3, 16, 0],
+            effect_misc_value: [0, 2561, 0],
+            implicit_target_a: [25, 1, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let dummy = &rows.effects[0];
+        let credit = &rows.effects[1];
+        assert_eq!((dummy.kind, dummy.target), (E_SCRIPTED, T_TARGET_ANY));
+        assert_eq!(
+            (credit.kind, credit.target, credit.p0),
+            (E_QUEST_COMPLETE, T_SELF, 2561)
+        );
     }
 
     #[test]

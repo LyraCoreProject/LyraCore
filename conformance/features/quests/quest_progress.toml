@@ -39,6 +39,16 @@ source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52da
 
 # Player::CanCompleteQuest and Player::ReputationChanged in src/game/Objects/Player.cpp.
 [[tests]]
+path = "importer/src/spell.rs"
+function = "release_rageclaw_accepts_a_hostile_corpse_and_credits_the_caster"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "tribute_matches_only_the_casters_faction_and_race"
+rung = "unit"
+
+[[tests]]
 path = "importer/src/world_import_items_tests.rs"
 function = "item_target_rows_keep_alternatives_and_skip_unknown_templates_and_types"
 rung = "unit"
@@ -419,10 +429,10 @@ symbol = "object_scripts"
 evidence = "Patch 10 quest_template joined to gameobject_questrelation, gameobject_involvedrelation and quest start/end script rows in 464179081673cfd240f7ffe7f0daf96bca0b5a70. Six of eight starts and 18 of 23 rewards pass the source check before compilation. vmangos d9173eca Player.cpp 12891 and 13193 and Maps/ScriptCommands.cpp 404–467."
 
 [[known_gaps]]
-description = "6 quests whose vmangos event credit comes from a SPELL_EFFECT_QUEST_COMPLETE spell complete through their other objectives without that event. Druid of the Claw 2561 stays ungated because the Module refuses Release Rageclaw 10617 on Rageclaw's corpse, the hostile target its Voodoo Charm names in item_required_target, since the spell's dummy effect aims at an ally. For the other 5, nothing in LyraCore casts the spell: The Battle of Alterac 7141 and The Battle for Alterac 7142 (23658, cast by vmangos BattleGroundAV at the battle's end), Honoring a Hero 8149 and 8150 (the race tributes 24101-24108, which a vmangos EffectDummy picks) and Elune's Blessing 8868 (26394, cast by a vmangos script). The importer gates a quest on the spell only when a taming rod's channel or an item's use casts it, or Arathi Basin credits it."
+description = "Three quests can complete without their spell event. The Battle of Alterac 7141 and The Battle for Alterac 7142 need spell 23658 when the opposing general dies. Elune's Blessing 8868 needs spell 26394 from the Omen event. The importer leaves these quests ungated until the Module supplies those casts."
 path = "importer/src/world_import_quests.rs"
 symbol = "with_module_credit_quests"
-evidence = "conformance/vmangos-port-census/event-credit-m4.md: the 39 quests of the C++ spell effect category less the 33 now gated; module/src/spell/cast/resolve.rs check_target_faction for 2561; no item_template on-use slot names 23658, 24101-24108 or 26394 in the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source, counted by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 BattleGroundAV.h and SpellEffects.cpp."
+evidence = "vmangos d9173eca BattleGroundAV.cpp HandleKillUnit and the spell_template quest-completion effects of 23658 and 26394 in the pinned World Source. See conformance/vmangos-port-census/event-credit-m4.md."
 
 [[known_gaps]]
 description = "GameObject spell objectives receive the spell ID only for Open Lock, including completed battleground openings. Ordinary GameObject use correctly supplies zero. Other spells lack a resolved GameObject hit for quest credit."
