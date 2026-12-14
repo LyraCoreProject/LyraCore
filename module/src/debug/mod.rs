@@ -8,6 +8,7 @@ mod auth;
 mod encounter;
 mod eventai;
 pub(crate) mod fingerprint;
+mod fixture_rows;
 mod forms;
 mod honor;
 mod instance;

@@ -12,6 +12,8 @@ pub(crate) struct FixtureSchema {
 struct Column {
     name: String,
     quoted: bool,
+    identity: bool,
+    defaults_to_none: bool,
     declared: Option<String>,
     zero: Result<String, String>,
 }
@@ -60,7 +62,15 @@ impl FixtureSchema {
                                 )
                             })
                         });
+                        let resolved = kind["Ref"]
+                            .as_u64()
+                            .map_or(kind, |index| &types[index as usize]);
+                        let variants = &resolved["Sum"]["variants"];
                         Column {
+                            identity: is_identity(kind),
+                            defaults_to_none: defaults.get(&(index as u64)) == Some(&"01")
+                                && variants[0]["name"]["some"] == "some"
+                                && variants[1]["name"]["some"] == "none",
                             name: name.to_owned(),
                             quoted: kind.get("String").is_some(),
                             zero: match declared {
@@ -93,6 +103,27 @@ impl FixtureSchema {
     }
 
     pub(crate) fn insert(&self, table: &str, rows: &[&[Field]]) -> String {
+        self.encode(table, rows, false)
+    }
+
+    /// Match the debug reducer's closed set of fixture row types. No SQL
+    /// fallback is safe for these tables, even if all Option fields are None.
+    pub(crate) fn reducer_rows(&self, table: &str, rows: &[&[Field]]) -> Option<String> {
+        let variant = table.strip_prefix("game_")?;
+        match variant {
+            "creature_ai_state"
+            | "event_creature_data"
+            | "raid_lockout"
+            | "transport_passenger"
+            | "world_entity" => {
+                let values = self.encode(table, rows, true);
+                Some(format!(r#"{{"{variant}":{values}}}"#))
+            }
+            _ => None,
+        }
+    }
+
+    fn encode(&self, table: &str, rows: &[&[Field]], typed: bool) -> String {
         let columns = self
             .tables
             .get(table)
@@ -108,7 +139,9 @@ impl FixtureSchema {
                         .find(|column| column.name == *name)
                         .unwrap_or_else(|| panic!("{}", unknown_column(table, name, columns)));
                     let text = value.to_string();
-                    let literal = if column.quoted {
+                    let literal = if typed && column.quoted {
+                        serde_json::to_string(&text).unwrap()
+                    } else if column.quoted {
                         format!("'{}'", text.replace('\'', "''"))
                     } else {
                         text
@@ -118,23 +151,45 @@ impl FixtureSchema {
                         "{table}.{name} is named twice"
                     );
                 }
-                let cells: Vec<&str> = columns
+                let cells: Vec<String> = columns
                     .iter()
-                    .map(|column| match named.get(column.name.as_str()) {
-                        Some(literal) => literal.as_str(),
-                        None => match (&column.declared, &column.zero) {
-                            (Some(default), _) => default.as_str(),
-                            (None, Ok(zero)) => zero.as_str(),
-                            (None, Err(kind)) => panic!(
-                                "{table}.{} is {kind}, which has no SQL zero; name its value",
-                                column.name
-                            ),
-                        },
+                    .map(|column| {
+                        let value = match named.get(column.name.as_str()) {
+                            Some(literal) => literal.clone(),
+                            None if typed && column.defaults_to_none => r#"{"none":[]}"#.to_owned(),
+                            None => match (&column.declared, &column.zero) {
+                                (Some(default), _) | (None, Ok(default))
+                                    if typed && column.quoted =>
+                                {
+                                    serde_json::to_string(
+                                        &default[1..default.len() - 1].replace("''", "'"),
+                                    )
+                                    .unwrap()
+                                }
+                                (Some(default), _) | (None, Ok(default)) => default.clone(),
+                                (None, Err(kind)) => panic!(
+                                    "{table}.{} is {kind}, which has no SQL zero; name its value",
+                                    column.name
+                                ),
+                            },
+                        };
+                        if typed && column.identity {
+                            format!(r#"["{value}"]"#)
+                        } else {
+                            value
+                        }
                     })
                     .collect();
-                format!("({})", cells.join(","))
+                if typed {
+                    format!("[{}]", cells.join(","))
+                } else {
+                    format!("({})", cells.join(","))
+                }
             })
             .collect();
+        if typed {
+            return format!("[{}]", values.join(","));
+        }
         format!(
             "INSERT INTO {table} ({}) VALUES {}",
             column_list(columns),
@@ -376,6 +431,19 @@ mod tests {
                  VALUES (1,0x{zero},0x{source},'O''Bob')"
             )
         );
+    }
+
+    #[test]
+    fn typed_rows_preserve_option_defaults_and_batch_order_without_sql_literals() {
+        let schema = published_types();
+        assert_eq!(
+            schema.encode("game_capped", &[&[("id", &1)], &[("id", &2)]], true),
+            r#"[[1,{"none":[]}],[2,{"none":[]}]]"#
+        );
+        let values = schema.encode("game_fixture", &[&[("value_1", &7)]], true);
+        let rows: serde_json::Value = serde_json::from_str(&values).unwrap();
+        assert_eq!(rows[0][1][0], format!("0x{}", "0".repeat(64)));
+        assert_eq!(rows[0][3], "O'Bob");
     }
 
     #[test]

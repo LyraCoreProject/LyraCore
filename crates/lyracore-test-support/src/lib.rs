@@ -373,8 +373,12 @@ impl Standalone {
     }
 
     fn insert_rows_database(&self, database: &str, table: &str, rows: &[&[Field]]) {
-        let sql = self.published_schema(database).fixture.insert(table, rows);
-        self.assert_sql_database(database, &sql);
+        let schema = self.published_schema(database);
+        if let Some(argument) = schema.fixture.reducer_rows(table, rows) {
+            self.assert_call_database(database, "debug_insert_fixture_rows", &[&argument]);
+        } else {
+            self.assert_sql_database(database, &schema.fixture.insert(table, rows));
+        }
     }
 
     pub fn call(&self, reducer: &str, args: &[&str]) -> Output {
