@@ -92,12 +92,6 @@ symbol = "expire_auction"
 evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 1435-1463 schedules or settles individual expirations. insert_active_auction takes a prepared Listing and the importer has no auctionhousebot source. World.cpp:2001-2008 calls AuctionHouseBotMgr::Update. AuctionHouse/AuctionHouseBotMgr.cpp:22-116,118-180 loads prices and stacks, counts all listings and posts with owner zero. The bot defaults off."
 
 [[known_gaps]]
-description = "Two Characters on one Account can each post a local Listing in the same house even when the intended account limit is one. With Auction.AccountConcurrentLimit set to one, vmangos refuses the second with a system message and AUCTION_ERR_DATABASE."
-path = "module/src/auction.rs"
-symbol = "prepare_from_source"
-evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 916-948 and prepare_listing at 1687-1727 validate the item, terms and funds without counting Account listings. Handlers/AuctionHouseHandler.cpp:273-279 checks GetAccountAuctionCount before charging. AuctionHouse/AuctionHouseMgr.h:141 and AuctionHouseMgr.cpp:71-76 index by owner Account. World.cpp:538 defaults the limit to zero."
-
-[[known_gaps]]
 description = "Local Auction listings and bids have no trial restriction. vmangos refuses both for a trial-restricted Account with AUCTION_ERR_RESTRICTED_ACCOUNT."
 path = "module/src/native/auction.rs"
 symbol = "receive"
