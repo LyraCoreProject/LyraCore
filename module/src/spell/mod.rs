@@ -46,6 +46,7 @@ pub(crate) mod spellbook;
 pub(crate) mod stacking;
 pub(crate) mod tables;
 mod taxonomy;
+mod tonk;
 pub(crate) mod warlock;
 mod winter_veil;
 

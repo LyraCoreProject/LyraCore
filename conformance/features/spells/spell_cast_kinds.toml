@@ -72,6 +72,16 @@ symbol = "Spell::cast"
 status = "unverified"
 
 [[tests]]
+path = "module/src/spell/tonk.rs"
+function = "tonk_console_releases_only_an_active_player_pet"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/tonk.rs"
+function = "tonk_control_ends_once_with_damage_on_the_tonk_and_stun_on_the_player"
+rung = "unit"
+
+[[tests]]
 path = "module/src/spell/cannibalize.rs"
 function = "cannibalize_animates_matching_living_targets_and_resets_on_removal"
 rung = "unit"
@@ -2368,18 +2378,6 @@ path = "module/src/combat/attack_table.rs"
 function = "hammer_ranks_take_melee_crit_on_the_ranged_table"
 rung = "unit"
 
-
-[[known_gaps]]
-description = "Darkmoon Steam Tonk (24934) releases the active pet slot. Automatic resummoning after control ends remains unverified."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "resolve_in_pass"
-evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:44 DarkmoonSteamTonkControlConsoleScript (spell_darkmoon_steam_tonk_control_console). OnInit calls UnsummonPetTemporaryIfAny before summoning the Tonk. The cast path has no such pet handling for the console."
-
-[[known_gaps]]
-description = "Ending Steam Tonk control (24937) does not damage the tonk, stun and unroot the player or reset the nearby control console."
-path = "module/src/spell/tables.rs"
-symbol = "shed_in_scope"
-evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:426 spell_controlling_steam_tonk. Removal casts 27771 and 9179, removes 24935 and readies console 180524. Aura cleanup has no such branch."
 
 [[known_gaps]]
 description = "Demonic Sacrifice kills the pet directly. It skips the instant-kill combat log packet and the direct damage path."
