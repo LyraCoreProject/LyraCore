@@ -1,6 +1,6 @@
 use codec::update_mask::idx::EXPLORED_ZONES_WORDS;
 use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage, world::Packet};
-use spacetimedb::{ConnectionId, ReducerContext};
+use spacetimedb::ReducerContext;
 
 use crate::exploration::{game_character_explored, CharacterExplored};
 
@@ -68,25 +68,4 @@ pub(super) fn explored_words(
         }
     }
     words
-}
-
-/// Sets the explored words into `mask`; a word with no explored area stays unsent.
-pub(super) fn set_explored_words(mask: &mut codec::update_mask::UpdateMaskValues, words: &[u32]) {
-    for (index, &word) in (0u16..).zip(words).filter(|(_, word)| **word != 0) {
-        mask.set_u32(
-            codec::update_mask::idx::PLAYER_EXPLORED_ZONES_1 + index,
-            word,
-        );
-    }
-}
-
-pub(super) fn replay_exploration(ctx: &ReducerContext, connection: ConnectionId, guid: u64) {
-    let words = explored_words(ctx, guid);
-    if words.iter().all(|word| *word == 0) {
-        return;
-    }
-    let mut mask = codec::update_mask::UpdateMaskValues::new();
-    set_explored_words(&mut mask, &words);
-    let (opcode, body) = codec::build_values_update_raw(guid, &mask);
-    super::send_raw(ctx, connection, opcode, body, false);
 }

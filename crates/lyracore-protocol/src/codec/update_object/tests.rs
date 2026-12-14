@@ -1003,6 +1003,26 @@ fn a_creature_create_omits_a_zero_target_guid() {
 }
 
 #[test]
+fn a_reconnecting_passengers_self_create_contains_only_discovered_zone_words() {
+    use crate::codec::update_mask::idx::EXPLORED_ZONES_WORDS;
+
+    let character = unit_view(lyracore_shared::constants::type_mask::PLAYER);
+    let mut create =
+        build_self_create_object(&character, &DefenceView::default(), 0, &[], &[], &[]).unwrap();
+    let mut words = [0; EXPLORED_ZONES_WORDS as usize];
+    words[3] = 1 << 29;
+    words[6] = 1 << 4;
+    words[21] = 1 << 16;
+    set_create_explored_zones(&mut create, &words);
+    let update = sent(&create.packet());
+    assert_eq!(update.field(1111), None);
+    assert_eq!(update.field(1114), Some(1 << 29));
+    assert_eq!(update.field(1117), Some(1 << 4));
+    assert_eq!(update.field(1132), Some(1 << 16));
+    assert_eq!(update.field(1174), None);
+}
+
+#[test]
 fn a_character_create_carries_the_offhand_weapon_timer() {
     let character = EntityView {
         offhand_attack_time_ms: Some(1300),
