@@ -768,7 +768,6 @@ fn sheathing_ends_a_channel_that_sheathing_cancels_even_without_a_change() {
         &[
             ("duration_ms", &CHANNEL_DURATION_MS),
             ("cast_flags", &CAST_FLAG_CHANNELED),
-            ("is_negative", &false),
             ("channel_interrupt_flags", &SHEATHING_CANCELS),
         ],
         &[
@@ -780,6 +779,10 @@ fn sheathing_ends_a_channel_that_sheathing_cancels_even_without_a_change() {
             ("period_ms", &PERIOD_MS),
         ],
     );
+    // insert_spell names every fixture negative; a self-cast regen channel is positive.
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET is_negative = false WHERE spell_id = {SHEATH_CHANNEL}"
+    ));
     let channel = |flags: u32| {
         shard.assert_sql(&format!(
             "UPDATE game_spell SET channel_interrupt_flags = {flags} WHERE spell_id = {SHEATH_CHANNEL}"
