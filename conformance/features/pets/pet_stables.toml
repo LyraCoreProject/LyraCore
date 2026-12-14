@@ -36,10 +36,10 @@ symbol = "materialize_beside"
 evidence = "vmangos d9173eca src/game/Objects/Creature.cpp CreatureCreatePos::SelectFinalPoint calls GetClosePoint. With position collision enabled, Object.cpp WorldObject::GetNearPointAroundPosition considers occupied angles and alternative positions."
 
 [[known_gaps]]
-description = "On retrieval the owner gets two pet bars and repeated pet stats. The vmangos trace has one pet bar and one set of stats in the pet CREATE."
+description = "The retrieved pet’s stats still arrive in a VALUES update after CREATE. The vmangos trace carries them in the pet CREATE."
 path = "module/src/native/pet.rs"
-symbol = "PetReplay::send"
-evidence = "pet_stables step unstable in https://github.com/LyraCoreProject/LyraCore/actions/runs/48772646658 on modified branch 739a053a9. Two extra 0x0179 packets against one missing, and duplicate 0x00A9 fields 149-155. At 867dc2487 both PetReplay::send and pet_spell::pet_built send the bar and sheet. vmangos d9173eca src/game/Objects/Pet.cpp:406."
+symbol = "sheet_changed"
+evidence = "pet_stables step unstable in https://github.com/LyraCoreProject/LyraCore/actions/runs/48772646658. The initial grant now defers the sheet and bar to pet_spell::pet_built, which sends the stats separately. vmangos d9173eca src/game/Objects/Pet.cpp:406."
 
 [[tests]]
 path = "module/tests/pet_stable.rs"

@@ -20,7 +20,9 @@ use crate::{
     creatures::PetRenameRefusal,
     game_class_level_stats, game_spell, game_world_entity,
 };
-use crate::{game_creature_template, game_hunter_pet_protocol, HunterPetProtocol};
+use crate::{
+    game_creature_template, game_hunter_pet_protocol, game_live_pet_kind, HunterPetProtocol,
+};
 
 /// Only Hunter pet identities publish UNIT_FIELD_PETNUMBER, the low word of their saved id.
 pub(super) fn queried_pet(kind: crate::creatures::PetKind, requested: u32) -> Option<u64> {
@@ -716,6 +718,17 @@ impl PetReplay {
         // A charmed creature has no Hunter pet sheet and no mounted-owner mode.
         if crate::spell::charm::is_character_charm(&pet) {
             send_bar(ctx, connection, pet_spells(ctx, &pet));
+            return Ok(());
+        }
+        // Insertion grants visibility before the live kind, saved bar and passives are ready.
+        // pet_built sends the finished bar and sheet. Later grants still need both here.
+        if ctx
+            .db
+            .game_live_pet_kind()
+            .pet_guid()
+            .find(self.guid)
+            .is_none()
+        {
             return Ok(());
         }
         let (opcode, body) = sheet(ctx, &pet);
