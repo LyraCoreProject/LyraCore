@@ -309,7 +309,9 @@ pub(crate) fn collect(
 pub(crate) fn script_loads(dump: &impl crate::dump::TableRows) -> Result<HashSet<u64>> {
     use lyracore_shared::eventai::ScriptTable;
     let mut loads = HashSet::new();
-    let mut grouped = HashSet::new();
+    // instance_ruins_of_ahnqiraj::Update calls LoadCreatureSpawnWithGroup
+    // after Kurinnaxx dies. The squad keeps DISABLED until that call.
+    let mut grouped = HashSet::from([301311_u64]);
     for table in ScriptTable::ALL
         .into_iter()
         .map(ScriptTable::source_table)
@@ -328,21 +330,19 @@ pub(crate) fn script_loads(dump: &impl crate::dump::TableRows) -> Result<HashSet
             }
         }
     }
-    if !grouped.is_empty() {
-        let groups = dump.columns("creature_groups", &["leader_guid", "member_guid"])?;
-        let mut leaders = grouped.clone();
-        for row in groups.iter() {
-            if grouped.contains(&row.number::<u64>("member_guid")?) {
-                leaders.insert(row.number::<u64>("leader_guid")?);
-            }
+    let groups = dump.columns("creature_groups", &["leader_guid", "member_guid"])?;
+    let mut leaders = grouped.clone();
+    for row in groups.iter() {
+        if grouped.contains(&row.number::<u64>("member_guid")?) {
+            leaders.insert(row.number::<u64>("leader_guid")?);
         }
-        for row in groups.iter() {
-            if leaders.contains(&row.number::<u64>("leader_guid")?) {
-                loads.insert(row.number("member_guid")?);
-            }
-        }
-        loads.extend(leaders);
     }
+    for row in groups.iter() {
+        if leaders.contains(&row.number::<u64>("leader_guid")?) {
+            loads.insert(row.number("member_guid")?);
+        }
+    }
+    loads.extend(leaders);
     Ok(loads)
 }
 
@@ -575,6 +575,33 @@ pub(crate) mod tests {
         for row in crate::load::texts(&plan.membership_rows) {
             assert!(row.contains("population_id=12884901889,entry=10,choices='10,20'"));
         }
+    }
+
+    #[test]
+    fn andorovs_native_load_keeps_the_disabled_formation_together() {
+        let source = vmangos_source();
+        source
+            .fixture_connection()
+            .execute_batch(
+                "INSERT INTO creature_groups VALUES (301311,301311),(301311,301312),
+                (301311,301313),(301311,301314),(301311,301315),(8,9);",
+            )
+            .unwrap();
+        use lyracore_shared::eventai::ScriptTable;
+        for table in ScriptTable::ALL
+            .into_iter()
+            .map(ScriptTable::source_table)
+            .chain(["creature_ai_scripts"])
+        {
+            source
+                .fixture_connection()
+                .execute_batch(&format!(
+                    "CREATE TABLE {table} (command INTEGER, datalong INTEGER, datalong2 INTEGER);"
+                ))
+                .unwrap();
+        }
+        let loads = script_loads(&source).unwrap();
+        assert_eq!(loads, (301311..=301315).collect());
     }
 
     #[test]

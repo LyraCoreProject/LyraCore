@@ -144,7 +144,7 @@ impl GameObjectSight {
     }
 }
 
-fn placed_object(
+pub(crate) fn placed_object(
     ctx: &ReducerContext,
     source: u64,
     map_id: u32,

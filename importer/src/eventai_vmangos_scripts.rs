@@ -719,6 +719,15 @@ pub(super) fn eventai_gameobject(
 
 fn gameobject_command(source: &Source, command: &Command) -> Result<String, String> {
     let [value, seconds, ..] = command.longs;
+    // A pool point may be absent, already active, or on another map. Preserve
+    // the command so its failure policy runs at the authored time.
+    if let Some(guid) = source.world.pooled_gameobjects.get(&value) {
+        match command.kind {
+            9 => return Ok(format!("respawn-gameobject:{guid}:{}", seconds.max(5))),
+            81 => return Ok(format!("despawn-go:{guid}:{seconds}")),
+            _ => {}
+        }
+    }
     match command.kind {
         9 if source.world.summoned_gameobjects.contains(&value) => Ok(format!(
             "respawn-gameobject:{}:{}",
@@ -4760,6 +4769,58 @@ mod tests {
     }
 
     #[test]
+    fn andorov_failure_targets_each_squad_member_before_the_group_despawn() {
+        let mut source = source();
+        let mut reset = vec![step(37, [1, 2, 0, 0])];
+        for spawn in 301311..=301315 {
+            let entry = if spawn == 301311 { 15471 } else { 15473 };
+            source.world.creature_spawns.insert(spawn, entry);
+            reset.push(aimed(34, [0; 4], (11, [spawn, 0]), SWAP_FINAL));
+        }
+        let mut group = launch_script(154711);
+        group.kind = 90;
+        group.delay = 1;
+        reset.push(group);
+        start_from(&mut source, ScriptTable::Generic, 153912, reset);
+        start_from(
+            &mut source,
+            ScriptTable::Generic,
+            154711,
+            vec![step(18, [0, 900, 0, 0])],
+        );
+        let scripts = Scripts::compile(&source, &HashSet::new());
+        assert_eq!(
+            scripts.closure([153912]).unwrap(),
+            BTreeSet::from([153912, 154711])
+        );
+        let steps = &scripts.definitions[&153912].steps;
+        for (&spawn, &entry) in &source.world.creature_spawns {
+            let guid = crate::world_import::world_guid(entry.into(), spawn.into());
+            assert!(steps
+                .iter()
+                .any(|s| s.contains(&format!("creature-guid:{guid}>source,set-home:"))));
+        }
+    }
+
+    #[test]
+    fn hakkars_cross_map_pool_reference_keeps_the_next_step() {
+        let mut source = source();
+        let point = lyracore_shared::guid::gameobject_pool_point((1 << 40) | 100001);
+        source.world.pooled_gameobjects.insert(100001, point);
+        let script = compile_script(
+            &source,
+            &HashSet::new(),
+            ScriptTable::QuestEnd,
+            8183,
+            &[step(9, [100001, 60, 0, 0]), step(1, [22, 0, 0, 0])],
+        )
+        .unwrap();
+        assert!(script.steps[0].ends_with("failure-policy:continue"));
+        assert!(script.steps[1].ends_with(&format!("respawn-gameobject:{point}:60")));
+        assert_eq!(script.steps.len(), 3);
+    }
+
+    #[test]
     fn missing_participant_flag_guards_the_original_pair_before_a_search() {
         let mut source = placed();
         source.evaluable.insert(7);
@@ -4772,7 +4833,9 @@ mod tests {
         attack.condition = 7;
         assert_eq!(compiled_for(&source, ScriptTable::Event, attack).unwrap(),
             "selected>map-event-source:3379,require-initial:7~selected>map-event-source:3379,attack-start");
-        let mut despawn = step(81, [700, 60, 0, 0]);
+        let point = lyracore_shared::guid::gameobject_pool_point((1 << 40) | 25531);
+        source.world.pooled_gameobjects.insert(25531, point);
+        let mut despawn = step(81, [25531, 60, 0, 0]);
         despawn.flags = SKIP_MISSING_TARGETS | ABORT_ON_FAILURE;
         let script = compile_script(
             &source,
@@ -4784,7 +4847,7 @@ mod tests {
         .unwrap();
         assert!(script.steps[0].ends_with("failure-policy:abort"));
         assert!(script.steps[1].ends_with("require-initial:0"));
-        assert!(script.steps[2].contains("despawn-go:"));
+        assert!(script.steps[2].ends_with(&format!("despawn-go:{point}:60")));
     }
 
     #[test]
