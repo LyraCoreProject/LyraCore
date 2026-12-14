@@ -76,6 +76,7 @@ struct Shown {
 struct Variant {
     freshness: codec::CreateFreshness,
     dynamic_flags: u32,
+    player_flags: u32,
     health: (u32, u32),
 }
 
@@ -95,6 +96,7 @@ struct Unit {
     items: Vec<codec::ItemInstanceView>,
     passenger_movement: Option<Vec<u8>>,
     health: super::health::VisibleHealth,
+    flags: super::view::VisiblePlayerFlags,
     pet: Option<super::pet::PetReplay>,
     attack: Option<super::combat::AttackReplay>,
     auras: Vec<Packet>,
@@ -118,6 +120,7 @@ impl Shown {
                     .ok_or("AOI Grant refers to missing WorldEntity")?;
                 let mut view = super::view::entity(ctx, &entity);
                 super::taxi::create_spline(ctx, entity.guid, &mut view);
+                let flags = super::view::VisiblePlayerFlags::of(ctx, &entity, view.player_flags);
                 let items = if entity.is_player() {
                     super::view::equipment(ctx, entity.guid)
                 } else {
@@ -140,6 +143,7 @@ impl Shown {
                     items,
                     passenger_movement: super::transport::passenger_movement(ctx, &entity),
                     health: super::health::VisibleHealth::of(ctx, &entity),
+                    flags,
                     pet: super::pet::replay_of(ctx, &entity),
                     attack: super::combat::replay_of(ctx, guid),
                     auras: super::aura::seen(ctx, guid),
@@ -230,6 +234,7 @@ impl Shown {
                 },
                 dynamic_flags: super::loot::dynamic_flags(ctx, &unit.entity, viewer),
                 health: unit.health.to(viewer),
+                player_flags: unit.flags.to(viewer),
             },
             Subject::Object { always_known, .. } => Variant {
                 freshness: if *always_known {
@@ -238,6 +243,7 @@ impl Shown {
                     fresh
                 },
                 dynamic_flags: 0,
+                player_flags: 0,
                 health: (0, 0),
             },
         };
@@ -311,6 +317,7 @@ impl Subject {
         let mut message = match self {
             Self::Unit(unit) => {
                 unit.view.dynamic_flags = variant.dynamic_flags;
+                unit.view.player_flags = variant.player_flags;
                 (unit.view.health, unit.view.max_health) = variant.health;
                 let mut message = codec::build_peer_create_object(&unit.view, &unit.items)
                     .map_err(|error| error.to_string())?;
@@ -361,6 +368,15 @@ pub(crate) fn grant_added(ctx: &ReducerContext, grant: &AoiGrant, newly_added: b
     false
 }
 
+/// Player::DestroyForPlayer sends worn items and equipped bags in slot order after the player.
+fn peer_item_slots(grant: &AoiGrant) -> Option<std::ops::RangeInclusive<u8>> {
+    use lyracore_shared::constants::starter_item::BACKPACK_SLOT_0;
+    (grant.layer == WORLD_ENTITY
+        && grant.viewer_guid != grant.entity_guid
+        && lyracore_shared::guid::high(grant.entity_guid) == 0)
+        .then_some(0..=BACKPACK_SLOT_0 - 1)
+}
+
 pub(crate) fn grant_removed(ctx: &ReducerContext, grant: &AoiGrant) {
     if let Some(player) = super::world_session(ctx, grant.viewer_guid) {
         if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
@@ -372,6 +388,25 @@ pub(crate) fn grant_removed(ctx: &ReducerContext, grant: &AoiGrant) {
         match result {
             Ok(packet) => {
                 recipient_packet(ctx, player.connection_id, grant, Some(packet), false);
+                if let Some(slots) = peer_item_slots(grant) {
+                    let mut items: Vec<_> =
+                        crate::items::items_in_slots(ctx, grant.entity_guid, slots)
+                            .map(|item| (item.slot, item.guid))
+                            .collect();
+                    items.sort_unstable();
+                    for (_, guid) in items {
+                        let packet = super::bounded(ServerOpcodeMessage::SMSG_DESTROY_OBJECT(
+                            codec::build_destroy_object(guid),
+                        ));
+                        super::send_raw(
+                            ctx,
+                            player.connection_id,
+                            packet.opcode,
+                            packet.body,
+                            false,
+                        );
+                    }
+                }
                 if grant.layer == WORLD_ENTITY {
                     super::pet::removed(
                         ctx,
@@ -456,10 +491,37 @@ pub(super) fn create(
 
 pub(crate) fn refresh_player_flags(ctx: &ReducerContext, guid: u64) {
     if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
-        let flags = super::view::player_flags(ctx, &unit);
-        let (opcode, body) = codec::build_player_flags_values(guid, Some(flags), None);
-        broadcast(ctx, guid, opcode, body, false);
+        send_player_flags(ctx, &unit, true, None);
     }
+}
+
+fn send_player_flags(ctx: &ReducerContext, unit: &WorldEntity, changed: bool, bytes: Option<u32>) {
+    use crate::aoi::game_aoi_grant;
+    let flags = changed.then(|| super::view::player_flags(ctx, unit));
+    if let Some(value) = flags {
+        let visible = super::view::VisiblePlayerFlags::of(ctx, unit, value);
+        if !visible.raid_mates.is_empty() {
+            for grant in ctx
+                .db
+                .game_aoi_grant()
+                .by_subject()
+                .filter((WORLD_ENTITY, unit.guid))
+            {
+                let viewer = grant.viewer_guid;
+                if !super::is_world_porting(ctx, viewer) {
+                    let (opcode, body) = codec::build_player_flags_values(
+                        unit.guid,
+                        Some(visible.to(viewer)),
+                        bytes,
+                    );
+                    super::send_raw_to_character(ctx, viewer, opcode, body);
+                }
+            }
+            return;
+        }
+    }
+    let (opcode, body) = codec::build_player_flags_values(unit.guid, flags, bytes);
+    broadcast(ctx, unit.guid, opcode, body, false);
 }
 
 pub(super) fn broadcast(
@@ -623,13 +685,13 @@ fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, updat
             broadcast(ctx, new.guid, opcode, body, exclude_self);
         }
         Update::PlayerFlags => {
-            let (opcode, body) = codec::build_player_flags_values(
-                new.guid,
-                (old.player_flags != new.player_flags).then(|| super::view::player_flags(ctx, new)),
+            send_player_flags(
+                ctx,
+                new,
+                old.player_flags != new.player_flags,
                 (old.unit_bytes_1 != new.unit_bytes_1)
                     .then(|| codec::client_unit_bytes_1(new.unit_bytes_1, new.unit_bytes_0)),
             );
-            broadcast(ctx, new.guid, opcode, body, false);
         }
         Update::Health => {
             super::health::send(ctx, new);
@@ -847,6 +909,24 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn departing_players_destroy_equipment_and_bags_but_no_backpack_items_for_peers() {
+        let mut grant = AoiGrant {
+            id: 1,
+            viewer_guid: 1,
+            layer: WORLD_ENTITY,
+            entity_guid: 2,
+        };
+        assert_eq!(peer_item_slots(&grant), Some(0..=22));
+        grant.viewer_guid = 2;
+        assert_eq!(peer_item_slots(&grant), None);
+        grant.entity_guid = lyracore_shared::guid::creature(123, 4);
+        assert_eq!(peer_item_slots(&grant), None);
+        grant.layer = GAME_OBJECT;
+        grant.entity_guid = 3;
+        assert_eq!(peer_item_slots(&grant), None);
+    }
 
     fn sent_fields(update: &Update) -> Vec<(u16, u32)> {
         let Update::Values { body, .. } = update else {

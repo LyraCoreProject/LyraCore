@@ -586,11 +586,11 @@ path = "module/src/honor/mod.rs"
 symbol = "standings"
 evidence = "At d9173eca, HonorMgr.cpp HonorMaintenancer::LoadWeeklyScores reads every row of character_honor_cp and characters. honor/mod.rs standings withholds the pass when peer::role names a role, because per-Shard standings pay inflated rank points: a pool of one earns 3000 for any 15 kills. No Peer Call carries a week's scores to the Realm Shard or the standings back."
 
-[[known_gaps]]
-description = "A Character in an arena area shows PLAYER_FLAGS_FFA_PVP to every viewer, members of its own group too, so a group member's client draws it as an enemy that the server keeps friendly and refuses to let it attack. vmangos clears the bit in the PLAYER_FLAGS it sends a viewer in the same raid."
+# vmangos d9173eca Object.cpp:828-835 BuildValuesUpdate.
+[[tests]]
 path = "module/src/native/view.rs"
-symbol = "entity"
-evidence = "Source reading, not measured. At d9173eca, Object.cpp Object::BuildValuesUpdate sends PLAYER_FLAGS without PLAYER_FLAGS_FFA_PVP when the owner IsInSameRaidWith the target. native::view::entity builds one PLAYER_FLAGS for every viewer, and native::visibility::entity_changed sends one shared VALUES update."
+function = "arena_flags_hide_only_free_for_all_from_raid_mates"
+rung = "unit"
 
 [[known_gaps]]
 description = "A civilian that a script marks as giving no kill reward is a Dishonorable Kill only when grey to the killer."
@@ -616,11 +616,11 @@ path = "module/src/loot/tag.rs"
 symbol = "death_entitlement"
 evidence = "At d9173eca, Unit.cpp Unit::Kill takes GetOriginalLootRecipient (ObjectAccessor::FindPlayer) as pPlayerTap and keeps the killer's GetCharmerOrOwnerPlayerOrPlayerItself when it is not found. death_entitlement reads the tagger's entity from this World Shard's game_world_entity."
 
-[[known_gaps]]
-description = "A Character who joins the tagging Group after the tag, or leaves it and rejoins, gets no share of the kill: no experience, quest credit, honor, reputation or loot, and it sees the creature as tapped by another. vmangos reads the Group's members at the death. 389 quests at patch 10 or lower have a creature kill objective that is not a spell cast."
+# vmangos d9173eca Group.cpp:2365-2410 RewardGroupAtKill and Creature.cpp:1615-1632 IsTappedBy.
+[[tests]]
 path = "module/src/loot/tag.rs"
-symbol = "record_first_threat"
-evidence = "At d9173eca, Group.cpp Group::RewardGroupAtKill and Creature.cpp Creature::IsTappedBy read the Group's members when they run. record_first_threat writes game_creature_quest_tap_member for the Group's members at the tag, revoke_group_member deletes a leaver's row, and death_entitlement pays a living tag-time Group only through those rows."
+function = "kill_rewards_follow_joiners_and_rejoiners_and_count_the_tagger_once"
+rung = "unit"
 
 [[known_gaps]]
 description = "A creature that Players dealt 35% or less of the damage to still pays its Loot Tag: loot, experience, quest credit, honor and reputation. vmangos clears the loot recipient, so no one may loot the corpse, and rewards only the Character that lands the killing blow, if one does, as though it had no Group: honor, reputation and quest credit, and no experience. Above 35%, vmangos scales the experience by the Players' share of the damage. 354 of the 10,381 creature templates at patch 10 or lower carry CREATURE_STATIC_FLAG_CORPSE_RAID, which exempts them. The Module keeps no damage total by origin; threat rows are no substitute, since threat is scaled, includes heals and taunts, and leaves out creatures. The rule needs a row per creature in combat with two damage totals, written on every damaging hit and cleared when the creature leaves combat, which adds a write to every hit."

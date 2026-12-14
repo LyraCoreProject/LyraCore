@@ -83,6 +83,7 @@ pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<
     let entities = ctx.db.game_world_entity();
     for guid in characters {
         crate::aoi::party_visibility_changed(ctx, guid);
+        super::loot::refresh_taps(ctx, guid);
         let character = entities.guid().find(guid);
         for unit in character
             .into_iter()
@@ -91,13 +92,17 @@ pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<
         {
             let mut fields = UpdateMaskValues::new();
             fields.set_u32(idx::UNIT_FACTIONTEMPLATE, unit.faction_template);
-            if unit.is_player() {
-                fields.set_u32(idx::PLAYER_FLAGS, super::view::player_flags(ctx, &unit));
-            }
+            let flags = unit.is_player().then(|| {
+                super::view::VisiblePlayerFlags::of(
+                    ctx,
+                    &unit,
+                    super::view::player_flags(ctx, &unit),
+                )
+            });
             // ForceValuesUpdateAtIndex coalesces the changed fields. Each viewer
             // receives just one version, including on the transition out of a party.
             let visible = VisibleHealth::of(ctx, &unit);
-            let mut packets = [None, None];
+            let mut packets = [[None, None], [None, None]];
             for grant in ctx
                 .db
                 .game_aoi_grant()
@@ -110,11 +115,16 @@ pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<
                 }
                 let (health, maximum) = visible.to(viewer);
                 let raw = (health, maximum) == (unit.health, unit.max_health);
-                let (opcode, body) = packets[usize::from(raw)].get_or_insert_with(|| {
-                    fields.set_u32(idx::UNIT_HEALTH, health);
-                    fields.set_u32(idx::UNIT_MAXHEALTH, maximum);
-                    codec::build_values_update_raw(unit.guid, &fields)
-                });
+                let masked = flags.as_ref().is_some_and(|f| f.to(viewer) != f.flags);
+                let (opcode, body) = packets[usize::from(raw)][usize::from(masked)]
+                    .get_or_insert_with(|| {
+                        if let Some(flags) = &flags {
+                            fields.set_u32(idx::PLAYER_FLAGS, flags.to(viewer));
+                        }
+                        fields.set_u32(idx::UNIT_HEALTH, health);
+                        fields.set_u32(idx::UNIT_MAXHEALTH, maximum);
+                        codec::build_values_update_raw(unit.guid, &fields)
+                    });
                 super::send_raw_to_character(ctx, viewer, *opcode, body.clone());
             }
         }

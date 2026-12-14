@@ -4,7 +4,6 @@ use spacetimedb::{table, ReducerContext, Table};
 
 use super::LootRefusal;
 use lyracore_shared::constants::player_flags;
-use lyracore_shared::group::RAID_MAX_MEMBERS;
 
 use crate::game_world_entity;
 
@@ -113,7 +112,6 @@ impl DeathEntitlement {
 pub(crate) enum LiveLootTagEligibility {
     Available,
     Foreign,
-    ReadLimit,
 }
 
 pub(crate) fn controlling_character(ctx: &ReducerContext, source_guid: u64) -> Option<u64> {
@@ -162,17 +160,6 @@ pub(crate) fn record_first_threat(
     };
 
     let group = crate::group::group_of(ctx, character_guid);
-    let mut members: BTreeSet<u64> = group
-        .as_ref()
-        .map(|membership| {
-            crate::group::members_of(ctx, membership.group_id)
-                .into_iter()
-                .map(|member| member.character_guid)
-                .collect()
-        })
-        .unwrap_or_default();
-    members.insert(character_guid);
-
     tags.insert(CreatureQuestTap {
         creature_guid,
         character_guid,
@@ -185,15 +172,6 @@ pub(crate) fn record_first_threat(
                 group_id: membership.group_id,
             });
     }
-    let tag_members = ctx.db.game_creature_quest_tap_member();
-    for character_guid in members {
-        tag_members.insert(CreatureQuestTapMember {
-            id: 0,
-            creature_guid,
-            character_guid,
-        });
-    }
-
     let stored = (creature.dynamic_flags | lyracore_shared::constants::unit_dynamic_flags::TAPPED)
         & !lyracore_shared::constants::unit_dynamic_flags::TAPPED_BY_PLAYER;
     if creature.dynamic_flags != stored {
@@ -231,23 +209,12 @@ pub(crate) fn death_entitlement(
             fallen: Vec::new(),
         });
     };
-    let candidates: BTreeSet<u64> = if tag_group.is_some() {
-        ctx.db
-            .game_creature_quest_tap_member()
-            .by_creature()
-            .filter(&creature_guid)
-            .map(|member| member.character_guid)
-            .filter(|guid| {
-                has_tag_rights(tagger_guid, *guid, tag_group, current_group_id(ctx, *guid))
-            })
-            .collect()
-    } else {
+    let candidates = reward_candidates(
+        tagger_guid,
         crate::group::members_of(ctx, group_id)
             .into_iter()
-            .map(|member| member.character_guid)
-            .chain([tagger_guid])
-            .collect()
-    };
+            .map(|member| member.character_guid),
+    );
     let reach = entities.guid().find(creature_guid).map(|creature| {
         super::LootRewardReach::of_creature_at(ctx, &creature, map_id, instance_id, x, y)
     });
@@ -287,6 +254,11 @@ pub(crate) fn death_entitlement(
         recipients,
         fallen,
     })
+}
+
+// Group::RewardGroupAtKill visits current members and then the original tagger exactly once.
+fn reward_candidates(tagger: u64, members: impl Iterator<Item = u64>) -> BTreeSet<u64> {
+    members.chain([tagger]).collect()
 }
 
 fn tagger(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
@@ -348,65 +320,19 @@ pub(crate) fn live_loot_tag_eligibility(
     else {
         return LiveLootTagEligibility::Available;
     };
-    let members: Vec<_> = ctx
-        .db
-        .game_creature_quest_tap_member()
-        .by_creature()
-        .filter(&creature_guid)
-        .take(RAID_MAX_MEMBERS + 1)
-        .collect();
-    if members.len() > RAID_MAX_MEMBERS {
-        return LiveLootTagEligibility::ReadLimit;
-    }
-    let group_id = living_tag_group(ctx, creature_guid);
-    if members
-        .iter()
-        .any(|member| member.character_guid == character_guid)
-        && has_tag_rights(
-            tag.character_guid,
-            character_guid,
-            group_id,
-            current_group_id(ctx, character_guid),
-        )
-    {
+    if has_tag_rights(
+        tag.character_guid,
+        character_guid,
+        living_tag_group(ctx, creature_guid),
+        current_group_id(ctx, character_guid),
+    ) {
         LiveLootTagEligibility::Available
     } else {
         LiveLootTagEligibility::Foreign
     }
 }
 
-// Rejoining must not restore rights from an earlier Loot Tag snapshot; the tagger keeps theirs.
 pub(crate) fn revoke_group_member(ctx: &ReducerContext, group_id: u64, character_guid: u64) {
-    let tagged_creatures: Vec<u64> = ctx
-        .db
-        .game_creature_loot_tag_group()
-        .iter()
-        .filter(|tag| tag.group_id == group_id)
-        .map(|tag| tag.creature_guid)
-        .collect();
-    let members = ctx.db.game_creature_quest_tap_member();
-    for creature_guid in tagged_creatures {
-        let tagger_departs = ctx
-            .db
-            .game_creature_quest_tap()
-            .creature_guid()
-            .find(creature_guid)
-            .is_some_and(|tag| tag.character_guid == character_guid);
-        if tagger_departs {
-            continue;
-        }
-        for member in members
-            .by_creature()
-            .filter(&creature_guid)
-            .filter(|member| member.character_guid == character_guid)
-            .collect::<Vec<_>>()
-        {
-            members.id().delete(member.id);
-        }
-        if let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) {
-            crate::native::visibility::loot_flags(ctx, &creature);
-        }
-    }
     super::rolls::drop_departed_votes(ctx, group_id, character_guid);
 }
 
@@ -756,7 +682,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
         ctx,
         grouped,
         LOOT_TAG_FIXTURE_CHARACTER_E,
-        LiveLootTagEligibility::Foreign,
+        LiveLootTagEligibility::Available,
     )?;
     crate::group::remove_member(
         ctx,
@@ -774,7 +700,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
         ctx,
         grouped,
         LOOT_TAG_FIXTURE_CHARACTER_C,
-        LiveLootTagEligibility::Foreign,
+        LiveLootTagEligibility::Available,
     )?;
     move_fixture_entity(ctx, LOOT_TAG_FIXTURE_CHARACTER_D, base_x + 100.0)?;
     expect_live_loot_tag_eligibility(
@@ -783,20 +709,19 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
         LOOT_TAG_FIXTURE_CHARACTER_D,
         LiveLootTagEligibility::Available,
     )?;
-    let tagger_xp = entity_xp(ctx, LOOT_TAG_FIXTURE_CHARACTER_A)?;
-    let foreign_xp = entity_xp(ctx, LOOT_TAG_FIXTURE_CHARACTER_B)?;
-    if !crate::combat::kill_creature(ctx, grouped, Some(LOOT_TAG_FIXTURE_CHARACTER_B)) {
-        return Err("grouped fixture creature did not die".to_string());
-    }
-    if corpse_eligible_recipients(ctx, grouped) != vec![LOOT_TAG_FIXTURE_CHARACTER_A]
-        || entity_xp(ctx, LOOT_TAG_FIXTURE_CHARACTER_A)? <= tagger_xp
-        || entity_xp(ctx, LOOT_TAG_FIXTURE_CHARACTER_B)? != foreign_xp
-    {
-        return Err(
-            "tag-owned death rewarded a leaver who rejoined, later joiner, distant member, or foreign killer"
-                .to_string(),
-        );
-    }
+    let eligible = [
+        LOOT_TAG_FIXTURE_CHARACTER_A,
+        LOOT_TAG_FIXTURE_CHARACTER_C,
+        LOOT_TAG_FIXTURE_CHARACTER_E,
+    ];
+    kill_and_expect_rewards(
+        ctx,
+        grouped,
+        LOOT_TAG_FIXTURE_CHARACTER_B,
+        &eligible,
+        &[LOOT_TAG_FIXTURE_CHARACTER_B, LOOT_TAG_FIXTURE_CHARACTER_D],
+        &eligible,
+    )?;
 
     let departed_tagger = fixture_creature_guid(14);
     insert_fixture_entity(ctx, &origin, departed_tagger, base_x, false, 0);
@@ -1454,11 +1379,23 @@ fn entity_xp(ctx: &ReducerContext, guid: u64) -> Result<u32, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{has_loot_rights, has_tag_rights};
+    use super::{has_loot_rights, has_tag_rights, reward_candidates};
 
     const TAGGER: u64 = 1;
     const OTHER: u64 = 2;
     const GROUP: u64 = 10;
+
+    #[test]
+    fn kill_rewards_follow_joiners_and_rejoiners_and_count_the_tagger_once() {
+        let members = [TAGGER, OTHER, 3];
+        let paid = reward_candidates(TAGGER, members.into_iter());
+        assert_eq!(paid.into_iter().collect::<Vec<_>>(), members);
+        let after_departure = reward_candidates(TAGGER, [OTHER, 4].into_iter());
+        assert_eq!(
+            after_departure.into_iter().collect::<Vec<_>>(),
+            [TAGGER, OTHER, 4]
+        );
+    }
 
     #[test]
     fn tagger_keeps_rights_when_the_tagging_group_disbands() {

@@ -76,6 +76,9 @@ pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
             idx::GAMEOBJECT_ANIMPROGRESS,
             go.animation_progress.unwrap_or(100),
         );
+    if let Some((faction, _)) = lyracore_shared::battleground::alterac_beacon(go.template_entry) {
+        fields.set_u32(idx::GAMEOBJECT_FACTION, faction);
+    }
     set_gameobject_pose(&mut fields, go.x, go.y, go.z, go.orientation);
     ObjectCreate::new(
         go.guid,

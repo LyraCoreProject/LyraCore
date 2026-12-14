@@ -99,15 +99,13 @@ pub struct BattlegroundQueueSettings {
     pub balanced_invitations: bool,
 }
 
-// Deriving Default conflicts with the table column's migration default.
-#[allow(clippy::derivable_impls)]
 impl Default for BattlegroundQueueSettings {
     fn default() -> Self {
         Self {
             id: 0,
             randomize: false,
             testing: false,
-            balanced_invitations: false,
+            balanced_invitations: true,
         }
     }
 }
@@ -158,6 +156,11 @@ pub struct BattlegroundQueueGroup {
     /// The battleground Instance this entry is invited to; 0 while it waits.
     pub invited_instance: u64,
     pub invite_expires_micros: i64,
+    #[default(false)]
+    pub premade: bool,
+    /// After the dedicated wait expires, append to the normal queue without resetting wait time.
+    #[default(0i64)]
+    pub normal_since_micros: i64,
 }
 
 /// A Character's place in one Battleground Queue, with where it returns to afterwards.
@@ -238,6 +241,10 @@ pub struct Battleground {
     /// Remaining time at the last update, for warnings across delayed ticks.
     #[default(0)]
     pub short_handed_left_ms: u32,
+    #[default(0u32)]
+    pub alliance_tamed_mounts: u32,
+    #[default(0u32)]
+    pub horde_tamed_mounts: u32,
 }
 
 /// A Character that an invitation admitted to a battleground, with its scoreboard row.

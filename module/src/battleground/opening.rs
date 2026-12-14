@@ -86,6 +86,12 @@ pub(crate) fn complete(
 }
 
 fn finish_opening(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, object: &GameObject) {
+    // AV_BeaconInvocationObjectAI consumes the object only after the channel succeeds.
+    // GameObject::delete also cancels the pending flyer.
+    if super::shared::alterac_beacon(object.template_entry).is_some() {
+        let _ = crate::gameobject::despawn_from_relay(ctx, object.guid);
+        return;
+    }
     if super::object_used(ctx, caster_guid, object) {
         super::spells::opened_banner(ctx, caster_guid, object);
         crate::quest::on_gameobject_cast(ctx, caster_guid, object, spell_id);
@@ -100,7 +106,10 @@ fn held(ctx: &ReducerContext, go_guid: u64) -> Option<GameObject> {
         .entry()
         .find(object.template_entry)
         .is_some_and(|template| template.lock_id != 0);
-    (locked && super::holds(ctx, &object)).then_some(object)
+    // Player-placed beacons have no battleground event row.
+    let beacon =
+        object.map_id == 30 && super::shared::alterac_beacon(object.template_entry).is_some();
+    (locked && (beacon || super::holds(ctx, &object))).then_some(object)
 }
 
 /// vmangos `Spell::CheckCast` for `SPELL_EFFECT_OPEN_LOCK` in a battleground, and `CheckRange`.

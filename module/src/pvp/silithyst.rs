@@ -29,7 +29,7 @@ struct Side {
     credit: u32,
     flag: u32,
     announcer: u32,
-    victory: &'static str,
+    victory: (u32, &'static str),
     lines: [u32; 4],
     bags: &'static [u64],
 }
@@ -41,7 +41,7 @@ const SIDES: [Side; 2] = [
         credit: 17090,
         flag: 29894,
         announcer: 17080,
-        victory: "The Alliance has collected 200 silithyst!", // mangos_string 10050
+        victory: (10050, "The Alliance has collected 200 silithyst!"),
         lines: [13479, 13480, 13481, 13470],
         bags: &[
             9496, 9497, 9498, 9499, 9500, 9501, 9502, 9503, 9504, 9507, 9508,
@@ -53,13 +53,27 @@ const SIDES: [Side; 2] = [
         credit: 18199,
         flag: 29895,
         announcer: 17079,
-        victory: "The Horde has collected 200 silithyst!", // mangos_string 10049
+        victory: (10049, "The Horde has collected 200 silithyst!"),
         lines: [13476, 13477, 13478, 13469],
         bags: &[
             13566, 13567, 13568, 13582, 13583, 13584, 13585, 13587, 13588, 13589, 13590, 13591,
         ],
     },
 ];
+
+// OutdoorPvPSI selects one realm DBC locale for everyone in the zone.
+fn victory_text(faction: &Side, setting: impl Fn(&str) -> Option<String>) -> String {
+    let (id, default) = faction.victory;
+    let locale = setting("DBC.Locale").and_then(|value| value.parse::<usize>().ok());
+    let locales = [
+        "enUS", "koKR", "frFR", "deDE", "zhCN", "zhTW", "esES", "esMX",
+    ];
+    locale
+        .and_then(|index| locales.get(index))
+        .and_then(|locale| setting(&format!("mangos_string.{id}.{locale}")))
+        .filter(|text| !text.is_empty() && text.len() <= 2047 && !text.contains('\0'))
+        .unwrap_or_else(|| default.to_owned())
+}
 
 fn side(race: u8) -> usize {
     usize::from(team_for_race(race) == TEAM_HORDE)
@@ -307,7 +321,16 @@ pub(crate) fn collect(ctx: &ReducerContext, player: &WorldEntity, trigger: u32) 
     }
     if won {
         // The DBC-locale string says 200 even with a custom resource target.
-        crate::native::pvp::zone_text(ctx, ZONES[0], faction.victory);
+        use crate::package_config::game_package_config;
+        let victory = victory_text(faction, |key| {
+            ctx.db
+                .game_package_config()
+                .by_package_key()
+                .filter(("pvp", key))
+                .next()
+                .map(|row| row.value)
+        });
+        crate::native::pvp::zone_text(ctx, ZONES[0], &victory);
         let control = ctx.db.game_silithyst_control();
         control.map_id().delete(1);
         control.insert(SilithystControl {
@@ -339,6 +362,25 @@ pub(crate) fn collect(ctx: &ReducerContext, player: &WorldEntity, trigger: u32) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_victory_strings_use_the_realm_dbc_locale_with_english_fallback() {
+        let french = |key: &str| match key {
+            "DBC.Locale" => Some("2".to_owned()),
+            "mangos_string.10050.frFR" => Some("Alliance".to_owned()),
+            "mangos_string.10049.frFR" => Some("Horde".to_owned()),
+            _ => None,
+        };
+        assert_eq!(victory_text(&SIDES[0], french), "Alliance");
+        assert_eq!(victory_text(&SIDES[1], french), "Horde");
+        for faction in &SIDES {
+            assert_eq!(victory_text(faction, |_| None), faction.victory.1);
+            assert_eq!(
+                victory_text(faction, |key| (key == "DBC.Locale").then(|| "3".to_owned())),
+                faction.victory.1
+            );
+        }
+    }
 
     #[test]
     fn both_collectors_announce_in_order_and_reset_both_scores() {

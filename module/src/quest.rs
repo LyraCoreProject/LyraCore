@@ -2057,7 +2057,12 @@ impl RewardAftermath {
                 replacements::reward(ctx, self.giver_guid, self.character_guid, self.tmpl.entry)
             }
             GiverKind::Creature(entry) => {
-                crate::game_events::war_effort::reward_collector(
+                crate::battleground::reward_tamed_mount(
+                    ctx,
+                    *entry,
+                    self.character_guid,
+                    self.tmpl.entry,
+                ) || crate::game_events::war_effort::reward_collector(
                     ctx,
                     *entry,
                     self.giver_guid,

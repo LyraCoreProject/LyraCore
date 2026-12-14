@@ -238,6 +238,7 @@ pub fn native_world_adopt(ctx: &ReducerContext) -> Result<(), String> {
                     crate::character::WorldEntry::Login
                 },
                 handoff.teleport_counter,
+                None,
             )?;
             super::realm_communication::adopted(ctx, guid, connection_id);
             Ok(())

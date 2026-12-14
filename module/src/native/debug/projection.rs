@@ -183,6 +183,8 @@ fn entity_projection(
     };
     if viewer != guid {
         view.dynamic_flags = native::loot::dynamic_flags(ctx, &entity, viewer);
+        view.player_flags =
+            native::view::VisiblePlayerFlags::of(ctx, &entity, view.player_flags).to(viewer);
         (view.health, view.max_health) = native::health::VisibleHealth::of(ctx, &entity).to(viewer);
     }
     // These properties compare update fields, not CREATE movement blocks.

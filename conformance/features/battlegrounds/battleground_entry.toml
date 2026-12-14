@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_entry"
 system = "battlegrounds"
-scope = "A portal join checks the Character’s last battleground entry point on the same map within 50 yards plus its bounding radius. A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Group can queue a member who is playing the other battleground and keeps that member’s original return point. A Character invited to both battlegrounds can switch directly to the other without Deserter. A refused teleport keeps the invitation, any current match and any taxi flight. A Character that otherwise leaves a battleground in play is a Deserter. This includes a Character that disconnects while loading in. Its side sees it join and leave. Each Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused. A battlemaster join requires an interactable battlemaster within five yards plus both bounding radii, even when the request names a different playable map from its greeting. An Operator can randomize each side’s queue and enable balanced invitations. For a normal match the balanced queue tries to fill the smaller side and allows a difference of up to two players. Running matches balance open places by replacing whole groups. On a debug Shard an Operator can allow a single Character to start a match and pause the early finish while a side is short. On a Shard offering battlegrounds, direct greetings require a mapped battlemaster in the same map and Instance. Only joining checks interaction distance. List, join and port requests for non-battleground maps receive no reply. A direct list request below the minimum level returns bracket 255 with no instances. The battlegrounds package supports Battleground.QueueAnnouncer.Join (0 off, 1 leader, 2 world), Battleground.QueueAnnouncer.Start (off), Battleground.CastDeserter (on) and BattleGround.PrematureFinishTimer (300000 ms, 0 disables). Changes to testing mode announce the new player count to the Shard's World Sessions."
+scope = "A portal join checks the Character’s last battleground entry point on the same map within 50 yards plus its bounding radius. A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Group can queue a member who is playing the other battleground and keeps that member’s original return point. A Character invited to both battlegrounds can switch directly to the other without Deserter. A refused teleport keeps the invitation, any current match and any taxi flight. A Character that otherwise leaves a battleground in play is a Deserter. This includes a Character that disconnects while loading in. Its side sees it join and leave. Each Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused. A battlemaster join requires an interactable battlemaster within five yards plus both bounding radii, even when the request names a different playable map from its greeting. An Operator can randomize each side’s queue and disable the default balanced invitations. BattleGround.PremadeGroupWaitForMatch (0 ms by default) reserves groups of at least BattleGround.PremadeQueue.MinGroupSize (6 by default) for premade matches. On a failed premade match the first uninvited group at the head of each side moves to the normal queue if its wait has expired or its size is below the team minimum. For a normal match the balanced queue tries to fill the smaller side and allows a difference of up to two players. Running matches balance open places by replacing whole groups. On a debug Shard an Operator can allow a single Character to start a match and pause the early finish while a side is short. On a Shard offering battlegrounds, direct greetings require a mapped battlemaster in the same map and Instance. Only joining checks interaction distance. List, join and port requests for non-battleground maps receive no reply. A direct list request below the minimum level returns bracket 255 with no instances. The battlegrounds package supports Battleground.QueueAnnouncer.Join (0 off, 1 leader, 2 world), Battleground.QueueAnnouncer.Start (off), Battleground.CastDeserter (on) and BattleGround.PrematureFinishTimer (300000 ms, 0 disables). Changes to testing mode announce the new player count to the Shard's World Sessions."
 requests = ["0x023C", "0x023E", "0x02D5", "0x02D7", "0x02EE", "0x02E1", "0x0032"]
 replies = ["0x023D", "0x02D4", "0x02E8", "0x0096"]
 dependencies = ["battleground_queue"]
@@ -210,11 +210,11 @@ path = "module/src/battleground/battle.rs"
 symbol = "roster"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::AddOrSetPlayerToCorrectBgGroup"
 
-[[known_gaps]]
-description = "The optional premade wait remains unimplemented. It defaults to off in vmangos."
+# vmangos d9173eca BattleGroundHandler.cpp:212 and BattleGroundMgr.cpp:531-585 CheckPremadeMatch.
+[[tests]]
 path = "module/src/battleground/queue.rs"
-symbol = "update"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/World.cpp"
+function = "premades_meet_before_timeout_and_only_release_after_the_wait_or_below_minimum"
+rung = "unit"
 
 [[known_gaps]]
 description = "The Module has no GM mode. A battleground treats a Character whose Account has a GM level above 0 as vmangos treats a Character in GM mode: it gets no Deserter and cannot use a flag. A GM out of GM mode gets Deserter in vmangos."
@@ -242,17 +242,17 @@ path = "module/src/native/battleground.rs"
 symbol = "receive"
 evidence = "Scenario battleground_entry steps below_level, list, join_a1 to join_h4, accept, arrive, leave and back; vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:40 HandleBattlemasterHelloOpcode, :82 HandleBattlemasterJoinOpcode, :361 HandleBattleFieldPortOpcode, :510 HandleLeaveBattlefieldOpcode."
 
-[[known_gaps]]
-description = "Nearby Characters see the player disappear on entry to Warsong Gulch but miss the separate destroy packets for the player's equipped items."
+# vmangos d9173eca Player.cpp:4189-4199 DestroyForPlayer.
+[[tests]]
 path = "module/src/native/visibility.rs"
-symbol = "grant_removed"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry accept, departure stream missing 20 packets with opcode 170. vmangos d9173eca Player.cpp:4189 Player::DestroyForPlayer."
+function = "departing_players_destroy_equipment_and_bags_but_no_backpack_items_for_peers"
+rung = "unit"
 
-[[known_gaps]]
-description = "On a world port the client gets Account data times and two proficiency packets that vmangos omits. The clock precedes the action buttons and factions, and the rest and bind packets follow them. vmangos sends rest and bind first and the clock after factions."
-path = "crates/lyracore-protocol/src/codec/entity.rs"
-symbol = "login_sequence_messages"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry arrive and back, unexpected 521 and 295, reordered 542, 341 and 66. At arrive, the raid list (125) also falls out of order. vmangos d9173eca Player.cpp:19107 Player::SendInitialPacketsBeforeAddToMap."
+# vmangos d9173eca Player.cpp:19107-19155 and MovementHandler.cpp:112-146.
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
+function = "world_port_sends_only_the_map_entry_packets_in_reference_order"
+rung = "unit"
 
 [[known_gaps]]
 description = "The battleground fixture gives warriors different action buttons and initial faction flags on each world port. Faction slot 0 has flags 0 where vmangos sends 2."
@@ -260,11 +260,11 @@ path = "module/tests/conformance/tier1.rs"
 symbol = "seed_battleground_world"
 evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state arrive_a1, arrive_h1, back_a1 and back_h1 against vmangos d9173eca. Opcode 297 has 14 button field differences for the human and 10 for the orc. Opcode 290 has 44 flag differences per port."
 
-[[known_gaps]]
-description = "In the fixture the Character misses the 30 s Honorless Target duration on arrival and return and the 15 min Deserter duration on leaving. Peers see the returning Character without either Aura or the PvP flag."
+# vmangos d9173eca Player.cpp:2180-2184 and 18679-18694 LeaveBattleground.
+[[tests]]
 path = "module/tests/conformance/tier1.rs"
-symbol = "seed_battleground_world"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry arrive, leave and back against vmangos d9173eca. Missing opcode 311 for slots 1 and 32. At back, a2 sees field 46 = 8 instead of 4104 and lacks fields 48 (2479) and 79 (26013) in opcode 169."
+function = "warsong_seeds_honorless_target_as_a_buff_and_deserter_as_a_debuff"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "The client_view_consistency Property reports visible objects with no fresh projection in both Warsong Gulch comparisons. The saved violations do not identify the checkpoint."
@@ -283,8 +283,8 @@ path = "module/tests/battlegrounds.rs"
 function = "a_world_port_into_a_battleground_and_back_plays_the_login_effect_without_a_raid_reminder"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "With no queue settings row, a normal battleground can start with more than two extra players on one side. The shipped vmangos configuration tops up the smaller side and waits if the difference still exceeds two. LyraCore applies that check only after an Operator enables balanced invitations."
-path = "module/src/battleground/tables.rs"
-symbol = "BattlegroundQueueSettings"
-evidence = "vmangos d9173eca src/mangosd/mangosd.conf.dist.in:2932 sets Battleground.InvitationType to 1, overriding the absent-key fallback of 0 at src/game/World.cpp:787. src/game/Battlegrounds/BattleGroundMgr.cpp:587-628 checks the difference after filling both sides. LyraCore module/src/battleground/tables.rs:103-119 defaults balanced_invitations to false. module/src/battleground/queue.rs:809-819 passes it to crates/lyracore-shared/src/battleground.rs:287-322, which skips the check when false."
+# vmangos d9173eca mangosd.conf.dist.in:2932 and BattleGroundMgr.cpp:587-628 CheckNormalMatch.
+[[tests]]
+path = "module/src/battleground/queue.rs"
+function = "default_invitations_wait_until_the_shorter_side_is_within_two_players"
+rung = "unit"

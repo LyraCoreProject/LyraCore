@@ -189,6 +189,7 @@ pub fn debug_native_enter_world_unconfirmed(
         character_guid,
         crate::character::WorldEntry::Login,
         0,
+        None,
     )
 }
 

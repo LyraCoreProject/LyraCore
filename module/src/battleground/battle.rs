@@ -379,6 +379,8 @@ pub(super) fn create(
         alliance_score: initial,
         horde_score: initial,
         holiday_at_creation: rewards::holiday(ctx, template.kind),
+        alliance_tamed_mounts: 0,
+        horde_tamed_mounts: 0,
     });
     bind_objects(ctx, template.map_id, instance_id);
     rules.created(ctx, &battleground);
@@ -660,6 +662,40 @@ fn rest_at_return_point(ctx: &ReducerContext, player: &BattlegroundPlayer) {
     character.orientation = player.return_o;
     character.pending_instance_id = 0;
     ctx.db.game_character().guid().update(character);
+}
+
+// QuestComplete_npc_AVBlood_collector counts one mount, even with no delivery item.
+pub(crate) fn reward_tamed_mount(
+    ctx: &ReducerContext,
+    giver: u32,
+    character: u64,
+    quest: u32,
+) -> bool {
+    if !matches!(giver, 13616 | 13617) || !matches!(quest, 7001 | 7027) {
+        return false;
+    }
+    let Some((mut battle, player)) = super::participation(ctx, character) else {
+        return true;
+    };
+    let Some(side) = Side::from_index(player.side) else {
+        return true;
+    };
+    if count_mount(&mut battle, side) {
+        ctx.db.game_battleground().instance_id().update(battle);
+    }
+    true
+}
+
+fn count_mount(battle: &mut Battleground, side: Side) -> bool {
+    if battle.kind != shared::ALTERAC_VALLEY {
+        return false;
+    }
+    let mounts = match side {
+        Side::Alliance => &mut battle.alliance_tamed_mounts,
+        Side::Horde => &mut battle.horde_tamed_mounts,
+    };
+    *mounts = mounts.wrapping_add(1);
+    true
 }
 
 fn deserts(ctx: &ReducerContext, battleground: &Battleground, character_guid: u64) -> bool {
@@ -1909,7 +1945,24 @@ mod tests {
             alliance_score: 0,
             horde_score: 0,
             holiday_at_creation: false,
+            alliance_tamed_mounts: 0,
+            horde_tamed_mounts: 0,
         }
+    }
+
+    #[test]
+    fn stable_masters_count_one_mount_for_the_turning_in_side_only_in_alterac() {
+        let mut battle = battleground(status::IN_PROGRESS);
+        assert!(!count_mount(&mut battle, Side::Alliance));
+        battle.kind = shared::ALTERAC_VALLEY;
+        for _ in 0..26 {
+            assert!(count_mount(&mut battle, Side::Alliance));
+        }
+        assert!(count_mount(&mut battle, Side::Horde));
+        assert_eq!(
+            (battle.alliance_tamed_mounts, battle.horde_tamed_mounts),
+            (26, 1)
+        );
     }
 
     fn seat() -> BattlegroundPlayer {

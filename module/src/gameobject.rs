@@ -3440,6 +3440,15 @@ fn trigger_trap(
     trap: Option<GameObjectTrap>,
     spell: Option<crate::Spell>,
 ) {
+    if environment::alterac_mine(template.entry) {
+        if let (Some(data), Some(trap)) = (
+            ctx.db.game_gameobject_query().entry().find(template.entry),
+            trap,
+        ) {
+            environment::trigger_mine(ctx, user, object, data.faction, trap.spell_id);
+        }
+        return;
+    }
     if !environment::allowed(ctx, user, template.entry, false) {
         return;
     }

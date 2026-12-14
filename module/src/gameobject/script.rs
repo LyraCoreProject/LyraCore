@@ -438,6 +438,9 @@ impl ObjectSummon {
             return Err("gameobject entry exceeds the client GUID field".into());
         }
         let position = self.placement(source);
+        // Beacon AI clears ownership and owns expiry, even if the placing player leaves.
+        let beacon = lyracore_shared::battleground::alterac_beacon(self.entry).is_some();
+        let owner_guid = if beacon { 0 } else { owner_guid };
         let objects = ctx.db.game_script_object();
         let mut row = objects.insert(ScriptObject {
             id: 0,
@@ -460,7 +463,11 @@ impl ObjectSummon {
             orientation: position.orientation,
             state: 0,
             created_at: crate::time::now(ctx),
-            respawn_at_micros: self.deadline(now_micros(ctx)),
+            respawn_at_micros: if beacon {
+                0
+            } else {
+                self.deadline(now_micros(ctx))
+            },
             grid_x: 0,
             grid_y: 0,
             cell: 0,

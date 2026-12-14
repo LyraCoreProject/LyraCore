@@ -293,6 +293,27 @@ mod tests {
     }
 
     #[test]
+    fn warsong_keeps_its_seven_states_before_the_war_effort_objectives() {
+        let mut states = vec![
+            (1581, 0),
+            (1582, 0),
+            (1545, 0),
+            (1546, 0),
+            (1601, 3),
+            (2339, 1),
+            (2338, 1),
+        ];
+        objectives(&mut states, |_| 0, |_| false);
+        let (_, packet) =
+            lyracore_protocol::codec::build_initial_world_states(489, 3277, &[], &states);
+        assert_eq!(&packet[8..10], &171u16.to_le_bytes());
+        let state = |i: usize| &packet[10 + i * 8..14 + i * 8];
+        assert_eq!(state(115), &2338u32.to_le_bytes());
+        assert_eq!(state(116), &2002u32.to_le_bytes());
+        assert_eq!(state(170), &2090u32.to_le_bytes());
+    }
+
+    #[test]
     fn faction_and_shared_stock_precede_the_latest_transport_day() {
         let mut states = vec![(1581, 2)];
         objectives(&mut states, |id| id, |_| false);

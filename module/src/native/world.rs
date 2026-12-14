@@ -120,6 +120,7 @@ fn enter(
         guid,
         crate::character::WorldEntry::Login,
         0,
+        None,
     )
 }
 
@@ -158,6 +159,11 @@ fn entry_account(
     Ok(Some(account))
 }
 
+// Player::UpdateZone skips an unresolved zone and sends initial states and weather only on change.
+fn entered_new_zone(previous: Option<u32>, zone: u32) -> bool {
+    zone != 0 && previous != Some(zone)
+}
+
 pub(super) fn enter_character(
     ctx: &ReducerContext,
     connection: NativeWorldConnection,
@@ -165,6 +171,7 @@ pub(super) fn enter_character(
     guid: u64,
     entry: crate::character::WorldEntry,
     teleport_counter: u32,
+    previous_zone: Option<u32>,
 ) -> Result<(), String> {
     let Some(account) = entry_account(ctx, &connection, account_id, guid, entry)? else {
         return Ok(());
@@ -226,7 +233,6 @@ pub(super) fn enter_character(
         crate::time::now_secs(ctx),
     )
     .map_err(|error| error.to_string())?;
-    order_initial_packets(&mut messages, entry);
     if let Some(rank) = crate::reputation::ashbringer::rank(ctx, guid) {
         messages.push(super::reputation::reaction_message(Some(rank)));
     }
@@ -325,7 +331,9 @@ pub(super) fn enter_character(
         packet.body,
         false,
     );
-    super::environment::enter_zone(ctx, connection.connection_id, &live);
+    if entry == crate::character::WorldEntry::Login {
+        super::environment::enter_zone(ctx, connection.connection_id, &live);
+    }
     replay_item_details(ctx, connection.connection_id, &items)?;
     let connection_id = connection.connection_id;
     open_world_session(
@@ -354,6 +362,12 @@ pub(super) fn enter_character(
     }
     if entry == crate::character::WorldEntry::Login {
         crate::taxi::resume_flight(ctx, guid)?;
+    } else {
+        // HandleMoveWorldportAckOpcode joins the raid before UpdateZone sends world states.
+        super::battleground::enter(ctx, guid, entry);
+        if entered_new_zone(previous_zone, live.zone_id) {
+            super::environment::enter_zone(ctx, connection_id, &live);
+        }
     }
     if carrier.is_none() {
         crate::transport::rejoin(ctx, guid);
@@ -449,22 +463,6 @@ fn open_world_session(
     });
 }
 
-/// Keep the second login-only action bar after SendInitialPacketsBeforeAddToMap.
-fn order_initial_packets(
-    messages: &mut [ServerOpcodeMessage],
-    entry: crate::character::WorldEntry,
-) {
-    use ServerOpcodeMessage::*;
-    let end = messages.len() - usize::from(entry == crate::character::WorldEntry::Login);
-    messages[..end].sort_by_key(|message| match message {
-        SMSG_LOGIN_VERIFY_WORLD(_) | SMSG_ACCOUNT_DATA_TIMES(_) => 0,
-        SMSG_SET_REST_START(_) => 1,
-        SMSG_BINDPOINTUPDATE(_) => 2,
-        SMSG_LOGIN_SETTIMESPEED(_) => 4,
-        _ => 3,
-    });
-}
-
 /// Feature state a Character sees on world entry; runs after its `game_native_player` insert and
 /// grant CREATEs.
 fn replay_features(
@@ -488,7 +486,9 @@ fn replay_features(
         }
     }
     // A Character that arrives in its battleground sees its Battleground Raid, not its Group.
-    super::battleground::enter(ctx, guid, entry);
+    if entry == crate::character::WorldEntry::Login {
+        super::battleground::enter(ctx, guid, entry);
+    }
     super::party::enter(ctx, guid, entry);
     if entry == crate::character::WorldEntry::Login {
         super::guild::presence(ctx, guid, true);
@@ -1262,13 +1262,22 @@ mod tests {
     }
 
     #[test]
+    fn world_port_only_replays_weather_and_states_on_entering_a_new_zone() {
+        assert!(entered_new_zone(Some(12), 3277));
+        assert!(!entered_new_zone(Some(3277), 3277));
+        assert!(!entered_new_zone(Some(3277), 0));
+        assert!(entered_new_zone(Some(3277), 12));
+        assert!(entered_new_zone(None, 3277));
+    }
+
+    #[test]
     fn rest_and_bind_precede_tutorials_and_clock_follows_factions() {
         use ServerOpcodeMessage::*;
         for (entry, mode) in [
             (WorldEntry::Login, codec::WorldEntry::FreshLogin),
             (WorldEntry::WorldPort, codec::WorldEntry::WorldPort),
         ] {
-            let mut packets = codec::login_sequence_messages(
+            let packets = codec::login_sequence_messages(
                 &codec::EntityView::default(),
                 &[],
                 &[],
@@ -1277,7 +1286,6 @@ mod tests {
                 1_700_000_000,
             )
             .unwrap();
-            order_initial_packets(&mut packets, entry);
             let order: Vec<_> = packets
                 .iter()
                 .filter_map(|packet| match packet {

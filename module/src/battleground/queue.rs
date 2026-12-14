@@ -112,7 +112,9 @@ fn groups(ctx: &ReducerContext, kind: u8, bracket: u8) -> Vec<BattlegroundQueueG
         .by_queue()
         .filter((kind, bracket))
         .collect();
-    groups.sort_unstable_by_key(|group| group.id);
+    groups.sort_unstable_by_key(|group| {
+        (group.normal_since_micros.max(group.joined_micros), group.id)
+    });
     groups
 }
 
@@ -454,7 +456,7 @@ pub(super) fn join(
     let bracket =
         shared::bracket_of(template.min_level, character.level).ok_or(JoinRefusal::Ignored)?;
     let now = now_micros(ctx);
-    let entry = BattlegroundQueueGroup {
+    let mut entry = BattlegroundQueueGroup {
         id: 0,
         kind: template.kind,
         bracket,
@@ -463,6 +465,8 @@ pub(super) fn join(
         wanted_instance,
         invited_instance: 0,
         invite_expires_micros: 0,
+        premade: false,
+        normal_since_micros: 0,
     };
     let seated: Vec<(BattlegroundQueuePlayer, BattlegroundQueueGroup)> = if as_group {
         let own = crate::group::group_of(ctx, character_guid).ok_or(JoinRefusal::Ignored)?;
@@ -477,6 +481,7 @@ pub(super) fn join(
         if let Some(refusal) = refusal {
             return Err(refusal);
         }
+        entry.premade = premade_wait(ctx) != 0 && roster.len() as u32 >= premade_size(ctx);
         let entry = ctx.db.game_battleground_queue_group().insert(entry);
         let mut seated = Vec::new();
         for member in &roster {
@@ -508,8 +513,9 @@ pub(super) fn join(
         vec![(seat(ctx, character_guid, &entry, slot, returns_to), entry)]
     };
     let mode = setting(ctx, "Battleground.QueueAnnouncer.Join", 0).min(2);
-    if mode != 0 {
+    if mode != 0 && !seated[0].1.premade {
         let counts = waiting(ctx, template.kind, bracket)
+            .normal
             .map(|side| side.iter().map(|group| group.size).sum());
         let levels = shared::bracket_levels(template.min_level, template.max_level, bracket);
         let line = queue_announcement(
@@ -739,19 +745,34 @@ fn queue_announcement(
     }
 }
 
-fn waiting(ctx: &ReducerContext, kind: u8, bracket: u8) -> [Vec<QueuedGroup>; 2] {
-    let mut sides = [Vec::new(), Vec::new()];
+#[derive(Default)]
+struct Waiting {
+    normal: [Vec<QueuedGroup>; 2],
+    reserved: [Vec<QueuedGroup>; 2],
+    heads: [Option<BattlegroundQueueGroup>; 2],
+}
+
+fn waiting(ctx: &ReducerContext, kind: u8, bracket: u8) -> Waiting {
+    let mut queues = Waiting::default();
     for group in groups(ctx, kind, bracket) {
-        if group.invited_instance != 0 {
-            continue;
+        let side = usize::from(group.side.min(1));
+        if group.invited_instance == 0 {
+            let queue = if group.premade {
+                &mut queues.reserved
+            } else {
+                &mut queues.normal
+            };
+            queue[side].push(QueuedGroup {
+                id: group.id,
+                size: member_count(ctx, group.id),
+                wanted_instance: group.wanted_instance,
+            });
         }
-        sides[usize::from(group.side.min(1))].push(QueuedGroup {
-            id: group.id,
-            size: member_count(ctx, group.id),
-            wanted_instance: group.wanted_instance,
-        });
+        if group.premade {
+            queues.heads[side].get_or_insert(group);
+        }
     }
-    sides
+    queues
 }
 
 /// vmangos `InviteGroupToBG`: the entry holds its places for `INVITE_ACCEPT_WAIT_MS`.
@@ -789,7 +810,7 @@ pub fn operator_set_battleground_queue_randomization(
     super::tables::configure_queue(ctx, |settings| settings.randomize = enabled)
 }
 
-/// vmangos Battleground.InvitationType, zero by default.
+/// vmangos ships Battleground.InvitationType = 1.
 #[reducer]
 pub fn operator_set_battleground_balanced_invitations(
     ctx: &ReducerContext,
@@ -805,34 +826,98 @@ fn shuffle_sides(sides: &mut [Vec<QueuedGroup>; 2], seed: u64) {
     }
 }
 
-/// vmangos `BattleGroundQueue::Update`: fills running battlegrounds, then starts a new one.
-pub(super) fn update(ctx: &ReducerContext, template: &BattlegroundTemplate, bracket: u8) {
-    let settings = super::tables::queue_settings(ctx);
-    let mut sides = fill_running(ctx, template, bracket, &settings);
+fn premade_wait(ctx: &ReducerContext) -> u32 {
+    setting(ctx, "BattleGround.PremadeGroupWaitForMatch", 0)
+}
+
+fn premade_size(ctx: &ReducerContext) -> u32 {
+    setting(
+        ctx,
+        "BattleGround.PremadeQueue.MinGroupSize",
+        shared::PREMADE_MIN_SIZE,
+    )
+}
+
+fn release_premade(size: u32, min: u32, waited_ms: u32, wait_ms: u32) -> bool {
+    size < min || waited_ms > wait_ms
+}
+
+fn select_match(
+    ctx: &ReducerContext,
+    template: &BattlegroundTemplate,
+    settings: &BattlegroundQueueSettings,
+    queues: Waiting,
+) -> Option<[shared::Selected; 2]> {
     let testing = cfg!(feature = "debug_reducers") && settings.testing;
-    let mut maximum = template.max_players_per_team;
+    let min = if testing {
+        1
+    } else {
+        template.min_players_per_team
+    };
+    let mut max = template.max_players_per_team;
+    let wait_ms = premade_wait(ctx);
+    let size = premade_size(ctx);
+    let Waiting {
+        mut normal,
+        reserved,
+        heads,
+    } = queues;
     if template.kind == shared::ALTERAC_VALLEY && !testing {
         let minimum = setting(ctx, "Alterac.MinPlayersInQueue", 0);
         if minimum != 0 {
-            if sides.iter().any(|side| side.len() < minimum as usize) {
-                return;
+            if normal.iter().any(|side| side.len() < minimum as usize) {
+                return None;
             }
-            shuffle_sides(&mut sides, ctx.random());
+            shuffle_sides(&mut normal, ctx.random());
         }
         let initial = setting(ctx, "Alterac.InitMaxPlayers", 0);
-        if initial > template.min_players_per_team && initial < maximum {
-            maximum = initial;
+        if initial > template.min_players_per_team && initial < max {
+            max = initial;
         }
     }
-    let [alliance, horde] = sides;
-    let Some(picked) = shared::new_match(
-        &alliance,
-        &horde,
-        template.min_players_per_team,
-        maximum,
+    if let Some(picked) = shared::premade_match(
+        [&reserved[0], &reserved[1]],
+        [&normal[0], &normal[1]],
+        min,
+        max,
+        testing,
+        size,
+    ) {
+        return Some(picked);
+    }
+    // Only the first group on each side may move, and an invited head blocks the next group.
+    let now = now_micros(ctx);
+    for (side, head) in heads.into_iter().enumerate() {
+        let Some(mut group) = head.filter(|g| g.invited_instance == 0) else {
+            continue;
+        };
+        let queued = reserved[side][0];
+        if release_premade(
+            queued.size,
+            min,
+            elapsed_ms(group.joined_micros, now),
+            wait_ms,
+        ) {
+            group.premade = false;
+            group.normal_since_micros = now;
+            ctx.db.game_battleground_queue_group().id().update(group);
+            normal[side].push(queued);
+        }
+    }
+    shared::normal_match(
+        [&normal[0], &normal[1]],
+        min,
+        max,
         testing,
         settings.balanced_invitations,
-    ) else {
+    )
+}
+
+/// vmangos `BattleGroundQueue::Update`: fills running battlegrounds, then starts a new one.
+pub(super) fn update(ctx: &ReducerContext, template: &BattlegroundTemplate, bracket: u8) {
+    let settings = super::tables::queue_settings(ctx);
+    let queues = fill_running(ctx, template, bracket, &settings);
+    let Some(picked) = select_match(ctx, template, &settings, queues) else {
         return;
     };
     let battleground = match battle::create(ctx, template, bracket) {
@@ -858,10 +943,11 @@ fn fill_running(
     template: &BattlegroundTemplate,
     bracket: u8,
     settings: &BattlegroundQueueSettings,
-) -> [Vec<QueuedGroup>; 2] {
-    let mut sides = waiting(ctx, template.kind, bracket);
+) -> Waiting {
+    let mut queues = waiting(ctx, template.kind, bracket);
+    let sides = &mut queues.normal;
     if settings.randomize {
-        shuffle_sides(&mut sides, ctx.random());
+        shuffle_sides(sides, ctx.random());
     }
     let mut running: Vec<Battleground> = ctx
         .db
@@ -897,7 +983,7 @@ fn fill_running(
             }
         }
     }
-    sides
+    queues
 }
 
 pub(super) fn tick(ctx: &ReducerContext, now: i64) {
@@ -1051,6 +1137,44 @@ mod tests {
             "|cffff0000[BG Queue Announcer]:|r Warsong Gulch -- [10-19] A: 5/0, H: 1/3|r"
         );
         assert_eq!(line(false),"Queue status for Warsong Gulch (Lvl: 10 to 19)\nQueued alliances: 5 (Need at least 0 more)\nQueued hordes: 1 (Need at least 3 more)");
+    }
+
+    #[test]
+    fn premades_meet_before_timeout_and_only_release_after_the_wait_or_below_minimum() {
+        let group = |id, size| QueuedGroup {
+            id,
+            size,
+            wanted_instance: 0,
+        };
+        let alliance = [group(1, 6)];
+        let horde = [group(2, 4)];
+        let empty: &[QueuedGroup] = &[];
+        assert!(
+            shared::premade_match([&alliance, empty], [empty, &horde], 4, 10, false, 6).is_none()
+        );
+        let rivals = [group(3, 6)];
+        let picked =
+            shared::premade_match([&alliance, &rivals], [empty, &horde], 4, 10, false, 6).unwrap();
+        assert_eq!(picked[1].group_ids().collect::<Vec<_>>(), [3]);
+        assert!(!release_premade(4, 4, 30_000, 30_000));
+        assert!(release_premade(4, 4, 30_001, 30_000));
+        assert!(release_premade(3, 4, 0, 30_000));
+        assert!(shared::normal_match([&alliance, &horde], 4, 10, false, true).is_some());
+    }
+
+    #[test]
+    fn default_invitations_wait_until_the_shorter_side_is_within_two_players() {
+        let group = |id, size| QueuedGroup {
+            id,
+            size,
+            wanted_instance: 0,
+        };
+        let alliance = [group(1, 3), group(2, 4)];
+        let horde = [group(3, 4), group(4, 1)];
+        let balanced = BattlegroundQueueSettings::default().balanced_invitations;
+        assert!(shared::new_match(&alliance, &horde[..1], 4, 10, false, balanced).is_none());
+        let picked = shared::new_match(&alliance, &horde, 4, 10, false, balanced).unwrap();
+        assert_eq!(picked[1].group_ids().collect::<Vec<_>>(), [3, 4]);
     }
 
     #[test]

@@ -31,7 +31,7 @@ pub struct AlteracCommand {
 crate::outside_table_catalog!(game_alterac_command);
 
 pub(super) fn warmaster(entry: u32) -> bool {
-    matches!(entry, 14762..=14765 | 14772 | 14773 | 14776 | 14777)
+    (14762..=14777).contains(&entry)
 }
 
 pub(super) fn sight(entry: u32) -> Option<f32> {
@@ -440,8 +440,17 @@ mod tests {
     }
 
     #[test]
+    fn all_marshals_and_war_masters_notice_targets_at_charge_range() {
+        for entry in 14762..=14777 {
+            assert_eq!(sight(entry), Some(22.0));
+        }
+        assert_eq!(sight(14761), None);
+        assert_eq!(sight(14778), None);
+    }
+
+    #[test]
     fn paired_whirlwinds_hold_for_four_seconds_total() {
-        for entry in [14762, 14763, 14764, 14765, 14772, 14773, 14776, 14777] {
+        for entry in 14762..=14777 {
             let end = whirlwind_end(entry, 0, 12000);
             assert_eq!(end, 16000);
             assert_eq!(whirlwind_end(entry, end, 14000), end);
