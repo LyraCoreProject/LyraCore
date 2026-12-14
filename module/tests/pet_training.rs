@@ -1293,12 +1293,18 @@ fn a_mounted_owners_pet_bar_is_disabled_and_its_orders_are_dropped_until_the_own
     );
     let replay = hunter.replay();
     let info = hunter.send(CMSG_REQUEST_PET_INFO, Vec::new());
-    for packets in [&replay, &info] {
-        assert!(bodies(packets, SMSG_PET_MODE).is_empty());
-        let bars = bodies(packets, SMSG_PET_SPELLS);
-        assert_eq!(bars.len(), 1);
-        assert_eq!(bars[0][15], 8, "the bar itself is disabled");
-    }
+    assert!(bodies(&replay, SMSG_PET_MODE).is_empty());
+    assert!(bodies(&info, SMSG_PET_MODE).is_empty());
+    let bars = bodies(&info, SMSG_PET_SPELLS);
+    assert_eq!(bars.len(), 1);
+    assert_eq!(&bars[0][..8], &pet.to_le_bytes());
+    assert_eq!(bars[0][15], 8, "the bar itself is disabled");
+    // debug_regrant_unit first destroys the visible unit, which clears the old bar.
+    // Its CREATE must then restore exactly the bar returned by the direct request.
+    assert_eq!(
+        bodies(&replay, SMSG_PET_SPELLS),
+        [vec![0; 8], bars[0].clone()]
+    );
 
     hunter.press(button(HOWL, ACT_DISABLED), 0);
     assert!(!hunter.holds(pet, HOWL));
