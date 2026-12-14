@@ -2617,6 +2617,11 @@ still reads them; nothing but the `debug_put_legacy_terrain` and `debug_put_lega
 fixtures writes them ([legacy terrain](danger-zones.md#legacy-terrain),
 [legacy navigation](danger-zones.md#legacy-navigation)).
 
+### `game_vmap_liquid_cell` (`module/src/vmap.rs`)
+
+Verification indexes each cell with a model liquid surface. Movement samples decode the mesh
+only in these cells. Removing the generation also removes its liquid index.
+
 ### `game_vmap_indoor_cell` (`module/src/vmap.rs`)
 
 A private, derived per-cell marker keyed `(generation_id, cell_key)`: this cell of this vmap
