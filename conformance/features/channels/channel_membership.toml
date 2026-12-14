@@ -10,6 +10,7 @@ scenarios = ["channel_membership"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/chat_channel_moderation.rs", function = "invite_notifies_the_target_and_follows_faction_and_ban_rules", rung = "durable_module" },
     { path = "module/tests/chat_channels.rs", function = "special_channels_apply_creation_and_account_rules", rung = "durable_module" },
     { path = "module/src/native/channel.rs", function = "empty_join_name_reports_the_invalid_channel_notice", rung = "unit" },
     { path = "module/tests/chat_channel_moderation.rs", function = "gm_moderation_preserves_membership_flags_and_protects_the_owner", rung = "durable_module" },
@@ -37,9 +38,3 @@ description = "Staff join and leave only their own faction’s channel. With opp
 path = "module/src/channel.rs"
 symbol = "apply_op"
 evidence = "Static comparison at e5550d70a module/src/channel.rs:134 with vmangos d9173eca src/game/Handlers/ChannelHandler.cpp:39-50, src/game/Handlers/ChannelHandler.cpp:58-70."
-
-[[known_gaps]]
-description = "The Module always refuses an invite to a player on the opposite faction. vmangos permits the invite when two-side channel interaction is enabled."
-path = "module/src/channel.rs"
-symbol = "invite"
-evidence = "Static comparison at e5550d70a module/src/channel.rs:427 with vmangos d9173eca src/game/Chat/Channel.cpp:716-738."

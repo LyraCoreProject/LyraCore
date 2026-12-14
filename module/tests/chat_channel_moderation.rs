@@ -565,6 +565,29 @@ fn invite_notifies_the_target_and_follows_faction_and_ban_rules() {
         "chat:channel:invite_wrong_faction",
     );
 
+    realm.assert_call(
+        "set_package_config",
+        &[
+            r#""channels""#,
+            r#""AllowTwoSide.Interaction.Channel""#,
+            r#""1""#,
+            "true",
+        ],
+    );
+    let cross_faction = notice_rows(&realm, || {
+        invite(
+            &realm,
+            &actor("1"),
+            "Raiders",
+            target(99, "Thrall", ORC),
+            false,
+            HUMAN,
+        )
+    });
+    assert_eq!(cross_faction.len(), 2);
+    assert_eq!(recipients(&cross_faction[0]), [99]);
+    assert_eq!(cross_faction[0]["notice"], INVITE);
+
     let invited = notice_rows(&realm, || {
         invite(
             &realm,
