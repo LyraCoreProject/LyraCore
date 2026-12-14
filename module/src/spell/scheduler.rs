@@ -1319,6 +1319,7 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
     if super::shaman::missing_trigger(ctx, aura.spell_id, trigger_spell, unit.guid) {
         return;
     }
+    crate::encounter::dungeons::naxxramas::thaddius::periodic(ctx, &unit, aura.spell_id);
     if aura.spell_id == 23170
         && !bronze_stuns(|max| super::rolls::integer_roll(ctx, unit.guid, max))
     {

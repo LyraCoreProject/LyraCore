@@ -671,6 +671,11 @@ path = "module/tests/conditions.rs"
 function = "cupids_dart_checks_the_targets_mini_pet_and_leaves_guardians_alone"
 rung = "durable_module"
 
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/thaddius.rs"
+function = "thaddius_amplification_counts_matching_neighbors_strictly_inside_13_yards"
+rung = "unit"
+
 # vmangos d9173eca, build 5875. SpellEffects.cpp:5507, SpellAuras.cpp:1314,1490,3125,
 # UnitAuraProcHandler.cpp:1205, boss_thaddius.cpp:1256 and boss_maexxna.cpp:452.
 # spell_warlock.cpp:265, spell_special.cpp:522, spell_item.cpp:455 and spell_paladin.cpp:20.
@@ -2373,12 +2378,6 @@ description = "Wild creature and object summons lack their creating spell ID, in
 path = "module/src/spell/cast/scripted_effect/summon.rs"
 symbol = "place"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:2750-2755 sets UNIT_CREATED_BY_SPELL and :3636-3641 calls SetSpellId. Module place_temporary_summon and ObjectSummon::place_at carry lifetime and placement without that spell metadata."
-
-[[known_gaps]]
-description = "In Naxxramas, charges 28059 and 28084 do not set amplification stacks (29659 and 29660 respectively) to the number of other living players of matching polarity within 13 yards horizontally, or clear them at zero or on removal."
-path = "module/src/spell/scheduler.rs"
-symbol = "fire_self_trigger"
-evidence = "vmangos d9173eca spell_thaddius_positive_charge_aura src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:1090, spell_thaddius_negative_charge_aura src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:1153. The periodic trigger casts its child without recounting nearby charges. Aura deletion has no matching cleanup."
 
 [[known_gaps]]
 description = "Druid Enrage (5229) triggers 25503, but the effective armor reduction in Dire Bear Form still needs verification."

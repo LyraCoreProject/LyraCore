@@ -4,6 +4,7 @@ pub(crate) mod gothik;
 pub(crate) mod horsemen;
 pub(crate) mod patchwerk;
 pub(crate) mod sapphiron;
+pub(crate) mod thaddius;
 
 use super::*;
 use crate::combat::reach::in_melee_reach;
