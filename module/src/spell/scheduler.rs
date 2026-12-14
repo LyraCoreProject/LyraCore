@@ -606,8 +606,18 @@ pub(crate) fn owes_last_tick(aura: &Aura) -> bool {
         && aura.next_tick_micros <= aura.expires_at.to_micros_since_unix_epoch()
 }
 
+/// A creature charm can land between one-second Aura scans. Wake at its
+/// heartbeat just like a periodic effect, but never owe a roll after expiry.
+pub(super) fn needs_tick_wake(aura: &Aura) -> bool {
+    owes_last_tick(aura)
+        || (super::charm::projects(aura.eff_kind, aura.eff_p0)
+            && aura.period_ms > 0
+            && aura.next_tick_micros > 0
+            && aura.next_tick_micros <= aura.expires_at.to_micros_since_unix_epoch())
+}
+
 /// Whether the pass at `now` ticks the Aura: up to its end, and past it only for a tick owed.
-fn ticks_at(aura: &Aura, now: Timestamp) -> bool {
+pub(super) fn ticks_at(aura: &Aura, now: Timestamp) -> bool {
     aura.period_ms > 0 && (aura.expires_at >= now || owes_last_tick(aura))
 }
 
@@ -1896,6 +1906,27 @@ mod expiry_tests {
         }
         let never_placed = periodic(A_PERIODIC_DAMAGE, 0);
         assert!(!owes_last_tick(&never_placed));
+    }
+
+    #[test]
+    fn a_charm_landing_between_aura_scans_wakes_for_each_live_heartbeat() {
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let mut aura = Aura {
+            applied_at: at(5_600_000),
+            eff_p0: lyracore_shared::spell::taxonomy::M_CHARM,
+            period_ms: 5_000,
+            ..periodic(A_CONTROL, 10_600_000)
+        };
+        assert!(needs_tick_wake(&aura));
+        assert!(!owes_last_tick(&aura));
+        aura.next_tick_micros = next_tick_after(aura.next_tick_micros, aura.period_ms, 10_600_000);
+        assert_eq!(aura.next_tick_micros, 15_600_000);
+        assert!(needs_tick_wake(&aura));
+        assert!(!ticks_at(&aura, at(20_000_001)));
+        aura.next_tick_micros = next_tick_after(aura.next_tick_micros, aura.period_ms, 15_600_000);
+        assert!(!needs_tick_wake(&aura));
+        aura.next_tick_micros = 0;
+        assert!(!needs_tick_wake(&aura));
     }
 
     #[test]

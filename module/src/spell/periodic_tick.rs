@@ -3,7 +3,7 @@
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use super::ground_area::{gave, PASS_MICROS as MAP_UPDATE_MICROS};
-use super::scheduler::{owes_last_tick, tick_due};
+use super::scheduler::{needs_tick_wake, tick_due, ticks_at};
 use crate::{game_aura, game_spell, Aura};
 
 /// The first 100 ms map update due for a periodic tick, Aura expiry or channel range check.
@@ -115,9 +115,9 @@ pub(super) fn start_visual(ctx: &ReducerContext, caster: u64, spell: &crate::Spe
     arm(ctx, next_visual_micros);
 }
 
-/// Whether the wake deals the Aura's next tick: one owed, unless a Ground Area's pass ticks it.
+/// Ground Areas have their own pass for the Auras they grant.
 fn wakes_for(ctx: &ReducerContext, aura: &Aura) -> bool {
-    owes_last_tick(aura) && !gave(ctx, aura.id)
+    needs_tick_wake(aura) && !gave(ctx, aura.id)
 }
 
 /// The first map update at or after `due_micros`.
@@ -176,7 +176,7 @@ fn tick_in_scope(ctx: &ReducerContext, wake_due_micros: i64) {
     let mut due: Vec<Aura> = auras
         .by_next_tick()
         .filter(wake_due_micros..=now_micros)
-        .filter(|aura| wakes_for(ctx, aura))
+        .filter(|aura| ticks_at(aura, now) && wakes_for(ctx, aura))
         .collect();
     let breaks = (!due.is_empty()).then(|| {
         super::channel_cost::charge_per_second_costs(ctx, &mut due, now_micros);
