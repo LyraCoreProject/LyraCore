@@ -50,6 +50,138 @@
       "data": []
     },
     {
+      "scenario": "auction_house",
+      "behavior": "auction_house",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "e1d2148a99d225d6a6582fcd6df857dd99db19c6268f37cad765cc682f7066b9",
+      "rule": [
+        {
+          "rule": "extra_packet",
+          "character": "buyer",
+          "checkpoint": "buyer_hello",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "buyer",
+          "checkpoint": "nothing_listed",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "buyer",
+          "checkpoint": "sell",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "buyer",
+          "checkpoint": "seller_hello",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seller",
+          "checkpoint": "nothing_listed",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seller",
+          "checkpoint": "sell",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seller",
+          "checkpoint": "seller_hello",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "missing_packet",
+          "character": "seller",
+          "checkpoint": "sell",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": []
+        }
+      ],
+      "data": []
+    },
+    {
       "scenario": "bag_management",
       "behavior": "bag_management",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
@@ -326,6 +458,148 @@
       "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "a9bd001ffc133d57e161443852cfe2f838bd9a7ede6cd0694555b6cf22dfc19f",
       "rule": [],
+      "data": []
+    },
+    {
+      "scenario": "direct_trade",
+      "behavior": "direct_trade",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "8f6484b605ca1f12e139a531a5816152f79f3d5a89c83a6491e538f191631613",
+      "rule": [
+        {
+          "rule": "extra_packet",
+          "character": "alice",
+          "checkpoint": "busy",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "alice",
+          "checkpoint": "initiate_again",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "alice",
+          "checkpoint": "trade_self",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "bob",
+          "checkpoint": "busy",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "bob",
+          "checkpoint": "initiate",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "bob",
+          "checkpoint": "initiate_again",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "bob",
+          "checkpoint": "trade_self",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "missing_packet",
+          "character": "alice",
+          "checkpoint": "complete",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": []
+        },
+        {
+          "rule": "unexpected_packet",
+          "character": "bob",
+          "checkpoint": "complete",
+          "stream": {
+            "kind": "unexpected"
+          },
+          "opcode": 358,
+          "field_path": []
+        }
+      ],
       "data": []
     },
     {
@@ -796,6 +1070,42 @@
       "data": []
     },
     {
+      "scenario": "gm_tickets",
+      "behavior": "gm_tickets",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "bb378912778923ae5cbd4597d1a143d5c72148f2b9ccfac69312e42cbc6d9fd5",
+      "rule": [
+        {
+          "rule": "unexpected_packet",
+          "checkpoint": "create",
+          "stream": {
+            "kind": "unexpected"
+          },
+          "opcode": 169,
+          "field_path": []
+        },
+        {
+          "rule": "unexpected_packet",
+          "checkpoint": "system_status",
+          "stream": {
+            "kind": "unexpected"
+          },
+          "opcode": 169,
+          "field_path": []
+        },
+        {
+          "rule": "unexpected_packet",
+          "checkpoint": "update",
+          "stream": {
+            "kind": "unexpected"
+          },
+          "opcode": 169,
+          "field_path": []
+        }
+      ],
+      "data": []
+    },
+    {
       "scenario": "gossip_conditions",
       "behavior": "gossip_conditions",
       "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
@@ -1054,6 +1364,2002 @@
       ]
     },
     {
+      "scenario": "guild_authority",
+      "behavior": "guild_authority",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "327a21fd77e0d93f575974b0dc48ede2a5d6494578dfbe16f563dfb405998ec5",
+      "rule": [
+        {
+          "rule": "extra_packet",
+          "character": "eight",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "eight",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "eight",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "five",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "five",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "five",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "four",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "four",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "four",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "lead",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "lead",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "lead",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "nine",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "nine",
+          "checkpoint": "one_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "nine",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "one",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "one",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "one",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seven",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seven",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seven",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "six",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "six",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "six",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "three",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "three",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "three",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "two",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "two",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "two",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        }
+      ],
+      "data": []
+    },
+    {
+      "scenario": "guild_emblem",
+      "behavior": "guild_emblem",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "40bc64f69fc33e0a5f208fc65e8dcb84818527ce14a63e715dfbe6ac759fe763",
+      "rule": [
+        {
+          "rule": "extra_packet",
+          "character": "eight",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "eight",
+          "checkpoint": "one_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "eight",
+          "checkpoint": "open_tabard_window",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "five",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "five",
+          "checkpoint": "one_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "five",
+          "checkpoint": "open_tabard_window",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "four",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "four",
+          "checkpoint": "one_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "four",
+          "checkpoint": "open_tabard_window",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "lead",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "lead",
+          "checkpoint": "one_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "lead",
+          "checkpoint": "open_tabard_window",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "nine",
+          "checkpoint": "emblem_without_guild",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "nine",
+          "checkpoint": "one_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "nine",
+          "checkpoint": "open_tabard_window",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "one",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "one",
+          "checkpoint": "one_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "one",
+          "checkpoint": "open_tabard_window",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seven",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seven",
+          "checkpoint": "one_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seven",
+          "checkpoint": "open_tabard_window",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "six",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "six",
+          "checkpoint": "one_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "six",
+          "checkpoint": "open_tabard_window",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "three",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "three",
+          "checkpoint": "one_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "three",
+          "checkpoint": "open_tabard_window",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "two",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "two",
+          "checkpoint": "one_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "two",
+          "checkpoint": "open_tabard_window",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        }
+      ],
+      "data": []
+    },
+    {
+      "scenario": "guild_membership",
+      "behavior": "guild_membership",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "f48ce6464a382c2d02e02c274a3127332319f5e1bbaedea80ad373045a37b3f8",
+      "rule": [
+        {
+          "rule": "extra_packet",
+          "character": "eight",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "eight",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "eight",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "five",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "five",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "five",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "four",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "four",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "four",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "lead",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "lead",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "lead",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "nine",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "nine",
+          "checkpoint": "one_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "nine",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "one",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "one",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "one",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seven",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seven",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seven",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "six",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "six",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "six",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "three",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "three",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "three",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "two",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "two",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "two",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        }
+      ],
+      "data": []
+    },
+    {
+      "scenario": "guild_roster",
+      "behavior": "guild_roster",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "5329e92fc2520b8306de1595b60772a1a22ca205b89f7748ccf930782ceb453e",
+      "rule": [
+        {
+          "rule": "extra_packet",
+          "character": "eight",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "eight",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "eight",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "five",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "five",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "five",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "four",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "four",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "four",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "lead",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "lead",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "lead",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "nine",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "nine",
+          "checkpoint": "one_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "nine",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "one",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "one",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "one",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seven",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seven",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "seven",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "six",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "six",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "six",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "three",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "three",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "three",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "two",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "two",
+          "checkpoint": "three_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "two",
+          "checkpoint": "two_signs",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        }
+      ],
+      "data": [
+        {
+          "rule": "guild_created_day",
+          "character": "one",
+          "checkpoint": "guild_info",
+          "stream": {
+            "kind": "broadcast",
+            "id": "info"
+          },
+          "opcode": 136,
+          "field_path": [
+            "created_day"
+          ]
+        },
+        {
+          "rule": "guild_created_month",
+          "character": "one",
+          "checkpoint": "guild_info",
+          "stream": {
+            "kind": "broadcast",
+            "id": "info"
+          },
+          "opcode": 136,
+          "field_path": [
+            "created_month"
+          ]
+        },
+        {
+          "rule": "guild_created_year",
+          "character": "one",
+          "checkpoint": "guild_info",
+          "stream": {
+            "kind": "broadcast",
+            "id": "info"
+          },
+          "opcode": 136,
+          "field_path": [
+            "created_year"
+          ]
+        }
+      ]
+    },
+    {
       "scenario": "hunter_pet_rename",
       "behavior": "hunter_pet_rename",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
@@ -1271,6 +3577,468 @@
       "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "4dcff47972d7891ab7832a3fedec740ac39c49b0c3b8ecbd4bc93b815e2247c1",
       "rule": [],
+      "data": []
+    },
+    {
+      "scenario": "pet_stables",
+      "behavior": "pet_stables",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "c4e6db96d473af1a411ea1a9083dec18fa85707aa4f3ac0cc5908de163080e1a",
+      "rule": [
+        {
+          "rule": "exact_field",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "reply",
+            "id": "unstable"
+          },
+          "opcode": 377,
+          "field_path": [
+            "spells",
+            "2"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "reply",
+            "id": "unstable"
+          },
+          "opcode": 377,
+          "field_path": [
+            "spells",
+            "3"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "reply",
+            "id": "unstable"
+          },
+          "opcode": 377,
+          "field_path": [
+            "spells",
+            "4"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "reply",
+            "id": "unstable"
+          },
+          "opcode": 377,
+          "field_path": [
+            "spells",
+            "5"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "movement",
+            "position",
+            "y"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "movement",
+            "run_speed"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_1"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_134"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_155"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_164"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_9"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "checkpoint": "stable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_26"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_138"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_139"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_140"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_141"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_142"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_27"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_33"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_34"
+          ]
+        },
+        {
+          "rule": "field_shape",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_138"
+          ]
+        },
+        {
+          "rule": "field_shape",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_139"
+          ]
+        },
+        {
+          "rule": "field_shape",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_140"
+          ]
+        },
+        {
+          "rule": "field_shape",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_142"
+          ]
+        },
+        {
+          "rule": "field_shape",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_146"
+          ]
+        },
+        {
+          "rule": "field_shape",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_163"
+          ]
+        },
+        {
+          "rule": "field_shape",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_27"
+          ]
+        },
+        {
+          "rule": "field_shape",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_30"
+          ]
+        },
+        {
+          "rule": "field_shape",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_32"
+          ]
+        },
+        {
+          "rule": "field_shape",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_33"
+          ]
+        },
+        {
+          "rule": "missing_packet",
+          "checkpoint": "unstable",
+          "stream": {
+            "kind": "broadcast",
+            "id": "run_speed"
+          },
+          "opcode": 766,
+          "field_path": []
+        }
+      ],
       "data": []
     },
     {
@@ -3182,6 +5950,128 @@
           ]
         }
       ]
+    },
+    {
+      "scenario": "unavailable_pet_controls",
+      "behavior": "unavailable_pet_controls",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "2d0870e91efa2ea3e82c50136b407726a613464d069e1a715a3a438472a4ff83",
+      "rule": [
+        {
+          "rule": "exact_field",
+          "checkpoint": "swapped_bar",
+          "stream": {
+            "kind": "reply",
+            "id": "swapped_bar"
+          },
+          "opcode": 377,
+          "field_path": [
+            "spells",
+            "2"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "swapped_bar",
+          "stream": {
+            "kind": "reply",
+            "id": "swapped_bar"
+          },
+          "opcode": 377,
+          "field_path": [
+            "spells",
+            "3"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "swapped_bar",
+          "stream": {
+            "kind": "reply",
+            "id": "swapped_bar"
+          },
+          "opcode": 377,
+          "field_path": [
+            "spells",
+            "4"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "swapped_bar",
+          "stream": {
+            "kind": "reply",
+            "id": "swapped_bar"
+          },
+          "opcode": 377,
+          "field_path": [
+            "spells",
+            "5"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unchanged_bar",
+          "stream": {
+            "kind": "reply",
+            "id": "unchanged_bar"
+          },
+          "opcode": 377,
+          "field_path": [
+            "spells",
+            "2"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unchanged_bar",
+          "stream": {
+            "kind": "reply",
+            "id": "unchanged_bar"
+          },
+          "opcode": 377,
+          "field_path": [
+            "spells",
+            "3"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unchanged_bar",
+          "stream": {
+            "kind": "reply",
+            "id": "unchanged_bar"
+          },
+          "opcode": 377,
+          "field_path": [
+            "spells",
+            "4"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "unchanged_bar",
+          "stream": {
+            "kind": "reply",
+            "id": "unchanged_bar"
+          },
+          "opcode": 377,
+          "field_path": [
+            "spells",
+            "5"
+          ]
+        },
+        {
+          "rule": "unexpected_packet",
+          "checkpoint": "lone_command",
+          "stream": {
+            "kind": "unexpected"
+          },
+          "opcode": 169,
+          "field_path": []
+        }
+      ],
+      "data": []
     },
     {
       "scenario": "vendor_offers",

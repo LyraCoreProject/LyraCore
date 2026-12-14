@@ -1435,6 +1435,24 @@ golden_trace_tests! {
         run_scenario("minigame_requests", |_, _| Ok(()), None);
     fn pet_debug_controls_matches_its_golden_trace() =
         run_scenario("pet_debug_controls", |_, _| Ok(()), None);
+    fn gm_tickets_matches_its_golden_trace() =
+        run_scenario("gm_tickets", seed_social_world, None);
+    fn guild_authority_matches_its_golden_trace() =
+        run_multi_scenario("guild_authority", seed_social_world);
+    fn guild_emblem_matches_its_golden_trace() =
+        run_multi_scenario("guild_emblem", seed_social_world);
+    fn guild_membership_matches_its_golden_trace() =
+        run_multi_scenario("guild_membership", seed_social_world);
+    fn guild_roster_matches_its_golden_trace() =
+        run_multi_scenario("guild_roster", seed_social_world);
+    fn pet_stables_matches_its_golden_trace() =
+        run_scenario("pet_stables", seed_pet_world, None);
+    fn unavailable_pet_controls_matches_its_golden_trace() =
+        run_scenario("unavailable_pet_controls", seed_pet_world, None);
+    fn auction_house_matches_its_golden_trace() =
+        run_multi_scenario("auction_house", seed_inventory_world);
+    fn direct_trade_matches_its_golden_trace() =
+        run_multi_scenario("direct_trade", seed_inventory_world);
     fn hunter_pet_rename_matches_its_golden_trace() =
         run_scenario("hunter_pet_rename", seed_pet_world, None);
     fn spell_cast_channel_matches_its_golden_trace() =
