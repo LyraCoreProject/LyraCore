@@ -193,6 +193,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::creatures::dathrohan::forget(ctx, guid);
     crate::creatures::simone::forget(ctx, guid);
     crate::creatures::cleaner::forget(ctx, guid);
+    crate::native::movement_orders::forget_creature_counter(ctx, guid);
     crate::creatures::spirit_shade::forget(ctx, guid);
     crate::creatures::battle_standards::forget(ctx, guid);
     crate::creatures::clockwork::forget(ctx, guid);

@@ -81,11 +81,10 @@ path = "module/src/native/spline.rs"
 function = "only_the_latest_mover_spline_finishes_once_and_relays_its_gait"
 rung = "unit"
 
-[[known_gaps]]
-description = "Forced speeds, hover, feather fall, root, water walking and knockback share a controller session counter. Teleport still uses a separate counter. Unanswered orders expire lazily after four seconds without broadcasting the final flag state or extending the deadline during teleports."
+[[tests]]
 path = "module/src/native/movement_orders.rs"
-symbol = "MovementOrders"
-evidence = "vmangos d9173eca Unit.h GetMovementCounterAndInc counts per mover. Unit.cpp CheckPendingMovementChanges extends the wait during teleports and calls ResolvePendingMovementChange to broadcast overdue flag changes."
+function = "teleports_share_the_movers_counter_and_extend_only_the_latest_state"
+rung = "unit"
 
 [[tests]]
 path = "module/src/native/movement_orders.rs"
