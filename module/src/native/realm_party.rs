@@ -910,7 +910,8 @@ fn group_command(
     groups.extend(group::action_groups(ctx, guid, action));
     let mut characters = vec![guid];
     characters.extend(target);
-    publish(ctx, groups, &characters, mark);
+    let conversion = matches!(action, GroupAction::RaidConvert).then_some(guid);
+    publish_change(ctx, groups, &characters, mark, conversion);
     Ok(())
 }
 
@@ -942,7 +943,8 @@ pub(super) fn answered(
     super::peer_call::Answer::Settled
 }
 
-// Accepted sends the Success packet of an Invite or a Raid Convert; anything else replays the
+// Accepted sends the Success packet of an Invite. Raid conversion travels with its roster.
+// A refused request replays the
 // Refusal, or the kind's unavailable notice, to the connection that still holds the Character.
 fn settled(ctx: &ReducerContext, message: Message, result: Result<(), String>) {
     if let Message::Package(call) = &message {
@@ -970,9 +972,6 @@ fn settled(ctx: &ReducerContext, message: Message, result: Result<(), String>) {
                     super::party::CommandReply::Invite(
                         super::character::player_name(&request.name).unwrap_or(request.name),
                     )
-                }
-                Ok(ClientOpcodeMessage::CMSG_GROUP_RAID_CONVERT) => {
-                    super::party::CommandReply::Convert
                 }
                 _ => super::party::CommandReply::Silent,
             };
@@ -1086,6 +1085,12 @@ pub struct GroupReport {
 }
 
 impl GroupReport {
+    pub(super) fn accounts(&self) -> BTreeSet<u64> {
+        self.characters
+            .iter()
+            .map(|character| character.account_id)
+            .collect()
+    }
     #[cfg(feature = "package_test_fixture")]
     pub(super) fn event_ids(&self) -> Vec<u64> {
         self.events.iter().map(|event| event.id).collect()
@@ -1115,9 +1120,21 @@ const EVENT_LIFETIME_MICROS: i64 = 15_000_000;
 /// Reports the Groups and Characters a change touched, with the Group events after `mark`.
 pub(crate) fn publish(
     ctx: &ReducerContext,
+    groups: BTreeSet<u64>,
+    extra_characters: &[u64],
+    mark: u64,
+) {
+    publish_change(ctx, groups, extra_characters, mark, None);
+}
+
+// Only conversion lists travel as events. Their nonzero other GUID identifies
+// the requester, who must receive success before every list, even on a repeat.
+fn publish_change(
+    ctx: &ReducerContext,
     mut groups: BTreeSet<u64>,
     extra_characters: &[u64],
     mark: u64,
+    conversion: Option<u64>,
 ) {
     let mut guids: BTreeSet<u64> = extra_characters.iter().copied().collect();
     let now = ctx.timestamp.to_micros_since_unix_epoch();
@@ -1132,10 +1149,11 @@ pub(crate) fn publish(
             if event.other_guid != 0 {
                 guids.insert(event.other_guid);
             }
-            // World Shards rebuild the roster from the report instead of these two.
-            if matches!(event.kind, event_kind::LIST | event_kind::DESTROYED) {
-                return None;
-            }
+            let other = match event.kind {
+                event_kind::LIST => conversion?,
+                event_kind::DESTROYED => return None,
+                _ => event.other_guid,
+            };
             let recipient = ctx
                 .db
                 .game_party_character()
@@ -1148,7 +1166,7 @@ pub(crate) fn publish(
                 recipient: event.recipient_guid,
                 connection: recipient.connection,
                 kind: event.kind,
-                other: event.other_guid,
+                other,
                 payload: if package_invite {
                     ctx.db
                         .game_group_invite()
@@ -1359,6 +1377,7 @@ pub(super) fn apply_group(
     for roster in update.rosters {
         project(ctx, roster, revision);
     }
+    let mut refreshed = BTreeSet::new();
     for event in update.events {
         if event.connection == 0 && event.kind == event_kind::INVITE {
             if let Ok(id) = event.payload.parse() {
@@ -1378,7 +1397,8 @@ pub(super) fn apply_group(
             }
             continue;
         }
-        if matches!(event.kind, event_kind::LIST | event_kind::DESTROYED)
+        if event.kind == event_kind::DESTROYED
+            || (event.kind == event_kind::LIST && event.other == 0)
             || ctx.timestamp.to_micros_since_unix_epoch() >= event.expires_micros
         {
             continue;
@@ -1406,6 +1426,23 @@ pub(super) fn apply_group(
             ConnectionId::from_u128(event.connection),
             event.recipient,
         ) {
+            if event.kind == event_kind::LIST {
+                if let Some(packet) = conversion_reply(event.recipient, event.other) {
+                    super::send(
+                        ctx,
+                        ConnectionId::from_u128(event.connection),
+                        packet,
+                        false,
+                    )?;
+                }
+                // Reports can combine a conversion with later changes. Never
+                // restore a disbanded roster from the earlier event payload.
+                if group::group_of(ctx, event.recipient).is_some() {
+                    super::party::roster(ctx, event.recipient, false);
+                    refreshed.insert(event.recipient);
+                }
+                continue;
+            }
             super::party::group_event(
                 ctx,
                 event.recipient,
@@ -1427,13 +1464,22 @@ pub(super) fn apply_group(
                 _ => super::health::group_changed(ctx, [guid]),
             }
             if current.is_some() {
-                super::party::roster(ctx, guid, false);
+                if !refreshed.contains(&guid) {
+                    super::party::roster(ctx, guid, false);
+                }
             } else {
                 super::party::group_event(ctx, guid, event_kind::DESTROYED, 0, "");
             }
         }
     }
     Ok(())
+}
+
+fn conversion_reply(recipient: u64, leader: u64) -> Option<ServerOpcodeMessage> {
+    if recipient != leader {
+        return None;
+    }
+    super::party::CommandReply::Convert.packet(PartyResult::Success)
 }
 
 fn project(ctx: &ReducerContext, roster: Roster, revision: u64) {
@@ -1826,6 +1872,17 @@ pub(crate) fn has_world_session_in_realm(ctx: &ReducerContext, guid: u64) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_conversion_report_replies_only_to_the_leader_with_empty_invite_success() {
+        for _ in 0..2 {
+            let reply = conversion_reply(7, 7).unwrap();
+            let packet = lyracore_protocol::world::encode(&reply).unwrap();
+            assert_eq!(packet.opcode, 0x007f);
+            assert_eq!(packet.body, vec![0; 9]);
+            assert!(conversion_reply(8, 7).is_none());
+        }
+    }
 
     fn shard(byte: u8) -> Identity {
         Identity::from_byte_array([byte; 32])

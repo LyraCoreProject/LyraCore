@@ -8,6 +8,7 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["who_search"]
 deliberate_deviations = []
+known_gaps = []
 prerequisites = []
 
 [vmangos]
@@ -17,6 +18,11 @@ symbol = "WorldSession::HandleWhoOpcode"
 
 [real_client]
 status = "unverified"
+
+[[tests]]
+path = "module/src/native/realm_communication.rs"
+function = "a_world_query_carries_the_realm_viewers_rank_and_zone_language"
+rung = "unit"
 
 [[tests]]
 path = "module/src/native/realm_shard.rs"
@@ -62,9 +68,3 @@ rung = "durable_module"
 path = "module/src/native/social.rs"
 function = "a_filtered_battleground_zone_only_lists_the_requesters_instance"
 rung = "unit"
-
-[[known_gaps]]
-description = "A missing requester Account on another World Shard can change staff visibility in Who."
-path = "module/src/native/social.rs"
-symbol = "who_matches"
-evidence = "Static comparison at e5550d70a module/src/native/social.rs:476 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:106-115, src/game/Handlers/MiscHandler.cpp:130-132."

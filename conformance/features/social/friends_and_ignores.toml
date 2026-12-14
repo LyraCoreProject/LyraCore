@@ -8,8 +8,10 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["friends_and_ignores"]
 deliberate_deviations = []
+known_gaps = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/social.rs", function = "remote_friends_and_who_use_realm_rank_even_without_a_local_account", rung = "unit" },
     { path = "module/src/native/social.rs", function = "staff_rank_and_public_listing_limit_are_independent", rung = "unit" },
     { path = "module/tests/typed_taxi_contracts.rs", function = "gateway_taxi_gates_keep_refusals_typed_and_invariants_fatal", rung = "durable_module" },
     { path = "module/tests/friends.rs", function = "gw_add_friend_needs_no_local_row_and_gates_self_enemy_duplicate_and_full", rung = "durable_module" },
@@ -26,9 +28,3 @@ symbol = "WorldSession::HandleFriendListOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "On a split Realm, friend lists, additions and notifications can expose remote staff presence when the receiving World Shard lacks a current Account GM level. PartyCharacter reports carry the Account ID alone for that lookup."
-path = "module/src/native/social.rs"
-symbol = "remote_online"
-evidence = "module/src/native/realm_party.rs PartyCharacter, module/src/native/realm_shard.rs account updates and module/src/auth.rs gm_level (missing Accounts return zero). vmangos d9173eca src/game/Chat/MasterPlayer.cpp:446-461 and src/game/SocialMgr.cpp:211-233,280-303 use session ranks."

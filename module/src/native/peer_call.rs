@@ -49,10 +49,14 @@ pub(crate) enum CallKind {
     Transfer = 13,
     /// A source's question to a Transfer's target, and its answer.
     TransferResolve = 14,
+    /// A Realm report with account ranks for the Party Characters it carries.
+    RankedRealmReport = 15,
+    /// A Who query with the requester's authoritative Realm rank and locale.
+    WhoQuery = 16,
 }
 
 impl CallKind {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 16] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
@@ -67,6 +71,8 @@ impl CallKind {
         Self::Mail,
         Self::Transfer,
         Self::TransferResolve,
+        Self::RankedRealmReport,
+        Self::WhoQuery,
     ];
 
     fn of(kind: u16) -> Option<Self> {
@@ -233,6 +239,8 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::PackageCreation => package_creation::apply(ctx, decode(payload)?),
         CallKind::PackageGuild => package_guild::apply(ctx, decode(payload)?),
         CallKind::PackageRelocation => package_relocation::apply(ctx, decode(payload)?),
+        CallKind::RankedRealmReport => realm_report::apply_ranked(ctx, decode(payload)?),
+        CallKind::WhoQuery => realm_communication::answer_who(ctx, decode(payload)?),
         CallKind::RealmReport => realm_report::apply(ctx, decode(payload)?),
         CallKind::CharacterFacts => fact_report::apply(ctx, decode(payload)?),
         CallKind::CharacterProfiles => directory::apply_profiles(ctx, decode(payload)?),
@@ -336,6 +344,17 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Ok(message) => return realm_guild::answered(ctx, target, message, outcome),
             Err(error) => error,
         },
+        Some(CallKind::WhoQuery) => match decode::<realm_communication::WhoQuery>(&call.payload) {
+            Ok(query) => {
+                return realm_communication::answered(
+                    ctx,
+                    target,
+                    realm_communication::Message::Query(query.call),
+                    outcome,
+                )
+            }
+            Err(error) => error,
+        },
         Some(CallKind::Communication) => match decode(&call.payload) {
             Ok(message) => return realm_communication::answered(ctx, target, message, outcome),
             Err(error) => error,
@@ -360,7 +379,7 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Ok(message) => return transfer_resolve::answered(ctx, target, message, outcome),
             Err(error) => error,
         },
-        Some(CallKind::RealmReport | CallKind::CharacterFacts) => {
+        Some(CallKind::RealmReport | CallKind::RankedRealmReport | CallKind::CharacterFacts) => {
             "a Peer Report kind on the Peer Call lane".into()
         }
         None => format!("unknown kind {}", call.kind),
@@ -400,6 +419,9 @@ fn subject(call: &PeerCall) -> String {
         Some(CallKind::Guild) => {
             decode::<realm_guild::Message>(&call.payload).map(|message| message.subject())
         }
+        Some(CallKind::WhoQuery) => {
+            decode::<realm_communication::WhoQuery>(&call.payload).map(|query| query.subject())
+        }
         Some(CallKind::Communication) => {
             decode::<realm_communication::Message>(&call.payload).map(|message| message.subject())
         }
@@ -418,7 +440,8 @@ fn subject(call: &PeerCall) -> String {
         Some(CallKind::TransferResolve) => {
             decode::<transfer_resolve::Message>(&call.payload).map(|message| message.subject())
         }
-        Some(CallKind::RealmReport | CallKind::CharacterFacts) | None => Err(String::new()),
+        Some(CallKind::RealmReport | CallKind::RankedRealmReport | CallKind::CharacterFacts)
+        | None => Err(String::new()),
     };
     subject.unwrap_or_else(|_| "unreadable".into())
 }
