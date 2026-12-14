@@ -509,3 +509,8 @@ rung = "unit"
 path = "module/src/battleground/alterac.rs"
 function = "tower_defense_restores_both_guard_events_and_capture_switches_them"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/tier1.rs"
+function = "battleground_state_matches_its_golden_trace"
+rung = "durable_module"

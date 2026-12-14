@@ -300,3 +300,8 @@ rung = "durable_module"
 path = "module/src/battleground/queue.rs"
 function = "default_invitations_wait_until_the_shorter_side_is_within_two_players"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/tier1.rs"
+function = "battleground_entry_matches_its_golden_trace"
+rung = "durable_module"
