@@ -393,6 +393,26 @@ pub enum InstructionTarget {
     CreatureSource(super::relay::RelaySubject),
     CreatureSelf(super::relay::RelaySubject),
     Friendly(super::friendly::FriendlyTarget),
+    Threat(ThreatSelection),
+    OwnerOrSelf,
+    Owner,
+    NearestHostilePlayer(u32),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ThreatSelection {
+    pub order: ThreatOrder,
+    pub flags: u32,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ThreatOrder {
+    Second,
+    Last,
+    Random,
+    RandomExceptHighest,
+    Nearest,
+    Farthest,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

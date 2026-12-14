@@ -26,11 +26,11 @@ pub(crate) mod spell_list;
 pub(in crate::creatures) use spell_list::named::{angerforge, aq_trash, gargoyle, lorik};
 
 pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;
-pub(in crate::creatures) use ctx::set_chase_mode;
 pub(crate) use ctx::{
     character_arrived, direct_attack, home_of, leg_position, reselect_victim, run, start_follow,
     start_pet_chase, stop_on_stored_leg, unforced_cast_refused,
 };
+pub(in crate::creatures) use ctx::{selectable_for_attack, set_chase_mode};
 pub(crate) use pet_autocast::PetAutocastSink;
 pub(crate) use spell_list::{ListCaster, ListSlot, ListTimers, ListUnit, SpellListSink, Stance};
 

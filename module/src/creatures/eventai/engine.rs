@@ -37,7 +37,15 @@ pub(crate) trait EventAiWorld {
     /// Unit::AddHatedBy inserts at the front, independently of threat amount.
     fn eventai_hostile_references(&self, victim: u64) -> Vec<u64>;
     fn eventai_selectable(&self, guid: u64) -> bool;
-    /// Threat on the creature in `threat::rank` order.
+    fn eventai_charmer_and_owner(&self, actor: &EventAiUnit) -> (u64, u64);
+    fn eventai_attack_distance(
+        &self,
+        actor: &EventAiUnit,
+        target: &EventAiUnit,
+        flags: u32,
+    ) -> Option<f32>;
+    fn eventai_hostile_player(&self, actor: &EventAiUnit, player: &EventAiUnit) -> bool;
+    /// Raw rows in `threat::rank` order. A skipped rank can refer to an ineligible unit.
     fn eventai_threat(&self, creature_guid: u64) -> Vec<(u64, i64)>;
     fn eventai_has_aura(&self, guid: u64, spell_id: u32) -> bool;
     fn eventai_aura_stacks(&self, guid: u64, spell_id: u32) -> u32;
@@ -1414,8 +1422,10 @@ fn rule_uses_linked_random(rule: &EventAiRule) -> bool {
 
 fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
     match instruction {
-        CreatureInstruction::Speak(speech)
-        | CreatureInstruction::AsSelectedCreature(super::model::SelectedCreatureInstruction {
+        CreatureInstruction::Speak(speech) => {
+            speech.broadcast_ids.len() > 1 || random_target(speech.target)
+        }
+        CreatureInstruction::AsSelectedCreature(super::model::SelectedCreatureInstruction {
             action: super::model::ExtraCreatureAction::Speak(speech),
             ..
         })
@@ -1506,9 +1516,13 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
 }
 
 fn random_target(target: super::InstructionTarget) -> bool {
+    use super::model::{ThreatOrder, ThreatSelection};
     matches!(
         target,
-        super::InstructionTarget::RandomThreat
+        super::InstructionTarget::Threat(ThreatSelection {
+            order: ThreatOrder::Random | ThreatOrder::RandomExceptHighest,
+            ..
+        }) | super::InstructionTarget::RandomThreat
             | super::InstructionTarget::RandomThreatExceptHighest
             | super::InstructionTarget::RandomThreatCharacter
             | super::InstructionTarget::RandomThreatCharacterExceptHighest
@@ -1735,6 +1749,68 @@ impl EventAiWorld for DatabaseWorld<'_> {
         references.into_iter().map(|(_, guid)| guid).collect()
     }
 
+    fn eventai_charmer_and_owner(&self, actor: &EventAiUnit) -> (u64, u64) {
+        let Some(unit) = self.ctx.db.game_world_entity().guid().find(actor.guid) else {
+            return (0, 0);
+        };
+        let (_, charmer, owner) = crate::spell::charm::create_fields(self.ctx, &unit);
+        (charmer, owner)
+    }
+
+    fn eventai_hostile_player(&self, actor: &EventAiUnit, player: &EventAiUnit) -> bool {
+        let entities = self.ctx.db.game_world_entity();
+        let (Some(source), Some(target)) = (
+            entities.guid().find(actor.guid),
+            entities.guid().find(player.guid),
+        ) else {
+            return false;
+        };
+        crate::combat::is_hostile_target(self.ctx, &source, &target)
+            && crate::combat::valid_attack_target(self.ctx, &source, &target)
+    }
+
+    fn eventai_attack_distance(
+        &self,
+        actor: &EventAiUnit,
+        target: &EventAiUnit,
+        flags: u32,
+    ) -> Option<f32> {
+        use crate::combat::reach::{in_melee_reach, MeleeBody};
+        use crate::creatures::cycle::{selectable_for_attack, spell_list::AttackCandidate};
+        use lyracore_shared::creature_spell_list::select_flag;
+        let entities = self.ctx.db.game_world_entity();
+        let source = entities.guid().find(actor.guid)?;
+        let unit = entities.guid().find(target.guid)?;
+        if !selectable_for_attack(unit.unit_flags)
+            || matches!(
+                crate::combat::relation(self.ctx, &source, &unit),
+                crate::combat::Relation::Friendly | crate::combat::Relation::SelfUnit
+            )
+        {
+            return None;
+        }
+        let a = MeleeBody::of(self.ctx, &source);
+        let b = MeleeBody::of(self.ctx, &unit);
+        let candidate = AttackCandidate {
+            is_character: target.is_player,
+            is_game_master: unit.godmode,
+            is_totem: flags & select_flag::NO_TOTEM != 0
+                && !target.is_player
+                && crate::combat::is_totem(self.ctx, &unit),
+            is_pet: flags & select_flag::PET != 0
+                && !target.is_player
+                && crate::creatures::pet::is_pet(unit.guid, unit.owner_guid, || {
+                    crate::creatures::guardian::is_guardian(self.ctx, unit.guid)
+                }),
+            power_type: target.power_type,
+            in_melee_reach: in_melee_reach(&a, &b),
+        };
+        candidate.matches(flags).then(|| {
+            (super::combat::distance_sq(actor, target).sqrt() - a.combat_reach - b.combat_reach)
+                .max(0.0)
+        })
+    }
+
     fn eventai_selectable(&self, guid: u64) -> bool {
         self.ctx
             .db
@@ -1747,7 +1823,16 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
 
     fn eventai_threat(&self, creature_guid: u64) -> Vec<(u64, i64)> {
-        crate::threat::ranked(self.ctx, creature_guid)
+        use crate::threat::game_threat;
+        crate::threat::rank(
+            self.ctx
+                .db
+                .game_threat()
+                .by_creature()
+                .filter(&creature_guid)
+                .map(|row| (row.source_guid, row.threat))
+                .collect(),
+        )
     }
 
     fn eventai_scale_selected_threat(&mut self, operation: crate::threat::ScaleSelectedThreat) {

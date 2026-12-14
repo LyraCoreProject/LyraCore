@@ -556,38 +556,59 @@ fn friends<'a, W: SpellListSink>(
         })
 }
 
-/// vmangos `Creature::MeetsSelectAttackingRequirement`.
+/// Creature::MeetsSelectAttackingRequirement is shared by spell lists and EventAI.
+pub(crate) struct AttackCandidate {
+    pub is_character: bool,
+    pub is_game_master: bool,
+    pub is_totem: bool,
+    pub is_pet: bool,
+    pub power_type: u8,
+    pub in_melee_reach: bool,
+}
+
+impl AttackCandidate {
+    pub(crate) fn matches(&self, flags: u32) -> bool {
+        ![
+            (select_flag::PLAYER, !self.is_character),
+            (select_flag::NO_TOTEM, self.is_totem),
+            (select_flag::POWER_MANA, self.power_type != power_type::MANA),
+            (
+                select_flag::POWER_NOT_MANA,
+                self.power_type == power_type::MANA,
+            ),
+            (select_flag::POWER_RAGE, self.power_type != power_type::RAGE),
+            (
+                select_flag::POWER_ENERGY,
+                self.power_type != power_type::ENERGY,
+            ),
+            (select_flag::IN_MELEE_RANGE, !self.in_melee_reach),
+            (select_flag::NOT_IN_MELEE_RANGE, self.in_melee_reach),
+            (
+                select_flag::PLAYER_NOT_GM,
+                !self.is_character || self.is_game_master,
+            ),
+            (select_flag::PET, !self.is_pet),
+            (select_flag::NOT_PLAYER, self.is_character),
+        ]
+        .iter()
+        .any(|&(flag, fails)| flags & flag != 0 && fails)
+    }
+}
+
 fn meets_selection<W: SpellListSink>(
     w: &W,
     caster: &ListCaster,
     unit: &ListUnit,
     flags: u32,
 ) -> bool {
-    let excluded = [
-        (select_flag::PLAYER, !unit.is_character),
-        (select_flag::NO_TOTEM, unit.is_totem),
-        (select_flag::POWER_MANA, unit.power_type != power_type::MANA),
-        (
-            select_flag::POWER_NOT_MANA,
-            unit.power_type == power_type::MANA,
-        ),
-        (select_flag::POWER_RAGE, unit.power_type != power_type::RAGE),
-        (
-            select_flag::POWER_ENERGY,
-            unit.power_type != power_type::ENERGY,
-        ),
-        (select_flag::IN_MELEE_RANGE, !unit.in_melee_reach),
-        (select_flag::NOT_IN_MELEE_RANGE, unit.in_melee_reach),
-        (
-            select_flag::PLAYER_NOT_GM,
-            !unit.is_character || unit.is_game_master,
-        ),
-        (select_flag::PET, !unit.is_pet),
-        (select_flag::NOT_PLAYER, unit.is_character),
-    ]
-    .iter()
-    .any(|&(flag, fails)| flags & flag != 0 && fails);
-    !excluded
+    AttackCandidate {
+        is_character: unit.is_character,
+        is_game_master: unit.is_game_master,
+        is_totem: unit.is_totem,
+        is_pet: unit.is_pet,
+        power_type: unit.power_type,
+        in_melee_reach: unit.in_melee_reach,
+    }.matches(flags)
         && unit.attackable
         // Most named scripts only check range after choosing their target.
         && (caster.named.is_some() || unit.in_spell_range)

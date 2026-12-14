@@ -1666,7 +1666,7 @@ fn frozen_root(kind: u8, mechanic: i32, school: impl FnOnce() -> u8) -> bool {
     kind == crate::spell::A_CONTROL && mechanic == crate::spell::M_ROOT && school() & FROST != 0
 }
 
-fn selectable_for_attack(flags: u32) -> bool {
+pub(in crate::creatures) fn selectable_for_attack(flags: u32) -> bool {
     use constants::unit_flags::{NOT_ATTACKABLE_1, NOT_SELECTABLE, SPAWNING, TAXI_FLIGHT};
     const NON_ATTACKABLE_2: u32 = 0x0001_0000;
     flags & (SPAWNING | NOT_ATTACKABLE_1 | NON_ATTACKABLE_2 | TAXI_FLIGHT | NOT_SELECTABLE) == 0
