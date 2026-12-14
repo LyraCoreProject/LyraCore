@@ -12,6 +12,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/mail.rs", function = "mail_spam_excerpt_stops_before_a_split_character_and_escapes_chat_controls", rung = "unit" },
     { path = "module/tests/mail_delivery.rs", function = "mail_spam_counts_accounts_and_drops_a_new_recipient_before_charging", rung = "durable_module" },
     { path = "module/tests/mail_delivery.rs", function = "mail_logs_gifts_at_send_and_cod_at_collection_without_extending_expiry", rung = "durable_module" },
     { path = "module/src/mail.rs", function = "cod_tag_uses_the_highest_account_level_and_a_strict_threshold", rung = "unit" },

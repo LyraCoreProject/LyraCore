@@ -9,6 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["auction_house"]
 prerequisites = []
 tests = [
+    { path = "module/tests/auction_expiry.rs", function = "scheduled_bid_expiry_settles_once_and_a_callback_replay_is_a_no_op", rung = "durable_module" },
+    { path = "module/tests/conformance/auction_offered_item.rs", function = "both_inventory_auctioneers_can_list_in_stormwind", rung = "durable_module" },
+    { path = "module/tests/conformance/auction_offered_item.rs", function = "another_character_on_the_account_counts_toward_the_market_limit", rung = "durable_module" },
     { path = "module/src/native/auction.rs", function = "usable_search_checks_race_life_effective_skill_honor_and_standing", rung = "unit" },
     { path = "module/src/native/auction.rs", function = "usable_fist_weapons_require_fist_skill_even_with_unarmed_skill", rung = "unit" },
     { path = "module/src/native/realm_auction.rs", function = "usable_queries_append_a_variant_and_keep_legacy_viewers_readable", rung = "unit" },
