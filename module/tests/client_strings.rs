@@ -424,3 +424,47 @@ fn a_guild_info_text_of_500_characters_is_stored_whole() {
         .clone();
     assert_eq!(stored, info);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn repeated_mail_reads_decrement_the_session_count_until_the_list_refreshes() {
+    let mut room = mailroom("mail-unread");
+    for subject in ["\"First\"", "\"Second\""] {
+        room.shard.assert_call(
+            "debug_seed_mail",
+            &["1", &room.recipient, subject, "\"\"", "0"],
+        );
+    }
+    let id: u32 = number(
+        &room
+            .shard
+            .query_rows("SELECT id FROM game_mail WHERE subject = 'First'")[0],
+        "id",
+    );
+    let mut read = room.mailbox.to_le_bytes().to_vec();
+    read.extend(id.to_le_bytes());
+    let check = |wire: &mut ReducerConnection, unread| {
+        let rows = wire
+            .call("native_world_receive", json!([0x284, []]))
+            .unwrap();
+        let signal = lyracore_shared::mail::unread_mail_signal(unread).to_le_bytes();
+        assert!(rows
+            .packets()
+            .iter()
+            .any(|packet| packet.opcode == Some(0x284) && packet.body == signal));
+    };
+    check(&mut room.wire, true);
+    for unread in [true, false, false] {
+        room.wire
+            .call("native_world_receive", json!([0x247, read]))
+            .unwrap();
+        check(&mut room.wire, unread);
+    }
+    room.wire
+        .call(
+            "native_world_receive",
+            json!([0x23a, room.mailbox.to_le_bytes()]),
+        )
+        .unwrap();
+    check(&mut room.wire, true);
+}

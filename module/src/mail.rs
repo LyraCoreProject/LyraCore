@@ -512,12 +512,23 @@ pub(crate) fn delivered_mail(ctx: &ReducerContext, mail_id: u64) -> Option<Mail>
         .find(mail_id)
         .filter(|m| m.is_delivered(crate::time::now(ctx)))
 }
-pub(crate) fn has_unread(ctx: &ReducerContext, recipient_guid: u64) -> bool {
+pub(crate) fn inbox(ctx: &ReducerContext, recipient_guid: u64) -> impl Iterator<Item = Mail> + '_ {
+    let now = crate::time::now(ctx);
     ctx.db
         .game_mail()
         .by_recipient()
-        .filter(&recipient_guid)
-        .any(|m| !m.was_read && m.is_delivered(crate::time::now(ctx)))
+        .filter(recipient_guid)
+        .filter(move |mail| {
+            mail.is_delivered(now)
+                && crate::mail_timer::capped_expiry(
+                    mail,
+                    crate::mail_timer::read_deadline(ctx, mail.id),
+                ) > now
+        })
+}
+
+pub(crate) fn has_unread(ctx: &ReducerContext, recipient_guid: u64) -> bool {
+    inbox(ctx, recipient_guid).any(|mail| !mail.was_read)
 }
 #[cfg(feature = "debug_reducers")]
 #[spacetimedb::reducer]

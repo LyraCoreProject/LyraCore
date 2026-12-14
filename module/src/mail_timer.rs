@@ -130,7 +130,7 @@ fn delivery(mail: &Mail) -> Timestamp {
     Timestamp::from_micros_since_unix_epoch(mail.deliver_micros)
 }
 
-fn capped_expiry(mail: &Mail, deadline: Option<Timestamp>) -> Timestamp {
+pub(crate) fn capped_expiry(mail: &Mail, deadline: Option<Timestamp>) -> Timestamp {
     let expires = expires_at(mail);
     deadline.map_or(expires, |cap| cap.min(expires))
 }

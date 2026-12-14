@@ -11,10 +11,35 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 use super::{game_native_player, Rollback, Unhandled};
 use crate::{
     game_gameobject, game_gameobject_template, game_item_instance, game_item_template,
-    mail::{self as core, game_mail, MailRefusal},
+    mail::{self as core, MailRefusal},
     mail_text::game_item_text,
     Refusal,
 };
+
+// MasterPlayer counts each mark-read request, even for an already read letter.
+// Listing the inbox refreshes the count from the saved flags.
+#[spacetimedb::table(accessor = game_native_mail_unread)]
+pub struct NativeMailUnread {
+    #[primary_key]
+    pub connection_id: ConnectionId,
+    pub count: u8,
+}
+crate::outside_table_catalog!(game_native_mail_unread);
+
+pub(super) fn close(ctx: &ReducerContext, connection: ConnectionId) {
+    ctx.db
+        .game_native_mail_unread()
+        .connection_id()
+        .delete(connection);
+}
+
+fn remember(ctx: &ReducerContext, connection_id: ConnectionId, count: u8) {
+    close(ctx, connection_id);
+    ctx.db.game_native_mail_unread().insert(NativeMailUnread {
+        connection_id,
+        count,
+    });
+}
 
 pub(super) fn receive(
     ctx: &ReducerContext,
@@ -31,14 +56,14 @@ pub(super) fn receive(
     let packet = match message {
         C::CMSG_GET_MAIL_LIST(request) => {
             at_mailbox(ctx, &actor()?, request.mailbox.guid())?;
-            let mails = ctx
-                .db
-                .game_mail()
-                .by_recipient()
-                .filter(guid)
-                .filter(|mail| mail.is_delivered(crate::time::now(ctx)))
+            let mails = core::inbox(ctx, guid)
                 .map(|mail| view(ctx, mail))
                 .collect::<Vec<_>>();
+            remember(
+                ctx,
+                connection,
+                mails.iter().filter(|mail| !mail.was_read).count() as u8,
+            );
             ServerOpcodeMessage::SMSG_MAIL_LIST_RESULT(Box::new(codec::build_mail_list(
                 &mails,
                 crate::time::now_secs(ctx) as i64,
@@ -47,7 +72,11 @@ pub(super) fn receive(
         C::MSG_QUERY_NEXT_MAIL_TIME => {
             actor()?;
             ServerOpcodeMessage::MSG_QUERY_NEXT_MAIL_TIME(codec::build_next_mail_time(
-                core::has_unread(ctx, guid),
+                ctx.db
+                    .game_native_mail_unread()
+                    .connection_id()
+                    .find(connection)
+                    .map_or_else(|| core::has_unread(ctx, guid), |row| row.count != 0),
             ))
         }
         C::CMSG_ITEM_TEXT_QUERY(request) => {
@@ -61,7 +90,17 @@ pub(super) fn receive(
         }
         C::CMSG_MAIL_MARK_AS_READ(request) => {
             at_mailbox(ctx, &actor()?, request.mailbox.guid())?;
+            let unread = ctx
+                .db
+                .game_native_mail_unread()
+                .connection_id()
+                .find(connection)
+                .map_or_else(
+                    || core::inbox(ctx, guid).filter(|mail| !mail.was_read).count() as u8,
+                    |row| row.count,
+                );
             core::apply_mark_read(ctx, guid, request.mail_id.into())?;
+            remember(ctx, connection, unread.saturating_sub(1));
             return Ok(());
         }
         C::CMSG_MAIL_DELETE(request) => {
@@ -375,6 +414,13 @@ fn view(ctx: &ReducerContext, mail: core::Mail) -> codec::MailView {
 }
 
 pub(crate) fn arrived(ctx: &ReducerContext, recipient_guid: u64) {
+    if let Some(player) = super::world_session(ctx, recipient_guid) {
+        let counts = ctx.db.game_native_mail_unread();
+        if let Some(mut row) = counts.connection_id().find(player.connection_id) {
+            row.count = row.count.wrapping_add(1);
+            counts.connection_id().update(row);
+        }
+    }
     super::send_to_character(
         ctx,
         recipient_guid,
