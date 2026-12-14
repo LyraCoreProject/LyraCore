@@ -58,13 +58,17 @@ Refusal rolls back the whole save, and Meld shows its message.
 - An item save calls `operator_apply_item_edits` with the full template row, and the creature
   editor's Shop tab saves the vendor offers in the same call. Players who wear the item get its new
   stats, and connected clients receive the new item query response.
+- The Shop tab edits each offer’s condition. The Loot tab edits conditions on death, pickpocket
+  and shared skinning lists. Enter an existing condition ID or zero to clear it. Saving a shared
+  skinning list affects every creature using it. Lists with equal-chance drops stay read-only
+  because replacing those rows would change their distribution.
 - A creature save calls `operator_apply_creature_edits` with the template, its display rows and its
   spell list. The Realm respawns the live creatures of that entry, so they come back with the edit.
 - New items and creatures get entries in the Operator Template Range. Meld has no delete for either.
 - A new creature has no mechanic or school immunity, even one made from a boss, so it can be
   stunned. An edit keeps a creature's own immunity. See [creature templates](./operator-content-api.md#creature-templates).
 - Fields the Realm has no column for are listed as not written. Meld's
-  [client notes](https://github.com/LyraCoreProject/Meld/blob/lyracore/docs/architecture/client.md#lyracore-items-and-vendors)
+  [client notes](https://github.com/LyraCoreProject/Meld/blob/lyracore/LYRACORE.md)
   list them.
 
 [Item Refusals and limits](./operator-content-api.md#item-refusals-and-limits) and
@@ -78,7 +82,7 @@ import, put it in a Package ([durability](./operator-content-api.md#durability))
 - On a Realm, Meld writes its terrain and client file edits to `patch-4.MPQ`, beside the
   `patch-3.MPQ` that `lyracore client sync` writes. The terrain import does not read patches above
   `patch-2.MPQ`, so terrain edits do not reach the Realm.
-- The gameobject, quest, gossip and loot editors do not write a Realm yet. On a Realm they say
+- The gameobject, quest, gossip and object loot editors do not write a Realm yet. On a Realm they say
   so and save nothing.
 
 ## Change the pinned build
