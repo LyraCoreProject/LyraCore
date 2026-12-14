@@ -74,17 +74,19 @@ pub(super) fn receive(
 pub(super) fn apply_realm(
     ctx: &ReducerContext,
     guid: u64,
-    opcode: u32,
-    body: &[u8],
+    request: super::realm_party::StoneRequest,
 ) -> Result<(), Rollback> {
     use super::directory::game_character_profile;
     use super::realm_party::game_party_character;
-    match opcode {
-        codec::CMSG_MEETINGSTONE_JOIN_OPCODE => {
-            let area = u32::from_le_bytes(
-                body.try_into()
-                    .map_err(|_| "invalid admitted Meeting Stone area")?,
-            );
+    use super::realm_party::{StonePreference, StoneRequest};
+    match request {
+        StoneRequest::Join(area) | StoneRequest::JoinWithTree(StonePreference { area, .. }) => {
+            let tree = match request {
+                StoneRequest::JoinWithTree(preference) if preference.tree <= 2 => {
+                    Some(preference.tree)
+                }
+                _ => None,
+            };
             if Area::try_from(area).is_err() {
                 return Err("unknown Meeting Stone area".into());
             }
@@ -121,14 +123,13 @@ pub(super) fn apply_realm(
                         })
                 })
                 .collect();
-            meeting_stone::join(ctx, guid, area, &facts).map_err(join_error)
+            meeting_stone::join_with_tree(ctx, guid, area, &facts, tree).map_err(join_error)
         }
-        codec::CMSG_MEETINGSTONE_LEAVE_OPCODE if body.is_empty() => meeting_stone::leave(ctx, guid)
-            .map_err(|error| match error {
-                StoneOpError::Refused(refusal) => Rollback::silent(refusal.as_tag()),
-                StoneOpError::Invalid(cause) => Rollback::from(cause),
-            }),
-        codec::CMSG_MEETINGSTONE_INFO_OPCODE if body.is_empty() => {
+        StoneRequest::Leave => meeting_stone::leave(ctx, guid).map_err(|error| match error {
+            StoneOpError::Refused(refusal) => Rollback::silent(refusal.as_tag()),
+            StoneOpError::Invalid(cause) => Rollback::from(cause),
+        }),
+        StoneRequest::Info => {
             let (area, status) = queue_info(ctx, guid);
             crate::group::push_event(
                 ctx,
@@ -139,7 +140,6 @@ pub(super) fn apply_realm(
             );
             Ok(())
         }
-        _ => Err("invalid Meeting Stone request".into()),
     }
 }
 

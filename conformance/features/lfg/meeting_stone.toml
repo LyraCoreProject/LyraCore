@@ -10,6 +10,7 @@ scenarios = ["meeting_stone"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/meeting_stone/matching.rs", function = "a_shadow_priest_waits_for_damage_until_the_talent_preference_expires", rung = "unit" },
     { path = "module/tests/meeting_stone_matching.rs", function = "the_first_solo_in_the_realm_gates_formation_until_leaving", rung = "durable_module" },
     { path = "module/tests/meeting_stone_matching.rs", function = "a_queued_party_keeps_matching_after_raid_conversion", rung = "durable_module" },
     { path = "module/src/native/meeting_stone.rs", function = "only_a_queued_party_reports_an_active_area_on_info", rung = "unit" },
@@ -40,7 +41,7 @@ symbol = "receive"
 evidence = "meeting_stone step join_alone; vmangos d9173eca src/game/LFG/LFGHandler.cpp:31 HandleMeetingStoneJoinOpcode (Opcodes.cpp:754)"
 
 [[known_gaps]]
-description = "With LFG.Matchmaking enabled, a solo priest specialized in Shadow can fill a healer vacancy immediately in the Module. vmangos initially assigns the priest only damage and restores class roles after the configured wait. The Module also uses class alone for online premade members."
+description = "With LFG.Matchmaking enabled, a split Realm lacks the talent trees of online premade members stored on World Shards. It uses their class roles. Solo native join requests carry the preferred tree and expand to class roles after LFG.MatchmakingTimer."
 path = "module/src/meeting_stone/matching.rs"
 symbol = "next_stone_add"
 evidence = "Core c16fa4b8f next_stone_add and open_roles use class alone. vmangos d9173eca src/game/LFG/LFGMgr.cpp:74-77,227-239 AddToQueue and CalculateTalentRoles, src/game/LFG/LFGQueue.cpp:88-94 Update, src/game/Group/Group.cpp:660-669 CalculateLFGRoles. src/game/World.cpp:825-826 defaults matchmaking off."
