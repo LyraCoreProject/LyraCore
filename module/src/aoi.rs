@@ -247,6 +247,15 @@ pub(crate) struct FlightSight {
 }
 
 impl FlightSight {
+    pub(crate) fn new(x: f32, y: f32, radii: f32, flying_viewer: bool, held: bool) -> Self {
+        Self {
+            x,
+            y,
+            limit: flight_range(flying_viewer, held, radii),
+            held,
+        }
+    }
+
     pub(crate) fn crosses(&self, x: f32, y: f32) -> bool {
         within_flight_range(x - self.x, y - self.y, self.limit) != self.held
     }
@@ -254,9 +263,12 @@ impl FlightSight {
 
 /// The sight boundary can fall inside a cell. Reconcile both directions and give
 /// the route clock the next boundaries, so it can skip ticks between crossings.
-pub(crate) fn flight_sight(ctx: &ReducerContext, flyer: &WorldEntity) -> Option<Vec<FlightSight>> {
+pub(crate) fn flight_sight(
+    ctx: &ReducerContext,
+    flyer: &WorldEntity,
+    passenger: Option<&AoiViewer>,
+) -> Option<Vec<FlightSight>> {
     let viewers = ctx.db.game_aoi_viewer();
-    let passenger = viewers.guid().find(flyer.guid);
     let mut boundaries = Vec::new();
     if viewers.count() <= u64::from(passenger.is_some()) {
         return Some(boundaries);
@@ -293,22 +305,14 @@ pub(crate) fn flight_sight(ctx: &ReducerContext, flyer: &WorldEntity) -> Option<
                     }
                     _ => {}
                 }
-                boundaries.push(FlightSight {
-                    x: peer.x,
-                    y: peer.y,
-                    limit: flight_range(flying, inside, radii),
-                    held: inside,
-                });
+                boundaries.push(FlightSight::new(peer.x, peer.y, radii, flying, inside));
                 true
             };
             // A failed CREATE disconnects its viewer.
             if !reconcile(&observer, flyer, peer.is_flying()) {
                 continue;
             }
-            if passenger
-                .as_ref()
-                .is_some_and(|viewer| !reconcile(viewer, &peer, true))
-            {
+            if passenger.is_some_and(|viewer| !reconcile(viewer, &peer, true)) {
                 return None;
             }
         }
@@ -892,18 +896,12 @@ mod tests {
             assert!(!within_flight_range(80.0, 80.0, limit));
             assert!(!within_flight_range(100.0 + radii, 0.0, limit));
         }
-        let mut sight = FlightSight {
-            x: 200.0,
-            y: 0.0,
-            limit: flight_range(false, false, radii),
-            held: false,
-        };
+        let sight = FlightSight::new(200.0, 0.0, radii, false, false);
         assert!(!sight.crosses(98.0, 0.0));
         assert!(sight.crosses(100.0, 0.0));
-        sight.held = true;
-        sight.limit = flight_range(false, true, radii);
+        let sight = FlightSight::new(200.0, 0.0, radii, false, true);
         assert!(sight.crosses(98.0, 0.0));
-        sight.limit = flight_range(true, true, radii);
+        let sight = FlightSight::new(200.0, 0.0, radii, true, true);
         assert!(!sight.crosses(98.0, 0.0));
         assert!(sight.crosses(89.0, 0.0));
     }
