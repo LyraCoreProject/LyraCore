@@ -1,16 +1,21 @@
 mod support;
 
 use lyracore_shared::spell::taxonomy::{
-    A_IMMUNITY, CAST_FLAG_COMBO_FINISHER, E_FINISHER_DAMAGE, P_MECHANIC, T_SELF, T_TARGET_ENEMY,
+    A_FLAG, A_IMMUNITY, CAST_FLAG_COMBO_FINISHER, E_ADD_COMBO, E_FINISHER_DAMAGE, P_MECHANIC,
+    T_SELF, T_TARGET_ENEMY,
 };
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
-use support::{number, wait_for_event_rows, Standalone};
+use support::{number, poll_until, wait_for_event_rows, Standalone, POLL_TIMEOUT};
 
 const CHARACTER: u64 = 1;
 const FINISHER: u32 = 509_0110;
 const STUN_IMMUNITY: u32 = 509_0111;
+const BUILDER: u32 = 509_0112;
+const PREMEDITATION: u32 = 509_0113;
+// vmangos AuraType SPELL_AURA_RETAIN_COMBO_POINTS, kept in an A_FLAG effect's p1.
+const AURA_RETAIN_COMBO_POINTS: i32 = 148;
 // vmangos SharedDefines.h MECHANIC_STUN, and SpellMissInfo Immune.
 const MECHANIC_STUN: u8 = 12;
 const MISS_IMMUNE: u32 = 7;
@@ -171,4 +176,133 @@ fn a_finisher_that_a_mechanic_immunity_refuses_keeps_its_combo_points() {
         3,
         "vmangos Spell::finish keeps the points when an enemy target has a miss condition, Immune included"
     );
+}
+
+/// Cheap Shot's and Premeditation's shape: an add-combo effect of two points at the enemy, and for
+/// Premeditation a 600 ms retain-combo-points Aura of two on the caster. Neither has a damage
+/// class, so neither rolls a hit.
+fn stage_builders(name: &str) -> (Standalone, u64) {
+    let (standalone, wolf) = stage_finisher(name);
+    for (spell_id, name, duration_ms) in [
+        (BUILDER, "Fixture Two Point Builder", 0),
+        (PREMEDITATION, "Fixture Premeditation", 600),
+    ] {
+        standalone.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell_id),
+                ("name", &name),
+                ("range_yd", &5),
+                ("is_negative", &true),
+                ("duration_ms", &duration_ms),
+                ("spell_level", &1),
+            ],
+        );
+        standalone.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell_id, 0)),
+                ("spell_id", &spell_id),
+                ("kind", &E_ADD_COMBO),
+                ("base_points", &2),
+                ("target", &T_TARGET_ENEMY),
+            ],
+        );
+    }
+    standalone.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(PREMEDITATION, 1)),
+            ("spell_id", &PREMEDITATION),
+            ("effect_index", &1),
+            ("kind", &A_FLAG),
+            ("base_points", &2),
+            ("target", &T_SELF),
+            ("p_1", &AURA_RETAIN_COMBO_POINTS),
+        ],
+    );
+    (standalone, wolf)
+}
+
+fn held_points(standalone: &Standalone) -> u32 {
+    standalone
+        .query_rows(&format!(
+            "SELECT points FROM game_combo_point WHERE owner_guid = {CHARACTER}"
+        ))
+        .first()
+        .map(|row| number::<u32>(row, "points"))
+        .unwrap_or(0)
+}
+
+fn retain_auras(standalone: &Standalone) -> usize {
+    standalone
+        .query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = {CHARACTER} AND spell_id = {PREMEDITATION}"
+        ))
+        .len()
+}
+
+fn cast(standalone: &Standalone, spell_id: u32, wolf: u64) {
+    standalone.assert_call(
+        "debug_cast_at",
+        &[
+            &CHARACTER.to_string(),
+            &spell_id.to_string(),
+            &wolf.to_string(),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_builder_adds_every_point_of_its_effect() {
+    let (standalone, wolf) = stage_builders("combo-builder-points");
+    cast(&standalone, BUILDER, wolf);
+    assert_eq!(
+        held_points(&standalone),
+        5,
+        "vmangos Spell::EffectAddComboPoints adds the effect's two points to the three held, capped at five"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn premeditation_points_lapse_when_its_aura_runs_out_on_an_unchanged_count() {
+    let (standalone, wolf) = stage_builders("combo-retain-expiry");
+    cast(&standalone, PREMEDITATION, wolf);
+    assert_eq!(held_points(&standalone), 5);
+    assert_eq!(
+        retain_auras(&standalone),
+        1,
+        "the caster holds the retain Aura"
+    );
+    assert!(
+        poll_until(POLL_TIMEOUT, || retain_auras(&standalone) == 0),
+        "the retain Aura must expire"
+    );
+    assert_eq!(
+        held_points(&standalone),
+        3,
+        "vmangos Aura::HandleAuraRetainComboPoints takes its two points back on expiry"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn premeditation_points_stay_once_another_builder_changes_the_count() {
+    let (standalone, wolf) = stage_builders("combo-retain-changed");
+    standalone.assert_sql(&format!(
+        "UPDATE game_combo_point SET points = 1 WHERE owner_guid = {CHARACTER}"
+    ));
+    cast(&standalone, PREMEDITATION, wolf);
+    assert_eq!(held_points(&standalone), 3);
+    cast(&standalone, BUILDER, wolf);
+    assert_eq!(held_points(&standalone), 5);
+    assert_eq!(
+        retain_auras(&standalone),
+        0,
+        "vmangos Player::AddComboPoints removes the retain Aura without its debit"
+    );
+    std::thread::sleep(std::time::Duration::from_millis(1_200));
+    assert_eq!(held_points(&standalone), 5);
 }

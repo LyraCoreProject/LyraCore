@@ -20,10 +20,6 @@ pub struct ComboPoint {
     pub points: u32,
 }
 
-pub(crate) fn capped_inc(points: u32) -> u32 {
-    (points + 1).min(MAX_COMBO)
-}
-
 /// Adds the effect's per-point amount and 1.12 attack-power share for the points on `target_guid`.
 pub(crate) fn effect_points(
     ctx: &ReducerContext,
@@ -99,8 +95,12 @@ pub(crate) fn held_points(ctx: &ReducerContext, owner_guid: u64) -> u32 {
     held(ctx, owner_guid).map(|r| r.points).unwrap_or(0)
 }
 
-/// Combo points sit on one live target; a point on another target restarts the count there.
-pub(crate) fn add_combo_point(ctx: &ReducerContext, owner_guid: u64, target_guid: u64) {
+/// vmangos `Spell::EffectAddComboPoints`: a Character's builder adds the effect's points to the
+/// count on one live target; a point on another target restarts the count there.
+pub(crate) fn add_combo_point(ctx: &ReducerContext, owner_guid: u64, target_guid: u64, count: i32) {
+    if count <= 0 {
+        return;
+    }
     let entities = ctx.db.game_world_entity();
     let (Some(owner), Some(target)) = (
         entities.guid().find(owner_guid),
@@ -108,7 +108,8 @@ pub(crate) fn add_combo_point(ctx: &ReducerContext, owner_guid: u64, target_guid
     ) else {
         return;
     };
-    if target.dead {
+    // Only a Player holds combo points; a creature's builder adds none.
+    if target.dead || !owner.is_player() {
         return;
     }
     let player_side = if target.is_player() {
@@ -127,19 +128,74 @@ pub(crate) fn add_combo_point(ctx: &ReducerContext, owner_guid: u64, target_guid
     }) {
         return;
     }
-    let points = capped_inc(combo_points(ctx, owner_guid, target_guid));
+    change_points(ctx, owner_guid, target_guid, count);
+}
+
+/// vmangos `Player::AddComboPoints`: any change first ends the owner's retain-combo-points Auras
+/// without their debit, then the count moves by `count` on the same target, or restarts at it on
+/// another, within zero and five.
+fn change_points(ctx: &ReducerContext, owner_guid: u64, target_guid: u64, count: i32) {
+    end_retain_auras(ctx, owner_guid);
+    let points = stepped(combo_points(ctx, owner_guid, target_guid), count);
     delete_rows(ctx, owner_guid);
-    ctx.db.game_combo_point().insert(ComboPoint {
-        id: 0,
-        owner_guid,
-        target_guid,
-        points,
-    });
+    if points > 0 {
+        ctx.db.game_combo_point().insert(ComboPoint {
+            id: 0,
+            owner_guid,
+            target_guid,
+            points,
+        });
+    }
     crate::native::combat::combo_points_changed(ctx, owner_guid, target_guid, points);
+}
+
+fn stepped(held: u32, count: i32) -> u32 {
+    (held as i32)
+        .saturating_add(count)
+        .clamp(0, MAX_COMBO as i32) as u32
+}
+
+// vmangos AuraType SPELL_AURA_RETAIN_COMBO_POINTS, kept in an A_FLAG effect's p1.
+const AURA_RETAIN_COMBO_POINTS: i32 = 148;
+
+fn is_retain(aura: &crate::Aura) -> bool {
+    aura.eff_kind == lyracore_shared::spell::taxonomy::A_FLAG
+        && aura.eff_p1 == AURA_RETAIN_COMBO_POINTS
+}
+
+/// vmangos `RemoveSpellsCausingAura(SPELL_AURA_RETAIN_COMBO_POINTS)` ends each whole spell.
+fn end_retain_auras(ctx: &ReducerContext, owner_guid: u64) {
+    let spells: std::collections::BTreeSet<u32> = crate::spell::auras_on(ctx, owner_guid)
+        .filter(is_retain)
+        .map(|aura| aura.spell_id)
+        .collect();
+    if spells.is_empty() {
+        return;
+    }
+    crate::spell::shed_auras(
+        ctx,
+        crate::spell::auras_on(ctx, owner_guid)
+            .filter(|aura| spells.contains(&aura.spell_id))
+            .collect(),
+    );
+}
+
+/// vmangos `Aura::HandleAuraRetainComboPoints`: a retain Aura that runs its full time takes its
+/// amount back from the points on the owner's combo target. Any earlier change to the points
+/// has already removed it without this debit.
+pub(crate) fn retain_aura_expired(ctx: &ReducerContext, aura: &crate::Aura) {
+    if !is_retain(aura) {
+        return;
+    }
+    if let Some(held) = held(ctx, aura.target_guid) {
+        change_points(ctx, aura.target_guid, held.target_guid, -aura.amount);
+    }
 }
 
 pub(crate) fn spend_combo(ctx: &ReducerContext, owner_guid: u64) {
     if let Some(target_guid) = delete_rows(ctx, owner_guid) {
+        // vmangos `Player::ClearComboPoints` also ends the retain Auras without their debit.
+        end_retain_auras(ctx, owner_guid);
         crate::native::combat::combo_points_changed(ctx, owner_guid, target_guid, 0);
     }
 }
@@ -190,15 +246,22 @@ fn delete_rows(ctx: &ReducerContext, owner_guid: u64) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::capped_inc;
-
     #[test]
     fn combo_caps_at_five() {
         let mut p = 0;
         for _ in 0..8 {
-            p = capped_inc(p);
+            p = super::stepped(p, 1);
         }
         assert_eq!(p, super::MAX_COMBO);
+    }
+
+    // vmangos Player::AddComboPoints: Cheap Shot's two points, and the retain debit, stay in 0..=5.
+    #[test]
+    fn a_step_moves_the_count_by_its_points_within_zero_and_five() {
+        assert_eq!(super::stepped(0, 2), 2);
+        assert_eq!(super::stepped(4, 2), 5);
+        assert_eq!(super::stepped(3, -2), 1);
+        assert_eq!(super::stepped(1, -2), 0);
     }
 
     // Eviscerate rank 1 tooltip: 6-10 at one point, 26-30 at five; the rolled base is 1-5.
