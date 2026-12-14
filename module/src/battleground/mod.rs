@@ -18,7 +18,7 @@ pub(crate) mod tables;
 mod warsong;
 
 pub(crate) use alterac::{blocks_respawn, creature_died};
-pub(crate) use battle::{leave, resurrection_declined, Departure};
+pub(crate) use battle::{leave, resurrection_declined, reward_tamed_mount, Departure};
 pub(crate) use opening::{complete as complete_opening, start as start_opening};
 pub(crate) use queue::{JoinRefusal, JoinSource};
 pub(crate) use tables::{

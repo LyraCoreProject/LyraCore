@@ -382,17 +382,17 @@ path = "module/src/native/battleground.rs"
 symbol = "receive"
 evidence = "Harness 050b2854 scenarios/battleground_state.toml steps accept_a1 through back_h1."
 
-[[known_gaps]]
-description = "The initial Warsong Gulch world states omit the 55 Ahn'Qiraj War Effort entries that vmangos includes while the event is active."
-path = "module/src/native/environment.rs"
-symbol = "enter_zone"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state arrive_a1 and arrive_h1, opcode 706 missing states[116] through states[170]. vmangos d9173eca Player.cpp:8156–8214 Player::SendInitWorldStates. The war_effort_world_states deviation belongs to taxi_single_hop."
+# vmangos d9173eca Player.cpp:8156-8214 SendInitWorldStates.
+[[tests]]
+path = "module/src/game_events/war_effort.rs"
+function = "warsong_keeps_its_seven_states_before_the_war_effort_objectives"
+rung = "unit"
 
-[[known_gaps]]
-description = "On return to the battlemaster, both Characters receive initial world states and weather. The Golden Trace has neither packet at this location."
-path = "module/src/native/environment.rs"
-symbol = "enter_zone"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state back_a1 and back_h1, unexpected opcodes 706 and 756 against vmangos d9173eca."
+# vmangos d9173eca Player.cpp:6586-6605 UpdateZone and MovementHandler.cpp:146.
+[[tests]]
+path = "module/src/native/world.rs"
+function = "world_port_only_replays_weather_and_states_on_entering_a_new_zone"
+rung = "unit"
 
 [[known_gaps]]
 description = "Alterac Valley mine layers and explosives experts do not lay mines with 22498 in combat, throw bombs at their victim or target players in weaponless shapeshift forms or pets within 35 yards with Flash Bomb."
@@ -436,17 +436,17 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_korrak_the_bloodrager, src/scripts/battlegrounds/battleground_alterac.cpp:1430-1456."
 
-[[known_gaps]]
-description = "Alterac Valley beacons do not summon a faction flyer after 60 seconds or let a completed channel cancel the summon."
-path = "module/src/battleground/rules.rs"
-symbol = "of"
-evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:3809-3868 (go_av_beacon). AV_BeaconInvocationObjectAI removes the beacon on use or after summoning 13161 or 13178. Event 7218 has no SQL actions and the Module has no Alterac Valley rules."
+# vmangos d9173eca battleground_alterac.cpp:3801-3868.
+[[tests]]
+path = "module/src/gameobject/lifecycle.rs"
+function = "alterac_beacons_schedule_their_factions_flyer_just_after_sixty_seconds"
+rung = "unit"
 
-[[known_gaps]]
-description = "Alterac Valley lacks the landmine trigger that ignores friendlies, damages a hostile player and despawns the mine."
-path = "module/src/battleground/rules.rs"
-symbol = "of"
-evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:3870-3917 (go_av_landmine). go_av_landmineAI::OnUse gates spell 22498 on hostility for 179324 and 179325. importer/src/world_import_battlegrounds.rs excludes landmines from buff traps and the Module has no mine trigger."
+# vmangos d9173eca battleground_alterac.cpp:3870-3917 and GameObject.cpp:477-557.
+[[tests]]
+path = "module/src/gameobject/environment.rs"
+function = "alterac_mines_ignore_friends_and_despawn_before_casting_on_enemies"
+rung = "unit"
 
 # d9173eca BattleGround.cpp:433 checks m_startTime > 180000, including preparation.
 [[tests]]
@@ -454,23 +454,22 @@ path = "module/src/battleground/battle.rs"
 function = "gates_despawn_once_after_three_minutes_from_preparation"
 rung = "unit"
 
-[[known_gaps]]
-description = "Eight Alterac Valley marshals and war masters lack the opening Charge and combat rotation given to the other eight. Entries 14766 through 14771 and 14774 through 14775 miss the same dispatch check."
+# vmangos d9173eca battleground_alterac.cpp:973-1013,4955-4957 npc_WarMasterAI.
+[[tests]]
 path = "module/src/creatures/alterac_command.rs"
-symbol = "warmaster"
-evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:973-1013,4955-4957 uses the same AI for all sixteen entries and tries Charge against a valid target inside 22 yards. The World Source binds npc_WarMaster to creature_template 14762,14763,14764,14765,14766,14767,14768,14769,14770,14771,14772,14773,14774,14775,14776,14777. module/src/creatures/alterac_command.rs:33-43 admits only eight entries. module/src/creatures/cycle/spell_list/named/alterac.rs:98-112 reuses that predicate for the rotation."
-
-
-[[known_gaps]]
-description = "Turning in a tamed ram or frostwolf to the Alterac Valley stable master does not add one to that side’s cavalry assault counter."
-path = "module/src/quest.rs"
-symbol = "RewardAftermath"
-evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:2477-2501,2541-2546,4993-4995 routes both stable masters to the reward callback and increments BG_AV_TAMED_CAVALRY_ASSAULT even without a required item. The World Source binds npc_ram_wolf_master to creature_template 13616,13617. module/src/quest.rs:2031-2094 runs creature reward callbacks without a stable master branch. The battleground state has no tamed mount counter."
+function = "all_marshals_and_war_masters_notice_targets_at_charge_range"
+rung = "unit"
 
 # vmangos d9173eca src/scripts/spells/spell_special.cpp:250-272
 [[tests]]
 path = "module/src/battleground/spells.rs"
 function = "only_opening_a_slow_banner_starts_the_visual"
+rung = "unit"
+
+# vmangos d9173eca battleground_alterac.cpp:2477-2501,2541-2546,4993-4995 and BattleGroundAV.cpp:84-89.
+[[tests]]
+path = "module/src/battleground/battle.rs"
+function = "stable_masters_count_one_mount_for_the_turning_in_side_only_in_alterac"
 rung = "unit"
 
 # vmangos d9173eca src/scripts/battlegrounds/battleground.cpp:184-198 and src/game/Battlegrounds/BattleGroundAV.cpp:1288-1309

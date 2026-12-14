@@ -19,6 +19,7 @@ pub enum ObjectAction {
     Cannon(Vec<u64>),
     BellCheck,
     BellRing(BellStrike),
+    AlteracFlyer(u32),
 }
 
 #[table(accessor = game_gameobject_ai_timer, index(accessor = by_due, btree(columns = [due_micros])))]
@@ -49,8 +50,18 @@ fn initial(name: &str, entry: u32, draw: impl FnOnce() -> u32) -> Option<(Object
     })
 }
 
+fn beacon_timer(entry: u32) -> Option<(ObjectAction, u64)> {
+    let (_, flyer) = lyracore_shared::battleground::alterac_beacon(entry)?;
+    // UpdateAI checks timer < diff.
+    Some((ObjectAction::AlteracFlyer(flyer), 60_000_001))
+}
+
 pub(super) fn shown(ctx: &ReducerContext, object: &GameObject, respawning: bool) {
     crate::quest::replacements::returned(ctx, object);
+    if let Some((action, delay)) = beacon_timer(object.template_entry) {
+        schedule(ctx, object.guid, action, delay);
+        return;
+    }
     if object.template_entry == 181136 && !respawning {
         crate::creatures::eventai::scourge::circle(ctx, object, true);
         return;
@@ -233,6 +244,21 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
             ObjectAction::FirstAlarm | ObjectAction::SecondAlarm => {
                 deadmines::alarm(ctx, &object, action == ObjectAction::FirstAlarm);
             }
+            ObjectAction::AlteracFlyer(entry) => {
+                use crate::creatures::eventai::mobility::{place_object_summon, SummonDespawn};
+                let at = crate::creatures::SummonLocation {
+                    x: object.x,
+                    y: object.y,
+                    z: object.z + 30.0,
+                    orientation: object.orientation,
+                    lifetime_ms: 10_000,
+                    despawn: SummonDespawn::AtDeath,
+                };
+                if let Err(reason) = place_object_summon(ctx, &object, entry, at) {
+                    spacetimedb::log::warn!("Alterac beacon {guid} summon failed: {reason}");
+                }
+                let _ = despawn_from_relay(ctx, guid);
+            }
             ObjectAction::Delete => {
                 let _ = remove_from_script(ctx, &object);
             }
@@ -300,8 +326,8 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{
-        bell_sound, cannon_delay, cannon_shots, faire_music, initial, lightning_after, rings,
-        ObjectAction::*,
+        beacon_timer, bell_sound, cannon_delay, cannon_shots, faire_music, initial,
+        lightning_after, rings, ObjectAction::*,
     };
 
     #[test]
@@ -321,6 +347,23 @@ mod tests {
         ] {
             assert_eq!(bell_sound(entry, zone, area, [0.; 3]), Some(sound));
         }
+    }
+
+    #[test]
+    fn alterac_beacons_schedule_their_factions_flyer_just_after_sixty_seconds() {
+        for (entries, faction, flyer) in [
+            ([178724, 178725, 178726], 83, 13161),
+            ([178545, 178547, 178549], 84, 13178),
+        ] {
+            for entry in entries {
+                assert_eq!(
+                    lyracore_shared::battleground::alterac_beacon(entry),
+                    Some((faction, flyer))
+                );
+                assert_eq!(beacon_timer(entry), Some((AlteracFlyer(flyer), 60_000_001)));
+            }
+        }
+        assert_eq!(beacon_timer(178546), None);
     }
 
     #[test]

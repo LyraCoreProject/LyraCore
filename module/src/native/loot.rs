@@ -721,6 +721,37 @@ pub(super) fn group_event(
     }
 }
 
+/// Group membership changes the viewer's tap rights even if the creature itself never changes.
+pub(super) fn refresh_taps(ctx: &ReducerContext, viewer: u64) {
+    use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
+    use crate::loot::tag::game_creature_loot_tag_group;
+    if !super::has_world_session(ctx, viewer) || super::is_world_porting(ctx, viewer) {
+        return;
+    }
+    for grant in ctx
+        .db
+        .game_aoi_grant()
+        .by_viewer()
+        .filter((viewer, WORLD_ENTITY))
+        .filter(|grant| guid::is_creature(grant.entity_guid))
+    {
+        if ctx
+            .db
+            .game_creature_loot_tag_group()
+            .creature_guid()
+            .find(grant.entity_guid)
+            .is_none()
+        {
+            continue;
+        }
+        if let Some(unit) = ctx.db.game_world_entity().guid().find(grant.entity_guid) {
+            let flags = dynamic_flags(ctx, &unit, viewer);
+            let (opcode, body) = codec::build_dynamic_flags_values(unit.guid, flags);
+            super::send_raw_to_character(ctx, viewer, opcode, body);
+        }
+    }
+}
+
 pub(super) fn dynamic_flags(ctx: &ReducerContext, entity: &crate::WorldEntity, viewer: u64) -> u32 {
     use lyracore_shared::constants::unit_dynamic_flags::{LOOTABLE, TAPPED_BY_PLAYER};
     if entity.dead {

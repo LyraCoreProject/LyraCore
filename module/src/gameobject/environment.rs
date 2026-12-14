@@ -21,9 +21,37 @@ fn admits(name: &str, proximity: bool, carries: impl FnOnce(u32) -> bool) -> boo
         "go_arathi_cannon_fire" => false,
         "" => true,
         "go_transpolyporter" => carries(9173),
-        // Other named traps (e.g. AV mines) have their own proximity rules.
+        // Other named traps have their own proximity rules.
         _ => !proximity,
     }
+}
+
+pub(super) fn alterac_mine(entry: u32) -> bool {
+    matches!(entry, 179324 | 179325)
+}
+
+// go_av_landmineAI::OnUse vetoes a friendly activation before spending the object.
+fn mine_on_use(hostile: bool, despawn: impl FnOnce(), cast: impl FnOnce()) {
+    if hostile {
+        despawn();
+        cast();
+    }
+}
+
+pub(super) fn trigger_mine(
+    ctx: &ReducerContext,
+    user: &crate::WorldEntity,
+    object: GameObject,
+    faction: u32,
+    spell: u32,
+) {
+    let guid = object.guid;
+    let origin = [object.x, object.y, object.z];
+    mine_on_use(
+        crate::faction::is_hostile(ctx, faction, user.faction_template),
+        || deactivate_from_script(ctx, object, 0),
+        || cast_object_spell(ctx, user, guid, origin, spell),
+    );
 }
 
 pub(super) fn allowed(
@@ -93,20 +121,24 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
                     }
                     // PlayerSearcher selects a player before AI::OnUse can veto the cast.
                     visited.insert(object.guid);
-                    if !allowed(ctx, &player, entry, true) {
-                        continue;
-                    }
-                    start_trap_cooldown(ctx, &object, trap_cooldown_secs(trap.cooldown_secs));
-                    cast_object_spell(
-                        ctx,
-                        &player,
-                        object.guid,
-                        [object.x, object.y, object.z],
-                        trap.spell_id,
-                    );
-                    let charges = data.data.get(4).copied().unwrap_or(0).max(0) as u32;
-                    if spend_use(ctx, object.guid, charges) {
-                        deactivate_from_script(ctx, object, 0);
+                    if alterac_mine(entry) {
+                        trigger_mine(ctx, &player, object, data.faction, trap.spell_id);
+                    } else {
+                        if !allowed(ctx, &player, entry, true) {
+                            continue;
+                        }
+                        start_trap_cooldown(ctx, &object, trap_cooldown_secs(trap.cooldown_secs));
+                        cast_object_spell(
+                            ctx,
+                            &player,
+                            object.guid,
+                            [object.x, object.y, object.z],
+                            trap.spell_id,
+                        );
+                        let charges = data.data.get(4).copied().unwrap_or(0).max(0) as u32;
+                        if spend_use(ctx, object.guid, charges) {
+                            deactivate_from_script(ctx, object, 0);
+                        }
                     }
                     // A teleport or lethal spell invalidates the original search position.
                     if crate::native::is_world_porting(ctx, guid)
@@ -131,6 +163,20 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alterac_mines_ignore_friends_and_despawn_before_casting_on_enemies() {
+        assert!(alterac_mine(179324) && alterac_mine(179325));
+        assert!(!alterac_mine(179326));
+        mine_on_use(
+            false,
+            || panic!("friendly despawn"),
+            || panic!("friendly cast"),
+        );
+        let step = std::cell::Cell::new(0);
+        mine_on_use(true, || step.set(1), || assert_eq!(step.replace(2), 1));
+        assert_eq!(step.get(), 2);
+    }
 
     #[test]
     fn proximity_waits_until_the_second_after_the_cooldown() {

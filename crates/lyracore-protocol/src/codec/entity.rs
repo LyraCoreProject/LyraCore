@@ -756,9 +756,6 @@ pub fn login_sequence_messages(
         }
     }
 
-    let [weapon_proficiency, armor_proficiency] =
-        build_set_proficiency_msgs(((entity.unit_bytes_0 >> 8) & 0xFF) as u8, learned);
-
     let mut msgs = Vec::new();
     if entry == WorldEntry::FreshLogin {
         msgs.push(ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(Box::new(
@@ -768,15 +765,22 @@ pub fn login_sequence_messages(
                 orientation: entity.orientation,
             },
         )));
+        msgs.push(ServerOpcodeMessage::SMSG_ACCOUNT_DATA_TIMES(Box::new(
+            SMSG_ACCOUNT_DATA_TIMES { data: [0u32; 32] },
+        )));
     }
     msgs.extend([
-        ServerOpcodeMessage::SMSG_ACCOUNT_DATA_TIMES(Box::new(SMSG_ACCOUNT_DATA_TIMES {
-            data: [0u32; 32],
+        ServerOpcodeMessage::SMSG_SET_REST_START(SMSG_SET_REST_START { unknown1: 0 }),
+        ServerOpcodeMessage::SMSG_BINDPOINTUPDATE(Box::new(SMSG_BINDPOINTUPDATE {
+            // Map 0 is Eastern Kingdoms, so home_map cannot use zero as an absent sentinel.
+            position: Vector3d {
+                x: entity.home_x,
+                y: entity.home_y,
+                z: entity.home_z,
+            },
+            map: Map::try_from(entity.home_map).unwrap_or(map),
+            area: Area::try_from(entity.home_zone).unwrap_or(area),
         })),
-        ServerOpcodeMessage::SMSG_LOGIN_SETTIMESPEED(SMSG_LOGIN_SETTIMESPEED {
-            datetime: realm_datetime(unix_seconds),
-            timescale: 0.016_666_668,
-        }),
         // The Module fills in the Account's dismissed hints.
         ServerOpcodeMessage::SMSG_TUTORIAL_FLAGS(Box::new(SMSG_TUTORIAL_FLAGS {
             tutorial_data: [0; 8],
@@ -786,8 +790,14 @@ pub fn login_sequence_messages(
             initial_spells,
             cooldowns: vec![],
         })),
-        weapon_proficiency,
-        armor_proficiency,
+    ]);
+    if entry == WorldEntry::FreshLogin {
+        msgs.extend(build_set_proficiency_msgs(
+            ((entity.unit_bytes_0 >> 8) & 0xFF) as u8,
+            learned,
+        ));
+    }
+    msgs.extend([
         ServerOpcodeMessage::SMSG_ACTION_BUTTONS(Box::new(SMSG_ACTION_BUTTONS {
             data: action_buttons,
         })),
@@ -809,17 +819,10 @@ pub fn login_sequence_messages(
                 slots
             },
         })),
-        ServerOpcodeMessage::SMSG_SET_REST_START(SMSG_SET_REST_START { unknown1: 0 }),
-        ServerOpcodeMessage::SMSG_BINDPOINTUPDATE(Box::new(SMSG_BINDPOINTUPDATE {
-            // Map 0 is Eastern Kingdoms, so home_map cannot use zero as an absent sentinel.
-            position: Vector3d {
-                x: entity.home_x,
-                y: entity.home_y,
-                z: entity.home_z,
-            },
-            map: Map::try_from(entity.home_map).unwrap_or(map),
-            area: Area::try_from(entity.home_zone).unwrap_or(area),
-        })),
+        ServerOpcodeMessage::SMSG_LOGIN_SETTIMESPEED(SMSG_LOGIN_SETTIMESPEED {
+            datetime: realm_datetime(unix_seconds),
+            timescale: 0.016_666_668,
+        }),
     ]);
     if entry == WorldEntry::FreshLogin {
         // vmangos sends the buttons again after its initial packets, at login only.

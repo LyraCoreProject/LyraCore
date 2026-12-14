@@ -329,6 +329,7 @@ pub(super) fn acknowledge(
                 player.character_guid,
                 crate::character::WorldEntry::WorldPort,
                 player.teleport_counter,
+                Some(player.zone_id),
             )
         }
         _ => Ok(()),

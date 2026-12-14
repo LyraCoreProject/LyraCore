@@ -1530,7 +1530,10 @@ fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
         3
     );
     shard.assert_call("native_vendor_stock_runtime", &["124"]);
-    for entry in [181899, 182106, 181682, 180100, 181852] {
+    // The new map has a neutral tower and its banners before anyone enters the zone.
+    assert_eq!(objects(181899).len(), 1);
+    assert_eq!(objects(182106).len(), 2);
+    for entry in [181682, 180100, 181852] {
         assert!(objects(entry).is_empty());
     }
     assert!(shard

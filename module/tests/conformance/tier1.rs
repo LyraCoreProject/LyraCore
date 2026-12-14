@@ -337,13 +337,24 @@ fn seed_race_displays(shard: &Standalone) {
 /// Honorless Target, which the Reference Server's GM teleport casts on a Character it places in
 /// enemy territory. 159 is vmangos `SPELL_AURA_NO_PVP_CREDIT`.
 fn seed_honorless_target(shard: &Standalone) {
-    const HONORLESS_TARGET: u32 = 2479;
+    seed_timed_flag(shard, 2479, "Honorless Target", 30_000, false, 159);
+}
+
+fn seed_timed_flag(
+    shard: &Standalone,
+    spell: u32,
+    name: &str,
+    duration_ms: u32,
+    negative: bool,
+    aura: i32,
+) {
     shard.insert_row(
         "game_spell",
         &[
-            ("spell_id", &HONORLESS_TARGET),
-            ("name", &"Honorless Target"),
-            ("duration_ms", &30_000),
+            ("spell_id", &spell),
+            ("name", &name),
+            ("duration_ms", &duration_ms),
+            ("is_negative", &negative),
             ("spell_level", &1),
             ("gcd_ms", &0),
         ],
@@ -351,11 +362,11 @@ fn seed_honorless_target(shard: &Standalone) {
     shard.insert_row(
         "game_spell_effect",
         &[
-            ("id", &packed_spell_effect_id(HONORLESS_TARGET, 0)),
-            ("spell_id", &HONORLESS_TARGET),
+            ("id", &packed_spell_effect_id(spell, 0)),
+            ("spell_id", &spell),
             ("kind", &A_FLAG),
             ("target", &T_SELF),
-            ("p_1", &159),
+            ("p_1", &aura),
         ],
     );
 }
@@ -1097,11 +1108,52 @@ pub(super) fn seed_battleground_world(
     seed_start_outfits(shard, &BTreeSet::from([2]))?;
     seed_warrior_world(shard, scenario)?;
     seed_statements(shard, super::battleground_world::STATEMENTS)?;
+    seed_warsong_effects(shard);
     shard.assert_call(
         "debug_put_terrain_cells",
         &["489", &super::battleground_world::start_cells()],
     );
     Ok(())
+}
+
+fn seed_warsong_effects(shard: &Standalone) {
+    seed_honorless_target(shard);
+    seed_timed_flag(shard, 26013, "Deserter", 900_000, true, 0);
+    // The reference Warsong match runs during the collection stage of the War Effort.
+    shard.insert_row(
+        "game_event",
+        &[
+            ("event_entry", &84u32),
+            ("length_mins", &1u32),
+            ("scripted", &true),
+            ("description", &"Ahn'Qiraj War Effort"),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn warsong_seeds_honorless_target_as_a_buff_and_deserter_as_a_debuff() {
+    let mut shard = Standalone::start("warsong-timed-auras");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    seed_warsong_effects(&shard);
+    for (spell, duration, negative) in [(2479, "30000", "false"), (26013, "900000", "true")] {
+        let rows = shard.query_rows(&format!(
+            "SELECT duration_ms, is_negative FROM game_spell WHERE spell_id = {spell}"
+        ));
+        assert_eq!(rows[0]["duration_ms"], duration);
+        assert_eq!(rows[0]["is_negative"], negative);
+        let effects = shard.query_rows(&format!(
+            "SELECT kind, target FROM game_spell_effect WHERE spell_id = {spell}"
+        ));
+        assert_eq!(effects[0]["kind"], A_FLAG.to_string());
+        assert_eq!(effects[0]["target"], T_SELF.to_string());
+    }
+    let event =
+        shard.query_rows("SELECT scripted, disabled FROM game_event WHERE event_entry = 84");
+    assert_eq!(event[0]["scripted"], "true");
+    assert_eq!(event[0]["disabled"], "false");
 }
 
 fn seed_pet_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {

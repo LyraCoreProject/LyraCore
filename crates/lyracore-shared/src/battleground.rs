@@ -12,6 +12,15 @@ pub const ARATHI_BASIN_MAP: u32 = 529;
 
 pub const IMPORT_FAMILY: &str = "battlegrounds";
 
+/// AV_BeaconInvocationObjectAI restores the object's faction and chooses its flyer.
+pub const fn alterac_beacon(entry: u32) -> Option<(u32, u32)> {
+    match entry {
+        178724..=178726 => Some((83, 13161)),
+        178545 | 178547 | 178549 => Some((84, 13178)),
+        _ => None,
+    }
+}
+
 pub const fn map_of(kind: u8) -> Option<u32> {
     match kind {
         ALTERAC_VALLEY => Some(30),
@@ -292,34 +301,68 @@ pub fn new_match(
     testing: bool,
     balanced: bool,
 ) -> Option<[Selected; 2]> {
+    let normal = [alliance, horde];
+    premade_match([&[], &[]], normal, min, max, testing, PREMADE_MIN_SIZE)
+        .or_else(|| normal_match(normal, min, max, testing, balanced))
+}
+
+/// CheckPremadeMatch checks the dedicated queue first, then large normal groups.
+pub fn premade_match(
+    reserved: [&[QueuedGroup]; 2],
+    normal: [&[QueuedGroup]; 2],
+    min: u32,
+    max: u32,
+    testing: bool,
+    least_size: u32,
+) -> Option<[Selected; 2]> {
     let min = if testing { 1 } else { min };
-    [PREMADE_MIN_SIZE, 0].into_iter().find_map(|least_size| {
-        let mut waiting = [alliance, horde];
-        let mut sides = [Selected::default(), Selected::default()];
-        for i in 0..2 {
-            while sides[i].players < min {
-                let Some((group, rest)) = waiting[i].split_first() else {
+    let mut sides = [Selected::default(), Selected::default()];
+    for queues in [reserved, normal] {
+        for (side, queue) in sides.iter_mut().zip(queues) {
+            for group in queue.iter().filter(|group| group.size >= least_size) {
+                side.offer(group, max, 0);
+                if side.players >= min {
                     break;
-                };
-                waiting[i] = rest;
-                if group.size >= least_size {
-                    sides[i].offer(group, max, 0);
                 }
             }
         }
-        if sides.iter().any(|side| side.players < min) {
-            return (testing && sides.iter().any(|side| side.players > 0)).then_some(sides);
+    }
+    (sides.iter().all(|side| side.players >= min)
+        || (testing && sides.iter().any(|side| side.players > 0)))
+    .then_some(sides)
+}
+
+/// CheckNormalMatch tops up the shorter side only after each has reached the minimum.
+pub fn normal_match(
+    mut waiting: [&[QueuedGroup]; 2],
+    min: u32,
+    max: u32,
+    testing: bool,
+    balanced: bool,
+) -> Option<[Selected; 2]> {
+    let min = if testing { 1 } else { min };
+    let mut sides = [Selected::default(), Selected::default()];
+    for i in 0..2 {
+        while sides[i].players < min {
+            let Some((group, rest)) = waiting[i].split_first() else {
+                break;
+            };
+            waiting[i] = rest;
+            sides[i].offer(group, max, 0);
         }
-        if balanced && least_size == 0 {
-            let smaller = usize::from(sides[0].players > sides[1].players);
-            let target = sides[1 - smaller].players;
-            sides[smaller].fill(&mut waiting[smaller], target, 0);
-            if target - sides[smaller].players > 2 {
-                return None;
-            }
+    }
+    if sides.iter().any(|side| side.players < min) {
+        return (testing && sides.iter().any(|side| side.players > 0)).then_some(sides);
+    }
+    if balanced {
+        let smaller = usize::from(sides[0].players > sides[1].players);
+        let target = sides[1 - smaller].players;
+        sides[smaller].fill(&mut waiting[smaller], target, 0);
+        if target - sides[smaller].players > 2 {
+            return None;
         }
-        Some(sides)
-    })
+    }
+    Some(sides)
 }
 
 /// GetAverageQueueWaitTime uses the final ring slot as its availability flag.

@@ -260,12 +260,31 @@ pub(crate) fn crown_guard_access(ctx: &ReducerContext, zone: u32, team: u32) -> 
             .is_some_and(|side| [TEAM_ALLIANCE, TEAM_HORDE][side] == team)
 }
 
+fn registered(patch: u32, setting: Option<&str>) -> bool {
+    patch >= 10 && setting.is_none_or(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+}
+
+fn enabled(ctx: &ReducerContext) -> bool {
+    use crate::package_config::game_package_config;
+    let setting = ctx
+        .db
+        .game_package_config()
+        .by_package_key()
+        .filter(("pvp", "OutdoorPvP.EP.Enable"))
+        .next();
+    registered(
+        crate::realm_chat::level_setting(ctx, "WowPatch", 10),
+        setting.as_ref().map(|row| row.value.as_str()),
+    ) && crate::peer::world_shard(ctx).is_none()
+        && crate::native::directory::owns_map(ctx, 0)
+}
+
 fn in_zone(player: &WorldEntity) -> bool {
     player.map_id == 0 && ZONES.contains(&player.zone_id)
 }
 
 pub(crate) fn initial(ctx: &ReducerContext, player: &WorldEntity, out: &mut Vec<(u32, i32)>) {
-    if in_zone(player) {
+    if in_zone(player) && enabled(ctx) {
         out.extend(states(&load(ctx), published(ctx), false));
     }
 }
@@ -290,7 +309,7 @@ fn buff(ctx: &ReducerContext, player: &WorldEntity, totals: [i32; 2]) {
 }
 
 pub(crate) fn enter(ctx: &ReducerContext, player: &WorldEntity) {
-    if !in_zone(player) {
+    if !in_zone(player) || !enabled(ctx) {
         return;
     }
     let schedules = ctx.db.game_plaguelands_schedule();
@@ -326,7 +345,7 @@ pub(crate) fn enter(ctx: &ReducerContext, player: &WorldEntity) {
 }
 
 pub(crate) fn leave(ctx: &ReducerContext, player: &WorldEntity, zone: u32, logout: bool) {
-    if !ZONES.contains(&zone) {
+    if !ZONES.contains(&zone) || !enabled(ctx) {
         return;
     }
     let points = load(ctx);
@@ -602,11 +621,24 @@ pub(crate) fn reset(ctx: &ReducerContext) {
         services::remove(ctx, tower.entry);
         ctx.db.game_plaguelands_tower().entry().delete(tower.entry);
     }
+    // A new Native Host runtime recreates the map. Keep the capture clock idle until entry.
+    if enabled(ctx) {
+        services::setup(ctx);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eastern_plaguelands_registers_from_patch_112_unless_disabled() {
+        assert!(!registered(9, Some("1")));
+        assert!(registered(10, None));
+        assert!(registered(10, Some("true")));
+        assert!(!registered(10, Some("0")));
+        assert!(!registered(10, Some("false")));
+    }
 
     const BANNER: Capture = Capture {
         radius: 47,

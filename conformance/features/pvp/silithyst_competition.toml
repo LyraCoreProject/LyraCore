@@ -1,7 +1,7 @@
 schema_version = 1
 id = "silithyst_competition"
 system = "pvp"
-scope = "Characters carry, drop and deliver Silithyst in Silithus to win Cenarion Favor for their faction."
+scope = "Characters carry, drop and deliver Silithyst in Silithus to win Cenarion Favor for their faction. The pvp package selects the victory line by DBC.Locale and optional mangos_string.10050.frFR (Alliance) or mangos_string.10049.frFR (Horde) keys for that locale, falling back to English."
 requests = []
 replies = []
 dependencies = []
@@ -9,7 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["silithyst_competition"]
 deliberate_deviations = []
 prerequisites = ["The matching OutdoorPvP zone script is enabled at patch 1.12."]
+known_gaps = []
 tests = [
+    # vmangos d9173eca OutdoorPvPSI.cpp:189,224 and Language.h LANG_OPVP_SI_CAPTURE_A/H.
+    { path = "module/src/pvp/silithyst.rs", function = "both_victory_strings_use_the_realm_dbc_locale_with_english_fallback", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_new_runtime_resets_silithyst_control_and_scores_but_keeps_the_target", rung = "durable_module" },
     { path = "module/src/pvp/silithyst.rs", function = "both_collectors_announce_in_order_and_reset_both_scores", rung = "unit" },
     { path = "module/src/pvp/silithyst.rs", function = "odd_targets_round_the_last_quarter_up", rung = "unit" },
@@ -28,9 +31,3 @@ symbol = "OutdoorPvPSI::HandleAreaTrigger"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Silithyst victory reaches both factions in Silithus using the default English text. A Realm with a different DBC locale cannot select the translated capture string."
-path = "module/src/pvp/silithyst.rs"
-symbol = "collect"
-evidence = "vmangos d9173eca OutdoorPvPSI.cpp HandleAreaTrigger selects mangos_string 10049 or 10050 with GetMangosStringForDBCLocale before calling SendZoneText."

@@ -101,6 +101,39 @@ pub(super) fn player_flags(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
     }
 }
 
+/// Object::BuildValuesUpdate hides free-for-all status from the owner's raid mates.
+pub(super) struct VisiblePlayerFlags {
+    pub flags: u32,
+    pub raid_mates: Vec<u64>,
+}
+
+impl VisiblePlayerFlags {
+    pub(super) fn of(ctx: &ReducerContext, unit: &WorldEntity, flags: u32) -> Self {
+        let mut raid_mates = Vec::new();
+        if unit.is_player() && flags & lyracore_shared::constants::player_flags::FFA_PVP != 0 {
+            let owner = crate::spell::charm::answering_character(ctx, unit);
+            raid_mates = crate::battleground::raid_mates(ctx, owner).unwrap_or_else(|| {
+                crate::group::group_of(ctx, owner)
+                    .map(|member| crate::group::members_of(ctx, member.group_id))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|member| member.character_guid)
+                    .filter(|&guid| guid != owner)
+                    .collect()
+            });
+        }
+        Self { flags, raid_mates }
+    }
+
+    pub(super) fn to(&self, viewer: u64) -> u32 {
+        if self.raid_mates.contains(&viewer) {
+            self.flags & !lyracore_shared::constants::player_flags::FFA_PVP
+        } else {
+            self.flags
+        }
+    }
+}
+
 pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView {
     let character = crate::helpers::character_by_guid(ctx, e.guid);
     let (main_hand_swing_ms, off_hand_swing_ms) = crate::combat::visible_swing_times(ctx, e);
@@ -472,5 +505,23 @@ pub(super) fn sheet_stats(e: &WorldEntity) -> codec::SheetStatsValues {
         crit_pct: e.sheet_crit_bp as f32 / 100.0,
         ranged_crit_pct: e.sheet_ranged_crit_bp as f32 / 100.0,
         ranged_attack_time_ms: e.ranged_swing_time_ms,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VisiblePlayerFlags;
+    use lyracore_shared::constants::player_flags::{FFA_PVP, GROUP_LEADER};
+
+    #[test]
+    fn arena_flags_hide_only_free_for_all_from_raid_mates() {
+        let flags = VisiblePlayerFlags {
+            flags: FFA_PVP | GROUP_LEADER,
+            raid_mates: vec![2, 3],
+        };
+        assert_eq!(flags.to(1), FFA_PVP | GROUP_LEADER);
+        assert_eq!(flags.to(2), GROUP_LEADER);
+        assert_eq!(flags.to(4), FFA_PVP | GROUP_LEADER);
+        assert_eq!(flags.to(3), GROUP_LEADER);
     }
 }

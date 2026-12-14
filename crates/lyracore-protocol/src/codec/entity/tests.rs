@@ -870,11 +870,32 @@ fn login_sequence_sends_verify_world_at_fresh_login_only() {
             .any(|m| matches!(m, ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(_))),
         "a world-port re-entry must never resend SMSG_LOGIN_VERIFY_WORLD"
     );
-    assert_eq!(
-        port.len(),
-        fresh.len() - 2,
-        "a world-port drops the verify-world and the second action button list"
-    );
+}
+
+#[test]
+fn world_port_sends_only_the_map_entry_packets_in_reference_order() {
+    use ServerOpcodeMessage::*;
+    let port = login_sequence_messages(
+        &warrior_entity(),
+        &[],
+        &[],
+        &[],
+        WorldEntry::WorldPort,
+        1_781_524_800,
+    )
+    .unwrap();
+    assert!(matches!(
+        port.as_slice(),
+        [
+            SMSG_SET_REST_START(_),
+            SMSG_BINDPOINTUPDATE(_),
+            SMSG_TUTORIAL_FLAGS(_),
+            SMSG_INITIAL_SPELLS(_),
+            SMSG_ACTION_BUTTONS(_),
+            SMSG_INITIALIZE_FACTIONS(_),
+            SMSG_LOGIN_SETTIMESPEED(_),
+        ]
+    ));
 }
 
 #[test]
@@ -1341,10 +1362,10 @@ fn login_sequence_uses_the_modules_clock() {
 
     assert!(
         matches!(
-            msgs.get(2),
+            msgs.iter().nth_back(1),
             Some(ServerOpcodeMessage::SMSG_LOGIN_SETTIMESPEED(_))
         ),
-        "SMSG_LOGIN_SETTIMESPEED stays the 3rd message in the login batch"
+        "the clock precedes the second login action bar"
     );
     let settimespeed = msgs
         .iter()
