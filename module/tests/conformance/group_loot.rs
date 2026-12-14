@@ -1110,6 +1110,12 @@ fn corpse_money_pays_each_nearby_member_once_and_discards_the_remainder() {
     assert_eq!(open_corpse_on(&mut stage.connection, corpse), [0]);
     let paid = exchange(&mut stage.connection, CMSG_LOOT_MONEY, vec![]);
     assert_eq!(balances(), [a + 8, b + 8, c, 0]);
+    assert_eq!(
+        paid.iter()
+            .filter(|(_, opcode, _)| *opcode == SMSG_LOOT_MONEY_NOTIFY)
+            .count(),
+        2
+    );
     for member in [stage.connection.connection_id(), other.connection_id()] {
         let shares: Vec<_> = paid
             .iter()

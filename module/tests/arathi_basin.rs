@@ -973,7 +973,7 @@ fn a_new_node_guide_starts_its_own_thirty_second_resurrection_cycle() {
 }
 
 /// Give the Alliance Hunter a live pet before entering the match.
-fn hunter_at_the_stables(name: &str) -> (Standalone, u64) {
+fn hunter_at_the_stables(name: &str) -> Standalone {
     use lyracore_shared::spell::taxonomy::E_SUMMON_PET;
 
     const WOLF: u32 = 5_529_101;
@@ -1018,7 +1018,7 @@ fn hunter_at_the_stables(name: &str) -> (Standalone, u64) {
     shard.assert_call("debug_force_cast_at", &[&owner, &CALL.to_string(), &owner]);
     shard.assert_call("debug_accept_battleground_invitations", &[]);
     let instance_id: u64 = number(&battleground(&shard), "instance_id");
-    let pet = lyracore_shared::guid::character_pet(ALLIANCE);
+    let pet = support::live_pet_guid(&shard, ALLIANCE).unwrap();
     let live = shard.query_rows(&format!(
         "SELECT instance_id FROM game_world_entity WHERE guid = {pet}"
     ));
@@ -1029,13 +1029,13 @@ fn hunter_at_the_stables(name: &str) -> (Standalone, u64) {
     );
     set_node(&shard, instance_id, STABLES, 3);
     advance(&shard, 2);
-    (shard, pet)
+    shard
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn spirit_heal_returns_the_same_hunter_pet_and_revives_it_if_dead() {
-    let (shard, pet) = hunter_at_the_stables("arathi-hunter-spirit-heal");
+    let shard = hunter_at_the_stables("arathi-hunter-spirit-heal");
     let owner = ALLIANCE.to_string();
     let current = || {
         shard.query_rows(&format!(
@@ -1046,11 +1046,12 @@ fn spirit_heal_returns_the_same_hunter_pet_and_revives_it_if_dead() {
     assert_eq!(original.len(), 1);
     let live = || {
         shard.query_rows(&format!(
-            "SELECT health, max_health, instance_id FROM game_world_entity WHERE guid = {pet}"
+            "SELECT health, max_health, instance_id FROM game_world_entity WHERE owner_guid = {ALLIANCE}"
         ))
     };
     for dead in [false, true] {
         if dead {
+            let pet = support::live_pet_guid(&shard, ALLIANCE).unwrap();
             shard.assert_call("debug_set_health", &[&pet.to_string(), "0"]);
         }
         shard.assert_call("debug_set_health", &[&owner, "0"]);
@@ -1069,7 +1070,7 @@ fn spirit_heal_returns_the_same_hunter_pet_and_revives_it_if_dead() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn spirit_heal_leaves_a_dismissed_hunter_pet_at_home() {
-    let (shard, pet) = hunter_at_the_stables("arathi-dismissed-pet");
+    let shard = hunter_at_the_stables("arathi-dismissed-pet");
     let owner = ALLIANCE.to_string();
     shard.assert_call("debug_dismiss_pet", &[&owner]);
     shard.assert_call("debug_set_health", &[&owner, "0"]);
@@ -1079,11 +1080,7 @@ fn spirit_heal_leaves_a_dismissed_hunter_pet_at_home() {
         "SELECT dead FROM game_world_entity WHERE guid = {ALLIANCE}"
     ));
     assert_eq!(rows[0]["dead"], "false");
-    assert!(shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE guid = {pet}"
-        ))
-        .is_empty());
+    assert!(support::live_pet_guid(&shard, ALLIANCE).is_none());
 }
 
 #[test]
@@ -1199,4 +1196,76 @@ fn world_session(shard: &Standalone) -> (ReducerConnection, u64) {
         .call("debug_native_enter_world", json!([guid]))
         .unwrap();
     (connection, guid)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ghost_can_query_and_queue_at_the_stables_spirit_guide() {
+    const CMSG_BATTLEFIELD_PORT: u32 = 0x2d5;
+    const MSG_MOVE_WORLDPORT_ACK: u32 = 0xdc;
+    const CMSG_AREA_SPIRIT_HEALER_QUERY: u32 = 0x2e2;
+    const CMSG_AREA_SPIRIT_HEALER_QUEUE: u32 = 0x2e3;
+    const SMSG_AREA_SPIRIT_HEALER_TIME: u16 = 0x2e4;
+    let (shard, instance) = started("arathi-guide-requests");
+    for entry in BUFFS {
+        shard.insert_row(
+            "game_gameobject_template",
+            &[
+                ("entry", &entry),
+                ("name", &"Arathi buff"),
+                ("type_id", &6),
+                ("display_id", &1),
+            ],
+        );
+    }
+    set_node(&shard, instance, STABLES, 3);
+    advance(&shard, 2);
+    let (mut wire, guid) = world_session(&shard);
+    shard.assert_call("debug_set_level", &[&guid.to_string(), "60"]);
+    wire.call(
+        "debug_queue_for_battleground",
+        json!([guid, ARATHI_BASIN, false]),
+    )
+    .unwrap();
+    let mut port = ARATHI_BASIN.to_le_bytes().to_vec();
+    port.push(1);
+    wire.call("native_world_receive", json!([CMSG_BATTLEFIELD_PORT, port]))
+        .unwrap();
+    wire.call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+        .unwrap();
+    assert_eq!(place(&shard, guid), ALLIANCE_START);
+    let guide: u64 = number(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {ALLIANCE_SPIRIT_GUIDE}"
+        ))[0],
+        "guid",
+    );
+    shard.assert_call("debug_set_health", &[&guid.to_string(), "0"]);
+    let waiting = || {
+        shard.query_rows(&format!("SELECT awaits_resurrection FROM game_battleground_player WHERE character_guid = {guid}"))[0]["awaits_resurrection"].clone()
+    };
+    assert_eq!(waiting(), "false");
+    let request = guide.to_le_bytes();
+    let reply = wire
+        .call(
+            "native_world_receive",
+            json!([CMSG_AREA_SPIRIT_HEALER_QUERY, request]),
+        )
+        .unwrap();
+    let timer = &reply
+        .packets()
+        .iter()
+        .find(|p| p.opcode == Some(SMSG_AREA_SPIRIT_HEALER_TIME))
+        .unwrap()
+        .body;
+    assert_eq!(timer[..8], request);
+    let remaining = u32::from_le_bytes(timer[8..].try_into().unwrap());
+    assert!((28_000..=30_000).contains(&remaining), "{remaining}");
+    assert_eq!(waiting(), "false");
+    wire.call(
+        "native_world_receive",
+        json!([CMSG_AREA_SPIRIT_HEALER_QUEUE, request]),
+    )
+    .unwrap();
+    assert_eq!(waiting(), "true");
 }

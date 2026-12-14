@@ -1234,3 +1234,59 @@ fn a_trainer_hides_an_offer_below_its_skill_lines_minimum_level() {
     buy(&shard, &npc, OFFER);
     assert!(knows(&shard, TAUGHT));
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn trainers_show_their_refusal_text_and_pet_trainers_serve_hunters() {
+    use lyracore_shared::trainer::trainer_type::{CLASS, PETS};
+    const HUNTER: u8 = 3;
+    const OFFER: u32 = 5_092_211;
+    const TAUGHT: u32 = 5_092_212;
+    let (shard, npc) = fixture("trainer-class-menus");
+    taught_offer(&shard, OFFER, TAUGHT);
+    let mut wire = open_world(&shard);
+    let request = npc.parse::<u64>().unwrap().to_le_bytes();
+    for (kind, class, text) in [
+        (CLASS, 1, 4985_u32),
+        (CLASS, 2, 1635),
+        (CLASS, 3, 10090),
+        (CLASS, 4, 4797),
+        (CLASS, 5, 4436),
+        (CLASS, 7, 5003),
+        (CLASS, 8, 328),
+        (CLASS, 9, 5836),
+        (CLASS, 11, 4913),
+        (PETS, HUNTER, 3620),
+    ] {
+        set_race_and_class(
+            &shard,
+            NIGHT_ELF,
+            if class == WARRIOR { PRIEST } else { WARRIOR },
+        );
+        shard.assert_sql(&format!("UPDATE game_creature_template SET trainer_type = {kind}, trainer_class = {class} WHERE entry = {PROFESSION_TRAINER_ENTRY}"));
+        let result = wire
+            .call("native_world_receive", json!([CMSG_TRAINER_LIST, request]))
+            .unwrap();
+        let mut menu = request.to_vec();
+        menu.extend(text.to_le_bytes());
+        menu.extend([0; 8]);
+        let replies: Vec<_> = result
+            .packets()
+            .iter()
+            .filter(|p| matches!(p.opcode, Some(SMSG_GOSSIP_MESSAGE | SMSG_TRAINER_LIST)))
+            .map(|p| (p.opcode, p.body.as_slice()))
+            .collect();
+        assert_eq!(replies, [(Some(SMSG_GOSSIP_MESSAGE), menu.as_slice())]);
+    }
+    refused_buy(
+        &shard,
+        &npc,
+        OFFER,
+        lyracore_shared::trainer::TrainerRefusal::Unavailable.as_tag(),
+    );
+    assert!(!knows(&shard, TAUGHT));
+    set_race_and_class(&shard, NIGHT_ELF, HUNTER);
+    assert_eq!(listed_entry(&mut wire, &npc, OFFER).1, 0);
+    buy(&shard, &npc, OFFER);
+    assert!(knows(&shard, TAUGHT));
+}

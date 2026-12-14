@@ -12,7 +12,9 @@ prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
     { path = "module/src/creatures/tick/lifecycle.rs", function = "skinning_opens_five_seconds_after_death_and_restarts_on_last_loot", rung = "unit" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_departed_member_can_skin_only_after_the_timer_expires", rung = "durable_module" },
+    # vmangos d9173eca LootHandler.cpp:300-334 HandleLootMoneyOpcode.
     { path = "module/tests/conformance/group_loot.rs", function = "corpse_money_pays_each_nearby_member_once_and_discards_the_remainder", rung = "durable_module" },
+    # vmangos d9173eca Unit.cpp:1217 and Object.cpp:798 UNIT_DYNFLAG_LOOTABLE.
     { path = "module/tests/aoi/fan_out.rs", function = "the_death_update_grants_lootable_only_to_the_tagging_party", rung = "durable_module" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "opening_a_corpse_interrupts_casts_and_removes_looting_auras", rung = "durable_module" },
     { path = "module/src/native/loot.rs", function = "loot_checks_play_time_then_stand_state_then_stun", rung = "unit" },
@@ -22,6 +24,7 @@ tests = [
     { path = "module/tests/conformance/loot_refusals.rs", function = "a_bank_bag_completes_only_its_owners_quest_drop_requirement", rung = "durable_module" },
     { path = "module/src/creatures/tick/lifecycle.rs", function = "a_looted_corpse_uses_the_base_delay_in_whole_milliseconds", rung = "unit" },
     { path = "module/src/creatures/tick/lifecycle.rs", function = "only_a_long_respawn_can_extend_the_remaining_corpse_time", rung = "unit" },
+    # vmangos d9173eca LootHandler.cpp:583 DoLootRelease.
     { path = "module/tests/conformance/loot_refusals.rs", function = "release_shortens_an_empty_corpse_only_after_the_last_item_leaves", rung = "durable_module" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "release_preserves_a_skinnable_body_until_the_skinning_window_closes", rung = "durable_module" },
     { path = "module/src/professions.rs", function = "skinning_switches_level_curves_at_skill_100", rung = "unit" },
@@ -34,7 +37,6 @@ tests = [
     { path = "module/tests/conformance/item_loot.rs", function = "a_chests_money_goes_to_the_group_members_in_range_in_two_dimensions", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_round_robin_designees_release_lets_another_looter_take_its_item", rung = "durable_module" },
     { path = "module/src/loot/rolls.rs", function = "a_designee_release_frees_its_rows_unless_its_group_uses_master_loot", rung = "unit" },
-    { path = "module/tests/conformance/group_loot.rs", function = "a_character_who_left_the_kill_group_cannot_loot_the_corpse_but_skins_it_once_emptied", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -44,15 +46,3 @@ symbol = "WorldSession::HandleLootOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Uncovered: the scenario loots alone, so nothing compares how a Group splits corpse money (members in range share the quotient, the remainder is not paid, absent members get none). It needs a schema 4 scenario with several Characters in a Group."
-path = "module/src/loot/mod.rs"
-symbol = "split_money"
-evidence = "https://github.com/LyraCoreProject/wire-harness/pull/58"
-
-[[known_gaps]]
-description = "Uncovered: the scenario never shows the LOOTABLE dynamic flag. vmangos hides it in the login CREATE, and the scenario drops the corpse's own updates, so a server that never sets LOOTABLE still passes."
-path = "module/src/loot/mod.rs"
-symbol = "refresh_lootable"
-evidence = "https://github.com/LyraCoreProject/wire-harness/pull/58"

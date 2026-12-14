@@ -552,7 +552,9 @@ fn the_first_arrival_starts_two_minutes_of_preparation_before_the_flags_appear()
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn three_flag_captures_win_warsong_gulch() {
-    let (shard, instance_id) = started("battleground-warsong-captures");
+    let shard = warsong("battleground-warsong-captures", 1);
+    warsong_aura(&shard);
+    let (shard, instance_id) = start_warsong(shard);
     for captures in 1..=3u32 {
         take_horde_flag(&shard, instance_id);
         let carried = warsong_flag(&shard, instance_id, 1);
@@ -566,7 +568,9 @@ fn three_flag_captures_win_warsong_gulch() {
             "true"
         );
 
+        assert_eq!(auras(&shard, FILLED, WARSONG_FLAG_AURA), 1);
         shard.assert_call("debug_enter_areatrigger", &[&FILLED.to_string(), "3646"]);
+        assert_eq!(auras(&shard, FILLED, WARSONG_FLAG_AURA), 0);
         let row = &battlegrounds(&shard)[0];
         assert_eq!(number::<u32>(row, "alliance_score"), captures);
         assert_eq!(row["horde_score"], "0");
@@ -1508,11 +1512,13 @@ fn a_gate_opens_only_when_its_battleground_opens_it() {
     assert!(text.contains("its battleground opens it"), "{text}");
     assert_eq!(state(&shard), "0", "the gate stays shut in the preparation");
 
-    shard.assert_call(
-        "debug_skip_battleground_preparation",
-        &[&instance_id.to_string()],
-    );
+    advance(&shard, 118);
+    assert_eq!(state(&shard), "0");
+    advance(&shard, 4);
     assert_eq!(state(&shard), "1", "the battleground opens it");
+    for entry in [WARSONG_FLAG, SILVERWING_FLAG] {
+        assert_eq!(copy_of(&shard, instance_id, entry)["despawned"], "false");
+    }
 }
 
 /// A new human warrior in the world with a World Session, and that session's connection.
