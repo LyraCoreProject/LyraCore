@@ -134,7 +134,7 @@ pub(crate) fn account_has_room(ctx: &ReducerContext, account_id: u64) -> bool {
         .by_account()
         .filter(account_id)
         .count();
-    existing + pending < crate::character::CHARACTERS_PER_ACCOUNT
+    existing + pending < usize::from(crate::config::server_config(ctx).characters_per_realm)
 }
 
 pub(super) fn release_package(ctx: &ReducerContext, name: &str, account_id: u64, world: Identity) {

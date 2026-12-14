@@ -48,6 +48,14 @@ pub struct ServerConfig {
     // docs/operations/vmap-rollout.md#movement-height-checks: on only after a live measurement.
     #[default(false)]
     pub movement_height_checks_enabled: bool,
+    #[default(10u8)]
+    pub characters_per_realm: u8,
+    #[default(1u8)]
+    pub start_player_level: u8,
+    #[default(1u8)]
+    pub start_gm_level: u8,
+    #[default(0u32)]
+    pub start_player_money: u32,
 }
 
 /// The stored row, or the column defaults when the Shard has none yet.
@@ -61,6 +69,10 @@ pub(crate) fn server_config(ctx: &ReducerContext) -> ServerConfig {
         vmap_enabled: false,
         nav_coverage_enabled: false,
         movement_height_checks_enabled: false,
+        characters_per_realm: 10,
+        start_player_level: 1,
+        start_gm_level: 1,
+        start_player_money: 0,
     })
 }
 
@@ -71,6 +83,37 @@ pub(crate) fn save_server_config(ctx: &ReducerContext, config: ServerConfig) {
     } else {
         table.insert(config);
     }
+}
+
+#[reducer]
+pub fn set_character_creation_rules(
+    ctx: &ReducerContext,
+    characters_per_realm: u8,
+    start_player_level: u8,
+    start_gm_level: u8,
+    start_player_money: u32,
+) -> Result<(), String> {
+    require_operator(ctx)?;
+    if !(1..=crate::character::CHARACTERS_PER_ACCOUNT).contains(&usize::from(characters_per_realm))
+    {
+        return Err("characters per realm must be between 1 and 10".into());
+    }
+    if start_player_level == 0
+        || start_gm_level < start_player_level
+        || u32::from(start_gm_level) > crate::xp::LEVEL_CAP
+    {
+        return Err("starting levels must satisfy 1 <= player <= GM <= level cap".into());
+    }
+    if start_player_money > 0x7fff_fffe {
+        return Err("starting money exceeds the character money limit".into());
+    }
+    let mut config = server_config(ctx);
+    config.characters_per_realm = characters_per_realm;
+    config.start_player_level = start_player_level;
+    config.start_gm_level = start_gm_level;
+    config.start_player_money = start_player_money;
+    save_server_config(ctx, config);
+    Ok(())
 }
 
 #[table(accessor = game_start_item, public, index(accessor = by_race_class, btree(columns = [race_class])))]
