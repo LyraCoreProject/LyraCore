@@ -30,6 +30,7 @@ pub fn native_vendor_stock_runtime(ctx: &ReducerContext, runtime_id: u128) -> Re
     crate::native::logon::refresh_realms(ctx);
     crate::native::admission::reset_statistics(ctx);
     crate::native::ticket::record_change(ctx);
+    crate::guild::recover_ranks(ctx);
     crate::pvp::silithyst::reset(ctx);
     crate::pvp::plaguelands::reset(ctx);
     Ok(())
