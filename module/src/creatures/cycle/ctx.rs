@@ -829,11 +829,12 @@ impl IdleSink for CtxWorld<'_> {
             .is_some_and(|template| template.traits & constants::creature_traits::CAN_FLY != 0)
     }
     fn idle_gait(&self, guid: u64, default: Gait) -> Gait {
-        match eventai::movement::intent(self.ctx, guid).map(|intent| intent.walking) {
-            Some(AuthoredWalkingMode::RunByDefault) if default == Gait::Walk => Gait::Run,
-            Some(AuthoredWalkingMode::WalkByDefault) if default == Gait::Run => Gait::Walk,
-            _ => default,
-        }
+        idle_gait_for(
+            eventai::movement::intent(self.ctx, guid).map(|intent| intent.walking),
+            crate::pass::unit(self.ctx, guid)
+                .is_some_and(|unit| unit.has_trait(constants::creature_traits::ALWAYS_RUN)),
+            default,
+        )
     }
     fn home_of(&self, guid: u64) -> Option<Home> {
         home_of(self.ctx, guid)
@@ -1484,6 +1485,17 @@ impl CastSink for CtxWorld<'_> {
             crate::spell::CreatureSpellCasterAdmission::Living,
         )
         .is_ok()
+    }
+}
+
+/// An authored run or walk default wins; otherwise vmangos `SetWalk(!ALWAYS_RUN)` at spawn and in
+/// the random and cyclic movement generators runs a CREATURE_FLAG_EXTRA_ALWAYS_RUN creature.
+fn idle_gait_for(walking: Option<AuthoredWalkingMode>, always_run: bool, default: Gait) -> Gait {
+    match walking {
+        Some(AuthoredWalkingMode::RunByDefault) => Gait::Run,
+        Some(AuthoredWalkingMode::WalkByDefault) => Gait::Walk,
+        _ if always_run => Gait::Run,
+        _ => default,
     }
 }
 
@@ -3051,6 +3063,23 @@ impl CreatureWorld for CtxWorld<'_> {
 #[cfg(test)]
 mod spell_target_tests {
     use super::*;
+
+    #[test]
+    fn an_always_run_creature_runs_its_idle_movement_unless_a_script_says_walk() {
+        use AuthoredWalkingMode::{Inherit, RunByDefault, WalkByDefault};
+        assert_eq!(idle_gait_for(None, true, Gait::Walk), Gait::Run);
+        assert_eq!(idle_gait_for(Some(Inherit), true, Gait::Walk), Gait::Run);
+        assert_eq!(idle_gait_for(None, false, Gait::Walk), Gait::Walk);
+        assert_eq!(idle_gait_for(None, false, Gait::Run), Gait::Run);
+        assert_eq!(
+            idle_gait_for(Some(WalkByDefault), true, Gait::Run),
+            Gait::Walk
+        );
+        assert_eq!(
+            idle_gait_for(Some(RunByDefault), false, Gait::Walk),
+            Gait::Run
+        );
+    }
 
     fn body(x: f32, z: f32) -> MeleeBody {
         MeleeBody {

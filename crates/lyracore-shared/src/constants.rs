@@ -148,6 +148,12 @@ pub mod creature_traits {
     pub const CAN_FLY: u32 = 1 << 14;
     /// NO_AGGRO or a disabled detection range prevents pulls but permits stealth alerts.
     pub const NO_PROXIMITY: u32 = 1 << 15;
+    /// vmangos `CREATURE_FLAG_EXTRA_NO_LEASH_EVADE`: no target's distance makes it evade.
+    pub const NO_LEASH_EVADE: u32 = 1 << 16;
+    /// vmangos `CREATURE_FLAG_EXTRA_ALWAYS_RUN`: it runs where its idle movement would walk.
+    pub const ALWAYS_RUN: u32 = 1 << 17;
+    /// vmangos `CREATURE_FLAG_EXTRA_INVISIBLE`: no Character ever sees it, as a trigger.
+    pub const INVISIBLE: u32 = 1 << 18;
     /// CREATURE_FLAG_EXTRA_GUARD also controls the death alert independently of AI selection.
     pub const GUARD: u32 = 1 << 24;
     pub const GUARD_AI: u32 = 1 << 25;
@@ -169,7 +175,10 @@ pub mod creature_traits {
         | NO_CRUSHING_BLOWS
         | ALWAYS_CRUSH
         | KEEPS_POSITIVE_AURAS
-        | WIELDS_LOOT;
+        | WIELDS_LOOT
+        | NO_LEASH_EVADE
+        | ALWAYS_RUN
+        | INVISIBLE;
 }
 
 /// The vmangos `CreatureImmunityFlags` bits the Module reads from a template's `immunity_flags`.

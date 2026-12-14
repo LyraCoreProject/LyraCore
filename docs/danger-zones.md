@@ -575,7 +575,9 @@ spawn independently. Plan for downtime because the reimport despawns every live 
 
 The new private `game_creature_aggro_link` table starts empty, so no publish disconnects anyone.
 Reimport the `creatures` family to fill it from the aggro bits of `creature_linking`; until then
-a linked creature does not follow its partner into a fight.
+a linked creature does not follow its partner into a fight. The same reimport sets the
+`NO_LEASH_EVADE`, `ALWAYS_RUN` and `INVISIBLE` traits from `flags_extra`; a live creature takes
+them at its next respawn.
 
 ### Creature call for help migration
 

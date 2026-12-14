@@ -355,8 +355,11 @@ const STATIC_FLAGS_2_TRAITS: [(u32, u32); 3] = [
     (0x0000_0040, creature_traits::NO_WOUNDED_SLOWDOWN),
 ];
 /// vmangos `CreatureFlagsExtra` bits and their imported traits.
-const EXTRA_FLAGS_TRAITS: [(u32, u32); 9] = [
+const EXTRA_FLAGS_TRAITS: [(u32, u32); 12] = [
+    (0x0000_0001, creature_traits::NO_LEASH_EVADE),
     (0x0000_0002, creature_traits::NO_PROXIMITY),
+    (0x0000_0040, creature_traits::ALWAYS_RUN),
+    (0x0000_0080, creature_traits::INVISIBLE),
     (0x0000_0400, creature_traits::GUARD),
     (0x0000_0800, creature_traits::NO_THREAT_LIST),
     (0x0000_1000, creature_traits::KEEPS_POSITIVE_AURAS),
@@ -3024,8 +3027,38 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn no_leash_evade_always_run_and_invisible_extra_flags_import_as_unit_traits() {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute("UPDATE creature_template SET flags_extra = 193", [])
+            .unwrap();
+        let mut loads = Vec::new();
+        let mut findings = Findings::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut loads,
+            &mut findings,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let traits = creature_traits::NO_LEASH_EVADE
+            | creature_traits::ALWAYS_RUN
+            | creature_traits::INVISIBLE;
+        assert_eq!(
+            template_value(&loads, "traits"),
+            Value::Int(i128::from(traits))
+        );
+        assert_eq!(traits & creature_traits::ON_UNIT, traits);
+        assert!(!findings.contains_key("creatures.template-behavior"));
+    }
+
+    #[test]
     fn an_immunity_or_extra_flag_the_module_does_not_read_stays_a_finding() {
-        for unread in ["immunity_flags = 128", "flags_extra = 64"] {
+        for unread in ["immunity_flags = 128", "flags_extra = 32"] {
             let source = template_source();
             source
                 .fixture_connection()
