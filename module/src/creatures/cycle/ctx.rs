@@ -239,6 +239,12 @@ impl<'a> CtxWorld<'a> {
         let victim = self.ctx.db.game_world_entity().guid().find(target)?;
         let now_micros = crate::time::now_micros(self.ctx);
         let leg = self.leg_of(&c);
+        if crate::creatures::u2_c::approaching_protectors(
+            c.entry,
+            leg.as_ref().and_then(|s| s.inform_point),
+        ) {
+            return None;
+        }
         let victim_leg = self.leg_of(&victim);
         let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
         let victim_at = crate::world::position_on_leg(&victim, victim_leg.as_ref(), now_micros);

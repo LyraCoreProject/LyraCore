@@ -763,7 +763,7 @@ impl Source {
             (646, &[1344, 1345]),
             (9499, &[5266]),
             (9033, &[5286]),
-            (10812, &[6447]),
+            (10812, &[6441, 6442, 6447]),
             (
                 11583,
                 &[9848, 9849, 9850, 9851, 9852, 9853, 9854, 9855, 9856],
@@ -2105,6 +2105,10 @@ fn census(values: impl Iterator<Item = u32>) -> BTreeMap<u32, usize> {
 }
 
 #[cfg(test)]
+#[path = "u2_c_muigin.rs"]
+mod u2_c_muigin;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::world_source::{sqlite_fixture, FixtureTable};
@@ -3191,7 +3195,7 @@ mod tests {
             3948, 3949, 4364, 4490, 4703, 5286, 9848, 9849, 9850, 9851, 9852, 9853, 9854, 9855,
             9856, 6217, 6220, 6289, 6451, 6452, 6453, 6454, 6455, 6527, 7797, 8948, 8949, 8950,
             8951, 8952, 8953, 8954, 8955, 9348, 9411, 9413, 9472, 9481, 11727, 11812, 11816, 11817,
-            11931, 11932,
+            11931, 11932, 6441, 6442,
         ] {
             source.broadcasts.insert(
                 id,
@@ -3235,7 +3239,7 @@ mod tests {
             (646, 2),
             (9499, 1),
             (9033, 1),
-            (10812, 1),
+            (10812, 3),
             (11583, 9),
         ] {
             // Native handlers only need dialogue for speakers selected by the import.
@@ -3471,21 +3475,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn muigin_requires_the_bloodpetal_pest_route_and_pins_its_version() {
-        let mut source = source();
-        source.events.push(event([10, 0, 0]));
-        let mut summon = step(10, [9157, 660000, 0, 0]);
-        summon.ints = [1, 915701, -1, 10];
-        summon.position = [-6213.66, -1056.38, -197.906, 0.0];
-        source.scripts.insert(10, vec![summon]);
-        let entries = HashSet::from([100, 9157]);
-        assert!(source
-            .assemble(&entries, &entries)
-            .0
-            .definition_rows
-            .is_empty());
-        source.evaluable.insert(117);
+    pub(super) fn pest_route() -> Vec<Command> {
         let mut route = vec![step(59, [0; 4])];
         for (delay, position) in [
             (3, [-6190.68, -1099.47, -215.189, 0.]),
@@ -3503,6 +3493,25 @@ mod tests {
             c.position = position;
             route.push(c);
         }
+        route
+    }
+
+    #[test]
+    fn muigin_requires_the_bloodpetal_pest_route_and_pins_its_version() {
+        let mut source = source();
+        source.events.push(event([10, 0, 0]));
+        let mut summon = step(10, [9157, 660000, 0, 0]);
+        summon.ints = [1, 915701, -1, 10];
+        summon.position = [-6213.66, -1056.38, -197.906, 0.0];
+        source.scripts.insert(10, vec![summon]);
+        let entries = HashSet::from([100, 9157]);
+        assert!(source
+            .assemble(&entries, &entries)
+            .0
+            .definition_rows
+            .is_empty());
+        source.evaluable.insert(117);
+        let route = pest_route();
         source
             .delayed
             .insert("generic_scripts", BTreeMap::from([(915701, route)]));

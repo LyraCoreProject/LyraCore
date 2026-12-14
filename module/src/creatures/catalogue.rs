@@ -171,7 +171,8 @@ pub struct CreatureDisplay {
 }
 
 /// One of a template's virtual equipment choices, by item entry; one is chosen by weight at spawn,
-/// and a choice of weight 0 never is.
+/// and a choice of weight 0 never is. Fixed spawn overrides use the packed
+/// source GUID as their id and do not participate in template rolls.
 #[table(accessor = game_creature_equipment, public, index(accessor = by_entry, btree(columns = [entry])))]
 pub struct CreatureEquipment {
     #[primary_key]
@@ -298,6 +299,7 @@ pub(crate) fn equipment(ctx: &ReducerContext, entry: u32) -> TemplateEquipment {
         .game_creature_equipment()
         .by_entry()
         .filter(entry)
+        .filter(|choice| !lyracore_shared::guid::is_creature(choice.id))
         .collect();
     if choices.is_empty() {
         return TemplateEquipment::NoEquipment;

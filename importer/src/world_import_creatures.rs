@@ -223,6 +223,7 @@ const HAND_INVENTORY_TYPES: [u32; 10] = [13, 14, 15, 17, 21, 22, 23, 25, 26, 28]
 const CREATURE_IMMUNITY_AOE: u32 = 0x01;
 
 /// One `creature_equip_template` row: its probability and main hand, off hand and ranged items.
+#[derive(Debug)]
 struct EquipmentChoice {
     probability: u32,
     items: [u32; 3],
@@ -642,6 +643,7 @@ pub(crate) struct SpawnRest {
     pub(crate) emote_state: u32,
     pub(crate) mount_display_id: i32,
     pub(crate) auras: [u32; 4],
+    equipment_id: Option<u32>,
 }
 
 impl Default for SpawnRest {
@@ -657,6 +659,7 @@ impl Default for SpawnRest {
             emote_state: 0,
             mount_display_id: -1,
             auras: [0; 4],
+            equipment_id: None,
         }
     }
 }
@@ -808,7 +811,8 @@ fn spawn_rests(
         if row.number::<u32>("display_id")? != 0 {
             finding(findings, "creatures.addon-display", guid);
         }
-        if row.number::<i32>("equipment_id")? >= 0 {
+        if let Ok(id) = u32::try_from(row.number::<i32>("equipment_id")?) {
+            rest.equipment_id = Some(id);
             finding(findings, "creatures.addon-equipment", guid);
         }
         if *rest == SpawnRest::default() {
@@ -998,7 +1002,7 @@ fn templates(
     loads: &mut Vec<TableLoad>,
     findings: &mut Findings,
     immunities: &BTreeMap<u64, u32>,
-) -> Result<()> {
+) -> Result<EquipmentChoices> {
     let scales = client
         .map(dbc::load_display_scales)
         .transpose()?
@@ -1201,7 +1205,7 @@ fn templates(
             display_reaches(&models, &scales),
         ),
     ]);
-    Ok(())
+    Ok(choices)
 }
 
 /// One vmangos `WaypointNode`: where the point is and what a patrol does on arriving there.
@@ -1850,6 +1854,9 @@ fn formations(
 /// These summons have no local placement to bring them into a scoped import.
 pub(super) fn include_summoned_speakers(entries: &mut HashSet<u64>) {
     u2_b_creatures::include_route_summons(entries);
+    if entries.contains(&10812) {
+        entries.extend([10813, 10390, 10391]);
+    }
     if entries.contains(&10162) {
         entries.insert(11583); // Victor Nefarius summons Nefarian.
     }
@@ -1958,9 +1965,6 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     }
     if entries.contains(&14507) {
         entries.extend([14877, 14884]);
-    }
-    if entries.contains(&10812) {
-        entries.insert(10813);
     }
     if entries.contains(&9033) {
         entries.extend([8901, 8894]);
@@ -2095,7 +2099,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
                 immunities.insert(entry, 0x60);
             }
         }
-        templates(
+        let choices = templates(
             dump,
             &entries,
             &population.referenced_entries,
@@ -2115,6 +2119,13 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
             .map(|s| s.0)
             .collect::<HashSet<_>>();
         let rests = spawn_rests(dump, &retained, &mut findings)?;
+        u2_c_equipment::scarshield(
+            &population.spawns,
+            &rests,
+            &choices,
+            &mut plan.loads,
+            &mut findings,
+        );
         unheld_rest_aura_findings(dump, &entries, &retained, &mut findings)?;
         plan.spawns = Some(spawn_load(&population.spawns, &rests));
         plan.loads
@@ -2166,6 +2177,12 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
 
 #[path = "u2_b_creatures.rs"]
 mod u2_b_creatures;
+#[path = "u2_c_equipment.rs"]
+mod u2_c_equipment;
+
+#[cfg(test)]
+#[path = "u2_c.rs"]
+mod u2_c;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -2185,7 +2202,7 @@ pub(crate) mod tests {
         builder.finish().remove(0)
     }
 
-    fn template_source() -> WorldSource {
+    pub(super) fn template_source() -> WorldSource {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
         let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier mana_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id civilian racial_leader pet_spell_list_id mount_display_id damage_school";
         let columns = fields
@@ -2332,6 +2349,7 @@ pub(crate) mod tests {
             (3692, HashSet::from([3692, 3695])),
             (12920, HashSet::from([12920, 12923, 12924, 12925])),
             (12939, HashSet::from([12939, 12936, 12937, 12938])),
+            (10812, HashSet::from([10812, 10813, 10390, 10391])),
             (10162, HashSet::from([10162, 11583])),
             (14494, HashSet::from([14494, 14503])),
             (14531, HashSet::from([14531, 14503])),
@@ -2376,7 +2394,6 @@ pub(crate) mod tests {
             (12858, HashSet::from([12858, 12860, 12896, 12897])),
             (11152, HashSet::from([11152, 11075, 11076, 11077, 11078])),
             (14507, HashSet::from([14507, 14877, 14884])),
-            (10812, HashSet::from([10812, 10813])),
             (9033, HashSet::from([9033, 8901, 8894])),
             (3465, HashSet::from([3465])),
             (7780, HashSet::from([7780, 2691, 2694])),
@@ -3104,7 +3121,7 @@ pub(crate) mod tests {
         assert_eq!(rest_auras("1 x 3"), ([1, 0, 3, 0], false));
     }
 
-    fn spawn_source(spawns: &str, addons: &str) -> WorldSource {
+    pub(super) fn spawn_source(spawns: &str, addons: &str) -> WorldSource {
         let source = template_source();
         source
             .fixture_connection()
