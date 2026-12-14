@@ -71,3 +71,44 @@ description = "Quest lists use default-language greetings and quest titles for e
 path = "module/src/native/quest.rs"
 symbol = "list_greeting"
 evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:254-296 QuestGiverQuestList::AppendBodyTo. The pinned quest_greeting row for creature 823 includes translations. greeting_rows imports content_default only."
+
+[[known_gaps]]
+description = "Quest details always send four empty emote slots. Quest 831 should show emote 5 with a delay of 2,000 milliseconds in its first slot."
+path = "crates/lyracore-protocol/src/codec/quest.rs"
+symbol = "build_quest_details_raw"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:381-387 writes each emote and its delay in order. World Source 46417908 has 1,901 selected quests with a nonzero first emote. importer/src/world_import.rs:804-825 reads completion and offer emotes. crates/lyracore-protocol/src/codec/quest.rs:332-336 fills the details slots with zeros. The quest_template fields are DetailsEmote1, DetailsEmote2, DetailsEmote3, DetailsEmote4, DetailsEmoteDelay1, DetailsEmoteDelay2, DetailsEmoteDelay3, DetailsEmoteDelay4."
+
+
+[[known_gaps]]
+description = "The quest query response loses the map point. Quest 61 returns zero coordinates and options instead of X −8859.75, Y 617.459 and option 1."
+path = "crates/lyracore-protocol/src/codec/quest.rs"
+symbol = "build_quest_query_response_raw"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:691-694 writes the map, coordinates and option together. World Source 46417908 has 21 selected quests with nonzero X and Y. crates/lyracore-protocol/src/codec/quest.rs:429-432 writes four zeros. The quest_template fields are PointMapId, PointX, PointY, PointOpt."
+
+
+[[known_gaps]]
+description = "Quest queries omit the closing text even in the base language. Quest 25 has 76 characters of closing text in the World Source."
+path = "crates/lyracore-protocol/src/codec/quest.rs"
+symbol = "build_quest_query_response_raw"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:592-593,696-699 writes the base closing string before the objective entries. World Source 46417908 has 205 selected quests with this text. crates/lyracore-protocol/src/codec/quest.rs:433-436 writes an empty string regardless of the translation policy. The quest_template field is EndText."
+
+
+[[known_gaps]]
+description = "Quest queries erase the four individual objective labels even in the base language. Quest 498 has a 12-character first label."
+path = "crates/lyracore-protocol/src/codec/quest.rs"
+symbol = "build_quest_query_response_raw"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:594-600,716-719 sends the individual labels after the objective counts. World Source 46417908 has 104 selected quests with a first label. crates/lyracore-protocol/src/codec/quest.rs:437-447 writes four empty strings after the counts. The quest_template fields are ObjectiveText1, ObjectiveText2, ObjectiveText3, ObjectiveText4."
+
+
+[[known_gaps]]
+description = "The quest reward offer uses the base text for every client. Quest 2 has a distinct translation in locale slot 3."
+path = "module/src/native/quest.rs"
+symbol = "quest_detail_view"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:413-433 selects a nonempty OfferRewardText translation for this reply and otherwise keeps the base text. World Source 46417908 supplies slot 3 for quest 2. module/src/native/quest.rs:16-32 looks up only the quest ID. crates/lyracore-protocol/src/codec/quest.rs:339-345 copies that single value. The existing localization gaps cover quest queries and lists. The locales_quest fields are OfferRewardText_loc1, OfferRewardText_loc2, OfferRewardText_loc3, OfferRewardText_loc4, OfferRewardText_loc5, OfferRewardText_loc6, OfferRewardText_loc7, OfferRewardText_loc8."
+
+
+[[known_gaps]]
+description = "The quest item request uses the base text for every client. Quest 2 has a distinct translation in locale slot 3."
+path = "module/src/native/quest.rs"
+symbol = "quest_detail_view"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:494-515 selects a nonempty RequestItemsText translation for this reply and otherwise keeps the base text. World Source 46417908 supplies slot 3 for quest 2. module/src/native/quest.rs:16-32 looks up only the quest ID. crates/lyracore-protocol/src/codec/quest.rs:361-372 copies that single value. The existing localization gaps cover quest queries and lists. The locales_quest fields are RequestItemsText_loc1, RequestItemsText_loc2, RequestItemsText_loc3, RequestItemsText_loc4, RequestItemsText_loc5, RequestItemsText_loc6, RequestItemsText_loc7, RequestItemsText_loc8."

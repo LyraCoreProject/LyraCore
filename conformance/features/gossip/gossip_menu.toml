@@ -168,3 +168,23 @@ description = "Condition 49 distinguishes ready and activated objects but lacks 
 path = "module/src/condition.rs"
 symbol = "object_loot_state"
 evidence = "vmangos d9173eca Conditions.cpp:554-568. The Module projects two loot states in object_loot_state."
+
+[[known_gaps]]
+description = "Argent Messenger 16359 cannot show the Scourge battle count, the six zone counters or their follow-up gossip. Only Argent Emissary 16285 gets that menu."
+path = "module/src/native/gossip/emissary.rs"
+symbol = "ENTRY"
+evidence = "vmangos d9173eca src/scripts/world/scourge_invasion.cpp:1087-1098,1201-1224,1442-1445 uses one greeting and selection handler for both templates. Both have the gossip flag at patch 10. The World Source binds npc_argent_emissary to creature_template 16285,16359. module/src/native/gossip/emissary.rs:7 selects only 16285. module/src/native/gossip.rs:150-151,720-721 gates both routes on it and importer/src/world_import_gossip.rs:700 gates the reports on that entry."
+
+
+[[known_gaps]]
+description = "A Hunter with Stave of the Ancients incomplete cannot challenge Franklin the Friendly through gossip to begin Klinfran’s event."
+path = "module/src/native/gossip.rs"
+symbol = "hello"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/burning_steppes.cpp:628-641 offers the challenge while quest 7636 is incomplete and passes the player GUID to BeginEvent on selection. The World Source binds npc_klinfran to creature_template 14529,14534. module/src/native/gossip.rs:47-106,114-172 prepares no challenge for 14529. module/src/creatures/eventai/spell_hit.rs:33-36 handles the sting reaction only."
+
+
+[[known_gaps]]
+description = "The two Res Fixer templates lack the gossip option that removes the player’s racial resurrection sickness and repairs all equipment for free."
+path = "module/src/native/gossip.rs"
+symbol = "hello"
+evidence = "vmangos d9173eca src/scripts/world/npcs_special.cpp:2249-2269,2400-2403 opens text 6440 with option 8995, removes the race-specific aura or fallback, repairs all and closes gossip. The World Source binds npc_res_fixes to creature_template 13856,13857. module/src/native/gossip.rs:47-106,114-172 lacks this menu and action. Neither template has a primary spawn in creature on this pin. This is a bound callback gap with no demonstrated live encounter."
