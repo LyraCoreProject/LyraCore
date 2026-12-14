@@ -2416,12 +2416,6 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:4763 Spell::EffectStuck uses m_lastSafePosition. importer/src/spell_kind.rs instant_effect_to_kind falls through to E_SCRIPTED and the Module has no built-in teleport for that effect."
 
 [[known_gaps]]
-description = "After a long delay in online sobering, a Character can lose several steps of drunkenness in one update. vmangos subtracts at most 256 and discards the excess time."
-path = "module/src/drunk.rs"
-symbol = "tick_sobering"
-evidence = "At d9173eca, Objects/Player.cpp:1277-1283 calls HandleSobering once if more than ten seconds have accumulated and :777-783 resets the counter to zero. At c16fa4b8f, drunk.rs tick_sobering subtracts 256 for every overdue interval, including intervals while a WorldPort has removed the online Character's entity. Player::Update at :1112-1117 returns outside the world."
-
-[[known_gaps]]
 description = "Muglash’s Brazier Trap (20863) sets Muglash to phase 2 but does not restore the no-interaction flag on the nearest Naga Brazier within 30 yards of the caster."
 path = "module/src/spell/cast/scripted_effect.rs"
 symbol = "apply"
