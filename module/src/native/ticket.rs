@@ -291,7 +291,17 @@ fn update_text(
     let result = match tickets.character_guid().find(guid) {
         None => GmTicketResult::UpdateRefused,
         Some(ticket) if ticket.answer.is_some() => {
-            super::send(ctx, connection_id, system_message(READ_ONLY.into()), false)?;
+            super::send(
+                ctx,
+                connection_id,
+                system_message(localized(
+                    ctx,
+                    super::locale::viewer(ctx, guid),
+                    2047,
+                    READ_ONLY,
+                )),
+                false,
+            )?;
             reply(ctx, connection_id, ticket_packet(ctx, Some(&ticket)));
             GmTicketResult::UpdateRefused
         }
@@ -319,7 +329,17 @@ fn show(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) -> Result<
     let ticket = ctx.db.game_gm_ticket().character_guid().find(guid);
     reply(ctx, connection_id, ticket_packet(ctx, ticket.as_ref()));
     if ticket.is_some_and(|ticket| ticket.answer.is_some()) {
-        super::send(ctx, connection_id, system_message(ANSWERED.into()), false)?;
+        super::send(
+            ctx,
+            connection_id,
+            system_message(localized(
+                ctx,
+                super::locale::viewer(ctx, guid),
+                2048,
+                ANSWERED,
+            )),
+            false,
+        )?;
     }
     Ok(())
 }
@@ -446,24 +466,49 @@ enum TicketEvent {
     Abandoned,
 }
 
+fn localized(ctx: &ReducerContext, locale: u8, id: u32, english: &str) -> String {
+    let mut text = english.to_owned();
+    super::locale::apply(
+        ctx,
+        locale,
+        lyracore_shared::constants::localized_text::SYSTEM,
+        id,
+        &mut text,
+    );
+    text
+}
+
+fn ticket_notice(template: &str, name: &str, category: &str, number: u64) -> String {
+    template
+        .replacen("%s", name, 1)
+        .replacen("%s", category, 1)
+        .replacen("%d", &number.to_string(), 1)
+}
+
+#[test]
+fn translated_ticket_notices_keep_name_category_and_number() {
+    assert_eq!(
+        ticket_notice(
+            "Nouveau ticket de %s. Catégorie : %s. Entrée ticket : %d.",
+            "Lina",
+            "Quest",
+            42
+        ),
+        "Nouveau ticket de Lina. Catégorie : Quest. Entrée ticket : 42."
+    );
+    assert_eq!(
+        ticket_notice("%s edited %d", "Lina", "Quest", 42),
+        "Lina edited 42"
+    );
+}
+
 /// World::SendGMTicketText, mangos_string 2052, 2053 and 2002.
 fn notify(ctx: &ReducerContext, name: &str, ticket: &GmTicket, event: TicketEvent) {
-    let number = ticket.ticket_number;
-    let text = match event {
-        TicketEvent::Created => {
-            let category = CATEGORIES[usize::from(ticket.category)];
-            format!("|cff00ff00New ticket from|r|cffff00ff {name}.|r |cff00ff00Category:|r|cffff00ff {category}.|r |cff00ff00Ticket entry:|r|cffff00ff {number}.|r")
-        }
-        TicketEvent::Edited | TicketEvent::Abandoned => {
-            let action = if matches!(event, TicketEvent::Edited) {
-                "edited"
-            } else {
-                "abandoned"
-            };
-            format!("|cff00ff00Character|r|cffff00ff {name} |r|cff00ff00{action} their ticket. Ticket entry:|r|cffff00ff {number}.|r")
-        }
+    let (id,english)=match event{
+        TicketEvent::Created=>(2052,"|cff00ff00New ticket from|r|cffff00ff %s.|r |cff00ff00Category:|r|cffff00ff %s.|r |cff00ff00Ticket entry:|r|cffff00ff %d.|r"),
+        TicketEvent::Edited=>(2053,"|cff00ff00Character|r|cffff00ff %s |r|cff00ff00edited their ticket. Ticket entry:|r|cffff00ff %d.|r"),
+        TicketEvent::Abandoned=>(2002,"|cff00ff00Character|r|cffff00ff %s |r|cff00ff00abandoned their ticket. Ticket entry:|r|cffff00ff %d.|r"),
     };
-    let packet = super::bounded(system_message(text));
     for listener in ctx.db.game_gm_ticket_listener().iter() {
         let Some(player) = super::world_session(ctx, listener.character_guid) else {
             continue;
@@ -484,13 +529,18 @@ fn notify(ctx: &ReducerContext, name: &str, ticket: &GmTicket, event: TicketEven
         if super::current_account(ctx, &connection, player.account_id)
             .is_ok_and(|account| account.gm_level >= SEC_GAMEMASTER)
         {
-            super::send_raw(
-                ctx,
-                player.connection_id,
-                packet.opcode,
-                packet.body.clone(),
-                false,
-            );
+            let template = localized(ctx, player.locale, id, english);
+            let category = CATEGORIES
+                .get(usize::from(ticket.category))
+                .copied()
+                .unwrap_or_default();
+            let packet = super::bounded(system_message(ticket_notice(
+                &template,
+                name,
+                category,
+                ticket.ticket_number,
+            )));
+            super::send_raw(ctx, player.connection_id, packet.opcode, packet.body, false);
         }
     }
 }
@@ -554,7 +604,12 @@ pub fn complete_gm_ticket(
     super::send_to_character(
         ctx,
         guid,
-        system_message(ANSWERED.into()),
+        system_message(localized(
+            ctx,
+            super::locale::viewer(ctx, guid),
+            2048,
+            ANSWERED,
+        )),
         EncodeFailure::Log,
     );
     // The immediate answer shows the previous queue change. Later reads count from this one.
