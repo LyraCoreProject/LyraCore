@@ -28,9 +28,3 @@ symbol = "OutdoorPvPSI::HandleAreaTrigger"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Victory lacks the separate localized zone-wide capture message. The nearby faction announcer still calls completion."
-path = "module/src/pvp/silithyst.rs"
-symbol = "collect"
-evidence = "vmangos d9173eca OutdoorPvPSI.cpp HandleAreaTrigger sends LANG_OPVP_SI_CAPTURE_A or LANG_OPVP_SI_CAPTURE_H in zone 1377 in addition to the milestone yell. LyraCore imports the NPC lines and sends the scores without this system message."

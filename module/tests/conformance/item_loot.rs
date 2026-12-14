@@ -1570,7 +1570,7 @@ fn a_new_runtime_resets_silithyst_control_and_scores_but_keeps_the_target() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_the_home_collector_consumes_silithyst_and_awards_victory_once() {
-    let stage = stage("silithyst-collector");
+    let mut stage = stage("silithyst-collector");
     let shard = &stage.shard;
     let guid = stage.character;
     shard.assert_sql(&format!(
@@ -1620,6 +1620,17 @@ fn only_the_home_collector_consumes_silithyst_and_awards_victory_once() {
         assert!(has(id), "missing reward {id}");
     }
     enter("4162");
+    let victory = b"The Alliance has collected 200 silithyst!";
+    let victories = |packets: &[(u16, Vec<u8>)]| {
+        packets
+            .iter()
+            .filter(|(opcode, body)| {
+                *opcode == 0x96 && body.windows(victory.len()).any(|text| text == victory)
+            })
+            .count()
+    };
+    let packets = delivered_while(&mut stage.connection, Vec::new(), |p| victories(p) == 0);
+    assert_eq!(victories(&packets), 1);
     for id in [2313, 2314] {
         assert_eq!(
             shard.query_rows(&format!(
