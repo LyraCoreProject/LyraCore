@@ -30,12 +30,6 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "A shared random roll sorts reversed bounds and caps both at 10,000. vmangos ignores reversed bounds and maxima above 1,000,000 and keeps valid bounds unchanged."
-path = "module/src/group.rs"
-symbol = "normalized_roll_range"
-evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:403–419 HandleRandomRollOpcode. The party_status recording rolls from 1 to 100."
-
-[[known_gaps]]
 description = "Two valid minimap pings from one party member within a second produce only one ping for the other members. The same limit applies independently to shared random rolls. vmangos broadcasts both requests of each kind."
 path = "module/src/native/party.rs"
 symbol = "admit"
