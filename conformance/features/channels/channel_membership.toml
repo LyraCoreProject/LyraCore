@@ -10,6 +10,7 @@ scenarios = ["channel_membership"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/chat_channel_moderation.rs", function = "staff_can_join_and_leave_both_factions_except_on_restricted_channels", rung = "durable_module" },
     { path = "module/tests/chat_channel_moderation.rs", function = "invite_notifies_the_target_and_follows_faction_and_ban_rules", rung = "durable_module" },
     { path = "module/tests/chat_channels.rs", function = "special_channels_apply_creation_and_account_rules", rung = "durable_module" },
     { path = "module/src/native/channel.rs", function = "empty_join_name_reports_the_invalid_channel_notice", rung = "unit" },
@@ -32,9 +33,3 @@ description = "Channel lists use the shipped staff visibility limit of 3 and acc
 path = "module/src/native/channel.rs"
 symbol = "roster"
 evidence = "vmangos d9173eca Chat/Channel.cpp 520-552 checks GM.InWhoList.Level and global visibility. LyraCore shares the friend list visibility rule."
-
-[[known_gaps]]
-description = "Staff join and leave only their own faction’s channel. With opposite-faction GM joins enabled, vmangos also joins staff to the other faction’s unrestricted channel and handles departures on both sides."
-path = "module/src/channel.rs"
-symbol = "apply_op"
-evidence = "Static comparison at e5550d70a module/src/channel.rs:134 with vmangos d9173eca src/game/Handlers/ChannelHandler.cpp:39-50, src/game/Handlers/ChannelHandler.cpp:58-70."

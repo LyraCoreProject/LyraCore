@@ -139,6 +139,30 @@ pub(crate) fn apply_op(
     request: ChannelRequest,
 ) -> Result<(), ChannelRefusal> {
     let team = team_for_race(request.speaker.race);
+    if matches!(op, ChannelOp::Join | ChannelOp::Leave)
+        && crate::package_config::enabled(ctx, "channels", "GM.JoinOppositeFactionChannels")
+        && !crate::package_config::enabled(ctx, "chat", "AllowTwoSide.Interaction.Chat")
+        && crate::helpers::account_rank(ctx, actor_guid) > 0
+    {
+        use lyracore_shared::faction::{TEAM_ALLIANCE, TEAM_HORDE};
+        let other = if team == TEAM_ALLIANCE {
+            TEAM_HORDE
+        } else {
+            TEAM_ALLIANCE
+        };
+        let name = channel_name(&request.channel_name)?;
+        let apply = |team| match op {
+            ChannelOp::Join => join(ctx, team, actor_guid, &request),
+            _ => leave(ctx, team, actor_guid, &request.channel_name),
+        };
+        let own = apply(team);
+        if minimum_rank(&name.key) == 0 {
+            // The two channels can have different passwords, bans and memberships.
+            let opposite = apply(other);
+            return own.or(opposite);
+        }
+        return own;
+    }
     match op {
         ChannelOp::Join => join(ctx, team, actor_guid, &request),
         ChannelOp::Leave => leave(ctx, team, actor_guid, &request.channel_name),
@@ -198,6 +222,14 @@ fn silent_gm(ctx: &ReducerContext, guid: u64) -> bool {
         && channel_gm(ctx, guid)
 }
 
+fn minimum_rank(key: &str) -> u8 {
+    match key {
+        "warden" => 3,
+        "chatspam" => 1,
+        _ => 0,
+    }
+}
+
 fn join(
     ctx: &ReducerContext,
     team: u32,
@@ -225,11 +257,7 @@ fn join(
     if !channel.password.is_empty() && channel.password != request.password {
         return Err(ChannelRefusal::WrongPassword);
     }
-    let minimum_rank = match channel.name_key.as_str() {
-        "warden" => 3,
-        "chatspam" => 1,
-        _ => 0,
-    };
+    let minimum_rank = minimum_rank(&channel.name_key);
     if minimum_rank > 0 && crate::helpers::account_rank(ctx, joiner) < minimum_rank {
         return Err(ChannelRefusal::WrongPassword);
     }
