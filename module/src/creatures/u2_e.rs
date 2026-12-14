@@ -1,5 +1,6 @@
 //! Named creature callbacks from vmangos d9173eca, Wailing Caverns, Naxxramas and Kalimdor.
 mod buru;
+pub(crate) mod follow;
 mod marks;
 pub(crate) mod naxx;
 pub(crate) mod noth;
@@ -31,6 +32,7 @@ pub struct CreatureReaction {
     pub creature_guid: u64,
     pub instance_id: u64,
     pub due_ms: u64,
+    pub escort: Option<follow::Escort>,
     pub linked_unit: Option<u64>,
     pub volley_ms: u64,
     pub rain_ms: u64,
@@ -47,8 +49,20 @@ fn arm(ctx: &ReducerContext, unit: &WorldEntity, due_ms: u64) {
 }
 
 fn arm_linked(ctx: &ReducerContext, unit: &WorldEntity, due_ms: u64, linked_unit: Option<u64>) {
+    ctx.db
+        .game_creature_reaction()
+        .insert(reaction(ctx, unit, due_ms, linked_unit));
+}
+
+fn reaction(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    due_ms: u64,
+    linked_unit: Option<u64>,
+) -> CreatureReaction {
     let origin = world::position(ctx, unit);
-    ctx.db.game_creature_reaction().insert(CreatureReaction {
+    CreatureReaction {
+        escort: None,
         creature_guid: unit.guid,
         instance_id: unit.instance_id,
         due_ms,
@@ -60,10 +74,13 @@ fn arm_linked(ctx: &ReducerContext, unit: &WorldEntity, due_ms: u64, linked_unit
         origin_x: origin.x,
         origin_y: origin.y,
         origin_z: origin.z,
-    });
+    }
 }
 
 pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
+    if matches!(death.entry, follow::SHAY | follow::TOOGA) {
+        follow::died(ctx, death.creature_guid, death.entry);
+    }
     if death.entry == web::WRAP {
         web::release(ctx, death.creature_guid, death.instance_id);
     }
@@ -79,7 +96,9 @@ fn ectoplasm(entry: u32) -> bool {
 }
 
 pub(super) fn spawned(ctx: &ReducerContext, unit: &WorldEntity) {
-    if matches!(unit.entry, naxx::INSTRUCTOR | THADDIUS) {
+    if matches!(unit.entry, follow::SHAY | follow::TOOGA) {
+        follow::spawn(ctx, unit);
+    } else if matches!(unit.entry, naxx::INSTRUCTOR | THADDIUS) {
         reset(ctx, unit);
         naxx::respawn(ctx, unit);
     } else if unit.entry == peon::ENTRY {
@@ -172,7 +191,9 @@ pub(super) fn spell_hit(
     if unit.dead || unit.is_player() {
         return;
     }
-    if unit.entry == widow::BOSS && id == widow::EMBRACE {
+    if unit.entry == follow::SHAY {
+        follow::bell(ctx, unit, caster, id);
+    } else if unit.entry == widow::BOSS && id == widow::EMBRACE {
         widow::embrace(ctx, unit.guid);
     } else if unit.entry == peon::ENTRY {
         peon::hit(ctx, unit, caster, id);
@@ -330,6 +351,10 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
             forget(ctx, guid);
             continue;
         };
+        if row.escort.is_some() {
+            follow::update(ctx, row, &unit, now);
+            continue;
+        }
         if unit.entry == naxx::COIL {
             naxx::coil(ctx, row, &unit, now);
             continue;

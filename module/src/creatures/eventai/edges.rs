@@ -693,6 +693,7 @@ pub(crate) fn movement_inform(
             dungeons::sunken_temple::hakkar::arrived(ctx, &creature);
         }
         dungeons::maraudon::arrived(ctx, &creature, point);
+        crate::creatures::u2_e::follow::arrived(ctx, &creature, point);
         crate::creatures::u2_e::peon::arrived(ctx, &creature, point);
         crate::creatures::scarlet_trainees::arrived(ctx, &creature, point);
         crate::creatures::maws::arrived(ctx, &creature, point);

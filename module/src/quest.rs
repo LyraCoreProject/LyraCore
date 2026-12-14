@@ -1713,6 +1713,7 @@ pub(crate) fn accept_offered_quest(
     if let GiverKind::Creature(entry) = giver {
         crate::creatures::stormwind_duels::accept(ctx, giver_guid, player_guid, entry, quest_entry);
         crate::creatures::ignatz::accept(ctx, giver_guid, player_guid, entry, quest_entry);
+        crate::creatures::u2_e::follow::accept(ctx, giver_guid, player_guid, entry, quest_entry);
     }
     if let GiverKind::Creature(crate::creatures::tapoke::MIKHAIL) = giver {
         crate::creatures::tapoke::accept(ctx, giver_guid, player_guid, quest_entry);
