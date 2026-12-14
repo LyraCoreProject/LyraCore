@@ -882,10 +882,48 @@ fn select(
             let Some(reply) = selection_reply(ctx, account_id, opcode, &body)? else {
                 return Ok(());
             };
-            Ok(send(ctx, connection.connection_id, reply, false)?)
+            let renamed = renamed_guid(&reply);
+            send(ctx, connection.connection_id, reply, false)?;
+            if let Some(guid) = renamed {
+                // World::InvalidatePlayerDataToAllClient follows the successful response.
+                for player in ctx.db.game_native_player().iter() {
+                    send_raw(
+                        ctx,
+                        player.connection_id,
+                        0x031c,
+                        guid.to_le_bytes().to_vec(),
+                        false,
+                    );
+                }
+            }
+            Ok(())
         }
         _ => Ok(()),
     }
+}
+
+fn renamed_guid(reply: &ServerOpcodeMessage) -> Option<u64> {
+    use lyracore_protocol::messages::vanilla::SMSG_CHAR_RENAME;
+    if let ServerOpcodeMessage::SMSG_CHAR_RENAME(message) = reply {
+        if let SMSG_CHAR_RENAME::ResponseSuccess { character, .. } = message.as_ref() {
+            return Some(character.guid());
+        }
+    }
+    None
+}
+
+#[test]
+fn only_a_successful_rename_invalidates_the_other_players_name_cache() {
+    let reply = |result| {
+        ServerOpcodeMessage::SMSG_CHAR_RENAME(Box::new(codec::build_char_rename_response(
+            0x12345678, result,
+        )))
+    };
+    assert_eq!(renamed_guid(&reply(Ok("Name".into()))), Some(0x12345678));
+    assert_eq!(
+        renamed_guid(&reply(Err(codec::CharCreateOutcome::NameInUse))),
+        None
+    );
 }
 
 /// The reply to a Character selection request, or None for a request selection ignores.
@@ -911,7 +949,15 @@ fn selection_reply(
                 .map(|character| view::character(ctx, character))
                 .collect::<Vec<_>>();
             ServerOpcodeMessage::SMSG_CHAR_ENUM(Box::new(
-                codec::build_char_enum(&characters).map_err(|error| error.to_string())?,
+                codec::build_char_enum_by_creation(&characters, |guid| {
+                    use crate::character::game_local_character_name;
+                    ctx.db
+                        .game_local_character_name()
+                        .character_guid()
+                        .find(guid)
+                        .map_or(0, |row| row.created_micros)
+                })
+                .map_err(|error| error.to_string())?,
             ))
         }
         ClientOpcodeMessage::CMSG_CHAR_CREATE(request) => {

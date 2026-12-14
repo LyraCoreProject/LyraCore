@@ -143,8 +143,15 @@ pub fn build_char_delete_response(outcome: CharDeleteOutcome) -> SMSG_CHAR_DELET
 }
 
 pub fn build_char_enum(chars: &[CharacterView]) -> Result<SMSG_CHAR_ENUM> {
+    build_char_enum_by_creation(chars, |_| 0)
+}
+
+pub fn build_char_enum_by_creation(
+    chars: &[CharacterView],
+    created: impl Fn(u64) -> i64,
+) -> Result<SMSG_CHAR_ENUM> {
     let mut ordered: Vec<&CharacterView> = chars.iter().collect();
-    ordered.sort_unstable_by_key(|c| c.guid);
+    ordered.sort_by_cached_key(|c| (created(c.guid), c.guid));
     // HandleCharEnumOpcode limits the query to the ten slots the client accepts.
     ordered.truncate(10);
     let mut characters = Vec::with_capacity(ordered.len());
@@ -875,6 +882,26 @@ mod tests {
         assert_eq!(rows[9].guid.guid(), 10);
         assert!(rows[0].first_login);
         assert!(!rows[1].first_login);
+    }
+
+    #[test]
+    fn character_selection_uses_creation_time_then_guid() {
+        let views = [30, 20, 10].map(|guid| CharacterView {
+            guid,
+            race: 1,
+            class: 1,
+            ..Default::default()
+        });
+        let ordered =
+            build_char_enum_by_creation(&views, |guid| if guid == 30 { 1 } else { 2 }).unwrap();
+        assert_eq!(
+            ordered
+                .characters
+                .iter()
+                .map(|c| c.guid.guid())
+                .collect::<Vec<_>>(),
+            [30, 10, 20]
+        );
     }
 
     #[test]

@@ -17,6 +17,26 @@ use super::tables::{
     game_item_instance, game_item_template, item_in_slot, ItemInstance, ItemTemplate,
 };
 
+fn starter_stack(remaining: u32, limit: u32, equip: bool) -> u32 {
+    if equip {
+        1
+    } else {
+        remaining.min(limit.max(1))
+    }
+}
+
+#[test]
+fn starter_copies_equip_one_at_a_time_then_fill_backpack_stacks() {
+    let mut remaining = 45;
+    for (equip, expected) in [(true, 1), (true, 1), (false, 20), (false, 20), (false, 3)] {
+        let amount = starter_stack(remaining, 20, equip);
+        assert_eq!(amount, expected);
+        remaining -= amount;
+    }
+    assert_eq!(remaining, 0);
+    assert_eq!(starter_stack(2, 0, false), 1);
+}
+
 pub(crate) fn grant_starter_item(ctx: &ReducerContext, owner_guid: u64) -> Result<(), String> {
     let instances = ctx.db.game_item_instance();
     if instances
@@ -75,23 +95,27 @@ pub(crate) fn grant_starter_item(ctx: &ReducerContext, owner_guid: u64) -> Resul
     }
     if !outfit.is_empty() {
         let mut occupied: std::collections::HashSet<u8> = std::collections::HashSet::new();
-        let mut backpack = starter_item::BACKPACK_SLOT_0;
         for (entry, count) in outfit {
             let Some(tmpl) = ctx.db.game_item_template().entry().find(entry) else {
                 continue;
             };
-            let granted =
-                match resolve_equip_slot(tmpl.inventory_type, false, |s| occupied.contains(&s)) {
-                    Some(eq) => {
-                        occupied.insert(eq);
-                        grant_one(entry, eq, count)?
-                    }
-                    None => {
-                        let slot = backpack;
-                        backpack += 1;
-                        grant_one(entry, slot, count)?
-                    }
+            let mut granted = false;
+            let mut remaining = count;
+            while remaining > 0 {
+                let equip =
+                    resolve_equip_slot(tmpl.inventory_type, false, |s| occupied.contains(&s))
+                        .filter(|slot| !occupied.contains(slot));
+                let Some(slot) = equip.or_else(|| free_slot_for(ctx, owner_guid, &tmpl)) else {
+                    break;
                 };
+                let amount = starter_stack(remaining, tmpl.max_stack, equip.is_some());
+                if !grant_one(entry, slot, amount)? {
+                    break;
+                }
+                occupied.insert(slot);
+                granted = true;
+                remaining -= amount;
+            }
             // vmangos StoreNewItemInBestSlots sets a starting projectile as the chosen ammunition.
             if granted && tmpl.inventory_type == super::rules::invtype::AMMO {
                 crate::client_state::set_ammo(ctx, owner_guid, entry);

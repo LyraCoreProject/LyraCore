@@ -172,7 +172,22 @@ pub(super) fn rename(
         character.name.clone_from(&name);
         character.rename_required = false;
         ctx.db.game_character().guid().update(character);
-        crate::character::index_character_name(ctx, guid, &name);
+        use crate::character::game_local_character_name;
+        use spacetimedb::Table;
+        let names = ctx.db.game_local_character_name();
+        let mut row =
+            names
+                .character_guid()
+                .find(guid)
+                .unwrap_or(crate::character::LocalCharacterName {
+                    character_guid: guid,
+                    folded: String::new(),
+                    created_micros: 0,
+                    needs_gm_review: false,
+                });
+        row.renamed(&name);
+        names.character_guid().delete(guid);
+        names.insert(row);
         if let Some(mut member) = crate::guild::member(ctx, guid) {
             member.name.clone_from(&name);
             member.update(ctx);
