@@ -1107,7 +1107,7 @@ fn an_auras_stacks_and_charges_reach_viewers_as_its_applications() {
         ],
     );
     let mut own = enter(&shard, subject);
-    let wolf = spawn_wolf(&shard, subject, "3");
+    let wolf = spawn_wolf(&shard, subject, "40");
     let slot = |spell: u32| -> u8 {
         shard.query_rows(&format!(
             "SELECT slot FROM game_aura WHERE target_guid = {subject} AND spell_id = {spell}"
@@ -1155,7 +1155,20 @@ fn an_auras_stacks_and_charges_reach_viewers_as_its_applications() {
     );
 
     shard.assert_call("debug_advance_virtual_clock", &["50000"]);
-    let packets = relay_call(&mut own, "debug_apply_damage", json!([subject, 1, wolf]));
+    let damage = relay_call(&mut own, "debug_apply_damage", json!([subject, 1, wolf]));
+    assert!(
+        applications(&damage).is_empty(),
+        "victim procs are deferred"
+    );
+    // Victim procs run on the first 800 ms unit update. One 50 ms step elapsed before the hit.
+    let mut packets = Vec::new();
+    for _ in 1..16 {
+        packets.extend(relay_call(
+            &mut own,
+            "debug_advance_virtual_clock",
+            json!([50_000]),
+        ));
+    }
     assert_eq!(slot(STACKING), stack_slot);
     assert_eq!(slot(CHARGED), charge_slot);
     assert_eq!(
