@@ -10,6 +10,7 @@ pub(crate) mod assistance;
 mod barrens_escorts;
 mod bat_rider;
 pub(crate) mod blackwing;
+pub(crate) mod breen;
 pub(crate) mod brood_afflictions;
 pub(crate) mod catalogue;
 pub(crate) mod cycle;

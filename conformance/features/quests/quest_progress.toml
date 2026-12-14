@@ -429,12 +429,6 @@ symbol = "end_channel_that_lost_an_aura"
 evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:4210-4248 credits the channel targets at completion. LyraCore tracks the expiring Auras of non-area channels but does not retain the full lists of unit and GameObject targets."
 
 [[known_gaps]]
-description = "Death From Below (667) lacks Shakes O’Breen’s three waves of Daggerspine attackers and group credit once the last wave is clear."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_shakes_o_breen, src/scripts/eastern_kingdoms/arathi_highlands/arathi_highlands.cpp:190-218, 272-307."
-
-[[known_gaps]]
 description = "Dughal Stormwing does not signal his escape at waypoint 1 to release Marshal Windsor from the Jail Break! pause at waypoint 7."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"

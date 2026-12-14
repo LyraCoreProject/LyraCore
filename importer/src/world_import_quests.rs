@@ -241,7 +241,7 @@ fn with_module_credit_quests(
     sources.extend(arathi::FOUR_BASES_QUESTS);
     sources.extend(arathi::FIVE_BASES_QUESTS);
     sources.insert(309); // Miran delivers the shipment.
-    sources.extend([660, 665]); // Kinelory and Professor Phizzlethorpe.
+    sources.extend([660, 665, 667]); // Kinelory, Professor Phizzlethorpe and Shakes O'Breen.
     sources.insert(435); // Erland grants group credit at waypoint 13.
     sources.extend([863, 898]); // Wizzlecrank and Gilthares award escort credit.
     sources.insert(1090); // Piznik's defense.
