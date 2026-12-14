@@ -89,6 +89,7 @@ fn gate(map: u32, entry: u32) -> Option<u32> {
         (naxxramas::MAP, 181125) => Some(naxxramas::gothik::ID),
         (naxxramas::MAP, 181201 | 181202) => Some(naxxramas::NOTH),
         (naxxramas::MAP, 181241 | 181496) => Some(naxxramas::HEIGAN),
+        (naxxramas::MAP, 181225 | 181228) => Some(naxxramas::sapphiron::ID),
         (AQ, 180636) => Some(SKERAM),
         (AQ, 180634) => Some(HUHURAN),
         _ => None,

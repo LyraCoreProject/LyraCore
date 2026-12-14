@@ -160,6 +160,7 @@ pub(crate) fn combat(ctx: &ReducerContext, boss: &WorldEntity, engaged: bool) {
 pub(crate) fn died(ctx: &ReducerContext, boss: &WorldEntity) {
     upsert_state_row(ctx, boss.instance_id, ID, ENCOUNTER_DONE, 0);
     reset(ctx, boss);
+    super::frostwyrm_lair::sapphiron_done(ctx, boss);
     let _ = spell::start_creature_spell(
         ctx,
         spell::CreatureSpellStart {
