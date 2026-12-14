@@ -126,6 +126,10 @@ pub(crate) mod character_owned_tripwire {
             "Operator record of a post-support survey outlives the Character, as vmangos gm_surveys does",
         ),
         (
+            &["game_migration_gift_creator"],
+            "A source creator reserves a destination GUID before the Character exists, independent of the gift holder",
+        ),
+        (
             &["game_character_migration"],
             "Operator record of a Character Migration outlives the Character, so a rerun does not migrate a deleted Character again",
         ),

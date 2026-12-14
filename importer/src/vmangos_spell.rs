@@ -104,6 +104,7 @@ fn source_spell(row: &Row, script_name: &str) -> Result<Spell> {
         mana_per_second: row.number("manaPerSecond")?,
         range: row.number("rangeIndex")?,
         stack_amount: row.number("stackAmount")?,
+        totem: array(row, "totem")?,
         reagent: array(row, "reagent")?,
         reagent_count: array(row, "reagentCount")?,
         equipment: [
@@ -404,6 +405,8 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
         "startRecoveryCategory",
         "startRecoveryTime",
         "targets",
+        "totem1",
+        "totem2",
     ];
     let templates = source.columns("spell_template", &columns)?;
     for row in templates.iter() {
@@ -447,7 +450,7 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
 pub(crate) fn fixture() -> crate::world_source::WorldSource {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     create_mod_tables(&connection);
-    let mut columns = "customFlags minTargetLevel maxTargetLevel spellIconId activeIconId baseLevel spellVisual1 preventionType school dispel mechanic attributes attributesEx attributesEx2 attributesEx3 attributesEx4 dmgClass stances stancesNot category targets requiresSpellFocus castingTimeIndex recoveryTime categoryRecoveryTime startRecoveryCategory startRecoveryTime interruptFlags auraInterruptFlags channelInterruptFlags maxAffectedTargets speed procFlags procChance procCharges maxLevel spellLevel durationIndex powerType manaCost manCostPerLevel manaCostPercentage manaPerSecond manaPerSecondPerLevel rangeIndex stackAmount equippedItemClass equippedItemSubClassMask equippedItemInventoryTypeMask spellFamilyName spellFamilyFlags".split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    let mut columns = "customFlags minTargetLevel maxTargetLevel spellIconId activeIconId baseLevel spellVisual1 preventionType school dispel mechanic attributes attributesEx attributesEx2 attributesEx3 attributesEx4 dmgClass stances stancesNot category targets requiresSpellFocus castingTimeIndex recoveryTime categoryRecoveryTime startRecoveryCategory startRecoveryTime interruptFlags auraInterruptFlags channelInterruptFlags maxAffectedTargets speed procFlags procChance procCharges maxLevel spellLevel durationIndex powerType manaCost manCostPerLevel manaCostPercentage manaPerSecond manaPerSecondPerLevel rangeIndex stackAmount totem1 totem2 equippedItemClass equippedItemSubClassMask equippedItemInventoryTypeMask spellFamilyName spellFamilyFlags".split_whitespace().map(str::to_owned).collect::<Vec<_>>();
     for prefix in [
         "effectBonusCoefficient",
         "effect",
@@ -484,7 +487,7 @@ pub(crate) fn fixture() -> crate::world_source::WorldSource {
         .join(",");
     connection.execute_batch(&format!("CREATE TABLE spell_template (entry INTEGER,build INTEGER,name TEXT,script_name TEXT DEFAULT '',{declarations},PRIMARY KEY(entry,build));
         INSERT INTO spell_template (entry,build,name,effect1,effectBasePoints1) VALUES (10,4222,'Old',2,1),(10,5875,'Selected',2,19),(10,6000,'Future',2,99);
-        UPDATE spell_template SET school=4,spellLevel=7,baseLevel=3,manCostPerLevel=4,manaCostPercentage=12,manaPerSecond=5,manaPerSecondPerLevel=2,castingTimeIndex=1,rangeIndex=1,durationIndex=1,effectDieSides1=1,effectRealPointsPerLevel1=1.25,reagent1=123,reagentCount1=2,powerType=-2,script_name='fixture_script',effect2=6,effectApplyAuraName2=107,effectItemType2=4294967297 WHERE build=5875;")).unwrap();
+        UPDATE spell_template SET school=4,spellLevel=7,baseLevel=3,manCostPerLevel=4,manaCostPercentage=12,manaPerSecond=5,manaPerSecondPerLevel=2,castingTimeIndex=1,rangeIndex=1,durationIndex=1,effectDieSides1=1,effectRealPointsPerLevel1=1.25,totem1=5060,totem2=5956,reagent1=123,reagentCount1=2,powerType=-2,script_name='fixture_script',effect2=6,effectApplyAuraName2=107,effectItemType2=4294967297 WHERE build=5875;")).unwrap();
     crate::world_source::WorldSource::fixture(connection)
 }
 
@@ -802,6 +805,7 @@ mod tests {
         assert_eq!(spell.cost_percentage, 12);
         assert_eq!(spell.mana_per_second, 5);
         assert_eq!(spell.cost_per_second_per_level, 2);
+        assert_eq!(spell.totem, [5060, 5956]);
         assert_eq!(spell.reagent[0], 123);
         assert_eq!(spell.effect_item_type[1], 4_294_967_297);
         assert_eq!(

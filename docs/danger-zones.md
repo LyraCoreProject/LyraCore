@@ -1352,6 +1352,16 @@ no lock type.
 `game_item_dynflags` goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`. An older destination refuses a
 blob that names it, so update every World Shard before moving active World Sessions.
 
+### Spell tools, gift creators and remaining item loot
+
+Reimport the `spell` family to populate `game_spell_tool`. Until then casts skip their tool
+requirements. The new `game_item_template.wrapped_gift` column defaults to zero and keeps the
+imported paper mapping. New Character Migrations reserve missing gift creator GUIDs in
+`game_migration_gift_creator`. Previously migrated gifts with no creator stay unsigned.
+
+Update all World Shards before transferring opened items. Older destinations refuse the
+additional loot rows. Transfers already exported without those rows cannot recover them.
+
 ### Mail attachment GUIDs
 
 Update all Shards of a split Realm together. Older Shards cannot decode the new

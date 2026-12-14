@@ -1,5 +1,6 @@
 //! Before changing the Transfer ledger, fence or reducers, read docs/character-transfer.md.
 
+mod item_loot;
 mod mail_dynflags;
 mod mail_text;
 mod transport;

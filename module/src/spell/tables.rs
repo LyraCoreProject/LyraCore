@@ -509,6 +509,15 @@ impl SpellEffect {
     }
 }
 
+/// Spell.dbc Totem items are required in the carried inventory but never spent.
+#[table(accessor = game_spell_tool)]
+pub struct SpellTool {
+    #[primary_key]
+    pub spell_id: u32,
+    pub first_item: u32,
+    pub second_item: u32,
+}
+
 #[table(accessor = game_spell_reagent, index(accessor = by_spell, btree(columns = [spell_id])))]
 pub struct SpellReagent {
     #[primary_key]

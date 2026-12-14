@@ -337,7 +337,7 @@ fn offered_spell(ctx: &ReducerContext, session: &TradeSession, caster: u64) -> u
         .map_or(0, |row| row.partner_spell)
 }
 
-pub(crate) fn offer_enchant(
+pub(crate) fn offer_spell(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     spell: u32,
@@ -355,7 +355,7 @@ pub(crate) fn offer_enchant(
         .find(target.item_guid)
         .filter(|item| item.owner_guid == target.owner_guid)
         .ok_or_else(missing)?;
-    crate::spell::cast::resolve::trade_enchant(ctx, caster, spell, &item, false)?;
+    let _ = crate::spell::cast::resolve::trade_spell(ctx, caster, spell, &item, false)?;
     target.partner_spell = spell;
     ctx.db.game_trade_slot().id().update(target);
     let mut session = reset_accepts(ctx, session);
@@ -1102,7 +1102,7 @@ fn run_trade_commit(
         Ok((acceptor_items, partner_items)) => {
             // Validate both participants before spending anything. An unexpected failure
             // during the subsequent writes aborts the whole trade reducer.
-            let mut enchants = Vec::new();
+            let mut spells = Vec::new();
             for caster in [acceptor, partner] {
                 let Some(mut slot) =
                     trade_target(ctx, &session, caster.guid, WILL_NOT_BE_TRADED_SLOT.into())
@@ -1120,7 +1120,7 @@ fn run_trade_commit(
                     cancel_trade_for(ctx, acceptor.guid);
                     return Ok(());
                 };
-                if let Err(error) = crate::spell::cast::resolve::trade_enchant(
+                if let Err(error) = crate::spell::cast::resolve::trade_spell(
                     ctx,
                     caster,
                     slot.partner_spell,
@@ -1138,13 +1138,17 @@ fn run_trade_commit(
                     edit_offer(ctx, session, caster.guid, true);
                     return Ok(());
                 }
-                enchants.push((caster, slot.partner_spell, item));
+                spells.push((caster, slot.partner_spell, item));
             }
             let mut enchanted = Vec::new();
-            for (caster, spell, mut item) in enchants {
-                item.enchant_id =
-                    crate::spell::cast::resolve::trade_enchant(ctx, caster, spell, &item, true)
-                        .map_err(String::from)?;
+            for (caster, spell, mut item) in spells {
+                let Some(enchant) =
+                    crate::spell::cast::resolve::trade_spell(ctx, caster, spell, &item, true)
+                        .map_err(String::from)?
+                else {
+                    continue;
+                };
+                item.enchant_id = enchant;
                 enchanted.push(item);
                 crate::skill::gain_profession_skill(
                     ctx,

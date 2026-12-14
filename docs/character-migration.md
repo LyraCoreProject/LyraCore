@@ -82,7 +82,7 @@ rerun never brings back a Character that its player deleted.
 | Items | Vanilla slots 0 to 68 and keyring slots 81 to 112 keep their address. |
 | Bank bags, large bags | Purchased bank bags and equipped bags keep positions 0 to 35. Items past position 35 move to a free compatible bank or carried storage slot. A missing bag, an unpurchased bank bag slot or insufficient room refuses the Character. |
 | Item state | Entry, stack, durability (capped at the template), permanent enchantment, random property and soulbound. A Letter Copy gets its own Item Text row. |
-| Picked locks, wrapped gifts | Kept. A gift brings what its `character_gifts` row holds, with durability capped at that Item's template. It names its wrapper only when the wrapper is the holder or migrated earlier. A gift without a row arrives empty, with a finding. |
+| Picked locks, wrapped gifts | Kept. A gift brings what its `character_gifts` row holds, with durability capped at that Item's template. A gift that arrives first reserves its wrapper’s destination GUID. The wrapper takes that GUID on arrival. A gift without a row arrives empty, with a finding. |
 | Spells | Kept. A spell that is a talent rank becomes a talent row at its highest rank instead; world entry relearns the rank spell. Spent points cannot exceed the level's points. |
 | Skills, action buttons | Kept. First login adds a missing combat skill at the level cap, as for any existing Character. Buttons are 0 to 119. |
 | Ammunition, action bar toggles | The chosen ammunition (`ammo_id`) and the extra action bars (`action_bars`) are kept. |

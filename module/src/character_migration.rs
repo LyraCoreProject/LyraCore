@@ -18,6 +18,14 @@ use crate::{
     ItemInstance, PlayerAction, PlayerReputation, PlayerSkill,
 };
 
+// A gift can arrive before its creator. A reservation is not a completed migration.
+#[table(accessor = game_migration_gift_creator)]
+pub struct MigrationGiftCreator {
+    #[primary_key]
+    pub source_key: String,
+    pub character_guid: u64,
+}
+
 #[table(accessor = game_character_migration)]
 pub struct CharacterMigrationRecord {
     #[primary_key]
@@ -937,7 +945,47 @@ fn durability_cap(
     })
 }
 
-// A wrapper that is not migrated yet leaves the gift without a name.
+fn gift_creator_guid(
+    source_guid: u64,
+    lookup: impl FnOnce() -> Option<u64>,
+    reserve: impl FnOnce() -> u64,
+) -> u64 {
+    if source_guid == 0 {
+        return 0;
+    }
+    lookup().unwrap_or_else(reserve)
+}
+
+fn wrapper_guid(ctx: &ReducerContext, source: &str, creator: u64) -> u64 {
+    // Both migration reducers have already validated the source label.
+    let key = format!("{source}/{creator}");
+    let pending = ctx.db.game_migration_gift_creator();
+    gift_creator_guid(
+        creator,
+        || {
+            ctx.db
+                .game_character_migration()
+                .source_key()
+                .find(&key)
+                .map(|row| row.character_guid)
+                .or_else(|| {
+                    pending
+                        .source_key()
+                        .find(&key)
+                        .map(|row| row.character_guid)
+                })
+        },
+        || {
+            pending
+                .insert(MigrationGiftCreator {
+                    source_key: key.clone(),
+                    character_guid: next_character_guid(ctx),
+                })
+                .character_guid
+        },
+    )
+}
+
 fn migrated_dynflags(
     ctx: &ReducerContext,
     source: &str,
@@ -950,8 +998,7 @@ fn migrated_dynflags(
         wrapped_entry: gift.map_or(0, |gift| gift.entry),
         wrapped_unlocked: gift.is_some_and(|gift| gift.unlocked),
         gift_creator_guid: gift.map_or(0, |gift| {
-            migrated_character(ctx, source, gift.creator_source_guid)
-                .map_or(0, |creator| creator.guid)
+            wrapper_guid(ctx, source, gift.creator_source_guid)
         }),
     })
 }
@@ -1071,7 +1118,14 @@ fn insert_character(
         _ => home,
     };
     require_map(ctx, &migration.name, position.map_id)?;
-    let guid = next_character_guid(ctx);
+    let key = source_key(&migration.source, migration.source_guid)?;
+    let pending = ctx.db.game_migration_gift_creator();
+    let guid = if let Some(row) = pending.source_key().find(&key) {
+        pending.source_key().delete(&key);
+        row.character_guid
+    } else {
+        next_character_guid(ctx)
+    };
     crate::character::index_character_name(ctx, guid, &migration.name);
     ctx.db.game_character().insert(Character {
         guid,
@@ -1646,6 +1700,28 @@ fn addressed_slot(location: MigratedItemLocation) -> Result<Option<ItemSlot>, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gifts_share_their_absent_creators_reserved_guid() {
+        let mut reservation = None;
+        for _ in 0..2 {
+            let existing = reservation;
+            let guid = gift_creator_guid(
+                73,
+                || existing,
+                || {
+                    assert!(reservation.replace(901).is_none());
+                    901
+                },
+            );
+            assert_eq!(guid, 901);
+        }
+        assert_eq!(
+            gift_creator_guid(0, || unreachable!(), || unreachable!()),
+            0
+        );
+        assert_eq!(gift_creator_guid(73, || Some(901), || unreachable!()), 901);
+    }
 
     #[test]
     fn inventory_bank_and_keyring_slots_keep_their_vanilla_address() {

@@ -1,9 +1,9 @@
 //! World-wide item discovery is independent of who currently owns the last copy.
 use crate::{
     auction::game_auction,
-    game_item_instance, game_npc_vendor, game_quest_objective, game_quest_reward_choice,
-    game_quest_reward_item, game_quest_template, game_spell_effect, game_spell_reagent,
-    game_start_item,
+    game_item_instance, game_item_template, game_npc_vendor, game_quest_objective,
+    game_quest_reward_choice, game_quest_reward_item, game_quest_template, game_spell_effect,
+    game_spell_reagent, game_spell_tool, game_start_item,
     helpers::require_operator,
     items::tables::game_item_wrapper,
     mail::game_mail,
@@ -79,8 +79,14 @@ pub(crate) fn seed(ctx: &ReducerContext) {
     entries.extend(db.game_mail().iter().map(|r| r.item_entry));
     entries.extend(db.game_npc_vendor().iter().map(|r| r.item_entry));
     entries.extend(db.game_start_item().iter().map(|r| r.item_entry));
+    entries.extend(db.game_item_template().iter().map(|r| r.wrapped_gift));
     entries.extend(db.game_item_wrapper().iter().map(|r| r.gift_entry));
     entries.extend(db.game_spell_reagent().iter().map(|r| r.item_entry));
+    entries.extend(
+        db.game_spell_tool()
+            .iter()
+            .flat_map(|row| [row.first_item, row.second_item]),
+    );
     entries.extend(
         db.game_spell_effect()
             .iter()

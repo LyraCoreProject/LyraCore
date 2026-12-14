@@ -112,7 +112,7 @@ item_fields! {
     random_property: u32;
     kept: damage_school, spellppmrate_1, spellppmrate_2, spellppmrate_3, spellppmrate_4, spellppmrate_5, spellcategory_1, spellcategory_2, spellcategory_3, spellcategory_4, spellcategory_5,
     lock_id, money_min, money_max, spellcharges_1, spellcharges_2, spellcharges_3, spellcharges_4,
-    spellcharges_5, required_spell, required_honor_rank, duration_secs, extra_flags,
+    spellcharges_5, required_spell, required_honor_rank, duration_secs, extra_flags, wrapped_gift,
 }
 
 #[derive(SpacetimeType, Clone)]
@@ -144,6 +144,13 @@ pub enum ItemEdit {
     UpdateItem(ItemUpdate),
     SetVendorOffers(VendorOffers),
     SetItemUse(ItemUseSettings),
+    SetItemWrapper(ItemWrapperSettings),
+}
+
+#[derive(SpacetimeType, Clone)]
+pub struct ItemWrapperSettings {
+    pub entry: u32,
+    pub wrapped_gift: u32,
 }
 
 /// A separate edit keeps existing full-row editor requests compatible.
@@ -271,15 +278,28 @@ fn apply(
             let old = editable_item(ctx, entry)?;
             check_fields(ctx, &update.fields, Some(&ItemFields::of_template(&old)))?;
             let changes = update.fields.changes(Some(&old));
-            ctx.db
-                .game_item_template()
-                .entry()
-                .update(update.fields.into_template(entry, Some(&old)));
+            let item = update.fields.into_template(entry, Some(&old));
+            let items = ctx.db.game_item_template();
+            crate::items::check_wrapper(&item, |gift| items.entry().find(gift).is_some())?;
+            items.entry().update(item);
             changed.insert(entry);
             updated.insert(entry);
             Ok(format!("update item {entry}: {changes}"))
         }
         ItemEdit::SetVendorOffers(vendor) => replace_vendor(ctx, ids, vendor),
+        ItemEdit::SetItemWrapper(settings) => {
+            let entry = settings.entry;
+            let mut paper = editable_item(ctx, entry)?;
+            paper.wrapped_gift = settings.wrapped_gift;
+            let items = ctx.db.game_item_template();
+            crate::items::check_wrapper(&paper, |gift| items.entry().find(gift).is_some())?;
+            items.entry().update(paper);
+            changed.insert(entry);
+            Ok(format!(
+                "set item {entry} wrapped gift to {}",
+                settings.wrapped_gift
+            ))
+        }
         ItemEdit::SetItemUse(settings) => {
             let entry = settings.entry;
             let mut item = editable_item(ctx, entry)?;
@@ -532,6 +552,15 @@ mod tests {
             buy_count: 1,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn updating_a_paper_preserves_the_operators_gift_selection() {
+        let mut paper = fields().into_template(120, None);
+        assert_eq!(paper.wrapped_gift, 0);
+        paper.wrapped_gift = 121;
+        let updated = ItemFields::of_template(&paper).into_template(120, Some(&paper));
+        assert_eq!(updated.wrapped_gift, 121);
     }
 
     #[test]

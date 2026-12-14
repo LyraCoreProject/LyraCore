@@ -8,6 +8,32 @@ use crate::{ItemInstance, ItemTemplate};
 
 const ITEM_FLAG_WRAPPER: u32 = 0x200;
 
+pub(crate) fn check_wrapper(
+    paper: &ItemTemplate,
+    exists: impl FnOnce(u32) -> bool,
+) -> Result<(), String> {
+    let gift = paper.wrapped_gift;
+    if gift != 0
+        && (paper.item_flags & ITEM_FLAG_WRAPPER == 0 || gift == paper.entry || !exists(gift))
+    {
+        return Err(format!(
+            "item {} needs the wrapper flag and a distinct existing gift template {gift}",
+            paper.entry
+        ));
+    }
+    Ok(())
+}
+
+fn gift_for(paper: &ItemTemplate, imported: impl FnOnce() -> Option<u32>) -> Option<u32> {
+    if paper.item_flags & ITEM_FLAG_WRAPPER == 0 {
+        None
+    } else if paper.wrapped_gift != 0 {
+        Some(paper.wrapped_gift)
+    } else {
+        imported()
+    }
+}
+
 /// The Items vmangos `HandleWrapItemOpcode` will not wrap, in the order it refuses them.
 fn blocks_wrapping(
     item: &ItemInstance,
@@ -43,10 +69,17 @@ pub(crate) fn wrap_item(
     let gift_entry = templates
         .entry()
         .find(paper.entry)
-        .filter(|template| template.item_flags & ITEM_FLAG_WRAPPER != 0)
-        .and_then(|_| ctx.db.game_item_wrapper().entry().find(paper.entry))
-        .ok_or((ItemRefusal::ItemNotFound, paper.guid))?
-        .gift_entry;
+        .and_then(|template| {
+            gift_for(&template, || {
+                ctx.db
+                    .game_item_wrapper()
+                    .entry()
+                    .find(paper.entry)
+                    .map(|row| row.gift_entry)
+            })
+        })
+        .filter(|&entry| entry != 0 && templates.entry().find(entry).is_some())
+        .ok_or((ItemRefusal::ItemNotFound, paper.guid))?;
     let item = item.ok_or((ItemRefusal::ItemNotFound, 0))?;
     let refuse = |refusal| (refusal, item.guid);
     if item.guid == paper.guid {
@@ -137,6 +170,22 @@ mod tests {
             bank_position: 0,
             item_text_id: 0,
         }
+    }
+
+    #[test]
+    fn authored_wrapping_paper_prefers_a_valid_override_and_can_revert_to_imported_gifts() {
+        let mut paper = ItemTemplate::blank(10, "Paper");
+        paper.wrapped_gift = 15;
+        assert!(check_wrapper(&paper, |_| true).is_err());
+        assert_eq!(gift_for(&paper, || Some(12)), None);
+        paper.item_flags = ITEM_FLAG_WRAPPER;
+        assert!(check_wrapper(&paper, |_| false).is_err());
+        assert!(check_wrapper(&paper, |entry| entry == 15).is_ok());
+        assert_eq!(gift_for(&paper, || Some(12)), Some(15));
+        paper.wrapped_gift = paper.entry;
+        assert!(check_wrapper(&paper, |_| true).is_err());
+        paper.wrapped_gift = 0;
+        assert_eq!(gift_for(&paper, || Some(12)), Some(12));
     }
 
     #[test]

@@ -78,6 +78,17 @@ fn item_opening(
         .find(item_guid)
         .filter(|item| item.owner_guid == caster_guid)
         .ok_or(CastRefusalReason::ItemGone)?;
+    let opening = opening_for(ctx, caster_guid, effect, &item, cast_item_entry)?;
+    Ok((item, opening))
+}
+
+fn opening_for(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    effect: &SpellEffect,
+    item: &ItemInstance,
+    cast_item_entry: Option<u32>,
+) -> Result<Opening, CastRefusalReason> {
     let lock_id = ctx
         .db
         .game_item_template()
@@ -89,14 +100,34 @@ fn item_opening(
     }
     let mut entries: Vec<GameLock> = ctx.db.game_lock().by_lock().filter(&lock_id).collect();
     entries.sort_by_key(|entry| entry.index);
-    let opening = lock_opening(
+    lock_opening(
         &entries,
         effect.p0,
         effect.base_points,
         cast_item_entry,
         |line| crate::skill::skill_value(ctx, caster_guid, line, false),
-    )?;
-    Ok((item, opening))
+    )
+}
+
+/// The trade session has already resolved the partner's non-transferred slot.
+/// The owner keeps the unopened loot. Only the caster gets a skill attempt.
+pub(crate) fn pick_trade_lock(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    effect: &SpellEffect,
+    item: &ItemInstance,
+    commit: bool,
+) -> Result<(), CastGateRefusal> {
+    let refuse = |reason| CastGateRefusal::other(reason, "cannot pick the trade lock");
+    let opening = opening_for(ctx, caster_guid, effect, item, None).map_err(refuse)?;
+    let Opening::Skill { line, required, .. } = opening else {
+        return Err(refuse(CastRefusalReason::BadTargets));
+    };
+    if commit {
+        super::dynflags::unlock(ctx, item);
+        crate::skill::gain_lock_skill(ctx, caster_guid, line, required);
+    }
+    Ok(())
 }
 
 fn open_lock_effect(effects: &[SpellEffect]) -> Option<&SpellEffect> {

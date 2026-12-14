@@ -317,7 +317,7 @@ pub(super) fn receive(
     refuse_before_start(ctx, guid, spell, header, &request.targets)?;
     if let Some(ItemTarget::TradeItem { trade_item }) = request.targets.target_flags.get_item() {
         // CheckCast remembers the spell until both traders accept, without START or GO.
-        return crate::trade::offer_enchant(ctx, &caster, spell, trade_item.guid())
+        return crate::trade::offer_spell(ctx, &caster, spell, trade_item.guid())
             .map_err(|error| Rollback::replies(vec![failure(spell, error.reason)], error));
     }
     let names_item = matches!(
@@ -381,6 +381,9 @@ pub(super) fn receive(
     }
     let result = (|| -> Result<(), CastGateRefusal> {
         known(ctx, guid, spell)?;
+        if !matches!(route, Route::Ordinary) || feeds_pet {
+            crate::spell::cast::resolve::check_spell_tools(ctx, guid, spell)?;
+        }
         match route {
             Route::Ranged => crate::actor::ranged_attack(ctx, guid, target, spell),
             Route::Enchant(enchantment) => Ok(crate::professions::apply_enchant_item(

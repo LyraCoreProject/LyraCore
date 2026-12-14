@@ -49,6 +49,7 @@ pub(crate) struct Spell {
     pub(crate) mana_per_second: u32,
     pub(crate) range: u32,
     pub(crate) stack_amount: u32,
+    pub(crate) totem: [u32; 2],
     pub(crate) reagent: [i32; 8],
     pub(crate) reagent_count: [u32; 8],
     pub(crate) equipment: [u32; 3],
@@ -174,6 +175,7 @@ pub(crate) fn read_spells(bytes: &[u8]) -> Result<Vec<Spell>> {
                 mana_per_second: column(34),
                 range: column(36),
                 stack_amount: column(39),
+                totem: [column(40), column(41)],
                 reagent: std::array::from_fn(|i| column(42 + i) as i32),
                 reagent_count: std::array::from_fn(|i| column(50 + i)),
                 equipment: array(58),
@@ -228,6 +230,18 @@ mod tests {
         }
         bytes.resize(713, 0);
         bytes
+    }
+
+    #[test]
+    fn both_spell_tools_precede_the_first_consumable_reagent() {
+        let mut bytes = empty_spell();
+        for (column, value) in [(40, 5060_u32), (41, 5956), (42, 123)] {
+            let at = 20 + column * 4;
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let spell = read_spells(&bytes).unwrap().remove(0);
+        assert_eq!(spell.totem, [5060, 5956]);
+        assert_eq!(spell.reagent[0], 123);
     }
 
     #[test]

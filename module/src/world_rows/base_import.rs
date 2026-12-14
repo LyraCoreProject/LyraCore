@@ -70,6 +70,7 @@ use crate::spell::chance_on_hit::game_enchant_proc_rate;
 use crate::spell::stacking::{game_spell_group, game_spell_group_rule};
 use crate::spell::tables::{
     game_spell, game_spell_effect, game_spell_follow_up, game_spell_form, game_spell_reagent,
+    game_spell_tool,
 };
 use crate::spell::tables::{
     game_spell_area_mode, game_spell_book_successor, game_spell_cone, game_spell_script_target,
@@ -943,6 +944,14 @@ fn spell_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(
             mode,
             rows,
             game_creature_ai_spell_metadata.spell_id,
+            |row| source_spell(row.spell_id),
+            |row| spell(row.spell_id)
+        ),
+        "game_spell_tool" => scoped!(
+            db,
+            mode,
+            rows,
+            game_spell_tool.spell_id,
             |row| source_spell(row.spell_id),
             |row| spell(row.spell_id)
         ),
