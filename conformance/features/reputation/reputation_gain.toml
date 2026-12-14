@@ -148,11 +148,10 @@ path = "module/tests/conformance/quest_turn_in.rs"
 function = "quest_rates_and_repeated_spillover_slots_send_each_final_standing_once"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "A Group member more than 74 yards from the death of a creature with CREATURE_STATIC_FLAG_CORPSE_RAID in a dungeon gets no kill reputation; vmangos pays every member in the instance. LyraCore does not import the flag. 13 of the 640 creatures with on-kill reputation carry it and spawn on a non-raid dungeon map."
-path = "module/src/loot/mod.rs"
-symbol = "LootRewardReach::includes"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp WorldObject::IsWithinLootXPDist; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template, creature and map_template at patch 10"
+[[tests]]
+path = "module/tests/reputation_gains.rs"
+function = "a_raid_corpse_pays_distant_group_members_only_in_the_same_dungeon_copy"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "On a split Realm, a dead Group member whose ghost has moved to another Shard gets no kill reputation, although its Corpse is in reach of the death; vmangos pays it through the Corpse. An Instance is the usual case: 225 of the 640 creatures with on-kill reputation spawn on a dungeon or raid map."
