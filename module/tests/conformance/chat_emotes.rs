@@ -741,3 +741,32 @@ fn general_checks_account_bypass_and_custom_addon_chat_keeps_its_payload() {
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0][0], 14);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn invalid_chat_links_disconnect_only_when_configured() {
+    let (shard, guid, _) = fixture("chat-invalid-link-kick");
+    let mut own = enter(&shard, guid);
+    for (kick, message, closed) in [(0, "|x", false), (1, "", false), (1, "|x", true)] {
+        shard.assert_call(
+            "set_package_config",
+            &[
+                r#""chat""#,
+                r#""ChatStrictLinkChecking.Kick""#,
+                &format!(r#""{kick}""#),
+                "true",
+            ],
+        );
+        let mut body = 0_u32.to_le_bytes().to_vec();
+        body.extend(7_u32.to_le_bytes());
+        body.extend(message.as_bytes());
+        body.push(0);
+        let result = own
+            .call("native_world_receive", json!([0x95, body]))
+            .unwrap();
+        assert_eq!(
+            result.packets().iter().any(|packet| packet.close_after),
+            closed
+        );
+    }
+}
