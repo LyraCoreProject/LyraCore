@@ -381,10 +381,47 @@ pub(super) fn enter_character(
         codec::build_login_effect_go(guid),
     )));
     super::visibility::broadcast(ctx, guid, go.opcode, go.body, false);
+    if entry == crate::character::WorldEntry::WorldPort && crate::auth::mac_client(ctx, account_id)
+    {
+        if let Some(movement) = super::transport::passenger_movement(ctx, &live) {
+            let packet = passenger_heartbeat(guid, &movement);
+            super::send_raw(
+                ctx,
+                connection.connection_id,
+                packet.opcode,
+                packet.body,
+                false,
+            );
+        }
+    }
     if reaped == super::instance_shard::ReapedReturn::Refuge {
         super::teleport::too_large_to_travel(ctx, guid);
     }
     Ok(())
+}
+
+fn passenger_heartbeat(guid: u64, movement: &[u8]) -> lyracore_protocol::world::Packet {
+    let mut body = Vec::with_capacity(movement.len() + 9);
+    codec::write_packed_guid_u64(&mut body, guid);
+    body.extend_from_slice(movement);
+    lyracore_protocol::world::Packet {
+        opcode: lyracore_shared::opcodes::movement::MSG_MOVE_HEARTBEAT as u16,
+        body,
+    }
+}
+
+fn camera_reset(
+    flags: u32,
+    bytes: u32,
+    mac: impl FnOnce() -> bool,
+) -> Option<lyracore_protocol::world::Packet> {
+    if flags & lyracore_shared::movement_flags::ON_TRANSPORT == 0 || !mac() {
+        return None;
+    }
+    let state = (bytes as u8).try_into().ok()?;
+    Some(super::bounded(ServerOpcodeMessage::SMSG_STANDSTATE_UPDATE(
+        codec::build_stand_state_update(state),
+    )))
 }
 
 /// Keep the second login-only action bar after SendInitialPacketsBeforeAddToMap.
@@ -642,7 +679,21 @@ pub(super) fn receive(
     }
     // The client names a zone; vmangos ignores it and uses the server's own position.
     if opcode == codec::CMSG_ZONEUPDATE_OPCODE {
-        return Ok(crate::world::refresh_zone(ctx, guid)?);
+        crate::world::refresh_zone(ctx, guid)?;
+        if let Some(entity) = ctx.db.game_world_entity().guid().find(guid) {
+            if let Some(packet) = camera_reset(entity.movement_flags, entity.unit_bytes_1, || {
+                crate::auth::mac_client(ctx, player.account_id)
+            }) {
+                super::send_raw(
+                    ctx,
+                    connection.connection_id,
+                    packet.opcode,
+                    packet.body,
+                    false,
+                );
+            }
+        }
+        return Ok(());
     }
     if opcode == codec::CMSG_MOVE_NOT_ACTIVE_MOVER_OPCODE {
         return Ok(release_mover(ctx, &player, body)?);
@@ -1106,6 +1157,25 @@ fn release_mover(ctx: &ReducerContext, player: &NativePlayer, body: &[u8]) -> Re
 mod tests {
     use super::*;
     use crate::character::WorldEntry;
+
+    #[test]
+    fn mac_zone_update_resets_only_the_passenger_camera_with_the_current_pose() {
+        use lyracore_shared::movement_flags::ON_TRANSPORT;
+        assert!(camera_reset(0, 1, || true).is_none());
+        assert!(camera_reset(ON_TRANSPORT, 1, || false).is_none());
+        let packet = camera_reset(ON_TRANSPORT, 0x1201, || true).unwrap();
+        assert_eq!(packet.body, [1]);
+    }
+
+    #[test]
+    fn mac_worldport_heartbeat_preserves_the_transport_offsets() {
+        let movement =
+            codec::passenger_movement_bytes(0, 27, [1.0, 2.0, 3.0, 4.0], 99, [0.5, 1.5, 2.5, 3.5]);
+        let packet = passenger_heartbeat(0x0102, &movement);
+        assert_eq!(packet.opcode, 0xee);
+        assert_eq!(&packet.body[..3], &[3, 2, 1]);
+        assert_eq!(&packet.body[3..], movement);
+    }
 
     #[test]
     fn login_clamps_only_player_guids() {

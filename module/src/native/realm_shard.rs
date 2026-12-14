@@ -82,6 +82,8 @@ pub(super) fn store_account(ctx: &ReducerContext, account: &[u8]) -> Result<Acco
 const LOCALIZED_SESSION: &[u8] = b"LYRA-LOCALE\x01";
 pub(super) fn session_blob(ctx: &ReducerContext, session: &Session) -> Vec<u8> {
     let locale = crate::auth::account_locale(ctx, session.account_id);
+    // The low bits remain the DBC locale. Windows sessions keep the existing envelope.
+    let locale = locale | (u8::from(crate::auth::mac_client(ctx, session.account_id)) << 7);
     let bytes = blob(session);
     if locale == 0 {
         return bytes;
@@ -89,13 +91,17 @@ pub(super) fn session_blob(ctx: &ReducerContext, session: &Session) -> Vec<u8> {
     [LOCALIZED_SESSION, &[locale], bytes.as_slice()].concat()
 }
 
+pub(super) fn session_parts(session: &[u8]) -> (u8, bool, &[u8]) {
+    match session.strip_prefix(LOCALIZED_SESSION) {
+        Some([tag, bytes @ ..]) if tag & 0x7f <= 8 => (tag & 0x7f, tag & 0x80 != 0, bytes),
+        _ => (0, false, session),
+    }
+}
+
 pub(super) fn store_session(ctx: &ReducerContext, session: &[u8]) -> Result<(), String> {
-    let (locale, bytes) = match session.strip_prefix(LOCALIZED_SESSION) {
-        Some([locale @ 1..=8, bytes @ ..]) => (*locale, bytes),
-        _ => (0, session),
-    };
-    let session: Session = bsatn::from_slice(bytes).map_err(|error| error.to_string())?;
-    crate::auth::set_account_locale(ctx, session.account_id, locale);
+    let (locale, mac, bytes) = session_parts(session);
+    let session: Session = super::peer_call::decode(bytes)?;
+    crate::auth::set_account_locale(ctx, session.account_id, locale, mac);
     let sessions = ctx.db.game_session();
     sessions.account_id().delete(session.account_id);
     sessions.insert(session);
@@ -1156,6 +1162,16 @@ mod tests {
             remaining: vec![world],
             bodies: Vec::new(),
             answered: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn session_preferences_preserve_the_inner_transfer_payload() {
+        let bytes = [17, 23, 29];
+        assert_eq!(session_parts(&bytes), (0, false, &bytes[..]));
+        for (tag, locale, mac) in [(2, 2, false), (128, 0, true), (131, 3, true)] {
+            let wrapped = [LOCALIZED_SESSION, &[tag], &bytes].concat();
+            assert_eq!(session_parts(&wrapped), (locale, mac, &bytes[..]));
         }
     }
 

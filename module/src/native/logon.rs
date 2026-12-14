@@ -45,6 +45,8 @@ pub struct NativeLogonConnection {
     pub state: NativeLogonState,
     #[default(0u8)]
     pub locale: u8,
+    #[default(false)]
+    pub mac: bool,
 }
 
 #[table(accessor = game_native_logon_address, index(accessor = by_expiry, btree(columns = [expires_micros])))]
@@ -129,6 +131,7 @@ pub fn native_logon_open(ctx: &ReducerContext, peer: String) -> Result<(), Strin
             peer,
             attempts: 0,
             locale: 0,
+            mac: false,
             state: NativeLogonState::AwaitingChallenge,
         });
     if ctx.db.game_native_logon_reaper().id().find(0).is_none() {
@@ -344,6 +347,7 @@ fn challenge(
     }
     connection.attempts += 1;
     use lyracore_protocol::login_messages::all::Locale;
+    connection.mac = request.os == lyracore_protocol::login_messages::all::Os::MacOsX;
     connection.locale = match request.locale {
         Locale::KoKr => 1,
         Locale::FrFr => 2,
@@ -498,6 +502,7 @@ fn prove(
         verified.session_key.to_vec(),
         identity,
         connection.locale,
+        connection.mac,
     )?;
     send(
         ctx,

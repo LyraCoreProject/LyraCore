@@ -89,6 +89,8 @@ pub struct AccountLocale {
     #[primary_key]
     pub account_id: u64,
     pub locale: u8,
+    #[default(false)]
+    pub mac: bool,
 }
 
 pub(crate) fn account_locale(ctx: &ReducerContext, account_id: u64) -> u8 {
@@ -99,11 +101,23 @@ pub(crate) fn account_locale(ctx: &ReducerContext, account_id: u64) -> u8 {
         .map_or(0, |row| row.locale)
 }
 
-pub(crate) fn set_account_locale(ctx: &ReducerContext, account_id: u64, locale: u8) {
+pub(crate) fn mac_client(ctx: &ReducerContext, account_id: u64) -> bool {
+    ctx.db
+        .game_account_locale()
+        .account_id()
+        .find(account_id)
+        .is_some_and(|row| row.mac)
+}
+
+pub(crate) fn set_account_locale(ctx: &ReducerContext, account_id: u64, locale: u8, mac: bool) {
     let table = ctx.db.game_account_locale();
     table.account_id().delete(account_id);
-    if locale != 0 {
-        table.insert(AccountLocale { account_id, locale });
+    if locale != 0 || mac {
+        table.insert(AccountLocale {
+            account_id,
+            locale,
+            mac,
+        });
     }
 }
 
@@ -431,7 +445,7 @@ pub fn establish_session(
     session_key: Vec<u8>,
     bound_identity: Identity,
 ) -> Result<(), String> {
-    establish_session_with_locale(ctx, account_id, session_key, bound_identity, 0)
+    establish_session_with_locale(ctx, account_id, session_key, bound_identity, 0, false)
 }
 
 pub(crate) fn establish_session_with_locale(
@@ -440,6 +454,7 @@ pub(crate) fn establish_session_with_locale(
     session_key: Vec<u8>,
     bound_identity: Identity,
     locale: u8,
+    mac: bool,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     let accounts = ctx.db.game_account();
@@ -455,7 +470,7 @@ pub(crate) fn establish_session_with_locale(
         .checked_add(TimeDuration::from_micros(SESSION_TTL_MICROS))
         .unwrap_or(now);
     let sessions = ctx.db.game_session();
-    set_account_locale(ctx, account_id, locale);
+    set_account_locale(ctx, account_id, locale, mac);
     let row = Session {
         account_id,
         session_key,

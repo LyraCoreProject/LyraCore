@@ -10,6 +10,7 @@ scenarios = ["transport_boarding", "transport_passenger"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/world.rs", function = "mac_worldport_heartbeat_preserves_the_transport_offsets", rung = "unit" },
     { path = "module/src/transport/timetable.rs", function = "curved_segment_distance_uses_three_chords", rung = "unit" },
 ]
 
@@ -20,12 +21,6 @@ symbol = "ShipTransport::Update"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "After a map crossing aboard a Transport, LyraCore omits the heartbeat that vmangos sends to a Mac client so it follows the moving Transport after loading."
-path = "module/src/native/world.rs"
-symbol = "enter_character"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L205-L217"
 
 [[known_gaps]]
 description = "An animated elevator does not carry a stationary Passenger along its route on the server. vmangos updates the Passenger’s position as the elevator moves between animation nodes."
