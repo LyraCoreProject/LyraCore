@@ -75,15 +75,13 @@ fn events_of(node: &Standalone, action: impl FnOnce()) -> Vec<Event> {
         .max()
         .unwrap_or(0);
     let query = format!("SELECT * FROM game_group_event WHERE id > {newest}");
-    let updates = node.capture_updates(&query, 1, action);
+    // Invalid roll bounds produce no event. Fence the stream even in that case.
+    let updates = support::subscribe_with_fence(node, &[&query]);
+    action();
+    support::fence_subscription(node, &updates);
     let mut rows: Vec<(u64, Event)> = updates
-        .iter()
-        .flat_map(|update| {
-            update["game_group_event"]["inserts"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-        })
+        .inserts("game_group_event")
+        .into_iter()
         .map(|row| {
             (
                 row["id"].as_u64().unwrap(),
