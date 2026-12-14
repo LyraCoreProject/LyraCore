@@ -6,11 +6,8 @@ use crate::combat::Relation;
 use crate::{game_world_entity, SpellEffect, WorldEntity};
 
 // vmangos IsFriendlyTo: the reaction between the two units is friendly or better.
-fn is_friend(ctx: &ReducerContext, caster: &WorldEntity, target: &WorldEntity) -> bool {
-    matches!(
-        crate::combat::relation(ctx, caster, target),
-        Relation::SelfUnit | Relation::Friendly
-    )
+fn is_friend(reaction: Relation) -> bool {
+    matches!(reaction, Relation::SelfUnit | Relation::Friendly)
 }
 
 /// Casts the effect's friend spell at a friend and its foe spell (`p0`) at any other target.
@@ -28,7 +25,7 @@ pub(super) fn apply(
     ) else {
         return;
     };
-    let spell_id = if is_friend(ctx, &caster, &target) {
+    let spell_id = if is_friend(crate::combat::relation(ctx, &caster, &target)) {
         e.trigger_spell
     } else {
         e.p0 as u32
@@ -54,5 +51,19 @@ pub(super) fn needs_facing(
     target: &WorldEntity,
     effects: &[SpellEffect],
 ) -> bool {
-    effects.iter().any(|e| e.kind == E_CAST_FRIEND_OR_FOE) && !is_friend(ctx, caster, target)
+    effects.iter().any(|e| e.kind == E_CAST_FRIEND_OR_FOE)
+        && !is_friend(crate::combat::relation(ctx, caster, target))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_friend, Relation};
+
+    #[test]
+    fn only_self_and_friends_receive_the_heal_and_skip_facing() {
+        assert!(is_friend(Relation::SelfUnit));
+        assert!(is_friend(Relation::Friendly));
+        assert!(!is_friend(Relation::Neutral));
+        assert!(!is_friend(Relation::Hostile));
+    }
 }
