@@ -812,7 +812,10 @@ fn power_values(old: &WorldEntity, new: &WorldEntity) -> Option<(u16, Vec<u8>)> 
     use lyracore_shared::packing::power_type;
     let pools: Vec<_> = (power_type::MANA..=power_type::HAPPINESS)
         .filter_map(|power_type| {
-            let (was, now) = (old.pool(power_type), new.pool(power_type));
+            let (was, now) = (
+                old.projected_pool(power_type),
+                new.projected_pool(power_type),
+            );
             let current = now.map_or(0, |pool| pool.current);
             let max = now.map(|pool| pool.max);
             let fields = codec::PowerFields {
@@ -1196,7 +1199,8 @@ mod tests {
     #[test]
     fn after_a_create_entering_an_energy_form_shows_zero_energy() {
         use lyracore_protocol::codec;
-        let caster = druid();
+        let mut caster = druid();
+        caster.hidden_energy = 100;
         let mut cat = druid();
         cat.show_pool(lyracore_shared::packing::power_type::ENERGY);
         let view = codec::EntityView {
@@ -1210,6 +1214,7 @@ mod tests {
             unit_bytes_0: caster.unit_bytes_0,
             power: caster.power,
             max_power: caster.max_power,
+            hidden_energy: caster.hidden_energy,
             ..Default::default()
         };
         let mut client: std::collections::BTreeMap<u16, u32> =
@@ -1310,6 +1315,17 @@ mod tests {
         let mut hurt = creature();
         hurt.health += 1;
         assert_eq!(extents_of(&hurt), 0);
+    }
+
+    #[test]
+    fn hidden_energy_ticks_reach_viewers_without_changing_the_shown_pool() {
+        let mut player = druid();
+        player.hidden_energy = 60;
+        assert_eq!(power_fields(&druid(), &player), [(26, 60)]);
+        player.show_pool(lyracore_shared::packing::power_type::ENERGY);
+        player.power = 40;
+        player.show_pool(lyracore_shared::packing::power_type::MANA);
+        assert_eq!(power_fields(&druid(), &player), [(26, 40)]);
     }
 
     #[test]

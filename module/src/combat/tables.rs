@@ -255,7 +255,36 @@ pub(crate) fn scale_swing_for_rank(min: u32, max: u32, rank: u8) -> (u32, u32) {
     (scale(min), scale(max))
 }
 
-/// vmangos `UpdateDamagePhysical`: 0.7 + 0.3 * AP now / base AP, with only percent Auras moving AP.
+/// vmangos `Creature::UpdateAttackPowerAndDamage` counts only stat changes above or below
+/// the class-level values already represented in database attack power.
+pub(super) fn creature_stat_attack_power(
+    class: u8,
+    ranged: bool,
+    strength: u32,
+    agility: u32,
+) -> i32 {
+    if ranged {
+        ranged_attack_power_for(class, CombatProfile::Weapon, agility, 0)
+    } else {
+        base_melee_attack_power_for(class, CombatProfile::Weapon, strength, agility, 0, 0)
+    }
+}
+
+pub(super) fn creature_attack_power_range(
+    (min, max): (u32, u32),
+    database: u32,
+    bonus: i32,
+    multiplier: f32,
+) -> (u32, u32) {
+    if database == 0 {
+        return scale_swing_for_attack_power_multiplier((min, max), multiplier);
+    }
+    let now = total_attack_power(database as i32, bonus, multiplier);
+    let scale = 0.7 + 0.3 * now / database as f32;
+    ((min as f32 * scale) as u32, (max as f32 * scale) as u32)
+}
+
+/// Authored templates and old imports without class-level AP can only apply percent Auras.
 pub(crate) fn scale_swing_for_attack_power_multiplier(
     (min, max): (u32, u32),
     multiplier: f32,
@@ -899,6 +928,26 @@ mod tests {
         );
         assert_eq!(scale_swing_for_rank(1, 3, 1), (1, 4));
         assert_eq!(scale_swing_for_rank(10, 20, 3), (25, 50));
+    }
+
+    #[test]
+    fn creature_damage_counts_flat_attack_power_and_only_the_change_from_create_stats() {
+        let delta = |class, ranged| {
+            creature_stat_attack_power(class, ranged, 40, 30)
+                - creature_stat_attack_power(class, ranged, 30, 15)
+        };
+        assert_eq!(delta(CLASS_WARRIOR, false), 20);
+        assert_eq!(delta(CLASS_ROGUE, false), 25);
+        assert_eq!(delta(CLASS_ROGUE, true), 15);
+        assert_eq!(delta(CLASS_MAGE, false), 10);
+        let swing = |bonus, pct| creature_attack_power_range((100, 200), 100, bonus, pct);
+        assert_eq!(swing(delta(CLASS_WARRIOR, false) - 70, 0.0), (85, 170));
+        assert_eq!(swing(-200, 0.0), (70, 140));
+        assert_eq!(swing(-50, 1.0), (100, 200));
+        assert_eq!(
+            creature_attack_power_range((100, 200), 0, -50, 0.0),
+            (100, 200)
+        );
     }
 
     #[test]

@@ -87,12 +87,37 @@ impl WorldEntity {
     }
 
     /// Writes saved power back, capped at each max. `form` reaches only a shown Form pool.
-    pub(crate) fn restore_pools(&mut self, own: u32, form: u32) {
+    pub(crate) fn restore_pools(&mut self, own: u32, form_type: u8, form: u32) {
         let own_max = self.own_pool().max;
         self.set_own_pool(own.min(own_max), own_max);
         if self.reserve_pool().is_some() {
-            self.power = form.min(self.max_power);
+            self.power = if self.power_type() == form_type {
+                form.min(self.max_power)
+            } else if self.power_type() == power_type::ENERGY {
+                self.hidden_energy.min(self.max_power)
+            } else {
+                0
+            };
         }
+    }
+
+    /// The client also tracks energy on Characters whose class and Form use other pools.
+    pub(crate) fn hidden_energy_pool(&self) -> Option<PowerPool> {
+        (self.is_player()
+            && self.power_type() != power_type::ENERGY
+            && self.reserve_power_type != power_type::ENERGY)
+            .then_some(PowerPool {
+                power_type: power_type::ENERGY,
+                current: self.hidden_energy,
+                max: physical_pool_max(power_type::ENERGY),
+            })
+    }
+
+    pub(crate) fn projected_pool(&self, kind: u8) -> Option<PowerPool> {
+        self.pool(kind).or_else(|| {
+            self.hidden_energy_pool()
+                .filter(|pool| pool.power_type == kind)
+        })
     }
 
     /// The unit's pool of `power_type`, shown or reserved.
@@ -134,6 +159,9 @@ impl WorldEntity {
 
     /// Sets each pool the unit holds, shown or reserved, to `current(pool)`, capped at its max.
     pub(crate) fn set_each_pool(&mut self, current: impl Fn(PowerPool) -> u32) {
+        if let Some(pool) = self.hidden_energy_pool() {
+            self.hidden_energy = current(pool).min(pool.max);
+        }
         let shown = self.shown_pool();
         self.power = current(shown).min(shown.max);
         if let Some(reserve) = self.reserve_pool() {
@@ -187,6 +215,9 @@ impl WorldEntity {
     pub(crate) fn show_pool(&mut self, power_type: u8) {
         if self.power_type() == power_type {
             return;
+        }
+        if self.is_player() && self.power_type() == power_type::ENERGY {
+            self.hidden_energy = self.power;
         }
         let own = self.own_pool();
         if power_type == own.power_type {
@@ -445,18 +476,29 @@ mod tests {
     }
 
     #[test]
+    fn changed_form_power_type_cannot_turn_saved_rage_into_energy() {
+        let mut unit = druid(0, 1000);
+        unit.show_pool(ENERGY);
+        unit.restore_pools(700, RAGE, 80);
+        assert_eq!((unit.power, unit.reserve_power), (0, 700));
+        unit.hidden_energy = 40;
+        unit.restore_pools(700, RAGE, 80);
+        assert_eq!((unit.power, unit.reserve_power), (40, 700));
+    }
+
+    #[test]
     fn saved_power_returns_to_the_pool_it_was_saved_from() {
         let mut unit = druid(0, 1000);
         unit.show_pool(ENERGY);
-        unit.restore_pools(700, 80);
+        unit.restore_pools(700, ENERGY, 80);
         assert_eq!((unit.power, unit.reserve_power), (80, 700));
         assert_eq!(unit.form_pool_power(), 80);
-        unit.restore_pools(1200, 150);
+        unit.restore_pools(1200, ENERGY, 150);
         assert_eq!((unit.power, unit.reserve_power), (100, 1000), "capped");
 
         unit.show_pool(MANA);
         assert_eq!(unit.form_pool_power(), 0);
-        unit.restore_pools(500, 80);
+        unit.restore_pools(500, ENERGY, 80);
         assert_eq!((unit.power, unit.reserve_pool()), (500, None));
     }
 

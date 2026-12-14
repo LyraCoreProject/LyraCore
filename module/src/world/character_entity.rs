@@ -29,6 +29,7 @@ pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -
     };
     let mut entity = WorldEntity {
         account_id: character.account_id,
+        hidden_energy: character.hidden_energy.min(100),
         type_mask: constants::type_mask::PLAYER,
         level,
         faction_template: character_faction(character.race, race_info.as_ref()),
@@ -135,7 +136,11 @@ pub(crate) fn restore_vitals(ctx: &ReducerContext, character: &Character) {
     if !entity.dead {
         entity.health = character.health.min(entity.max_health);
     }
-    entity.restore_pools(character.power, character.form_power);
+    entity.restore_pools(
+        character.power,
+        character.form_power_type,
+        character.form_power,
+    );
     if (entity.health, entity.power, entity.reserve_power) != entered {
         entity = entity.update(ctx);
     }

@@ -99,7 +99,7 @@ pub struct Character {
     pub pvp_flagged: bool,
     #[default(false)]
     pub pvp_desired: bool,
-    // The Form's pool at the last save, 0 without one, with no power type; `power` is the own pool.
+    // The Form's pool at the last save, 0 without one; `power` is the own pool.
     #[default(0u32)]
     pub form_power: u32,
     // `played_total_secs` when this level began; Level Played Time counts from it.
@@ -115,6 +115,10 @@ pub struct Character {
     pub home_area: u32,
     #[default(0.0f32)]
     pub rested_fraction: f32,
+    #[default(255u8)]
+    pub form_power_type: u8,
+    #[default(0u32)]
+    pub hidden_energy: u32,
 }
 
 // The 5875 client refuses a Character list longer than this limit.
@@ -531,6 +535,8 @@ fn insert_with_start(
         pvp_flagged: false,
         pvp_desired: false,
         form_power: 0,
+        form_power_type: u8::MAX,
+        hidden_energy: 0,
         level_played_start_secs: 0,
     };
 
@@ -1181,6 +1187,12 @@ fn store_entity(ctx: &ReducerContext, entity: &WorldEntity, set_offline: bool, k
         c.health = entity.health.max(1);
         c.power = entity.own_pool().current;
         c.form_power = entity.form_pool_power();
+        c.form_power_type = entity
+            .reserve_pool()
+            .map_or(u8::MAX, |_| entity.power_type());
+        c.hidden_energy = entity
+            .projected_pool(lyracore_shared::packing::power_type::ENERGY)
+            .map_or(0, |pool| pool.current);
 
         c.death_expire_micros = entity.death_expire_micros;
         c.drunk_value = crate::drunk::drunk_value(entity);

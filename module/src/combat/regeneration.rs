@@ -115,13 +115,15 @@ struct Bonuses {
     casting_mana_pct: f32,
     polymorphed: bool,
     interrupt_regen: bool,
-    power_per_tick: f32,
+    energy_per_tick: f32,
+    rage_per_tick: f32,
 }
 
 impl Bonuses {
     fn read(ctx: &ReducerContext, e: &WorldEntity) -> Self {
         let mut bonuses = Self {
-            power_per_tick: 20.0,
+            energy_per_tick: 20.0,
+            rage_per_tick: 20.0,
             spirit_mana_rate: 1.0,
             spirit_health_rate: 1.0,
             mana_per_five: crate::items::equipped_stat_bonus(
@@ -157,8 +159,11 @@ impl Bonuses {
                 }
                 A_COMBAT_HEALTH_REGEN_PCT => bonuses.combat_health_pct += amount,
                 A_MANA_REGEN_INTERRUPT => bonuses.casting_mana_pct += amount,
-                A_MOD_POWER_REGEN_PCT if aura.eff_p0 == i32::from(e.power_type()) => {
-                    bonuses.power_per_tick *= (100.0 + amount) / 100.0;
+                A_MOD_POWER_REGEN_PCT if aura.eff_p0 == i32::from(RAGE) => {
+                    bonuses.rage_per_tick *= (100.0 + amount) / 100.0;
+                }
+                A_MOD_POWER_REGEN_PCT if aura.eff_p0 == i32::from(ENERGY) => {
+                    bonuses.energy_per_tick *= (100.0 + amount) / 100.0;
                 }
                 // A_FLAG carries the source aura id in p1 (SPELL_AURA_INTERRUPT_REGEN).
                 A_FLAG if aura.eff_p1 == 94 => bonuses.interrupt_regen = true,
@@ -182,14 +187,13 @@ impl Bonuses {
     }
 
     fn regenerate_power(&self, e: &mut WorldEntity, in_combat: bool) {
-        let amount = self.power_per_tick as u32;
-        match e.power_type() {
-            ENERGY => e.gain_power(ENERGY, amount),
+        e.set_each_pool(|pool| match pool.power_type {
+            ENERGY => pool.current.saturating_add(self.energy_per_tick as u32),
             RAGE if !in_combat && !self.interrupt_regen => {
-                e.power = e.power.saturating_sub(amount);
+                pool.current.saturating_sub(self.rage_per_tick as u32)
             }
-            _ => {}
-        }
+            _ => pool.current,
+        });
     }
 
     fn mana_per_tick(&self, class: u8, spirit: u32, casting: bool) -> u32 {
@@ -250,7 +254,7 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
         let in_combat = e.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
             || super::is_engaged(ctx, e.guid);
         let class = (e.unit_bytes_0 >> 8) as u8;
-        let before = (e.health, e.power, e.reserve_power);
+        let before = (e.health, e.power, e.reserve_power, e.hidden_energy);
         bonuses.regenerate_power(&mut e, in_combat);
         if mana_below_max(&e) {
             let gain = bonuses.mana_per_tick(class, e.spirit, now < e.mana_regen_paused_until_ms);
@@ -274,7 +278,7 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
             .character_guid()
             .update(row);
         let guid = e.guid;
-        if before != (e.health, e.power, e.reserve_power) {
+        if before != (e.health, e.power, e.reserve_power, e.hidden_energy) {
             e.update(ctx);
         }
         // Its folds are done; held rows of every regenerated Character would pile up in the firing.
@@ -380,7 +384,8 @@ mod tests {
         e.max_power = 1000;
         e.power = 100;
         let mut bonuses = Bonuses {
-            power_per_tick: 20.0,
+            energy_per_tick: 20.0,
+            rage_per_tick: 20.0,
             ..Bonuses::default()
         };
         bonuses.regenerate_power(&mut e, false);
@@ -394,9 +399,48 @@ mod tests {
         e.max_power = 100;
         bonuses.regenerate_power(&mut e, true);
         assert_eq!(e.power, 80);
-        bonuses.power_per_tick = 40.0;
+        bonuses.energy_per_tick = 40.0;
         bonuses.regenerate_power(&mut e, false);
         assert_eq!(e.power, 100);
+    }
+
+    #[test]
+    fn hidden_energy_ticks_for_a_mana_character_without_changing_mana() {
+        let mut player = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+        player.type_mask = lyracore_shared::constants::type_mask::PLAYER;
+        player.max_power = 200;
+        player.power = 100;
+        let bonuses = Bonuses {
+            energy_per_tick: 20.0,
+            ..Bonuses::default()
+        };
+        for expected in [20, 40, 60, 80, 100, 100] {
+            bonuses.regenerate_power(&mut player, true);
+            assert_eq!((player.hidden_energy, player.power), (expected, 100));
+        }
+    }
+
+    #[test]
+    fn reserved_rage_and_energy_tick_independently_of_the_shown_pool() {
+        let bonuses = Bonuses {
+            energy_per_tick: 40.0,
+            rage_per_tick: 20.0,
+            ..Bonuses::default()
+        };
+        for (own, shown) in [(RAGE, ENERGY), (ENERGY, RAGE)] {
+            let mut e = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+            e.unit_bytes_0 = u32::from(own) << 24;
+            e.max_power = 100;
+            e.power = 50;
+            e.show_pool(shown);
+            e.power = 50;
+            bonuses.regenerate_power(&mut e, false);
+            assert_eq!(e.pool(ENERGY).unwrap().current, 90);
+            assert_eq!(e.pool(RAGE).unwrap().current, 30);
+            bonuses.regenerate_power(&mut e, true);
+            assert_eq!(e.pool(ENERGY).unwrap().current, 100);
+            assert_eq!(e.pool(RAGE).unwrap().current, 30);
+        }
     }
 
     #[test]

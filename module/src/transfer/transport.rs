@@ -494,8 +494,8 @@ pub(crate) fn decode_blob(transfer_id: u64, bytes: &[u8]) -> Result<ExportBlob, 
 
 // Defaults for older rows ending before `watched_faction_index`, `rest_state`, `drunk_value`,
 // `hide_equipment_flags`, `pvp_flagged`, `pvp_desired`, `form_power`, `level_played_start_secs`,
-// `last_respec_secs`, `rename_required` or the paired bind area and rest fraction.
-const CHARACTER_ROW_SUFFIX: [&[u8]; 11] = [
+// `last_respec_secs`, `rename_required`, the bind area and rest fraction, or typed power pools.
+const CHARACTER_ROW_SUFFIX: [&[u8]; 12] = [
     &[0xFF, 0xFF, 0xFF, 0xFF],
     &[0],
     &[0, 0],
@@ -507,6 +507,7 @@ const CHARACTER_ROW_SUFFIX: [&[u8]; 11] = [
     &[0; 8],
     &[0],
     &[0; 8],
+    &[255, 0, 0, 0, 0],
 ];
 
 pub(crate) fn decode_character_row(

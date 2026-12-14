@@ -27,13 +27,27 @@ struct ClassLevelStats {
     agility: f32,
     base_health: f32,
     base_mana: f32,
+    strength: f32,
+    attack_power: f32,
+    ranged_attack_power: f32,
 }
 
 impl ClassLevelStats {
     // vmangos `LoadCreatureClassLevelStats` takes a negative mana as positive and raises an
     // intellect or spirit below 1 to 1.
     fn read(base: &Row) -> Result<Self> {
+        // A source without attack power keeps the legacy percent-only damage calculation.
+        let positive_stat = |column: &str| -> Result<f32> {
+            if base.has_column(column) {
+                Ok(base.number::<f32>(column)?.max(1.0))
+            } else {
+                Ok(0.0)
+            }
+        };
         Ok(Self {
+            strength: positive_stat("strength")?,
+            attack_power: positive_stat("attack_power")?,
+            ranged_attack_power: positive_stat("ranged_attack_power")?,
             health: base.number("health")?,
             melee_damage: base.number("melee_damage")?,
             armor: base.number("armor")?,
@@ -73,6 +87,9 @@ struct LevelStats {
     agility: u32,
     base_health: u32,
     base_mana: u32,
+    strength: u32,
+    attack_power: u32,
+    ranged_attack_power: u32,
 }
 
 fn derived_stats(template: &Row, base: &Row) -> Result<LevelStats> {
@@ -117,6 +134,9 @@ fn scaled_stats(template: &Row, base: &ClassLevelStats) -> Result<LevelStats> {
         base.agility,
         base.base_health,
         base.base_mana,
+        base.strength,
+        base.attack_power,
+        base.ranged_attack_power,
     ];
     anyhow::ensure!(
         result.iter().all(|n| n.is_finite() && *n < u32::MAX as f32),
@@ -133,6 +153,9 @@ fn scaled_stats(template: &Row, base: &ClassLevelStats) -> Result<LevelStats> {
         agility: result[7] as u32,
         base_health: (result[8] as u32).max(1),
         base_mana: result[9] as u32,
+        strength: result[10] as u32,
+        attack_power: result[11] as u32,
+        ranged_attack_power: result[12] as u32,
     })
 }
 
@@ -381,6 +404,9 @@ fn level_stats(
                     agility: extrapolate(|s| s.agility, true, false),
                     base_health: extrapolate(|s| s.base_health, true, false),
                     base_mana: extrapolate(|s| s.base_mana, true, false),
+                    strength: extrapolate(|s| s.strength, true, false),
+                    attack_power: extrapolate(|s| s.attack_power, true, false),
+                    ranged_attack_power: extrapolate(|s| s.ranged_attack_power, true, false),
                 },
             )
         })
@@ -1249,6 +1275,9 @@ fn templates(
                 agility,
                 base_health,
                 base_mana,
+                strength,
+                attack_power,
+                ranged_attack_power,
             } = level_stats;
             levels.push(
                 crate::load::Row::new()
@@ -1264,7 +1293,10 @@ fn templates(
                     .with("spirit", *spirit)
                     .with("agility", *agility)
                     .with("base_health", *base_health)
-                    .with("base_mana", *base_mana),
+                    .with("base_mana", *base_mana)
+                    .with("strength", *strength)
+                    .with("attack_power", *attack_power)
+                    .with("ranged_attack_power", *ranged_attack_power),
             );
         }
         let first = stats.first().copied().unwrap_or_default();
@@ -4298,6 +4330,9 @@ pub(crate) mod tests {
         let base = numbers(
             "creature_classlevelstats",
             &[
+                ("strength", "10"),
+                ("attack_power", "11"),
+                ("ranged_attack_power", "12"),
                 ("health", "101"),
                 ("melee_damage", "12.5"),
                 ("armor", "101"),
@@ -4331,6 +4366,9 @@ pub(crate) mod tests {
                 agility: 24,
                 base_health: 101,
                 base_mana: 101,
+                strength: 10,
+                attack_power: 11,
+                ranged_attack_power: 12,
             }
         );
         let zero = numbers(

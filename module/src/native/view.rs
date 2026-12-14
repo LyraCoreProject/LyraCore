@@ -187,6 +187,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         max_health: e.max_health,
         power: e.power,
         max_power: e.max_power,
+        hidden_energy: e.hidden_energy,
         reserve_pool: e.reserve_pool().map(|pool| codec::PowerPoolView {
             power_type: pool.power_type,
             current: pool.current,
