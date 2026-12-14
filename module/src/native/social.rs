@@ -118,6 +118,21 @@ fn online(ctx: &ReducerContext, character: &Character) -> Option<codec::FriendOn
     })
 }
 
+fn reported_security(reported: Option<u8>, fallback: impl FnOnce() -> u8) -> u8 {
+    reported.unwrap_or_else(fallback)
+}
+
+fn remote_security(ctx: &ReducerContext, account_id: u64) -> u8 {
+    use super::realm_report::game_remote_social_rank;
+    let reported = ctx
+        .db
+        .game_remote_social_rank()
+        .account_id()
+        .find(account_id)
+        .map(|row| row.security);
+    reported_security(reported, || crate::auth::gm_level(ctx, account_id))
+}
+
 fn remote_online(
     ctx: &ReducerContext,
     guid: u64,
@@ -135,12 +150,7 @@ fn remote_online(
     }
     let fields = friend_online(&character)?;
     Some((
-        Listing::for_character(
-            ctx,
-            guid,
-            crate::auth::gm_level(ctx, character.account_id),
-            limit,
-        ),
+        Listing::for_character(ctx, guid, remote_security(ctx, character.account_id), limit),
         fields,
     ))
 }
@@ -446,20 +456,26 @@ pub(super) fn presence(ctx: &ReducerContext, guid: u64, present: bool) {
         return;
     };
     let fields = if present { online(ctx, &subject) } else { None };
-    notify_presence(ctx, guid, subject.account_id, subject.race, fields);
+    notify_presence(
+        ctx,
+        guid,
+        crate::auth::gm_level(ctx, subject.account_id),
+        subject.race,
+        fields,
+    );
 }
 
 fn notify_presence(
     ctx: &ReducerContext,
     guid: u64,
-    account_id: u64,
+    security: u8,
     race: u8,
     fields: Option<codec::FriendOnline>,
 ) {
     let subject = Listing::for_character(
         ctx,
         guid,
-        crate::auth::gm_level(ctx, account_id),
+        security,
         crate::config::server_config(ctx).gm_level_in_who_list,
     );
     for contact in ctx
@@ -513,7 +529,7 @@ pub(super) fn projected_presence(
     notify_presence(
         ctx,
         character.guid,
-        character.account_id,
+        remote_security(ctx, character.account_id),
         character.race,
         fields,
     );
@@ -589,7 +605,7 @@ fn who(
     if super::realm_communication::who(ctx, connection, &filter)? {
         return Ok(());
     }
-    let matches = who_matches(ctx, guid, account_id, &filter)
+    let matches = who_matches(ctx, guid, account_id, &filter, None)
         .into_iter()
         .map(|(_, view)| view)
         .collect::<Vec<_>>();
@@ -616,8 +632,11 @@ pub(super) fn who_matches(
     guid: u64,
     account_id: u64,
     filter: &WhoFilter<'_>,
+    realm_viewer: Option<(u8, u8)>,
 ) -> Vec<(u64, codec::WhoPlayerView)> {
-    let viewer = crate::auth::gm_level(ctx, account_id);
+    let viewer = reported_security(realm_viewer.map(|v| v.0), || {
+        crate::auth::gm_level(ctx, account_id)
+    });
     let limit = crate::config::server_config(ctx).gm_level_in_who_list;
     // Each battleground map has one World owner. On that World compare instances
     // only when the client supplied a zone list.
@@ -636,7 +655,7 @@ pub(super) fn who_matches(
     };
     let reads_zones = filter.search_strings.iter().any(|s| !s.is_empty());
     let locale = if reads_zones {
-        super::locale::session(ctx, account_id)
+        realm_viewer.map_or_else(|| super::locale::session(ctx, account_id), |v| v.1)
     } else {
         0
     };
@@ -719,6 +738,19 @@ pub(super) fn who_matches(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_friends_and_who_use_realm_rank_even_without_a_local_account() {
+        let gm = Listing {
+            security: reported_security(Some(4), || 0),
+            rank: 4,
+            limit: 3,
+        };
+        assert!(!shows_presence(0, gm, true));
+        assert!(gm.listed_for(reported_security(Some(4), || 0)));
+        assert!(!gm.listed_for(reported_security(Some(0), || 4)));
+        assert_eq!(reported_security(None, || 2), 2);
+    }
 
     fn default_listing(rank: u8) -> Listing {
         Listing {

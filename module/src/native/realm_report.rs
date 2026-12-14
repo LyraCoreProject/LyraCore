@@ -247,17 +247,27 @@ pub(super) fn build(
     }
     let revision = directory::revision(ctx);
     report::fit(
-        CallKind::RealmReport,
+        CallKind::RankedRealmReport,
         keys.len(),
         &event_ids,
         events.len(),
         |key_count, event_count| {
-            assemble(
+            let report = assemble(
                 ctx,
                 revision,
                 &keys[..key_count],
                 events[..event_count].to_vec(),
-            )
+            );
+            let ranks = report
+                .group
+                .accounts()
+                .into_iter()
+                .map(|account_id| AccountRank {
+                    account_id,
+                    security: crate::auth::gm_level(ctx, account_id),
+                })
+                .collect();
+            RankedRealmReport { report, ranks }
         },
     )
 }
@@ -302,6 +312,54 @@ fn assemble(
         group: realm_party::group_report(ctx, groups, characters, events),
         invitations: package_guild::reported_invitations(ctx, &invitations, revision),
     }
+}
+
+#[derive(SpacetimeType)]
+struct AccountRank {
+    account_id: u64,
+    security: u8,
+}
+
+#[derive(SpacetimeType)]
+pub(super) struct RankedRealmReport {
+    report: RealmReport,
+    ranks: Vec<AccountRank>,
+}
+
+// Social visibility only. Remote ranks must never grant local operator permissions.
+#[table(accessor=game_remote_social_rank)]
+pub struct RemoteSocialRank {
+    #[primary_key]
+    pub account_id: u64,
+    pub security: u8,
+    pub revision: u64,
+}
+crate::outside_table_catalog!(game_remote_social_rank);
+
+pub(super) fn apply_ranked(ctx: &ReducerContext, ranked: RankedRealmReport) -> Result<(), String> {
+    require_sender(ctx, realm_shard(ctx))?;
+    let table = ctx.db.game_remote_social_rank();
+    let revision = ranked.report.revision;
+    for AccountRank {
+        account_id,
+        security,
+    } in ranked.ranks
+    {
+        if table
+            .account_id()
+            .find(account_id)
+            .is_some_and(|old| old.revision > revision)
+        {
+            continue;
+        }
+        table.account_id().delete(account_id);
+        table.insert(RemoteSocialRank {
+            account_id,
+            security,
+            revision,
+        });
+    }
+    apply(ctx, ranked.report)
 }
 
 pub(super) fn apply(ctx: &ReducerContext, mut report: RealmReport) -> Result<(), String> {

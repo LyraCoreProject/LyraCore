@@ -249,6 +249,32 @@ pub struct WorldAnswerCall {
     pub matched: u32,
 }
 
+#[derive(SpacetimeType)]
+pub(super) struct WhoQuery {
+    pub(super) call: WorldQueryCall,
+    security: u8,
+    locale: u8,
+}
+
+impl peer_call::Call for WhoQuery {
+    const KIND: peer_call::CallKind = peer_call::CallKind::WhoQuery;
+    fn subject(&self) -> String {
+        format!("Who query {}", self.call.query_id)
+    }
+}
+
+pub(super) fn answer_who(ctx: &ReducerContext, query: WhoQuery) -> Result<(), String> {
+    if !matches!(&query.call.request.command, Command::Who(_)) {
+        return Err("expected a Who query".into());
+    }
+    answer_query_for(
+        ctx,
+        query.call.query_id,
+        query.call.request,
+        Some((query.security, query.locale)),
+    )
+}
+
 impl peer_call::Call for Message {
     const KIND: peer_call::CallKind = peer_call::CallKind::Communication;
 
@@ -448,12 +474,31 @@ fn start_query(ctx: &ReducerContext, request: Request, mute_seconds: i64) -> Res
         settle(ctx, query);
         return Ok(());
     }
+    let viewer = matches!(&query.request.command, Command::Who(_)).then(|| {
+        let account = query.request.actor.account_id;
+        (
+            crate::auth::gm_level(ctx, account),
+            crate::auth::account_locale(ctx, account),
+        )
+    });
     for world in &query.remaining {
         let call = WorldQueryCall {
             query_id: query.id,
             request: query.request.clone(),
         };
-        peer_call::try_send(ctx, *world, &Message::Query(call))?;
+        if let Some((security, locale)) = viewer {
+            peer_call::try_send(
+                ctx,
+                *world,
+                &WhoQuery {
+                    call,
+                    security,
+                    locale,
+                },
+            )?;
+        } else {
+            peer_call::try_send(ctx, *world, &Message::Query(call))?;
+        }
     }
     Ok(())
 }
@@ -535,6 +580,15 @@ fn candidate(
 }
 
 fn answer_query(ctx: &ReducerContext, query_id: u64, request: Request) -> Result<(), String> {
+    answer_query_for(ctx, query_id, request, None)
+}
+
+fn answer_query_for(
+    ctx: &ReducerContext,
+    query_id: u64,
+    request: Request,
+    viewer: Option<(u8, u8)>,
+) -> Result<(), String> {
     require_sender(ctx, realm_shard(ctx))?;
     let mut characters = match request.command {
         Command::Who(query) => {
@@ -543,6 +597,7 @@ fn answer_query(ctx: &ReducerContext, query_id: u64, request: Request) -> Result
                 request.actor.guid,
                 request.actor.account_id,
                 &query.filter(),
+                viewer,
             )
             .into_iter()
             .filter_map(|(guid, view)| candidate(ctx, guid, view));
@@ -2194,4 +2249,43 @@ mod parked_line_tests {
         assert_eq!(make_room(vec![(1, 10, 100)], 9, PARKED_BYTES + 1), None);
         assert_eq!(make_room(Vec::new(), 9, PARKED_BYTES), Some(vec![]));
     }
+}
+
+#[test]
+fn a_world_query_carries_the_realm_viewers_rank_and_zone_language() {
+    let actor = Participant {
+        account_id: 11,
+        connection: 7,
+        guid: 19,
+    };
+    let command = Command::Who(Who {
+        team: 0,
+        min_level: 1,
+        max_level: 60,
+        name: String::new(),
+        guild: String::new(),
+        races: u32::MAX,
+        classes: u32::MAX,
+        zones: vec![12],
+        search: vec!["Wald".into()],
+    });
+    let query = WhoQuery {
+        call: WorldQueryCall {
+            query_id: 5,
+            request: Request { actor, command },
+        },
+        security: 3,
+        locale: 3,
+    };
+    let bytes = bsatn::to_vec(&query).unwrap();
+    let decoded: WhoQuery = peer_call::decode(&bytes).unwrap();
+    assert_eq!(
+        (
+            decoded.call.request.actor.account_id,
+            decoded.security,
+            decoded.locale
+        ),
+        (11, 3, 3)
+    );
+    assert!(peer_call::decode::<WorldQueryCall>(&bytes).is_err());
 }

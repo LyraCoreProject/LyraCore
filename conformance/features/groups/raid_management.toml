@@ -25,6 +25,11 @@ symbol = "receive"
 evidence = "raid_management step convert; vmangos d9173eca src/game/Handlers/GroupHandler.cpp:460 HandleGroupRaidConvertOpcode (Opcodes.cpp:750)"
 
 [[tests]]
+path = "module/src/native/realm_party.rs"
+function = "each_conversion_report_replies_only_to_the_leader_with_empty_invite_success"
+rung = "unit"
+
+[[tests]]
 path = "module/tests/raid_lockout.rs"
 function = "a_boss_kill_locks_the_raid_inside_to_its_run_until_the_maps_reset"
 rung = "durable_module"
@@ -38,9 +43,3 @@ rung = "durable_module"
 path = "module/tests/conformance/party_broadcasts.rs"
 function = "repeated_party_broadcasts_reach_members_without_a_delay"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "On a split Realm the conversion result and roster travel independently. Their order is unverified, and repeating conversion with an unchanged roster sends no refresh. vmangos sends success first and refreshes the roster on every conversion."
-path = "module/src/native/realm_party.rs"
-symbol = "publish"
-evidence = "Realm Party publish omits LIST events. The World Shard compares roster snapshots and settled delivers the command reply separately. vmangos d9173eca Handlers/GroupHandler.cpp:460-477 and Group/Group.cpp:236-244."
