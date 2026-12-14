@@ -223,6 +223,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::bat_rider::update(ctx, &tick.scope);
     super::smite::update(ctx, &tick.scope);
     super::dathrohan::update(ctx, &tick.scope);
+    super::simone::update(ctx, &tick.scope);
     super::cleaner::update(ctx, &tick.scope);
     super::spirit_shade::update(ctx, &tick.scope);
     super::battle_standards::update(ctx, &tick.scope);

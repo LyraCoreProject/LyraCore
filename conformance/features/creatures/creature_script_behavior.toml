@@ -43,6 +43,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/simone.rs", function = "simone_shouts_once_at_five_seconds_and_reveals_strictly_after_ten", rung = "unit" },
+    { path = "module/src/creatures/simone.rs", function = "precious_pull_and_damage_reach_only_living_simone", rung = "unit" },
+    { path = "module/src/creatures/simone.rs", function = "homecoming_keeps_living_precious_and_removes_the_corpse_before_replacement", rung = "unit" },
     { path = "module/src/creatures/blackwing.rs", function = "final_egg_resets_threat_even_when_the_controller_has_left", rung = "unit" },
     { path = "module/src/creatures/blackwing/victor.rs", function = "victor_hides_and_summons_once_at_forty_and_stops_waves_at_forty_two", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "dagran_checks_a_second_player_but_hits_the_victim_and_resets_failed_avatar", rung = "unit" },
@@ -812,18 +815,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca npc_cork_gizelton src/scripts/kalimdor/desolace/desolace.cpp:879-933,1022-1032, npc_rigger_gizelton src/scripts/kalimdor/desolace/desolace.cpp:1033-1045."
 
 [[known_gaps]]
-description = "Simone the Inconspicuous lacks the gossip option for incomplete quest 7636 that reveals the demon and transforms nearby Precious."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_simone_the_inconspicuous at src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:808-851,893-909. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
-description = "Pulling Precious the Devourer does not draw Simone into combat, and damaging him does not extend her leash."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "creature_ai_on_aggro"
-evidence = "vmangos d9173eca npc_precious_the_devourer at src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:453-482. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
-
-[[known_gaps]]
 description = "When a possessed Eye of Kilrogg or Dream Vision dies, charm cleanup does not remove the creating spell’s aura from the player controlling it."
 path = "module/src/spell/charm/mod.rs"
 symbol = "release_dying"
@@ -876,13 +867,6 @@ description = "A player’s script event does not start Artorius’s transformat
 path = "module/src/creatures/eventai/edges.rs"
 symbol = "send_script_event"
 evidence = "vmangos d9173eca src/scripts/kalimdor/winterspring/winterspring.cpp:88-124,195-214,257-261 records the player, schedules the emote after five seconds and changes entry to 14535 after ten. The World Source binds npc_artorius to creature_template 14531,14535. module/src/creatures/eventai/edges.rs:835-865 dispatches the invoker to Naralex and the Scourge handler. module/src/creatures/eventai/spell_hit.rs:29-31 reacts to sting hits on both forms without changing entry."
-
-
-[[known_gaps]]
-description = "Returning home without a living Precious does not make Simone the Seductress summon a replacement and link their GUIDs again."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "eventai_arrived_home"
-evidence = "vmangos d9173eca src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:549-581 despawns a dead Precious and summons a new one when the companion is dead or absent. The World Source binds npc_simone_seductress to creature_template 14533. module/src/creatures/eventai/edges.rs:1165-1179 runs home callbacks without Simone. module/src/creatures/eventai/spell_hit.rs:32 handles only her sting reaction. This reset follows the initial reveal and differs from the companion’s pull response."
 
 
 [[known_gaps]]

@@ -1,0 +1,325 @@
+//! vmangos d9173eca ungoro_crater.cpp, Simone and Precious.
+use super::{
+    despawn_creature_entity,
+    eventai::{
+        mobility::SummonDespawn, movement::apply_relay_idle, RelayFlagOperation,
+        RelayForcedMovement, RelayMovement,
+    },
+    place_temporary_summon,
+    presentation::apply_relay_npc_flags,
+    rest::play_emote,
+    SummonLocation, TickScope,
+};
+use crate::{
+    combat, game_world_entity, helpers::in_same_partition, quest, time, world, WorldEntity,
+};
+use lyracore_protocol::messages::vanilla::Emote;
+use lyracore_shared::{constants::npc_flags::GOSSIP, guid};
+use spacetimedb::{table, ReducerContext, Table};
+
+pub(crate) const ENTRY: u32 = 14527;
+const PRECIOUS: u32 = 14528;
+const DEMON: u32 = 14533;
+const DEVOURER: u32 = 14538;
+const STAVE: u32 = 7636;
+
+#[table(accessor = game_simone_reveal, index(accessor = by_start, btree(columns = [started_ms])))]
+pub struct SimoneReveal {
+    #[primary_key]
+    pub actor: u64,
+    pub instance_id: u64,
+    pub player: u64,
+    pub started_ms: u64,
+    pub shouted: bool,
+}
+crate::outside_table_catalog!(game_simone_reveal);
+
+#[table(accessor = game_simone_pair)]
+pub struct SimonePair {
+    #[primary_key]
+    pub demon: u64,
+    #[unique]
+    pub precious: u64,
+}
+crate::outside_table_catalog!(game_simone_pair);
+
+pub(crate) fn option(ctx: &ReducerContext, npc: &WorldEntity, player: u64) -> Option<&'static str> {
+    (npc.npc_flags & GOSSIP != 0 && quest::quest_is_incomplete(ctx, player, STAVE))
+        .then_some("Show me your real face, demon.")
+}
+
+pub(crate) fn begin(ctx: &ReducerContext, npc: WorldEntity, player: u64) {
+    if option(ctx, &npc, player).is_none()
+        || ctx.db.game_simone_reveal().actor().find(npc.guid).is_some()
+    {
+        return;
+    }
+    let _ = apply_relay_idle(
+        ctx,
+        npc.guid,
+        RelayMovement::Stationary,
+        RelayForcedMovement::Inherit,
+    );
+    let _ = apply_relay_npc_flags(ctx, npc.guid, npc.npc_flags, RelayFlagOperation::Remove);
+    ctx.db.game_simone_reveal().insert(SimoneReveal {
+        actor: npc.guid,
+        instance_id: npc.instance_id,
+        player,
+        started_ms: time::now_ms(ctx),
+        shouted: false,
+    });
+    let _ = play_emote(ctx, npc, Emote::OneshotLaugh.as_int(), 0);
+}
+
+impl SimoneReveal {
+    fn advance(&mut self, now: u64) -> (bool, bool) {
+        let elapsed = now.saturating_sub(self.started_ms);
+        let shout = !self.shouted && elapsed >= 5000;
+        self.shouted |= shout;
+        (shout, elapsed > 10000)
+    }
+}
+
+pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
+    let rows = ctx.db.game_simone_reveal();
+    let now = time::now_ms(ctx);
+    let due: Vec<_> = rows
+        .by_start()
+        .filter(..=now.saturating_sub(5000))
+        .filter(|r| scope.owns(r.actor, r.instance_id))
+        .collect();
+    for mut row in due {
+        let (shout, transform) = row.advance(now);
+        if !shout && !transform {
+            continue;
+        }
+        let entities = ctx.db.game_world_entity();
+        let Some(npc) = entities
+            .guid()
+            .find(row.actor)
+            .filter(|u| u.entry == ENTRY && !u.dead)
+        else {
+            rows.actor().delete(row.actor);
+            continue;
+        };
+        if shout {
+            let _ = play_emote(ctx, npc, Emote::OneshotShout.as_int(), 0);
+        }
+        if !transform {
+            rows.actor().update(row);
+            continue;
+        }
+        rows.actor().delete(row.actor);
+        let Some(npc) = entities.guid().find(row.actor) else {
+            continue;
+        };
+        if entities
+            .guid()
+            .find(row.player)
+            .is_some_and(|p| in_same_partition(&p, npc.map_id, npc.instance_id))
+        {
+            reveal(ctx, &npc);
+        }
+    }
+}
+
+fn summon(ctx: &ReducerContext, owner: &WorldEntity, at: &WorldEntity, entry: u32) -> Option<u64> {
+    let at = world::position(ctx, at);
+    place_temporary_summon(
+        ctx,
+        owner,
+        entry,
+        SummonLocation {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+            orientation: 0.,
+            lifetime_ms: 0,
+            despawn: SummonDespawn::WithCorpse,
+        },
+    )
+    .ok()
+}
+
+fn link(ctx: &ReducerContext, owner: &WorldEntity, demon: u64, at: &WorldEntity) {
+    if let Some(precious) = summon(ctx, owner, at, DEVOURER) {
+        ctx.db
+            .game_simone_pair()
+            .insert(SimonePair { demon, precious });
+    }
+}
+
+fn reveal(ctx: &ReducerContext, npc: &WorldEntity) {
+    let Some(demon) = summon(ctx, npc, npc, DEMON) else {
+        return;
+    };
+    let at = world::position(ctx, npc);
+    let radius = combat::reach::bounding_radius(ctx, npc);
+    let precious = ctx
+        .db
+        .game_world_entity()
+        .by_entry()
+        .filter(PRECIOUS)
+        .filter(|u| !u.dead && in_same_partition(u, npc.map_id, npc.instance_id))
+        .map(|u| {
+            let distance = at.dist_sq(&world::position(ctx, &u)).sqrt()
+                - radius
+                - combat::reach::bounding_radius(ctx, &u);
+            (distance, u)
+        })
+        .filter(|(distance, _)| *distance < 100.)
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    despawn_creature_entity(ctx, npc.guid);
+    if let Some((_, pet)) = precious {
+        link(ctx, npc, demon, &pet);
+        despawn_creature_entity(ctx, pet.guid);
+    }
+}
+
+pub(super) fn forget(ctx: &ReducerContext, actor: u64) {
+    match guid::low(actor) >> 24 {
+        id if id == u64::from(ENTRY) => {
+            ctx.db.game_simone_reveal().actor().delete(actor);
+        }
+        id if id == u64::from(DEMON) => {
+            ctx.db.game_simone_pair().demon().delete(actor);
+        }
+        id if id == u64::from(DEVOURER) => {
+            ctx.db.game_simone_pair().precious().delete(actor);
+        }
+        _ => {}
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Home {
+    Keep,
+    Replace(Option<u64>),
+}
+
+fn replacement(pet: Option<&WorldEntity>) -> Home {
+    match pet {
+        Some(p) if !p.dead => Home::Keep,
+        dead => Home::Replace(dead.map(|p| p.guid)),
+    }
+}
+
+pub(super) fn reached_home(ctx: &ReducerContext, actor: u64) {
+    if guid::low(actor) >> 24 != u64::from(DEMON) {
+        return;
+    }
+    let entities = ctx.db.game_world_entity();
+    let Some(demon) = entities
+        .guid()
+        .find(actor)
+        .filter(|u| !u.dead && u.entry == DEMON)
+    else {
+        return;
+    };
+    let pairs = ctx.db.game_simone_pair();
+    let pet = pairs
+        .demon()
+        .find(actor)
+        .and_then(|pair| entities.guid().find(pair.precious))
+        .filter(|p| p.entry == DEVOURER && in_same_partition(p, demon.map_id, demon.instance_id));
+    if let Home::Replace(corpse) = replacement(pet.as_ref()) {
+        pairs.demon().delete(actor);
+        if let Some(guid) = corpse {
+            despawn_creature_entity(ctx, guid);
+        }
+        link(ctx, &demon, actor, &demon);
+    }
+}
+
+fn respond(
+    demon: &WorldEntity,
+    target: Option<u64>,
+    attack: impl FnOnce(u64, u64),
+    extend: impl FnOnce(u64),
+) {
+    if demon.dead || demon.entry != DEMON {
+        return;
+    }
+    match target {
+        Some(who) => attack(demon.guid, who),
+        None => extend(demon.guid),
+    }
+}
+
+fn notify(ctx: &ReducerContext, precious: u64, target: Option<u64>) {
+    if guid::low(precious) >> 24 != u64::from(DEVOURER) {
+        return;
+    }
+    let Some(pair) = ctx.db.game_simone_pair().precious().find(precious) else {
+        return;
+    };
+    if let Some(demon) = ctx.db.game_world_entity().guid().find(pair.demon) {
+        respond(
+            &demon,
+            target,
+            |guid, who| {
+                let _ = combat::apply_start_attack(ctx, guid, who);
+            },
+            |guid| combat::refresh_leash(ctx, guid, 0),
+        );
+    }
+}
+
+crate::game_hook!(on_aggro, fn precious_aggro(ctx, payload) {
+    notify(ctx, payload.creature_guid, Some(payload.target_guid));
+});
+
+crate::game_hook!(on_damage_taken, fn precious_damaged(ctx, payload) {
+    notify(ctx, payload.target_guid, None);
+});
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn simone_shouts_once_at_five_seconds_and_reveals_strictly_after_ten() {
+        let mut row = SimoneReveal {
+            actor: 1,
+            instance_id: 0,
+            player: 2,
+            started_ms: 100,
+            shouted: false,
+        };
+        assert_eq!(row.advance(5099), (false, false));
+        assert_eq!(row.advance(5100), (true, false));
+        assert_eq!(row.advance(10100), (false, false));
+        assert_eq!(row.advance(10101), (false, true));
+    }
+
+    #[test]
+    fn precious_pull_and_damage_reach_only_living_simone() {
+        let mut demon = WorldEntity::blank(42, 0, 0, [0.; 4]);
+        demon.entry = DEMON;
+        let mut attacks = vec![];
+        let mut extensions = vec![];
+        for dead in [false, true] {
+            demon.dead = dead;
+            for target in [Some(7), None] {
+                respond(
+                    &demon,
+                    target,
+                    |a, b| attacks.push((a, b)),
+                    |a| extensions.push(a),
+                );
+            }
+        }
+        assert_eq!(attacks, [(42, 7)]);
+        assert_eq!(extensions, [42]);
+    }
+
+    #[test]
+    fn homecoming_keeps_living_precious_and_removes_the_corpse_before_replacement() {
+        let mut pet = WorldEntity::blank(33, 0, 0, [0.; 4]);
+        pet.entry = DEVOURER;
+        assert_eq!(replacement(Some(&pet)), Home::Keep);
+        pet.dead = true;
+        assert_eq!(replacement(Some(&pet)), Home::Replace(Some(33)));
+        assert_eq!(replacement(None), Home::Replace(None));
+    }
+}

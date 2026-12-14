@@ -117,6 +117,7 @@ pub(crate) mod riggle;
 pub(crate) mod silithus_summons;
 
 mod shahram;
+pub(crate) mod simone;
 pub(crate) mod spirit_shade;
 mod stratholme_named;
 pub(crate) mod terenthis;
@@ -153,6 +154,7 @@ pub(crate) use eventai::{
 pub(crate) use eventai::{
     run_relay_arrival, stage_script_failure_policies_for_debug, start_imported_relay,
 };
+pub(crate) use simone::{precious_aggro, precious_damaged};
 pub(crate) use spell_list::melee_enabled;
 pub(crate) use tick::cadence::{
     sense_period_secs_for_interval, tick_secs_for_interval, TickCadence, TickScope, TickSlice,
