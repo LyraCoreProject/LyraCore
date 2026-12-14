@@ -2103,7 +2103,7 @@ fn a_new_viewer_receives_the_current_taxi_spline() {
     let (spline, position) = spline
         .unwrap_or_else(|| panic!("observer did not receive a taxi CREATE spline: {observed:?}"));
     let x = position.x;
-    assert!((66.0..200.0).contains(&x), "obsolete spline start: {x}");
+    assert!((99.0..200.0).contains(&x), "taxi CREATE outside sight: {x}");
     assert_eq!(spline.nodes.len(), 4);
     assert_eq!((spline.nodes[1].x, spline.nodes[2].x), (0.0, 200.0));
     assert_eq!(spline.final_node.x, 200.0);

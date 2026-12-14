@@ -770,7 +770,8 @@ impl FlownRoute {
     }
 
     /// The first tick after `elapsed_micros` that lands, enters a route point after
-    /// `point_index`, leaves `cell`, or takes an AOI viewer in `viewer_cell` past its hysteresis;
+    /// `point_index`, crosses a player's sight radius, leaves `cell`, or takes an AOI viewer
+    /// in `viewer_cell` past its hysteresis;
     /// without one, the zone check's tick.
     fn next_due_micros(
         &self,
@@ -778,6 +779,7 @@ impl FlownRoute {
         point_index: usize,
         cell: i64,
         viewer_cell: Option<i64>,
+        sight: &[crate::aoi::FlightSight],
     ) -> i64 {
         use lyracore_shared::spatial::{cell_id_at, near_cell, AOI_HYSTERESIS_YD};
 
@@ -788,6 +790,7 @@ impl FlownRoute {
             .find(|&tick| {
                 self.position(tick).is_none_or(|next| {
                     next.complete
+                        || sight.iter().any(|peer| peer.crosses(next.x, next.y))
                         || next.point_index != point_index
                         || cell_id_at(next.x, next.y) != cell
                         || viewer_cell.is_some_and(|viewer| {
@@ -1166,11 +1169,15 @@ fn arm_route_clock(
         .guid()
         .find(flyer.guid)
         .map(|viewer| viewer.cell);
+    let Some(sight) = crate::aoi::flight_sight(ctx, flyer) else {
+        return;
+    };
     let due = started_micros.saturating_add(route.next_due_micros(
         elapsed_micros,
         point_index,
         flyer.cell,
         viewer_cell,
+        &sight,
     ));
     let wait = due
         .saturating_sub(crate::time::now(ctx).to_micros_since_unix_epoch())
@@ -2637,7 +2644,7 @@ mod tests {
     fn a_flight_with_nothing_due_fires_for_the_zone_check_a_second_later() {
         let cell = cell_id_at(20.0, 0.0);
         assert_eq!(
-            straight_route().next_due_micros(0, 0, cell, Some(cell)),
+            straight_route().next_due_micros(0, 0, cell, Some(cell), &[]),
             1_000_000
         );
     }
@@ -2648,7 +2655,7 @@ mod tests {
         let cell = cell_id_at(70.0, 0.0);
         assert_eq!(next_zone_check(1_500_000), 2_000_000);
         assert_eq!(
-            route.next_due_micros(1_810_000, 0, cell, Some(cell)),
+            route.next_due_micros(1_810_000, 0, cell, Some(cell), &[]),
             2_000_000
         );
         assert_eq!(next_zone_check(2_010_000), 3_000_000);
@@ -2660,15 +2667,15 @@ mod tests {
         let (first_cell, next_cell) = (cell_id_at(20.0, 0.0), cell_id_at(70.0, 0.0));
         // The cell edge at x = 66.67 comes at 1.459 s; the viewer's 10 yd margin at 1.771 s.
         assert_eq!(
-            route.next_due_micros(1_000_000, 0, first_cell, Some(first_cell)),
+            route.next_due_micros(1_000_000, 0, first_cell, Some(first_cell), &[]),
             1_500_000
         );
         assert_eq!(
-            route.next_due_micros(1_500_000, 0, next_cell, Some(first_cell)),
+            route.next_due_micros(1_500_000, 0, next_cell, Some(first_cell), &[]),
             1_800_000
         );
         assert_eq!(
-            route.next_due_micros(1_500_000, 0, next_cell, None),
+            route.next_due_micros(1_500_000, 0, next_cell, None, &[]),
             2_000_000
         );
     }
@@ -2677,7 +2684,7 @@ mod tests {
     fn the_route_clock_fires_on_the_first_tick_past_a_route_point_and_at_landing() {
         let cell = cell_id_at(330.0, 0.0);
         assert_eq!(
-            straight_route().next_due_micros(10_000_000, 0, cell, Some(cell)),
+            straight_route().next_due_micros(10_000_000, 0, cell, Some(cell), &[]),
             10_100_000
         );
         let short = flown(vec![
@@ -2686,7 +2693,7 @@ mod tests {
             point(3, 99, 2, 0),
         ]);
         assert_eq!(
-            short.next_due_micros(0, 0, cell_id_at(0.0, 0.0), None),
+            short.next_due_micros(0, 0, cell_id_at(0.0, 0.0), None, &[]),
             100_000
         );
     }
@@ -2699,12 +2706,12 @@ mod tests {
             point(3, 99, 2, 0),
         ]);
         assert_eq!(
-            short.next_due_micros(1_250_000, 2, cell_id_at(2.0, 0.0), None),
+            short.next_due_micros(1_250_000, 2, cell_id_at(2.0, 0.0), None, &[]),
             1_300_000
         );
         let next_cell = cell_id_at(70.0, 0.0);
         assert_eq!(
-            straight_route().next_due_micros(1_550_000, 0, next_cell, None),
+            straight_route().next_due_micros(1_550_000, 0, next_cell, None, &[]),
             2_000_000
         );
     }
