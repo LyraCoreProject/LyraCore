@@ -1483,9 +1483,12 @@ pub(crate) fn text_emote(
                 .map(|c| c.name)
         }
     });
-    let Some(message) =
-        codec::build_text_emote(speaker.guid, event.text_emote, event.emote_anim, name)
-    else {
+    let Some(message) = codec::build_text_emote(
+        speaker.guid,
+        event.text_emote,
+        event.emote_anim,
+        name.clone(),
+    ) else {
         return;
     };
     if let Some(animation) = animation {
@@ -1500,13 +1503,46 @@ pub(crate) fn text_emote(
     }
 
     let text = packet(ServerOpcodeMessage::SMSG_TEXT_EMOTE(Box::new(message)));
+    let mut localized = std::collections::BTreeMap::new();
+    let creature = target.as_ref().filter(|unit| !unit.is_player());
     for listener in nearby(
         ctx,
         &ChatOrigin::unit(ctx, &speaker),
         ListenRanges::load(ctx).emote,
         Delivery::TextEmote,
     ) {
-        super::send_raw_to_character(ctx, listener.guid, text.opcode, text.body.clone());
+        let recipient = creature.and_then(|unit| {
+            let locale = super::world_session(ctx, listener.guid)?.locale;
+            (locale != 0).then_some((unit.entry, locale))
+        });
+        let translated = if let Some((entry, locale)) = recipient {
+            localized
+                .entry(locale)
+                .or_insert_with(|| {
+                    let mut label = name.clone();
+                    if let Some(name) = &mut label {
+                        super::locale::apply(
+                            ctx,
+                            locale,
+                            lyracore_shared::constants::localized_text::CREATURE,
+                            entry,
+                            name,
+                        );
+                    }
+                    codec::build_text_emote(speaker.guid, event.text_emote, event.emote_anim, label)
+                        .map(|m| packet(ServerOpcodeMessage::SMSG_TEXT_EMOTE(Box::new(m))))
+                })
+                .as_ref()
+                .unwrap_or(&text)
+        } else {
+            &text
+        };
+        super::send_raw_to_character(
+            ctx,
+            listener.guid,
+            translated.opcode,
+            translated.body.clone(),
+        );
     }
     if speaker.is_player() && target.is_some_and(|unit| !unit.is_player()) {
         crate::creatures::eventai_on_receive_emote(

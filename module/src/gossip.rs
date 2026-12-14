@@ -109,6 +109,8 @@ pub struct NpcTextSlot {
     pub emote_delay_3: u32,
     #[default(0u32)]
     pub emote_id_3: u32,
+    #[default(0u32)]
+    pub broadcast_id: u32,
 }
 
 #[table(accessor = game_gossip_option, public, index(accessor = by_entry, btree(columns = [entry])))]

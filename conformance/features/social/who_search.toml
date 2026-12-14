@@ -19,6 +19,11 @@ symbol = "WorldSession::HandleWhoOpcode"
 status = "unverified"
 
 [[tests]]
+path = "module/src/native/realm_shard.rs"
+function = "session_handoffs_preserve_locale_and_accept_legacy_english_rows"
+rung = "unit"
+
+[[tests]]
 path = "module/src/native/social.rs"
 function = "staff_rank_and_public_listing_limit_are_independent"
 rung = "unit"
@@ -63,9 +68,3 @@ description = "A missing requester Account on another World Shard can change sta
 path = "module/src/native/social.rs"
 symbol = "who_matches"
 evidence = "Static comparison at e5550d70a module/src/native/social.rs:476 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:106-115, src/game/Handlers/MiscHandler.cpp:130-132."
-
-[[known_gaps]]
-description = "Who search terms match only the stored area name. vmangos selects the requester’s localized area name before matching terms."
-path = "module/src/native/social.rs"
-symbol = "who_matches"
-evidence = "Static comparison at e5550d70a module/src/native/social.rs:476 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:180-194."

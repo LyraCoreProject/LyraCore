@@ -346,19 +346,8 @@ fn challenge(
         return Err("logon attempt limit reached".into());
     }
     connection.attempts += 1;
-    use lyracore_protocol::login_messages::all::Locale;
     connection.mac = request.os == lyracore_protocol::login_messages::all::Os::MacOsX;
-    connection.locale = match request.locale {
-        Locale::KoKr => 1,
-        Locale::FrFr => 2,
-        Locale::DeDe => 3,
-        Locale::EnCn => 4,
-        Locale::ZhTw | Locale::EnTw => 5,
-        Locale::EsEs => 6,
-        Locale::EsMx => 7,
-        Locale::RuRu => 8,
-        _ => 0,
-    };
+    connection.locale = super::locale::column(request.locale);
     if request.version.build != 5875 {
         return reject(
             ctx,

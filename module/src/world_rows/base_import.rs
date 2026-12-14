@@ -658,6 +658,10 @@ fn whole_globals_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> 
         "game_crit_per_agility" => {
             keyed!(db, mode, rows, game_crit_per_agility.class_level, |_| true)
         }
+        "game_localized_text" => {
+            use crate::native::locale::game_localized_text;
+            keyed!(db, mode, rows, game_localized_text.id, |_| true)
+        }
         "game_dodge_per_agility" => {
             keyed!(db, mode, rows, game_dodge_per_agility.class_level, |_| true)
         }

@@ -635,6 +635,11 @@ pub(super) fn who_matches(
             })
     };
     let reads_zones = filter.search_strings.iter().any(|s| !s.is_empty());
+    let locale = if reads_zones {
+        super::locale::session(ctx, account_id)
+    } else {
+        0
+    };
     let mut matches = Vec::new();
     for player in ctx.db.game_native_player().iter() {
         if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
@@ -670,7 +675,16 @@ pub(super) fn who_matches(
                 .game_area()
                 .id()
                 .find(entity.zone_id)
-                .map_or_else(String::new, |area| area.name)
+                .map_or_else(String::new, |mut area| {
+                    super::locale::apply(
+                        ctx,
+                        locale,
+                        lyracore_shared::constants::localized_text::AREA,
+                        entity.zone_id,
+                        &mut area.name,
+                    );
+                    area.name
+                })
         } else {
             String::new()
         };

@@ -325,6 +325,7 @@ fn globals_source() -> WorldSource {
              INSERT INTO reputation_spillover_template VALUES (169,369,0.5,7,87,0.25,3,0,0.0,0,0,0.0,0),(369,369,1.0,7,999,1.0,7,0,0.0,0,0,0.0,0),(998,369,1.0,7,0,0.0,0,0,0.0,0,0,0.0,0);",
         )
         .unwrap();
+    locales::fixture(&connection);
     WorldSource::fixture(connection)
 }
 

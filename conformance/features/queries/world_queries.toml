@@ -10,6 +10,8 @@ scenarios = ["world_queries"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/locale.rs", function = "logon_locale_selects_the_matching_template_column_or_preserves_base_text", rung = "unit" },
+    { path = "importer/src/world_import_locales.rs", function = "creature_names_and_titles_keep_independent_locale_slots", rung = "unit" },
     { path = "module/src/native/unavailable.rs", function = "obsolete_world_queries_are_discarded", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "gameobject_queries_keep_icons_and_signed_words_before_gameplay_packing", rung = "unit" },
     { path = "module/src/native/query.rs", function = "gameobject_query_restores_gathering_chests_and_sanitizes_invalid_types", rung = "unit" },
@@ -55,37 +57,7 @@ symbol = "receive"
 evidence = "world_queries all steps; vmangos d9173eca src/game/Handlers/ItemHandler.cpp:269 HandleItemQuerySingleOpcode, :1022 HandleItemNameQueryOpcode; src/game/Handlers/QueryHandler.cpp:113 HandleCreatureQueryOpcode, :134 HandleGameObjectQueryOpcode, :301 SendQueryTimeResponse"
 
 [[known_gaps]]
-description = "Creature queries always use the template name and subname. vmangos independently substitutes each nonempty translation for the session locale."
-path = "module/src/native/query.rs"
-symbol = "creature"
-evidence = "vmangos d9173eca src/game/Handlers/QueryHandler.cpp:119 and src/game/Server/Packets/Query.cpp:130-147."
-
-[[known_gaps]]
-description = "GameObject queries use the stored name for every client. vmangos uses the translated name when available for the session locale."
-path = "module/src/native/query.rs"
-symbol = "gameobject"
-evidence = "vmangos d9173eca src/game/Handlers/QueryHandler.cpp:140 and src/game/Server/Packets/Query.cpp:207-223."
-
-[[known_gaps]]
-description = "NPC text queries return the same male and female strings to every client. vmangos looks up both broadcast text variants in the session locale."
-path = "module/src/native/query.rs"
-symbol = "npc_text"
-evidence = "vmangos d9173eca src/game/Handlers/QueryHandler.cpp:221-229 HandleNpcTextQueryOpcode."
-
-[[known_gaps]]
-description = "Item queries use the base name and imported description for every session. vmangos sends the template description and selects translated names and descriptions independently when available."
-path = "module/src/native/query.rs"
-symbol = "item"
-evidence = "vmangos d9173eca src/game/Handlers/ItemHandler.cpp:280-301,393 HandleItemQuerySingleOpcode. See module/src/native/query.rs item and item_details."
-
-[[known_gaps]]
 description = "Every stored item template can be queried by an ordinary Account. With item discovery restrictions enabled, vmangos marks an undiscovered item as missing for players and still returns it to privileged Accounts."
 path = "module/src/native/query.rs"
 symbol = "item"
 evidence = "vmangos d9173eca src/game/Handlers/ItemHandler.cpp:269-279 HandleItemQuerySingleOpcode and src/game/ObjectMgr.cpp:3938-3942 CONFIG_BOOL_PREVENT_ITEM_DATAMINING."
-
-[[known_gaps]]
-description = "CMSG_ITEM_NAME_QUERY returns the base item name even when a translation exists. vmangos uses the session locale for this name-only reply."
-path = "module/src/native/inventory.rs"
-symbol = "receive"
-evidence = "Static comparison at e5550d70a module/src/native/inventory.rs:436 with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:1022-1045."

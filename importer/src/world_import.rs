@@ -4,6 +4,8 @@ mod battlegrounds;
 mod game_events;
 #[path = "world_import_gameobject_pools.rs"]
 mod gameobject_pools;
+#[path = "world_import_locales.rs"]
+mod locales;
 #[path = "world_import_trainers.rs"]
 mod trainers;
 #[path = "world_import_creatures.rs"]
@@ -646,7 +648,7 @@ fn derived_spell_rank_rows(
     Ok(rows)
 }
 
-type NpcTextSlot = Option<(String, String, f32, [u32; 7])>;
+type NpcTextSlot = Option<(String, String, f32, [u32; 8])>;
 
 fn slots_first_nonempty(slots: &[NpcTextSlot; 8]) -> String {
     for (male, female, _, _) in slots.iter().flatten() {
@@ -2781,6 +2783,7 @@ pub(crate) fn globals_loads(
     loads.extend([
         build_crit_per_agility(dump)?,
         build_dodge_per_agility(dump)?,
+        locales::load(dump)?,
         build_start_position(dump)?,
         build_graveyard_zone(dump)?,
         build_createinfo_spell(dump)?,
