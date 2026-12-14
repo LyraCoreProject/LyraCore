@@ -265,9 +265,54 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
     }
 }
 
+// silithus.cpp, npc_creeping_doomAI::DamageTaken. AddThreat defaults to zero.
+fn doom_combatants(owner: u64, charmer: Option<u64>, attacker: Option<u64>) -> Option<(u64, u64)> {
+    let controller = charmer.unwrap_or(owner);
+    let attacker = attacker?;
+    (controller != 0 && controller != attacker).then_some((controller, attacker))
+}
+
+pub(crate) fn damage_taken(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    attacker: Option<&WorldEntity>,
+) {
+    if unit.entry != 14761 || unit.is_player() {
+        return;
+    }
+    let charmer = spell::charm::held(ctx, unit.guid).map(|c| c.charmer_guid);
+    let Some((owner, enemy)) = doom_combatants(unit.owner_guid, charmer, attacker.map(|u| u.guid))
+    else {
+        return;
+    };
+    let Some(controller) = ctx.db.game_world_entity().guid().find(owner) else {
+        return;
+    };
+    if controller.dead
+        || !crate::helpers::in_same_partition(&controller, unit.map_id, unit.instance_id)
+    {
+        return;
+    }
+    if controller.is_player() {
+        combat::enter_combat(ctx, owner);
+        combat::enter_combat(ctx, enemy);
+    } else {
+        crate::threat::engage_without_threat(ctx, owner, enemy);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn creeping_doom_engages_the_charmer_or_owner_at_zero_threat() {
+        assert_eq!(doom_combatants(3, None, Some(4)), Some((3, 4)));
+        assert_eq!(doom_combatants(3, Some(5), Some(4)), Some((5, 4)));
+        assert_eq!(doom_combatants(0, None, Some(4)), None);
+        assert_eq!(doom_combatants(3, None, None), None);
+        assert_eq!(doom_combatants(3, None, Some(3)), None);
+    }
 
     #[test]
     fn ectoplasm_locks_the_first_element_and_ignores_other_schools() {

@@ -3325,12 +3325,6 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:251-281,312-336,350-372,402-405,431-434 (npc_solenor)."
 
-[[known_gaps]]
-description = "Damaging Creeping Doom does not add the attacker to its owner’s threat list and put the owner in combat with the attacker."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:447-465 (npc_creeping_doom)."
-
 [[tests]]
 path = "module/src/encounter/dungeons/temple.rs"
 function = "dark_glare_retries_until_cast_then_rotates_and_cools"
@@ -3751,4 +3745,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/u2_e.rs"
 function = "ball_lightning_retries_failures_and_resets_on_melee_contact"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e.rs"
+function = "creeping_doom_engages_the_charmer_or_owner_at_zero_threat"
 rung = "unit"
