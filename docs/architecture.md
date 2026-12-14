@@ -734,7 +734,7 @@ cross-map teleport and Character deletion refuse while it remains. Every transac
 settled by its answer or refunded by its request's failure, never both and never neither, unless
 the Realm's database is lost while an auction call to or from it is unsettled
 ([a stranded auction transaction](danger-zones.md#a-stranded-auction-transaction)). The Realm
-refuses deletion of a seller or standing bidder while it owns Auction value.
+settles outstanding listings even after a seller or standing bidder is deleted. Only surviving participants receive mail.
 
 Before sending Character deletion to its World, the Realm records `game_auction_deletion` and
 refuses later Auction requests for that Character, which closes the ordering gap between the

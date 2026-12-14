@@ -612,6 +612,9 @@ fn auction_mail_body(mail: &AuctionMail) -> String {
 }
 
 fn insert_auction_mail(ctx: &ReducerContext, mail: AuctionMail) {
+    if !recipient_exists(ctx, mail.recipient_guid) {
+        return;
+    }
     crate::mail::insert_letter(
         ctx,
         crate::mail::Letter {
@@ -656,6 +659,9 @@ fn clear_auction_notices(ctx: &ReducerContext, recipient_guid: u64) {
 }
 
 fn insert_auction_notice(ctx: &ReducerContext, draft: AuctionNoticeDraft) {
+    if !recipient_exists(ctx, draft.recipient_guid) {
+        return;
+    }
     let notice = ctx.db.game_auction_notice().insert(AuctionNotice {
         id: 0,
         recipient_guid: draft.recipient_guid,
@@ -1539,21 +1545,18 @@ pub fn expire_auction(ctx: &ReducerContext, schedule: AuctionExpiry) -> Result<(
     expire_active(&mut CtxExpiry { ctx }, schedule.auction_id)
 }
 
-// Character deletion must not destroy listed value or a standing bid.
-pub(crate) fn character_has_auction_value(ctx: &ReducerContext, character_guid: u64) -> bool {
-    ctx.db
-        .game_auction()
-        .by_owner()
-        .filter(character_guid)
-        .next()
-        .is_some()
-        || ctx
-            .db
-            .game_auction()
-            .by_highest_bidder()
-            .filter(character_guid)
-            .next()
+// A listing outlives either participant. Settle the other side independently.
+fn recipient_exists(ctx: &ReducerContext, guid: u64) -> bool {
+    use crate::{game_character, native::directory::game_character_directory};
+    if crate::peer::world_shard(ctx).is_some() {
+        ctx.db
+            .game_character_directory()
+            .guid()
+            .find(guid)
             .is_some()
+    } else {
+        ctx.db.game_character().guid().find(guid).is_some()
+    }
 }
 
 const LEGACY_AUCTION_SUBJECTS: &[(&str, AuctionMailAction)] = &[

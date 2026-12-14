@@ -558,9 +558,6 @@ pub(crate) fn character_deletion_gate(
     if crate::native::realm_petition::pending(ctx, character_guid) {
         return Err("CHAR_GUILD_TRANSACTION_PENDING".into());
     }
-    if crate::auction::character_has_auction_value(ctx, character_guid) {
-        return Err("CHAR_HAS_AUCTION_VALUE".to_string());
-    }
     Ok(())
 }
 

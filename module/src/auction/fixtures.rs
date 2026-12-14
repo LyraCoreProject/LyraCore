@@ -159,6 +159,17 @@ pub fn debug_stage_auction_expiry_fixture(ctx: &ReducerContext) -> Result<(), St
         EXPIRY_FIXTURE_WINNER_GUID,
         EXPIRY_FIXTURE_UNSOLD_SELLER_GUID,
     ] {
+        use crate::game_character;
+        let characters = ctx.db.game_character();
+        if characters.guid().find(recipient_guid).is_none() {
+            let mut recipient = characters
+                .guid()
+                .find(1)
+                .ok_or("missing seeded Character")?;
+            recipient.guid = recipient_guid;
+            recipient.name = format!("AuctionFixture{recipient_guid}");
+            characters.insert(recipient);
+        }
         let stale_mail: Vec<u64> = mails
             .by_recipient()
             .filter(&recipient_guid)
