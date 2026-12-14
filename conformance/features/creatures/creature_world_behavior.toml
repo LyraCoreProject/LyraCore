@@ -2142,12 +2142,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2373 `npc_sickly_critter` (GetAI_npc_sickly_critter). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 12319 Burning Blade Toxicologist: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/the_barrens/the_barrens.cpp:734 `NPC_BURNING_BLADE_TOXICOLOGIST`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 12347 Enraged Reef Crawler: missing movement or combat controls; Refused translation: `eventai.condition:187`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
