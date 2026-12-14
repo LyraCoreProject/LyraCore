@@ -318,6 +318,23 @@ pub(super) fn direct_move(
     ))
 }
 
+pub(super) fn direct_appearance(
+    source: &Source,
+    imported: &HashSet<u64>,
+    command: &Command,
+    action: &str,
+) -> Result<String, String> {
+    // This direct instruction uses the relay resolver, including searches from a swapped source.
+    let table = ScriptTable::Generic;
+    let (actor, target) = parties(source, imported, Some((table, roles(table))), command)?;
+    Ok(format!(
+        "appearance:{}:{}>{}/{action}",
+        u8::from(command.flags & ABORT_ON_FAILURE != 0),
+        actor.is_acted_on(),
+        target.is_acted_on()
+    ))
+}
+
 /// Direct EventAI selects one creature before applying the final swap and self flag.
 pub(super) fn creature_selection(
     source: &Source,
@@ -733,19 +750,21 @@ fn compile_with_roles(
             policy = Some(aborts);
         }
         // A GUID-only command needs the map even when a swap left the actor empty.
-        let pair =
-            if command.kind == 92 && command.condition == 0 && matches!(actor, Party::Target(_)) {
-                // The zone command only needs the map and final target. A waypoint has no invoker.
-                format!("source>{}", target.is_acted_on())
-            } else if matches!(command.kind, 81 | 82 | 91)
-                && command.longs[0] != 0
-                && command.target == 0
-                && command.condition == 0
-            {
-                "source>optional-selected".to_owned()
-            } else {
-                format!("{}>{}", actor.acts(), target.is_acted_on())
-            };
+        let pair = if command.kind == 23 && matches!(actor, Party::Target(_)) {
+            format!("optional-selected>{}", target.is_acted_on())
+        } else if command.kind == 92 && command.condition == 0 && matches!(actor, Party::Target(_))
+        {
+            // The zone command only needs the map and final target. A waypoint has no invoker.
+            format!("source>{}", target.is_acted_on())
+        } else if matches!(command.kind, 81 | 82 | 91)
+            && command.longs[0] != 0
+            && command.target == 0
+            && command.condition == 0
+        {
+            "source>optional-selected".to_owned()
+        } else {
+            format!("{}>{}", actor.acts(), target.is_acted_on())
+        };
         // vmangos `Map::ScriptsProcess` checks a command's condition on its final source and
         // target, and a failed condition fails the command; the guard shares the failure-policy
         // step's place.
@@ -1140,7 +1159,7 @@ impl Compiling<'_> {
             | 80..=82
             | 87
             | 89 => {}
-            30 | 40 | 41 | 53 | 70 | 78 | 79 | 83 | 86 | 91 | 92 => {}
+            19 | 23 | 24 | 30 | 40 | 41 | 53 | 70 | 78 | 79 | 83 | 86 | 91 | 92 => {}
             33 | 34 if self.target.kind() == Kind::Creature => {}
             20 if a == 7 && self.target.kind() == Kind::Creature => {}
             // Sethir's generic script swaps the original speaker back from the target slot.
@@ -2916,6 +2935,57 @@ mod tests {
                 compiled(&source, &[command]).unwrap(),
                 [format!("source>optional-selected,play-sound:5780:{flags}")]
             );
+        }
+    }
+
+    #[test]
+    fn swapped_morph_and_aborting_dismount_keep_their_final_participants() {
+        let source = source();
+        for (kind, flags, expected) in [
+            (
+                23,
+                SWAP_FINAL,
+                "appearance:0:optional-selected>source/script-display:morph:model:0",
+            ),
+            (
+                24,
+                SWAP_FINAL | ABORT_ON_FAILURE,
+                "appearance:1:optional-selected>source/script-display:mount:model:0",
+            ),
+        ] {
+            let mut command = step(kind, [0; 4]);
+            command.flags = flags;
+            assert_eq!(
+                source
+                    .compile_command(&command, &mut Default::default(), &HashSet::new())
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn display_validation_skips_unknown_raw_models_in_both_script_tables() {
+        let mut source = source();
+        let rows = vec![
+            step(23, [999, 1, 0, 0]),
+            step(24, [999, 1, 1, 0]),
+            step(23, [999, 0, 0, 0]),
+            step(24, [0, 1, 0, 0]),
+            step(23, [89, 1, 0, 0]),
+        ];
+        source.scripts.insert(1, rows.clone());
+        start_from(&mut source, ScriptTable::Generic, 1, rows);
+        source.validate_displays(&std::collections::HashMap::from([(89, 1.0)]));
+        for commands in [
+            &source.scripts[&1],
+            &source.delayed[ScriptTable::Generic.source_table()][&1],
+        ] {
+            assert_eq!(
+                commands.iter().map(|c| c.longs[0]).collect::<Vec<_>>(),
+                [999, 0, 89]
+            );
+            assert_eq!(commands[0].longs[1], 0);
         }
     }
 

@@ -73,6 +73,18 @@ pub(crate) fn creature_run_speed(ctx: &ReducerContext, unit: &crate::WorldEntity
 }
 
 pub(crate) fn effective_move_speed(ctx: &ReducerContext, guid: u64, base: f32) -> f32 {
+    use crate::game_world_entity;
+    // Scripted mounts have a display without a mounted aura. Creatures also
+    // use mounted speed bonuses instead of ordinary run bonuses in that state.
+    if lyracore_shared::guid::is_unit(guid) {
+        return fold_run_speed(base, aura_amounts(ctx, guid), || {
+            ctx.db
+                .game_world_entity()
+                .guid()
+                .find(guid)
+                .map(|unit| unit.mount_display_id != 0)
+        });
+    }
     run_speed(base, aura_amounts(ctx, guid))
 }
 
@@ -81,6 +93,14 @@ pub(crate) fn move_speed_with_pct(base: f32, pct: i32) -> f32 {
 }
 
 pub(crate) fn run_speed(base: f32, auras: impl IntoIterator<Item = AuraAmount>) -> f32 {
+    fold_run_speed(base, auras, || None)
+}
+
+fn fold_run_speed(
+    base: f32,
+    auras: impl IntoIterator<Item = AuraAmount>,
+    mounted_display: impl FnOnce() -> Option<bool>,
+) -> f32 {
     let (mut movement, mut slow, mut mount, mut mounted) = (0, 0, 0, false);
     let (mut always, mut not_stack) = (1.0_f32, 1.0_f32);
     for aura in auras {
@@ -100,6 +120,13 @@ pub(crate) fn run_speed(base: f32, auras: impl IntoIterator<Item = AuraAmount>) 
             } else if aura.parameter == i32::from(SPEED_MOVE_NOT_STACK) {
                 not_stack = not_stack.max((100 + aura.total()) as f32 / 100.0);
             }
+        }
+    }
+    if movement != 0 || mount != 0 || always != 1.0 || not_stack != 1.0 {
+        match mounted_display() {
+            Some(true) => return move_speed_with_pct(base, slow + mount),
+            Some(false) => mounted = false,
+            None => {}
         }
     }
     let bonus = if mounted { 1.0 } else { always.max(not_stack) };
@@ -262,6 +289,18 @@ mod tests {
         assert_eq!(run_speed(7.0, [movement, mount, mounted]), 9.1);
         assert_eq!(run_speed(7.0, [mount, mounted]), 11.2);
         assert_eq!(run_speed(7.0, [movement, mount]), 4.9);
+        assert_eq!(fold_run_speed(7.0, [mount], || Some(true)), 11.2);
+        assert_eq!(
+            fold_run_speed(
+                7.0,
+                [AuraAmount {
+                    amount: 25,
+                    ..movement
+                }],
+                || Some(true)
+            ),
+            7.0
+        );
     }
 
     #[test]

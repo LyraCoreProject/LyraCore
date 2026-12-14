@@ -43,6 +43,13 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/eventai/loader.rs", function = "swapped_dismount_preserves_abort_and_source_selection", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "swapped_morph_and_aborting_dismount_keep_their_final_participants", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_edges.rs", function = "morph_falls_back_to_the_character_only_when_the_source_is_not_a_unit", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_edges.rs", function = "equipment_can_change_on_a_dead_pet_but_never_on_a_character", rung = "unit" },
+    { path = "module/src/creatures/presentation.rs", function = "equipment_preserves_negative_slots_and_replaces_item_and_display_together", rung = "unit" },
+    { path = "module/src/creatures/presentation.rs", function = "aborting_an_empty_dismount_preserves_the_default_but_a_corpse_can_change_it", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "display_validation_skips_unknown_raw_models_in_both_script_tables", rung = "unit" },
     { path = "module/src/creatures/eventai/relay/start_for_all.rs", function = "lunar_firecrackers_start_independently_in_cell_order", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_door_timer_and_object_selectors", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "activation_accepts_a_spellless_trap_with_animation_or_charges", rung = "unit" },
@@ -683,34 +690,16 @@ symbol = "compile_event"
 evidence = "World Source 46417908 creature_ai_scripts has 15 speech, 7 attack and 12 start rows using selectors 10, 11 or 24. All 16 swapped script starts use final swaps with selectors 10, 11, 24 or 28, including swap then self in 1486701 and condition 3756 in 1044001. Other commands, conditions and child scripts can still block their rules. vmangos d9173eca Map::FindScriptFinalTargets, ScriptMgr.cpp GetTargetByType and GridNotifiers.h NearestCreatureEntryWithLiveStateInObjectRangeCheck."
 
 [[known_gaps]]
-description = "Both compilers translate command 23 for a creature, including a display ID, a template choice and zero to restore its native display. The Module does not fall back to a unit target for a non-unit source, change a Character, validate raw IDs against CreatureDisplayInfo.dbc or refresh walk and run speeds."
-path = "module/src/creatures/presentation.rs"
-symbol = "apply_display"
-evidence = "World Source 46417908, patch 10. All 33 rows name display IDs, five in creature_ai_scripts and 28 in creature_movement_scripts. Other commands and conditions may still block a script. vmangos d9173eca Map::ScriptCommand_Morph, ScriptMgr.cpp and Creature::ChooseDisplayId. See importer/src/eventai_vmangos.rs display_change."
-
-[[known_gaps]]
 description = "Not yet compared field by field with creature_script_behavior; the implementer measures it with tier 1. Only the receive-emote talk event is recorded, not the other events, conditions and commands."
 path = "module/src/creatures/eventai/edges.rs"
 symbol = "eventai_on_receive_emote"
 evidence = "creature_script_behavior step wave; vmangos d9173eca src/game/AI/CreatureEventAI.cpp:838 ReceiveEmote, src/game/Handlers/ChatHandler.cpp:752"
 
 [[known_gaps]]
-description = "Both compilers translate command 19 for creatures. EventAI presentation skips dead creatures and non-guardian pets. Equipment changes update virtual items and displays only. Combat effects of virtual equipment remain a creature_world_behavior gap."
-path = "module/src/creatures/presentation.rs"
-symbol = "apply_equipment"
-evidence = "World Source 46417908, patch 10. Of 55 rows, 12 reset to template equipment, 9 keep at least one slot and 34 replace or clear all three slots. All 26 positive item IDs exist. Other commands, selectors or conditions may still block the enclosing script. vmangos d9173eca Map::ScriptCommand_SetEquipment, Creature::SetVirtualItem and ScriptMgr.cpp."
-
-[[known_gaps]]
 description = "Both compilers translate command 20 (SCRIPT_COMMAND_MOVEMENT) for idle and random movement with a whole-yard or default radius, waypoint paths and following the target at its offset and angle. EventAI also supports distancing against the supplied target. Delayed scripts also support targeted home motion. Delayed distancing and chase motions remain unsupported. The Module keeps one idle motion, so it cannot restore a previous motion from the Reference Server’s stack when clear is unset or when a later motion ends above a follow."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. Of 218 rows in the eleven tables in conformance/script_breadth.py, 73 request idle, 48 random with an explicit radius, 2 random with the default radius, 36 waypoint, 2 chase, 7 home, 10 follow and 40 distancing. Targets, conditions and other commands can still block a script. vmangos d9173eca Map::ScriptCommand_SetMovementType, RandomMovementGenerator.h, Creature::GetRespawnCoord and WorldObject::GetRandomPoint. Quest end scripts 857 and 4505 use spawn distances 0 and 12. Spell 9079 starts event 1653, whose 23 summons each start generic script 6550 with condition 117 and radius 8. See importer/src/eventai_vmangos.rs idle_movement."
-
-[[known_gaps]]
-description = "Both compilers translate command 24 for a living creature. A permanent change overrides its default mount on return home for the lifetime of its presentation state. Character mounts, changing a dead creature’s default, interruption of casts and auras, speed updates, DBC validation and aborting an already unmounted dismount remain unsupported."
-path = "module/src/creatures/rest.rs"
-symbol = "take_back"
-evidence = "World Source 46417908, patch 10. Of 17 mount rows, five set the permanent flag. All use display IDs or zero. vmangos d9173eca Map::ScriptCommand_Mount, Unit::Mount, Unit::Unmount and Creature::LoadCreatureAddon. See importer/src/eventai_vmangos.rs display_change and module/src/creatures/presentation.rs apply_display."
 
 [[known_gaps]]
 description = "Both compilers translate command 29 for a creature’s supplied target, current victim or all attackers. Selectors 2 through 7 and percentages outside whole numbers from -100 to 100 remain unsupported. Threat uses integer rounding. Spell List slots still cannot invoke creature_spells_scripts."

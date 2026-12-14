@@ -15,6 +15,8 @@ pub const NOT_REMOVED_ON_EVADE: u32 = 0x0400;
 pub const SEND_CHANNEL_VISUAL: u32 = 0x0800;
 pub const SEPARATE_AURA_PER_CASTER: u32 = 0x1000;
 pub const TRIGGER_WEAPON_PROCS: u32 = 0x2000;
+// Derived after validating source flags. The packed aura_interrupt column has no free bits.
+pub const BREAK_ON_DISMOUNT: u32 = 0x8000_0000;
 pub const KNOWN: u32 = 0x3fff;
 pub const UNSUPPORTED: u32 = SEND_CHANNEL_VISUAL;
 

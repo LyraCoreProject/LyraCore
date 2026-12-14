@@ -246,7 +246,11 @@ fn point_mover(
     } else {
         speeds::WALK
     };
-    let speed = crate::modifiers::effective_move_speed(ctx, creature_guid, base);
+    let speed = if run {
+        crate::modifiers::effective_move_speed(ctx, creature_guid, base)
+    } else {
+        base
+    };
     if speed <= 0.0 {
         return Ok(None);
     }

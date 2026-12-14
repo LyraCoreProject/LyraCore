@@ -79,6 +79,13 @@ pub(crate) trait EventAiWorld {
     fn eventai_roll(&self) -> u32;
 
     fn set_eventai_phase(&mut self, creature_guid: u64, phase: u8);
+    fn eventai_appearance(
+        &mut self,
+        source: u64,
+        selected: u64,
+        condition: u32,
+        step: super::relay::DirectAppearance,
+    ) -> bool;
     fn apply_eventai_presentation(
         &mut self,
         creature_guid: u64,
@@ -596,6 +603,9 @@ fn evaluate_rule<W: EventAiWorld>(
                                 | CreatureInstruction::ForcedCast(_)
                                 | CreatureInstruction::MapEvent(_)
                                 | CreatureInstruction::CreatureGroup(_)
+                                | CreatureInstruction::Presentation(
+                                    super::CreaturePresentationInstruction::Appearance(_)
+                                )
                                 | CreatureInstruction::Object(_)
                                 | CreatureInstruction::AsExtraCreature(_)
                                 | CreatureInstruction::AsSelectedCreature(_)
@@ -1052,6 +1062,21 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         CreatureInstruction::MissingTextTemplateNoEffect(_) => ActionResult::Applied,
         CreatureInstruction::ScaleSelectedThreat(_) | CreatureInstruction::ScaleAllThreat(_) => {
             super::threat::execute(world, context, instruction, linked_choice)
+        }
+        CreatureInstruction::Presentation(super::CreaturePresentationInstruction::Appearance(
+            step,
+        )) => {
+            let selected = context
+                .event_target_guid
+                .or(context.invoker_guid)
+                .or(context.current_target_guid)
+                .unwrap_or(0);
+            action_outcome(world.eventai_appearance(
+                context.creature_guid,
+                selected,
+                condition,
+                *step,
+            ))
         }
         CreatureInstruction::Presentation(instruction) => {
             let state = world.eventai_creature_state(context.creature_guid);
@@ -2247,6 +2272,16 @@ impl EventAiWorld for DatabaseWorld<'_> {
         super::mobility::change_state(self.ctx, creature_guid, |state| {
             state.phase = phase;
         });
+    }
+
+    fn eventai_appearance(
+        &mut self,
+        source: u64,
+        selected: u64,
+        condition: u32,
+        step: super::relay::DirectAppearance,
+    ) -> bool {
+        step.apply(self.ctx, source, selected, condition).is_ok()
     }
 
     fn apply_eventai_presentation(

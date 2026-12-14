@@ -888,17 +888,17 @@ impl IdleSink for CtxWorld<'_> {
         {
             return pet::attack_run_speed(self.ctx, guid);
         }
-        crate::modifiers::effective_move_speed(
-            self.ctx,
-            guid,
-            match gait {
-                Gait::Walk => {
-                    constants::speeds::WALK
-                        * crate::creatures::dire_maul_reactions::walk_rate(self.ctx, guid)
-                }
-                Gait::Run => crate::modifiers::base_run_speed(self.ctx, guid),
-            },
-        )
+        match gait {
+            Gait::Walk => {
+                constants::speeds::WALK
+                    * crate::creatures::dire_maul_reactions::walk_rate(self.ctx, guid)
+            }
+            Gait::Run => crate::modifiers::effective_move_speed(
+                self.ctx,
+                guid,
+                crate::modifiers::base_run_speed(self.ctx, guid),
+            ),
+        }
     }
     fn chase_navigate(
         &self,

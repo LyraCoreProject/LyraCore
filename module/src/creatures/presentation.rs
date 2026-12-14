@@ -70,6 +70,16 @@ pub(crate) fn apply_equipment(
         .creature_guid()
         .find(creature.guid)
         .unwrap_or_else(|| shown_equipment(creature.guid, creature.instance_id, [0; 3], [0; 3]));
+    change_slots(&mut row, change, |entry| item_display(ctx, entry))?;
+    row.replace(ctx);
+    Ok(())
+}
+
+fn change_slots(
+    row: &mut crate::EncounterEquip,
+    change: super::eventai::relay::RelayEquipment,
+    display_for: impl Fn(u32) -> Result<u32, String>,
+) -> Result<(), String> {
     for (slot, item, display) in [
         (
             change.main_hand,
@@ -81,10 +91,9 @@ pub(crate) fn apply_equipment(
     ] {
         if let Ok(entry) = u32::try_from(slot) {
             *item = entry;
-            *display = item_display(ctx, entry)?;
+            *display = display_for(entry)?;
         }
     }
-    row.replace(ctx);
     Ok(())
 }
 
@@ -363,6 +372,28 @@ pub(crate) fn apply_eventai_instruction(
     let Some(entity) = entities.guid().find(creature_guid) else {
         return false;
     };
+    match instruction {
+        CreaturePresentationInstruction::SetEquipment(change) => {
+            return apply_equipment(ctx, &entity, change).is_ok()
+        }
+        CreaturePresentationInstruction::ScriptDisplay(change) => {
+            return script_display(ctx, &entity, change, false).is_ok()
+        }
+        CreaturePresentationInstruction::ShowTemplateDisplay { template_entry } => {
+            return script_display(
+                ctx,
+                &entity,
+                ScriptDisplay {
+                    action: ScriptDisplayAction::Morph,
+                    id: template_entry,
+                    from_template: true,
+                },
+                false,
+            )
+            .is_ok();
+        }
+        _ => {}
+    }
     if entity.is_player()
         || (entity.owner_guid != 0 && !super::guardian::is_guardian(ctx, creature_guid))
         || (entity.dead && !corpse_field_write(instruction))
@@ -373,35 +404,7 @@ pub(crate) fn apply_eventai_instruction(
     let Some(base) = templates.entry().find(entity.entry) else {
         return false;
     };
-    let table = ctx.db.game_creature_presentation();
-    let mut state = table
-        .creature_guid()
-        .find(creature_guid)
-        .filter(|state| {
-            state.lifecycle_id == lifecycle_id && state.definition_revision == definition_revision
-        })
-        .unwrap_or(CreaturePresentation {
-            creature_guid,
-            lifecycle_id,
-            definition_revision,
-            faction_template_override: 0,
-            has_faction_template_override: false,
-            display_template_override: 0,
-            creature_mount: CreaturePresentationMount::Clear,
-            npc_flags: NpcFlagsProjection::Base,
-            not_attackable: FlagOverride::Base,
-            immune_to_players: FlagOverride::Base,
-            immune_to_creatures: FlagOverride::Base,
-            not_selectable: FlagOverride::Base,
-            rajaxx_client_projection: false,
-            mana_emptied: false,
-            virtual_main_hand_cleared: false,
-            npc_flags_override: None,
-            default_mount_override: None,
-            not_attackable_1: FlagOverride::Base,
-            pacified: FlagOverride::Base,
-        });
-    let mut display = None;
+    let mut state = presentation_state(ctx, creature_guid, lifecycle_id, definition_revision);
     match instruction {
         CreaturePresentationInstruction::FactionUntilHome { faction_template } => {
             return faction_until_home(ctx, creature_guid, faction_template).is_ok();
@@ -429,20 +432,18 @@ pub(crate) fn apply_eventai_instruction(
             state.faction_template_override = faction_template;
             state.has_faction_template_override = true;
         }
-        CreaturePresentationInstruction::ShowTemplateDisplay { template_entry } => {
-            display = Some(ScriptDisplay {
-                action: ScriptDisplayAction::Morph,
-                id: template_entry,
-                from_template: true,
-            });
-        }
         CreaturePresentationInstruction::GameObject(action) => {
             return action.apply(ctx, &entity).is_ok();
         }
         CreaturePresentationInstruction::SetGossipMenu { menu_id } => {
             return super::set_creature_gossip_menu(ctx, creature_guid, menu_id).is_ok();
         }
-        CreaturePresentationInstruction::ScriptDisplay(change) => display = Some(change),
+        CreaturePresentationInstruction::Appearance(_)
+        | CreaturePresentationInstruction::ShowTemplateDisplay { .. }
+        | CreaturePresentationInstruction::SetEquipment(_)
+        | CreaturePresentationInstruction::ScriptDisplay(_) => {
+            unreachable!("dispatched before projection")
+        }
         CreaturePresentationInstruction::SetNpcFlags { flags } => {
             state.npc_flags = flags;
             state.npc_flags_override = None;
@@ -459,9 +460,6 @@ pub(crate) fn apply_eventai_instruction(
         | CreaturePresentationInstruction::SetMaxMana(_)
         | CreaturePresentationInstruction::SetAttackPower(_)
         | CreaturePresentationInstruction::EmptyMana => {}
-        CreaturePresentationInstruction::SetEquipment(change) => {
-            return apply_equipment(ctx, &entity, change).is_ok();
-        }
         CreaturePresentationInstruction::ClearVirtualMainHand => {
             state.virtual_main_hand_cleared = true;
             crate::EncounterEquip::clear_main_hand(ctx, creature_guid);
@@ -515,27 +513,164 @@ pub(crate) fn apply_eventai_instruction(
     let Some(mut entity) = entities.guid().find(creature_guid) else {
         return false;
     };
-    if let Some(change) = display {
-        let model = if change.from_template {
-            let Some(template) = templates.entry().find(change.id) else {
-                return false;
-            };
-            super::catalogue::display(ctx, &template, ctx.random()).0
-        } else {
-            change.id
-        };
-        apply_display(&mut entity, &mut state, change.action, model);
-    } else {
-        apply_once(&mut entity, instruction);
-        project(ctx, &mut entity, &base, &state);
-    }
+    apply_once(&mut entity, instruction);
+    project(ctx, &mut entity, &base, &state);
     entity.update(ctx);
-    if table.creature_guid().find(creature_guid).is_some() {
+    store_presentation(ctx, state);
+    true
+}
+
+fn presentation_state(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    lifecycle_id: u64,
+    definition_revision: u64,
+) -> CreaturePresentation {
+    let table = ctx.db.game_creature_presentation();
+    table
+        .creature_guid()
+        .find(creature_guid)
+        .filter(|state| {
+            state.lifecycle_id == lifecycle_id && state.definition_revision == definition_revision
+        })
+        .unwrap_or(CreaturePresentation {
+            creature_guid,
+            lifecycle_id,
+            definition_revision,
+            faction_template_override: 0,
+            has_faction_template_override: false,
+            display_template_override: 0,
+            creature_mount: CreaturePresentationMount::Clear,
+            npc_flags: NpcFlagsProjection::Base,
+            not_attackable: FlagOverride::Base,
+            immune_to_players: FlagOverride::Base,
+            immune_to_creatures: FlagOverride::Base,
+            not_selectable: FlagOverride::Base,
+            rajaxx_client_projection: false,
+            mana_emptied: false,
+            virtual_main_hand_cleared: false,
+            npc_flags_override: None,
+            default_mount_override: None,
+            not_attackable_1: FlagOverride::Base,
+            pacified: FlagOverride::Base,
+        })
+}
+
+fn store_presentation(ctx: &ReducerContext, state: CreaturePresentation) {
+    let table = ctx.db.game_creature_presentation();
+    if table.creature_guid().find(state.creature_guid).is_some() {
         table.creature_guid().update(state);
     } else {
         table.insert(state);
     }
-    true
+}
+
+// A failed dismount stops an aborting command before it can clear the home mount.
+// With continuation enabled, the default still changes even on a corpse.
+fn changes_live_display(
+    entity: &crate::WorldEntity,
+    action: ScriptDisplayAction,
+    model: u32,
+    abort: bool,
+) -> Result<bool, String> {
+    if action == ScriptDisplayAction::Morph {
+        return if entity.dead {
+            Err("cannot morph a corpse".into())
+        } else {
+            Ok(true)
+        };
+    }
+    if entity.dead {
+        return Ok(false);
+    }
+    if model == 0 && entity.mount_display_id == 0 {
+        if abort {
+            return Err("unit is already unmounted".into());
+        }
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+pub(crate) fn script_display(
+    ctx: &ReducerContext,
+    unit: &crate::WorldEntity,
+    change: ScriptDisplay,
+    abort: bool,
+) -> Result<(), String> {
+    let model = if change.from_template {
+        let template = ctx
+            .db
+            .game_creature_template()
+            .entry()
+            .find(change.id)
+            .ok_or("missing display template")?;
+        super::catalogue::display(ctx, &template, ctx.random()).0
+    } else {
+        change.id
+    };
+    let live = changes_live_display(unit, change.action, model, abort)?;
+    if live && change.action != ScriptDisplayAction::Morph {
+        crate::spell::interrupt_on_script_mount(ctx, unit.guid, model != 0);
+    }
+    // Interrupts can remove auras and rewrite the unit.
+    let mut entity = crate::helpers::live_entity(ctx, unit.guid)?;
+    let player = entity.is_player();
+    if !live && change.action != ScriptDisplayAction::DefaultMount {
+        return Ok(());
+    }
+    if player {
+        if live {
+            if change.action == ScriptDisplayAction::Morph {
+                entity.display_id = if model == 0 {
+                    entity.native_display_id
+                } else {
+                    model
+                };
+            } else {
+                entity.mount_display_id = model;
+            }
+            entity.update(ctx);
+        }
+        // Map::ScriptCommand_Mount checks the permanent flag after mounting.
+        if change.action == ScriptDisplayAction::DefaultMount {
+            return Err("only a creature has a default mount".into());
+        }
+        return Ok(());
+    }
+    let (life, revision) = relay_presentation_version(ctx, unit.guid);
+    let mut state = presentation_state(ctx, unit.guid, life, revision);
+    apply_display(&mut entity, &mut state, change.action, model);
+    let entity = entity.update(ctx);
+    store_presentation(ctx, state);
+    if live {
+        refresh_display_speed(ctx, &entity);
+    }
+    Ok(())
+}
+
+fn refresh_display_speed(ctx: &ReducerContext, unit: &crate::WorldEntity) {
+    use lyracore_shared::constants::speeds;
+    let (walk, run) = if super::pet_power::is_character_pet(unit) {
+        let following = super::pet::pet_command_state(ctx, unit.owner_guid).0
+            == super::pet::CMD_FOLLOW
+            && !crate::combat::is_engaged(ctx, unit.guid);
+        let run = if following {
+            crate::modifiers::effective_move_speed(ctx, unit.owner_guid, speeds::RUN)
+        } else {
+            super::pet::attack_run_speed(ctx, unit.guid)
+        };
+        (super::pet::walk_speed(following), run)
+    } else {
+        let walk = speeds::WALK * super::dire_maul_reactions::walk_rate(ctx, unit.guid);
+        let run = crate::modifiers::effective_move_speed(
+            ctx,
+            unit.guid,
+            crate::modifiers::creature_run_speed(ctx, unit),
+        );
+        (walk, run)
+    };
+    crate::native::pet::display_speed_changed(ctx, unit.guid, walk, run);
 }
 
 // Choose the model once. Reprojecting faction or flags must never reroll a morph.
@@ -557,7 +692,9 @@ fn apply_display(
         }
         ScriptDisplayAction::Mount => entity.mount_display_id = model,
         ScriptDisplayAction::DefaultMount => {
-            entity.mount_display_id = model;
+            if !entity.dead {
+                entity.mount_display_id = model;
+            }
             state.default_mount_override = Some(model);
             if model != 0 {
                 // A mounted creature returns home even when its fight simply lapses.
@@ -632,16 +769,12 @@ pub(crate) fn apply_relay_display(
     creature_guid: u64,
     display: ScriptDisplay,
 ) -> Result<(), String> {
-    let (lifecycle_id, revision) = relay_presentation_version(ctx, creature_guid);
-    apply_eventai_instruction(
+    script_display(
         ctx,
-        creature_guid,
-        lifecycle_id,
-        revision,
-        CreaturePresentationInstruction::ScriptDisplay(display),
+        &crate::helpers::live_entity(ctx, creature_guid)?,
+        display,
+        false,
     )
-    .then_some(())
-    .ok_or_else(|| format!("relay display subject {creature_guid} refused display change"))
 }
 
 pub(crate) fn apply_relay_faction(
@@ -1102,6 +1235,21 @@ mod tests {
     use lyracore_shared::item::item_class::{ARMOR, WEAPON};
 
     #[test]
+    fn equipment_preserves_negative_slots_and_replaces_item_and_display_together() {
+        let mut row = shown_equipment(7, 1, [10, 20, 30], [11, 21, 31]);
+        let change = super::super::eventai::relay::RelayEquipment {
+            reset_default: false,
+            main_hand: 2705,
+            off_hand: -1,
+            ranged: 0,
+        };
+        change_slots(&mut row, change, |id| Ok(if id == 0 { 0 } else { 500 })).unwrap();
+        assert_eq!((row.main_hand_item, row.main_hand), (2705, 500));
+        assert_eq!((row.off_hand_item, row.off_hand), (20, 21));
+        assert_eq!((row.ranged_item, row.ranged), (0, 0));
+    }
+
+    #[test]
     fn script_flight_changes_both_flight_bits_without_losing_walk_mode() {
         let mut unit = crate::WorldEntity::blank(7, 0, 0, [0.; 4]);
         unit.movement_flags = 0x100;
@@ -1266,6 +1414,21 @@ mod tests {
             0,
         );
         assert_eq!(state.default_mount_override, Some(0));
+    }
+
+    #[test]
+    fn aborting_an_empty_dismount_preserves_the_default_but_a_corpse_can_change_it() {
+        let mut unit = crate::WorldEntity::blank(7, 0, 0, [0.; 4]);
+        let mut state = presentation();
+        let action = ScriptDisplayAction::DefaultMount;
+        assert!(changes_live_display(&unit, action, 0, true).is_err());
+        assert_eq!(changes_live_display(&unit, action, 0, false), Ok(false));
+        unit.dead = true;
+        assert_eq!(changes_live_display(&unit, action, 239, true), Ok(false));
+        apply_display(&mut unit, &mut state, action, 239);
+        assert_eq!(unit.mount_display_id, 0);
+        assert_eq!(state.default_mount_override, Some(239));
+        assert!(changes_live_display(&unit, ScriptDisplayAction::Morph, 89, false).is_err());
     }
 
     #[test]

@@ -132,6 +132,14 @@ fn validate_definition_dependencies(
                         continue;
                     }
                     CreatureInstruction::Presentation(
+                        CreaturePresentationInstruction::Appearance(
+                            super::relay::DirectAppearance {
+                                action: super::relay::AppearanceAction::Equipment(equipment),
+                                ..
+                            },
+                        ),
+                    )
+                    | CreatureInstruction::Presentation(
                         CreaturePresentationInstruction::SetEquipment(equipment),
                     ) => {
                         if let Some(entry) = equipment.missing_item(ctx) {
@@ -141,7 +149,20 @@ fn validate_definition_dependencies(
                         }
                         continue;
                     }
-                    CreatureInstruction::UpdateCreatureTemplate(entry)
+                    CreatureInstruction::Presentation(
+                        CreaturePresentationInstruction::Appearance(
+                            super::relay::DirectAppearance {
+                                action:
+                                    super::relay::AppearanceAction::Display(super::ScriptDisplay {
+                                        id: entry,
+                                        from_template: true,
+                                        ..
+                                    }),
+                                ..
+                            },
+                        ),
+                    )
+                    | CreatureInstruction::UpdateCreatureTemplate(entry)
                     | CreatureInstruction::Presentation(
                         CreaturePresentationInstruction::ShowTemplateDisplay {
                             template_entry: entry,
@@ -957,6 +978,13 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 summon: ObjectSummon::parse(&fields.split(':').collect::<Vec<_>>())?,
             })
         }));
+    }
+    if let Some(action) = encoded.strip_prefix("appearance:") {
+        return Ok(CreatureInstruction::Presentation(
+            CreaturePresentationInstruction::Appearance(super::relay::DirectAppearance::parse(
+                action,
+            )?),
+        ));
     }
     if let Some(action) = encoded.strip_prefix("gameobject:") {
         return Ok(CreatureInstruction::Presentation(
@@ -2273,6 +2301,25 @@ pub fn debug_verify_eventai_revision_fixture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn swapped_dismount_preserves_abort_and_source_selection() {
+        use crate::creatures::eventai::relay::{AppearanceAction, RelaySubject};
+        let CreatureInstruction::Presentation(CreaturePresentationInstruction::Appearance(step)) =
+            parse_instruction("appearance:1:optional-selected>source/script-display:mount:model:0")
+                .unwrap()
+        else {
+            panic!("expected a targeted mount command");
+        };
+        assert!(step.abort);
+        assert_eq!(step.participants.source, RelaySubject::OptionalSelected);
+        assert_eq!(step.participants.target, RelaySubject::Source);
+        assert!(matches!(
+            step.action,
+            AppearanceAction::Display(crate::creatures::eventai::ScriptDisplay { id: 0, .. })
+        ));
+        assert_eq!(step.action.unit(0, 1, |id| (id != 0).then_some(id)), None);
+    }
 
     #[test]
     fn saved_variable_operands_are_unsigned_and_allow_zero() {
