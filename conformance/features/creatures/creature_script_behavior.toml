@@ -422,6 +422,11 @@ tests = [
     { path = "importer/src/world_import_gossip_tests.rs", function = "emissary_reports_are_imported_only_with_the_emissary", rung = "unit" },
     { path = "module/src/creatures/eventai/scourge.rs", function = "three_camps_destroy_one_necropolis_and_only_bound_minions_cast_on_death", rung = "unit" },
     { path = "module/src/creatures/eventai/scourge/camp_events.rs", function = "each_spawner_draws_only_its_two_families_in_both_rarity_bands", rung = "unit" },
+    { path = "module/src/creatures/eventai/scourge/camp_events.rs", function = "finder_checks_surface_distance_and_the_initial_camp_limit", rung = "unit" },
+    { path = "module/src/creatures/eventai/scourge/camp_events.rs", function = "spawner_minions_wander_one_yard_from_home", rung = "unit" },
+    { path = "module/src/creatures/eventai/scourge/camp_events.rs", function = "only_the_cultist_targets_the_shard_during_buttress", rung = "unit" },
+    { path = "module/src/creatures/eventai/scourge/camp_events.rs", function = "shadow_has_four_taunts_and_the_invoker_shows_the_summon", rung = "unit" },
+    { path = "module/src/spell/cast/scripted_effect/summon.rs", function = "camp_traps_summon_the_matching_spawner_at_the_finder", rung = "unit" },
     { path = "module/src/creatures/eventai/spell_hit.rs", function = "camp_death_moves_from_relay_to_proxy_to_health_and_consumes_only_the_senders", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "a_spell_hit_cooldown_pauses_on_cycles_without_a_hit", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "a_friendly_script_checks_immediately_then_waits_for_its_repeat_delay", rung = "unit" },
@@ -765,12 +770,6 @@ description = "The spell script table has no Relay import or table dispatch. The
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "Scripts::compile"
 evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 by query. vmangos d9173eca ScriptMgr::LoadSpellScripts and Spell::EffectScriptEffect."
-
-[[known_gaps]]
-description = "Camp finders summon the trap helpers directly and check nearby minions by center distance. Spawner summons lack the one-yard wander override. Cultists apply the shard aura without the channel fields. Event 7166 handles the rune exchange but lacks the summoned boss dialogue and player spell visual."
-path = "module/src/creatures/eventai/scourge/camp_events.rs"
-symbol = "disrupt"
-evidence = "vmangos d9173eca scourge_invasion.cpp:610-641, 703-781, 805-827, 863-920, 958-969. World Source 46417908 binds 16306, 16336 and 16338 to scourge_invasion_minion_spawner and 16230 to scourge_invasion_cultist_engineer."
 
 [[known_gaps]]
 description = "An out-of-combat sight event picks the nearest qualifying unit on a cycle. vmangos evaluates the event for each unit presented to MoveInLineOfSight, so a nearer unit need not receive the first invocation."
