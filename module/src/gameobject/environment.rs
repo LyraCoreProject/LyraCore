@@ -51,6 +51,8 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
         if player.dead || session.teleport.is_some() {
             continue;
         }
+        // go_sapphiron_birth: an 80-yard trap without a spell, beyond MAX_RADIUS.
+        crate::encounter::dungeons::naxxramas::frostwyrm_lair::approach(ctx, &player);
         let at = crate::world::position(ctx, &player);
         let padding = OBJECT_RADIUS + crate::combat::reach::bounding_radius(ctx, &player);
         let (x0, x1, y0, y1) = covering_cell_box(at.x, at.y, MAX_RADIUS as f32 + padding);

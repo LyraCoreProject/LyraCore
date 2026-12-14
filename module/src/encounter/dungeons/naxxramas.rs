@@ -1,4 +1,5 @@
 //! vMaNGOS boss_heigan.cpp, instance_naxxramas.cpp and boss_kelthuzad.cpp.
+pub(crate) mod frostwyrm_lair;
 pub(crate) mod gothik;
 pub(crate) mod sapphiron;
 
@@ -20,6 +21,8 @@ pub(super) const HEIGAN: u32 = key(MAP, 4);
 const ENTRANCE: u32 = 181202;
 const TELEPORT: u32 = 30211;
 const CLOUD: u32 = 29350;
+// The SPECIAL encounter state of the vmangos instance scripts.
+const SPECIAL: u8 = 4;
 
 // Soldiers and Soul Weavers run this after SelectHostileTarget, before attacking.
 // Pick nearest first, then test reach (which varies with the target's size).
@@ -282,6 +285,7 @@ impl HeiganTimer {
 }
 
 pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
+    frostwyrm_lair::clear(ctx, instance);
     gothik::clear(ctx, instance);
     sapphiron::clear(ctx, instance);
     clear_heigan(ctx, instance);

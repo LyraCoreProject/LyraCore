@@ -268,6 +268,16 @@ path = "module/src/creatures/eventai/relay.rs"
 function = "mizzle_gossip_can_only_complete_tribute"
 rung = "unit"
 
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/frostwyrm_lair.rs"
+function = "only_a_living_player_before_the_encounter_wakes_an_absent_sapphiron"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/frostwyrm_lair.rs"
+function = "the_exchange_alternates_speakers_and_opens_the_door_after_the_fifth_line"
+rung = "unit"
+
 [[known_gaps]]
 description = "The first Majordomo summon lacks the rune announcement. Defeating his guards does not trigger surrender or unlock the later summon in Ragnaros’s chamber."
 path = "module/src/instance/molten_core.rs"
@@ -291,12 +301,6 @@ description = "The Four Horsemen do not share a completion counter in Naxxramas.
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:861-893 SetData TYPE_FOUR_HORSEMEN. LyraCore 9b976670f has no Naxxramas binding for the SPECIAL, FAIL and DONE transitions across the four riders."
-
-[[known_gaps]]
-description = "Defeating Sapphiron does not start the timed exchange between Kel’Thuzad and the Lich King that opens the inner door after the final line."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:940-953 SetData and 1293-1315 Update. LyraCore 9b976670f has no Sapphiron completion handler to update the waterfall gate separately and schedule the dialogue 12 seconds later."
 
 [[known_gaps]]
 description = "An Onyxia whelp spawner (176510) now summons a whelp at its location on creation. Egg proximity and spell 17647 still need to create the spawner, and the direct summon lacks the GameObject spell cast and created-by-spell attribution for 17646."
@@ -375,12 +379,6 @@ description = "Blackwing Lair suppression devices do not pulse every five second
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:1040-1096 (go_suppression). Template 179784 supplies spell 22247. module/src/gameobject.rs activate_trap_from_relay has no periodic cast or boss-dependent reset."
-
-[[known_gaps]]
-description = "A living non-GM player triggering Sapphiron Birth before the encounter does not start the 22-second summon delay when Sapphiron is absent."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_sapphiron.cpp:626-656 (go_sapphiron_birth). instance_naxxramas.cpp:945-948 and 1374-1381 schedule and summon the boss, with SPAWN_ANIM_TIMER in naxxramas.h. Trap 181356 has no spell or Module encounter handler."
 
 [[known_gaps]]
 description = "Opening Stratholme postboxes does not summon three Undead Postmen per opening through the third box or summon Postmaster Malown on that third opening."
