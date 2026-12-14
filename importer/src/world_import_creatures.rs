@@ -2161,6 +2161,10 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
 }
 
 #[cfg(test)]
+#[path = "u2_c.rs"]
+mod u2_c;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use crate::world_source::{Cell, TableBuilder};
