@@ -187,6 +187,16 @@ fn gameobject_source() -> WorldSource {
             ],
         },
         FixtureTable {
+            name: "gameobject_requirement",
+            columns: &[
+                ("guid", "INTEGER"),
+                ("reqType", "INTEGER"),
+                ("reqGuid", "INTEGER"),
+            ],
+            key: &["guid"],
+            rows: &[],
+        },
+        FixtureTable {
             name: "gameobject",
             columns: spawn_columns,
             key: &["guid"],
@@ -215,6 +225,27 @@ fn gameobject_plan(source: &WorldSource) -> DumpPlan {
         "full-world",
     ]);
     build_vmangos_plan(source, &args).unwrap()
+}
+
+#[test]
+fn use_requirements_pack_creatures_and_objects_and_skip_disabled_placements() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "CREATE TABLE creature (guid INTEGER PRIMARY KEY, id INTEGER, patch_min INTEGER, patch_max INTEGER);
+         INSERT INTO creature VALUES (52161,10381,0,10);
+         INSERT INTO gameobject_requirement VALUES (1,0,52161),(2,1,5),(3,1,2)",
+    );
+    assert_eq!(
+        inserted_rows(&gameobject_plan(&source), "game_gameobject_requirement"),
+        format!(
+            "({},{}),({},{})",
+            go_guid(1),
+            world_guid(10381, 52161),
+            go_guid(2),
+            go_guid(5)
+        )
+    );
 }
 
 #[test]
@@ -1034,7 +1065,8 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
     );
     edit_gameobject_source(
         &source,
-        "UPDATE gameobject SET visibility_mod=350 WHERE guid=5090060;
+        "INSERT INTO gameobject_requirement VALUES (5090060,1,5090061);
+         UPDATE gameobject SET visibility_mod=350 WHERE guid=5090060;
         UPDATE gameobject_template SET data9=1, faction=14 WHERE entry=5090060",
     );
     let plan = gameobject_plan(&source);
