@@ -1609,3 +1609,26 @@ fn angerforge_alarm_pauses_at_thirty_percent_and_waits_past_equality() {
     assert_eq!(f.alarms, [CREATURE, CREATURE]);
     assert_eq!(f.texts, [(CREATURE, 5286); 2]);
 }
+
+#[test]
+fn sartura_royal_guard_knocks_back_outside_whirlwind_and_switches_targets_inside_it() {
+    let mut f = fight(15984, 100, 4.0);
+    f.passes([T0, T0 + 5000]);
+    assert!(f.random_threats.is_empty());
+    f.pass(T0 + 5001);
+    assert_eq!(f.random_threats, [CREATURE]);
+    f.pass(T0 + 6001);
+    assert_eq!(f.casts, [(CREATURE, 19813, VICTIM)]);
+    f.pass(T0 + 8001);
+    assert_eq!(f.cast_spells(), [19813, 26038]);
+    assert_eq!(f.random_threats.len(), 2);
+    // Knockback is due from T0 + 14001 but waits for the spin to end.
+    f.passes([T0 + 9002, T0 + 14002]);
+    assert_eq!(f.random_threats.len(), 4);
+    assert_eq!(f.cast_spells(), [19813, 26038]);
+    f.pass(T0 + 16001);
+    assert_eq!(f.random_threats.len(), 5);
+    f.pass(T0 + 16002);
+    assert_eq!(f.cast_spells(), [19813, 26038, 19813]);
+    assert_eq!(f.timers().ready_ms[..2], [T0 + 18001, 0]);
+}

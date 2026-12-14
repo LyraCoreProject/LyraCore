@@ -1,13 +1,25 @@
-//! world_event_wareffort.cpp, npc_orgrimmar_riflemanAI inherits npc_infantrymanAI::JustDied.
+//! world_event_wareffort.cpp: the riflemen, both infantries and the Priestesses of the Moon
+//! inherit npc_infantrymanAI::JustDied.
 use crate::{encounter::dungeons::dialogue, game_world_entity, spell, WorldEntity};
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use spacetimedb::ReducerContext;
 
 pub(super) const TAUREN_RIFLEMAN: u32 = 15855;
+const ORGRIMMAR_INFANTRY: u32 = 15853;
+const IRONFORGE_INFANTRY: u32 = 15861;
+const PRIESTESS: u32 = 15634;
 const SAURFANG: u32 = 14720;
 const VENGEANCE: u32 = 26331;
 
-pub(super) fn rifleman_died(ctx: &ReducerContext, guid: u64) {
+/// The entries whose script derives from npc_infantrymanAI.
+pub(super) fn infantry(entry: u32) -> bool {
+    matches!(
+        entry,
+        TAUREN_RIFLEMAN | ORGRIMMAR_INFANTRY | IRONFORGE_INFANTRY | PRIESTESS
+    )
+}
+
+pub(super) fn infantry_died(ctx: &ReducerContext, guid: u64) {
     let units = ctx.db.game_world_entity();
     let Some(rifleman) = units.guid().find(guid) else {
         return;
@@ -42,6 +54,15 @@ fn vengeance(saurfang: &WorldEntity, has_vengeance: bool) -> Option<spell::Creat
         interrupt_previous: false,
         admission: spell::CreatureSpellCasterAdmission::Living,
     })
+}
+
+#[test]
+fn every_infantryman_script_calls_on_saurfang() {
+    for entry in [15855, 15853, 15861, 15634] {
+        assert!(infantry(entry));
+    }
+    assert!(!infantry(SAURFANG));
+    assert!(!infantry(15854));
 }
 
 #[test]

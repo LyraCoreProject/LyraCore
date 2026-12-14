@@ -2293,46 +2293,22 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4930 `av_warrider` (GetAI_AV_WarRiderAI). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15047 Gurubashi: missing casts, despawn or emote, movement or combat controls; vmangos C++ AI `npc_jinxed_voodoo_pile`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/zulgurub_trash.cpp:422 `npc_jinxed_voodoo_pile` (GetAI_npc_jinxed_voodoo_pile). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15073 Pat's Hellfire Guy: missing casts, presentation or state; vmangos C++ AI `npc_pats_hellfire_guy`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/stranglethorn_vale/stranglethorn_vale.cpp:379 `npc_pats_hellfire_guy` (GetAI_npc_pats_hellfire_guy). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15224 Dream Fog: missing casts, movement or combat controls; vmangos C++ AI `npc_dream_fog`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/dragons_of_nightmare/boss_dragon_of_nightmare.cpp:276 `npc_dream_fog` (GetAI_npc_dream_fog). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15233 Vekniss Guardian: missing casts (Impale), phase or HP rules, speech; vmangos C++ AI `mob_vekniss_guardian`. Bucket 2: C++ script_name. Instance population 531, encounter support unverified."
+description = "Creature 15233 Vekniss Guardian: missing the Impale assist, where each other living guardian within 45 yards in line of sight runs at 2.5 times its run speed to a guardian that drops below a quarter of health and casts Impale on arrival, and the 50-yard aggro radius; vmangos C++ AI `mob_vekniss_guardian`. Bucket 2: C++ script_name. Instance population 531, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_sartura.cpp:610 `mob_vekniss_guardian` (GetAI_mob_vekniss_guardian). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15328 Steam Tonk: missing casts, speech; vmangos C++ AI `npc_steam_tonk`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2301 `npc_steam_tonk` (GetAI_npc_steam_tonk). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 15334 Giant Eye Tentacle: missing casts, movement or combat controls; vmangos C++ AI `mob_giant_eye_tentacle`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:2011 `mob_giant_eye_tentacle` (GetAI_giant_eye_tentacle). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15368 Tonk Mine: missing casts, speech; vmangos C++ AI `npc_tonk_mine`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2291 `npc_tonk_mine` (GetAI_npc_tonk_mine). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 15385 Colonel Zerran: missing phase or HP rules; No vmangos EventAI. Bucket 2: C++ names the entry. Instance population 509, encounter support unverified."
@@ -2443,18 +2419,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:2016 `mob_giant_flesh_tentacle` (GetAI_flesh_tentacle). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15853 Orgrimmar Elite Infantryman: missing casts; vmangos C++ AI `npc_orgrimmar_infantry`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/world_event_wareffort.cpp:1581 `npc_orgrimmar_infantry` (GetAI_npc_orgrimmar_infantry). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15861 Ironforge Infantryman: missing casts, phase or HP rules; vmangos C++ AI `npc_ironforge_infantry`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/world_event_wareffort.cpp:1576 `npc_ironforge_infantry` (GetAI_npc_ironforge_infantry). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15878 Warcaller Finster: missing speech; vmangos C++ AI `npc_aqwar_ch_attack`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -2467,22 +2431,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/temple_of_ahnqiraj.h:72 `NPC_MASTERS_EYE`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15984 Sartura's Royal Guard: missing casts (Knockback outside Whirlwind and threat switches during Whirlwind); vmangos C++ AI `mob_sartura_royal_guard`. Bucket 2: C++ script_name. Instance population 531, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_sartura.cpp:605 `mob_sartura_royal_guard` (GetAI_mob_sartura_royal_guard). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 16052 Malgen Longspear: missing casts, flee or help, movement or combat controls, phase or HP rules, speech; vmangos C++ AI `npc_malgen_longspear`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:544 `npc_malgen_longspear` (GetAI_npc_malgen_longspear). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16075 Kwee Q. Peddlefeet: missing casts; vmangos C++ AI `npc_kwee_peddlefeet`. Bucket 2: C++ script_name. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2388 `npc_kwee_peddlefeet` (GetAI_npc_kwee_peddlefeet, GossipHello_npc_kwee_peddlefeet, QuestRewarded_npc_kwee_peddlefeet). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 16232 Caravan Mule: missing casts; vmangos C++ AI `npc_caravan_mule`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."

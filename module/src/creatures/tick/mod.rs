@@ -214,6 +214,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::brood_afflictions::update(ctx, &tick.scope);
     super::nefarian::update(ctx, &tick.scope);
     super::doan::update(ctx, &tick.scope);
+    super::vekniss::update(ctx, &tick.scope);
     super::scarlet_trainees::update(ctx, &tick.scope);
     super::willey::update(ctx, &tick.scope);
     super::maleki::update(ctx, &tick.scope);

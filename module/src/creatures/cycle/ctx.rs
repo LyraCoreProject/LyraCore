@@ -2014,6 +2014,10 @@ impl SpellListSink for CtxWorld<'_> {
             },
         );
     }
+    fn assign_random_threat(&mut self, caster: &ListCaster) {
+        self.combat_rows.forget();
+        crate::creatures::ahnqiraj::assign_random_threat(self.ctx, caster.guid);
+    }
     fn flee_with_emote(&mut self, guid: u64) {
         self.combat_rows.forget();
         eventai::flee_with_emote(self.ctx, guid);

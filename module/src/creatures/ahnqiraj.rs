@@ -46,6 +46,30 @@ pub(super) fn cast(
     );
 }
 
+/// ScriptedAI::DoResetThreat, then `addThreatDirectly` of 1000 to 2000 on an attacker picked
+/// at random as `SelectAttackingTarget(ATTACKING_TARGET_RANDOM, 0)` picks it, totems excluded.
+pub(crate) fn assign_random_threat(ctx: &ReducerContext, guid: u64) {
+    let attackers: Vec<u64> = crate::threat::ranked(ctx, guid)
+        .into_iter()
+        .filter_map(|(source, _)| ctx.db.game_world_entity().guid().find(source))
+        .filter(|unit| !crate::combat::is_totem(ctx, unit))
+        .map(|unit| unit.guid)
+        .collect();
+    if attackers.is_empty() {
+        return;
+    }
+    let target = attackers[(ctx.random::<u32>() as usize) % attackers.len()];
+    crate::threat::scale_all_threat(
+        ctx,
+        crate::threat::ScaleAllThreat {
+            creature_guid: guid,
+            percent: -100,
+        },
+    );
+    let amount = 1000 + i64::from(ctx.random::<u32>() % 1001);
+    crate::threat::credit_threat(ctx, guid, target, amount);
+}
+
 pub(super) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
     if unit.map_id != RUINS || unit.instance_id == 0 {
         return;
