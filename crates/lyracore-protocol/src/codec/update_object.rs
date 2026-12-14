@@ -17,6 +17,7 @@ const UPDATETYPE_OUT_OF_RANGE_OBJECTS: u8 = 4;
 
 const UPDATEFLAG_SELF: u8 = 0x01;
 const UPDATEFLAG_TRANSPORT: u8 = 0x02;
+const UPDATEFLAG_MELEE_ATTACKING: u8 = 0x04;
 const UPDATEFLAG_ALL: u8 = 0x10;
 const UPDATEFLAG_LIVING: u8 = 0x20;
 const UPDATEFLAG_HAS_POSITION: u8 = 0x40;
@@ -49,6 +50,7 @@ pub(crate) enum CreateMovement {
     /// A unit: its MovementInfo from the flag word through the fall time and its tails.
     Living {
         is_self: bool,
+        melee_victim: Option<u64>,
         movement_info: Vec<u8>,
         running_speed: f32,
         spline: Option<SplineBlock>,
@@ -87,6 +89,7 @@ impl CreateMovement {
         }
         Self::Living {
             is_self,
+            melee_victim: None,
             movement_info,
             running_speed,
             spline,
@@ -97,13 +100,25 @@ impl CreateMovement {
         match self {
             Self::Living {
                 is_self,
+                melee_victim,
                 movement_info,
                 running_speed,
                 spline,
             } => {
                 // vmangos also flags a unit HAS_POSITION; the client reads LIVING first.
                 let self_flag = if *is_self { UPDATEFLAG_SELF } else { 0 };
-                out.push(UPDATEFLAG_HAS_POSITION | UPDATEFLAG_LIVING | UPDATEFLAG_ALL | self_flag);
+                let attacking = if melee_victim.is_some() {
+                    UPDATEFLAG_MELEE_ATTACKING
+                } else {
+                    0
+                };
+                out.push(
+                    UPDATEFLAG_HAS_POSITION
+                        | UPDATEFLAG_LIVING
+                        | UPDATEFLAG_ALL
+                        | self_flag
+                        | attacking,
+                );
                 out.extend_from_slice(movement_info);
                 for speed in [
                     speeds::WALK,
@@ -130,6 +145,9 @@ impl CreateMovement {
                     }
                 }
                 out.extend_from_slice(&1u32.to_le_bytes());
+                if let Some(victim) = melee_victim {
+                    write_packed_guid_u64(out, *victim);
+                }
             }
             Self::Position {
                 position,
@@ -194,6 +212,12 @@ impl ObjectCreate {
 
     pub fn guid(&self) -> u64 {
         self.guid
+    }
+
+    pub fn set_melee_victim(&mut self, victim: u64) {
+        if let CreateMovement::Living { melee_victim, .. } = &mut self.movement {
+            *melee_victim = (victim != 0).then_some(victim);
+        }
     }
 
     pub fn set_freshness(&mut self, freshness: CreateFreshness) {

@@ -19,6 +19,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/update_object/tests.rs", function = "a_melee_create_appends_the_packed_victim_after_the_all_word", rung = "unit" },
     { path = "importer/src/world_import_source_tests.rs", function = "dodge_rates_interpolate_by_class_and_reject_duplicate_levels", rung = "unit" },
     { path = "importer/src/world_import_creatures.rs", function = "a_template_carries_its_rest_and_behaviour_columns", rung = "unit" },
     { path = "importer/src/spell_kind.rs", function = "learned_defenses_have_distinct_effects", rung = "unit" },
@@ -124,9 +125,3 @@ description = "A damaging rear swing from an uncontrolled creature never rolls t
 path = "module/src/combat/swing.rs"
 symbol = "fire_melee_swing"
 evidence = "LyraCore 9b976670f combat/swing.rs:836-970 passes facing to roll_swing but has no Daze roll or cast before reporting damage. vmangos d9173eca Unit.cpp:1655-1699,2265-2266 calls RollDazeOutcome before the swing packet and selects the race's Daze spell for a Character."
-
-[[known_gaps]]
-description = "A viewer entering range of a unit already swinging misses the melee attack flag and packed victim GUID in the CREATE movement block. Core can replay an attack start separately."
-path = "crates/lyracore-protocol/src/codec/update_object.rs"
-symbol = "CreateMovement::write"
-evidence = "vmangos d9173eca src/game/Objects/Object.cpp:328-329,577-588 sets UPDATEFLAG_MELEE_ATTACKING and writes the packed victim when the unit is melee attacking with a victim. Core c16fa4b8f codec/update_object.rs:95-132 writes only position, living, all and optional self flags for living units. native/visibility.rs:269 and native/combat.rs:288-304 handle a separate attack replay."
