@@ -12,6 +12,7 @@ prerequisites = []
 tests = [
     { path = "module/src/areatrigger.rs", function = "portal_translation_only_replaces_an_authored_refusal", rung = "unit" },
     { path = "importer/src/world_import_source_tests.rs", function = "portal_messages_keep_locale_slots_across_missing_translations", rung = "unit" },
+    { path = "module/tests/conformance/tier1.rs", function = "portal_entry_matches_its_golden_trace", rung = "durable_module" },
     { path = "conformance/support/properties/mod.rs", function = "portal_transfer_drops_both_characters_and_only_the_peers_equipment", rung = "unit" },
     { path = "module/src/native/teleport.rs", function = "closing_before_worldport_ack_starts_the_pending_transfer_only", rung = "unit" },
     { path = "module/tests/ghost_instance_entry.rs", function = "a_full_dungeon_interrupts_a_turn_sensitive_channel_but_spares_an_animation_channel", rung = "durable_module" },
