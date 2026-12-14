@@ -43,6 +43,12 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos.rs", function = "direct_field_phase_and_health_commands_keep_world_source_operands", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "direct_fields_decode_only_named_schools_and_flags", rung = "unit" },
+    { path = "module/src/creatures/presentation.rs", function = "wyrmguard_field_writes_replace_only_the_named_resistance", rung = "unit" },
+    { path = "module/src/creatures/presentation.rs", function = "emberseers_mixed_mask_projects_rank_immunity_and_selection_together", rung = "unit" },
+    { path = "module/src/combat/damage.rs", function = "a_percentage_threshold_caps_nonlethal_hits_without_healing_or_notifying", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_death.rs", function = "a_self_hit_obeys_the_integer_percentage_of_maximum_health", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "resolved_stand_state_checks_the_final_pair_and_aborts_on_lookup_failure", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "guarded_map_event_activation_uses_the_local_object_after_the_final_swap", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "direct_starts_search_from_the_initial_actor_and_attacks_swap_instance_creatures", rung = "unit" },
@@ -645,12 +651,6 @@ symbol = "CreatureAI::UpdateAI"
 status = "unverified"
 
 [[known_gaps]]
-description = "eventai.command full-world at most 456, alliance-single at most 107: source commands cannot be translated. Command 4 supports UNIT_FLAG_NOT_ATTACKABLE_1 and UNIT_FLAG_PACIFIED."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_event"
-evidence = "Compatibility Manifest eventai.command, 467 full-world in conformance/vmangos-port-census/creature-ai.md, less the 11 rules a model of the compiler keeps since emote 0 and every TempSummonType translate; the next manifest confirms it. In vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70, generic_scripts 6601 and 6602 add mask 898. On event 5944 data 1, creature_ai_scripts 184002 and 1212801 remove masks 642 and 898 before attacking Taelan. On reaching home, rule 184004 removes mask 131970, including PACIFIED, before attacking the target of map event 5944. Unit::CanAutoAttackTarget checks PACIFIED on the attacker and Spell::CheckCasterAuras checks prevention type 2."
-
-[[known_gaps]]
 description = "EventAI and delayed command 3 resolve fixed points, target offsets, distances from the target edge and random ground points. The ground sampler falls back to the center on a blocked segment. It lacks Detour polygon sampling, flying and swimming placement and the alternate angles used for occupied near points. Instance creature keys require exactly one matching creature on the same map and instance."
 path = "module/src/creatures/eventai/relay/point.rs"
 symbol = "destination"
@@ -703,3 +703,9 @@ description = "Both compilers support idle, random and ordinary waypoint default
 path = "module/src/creatures/eventai/movement.rs"
 symbol = "apply"
 evidence = "World Source 46417908, patch 10. Movement script 56851 switches to eight-yard wandering and back to waypoints under condition 120. Creature AI scripts 1763503 and 1799503 force five-yard wandering and also require commands 68 and 79. See vmangos d9173eca Map::ScriptCommand_SetDefaultMovement and MotionMaster::InitializeNewDefault."
+
+[[known_gaps]]
+description = "The eventai.command aggregate remains open pending a full-world and alliance-single compatibility manifest. Direct command 47 with seekAssistance still fails translation."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_event"
+evidence = "The previous upper bounds were 456 full-world and 107 alliance-single. World Source creature_ai_scripts has 41 distinct script IDs with newly handled operands, including 20 resistance writes (1246003–1246012 and 1246103–1246112), three flag changes (649204, 981601, 1518402), two phase selections (727602, 728602), two combat-stop factions (243401, 981606) and 14 percentage thresholds. Script IDs do not count imported event rules. See vmangos d9173eca src/game/Maps/ScriptCommands.cpp ScriptCommand_FieldSet, ModifyFlags, SetPhase, SetFaction, Invincibility and Flee. Horde Laborer 1471802 requests assistance."

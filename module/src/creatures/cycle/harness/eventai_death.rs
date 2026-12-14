@@ -97,6 +97,27 @@ fn forced_death_bypasses_and_clears_the_floor() {
 }
 
 #[test]
+fn a_self_hit_obeys_the_integer_percentage_of_maximum_health() {
+    for (maximum, remaining) in [(99, 0), (5199, 51)] {
+        let mut world = scenario(definition(vec![
+            CreatureInstruction::SetLethalFloorPercent(1),
+            CreatureInstruction::LethalSelfDamage,
+        ]));
+        {
+            let mut units = world.creatures.borrow_mut();
+            let unit = units.get_mut(&CREATURE).unwrap();
+            unit.max_health = maximum;
+            unit.health = maximum;
+        }
+        aggro(&mut world);
+        assert_eq!(world.corpses.borrow().contains(&CREATURE), remaining == 0);
+        if remaining != 0 {
+            assert_eq!(world.eventai_unit(CREATURE).unwrap().health, remaining);
+        }
+    }
+}
+
+#[test]
 fn a_full_health_self_hit_respects_the_lethal_floor() {
     for enabled in [false, true] {
         let mut world = scenario(definition(vec![

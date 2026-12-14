@@ -896,9 +896,9 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 } else if absorbed > 0 && !target.godmode {
                     dot_absorbed.note(a.target_guid, a.spell_id);
                 }
-                let result = crate::combat::damage_result(cur, amount, duel_finish, || {
-                    crate::combat::lethal_floor_protects(ctx, a.target_guid)
-                });
+                let threshold = crate::combat::damage_threshold(ctx, &target).min(cur);
+                let result =
+                    crate::combat::damage_result(cur, amount, duel_finish, || threshold != 0);
                 match result {
                     crate::combat::DamageResult::EndsDuel(finish) => {
                         pending.insert(a.target_guid, 1);
@@ -907,7 +907,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                         duel_finishes.push((finish.duel_id, finish.winner_guid, a.target_guid));
                     }
                     crate::combat::DamageResult::Floored => {
-                        pending.insert(a.target_guid, 1);
+                        pending.insert(a.target_guid, threshold);
                         crate::combat::commit_death_prevention(ctx, a.target_guid, a.caster_guid);
                     }
                     crate::combat::DamageResult::Dies => {
@@ -928,7 +928,10 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                         pending.remove(&a.target_guid);
                     }
                     crate::combat::DamageResult::Survives => {
-                        pending.insert(a.target_guid, damaged_value(cur, amount as i32));
+                        pending.insert(
+                            a.target_guid,
+                            damaged_value(cur, amount as i32).max(threshold),
+                        );
                     }
                 }
                 if draining {

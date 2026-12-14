@@ -14,6 +14,8 @@ pub struct CreatureLethalDamageFloor {
     pub creature_guid: u64,
     pub definition_revision: u64,
     pub notification_sent: bool,
+    #[default(1u32)]
+    pub threshold: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -30,6 +32,15 @@ pub(crate) fn set_lethal_damage_floor(
     definition_revision: u64,
     enabled: bool,
 ) -> bool {
+    set_damage_threshold(ctx, creature_guid, definition_revision, u32::from(enabled))
+}
+
+pub(crate) fn set_damage_threshold(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    definition_revision: u64,
+    threshold: u32,
+) -> bool {
     let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return false;
     };
@@ -37,7 +48,7 @@ pub(crate) fn set_lethal_damage_floor(
         return false;
     }
     let floors = ctx.db.game_creature_lethal_damage_floor();
-    if !enabled {
+    if threshold == 0 {
         floors.creature_guid().delete(creature_guid);
         return true;
     }
@@ -45,6 +56,7 @@ pub(crate) fn set_lethal_damage_floor(
         creature_guid,
         definition_revision,
         notification_sent: false,
+        threshold,
     };
     match floors.creature_guid().find(creature_guid) {
         Some(_) => {
@@ -95,37 +107,36 @@ pub(crate) fn final_damage(
     lethal_floor_amount(
         target.health,
         post_mitigation,
-        lethal_floor_protects(ctx, target_guid),
+        damage_threshold(ctx, &target),
     )
 }
 
-pub(crate) fn lethal_floor_protects(ctx: &ReducerContext, target_guid: u64) -> bool {
-    let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
-        return false;
-    };
+pub(crate) fn damage_threshold(ctx: &ReducerContext, target: &WorldEntity) -> u32 {
     if target.is_player() || target.dead {
-        return false;
+        return 0;
     }
+    let base = u32::from(target.has_trait(lyracore_shared::constants::creature_traits::UNKILLABLE));
     let floors = ctx.db.game_creature_lethal_damage_floor();
-    target.has_trait(lyracore_shared::constants::creature_traits::UNKILLABLE)
-        || floors.creature_guid().find(target_guid).is_some_and(|row| {
-            let current = crate::creatures::current_definition_revision(ctx, target_guid);
-            if row.definition_revision == current.value {
-                true
-            } else {
-                floors.creature_guid().delete(target_guid);
-                false
-            }
-        })
+    let Some(row) = floors.creature_guid().find(target.guid) else {
+        return base;
+    };
+    if row.definition_revision
+        != crate::creatures::current_definition_revision(ctx, target.guid).value
+    {
+        floors.creature_guid().delete(target.guid);
+        return base;
+    }
+    row.threshold.max(base)
 }
 
-fn lethal_floor_amount(health: u32, post_mitigation: u32, protected: bool) -> FinalDamage {
-    let lethal_prevented = protected && is_lethal(health, post_mitigation);
+// d9173eca Unit::DealDamage caps every hit, even when it would leave the victim alive.
+fn lethal_floor_amount(health: u32, post_mitigation: u32, threshold: u32) -> FinalDamage {
+    let lethal_prevented = threshold != 0 && is_lethal(health, post_mitigation);
     FinalDamage {
-        amount: if lethal_prevented {
-            health.saturating_sub(1)
-        } else {
+        amount: if threshold == 0 {
             post_mitigation
+        } else {
+            post_mitigation.min(health.saturating_sub(threshold))
         },
         absorbed: 0,
         avoided: 0,
@@ -1079,11 +1090,22 @@ mod lethality_tests {
     }
 
     #[test]
+    fn a_percentage_threshold_caps_nonlethal_hits_without_healing_or_notifying() {
+        let hit = lethal_floor_amount(50, 40, 30);
+        assert_eq!(hit.amount, 20);
+        assert!(!hit.lethal_prevented);
+        assert_eq!(lethal_floor_amount(20, 5, 30).amount, 0);
+        let lethal = lethal_floor_amount(50, 60, 30);
+        assert_eq!(lethal.amount, 20);
+        assert!(lethal.lethal_prevented);
+    }
+
+    #[test]
     fn lethal_floor_changes_only_protected_lethal_damage() {
-        assert_eq!(lethal_floor_amount(10, 4, true).amount, 4);
-        assert_eq!(lethal_floor_amount(10, 10, false).amount, 10);
-        assert_eq!(lethal_floor_amount(10, 10, true).amount, 9);
-        assert_eq!(lethal_floor_amount(1, 20, true).amount, 0);
+        assert_eq!(lethal_floor_amount(10, 4, 1).amount, 4);
+        assert_eq!(lethal_floor_amount(10, 10, 0).amount, 10);
+        assert_eq!(lethal_floor_amount(10, 10, 1).amount, 9);
+        assert_eq!(lethal_floor_amount(1, 20, 1).amount, 0);
     }
 
     #[test]

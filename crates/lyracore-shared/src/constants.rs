@@ -54,6 +54,7 @@ pub mod npc_flags {
     pub const QUESTGIVER: u32 = 0x0000_0002;
     // Vanilla VENDOR is 0x4; later expansions use a different numbering.
     pub const VENDOR: u32 = 0x0000_0004;
+    pub const SCRIPT_NPC_FLAGS: u32 = GOSSIP | QUESTGIVER | VENDOR;
     pub const TAXI: u32 = 0x0000_0008;
     pub const TRAINER: u32 = 0x0000_0010;
     pub const SPIRITHEALER: u32 = 0x0000_0020;
@@ -225,6 +226,8 @@ pub mod unit_flags {
     pub const SPAWNING: u32 = 0x0000_0002;
     pub const REMOVE_CLIENT_CONTROL: u32 = 0x0000_0004;
     pub const PLAYER_CONTROLLED: u32 = 0x0000_0008;
+    // vmangos d9173eca UnitDefines.h, exposed to the client by UnitIsPlusMob.
+    pub const PLUS_MOB: u32 = 0x0000_0040;
     pub const NOT_ATTACKABLE_1: u32 = 0x0000_0080;
     pub const IMMUNE_TO_PLAYER: u32 = 0x0000_0100;
     pub const IMMUNE_TO_NPC: u32 = 0x0000_0200;
@@ -239,8 +242,9 @@ pub mod unit_flags {
     pub const IN_COMBAT: u32 = 0x0008_0000;
     pub const TAXI_FLIGHT: u32 = 0x0010_0000;
 
-    /// Command 4 can override spawning, attack protection, both immunities, pacification, stun and selection.
+    /// Command 4 can override spawning, rank, attack protection, both immunities, pacification, stun and selection.
     pub const SCRIPT_UNIT_FLAGS: u32 = SPAWNING
+        | PLUS_MOB
         | NOT_ATTACKABLE_1
         | IMMUNE_TO_PLAYER
         | IMMUNE_TO_NPC

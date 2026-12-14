@@ -259,7 +259,7 @@ pub(crate) trait EventAiWorld {
         &mut self,
         creature_guid: u64,
         revision: DefinitionRevision,
-        enabled: bool,
+        threshold: u32,
     ) -> bool;
     fn eventai_lethal_self_damage(&mut self, guid: u64) -> bool;
     fn eventai_force_death(&mut self, creature_guid: u64) -> bool;
@@ -1059,9 +1059,9 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         | CreatureInstruction::SetFacing(_) => {
             super::mobility::execute(world, context, instruction, linked_choice)
         }
-        CreatureInstruction::SetLethalDamageFloor(_) | CreatureInstruction::ForceDeath => {
-            super::death::execute(world, context, instruction)
-        }
+        CreatureInstruction::SetLethalDamageFloor(_)
+        | CreatureInstruction::SetLethalFloorPercent(_)
+        | CreatureInstruction::ForceDeath => super::death::execute(world, context, instruction),
         CreatureInstruction::InterruptCasts(spell_id) => {
             world.eventai_interrupt_casts(context.creature_guid, *spell_id, false);
             ActionResult::Applied
@@ -1805,6 +1805,7 @@ pub(super) fn instruction_uses_linked_choice(instruction: &CreatureInstruction) 
         | CreatureInstruction::CheckedIncrementPhase(_)
         | CreatureInstruction::SetRangedPosture(_)
         | CreatureInstruction::SetLethalDamageFloor(_)
+        | CreatureInstruction::SetLethalFloorPercent(_)
         | CreatureInstruction::ForceDeath
         | CreatureInstruction::LethalSelfDamage
         | CreatureInstruction::SendScriptEvent(_)
@@ -3144,9 +3145,14 @@ impl EventAiWorld for DatabaseWorld<'_> {
         &mut self,
         creature_guid: u64,
         revision: DefinitionRevision,
-        enabled: bool,
+        threshold: u32,
     ) -> bool {
-        crate::combat::set_lethal_damage_floor(self.ctx, creature_guid, revision.value, enabled)
+        crate::combat::damage::set_damage_threshold(
+            self.ctx,
+            creature_guid,
+            revision.value,
+            threshold,
+        )
     }
 
     fn eventai_lethal_self_damage(&mut self, guid: u64) -> bool {
