@@ -123,6 +123,9 @@ pub(crate) trait EventAiWorld {
         operation: super::MovementOperation,
     ) -> bool;
     fn eventai_move_to(&mut self, guid: u64, selected: u64, step: super::model::PointMove) -> bool;
+    fn eventai_teleport(&mut self, _guid: u64, _step: super::relay::ScriptTeleport) -> bool {
+        false
+    }
     fn eventai_change_npc_flags(&mut self, guid: u64, change: super::RelayFlagChange) -> bool;
     fn eventai_nearest_player(&self, guid: u64, radius: u32) -> Option<u64>;
     fn eventai_turn(&mut self, guid: u64, angle: f32, only_stopped: bool) -> bool;
@@ -671,6 +674,9 @@ fn execute_guarded_instruction<W: EventAiWorld>(
     match instruction {
         CreatureInstruction::LethalSelfDamage => {
             action_outcome(world.eventai_lethal_self_damage(context.creature_guid))
+        }
+        CreatureInstruction::Teleport(step) => {
+            action_outcome(world.eventai_teleport(context.creature_guid, *step))
         }
         CreatureInstruction::MoveTo(step) => {
             let selected = context
@@ -1423,6 +1429,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::TerminateCondition(_)
         | CreatureInstruction::QuestCredit(_)
         | CreatureInstruction::Movement(_)
+        | CreatureInstruction::Teleport(_)
         | CreatureInstruction::MoveTo(_)
         | CreatureInstruction::TurnTo(_)
         | CreatureInstruction::DistanceFromTarget(_)
@@ -2174,6 +2181,15 @@ impl EventAiWorld for DatabaseWorld<'_> {
             change.operation,
         )
         .is_ok()
+    }
+
+    fn eventai_teleport(&mut self, guid: u64, step: super::relay::ScriptTeleport) -> bool {
+        self.ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .is_some_and(|unit| step.apply(self.ctx, unit))
     }
 
     fn eventai_move_to(&mut self, guid: u64, selected: u64, step: super::model::PointMove) -> bool {

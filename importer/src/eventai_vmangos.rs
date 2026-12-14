@@ -1545,6 +1545,7 @@ impl Source {
                 ))
             }
             5 if c.target <= 1 => self.interrupt_casts(c),
+            6 if actor => c.teleport(),
             70 if target == "provided" && self.quests.contains(&a) => Ok(format!("fail-quest:{a}")),
             83 if target == "provided" => Ok("talk-credit".into()),
             7 if c.target == 0
@@ -1781,6 +1782,15 @@ fn compile_summon(
 }
 
 impl Command {
+    fn teleport(&self) -> Result<String, String> {
+        let [map, options, ..] = self.longs;
+        let [x, y, z, o] = self.position;
+        if options != 0 || !self.position.into_iter().all(f32::is_finite) {
+            return Err("command:6:parameters".into());
+        }
+        Ok(format!("teleport:{map}:{x}:{y}:{z}:{o}"))
+    }
+
     fn random_phase(&self) -> Result<String, String> {
         let [a, b, d, e] = self.longs;
         match self.kind {

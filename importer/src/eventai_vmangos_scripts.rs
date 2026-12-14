@@ -815,6 +815,7 @@ impl Compiling<'_> {
                 ))
             }
             5 => source.interrupt_casts(c),
+            6 => c.teleport(),
             7 if d <= 1 && e == 0 && source.quests.contains(&a) => {
                 self.unit_target()?;
                 script.quests.insert(a);
@@ -994,8 +995,8 @@ impl Compiling<'_> {
             // Sethir's generic script swaps the original speaker back from the target slot.
             0 if matches!(self.actor, Party::Target(Kind::Unit)) => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
-            1 | 5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 | 90 if self.actor.kind().is_unit() => {}
-            5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 => return Err(self.refused("source-kind")),
+            1 | 5 | 6 | 8 | 10 | 35 | 70 | 73 | 74 | 83 | 90 if self.actor.kind().is_unit() => {}
+            5 | 6 | 8 | 10 | 35 | 70 | 73 | 74 | 83 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
         Ok(instruction)
@@ -2755,6 +2756,30 @@ mod tests {
                 && row.contains("source>source,skip-unless:117")
                 && row.contains("source>source,set-movement:random-home:8:inherit")
         }));
+    }
+
+    #[test]
+    fn teleport_keeps_the_source_pose_and_refuses_unsupported_options() {
+        let source = source();
+        let mut c = step(6, [0; 4]);
+        c.position = [2942.58, -1390.09, 167.421, 4.2586];
+        let direct = |c: &Command| {
+            source.compile_command(c, &mut super::super::Compiled::default(), &HashSet::new())
+        };
+        assert_eq!(
+            direct(&c).unwrap(),
+            "teleport:0:2942.58:-1390.09:167.421:4.2586"
+        );
+        c.longs[0] = 409;
+        c.flags = SWAP_INITIAL;
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Gossip, c.clone()).unwrap(),
+            "selected>source,teleport:409:2942.58:-1390.09:167.421:4.2586"
+        );
+        c.flags = 0;
+        c.longs[1] = 1;
+        assert!(direct(&c).is_err());
+        assert!(compiled(&source, &[c]).is_err());
     }
 
     #[test]

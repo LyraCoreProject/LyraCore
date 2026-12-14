@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "teleport_keeps_the_source_pose_and_refuses_unsupported_options", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "barthilas_teleports_inside_his_own_instance_and_faces_the_exit", rung = "unit" },
     { path = "module/src/creatures/eventai/relay/start_for_all.rs", function = "zone_starts_keep_pet_inclusion_separate_from_the_zone_id", rung = "unit" },
     { path = "module/src/creatures/eventai/relay/start_for_all.rs", function = "group_runs_the_original_leader_before_other_members_and_never_repeats_the_source", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "dragonslayer_keeps_the_speaker_as_target_even_without_a_waypoint_invoker", rung = "unit" },
@@ -563,12 +565,6 @@ description = "Not yet compared field by field with creature_script_behavior; th
 path = "module/src/creatures/eventai/edges.rs"
 symbol = "eventai_on_receive_emote"
 evidence = "creature_script_behavior step wave; vmangos d9173eca src/game/AI/CreatureEventAI.cpp:838 ReceiveEmote, src/game/Handlers/ChatHandler.cpp:752"
-
-[[known_gaps]]
-description = "Script command 6 (SCRIPT_COMMAND_TELEPORT_TO) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 10 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
 description = "Command 12 prefers a named door, then the final GameObject target, then the source. An already activated door stays in use until reset."
