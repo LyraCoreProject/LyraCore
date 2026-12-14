@@ -564,6 +564,46 @@ fn grants_combat_skill(ability: &SkillAbility, entity: &WorldEntity) -> bool {
         && mask_admits(ability.class_mask, entity.class(), ZeroMask::AdmitsAll)
 }
 
+// Player::UpdateSpellTrainedSkills treats the class specialization flags as
+// sufficient even when learn_on_get_skill is zero (for example Battle Shout).
+fn grant_warrior_tab(ctx: &ReducerContext, entity: &WorldEntity, line: u32) {
+    if entity.class() != 1 || !matches!(line, 256 | 257) {
+        return;
+    }
+    let skills = ctx.db.game_player_skill();
+    if skills
+        .by_character()
+        .filter(entity.guid)
+        .any(|s| s.skill_line == line)
+    {
+        return;
+    }
+    let allowed = ctx
+        .db
+        .game_skill_availability()
+        .by_skill_line()
+        .filter(line)
+        .filter(|row| {
+            mask_admits(row.race_mask, entity.race(), ZeroMask::AdmitsAll)
+                && mask_admits(row.class_mask, entity.class(), ZeroMask::AdmitsAll)
+        })
+        .min_by_key(|row| row.id)
+        .is_some_and(|row| row.flags == (0x10 | 0x400));
+    if allowed {
+        PlayerSkill::insert(
+            ctx,
+            PlayerSkill {
+                id: 0,
+                character_guid: entity.guid,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+                skill_line: line,
+                current: 1,
+                max_rank: 1,
+            },
+        );
+    }
+}
+
 pub(crate) fn grant_combat_skill_on_learn(
     ctx: &ReducerContext,
     guid: u64,
@@ -573,6 +613,11 @@ pub(crate) fn grant_combat_skill_on_learn(
     let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
+    if entity.class() == 1 {
+        for ability in ctx.db.game_skill_ability().by_spell().filter(spell_id) {
+            grant_warrior_tab(ctx, &entity, ability.skill_line);
+        }
+    }
     let cap = skill_cap_for_level(entity.level) as u16;
     let skills = ctx.db.game_player_skill();
     for line in lyracore_shared::trainer::COMBAT_SKILL_LINES {
@@ -1172,6 +1217,19 @@ pub(crate) fn ensure_player_skills(
         }
     }
 
+    if class == 1 {
+        for line in [256u32, 257] {
+            if ctx
+                .db
+                .game_skill_ability()
+                .by_skill_line()
+                .filter(line)
+                .any(|ability| known.contains(&ability.spell_id))
+            {
+                grant_warrior_tab(ctx, &entity, line);
+            }
+        }
+    }
     raise_combat_caps(ctx, guid, level);
 }
 

@@ -740,3 +740,37 @@ fn fishing_equipment_can_turn_a_guaranteed_miss_into_a_catch() {
     request(&mut connection, 0x10a, vec![255, 23]);
     assert_eq!(reel(&mut connection), 2);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn battle_shout_opens_only_the_fury_tab() {
+    let (shard, guid, _) = fixture("warrior-fury-tab");
+    for (id, line, spell) in [(6087u32, 256u32, 6673u32), (6101, 257, 71)] {
+        shard.insert_row(
+            "game_skill_ability",
+            &[
+                ("id", &id),
+                ("spell_id", &spell),
+                ("skill_line", &line),
+                ("class_mask", &1),
+                ("acquire_method", &0),
+            ],
+        );
+        shard.insert_row(
+            "game_skill_availability",
+            &[
+                ("id", &id),
+                ("skill_line", &line),
+                ("class_mask", &1),
+                ("flags", &0x410),
+            ],
+        );
+    }
+    let mut connection = enter(&shard, guid);
+    let _ = fields(&mut connection, guid);
+    assert_eq!(stored_skill(&shard, guid, 256), None);
+    shard.assert_call("debug_learn_spell", &[&guid.to_string(), "6673"]);
+    assert_eq!(skill(&fields(&mut connection, guid), 256), (1, 1, 0, 0));
+    assert_eq!(stored_skill(&shard, guid, 256), Some((1, 1)));
+    assert_eq!(stored_skill(&shard, guid, 257), None);
+}
