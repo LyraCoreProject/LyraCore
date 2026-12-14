@@ -10,6 +10,10 @@ scenarios = ["character_management"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/mod.rs", function = "only_a_successful_rename_invalidates_the_other_players_name_cache", rung = "unit" },
+    { path = "module/src/items/ops.rs", function = "starter_copies_equip_one_at_a_time_then_fill_backpack_stacks", rung = "unit" },
+    { path = "module/src/character.rs", function = "a_rename_marks_the_new_spelling_for_review_without_reordering_the_character", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/char.rs", function = "character_selection_uses_creation_time_then_guid", rung = "unit" },
     { path = "module/src/character.rs", function = "character_creation_obeys_the_faction_mask_and_the_first_pvp_team_except_for_staff", rung = "unit" },
     { path = "module/tests/character_creation_rules.rs", function = "realm_creation_rules_apply_at_creation", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/char.rs", function = "rename_only_sends_the_guid_and_name_on_success", rung = "unit" },
@@ -56,31 +60,7 @@ symbol = "selection_pet"
 evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:168-182 and Objects/Player.cpp:1688-1710 include a current pet for both non-ghost Hunters and Warlocks. Module creatures/hunter_pet.rs hunter_pet_for_owner reads game_hunter_pet and mark_summoned_pet records only a live association."
 
 [[known_gaps]]
-description = "The single-world Character list sorts by GUID alone. When GUID order differs from creation order, vmangos lists the older Character first and uses GUID only to break ties."
-path = "crates/lyracore-protocol/src/codec/char.rs"
-symbol = "build_char_enum"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:168-182 HandleCharEnumOpcode orders by create_time and guid. The codec sorts by guid at char.rs:115-117."
-
-[[known_gaps]]
 description = "Split Realms refuse otherwise valid rename requests. The Realm cannot yet reserve the replacement name while the owning World commits the change and the Realm releases the original reservation."
 path = "module/src/native/character.rs"
 symbol = "rename"
 evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:763-840 checks ownership, rename flag and uniqueness in one Character database. LyraCore only changes the local name index when the Shard holds the entire Realm."
-
-[[known_gaps]]
-description = "A successful rename clears the requirement but does not flag the new name for GM review."
-path = "module/src/native/character.rs"
-symbol = "rename"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp HandleChangePlayerNameOpcodeCallBack sets CHARACTER_FLAG_RENAME_NEEDS_GM_REVIEW. LyraCore stores only rename_required."
-
-[[known_gaps]]
-description = "A starting item quantity larger than one stack is truncated to one stack. vmangos tries to equip the requested copies and stores the remainder in available inventory slots when there is room."
-path = "module/src/items/ops.rs"
-symbol = "grant_starter_item"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:531-543 AddStartingItems and 581-644 StoreNewItemInBestSlots. LyraCore e5550d70a module/src/character.rs:334 and items/ops.rs:35-51,68-104 grant one instance per distinct entry and cap its count at max_stack."
-
-[[known_gaps]]
-description = "Other players in the world receive no SMSG_INVALIDATE_PLAYER for a renamed Character. vmangos broadcasts the GUID globally after the successful rename response and server name-cache update."
-path = "module/src/native/mod.rs"
-symbol = "selection_reply"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp HandleChangePlayerNameOpcodeCallBack calls World.cpp:3092 InvalidatePlayerDataToAllClient, whose SendGlobalMessage visits in-world sessions across teams and maps. LyraCore selection_reply returns SMSG_CHAR_RENAME to the requester without sending observer invalidations."

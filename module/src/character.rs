@@ -214,6 +214,10 @@ pub struct LocalCharacterName {
     #[primary_key]
     pub character_guid: u64,
     pub folded: String,
+    #[default(0i64)]
+    pub created_micros: i64,
+    #[default(false)]
+    pub needs_gm_review: bool,
 }
 
 crate::outside_table_catalog!(game_local_character_name);
@@ -224,11 +228,18 @@ crate::character_owned!(not_transported, fn sweep_transfer_game_local_character_
 
 pub(crate) fn index_character_name(ctx: &ReducerContext, guid: u64, name: &str) {
     let names = ctx.db.game_local_character_name();
+    let mut row = names
+        .character_guid()
+        .find(guid)
+        .unwrap_or(LocalCharacterName {
+            character_guid: guid,
+            folded: String::new(),
+            created_micros: 0,
+            needs_gm_review: false,
+        });
+    row.folded = name.to_lowercase();
     names.character_guid().delete(guid);
-    names.insert(LocalCharacterName {
-        character_guid: guid,
-        folded: name.to_lowercase(),
-    });
+    names.insert(row);
 }
 
 pub(crate) fn name_in_use(ctx: &ReducerContext, name: &str) -> bool {
@@ -478,7 +489,14 @@ fn insert_with_start(
             Err("character create failed".to_string().into())
         };
     }
-    index_character_name(ctx, next_guid, &name);
+    ctx.db
+        .game_local_character_name()
+        .insert(LocalCharacterName {
+            character_guid: next_guid,
+            folded: name.to_lowercase(),
+            created_micros: crate::time::now(ctx).to_micros_since_unix_epoch(),
+            needs_gm_review: false,
+        });
     crate::spell::spellbook::grant_createinfo_spells(
         ctx,
         next_guid,
@@ -1364,4 +1382,25 @@ mod tests {
         assert_eq!(accrue_played_on_persist(now, session_start, 10), 100);
         assert_eq!(accrue_played_on_persist(1_000_000_500, 1_000_000_000, 0), 0);
     }
+}
+
+impl LocalCharacterName {
+    pub(crate) fn renamed(&mut self, name: &str) {
+        self.folded = name.to_lowercase();
+        self.needs_gm_review = true;
+    }
+}
+
+#[test]
+fn a_rename_marks_the_new_spelling_for_review_without_reordering_the_character() {
+    let mut row = LocalCharacterName {
+        character_guid: 12,
+        folded: "former".into(),
+        created_micros: 10,
+        needs_gm_review: false,
+    };
+    row.renamed("Newname");
+    assert_eq!(row.folded, "newname");
+    assert!(row.needs_gm_review);
+    assert_eq!(row.created_micros, 10);
 }
