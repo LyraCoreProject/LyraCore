@@ -1675,3 +1675,38 @@ fn nerubenkan_webs_restore_the_victims_threat_and_scarabs_attack_a_random_attack
     f.pass(T0 + 9002);
     assert_eq!(f.scarabs[1], (CREATURE, 10876, 1, HEALER));
 }
+
+#[test]
+fn emberstrife_emotes_frenzy_on_success_and_weakness_once_below_eleven_percent() {
+    let mut f = fight(10321, 70, 4.0);
+    f.refused.borrow_mut().extend([19983, 9573]);
+    f.passes([T0, T0 + 5000]);
+    assert!(f.casts.is_empty());
+    actor(&mut f, 10321, 59, 4.0);
+    f.refused.borrow_mut().insert(8269);
+    f.pass(T0 + 5001);
+    assert!(f.texts.is_empty());
+    f.refused.borrow_mut().remove(&8269);
+    f.pass(T0 + 5002);
+    assert_eq!(f.casts, [(CREATURE, 8269, CREATURE)]);
+    assert_eq!(f.texts, [(CREATURE, 7797)]);
+    f.pass(T0 + 125_502);
+    assert_eq!(f.cast_spells(), [8269]);
+    f.pass(T0 + 125_503);
+    assert_eq!(f.cast_spells(), [8269, 8269]);
+    actor(&mut f, 10321, 10, 4.0);
+    f.passes([T0 + 125_504, T0 + 125_505]);
+    assert_eq!(
+        f.texts,
+        [(CREATURE, 7797), (CREATURE, 7797), (CREATURE, 11476)]
+    );
+}
+
+#[test]
+fn emberstrife_frenzy_waits_while_above_sixty_percent() {
+    let mut f = fight(10321, 61, 4.0);
+    f.refused.borrow_mut().extend([19983, 9573]);
+    f.passes([T0, T0 + 60_000, T0 + 120_000]);
+    assert!(f.casts.is_empty());
+    assert!(f.texts.is_empty());
+}

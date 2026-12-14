@@ -1232,6 +1232,21 @@ path = "module/src/creatures/stratholme_named.rs"
 function = "the_third_postbox_brings_malown_and_later_boxes_do_nothing"
 rung = "unit"
 
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "emberstrife_emotes_frenzy_on_success_and_weakness_once_below_eleven_percent"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "emberstrife_frenzy_waits_while_above_sixty_percent"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/dire_maul_reactions.rs"
+function = "griniblix_announces_mushgog_razza_and_skarr_as_they_engage"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -1919,12 +1934,6 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:974 `mob_captured_felwood_ooze` (GetAI_mob_captured_felwood_ooze). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
-[[known_gaps]]
-description = "Creature 10321 Emberstrife: missing phase or HP rules, speech; vmangos C++ AI `npc_emberstrife`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp:783 `npc_emberstrife` (GetAI_npc_emberstrife). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
 [[tests]]
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "murkdeep_checks_sunder_stacks_without_delaying_net_and_retries_refused_casts"
@@ -2042,12 +2051,6 @@ description = "Creature 11441 Gordok Brute: missing phase or HP rules, presentat
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2304 `npc_gordok_brute` (GetAI_mob_gordok_brute). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11447 Mushgog: missing speech; vmangos C++ AI `boss_mushgog`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/feralas.cpp:955 `boss_mushgog` (GetAI_Mushgog). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 11460 Alzzin's Minion: missing casts; vmangos C++ AI `npc_alzzins_minion`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."

@@ -146,7 +146,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::anubisath::aggro(ctx, &unit, target);
         crate::creatures::death_talon::aggro(ctx, &unit, target);
         crate::creatures::naxx_hazards::aggro(ctx, &unit, target);
-        if matches!(unit.entry, 11497 | 11498 | 14325) {
+        if matches!(unit.entry, 11447 | 11497 | 11498 | 14325) {
             crate::creatures::dire_maul_reactions::aggro(ctx, &unit);
         }
         crate::creatures::ruins::aggro(ctx, &unit);
