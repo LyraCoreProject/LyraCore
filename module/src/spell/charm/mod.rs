@@ -318,12 +318,24 @@ pub(crate) fn possessor_of(ctx: &ReducerContext, unit_guid: u64) -> Option<u64> 
 
 /// vmangos moves a fleeing or confused Character or possessed creature on the server.
 pub(crate) fn moves_on_its_own(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
-    (unit.is_player() || unit.unit_flags & POSSESSED != 0)
-        && crate::spell::is_fleeing_or_confused(ctx, unit.guid)
+    use crate::creatures::tick::game_creature_spline;
+
+    if unit.is_player() {
+        return crate::spell::is_fleeing_or_confused(ctx, unit.guid);
+    }
+    // FearMovementGenerator<Creature>::Finalize returns control but leaves the
+    // spline running. Unit::IsMovedByPlayer waits for that last leg to finish.
+    if unit.unit_flags & POSSESSED == 0 {
+        return false;
+    }
+    let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+    crate::world::moving_leg(unit, leg.as_ref()).is_some()
+        || crate::spell::is_fleeing_or_confused(ctx, unit.guid)
 }
 
-fn roots(aura: &Aura) -> bool {
+pub(crate) fn roots(aura: &Aura) -> bool {
     crate::modifiers::holds_in_place(aura.eff_kind, aura.eff_p0)
+        && !crate::spell::flees_or_confuses(aura.eff_kind, aura.eff_p0, aura.eff_p1)
 }
 
 fn rooted_by(auras: &[Aura]) -> bool {
@@ -369,6 +381,17 @@ pub(crate) fn control_auras_changed(
     };
     let rooted = rooting.then(|| flipped(rooted_by)).flatten();
     let taken = taking.then(|| flipped(taken_by)).flatten();
+    // Player::Finalize stops the spline at its rendered position before returning control.
+    if taken == Some(false) && lyracore_shared::guid::high(unit_guid) == 0 {
+        if let Some(mut unit) = ctx.db.game_world_entity().guid().find(unit_guid) {
+            use crate::creatures::tick::game_creature_spline;
+            let leg = ctx.db.game_creature_spline().guid().find(unit_guid);
+            if crate::world::moving_leg(&unit, leg.as_ref()).is_some() {
+                crate::creatures::leg::stop(ctx, &mut unit);
+                unit.update(ctx);
+            }
+        }
+    }
     match possessor {
         Some(possessor_guid) if rooted.is_some() || taken.is_some() => {
             crate::native::motion_permit::refresh_character(ctx, possessor_guid);
