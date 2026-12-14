@@ -2451,6 +2451,47 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn torek_has_three_raiders_but_the_warsong_outrider_has_no_follower() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE creature_groups (leader_guid INTEGER, member_guid INTEGER, dist REAL, angle REAL, flags INTEGER);
+             INSERT INTO creature_groups VALUES (32373,32378,3,3.14,15),(32373,32379,3,3.927,15),
+             (32373,32380,3,2.356,15),(52348,52348,150.335,6.11221,1);"
+        );
+        let spawns = [
+            (32373, 12858),
+            (32378, 12859),
+            (32379, 12859),
+            (32380, 12859),
+            (52348, 12864),
+        ]
+        .map(|(guid, entry)| (guid, entry, 0.0, 0.0, 0.0, 0.0, 2, 120, 1));
+        let load = formations(&source, &spawns, &mut Findings::new()).unwrap();
+        assert_eq!(load.rows.len(), 5);
+        for (guid, entry, ..) in spawns {
+            let source = i128::from(world_guid(entry, guid));
+            let row = load
+                .rows
+                .iter()
+                .find(|r| int(r, "source_guid") == source)
+                .unwrap();
+            let solo = entry == 12864;
+            assert_eq!(
+                int(row, "leader_guid"),
+                if solo {
+                    source
+                } else {
+                    i128::from(world_guid(12858, 32373))
+                }
+            );
+            assert_eq!(int(row, "options"), if solo { 0 } else { 15 });
+            assert_eq!(
+                row.get("respawn_in_formation"),
+                Some(&crate::load::Value::Bool(entry == 12859))
+            );
+        }
+    }
+
+    #[test]
     fn formation_options_apply_to_retained_members_on_the_leaders_map() {
         let source = crate::world_source::fixture_sql(
             "CREATE TABLE creature_groups (leader_guid INTEGER, member_guid INTEGER, dist REAL, angle REAL, flags INTEGER);
