@@ -518,6 +518,7 @@ pub(super) fn admit(
         return_z: row.return_z,
         return_o: row.return_o,
         spirit_heal_pet_id: 0,
+        raid_leader: false,
     };
     revive(ctx, guid);
     crate::taxi::end_flight(ctx, guid);
@@ -551,17 +552,7 @@ fn roster(ctx: &ReducerContext, instance_id: u64, side: u8) -> RosterPayload {
         .filter(|player| player.side == side)
         .collect();
     members.sort_unstable_by_key(|player| (player.entered_micros, player.character_guid));
-    // vmangos gives the raid to each arrival that leads its own Group, else to the first arrival.
-    let leads_own_group = |member: &&BattlegroundPlayer| {
-        crate::group::group_of(ctx, member.character_guid)
-            .and_then(|own| ctx.db.game_group().group_id().find(own.group_id))
-            .is_some_and(|own| own.leader_guid == member.character_guid)
-    };
-    let leader = members
-        .iter()
-        .rev()
-        .find(leads_own_group)
-        .or(members.first());
+    let leader = members.iter().find(|m| m.raid_leader).or(members.first());
     RosterPayload {
         leader: leader.map_or(0, |leader| leader.character_guid),
         loot_method: crate::group::loot_method::FFA,
@@ -606,13 +597,50 @@ pub(crate) fn arrived(ctx: &ReducerContext, character_guid: u64) {
     }
 }
 
+// Only an arriving party leader can displace an incumbent. If the incumbent
+// left, retain the first remaining arrival even when the next player joins.
+fn appoint_on_entry(
+    team: &mut [BattlegroundPlayer],
+    arrival: &mut BattlegroundPlayer,
+    leads_party: bool,
+) -> Option<usize> {
+    let incumbent = team.iter().position(|p| p.raid_leader);
+    arrival.raid_leader = leads_party || team.is_empty();
+    if leads_party {
+        let i = incumbent?;
+        team[i].raid_leader = false;
+        return Some(i);
+    }
+    if incumbent.is_some() {
+        return None;
+    }
+    let (i, member) = team
+        .iter_mut()
+        .enumerate()
+        .min_by_key(|(_, p)| (p.entered_micros, p.character_guid))?;
+    member.raid_leader = true;
+    Some(i)
+}
+
 fn join_raid(ctx: &ReducerContext, mut battleground: Battleground, mut player: BattlegroundPlayer) {
     let character_guid = player.character_guid;
     let now = now_micros(ctx);
     let side = player.side;
-    let taken = entered(ctx, battleground.instance_id)
+    let mut team: Vec<_> = entered(ctx, battleground.instance_id)
         .into_iter()
         .filter(|other| other.side == side)
+        .collect();
+    let leads_party = crate::group::group_of(ctx, character_guid)
+        .and_then(|own| ctx.db.game_group().group_id().find(own.group_id))
+        .is_some_and(|own| own.leader_guid == character_guid);
+    if let Some(i) = appoint_on_entry(&mut team, &mut player, leads_party) {
+        ctx.db
+            .game_battleground_player()
+            .character_guid()
+            .update(team[i].clone());
+    }
+    let taken = team
+        .iter()
         .map(|other| RaidSlot::from_wire_or_default(other.raid_slot));
     player.raid_slot = RaidSlot::for_raid_joiner(taken).unwrap_or_default().wire();
     player.entered = true;
@@ -2036,6 +2064,7 @@ mod tests {
             return_z: 0.0,
             return_o: 0.0,
             spirit_heal_pet_id: 0,
+            raid_leader: false,
         }
     }
 
@@ -2065,6 +2094,29 @@ mod tests {
         player.return_x = f32::NAN;
         assert_eq!(login_exit(Some(&player), Some(saved()), |_| false), None);
         assert_eq!(login_exit(Some(&player), None, |_| true), None);
+    }
+
+    #[test]
+    fn the_last_party_leader_to_arrive_keeps_the_raid_until_displaced_or_gone() {
+        let mut first = seat();
+        assert_eq!(appoint_on_entry(&mut [], &mut first, false), None);
+        assert!(first.raid_leader);
+        let mut second = seat();
+        second.character_guid = 2;
+        assert_eq!(
+            appoint_on_entry(std::slice::from_mut(&mut first), &mut second, true),
+            Some(0)
+        );
+        assert!(!first.raid_leader);
+        assert!(second.raid_leader);
+        let mut team = [first, second];
+        let mut third = seat();
+        third.character_guid = 3;
+        assert_eq!(appoint_on_entry(&mut team, &mut third, false), None);
+        assert!(team[1].raid_leader);
+        assert!(!third.raid_leader);
+        assert_eq!(appoint_on_entry(&mut team[..1], &mut third, false), Some(0));
+        assert!(team[0].raid_leader);
     }
 
     #[test]

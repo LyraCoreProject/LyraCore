@@ -9,7 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["party_leadership"]
 deliberate_deviations = []
 prerequisites = []
+known_gaps = []
 tests = [
+    { path = "module/src/battleground/battle.rs", function = "the_last_party_leader_to_arrive_keeps_the_raid_until_displaced_or_gone", rung = "unit" },
     { path = "module/src/group.rs", function = "an_absent_leader_keeps_the_party_for_five_minutes_and_until_someone_can_lead", rung = "unit" },
     { path = "module/src/group.rs", function = "an_online_member_precedes_offline_assistants_when_a_leader_leaves", rung = "unit" },
 ]
@@ -21,9 +23,3 @@ symbol = "WorldSession::HandleGroupSetLeaderOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A battleground recomputes its raid leader from current party leadership. If the announced leader's party disbands, the leader flag and chat permissions can diverge from the last raid roster. vmangos promotes a party leader on arrival."
-path = "module/src/battleground/battle.rs"
-symbol = "roster"
-evidence = "vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:1082-1084 BattleGround::AddOrSetPlayerToCorrectBgGroup. Enter solo, then admit a party leader whose other member leaves the party outside the battleground."
