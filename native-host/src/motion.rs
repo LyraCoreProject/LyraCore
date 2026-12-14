@@ -5,7 +5,7 @@ include!("native_motion_opcodes.rs");
 #[path = "native_movement_flags.rs"]
 mod flags;
 pub(super) use flags::correct_body;
-use flags::{JUMPING, ON_TRANSPORT, SPLINE_ELEVATION, SWIMMING};
+use flags::{FALLING_FAR, JUMPING, ON_TRANSPORT, SPLINE_ELEVATION, SWIMMING};
 // MovementInfo: flags u32, time u32, x, y, z and orientation f32, then fall time u32.
 const MOVEMENT_INFO_BYTES: usize = 28;
 // Optional MovementInfo tails: swim pitch, jump velocity and spline elevation, in bytes.
@@ -44,9 +44,9 @@ pub(super) fn pose(opcode: u32, body: &[u8]) -> Option<Pose> {
         .map(|(_, bytes)| bytes)
         .sum::<usize>()
         + MOVEMENT_INFO_BYTES;
-    // The Module must see every void crossing, including a purely vertical heartbeat.
+    // The Module must see every long fall and void crossing, including a purely vertical heartbeat.
     if float(16) < -500.0
-        || flags & ON_TRANSPORT != 0
+        || flags & (ON_TRANSPORT | FALLING_FAR) != 0
         || body.len() != length
         || !flags::valid_position(float(8), float(12), float(16), float(20))
     {
@@ -175,6 +175,8 @@ mod tests {
 
     #[test]
     fn a_void_crossing_always_reaches_the_module() {
+        let (opcode, body) = movement(0x0ee, FALLING_FAR, 99, 0.0);
+        assert!(pose(opcode, &body).is_none());
         let (opcode, mut body) = movement(0x0ee, 0, 100, 0.0);
         body[16..20].copy_from_slice(&(-500.0f32).to_le_bytes());
         assert!(pose(opcode, &body).is_some());

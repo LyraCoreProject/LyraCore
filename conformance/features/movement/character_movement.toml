@@ -35,6 +35,11 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/src/world.rs"
+function = "undermap_recall_checks_height_and_horizontal_range_before_returning_above_safety"
+rung = "unit"
+
+[[tests]]
+path = "module/src/world.rs"
 function = "fall_damage_curve"
 rung = "unit"
 
@@ -130,9 +135,3 @@ description = "Ten patch-10 creature spawns use cyclic spline patrols. The impor
 path = "importer/src/world_import_creatures.rs"
 symbol = "waypoints"
 evidence = "Patch-10 creature.movement_type = 3; vmangos d9173eca src/game/Movement/CyclicMovementGenerator.cpp CyclicMovementGenerator<Creature>::_setTargetLocation."
-
-[[known_gaps]]
-description = "A Character falling through terrain has no recall to its last safe position. vmangos attempts one when falling far more than 100 yards below terrain or below Z 250 in Warsong Gulch."
-path = "module/src/world.rs"
-symbol = "apply_movement"
-evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoverRelocation saves a position while free to move. Player.h Player::UndermapRecall requires a valid position within 100 horizontal yards and no pending teleport."

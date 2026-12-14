@@ -810,6 +810,7 @@ fn relocate(
         .is_some_and(|character| !character.online);
     let changes_partition = e.map_id != map_id || e.instance_id != instance_id;
     if changes_partition {
+        clear_safe_position(ctx, player_guid);
         crate::duel::flee_by_teleport(ctx, player_guid);
         crate::trade::cancel_trade_for(ctx, player_guid);
         crate::summoning_ritual::character_left(ctx, player_guid);
@@ -1001,9 +1002,10 @@ fn apply_movement(
     }
 
     // Rooted landings still need fall damage; stop receipts and turning remain accepted.
+    let blocked = crate::spell::is_movement_blocked(ctx, mover.guid);
     if movement.carries(movement_flags::STEERING)
         && opcode as u32 != lyracore_shared::opcodes::movement::MSG_MOVE_FALL_LAND
-        && crate::spell::is_movement_blocked(ctx, mover.guid)
+        && blocked
     {
         return Ok(());
     }
@@ -1140,7 +1142,12 @@ fn apply_movement(
     }
 
     if in_void {
+        clear_safe_position(ctx, mover_guid);
         return fall_to_void(ctx, mover_guid);
+    }
+
+    if mover.is_player() && check_undermap(ctx, &mover, blocked) {
+        return Ok(());
     }
 
     if let Some(relay_body) = relay_body {
@@ -1293,6 +1300,92 @@ pub(crate) fn sweep_expired(ctx: &ReducerContext) {
 
 pub(crate) const GRAVITY_YD_PER_S2: f32 = 19.29;
 
+/// Player::SaveNoUndermapPosition keeps one point until recall or departure.
+#[table(accessor = game_undermap_position)]
+pub struct UndermapPosition {
+    #[primary_key]
+    pub character_guid: u64,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+crate::outside_table_catalog!(game_undermap_position);
+
+crate::character_owned!(delete, fn sweep_delete_game_undermap_position(ctx, character_guid) {
+    clear_safe_position(ctx, character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_undermap_position());
+
+fn clear_safe_position(ctx: &ReducerContext, guid: u64) {
+    ctx.db
+        .game_undermap_position()
+        .character_guid()
+        .delete(guid);
+}
+
+impl UndermapPosition {
+    fn destination(&self, x: f32, y: f32, radius: f32) -> Option<[f32; 4]> {
+        // GetDistance2d(Position) subtracts the mover's bounding radius.
+        let distance = ((self.x - x).powi(2) + (self.y - y).powi(2)).sqrt() - radius;
+        // HandleMoverRelocation adds three yards and SaveNoUndermapPosition adds two.
+        (distance <= 100.0).then_some([self.x, self.y, self.z + 5.0, 0.0])
+    }
+}
+
+fn below_map(map_id: u32, z: f32, height: Option<f32>) -> bool {
+    (map_id == lyracore_shared::battleground::WARSONG_GULCH_MAP && z < 250.0)
+        || height.is_some_and(|ground| z + 100.0 < ground)
+}
+
+fn check_undermap(ctx: &ReducerContext, mover: &WorldEntity, blocked: bool) -> bool {
+    let guid = mover.guid;
+    let positions = ctx.db.game_undermap_position();
+    let (x, y, z) = (mover.x, mover.y, mover.z);
+    if mover.movement_flags & movement_flags::FALLING_FAR == 0 {
+        // Flight, fear and confusion already reject client movement above.
+        if !blocked && mover.owner_guid == 0 {
+            let point = UndermapPosition {
+                character_guid: guid,
+                x,
+                y,
+                z,
+            };
+            match positions.character_guid().find(guid) {
+                None => {
+                    positions.insert(point);
+                }
+                Some(old) if (old.x, old.y, old.z) != (x, y, z) => {
+                    positions.character_guid().update(point);
+                }
+                Some(_) => {}
+            }
+        }
+        return false;
+    }
+
+    let height = crate::terrain::ground_z(ctx, mover.map_id, x, y).map(|surface| {
+        // The last model probe can find a floor up to two yards above the terrain.
+        if z + 100.0 >= surface + 2.0 {
+            return surface;
+        }
+        crate::vmap::underground_height(ctx, mover.map_id, x, y, z, surface).unwrap_or(surface)
+    });
+    if !below_map(mover.map_id, z, height) || crate::native::is_teleporting(ctx, guid) {
+        return false;
+    }
+    let Some(point) = positions.character_guid().find(guid) else {
+        return false;
+    };
+    // Even a point too far away is consumed by the attempt.
+    clear_safe_position(ctx, guid);
+    let Some(pose) = point.destination(x, y, crate::combat::reach::bounding_radius(ctx, mover))
+    else {
+        return false;
+    };
+    leap(ctx, guid, mover.map_id, mover.instance_id, pose).is_ok()
+}
+
 /// The highest accepted airborne sample, including heartbeats below the pose write threshold.
 #[table(accessor = game_fall_peak)]
 pub struct FallPeak {
@@ -1428,6 +1521,28 @@ mod tests {
     use super::{fall_damage, snapshot_needs_persist, PERSIST_MAX_DRIFT_YD};
 
     const HEARTBEAT: u16 = lyracore_shared::opcodes::movement::MSG_MOVE_HEARTBEAT as u16;
+
+    #[test]
+    fn undermap_recall_checks_height_and_horizontal_range_before_returning_above_safety() {
+        use lyracore_shared::battleground::WARSONG_GULCH_MAP;
+        assert!(!super::below_map(0, 10.0, Some(110.0)));
+        assert!(super::below_map(0, 9.99, Some(110.0)));
+        assert!(!super::below_map(0, 249.0, None));
+        assert!(!super::below_map(WARSONG_GULCH_MAP, 250.0, None));
+        assert!(super::below_map(WARSONG_GULCH_MAP, 249.99, None));
+
+        let point = super::UndermapPosition {
+            character_guid: 1,
+            x: 10.0,
+            y: 20.0,
+            z: 320.0,
+        };
+        assert_eq!(
+            point.destination(10.0, 120.5, 0.5),
+            Some([10.0, 20.0, 325.0, 0.0])
+        );
+        assert_eq!(point.destination(11.0, 120.5, 0.5), None);
+    }
 
     #[test]
     fn fall_damage_curve() {

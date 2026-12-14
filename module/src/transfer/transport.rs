@@ -31,6 +31,7 @@ pub(crate) const MANIFEST_EXCLUDE: &[&str] = &[
     "game_native_motion_permit",
     "game_knock_back_flight",
     "game_fall_peak",
+    "game_undermap_position",
     "game_local_character_name",
     "game_charm",
     "game_character_relocation",
