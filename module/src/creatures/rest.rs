@@ -119,6 +119,7 @@ pub(crate) fn settle_at_spawn(ctx: &ReducerContext, creature: &WorldEntity) {
 
 /// vmangos `HomeMovementGenerator::Finalize`: shows the rest state again and recasts its Auras.
 pub(crate) fn take_back(ctx: &ReducerContext, creature_guid: u64) {
+    super::cycle::set_chase_mode(ctx, creature_guid, false);
     if let Some(spawn) = rest_spawn(ctx, creature_guid) {
         reload(ctx, &spawn);
     }

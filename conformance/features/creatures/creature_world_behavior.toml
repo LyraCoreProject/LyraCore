@@ -2865,12 +2865,6 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_traits"
 evidence = "Compatibility Manifest creatures.unkillable-script; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template static_flags1 bit 0x8, script_name and creature_ai_events.creature_id with creature spawns, counted by query; the Module runs no script that clears the trait."
 
-[[known_gaps]]
-description = "LyraCore never sends SMSG_SPLINE_MOVE_SET_RUN_MODE when a creature starts to chase."
-path = "module/src/native/creature.rs"
-symbol = "spline_changed"
-evidence = "creature_world_behavior step step_into_sight; vmangos d9173eca src/game/Movement/MovementPacketSender.cpp"
-
 [[tests]]
 path = "importer/src/world_import_creatures.rs"
 function = "a_template_carries_its_rest_and_behaviour_columns"
@@ -3750,4 +3744,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/presentation.rs"
 function = "taelans_permanent_dismount_survives_a_temporary_mount_and_combat"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_chase_switches_to_run_mode_once_even_when_its_destination_changes"
 rung = "unit"
