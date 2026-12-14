@@ -1,4 +1,5 @@
 //! Named creature callbacks from vmangos d9173eca, Wailing Caverns, Naxxramas and Kalimdor.
+mod buru;
 mod marks;
 pub(crate) mod naxx;
 pub(crate) mod noth;
@@ -101,6 +102,7 @@ pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
             | widow::BOSS
             | web::BOSS
             | naxx::STALAGG
+            | buru::BOSS
             | orders::CAPTAIN
             | orders::WARRIOR
     ) {
@@ -206,6 +208,18 @@ pub(super) fn maggot_sight(entry: u32) -> Option<f32> {
 }
 
 pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
+    if unit.map_id == 509 && unit.entry == buru::BOSS {
+        if ctx
+            .db
+            .game_creature_reaction()
+            .creature_guid()
+            .find(unit.guid)
+            .is_none()
+        {
+            arm(ctx, unit, 0);
+        }
+        return;
+    }
     if unit.map_id == 509 && matches!(unit.entry, orders::CAPTAIN | orders::WARRIOR) {
         orders::aggro(ctx, unit);
         return;
@@ -341,6 +355,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
             continue;
         };
         match unit.entry {
+            buru::BOSS => buru::update(ctx, row, &unit, now),
             orders::CAPTAIN | orders::WARRIOR => orders::update(ctx, row, &unit, now),
             noth::BOSS => noth::update(ctx, row, &unit, now),
             widow::BOSS => widow::update(ctx, row, &unit, victim.guid, now),

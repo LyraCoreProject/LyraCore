@@ -2358,12 +2358,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2395 `npc_oozeling_jubjub` (GetAI_npc_oozeling_jubjub). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15521 Hive'Zara Hatchling: missing despawn or emote; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_buru.cpp:43 `NPC_HIVEZARA_HATCHLING`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15612 Krug Skullsplit: missing casts, movement or combat controls, presentation or state, speech; vmangos C++ AI `npc_Krug_SkullSplit`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -3739,4 +3733,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/u2_e/noth.rs"
 function = "noth_cripples_before_each_directional_blink_every_thirty_to_forty_seconds"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/buru.rs"
+function = "buru_hatches_three_timed_adds_once_after_falling_below_twenty_percent"
 rung = "unit"
