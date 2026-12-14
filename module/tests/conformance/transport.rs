@@ -227,6 +227,16 @@ pub(super) fn prepare_character(
     account_name: &str,
     fixture: &FixtureVerb,
 ) -> Result<u64> {
+    prepare_character_with_history(shard, shard_name, account_name, fixture, |_| {})
+}
+
+fn prepare_character_with_history(
+    shard: &Standalone,
+    shard_name: &str,
+    account_name: &str,
+    fixture: &FixtureVerb,
+    history: impl FnOnce(u64),
+) -> Result<u64> {
     let FixtureVerb::Character {
         name,
         race,
@@ -283,6 +293,7 @@ pub(super) fn prepare_character(
         "debug_set_level",
         &[&guid.to_string(), &level.to_string()],
     );
+    history(guid);
     shard.assert_call_database(
         shard_name,
         "debug_spawn_player_entity",
@@ -911,7 +922,11 @@ pub struct MultiOperatorTransport<'a> {
 }
 
 impl<'a> MultiOperatorTransport<'a> {
-    pub fn prepare(shard: &'a Standalone, scenario: &Scenario) -> Result<Self> {
+    pub fn prepare(
+        shard: &'a Standalone,
+        scenario: &Scenario,
+        history: impl Fn(&str, u64),
+    ) -> Result<Self> {
         scenario.validate()?;
         ensure!(
             scenario.schema_version == 4,
@@ -927,8 +942,13 @@ impl<'a> MultiOperatorTransport<'a> {
                 bail!("first fixture must be a Character");
             };
             let account = format!("CONFORMANCE_{}", character.id.to_ascii_uppercase());
-            let guid =
-                prepare_character(shard, shard.shard_name(), &account, &character.fixtures[0])?;
+            let guid = prepare_character_with_history(
+                shard,
+                shard.shard_name(),
+                &account,
+                &character.fixtures[0],
+                |guid| history(&character.id, guid),
+            )?;
             let fixtures = prepare_fixtures(shard, guid, &character.fixtures[1..], at)?;
             let at = login_position(shard, guid, at);
             // Resolve rest before logout so peer CREATE uses the persisted flag.

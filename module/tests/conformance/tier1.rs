@@ -288,7 +288,12 @@ fn run_multi_scenario(
     setup(&shard, golden.scenario())?;
     let virtual_start = VIRTUAL_START_MICROS;
     shard.assert_call("debug_start_virtual_clock", &[&virtual_start.to_string()]);
-    let mut transport = MultiOperatorTransport::prepare(&shard, golden.scenario())?;
+    let mut transport =
+        MultiOperatorTransport::prepare(&shard, golden.scenario(), |actor, guid| {
+            if id == "taxi_single_hop__reconnect" && actor == "actor" {
+                super::taxi_route::seed_passenger_history(&shard, guid);
+            }
+        })?;
     let now = virtual_start / 1_000;
     let observations = runner::run_multi_on(golden.scenario(), &mut transport)?;
     let comparison = compare::compare_multi_observations(
@@ -485,7 +490,12 @@ fn seed_taxi_world(shard: &Standalone, scenario: &wire_client::scenario::Scenari
         "debug_put_terrain_cells",
         &["0", &super::taxi_route::terrain_cells()],
     );
-    seed_start_outfits(shard, &BTreeSet::from([1]))?;
+    if scenario.id == "taxi_single_hop__reconnect" {
+        // Reconnect exposes the equipped weapon's damage and speed, armor and shield block.
+        seed_transaction_world(shard, scenario)?;
+    } else {
+        seed_start_outfits(shard, &BTreeSet::from([1]))?;
+    }
     use lyracore_shared::spell::taxonomy::{A_MOD_STAT_PCT, STAT_SPI};
     seed_warrior_racial(
         shard,
@@ -546,7 +556,11 @@ fn seed_taxi_reconnect_world(
     scenario: &wire_client::scenario::Scenario,
 ) -> Result<()> {
     seed_taxi_world(shard, scenario)?;
-    seed_statements(shard, super::taxi_route::RECONNECT_CHARACTER)?;
+    // The trip to the flight master discovers Stormwind through normal teleport handling.
+    shard.assert_sql(&format!(
+        "UPDATE game_area SET area_bit = {} WHERE id = 1519",
+        super::taxi_route::STORMWIND_BIT
+    ));
     // FactionTemplate.dbc row 20: a monster that attacks players.
     shard.assert_sql("DELETE FROM game_faction_template WHERE id = 20");
     shard.insert_row(
