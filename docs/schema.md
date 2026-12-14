@@ -1377,6 +1377,10 @@ refused. An inactive passive holds no Aura: learning its successor ends it, and 
 gives every other known passive its Aura again, skips it. It is private. The `spellmeta` dump
 family loads it, and packages cannot claim it.
 
+`game_spell_area` (`module/src/spell/tables.rs`) retains the spellmeta location alternatives,
+aura requirements and autocast flags from `spell_area`. Mount casts and dismounts check the
+current area and its parent zone. Reimport spellmeta when deploying this table.
+
 `game_spell_cone` (`module/src/spell/tables.rs`) carries the vmangos `spell_cone` row: the width
 in degrees of a `T_CONE_ENEMY` spell, behind the caster when negative. A cone without a row is 60
 degrees wide. `turn_degrees` turns the cone counterclockwise from the caster's facing: the importer

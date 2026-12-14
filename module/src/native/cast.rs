@@ -33,6 +33,14 @@ fn packet(message: ServerOpcodeMessage) -> Result<Packet, String> {
     lyracore_protocol::world::encode(&message).map_err(|error| error.to_string())
 }
 
+pub(super) fn failure_body(ctx: &ReducerContext, spell: u32, code: u8) -> Vec<u8> {
+    if code == codec::cast_failure::REQUIRES_AREA {
+        codec::build_cast_requires_area(spell, crate::mount::required_area(ctx, spell))
+    } else {
+        codec::build_cast_result_failed(spell, code)
+    }
+}
+
 fn failure(spell: u32, reason: CastRefusalReason) -> Packet {
     Packet {
         opcode: codec::SMSG_CAST_RESULT_OPCODE,
@@ -133,6 +141,7 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::AlreadyOpen => code::ALREADY_OPEN,
         R::LowCastLevel => code::LOW_CASTLEVEL,
         R::NothingToDispel => code::NOTHING_TO_DISPEL,
+        R::RequiresArea => code::REQUIRES_AREA,
         R::NoMountsAllowed => code::NO_MOUNTS_ALLOWED,
     }
 }
@@ -500,7 +509,14 @@ pub(super) fn receive(
         if let Some(pet_refusal) = refusal.pet_refusal {
             replies.push(super::pet::tame_failure_packet(pet_refusal));
         }
-        append_cast_failure(&mut replies, guid, spell, refusal.reason)?;
+        if refusal.reason == CastRefusalReason::RequiresArea {
+            replies.push(Packet {
+                opcode: codec::SMSG_CAST_RESULT_OPCODE,
+                body: failure_body(ctx, spell, cast_result(refusal.reason)),
+            });
+        } else {
+            append_cast_failure(&mut replies, guid, spell, refusal.reason)?;
+        }
         return Err(Rollback::replies(replies, refusal));
     }
     match route {
@@ -649,6 +665,7 @@ mod tests {
             (R::AlreadyOpen, 0x06),
             (R::LowCastLevel, 0x2C),
             (R::NothingToDispel, 0x4E),
+            (R::RequiresArea, 0x5D),
             (R::NoMountsAllowed, 0x4B),
         ] {
             assert_eq!(cast_result(reason), code, "{reason:?}");

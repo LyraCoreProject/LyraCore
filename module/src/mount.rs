@@ -4,7 +4,7 @@ use crate::game_aura;
 use crate::game_player_spell;
 use crate::game_spell;
 use crate::game_world_entity;
-use crate::spell::tables::{game_spell_form, SPELL_ATTR_ONLY_OUTDOORS};
+use crate::spell::tables::{game_spell_area, game_spell_form, SPELL_ATTR_ONLY_OUTDOORS};
 use crate::spell::{CastGateRefusal, CastRefusalReason, A_MOD_SPEED, A_MOUNTED, SPEED_MOUNTED};
 use crate::transport::{game_transport, TransportPassenger};
 use crate::Spell;
@@ -114,8 +114,6 @@ pub(crate) fn place_check_is_due(old_move_ms: u32, move_time_ms: u32) -> bool {
 const MOUNTABLE_INSTANCE_MAPS: [u32; 4] = [209, 269, 309, 509];
 const BOOTY_BAY_AREA: u32 = 35;
 const AHN_QIRAJ_MAP: u32 = 531;
-/// The Qiraji Battle Tanks. vmangos `spell_area` binds them to Ahn'Qiraj, which is all of map 531.
-const AHN_QIRAJ_MOUNTS: [u32; 5] = [25863, 25953, 26054, 26055, 26056];
 /// vmangos `Player::IsOutdoorOnTransport`: where a ship or zeppelin takes a mount, as
 /// (Transport display id, deck offset, radius).
 const TRANSPORT_MOUNT_SPOTS: [(u32, [f32; 3], f32); 4] = [
@@ -133,22 +131,58 @@ fn is_outdoors_only(ctx: &ReducerContext, spell_id: u32) -> bool {
         .is_some_and(|spell| spell.attributes & SPELL_ATTR_ONLY_OUTDOORS != 0)
 }
 
-/// As vmangos, a triggered cast may mount in a dungeon or raid, but not in Booty Bay.
-fn place_refuses_mount(
+pub(crate) fn required_area(ctx: &ReducerContext, spell: u32) -> u32 {
+    ctx.db
+        .game_spell_area()
+        .by_spell()
+        .filter(spell)
+        .min_by_key(|row| row.id)
+        .map_or(0, |row| row.area_id)
+}
+
+fn area_match(required: u32, area: Option<u32>, zone: Option<u32>) -> bool {
+    area == Some(required) || zone == Some(required)
+}
+
+// SpellMgr::GetSpellAllowedInLocationError precedes the ordinary dungeon mount check.
+// The source defines all five temple mounts by zone, including the black tank's inner cast.
+fn mount_location_refusal(
     ctx: &ReducerContext,
     spell_id: u32,
     triggered: bool,
     map_id: u32,
     [x, y, _]: [f32; 3],
-) -> bool {
-    let map_refuses = if AHN_QIRAJ_MOUNTS.contains(&spell_id) {
-        map_id != AHN_QIRAJ_MAP
-    } else {
-        !triggered
-            && !MOUNTABLE_INSTANCE_MAPS.contains(&map_id)
-            && crate::instance::dungeon_row(ctx, map_id).is_some()
-    };
-    map_refuses || crate::terrain::area_id_at(ctx, map_id, x, y) == Some(BOOTY_BAY_AREA)
+) -> Option<CastRefusalReason> {
+    use crate::game_area;
+    let area = crate::terrain::area_id_at(ctx, map_id, x, y);
+    let areas = ctx.db.game_spell_area();
+    let index = areas.by_spell();
+    let mut requirements = index.filter(spell_id).peekable();
+    if requirements.peek().is_some() {
+        let zone = area
+            .and_then(|id| ctx.db.game_area().id().find(id))
+            .map(|row| crate::terrain::zone_of(&row));
+        // Without a terrain cell, use the dungeon's imported top-level zone.
+        let missing_cell = area.is_none() && crate::instance::dungeon_row(ctx, map_id).is_some();
+        if !requirements.any(|row| {
+            area_match(row.area_id, area, zone)
+                || (missing_cell
+                    && ctx
+                        .db
+                        .game_area()
+                        .id()
+                        .find(row.area_id)
+                        .is_some_and(|a| a.map_id == map_id && a.parent_area_id == 0))
+        }) {
+            return Some(CastRefusalReason::RequiresArea);
+        }
+    } else if !triggered
+        && !MOUNTABLE_INSTANCE_MAPS.contains(&map_id)
+        && crate::instance::dungeon_row(ctx, map_id).is_some()
+    {
+        return Some(CastRefusalReason::NoMountsAllowed);
+    }
+    (area == Some(BOOTY_BAY_AREA)).then_some(CastRefusalReason::NoMountsAllowed)
 }
 
 fn is_off_mount_spot(ctx: &ReducerContext, passenger: &TransportPassenger) -> bool {
@@ -200,8 +234,9 @@ pub(crate) fn check_area_auras(
 ) {
     let unit = ctx.db.game_world_entity().guid().find(guid);
     if unit.as_ref().is_none_or(|unit| unit.mount_display_id != 0)
-        && active_mount_spell(ctx, guid)
-            .is_some_and(|id| place_refuses_mount(ctx, id, !far_teleport, map_id, position))
+        && active_mount_spell(ctx, guid).is_some_and(|id| {
+            mount_location_refusal(ctx, id, !far_teleport, map_id, position).is_some()
+        })
     {
         dismount(ctx, guid);
     }
@@ -348,15 +383,19 @@ pub(crate) fn check_mount_cast(
     }
     let off_mount_spot = crate::transport::passenger(ctx, caster.guid)
         .is_some_and(|passenger| is_off_mount_spot(ctx, &passenger));
-    if off_mount_spot
-        || place_refuses_mount(
-            ctx,
-            spell.spell_id,
-            triggered,
-            caster.map_id,
-            [at.x, at.y, at.z],
-        )
-    {
+    if let Some(reason) = mount_location_refusal(
+        ctx,
+        spell.spell_id,
+        triggered,
+        caster.map_id,
+        [at.x, at.y, at.z],
+    ) {
+        return Err(CastGateRefusal::other(
+            reason,
+            "mount spell is not allowed in this area",
+        ));
+    }
+    if off_mount_spot {
         return Err(CastGateRefusal::other(
             CastRefusalReason::NoMountsAllowed,
             "you cannot mount here",
@@ -383,6 +422,14 @@ mod tests {
         )));
         assert!(display_blocks_mounting(304, 49, |_| false));
         assert!(!display_blocks_mounting(50, 49, |id| id == 50));
+    }
+
+    #[test]
+    fn temple_mounts_match_area_or_parent_zone_but_not_the_ruins() {
+        assert!(area_match(3428, Some(3428), None));
+        assert!(area_match(3428, Some(9999), Some(3428)));
+        assert!(!area_match(3428, Some(3429), Some(3429)));
+        assert!(!area_match(3428, None, None));
     }
 
     #[test]

@@ -74,8 +74,8 @@ use crate::spell::tables::{
     game_spell_tool,
 };
 use crate::spell::tables::{
-    game_spell_area_mode, game_spell_book_successor, game_spell_cone, game_spell_script_target,
-    game_spell_target_position, game_spell_threat,
+    game_spell_area, game_spell_area_mode, game_spell_book_successor, game_spell_cone,
+    game_spell_script_target, game_spell_target_position, game_spell_threat,
 };
 use crate::stats::{game_crit_per_agility, game_dodge_per_agility};
 use crate::trainer::{game_trainer_greeting, game_trainer_prerequisite, game_trainer_race};
@@ -603,6 +603,9 @@ fn spellmeta_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Resu
                 row.spell_id > 0
             })
         }
+        "game_spell_area" => keyed!(db, mode, rows, game_spell_area.id, |row| row.id > 0
+            && row.spell_id > 0
+            && row.area_id > 0),
         "game_spell_cone" => keyed!(db, mode, rows, game_spell_cone.spell_id, |row| row.spell_id
             > 0),
         "game_spell_threat" => keyed!(db, mode, rows, game_spell_threat.spell_id, |row| row

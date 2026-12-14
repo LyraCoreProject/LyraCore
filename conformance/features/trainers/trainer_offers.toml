@@ -13,6 +13,9 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/combat.rs", function = "qiraji_crystal_failure_names_the_required_zone", rung = "unit" },
+    { path = "importer/src/world_import_spellmeta.rs", function = "spell_areas_keep_mount_zones_and_alternative_aura_locations", rung = "unit" },
+    { path = "module/src/mount.rs", function = "temple_mounts_match_area_or_parent_zone_but_not_the_ruins", rung = "unit" },
     { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
     { path = "module/tests/operator_creatures.rs", function = "an_operator_can_name_a_mount_race_and_a_profession_prerequisite", rung = "durable_module" },
     { path = "crates/lyracore-package-delta/tests/creature_identifiers.rs", function = "a_package_can_name_a_mount_race_or_a_profession_specialization", rung = "unit" },
@@ -65,12 +68,6 @@ symbol = "ObjectMgr::LoadTrainers"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "The Module does not import spell_area (71 rows for 67 spells). vmangos binds the 5 Ahn'Qiraj Battle Tank spells to area 3428 from it; mount.rs names those spells and map 531 instead. Used outside (4 crystal items), they answer SPELL_FAILED_NO_MOUNTS_ALLOWED, where vmangos answers SPELL_FAILED_REQUIRES_AREA and the client names the zone."
-path = "module/src/mount.rs"
-symbol = "place_refuses_mount"
-evidence = "vmangos SpellMgr::GetSpellAllowedInLocationError and Spell::SendCastResult at d9173eca3ea08dd985c52dabbcc826898d1d0b77; spell_area and item_template in the pinned World Source."
 
 [[known_gaps]]
 description = "Forgetting a later rank leaves the earlier rank out of the client's book until the next login. The Module derives an earlier rank's activity from its known successor, so the earlier rank is active again at once on the server, but only the later rank's SMSG_REMOVED_SPELL is sent; vmangos RemoveSpell with learnLowRank sends SMSG_SUPERCEDED_SPELL back to the earlier rank. No Module path forgets a later rank alone: talents forget their lower ranks, and a skill unlearn forgets every rank. The earlier rank's passive Aura also waits for the next world entry, where vmangos RemoveSpell casts it again through AddSpell; 49 of the links retire a passive rank with an Aura effect, Pet Hardiness 6280 to 6281 among them. 405 forward links are imported."

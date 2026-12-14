@@ -192,7 +192,15 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         GoDelivery::Strike { context, launched } => (launched, context),
     };
     let launch = (!launched).then(|| go_targets(ctx, event));
-    for (audience, packet) in cast_event_messages(event, projectile(ctx, event), launch, context) {
+    for (audience, mut packet) in
+        cast_event_messages(event, projectile(ctx, event), launch, context)
+    {
+        if packet.opcode == codec::SMSG_CAST_RESULT_OPCODE
+            && event.failure_reason == CastRefusalReason::RequiresArea.failure_code()
+        {
+            packet.body =
+                super::cast::failure_body(ctx, event.spell_id, codec::cast_failure::REQUIRES_AREA);
+        }
         deliver(ctx, event.caster_guid, audience, packet);
     }
 }

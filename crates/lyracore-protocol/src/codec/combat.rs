@@ -132,7 +132,7 @@ pub fn build_spell_delayed(caster_guid: u64, delay_ms: u32) -> SMSG_SPELL_DELAYE
     }
 }
 
-/// Send OK after COOLDOWN and before GO to release the client's current spell.
+/// The fixed fields of a failed SMSG_CAST_RESULT.
 pub fn build_cast_result_failed(spell_id: u32, reason: u8) -> Vec<u8> {
     let mut v = spell_id.to_le_bytes().to_vec();
     v.push(0x02);
@@ -192,6 +192,7 @@ pub mod cast_failure {
     pub const ONLY_UNDERWATER: u8 = 0x58;
     pub const OUT_OF_RANGE: u8 = 0x59;
     pub const PACIFIED: u8 = 0x5A;
+    pub const REQUIRES_AREA: u8 = 0x5D;
     pub const SPELL_IN_PROGRESS: u8 = 0x61;
     pub const STUNNED: u8 = 0x64;
     pub const TARGET_AFFECTING_COMBAT: u8 = 0x66;
@@ -209,6 +210,13 @@ pub mod cast_failure {
     pub const WRONG_PET_FOOD: u8 = 0x7D;
 }
 
+pub fn build_cast_requires_area(spell_id: u32, area_id: u32) -> Vec<u8> {
+    let mut body = build_cast_result_failed(spell_id, cast_failure::REQUIRES_AREA);
+    body.extend_from_slice(&area_id.to_le_bytes());
+    body
+}
+
+/// Send OK after COOLDOWN and before GO to release the client's current spell.
 pub fn build_cast_result_ok(spell_id: u32) -> Vec<u8> {
     let mut v = Vec::with_capacity(5);
     v.extend_from_slice(&spell_id.to_le_bytes());
@@ -1369,6 +1377,14 @@ mod tests {
             ..heroic_strike(3, 0, 0)
         }));
         assert_eq!((dodged.hit_info, dodged.damage), (0x11000, 0));
+    }
+
+    #[test]
+    fn qiraji_crystal_failure_names_the_required_zone() {
+        assert_eq!(
+            build_cast_requires_area(25953, 3428),
+            [0x61, 0x65, 0, 0, 2, 0x5D, 0x64, 0x0D, 0, 0]
+        );
     }
 
     #[test]
