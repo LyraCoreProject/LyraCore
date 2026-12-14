@@ -219,6 +219,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::u2_e::update(ctx, &tick.scope);
     super::scarlet_trainees::update(ctx, &tick.scope);
     super::willey::update(ctx, &tick.scope);
+    crate::encounter::sylvanas::update(ctx, &tick.scope);
     super::maleki::update(ctx, &tick.scope);
     super::bat_rider::update(ctx, &tick.scope);
     super::smite::update(ctx, &tick.scope);

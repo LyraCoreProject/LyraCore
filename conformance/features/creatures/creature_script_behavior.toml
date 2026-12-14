@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/encounter/sylvanas.rs", function = "fade_resets_shots_and_pauses_until_five_seconds_even_if_the_victim_leaves", rung = "unit" },
     { path = "module/src/creatures/artorius.rs", function = "artorius_roars_once_at_five_seconds_and_transforms_strictly_after_ten", rung = "unit" },
     { path = "module/src/creatures/simone.rs", function = "simone_shouts_once_at_five_seconds_and_reveals_strictly_after_ten", rung = "unit" },
     { path = "module/src/creatures/simone.rs", function = "precious_pull_and_damage_reach_only_living_simone", rung = "unit" },
@@ -796,12 +797,6 @@ description = "Windsor does not stage the confrontation with Onyxia and complete
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stormwind_city/quest_stormwind_rendezvous.cpp:83-100,595-655,733-741,801-846 npc_reginald_windsor (12580). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Sylvanas (10181) lacks the Fade sequence that follows her victim at 30 yards, resets her shot timers and pauses combat updates for five seconds."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_lady_sylvanas_windrunner src/scripts/eastern_kingdoms/undercity/undercity.cpp:70-136. UpdateAI handles successful spell 20672."
 
 [[known_gaps]]
 description = "Idle Enraged Foulweald (12921) do not approach Karang’s Banner to attack it or end the mound event when hit by 20783."
