@@ -235,6 +235,7 @@ fn mana_shield_multiplier(ctx: &ReducerContext, shield: &Aura) -> f32 {
 
 /// vmangos Unit::CalculateDamageAbsorbAndResist applies school and mana shields before
 /// splitting the remaining damage. The entire transfer counts as absorbed on the first victim.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn absorb_incoming(
     ctx: &ReducerContext,
     attacker_guid: u64,
@@ -242,6 +243,7 @@ pub(crate) fn absorb_incoming(
     incoming: u32,
     school_mask: u8,
     spell_id: u32,
+    periodic: bool,
     mut split_caster: impl FnMut(u64) -> Option<crate::WorldEntity>,
 ) -> u32 {
     if incoming == 0 {
@@ -294,8 +296,8 @@ pub(crate) fn absorb_incoming(
             &caster,
             aura.spell_id,
             school_mask,
-            damage,
-            absorbed,
+            (damage, absorbed),
+            periodic,
         );
     }
     left

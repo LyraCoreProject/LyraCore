@@ -87,6 +87,19 @@ fn emit(ctx: &ReducerContext, source: u64, message: ServerOpcodeMessage, source_
     }
 }
 
+fn feign_resist_replies() -> [ServerOpcodeMessage; 2] {
+    [
+        ServerOpcodeMessage::SMSG_FEIGN_DEATH_RESISTED,
+        ServerOpcodeMessage::SMSG_CANCEL_COMBAT,
+    ]
+}
+
+pub(crate) fn feign_resisted(ctx: &ReducerContext, character_guid: u64) {
+    for reply in feign_resist_replies() {
+        emit(ctx, character_guid, reply, true);
+    }
+}
+
 /// vmangos `Player::SendAttackSwingCancelAttack`: the client stops its melee and ranged attack.
 pub(crate) fn cancel_combat(ctx: &ReducerContext, character_guid: u64) {
     emit(
@@ -382,6 +395,17 @@ fn send_combo_points(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn feign_resist_precedes_cancel_combat_and_both_have_empty_bodies() {
+        let packets =
+            feign_resist_replies().map(|reply| lyracore_protocol::world::encode(&reply).unwrap());
+        assert_eq!(
+            packets.each_ref().map(|packet| packet.opcode),
+            [0x2b4, 0x14e]
+        );
+        assert!(packets.iter().all(|packet| packet.body.is_empty()));
+    }
 
     #[test]
     fn an_attack_on_a_returning_creature_is_silent() {

@@ -11,6 +11,40 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 use super::{bounded as packet, game_native_player};
 use crate::{game_aura, game_world_entity, Aura};
 
+fn dispel_packet(caster: u64, target: u64, spells: Vec<u32>, success: bool) -> Option<Packet> {
+    use lyracore_protocol::messages::vanilla::{Guid, SMSG_DISPEL_FAILED, SMSG_SPELLDISPELLOG};
+    if spells.is_empty() {
+        return None;
+    }
+    let caster = Guid::new(caster);
+    let target = Guid::new(target);
+    Some(packet(if success {
+        ServerOpcodeMessage::SMSG_SPELLDISPELLOG(Box::new(SMSG_SPELLDISPELLOG {
+            victim: target,
+            caster,
+            spells,
+        }))
+    } else {
+        ServerOpcodeMessage::SMSG_DISPEL_FAILED(Box::new(SMSG_DISPEL_FAILED {
+            caster,
+            target,
+            spells,
+        }))
+    }))
+}
+
+pub(crate) fn dispel_log(
+    ctx: &ReducerContext,
+    caster: u64,
+    target: u64,
+    spells: Vec<u32>,
+    success: bool,
+) {
+    if let Some(log) = dispel_packet(caster, target, spells, success) {
+        super::visibility::broadcast(ctx, caster, log.opcode, log.body, false);
+    }
+}
+
 fn modifiers(current: &[Aura], previous: &[&Aura]) -> Vec<Packet> {
     let rows = current
         .iter()
@@ -693,6 +727,22 @@ mod tests {
     use spacetimedb::Timestamp;
 
     use super::*;
+
+    #[test]
+    fn dispel_success_packs_victim_first_and_failure_keeps_full_caster_first() {
+        let success = dispel_packet(5, 7, vec![42], true).unwrap();
+        assert_eq!(success.opcode, 0x27b);
+        assert_eq!(success.body, [1, 7, 1, 5, 1, 0, 0, 0, 42, 0, 0, 0]);
+        let failed = dispel_packet(5, 7, vec![42, 42], false).unwrap();
+        assert_eq!(failed.opcode, 0x262);
+        assert_eq!(
+            failed.body,
+            [5, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 42, 0, 0, 0, 42, 0, 0, 0]
+        );
+        for success in [true, false] {
+            assert!(dispel_packet(5, 7, vec![], success).is_none());
+        }
+    }
 
     fn row(effect_id: u64, stacks: u8, proc_charges: u8) -> Aura {
         Aura {

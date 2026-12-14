@@ -107,16 +107,45 @@ pub(super) fn timer(ctx: &ReducerContext, target: u64, child: u32) {
 
 const WONDERVOLT_FORMS: [u32; 4] = [26272, 26157, 26273, 26274];
 
-pub(super) fn wondervolt(ctx: &ReducerContext, caster: u64, target: u64) {
+fn wondervolt_reaches(
+    (x, y, z): (f32, f32, f32),
+    source_radius: f32,
+    (tx, ty, tz): (f32, f32, f32),
+    target_radius: f32,
+) -> bool {
+    let limit = 1.0 + source_radius + target_radius;
+    (tx - x).powi(2) + (ty - y).powi(2) + (tz - z).powi(2) < limit * limit
+}
+
+pub(super) fn wondervolt(
+    ctx: &ReducerContext,
+    caster: u64,
+    target: u64,
+    dest: Option<(f32, f32, f32)>,
+) {
     let units = ctx.db.game_world_entity();
     let (Some(source), Some(unit)) = (units.guid().find(caster), units.guid().find(target)) else {
         return;
     };
-    let limit = 1.0
-        + crate::combat::reach::bounding_radius(ctx, &source)
-        + crate::combat::reach::bounding_radius(ctx, &unit);
+    // Unowned traps use the user as a proxy caster and supply their location as dest.
+    let (origin, radius) = match dest {
+        Some(point) => (point, 0.389),
+        None => {
+            let at = crate::world::position(ctx, &source);
+            (
+                (at.x, at.y, at.z),
+                crate::combat::reach::bounding_radius(ctx, &source),
+            )
+        }
+    };
+    let at = crate::world::position(ctx, &unit);
     if !crate::helpers::in_same_partition(&unit, source.map_id, source.instance_id)
-        || crate::world::distance_sq(ctx, &source, &unit) >= limit * limit
+        || !wondervolt_reaches(
+            origin,
+            radius,
+            (at.x, at.y, at.z),
+            crate::combat::reach::bounding_radius(ctx, &unit),
+        )
     {
         return;
     }
@@ -131,6 +160,14 @@ pub(super) fn wondervolt(ctx: &ReducerContext, caster: u64, target: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wondervolt_measures_the_gap_from_the_trap_in_three_dimensions() {
+        let user = (10., 10., 10.);
+        assert!(wondervolt_reaches((10., 10., 11.7), 0.389, user, 0.4));
+        assert!(!wondervolt_reaches((10., 10., 11.8), 0.389, user, 0.4));
+        assert!(!wondervolt_reaches((12., 10., 10.), 0.5, user, 0.5));
+    }
 
     #[test]
     fn valentines_choose_pledges_or_gifts_before_applying_adored() {

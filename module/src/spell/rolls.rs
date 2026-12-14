@@ -26,7 +26,7 @@ pub(crate) fn has_crit_effect(effects: &[SpellEffect]) -> bool {
     })
 }
 
-pub(super) fn integer_roll(ctx: &ReducerContext, target_guid: u64, maximum: u32) -> u32 {
+pub(crate) fn integer_roll(ctx: &ReducerContext, target_guid: u64, maximum: u32) -> u32 {
     loop {
         if let Some(roll) = integer_candidate(
             crate::conformance_rolls::draw(

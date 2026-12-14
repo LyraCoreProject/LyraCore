@@ -1,8 +1,15 @@
 //! Death removal in Aura::HandlePeriodicTriggerSpell and Aura::HandleDummy.
 use spacetimedb::{log, ReducerContext};
 
-use super::{cast::resolve::apply_script_auras, cast_aura_triggered, cast_triggered, tables::Shed};
-use crate::{game_world_entity, helpers::in_same_partition, Aura, WorldEntity};
+use super::{
+    cast::resolve::{apply_script_auras, CastOrigin},
+    cast_aura_triggered, cast_triggered,
+    tables::Shed,
+};
+use crate::{
+    game_spell, game_world_entity, helpers::in_same_partition, Aura, Spell, SpellCastEvent,
+    WorldEntity,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Trigger {
@@ -33,6 +40,11 @@ fn mark_caster(target: &WorldEntity, caster: Option<WorldEntity>) -> Option<Worl
     })
 }
 
+// Nature self-casts even if the original caster vanished. Frost checks GetCaster first.
+fn show_mark(child: &Spell, has_caster: bool) -> bool {
+    (child.spell_id == 25040 || has_caster) && CastOrigin::Triggered.sends_launch(child)
+}
+
 pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
     let Some(action) = trigger(aura.spell_id, (aura.effect_id & 3) as u8, cause) else {
         return;
@@ -54,7 +66,29 @@ pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
             // EffectApplyAura needs that original caster for either mark.
             // Place the persistent dummy directly since ordinary triggered
             // casts skip dead recipients.
-            if let Some(caster) = mark_caster(&target, units.guid().find(aura.caster_guid)) {
+            let original = mark_caster(&target, units.guid().find(aura.caster_guid));
+            if let Some(header) = ctx
+                .db
+                .game_spell()
+                .spell_id()
+                .find(child)
+                .filter(|spell| show_mark(spell, original.is_some()))
+            {
+                let launch = SpellCastEvent {
+                    target_guid: guid,
+                    cooldown_ms: header.cooldown_ms,
+                    ..SpellCastEvent::signal(ctx, guid, child, super::SpellCastEventKind::Go)
+                };
+                crate::native::spell::cast_launch(
+                    ctx,
+                    &launch,
+                    None,
+                    &[(guid, 0)],
+                    true,
+                    super::CAST_MISS_NONE,
+                );
+            }
+            if let Some(caster) = original {
                 apply_script_auras(ctx, child, guid, &caster, false);
             }
             return;
@@ -68,6 +102,17 @@ pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn death_marks_show_visible_self_casts_with_a_caster_guard_only_for_frost() {
+        for id in [25040, 23182] {
+            let mut child = Spell::blank(id, "Mark");
+            assert!(!show_mark(&child, true));
+            child.visual_id = 1;
+            assert!(show_mark(&child, true));
+            assert_eq!(show_mark(&child, false), id == 25040);
+        }
+    }
 
     #[test]
     fn adrenaline_explodes_once_from_the_periodic_effect() {

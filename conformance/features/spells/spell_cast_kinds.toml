@@ -822,11 +822,10 @@ path = "module/src/spell/cast/scripted_effect.rs"
 function = "voodoo_blizzard_and_egg_explosion_distinguish_launch_from_credit"
 rung = "unit"
 
-[[known_gaps]]
-description = "Nature and Frost marks persist with the original caster, but applying them directly skips the child spell cast presentation."
+[[tests]]
 path = "module/src/spell/death_triggers.rs"
-symbol = "removed"
-evidence = "The death callbacks for 25042 and 23183 apply 25040 and 23182 through apply_script_auras to reach the dead recipient."
+function = "death_marks_show_visible_self_casts_with_a_caster_guard_only_for_frost"
+rung = "unit"
 
 [[known_gaps]]
 description = "spells.custom-flags: SEND_CHANNEL_VISUAL is held on 17 spells."
@@ -2123,17 +2122,15 @@ path = "module/src/combat/queued_strike.rs"
 symbol = "damage"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectKnockBack; spell_template at build 5875 in the vmangos 4641790 snapshot, attributes & 0x404 with effect 98 and school 0 counted by query."
 
-[[known_gaps]]
-description = "A trap's spell is cast by the unit that sprang it, so a trap's knock back throws that unit backwards from its own facing; vmangos Unit::KnockBackFrom measures the angle from the GameObject that casts it. 1 trap GameObject carries a knock back: Might of Ragnaros 178424, spell 21155."
-path = "module/src/gameobject.rs"
-symbol = "cast_object_spell"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::KnockBackFrom; gameobject_template type 6 whose data3 spell carries effect 98 in the vmangos 4641790 snapshot, counted by query."
-
-[[known_gaps]]
-description = "A knock back throws no creature a Character possesses: only a Character with a world session gets SMSG_MOVE_KNOCK_BACK. vmangos Unit::KnockBack sends it to the Character that moves the unit, so a possessed creature flies."
+[[tests]]
 path = "module/src/spell/knock_back.rs"
-symbol = "knock_back"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::KnockBack and Unit::GetPlayerMovingMe; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/MovementPacketSender.cpp MovementPacketSender::SendKnockBackToController."
+function = "might_of_ragnaros_throws_away_from_the_trap_instead_of_the_users_facing"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/knock_back.rs"
+function = "a_possessed_creature_sends_the_order_to_its_controller"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/school_immunity.rs"
@@ -2302,11 +2299,10 @@ path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
 evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:133 maps it to Spell::EffectSummonPossessed (:2916)."
 
-[[known_gaps]]
-description = "Blessing of Sacrifice logs the transfer through SpellImpactEvent. Its non-melee damage packet omits SPELL_HIT_TYPE_SPLIT and the periodic marker for a transfer from a periodic tick."
-path = "module/src/combat/damage.rs"
-symbol = "land_split_damage"
-evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:2138 passes the original DOT flag and split=true to SpellCaster.cpp:1098-1113. The impact event carries neither flag."
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "sacrifice_transfers_set_split_and_inherit_the_original_tick_marker"
+rung = "unit"
 
 [[known_gaps]]
 description = "Mechanic resistance applies to melee and ranged spell headers. Magic hit rolls and individual effects with a distinct mechanic still ignore it."
@@ -2378,17 +2374,15 @@ path = "module/tests/pet_spells.rs"
 function = "a_dispel_takes_one_stack_from_each_effect_of_the_same_aura_holder"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "A dispel sends neither SMSG_SPELLDISPELLOG for successes nor SMSG_DISPEL_FAILED for resisted attempts. The Module logs only a local count."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_dispel"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDispel at 2575–2604 sends each nonempty result list to nearby clients."
+[[tests]]
+path = "module/src/spell/dispel.rs"
+function = "dispel_logs_each_holder_once_and_every_resisted_attempt_in_draw_order"
+rung = "unit"
 
-[[known_gaps]]
-description = "Winter Wondervolt (26275) replaces the target’s transformations, but a GameObject trap cast measures the one-yard limit from the user instead of the trap."
+[[tests]]
 path = "module/src/spell/cast/scripted_effect/holiday.rs"
-symbol = "wondervolt"
-evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1487-1498 uses the unowned trap as caster and src/game/Spells/SpellEffects.cpp:4040 checks its distance. Module gameobject.rs cast_object_spell passes the user as both units and the trap position as a destination unavailable to scripted_effect::apply."
+function = "wondervolt_measures_the_gap_from_the_trap_in_three_dimensions"
+rung = "unit"
 
 [[known_gaps]]
 description = "Directional summons 23419, 27690–27693 and 27696–27699 snap to terrain and stop before collision, but do not follow the pathfinder’s endpoint or transport offsets."
@@ -2414,23 +2408,20 @@ path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:4763 Spell::EffectStuck uses m_lastSafePosition. importer/src/spell_kind.rs instant_effect_to_kind falls through to E_SCRIPTED and the Module has no built-in teleport for that effect."
 
-[[known_gaps]]
-description = "Muglash’s Brazier Trap (20863) sets Muglash to phase 2 but does not restore the no-interaction flag on the nearest Naga Brazier within 30 yards of the caster."
+[[tests]]
 path = "module/src/spell/cast/scripted_effect.rs"
-symbol = "apply"
-evidence = "vmangos d9173eca SpellEffects.cpp:340-357 sets GO_FLAG_NO_INTERACT on 178247. The build 5875 template starts with flag 16. The hit updates EventAI state only."
+function = "locking_the_brazier_preserves_other_flags_and_never_toggles"
+rung = "unit"
 
-[[known_gaps]]
-description = "Coarse Dynamite (9009) does not schedule a random non-triggered self-cast of 9002, 9003 or 9004 after 1 ms."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 358. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "coarse_dynamite_picks_one_of_three_normal_casts_before_queueing"
+rung = "unit"
 
-[[known_gaps]]
-description = "Gordunni Trap (19395) does not make the target cast 19394 or 11756 at random and deactivate the casting GameObject."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 475. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
+[[tests]]
+path = "module/src/gameobject.rs"
+function = "only_gordunni_trap_rolls_one_of_two_self_casts_on_the_user"
+rung = "unit"
 
 [[known_gaps]]
 description = "Arcane Vacuum’s summon (21150) uses the first ground-adjusted point in front of Azuregos even when another unit occupies it or line of sight is blocked."
@@ -2444,7 +2435,7 @@ function = "deep_wounds_compares_carried_hands_even_without_an_active_victim"
 rung = "unit"
 
 [[known_gaps]]
-description = "Crystal Prison (23019) lacks the caster’s world mask, creating spell ID and spawn animation. When no respawn is armed, the prison and creature use the spawn delay or the default creature respawn delay."
+description = "Crystal Prison (23019) lacks the caster’s world mask and creating spell ID. When no respawn is armed, the prison and creature use the spawn delay or the default creature respawn delay."
 path = "module/src/spell/cast/scripted_effect/summon.rs"
 symbol = "crystal_prison"
 evidence = "vmangos d9173eca SpellEffects.cpp:1001-1037 reads GetRespawnTime before ForcedDespawn, sets the spell ID and world mask and sends the spawn animation. ObjectSummon carries ownership through place_at but has no fields for the mask or spell. Living LyraCore spawns normally have their respawn timer disabled."
@@ -2471,11 +2462,10 @@ path = "module/src/creatures/viscidus.rs"
 function = "viscidus_counts_each_glob_once_and_keeps_pending_growth_after_reform"
 rung = "unit"
 
-[[known_gaps]]
-description = "Forgiveness (28697) omits the delayed kill after rechecking caster presence and target life one batch later."
-path = "module/src/spell/cast/scripted_effect.rs"
-symbol = "outcome"
-evidence = "vmangos d9173eca SpellEffects.cpp:1329 schedules the kill after BATCHING_INTERVAL. The Module has no delayed kill for 28697."
+[[tests]]
+path = "module/src/spell/delayed_script.rs"
+function = "forgiveness_rechecks_life_and_partition_after_one_batch"
+rung = "unit"
 
 [[known_gaps]]
 description = "Dark Iron Drunk Mug (14813) and Attract Jubjub (23845) omit walking to the original mug or nearby 165578 respectively. The former also skips spawning 165738 for 30 seconds when the target lacks 14823."
@@ -2528,11 +2518,10 @@ path = "module/src/spell/cast/scripted_effect.rs"
 function = "arugal_leaves_on_dimensional_portals_dummy_effect"
 rung = "unit"
 
-[[known_gaps]]
-description = "Hakkar Power Down (24693) omits setting key 0 to 0 on the caster’s instance."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect line 3835. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
+[[tests]]
+path = "module/src/spell/cast/scripted_effect.rs"
+function = "hakkar_power_down_refreshes_the_instance_on_the_script_effect_only"
+rung = "unit"
 
 [[known_gaps]]
 description = "Berserking (20554, 26296, 26297) casts 26635 with matching base points but does not set the Berserking aura state."
@@ -2571,11 +2560,10 @@ path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "flesh_hunter_retries_ticks_on_the_saved_top_threat_target_and_spits_once"
 rung = "unit"
 
-[[known_gaps]]
-description = "Stoned 10255 does not root the creature caster and make it unselectable until removal."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1674-1685. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action. See 1880-1890."
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "stoned_holds_only_the_creature_caster_and_releases_selectability"
+rung = "unit"
 
 [[known_gaps]]
 description = "Force Create Elemental Totem 13910 starts the player target’s normal self-cast of 13909 but omits text 5428 from the caster."
@@ -2583,11 +2571,10 @@ path = "module/src/spell/scripted_aura.rs"
 symbol = "applied"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1718-1729 calls DoScriptText before the player casts. importer/src/eventai_vmangos.rs exports only the broadcast rows referenced by its compiled scripts."
 
-[[known_gaps]]
-description = "Cologne 26681 and Perfume 26682 lack the delayed player self-cast of Detect Amore 26802 and delayed removal when the fragrance ends."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2065-2088. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
+[[tests]]
+path = "module/src/spell/delayed_script.rs"
+function = "fragrances_delay_both_player_actions_by_one_millisecond"
+rung = "unit"
 
 [[known_gaps]]
 description = "Permanent Feign Death 29266 stops creature movement and combat, interrupts the casts and channels that hostile units aim at the creature, clears threat and toggles the feigned state and dead display. It does not explicitly restore movement when removed."
@@ -2595,17 +2582,15 @@ path = "module/src/spell/scripted_aura.rs"
 symbol = "permanent_feign"
 evidence = "vmangos d9173eca SpellAuras.cpp:2103 and Unit::SetFeignDeath call RestoreMovement on exit. scripted_aura.rs updates the target, its own cast and the casts aimed at it."
 
-[[known_gaps]]
-description = "Sentry Totem 6495 does not switch the player camera to the air totem on application or reset it on removal."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2182-2196. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "sentry_view_uses_only_the_air_totem_and_resets_without_it_or_on_removal"
+rung = "unit"
 
-[[known_gaps]]
-description = "On expiry of 11826 a player caster does not cast 11828 at the target using the original cast item."
-path = "module/src/spell/tables.rs"
-symbol = "shed_in_scope"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1891-1898. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "expiry_of_11826_keeps_the_players_original_item_and_target"
+rung = "unit"
 
 [[known_gaps]]
 description = "Undying Soul 20939 lacks its expiry check for a living player caster outside combat and taxi flight, resurrection sickness, and death near a graveyard or fallback teleport at one health."
@@ -2619,22 +2604,20 @@ path = "module/src/spell/scheduler.rs"
 symbol = "tick_due"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1743-1750. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. module/src/spell/scheduler.rs:359-371,791-816 has no periodic dummy dispatch. See also 6443-6454. See 1948-1957 and 6466-6494."
 
-[[known_gaps]]
-description = "Sleep visuals 6606, 16093 and 14915 lack the 500 ms delayed sleep emote and sleeping stand state."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2033-2047. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. "
+[[tests]]
+path = "module/src/spell/delayed_script.rs"
+function = "sleep_delays_the_emote_and_stand_byte_by_half_a_second"
+rung = "unit"
 
 [[tests]]
 path = "module/src/spell/proc.rs"
 function = "ascendance_starts_with_six_charges_even_with_a_proc_overlay"
 rung = "unit"
 
-[[known_gaps]]
-description = "Orb of Deception 16739 lacks race and gender specific display selection and scale adjustment."
+[[tests]]
 path = "module/src/spell/presentation.rs"
-symbol = "transform_template"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2644-2700. At build 5875 its transform has misc value zero. Core c16fa4b8f importer/src/spell.rs:437 treats it as a creature entry and presentation.rs:24-65 looks up a template without this selection."
+function = "deception_uses_the_display_gender_and_exchanges_gnome_and_tauren_scales"
+rung = "unit"
 
 [[tests]]
 path = "module/src/spell/scripted_aura.rs"
@@ -2661,11 +2644,10 @@ path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
 function = "create_object_uses_exact_entity_run_speed"
 rung = "unit"
 
-[[known_gaps]]
-description = "A summoned totem or slot GameObject appears without its spawn animation. vmangos sends SMSG_GAMEOBJECT_SPAWN_ANIM to viewers when a totem is summoned and when EffectSummonObject places a slot object. LyraCore has no producer for that reply."
+[[tests]]
 path = "module/src/native/object.rs"
-symbol = "despawn_anim"
-evidence = "vmangos d9173eca src/game/Objects/Object.cpp:2352-2357 WorldObject::SendObjectSpawnAnim, called from src/game/Objects/Totem.cpp:99 Totem::Summon and src/game/Spells/SpellEffects.cpp:5213 Spell::EffectSummonObject. LyraCore module/src/native/object.rs:251 has despawn_anim, but nothing builds opcode 0x0214."
+function = "totems_and_slot_objects_animate_for_their_own_viewers"
+rung = "unit"
 
 [[known_gaps]]
 description = "Eating or drinking shows no animation. When a generic Aura that standing cancels starts a food or drink effect, vmangos plays the eat emote on apply. While the Aura lasts, it sends SMSG_PLAY_SPELL_VISUAL with the food or drink visual kit on each Aura heartbeat. LyraCore sends neither."
@@ -2673,11 +2655,10 @@ path = "module/src/native/aura.rs"
 symbol = "changed"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:1583-1625 Aura::HandlePeriodicFoodSpellVisualKit and SpellAuras.cpp:7388-7391 Aura::Heartbeat; src/game/Objects/Unit.cpp:10739-10744 Unit::SendPlaySpellVisualKit. LyraCore module/src/native/aura.rs:521 changed relays Aura state but sends no emote or visual kit."
 
-[[known_gaps]]
-description = "A Character whose Feign Death a nearby creature resists is not told. vmangos sends that Character SMSG_FEIGN_DEATH_RESISTED and SMSG_CANCEL_COMBAT. LyraCore spares the Auras that a successful Feign Death would interrupt and sends neither."
-path = "module/src/spell/control.rs"
-symbol = "feign_death_resisted"
-evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:9228-9238 Unit::SetFeignDeath sends SendFeignDeathResisted and SendAttackSwingCancelAttack when success is false. LyraCore module/src/spell/control.rs:734-760 feign_death_resisted and control.rs:848 return early without a packet."
+[[tests]]
+path = "module/src/native/combat.rs"
+function = "feign_resist_precedes_cancel_combat_and_both_have_empty_bodies"
+rung = "unit"
 
 [[known_gaps]]
 description = "A damage Proc Aura such as Lightning Shield never misses or fully resists its victim. vmangos rolls SpellHitResult for each proc. On a miss it deals nothing and sends SMSG_PROCRESIST to viewers. LyraCore applies only partial resistance and always deals the damage."
@@ -2696,3 +2677,8 @@ description = "A Character's non-triggered spell with delayable effects lands on
 path = "module/src/spell/cast/impact.rs"
 symbol = "impact_toward"
 evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:829-863 CanDelaySpellDueToBatching and GetSpellBatchingEffectDelay, src/game/World.cpp:3236-3241 GetDelayUntilNextSpellBatchingInterval; World.cpp:997 and mangosd.conf.dist.in:1352 Spell.EffectDelay = 400. LyraCore module/src/spell/cast/impact.rs:118-127 returns None (lands in the cast) for a zero-speed spell."
+
+[[tests]]
+path = "module/src/native/aura.rs"
+function = "dispel_success_packs_victim_first_and_failure_keeps_full_caster_first"
+rung = "unit"

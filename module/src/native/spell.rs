@@ -60,9 +60,10 @@ pub(crate) fn send_spell_go(ctx: &ReducerContext, caster: u64, spell: u32, targe
     deliver(ctx, caster, EventAudience::Everyone, message(go));
 }
 
-/// vmangos `MovementPacketSender::SendKnockBackToController`: the client throws its Character.
+/// vmangos `MovementPacketSender::SendKnockBackToController`: the controller receives the order for its mover.
 pub(crate) fn knock_back(
     ctx: &ReducerContext,
+    controller: u64,
     guid: u64,
     direction: (f32, f32),
     horizontal_speed: f32,
@@ -70,7 +71,7 @@ pub(crate) fn knock_back(
 ) {
     let counter = super::movement_orders::issue(
         ctx,
-        guid,
+        controller,
         guid,
         super::movement_orders::MovementChange::KnockBack(
             super::movement_orders::KnockBackMotion {
@@ -88,7 +89,7 @@ pub(crate) fn knock_back(
         horizontal_speed,
         vertical_speed,
     );
-    super::send_raw_to_character(ctx, guid, opcode, body);
+    super::send_raw_to_character(ctx, controller, opcode, body);
 }
 
 pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery: GoDelivery) {
@@ -350,24 +351,42 @@ fn projectile(ctx: &ReducerContext, event: &SpellCastEvent) -> Option<(u32, u32)
     crate::combat::ranged_projectile(ctx, event.caster_guid)
 }
 
-pub(crate) fn spell_impact(ctx: &ReducerContext, event: &SpellImpactEvent) {
+pub(crate) fn spell_impact(
+    ctx: &ReducerContext,
+    event: &SpellImpactEvent,
+    split_periodic: Option<bool>,
+) {
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
-    let packet = message(ServerOpcodeMessage::SMSG_SPELLNONMELEEDAMAGELOG(Box::new(
-        codec::build_spell_non_melee_damage_log(
-            event.target_guid,
-            event.caster_guid,
-            event.spell_id,
-            event.damage,
-            event.school,
-            event.is_crit,
-            event.resisted,
-            event.absorbed,
-            event.blocked,
-        ),
-    )));
-    deliver(ctx, event.caster_guid, EventAudience::Everyone, packet);
+    deliver(
+        ctx,
+        event.caster_guid,
+        EventAudience::Everyone,
+        impact_packet(event, split_periodic),
+    );
+}
+
+fn impact_packet(event: &SpellImpactEvent, split_periodic: Option<bool>) -> Packet {
+    let mut log = codec::build_spell_non_melee_damage_log(
+        event.target_guid,
+        event.caster_guid,
+        event.spell_id,
+        event.damage,
+        event.school,
+        event.is_crit,
+        event.resisted,
+        event.absorbed,
+        event.blocked,
+    );
+    if let Some(periodic) = split_periodic {
+        // The binding names bit 0x08 for melee. SpellDefines.h calls it SPELL_HIT_TYPE_SPLIT.
+        log.hit_info = wow_world_messages::vanilla::HitInfo::EarlyCriticalHit;
+        log.periodic_log = periodic;
+    }
+    message(ServerOpcodeMessage::SMSG_SPELLNONMELEEDAMAGELOG(Box::new(
+        log,
+    )))
 }
 
 fn damage_log(row: &SpellCastEvent) -> Option<Packet> {
@@ -916,6 +935,34 @@ mod tests {
             assert_eq!(packets.len(), 1);
             assert_eq!(packets[0].1.opcode, 0x0250);
             assert!(matches!(packets[0].0, EventAudience::Everyone));
+        }
+    }
+
+    #[test]
+    fn sacrifice_transfers_set_split_and_inherit_the_original_tick_marker() {
+        let hit = SpellImpactEvent {
+            id: 0,
+            caster_guid: 1,
+            target_guid: 2,
+            spell_id: 6940,
+            created_at: spacetimedb::Timestamp::UNIX_EPOCH,
+            damage: 17,
+            school: 0,
+            is_crit: false,
+            resisted: 0,
+            absorbed: 0,
+            map_id: 0,
+            instance_id: 0,
+            grid_x: 0,
+            grid_y: 0,
+            blocked: 0,
+        };
+        for (origin, periodic, flags) in [(None, 0, 0u32), (Some(false), 0, 8), (Some(true), 1, 8)]
+        {
+            let packet = impact_packet(&hit, origin);
+            assert_eq!(packet.opcode, 0x0250);
+            assert_eq!(packet.body[21], periodic);
+            assert_eq!(&packet.body[27..31], &flags.to_le_bytes());
         }
     }
 

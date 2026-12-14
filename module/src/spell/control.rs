@@ -205,7 +205,7 @@ pub(crate) fn control_status(
         Some(UnitControl::Incapacitated)
     } else if has(M_FEAR) && !auras.iter().any(prevents_fleeing_aura) {
         Some(UnitControl::Feared)
-    } else if has(M_ROOT) {
+    } else if has(M_ROOT) || stoned(ctx, unit_guid) {
         Some(UnitControl::Rooted)
     } else {
         None
@@ -397,8 +397,22 @@ pub(crate) fn is_fleeing_or_confused(ctx: &ReducerContext, unit_guid: u64) -> bo
     fleeing_or_confused_by(auras_on(ctx, unit_guid))
 }
 
+// Stoned belongs to the creature that cast the dummy Aura, even when held by another unit.
+fn stoned(ctx: &ReducerContext, guid: u64) -> bool {
+    lyracore_shared::guid::is_unit(guid)
+        && crate::pass::unit(ctx, guid).is_some_and(|unit| {
+            unit.unit_flags & lyracore_shared::constants::unit_flags::NOT_SELECTABLE != 0
+        })
+        && ctx
+            .db
+            .game_aura()
+            .by_caster()
+            .filter(guid)
+            .any(|a| a.spell_id == 10255 && a.eff_kind == A_FLAG)
+}
+
 pub(crate) fn is_rooted(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    has_control_mechanic(ctx, unit_guid, M_ROOT)
+    has_control_mechanic(ctx, unit_guid, M_ROOT) || stoned(ctx, unit_guid)
 }
 
 pub(crate) fn is_feared(ctx: &ReducerContext, unit_guid: u64) -> bool {
@@ -437,7 +451,7 @@ pub(crate) fn is_action_blocked(ctx: &ReducerContext, unit_guid: u64) -> bool {
 }
 
 pub(crate) fn is_movement_blocked(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    auras_on(ctx, unit_guid).any(|a| crate::spell::charm::roots(&a))
+    auras_on(ctx, unit_guid).any(|a| crate::spell::charm::roots(&a)) || stoned(ctx, unit_guid)
 }
 
 pub(crate) fn is_self_movement_suppressed(ctx: &ReducerContext, unit_guid: u64) -> bool {
@@ -450,7 +464,7 @@ pub(crate) fn is_self_movement_suppressed(ctx: &ReducerContext, unit_guid: u64) 
     }
     let held = |mechanic| mechanics.contains(&mechanic);
     let feared = held(M_FEAR) && !prevented;
-    cc_blocks(held(M_STUN), held(M_ROOT), feared, held(M_POLY)).2
+    cc_blocks(held(M_STUN), held(M_ROOT), feared, held(M_POLY)).2 || stoned(ctx, unit_guid)
 }
 
 pub(crate) fn breaks_on_damage(aura_interrupt: u16) -> bool {
@@ -867,6 +881,15 @@ pub(crate) fn break_auras_on_aura_landed(
         match (effect.kind, effect.p0_kind, effect.p1 & SOURCE_AURA_MASK) {
             (A_MOUNTED, ..) => |held| held.aura_interrupt & BREAK_ON_MOUNT != 0,
             (A_FLAG, _, AURA_FEIGN_DEATH) if feign_death_resisted(ctx, target_guid, spell) => {
+                if ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(target_guid)
+                    .is_some_and(|unit| unit.is_player())
+                {
+                    crate::native::combat::feign_resisted(ctx, target_guid);
+                }
                 // The Aura remains removable, but it never grants UNIT_STATE_FEIGN_DEATH.
                 if let Some(mut aura) = ctx.db.game_aura().id().find(aura_id) {
                     aura.eff_p1 |= FEIGN_RESISTED;

@@ -21,6 +21,7 @@ pub(crate) use outcome::{
 pub(crate) use presentation::{native_character_scale, recompute_display};
 pub(crate) mod bonuses;
 mod control;
+pub(crate) mod delayed_script;
 mod dispel;
 mod effects;
 mod formulas;
@@ -112,7 +113,7 @@ pub(crate) use power::{healing_power, seal_amount_and_spell, spell_crit_chance, 
 pub(crate) use resist::{apply_resistance, resist_magic_damage};
 #[cfg(feature = "debug_reducers")]
 pub(crate) use rolls::magic_miss_bp;
-pub(crate) use rolls::{can_crit, has_crit_effect};
+pub(crate) use rolls::{can_crit, has_crit_effect, integer_roll};
 pub(crate) use scheduler::is_due_for_expiry;
 pub(crate) use scheduler::{
     apply_cast_spell_at, do_cancel_aura, do_cancel_cast, do_cast_spell, do_resurrect_response,

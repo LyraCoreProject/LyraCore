@@ -3385,13 +3385,18 @@ fn trigger_linked_trap(
     trigger_trap(ctx, user, object, &template, trap, spell);
 }
 
+fn gordunni_child(spell: u32, roll: impl FnOnce() -> bool) -> Option<u32> {
+    (spell == 19395).then(|| if roll() { 19394 } else { 11756 })
+}
+
+/// Returns whether the spell itself deactivated the object, regardless of remaining charges.
 pub(crate) fn cast_object_spell(
     ctx: &ReducerContext,
     user: &crate::WorldEntity,
     guid: u64,
     [x, y, z]: [f32; 3],
     spell_id: u32,
-) {
+) -> bool {
     let owner = script::creator(ctx, guid);
     let caster = (owner != 0)
         .then(|| ctx.db.game_world_entity().guid().find(owner))
@@ -3402,10 +3407,24 @@ pub(crate) fn cast_object_spell(
     request.dest = Some((x, y, z));
     if let Err(reason) = crate::spell::cast_from_trap(ctx, &request) {
         spacetimedb::log::info!("gameobject {guid} spell {spell_id}: {reason}");
-    } else {
-        crate::battleground::spells::banner_trigger(ctx, guid, user.guid, spell_id);
-        lifecycle::cannon_prep(ctx, guid, user.guid, spell_id);
+        return false;
     }
+    crate::battleground::spells::banner_trigger(ctx, guid, user.guid, spell_id);
+    lifecycle::cannon_prep(ctx, guid, user.guid, spell_id);
+    let Some(child) = gordunni_child(spell_id, || {
+        crate::spell::integer_roll(ctx, user.guid, 1) != 0
+    }) else {
+        return false;
+    };
+    if let Err(reason) =
+        crate::spell::cast_triggered(ctx, user.guid, child, user.level as u8, user.guid)
+    {
+        spacetimedb::log::info!("Gordunni Trap child {child}: {reason}");
+    }
+    if let Some(object) = ctx.db.game_gameobject().guid().find(guid) {
+        deactivate_from_script(ctx, object, 0);
+    }
+    true
 }
 
 pub(crate) fn use_scripted_trap(
@@ -3459,19 +3478,19 @@ fn trigger_trap(
         }
         start_trap_cooldown(ctx, &object, trap.cooldown_secs);
     }
-    if let Some(spell) = spell {
+    let deactivated = spell.is_some_and(|spell| {
         cast_object_spell(
             ctx,
             user,
             object.guid,
             [object.x, object.y, object.z],
             spell.spell_id,
-        );
-    }
+        )
+    });
     if template.data1 & go_activation::CUSTOM_ANIM != 0 {
         crate::native::object::custom_anim(ctx, object.guid, 0);
     }
-    if spend_use(ctx, object.guid, template.data0) {
+    if !deactivated && spend_use(ctx, object.guid, template.data0) {
         script::queue_deactivation(ctx, object.guid, 0);
     }
 }
@@ -4015,6 +4034,13 @@ mod tests {
             lyracore_shared::spatial::cell_id_at(2_133.0, -4_477.0)
         );
         assert_ne!(object.cell, 0, "a real position is not cell (0, 0)");
+    }
+
+    #[test]
+    fn only_gordunni_trap_rolls_one_of_two_self_casts_on_the_user() {
+        assert_eq!(gordunni_child(19395, || false), Some(11756));
+        assert_eq!(gordunni_child(19395, || true), Some(19394));
+        assert_eq!(gordunni_child(19394, || panic!()), None);
     }
 
     #[test]
