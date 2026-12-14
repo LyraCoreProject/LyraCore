@@ -1324,12 +1324,13 @@ impl Compiling<'_> {
         }
         let despawn = despawn_rule(despawn_type).ok_or_else(|| self.refused("despawn-type"))?;
         let attacks = match attack_target {
-            -1 => false,
+            -1 => 0,
+            8 => 8,
             // vmangos `ToUnit` of a GameObject target leaves the summon no one to attack.
-            0 if self.target.kind() == Kind::GameObject => false,
+            0 if self.target.kind() == Kind::GameObject => 0,
             0 => {
                 self.unit_target()?;
-                true
+                1
             }
             _ => return Err(self.refused("attack-target")),
         };
@@ -1356,7 +1357,7 @@ impl Compiling<'_> {
             u8::from(flags & UNIQUE == 0),
             // vmangos IsRespawnableTempSummonType: these count the dead too.
             u8::from(matches!(despawn_type, 3 | 4 | 8)),
-            u8::from(attacks),
+            attacks,
         ))
     }
 }
