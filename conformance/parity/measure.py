@@ -112,9 +112,81 @@ def measure(rows):
     print("Unmapped", unresolved)
 
 
-def check_proposals():
-    proposals = tomllib.loads((HERE / "proposed-ledger.toml").read_text())["gap"]
+def member_decisions(inventory, proposals):
+    decisions = {}
+    used = set()
+    with (HERE / "members.tsv").open() as source:
+        for row in csv.DictReader(source, delimiter="\t"):
+            key = row["universe"], row["member"]
+            assert key in inventory and key not in decisions, key
+            state = row["disposition"]
+            assert state in {"implemented", "existing", "proposed", "excluded"}
+            decisions[key] = state
+            assert row["evidence"] and bool(row["gaps"]) == (state == "proposed"), key
+            citations(row["evidence"])
+            if state == "proposed":
+                for number in map(int, row["gaps"].split(",")):
+                    assert 1 <= number <= len(proposals)
+                    proposal = proposals[number - 1]
+                    member = key[1].split()[-1].split(".")[-1]
+                    assert member in proposal["evidence"] + proposal["description"], key
+                    used.add(number)
+    assert used == set(range(1, len(proposals) + 1))
+    return decisions
+
+
+def member_scores(inventory, proposals):
+    decisions = member_decisions(inventory, proposals)
+    counts = defaultdict(Counter)
+    unmatched = []
+    evidence = implementation_matches()
+    for key, row in inventory.items():
+        universe = key[0]
+        if row["status"] == "excluded":
+            continue
+        decision = decisions.get(key)
+        if universe.startswith("cpp_") or universe in {"script_command", "eventai_target", "spell_list_script"}:
+            assert decision, key
+        if decision == "excluded":
+            continue
+        weight = row["weight"]
+        tally = counts[universe]
+        tally["total"] += weight
+        parent = ("world_table", key[1].partition(".")[0])
+        mapped = bool(row["ledger"]) or key in evidence or (universe == "world_column" and parent in evidence)
+        if mapped:
+            tally["family"] += weight
+        if not decision:
+            if universe == "world_column":
+                mapped = row["status"] == "implemented"
+            if not mapped:
+                unmatched.append(key)
+                continue
+        if decision != "proposed":
+            tally["member"] += weight
+        tally["reviewed"] += weight
+    print("| Universe | With families | Individual now | If accepted | Individual weight now |")
+    print("|---|---:|---:|---:|---:|")
+    for name, c in sorted(counts.items()):
+        total = c["total"]
+        print(f"| {name} | {c['family']/total:.2%} | {c['member']/total:.2%} | "
+              f"{c['reviewed']/total:.2%} | {c['member']}/{total} |")
+    print("Mean", *(f"{mean(c[k]/c['total'] for c in counts.values()):.2%}"
+                    for k in ("family", "member", "reviewed")))
+    print("Member review", Counter(decisions.values()))
+    print("Still unmapped after proposals", len(unmatched), unmatched)
+
+
+def citations(evidence):
+    for path, ranges in re.findall(r"([\w./-]+\.(?:cpp|h|rs|in|toml)):([\d,-]+)", evidence):
+        for part in ranges.rstrip(",").split(","):
+            check_locations(VM if path.startswith("src/") else ROOT, f"{path}:{part}")
+
+
+def check_proposals(filename):
+    proposals = tomllib.loads((HERE / filename).read_text())["gap"]
     seen = set()
+    additions = defaultdict(list)
     for item in proposals:
         assert item.keys() == {"file", "description", "path", "symbol", "evidence"}
         path = ROOT / item["file"]
@@ -122,24 +194,29 @@ def check_proposals():
         description = item["description"]
         assert description not in seen
         seen.add(description)
-        entry = tomllib.loads(path.read_text())
-        assert all(g["description"] != description for g in entry.get("known_gaps", []))
         text = (ROOT / item["path"]).read_text()
         assert all(part in text for part in item["symbol"].split("::"))
         assert item["evidence"].startswith("vmangos d9173eca ")
-        for location in re.findall(r"[\w./-]+\.(?:cpp|h|rs|in):[\d-]+", item["evidence"]):
-            check_locations(VM if location.startswith("src/") else ROOT, location)
-        fields = {k: v for k, v in item.items() if k != "file"}
-        block = "\n".join(f"{k} = {json.dumps(v)}" for k, v in fields.items())
-        appended = tomllib.loads(path.read_text() + "\n[[known_gaps]]\n" + block)
-        assert appended["known_gaps"][-1] == fields
-    print(len(proposals), "proposals checked in memory")
+        citations(item["evidence"])
+        additions[path].append({k: v for k, v in item.items() if k != "file"})
+    for path, gaps in additions.items():
+        original = path.read_text()
+        entry = tomllib.loads(original)
+        assert "requests" in entry and entry["id"] == path.stem
+        assert not seen.intersection(g["description"] for g in entry.get("known_gaps", []))
+        blocks = ["\n[[known_gaps]]\n" + "\n".join(f"{k} = {json.dumps(v)}" for k, v in gap.items())
+                  for gap in gaps]
+        appended = tomllib.loads(original + "\n".join(blocks))
+        assert appended["known_gaps"] == entry.get("known_gaps", []) + gaps
+    print(len(proposals), filename, "proposals checked in memory")
+    return proposals
 
 
 if __name__ == "__main__":
     inventory = read()
     measure(inventory)
-    check_proposals()
+    check_proposals("proposed-ledger.toml")
+    member_scores(inventory, check_proposals("member-gaps.toml"))
     tree = hashlib.sha256()
     for path in sorted((VM / "src").rglob("*")):
         if path.is_file():
