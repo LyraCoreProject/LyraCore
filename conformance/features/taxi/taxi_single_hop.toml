@@ -203,11 +203,10 @@ path = "module/tests/native_conformance.rs"
 function = "a_new_viewer_receives_the_current_taxi_spline"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "The passenger receives the PLAYER_FLAGS update 1192 ms early on the flight with a late observer. The delivery tolerance is 1150 ms."
+[[tests]]
 path = "module/src/taxi.rs"
-symbol = "advance_taxi_flight"
-evidence = "taxi_single_hop__late_observer, flight, actor, passenger_zone_flags_delivery, 0x00A9 field_190. The vmangos d9173eca Golden Trace at harness 050b2854 has 11492 ms. The saved Tier 1 run at 5dccd16f8 with local changes has 10300 ms."
+function = "the_stormwind_flight_checks_rest_at_the_first_zone_tick_in_elwynn"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/pet.rs"
