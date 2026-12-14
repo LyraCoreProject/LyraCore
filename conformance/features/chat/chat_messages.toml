@@ -10,6 +10,7 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/chat_emotes.rs", function = "help_override_and_grant_change_only_the_requesting_accounts_listing", rung = "durable_module" },
     { path = "module/src/native/chat/help.rs", function = "help_resolves_staff_topics_before_filtering_the_listing", rung = "unit" },
     { path = "module/src/native/chat/help.rs", function = "command_overrides_and_account_masks_only_filter_listings", rung = "unit" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "strict_enchant_links_accept_translations_only_for_the_named_spell", rung = "durable_module" },

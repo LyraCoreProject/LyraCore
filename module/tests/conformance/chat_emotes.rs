@@ -239,7 +239,7 @@ fn player_commands_answer_privately_and_dismount_removes_the_mount_spell() {
     use lyracore_shared::spell::taxonomy::{A_MOUNTED, P_DISPLAY_ID, T_SELF};
 
     const MOUNT: u32 = 5_143_716;
-    let (shard, guid, account) = fixture("chat-player-commands");
+    let (shard, guid, _) = fixture("chat-player-commands");
     let mut own = enter(&shard, guid);
     let recipient = NativeAudience::Connection(own.connection_id());
     let mut command = |kind: u32, text: &str, reply: Option<&str>| {
@@ -353,19 +353,34 @@ fn player_commands_answer_privately_and_dismount_removes_the_mount_spell() {
     assert!(mounted());
     command(0, "!DiS", None);
     assert!(!mounted());
+}
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn help_override_and_grant_change_only_the_requesting_accounts_listing() {
+    let (shard, guid, account) = fixture("chat-help-permissions");
+    let other = add_observer(&shard, 0, 0);
+    let mut own = enter(&shard, guid);
+    let mut observer = enter(&shard, other);
     shard.assert_call(
         "set_chat_command_help",
         &[r#""ticket close""#, "3", r#""Close a ticket""#, "4"],
     );
-    command(0, ".help ticket", Some("There is no help for that command"));
+    let unavailable = [system_line("There is no help for that command")];
+    assert_eq!(whisper_command(&mut own, ".help ticket"), unavailable);
     shard.assert_call("set_chat_help_access", &[&account, "4", "0"]);
-    command(
-        0,
-        ".help ticket",
-        Some("Command ticket have subcommands:\n    close"),
+    assert_eq!(
+        whisper_command(&mut own, ".help ticket"),
+        [
+            system_line("Command ticket have subcommands:"),
+            system_line("    close")
+        ]
     );
-    command(5, "!help ticket close", Some("Close a ticket"));
+    assert_eq!(
+        whisper_command(&mut own, "!help ticket close"),
+        [system_line("Close a ticket")]
+    );
+    assert_eq!(whisper_command(&mut observer, ".help ticket"), unavailable);
 }
 
 #[test]
@@ -893,7 +908,7 @@ fn strict_enchant_links_accept_translations_only_for_the_named_spell() {
         shard.insert_row("game_spell", &[("spell_id", &spell), ("name", &"Fixture")]);
         shard.insert_row(
             "game_localized_text",
-            &[("id", &key(SPELL_NAME, spell)), ("loc2", &name)],
+            &[("id", &key(SPELL_NAME, spell)), ("loc_2", &name)],
         );
     }
     for (setting, value) in [("Severity", "3"), ("Kick", "1")] {

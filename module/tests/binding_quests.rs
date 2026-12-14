@@ -249,30 +249,20 @@ fn assert_first_aggro(node: &Standalone, summon: &BTreeMap<String, String>) {
     );
 }
 
-fn assert_lifetime_checks_continue(node: &Standalone, summon: &BTreeMap<String, String>) {
-    let query = format!(
+// TimedOrCorpse suspends its countdown during combat. Death rearms the
+// deadline, so there is no periodic schedule ID change to wait for here.
+fn assert_combat_lifetime(node: &Standalone, summon: &BTreeMap<String, String>) -> u64 {
+    let expiry = node.query_rows(&format!(
         "SELECT * FROM game_creature_ai_summon_expiry WHERE creature_guid = {}",
         summon["guid"]
-    );
-    let first = node
-        .query_rows(&query)
-        .into_iter()
-        .next()
-        .expect("living summon lost its expiry row");
-    for _ in 0..2 {
-        let previous = node.query_rows(&query).remove(0);
-        assert!(
-            poll_until(POLL_TIMEOUT, || node
-                .query_rows(&query)
-                .first()
-                .is_some_and(|current| current["scheduled_id"]
-                    != previous["scheduled_id"]
-                    && current["life_seq"] == first["life_seq"])),
-            "living summon stopped its lifetime checks: {:?}",
-            node.query_rows(&query)
-        );
-        assert_eq!(summoned(node, summon["entry"].parse().unwrap()).len(), 1);
-    }
+    ));
+    assert_eq!(expiry.len(), 1);
+    let life = expiry[0]["life_seq"].parse::<u64>().unwrap();
+    assert_ne!(life, 0);
+    assert_eq!(expiry[0]["despawn"], "(timedOrCorpse = ())");
+    assert_eq!(expiry[0]["remaining_ms"], expiry[0]["lifetime_ms"]);
+    assert_eq!(expiry[0]["lifetime_ms"], "360000");
+    life
 }
 
 #[test]
@@ -401,7 +391,7 @@ fn binding_items_require_the_circle_and_complete_both_quest_variants_without_rep
         let summon = &summons[0];
         assert_eq!(summon["owner_guid"], "0");
         assert_first_aggro(&node, summon);
-        assert_lifetime_checks_continue(&node, summon);
+        let life = assert_combat_lifetime(&node, summon);
         assert_eq!(summon["faction_template"], "14");
         assert_eq!(summon["map_id"], location["map_id"]);
         assert_eq!(summon["instance_id"], location["instance_id"]);
@@ -421,6 +411,7 @@ fn binding_items_require_the_circle_and_complete_both_quest_variants_without_rep
 
         assert_refused(&node, "debug_use_item", &[PLAYER, &slot]);
         assert_eq!(summoned(&node, creature).len(), 1);
+        assert_eq!(assert_combat_lifetime(&node, summon), life);
         assert_eq!(
             node.query_rows(&format!(
                 "SELECT * FROM game_item_instance WHERE entry = {item}"
@@ -441,6 +432,12 @@ fn binding_items_require_the_circle_and_complete_both_quest_variants_without_rep
         let progress = node.query_rows(&progress_query);
         assert_eq!(progress[0]["counts"], "1");
         assert!(poll_until(POLL_TIMEOUT, || summoned(&node, creature).is_empty()));
+        assert!(node
+            .query_rows(&format!(
+                "SELECT creature_guid FROM game_creature_ai_summon_expiry WHERE creature_guid = {}",
+                summon["guid"]
+            ))
+            .is_empty());
         assert_refused(&node, "debug_kill_creature", &[PLAYER, &summon["guid"]]);
         assert_eq!(
             node.query_rows(&format!(

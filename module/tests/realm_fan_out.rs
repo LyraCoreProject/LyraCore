@@ -877,6 +877,9 @@ fn ticket_settings_and_operator_actions_reach_the_owning_world() {
     let owner = &realm.worlds[1];
     let wait = Duration::from_secs(30);
     let rows = |database: &str, sql: &str| realm.shard.query_database_rows(database, sql);
+    // Create the stored character before attaching the World, so its initial
+    // profile report supplies the Realm directory and name reservation.
+    realm.call(owner, "operator_set_shard_role", &[r#"{"none":[]}"#]);
     realm.call(owner, "install_guid_range", &["1000000000"]);
     let credentials = format!("{:?}", [0u8; 32]);
     realm.call(
@@ -904,6 +907,14 @@ fn ticket_settings_and_operator_actions_reach_the_owning_world() {
             "0",
             "0",
         ],
+    );
+    realm.call(
+        owner,
+        "operator_set_shard_role",
+        &[&format!(
+            r#"{{"some":{{"world":{}}}}}"#,
+            realm.id(&realm.realm)
+        )],
     );
     let guid = support::number::<u64>(
         &rows(
