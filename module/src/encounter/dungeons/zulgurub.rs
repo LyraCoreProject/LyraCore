@@ -127,6 +127,16 @@ fn refresh(ctx: &ReducerContext, source: &WorldEntity) {
 
 pub(super) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
     creatures::created(ctx, unit);
+    if unit.entry == GAHZRANKA_ENTRY {
+        super::approach_home(
+            ctx,
+            unit.guid,
+            BEACH,
+            BEACH_FACING,
+            (-11709.348, -1749.965, 8.733),
+            false,
+        );
+    }
     if unit.entry == HAKKAR || encounter(unit.entry).is_some() {
         refresh(ctx, unit);
     }
@@ -174,4 +184,60 @@ fn gahzranka_resets_until_he_dies_and_answers_only_an_unstarted_lure() {
         Some((MAP, GAHZRANKA))
     );
     assert_eq!(encounter(GAHZRANKA_ENTRY), None);
+}
+
+const BEACH: (f32, f32, f32) = (-11688.95, -1777.21, 12.593);
+const BEACH_FACING: f32 = 5.81;
+
+fn hide_seconds(state: u8) -> Option<i64> {
+    (state != ENCOUNTER_IN_PROGRESS).then_some(259_200)
+}
+
+/// CheckSpawnStatus runs on creation as well as after a natural respawn.
+/// The lure can still force a respawn while this deadline is pending.
+pub(crate) fn hide_unfished(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    if unit.entry != GAHZRANKA_ENTRY || unit.map_id != MAP || unit.instance_id == 0 {
+        return false;
+    }
+    let Some(seconds) = hide_seconds(get_encounter_state(ctx, unit.instance_id, GAHZRANKA)) else {
+        return false;
+    };
+    crate::creatures::despawn_creature_entity(ctx, unit.guid);
+    let spawns = ctx.db.game_creature_spawn();
+    if let Some(mut spawn) = spawns.guid().find(unit.guid) {
+        spawn.respawn_at =
+            crate::time::now(ctx) + spacetimedb::TimeDuration::from_micros(seconds * 1_000_000);
+        spawns.guid().update(spawn);
+    }
+    true
+}
+
+pub(crate) fn arrived(ctx: &ReducerContext, unit: &WorldEntity, point: u32) {
+    if unit.entry != GAHZRANKA_ENTRY || unit.map_id != MAP || unit.instance_id == 0 {
+        return;
+    }
+    match point {
+        0 => {
+            super::face(ctx, unit.guid, 5.3478);
+            super::approach_point(ctx, unit.guid, BEACH, false, 1);
+        }
+        1 => super::face(ctx, unit.guid, BEACH_FACING),
+        _ => {}
+    }
+}
+
+#[test]
+fn only_a_fished_gahzranka_can_leave_the_water() {
+    for state in [
+        ENCOUNTER_NOT_STARTED,
+        ENCOUNTER_DONE,
+        super::ENCOUNTER_FAILED,
+    ] {
+        assert_eq!(hide_seconds(state), Some(72 * 3600));
+    }
+    assert_eq!(hide_seconds(ENCOUNTER_IN_PROGRESS), None);
+    assert_eq!(
+        hide_seconds(gahzranka_state(ENCOUNTER_IN_PROGRESS, false).unwrap()),
+        Some(259_200)
+    );
 }
