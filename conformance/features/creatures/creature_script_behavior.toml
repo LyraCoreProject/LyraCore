@@ -43,6 +43,19 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos.rs", function = "native_script_texts_keep_signed_ids_and_speech_metadata", rung = "unit" },
+    { path = "module/src/encounter/dungeons/dire_maul.rs", function = "alzzin_breaks_the_wall_once_and_death_releases_shards_once", rung = "unit" },
+    { path = "module/src/encounter/dungeons/dire_maul.rs", function = "alzzin_preserves_script_values_across_failed_pulls", rung = "unit" },
+    { path = "module/src/encounter/dungeons/razorfen_kraul.rs", function = "only_keeper_completion_can_trigger_the_ward_from_eventai", rung = "unit" },
+    { path = "module/src/encounter/dungeons/ruins.rs", function = "andorov_opens_combat_for_the_squad_and_resets_only_his_menu", rung = "unit" },
+    { path = "module/src/encounter/dungeons/ruins.rs", function = "rajaxx_reset_requires_kurinnaxx_and_only_reschedules_dead_allies", rung = "unit" },
+    { path = "module/src/encounter/dungeons/ruins.rs", function = "rajaxx_victory_protects_both_but_only_andorov_sells_supplies", rung = "unit" },
+    { path = "module/src/encounter/dungeons/stratholme.rs", function = "baron_locks_both_ziggurats_and_the_gauntlet_until_wipe_or_kill", rung = "unit" },
+    { path = "module/src/encounter/dungeons/sunken_temple.rs", function = "avatar_notifications_keep_ritual_state_and_script_data_in_sync", rung = "unit" },
+    { path = "module/src/encounter/dungeons/temple.rs", function = "whisper_mutes_age_by_the_previous_interval_and_expire_below_one_minute", rung = "unit" },
+    { path = "module/src/encounter/dungeons/temple.rs", function = "pull_and_slay_choices_preserve_mixed_text_sources_and_silence", rung = "unit" },
+    { path = "module/src/encounter/dungeons/wailing_caverns.rs", function = "eventai_tracks_each_boss_in_the_same_field_as_direct_death", rung = "unit" },
+    { path = "module/src/instance/molten_core/ragnaros.rs", function = "magma_burst_yells_once_until_a_player_returns_to_melee", rung = "unit" },
     { path = "module/src/encounter/krug.rs", function = "only_krugs_hunter_death_interrupts_speech_and_cues_the_grunts_once", rung = "unit" },
     { path = "module/src/encounter/krug.rs", function = "krug_speaks_eight_lines_with_strict_delays_and_waits_for_the_kill", rung = "unit" },
     { path = "module/src/native/visibility.rs", function = "summoned_guardian_create_includes_both_creator_words_and_the_spell", rung = "unit" },
@@ -568,12 +581,6 @@ description = "Direct EventAI still refuses instance data selectors outside comm
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "World Source 46417908 creature_ai_scripts has 15 speech, 7 attack and 12 start rows using selectors 10, 11 or 24. All 16 swapped script starts use final swaps with selectors 10, 11, 24 or 28, including swap then self in 1486701 and condition 3756 in 1044001. Other commands, conditions and child scripts can still block their rules. vmangos d9173eca Map::FindScriptFinalTargets, ScriptMgr.cpp GetTargetByType and GridNotifiers.h NearestCreatureEntryWithLiveStateInObjectRangeCheck."
-
-[[known_gaps]]
-description = "C++ encounter handlers and their additional effects are absent even where an EventAI encounter notification translates."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_event"
-evidence = "conformance/vmangos-port-census/creature-ai.md: encounter notifications do not install Package handlers."
 
 [[known_gaps]]
 description = "Both compilers translate command 23 for a creature, including a display ID, a template choice and zero to restore its native display. The Module does not fall back to a unit target for a non-unit source, change a Character, validate raw IDs against CreatureDisplayInfo.dbc or refresh walk and run speeds."
