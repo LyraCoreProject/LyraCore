@@ -1,6 +1,8 @@
 //! npc_summon_possessed uses the creating spell as the possession's identity.
 use super::{charm_of, Hold, AURA_MOD_POSSESS};
-use crate::creatures::{eventai::mobility::SummonDespawn, place_temporary_summon, SummonLocation};
+use crate::creatures::{
+    eventai::mobility::place_scripted_summon, eventai::mobility::SummonDespawn, SummonLocation,
+};
 use crate::{game_spell, game_world_entity, SpellEffect};
 use lyracore_shared::spell::taxonomy::{A_CONTROL, M_CHARM, P_MECHANIC};
 use spacetimedb::ReducerContext;
@@ -33,7 +35,7 @@ pub(in crate::spell) fn create(
     let (x, y, z) = dest
         .filter(|p| *p != (0., 0., 0.))
         .unwrap_or((at.x, at.y, at.z));
-    let Ok(guid) = place_temporary_summon(
+    let Ok(guid) = place_scripted_summon(
         ctx,
         &player,
         effect.p0 as u32,
@@ -45,16 +47,10 @@ pub(in crate::spell) fn create(
             lifetime_ms: spell.duration_ms,
             despawn: SummonDespawn::TimedDeath,
         },
+        effect.spell_id,
     ) else {
         return;
     };
-    use crate::creatures::eventai::mobility::game_creature_ai_summon_origin;
-    let origins = ctx.db.game_creature_ai_summon_origin();
-    if let Some(mut origin) = origins.creature_guid().find(guid) {
-        origin.creator_guid = caster;
-        origin.created_by_spell = effect.spell_id;
-        origins.creature_guid().update(origin);
-    }
     if let Some(mut eye) = units.guid().find(guid) {
         eye.level = player.level;
         eye.update(ctx);

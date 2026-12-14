@@ -98,7 +98,7 @@ pub(crate) fn summon(
         }
     }
     if let Some((x, y, z)) = placement {
-        super::eventai::place_guardian(
+        super::eventai::mobility::place_spell_guardian(
             ctx,
             &caster,
             entry,
@@ -111,6 +111,7 @@ pub(crate) fn summon(
                 despawn: super::eventai::mobility::SummonDespawn::TimedDeath,
             },
             ctx.random(),
+            spell.spell_id,
         )?;
         return Ok(());
     }
@@ -121,7 +122,7 @@ pub(crate) fn summon(
     let level_roll = ctx.random();
     let at = crate::world::position(ctx, &caster);
     for index in 0..summons {
-        let guid = super::eventai::place_guardian(
+        let guid = super::eventai::mobility::place_spell_guardian(
             ctx,
             &caster,
             entry,
@@ -138,6 +139,7 @@ pub(crate) fn summon(
                 despawn: super::eventai::mobility::SummonDespawn::TimedOrCorpse,
             },
             level_roll,
+            spell.spell_id,
         )?;
         super::guardian_scripts::summoned(ctx, &caster, spell.spell_id, entry, guid);
     }
