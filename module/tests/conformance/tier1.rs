@@ -1070,10 +1070,14 @@ fn seed_warrior_world(
     seed_transaction_world(shard, scenario)
 }
 
-fn seed_battleground_world(
+pub(super) fn seed_battleground_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
 ) -> Result<()> {
+    seed_race_displays(shard);
+    // Seed the missing orc outfit first. The transaction rows then supply
+    // the human outfit and replace the shared axe with its full template.
+    seed_start_outfits(shard, &BTreeSet::from([2]))?;
     seed_warrior_world(shard, scenario)?;
     seed_statements(shard, super::battleground_world::STATEMENTS)?;
     shard.assert_call(
