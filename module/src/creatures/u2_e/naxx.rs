@@ -283,7 +283,7 @@ fn shock_due(distance: f32, now: u64, due: u64) -> u64 {
 
 pub(super) fn coil(ctx: &ReducerContext, mut row: CreatureReaction, unit: &WorldEntity, now: u64) {
     let units = ctx.db.game_world_entity();
-    let Some(add) = row.linked_add.and_then(|guid| units.guid().find(guid)) else {
+    let Some(add) = row.linked_unit.and_then(|guid| units.guid().find(guid)) else {
         return;
     };
     if combat::is_engaged(ctx, add.guid) && !combat::is_engaged(ctx, unit.guid) {

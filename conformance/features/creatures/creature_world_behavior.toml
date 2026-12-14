@@ -2352,12 +2352,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.h:65 `NPC_MAJOR_YEGGETH`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15392 Captain Tuubid: missing casts (Attack Order), phase or HP rules, speech; vmangos C++ AI `boss_tuubid`. Bucket 2: C++ script_name. Instance population 509, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:1105 `boss_tuubid` (GetAI_Tuubid). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15429 Disgusting Oozeling: missing casts; vmangos C++ AI `npc_oozeling_jubjub`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -3260,12 +3254,6 @@ function = "only_matching_escort_templates_claim_their_scripts"
 rung = "unit"
 
 [[known_gaps]]
-description = "Qiraji Warriors do not switch to Captain Tuubid’s marked target and resume normal threat selection when their captain is gone."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:804-830 (mob_qiraji_warrior). src/game/AI/CreatureAISelector.cpp:43-52 selects scripted AI first. EventAI rows 1538701 and 1538703 only cover Uppercut and Enrage with an emote."
-
-[[known_gaps]]
 description = "The Colossi of Zora, Regal and Ashi lack the evade rule that clears auras and threat and leaves them idle in place without restoring health."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -3744,4 +3732,14 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/u2_e/naxx.rs"
 function = "tesla_coils_break_only_beyond_sixty_horizontal_yards_and_repeat_shock"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/orders.rs"
+function = "tuubid_replaces_the_mark_even_on_a_non_player_roll_but_retries_an_empty_list"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/orders.rs"
+function = "warriors_resume_threat_selection_when_their_captain_dies"
 rung = "unit"

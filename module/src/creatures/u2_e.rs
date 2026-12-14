@@ -1,5 +1,6 @@
 //! Named creature callbacks from vmangos d9173eca, Wailing Caverns, Naxxramas and Kalimdor.
 pub(crate) mod naxx;
+pub(crate) mod orders;
 pub(crate) mod peon;
 mod web;
 use super::ahnqiraj::cast;
@@ -26,7 +27,7 @@ pub struct CreatureReaction {
     pub creature_guid: u64,
     pub instance_id: u64,
     pub due_ms: u64,
-    pub linked_add: Option<u64>,
+    pub linked_unit: Option<u64>,
     pub web: web::WebCycle,
     pub peon: peon::Peon,
     pub origin_x: f32,
@@ -39,13 +40,13 @@ fn arm(ctx: &ReducerContext, unit: &WorldEntity, due_ms: u64) {
     arm_linked(ctx, unit, due_ms, None);
 }
 
-fn arm_linked(ctx: &ReducerContext, unit: &WorldEntity, due_ms: u64, linked_add: Option<u64>) {
+fn arm_linked(ctx: &ReducerContext, unit: &WorldEntity, due_ms: u64, linked_unit: Option<u64>) {
     let origin = world::position(ctx, unit);
     ctx.db.game_creature_reaction().insert(CreatureReaction {
         creature_guid: unit.guid,
         instance_id: unit.instance_id,
         due_ms,
-        linked_add,
+        linked_unit,
         peon: peon::Peon::Sleeping,
         web: web::WebCycle::Ready,
         origin_x: origin.x,
@@ -86,7 +87,13 @@ pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
         spell::strip_spell_auras(ctx, unit.guid, &FORMS);
     } else if !matches!(
         unit.entry,
-        THADDIUS | ROTTING | DISEASED | web::BOSS | naxx::STALAGG
+        THADDIUS
+            | ROTTING
+            | DISEASED
+            | web::BOSS
+            | naxx::STALAGG
+            | orders::CAPTAIN
+            | orders::WARRIOR
     ) {
         return;
     }
@@ -184,6 +191,10 @@ pub(super) fn maggot_sight(entry: u32) -> Option<f32> {
 }
 
 pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
+    if unit.map_id == 509 && matches!(unit.entry, orders::CAPTAIN | orders::WARRIOR) {
+        orders::aggro(ctx, unit);
+        return;
+    }
     if unit.map_id == 533
         && matches!(
             unit.entry,
@@ -311,6 +322,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
             continue;
         };
         match unit.entry {
+            orders::CAPTAIN | orders::WARRIOR => orders::update(ctx, row, &unit, now),
             web::BOSS => web::update(ctx, row, &unit, now),
             ROTTING | DISEASED => maggot(ctx, &row, &unit),
             THADDIUS | naxx::STALAGG => {
