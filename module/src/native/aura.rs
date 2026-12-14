@@ -284,7 +284,7 @@ fn movement(
 ) -> Vec<Packet> {
     let mut out = Vec::new();
     let touched = |rule: fn(&Aura) -> bool| changed.iter().any(|aura| rule(aura));
-    let holds = |aura: &Aura| crate::modifiers::holds_in_place(aura.eff_kind, aura.eff_p0);
+    let holds = crate::spell::charm::roots;
     if touched(holds) && own {
         super::motion_permit::refresh_character(ctx, guid);
     }
@@ -373,8 +373,7 @@ pub(super) fn life_changed(
     if !super::has_world_session(ctx, new.guid) || super::is_world_porting(ctx, new.guid) {
         return;
     }
-    let held = crate::spell::auras_on(ctx, new.guid)
-        .any(|aura| crate::modifiers::holds_in_place(aura.eff_kind, aura.eff_p0));
+    let held = crate::spell::is_movement_blocked(ctx, new.guid);
     let rooted = (new.dead && !ghost) || held;
     if was_ghost != ghost {
         super::send_to_character(

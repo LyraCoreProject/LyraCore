@@ -832,25 +832,40 @@ fn charm_slot_rows(ctx: &ReducerContext, creature_entry: u32) -> Vec<CreatureCha
     rows
 }
 
-/// The spell each of the creature's four charm spell slots holds for this charm.
+// Reproduce the same Creature::UpdateEntry draw for the bar and every recovery in
+// this life without storing four more fields on every live creature.
+fn slot_roll(guid: u64, life: u64, entry: u32, slot: u8) -> f32 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let mut hasher = DefaultHasher::new();
+    (guid, life, entry, slot).hash(&mut hasher);
+    (f64::from(hasher.finish() as u32) * 100.0 / 4_294_967_296.0) as f32
+}
+
+fn selected_slots(
+    ctx: &ReducerContext,
+    creature: &WorldEntity,
+) -> impl Iterator<Item = CreatureCharmSpell> {
+    let mut rows = charm_slot_rows(ctx, creature.entry);
+    let guid = creature.guid;
+    let entry = creature.entry;
+    let life = (!rows.is_empty()).then(|| super::current_life_seq(ctx, guid));
+    (0..4u8).filter_map(move |slot| {
+        let life = life?;
+        let first = rows.iter().position(|row| row.slot == slot)?;
+        let chances: Vec<_> = rows[first..]
+            .iter()
+            .take_while(|row| row.slot == slot)
+            .map(|row| row.availability_bp)
+            .collect();
+        let taken = rolled_candidate(&chances, slot_roll(guid, life, entry, slot))?;
+        Some(rows.remove(first + taken))
+    })
+}
+
 fn charm_spells(ctx: &ReducerContext, charm: &WorldEntity) -> Vec<CharmSpell> {
-    let rows = charm_slot_rows(ctx, charm.entry);
-    (0..4u8)
-        .filter_map(|slot| {
-            let candidates: Vec<&CreatureCharmSpell> =
-                rows.iter().filter(|row| row.slot == slot).collect();
-            if candidates.is_empty() {
-                return None;
-            }
-            let availabilities: Vec<u32> =
-                candidates.iter().map(|row| row.availability_bp).collect();
-            let draw = crate::conformance_rolls::draw(
-                ctx,
-                crate::conformance_rolls::RollStream::Target(charm.guid),
-            );
-            let roll = (f64::from(draw) * 100.0 / 4_294_967_296.0) as f32;
-            let taken = rolled_candidate(&availabilities, roll)?;
-            let candidate = candidates[taken];
+    selected_slots(ctx, charm)
+        .filter_map(|candidate| {
             let spell = LoadedSpell::load(ctx, candidate.spell_id).ok()?;
             Some(CharmSpell {
                 spell_id: spell.header.spell_id,
@@ -887,40 +902,22 @@ pub(crate) fn charm_ended(ctx: &ReducerContext, charm: &WorldEntity) {
 }
 
 /// vmangos `Creature::AddCooldown`: a slot spell's cooldown is drawn between the slot's bounds.
-fn start_charm_cooldown(ctx: &ReducerContext, charm: &WorldEntity, spell_id: u32) {
-    if !crate::spell::charm::is_character_charm(charm) {
-        return;
-    }
-    let Some(slot) = charm_slot_rows(ctx, charm.entry)
-        .into_iter()
-        .find(|row| row.spell_id == spell_id)
-    else {
-        return;
-    };
-    let ms = crate::spell::charm::slot_cooldown_ms(
+pub(crate) fn slot_recovery(
+    ctx: &ReducerContext,
+    creature: &WorldEntity,
+    spell: u32,
+) -> Option<u32> {
+    let slot = selected_slots(ctx, creature).find(|row| row.spell_id == spell)?;
+    Some(crate::spell::charm::slot_cooldown_ms(
         slot.cooldown_min_secs,
         slot.cooldown_max_secs,
         || {
             crate::conformance_rolls::draw(
                 ctx,
-                crate::conformance_rolls::RollStream::Caster(charm.guid),
+                crate::conformance_rolls::RollStream::Caster(creature.guid),
             )
         },
-    );
-    if ms == 0 {
-        // A zero slot replaces even a nonzero RecoveryTime on an instant cast.
-        let cds = ctx.db.game_spell_cd();
-        if let Some(row) = cds
-            .by_caster()
-            .filter(charm.guid)
-            .find(|row| row.spell_id == spell_id)
-        {
-            cds.id().delete(row.id);
-        }
-        return;
-    }
-    crate::spell::record_spell_cooldown(ctx, charm.guid, spell_id, ms);
-    crate::native::pet::charm_cooldown(ctx, charm.owner_guid, charm.guid, spell_id, ms);
+    ))
 }
 
 /// Deletes the bar of a Hunter pet that is gone for good.
@@ -1120,7 +1117,6 @@ pub(crate) fn cast_by_command(
     crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living)
         .map(|_| {
             super::pet_training::pet_cast(ctx, &pet, spell_id);
-            start_charm_cooldown(ctx, &pet, spell_id);
         })
         .map_err(PetCastRefusal::Gate)
 }
@@ -1576,7 +1572,6 @@ pub(crate) fn start_autocast(
     let started = crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living);
     if started.is_ok() {
         super::pet_training::pet_cast(ctx, &pet, spell_id);
-        start_charm_cooldown(ctx, &pet, spell_id);
     }
     match started {
         Ok(crate::spell::CastStart::Started(cast)) => u64::try_from(cast.due_micros).ok(),
@@ -1719,6 +1714,20 @@ mod tests {
         assert_eq!(bar.buttons, buttons);
         assert_eq!(character_bar(true)[1..], [button(0, ACT_PASSIVE); 9]);
         assert_eq!(character_bar(false), NEW_BAR);
+    }
+
+    #[test]
+    fn a_slot_keeps_its_selection_for_the_creatures_life() {
+        let draw = |life, slot| slot_roll(42, life, 1894, slot);
+        let choices = |life| {
+            (0..4)
+                .map(|slot| rolled_candidate(&[2_200, 7_800], draw(life, slot)))
+                .collect::<Vec<_>>()
+        };
+        let original = choices(1);
+        assert!((2..100).any(|life| choices(life) != original));
+        assert_eq!(choices(1), original);
+        assert_ne!(draw(1, 0), draw(1, 1));
     }
 
     #[test]

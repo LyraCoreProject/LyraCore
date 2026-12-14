@@ -120,6 +120,10 @@ pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Cours
     }
     place_where_rendered(ctx, mover);
     let now_ms = crate::time::now_ms_u32(ctx);
+    // MoveSplineInit::Launch keeps this gait after the spline finishes.
+    if !mover.is_player() {
+        crate::spell::charm::set_walk(&mut mover.movement_flags, !course.run);
+    }
     let facing_point = course
         .path
         .as_ref()
