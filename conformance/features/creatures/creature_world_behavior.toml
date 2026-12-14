@@ -3157,18 +3157,6 @@ symbol = "cast_horseman_mark"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_four_horsemen.cpp:307-334 boss_four_horsemen_shared::SpellHitTarget. Marks 28832-28835 apply a dummy aura; the damage is the scripted CastCustomSpell."
 
 [[known_gaps]]
-description = "Shackling a fourth Guardian of Icecrown does not break Shackle Undead on all guardians within 130 yards."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_kelthuzad.cpp:980-1024 mob_guardian_icecrownAI. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "Rotting and Diseased Maggots lack their 1.5-yard aggro radius and evade rule beyond 40 yards from where they entered combat."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_loatheb.cpp:66-129,498-506 mob_rotting_maggot, mob_diseased_maggot. Patch 10 templates 16056 and 16057 specify detection range 20 and leash range zero. The shared AI overrides both."
-
-[[known_gaps]]
 description = "Maexxna does not launch up to three eligible players below the top threat slot toward the wall and spawn Web Wraps on them."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -3206,12 +3194,6 @@ rung = "unit"
 path = "module/src/encounter/dungeons/naxxramas/sapphiron.rs"
 function = "sapphiron_blizzard_skips_top_threat_and_remembers_its_own_targets"
 rung = "unit"
-
-[[known_gaps]]
-description = "Thaddius does not repeatedly cast Ball Lightning at his victim when the victim stays out of melee reach."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:929-953 boss_thaddius. LyraCore daa2fe6e9 records creatures.script without installing the callback."
 
 [[known_gaps]]
 description = "Stalagg and Feugen do not use Magnetic Pull to exchange their victims and swap the corresponding threat values."
@@ -3479,12 +3461,6 @@ evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:27
 path = "module/src/creatures/barrens_escorts.rs"
 function = "wizzlecrank_ambush_precedes_the_timed_escape_and_pilot"
 rung = "unit"
-
-[[known_gaps]]
-description = "Evolving Ectoplasm (3640, 5776–5778) does not transform and gain ten seconds of matching immunity when first hit by Frost, Fire, Nature or Shadow."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/wailing_caverns/wailing_caverns.cpp:620-700 `npc_evolving_ectoplasm` (binding at 719). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
 # npc_disciple_of_naralexAI in wailing_caverns.cpp, gossip script 202 and script_waypoint 3678.
 [[tests]]
@@ -3755,4 +3731,24 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/cycle/spell_list/named/angerforge.rs"
 function = "alarm_calls_eight_reservists_then_two_medics_with_corpse_despawn"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e.rs"
+function = "ectoplasm_locks_the_first_element_and_ignores_other_schools"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e.rs"
+function = "fourth_shackle_releases_every_rank_including_the_new_hit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e.rs"
+function = "both_maggots_notice_at_short_range_and_evade_beyond_forty"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e.rs"
+function = "ball_lightning_retries_failures_and_resets_on_melee_contact"
 rung = "unit"

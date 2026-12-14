@@ -174,6 +174,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::creatures::nefarian::forget(ctx, guid);
     crate::creatures::doan::forget(ctx, guid);
     crate::creatures::vekniss::forget(ctx, guid);
+    crate::creatures::u2_e::forget(ctx, guid);
     crate::creatures::willey::forget(ctx, guid);
     crate::creatures::maleki::forget(ctx, guid);
     crate::creatures::naxx_hazards::forget(ctx, guid);
