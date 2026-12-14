@@ -1021,7 +1021,11 @@ pub(super) fn receive(
             let character =
                 crate::helpers::character_by_guid(ctx, guid).ok_or("Character no longer exists")?;
             ServerOpcodeMessage::SMSG_PLAYED_TIME(codec::build_played_time(
-                crate::character::played_total_now(ctx, &character),
+                crate::character::played_at_update(
+                    super::play_time::last_update(ctx),
+                    character.session_start_micros,
+                    character.played_total_secs,
+                ),
                 character.level_played_start_secs,
             ))
         }
