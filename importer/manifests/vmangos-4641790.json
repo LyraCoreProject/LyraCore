@@ -2747,6 +2747,13 @@
       },
       "locked_rows": 440
     },
+    "player_dodge_per_agility": {
+      "columns": {
+        "integer": ["class", "level"],
+        "real": ["rate"]
+      },
+      "locked_rows": 440
+    },
     "player_levelstats": {
       "columns": {
         "integer": [
@@ -3588,6 +3595,12 @@
         ]
       },
       "locked_rows": 523
+    },
+    "spell_pet_auras": {
+      "columns": {
+        "integer": ["aura", "pet", "spell"]
+      },
+      "locked_rows": 23
     },
     "spell_proc_event": {
       "columns": {
