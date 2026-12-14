@@ -119,9 +119,8 @@ pub struct PetSpellsView {
 
 pub const SMSG_PET_SPELLS_OPCODE: u16 = 0x0179;
 
-/// SMSG_PET_SPELLS as vmangos `Player::PetSpellInitialize` writes it. Its cooldown list
-/// (`Unit::WritePetSpellsCooldown`) takes a u16 count and a u32 spell id, where the 1.12 message
-/// definition has a u8 count and a u16 spell id.
+/// The 1.12.1 client reads a byte count and 12-byte cooldowns (benilla-re 1a97971,
+/// handler 0x4bd990, systems/ui/petbar.md). Known spells remain packed u32 words.
 pub fn build_pet_spells(view: &PetSpellsView) -> (u16, Vec<u8>) {
     build_pet_spells_with_mode(view, true)
 }
@@ -145,10 +144,17 @@ pub fn build_pet_spells_with_mode(view: &PetSpellsView, enabled: bool) -> (u16, 
     for spell in spells {
         body.extend_from_slice(&spell.to_le_bytes());
     }
-    let cooldowns = &view.cooldowns[..view.cooldowns.len().min(usize::from(u16::MAX))];
-    body.extend_from_slice(&(cooldowns.len() as u16).to_le_bytes());
-    for cd in cooldowns {
-        body.extend_from_slice(&cd.spell.to_le_bytes());
+    let count = body.len();
+    body.push(0);
+    for (spell, cd) in view
+        .cooldowns
+        .iter()
+        // Truncating a server-only id would put a different spell on cooldown.
+        .filter_map(|cd| Some((u16::try_from(cd.spell).ok()?, cd)))
+        .take(usize::from(u8::MAX))
+    {
+        body[count] += 1;
+        body.extend_from_slice(&spell.to_le_bytes());
         body.extend_from_slice(&cd.category.to_le_bytes());
         body.extend_from_slice(&cd.spell_ms.to_le_bytes());
         body.extend_from_slice(&cd.category_ms.to_le_bytes());
@@ -443,10 +449,8 @@ mod tests {
         expected.push(2);
         expected.extend_from_slice(&0xC100_4365u32.to_le_bytes());
         expected.extend_from_slice(&0x0100_5136u32.to_le_bytes());
-        // vmangos `Unit::WritePetSpellsCooldown`: a u16 count, then a u32 spell, a u16 category
-        // and the two times.
-        expected.extend_from_slice(&1u16.to_le_bytes());
-        expected.extend_from_slice(&0x4365u32.to_le_bytes());
+        expected.push(1);
+        expected.extend_from_slice(&0x4365u16.to_le_bytes());
         expected.extend_from_slice(&0u16.to_le_bytes());
         expected.extend_from_slice(&9_500u32.to_le_bytes());
         expected.extend_from_slice(&0u32.to_le_bytes());
@@ -469,9 +473,9 @@ mod tests {
                 category_ms: 1500,
             }],
         });
-        assert_eq!(&body[63..65], &17u16.to_le_bytes());
-        assert_eq!(&body[65..69], &0u32.to_le_bytes());
-        assert_eq!(&body[69..], &1500u32.to_le_bytes());
+        assert_eq!(&body[60..62], &17u16.to_le_bytes());
+        assert_eq!(&body[62..66], &0u32.to_le_bytes());
+        assert_eq!(&body[66..], &1500u32.to_le_bytes());
     }
 
     #[test]
@@ -524,17 +528,29 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_cooldown_list_ends_the_bar_with_a_two_byte_count() {
+    fn an_empty_cooldown_list_ends_the_bar_with_one_zero_byte() {
         let body = bar(1, 1, 0, Vec::new());
-        assert_eq!(body.len(), 8 + 4 + 4 + 40 + 1 + 2);
-        assert_eq!(body[body.len() - 2..], [0, 0]);
+        assert_eq!(&body[57..], &[0]);
     }
 
     #[test]
-    fn a_cooldown_of_a_spell_id_above_sixteen_bits_is_sent_whole() {
-        let body = bar(1, 1, 0, vec![(5_150_001, 4_000)]);
-        assert_eq!(body[57..59], 1u16.to_le_bytes());
-        assert_eq!(body[59..63], 5_150_001u32.to_le_bytes());
+    fn pet_cooldowns_skip_unrepresentable_ids_without_aliasing_or_misaligning_the_next_spell() {
+        let body = bar(1, 1, 0, vec![(0x10001, 4000), (1, 1000), (65535, 2000)]);
+        assert_eq!(
+            &body[57..],
+            &[
+                2, 1, 0, 0, 0, 0xe8, 3, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0xd0, 7, 0, 0, 0, 0, 0,
+                0,
+            ]
+        );
+    }
+
+    #[test]
+    fn the_pet_cooldown_count_caps_the_records_at_255_encodable_spells() {
+        let body = bar(1, 1, 0, (1..=256).map(|id| (id, 1000)).collect());
+        assert_eq!(body[57], 255);
+        assert_eq!(body.len(), 58 + 255 * 12);
+        assert_eq!(&body[58 + 254 * 12..][..2], &255u16.to_le_bytes());
     }
 
     #[test]
