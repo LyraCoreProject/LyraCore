@@ -155,6 +155,15 @@ pub(crate) fn holds_position(ctx: &ReducerContext, creature_guid: u64) -> bool {
         .is_some_and(|state| state.holds_position)
 }
 
+/// Spell::CheckCast and CheckPetCast check recovery for players and pets.
+/// Scripts pace other creatures themselves, including ordinary owned summons.
+pub(crate) fn uses_spell_cooldown(
+    caster: &crate::WorldEntity,
+    guardian: impl FnOnce() -> bool,
+) -> bool {
+    caster.is_player() || super::pet::is_pet(caster.guid, caster.owner_guid, guardian)
+}
+
 /// Whether `spell_id` is the cast-time spell the creature's Spell List last started.
 pub(crate) fn is_casting(ctx: &ReducerContext, creature_guid: u64, spell_id: u32) -> bool {
     ctx.db
@@ -214,6 +223,23 @@ pub(crate) fn note_victim_unreachable(ctx: &ReducerContext, creature_guid: u64) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scripted_creatures_ignore_recovery_but_players_and_pets_still_check_it() {
+        use lyracore_shared::{constants::type_mask, guid};
+        let mut caster = crate::WorldEntity::blank(guid::creature(42, 1), 0, 0, [0.0; 4]);
+        caster.type_mask = type_mask::CREATURE;
+        assert!(!uses_spell_cooldown(&caster, || unreachable!()));
+        caster.owner_guid = 5;
+        assert!(!uses_spell_cooldown(&caster, || false));
+        assert!(uses_spell_cooldown(&caster, || true));
+        caster.guid = guid::character_pet(5);
+        assert!(uses_spell_cooldown(&caster, || unreachable!()));
+        caster.guid = 5;
+        caster.owner_guid = 0;
+        caster.type_mask = type_mask::PLAYER;
+        assert!(uses_spell_cooldown(&caster, || unreachable!()));
+    }
 
     #[test]
     fn a_hold_change_stops_or_resumes_swings_a_script_left_on() {

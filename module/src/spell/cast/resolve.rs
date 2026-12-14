@@ -2867,7 +2867,7 @@ impl GateCheck<'_> {
         let (spell_id, target_guid) = (request.spell_id, request.target_guid);
         let aims_at_ground_point = checks_ground_point(effects, request.dest);
         match gate {
-            CastGate::SpellReady => check_spell_ready(ctx, caster.guid, hdr, request, self.run),
+            CastGate::SpellReady => check_spell_ready(ctx, caster, hdr, request, self.run),
             CastGate::CasterAlive => self.check_caster_alive(),
             CastGate::CasterLevel => {
                 // HandleUseItemOpcode checks the item's required level before starting its spell.
@@ -3635,14 +3635,18 @@ fn paced_by_spell_list(ctx: &ReducerContext, request: &CastRequest, run: GateRun
 // vmangos `SpellCaster::IsSpellReady`: the spell's own cooldown, then its school lockout.
 fn check_spell_ready(
     ctx: &ReducerContext,
-    caster_guid: u64,
+    caster: &WorldEntity,
     hdr: &Spell,
     request: &CastRequest,
     run: GateRun,
 ) -> Result<(), CastGateRefusal> {
+    let caster_guid = caster.guid;
     let spell_id = hdr.spell_id;
     if hdr.attributes & SPELL_ATTR_PASSIVE == 0
         && hdr.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT == 0
+        && crate::creatures::spell_list::uses_spell_cooldown(caster, || {
+            crate::creatures::guardian::is_guardian(ctx, caster_guid)
+        })
         && !paced_by_spell_list(ctx, request, run)
         && !crate::items::equip::spell_ready(
             ctx,
