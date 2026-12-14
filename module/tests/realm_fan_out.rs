@@ -426,18 +426,21 @@ fn a_guild_and_an_officer_line_reach_each_listener_once_and_skip_an_ignorer_and_
             ("is_ignore", &true),
         ],
     );
-    // Guild chat listen and speak only.
-    realm.shard.insert_row_database(
-        &realm.realm,
-        "game_guild_rank",
-        &[
-            ("id", &0u64),
-            ("guild_id", &71u32),
-            ("rank_id", &1u32),
-            ("name", &"Initiate"),
-            ("rights", &0x0043u32),
-        ],
-    );
+    // Keep the guild above the minimum rank count. Otherwise rank repair
+    // replaces our chat-only rank 1 with the stock Officer rank.
+    for rank in 1..lyracore_shared::guild::MIN_RANKS as u32 {
+        realm.shard.insert_row_database(
+            &realm.realm,
+            "game_guild_rank",
+            &[
+                ("id", &0u64),
+                ("guild_id", &71u32),
+                ("rank_id", &rank),
+                ("name", &format!("Member {rank}")),
+                ("rights", &0x0043u32),
+            ],
+        );
+    }
     realm.shard.assert_sql_database(
         &realm.realm,
         "UPDATE game_guild_member SET rank_id = 1 WHERE character_guid = 400002",

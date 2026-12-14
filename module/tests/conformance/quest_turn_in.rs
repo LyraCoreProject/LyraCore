@@ -2177,6 +2177,11 @@ fn the_living_neither_see_nor_talk_to_a_ghost_giver_and_hello_ends_feign_death()
 fn a_timed_quest_that_expires_offline_reports_failure_once_on_return() {
     const SMSG_QUESTUPDATE_FAILEDTIMER: u16 = 0x197;
     let (shard, connection, guid, giver) = stage("quest-timer-return");
+    // Disconnect must put the Character offline before we advance the virtual clock.
+    shard.assert_call(
+        "native_set_world_settings",
+        &[r#""Welcome to LyraCore.""#, "false", "1", "false"],
+    );
     shard.assert_sql(&format!(
         "UPDATE game_quest_template SET limit_time = 1 WHERE entry = {QUEST}"
     ));

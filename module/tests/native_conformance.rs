@@ -465,6 +465,11 @@ fn quest_slots_survive_reconnect_and_reuse_only_the_abandoned_slot() {
     }
 
     let (shard, guid, _) = fixture("quest-slot-reconnect");
+    // Disconnect must put the Character offline before we advance the virtual clock.
+    shard.assert_call(
+        "native_set_world_settings",
+        &[r#""Welcome to LyraCore.""#, "false", "1", "false"],
+    );
     for statement in quest_world::STATEMENTS {
         shard.assert_sql(statement);
     }

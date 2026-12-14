@@ -200,6 +200,7 @@ fn entity_projection(
         Vec::new()
     };
     if viewer != guid {
+        view.npc_flags = native::visibility::visible_services(ctx, &entity, viewer);
         view.dynamic_flags = native::loot::dynamic_flags(ctx, &entity, viewer);
         view.player_flags =
             native::view::VisiblePlayerFlags::of(ctx, &entity, view.player_flags).to(viewer);

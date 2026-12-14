@@ -396,6 +396,9 @@ fn login_requires_the_first_rank_and_only_upgrades_a_known_specialization() {
             ],
         );
     }
+    // Learning 9787 also learns its predecessor. Login requires templates for
+    // every learned spell when it checks competing specializations.
+    buff(&shard, 9785, T_SELF);
     buff(&shard, 2018, T_SELF);
     for id in [2018, 9787] {
         shard.assert_call("debug_learn_spell", &[&guid.to_string(), &id.to_string()]);
