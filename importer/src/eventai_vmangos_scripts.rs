@@ -273,6 +273,14 @@ pub(super) fn direct_group(
 ) -> Result<String, String> {
     let table = ScriptTable::Generic;
     let (actor, target) = parties(source, imported, Some((table, roles(table))), command)?;
+    if command.kind == 70 {
+        return Ok(format!(
+            "group:{}>{}/fail-quest:{}",
+            actor.acts(),
+            target.is_acted_on(),
+            command.longs[0]
+        ));
+    }
     if command.kind == 91 && command.target == 0 && command.condition == 0 {
         return Ok(format!(
             "group:source>optional-selected/{}",

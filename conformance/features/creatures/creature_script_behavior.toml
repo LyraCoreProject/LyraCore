@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/eventai/relay.rs", function = "escort_failure_preserves_swapped_participants_for_the_guard", rung = "unit" },
     { path = "module/src/gossip.rs", function = "explicit_generic_gossip_uses_profile_zero_without_restoring_the_entry_menu", rung = "unit" },
     { path = "module/src/creatures/u2_b.rs", function = "only_the_original_leader_disbands_the_whole_formation", rung = "unit" },
     { path = "module/src/creatures/u2_b.rs", function = "joining_a_member_shares_options_but_keeps_each_respawn_offset", rung = "unit" },
@@ -735,12 +736,6 @@ description = "Both compilers translate command 68 and queue a generic script fo
 path = "module/src/creatures/eventai/relay/start_for_all.rs"
 symbol = "queue"
 evidence = "World Source 46417908, patch 10. Of 35 rows, 32 select creatures, two select GameObjects and Sethir 690902 selects players within 15 yards. Generic 48842 includes dead Incarcerators and movement 243501 searches 500 yards. See vmangos d9173eca Map::ScriptCommand_StartScriptForAll, AllWorldObjectsInRange and WorldObject::IsWithinDist."
-
-[[known_gaps]]
-description = "Command 70 accepts a selected player or a swapped original pair in EventAI and either player role in delayed scripts. EventAI still refuses swaps combined with a selector or condition. Unsupported sibling commands can prevent an escort failure script from loading."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. All 22 rows are in generic_scripts. Scripts 590 and 12732 swap the initial parties. See vmangos ScriptCommands.cpp Map::ScriptCommand_FailQuest and Player::GroupEventFailHappens. Only online members with an incomplete quest fail, regardless of distance."
 
 [[known_gaps]]
 description = "Both compilers translate command 71 for static creature spawns. The Module removes the old life and arms the ordinary respawn tick. It cannot recreate temporary summons or pets. Teardown cancels source-bound scripts and does not replay the JUST_DIED transition for living creatures."

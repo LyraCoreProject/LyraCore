@@ -508,6 +508,7 @@ pub enum GroupCommand {
     Join(GroupJoin),
     Leave,
     Load(GroupLoad),
+    FailQuest(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -595,6 +596,7 @@ impl GroupCommand {
                     offset: super::loader::parse_follow(distance, angle)?,
                 }))
             }
+            ["fail-quest", quest] => Ok(Self::FailQuest(nonzero_u32(quest, "quest")?)),
             ["leave-group"] => Ok(Self::Leave),
             ["load-creature", guid, group] => {
                 let guid = parse_u64(guid)?;
@@ -618,6 +620,19 @@ impl GroupCommand {
         target: u64,
     ) -> Result<(), String> {
         match self {
+            Self::FailQuest(quest) => {
+                let player = [target, guid]
+                    .into_iter()
+                    .filter_map(|id| live_unit_in_run(ctx, run, id).ok())
+                    .find(crate::WorldEntity::is_player)
+                    .ok_or("quest failure needs a player")?;
+                match crate::quest::fail_script_group(ctx, player.guid, quest) {
+                    crate::quest::QuestCreditOutcome::Applied => Ok(()),
+                    crate::quest::QuestCreditOutcome::Refused => {
+                        Err("quest failure refused".into())
+                    }
+                }
+            }
             Self::Join(join) => crate::creatures::u2_b::join(
                 ctx,
                 live_unit_in_run(ctx, run, guid)?,
@@ -3172,10 +3187,7 @@ fn apply_leaf_for_pair(
             Ok(())
         }
         RelayInstruction::CreatureControl(RelayCreatureControl::FailQuest(quest)) => {
-            match crate::quest::fail_script_group(ctx, player()?.guid, *quest) {
-                crate::quest::QuestCreditOutcome::Applied => Ok(()),
-                crate::quest::QuestCreditOutcome::Refused => Err("quest failure refused".into()),
-            }
+            GroupCommand::FailQuest(*quest).apply(ctx, run, guid, target_guid)
         }
         RelayInstruction::CreatureControl(control) => {
             let source = live_unit_in_run(ctx, run, guid)?;
@@ -4733,6 +4745,15 @@ mod tests {
         );
         assert!(parse_step("0,0,1,source>instance-gameobject:bad,set-go-state:0").is_err());
     }
+    #[test]
+    fn escort_failure_preserves_swapped_participants_for_the_guard() {
+        let step = DirectGroup::parse("selected>source/fail-quest:590").unwrap();
+        assert_eq!(step.participants.source, RelaySubject::Selected);
+        assert_eq!(step.participants.target, RelaySubject::Source);
+        assert_eq!(step.command, GroupCommand::FailQuest(590));
+        assert!(DirectGroup::parse("selected>source/fail-quest:0").is_err());
+    }
+
     #[test]
     fn creature_groups_share_validation_between_direct_and_delayed_actions() {
         for wire in [

@@ -1120,7 +1120,7 @@ impl Source {
                         != Some("always")
                 {
                     // These instructions evaluate guards after resolving their participants.
-                    let resolves_pair = matches!(command.kind, 0 | 38 | 39 | 61..=66 | 68 | 69 | 78 | 79 | 90..=92)
+                    let resolves_pair = matches!(command.kind, 0 | 38 | 39 | 61..=66 | 68 | 69 | 70 | 78 | 79 | 90..=92)
                         || command.extra_creature_action()
                         || command.friendly_cast()
                         || (command.kind == 15 && command.flags & !(4 | 8) == 0);
@@ -1564,6 +1564,14 @@ impl Source {
         }
         if c.kind == 53 {
             return self.event_or_cooldown(c);
+        }
+        if c.kind == 70
+            && (c.condition != 0 || c.flags & 4 != 0 || (c.flags & 3 != 0 && c.target != 0))
+        {
+            if !self.quests.contains(&a) {
+                return Err(unsupported());
+            }
+            return delayed::direct_group(self, templates, c);
         }
         // Item commands, talk credit and group failure accept the player on either side. With no
         // selector or guard, swapping the original creature and player is immaterial.
