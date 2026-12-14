@@ -64,6 +64,17 @@ pub(super) fn record(
     true
 }
 
+pub(crate) fn set_jail_data(ctx: &ReducerContext, instance: u64, field: u32, value: u32) {
+    debug_assert!((38..=41).contains(&field));
+    super::upsert_state_row(
+        ctx,
+        instance,
+        key(230, field),
+        super::ENCOUNTER_NOT_STARTED,
+        value,
+    );
+}
+
 pub(crate) fn data(ctx: &ReducerContext, map: u32, instance: u64, f: u32) -> Option<u32> {
     if map == 249 {
         return crate::creatures::onyxia::data(ctx, instance, f);
@@ -74,7 +85,8 @@ pub(crate) fn data(ctx: &ReducerContext, map: u32, instance: u64, f: u32) -> Opt
     if map == 429 && matches!(f, 6 | 15) {
         return super::dungeons::dire_maul::tribute::data(ctx, instance, f);
     }
-    if (map == 429 && f == 7)
+    if (map == 230 && matches!(f, 38..=41))
+        || (map == 429 && f == 7)
         || (map == 43 && f == 4)
         || (map == 109 && matches!(f, 8 | 10))
         || (map == super::dungeons::scarlet_monastery::MAP && f == 2)
