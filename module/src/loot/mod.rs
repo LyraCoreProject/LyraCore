@@ -1377,7 +1377,7 @@ fn shares_loot_money(
 pub(crate) struct LootRewardReach {
     map_id: u32,
     instance_id: u64,
-    raid: bool,
+    instance_wide: bool,
     world_boss: bool,
     corpse_radius: f32,
     corpse_xy: (f32, f32),
@@ -1388,7 +1388,7 @@ impl LootRewardReach {
         Self {
             map_id: object.map_id,
             instance_id: object.instance_id,
-            raid: raid_map(object.map_id),
+            instance_wide: raid_map(object.map_id),
             world_boss: false,
             // GameObject::GetObjectBoundingRadius returns DEFAULT_WORLD_OBJECT_SIZE.
             corpse_radius: 0.389,
@@ -1411,25 +1411,25 @@ impl LootRewardReach {
     ) -> Self {
         const CREATURE_ELITE_WORLDBOSS: u8 = 3;
         let raid = raid_map(map_id);
-        let (world_boss, corpse_radius) = if raid {
-            (false, 0.0)
+        let template = if raid || creature.is_player() {
+            None
         } else {
-            (
-                !creature.is_player()
-                    && ctx
-                        .db
-                        .game_creature_template()
-                        .entry()
-                        .find(creature.entry)
-                        .is_some_and(|template| template.rank == CREATURE_ELITE_WORLDBOSS),
-                crate::creatures::presentation::model_extents(ctx, creature).bounding_radius,
-            )
+            ctx.db.game_creature_template().entry().find(creature.entry)
+        };
+        let instance_wide = raid
+            || template
+                .as_ref()
+                .is_some_and(|t| corpse_reaches_instance(map_id, t.traits));
+        let corpse_radius = if instance_wide {
+            0.0
+        } else {
+            crate::creatures::presentation::model_extents(ctx, creature).bounding_radius
         };
         Self {
             map_id,
             instance_id,
-            raid,
-            world_boss,
+            instance_wide,
+            world_boss: template.is_some_and(|t| t.rank == CREATURE_ELITE_WORLDBOSS),
             corpse_radius,
             corpse_xy: (x, y),
         }
@@ -1466,7 +1466,7 @@ impl LootRewardReach {
 
     fn includes_at(&self, partition: (u32, u64), radius: f32, at: &crate::world::Position) -> bool {
         partition == (self.map_id, self.instance_id)
-            && (self.raid
+            && (self.instance_wide
                 || reaches_loot_reward(
                     false,
                     self.world_boss,
@@ -1487,6 +1487,11 @@ fn reaches_loot_reward(raid_map: bool, world_boss: bool, radii: f32, distance_sq
     };
     let reach = crate::group::GROUP_XP_RANGE + extra + radii;
     raid_map || distance_sq_2d < reach * reach
+}
+
+fn corpse_reaches_instance(map_id: u32, traits: u32) -> bool {
+    traits & lyracore_shared::constants::creature_traits::CORPSE_RAID != 0
+        && lyracore_shared::instance::has_instance_population(map_id)
 }
 
 fn raid_map(map_id: u32) -> bool {
@@ -1587,6 +1592,31 @@ pub(crate) fn refresh_lootable(ctx: &ReducerContext, corpse_guid: u64) {
 mod tests {
     use super::*;
     use crate::world::Position;
+
+    #[test]
+    fn a_raid_corpse_reaches_only_its_own_dungeon_instance() {
+        use lyracore_shared::constants::creature_traits::CORPSE_RAID;
+        let mut reach = LootRewardReach {
+            map_id: 36,
+            instance_id: 7,
+            instance_wide: corpse_reaches_instance(36, CORPSE_RAID),
+            world_boss: false,
+            corpse_radius: 1.0,
+            corpse_xy: (0.0, 0.0),
+        };
+        let far = Position {
+            x: 500.0,
+            y: 0.0,
+            z: 0.0,
+            orientation: 0.0,
+        };
+        assert!(reach.includes_at((36, 7), 1.0, &far));
+        assert!(!reach.includes_at((36, 8), 1.0, &far));
+        assert!(!reach.includes_at((33, 7), 1.0, &far));
+        reach.instance_wide = corpse_reaches_instance(36, 0);
+        assert!(!reach.includes_at((36, 7), 1.0, &far));
+        assert!(!corpse_reaches_instance(0, CORPSE_RAID));
+    }
 
     #[test]
     fn loot_payments_clamp_at_the_normal_purse_limit() {
