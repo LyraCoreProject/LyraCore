@@ -29,11 +29,35 @@ path = "module/src/creatures/cycle/pet_autocast.rs"
 symbol = "pet_autocasts"
 evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PetAI.cpp PetAI::UpdateAI runs the autocast block on every AI update; due_autocasters returns the due pets at each firing of the schedule row that covers them, which SLICED_TICK_MICROS spaces 125 ms apart by default. A pet with a blocked ready spell remains due."
 
-[[known_gaps]]
-description = "A pet whose victim died or may no longer be attacked keeps its attack and its cast until the next sense tick of the creature cycle, up to 4 s, which then ends both; a cast that ends before that fails at its end. vmangos PetAI::KilledUnit and PetAI::_stopAttack end the attack and interrupt the cast at once, and KilledUnit picks the next target in the same update."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "pet_behavior"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PetAI.cpp PetAI::KilledUnit and PetAI::_stopAttack call AttackStop and InterruptNonMeleeSpells(false); pet_behavior stands a pet down only when TickCadence::sense is true."
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_following_pet_replans_when_its_owner_reverses_between_sense_ticks"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_defensive_pet_reacts_to_the_hit_without_an_attack_row_or_sense_tick"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_training.rs"
+function = "a_direct_create_spell_is_free_and_a_taught_one_costs_points"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_training.rs"
+function = "a_summon_without_level_rows_refolds_buffs_over_its_original_template_roll"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "switching_summons_restores_only_the_returning_pets_cooldowns"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "losing_a_victim_interrupts_firebolt_without_waiting_for_a_sense_tick"
+rung = "durable_module"
 
 [[tests]]
 path = "importer/src/world_import_pets.rs"
@@ -41,7 +65,7 @@ function = "missing_pet_entries_use_the_owner_level_and_only_summons_take_multip
 rung = "unit"
 
 [[known_gaps]]
-description = "Stamina and Intellect modify the pools of pets with authored or class-derived level rows. Without a pets import, changes to those stats still leave the pools unchanged. vmangos Creature::UpdateMaxHealth and Creature::UpdateMaxPower fold them over whatever create health and mana the pet took. They also fold the BASE_PCT, TOTAL_VALUE and TOTAL_PCT groups of the health and power unit modifiers, which Auras such as SPELL_AURA_MOD_INCREASE_HEALTH fill; nothing in the Module reads those Auras (A_MOD_HEALTH_POWER), for a pet or any other unit."
+description = "Pet pool calculations still omit health and power Aura modifier groups."
 path = "module/src/creatures/pet_stats.rs"
 symbol = "refold_pools"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/StatSystem.cpp Creature::UpdateMaxHealth and Creature::UpdateMaxPower"
@@ -78,16 +102,10 @@ symbol = "check_something_to_dispel"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp Spell::CheckCast and https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellMgr.cpp SpellInternal::IsNonPeriodicDispel"
 
 [[known_gaps]]
-description = "Training points are a closed form, a Hunter pet's level for each loyalty level above the first less the cost of each known spell, so they differ from vmangos's running counter in three cases normal play does not reach: a summoned pet whose level falls when it syncs with its owner, a create spell that is not taught by a learn spell, which vmangos charges nothing for, and a counter edited by hand in the source database, which Character Migration does not read."
+description = "Training points still use a formula instead of a running counter and omit migration exceptions."
 path = "module/src/creatures/pet_training.rs"
 symbol = "available_points"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::GivePetLevel, Pet::InitPetCreateSpells and Pet::SetTP"
-
-[[known_gaps]]
-description = "A pet's spell cooldowns stay on the Shard the pet left: a Transfer carries its owner's game_spell_cd rows only, so on a split Realm the pet arrives with every spell ready. A pet also loses its cooldowns once its owner has another pet out. vmangos saves them for each pet in pet_spell_cooldown and sends them in SMSG_SPELL_COOLDOWN after the pet's CREATE. SMSG_PET_SPELLS lists a running cooldown with no category cooldown."
-path = "module/src/creatures/pet_spell.rs"
-symbol = "cooldowns_left"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::_SaveSpellCooldowns and Pet::_LoadSpellCooldowns"
 
 [[known_gaps]]
 description = "SMSG_PET_SPELLS ends with the cooldown list as vmangos writes it: a u16 count and, for each cooldown, a u32 spell id, a u16 category and two u32 times. The 1.12 message definition and cmangos-classic have a u8 count and a u16 spell id. No real client has been checked with a running cooldown."
@@ -97,7 +115,7 @@ evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc8268
 needs_real_client = true
 
 [[known_gaps]]
-description = "The pet checks return arrival and incoming attacks on sense ticks. It can miss an attack whose row is gone by then or a spell without an attack row. Swing timestamps can carry over when an attacker changes targets, and Auto Shot sets one during wind-up, so retaliation can still precede the first hit. For multiple attackers the Module takes the first eligible row in the target index for defense and the first row for a positive spell. The order can differ from vmangos’s set of Unit pointers."
+description = "Defensive retaliation still differs when several attackers hit during the same update."
 path = "module/src/creatures/cycle/ctx.rs"
 symbol = "attacker_of"
 evidence = "vmangos d9173eca src/game/AI/PetAI.cpp PetAI::MovementInform, AttackedBy, OwnerAttackedBy and SelectNextTarget, src/game/Objects/Unit.cpp Unit::AttackerStateUpdate and src/game/Objects/Unit.h AttackerSet and GetAttackerForHelper. CtxWorld::attacker_of and pet_spell::helper_enemy read game_melee_attack.by_target. combat::swing_clock::first_shot_stamp supplies the initial Auto Shot timestamp."
@@ -513,7 +531,7 @@ function = "a_learn_effect_teaches_its_target_and_a_grimoire_effect_is_aimed_at_
 rung = "unit"
 
 [[known_gaps]]
-description = "After the initial Follow command the pet replans on sense ticks, normally four seconds apart, using the owner's current position. vmangos checks movement every 100 ms and can extrapolate the owner's movement. The Module uses ground navigation for the offset and has no separate transport follow path."
+description = "Follow reacts to movement updates. Exact 100 ms timing, curved and airborne prediction and transport pathfinding remain open."
 path = "module/src/creatures/cycle/mod.rs"
 symbol = "follow"
 evidence = "vmangos d9173eca src/game/Movement/TargetedMovementGenerator.cpp FollowMovementGenerator::_setTargetLocation and Update, src/game/Objects/Object.cpp WorldObject::GetNearPointAroundPosition and GetNearPoint2DAroundPosition, src/game/Objects/Pet.h PET_FOLLOW_DIST and PET_FOLLOW_ANGLE. Module run_cycle calls pet_behavior on sense ticks."

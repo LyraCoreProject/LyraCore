@@ -8,8 +8,10 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["hunter_pet_happiness"]
 deliberate_deviations = []
+known_gaps = []
 prerequisites = ["Feed Pet needs its imported trigger spell with a periodic happiness effect aimed at the caster’s pet."]
 tests = [
+    { path = "module/src/creatures/pet_stats.rs", function = "missing_hunter_rows_use_unscaled_warrior_stats_at_the_new_level", rung = "unit" },
     { path = "importer/src/world_import_pets.rs", function = "missing_pet_entries_use_the_owner_level_and_only_summons_take_multipliers", rung = "unit" },
     { path = "module/src/native/spell.rs", function = "feed_pet_logs_one_food_entry_under_the_original_cast", rung = "codec" },
     { path = "module/tests/hunter_pet.rs", function = "a_kill_that_reaches_the_owner_level_awards_loyalty_at_the_new_level", rung = "durable_module" },
@@ -39,9 +41,3 @@ symbol = "Pet::GivePetXP"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A Shard without a pets import still scales Hunter pet health from the creature template. The pets import supplies unscaled warrior class stats when the World Source lacks Hunter pet entry 1."
-path = "module/src/creatures/pet_progression.rs"
-symbol = "hunter_pet_max_health"
-evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::InitStatsForLevel uses creature class stats at the new level without the template multiplier when pet_levelstats is missing."

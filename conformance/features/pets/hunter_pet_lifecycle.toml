@@ -24,22 +24,20 @@ reason = "Before a spell reimport Revive Pet is a scripted no-op, so refusing wo
 source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
 
 [[known_gaps]]
-description = "A dead pet cannot be abandoned: LyraCore removes the pet at death, while vmangos keeps its corpse, which CMSG_PET_ABANDON can delete until it decays."
-path = "module/src/creatures/hunter_pet.rs"
-symbol = "abandon_pet"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/PetHandler.cpp WorldSession::HandlePetAbandon"
-
-[[known_gaps]]
-description = "A spell aimed at the caster's pet is refused with SPELL_FAILED_NO_PET when the caster's summoned pet, such as a Warlock demon, is dead. LyraCore removes a summoned pet at death and keeps no record of it; vmangos keeps the corpse as the caster's pet and refuses with SPELL_FAILED_TARGETS_DEAD until it is gone."
-path = "module/src/creatures/pet.rs"
-symbol = "check_caster_pet"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp Spell::CheckCast TARGET_UNIT_CASTER_PET"
-
-[[known_gaps]]
 description = "Tame Beast, Dismiss Pet and Call Pet send no SMSG_SPELLLOGEXECUTE; the Module sends it only for Create Item. vmangos logs the tame's threat, Dismiss Pet's happiness drain and dismissal, and Call Pet's summoned pet."
 path = "module/src/native/spell.rs"
 symbol = "item_creation_log"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:3180 Spell::EffectSummonPet and :5148 Spell::EffectDismissPet call AddExecuteLogInfo."
+
+[[tests]]
+path = "module/tests/hunter_pet.rs"
+function = "spells_report_a_dead_summon_only_until_its_fifteen_second_decay"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/hunter_pet.rs"
+function = "abandoning_a_dead_hunter_pet_deletes_its_saved_identity_before_decay"
+rung = "durable_module"
 
 [[tests]]
 path = "module/tests/hunter_pet.rs"

@@ -29,17 +29,10 @@ path = "module/src/creatures/pet.rs"
 symbol = "pet_guid_for"
 evidence = "pet_guid_for calls guid::character_pet, which uses guid::PET and the owner’s low GUID. In the pet_stables Golden Trace, stable destroys 17383894562002436118 and unstable creates 17383894562002436119. vmangos d9173eca src/game/Objects/Pet.cpp:226-228 Pet::LoadPetFromDB."
 
-[[known_gaps]]
-description = "A retrieved pet checks nearby units and tries visible points around the Hunter. With several occupied angles it searches in fixed angular steps instead of also testing each gap boundary and then occupied positions. GameObjects do not reserve angles."
+[[tests]]
 path = "module/src/creatures/hunter_pet.rs"
-symbol = "materialize_beside"
-evidence = "vmangos d9173eca src/game/Objects/Creature.cpp CreatureCreatePos::SelectFinalPoint calls GetClosePoint. With position collision enabled, Object.cpp WorldObject::GetNearPointAroundPosition considers occupied angles and alternative positions."
-
-[[known_gaps]]
-description = "The retrieved pet’s stats still arrive in a VALUES update after CREATE. The vmangos trace carries them in the pet CREATE."
-path = "module/src/native/pet.rs"
-symbol = "sheet_changed"
-evidence = "pet_stables step unstable in https://github.com/LyraCoreProject/LyraCore/actions/runs/48772646658. The initial grant now defers the sheet and bar to pet_spell::pet_built, which sends the stats separately. vmangos d9173eca src/game/Objects/Pet.cpp:406."
+function = "retrieval_checks_gap_edges_then_occupied_angles_after_a_los_failure"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/pet_stable.rs"
