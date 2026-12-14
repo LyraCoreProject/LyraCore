@@ -348,6 +348,27 @@ pub(crate) fn upgrade_action_buttons(ctx: &ReducerContext, guid: u64) {
 
 /// vmangos `Player::RemoveSpell`: the spell's Auras end with it.
 pub(crate) fn forget_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) {
+    forget_spells(ctx, guid, &[spell_id]);
+}
+
+pub(crate) fn forget_spells(ctx: &ReducerContext, guid: u64, removing: &[u32]) {
+    for &spell_id in removing {
+        remove_rank(ctx, guid, spell_id, removing);
+    }
+}
+
+fn restored_rank(
+    removed: u32,
+    previous: u32,
+    removing: &[u32],
+    successor: Option<u32>,
+    active: bool,
+) -> Option<u32> {
+    (active && previous != 0 && successor == Some(removed) && !removing.contains(&previous))
+        .then_some(previous)
+}
+
+fn remove_rank(ctx: &ReducerContext, guid: u64, spell_id: u32, removing: &[u32]) {
     let spells = ctx.db.game_player_spell();
     let known: Vec<PlayerSpell> = spells
         .by_character_spell()
@@ -356,11 +377,10 @@ pub(crate) fn forget_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) {
     if known.is_empty() {
         return;
     }
+    let visible = known.iter().any(|row| !row.inactive);
+    let was_active = visible && knows_active_spell(ctx, guid, spell_id);
     for row in known {
         spells.id().delete(row.id);
-        if !row.inactive {
-            crate::native::book::spell_forgotten(ctx, guid, spell_id);
-        }
     }
     // Removing a talent rank also removes its hidden form passives.
     for link in ctx
@@ -377,10 +397,46 @@ pub(crate) fn forget_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) {
             .filter((guid, link.learn_spell))
             .any(|row| row.inactive)
         {
-            forget_spell(ctx, guid, link.learn_spell);
+            remove_rank(ctx, guid, link.learn_spell, removing);
         }
     }
     strip_spell_auras(ctx, guid, &[spell_id]);
+    if !visible {
+        return;
+    }
+    let restored = ctx
+        .db
+        .game_spell_chain()
+        .spell_id()
+        .find(spell_id)
+        .filter(|chain| was_active && chain.prev_spell != 0)
+        .and_then(|chain| {
+            let previous = chain.prev_spell;
+            restored_rank(
+                spell_id,
+                previous,
+                removing,
+                book_successor(ctx, previous),
+                knows_active_spell(ctx, guid, previous),
+            )
+        });
+    if let Some(previous) = restored {
+        let actions = ctx.db.game_player_action();
+        for mut action in actions
+            .by_character()
+            .filter(guid)
+            .filter(|action| {
+                action.action_type == crate::action_bar::ACTION_BUTTON_SPELL
+                    && action.action == spell_id
+            })
+            .collect::<Vec<_>>()
+        {
+            action.action = previous;
+            actions.id().update(action);
+        }
+        cast_learned_passive(ctx, guid, previous, &BookChange::Shown);
+    }
+    crate::native::book::spell_forgotten(ctx, guid, spell_id, restored);
 }
 
 pub(crate) fn strip_spell_auras(ctx: &ReducerContext, guid: u64, spell_ids: &[u32]) {
@@ -450,6 +506,21 @@ fn dependent_spell_ids(rows: &[(u32, u32)], parent_spell: u32) -> Vec<u32> {
 mod tests {
     use super::{dependent_spell_ids, learn_order};
     use crate::seed::CREATEINFO_KIT;
+
+    #[test]
+    fn forgetting_pet_hardiness_restores_only_a_surviving_book_predecessor() {
+        use super::restored_rank;
+        assert_eq!(
+            restored_rank(6281, 6280, &[6281], Some(6281), true),
+            Some(6280)
+        );
+        assert_eq!(
+            restored_rank(6281, 6280, &[6281, 6280], Some(6281), true),
+            None
+        );
+        assert_eq!(restored_rank(6281, 6280, &[6281], None, true), None);
+        assert_eq!(restored_rank(6281, 6280, &[6281], Some(6281), false), None);
+    }
 
     #[test]
     fn feline_swiftness_learns_its_hidden_form_passive_before_the_visible_rank() {

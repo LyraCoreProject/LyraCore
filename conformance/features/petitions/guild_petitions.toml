@@ -10,6 +10,7 @@ scenarios = ["guild_petitions"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/items/guids.rs", function = "a_new_guild_charter_create_uses_the_ordinary_item_high_word", rung = "unit" },
     { path = "module/src/guild/petition.rs", function = "offer_target_reports_standing_even_without_a_charter", rung = "unit" },
     { path = "module/src/native/debug/projection.rs", function = "fresh_charter_projection_replays_the_petition_number_on_the_charter_only", rung = "unit" },
     { path = "module/tests/petition_reconcile.rs", function = "a_charter_purchase_reports_npc_receipt_and_queries_by_petition_id", rung = "durable_module" },
@@ -35,9 +36,3 @@ description = "Not yet compared field by field with guild_petitions; the impleme
 path = "module/src/native/petition.rs"
 symbol = "receive"
 evidence = "guild_petitions step turn_in; vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:400 WorldSession::HandleTurnInPetitionOpcode"
-
-[[known_gaps]]
-description = "The high word of a new charter or copied letter GUID is 0x40008000. The Golden Trace has 0x40000000."
-path = "module/src/items/guids.rs"
-symbol = "allocate_item_guids"
-evidence = "guild_petitions step buy_charter and mail_delivery step keep_text, packet 169, objects[0].values.field_1 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:121 and src/game/Handlers/MailHandler.cpp:853 HandleMailCreateTextItem."

@@ -98,16 +98,9 @@ pub(crate) fn spell_learned(ctx: &ReducerContext, guid: u64, spell: u32, change:
             codec::build_learned_spell(spell),
         )],
         BookChange::Hidden => Vec::new(),
-        BookChange::Replaces { retired, shown } => retired
-            .iter()
-            .map(|&old| {
-                ServerOpcodeMessage::SMSG_SUPERCEDED_SPELL(SMSG_SUPERCEDED_SPELL {
-                    // Build 5875 expects old then new; the generated field names are reversed.
-                    new_spell_id: old as u16,
-                    old_spell_id: *shown as u16,
-                })
-            })
-            .collect(),
+        BookChange::Replaces { retired, shown } => {
+            retired.iter().map(|&old| superseded(old, *shown)).collect()
+        }
     };
     for message in messages {
         super::send_to_character(ctx, guid, message, super::EncodeFailure::Panic);
@@ -115,8 +108,25 @@ pub(crate) fn spell_learned(ctx: &ReducerContext, guid: u64, spell: u32, change:
     proficiency_gained(ctx, guid, spell);
 }
 
+fn superseded(old: u32, shown: u32) -> ServerOpcodeMessage {
+    ServerOpcodeMessage::SMSG_SUPERCEDED_SPELL(SMSG_SUPERCEDED_SPELL {
+        // Build 5875 expects old then new. The generated field names are reversed.
+        new_spell_id: old as u16,
+        old_spell_id: shown as u16,
+    })
+}
+
 /// vmangos `Player::removeSpell` sends no SMSG_SET_PROFICIENCY: the client keeps what it has.
-pub(crate) fn spell_forgotten(ctx: &ReducerContext, guid: u64, spell: u32) {
+pub(crate) fn spell_forgotten(ctx: &ReducerContext, guid: u64, spell: u32, restored: Option<u32>) {
+    if let Some(previous) = restored {
+        super::send_to_character(
+            ctx,
+            guid,
+            superseded(spell, previous),
+            super::EncodeFailure::Panic,
+        );
+        return;
+    }
     // SMSG_REMOVED_SPELL uses a u16 spell id in build 5875.
     super::send_raw_to_character(
         ctx,
@@ -206,8 +216,8 @@ pub(crate) fn skill_changed(
     }
     let before = layout(&mut stored);
     for slot in 0..before.len().max(after.len()).min(128) {
-        if before.get(slot) != after.get(slot) {
-            let skill = after.get(slot).copied().unwrap_or_default();
+        let skill = after.get(slot).copied().unwrap_or_default();
+        if before.get(slot).copied().unwrap_or_default() != skill {
             if let Some((opcode, body)) =
                 codec::build_skill_values(row.character_guid, slot as u8, skill)
             {

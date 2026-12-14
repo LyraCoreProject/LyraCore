@@ -52,6 +52,7 @@ pub struct MeetingStoneSeeker {
 
 #[table(
     accessor = game_meeting_stone_party,
+    index(accessor = by_bucket, btree(columns = [area_id, team])),
     index(accessor = by_reminder, btree(columns = [next_reminder_at]))
 )]
 pub struct MeetingStoneParty {
@@ -61,6 +62,10 @@ pub struct MeetingStoneParty {
     pub team: u32,
     pub queued_at: Timestamp,
     pub next_reminder_at: Timestamp,
+    #[default(0u32)]
+    pub original_area: u32,
+    #[default(0u32)]
+    pub original_team: u32,
 }
 
 #[table(accessor = game_meeting_stone_reminder_schedule, scheduled(remind_queued_parties))]
@@ -324,6 +329,8 @@ fn queue_party(
         team: bucket.team,
         queued_at: crate::time::now(ctx),
         next_reminder_at,
+        original_area: bucket.area_id,
+        original_team: bucket.team,
     };
     let parties = ctx.db.game_meeting_stone_party();
     if parties.group_id().find(group_id).is_some() {
@@ -349,6 +356,12 @@ fn queue_party(
     }
 }
 
+// LFGQueue keeps independent player and group maps. A party can queue
+// even when every member already has a solo reservation in another area.
+fn keep_solo(existing_group: Option<u64>, joining_group: u64) -> bool {
+    joining_group != 0 && existing_group == Some(0)
+}
+
 fn upsert_seeker(
     ctx: &ReducerContext,
     character_guid: u64,
@@ -366,7 +379,11 @@ fn upsert_seeker(
         queued_at: crate::time::now(ctx),
     };
     let seekers = ctx.db.game_meeting_stone_seeker();
-    if seekers.character_guid().find(character_guid).is_some() {
+    let existing = seekers.character_guid().find(character_guid);
+    if keep_solo(existing.as_ref().map(|row| row.group_id), group_id) {
+        return;
+    }
+    if existing.is_some() {
         seekers.character_guid().update(row);
     } else {
         seekers.insert(row);
@@ -499,11 +516,8 @@ fn read_bucket(
         .filter((bucket.area_id, bucket.team))
         .collect();
     let mut solos = Vec::new();
-    let mut group_ids = BTreeSet::new();
     for seeker in rows {
-        if seeker.group_id != 0 {
-            group_ids.insert(seeker.group_id);
-        } else if crate::group::group_of(ctx, seeker.character_guid).is_some() {
+        if seeker.group_id != 0 || crate::group::group_of(ctx, seeker.character_guid).is_some() {
             // Manual membership does not consume a solo reservation. Keep its
             // original area and queue time until the Character is free again.
             continue;
@@ -515,11 +529,11 @@ fn read_bucket(
             seekers.character_guid().delete(seeker.character_guid);
         }
     }
-    // The ordered set visits groups by ID, just like LFGQueue::Update.
-    let parties: Vec<MeetingStoneParty> = group_ids
-        .into_iter()
-        .filter_map(|group_id| ctx.db.game_meeting_stone_party().group_id().find(group_id))
-        .filter(|party| party.area_id == bucket.area_id && party.team == bucket.team)
+    let mut parties: Vec<MeetingStoneParty> = ctx
+        .db
+        .game_meeting_stone_party()
+        .by_bucket()
+        .filter((bucket.area_id, bucket.team))
         .filter(|party| {
             // Raid admission is checked at JOIN. Conversion keeps the queued group.
             if ctx
@@ -535,6 +549,7 @@ fn read_bucket(
             false
         })
         .collect();
+    parties.sort_unstable_by_key(|party| party.group_id);
     (solos, parties)
 }
 
@@ -558,7 +573,11 @@ fn fill_party(
             .iter()
             .map(|&guid| {
                 let tree = if specialized && is_online(ctx, guid, Online::SessionOrClaim) {
-                    talent_tree(ctx, guid)
+                    if crate::peer::world_shard(ctx).is_some() {
+                        crate::native::member_stats::party_tree(ctx, guid)
+                    } else {
+                        talent_tree(ctx, guid)
+                    }
                 } else {
                     None
                 };
@@ -595,7 +614,7 @@ fn party_class(ctx: &ReducerContext, guid: u64, group_id: u64) -> u8 {
         .game_meeting_stone_seeker()
         .character_guid()
         .find(guid)
-        .filter(|seeker| seeker.group_id == group_id)
+        .filter(|seeker| seeker.group_id == group_id || seeker.group_id == 0)
         .map_or(0, |seeker| seeker.class)
 }
 
@@ -680,39 +699,58 @@ fn stone_add(
 
 // vMaNGOS LFGMgr::UpdateGroup replaces the matching entry with default area,
 // team and timer, even for a manual fifth member (playerCount defaults to zero).
-// The Group keeps its original area for status packets in the member rows.
-fn reset_party_matching(ctx: &ReducerContext, group_id: u64) -> Option<Bucket> {
-    let parties = ctx.db.game_meeting_stone_party();
-    let party = parties.group_id().find(group_id)?;
+// Keep the original area for status packets even if all members queued solo.
+fn original_bucket(ctx: &ReducerContext, party: &MeetingStoneParty) -> Option<Bucket> {
+    if party.original_area != 0 {
+        return Some(Bucket {
+            area_id: party.original_area,
+            team: party.original_team,
+        });
+    }
+    // Parties queued before the original area was stored have member rows.
     let member = ctx
         .db
         .game_meeting_stone_seeker()
         .by_group()
-        .filter(group_id)
+        .filter(party.group_id)
         .next()?;
-    parties.group_id().update(MeetingStoneParty {
-        area_id: 0,
-        team: 0,
-        next_reminder_at: crate::time::now(ctx),
-        ..party
-    });
     Some(Bucket {
         area_id: member.area_id,
         team: member.team,
     })
 }
 
+fn queued_party(ctx: &ReducerContext, guid: u64) -> Option<(u64, Bucket)> {
+    let group = crate::group::group_of(ctx, guid)?;
+    let party = ctx
+        .db
+        .game_meeting_stone_party()
+        .group_id()
+        .find(group.group_id)?;
+    Some((group.group_id, original_bucket(ctx, &party)?))
+}
+
+pub(crate) fn party_area(ctx: &ReducerContext, guid: u64) -> Option<u32> {
+    queued_party(ctx, guid).map(|(_, bucket)| bucket.area_id)
+}
+
+fn reset_party_matching(ctx: &ReducerContext, group_id: u64) -> Option<Bucket> {
+    let parties = ctx.db.game_meeting_stone_party();
+    let party = parties.group_id().find(group_id)?;
+    let bucket = original_bucket(ctx, &party)?;
+    parties.group_id().update(MeetingStoneParty {
+        area_id: 0,
+        team: 0,
+        original_area: bucket.area_id,
+        original_team: bucket.team,
+        next_reminder_at: crate::time::now(ctx),
+        ..party
+    });
+    Some(bucket)
+}
+
 pub(crate) fn party_joined(ctx: &ReducerContext, group_id: u64, character_guid: u64, class: u8) {
     if let Some(bucket) = reset_party_matching(ctx, group_id) {
-        if ctx
-            .db
-            .game_meeting_stone_seeker()
-            .character_guid()
-            .find(character_guid)
-            .is_some_and(|row| row.group_id == 0)
-        {
-            return;
-        }
         upsert_seeker(ctx, character_guid, bucket, class, group_id);
     }
 }
@@ -883,12 +921,17 @@ pub(crate) fn resume_seeker(ctx: &ReducerContext, guid: u64) -> Result<(), Strin
 
 pub(crate) fn remove_solo_seeker(ctx: &ReducerContext, character_guid: u64) {
     let seekers = ctx.db.game_meeting_stone_seeker();
-    if seekers
+    let Some(solo) = seekers
         .character_guid()
         .find(character_guid)
-        .is_some_and(|seeker| seeker.group_id == 0)
-    {
-        seekers.character_guid().delete(character_guid);
+        .filter(|row| row.group_id == 0)
+    else {
+        return;
+    };
+    seekers.character_guid().delete(character_guid);
+    // The session ended, but an offline premade member still fills a class role.
+    if let Some((group_id, bucket)) = queued_party(ctx, character_guid) {
+        upsert_seeker(ctx, character_guid, bucket, solo.class, group_id);
     }
 }
 
@@ -902,6 +945,14 @@ mod tests {
             kind,
             members,
         }
+    }
+
+    #[test]
+    fn explicitly_requeuing_a_party_preserves_its_members_solo_reservations() {
+        assert!(keep_solo(Some(0), 17));
+        assert!(!keep_solo(Some(0), 0));
+        assert!(!keep_solo(Some(17), 17));
+        assert!(!keep_solo(None, 17));
     }
 
     #[test]

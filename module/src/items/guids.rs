@@ -58,3 +58,16 @@ fn copied_letters_use_the_classic_item_high_word_without_aliasing_legacy_items()
     assert_ne!(letter, legacy);
     assert_ne!(letter, item_guid((1 << 32) + 42));
 }
+
+#[test]
+fn a_new_guild_charter_create_uses_the_ordinary_item_high_word() {
+    use lyracore_protocol::codec;
+    let charter = codec::build_item_create_object(&codec::ItemInstanceView {
+        guid: item_guid(82),
+        entry: lyracore_shared::guild::GUILD_CHARTER_ENTRY,
+        enchantment: 1,
+        ..Default::default()
+    });
+    assert_eq!(charter.field_value(0), 82);
+    assert_eq!(charter.field_value(1), 0x4000_0000);
+}

@@ -51,6 +51,30 @@ pub struct MemberEntity {
 // Reserve an unused bit here only. Old snapshots have it clear, even when the
 // player requested PvP but the unit was not yet flagged.
 const SNAPSHOT_PVP: u32 = 1 << 31;
+// Two more snapshot-only bits carry the preferred tree plus one. Zero
+// preserves class matching for reports written before trees were included.
+const SNAPSHOT_TREE: u32 = 3 << 29;
+
+fn with_tree(flags: u32, tree: Option<u8>) -> u32 {
+    let encoded = tree
+        .filter(|&tree| tree < 3)
+        .map_or(0, |tree| u32::from(tree) + 1);
+    (flags & !SNAPSHOT_TREE) | (encoded << 29)
+}
+
+fn reported_tree(flags: u32) -> Option<u8> {
+    (((flags & SNAPSHOT_TREE) >> 29) as u8).checked_sub(1)
+}
+
+pub(crate) fn talents_changed(ctx: &ReducerContext, guid: u64) {
+    super::realm_party::presence(ctx, guid, true);
+}
+
+pub(crate) fn party_tree(ctx: &ReducerContext, guid: u64) -> Option<u8> {
+    use super::realm_party::game_party_character;
+    let character = ctx.db.game_party_character().guid().find(guid)?;
+    reported_tree(character.stats?.player_flags)
+}
 
 fn snapshot_flags(flags: u32, pvp: bool) -> u32 {
     (flags & !SNAPSHOT_PVP) | if pvp { SNAPSHOT_PVP } else { 0 }
@@ -204,7 +228,13 @@ fn presence(ctx: &ReducerContext, guid: u64) -> Presence {
 pub(super) fn snapshot(ctx: &ReducerContext, guid: u64) -> Option<MemberEntity> {
     ctx.db.game_world_entity().guid().find(guid)?;
     match presence(ctx, guid) {
-        Presence::Live(entity) => Some(entity),
+        Presence::Live(mut entity) => {
+            entity.player_flags = with_tree(
+                entity.player_flags,
+                crate::meeting_stone::talent_tree(ctx, guid),
+            );
+            Some(entity)
+        }
         _ => None,
     }
 }
@@ -277,7 +307,7 @@ impl MemberEntity {
             y: self.y,
             dead: self.dead,
             pvp: self.player_flags & SNAPSHOT_PVP != 0,
-            player_flags: self.player_flags & !SNAPSHOT_PVP,
+            player_flags: self.player_flags & !(SNAPSHOT_PVP | SNAPSHOT_TREE),
             auras: auras(&self.auras),
             pet: self.pet.as_ref().map(|pet| codec::MemberPetEntity {
                 guid: pet.guid,
@@ -443,6 +473,18 @@ pub fn tick_native_member_stats(ctx: &ReducerContext, record: NativeMemberStats)
 mod tests {
     use super::*;
     use lyracore_shared::constants::player_flags;
+
+    #[test]
+    fn premade_member_reports_keep_all_three_trees_and_legacy_class_matching() {
+        let flags = snapshot_flags(player_flags::FFA_PVP, true);
+        assert_eq!(reported_tree(flags), None);
+        for tree in 0..3 {
+            let report = with_tree(flags, Some(tree));
+            assert_eq!(reported_tree(report), Some(tree));
+            assert_eq!(report & !SNAPSHOT_TREE, flags);
+            assert_eq!(with_tree(report, None), flags);
+        }
+    }
 
     #[test]
     fn snapshot_pvp_is_independent_of_desired_and_ffa_flags() {

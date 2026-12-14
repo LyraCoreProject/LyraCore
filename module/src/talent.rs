@@ -327,6 +327,7 @@ pub(crate) fn learn_rank(
 
     apply_talent_rank(ctx, &talent, guid, next, entity.level as u8);
     crate::native::book::talent_points(ctx, guid, entity.level);
+    crate::native::member_stats::talents_changed(ctx, guid);
     Ok(next)
 }
 
@@ -664,9 +665,8 @@ pub(crate) fn do_reset_talents(
     crate::spell::strip_spell_auras(ctx, character_guid, &passives);
     crate::spell::recompute_sheet(ctx, character_guid);
 
-    for spell_id in granted.iter().chain(passives.iter()) {
-        crate::spell::forget_spell(ctx, character_guid, *spell_id);
-    }
+    granted.extend(passives);
+    crate::spell::spellbook::forget_spells(ctx, character_guid, &granted);
 
     let mut entity = crate::helpers::live_entity(ctx, character_guid)?;
     let old_money = entity.money;
@@ -674,7 +674,8 @@ pub(crate) fn do_reset_talents(
     let entity = entity.update_unshown(ctx);
     crate::native::book::talent_reset(ctx, &entity, old_money);
     // Player::ResetTalents removes the pet after unlearning pet-affecting passives.
-    crate::creatures::dismiss_live_pet(ctx, character_guid);
+    crate::creatures::pet::dismiss_with_reagent_refund(ctx, character_guid);
+    crate::native::member_stats::talents_changed(ctx, character_guid);
     Ok(outcome)
 }
 

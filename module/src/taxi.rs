@@ -1843,7 +1843,7 @@ fn activate(
         player.update(ctx);
         crate::spell::break_auras_on_take_off(ctx, character_guid);
         crate::combat::drop_extra_attacks(ctx, character_guid);
-        crate::creatures::pet::dismiss_for_flight(ctx, character_guid);
+        crate::creatures::pet::dismiss_with_reagent_refund(ctx, character_guid);
         Ok(())
     })();
 

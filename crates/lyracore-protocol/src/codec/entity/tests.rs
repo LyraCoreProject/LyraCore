@@ -1640,3 +1640,20 @@ fn bank_contents_never_replace_the_bag_or_write_buyback_fields() {
         }
     }
 }
+
+#[test]
+fn battle_shout_adds_fury_in_warrior_slot_thirteen() {
+    let fury = SkillView {
+        line: 256,
+        current: 1,
+        maximum: 1,
+        temporary_bonus: 0,
+        permanent_bonus: 0,
+    };
+    let before = skill_slot_layout(1, &[]);
+    let after = skill_slot_layout(1, &[fury]);
+    assert_eq!(&after[..before.len()], &before);
+    assert_eq!(after[13].line, 256);
+    let update = crate::codec::values::build_skill_values(9, 13, after[13]).unwrap();
+    assert_eq!(sent_raw(&update).field(757), Some(256));
+}
