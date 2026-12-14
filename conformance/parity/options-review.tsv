@@ -1,0 +1,496 @@
+member	status	ledger	lyra	reason
+AHBot.Enable	excluded		module/src/config.rs:33	Auction bot is disabled.
+AHBot.ah.fid	excluded		module/src/config.rs:33	AHBot.
+AHBot.itemcount	excluded		module/src/config.rs:33	AHBot.
+ActivateWeather	implemented	zone_weather	module/src/weather.rs:301	Weather ticks by default.
+AddonChannel	implemented	chat_messages	module/src/native/chat.rs:315	Existing Ledger scope or gap covers this setting.
+AllFlightPaths	excluded		module/src/config.rs:33	AllFlightPaths 0.
+AllowTwoSide.Accounts	missing	character_management	conformance/features/connection/character_management.toml:51 module/src/character.rs:288	The Ledger records this default case.
+AllowTwoSide.AddFriend	implemented	friends_and_ignores	module/src/chat.rs:389	Existing Ledger scope or gap covers this setting.
+AllowTwoSide.Interaction.Auction	implemented	auction_house	module/src/auction.rs:312	The default keeps faction checks or separate markets.
+AllowTwoSide.Interaction.Channel	implemented	channel_membership	module/src/channel.rs:141	The default keeps faction checks or separate markets.
+AllowTwoSide.Interaction.Chat	implemented	chat_messages	module/src/realm_chat.rs:317	The default blocks cross-team whispers.
+AllowTwoSide.Interaction.Group	implemented	party_membership	module/src/group.rs:1864	The default keeps faction checks or separate markets.
+AllowTwoSide.Interaction.Guild	implemented	guild_membership	module/src/guild/membership.rs:43	The default keeps faction checks or separate markets.
+AllowTwoSide.Interaction.Mail	implemented	mail_delivery	module/src/native/mail.rs:282	The default keeps faction checks or separate markets.
+AllowTwoSide.Interaction.Trade	implemented	direct_trade	module/src/trade.rs:249	The default keeps faction checks or separate markets.
+AllowTwoSide.WhoList	implemented	who_search	module/src/native/who.rs:66	The default restricts results to the same team.
+Alterac.InitMaxPlayers	excluded		module/src/config.rs:33	Alterac overrides 0 = no override.
+Alterac.MinPlayersInQueue	excluded		module/src/config.rs:33	Alterac overrides 0 = no override.
+AlwaysMaxSkillForLevel	excluded		module/src/config.rs:33	AlwaysMaxSkillForLevel 0.
+Anticheat.BadFallReset.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.BadFallReset.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.BadFallReset.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.BadFallStop.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.BadFallStop.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.BadFallStop.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.BadMoveStart.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.BadMoveStart.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.BadMoveStart.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.BanDuration	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Botting.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Botting.MinPackets	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Botting.MinPeriod	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Botting.MinTurnsAbnormal	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Botting.MinTurnsKeyboard	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Botting.MinTurnsMouse	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Botting.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Botting.Period	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.ExploreArea.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.ExploreArea.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.ExploreArea.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.ExploreHighLevelArea.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.ExploreHighLevelArea.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.ExploreHighLevelArea.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.FakeTransport.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.FakeTransport.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.FakeTransport.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.FakeTransport.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.FixedZ.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.FixedZ.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.FixedZ.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.FixedZ.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.FlyHack.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.FlyHack.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.FlyHack.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.FlyHack.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.ForbiddenArea.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.ForbiddenArea.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.ForbiddenArea.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Hover.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Hover.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Hover.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Hover.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.JumpSpeedChange.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.JumpSpeedChange.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.JumpSpeedChange.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.JumpSpeedChange.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.LogData	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.MaxAllowedDesync	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.MultiJump.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.MultiJump.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.MultiJump.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.MultiJump.Threshold.Tick	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.MultiJump.Threshold.Total	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.NoFallTime.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.NoFallTime.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.NoFallTime.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.NotifyCheaters	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.NullTime.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.NullTime.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.NullTime.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.NumDesyncs.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.NumDesyncs.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.NumDesyncs.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.OverpspeedDistance.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.OverpspeedDistance.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.OverpspeedDistance.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.OverspeedJump.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.OverspeedJump.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.OverspeedJump.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.OverspeedJump.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.PacketLogSize	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.PendingAckDelay.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.PendingAckDelay.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.PendingAckDelay.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.PlayersOnly	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.ReverseTime.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.ReverseTime.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.ReverseTime.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.RootMove.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.RootMove.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.RootMove.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.RootMove.Threshold.Tick	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.RootMove.Threshold.Total	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.SelfRoot.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.SelfRoot.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.SelfRoot.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.SelfRoot.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.SkippedHeartbeats.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.SkippedHeartbeats.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.SkippedHeartbeats.Threshold.Tick	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.SkippedHeartbeats.Threshold.Total	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.SlowFall.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.SlowFall.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.SlowFall.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.SlowFall.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.SpeedHack.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Teleport.Distance	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Teleport.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Teleport.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Teleport.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Teleport.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.TeleportToTransport.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.TeleportToTransport.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.TeleportToTransport.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.TeleportToTransport.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.TimeDesync.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.TimeDesync.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.TimeDesync.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Unreachable.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Unreachable.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.Unreachable.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.WallClimb.Angle	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.WallClimb.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.WallClimb.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.WallClimb.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.WallClimb.Threshold.Tick	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.WallClimb.Threshold.Total	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.WaterWalk.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.WaterWalk.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.WaterWalk.Reject	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.WaterWalk.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.WrongAckData.Enable	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.WrongAckData.Penalty	excluded		module/src/config.rs:33	Anticheat.
+Anticheat.WrongAckData.Threshold	excluded		module/src/config.rs:33	Anticheat.
+Anticrash.Options	excluded		module/src/config.rs:33	Anticrash diagnostics.
+Anticrash.Rearm.Timer	excluded		module/src/config.rs:33	Anticrash diagnostics.
+Antiflood.Sanction	excluded		module/src/config.rs:33	Antiflood sanction.
+Auction.AccountConcurrentLimit	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+Auction.Deposit.Min	excluded		module/src/config.rs:33	Auction.Deposit.Min 0.
+AutoBroadcast.Timer	excluded		module/src/config.rs:33	Autobroadcast operator feature.
+AutoHonorRestart	excluded		module/src/config.rs:33	Honor-triggered server restart.
+BanListReloadTimer	excluded		module/src/config.rs:33	Ban list reload.
+BattleBot.AutoEquip	excluded		module/src/config.rs:33	BattleBot.
+BattleBot.AutoJoin	excluded		module/src/config.rs:33	BattleBot.
+BattleGround.GroupQueueLimit	excluded		module/src/config.rs:33	The default adds no further group size or tag restriction.
+BattleGround.PremadeGroupWaitForMatch	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+BattleGround.PremadeQueue.MinGroupSize	implemented	battleground_entry	crates/lyracore-shared/src/battleground.rs:159	Groups of six qualify as premade.
+BattleGround.PrematureFinishTimer	implemented	battleground_entry	module/src/battleground/battle.rs:1548	Existing Ledger scope or gap covers this setting.
+BattleGround.QueuesCount	implemented	battleground_queue	crates/lyracore-shared/src/battleground.rs:143	Zero selects three queues for 1.12 at src/game/World.cpp:797-802.
+BattleGround.RandomizeQueues	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+BattleGround.TagInBattleGrounds	excluded		module/src/config.rs:33	The default adds no further group size or tag restriction.
+Battleground.CastDeserter	implemented	battleground_entry	module/src/battleground/battle.rs:661	Existing Ledger scope or gap covers this setting.
+Battleground.InvitationType	partial	battleground_entry	module/src/battleground/tables.rs:108	Distribution enables balancing. The Module defaults it off.
+Battleground.QueueAnnouncer.Join	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+Battleground.QueueAnnouncer.Start	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+Bones.ExpireMinutes	implemented	death_and_resurrection	module/src/corpse.rs:66	Bones expire after one hour.
+CastUnstuck	missing	spell_cast_kinds	conformance/features/spells/spell_cast_kinds.toml:2407 module/src/spell/cast/targeting.rs:3059	The Ledger records this default case.
+ChangeWeatherInterval	implemented	zone_weather	module/src/weather.rs:88	Weather ticks every ten minutes.
+Channel.SilentlyGMJoin	excluded		module/src/config.rs:33	GM channel join.
+Channel.StrictLatinInGeneral	excluded		module/src/config.rs:33	StrictLatinInGeneral 0.
+ChannelInvite.MinLevel	implemented	channel_membership	crates/lyracore-shared/src/channel.rs:2	Invitations require level ten.
+CharDelete.KeepDays	excluded		module/src/config.rs:33	Deferred deletion is off. KeepDays and MinLevel have no effect.
+CharDelete.Method	excluded		module/src/config.rs:33	Deferred deletion is off. KeepDays and MinLevel have no effect.
+CharDelete.MinLevel	excluded		module/src/config.rs:33	Deferred deletion is off. KeepDays and MinLevel have no effect.
+CharLogDump	excluded		module/src/config.rs:33	Character dump logging.
+CharacterScreenMaxIdleTime	excluded		module/src/config.rs:33	Connection idle kick at character screen.
+CharactersCreatingDisabled	excluded		module/src/config.rs:33	CharactersCreatingDisabled 0.
+CharactersPerAccount	excluded		module/src/config.rs:33	The lower per-Realm limit binds first on a single Realm.
+CharactersPerRealm	implemented	character_management	module/src/character.rs:116	The ten-Character cap binds first.
+ChatFakeMessagePreventing	implemented	chat_messages	module/src/native/chat.rs:339	Existing Ledger scope or gap covers this setting.
+ChatFlood.MessageCount	implemented	chat_messages	module/src/native/chat_flood.rs:62	Existing Ledger scope or gap covers this setting.
+ChatFlood.MessageDelay	implemented	chat_messages	module/src/native/chat_flood.rs:63	Existing Ledger scope or gap covers this setting.
+ChatFlood.MuteTime	implemented	chat_messages	module/src/native/chat_flood.rs:64	Existing Ledger scope or gap covers this setting.
+ChatStrictLinkChecking.Kick	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+ChatStrictLinkChecking.Severity	implemented	chat_messages	module/src/native/chat.rs:340	Existing Ledger scope or gap covers this setting.
+CleanupTerrain	excluded		module/src/config.rs:33	Terrain/collision/continent update performance.
+Collision.Models.Unload	excluded		module/src/config.rs:33	Terrain/collision/continent update performance.
+Continents.InactivePlayers.SkipUpdates	excluded		module/src/config.rs:33	Terrain/collision/continent update performance.
+Continents.Instanciate	excluded		module/src/config.rs:33	Terrain/collision/continent update performance.
+Continents.MotionUpdate.Threads	excluded		module/src/config.rs:33	Terrain/collision/continent update performance.
+Corpse.Decay.ELITE	implemented	creature_world_behavior	module/src/creatures/tick/lifecycle.rs:26	Corpse delay depends on rank.
+Corpse.Decay.NORMAL	implemented	creature_world_behavior	module/src/creatures/tick/lifecycle.rs:26	Corpse delay depends on rank.
+Corpse.Decay.RARE	implemented	creature_world_behavior	module/src/creatures/tick/lifecycle.rs:26	Corpse delay depends on rank.
+Corpse.Decay.RAREELITE	implemented	creature_world_behavior	module/src/creatures/tick/lifecycle.rs:26	Corpse delay depends on rank.
+Corpse.Decay.WORLDBOSS	implemented	creature_world_behavior	module/src/creatures/tick/lifecycle.rs:26	Corpse delay depends on rank.
+Corpses.UpdateMinutes	excluded		module/src/config.rs:33	Corpse cleanup sweep interval.
+CreatureFamilyAssistanceDelay	implemented	creature_world_behavior	module/src/creatures/assistance.rs:7	Assistance waits 1.5 seconds.
+CreatureFamilyAssistanceRadius	implemented	creature_world_behavior	module/src/creatures/ai.rs:2	Assistance radius is ten yards.
+CreatureFamilyFleeAssistanceRadius	partial	creature_script_behavior	conformance/features/creatures/creature_script_behavior.toml:912 module/src/creatures/eventai/combat.rs:529	The Ledger records this default case.
+CreatureFamilyFleeDelay	implemented	creature_world_behavior	module/src/creatures/ai.rs:9	The flee window lasts seven seconds.
+DBC.Locale	excluded		module/src/config.rs:33	DBC locale.
+Death.Bones.Battleground	implemented	death_and_resurrection	module/src/corpse.rs:296	The Module converts corpses to bones.
+Death.Bones.World	implemented	death_and_resurrection	module/src/corpse.rs:296	The Module converts corpses to bones.
+Death.CorpseReclaimDelay.PvE	implemented	death_and_resurrection	module/src/corpse.rs:86	Reclaim uses a delay after repeated deaths.
+Death.CorpseReclaimDelay.PvP	implemented	death_and_resurrection	module/src/corpse.rs:86	Reclaim uses a delay after repeated deaths.
+Death.Ghost.RunSpeed.Battleground	excluded		module/src/config.rs:33	Unit multiplier leaves speed unchanged.
+Death.Ghost.RunSpeed.World	excluded		module/src/config.rs:33	Unit multiplier leaves speed unchanged.
+Death.SicknessLevel	implemented	death_and_resurrection	module/src/ghost.rs:266	Sickness starts at level eleven.
+DebuffLimit	implemented	cast_and_interrupt	module/src/spell/cast/targeting.rs:4296	Zero selects sixteen slots at src/game/World.cpp:999-1007.
+DeclinedNames	excluded		module/src/config.rs:33	Declined names not used by 1.12 client.
+DetectPosCollision	partial	spell_cast_kinds	conformance/features/spells/spell_cast_kinds.toml:2431 module/src/spell/cast/scripted_effect/threat.rs:10	The Ledger records this default case.
+DurabilityLoss.Enable	implemented	death_and_resurrection	module/src/items/ops.rs:914	Death applies durability loss.
+DurabilityLossChance.Damage	implemented	auto_attack	module/src/combat/wear.rs:8	Damage wear uses 50 basis points.
+DynamicRespawn.AffectLevelBelow	excluded		module/src/config.rs:33	DynamicRespawn off (Range -1).
+DynamicRespawn.AffectRespawnTimeBelow	excluded		module/src/config.rs:33	DynamicRespawn off (Range -1).
+DynamicRespawn.MaxReductionRate	excluded		module/src/config.rs:33	DynamicRespawn off (Range -1).
+DynamicRespawn.MinEliteRespawnTime	excluded		module/src/config.rs:33	DynamicRespawn off (Range -1).
+DynamicRespawn.MinIndoorRespawnTime	excluded		module/src/config.rs:33	DynamicRespawn off (Range -1).
+DynamicRespawn.MinRespawnTime	excluded		module/src/config.rs:33	DynamicRespawn off (Range -1).
+DynamicRespawn.PercentPerPlayer	excluded		module/src/config.rs:33	DynamicRespawn off (Range -1).
+DynamicRespawn.PlayersMaxLevelDiff	excluded		module/src/config.rs:33	DynamicRespawn off (Range -1).
+DynamicRespawn.PlayersThreshold	excluded		module/src/config.rs:33	DynamicRespawn off (Range -1).
+DynamicRespawn.Range	excluded		module/src/config.rs:33	DynamicRespawn off (Range -1).
+EnvironmentalDamage.Max	missing	environmental_timers	conformance/features/movement/environmental_timers.toml:53 module/src/world.rs:970	The Ledger records this default case.
+EnvironmentalDamage.Min	missing	environmental_timers	conformance/features/movement/environmental_timers.toml:53 module/src/world.rs:970	The Ledger records this default case.
+Event.Announce	excluded		module/src/config.rs:33	Event.Announce 0.
+ForceLogoutDelay	excluded		module/src/config.rs:33	ForceLogoutDelay 0 in shipped conf.
+GM.AcceptTickets	excluded		module/src/config.rs:33	GM settings and tickets.
+GM.AllowPublicChannels	excluded		module/src/config.rs:33	Staff access policy.
+GM.AllowTrades	excluded		module/src/config.rs:33	GM settings and tickets.
+GM.Chat	excluded		module/src/config.rs:33	GM settings and tickets.
+GM.CheatGod	excluded		module/src/config.rs:33	GM settings and tickets.
+GM.CreditOnDie	excluded		module/src/config.rs:33	GM settings and tickets.
+GM.InGMList.Level	excluded		module/src/config.rs:33	GM settings and tickets.
+GM.InWhoList.Level	excluded		module/src/config.rs:33	GM settings and tickets.
+GM.JoinOppositeFactionChannels	excluded		module/src/config.rs:33	GM settings and tickets.
+GM.LogTrade	excluded		module/src/config.rs:33	GM settings and tickets.
+GM.LoginState	excluded		module/src/config.rs:33	GM settings and tickets.
+GM.LowerSecurity	excluded		module/src/config.rs:33	GM settings and tickets.
+GM.StartLevel	excluded		module/src/config.rs:33	GM settings and tickets.
+GM.Visible	excluded		module/src/config.rs:33	GM settings and tickets.
+GM.WhisperingTo	excluded		module/src/config.rs:33	Staff access policy.
+GMTickets.Admin.Security	excluded		module/src/config.rs:33	GM settings and tickets.
+GMTickets.Enable	excluded		module/src/config.rs:33	GM settings and tickets.
+GMTickets.MinLevel	excluded		module/src/config.rs:33	GM settings and tickets.
+GameType	partial	spell_cast_kinds	conformance/features/spells/spell_cast_kinds.toml:2204 module/src/pvp.rs:585	The Ledger records this default case.
+GridCleanUpDelay	excluded		module/src/config.rs:33	Grid unload performance.
+GridUnload	excluded		module/src/config.rs:33	Grid unload performance.
+Group.OfflineLeaderDelay	missing	party_leadership	conformance/features/groups/party_leadership.toml:23 module/src/group.rs:1469	The Ledger records this default case.
+GuidReserveSize.Creature	excluded		module/src/config.rs:33	GUID reserve.
+GuidReserveSize.GameObject	excluded		module/src/config.rs:33	GUID reserve.
+Guild.EventLogRecordsCount	excluded		module/src/config.rs:33	Server-side guild event log, no 1.12 client view.
+HonorDir	excluded		module/src/config.rs:33	Honor output directory.
+Instance.IgnoreLevel	implemented	map_and_trigger_rules	module/src/areatrigger.rs:30	Characters must meet the entry level.
+Instance.IgnoreRaid	implemented	map_and_trigger_rules	module/src/instance.rs:598	Raid entry checks membership.
+Instance.PerHourLimit	missing	failed_transfer	conformance/features/movement/failed_transfer.toml:22 module/src/instance.rs:347	The Ledger records this default case.
+Instance.ResetTimeHour	implemented	map_and_trigger_rules	module/src/raid_lockout.rs:10	Raid resets use hour four.
+Instance.UnloadDelay	excluded		module/src/config.rs:33	Idle map unloading controls resource retention.
+InstantLogout	excluded		module/src/config.rs:33	Instant logout for staff, logout.rs reads world settings.
+Item.InstantSaveQuality	excluded		module/src/config.rs:33	Item save timing and datamining guard.
+Item.PreventDataMining	excluded		module/src/config.rs:33	Item save timing and datamining guard.
+LFG.Matchmaking	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+LFG.MatchmakingTimer	excluded		module/src/config.rs:33	LFG matchmaking off by default.
+LimitPlayTime	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+ListenRange.Say	implemented	chat_messages	module/src/native/chat.rs:1040	Existing Ledger scope or gap covers this setting.
+ListenRange.TextEmote	implemented	chat_messages	module/src/native/chat.rs:1042	Existing Ledger scope or gap covers this setting.
+ListenRange.Yell	implemented	chat_messages	module/src/native/chat.rs:1041	Existing Ledger scope or gap covers this setting.
+LoginPerTick	excluded		module/src/config.rs:33	Login queue deployment.
+LoginQueue.GracePeriodSecs	excluded		module/src/config.rs:33	Login queue deployment.
+LogsDB.Transactions	excluded		module/src/config.rs:33	Transaction logging.
+Mail.ReturnedMail.PerTick	excluded		module/src/config.rs:33	Returned mail per tick performance.
+MailDeliveryDelay	implemented	mail_delivery	module/src/mail.rs:394	The standard mail delay is one hour.
+MailSpam.ExpireSecs	implemented	mail_delivery	module/src/mail.rs:691	The zero expiry still counts recipients in the same second at src/game/AccountMgr.cpp:524-529.
+MailSpam.Item	excluded		module/src/mail.rs:668	The combined attachment check cannot fire at the shipped defaults. See src/game/Handlers/MailHandler.cpp:322-324.
+MailSpam.Level	excluded		module/src/mail.rs:668	The combined attachment check cannot fire at the shipped defaults. See src/game/Handlers/MailHandler.cpp:322-324.
+MailSpam.MaxMails	implemented	mail_delivery	module/src/mail.rs:692	The zero expiry still counts recipients in the same second at src/game/AccountMgr.cpp:524-529.
+MailSpam.Money	excluded		module/src/mail.rs:668	The combined attachment check cannot fire at the shipped defaults. See src/game/Handlers/MailHandler.cpp:322-324.
+Mails.COD.ForceTag.MaxLevel	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+MaintenanceDay	implemented	pvp_flags_and_honor	module/src/honor/mod.rs:180	The weekly pass uses day three.
+MapUpdate.Continents.MTCells.SafeDistance	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.Continents.MTCells.Threads	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.Empty.UpdateTime	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.IncreaseGridActivationDist.Tick	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.IncreaseVisDist.Tick	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.Instanced.UpdateThreads	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.MinGridActivationDistance	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.MinVisibilityDistance	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.ObjectsUpdate.MaxThreads	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.ObjectsUpdate.Timeout	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.ReduceGridActivationDist.Tick	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.ReduceVisDist.Tick	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.UpdateCellsDiff	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.UpdatePacketsDiff	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.UpdatePlayersDiff	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.VisibilityUpdate.MaxThreads	excluded		module/src/config.rs:33	Map update performance.
+MapUpdate.VisibilityUpdate.Timeout	excluded		module/src/config.rs:33	Map update performance.
+MapUpdateInterval	excluded		module/src/config.rs:33	Map update performance.
+MassMailer.SendPerTick	excluded		module/src/config.rs:33	Mass mailer throughput.
+MaxCreatureSummonLimit	excluded		module/src/config.rs:33	Summon count safety limit.
+MaxCreaturesAttackRadius	partial	creature_world_behavior	conformance/features/creatures/creature_world_behavior.toml:3767 module/src/creatures/cycle/mod.rs:6	The Ledger records this default case.
+MaxCreaturesStealthDetectRange	implemented	creature_world_behavior	module/src/creatures/ai.rs:102	Stealth detection ends at thirty yards.
+MaxGroupXPDistance	implemented	kill_experience	module/src/group.rs:15	Group XP range is 74 yards.
+MaxOverspeedPings	excluded		module/src/config.rs:33	Anticheat overspeed pings.
+MaxPlayerLevel	implemented	character_leveling	module/src/xp.rs:8	The level cap is sixty.
+MaxPlayersStealthDetectRange	missing	character_visibility	conformance/features/connection/character_visibility.toml:471 module/src/aoi.rs:110	The Ledger records this default case.
+MaxPrimaryTradeSkill	implemented	skill_progression	crates/lyracore-shared/src/trainer.rs:209	The cap is two primary professions.
+MaxSpellCastsInChain	excluded		module/src/config.rs:33	Spell recursion safety limit.
+MinCharterName	implemented	guild_petitions	crates/lyracore-shared/src/guild.rs:40	Guild names require two characters.
+MinHonorKills	implemented	pvp_flags_and_honor	module/src/honor/mod.rs:182	Zero selects the post-1.10 minimum at src/game/World.cpp:641-649.
+MinPetName	implemented	hunter_pet_rename	module/src/creatures/hunter_pet.rs:33	Pet names require two characters.
+MinPetitionSigns	implemented	guild_petitions	crates/lyracore-shared/src/guild.rs:169	A petition needs nine signatures.
+MinPlayerName	implemented	character_management	module/src/native/name_policy.rs:23	Player names require two characters.
+MirrorTimer.Breath.Max	implemented	environmental_timers	module/src/breath.rs:6	Full breath lasts sixty seconds.
+MirrorTimer.Environmental.Max	missing	environmental_timers	conformance/features/movement/environmental_timers.toml:53 module/src/world.rs:970	The Ledger records this default case.
+MirrorTimer.Fatigue.Max	implemented	environmental_timers	module/src/fatigue.rs:8	Full fatigue lasts sixty seconds.
+Motd	excluded		module/src/config.rs:33	Realm announcement text or build selection.
+Movement.ExtrapolateChargePosition	excluded		module/src/config.rs:33	Movement extrapolation and packet tuning.
+Movement.ExtrapolatePetPosition	excluded		module/src/config.rs:33	Movement extrapolation and packet tuning.
+Movement.MaxPointsPerPacket	excluded		module/src/config.rs:33	Movement extrapolation and packet tuning.
+Movement.PendingAckResponseTime	excluded		module/src/config.rs:33	Movement extrapolation and packet tuning.
+Movement.RelocationVmapsCheckDelay	excluded		module/src/config.rs:33	Movement extrapolation and packet tuning.
+Network.KickOnBadPacket	excluded		module/src/config.rs:33	Bad packet kick.
+OutdoorPvP.EP.Enable	implemented	plaguelands_towers	module/src/pvp/plaguelands.rs:154	Towers advance with local participation.
+OutdoorPvP.SI.Enable	implemented	silithyst_competition	module/src/pvp/silithyst.rs:65	The Module runs Silithyst.
+PartyBot.AutoEquip	excluded		module/src/config.rs:33	PartyBot.
+PartyBot.MaxBots	excluded		module/src/config.rs:33	PartyBot.
+PartyBot.RandomGearLevelDifference	excluded		module/src/config.rs:33	PartyBot.
+PartyBot.SkipChecks	excluded		module/src/config.rs:33	PartyBot.
+PetDefaultLoyalty	implemented	hunter_pet_lifecycle	module/src/creatures/stable.rs:329	Pet loyalty starts at one.
+PetUnsummonAtMount	excluded		module/src/config.rs:33	PetUnsummonAtMount 0.
+PlayerBot.AllowSaving	excluded		module/src/config.rs:33	PlayerBot.
+PlayerBot.Debug	excluded		module/src/config.rs:33	PlayerBot.
+PlayerBot.ShowInWhoList	excluded		module/src/config.rs:33	PlayerBot.
+PlayerBot.UpdateMs	excluded		module/src/config.rs:33	PlayerBot.
+PlayerCommands	excluded		module/src/config.rs:33	The chat command set is outside the requested scope.
+PlayerHardLimit	excluded		module/src/config.rs:33	Player limits deployment.
+PlayerLimit	excluded		module/src/config.rs:33	Player limits deployment.
+PlayerSave.Interval	excluded		module/src/config.rs:33	Save interval.
+PlayerSave.Stats.MinLevel	excluded		module/src/config.rs:33	Save interval.
+PlayerSave.Stats.SaveOnlyOnLogout	excluded		module/src/config.rs:33	Save interval.
+Progression.AccurateLFGAvailability	excluded		module/src/config.rs:33	Progression flags gate only patches before 1.12.
+Progression.AccuratePVEEvents	excluded		module/src/config.rs:33	Progression flags gate only patches before 1.12.
+Progression.AccuratePetStatistics	excluded		module/src/config.rs:33	Progression flags gate only patches before 1.12.
+Progression.NoQuestXpToGold	excluded		module/src/config.rs:33	Progression flags gate only patches before 1.12.
+Progression.NoRespecPriceDecay	excluded		module/src/config.rs:33	Progression flags gate only patches before 1.12.
+Progression.RestoreDeletedItems	missing	restart_recovery	conformance/features/world/restart_recovery.toml:53 migrator/src/read.rs:859	The Ledger records this default case.
+Progression.UnlinkedAuctionHouses	excluded		module/src/config.rs:33	Progression flags gate only patches before 1.12.
+PublicChansMute.BypassLevel	excluded		module/src/config.rs:33	Staff access policy.
+PvP.AccurateEquipRequirements	excluded		module/src/config.rs:33	These progression gates apply before 1.12 or default to no override.
+PvP.AccuratePurchaseRequirements	excluded		module/src/config.rs:33	These progression gates apply before 1.12 or default to no override.
+PvP.AccurateRewards	excluded		module/src/config.rs:33	These progression gates apply before 1.12 or default to no override.
+PvP.AccurateTimeline	excluded		module/src/config.rs:33	These progression gates apply before 1.12 or default to no override.
+PvP.CityProtector	excluded		module/src/config.rs:33	These progression gates apply before 1.12 or default to no override.
+PvP.DishonorableKills	implemented	pvp_flags_and_honor	module/src/honor/gain.rs:45	Dishonorable kills deduct points.
+PvP.PoolSizePerFaction	excluded		module/src/config.rs:33	These progression gates apply before 1.12 or default to no override.
+Quests.HighLevelHideDiff	implemented	quest_offers	crates/lyracore-shared/src/quest.rs:412	Quest visibility uses the four and seven level bands.
+Quests.IgnoreRaid	implemented	quest_progress	crates/lyracore-shared/src/quest.rs:76	Raid restrictions apply.
+Quests.LowLevelHideDiff	implemented	quest_offers	crates/lyracore-shared/src/quest.rs:412	Quest visibility uses the four and seven level bands.
+RandomBot.Enable	excluded		module/src/config.rs:33	RandomBot.
+RandomBot.MaxBots	excluded		module/src/config.rs:33	RandomBot.
+RandomBot.MinBots	excluded		module/src/config.rs:33	RandomBot.
+RandomBot.Refresh	excluded		module/src/config.rs:33	RandomBot.
+Rate.Auction.Cut	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Auction.Deposit	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Auction.Time	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Corpse.Decay.Looted	implemented	creature_world_behavior	module/src/creatures/tick/lifecycle.rs:65	Zero selects the base delay divided by three.
+Rate.Creature.Aggro	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Elite.Elite.Damage	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Elite.Elite.HP	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Elite.Elite.SpellDamage	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Elite.RARE.Damage	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Elite.RARE.HP	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Elite.RARE.SpellDamage	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Elite.RAREELITE.Damage	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Elite.RAREELITE.HP	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Elite.RAREELITE.SpellDamage	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Elite.WORLDBOSS.Damage	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Elite.WORLDBOSS.HP	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Elite.WORLDBOSS.SpellDamage	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Normal.Damage	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Normal.HP	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Creature.Normal.SpellDamage	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Damage.Fall	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Drop.Item.Artifact	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Drop.Item.Epic	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Drop.Item.Legendary	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Drop.Item.Normal	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Drop.Item.Poor	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Drop.Item.Rare	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Drop.Item.Referenced	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Drop.Item.Uncommon	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Drop.Money	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Energy	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Focus	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Health	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.InstanceResetTime	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Loyalty	excluded		module/src/config.rs:33	Unit multiplier leaves loyalty gains unchanged.
+Rate.Mana	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Mining.Amount	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Mining.Next	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Rage.Income	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Rage.Loss	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Reputation.Gain	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Reputation.LowLevel.Kill	implemented	reputation_gain	module/src/reputation.rs:507	Grey kills use the shipped 20 percent.
+Rate.RespecBaseCost	implemented	talent_learning	crates/lyracore-shared/src/talent.rs:1	Talent reset costs follow the default schedule.
+Rate.RespecMaxMultiplier	implemented	talent_learning	crates/lyracore-shared/src/talent.rs:1	Talent reset costs follow the default schedule.
+Rate.RespecMinMultiplier	implemented	talent_learning	crates/lyracore-shared/src/talent.rs:1	Talent reset costs follow the default schedule.
+Rate.RespecMultiplicativeCost	implemented	talent_learning	crates/lyracore-shared/src/talent.rs:1	Talent reset costs follow the default schedule.
+Rate.Rest.InGame	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Rest.Offline.InTavernOrCity	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Rest.Offline.InWilderness	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.Talent	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.WarEffortResourceComplete	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.XP.Explore	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.XP.Kill	excluded		module/src/config.rs:33	Rate.XP.Kill 1.
+Rate.XP.Kill.Elite	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+Rate.XP.Personal.Max	excluded		module/src/config.rs:33	Both bounds are one. No personal rate change.
+Rate.XP.Personal.Min	excluded		module/src/config.rs:33	Both bounds are one. No personal rate change.
+Rate.XP.Quest	excluded		module/src/config.rs:33	Unit rate or disabled automatic completion.
+RealmZone	excluded		module/src/config.rs:33	Realm zone.
+RestrictUnverifiedAccounts	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+ReusableGuidPoolSize	excluded		module/src/config.rs:33	GUID pool.
+RpDecay	implemented	pvp_flags_and_honor	module/src/honor/mod.rs:183	The weekly decay rate is one fifth.
+SaveRespawnTimeImmediately	excluded		module/src/config.rs:33	Respawn persistence.
+SayEmoteMinLevel	excluded		module/src/config.rs:33	Say level gates 0.
+SayMinLevel	excluded		module/src/config.rs:33	Say level gates 0.
+SendLootRollUponReconnect	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+ShowHealthValues	excluded		module/src/config.rs:33	ShowHealthValues 0.
+SkillChance.Green	partial	skill_progression	conformance/features/skills/skill_progression.toml:31 module/src/skill.rs:155	The Ledger records this default case.
+SkillChance.Grey	partial	skill_progression	conformance/features/skills/skill_progression.toml:31 module/src/skill.rs:155	The Ledger records this default case.
+SkillChance.MiningSteps	excluded		module/src/config.rs:33	No extra step scaling at zero.
+SkillChance.Orange	partial	skill_progression	conformance/features/skills/skill_progression.toml:31 module/src/skill.rs:155	The Ledger records this default case.
+SkillChance.SkinningSteps	excluded		module/src/config.rs:33	No extra step scaling at zero.
+SkillChance.Yellow	partial	skill_progression	conformance/features/skills/skill_progression.toml:31 module/src/skill.rs:155	The Ledger records this default case.
+SkillFail.Gain.Fishing	implemented	skill_progression	module/src/gameobject/fishing.rs:230	A missed cast grants neither loot nor skill, even near a pool.
+SkillFail.Loot.Fishing	implemented	skill_progression	module/src/gameobject/fishing.rs:230	A missed cast grants neither loot nor skill, even near a pool.
+SkillFail.Possible.FishingPool	implemented	skill_progression	module/src/gameobject/fishing.rs:230	A missed cast grants neither loot nor skill, even near a pool.
+SkillGain.Crafting	implemented	skill_progression	module/src/skill.rs:716	A successful skill gain adds one point.
+SkillGain.Defense	implemented	skill_progression	module/src/skill.rs:105	Skill advances in single steps.
+SkillGain.Gathering	implemented	skill_progression	module/src/skill.rs:716	A successful skill gain adds one point.
+SkillGain.Weapon	implemented	skill_progression	module/src/skill.rs:105	Skill advances in single steps.
+SkipCinematics	excluded		module/src/config.rs:33	SkipCinematics 0.
+Spell.EffectDelay	missing	spell_cast_kinds	conformance/features/spells/spell_cast_kinds.toml:2692 module/src/spell/cast/impact.rs:119	The Ledger records this default case.
+Spell.ProcDelay	partial	spell_cast_kinds	conformance/features/spells/spell_cast_kinds.toml:2540 module/src/spell/proc.rs:868	The Ledger records this default case.
+StartPlayerLevel	excluded		module/src/config.rs:33	No bonus level or starting money.
+StartPlayerMoney	excluded		module/src/config.rs:33	No bonus level or starting money.
+StrictCharterNames	excluded		module/src/config.rs:33	Strict name checks 0.
+StrictPetNames	excluded		module/src/config.rs:33	Strict name checks 0.
+StrictPlayerNames	excluded		module/src/config.rs:33	Strict name checks 0.
+TargetPosRecalculateRange	excluded		module/src/config.rs:33	Chase repath tuning.
+Terrain.Preload.Continents	excluded		module/src/config.rs:33	Terrain preload.
+Terrain.Preload.Instances	excluded		module/src/config.rs:33	Terrain preload.
+ThreatRadius	partial	creature_world_behavior	conformance/features/creatures/creature_world_behavior.toml:3124 module/src/combat/swing.rs:36	The Ledger records this default case.
+TimeZoneOffset	excluded		module/src/config.rs:33	Time zone offset.
+Visibility.AIRelocationNotifyDelay	excluded		module/src/config.rs:33	Relocation update scheduling and performance tuning.
+Visibility.Distance.BG	partial	character_visibility	conformance/features/connection/character_visibility.toml:495 module/src/aoi.rs:7	The Ledger records this default case.
+Visibility.Distance.Continents	partial	character_visibility	conformance/features/connection/character_visibility.toml:495 module/src/aoi.rs:7	The Ledger records this default case.
+Visibility.Distance.Continents.Min	excluded		module/src/config.rs:33	Lower bound for adaptive distance tuning.
+Visibility.Distance.Grey.Object	partial	character_visibility	conformance/features/connection/character_visibility.toml:495 module/src/aoi.rs:7	The Ledger records this default case.
+Visibility.Distance.Grey.Unit	partial	character_visibility	conformance/features/connection/character_visibility.toml:495 module/src/aoi.rs:7	The Ledger records this default case.
+Visibility.Distance.InFlight	partial	character_visibility	conformance/features/connection/character_visibility.toml:495 module/src/aoi.rs:7	The Ledger records this default case.
+Visibility.Distance.Instances	partial	character_visibility	conformance/features/connection/character_visibility.toml:495 module/src/aoi.rs:7	The Ledger records this default case.
+Visibility.ForceActiveObjects	partial	creature_world_behavior	conformance/features/creatures/creature_world_behavior.toml:1498 importer/src/world_import_creatures.rs:409	Extended visibility flags trigger activation at src/game/Objects/Creature.cpp:683-699. The importer flags omissions at importer/src/world_import_creatures.rs:503-511.
+Visibility.GroupMode	partial	character_visibility	conformance/features/connection/character_visibility.toml:471 module/src/aoi.rs:110	The Ledger records this default case.
+Visibility.RelocationLowerLimit	excluded		module/src/config.rs:33	Relocation update scheduling and performance tuning.
+WarEffortResourceCompletePeriod	excluded		module/src/config.rs:33	War effort autocomplete rate 0.
+Warden.BanDuration	excluded		module/src/config.rs:33	Warden.
+Warden.ClientResponseDelay	excluded		module/src/config.rs:33	Warden.
+Warden.DebugLog	excluded		module/src/config.rs:33	Warden.
+Warden.DefaultPenalty	excluded		module/src/config.rs:33	Warden.
+Warden.ModuleDir	excluded		module/src/config.rs:33	Warden.
+Warden.NumScans	excluded		module/src/config.rs:33	Warden.
+Warden.OSXEnabled	excluded		module/src/config.rs:33	Warden.
+Warden.PlayersOnly	excluded		module/src/config.rs:33	Warden.
+Warden.ScanFrequency	excluded		module/src/config.rs:33	Warden.
+Warden.WinEnabled	excluded		module/src/config.rs:33	Anticheat is outside gameplay settings.
+WhisperDiffZone.MinLevel	excluded		module/src/config.rs:33	No additional restriction at the starting level of one.
+WhisperRestriction	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+WorldAvailable	excluded		module/src/config.rs:33	World availability flag.
+WorldBossLevelDiff	missing	auto_attack	conformance/features/combat/auto_attack.toml:147 module/src/skill.rs:364	The Ledger records this default case.
+WorldChan.Cooldown	excluded		module/src/config.rs:33	World channel cooldown 0.
+WorldChan.CooldownMaxLevel	excluded		module/src/config.rs:33	World channel cooldown 0.
+WorldChan.CooldownScaling	excluded		module/src/config.rs:33	World channel cooldown 0.
+WorldChan.CooldownUseAccountLevel	excluded		module/src/config.rs:33	World channel cooldown 0.
+WorldChan.MinLevel	excluded		module/src/config.rs:33	No additional restriction at the starting level of one.
+WowPatch	excluded		module/src/config.rs:33	Realm announcement text or build selection.
+YellMinLevel	excluded		module/src/config.rs:33	YellMinLevel 0.
+YellRange.LinearScale.MaxLevel	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+YellRange.Min	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+YellRange.QuadraticScale.MaxLevel	excluded		module/src/config.rs:33	Optional behavior disabled at zero.
+mmap.enabled	implemented		module/src/config.rs:38	Navigation defaults to enabled.
+vmap.enableHeight	partial	cast_and_interrupt	conformance/features/spells/cast_and_interrupt.toml:1902 module/src/config.rs:45	The Ledger records this default case.
+vmap.enableIndoorCheck	partial	cast_and_interrupt	conformance/features/spells/cast_and_interrupt.toml:1902 module/src/config.rs:45	The Ledger records this default case.
+vmap.enableLOS	partial	cast_and_interrupt	conformance/features/spells/cast_and_interrupt.toml:1902 module/src/config.rs:45	The Ledger records this default case.

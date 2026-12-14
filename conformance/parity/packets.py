@@ -2,7 +2,7 @@ from collections import defaultdict
 import re
 import tomllib
 
-from common import ROOT, VM, emit
+from common import ROOT, VM, emit, reviewed
 
 PROTOCOL = "src/game/Server/Protocol"
 CODEC = "crates/lyracore-protocol/src/codec"
@@ -246,7 +246,7 @@ def main():
             lyra = lyra or "crates/lyracore-protocol/src/world.rs:15"
         rows.append((universe, name, reference, lyra, status, entries[name], 1,
                      f"0x{number:04X} {reason}"))
-    emit("packets", rows)
+    emit("packets", reviewed(rows, "replies"))
 
 
 if __name__ == "__main__":

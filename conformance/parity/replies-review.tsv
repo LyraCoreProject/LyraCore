@@ -1,0 +1,169 @@
+member	decision	evidence
+SMSG_ACCOUNT_DATA_MD5	account_preferences	crates/lyracore-protocol/src/codec/entity.rs:737 module/src/native/world.rs:213 initializes account state and module/src/native/preferences.rs:173 answers saved data requests.
+SMSG_ACTION_BUTTONS	action_buttons	crates/lyracore-protocol/src/codec/entity.rs:755 module/src/native/world.rs:213 includes saved action buttons at login.
+SMSG_ADDON_INFO	world_entry	module/src/native/mod.rs:980 World Session authentication and addon negotiation.
+SMSG_ATTACKSWING_BADFACING	auto_attack	module/src/native/combat.rs:268 Melee swing facing and range errors.
+SMSG_ATTACKSWING_NOTINRANGE	auto_attack	module/src/native/combat.rs:265 Melee swing facing and range errors.
+SMSG_ATTACKSWING_NOTSTANDING	excluded	module/src/native/combat.rs:265 No caller of Player::SendAttackSwingNotStanding in the pinned tree. src/game/Objects/Player.cpp:17024 only defines the sender.
+SMSG_AUCTION_BIDDER_LIST_RESULT	auction_house	module/src/native/auction.rs:134 Auction browsing and bidder lists.
+SMSG_AUCTION_BIDDER_NOTIFICATION	auction_house	module/src/native/auction.rs:675 Auction notices for a bidder, owner or removed listing.
+SMSG_AUCTION_COMMAND_RESULT	auction_house	module/src/native/auction.rs:296 Auction transaction result.
+SMSG_AUCTION_LIST_RESULT	auction_house	module/src/native/auction.rs:54 Auction browsing and bidder lists.
+SMSG_AUCTION_OWNER_NOTIFICATION	auction_house	module/src/native/auction.rs:688 Auction notices for a bidder, owner or removed listing.
+SMSG_AUCTION_REMOVED_NOTIFICATION	auction_house	module/src/native/auction.rs:699 Auction notices for a bidder, owner or removed listing.
+SMSG_AUTH_CHALLENGE	world_entry	module/src/native/mod.rs:717 World Session authentication and addon negotiation.
+SMSG_AUTH_RESPONSE	world_entry	module/src/native/admission.rs:170 World Session authentication and addon negotiation.
+SMSG_BATTLEFIELD_LOSE	battleground_state	crates/lyracore-protocol/src/codec/battleground.rs:180 module/src/native/battleground.rs:433 selects the match result by winner.
+SMSG_BATTLEFIELD_WIN	battleground_state	crates/lyracore-protocol/src/codec/battleground.rs:178 module/src/native/battleground.rs:433 selects the match result by winner.
+SMSG_BINDER_CONFIRM	home_binding	module/src/native/gossip.rs:818 An innkeeper offers to bind the Character.
+SMSG_CANCEL_AUTO_REPEAT	auto_attack	module/src/native/combat.rs:210 A changed engagement cancels the previous ranged repeat.
+SMSG_CHANNEL_LIST	channel_membership	module/src/native/channel.rs:221 module/src/native/channel.rs:164,221 reports a channel refusal or its roster.
+SMSG_CHANNEL_NOTIFY	channel_membership	crates/lyracore-protocol/src/codec/channel.rs:58 module/src/native/channel.rs:164,221 reports a channel refusal or its roster.
+SMSG_CHARACTER_LOGIN_FAILED	world_entry	module/src/native/realm_shard.rs:211 World entry failure response.
+SMSG_CHAR_CREATE	character_management	module/src/native/character.rs:110 Realm Account Character selection and edits.
+SMSG_CHAR_DELETE	character_management	module/src/native/character.rs:189 Realm Account Character selection and edits.
+SMSG_CHAR_ENUM	character_management	module/src/native/mod.rs:878 Realm Account Character selection and edits.
+SMSG_CHAT_PLAYER_NOT_FOUND	chat_messages	module/src/native/chat.rs:713 Chat recipient and faction refusals.
+SMSG_CHAT_RESTRICTED	excluded	module/src/native/chat.rs:673 No caller of WorldSession::SendChatRestrictedNotice in the pinned tree. src/game/Handlers/ChatHandler.cpp:778 only defines the sender.
+SMSG_CHAT_WRONG_FACTION	chat_messages	module/src/native/chat.rs:673 Chat recipient and faction refusals.
+SMSG_CORPSE_RECLAIM_DELAY	death_and_resurrection	crates/lyracore-protocol/src/codec/corpse.rs:110 module/src/native/death.rs:155,160 builds reclaim delays and resurrection offers.
+SMSG_CREATURE_QUERY_RESPONSE	world_queries	module/src/native/query.rs:20 Template and text lookups, including the GameObject query at module/src/native/query.rs:145.
+SMSG_DUEL_COMPLETE	duel_response	module/src/native/duel.rs:136 Duel participant events include the arbiter despawn.
+SMSG_DUEL_COUNTDOWN	duel_response	module/src/native/duel.rs:122 Duel participant events include the arbiter despawn.
+SMSG_DUEL_INBOUNDS	duel_response	module/src/native/duel.rs:134 Duel participant events include the arbiter despawn.
+SMSG_DUEL_OUTOFBOUNDS	duel_response	module/src/native/duel.rs:133 Duel participant events include the arbiter despawn.
+SMSG_DUEL_REQUESTED	duel_response	module/src/native/duel.rs:113 Duel participant events include the arbiter despawn.
+SMSG_DUEL_WINNER	duel_response	module/src/native/duel.rs:142 Duel participant events include the arbiter despawn.
+SMSG_DURABILITY_DAMAGE_DEATH	death_and_resurrection	module/src/native/death.rs:169 Death wear and spirit healer confirmation.
+SMSG_ENCHANTMENTLOG	implemented	module/src/native/inventory.rs:497 Inventory builds enchantment notices or timer updates for an item.
+SMSG_ENVIRONMENTALDAMAGELOG	environmental_timers	crates/lyracore-protocol/src/codec/breath.rs:36 module/src/native/environment.rs:97 handles breath and fatigue timer changes and damage.
+SMSG_FISH_ESCAPED	gameobject_interaction	module/src/native/object.rs:214 Fishing result when the Character misses the catch.
+SMSG_FISH_NOT_HOOKED	gameobject_interaction	module/src/native/object.rs:216 Fishing result when the Character misses the catch.
+SMSG_FORCE_MOVE_UNROOT	movement_receipts	crates/lyracore-protocol/src/codec/movement.rs:243 module/src/native/movement_orders.rs:136,141,146,160 issues speed and root orders.
+SMSG_FORCE_RUN_BACK_SPEED_CHANGE	movement_receipts	crates/lyracore-protocol/src/codec/movement.rs:193 module/src/native/movement_orders.rs:136,141,146,160 issues speed and root orders.
+SMSG_FORCE_RUN_SPEED_CHANGE	movement_receipts	crates/lyracore-protocol/src/codec/movement.rs:177 module/src/native/movement_orders.rs:136,141,146,160 issues speed and root orders.
+SMSG_FORCE_SWIM_SPEED_CHANGE	movement_receipts	crates/lyracore-protocol/src/codec/movement.rs:185 module/src/native/movement_orders.rs:136,141,146,160 issues speed and root orders.
+SMSG_FRIEND_LIST	friends_and_ignores	module/src/native/social.rs:255 Social lists and contact changes at module/src/native/social.rs:255,274,288.
+SMSG_FRIEND_STATUS	friends_and_ignores	crates/lyracore-protocol/src/codec/social.rs:125 Social lists and contact changes at module/src/native/social.rs:255,274,288.
+SMSG_GAMEOBJECT_CUSTOM_ANIM	gameobject_world	module/src/native/object.rs:233 Banner artwork changes and reset after use.
+SMSG_GAMEOBJECT_DESPAWN_ANIM	duel_response	module/src/native/duel.rs:144 Duel participant events include the arbiter despawn.
+SMSG_GAMEOBJECT_PAGETEXT	gameobject_interaction	module/src/native/object.rs:21 Reading the page shown by a GameObject.
+SMSG_GAMEOBJECT_QUERY_RESPONSE	world_queries	crates/lyracore-protocol/src/world.rs:41 Template and text lookups, including the GameObject query at module/src/native/query.rs:145.
+SMSG_GAMEOBJECT_RESET_STATE	gameobject_world	module/src/native/object.rs:245 Banner artwork changes and reset after use.
+SMSG_GMTICKET_CREATE	gm_tickets	crates/lyracore-protocol/src/codec/ticket.rs:150 Player support requests use module/src/native/ticket.rs:213,412,531 for ticket status and edit results.
+SMSG_GMTICKET_DELETETICKET	gm_tickets	crates/lyracore-protocol/src/codec/ticket.rs:154 Player support requests use module/src/native/ticket.rs:213,412,531 for ticket status and edit results.
+SMSG_GMTICKET_SYSTEMSTATUS	gm_tickets	crates/lyracore-protocol/src/codec/ticket.rs:161 Player support requests use module/src/native/ticket.rs:213,412,531 for ticket status and edit results.
+SMSG_GMTICKET_UPDATETEXT	gm_tickets	crates/lyracore-protocol/src/codec/ticket.rs:152 Player support requests use module/src/native/ticket.rs:213,412,531 for ticket status and edit results.
+SMSG_GROUP_SET_LEADER	party_leadership	module/src/native/party.rs:607 Party event names the new leader.
+SMSG_GUILD_COMMAND_RESULT	guild_membership	module/src/native/guild.rs:411 Membership commands and invitation events include the decline and event builders at module/src/native/guild.rs:746,748.
+SMSG_GUILD_DECLINE	guild_membership	crates/lyracore-protocol/src/codec/guild.rs:194 Membership commands and invitation events include the decline and event builders at module/src/native/guild.rs:746,748.
+SMSG_GUILD_EVENT	guild_membership	crates/lyracore-protocol/src/codec/guild.rs:206 Membership commands and invitation events include the decline and event builders at module/src/native/guild.rs:746,748.
+SMSG_GUILD_INFO	guild_roster	module/src/native/guild.rs:250 Guild information query.
+SMSG_GUILD_INVITE	guild_membership	module/src/native/guild.rs:737 Membership commands and invitation events include the decline and event builders at module/src/native/guild.rs:746,748.
+SMSG_IGNORE_LIST	friends_and_ignores	module/src/native/social.rs:274 Social lists and contact changes at module/src/native/social.rs:255,274,288.
+SMSG_INITIALIZE_FACTIONS	world_entry	crates/lyracore-protocol/src/codec/entity.rs:758 module/src/native/world.rs:213 builds the login sequence.
+SMSG_INSTANCE_SAVE_CREATED	map_and_trigger_rules	module/src/native/instance.rs:93 Saved Instance and binding state sent to the Character.
+SMSG_ITEM_COOLDOWN	spell_cooldowns	module/src/native/inventory.rs:28 An item spell starts a cooldown on the named item.
+SMSG_ITEM_ENCHANT_TIME_UPDATE	implemented	module/src/native/inventory.rs:510 Inventory builds enchantment notices or timer updates for an item.
+SMSG_ITEM_NAME_QUERY_RESPONSE	world_queries	module/src/native/inventory.rs:721 Template and text lookups, including the GameObject query at module/src/native/query.rs:145.
+SMSG_ITEM_QUERY_SINGLE_RESPONSE	world_queries	module/src/native/query.rs:184 Template and text lookups, including the GameObject query at module/src/native/query.rs:145.
+SMSG_ITEM_TEXT_QUERY_RESPONSE	mailbox	module/src/native/mail.rs:55 Reading mail text by ID.
+SMSG_LEARNED_SPELL	spell_learning_links	module/src/native/book.rs:88 A newly visible spellbook entry.
+SMSG_LOGIN_SETTIMESPEED	world_entry	crates/lyracore-protocol/src/codec/entity.rs:740 module/src/native/world.rs:213 builds the login sequence.
+SMSG_LOGIN_VERIFY_WORLD	world_entry	crates/lyracore-protocol/src/codec/entity.rs:728 module/src/native/world.rs:213 builds the login sequence.
+SMSG_LOGOUT_CANCEL_ACK	world_entry	module/src/native/logout.rs:220 module/src/native/logout.rs:72,220,354 handles logout acceptance, cancellation and completion.
+SMSG_LOGOUT_COMPLETE	world_entry	crates/lyracore-protocol/src/codec/char.rs:214 module/src/native/logout.rs:72,220,354 handles logout acceptance, cancellation and completion.
+SMSG_LOGOUT_RESPONSE	world_entry	crates/lyracore-protocol/src/codec/char.rs:220 module/src/native/logout.rs:72,220,354 handles logout acceptance, cancellation and completion.
+SMSG_LOOT_ALL_PASSED	loot_collection	module/src/native/loot.rs:656 Group loot rolls and the all-pass result.
+SMSG_LOOT_CLEAR_MONEY	corpse_loot	module/src/native/loot.rs:450 The Character collects money and receives a share.
+SMSG_LOOT_MONEY_NOTIFY	corpse_loot	module/src/native/loot.rs:662 The Character collects money and receives a share.
+SMSG_LOOT_START_ROLL	loot_collection	module/src/native/loot.rs:631 Group loot rolls and the all-pass result.
+SMSG_MEETINGSTONE_COMPLETE	meeting_stone	module/src/native/party.rs:660 Meeting stone queue status, joining and party formation.
+SMSG_MEETINGSTONE_IN_PROGRESS	meeting_stone	module/src/native/party.rs:659 Meeting stone queue status, joining and party formation.
+SMSG_MEETINGSTONE_JOINFAILED	meeting_stone	module/src/native/meeting_stone.rs:151 Meeting stone queue status, joining and party formation.
+SMSG_MEETINGSTONE_MEMBER_ADDED	meeting_stone	module/src/native/party.rs:656 Meeting stone queue status, joining and party formation.
+SMSG_MEETINGSTONE_SETQUEUE	meeting_stone	module/src/native/meeting_stone.rs:62 Meeting stone queue status, joining and party formation.
+SMSG_MONSTER_MOVE_TRANSPORT	proposed:transport_movement	crates/lyracore-protocol/src/codec/movement.rs:295 module/src/native/creature.rs:103-117 builds the ordinary movement packet even for a creature spline. The deck-relative format needs the Transport GUID.
+SMSG_MOVE_FEATHER_FALL	movement_receipts	module/src/native/aura.rs:263 Aura movement orders include water walking at module/src/native/aura.rs:216.
+SMSG_MOVE_LAND_WALK	movement_receipts	crates/lyracore-protocol/src/codec/movement.rs:291 Aura movement orders include water walking at module/src/native/aura.rs:216.
+SMSG_MOVE_NORMAL_FALL	movement_receipts	module/src/native/aura.rs:269 Aura movement orders include water walking at module/src/native/aura.rs:216.
+SMSG_MOVE_SET_HOVER	movement_receipts	module/src/native/aura.rs:251 Aura movement orders include water walking at module/src/native/aura.rs:216.
+SMSG_MOVE_UNSET_HOVER	movement_receipts	module/src/native/aura.rs:257 Aura movement orders include water walking at module/src/native/aura.rs:216.
+SMSG_MOVE_WATER_WALK	movement_receipts	crates/lyracore-protocol/src/codec/movement.rs:289 Aura movement orders include water walking at module/src/native/aura.rs:216.
+SMSG_NEW_TAXI_PATH	taxi_single_hop	module/src/native/taxi.rs:172 The Character discovers a new flight master.
+SMSG_NOTIFICATION	direct_trade	crates/lyracore-protocol/src/codec/trade.rs:50 module/src/native/trade.rs:49 uses trade notices for insufficient space or gold.
+SMSG_NPC_TEXT_UPDATE	world_queries	module/src/native/query.rs:339 Template and text lookups, including the GameObject query at module/src/native/query.rs:145.
+SMSG_PAGE_TEXT_QUERY_RESPONSE	readable_pages	crates/lyracore-protocol/src/codec/item.rs:715 module/src/native/query.rs:405 and module/src/native/inventory.rs:549,557 answer page and readable item requests.
+SMSG_PARTYKILLLOG	auto_attack	module/src/native/combat.rs:189 The killing swing identifies the Character and victim.
+SMSG_PARTY_MEMBER_STATS	party_status	crates/lyracore-protocol/src/codec/member_stats.rs:331 module/src/native/member_stats.rs:299,397 selects full or changed party state.
+SMSG_PARTY_MEMBER_STATS_FULL	party_status	crates/lyracore-protocol/src/codec/member_stats.rs:332 module/src/native/member_stats.rs:299,397 selects full or changed party state.
+SMSG_PAUSE_MIRROR_TIMER	excluded	crates/lyracore-protocol/src/codec/breath.rs:10 The only use of SendMirrorTimerPause is commented out at src/game/Objects/Player.cpp:932.
+SMSG_PERIODICAURALOG	cast_and_interrupt	module/src/native/spell.rs:712 The Ground Area tick test in cast_and_interrupt covers a periodic Aura log.
+SMSG_PETITION_QUERY_RESPONSE	guild_petitions	module/src/native/petition.rs:362 Charter offers, signatures and turn-in results.
+SMSG_PETITION_SHOWLIST	guild_petitions	module/src/native/gossip.rs:862 Charter offers, signatures and turn-in results.
+SMSG_PETITION_SHOW_SIGNATURES	guild_petitions	module/src/native/petition.rs:356 Charter offers, signatures and turn-in results.
+SMSG_PETITION_SIGN_RESULTS	guild_petitions	module/src/native/petition.rs:350 Charter offers, signatures and turn-in results.
+SMSG_PET_MODE	pet_commands	module/src/native/pet.rs:361 Pet control mode and the cost to untrain the pet.
+SMSG_PET_UNLEARN_CONFIRM	pet_commands	module/src/native/pet.rs:120 Pet control mode and the cost to untrain the pet.
+SMSG_PLAYED_TIME	time_and_played	module/src/native/world.rs:965 The Character queries played time.
+SMSG_PLAYER_SKINNED	battleground_state	module/src/native/death.rs:17 The insignia removal gap identifies Player::RemovedInsignia at src/game/Objects/Player.cpp:7590. See conformance/features/battlegrounds/battleground_state.toml:368.
+SMSG_PLAY_MUSIC	gameobject_world	module/src/native/object.rs:225 module/src/gameobject/lifecycle.rs:276 starts a GameObject track.
+SMSG_PLAY_OBJECT_SOUND	creature_script_behavior	module/src/native/chat.rs:1360 A distance sound identifies its source in a creature script.
+SMSG_PLAY_SPELL_IMPACT	excluded	module/src/native/spell.rs:662 Only the staff debug command constructs this reply at src/game/Commands/DebugCommands.cpp:1770.
+SMSG_QUERY_TIME_RESPONSE	world_queries	module/src/native/ticket.rs:315 module/src/native/world.rs:957 answers CMSG_QUERY_TIME.
+SMSG_QUESTGIVER_QUEST_DETAILS	quest_offers	crates/lyracore-protocol/src/codec/quest.rs:336 Quest availability and details at module/src/native/quest.rs:232,391,684,738.
+SMSG_QUESTGIVER_QUEST_LIST	quest_offers	module/src/native/quest.rs:391 Quest availability and details at module/src/native/quest.rs:232,391,684,738.
+SMSG_QUESTGIVER_STATUS	quest_offers	module/src/native/quest.rs:684 Quest availability and details at module/src/native/quest.rs:232,391,684,738.
+SMSG_QUESTUPDATE_ADD_ITEM	quest_progress	module/src/native/inventory.rs:143 Quest objective credit, completion, failure and timeout.
+SMSG_QUESTUPDATE_ADD_KILL	quest_progress	module/src/native/quest.rs:899 Quest objective credit, completion, failure and timeout.
+SMSG_QUESTUPDATE_COMPLETE	quest_progress	module/src/native/quest.rs:1059 Quest objective credit, completion, failure and timeout.
+SMSG_QUESTUPDATE_FAILED	quest_progress	module/src/native/quest.rs:845 Quest objective credit, completion, failure and timeout.
+SMSG_QUESTUPDATE_FAILEDTIMER	quest_progress	module/src/native/quest.rs:841 Quest objective credit, completion, failure and timeout.
+SMSG_QUEST_QUERY_RESPONSE	quest_offers	crates/lyracore-protocol/src/codec/quest.rs:450 Quest availability and details at module/src/native/quest.rs:232,391,684,738.
+SMSG_RAID_GROUP_ONLY	map_and_trigger_rules	crates/lyracore-protocol/src/codec/social.rs:938 module/src/native/instance.rs:28 reports the Instance removal countdown.
+SMSG_RAID_INSTANCE_INFO	raid_management	module/src/native/instance.rs:146 Raid lockout information and reset notices.
+SMSG_RAID_INSTANCE_MESSAGE	raid_management	module/src/native/instance.rs:80 Raid lockout information and reset notices.
+SMSG_READ_ITEM_FAILED	readable_pages	crates/lyracore-protocol/src/codec/item.rs:705 module/src/native/query.rs:405 and module/src/native/inventory.rs:549,557 answer page and readable item requests.
+SMSG_READ_ITEM_OK	readable_pages	crates/lyracore-protocol/src/codec/item.rs:693 module/src/native/query.rs:405 and module/src/native/inventory.rs:549,557 answer page and readable item requests.
+SMSG_RECEIVED_MAIL	mail_delivery	module/src/native/mail.rs:384 Mail delivery notice and send result.
+SMSG_RESURRECT_REQUEST	death_and_resurrection	crates/lyracore-protocol/src/codec/corpse.rs:104 module/src/native/death.rs:155,160 builds reclaim delays and resurrection offers.
+SMSG_SEND_MAIL_RESULT	mail_delivery	module/src/native/mail.rs:204 Mail delivery notice and send result.
+SMSG_SET_FLAT_SPELL_MODIFIER	spell_cast_kinds	crates/lyracore-protocol/src/codec/combat.rs:1090 module/src/native/aura.rs:29 builds changes to flat and percentage spell modifiers.
+SMSG_SET_FORCED_REACTIONS	spell_cast_kinds	module/src/native/reputation.rs:17 The Ashbringer test covers the Scarlet reaction change.
+SMSG_SET_PCT_SPELL_MODIFIER	spell_cast_kinds	crates/lyracore-protocol/src/codec/combat.rs:1084 module/src/native/aura.rs:29 builds changes to flat and percentage spell modifiers.
+SMSG_SET_PROFICIENCY	implemented	crates/lyracore-protocol/src/codec/item.rs:817 module/src/native/book.rs:142 sends a newly learned weapon proficiency mask.
+SMSG_SET_REST_START	world_entry	crates/lyracore-protocol/src/codec/entity.rs:776 module/src/native/world.rs:213 builds the login sequence.
+SMSG_SPELLDAMAGESHIELD	implemented	module/src/native/combat.rs:111 The damage shield emitter reports bearer, attacker, damage and school.
+SMSG_SPELLENERGIZELOG	spell_cast_kinds	module/src/native/spell.rs:554 Spell resolution reports power gained, healing, misses or immunity.
+SMSG_SPELLHEALLOG	spell_cast_kinds	module/src/native/spell.rs:392 Spell resolution reports power gained, healing, misses or immunity.
+SMSG_SPELLLOGMISS	spell_cast_kinds	module/src/native/combat.rs:125 Spell resolution reports power gained, healing, misses or immunity.
+SMSG_SPELLORDAMAGE_IMMUNE	spell_cast_kinds	module/src/native/combat.rs:136 Spell resolution reports power gained, healing, misses or immunity.
+SMSG_SPELL_DELAYED	cast_and_interrupt	module/src/native/spell.rs:484 A delayed cast reports pushback.
+SMSG_SPIRIT_HEALER_CONFIRM	death_and_resurrection	module/src/native/death.rs:117 Death wear and spirit healer confirmation.
+SMSG_SPLINE_MOVE_FEATHER_FALL	creature_world_behavior	crates/lyracore-protocol/src/codec/movement.rs:212 The server-moved unit gap at conformance/features/creatures/creature_world_behavior.toml:3761 names these movement flag pairs.
+SMSG_SPLINE_MOVE_LAND_WALK	creature_world_behavior	crates/lyracore-protocol/src/codec/movement.rs:212 The server-moved unit gap at conformance/features/creatures/creature_world_behavior.toml:3761 names these movement flag pairs.
+SMSG_SPLINE_MOVE_NORMAL_FALL	creature_world_behavior	crates/lyracore-protocol/src/codec/movement.rs:212 The server-moved unit gap at conformance/features/creatures/creature_world_behavior.toml:3761 names these movement flag pairs.
+SMSG_SPLINE_MOVE_ROOT	movement_receipts	crates/lyracore-protocol/src/codec/movement.rs:283 module/src/native/aura.rs:311,322 selects the observer spline for a root or speed change.
+SMSG_SPLINE_MOVE_SET_HOVER	creature_world_behavior	crates/lyracore-protocol/src/codec/movement.rs:212 The server-moved unit gap at conformance/features/creatures/creature_world_behavior.toml:3761 names these movement flag pairs.
+SMSG_SPLINE_MOVE_UNROOT	movement_receipts	crates/lyracore-protocol/src/codec/movement.rs:283 module/src/native/aura.rs:311,322 selects the observer spline for a root or speed change.
+SMSG_SPLINE_MOVE_UNSET_HOVER	creature_world_behavior	crates/lyracore-protocol/src/codec/movement.rs:212 The server-moved unit gap at conformance/features/creatures/creature_world_behavior.toml:3761 names these movement flag pairs.
+SMSG_SPLINE_SET_RUN_BACK_SPEED	movement_receipts	crates/lyracore-protocol/src/codec/movement.rs:217 module/src/native/aura.rs:311,322 selects the observer spline for a root or speed change.
+SMSG_SPLINE_SET_SWIM_BACK_SPEED	movement_receipts	crates/lyracore-protocol/src/codec/movement.rs:212 The observer speed gap at conformance/features/movement/movement_receipts.toml:29-32 covers the absent backward swim and turn orders. crates/lyracore-protocol/src/codec/movement.rs:201-223 only offers run, backward run and swim.
+SMSG_SPLINE_SET_TURN_RATE	movement_receipts	crates/lyracore-protocol/src/codec/movement.rs:212 The observer speed gap at conformance/features/movement/movement_receipts.toml:29-32 covers the absent backward swim and turn orders. crates/lyracore-protocol/src/codec/movement.rs:201-223 only offers run, backward run and swim.
+SMSG_STABLE_RESULT	pet_stables	module/src/native/stable.rs:11 The stable master reports the result of a pet operation.
+SMSG_START_MIRROR_TIMER	environmental_timers	crates/lyracore-protocol/src/codec/breath.rs:16 module/src/native/environment.rs:97 handles breath and fatigue timer changes and damage.
+SMSG_STOP_MIRROR_TIMER	environmental_timers	crates/lyracore-protocol/src/codec/breath.rs:54 module/src/native/environment.rs:97 handles breath and fatigue timer changes and damage.
+SMSG_SUMMON_REQUEST	summon_response	crates/lyracore-protocol/src/codec/movement.rs:173 module/src/native/summon.rs:48 prepares a summon invitation.
+SMSG_TRADE_STATUS	direct_trade	crates/lyracore-protocol/src/codec/trade.rs:46 module/src/native/trade.rs:49 handles trade status and offer changes.
+SMSG_TRADE_STATUS_EXTENDED	direct_trade	crates/lyracore-protocol/src/codec/trade.rs:9 module/src/native/trade.rs:49 handles trade status and offer changes.
+SMSG_TRAINER_BUY_FAILED	trainer_purchases	module/src/native/trainer.rs:127 The trainer reports purchase or refusal.
+SMSG_TRAINER_BUY_SUCCEEDED	trainer_purchases	module/src/native/trainer.rs:155 The trainer reports purchase or refusal.
+SMSG_TRAINER_LIST	trainer_offers	module/src/native/trainer.rs:88 The trainer lists available spells.
+SMSG_TRIGGER_CINEMATIC	cinematics	crates/lyracore-protocol/src/codec/char.rs:289 module/src/native/world.rs:247 starts the opening cinematic.
+SMSG_TURN_IN_PETITION_RESULTS	guild_petitions	module/src/native/petition.rs:342 Charter offers, signatures and turn-in results.
+SMSG_TUTORIAL_FLAGS	account_preferences	crates/lyracore-protocol/src/codec/entity.rs:745 module/src/native/world.rs:213 initializes account state and module/src/native/preferences.rs:173 answers saved data requests.
+SMSG_UPDATE_ACCOUNT_DATA	account_preferences	crates/lyracore-protocol/src/codec/account_data.rs:56 module/src/native/world.rs:213 initializes account state and module/src/native/preferences.rs:173 answers saved data requests.
+SMSG_UPDATE_INSTANCE_OWNERSHIP	map_and_trigger_rules	module/src/native/teleport.rs:216 Saved Instance and binding state sent to the Character.
+SMSG_UPDATE_LAST_INSTANCE	map_and_trigger_rules	module/src/native/teleport.rs:224 Saved Instance and binding state sent to the Character.
+SMSG_WHO	who_search	crates/lyracore-protocol/src/codec/social.rs:41 module/src/native/social.rs:531 builds the online Character search response.
+SMSG_ZONE_UNDER_ATTACK	pvp_flags_and_honor	module/src/native/pvp.rs:74 The PvP death alert names the area under attack.
