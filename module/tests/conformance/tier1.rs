@@ -644,6 +644,7 @@ fn seed_creature(
         aura_2: 0,
         aura_3: 0,
         aura_4: 0,
+        visibility_mod: 0.0,
     };
     shard.assert_load_rows(
         "creatures",

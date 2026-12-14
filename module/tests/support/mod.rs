@@ -108,6 +108,7 @@ pub fn world_spawn(
         aura_2: 0,
         aura_3: 0,
         aura_4: 0,
+        visibility_mod: 0.0,
     }
 }
 
