@@ -173,6 +173,18 @@ pub(super) fn receive(
                 )
                 .into());
             }
+            if crate::auth::trial_restricted(ctx, guid) {
+                return Err(Rollback::reply(
+                    command(
+                        0,
+                        Action::Started {
+                            result2: ResultTwo::ErrRestrictedAccount,
+                        },
+                    ),
+                    "trial account cannot use auctions",
+                )
+                .into());
+            }
             if forward {
                 return realm(ctx, connection, guid, C::CMSG_AUCTION_SELL_ITEM(request));
             }
@@ -219,6 +231,18 @@ pub(super) fn receive(
         }
         C::CMSG_AUCTION_PLACE_BID(request) => {
             let forward = forwards(ctx, guid)?;
+            if crate::auth::trial_restricted(ctx, guid) {
+                return Err(Rollback::reply(
+                    command(
+                        0,
+                        Action::BidPlaced {
+                            result: BidResult::ErrRestrictedAccount,
+                        },
+                    ),
+                    "trial account cannot use auctions",
+                )
+                .into());
+            }
             if request.auction_id == 0 || request.price.as_int() == 0 {
                 return Err(Rollback::reply(
                     bid_refusal(0, &AuctionRefusal::ItemNotFound.into()),

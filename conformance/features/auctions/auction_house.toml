@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["auction_house"]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/auction_offered_item.rs", function = "trial_auction_refusals_precede_item_and_bid_lookup", rung = "durable_module" },
     { path = "module/tests/auction_expiry.rs", function = "scheduled_bid_expiry_settles_once_and_a_callback_replay_is_a_no_op", rung = "durable_module" },
     { path = "module/tests/conformance/auction_offered_item.rs", function = "both_inventory_auctioneers_can_list_in_stormwind", rung = "durable_module" },
     { path = "module/tests/conformance/auction_offered_item.rs", function = "another_character_on_the_account_counts_toward_the_market_limit", rung = "durable_module" },
@@ -87,9 +88,3 @@ description = "An understocked Auction House stays understocked without new sell
 path = "module/src/auction.rs"
 symbol = "expire_auction"
 evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 1435-1463 schedules or settles individual expirations. insert_active_auction takes a prepared Listing and the importer has no auctionhousebot source. World.cpp:2001-2008 calls AuctionHouseBotMgr::Update. AuctionHouse/AuctionHouseBotMgr.cpp:22-116,118-180 loads prices and stacks, counts all listings and posts with owner zero. The bot defaults off."
-
-[[known_gaps]]
-description = "Local Auction listings and bids have no trial restriction. vmangos refuses both for a trial-restricted Account with AUCTION_ERR_RESTRICTED_ACCOUNT."
-path = "module/src/native/auction.rs"
-symbol = "receive"
-evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 125-168 sends local requests through module/src/auction/native.rs list and bid without trial status. Handlers/AuctionHouseHandler.cpp:255-259,420-424 checks HasTrialRestrictions before either operation."

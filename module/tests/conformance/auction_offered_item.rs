@@ -642,3 +642,30 @@ fn both_inventory_auctioneers_can_list_in_stormwind() {
         assert!(packets.contains(&(SMSG_AUCTION_COMMAND_RESULT, ok)));
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn trial_auction_refusals_precede_item_and_bid_lookup() {
+    let (shard, guid, account, auctioneer) = auction_fixture("auction-trial");
+    let mut connection = enter(&shard, guid);
+    shard.assert_call("set_restrict_unverified_accounts", &["true"]);
+    let mut bid = auctioneer.to_le_bytes().to_vec();
+    bid.extend(42u32.to_le_bytes());
+    bid.extend(100u32.to_le_bytes());
+    let sell = sell_item_body(auctioneer, 0);
+    for (opcode, body, action) in [
+        (CMSG_AUCTION_SELL_ITEM, sell.clone(), 0),
+        (CMSG_AUCTION_PLACE_BID, bid, 2),
+    ] {
+        let replies = request(&mut connection, opcode, body);
+        let restricted = vec![0, 0, 0, 0, action, 0, 0, 0, 13, 0, 0, 0];
+        assert!(
+            replies.contains(&(SMSG_AUCTION_COMMAND_RESULT, restricted)),
+            "{replies:?}"
+        );
+    }
+    assert_eq!(money(&shard, guid), SELLER_MONEY.to_string());
+    shard.assert_call("set_account_verified", &[&account, "true"]);
+    assert!(request(&mut connection, CMSG_AUCTION_SELL_ITEM, sell)
+        .contains(&(SMSG_AUCTION_COMMAND_RESULT, ZERO_GUID_REPLY.to_vec())));
+}
