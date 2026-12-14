@@ -186,6 +186,11 @@ fn hunter(name: &str) -> Standalone {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    // The fixture Hunter shares the Human Warrior spawn, so its login needs a valid home map.
+    shard.insert_row(
+        "game_map",
+        &[("id", &0), ("map_type", &0), ("name", &"Eastern Kingdoms")],
+    );
     shard.assert_sql("UPDATE game_character SET class = 3, level = 10 WHERE guid = 1");
     shard.assert_call("debug_spawn_player_entity", &[HUNTER]);
     shard.assert_call("debug_set_level", &[HUNTER, "60"]);
@@ -1133,6 +1138,11 @@ fn native_hunter(name: &str) -> NativeHunter {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    // The fixture Hunter shares the Human Warrior spawn, so its login needs a valid home map.
+    shard.insert_row(
+        "game_map",
+        &[("id", &0), ("map_type", &0), ("name", &"Eastern Kingdoms")],
+    );
     let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
     shard.assert_call(
         "provision_account",
