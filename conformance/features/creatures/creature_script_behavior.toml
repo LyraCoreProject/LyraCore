@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/spirit_shade.rs", function = "only_the_final_follow_leg_requests_the_offering_callback", rung = "unit" },
     { path = "module/src/spell/charm/possessed.rs", function = "dying_eyes_remove_only_the_players_creating_spell", rung = "unit" },
     { path = "module/src/encounter/foulweald.rs", function = "foulweald_runs_to_banner_contact_and_only_counts_idle_time_between_attempts", rung = "unit" },
     { path = "module/src/encounter/dungeons/grubbis.rs", function = "emi_restarts_after_failure_and_waits_for_grubbis_before_the_north_blast", rung = "unit" },
@@ -485,12 +486,6 @@ symbol = "CreatureAI::UpdateAI"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Spirit Shades infer follow completion from a landed leg within 0.1 yards of the destination. Movement notification timing remains unverified."
-path = "module/src/creatures/spirit_shade.rs"
-symbol = "ready"
-evidence = "boss_lethon.cpp uses the movement callback to trigger Dark Offering after following."
 
 [[known_gaps]]
 description = "Symbol of Life targets living Faulks in a dead pose. Exact corpse selection for spell 8593 remains unverified."

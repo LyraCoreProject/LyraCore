@@ -48,6 +48,13 @@ pub(in crate::spell) fn create(
     ) else {
         return;
     };
+    use crate::creatures::eventai::mobility::game_creature_ai_summon_origin;
+    let origins = ctx.db.game_creature_ai_summon_origin();
+    if let Some(mut origin) = origins.creature_guid().find(guid) {
+        origin.creator_guid = caster;
+        origin.created_by_spell = effect.spell_id;
+        origins.creature_guid().update(origin);
+    }
     if let Some(mut eye) = units.guid().find(guid) {
         eye.level = player.level;
         eye.update(ctx);

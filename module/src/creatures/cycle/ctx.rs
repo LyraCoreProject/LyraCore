@@ -1029,6 +1029,14 @@ impl IdleSink for CtxWorld<'_> {
             )
             .held_until_landed(planned.hold_until_landed)
             .final_facing(final_facing);
+            let course =
+                if crate::creatures::spirit_shade::completes_follow(self.ctx, &e, planned.to) {
+                    course
+                        .inform_on_landing(crate::creatures::spirit_shade::FOLLOW_END)
+                        .held_until_landed(true)
+                } else {
+                    course
+                };
             leg::start(self.ctx, e, course);
         }
     }
