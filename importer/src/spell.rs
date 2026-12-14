@@ -79,7 +79,7 @@ use lyracore_shared::spell::taxonomy::{
 };
 
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_ATTACK_DAMAGE_TAKEN, A_REFLECT_SCHOOL, SPELLMOD_OP_RESIST_MISS_CHANCE,
+    A_MOD_ATTACK_DAMAGE_TAKEN, A_REFLECT_SCHOOL, E_SANCTUARY, SPELLMOD_OP_RESIST_MISS_CHANCE,
 };
 
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
@@ -2127,6 +2127,7 @@ fn kind_name(kind: u8) -> &'static str {
         A_MOD_SKILL => "A_MOD_SKILL",
         A_MOD_DAMAGE_TAKEN => "A_MOD_DAMAGE_TAKEN",
         A_MOD_ATTACK_DAMAGE_TAKEN => "A_MOD_ATTACK_DAMAGE_TAKEN",
+        E_SANCTUARY => "E_SANCTUARY",
         A_MOD_DAMAGE_DONE_FLAT => "A_MOD_DAMAGE_DONE_FLAT",
         A_MOD_DAMAGE_TAKEN_FLAT => "A_MOD_DAMAGE_TAKEN_FLAT",
         A_MOD_SCHOOL_CRIT => "A_MOD_SCHOOL_CRIT",

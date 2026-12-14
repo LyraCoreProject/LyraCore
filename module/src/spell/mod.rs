@@ -11,6 +11,7 @@ mod priest;
 mod repair;
 pub(crate) use repair::{repair_cast_auras, shed_absent_unit_auras, shed_stealth_remnants};
 mod rolls;
+mod sanctuary;
 pub(crate) use outcome::{
     cast_readiness, pending_cast, request_cast, CastFinish, CastGateRefusal, CastHandle,
     CastRefusal, CastRefusalKind, CastRefusalReason, CastStart,
