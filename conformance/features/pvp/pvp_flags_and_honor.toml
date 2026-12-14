@@ -592,17 +592,23 @@ path = "module/src/native/view.rs"
 function = "arena_flags_hide_only_free_for_all_from_raid_mates"
 rung = "unit"
 
-[[known_gaps]]
-description = "A civilian that a script marks as giving no kill reward is a Dishonorable Kill only when grey to the killer."
+# vmangos d9173eca Player::IsHonorOrXPTarget and Creature::SetNoXP.
+[[tests]]
 path = "module/src/honor/mod.rs"
-symbol = "is_dishonorable"
-evidence = "At d9173eca, Creature.h Creature::SetNoXP sets UNIT_STATE_NO_KILL_REWARD from C++ scripts such as boss_herod.cpp, and Player::IsHonorOrXPTarget reads it. The Module runs no such script and keeps no such state."
+function = "a_script_can_deny_kill_rewards_for_one_civilian_life"
+rung = "unit"
 
-[[known_gaps]]
-description = "Kill experience ignores an xp_multiplier other than 0: a creature with 0.5 or 7 gives the same experience as one with 1."
+# vmangos d9173eca arathi_highlands.cpp and boss_herod.cpp JustSummoned.
+[[tests]]
+path = "module/src/creatures/eventai/mobility.rs"
+function = "breens_waves_and_herods_myrmidons_have_no_kill_reward"
+rung = "unit"
+
+# vmangos d9173eca Formulas.h MaNGOS::XP::Gain.
+[[tests]]
 path = "module/src/xp.rs"
-symbol = "award_kill_xp"
-evidence = "At d9173eca, Formulas.h MaNGOS::XP::Gain multiplies by xp_multiplier. The importer carries only the 0 case, as creature_traits::ZERO_XP_MULTIPLIER; 222 templates of the pinned World Source have another value, 179 of them spawned."
+function = "kill_experience_applies_the_template_multiplier_before_rounding"
+rung = "unit"
 
 # d9173eca Group/Group.cpp:1292-1319,2298-2409 counts the additional tagger in reward reach even when dead.
 [[tests]]
@@ -610,11 +616,17 @@ path = "module/src/xp.rs"
 function = "a_fallen_tagger_counts_toward_the_split_but_receives_no_share"
 rung = "unit"
 
-[[known_gaps]]
-description = "A tagger with no entity on this World Shard gets nothing from its kill, honor included: one on another World Shard, and one logged out whose tag-time Group no longer exists. vmangos finds an online tagger on any map. When the tagger is offline and its tag-time Group no longer exists, vmangos pays the Character that lands the killing blow and that Character's Group instead, where the Module pays the logged-out tagger's current Group, or no one."
+# vmangos d9173eca Unit::Kill, GetOriginalLootRecipient.
+[[tests]]
 path = "module/src/loot/tag.rs"
-symbol = "death_entitlement"
-evidence = "At d9173eca, Unit.cpp Unit::Kill takes GetOriginalLootRecipient (ObjectAccessor::FindPlayer) as pPlayerTap and keeps the killer's GetCharmerOrOwnerPlayerOrPlayerItself when it is not found. death_entitlement reads the tagger's entity from this World Shard's game_world_entity."
+function = "offline_tagger_yields_to_the_killer_only_after_the_tag_group_disbands"
+rung = "unit"
+
+# vmangos d9173eca Player::RewardSinglePlayerAtKill pays the online solo player on any map.
+[[tests]]
+path = "module/src/native/pvp/remote_kill.rs"
+function = "remote_kill_preserves_the_victim_and_excludes_a_later_login"
+rung = "unit"
 
 # vmangos d9173eca Group.cpp:2365-2410 RewardGroupAtKill and Creature.cpp:1615-1632 IsTappedBy.
 [[tests]]
@@ -622,23 +634,29 @@ path = "module/src/loot/tag.rs"
 function = "kill_rewards_follow_joiners_and_rejoiners_and_count_the_tagger_once"
 rung = "unit"
 
-[[known_gaps]]
-description = "A creature that Players dealt 35% or less of the damage to still pays its Loot Tag: loot, experience, quest credit, honor and reputation. vmangos clears the loot recipient, so no one may loot the corpse, and rewards only the Character that lands the killing blow, if one does, as though it had no Group: honor, reputation and quest credit, and no experience. Above 35%, vmangos scales the experience by the Players' share of the damage. 354 of the 10,381 creature templates at patch 10 or lower carry CREATURE_STATIC_FLAG_CORPSE_RAID, which exempts them. The Module keeps no damage total by origin; threat rows are no substitute, since threat is scaled, includes heals and taunts, and leaves out creatures. The rule needs a row per creature in combat with two damage totals, written on every damaging hit and cleared when the creature leaves combat, which adds a write to every hit."
+# vmangos d9173eca Creature::IsLootAllowedDueToDamageOrigin and GetXPModifierDueToDamageOrigin.
+[[tests]]
 path = "module/src/loot/tag.rs"
-symbol = "death_entitlement"
-evidence = "At d9173eca, Unit.cpp Unit::DealDamage calls Creature::CountDamageTaken on every hit and Unit::AttackStop calls ResetDamageTakenOrigin; Unit::Kill clears the loot recipient when Creature.h Creature::IsLootAllowedDueToDamageOrigin fails (65 times the Players' damage is not above 35 times the rest), and Formulas.h XP::Gain multiplies by GetXPModifierDueToDamageOrigin."
+function = "loot_needs_more_than_35_percent_player_damage_except_on_raid_corpses"
+rung = "unit"
 
-[[known_gaps]]
-description = "Character Migration brings no honor: a migrated Character starts without rank points, kills or a highest rank."
-path = "module/src/character_migration.rs"
-symbol = "CharacterMigration"
-evidence = "vmangos keeps honor_rank_points, honor_highest_rank, honor_standing, honor_last_week_hk, honor_last_week_cp, honor_stored_hk and honor_stored_dk on characters and the week's kills in character_honor_cp; CharacterMigration has no field for them."
+# vmangos d9173eca HonorMgr::Load and HonorMgr::Update.
+[[tests]]
+path = "module/src/honor/mod.rs"
+function = "migration_restores_honor_without_counting_last_weeks_final_day_twice"
+rung = "unit"
 
-[[known_gaps]]
-description = "A refused login does not show the refusal: vmangos sends SMSG_TRANSFER_ABORTED and a far teleport (SMSG_TRANSFER_PENDING, SMSG_NEW_WORLD) to the go-back AreaTrigger, while the Module enters the Character at that place directly. When that place is on another World Shard, the Character transfers without Honorless Target."
-path = "module/src/character.rs"
-symbol = "apply_player_login"
-evidence = "At d9173eca, Map.cpp DungeonMap::CanEnter refuses both, CharacterHandler.cpp WorldSession::HandlePlayerLogin then calls Player::TeleportTo to the go-back AreaTrigger or the homebind, and Player::ExecuteTeleportFar schedules DELAYED_CAST_HONORLESS_TARGET. restore_reaped_instance now refuses both through instance::login_refused and places the Character at the go-back AreaTrigger. A reset Instance is not this case: Player::LoadFromDB relocates that Player without a teleport. The pinned World Source has 22 dungeon and 8 raid maps."
+# vmangos d9173eca HonorMgr.cpp:951-977 CalculateTotalKills.
+[[tests]]
+path = "module/src/honor/mod.rs"
+function = "migrated_victim_decay_only_counts_today_and_survives_a_plan_retry"
+rung = "unit"
+
+# vmangos d9173eca CharacterHandler.cpp HandlePlayerLogin and Player::ExecuteTeleportFar.
+[[tests]]
+path = "module/src/native/world.rs"
+function = "only_a_refused_login_ack_resumes_fresh_login_and_skips_a_second_verify"
+rung = "unit"
 
 [[known_gaps]]
 description = "The pvp_flags_and_honor scenario does not cover the honorable kill and SMSG_PVP_CREDIT (no kill Fixture Verb, and a melee fight to death has random swings), or Honor Rank and honor statistics with standing (no `honor` Fixture Verb)."
@@ -646,11 +664,11 @@ path = "module/src/native/pvp.rs"
 symbol = "receive"
 evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:962 HandleInspectHonorStatsOpcode"
 
-[[known_gaps]]
-description = "The guard and PvP-enabling death alert requires a terrain area ID. Missing terrain suppresses the alert. The per-area cooldown persists across Module restarts and applies within one database. Tap selection follows the Module Loot Tag and killer controller without the separate loot-for-creator override."
-path = "module/src/combat/death.rs"
-symbol = "alert_defenders"
-evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:981-1008,1219-1220 and Objects/Creature.cpp:2909-2923 use the original loot recipient, killer controller or creator, GetAreaId and a process-local area cooldown. Maps/Map.cpp:1846-1853 filters by team."
+# vmangos d9173eca Creature.cpp:2909-2923 has one area cooldown across maps.
+[[tests]]
+path = "module/src/native/pvp.rs"
+function = "a_realm_alert_only_retries_while_the_original_warning_is_current"
+rung = "unit"
 
 [[tests]]
 path = "module/src/combat/death.rs"
@@ -666,3 +684,9 @@ rung = "unit"
 path = "module/tests/ghost_instance_entry.rs"
 function = "a_login_into_a_full_dungeon_run_lands_at_its_go_back_trigger"
 rung = "durable_module"
+
+# vmangos d9173eca GridMap.cpp TerrainManager::GetAreaIdByAreaFlag.
+[[tests]]
+path = "module/src/combat/death.rs"
+function = "guard_alerts_use_the_map_area_or_zero_when_terrain_is_missing"
+rung = "unit"

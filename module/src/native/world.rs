@@ -3,7 +3,7 @@ use lyracore_protocol::messages::vanilla::opcodes::{ClientOpcodeMessage, ServerO
 use spacetimedb::{reducer, table, ConnectionId, ReducerContext, Table};
 
 use crate::aoi::game_aoi_grant;
-use crate::character::CharacterDeparture;
+use crate::character::{game_character_login_redirect, CharacterDeparture, LoginRedirect};
 use crate::game_world_entity;
 use crate::skill::game_player_skill;
 
@@ -164,56 +164,106 @@ fn entered_new_zone(previous: Option<u32>, zone: u32) -> bool {
     zone != 0 && previous != Some(zone)
 }
 
-pub(super) fn enter_character(
+/// A rejected dungeon login has no live entity. Reserve the session and let the
+/// normal World Port acknowledgement perform any cross-Shard Transfer.
+pub(super) fn redirect_login(
     ctx: &ReducerContext,
-    connection: NativeWorldConnection,
-    account_id: u64,
-    guid: u64,
-    entry: crate::character::WorldEntry,
-    teleport_counter: u32,
-    previous_zone: Option<u32>,
+    connection: &NativeWorldConnection,
+    character: crate::Character,
+    origin: super::teleport::NativeTeleportOrigin,
+    refusal: crate::instance::EntryRefusal,
 ) -> Result<(), String> {
-    let Some(account) = entry_account(ctx, &connection, account_id, guid, entry)? else {
-        return Ok(());
+    use crate::game_character;
+    use lyracore_protocol::messages::vanilla::{Map, Vector3d, SMSG_LOGIN_VERIFY_WORLD};
+    let guid = character.guid;
+    let account_id = character.account_id;
+    let id = connection.connection_id;
+    let verify = SMSG_LOGIN_VERIFY_WORLD {
+        map: Map::try_from(origin.map_id).map_err(|_| "unknown login map")?,
+        position: Vector3d {
+            x: origin.x,
+            y: origin.y,
+            z: origin.z,
+        },
+        orientation: origin.orientation,
     };
-    super::logout::finish_disconnected(ctx, account_id);
-    // A reaped Instance sends the Character to a map this Shard may not own.
-    let reaped =
-        super::instance_shard::return_from_reaped(ctx, &connection, guid, entry, teleport_counter)?;
-    if reaped == super::instance_shard::ReapedReturn::Departed {
-        return Ok(());
-    }
-    let character =
-        crate::helpers::character_by_guid(ctx, guid).ok_or("Character no longer exists")?;
-    if !super::directory::owns_map(ctx, character.map_id) {
-        return Err("World Shard does not own the Character map".into());
-    }
-    // `game_native_player.account_id` is unique: an Account holds one World Session.
+    let load = redirect_packets(
+        refusal,
+        character.map_id,
+        [character.x, character.y, character.z, character.orientation],
+    )?;
     if let Some(previous) = ctx.db.game_native_player().account_id().find(account_id) {
         super::disconnect(ctx, previous.connection_id);
     }
-    super::realm_party::restore(ctx, guid);
-    let opening = crate::character::apply_player_login(ctx, &account, guid, entry)?;
-    super::instance_shard::arrived(ctx, guid, character.map_id, character.pending_instance_id);
-    crate::aoi::enter_viewer(ctx, guid)?;
-    crate::creatures::cycle::character_arrived(ctx, guid);
-    let live = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .ok_or("world entry did not create a player")?;
-    let mut entity = super::view::entity(ctx, &live);
-    super::taxi::create_spline(ctx, guid, &mut entity);
-    let items = super::view::items(ctx, guid);
+    ctx.db.game_character().guid().update(character);
+    ctx.db
+        .game_character_login_redirect()
+        .insert(LoginRedirect {
+            character_guid: guid,
+        });
+    crate::items::begin_buyback_session(ctx, guid);
+    open_world_session(
+        ctx,
+        connection.clone(),
+        NativeActive {
+            account_id,
+            character_guid: guid,
+        },
+        0,
+        origin.zone_id,
+        false,
+        false,
+    );
+    let mut player = super::world_session(ctx, guid).ok_or("missing redirect session")?;
+    player.teleport_origin = Some(origin);
+    player.teleport = Some(super::teleport::NativeTeleport::WorldPort);
+    player.teleport_started_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
+    ctx.db.game_native_player().connection_id().update(player);
+    super::send(
+        ctx,
+        id,
+        ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(Box::new(verify)),
+        false,
+    )?;
+    for packet in load {
+        super::send_raw(ctx, id, packet.opcode, packet.body, false);
+    }
+    super::teleport::saved_instances(ctx, id, guid);
+    Ok(())
+}
+
+fn redirect_packets(
+    refusal: crate::instance::EntryRefusal,
+    map_id: u32,
+    [x, y, z, o]: [f32; 4],
+) -> Result<[lyracore_protocol::world::Packet; 4], String> {
+    let reason = super::instance::abort_reason(refusal).ok_or("invalid login refusal")?;
+    let (opcode, body) = codec::build_transfer_aborted(reason);
+    let [pending, new_world] =
+        codec::build_cross_map_teleport(map_id, x, y, z, o, None).map_err(|err| err.to_string())?;
+    Ok([
+        lyracore_protocol::world::Packet { opcode, body },
+        super::bounded(ServerOpcodeMessage::SMSG_CANCEL_COMBAT),
+        super::bounded(pending),
+        super::bounded(new_world),
+    ])
+}
+
+fn resumed_login(entry: crate::character::WorldEntry, pending: bool) -> bool {
+    pending && entry == crate::character::WorldEntry::WorldPort
+}
+
+fn send_login_sequence(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    account_id: u64,
+    entity: &codec::EntityView,
+    entry: crate::character::WorldEntry,
+    redirect: bool,
+    opening_race: Option<u8>,
+) -> Result<bool, String> {
+    let guid = entity.guid;
     let learned = crate::spell::active_spells(ctx, guid);
-    let skills = ctx
-        .db
-        .game_player_skill()
-        .by_character()
-        .filter(guid)
-        .map(|skill| skill.view(ctx))
-        .collect::<Vec<_>>();
     let reputations = crate::reputation::initial_factions(
         ctx,
         guid,
@@ -222,7 +272,7 @@ pub(super) fn enter_character(
     let actions =
         crate::action_bar::saved_actions(ctx, guid, entry == crate::character::WorldEntry::Login);
     let mut messages = codec::login_sequence_messages(
-        &entity,
+        entity,
         &learned,
         &reputations,
         &actions,
@@ -237,6 +287,9 @@ pub(super) fn enter_character(
         messages.push(super::reputation::reaction_message(Some(rank)));
     }
     for mut message in messages {
+        if redirect && matches!(message, ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(_)) {
+            continue;
+        }
         if let ServerOpcodeMessage::SMSG_INITIAL_SPELLS(book) = &mut message {
             book.cooldowns = super::book::cooldowns(ctx, guid);
         }
@@ -246,17 +299,95 @@ pub(super) fn enter_character(
         if let ServerOpcodeMessage::SMSG_ACCOUNT_DATA_TIMES(times) = &mut message {
             times.data = crate::account_data::digests(ctx, guid);
         }
-        super::send(ctx, connection.connection_id, message, false)?;
+        super::send(ctx, connection_id, message, false)?;
     }
-    let cinematic = if opening && !settings(ctx).skip_cinematics {
-        codec::opening_cinematic(character.race)
-    } else {
-        None
-    };
+    let cinematic = opening_race
+        .filter(|_| !settings(ctx).skip_cinematics)
+        .and_then(codec::opening_cinematic);
     if let Some(sequence) = cinematic {
         let (opcode, body) = codec::build_trigger_cinematic(sequence);
-        super::send_raw(ctx, connection.connection_id, opcode, body, false);
+        super::send_raw(ctx, connection_id, opcode, body, false);
     }
+    Ok(cinematic.is_some())
+}
+
+pub(super) fn enter_character(
+    ctx: &ReducerContext,
+    connection: NativeWorldConnection,
+    account_id: u64,
+    guid: u64,
+    entry: crate::character::WorldEntry,
+    teleport_counter: u32,
+    previous_zone: Option<u32>,
+) -> Result<(), String> {
+    let Some(account) = entry_account(ctx, &connection, account_id, guid, entry)? else {
+        return Ok(());
+    };
+    super::logout::finish_disconnected(ctx, account_id);
+    let redirect = resumed_login(
+        entry,
+        ctx.db
+            .game_character_login_redirect()
+            .character_guid()
+            .delete(guid),
+    );
+    let entry = if redirect {
+        crate::character::WorldEntry::Login
+    } else {
+        entry
+    };
+    // A reaped Instance sends the Character to a map this Shard may not own.
+    let reaped =
+        super::instance_shard::return_from_reaped(ctx, &connection, guid, entry, teleport_counter)?;
+    if matches!(
+        reaped,
+        super::instance_shard::ReapedReturn::Departed
+            | super::instance_shard::ReapedReturn::Redirected
+    ) {
+        return Ok(());
+    }
+    let character =
+        crate::helpers::character_by_guid(ctx, guid).ok_or("Character no longer exists")?;
+    if !super::directory::owns_map(ctx, character.map_id) {
+        return Err("World Shard does not own the Character map".into());
+    }
+    // `game_native_player.account_id` is unique: an Account holds one World Session.
+    if let Some(previous) = ctx.db.game_native_player().account_id().find(account_id) {
+        super::disconnect(ctx, previous.connection_id);
+    }
+    super::realm_party::restore(ctx, guid);
+    let opening = crate::character::apply_player_login(ctx, &account, guid, entry)?;
+    if redirect {
+        crate::pvp::landed(ctx, guid);
+    }
+    super::instance_shard::arrived(ctx, guid, character.map_id, character.pending_instance_id);
+    crate::aoi::enter_viewer(ctx, guid)?;
+    crate::creatures::cycle::character_arrived(ctx, guid);
+    let live = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .ok_or("world entry did not create a player")?;
+    let mut entity = super::view::entity(ctx, &live);
+    super::taxi::create_spline(ctx, guid, &mut entity);
+    let items = super::view::items(ctx, guid);
+    let skills = ctx
+        .db
+        .game_player_skill()
+        .by_character()
+        .filter(guid)
+        .map(|skill| skill.view(ctx))
+        .collect::<Vec<_>>();
+    let cinematic_active = send_login_sequence(
+        ctx,
+        connection.connection_id,
+        account_id,
+        &entity,
+        entry,
+        redirect,
+        opening.then_some(character.race),
+    )?;
     for item in &items {
         let packet = codec::build_item_create_object(item).packet();
         super::send_raw(
@@ -346,7 +477,7 @@ pub(super) fn enter_character(
         teleport_counter,
         entity.zone_id,
         release_timer,
-        cinematic.is_some(),
+        cinematic_active,
     );
     if let Some(sequence) = cinematic {
         super::environment::start_camera(ctx, connection_id, guid, sequence);
@@ -630,6 +761,24 @@ pub(super) fn remove_body(
     zone_id: u32,
     departure: CharacterDeparture,
 ) {
+    if ctx
+        .db
+        .game_character_login_redirect()
+        .character_guid()
+        .find(guid)
+        .is_some()
+    {
+        // No body was created and no login hooks ran. Preserve the original
+        // offline interval for rested experience and expiring items.
+        if departure == CharacterDeparture::Logout {
+            ctx.db
+                .game_character_login_redirect()
+                .character_guid()
+                .delete(guid);
+            crate::items::clear_buyback(ctx, guid);
+        }
+        return;
+    }
     if let Some(entity) = ctx.db.game_world_entity().guid().find(guid) {
         crate::pvp::plaguelands::leave(ctx, &entity, zone_id, true);
         crate::character::remove_live_character(ctx, entity, departure);
@@ -1253,6 +1402,27 @@ mod tests {
         assert_eq!(packet.opcode, 0xee);
         assert_eq!(&packet.body[..3], &[3, 2, 1]);
         assert_eq!(&packet.body[3..], movement);
+    }
+
+    #[test]
+    fn only_a_refused_login_ack_resumes_fresh_login_and_skips_a_second_verify() {
+        let [abort, cancel, pending, world] = redirect_packets(
+            crate::instance::EntryRefusal::Full,
+            1,
+            [11.0, 12.0, 13.0, 0.0],
+        )
+        .unwrap();
+        assert_eq!((abort.opcode, abort.body), (0x40, vec![1]));
+        assert_eq!(
+            cancel.opcode,
+            super::super::bounded(ServerOpcodeMessage::SMSG_CANCEL_COMBAT).opcode
+        );
+        assert_eq!((pending.opcode, world.opcode), (0x3f, 0x3e));
+        assert_eq!(&world.body[..4], &1u32.to_le_bytes());
+        assert_eq!(&world.body[4..8], &11.0f32.to_le_bytes());
+        assert!(super::resumed_login(WorldEntry::WorldPort, true));
+        assert!(!super::resumed_login(WorldEntry::WorldPort, false));
+        assert!(!super::resumed_login(WorldEntry::Login, true));
     }
 
     #[test]

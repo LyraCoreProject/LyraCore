@@ -210,7 +210,7 @@ pub fn debug_spawn_corpse_at_feet(
             "Character {character_guid} could not tag creature {creature}"
         ));
     }
-    if !crate::combat::kill_creature(ctx, creature, Some(character_guid)) {
+    if !crate::loot::tag::fixture_kill(ctx, creature, character_guid) {
         return Err(format!("creature {creature} did not die"));
     }
     Ok(())
@@ -1419,7 +1419,7 @@ pub fn debug_kill_creature(
     killer_guid: u64,
     target_guid: u64,
 ) -> Result<(), String> {
-    if crate::combat::kill_creature(ctx, target_guid, Some(killer_guid)) {
+    if crate::loot::tag::fixture_kill(ctx, target_guid, killer_guid) {
         Ok(())
     } else {
         Err(format!("nothing killed for target {target_guid}"))
@@ -1439,7 +1439,7 @@ pub fn debug_kill_nearest(
     })
     .ok_or_else(|| format!("no live creature entry {creature_entry} near killer"))?
     .guid;
-    if crate::combat::kill_creature(ctx, target_guid, Some(killer_guid)) {
+    if crate::loot::tag::fixture_kill(ctx, target_guid, killer_guid) {
         Ok(())
     } else {
         Err(format!("nothing killed for entry {creature_entry}"))

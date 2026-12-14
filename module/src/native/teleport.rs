@@ -264,7 +264,7 @@ fn stockade_crossings_cancel_combat_once_before_transfer_pending() {
 
 /// vmangos `Player::SendSavedInstances`, which follows `SMSG_NEW_WORLD`: whether the Character is
 /// saved to a raid, then each saved map.
-fn saved_instances(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) {
+pub(super) fn saved_instances(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) {
     let mut maps: Vec<u32> = crate::raid_lockout::locked_runs(ctx, guid)
         .into_iter()
         .map(|(map, _)| map)

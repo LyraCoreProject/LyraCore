@@ -54,11 +54,15 @@ pub(crate) enum CallKind {
     RankedRealmReport = 15,
     /// A Who query with the requester's authoritative Realm rank and locale.
     WhoQuery = 16,
+    /// A guard death asks the Realm Shard for the area cooldown and receives an announcement.
+    AreaAlert = 60,
+    /// The World Shard that holds a solo tagger pays a kill on another map.
+    SoloKill = 61,
     GameEvent = 62,
 }
 
 impl CallKind {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 19] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
@@ -76,6 +80,8 @@ impl CallKind {
         Self::RankedRealmReport,
         Self::WhoQuery,
         Self::GameEvent,
+        Self::AreaAlert,
+        Self::SoloKill,
     ];
 
     fn of(kind: u16) -> Option<Self> {
@@ -256,6 +262,8 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::Transfer => transfer_call::apply(ctx, decode(payload)?),
         CallKind::GameEvent => realm_events::apply(ctx, decode(payload)?),
         CallKind::TransferResolve => transfer_resolve::apply(ctx, decode(payload)?),
+        CallKind::AreaAlert => super::pvp::apply_alert(ctx, decode(payload)?),
+        CallKind::SoloKill => super::pvp::remote_kill::apply(ctx, decode(payload)?),
     }
     .map_err(refused)
 }
@@ -383,6 +391,11 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Ok(message) => return realm_events::answered(ctx, message, outcome),
             Err(error) => error,
         },
+        Some(CallKind::SoloKill) => return super::pvp::remote_kill::answered(outcome),
+        Some(CallKind::AreaAlert) => match decode(&call.payload) {
+            Ok(message) => return super::pvp::alert_answered(ctx, message, outcome),
+            Err(error) => error,
+        },
         Some(CallKind::TransferResolve) => match decode(&call.payload) {
             Ok(message) => return transfer_resolve::answered(ctx, target, message, outcome),
             Err(error) => error,
@@ -447,6 +460,11 @@ fn subject(call: &PeerCall) -> String {
         }
         Some(CallKind::GameEvent) => {
             decode::<realm_events::Message>(&call.payload).map(|message| message.subject())
+        }
+        Some(CallKind::SoloKill) => decode::<super::pvp::remote_kill::SoloKill>(&call.payload)
+            .map(|message| message.subject()),
+        Some(CallKind::AreaAlert) => {
+            decode::<super::pvp::AlertCall>(&call.payload).map(|message| message.subject())
         }
         Some(CallKind::TransferResolve) => {
             decode::<transfer_resolve::Message>(&call.payload).map(|message| message.subject())
@@ -677,6 +695,16 @@ mod tests {
                 CallKind::GameEvent,
                 layout::<realm_events::Message>(),
                 "<Hold:(event_entry:U32,revision:U64,origin:(__identity__:U256),running:<some:Bool|none:()>,scripted:Bool)|StartMail:(id:U64,event_entry:U32,race_mask:U32,quest_entry:U32,mail_template_id:U32,sender_entry:U32)|Letter:(mail:(id:U64,event_entry:U32,race_mask:U32,quest_entry:U32,mail_template_id:U32,sender_entry:U32),recipient:U64)>",
+            ),
+            (
+                CallKind::SoloKill,
+                layout::<crate::native::pvp::remote_kill::SoloKill>(),
+                "(tagger:U64,connection:U128,victim:U64,entry:U32,level:U32,map_id:U32,instance_id:U64,traits:U32,no_kill_reward:Bool,share:F32,honorless:Bool)",
+            ),
+            (
+                CallKind::AreaAlert,
+                layout::<crate::native::pvp::AlertCall>(),
+                "<Request:(area_id:U32,map_id:U32,instance_id:U64,tap_race:U8,sent_seconds:U64)|Announce:(area_id:U32,map_id:U32,instance_id:U64,tap_race:U8,sent_seconds:U64)>",
             ),
             (
                 CallKind::TransferResolve,

@@ -34,6 +34,7 @@ pub fn native_vendor_stock_runtime(ctx: &ReducerContext, runtime_id: u128) -> Re
     if restarting {
         crate::game_events::restart(ctx);
     }
+    crate::combat::death::clear_alerts(ctx);
     crate::native::ticket::record_change(ctx);
     crate::guild::recover_ranks(ctx);
     crate::pvp::silithyst::reset(ctx);

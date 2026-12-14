@@ -233,6 +233,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::combat::disengage(ctx, guid);
     crate::threat::clear_taunt_lock(ctx, guid);
     crate::combat::clear_lethal_damage_floor(ctx, guid);
+    crate::loot::tag::reset_damage(ctx, guid);
     crate::world::end_spells_before_leaving(ctx, guid);
     // vmangos `Unit::CleanupsBeforeDelete`: every Aura the unit holds goes.
     crate::spell::shed_auras(ctx, crate::spell::auras_on(ctx, guid).collect());

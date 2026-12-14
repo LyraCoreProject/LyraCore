@@ -60,6 +60,7 @@ fn fields(shard: &Standalone) -> Value {
                     "no_owner_threat",
                     "inhabit_type",
                     "extra_flags",
+                    "xp_multiplier",
                 ]
                 .contains(&key.as_str())
             })

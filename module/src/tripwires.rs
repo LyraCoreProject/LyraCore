@@ -2599,6 +2599,10 @@ mod creature_teardown_architecture_test {
             &[("module/src/threat.rs", "clear_taunt_lock")],
         ),
         (
+            "game_creature_damage_origin",
+            &[("module/src/loot/tag.rs", "reset_damage")],
+        ),
+        (
             "game_creature_lethal_damage_floor",
             &[("module/src/combat/damage.rs", "clear_lethal_damage_floor")],
         ),

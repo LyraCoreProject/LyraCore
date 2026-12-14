@@ -692,15 +692,32 @@ fn repair_home(ctx: &ReducerContext, character: &mut Character) -> Result<(), St
     Ok(())
 }
 
+/// A refused login is still loading. The destination must finish fresh-login
+/// bookkeeping even though the client arrives with MSG_MOVE_WORLDPORT_ACK.
+#[table(accessor = game_character_login_redirect)]
+pub struct LoginRedirect {
+    #[primary_key]
+    pub character_guid: u64,
+}
+
+crate::outside_table_catalog!(game_character_login_redirect);
+crate::character_owned!(delete, fn sweep_delete_game_character_login_redirect(ctx, character_guid) {
+    ctx.db.game_character_login_redirect().character_guid().delete(character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_character_login_redirect(ctx, character_guid, io) {
+    table = game_character_login_redirect,
+    primary_key = character_guid,
+});
+
 /// Moves a Character whose saved Instance is gone, or whose login that Instance refuses, to the
-/// Instance's entrance. Returns whether a login was refused: vmangos
+/// Instance's entrance. Returns the reason for a refused login: vmangos
 /// `WorldSession::HandlePlayerLogin` then teleports the Player, and the landing casts Honorless
 /// Target. A reaped Instance is relocated without a teleport (`Player::LoadFromDB`).
 pub(crate) fn restore_reaped_instance(
     ctx: &ReducerContext,
     character: &mut Character,
     entry: WorldEntry,
-) -> Result<bool, String> {
+) -> Result<Option<crate::instance::EntryRefusal>, String> {
     repair_home(ctx, character)?;
     let reaped = character.pending_instance_id != 0
         && ctx
@@ -709,12 +726,19 @@ pub(crate) fn restore_reaped_instance(
             .instance_id()
             .find(character.pending_instance_id)
             .is_none_or(|instance| instance.map_id != character.map_id);
-    let refused =
-        !reaped && entry == WorldEntry::Login && crate::instance::login_refused(ctx, character);
-    if reaped || refused {
+    let refused = if !reaped && entry == WorldEntry::Login {
+        crate::instance::login_refusal(ctx, character)
+    } else {
+        None
+    };
+    if reaped || refused.is_some() {
         let reaped_id = character.pending_instance_id;
         match crate::instance::stranding_fallback(
-            crate::instance::imported_entrance_fallback(ctx, character.map_id),
+            if refused.is_some() {
+                crate::instance::refused_login_exit(ctx, character.map_id)
+            } else {
+                crate::instance::imported_entrance_fallback(ctx, character.map_id)
+            },
             crate::instance::is_dungeon_map(character.map_id),
         ) {
             crate::instance::StrandingFallback::Entrance(m, x, y, z, o) => {
@@ -976,7 +1000,7 @@ pub(crate) fn apply_player_login(
     crate::instance::reconcile_instance_removal(ctx, character_guid);
     crate::creatures::restore_hunter_pet(ctx, character_guid);
     crate::battleground::restore_port_pet(ctx, character_guid);
-    if entry == WorldEntry::WorldPort || refused {
+    if entry == WorldEntry::WorldPort || refused.is_some() {
         crate::pvp::landed(ctx, character_guid);
     }
     crate::hooks::fire_on_login(ctx, &crate::hooks::LoginPayload { character_guid });

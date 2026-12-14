@@ -40,14 +40,11 @@ pub(crate) fn entrance_fallback(map_id: u32) -> Option<(u32, f32, f32, f32, f32)
     dungeon(map_id).map(|d| d.entrance)
 }
 
-pub(crate) fn imported_entrance_fallback(
-    ctx: &ReducerContext,
-    map_id: u32,
-) -> Option<(u32, f32, f32, f32, f32)> {
+fn imported_exit(ctx: &ReducerContext, map_id: u32) -> Option<(u32, f32, f32, f32, f32)> {
     use crate::{game_area_trigger, game_areatrigger_teleport};
     let triggers = ctx.db.game_area_trigger();
     let portals = ctx.db.game_areatrigger_teleport();
-    let exit = portals
+    portals
         .iter()
         .filter(|portal| !lyracore_shared::instance::has_instance_population(portal.target_map))
         .filter(|portal| {
@@ -57,17 +54,39 @@ pub(crate) fn imported_entrance_fallback(
                 .is_some_and(|trigger| trigger.map_id == map_id)
         })
         .min_by_key(|portal| portal.trigger_id)
-        .map(|portal| (portal.target_map, portal.x, portal.y, portal.z, portal.o));
-    exit.or_else(|| {
-        portals
-            .iter()
-            .filter(|portal| portal.target_map == map_id)
-            .filter_map(|portal| triggers.id().find(portal.trigger_id))
-            .filter(|trigger| !lyracore_shared::instance::has_instance_population(trigger.map_id))
-            .min_by_key(|trigger| trigger.id)
-            .map(|trigger| (trigger.map_id, trigger.x, trigger.y, trigger.z, 0.0))
+        .map(|portal| (portal.target_map, portal.x, portal.y, portal.z, portal.o))
+}
+
+/// HandlePlayerLogin uses a go-back trigger, with a special exit for Naxxramas.
+pub(crate) fn refused_login_exit(
+    ctx: &ReducerContext,
+    map_id: u32,
+) -> Option<(u32, f32, f32, f32, f32)> {
+    imported_exit(ctx, map_id).or_else(|| {
+        (map_id == 533).then_some((0, 3362.15, -3379.35, 144.782, std::f32::consts::TAU))
     })
-    .or_else(|| entrance_fallback(map_id))
+}
+
+pub(crate) fn imported_entrance_fallback(
+    ctx: &ReducerContext,
+    map_id: u32,
+) -> Option<(u32, f32, f32, f32, f32)> {
+    use crate::{game_area_trigger, game_areatrigger_teleport};
+    imported_exit(ctx, map_id)
+        .or_else(|| {
+            let triggers = ctx.db.game_area_trigger();
+            let portals = ctx.db.game_areatrigger_teleport();
+            portals
+                .iter()
+                .filter(|portal| portal.target_map == map_id)
+                .filter_map(|portal| triggers.id().find(portal.trigger_id))
+                .filter(|trigger| {
+                    !lyracore_shared::instance::has_instance_population(trigger.map_id)
+                })
+                .min_by_key(|trigger| trigger.id)
+                .map(|trigger| (trigger.map_id, trigger.x, trigger.y, trigger.z, 0.0))
+        })
+        .or_else(|| entrance_fallback(map_id))
 }
 
 pub(crate) fn copy_spawn_waypoints(
@@ -531,24 +550,25 @@ fn check_entry(
 
 /// vmangos `WorldSession::HandlePlayerLogin` adds a Character to the run it was saved in through
 /// `DungeonMap::CanEnter`, so a full run, or a raid whose encounter its Group fights, refuses it.
-pub(crate) fn login_refused(ctx: &ReducerContext, character: &crate::Character) -> bool {
+pub(crate) fn login_refusal(
+    ctx: &ReducerContext,
+    character: &crate::Character,
+) -> Option<EntryRefusal> {
     let run = character.pending_instance_id;
-    run != 0
-        && is_dungeon_map(character.map_id)
-        && ctx
-            .db
-            .game_instance()
-            .instance_id()
-            .find(run)
-            .is_some_and(|instance| instance.map_id == character.map_id)
-        && check_entry_as(
-            ctx,
-            character.guid,
-            character.map_id,
-            Some(run),
-            !character.pending_ghost,
-        )
-        .is_err()
+    if run == 0
+        || !is_dungeon_map(character.map_id)
+        || ctx.db.game_instance().instance_id().find(run)?.map_id != character.map_id
+    {
+        return None;
+    }
+    check_entry_as(
+        ctx,
+        character.guid,
+        character.map_id,
+        Some(run),
+        !character.pending_ghost,
+    )
+    .err()
 }
 
 fn check_entry_as(

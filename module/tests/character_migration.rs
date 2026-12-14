@@ -231,6 +231,11 @@ fn migration(catalogue: &Catalogue, source_guid: u64, name: &str) -> Value {
         "pvp_desired": false,
         "ammo_id": 2516,
         "action_bars": 3,
+        "honor": {
+            "rank_points": 4200.5, "highest_rank": 9, "standing": 14,
+            "last_week_honorable_kills": 10, "last_week_honor": 821,
+            "stored_honorable_kills": 50, "stored_dishonorable_kills": 3, "days": [],
+        },
     })
 }
 
@@ -284,6 +289,13 @@ fn a_migrated_character_arrives_with_its_source_state() {
         "the source Character kept its PvP Flag without PVP_DESIRED"
     );
     let guid = &character["guid"];
+    let honor = &shard.query_rows(&format!(
+        "SELECT rank_points, highest_rank, standing, stored_honorable_kills FROM game_character_honor WHERE character_guid = {guid}"
+    ))[0];
+    assert_eq!(honor["rank_points"].parse::<f32>().unwrap(), 4200.5);
+    assert_eq!(honor["highest_rank"], "9");
+    assert_eq!(honor["standing"], "14");
+    assert_eq!(honor["stored_honorable_kills"], "50");
 
     let items = shard.query_rows(&format!(
         "SELECT entry, slot, bank_position, stack_count FROM game_item_instance WHERE owner_guid = {guid}"

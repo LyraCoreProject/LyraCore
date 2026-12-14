@@ -1141,6 +1141,16 @@ fn place_at_contact(
     }
 }
 
+// JustSummoned in arathi_highlands.cpp and boss_herod.cpp. Herod's trainees
+// return before SetNoXP, unlike his myrmidons.
+fn no_xp_summoner(entry: u32) -> Option<u32> {
+    match entry {
+        2595 | 2596 => Some(crate::creatures::breen::ENTRY),
+        4295 => Some(3975),
+        _ => None,
+    }
+}
+
 fn place_summon_entity(
     ctx: &ReducerContext,
     sequence: u64,
@@ -1189,6 +1199,15 @@ fn place_summon_entity(
         guardian_seed.unwrap_or_else(|| ctx.random()),
         summoner.instance_id,
     );
+    if no_xp_summoner(entry).is_some_and(|expected| {
+        ctx.db
+            .game_world_entity()
+            .guid()
+            .find(summoner.guid)
+            .is_some_and(|owner| owner.entry == expected)
+    }) {
+        entity.no_kill_reward = true;
+    }
     let mut home = CreaturePathPoint {
         x: location.x,
         y: location.y,
@@ -2091,6 +2110,14 @@ pub(in crate::creatures) fn set_auto_attack(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn breens_waves_and_herods_myrmidons_have_no_kill_reward() {
+        assert_eq!(no_xp_summoner(2595), Some(2610));
+        assert_eq!(no_xp_summoner(2596), Some(2610));
+        assert_eq!(no_xp_summoner(4295), Some(3975));
+        assert_eq!(no_xp_summoner(6575), None);
+    }
 
     #[test]
     fn contact_summons_offset_the_point_and_inherit_facing_only_for_zero_xyz() {

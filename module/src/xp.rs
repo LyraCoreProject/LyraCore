@@ -172,14 +172,24 @@ pub(crate) struct KillXpRules {
     mob_level: u32,
     rank: u8,
     non_raid_dungeon: bool,
+    xp_multiplier: f32,
+    damage_share: f32,
     xp_rate: f32,
 }
 
 impl KillXpRules {
-    fn new(ctx: &ReducerContext, target: &WorldEntity, rank: u8, gives_xp: bool) -> Self {
+    fn new(
+        ctx: &ReducerContext,
+        target: &WorldEntity,
+        template: Option<&crate::CreatureTemplate>,
+        gives_xp: bool,
+        damage_share: f32,
+    ) -> Self {
         Self {
             mob_level: target.level,
-            rank,
+            damage_share,
+            rank: template.map_or(0, |t| t.rank),
+            xp_multiplier: template.map_or(1.0, |t| t.xp_multiplier),
             non_raid_dungeon: crate::instance::is_non_raid_dungeon_map(target.map_id),
             // Group::RewardGroupAtKill_helper adds one to mixed-grey shares even at zero gain.
             xp_rate: if gives_xp { xp_rate(ctx) } else { 0.0 },
@@ -192,8 +202,12 @@ pub(crate) fn pet_kill_xp(owner_level: u32, pet_level: u32, rules: &KillXpRules)
     if gain == 0.0 {
         return 0;
     }
-    (gain * elite_factor(rules.rank, rules.non_raid_dungeon) * rules.xp_rate).round_ties_even()
-        as u32
+    (gain
+        * elite_factor(rules.rank, rules.non_raid_dungeon)
+        * rules.xp_multiplier
+        * rules.damage_share
+        * rules.xp_rate)
+        .round_ties_even() as u32
 }
 
 fn kill_xp(player_level: u32, rules: &KillXpRules) -> u32 {
@@ -406,9 +420,10 @@ pub(crate) fn accrue_rested_on_login(
 pub(crate) fn award_kill_xp(
     ctx: &ReducerContext,
     target: &WorldEntity,
-    rank: u8,
+    template: Option<&crate::CreatureTemplate>,
     gives_xp: bool,
     entitlement: &crate::loot::tag::DeathEntitlement,
+    damage_share: f32,
 ) {
     let in_party = entitlement.group_id.is_some();
     let entities = ctx.db.game_world_entity();
@@ -421,7 +436,7 @@ pub(crate) fn award_kill_xp(
         .map(|character| (character.guid, character.level))
         .collect();
     let levels: Vec<u32> = members.iter().map(|(_, level)| *level).collect();
-    let rules = KillXpRules::new(ctx, target, rank, gives_xp);
+    let rules = KillXpRules::new(ctx, target, template, gives_xp, damage_share);
     let fallen_tagger = if in_party
         && entitlement
             .fallen_guids()
@@ -735,8 +750,23 @@ mod tests {
             mob_level,
             rank,
             non_raid_dungeon: false,
+            xp_multiplier: 1.0,
+            damage_share: 1.0,
             xp_rate: 1.0,
         }
+    }
+
+    #[test]
+    fn kill_experience_applies_the_template_multiplier_before_rounding() {
+        let mut kill = KillXpRules {
+            xp_multiplier: 0.5,
+            ..rules(20, 0)
+        };
+        assert_eq!(kill_xp(20, &kill), 72);
+        kill.xp_rate = 2.0;
+        assert_eq!(kill_xp(20, &kill), 145);
+        kill.xp_multiplier = 7.0;
+        assert_eq!(pet_kill_xp(20, 20, &kill), 2030);
     }
 
     fn dungeon_rules(mob_level: u32, rank: u8) -> KillXpRules {

@@ -160,6 +160,33 @@ pub(crate) struct LegacyQuest {
     pub(crate) mob_counts: [u32; 4],
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
+pub(crate) struct MigratedHonor {
+    pub(crate) rank_points: f32,
+    pub(crate) highest_rank: u8,
+    pub(crate) standing: u32,
+    pub(crate) last_week_honorable_kills: u32,
+    pub(crate) last_week_honor: u32,
+    pub(crate) stored_honorable_kills: u32,
+    pub(crate) stored_dishonorable_kills: u32,
+    pub(crate) days: Vec<MigratedHonorDay>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
+pub(crate) struct MigratedHonorDay {
+    pub(crate) day: u32,
+    pub(crate) honorable_kills: u32,
+    pub(crate) dishonorable_kills: u32,
+    pub(crate) honor: f32,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MigratedVictim {
+    pub(crate) day: u32,
+    pub(crate) victim_source_guid: u64,
+    pub(crate) kills: u32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LegacyCharacter {
     pub(crate) guid: u64,
@@ -192,6 +219,8 @@ pub(crate) struct LegacyCharacter {
     pub(crate) watched_faction: i64,
     pub(crate) ammo_id: u32,
     pub(crate) action_bars: u8,
+    pub(crate) honor: MigratedHonor,
+    pub(crate) victims: Vec<MigratedVictim>,
     pub(crate) taxi_mask: Vec<u32>,
     pub(crate) explored_zones: Vec<u32>,
     pub(crate) home: Option<LegacyPosition>,
@@ -257,6 +286,7 @@ pub(crate) struct Restoration {
 
 pub(crate) struct Dialect {
     deleted_items: bool,
+    honor: bool,
     appearance: Appearance,
     character_flags: CharacterFlags,
     taxi_mask: &'static str,
@@ -301,6 +331,7 @@ pub(crate) struct Dialect {
 
 const VMANGOS: Dialect = Dialect {
     deleted_items: true,
+    honor: true,
     appearance: Appearance::Columns,
     character_flags: CharacterFlags::CharacterFlags,
     taxi_mask: "known_taxi_mask",
@@ -351,6 +382,7 @@ const VMANGOS: Dialect = Dialect {
 
 const CMANGOS: Dialect = Dialect {
     deleted_items: false,
+    honor: false,
     appearance: Appearance::PlayerBytes,
     character_flags: CharacterFlags::LogoutResting,
     taxi_mask: "taximask",
@@ -505,6 +537,17 @@ impl Dialect {
                 columns.extend([("playerBytes", Integer), ("playerBytes2", Integer)])
             }
         }
+        if self.honor {
+            columns.extend([
+                ("honor_rank_points", Float),
+                ("honor_highest_rank", Integer),
+                ("honor_standing", Integer),
+                ("honor_last_week_hk", Integer),
+                ("honor_last_week_cp", Float),
+                ("honor_stored_hk", Integer),
+                ("honor_stored_dk", Integer),
+            ]);
+        }
         columns
     }
 
@@ -647,6 +690,19 @@ impl Dialect {
                 ],
             ),
         ];
+        if self.honor {
+            tables.push((
+                "character_honor_cp",
+                vec![
+                    ("guid", Integer),
+                    ("date", Integer),
+                    ("type", Integer),
+                    ("cp", Float),
+                    ("victim_type", Integer),
+                    ("victim_id", Integer),
+                ],
+            ));
+        }
         if self.deleted_items {
             tables.push((
                 "character_deleted_items",
@@ -880,6 +936,59 @@ pub(crate) fn read_characters(
     Ok(characters)
 }
 
+// Collapse the source log by day so even a busy battleground week fits one reducer call.
+fn read_honor(
+    database: &mut dyn SourceDatabase,
+    row: &Row,
+    by_guid: Filter,
+) -> Result<(MigratedHonor, Vec<MigratedVictim>)> {
+    let mut days = BTreeMap::new();
+    let mut victims = BTreeMap::new();
+    for record in database.select(
+        "character_honor_cp",
+        &["date", "type", "cp", "victim_type", "victim_id"],
+        by_guid,
+    )? {
+        let day = record.number::<u32>("date")?;
+        if record.number::<u8>("victim_type")? == lyracore_shared::constants::type_id::PLAYER {
+            let victim = record.number::<u64>("victim_id")?;
+            *victims.entry((day, victim)).or_insert(0u32) += 1;
+        }
+        let counts = days.entry(day).or_insert(MigratedHonorDay {
+            day,
+            ..Default::default()
+        });
+        match record.number::<u8>("type")? {
+            2 => counts.dishonorable_kills += 1,
+            kind => {
+                counts.honorable_kills += u32::from(kind == 1);
+                counts.honor += record.float("cp")? as f32;
+            }
+        }
+    }
+    let victims = victims
+        .into_iter()
+        .map(|((day, victim_source_guid), kills)| MigratedVictim {
+            day,
+            victim_source_guid,
+            kills,
+        })
+        .collect();
+    Ok((
+        MigratedHonor {
+            rank_points: row.float("honor_rank_points")? as f32,
+            highest_rank: row.number("honor_highest_rank")?,
+            standing: row.number("honor_standing")?,
+            last_week_honorable_kills: row.number("honor_last_week_hk")?,
+            last_week_honor: row.float("honor_last_week_cp")? as u32,
+            stored_honorable_kills: row.number("honor_stored_hk")?,
+            stored_dishonorable_kills: row.number("honor_stored_dk")?,
+            days: days.into_values().collect(),
+        },
+        victims,
+    ))
+}
+
 fn read_character(
     database: &mut dyn SourceDatabase,
     dialect: &Dialect,
@@ -925,6 +1034,11 @@ fn read_character(
         .transpose()?;
     let saved_flags = dialect.character_flags.read(row)?;
     let (items, orphan_items) = read_items(database, dialect, guid)?;
+    let (honor, victims) = if dialect.honor {
+        read_honor(database, row, by_guid)?
+    } else {
+        Default::default()
+    };
     Ok(LegacyCharacter {
         guid,
         account: row.number("account")?,
@@ -963,6 +1077,8 @@ fn read_character(
         watched_faction: row.int(dialect.watched_faction)?,
         ammo_id: row.number(dialect.ammo_id)?,
         action_bars: row.number(dialect.action_bars)?,
+        honor,
+        victims,
         taxi_mask: row.words(dialect.taxi_mask)?,
         explored_zones: row.words(dialect.explored_zones)?,
         home,
@@ -1442,6 +1558,56 @@ pub(crate) mod tests {
                 character.bank_bag_slots
             ),
             (1, 2, 3, 4, 5, 6)
+        );
+    }
+
+    #[test]
+    fn vmangos_honor_groups_kills_and_bonus_by_day_without_reapplying_penalties() {
+        let mut database = source(SourceKind::Vmangos);
+        database.row(
+            "characters",
+            &[
+                ("guid", Value::Int(10)),
+                ("account", Value::Int(1)),
+                ("honor_rank_points", Value::Float(4132.5)),
+                ("honor_highest_rank", Value::Int(8)),
+            ],
+        );
+        for (kind, points) in [(1, 5.5), (2, 20.0), (3, 8.5)] {
+            database.row(
+                "character_honor_cp",
+                &[
+                    ("guid", Value::Int(10)),
+                    ("date", Value::Int(20000)),
+                    ("type", Value::Int(kind)),
+                    ("cp", Value::Float(points)),
+                    ("victim_type", Value::Int(if kind == 1 { 4 } else { 3 })),
+                    ("victim_id", Value::Int(51)),
+                ],
+            );
+        }
+        let characters =
+            read_characters(&mut database, Dialect::of(SourceKind::Vmangos), &[1]).unwrap();
+        assert_eq!(
+            characters[0].victims,
+            [MigratedVictim {
+                day: 20000,
+                victim_source_guid: 51,
+                kills: 1
+            }]
+        );
+        let honor = &characters[0].honor;
+        assert_eq!((honor.rank_points, honor.highest_rank), (4132.5, 8));
+        assert_eq!(honor.days.len(), 1);
+        let day = &honor.days[0];
+        assert_eq!(
+            (
+                day.day,
+                day.honorable_kills,
+                day.dishonorable_kills,
+                day.honor
+            ),
+            (20000, 1, 1, 14.0)
         );
     }
 

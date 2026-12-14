@@ -51,6 +51,101 @@ pub struct CorpseKillGroup {
 
 crate::outside_table_catalog!(game_corpse_kill_group);
 
+/// Unit::DealDamage counts damage independently of threat, including the killing hit.
+#[table(accessor = game_creature_damage_origin)]
+pub struct CreatureDamageOrigin {
+    #[primary_key]
+    pub creature_guid: u64,
+    pub player_damage: u64,
+    pub other_damage: u64,
+}
+
+crate::outside_table_catalog!(game_creature_damage_origin);
+
+impl CreatureDamageOrigin {
+    fn xp_share(&self, raid_corpse: bool) -> f32 {
+        if raid_corpse {
+            return 1.0;
+        }
+        if 65 * u128::from(self.player_damage) <= 35 * u128::from(self.other_damage) {
+            return 0.0;
+        }
+        self.player_damage as f32 / (self.player_damage as f32 + self.other_damage as f32)
+    }
+}
+
+pub(crate) fn count_damage(
+    ctx: &ReducerContext,
+    target: &crate::WorldEntity,
+    source: Option<&crate::WorldEntity>,
+    damage: u32,
+) {
+    if target.is_player() || damage == 0 {
+        return;
+    }
+    let from_player_or_self = source.is_some_and(|unit| {
+        unit.guid == target.guid
+            || unit.is_player()
+            || (unit.owner_guid != 0 && lyracore_shared::guid::high(unit.owner_guid) == 0)
+    });
+    let rows = ctx.db.game_creature_damage_origin();
+    let previous = rows.creature_guid().find(target.guid);
+    let new = previous.is_none();
+    let mut row = previous.unwrap_or(CreatureDamageOrigin {
+        creature_guid: target.guid,
+        player_damage: 0,
+        other_damage: 0,
+    });
+    let counter = if from_player_or_self {
+        &mut row.player_damage
+    } else {
+        &mut row.other_damage
+    };
+    *counter = counter.saturating_add(u64::from(damage));
+    if new {
+        rows.insert(row);
+    } else {
+        rows.creature_guid().update(row);
+    }
+}
+
+pub(crate) fn reset_damage(ctx: &ReducerContext, guid: u64) {
+    ctx.db
+        .game_creature_damage_origin()
+        .creature_guid()
+        .delete(guid);
+}
+
+pub(crate) fn damage_share(ctx: &ReducerContext, guid: u64, raid_corpse: bool) -> f32 {
+    // Unit::Kill can run without DealDamage. Both counters then start at zero.
+    ctx.db
+        .game_creature_damage_origin()
+        .creature_guid()
+        .find(guid)
+        .unwrap_or(CreatureDamageOrigin {
+            creature_guid: guid,
+            player_damage: 0,
+            other_damage: 0,
+        })
+        .xp_share(raid_corpse)
+}
+
+/// Debug kills simulate a lethal blow while leaving first-threat selection to the fixture.
+#[cfg(feature = "debug_reducers")]
+pub(crate) fn fixture_kill(ctx: &ReducerContext, target_guid: u64, killer_guid: u64) -> bool {
+    let entities = ctx.db.game_world_entity();
+    let Some(target) = entities
+        .guid()
+        .find(target_guid)
+        .filter(|unit| !unit.dead && !unit.is_player())
+    else {
+        return false;
+    };
+    let killer = entities.guid().find(killer_guid);
+    count_damage(ctx, &target, killer.as_ref(), target.health);
+    crate::combat::kill_creature(ctx, target_guid, Some(killer_guid))
+}
+
 pub(crate) struct DeathEntitlement {
     pub tagger_guid: u64,
     pub group_id: Option<u64>,
@@ -77,6 +172,15 @@ pub(crate) enum FallenReach {
 }
 
 impl DeathEntitlement {
+    pub(crate) fn solo(guid: u64) -> Self {
+        Self {
+            tagger_guid: guid,
+            group_id: None,
+            recipients: vec![guid],
+            fallen: Vec::new(),
+        }
+    }
+
     /// vmangos `Group::RewardGroupAtKill` pays nobody without a living member or the tagger in reach.
     pub(crate) fn pays(&self) -> bool {
         !self.recipients.is_empty() || self.fallen.iter().any(|f| f.guid == self.tagger_guid)
@@ -189,6 +293,45 @@ fn record_tag(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, creato
     true
 }
 
+// Unit::Kill keeps the killer as the tap if the original recipient cannot be
+// found and there is no surviving tag-time Group. Never infer logout from a
+// missing local entity alone on a split Realm.
+fn payment_tap(
+    tagger: u64,
+    tag_group: Option<u64>,
+    offline: bool,
+    killer: Option<u64>,
+) -> Option<u64> {
+    if tag_group.is_none() && offline {
+        killer
+    } else {
+        Some(tagger)
+    }
+}
+
+pub(crate) fn kill_entitlement(
+    ctx: &ReducerContext,
+    target: &crate::WorldEntity,
+    killer: Option<u64>,
+) -> Option<DeathEntitlement> {
+    let tagger = tagger(ctx, target.guid)?;
+    let group = living_tag_group(ctx, target.guid);
+    let offline = group.is_none()
+        && !crate::online::is_online(ctx, tagger, crate::online::Online::SessionOrBody)
+        && (crate::peer::role(ctx).is_none()
+            || crate::helpers::character_by_guid(ctx, tagger).is_some()
+            || crate::native::pvp::remote_kill::report(ctx, tagger).is_some_and(|p| !p.online));
+    let tap = payment_tap(tagger, group, offline, killer)?;
+    let at = crate::world::position(ctx, target);
+    Some(entitlement_for(
+        ctx,
+        target.guid,
+        (at.x, at.y, target.map_id, target.instance_id),
+        tap,
+        group,
+    ))
+}
+
 // vmangos `Unit::Kill`: the living tag-time Group is paid, else the tagger's Group at the death,
 // else the tagger alone wherever it is on the Shard (`Player::RewardSinglePlayerAtKill`).
 pub(crate) fn death_entitlement(
@@ -199,8 +342,22 @@ pub(crate) fn death_entitlement(
     map_id: u32,
     instance_id: u64,
 ) -> Option<DeathEntitlement> {
-    let tagger_guid = tagger(ctx, creature_guid)?;
-    let tag_group = living_tag_group(ctx, creature_guid);
+    Some(entitlement_for(
+        ctx,
+        creature_guid,
+        (x, y, map_id, instance_id),
+        tagger(ctx, creature_guid)?,
+        living_tag_group(ctx, creature_guid),
+    ))
+}
+
+fn entitlement_for(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    (x, y, map_id, instance_id): (f32, f32, u32, u64),
+    tagger_guid: u64,
+    tag_group: Option<u64>,
+) -> DeathEntitlement {
     let entities = ctx.db.game_world_entity();
     let Some(group_id) = tag_group.or_else(|| current_group_id(ctx, tagger_guid)) else {
         let recipients = entities
@@ -210,12 +367,12 @@ pub(crate) fn death_entitlement(
             .map(|character| character.guid)
             .into_iter()
             .collect();
-        return Some(DeathEntitlement {
+        return DeathEntitlement {
             tagger_guid,
             group_id: None,
             recipients,
             fallen: Vec::new(),
-        });
+        };
     };
     let candidates = reward_candidates(
         tagger_guid,
@@ -256,12 +413,12 @@ pub(crate) fn death_entitlement(
             }));
         }
     }
-    Some(DeathEntitlement {
+    DeathEntitlement {
         tagger_guid,
         group_id: Some(group_id),
         recipients,
         fallen,
-    })
+    }
 }
 
 // Group::RewardGroupAtKill visits current members and then the original tagger exactly once.
@@ -346,6 +503,13 @@ pub(crate) fn revoke_group_member(ctx: &ReducerContext, group_id: u64, character
 
 // vmangos `Loot::FillPlayerDependentLoot` admits the dead in reach too.
 fn loot_recipients(ctx: &ReducerContext, entitlement: &DeathEntitlement) -> Vec<u64> {
+    if entitlement.group_id.is_none()
+        && entitlement.recipients.is_empty()
+        && crate::native::pvp::remote_kill::report(ctx, entitlement.tagger_guid)
+            .is_some_and(|p| p.online)
+    {
+        return vec![entitlement.tagger_guid];
+    }
     entitlement
         .recipients
         .iter()
@@ -1120,7 +1284,7 @@ fn kill_and_expect_rewards(
         .iter()
         .map(|guid| progress(*guid))
         .collect::<Result<_, _>>()?;
-    if !crate::combat::kill_creature(ctx, creature_guid, Some(killer_guid)) {
+    if !fixture_kill(ctx, creature_guid, killer_guid) {
         return Err(format!("fixture creature {creature_guid} did not die"));
     }
     for (guid, before) in rewarded.iter().zip(before_rewarded) {
@@ -1393,6 +1557,40 @@ mod tests {
     const TAGGER: u64 = 1;
     const OTHER: u64 = 2;
     const GROUP: u64 = 10;
+
+    #[test]
+    fn loot_needs_more_than_35_percent_player_damage_except_on_raid_corpses() {
+        let mut damage = super::CreatureDamageOrigin {
+            creature_guid: 1,
+            player_damage: 35,
+            other_damage: 65,
+        };
+        assert_eq!(damage.xp_share(false), 0.0);
+        assert_eq!(damage.xp_share(true), 1.0);
+        damage.player_damage = 36;
+        assert_eq!(damage.xp_share(false), 36.0 / 101.0);
+        damage.other_damage = 0;
+        assert_eq!(damage.xp_share(false), 1.0);
+        damage.player_damage = 0;
+        assert_eq!(damage.xp_share(false), 0.0);
+    }
+
+    #[test]
+    fn offline_tagger_yields_to_the_killer_only_after_the_tag_group_disbands() {
+        assert_eq!(
+            super::payment_tap(TAGGER, None, true, Some(OTHER)),
+            Some(OTHER)
+        );
+        assert_eq!(super::payment_tap(TAGGER, None, true, None), None);
+        assert_eq!(
+            super::payment_tap(TAGGER, Some(GROUP), true, Some(OTHER)),
+            Some(TAGGER)
+        );
+        assert_eq!(
+            super::payment_tap(TAGGER, None, false, Some(OTHER)),
+            Some(TAGGER)
+        );
+    }
 
     #[test]
     fn kill_rewards_follow_joiners_and_rejoiners_and_count_the_tagger_once() {

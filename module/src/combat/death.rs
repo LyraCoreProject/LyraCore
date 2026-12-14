@@ -80,6 +80,17 @@ fn alert_due(previous: Option<u64>, now: u64) -> bool {
     previous.is_none_or(|last| now.saturating_sub(last) > 10)
 }
 
+pub(crate) fn clear_alerts(ctx: &ReducerContext) {
+    let alerts = ctx.db.game_area_attack_alert();
+    for row in alerts.iter().collect::<Vec<_>>() {
+        alerts.area_id().delete(row.area_id);
+    }
+}
+
+fn alert_area(terrain: Option<u32>, linked_zone: impl FnOnce() -> Option<u32>) -> u32 {
+    terrain.or_else(linked_zone).unwrap_or_default()
+}
+
 fn alert_defenders(
     ctx: &ReducerContext,
     target: &WorldEntity,
@@ -88,21 +99,42 @@ fn alert_defenders(
 ) {
     let entities = ctx.db.game_world_entity();
     let player = |guid| entities.guid().find(guid).filter(|unit| unit.is_player());
-    let Some(tap) = tagger.and_then(player).or_else(|| {
-        let source = entities.guid().find(killer?)?;
-        player(crate::pvp::affecting_character(ctx, &source)?.guid)
-    }) else {
+    let Some(tap_race) = tagger
+        .and_then(player)
+        .map(|unit| unit.race())
+        .or_else(|| {
+            crate::native::pvp::remote_kill::report(ctx, tagger?)
+                .filter(|p| p.online)
+                .map(|p| p.race)
+        })
+        .or_else(|| {
+            let source = entities.guid().find(killer?)?;
+            player(crate::pvp::affecting_character(ctx, &source)?.guid).map(|unit| unit.race())
+        })
+    else {
         return;
     };
     let at = crate::world::position(ctx, target);
-    let Some(area_id) = crate::terrain::area_id_at(ctx, target.map_id, at.x, at.y) else {
-        return;
-    };
+    use crate::game_map;
+    let area_id = alert_area(
+        crate::terrain::area_id_at(ctx, target.map_id, at.x, at.y),
+        || {
+            ctx.db
+                .game_map()
+                .id()
+                .find(target.map_id)
+                .map(|map| map.linked_zone)
+        },
+    );
+    crate::native::pvp::zone_under_attack(ctx, target, tap_race, area_id);
+}
+
+/// The Realm Shard serializes deaths from every World Shard by area alone.
+pub(crate) fn reserve_alert(ctx: &ReducerContext, area_id: u32, sent_seconds: u64) -> bool {
     let alerts = ctx.db.game_area_attack_alert();
     let previous = alerts.area_id().find(area_id);
-    let sent_seconds = crate::time::now_secs(ctx);
     if !alert_due(previous.as_ref().map(|row| row.sent_seconds), sent_seconds) {
-        return;
+        return false;
     }
     let alert = AreaAttackAlert {
         area_id,
@@ -113,7 +145,45 @@ fn alert_defenders(
     } else {
         alerts.insert(alert);
     }
-    crate::native::pvp::zone_under_attack(ctx, target, tap.race(), area_id);
+    true
+}
+
+/// Unit::Kill clears the tap and pays only the killing Character below the threshold.
+/// A wild summon with creator loot keeps its tap and pays its creator instead.
+fn below_damage_threshold(
+    ctx: &ReducerContext,
+    target: &mut WorldEntity,
+    template: Option<&crate::CreatureTemplate>,
+    reward_source: Option<u64>,
+) -> (Option<crate::loot::tag::DeathEntitlement>, bool) {
+    use crate::creatures::eventai::mobility::game_creature_ai_summon_origin;
+    use crate::loot::tag::DeathEntitlement;
+    use lyracore_shared::constants::unit_dynamic_flags;
+    let entities = ctx.db.game_world_entity();
+    if template.is_some_and(|t| t.creator_loot) {
+        let creator = ctx
+            .db
+            .game_creature_ai_summon_origin()
+            .creature_guid()
+            .find(target.guid)
+            .and_then(|origin| entities.guid().find(origin.creator_guid))
+            .filter(|unit| {
+                unit.is_player()
+                    && crate::helpers::in_same_partition(unit, target.map_id, target.instance_id)
+            });
+        if let Some(creator) = creator {
+            return (Some(DeathEntitlement::solo(creator.guid)), true);
+        }
+    }
+    crate::loot::tag::clear(ctx, target.guid);
+    target.dynamic_flags &= !(unit_dynamic_flags::TAPPED | unit_dynamic_flags::TAPPED_BY_PLAYER);
+    let killer = reward_source.filter(|guid| {
+        entities
+            .guid()
+            .find(*guid)
+            .is_some_and(|unit| unit.is_player())
+    });
+    (killer.map(DeathEntitlement::solo), false)
 }
 
 fn kill_creature_with_attribution(
@@ -183,25 +253,30 @@ fn kill_creature_with_attribution(
     let victim_instance = target.instance_id;
     let current_target_guid = target.target_guid;
     // Resolve the Loot Tag while live; death hooks still need its reward ceiling.
-    let died_at = crate::world::position(ctx, &target);
-    let entitlement = crate::loot::tag::death_entitlement(
-        ctx,
-        target_guid,
-        died_at.x,
-        died_at.y,
-        target.map_id,
-        target.instance_id,
-    )
-    .or_else(|| creator_entitlement(ctx, &target));
+    let template = ctx.db.game_creature_template().entry().find(target.entry);
+    let raid_corpse = template
+        .as_ref()
+        .is_some_and(|t| t.traits & creature_traits::CORPSE_RAID != 0);
+    let share = crate::loot::tag::damage_share(ctx, target_guid, raid_corpse);
+    let (entitlement, allows_loot) = if share == 0.0 {
+        below_damage_threshold(ctx, &mut target, template.as_ref(), reward_source)
+    } else {
+        (
+            crate::loot::tag::kill_entitlement(ctx, &target, reward_source).or_else(|| creator_entitlement(ctx, &target)),
+            true,
+        )
+    };
     let kill_recipients = entitlement
         .as_ref()
         .map(|entitlement| entitlement.recipients.as_slice())
         .unwrap_or_default();
     // vmangos pays a kill's reputation before its experience.
     if let Some(entitlement) = entitlement.as_ref() {
+        if entitlement.group_id.is_none() && entitlement.recipients.is_empty() && share > 0.0 {
+            crate::native::pvp::remote_kill::send(ctx, entitlement.tagger_guid, &target, share);
+        }
         crate::reputation::reward_kill(ctx, &target, entitlement);
     }
-    let template = ctx.db.game_creature_template().entry().find(target.entry);
     if template
         .as_ref()
         .is_some_and(|t| alerts_defenders(t.traits, t.unit_flags))
@@ -214,7 +289,18 @@ fn kill_creature_with_attribution(
         );
     }
     if let Some(entitlement) = entitlement.as_ref() {
-        award_tag_rewards(ctx, &target, template.as_ref(), entitlement, reward_source);
+        award_tag_rewards(
+            ctx,
+            &target,
+            template.as_ref(),
+            entitlement,
+            reward_source,
+            share,
+            template
+                .as_ref()
+                .is_some_and(|t| t.civilian || t.racial_leader)
+                && crate::honor::has_no_pvp_credit(ctx, target.guid),
+        );
     }
     crate::raid_lockout::creature_died(ctx, &target, killer, kill_recipients);
     crate::creatures::onyxia::died(ctx, &target);
@@ -229,7 +315,7 @@ fn kill_creature_with_attribution(
         ctx,
         &mut target,
         target_guid,
-        entitlement.as_ref().filter(|_| !devoured && !no_loot),
+        entitlement.as_ref().filter(|_| allows_loot && !devoured && !no_loot),
     );
     target.health = 0;
     target.dead = true;
@@ -308,23 +394,26 @@ fn kill_creature_with_attribution(
     true
 }
 
-fn award_tag_rewards(
+pub(crate) fn award_tag_rewards(
     ctx: &ReducerContext,
     target: &WorldEntity,
     template: Option<&crate::CreatureTemplate>,
     entitlement: &crate::loot::tag::DeathEntitlement,
     reward_source: Option<u64>,
+    share: f32,
+    honorless: bool,
 ) {
     let target_guid = target.guid;
-    let rank = template.map_or(0, |t| t.rank);
     let gives_xp = template.is_none_or(crate::CreatureTemplate::gives_kill_xp)
-        && !crate::creatures::breen::unrewarded(ctx, target);
+        && !target.no_kill_reward;
     let recipients = entitlement.recipients.as_slice();
-    crate::xp::award_kill_xp(ctx, target, rank, gives_xp, entitlement);
+    crate::xp::award_kill_xp(ctx, target, template, gives_xp, entitlement, share);
     for recipient in entitlement.quest_credited() {
         crate::quest::credit_kill(ctx, recipient, target.entry, target_guid);
     }
-    crate::honor::creature_killed(ctx, target, template, recipients);
+    if !honorless {
+        crate::honor::creature_killed(ctx, target, template, recipients);
+    }
     let is_critter = template.is_some_and(|t| t.creature_type == crate::spell::CRITTER_TYPE);
     if let Some(reward_guid) = reward_source.filter(|guid| recipients.contains(guid)) {
         let reward_level = ctx
@@ -582,6 +671,13 @@ mod tests {
         assert!(alert_due(None, 100));
         assert!(!alert_due(Some(100), 110));
         assert!(alert_due(Some(100), 111));
+    }
+
+    #[test]
+    fn guard_alerts_use_the_map_area_or_zero_when_terrain_is_missing() {
+        assert_eq!(super::alert_area(Some(87), || Some(12)), 87);
+        assert_eq!(super::alert_area(None, || Some(1581)), 1581);
+        assert_eq!(super::alert_area(None, || None), 0);
     }
 
     #[test]

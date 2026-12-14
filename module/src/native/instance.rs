@@ -95,7 +95,7 @@ pub(crate) fn instance_save_created(ctx: &ReducerContext, guid: u64) {
     );
 }
 
-fn abort_reason(refusal: crate::instance::EntryRefusal) -> Option<TransferAbortReason> {
+pub(super) fn abort_reason(refusal: crate::instance::EntryRefusal) -> Option<TransferAbortReason> {
     use crate::instance::EntryRefusal;
     match refusal {
         EntryRefusal::TooManyInstances => Some(TransferAbortReason::TooManyInstances),

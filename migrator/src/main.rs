@@ -193,6 +193,27 @@ fn apply(path: &str, shard: &Shard) -> Result<()> {
             }
         }
     }
+    // Both sides now have their new guids. Bound every argument below the CLI argv limit.
+    for (owner, victims) in &plan.honor_victims {
+        let what = format!("honor victims of {owner}");
+        for batch in victims.chunks(512) {
+            let mut linked: Vec<_> = batch.iter().map(|v| v.victim_source_guid).collect();
+            linked.push(*owner);
+            if deferred(&what, &linked, &failed) {
+                refusals += 1;
+                continue;
+            }
+            let arguments = [
+                serde_json::to_string(&plan.source)?,
+                owner.to_string(),
+                serde_json::to_string(batch)?,
+            ];
+            if let Err(refusal) = shard.call_with("migrate_honor_victims", &arguments)? {
+                refusals += 1;
+                eprintln!("refused: {what}: {refusal}");
+            }
+        }
+    }
     for letter in &plan.letters {
         let what = format!(
             "letter {}/{}",
