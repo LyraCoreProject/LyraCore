@@ -292,6 +292,28 @@ pub struct QuestScript {
     pub start_script_credits: bool,
 }
 
+#[table(accessor = game_quest_presentation)]
+pub struct QuestPresentation {
+    #[primary_key]
+    pub quest_entry: u32,
+    pub point_map_id: u32,
+    pub point_x: f32,
+    pub point_y: f32,
+    pub point_opt: u32,
+    pub end_text: String,
+    pub objective_text_1: String,
+    pub objective_text_2: String,
+    pub objective_text_3: String,
+    pub objective_text_4: String,
+    pub emote_1: u32,
+    pub emote_delay_1: u32,
+    pub emote_2: u32,
+    pub emote_delay_2: u32,
+    pub emote_3: u32,
+    pub emote_delay_3: u32,
+    pub emote_4: u32,
+    pub emote_delay_4: u32,
+}
 #[table(accessor = game_quest_text, public)]
 pub struct QuestText {
     #[primary_key]
@@ -452,6 +474,7 @@ pub struct CharacterQuestLog {
 }
 
 crate::outside_table_catalog!(
+    game_quest_presentation,
     game_quest_source_requirement,
     game_quest_flags,
     game_quest_emote,

@@ -41,7 +41,7 @@ pub(super) fn quest_detail_view(
                 objective_kind::KILL_CREATURE => (o.target_entry, o.required_count, 0u32, 0u32),
                 objective_kind::COLLECT_ITEM => (0, 0, o.target_entry, o.required_count),
                 objective_kind::USE_GAMEOBJECT => {
-                    (0u32.wrapping_sub(o.target_entry), o.required_count, 0, 0)
+                    (o.target_entry | 0x8000_0000, o.required_count, 0, 0)
                 }
                 objective_kind::REPUTATION => {
                     reputation_objective = (o.target_entry, o.required_count as i32);
@@ -53,7 +53,31 @@ pub(super) fn quest_detail_view(
         })
         .collect();
     raw_objs.sort_by_key(|(i, _, _, _, _)| *i);
+    use crate::quest::game_quest_presentation;
+    let presentation = ctx
+        .db
+        .game_quest_presentation()
+        .quest_entry()
+        .find(quest_id)
+        .map(|row| codec::QuestPresentationView {
+            point: (row.point_map_id, row.point_x, row.point_y, row.point_opt),
+            end_text: row.end_text,
+            labels: [
+                row.objective_text_1,
+                row.objective_text_2,
+                row.objective_text_3,
+                row.objective_text_4,
+            ],
+            details_emotes: [
+                (row.emote_1, row.emote_delay_1),
+                (row.emote_2, row.emote_delay_2),
+                (row.emote_3, row.emote_delay_3),
+                (row.emote_4, row.emote_delay_4),
+            ],
+        })
+        .unwrap_or_default();
     Some(QuestDetailView {
+        presentation,
         quest_id,
         quest_level: tmpl.quest_level,
         zone_or_sort: tmpl.zone_or_sort,

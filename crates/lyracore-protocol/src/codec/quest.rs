@@ -23,8 +23,17 @@ pub struct QuestEmotes {
     pub offer_reward: Vec<(u32, u32)>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct QuestPresentationView {
+    pub point: (u32, f32, f32, u32),
+    pub end_text: String,
+    pub labels: [String; 4],
+    pub details_emotes: [(u32, u32); 4],
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct QuestDetailView {
+    pub presentation: QuestPresentationView,
     pub quest_id: u32,
     pub quest_level: u32,
     pub zone_or_sort: i32,
@@ -46,7 +55,7 @@ pub struct QuestDetailView {
     pub choice_rewards: Vec<QuestRewardView>,
     pub required_items: Vec<QuestRewardView>,
     pub emotes: QuestEmotes,
-    /// Gameobject objectives encode the negated entry id as a u32.
+    /// GameObject objectives set the high bit of the entry.
     pub objectives: Vec<(u32, u32, u32, u32)>,
 }
 
@@ -332,7 +341,10 @@ pub fn build_quest_details_raw(giver_guid: u64, d: &QuestDetailView) -> (u16, Ve
     body.extend_from_slice(&d.money_reward.to_le_bytes());
     body.extend_from_slice(&d.reward_spell.to_le_bytes());
     body.extend_from_slice(&DETAILS_EMOTE_COUNT.to_le_bytes());
-    body.resize(body.len() + DETAILS_EMOTE_COUNT as usize * 8, 0);
+    for (emote, delay) in d.presentation.details_emotes {
+        body.extend_from_slice(&emote.to_le_bytes());
+        body.extend_from_slice(&delay.to_le_bytes());
+    }
     (SMSG_QUESTGIVER_QUEST_DETAILS, body)
 }
 
@@ -428,14 +440,15 @@ pub fn build_quest_query_response_raw(d: &QuestDetailView) -> (u16, Vec<u8>) {
         u32le(&mut body, item);
         u32le(&mut body, count);
     }
-    u32le(&mut body, 0);
-    body.extend_from_slice(&0f32.to_le_bytes());
-    body.extend_from_slice(&0f32.to_le_bytes());
-    u32le(&mut body, 0);
+    let (map, x, y, options) = d.presentation.point;
+    u32le(&mut body, map);
+    body.extend_from_slice(&x.to_le_bytes());
+    body.extend_from_slice(&y.to_le_bytes());
+    u32le(&mut body, options);
     super::push_cstr(&mut body, &d.title);
     super::push_cstr(&mut body, &d.objectives_text);
     super::push_cstr(&mut body, &d.details);
-    super::push_cstr(&mut body, "");
+    super::push_cstr(&mut body, &d.presentation.end_text);
     for i in 0..4 {
         let (creature_or_go, count, req_item, req_item_count) =
             d.objectives.get(i).copied().unwrap_or((0, 0, 0, 0));
@@ -444,8 +457,8 @@ pub fn build_quest_query_response_raw(d: &QuestDetailView) -> (u16, Vec<u8>) {
         u32le(&mut body, req_item);
         u32le(&mut body, req_item_count);
     }
-    for _ in 0..4 {
-        super::push_cstr(&mut body, "");
+    for label in &d.presentation.labels {
+        super::push_cstr(&mut body, label);
     }
     (SMSG_QUEST_QUERY_RESPONSE_OPCODE, body)
 }
@@ -673,6 +686,27 @@ mod tests {
     }
 
     #[test]
+    fn quest_packets_preserve_emote_delays_map_points_closing_text_and_label_slots() {
+        let mut d = detail_view();
+        d.presentation.details_emotes[0] = (5, 2000);
+        d.presentation.point = (0, -8859.75, 617.459, 1);
+        d.presentation.end_text = "Return".into();
+        d.presentation.labels[3] = "Key".into();
+        let (_, details) = build_quest_details_raw(1, &d);
+        assert_eq!(
+            &details[details.len() - 32..details.len() - 24],
+            &[5, 0, 0, 0, 208, 7, 0, 0]
+        );
+        let (_, body) = build_quest_query_response_raw(&d);
+        assert_eq!(&body[144..148], &(-8859.75f32).to_le_bytes());
+        assert_eq!(&body[148..152], &617.459f32.to_le_bytes());
+        assert_eq!(&body[152..156], &1u32.to_le_bytes());
+        assert!(body.ends_with(b"\0\0\0Key\0"));
+        let start = 156 + d.title.len() + d.objectives_text.len() + d.details.len() + 3;
+        assert_eq!(&body[start..start + 7], b"Return\0");
+    }
+
+    #[test]
     fn quest_query_response_raw_is_well_formed() {
         let d = QuestDetailView {
             quest_id: 783,
@@ -693,6 +727,7 @@ mod tests {
             rewards: vec![],
             choice_rewards: vec![],
             required_items: vec![],
+            presentation: QuestPresentationView::default(),
             emotes: QuestEmotes::default(),
             objectives: vec![],
         };
@@ -820,6 +855,7 @@ mod tests {
             rewards: Vec::new(),
             choice_rewards: Vec::new(),
             required_items: Vec::new(),
+            presentation: QuestPresentationView::default(),
             emotes: QuestEmotes::default(),
             objectives: Vec::new(),
         }
@@ -910,6 +946,7 @@ mod tests {
                 },
             ],
             required_items: vec![],
+            presentation: QuestPresentationView::default(),
             emotes: QuestEmotes::default(),
             objectives: vec![(6, 10, 0, 0)],
         };

@@ -45,6 +45,12 @@ fn quest<'a>(
         ("ReqSpellCast1", N(700)),
         ("ReqCreatureOrGOId2", N(-300)),
         ("ReqCreatureOrGOCount2", N(1)),
+        ("DetailsEmote1", N(5)),
+        ("DetailsEmoteDelay1", N(2000)),
+        ("PointX", rusqlite::types::Value::Real(-8859.75)),
+        ("PointOpt", N(1)),
+        ("EndText", Text("Return".into())),
+        ("ObjectiveText4", Text("Fourth".into())),
         ("ReqItemId1", N(900)),
         ("ReqSourceId4", N(3467)),
         ("ReqSourceCount4", N(1)),
@@ -99,6 +105,8 @@ fn source_with_method(method: i64) -> WorldSource {
     }
     for slot in 1..=4 {
         names.extend([
+            format!("DetailsEmote{slot}"),
+            format!("DetailsEmoteDelay{slot}"),
             format!("OfferRewardEmote{slot}"),
             format!("OfferRewardEmoteDelay{slot}"),
         ]);
@@ -109,12 +117,19 @@ fn source_with_method(method: i64) -> WorldSource {
             format!("RewChoiceItemCount{slot}"),
         ]);
     }
+    names.extend(["PointMapId", "PointOpt"].map(str::to_owned));
     names.reverse();
     let mut columns = names
         .iter()
         .map(|name| (name.as_str(), "INTEGER"))
         .collect::<Vec<_>>();
+    columns.extend([("PointX", "REAL"), ("PointY", "REAL")]);
     for text in [
+        "EndText",
+        "ObjectiveText1",
+        "ObjectiveText2",
+        "ObjectiveText3",
+        "ObjectiveText4",
         "Title",
         "Details",
         "Objectives",
@@ -271,6 +286,24 @@ fn source_with_method(method: i64) -> WorldSource {
         },
     ])
     .unwrap()
+}
+
+#[test]
+fn quest_import_keeps_map_text_and_details_emotes_in_source_slots() {
+    let quests = build_quests(
+        &source(),
+        &HashSet::from([200]),
+        &HashSet::from([300]),
+        &HashSet::from([300]),
+        &HashSet::from([900]),
+        None,
+    )
+    .unwrap();
+    let rows = crate::load::texts(&quests.presentation);
+    let row = &rows[0];
+    assert!(row.contains("point_x=-8859.75"));
+    assert!(row.contains("point_opt=1,end_text='Return'"));
+    assert!(row.contains("objective_text_4='Fourth',emote_1=5,emote_delay_1=2000"));
 }
 
 #[test]
