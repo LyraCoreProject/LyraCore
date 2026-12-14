@@ -207,25 +207,36 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
     crate::native::death::corpse_created(ctx, &corpse);
     crate::creatures::despawn_pets(ctx, guid);
 
+    return_to_graveyard(ctx, &player)?;
+
+    // Release gives up self-resurrection, but another caster's offer survives.
+    crate::SelfResurrectOption::set(ctx, guid, None);
+    crate::battleground::spirit_released(ctx, guid);
+    Ok(())
+}
+
+/// RepopAtGraveyard also relocates living Characters who fell through the world.
+pub(crate) fn return_to_graveyard(
+    ctx: &ReducerContext,
+    player: &WorldEntity,
+) -> Result<(), crate::Refusal> {
+    let guid = player.guid;
+    let at = crate::world::position(ctx, player);
     let destination = crate::battleground::release_graveyard(ctx, guid).or_else(|| {
-        graveyard::release_graveyard(
-            ctx,
-            player.map_id,
-            [died_at.x, died_at.y, died_at.z],
-            player.race(),
+        graveyard::release_graveyard(ctx, player.map_id, [at.x, at.y, at.z], player.race()).map(
+            |gy| {
+                let instance = if gy.map == player.map_id {
+                    player.instance_id
+                } else {
+                    0
+                };
+                (gy, instance)
+            },
         )
-        .map(|gy| {
-            let instance = if gy.map == player.map_id {
-                player.instance_id
-            } else {
-                0
-            };
-            (gy, instance)
-        })
     });
     if let Some((gy, instance_id)) = destination {
         // Player::RepopAtGraveyard disembarks and revives only with a destination.
-        let aboard = crate::transport::passenger(ctx, guid).is_some();
+        let aboard = player.dead && crate::transport::passenger(ctx, guid).is_some();
         if aboard {
             // The teleport removes the passenger and resets the movement clock.
             crate::corpse::revive_at(ctx, crate::helpers::live_entity(ctx, guid)?, 100);
@@ -234,15 +245,10 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
             if aboard {
                 crate::transport::leave(ctx, guid);
             }
-            spacetimedb::log::warn!(
-                "repop: {guid} released at its corpse; graveyard teleport refused: {refusal}"
-            );
+            spacetimedb::log::warn!("repop: {guid} graveyard teleport refused: {refusal}");
         }
     }
 
-    // Release gives up self-resurrection, but another caster's offer survives.
-    crate::SelfResurrectOption::set(ctx, guid, None);
-    crate::battleground::spirit_released(ctx, guid);
     Ok(())
 }
 

@@ -44,7 +44,9 @@ pub(super) fn pose(opcode: u32, body: &[u8]) -> Option<Pose> {
         .map(|(_, bytes)| bytes)
         .sum::<usize>()
         + MOVEMENT_INFO_BYTES;
-    if flags & ON_TRANSPORT != 0
+    // The Module must see every void crossing, including a purely vertical heartbeat.
+    if float(16) < -500.0
+        || flags & ON_TRANSPORT != 0
         || body.len() != length
         || !flags::valid_position(float(8), float(12), float(16), float(20))
     {
@@ -164,6 +166,15 @@ mod tests {
         assert!(pose(0x0bb, &body).is_some());
         body.push(0);
         assert!(pose(0x0bb, &body).is_none());
+    }
+
+    #[test]
+    fn a_void_crossing_always_reaches_the_module() {
+        let (opcode, mut body) = movement(0x0ee, 0, 100, 0.0);
+        body[16..20].copy_from_slice(&(-500.0f32).to_le_bytes());
+        assert!(pose(opcode, &body).is_some());
+        body[16..20].copy_from_slice(&(-501.0f32).to_le_bytes());
+        assert!(pose(opcode, &body).is_none());
     }
 
     #[test]
