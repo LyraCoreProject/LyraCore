@@ -2348,11 +2348,10 @@ path = "module/src/mount.rs"
 symbol = "check_mount_cast"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_summon_black_qiraji_battle_tank at 678 (SummonBlackQirajiBattleTankScript). The mount gate skips script effect 77 because it has no A_MOUNTED effect. vmangos exempts the Temple of Ahn’Qiraj from the map restriction."
 
-[[known_gaps]]
-description = "Hammer of Wrath (24239, 24274, 24275) now applies both spell and weapon damage bonuses. Its critical chance still uses a ranged attack."
-path = "module/src/spell/bonuses.rs"
-symbol = "spell_damage_done_float"
-evidence = "vmangos d9173eca src/scripts/spells/spell_paladin.cpp:20 PaladinHammerOfWrathScript sets BASE_ATTACK for melee critical chance. The Module still uses the ranged attack roll for damage class 3."
+[[tests]]
+path = "module/src/combat/attack_table.rs"
+function = "hammer_ranks_take_melee_crit_on_the_ranged_table"
+rung = "unit"
 
 [[known_gaps]]
 description = "Reckoning (20178) grants no stored extra swing on a proc. vmangos adds one swing per proc up to four."
