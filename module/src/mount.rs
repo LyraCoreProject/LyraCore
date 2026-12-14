@@ -390,10 +390,11 @@ pub(crate) fn check_mount_cast(
         caster.map_id,
         [at.x, at.y, at.z],
     ) {
-        return Err(CastGateRefusal::other(
-            reason,
-            "mount spell is not allowed in this area",
-        ));
+        let message = match reason {
+            CastRefusalReason::NoMountsAllowed => "you cannot mount here",
+            _ => "mount spell is not allowed in this area",
+        };
+        return Err(CastGateRefusal::other(reason, message));
     }
     if off_mount_spot {
         return Err(CastGateRefusal::other(
