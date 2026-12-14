@@ -431,6 +431,10 @@ pub struct NativePlayer {
     pub locale: u8,
     #[default(None::<spline::PendingSpline>)]
     pub pending_spline: Option<spline::PendingSpline>,
+    #[default(None::<movement_orders::ConfirmedSpeeds>)]
+    pub confirmed_speeds: Option<movement_orders::ConfirmedSpeeds>,
+    #[default(None::<movement_orders::MovementTail>)]
+    pub movement_tail: Option<movement_orders::MovementTail>,
 }
 
 pub(crate) fn group_event(

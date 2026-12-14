@@ -136,6 +136,7 @@ fn begin_move(
 ) -> Option<u32> {
     let mut player = super::world_session(ctx, guid)?;
     player.pending_spline = None;
+    player.movement_tail = None;
     player.teleport_origin = cross_map
         .then(|| ctx.db.game_world_entity().guid().find(guid))
         .flatten()

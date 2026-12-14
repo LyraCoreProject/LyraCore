@@ -125,7 +125,11 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         last_move_ms: e.last_move_ms,
         movement_flags: e.movement_flags,
         run_speed: if e.is_player() {
-            lyracore_shared::constants::speeds::RUN * (e.run_speed_mult_bp as f32 / 10_000.0)
+            super::movement_orders::confirmed(ctx, e.guid, codec::ObservedSpeed::Run)
+                .unwrap_or_else(|| {
+                    lyracore_shared::constants::speeds::RUN
+                        * (e.run_speed_mult_bp as f32 / 10_000.0)
+                })
         } else {
             crate::modifiers::effective_move_speed(
                 ctx,

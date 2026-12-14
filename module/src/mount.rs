@@ -48,8 +48,9 @@ pub(crate) fn recompute_mount(ctx: &ReducerContext, guid: u64) {
             .filter(&guid)
             .map(|a| (a.eff_kind, a.eff_p0)),
     );
-    let speed_bp =
-        (crate::modifiers::effective_move_speed(ctx, guid, 1.0) * 10_000.0).round() as u32;
+    let speed_bp = (crate::modifiers::run_speed(1.0, crate::modifiers::aura_amounts(ctx, guid))
+        * 10_000.0)
+        .round() as u32;
     if e.mount_display_id == display && e.run_speed_mult_bp == speed_bp {
         return;
     }

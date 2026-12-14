@@ -4085,7 +4085,12 @@ fn exceeds_leeway_speed(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
         flags,
         || {
             if unit.is_player() {
-                speeds::RUN * (unit.run_speed_mult_bp as f32 / 10_000.0)
+                crate::native::movement_orders::confirmed(
+                    ctx,
+                    unit.guid,
+                    lyracore_protocol::codec::ObservedSpeed::Run,
+                )
+                .unwrap_or_else(|| speeds::RUN * (unit.run_speed_mult_bp as f32 / 10_000.0))
             } else {
                 crate::modifiers::effective_move_speed(
                     ctx,
@@ -4095,10 +4100,17 @@ fn exceeds_leeway_speed(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
             }
         },
         || {
-            crate::modifiers::swim_speed(
-                speeds::SWIM,
-                crate::modifiers::aura_amounts(ctx, unit.guid),
+            crate::native::movement_orders::confirmed(
+                ctx,
+                unit.guid,
+                lyracore_protocol::codec::ObservedSpeed::Swim,
             )
+            .unwrap_or_else(|| {
+                crate::modifiers::swim_speed(
+                    speeds::SWIM,
+                    crate::modifiers::aura_amounts(ctx, unit.guid),
+                )
+            })
         },
     )
 }

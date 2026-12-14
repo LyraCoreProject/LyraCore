@@ -199,35 +199,100 @@ pub fn build_force_run_back_speed(guid: u64, speed: f32) -> SMSG_FORCE_RUN_BACK_
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObservedSpeed {
+    Walk,
     Run,
     RunBack,
     Swim,
+    SwimBack,
+    Turn,
 }
 
-/// For server-controlled units and replay when a viewer first sees a player.
-pub fn build_spline_speed(guid: u64, kind: ObservedSpeed, speed: f32) -> ServerOpcodeMessage {
-    let guid = Guid::new(guid);
-    match kind {
-        ObservedSpeed::Run => {
-            ServerOpcodeMessage::SMSG_SPLINE_SET_RUN_SPEED(Box::new(SMSG_SPLINE_SET_RUN_SPEED {
-                guid,
-                speed,
-            }))
+impl ObservedSpeed {
+    pub const ALL: [Self; 6] = [
+        Self::Walk,
+        Self::Run,
+        Self::RunBack,
+        Self::Swim,
+        Self::SwimBack,
+        Self::Turn,
+    ];
+
+    pub fn opcode(self) -> u32 {
+        use movement_opcodes as m;
+        match self {
+            Self::Walk => m::MSG_MOVE_SET_WALK_SPEED,
+            Self::Run => m::MSG_MOVE_SET_RUN_SPEED,
+            Self::RunBack => m::MSG_MOVE_SET_RUN_BACK_SPEED,
+            Self::Swim => m::MSG_MOVE_SET_SWIM_SPEED,
+            Self::SwimBack => m::MSG_MOVE_SET_SWIM_BACK_SPEED,
+            Self::Turn => m::MSG_MOVE_SET_TURN_RATE,
         }
-        ObservedSpeed::RunBack => ServerOpcodeMessage::SMSG_SPLINE_SET_RUN_BACK_SPEED(Box::new(
-            SMSG_SPLINE_SET_RUN_BACK_SPEED { guid, speed },
-        )),
-        ObservedSpeed::Swim => {
-            ServerOpcodeMessage::SMSG_SPLINE_SET_SWIM_SPEED(Box::new(SMSG_SPLINE_SET_SWIM_SPEED {
-                guid,
-                speed,
-            }))
+    }
+
+    pub fn base(self) -> f32 {
+        use lyracore_shared::constants::speeds;
+        match self {
+            Self::Walk => speeds::WALK,
+            Self::Run => speeds::RUN,
+            Self::RunBack => speeds::RUN_BACK,
+            Self::Swim => speeds::SWIM,
+            Self::SwimBack => speeds::SWIM_BACK,
+            Self::Turn => speeds::TURN_RATE,
         }
     }
 }
 
-/// 0x0301: a server-controlled unit's walk speed. Walk has no force change in 1.12, so it is
-/// apart from `ObservedSpeed`.
+/// All six build-5875 forced rates carry the packed mover, its counter and the flat speed.
+pub fn build_force_speed(
+    guid: u64,
+    kind: ObservedSpeed,
+    move_event: u32,
+    speed: f32,
+) -> ServerOpcodeMessage {
+    use wow_world_messages::vanilla::{
+        SMSG_FORCE_SWIM_BACK_SPEED_CHANGE, SMSG_FORCE_TURN_RATE_CHANGE,
+        SMSG_FORCE_WALK_SPEED_CHANGE,
+    };
+    let guid = Guid::new(guid);
+    macro_rules! order {
+        ($message:ident) => {
+            ServerOpcodeMessage::$message(Box::new($message {
+                guid,
+                move_event,
+                speed,
+            }))
+        };
+    }
+    match kind {
+        ObservedSpeed::Walk => order!(SMSG_FORCE_WALK_SPEED_CHANGE),
+        ObservedSpeed::Run => order!(SMSG_FORCE_RUN_SPEED_CHANGE),
+        ObservedSpeed::RunBack => order!(SMSG_FORCE_RUN_BACK_SPEED_CHANGE),
+        ObservedSpeed::Swim => order!(SMSG_FORCE_SWIM_SPEED_CHANGE),
+        ObservedSpeed::SwimBack => order!(SMSG_FORCE_SWIM_BACK_SPEED_CHANGE),
+        ObservedSpeed::Turn => order!(SMSG_FORCE_TURN_RATE_CHANGE),
+    }
+}
+
+/// For server-controlled units and replay when a viewer first sees a player.
+pub fn build_spline_speed(guid: u64, kind: ObservedSpeed, speed: f32) -> ServerOpcodeMessage {
+    use wow_world_messages::vanilla::{SMSG_SPLINE_SET_SWIM_BACK_SPEED, SMSG_SPLINE_SET_TURN_RATE};
+    let guid = Guid::new(guid);
+    macro_rules! rate {
+        ($message:ident) => {
+            ServerOpcodeMessage::$message(Box::new($message { guid, speed }))
+        };
+    }
+    match kind {
+        ObservedSpeed::Walk => rate!(SMSG_SPLINE_SET_WALK_SPEED),
+        ObservedSpeed::Run => rate!(SMSG_SPLINE_SET_RUN_SPEED),
+        ObservedSpeed::RunBack => rate!(SMSG_SPLINE_SET_RUN_BACK_SPEED),
+        ObservedSpeed::Swim => rate!(SMSG_SPLINE_SET_SWIM_SPEED),
+        ObservedSpeed::SwimBack => rate!(SMSG_SPLINE_SET_SWIM_BACK_SPEED),
+        ObservedSpeed::Turn => rate!(SMSG_SPLINE_SET_TURN_RATE),
+    }
+}
+
+/// 0x0301: a server-controlled unit's walk speed.
 pub fn build_spline_walk_speed(guid: u64, speed: f32) -> ServerOpcodeMessage {
     ServerOpcodeMessage::SMSG_SPLINE_SET_WALK_SPEED(Box::new(SMSG_SPLINE_SET_WALK_SPEED {
         guid: Guid::new(guid),

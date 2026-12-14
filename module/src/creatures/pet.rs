@@ -440,7 +440,12 @@ fn change_speed(ctx: &ReducerContext, pet: &WorldEntity, following: bool) {
     let (run, swim) = if following {
         (
             effective_move_speed(ctx, pet.owner_guid, RUN),
-            swim_speed(SWIM, aura_amounts(ctx, pet.owner_guid)),
+            crate::native::movement_orders::confirmed(
+                ctx,
+                pet.owner_guid,
+                lyracore_protocol::codec::ObservedSpeed::Swim,
+            )
+            .unwrap_or_else(|| swim_speed(SWIM, aura_amounts(ctx, pet.owner_guid))),
         )
     } else {
         (

@@ -315,6 +315,19 @@ fn movement(
     if own {
         fall_flags(ctx, guid, current, changed, &mut out);
     }
+    if !own && !lyracore_shared::guid::is_unit(guid) {
+        if let Some(rates) =
+            super::world_session(ctx, guid).and_then(|player| player.confirmed_speeds)
+        {
+            for kind in codec::ObservedSpeed::ALL {
+                let speed = rates.speed(kind);
+                if speed != kind.base() {
+                    out.push(packet(codec::build_spline_speed(guid, kind, speed)));
+                }
+            }
+            return out;
+        }
+    }
     let speed_packet = |kind, speed| {
         packet(if own {
             super::movement_orders::force_speed(ctx, guid, kind, speed)

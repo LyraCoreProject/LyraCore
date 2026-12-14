@@ -1,5 +1,6 @@
 //! Forced movement orders live only for the controlling World Session.
 use crate::game_world_entity;
+use lyracore_protocol::codec::{self, ObservedSpeed};
 use lyracore_protocol::messages::vanilla::opcodes::ClientOpcodeMessage;
 use spacetimedb::{table, ReducerContext, SpacetimeType, Table};
 
@@ -29,10 +30,120 @@ pub enum MovementChange {
     FeatherFall(bool),
 }
 
-#[derive(SpacetimeType)]
+#[derive(SpacetimeType, Clone, Copy)]
 pub struct SpeedChange {
     opcode: u32,
     pub speed: f32,
+}
+
+/// The client moves at the last confirmed rate until it replies or the order expires.
+#[derive(SpacetimeType, Default)]
+pub struct ConfirmedSpeeds {
+    rates: Vec<SpeedChange>,
+}
+
+impl ConfirmedSpeeds {
+    fn confirm(&mut self, change: SpeedChange) {
+        self.rates.retain(|old| old.opcode != change.opcode);
+        self.rates.push(change);
+    }
+
+    pub(super) fn speed(&self, kind: ObservedSpeed) -> f32 {
+        self.rates
+            .iter()
+            .find(|rate| rate.opcode == kind.opcode())
+            .map_or_else(|| kind.base(), |rate| rate.speed)
+    }
+}
+
+pub(crate) fn confirmed(ctx: &ReducerContext, guid: u64, kind: ObservedSpeed) -> Option<f32> {
+    if lyracore_shared::guid::is_unit(guid) {
+        return None;
+    }
+    Some(
+        super::world_session(ctx, guid)?
+            .confirmed_speeds?
+            .speed(kind),
+    )
+}
+
+const OPTIONAL_FIELDS: u32 = {
+    use lyracore_shared::movement_flags::*;
+    ON_TRANSPORT | JUMPING | SWIMMING | SPLINE_ELEVATION
+};
+
+/// Last accepted MovementInfo fields following orientation. The entity owns the current pose.
+#[derive(SpacetimeType)]
+pub struct MovementTail {
+    mover: u64,
+    flags: u32,
+    bytes: Vec<u8>,
+}
+
+impl MovementTail {
+    fn capture(mover: u64, movement: &codec::ClientMovement) -> Option<Self> {
+        let mut bytes = codec::movement_info_to_bytes(movement.info()).ok()?;
+        Some(Self {
+            mover,
+            flags: movement.flags() & OPTIONAL_FIELDS,
+            bytes: bytes.split_off(24),
+        })
+    }
+
+    pub(super) fn restore(
+        &self,
+        mover: u64,
+        flags: u32,
+    ) -> Option<lyracore_protocol::messages::vanilla::MovementInfo> {
+        if self.mover != mover || self.flags != flags & OPTIONAL_FIELDS {
+            return None;
+        }
+        let mut bytes = vec![0; 24];
+        bytes[..4].copy_from_slice(&flags.to_le_bytes());
+        bytes.extend(&self.bytes);
+        codec::bytes_to_movement_info(&bytes).ok()
+    }
+}
+
+pub(crate) fn remember(
+    ctx: &ReducerContext,
+    controller: u64,
+    mover: u64,
+    old_flags: u32,
+    movement: &codec::ClientMovement,
+) {
+    if (old_flags | movement.flags()) & OPTIONAL_FIELDS == 0 {
+        return;
+    }
+    let Some(mut player) = super::world_session(ctx, controller) else {
+        return;
+    };
+    player.movement_tail = if movement.carries(OPTIONAL_FIELDS) {
+        MovementTail::capture(mover, movement)
+    } else {
+        None
+    };
+    ctx.db.game_native_player().connection_id().update(player);
+}
+
+pub(super) fn stored_info(
+    ctx: &ReducerContext,
+    entity: &crate::WorldEntity,
+    tail: Option<&MovementTail>,
+) -> lyracore_protocol::messages::vanilla::MovementInfo {
+    let flags = entity.movement_flags;
+    let mut info = tail
+        .and_then(|tail| tail.restore(entity.guid, flags))
+        .or_else(|| {
+            codec::bytes_to_movement_info(&super::transport::passenger_movement(ctx, entity)?).ok()
+        })
+        .unwrap_or_else(|| {
+            codec::ClientMovement::from_flags(flags & !OPTIONAL_FIELDS)
+                .info()
+                .clone()
+        });
+    info.timestamp = entity.last_move_ms;
+    info
 }
 
 #[derive(SpacetimeType)]
@@ -123,8 +234,7 @@ impl MovementChange {
     }
 
     // MovementPacketSender::SendMovementFlagChangeToAll and SendSpeedChangeToAll.
-    fn final_packet(&self, mover: u64) -> Option<(u16, Vec<u8>)> {
-        use lyracore_shared::opcodes::movement as m;
+    pub(super) fn final_packet(&self, mover: u64) -> Option<(u16, Vec<u8>)> {
         let opcode = match self {
             Self::Root(rooted) => {
                 return Some(lyracore_protocol::codec::build_spline_move_root_raw(
@@ -138,21 +248,16 @@ impl MovementChange {
             Self::FeatherFall(true) => 0x0305,
             Self::FeatherFall(false) => 0x0306,
             Self::KnockBack(_) => return None,
-            Self::Speed(change) => match change.opcode {
-                m::MSG_MOVE_SET_RUN_SPEED => 0x02FE,
-                m::MSG_MOVE_SET_RUN_BACK_SPEED => 0x02FF,
-                m::MSG_MOVE_SET_SWIM_SPEED => 0x0300,
-                m::MSG_MOVE_SET_WALK_SPEED => 0x0301,
-                m::MSG_MOVE_SET_SWIM_BACK_SPEED => 0x0302,
-                m::MSG_MOVE_SET_TURN_RATE => 0x0303,
-                _ => return None,
-            },
+            Self::Speed(change) => {
+                let kind = ObservedSpeed::ALL
+                    .into_iter()
+                    .find(|kind| kind.opcode() == change.opcode)?;
+                let packet = super::bounded(codec::build_spline_speed(mover, kind, change.speed));
+                return Some((packet.opcode, packet.body));
+            }
         };
-        let mut body = Vec::with_capacity(13);
-        lyracore_protocol::codec::write_packed_guid_u64(&mut body, mover);
-        if let Self::Speed(change) = self {
-            body.extend(change.speed.to_le_bytes());
-        }
+        let mut body = Vec::with_capacity(9);
+        codec::write_packed_guid_u64(&mut body, mover);
         Some((opcode, body))
     }
 
@@ -276,6 +381,12 @@ pub(super) fn expire(ctx: &ReducerContext, player: &mut super::NativePlayer) {
             let Some(mut entity) = ctx.db.game_world_entity().guid().find(order.mover) else {
                 return;
             };
+            if let MovementChange::Speed(rate) = &order.change {
+                player
+                    .confirmed_speeds
+                    .get_or_insert_default()
+                    .confirm(*rate);
+            }
             let old = entity.movement_flags;
             order.change.apply_flag(&mut entity.movement_flags);
             if entity.movement_flags != old {
@@ -287,6 +398,7 @@ pub(super) fn expire(ctx: &ReducerContext, player: &mut super::NativePlayer) {
         let pending = player.movement_orders.take();
         if let Some(mut current) = super::world_session(ctx, player.character_guid) {
             current.movement_orders = pending;
+            current.confirmed_speeds = player.confirmed_speeds.take();
             *player = ctx.db.game_native_player().connection_id().update(current);
         }
     }
@@ -298,39 +410,14 @@ pub(super) fn force_speed(
     kind: lyracore_protocol::codec::ObservedSpeed,
     speed: f32,
 ) -> lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage {
-    use lyracore_protocol::{
-        codec::{self, ObservedSpeed},
-        messages::vanilla::opcodes::ServerOpcodeMessage as M,
-    };
-    use lyracore_shared::opcodes::movement as m;
-    let opcode = match kind {
-        ObservedSpeed::Run => m::MSG_MOVE_SET_RUN_SPEED,
-        ObservedSpeed::RunBack => m::MSG_MOVE_SET_RUN_BACK_SPEED,
-        ObservedSpeed::Swim => m::MSG_MOVE_SET_SWIM_SPEED,
-    };
+    let opcode = kind.opcode();
     let counter = issue(
         ctx,
         guid,
         guid,
         MovementChange::Speed(SpeedChange { opcode, speed }),
     );
-    match kind {
-        ObservedSpeed::Run => {
-            let mut change = codec::build_force_run_speed(guid, speed);
-            change.move_event = counter;
-            M::SMSG_FORCE_RUN_SPEED_CHANGE(Box::new(change))
-        }
-        ObservedSpeed::RunBack => {
-            let mut change = codec::build_force_run_back_speed(guid, speed);
-            change.move_event = counter;
-            M::SMSG_FORCE_RUN_BACK_SPEED_CHANGE(Box::new(change))
-        }
-        ObservedSpeed::Swim => {
-            let mut change = codec::build_force_swim_speed(guid, speed);
-            change.move_event = counter;
-            M::SMSG_FORCE_SWIM_SPEED_CHANGE(Box::new(change))
-        }
-    }
+    codec::build_force_speed(guid, kind, counter, speed)
 }
 
 pub(super) fn force_root(
@@ -353,6 +440,9 @@ pub(super) fn issue(
         // Delivery to an absent controller is also a no-op.
         return 0;
     };
+    if matches!(change, MovementChange::Speed(_)) {
+        player.confirmed_speeds.get_or_insert_default();
+    }
     let external = if mover == controller {
         None
     } else if lyracore_shared::guid::is_unit(mover) {
@@ -423,6 +513,12 @@ pub(super) fn consume(
     if !orders.consume(mover, counter, &change) {
         return None;
     }
+    if let MovementChange::Speed(rate) = &change {
+        player
+            .confirmed_speeds
+            .get_or_insert_default()
+            .confirm(*rate);
+    }
     ctx.db.game_native_player().connection_id().update(player);
     Some(change)
 }
@@ -446,6 +542,50 @@ mod tests {
         assert!(!orders.consume(7, walk, &WaterWalk(false)));
         assert!(orders.consume(7, root, &Root(true)));
         assert!(!orders.consume(7, root, &Root(true)));
+    }
+
+    #[test]
+    fn six_forced_rates_wait_for_confirmation_and_preserve_the_last_accepted_pose_tail() {
+        use super::{codec, ConfirmedSpeeds, MovementTail, ObservedSpeed, SpeedChange};
+        let mut rates = ConfirmedSpeeds::default();
+        let mut orders = MovementOrders::default();
+        for (kind, opcode) in ObservedSpeed::ALL
+            .into_iter()
+            .zip([0x02DA, 0xE2, 0xE4, 0xE6, 0x02DC, 0x02DE])
+        {
+            let speed = kind.base() * 1.25;
+            let change = SpeedChange {
+                opcode: kind.opcode(),
+                speed,
+            };
+            let counter = orders.issue(7, Speed(change), 1, None);
+            let packet = lyracore_protocol::world::encode(&codec::build_force_speed(
+                7, kind, counter, speed,
+            ))
+            .unwrap();
+            assert_eq!(packet.opcode, opcode);
+            assert_eq!(&packet.body[..2], &[1, 7]);
+            assert_eq!(&packet.body[2..6], &counter.to_le_bytes());
+            assert_eq!(&packet.body[6..], &speed.to_le_bytes());
+            assert_eq!(rates.speed(kind), kind.base());
+            assert!(orders.consume(7, counter, &Speed(change)));
+            rates.confirm(change);
+            assert_eq!(rates.speed(kind), speed);
+        }
+        let mut bytes = codec::passenger_movement_bytes(0, 20, [0.0; 4], 42, [1.0, 2.0, 3.0, 0.5]);
+        let flags = lyracore_shared::movement_flags::ON_TRANSPORT
+            | lyracore_shared::movement_flags::SWIMMING;
+        bytes[..4].copy_from_slice(&flags.to_le_bytes());
+        bytes.splice(48..48, 0.25f32.to_le_bytes());
+        let accepted = codec::ClientMovement::decode(&bytes).unwrap();
+        let tail = MovementTail::capture(7, &accepted).unwrap();
+        assert!(tail.restore(8, flags).is_none());
+        assert!(tail.restore(7, 0).is_none());
+        let restored = tail.restore(7, flags).unwrap();
+        assert_eq!(
+            &codec::movement_info_to_bytes(&restored).unwrap()[24..],
+            &bytes[24..]
+        );
     }
 
     #[test]

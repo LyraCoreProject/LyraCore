@@ -9,7 +9,7 @@ pub(super) const DONE: u32 = 0x02C9;
 
 #[derive(SpacetimeType)]
 pub struct PendingSpline {
-    mover: u64,
+    pub(super) mover: u64,
     id: u32,
     x: f32,
     y: f32,
