@@ -350,6 +350,10 @@ fn binding_items_require_the_circle_and_complete_both_quest_variants_without_rep
             51,
             item,
             &[
+                // Entry 51 is equipment. A binding quest item is used from the backpack.
+                ("class", "12".into()),
+                ("subclass", "0".into()),
+                ("inventory_type", "0".into()),
                 ("spellid_1", spell.to_string()),
                 ("spelltrigger_1", "0".into()),
                 ("required_level", "1".into()),
