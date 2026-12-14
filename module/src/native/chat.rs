@@ -310,6 +310,8 @@ fn player_command(body: &str) -> Option<PlayerCommand> {
     }
 }
 
+mod links;
+
 // WorldSession::SanitizeChatMessage and ChatHandler::isValidChatMessage.
 // Severity two checks pipe commands in order, without requiring a final reset.
 fn sanitize(text: &mut String, collapse_spaces: bool, severity: u32) -> bool {
@@ -392,13 +394,14 @@ pub(super) fn receive(
     };
     // Sanitize after flood accounting, before commands or forwarding to the Realm Shard.
     if let ClientOpcodeMessage::CMSG_MESSAGECHAT(chat) = &mut message {
+        let severity = crate::realm_chat::level_setting(ctx, "ChatStrictLinkChecking.Severity", 2);
         if chat.language.as_int() != language::ADDON
             && !matches!(chat.chat_type, Chat::Afk | Chat::Dnd)
-            && !sanitize(
+            && (!sanitize(
                 &mut chat.message,
                 enabled_by_default(ctx, "ChatFakeMessagePreventing"),
-                crate::realm_chat::level_setting(ctx, "ChatStrictLinkChecking.Severity", 2),
-            )
+                severity,
+            ) || (severity > 2 && !links::valid(ctx, &chat.message)))
         {
             if !chat.message.is_empty()
                 && crate::realm_chat::level_setting(ctx, "ChatStrictLinkChecking.Kick", 0) != 0
