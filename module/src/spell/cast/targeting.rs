@@ -337,6 +337,11 @@ pub(crate) fn select_targets(
     if crate::spell::ground_area::places_area(e) {
         return Vec::new();
     }
+    // The suppression device has already enumerated its area. Each environmental
+    // cast uses its recipient as the surrogate caster, independent of faction.
+    if e.spell_id == 22247 && selection.sight_from_dest {
+        return vec![explicit];
+    }
     if e.spell_id == 6497 && e.effect_index == 0 {
         // Feed Sarilus Effect is the periodic heal cast by his servant.
         let entities = ctx.db.game_world_entity();

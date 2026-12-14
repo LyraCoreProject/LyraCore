@@ -113,6 +113,7 @@ pub(crate) fn arm_corpse(ctx: &ReducerContext, creature: &WorldEntity) {
         let (base, adjusted) = spawn.respawn_delays(ctx.random(), ctx.random());
         let adjusted =
             spawn.population_delay(adjusted, || crate::native::vendor_session_population(ctx));
+        let adjusted = crate::encounter::ruins::respawn_seconds(ctx, creature).unwrap_or(adjusted);
         timer.base_secs = base;
         timer.respawn_at = after_ms(now, i64::from(adjusted) * 1_000);
         spawn.despawn_at = timer.spawn_deadline();

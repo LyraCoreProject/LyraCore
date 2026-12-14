@@ -456,6 +456,8 @@ pub(super) fn record_presence(
         .into_iter()
         .collect();
     if presence_changed {
+        // Capture the old group above so a repaired disband reaches its mirrors.
+        group::restore_membership(ctx, guid);
         if let Some(member) = group::group_of(ctx, guid) {
             group::push_list_to_all(ctx, member.group_id);
         }

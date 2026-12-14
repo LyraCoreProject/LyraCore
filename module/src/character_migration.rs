@@ -311,6 +311,70 @@ pub fn migrate_letter(ctx: &ReducerContext, letter: LetterMigration) -> Result<(
         source_key(&letter.source, letter.source_mail_id)?,
         letter.source_item_guid
     );
+    deliver_migration(ctx, source_key, letter)
+}
+
+// ObjectMgr::RestoreDeletedItems consumes the source row. The migrator has SELECT
+// access only, so record that row in its own namespace in the same mail transaction.
+#[reducer]
+pub fn migrate_restoration(
+    ctx: &ReducerContext,
+    source: String,
+    id: u32,
+    recipient: u64,
+    entry: u32,
+    count: u32,
+) -> Result<(), String> {
+    require_operator(ctx)?;
+    require_single_shard(ctx)?;
+    let key = format!("{}/restoration", source_key(&source, u64::from(id))?);
+    if ctx
+        .db
+        .game_mail_migration()
+        .source_key()
+        .find(&key)
+        .is_some()
+    {
+        return Ok(());
+    }
+    let template = checked_template(ctx, entry, 1)?;
+    let now = crate::time::now_secs(ctx);
+    let letter = LetterMigration {
+        source,
+        source_mail_id: u64::from(id),
+        source_item_guid: 0,
+        recipient_source_guid: recipient,
+        sender_kind: lyracore_shared::mail::SENDER_KIND_CHARACTER,
+        sender_source_guid: recipient,
+        sender_entry: 0,
+        subject: template.name,
+        body: "A previously deleted item has been restored to you.".into(),
+        attachment: Some(MigratedAttachment {
+            entry,
+            stack_count: count.clamp(1, template.max_stack.max(1)),
+            durability: template.max_durability,
+            enchant_id: 0,
+            random_property_id: 0,
+            soulbound: false,
+            text: None,
+            unlocked: false,
+            gift: None,
+        }),
+        money: 0,
+        cod: 0,
+        checked: lyracore_shared::mail::CHECK_MASK_COPIED,
+        mail_template_id: 0,
+        expire_secs: now + 30 * 86_400,
+        deliver_secs: now,
+    };
+    deliver_migration(ctx, key, letter)
+}
+
+fn deliver_migration(
+    ctx: &ReducerContext,
+    source_key: String,
+    letter: LetterMigration,
+) -> Result<(), String> {
     if ctx
         .db
         .game_mail_migration()

@@ -173,6 +173,36 @@ fn local(ctx: &ReducerContext, instance: u64, entry: u32) -> Option<WorldEntity>
         .find(|u| crate::helpers::in_same_partition(u, MAP, instance) && !u.is_player())
 }
 
+// go_cell_doorAI::OnUse latches a separate signal for each door. The physical
+// door can close again before the escort reaches the corresponding waypoint.
+pub(crate) fn opened(ctx: &ReducerContext, door: &crate::GameObject) -> Result<(), String> {
+    if door.map_id != MAP
+        || door.instance_id == 0
+        || !matches!(door.template_entry, 170561 | 170562 | 170566..=170569)
+        || !crate::instance::run_is_live(ctx, door.instance_id, MAP)
+    {
+        return Ok(());
+    }
+    crate::encounter::set_encounter_data(ctx, door.instance_id, door.template_entry, 1)?;
+    if door.template_entry == 170567 {
+        if let Some(crest) = local(ctx, door.instance_id, 9680).filter(|npc| !npc.dead) {
+            let at = crate::world::position(ctx, &crest);
+            if (at.x - door.x).hypot(at.y - door.y).hypot(at.z - door.z) <= 50.0 {
+                dialogue::say_by_guid(ctx, crest.guid, 5258);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn signalled(ctx: &ReducerContext, instance: u64, door: u32) -> bool {
+    crate::encounter::get_encounter_data(ctx, instance, door) != 0
+}
+
+fn consume(ctx: &ReducerContext, instance: u64, door: u32) {
+    let _ = crate::encounter::set_encounter_data(ctx, instance, door, 0);
+}
+
 fn object(ctx: &ReducerContext, instance: u64, entry: u32) -> Option<crate::GameObject> {
     ctx.db
         .game_gameobject()
@@ -238,7 +268,7 @@ pub(super) fn reached(ctx: &ReducerContext, unit: &WorldEntity, player: u64, poi
     match cue(unit.entry, point) {
         Some(Cue::Talk(text)) => say(text),
         Some(Cue::Free(entry, door, text)) => {
-            if object(ctx, instance, door).is_none_or(|go| go.state == 0) {
+            if !signalled(ctx, instance, door) {
                 say(text);
             }
             if let Some(npc) = local(ctx, instance, entry)
@@ -255,7 +285,9 @@ pub(super) fn reached(ctx: &ReducerContext, unit: &WorldEntity, player: u64, poi
         }
         Some(Cue::OpenSupply) => {
             use crate::gameobject::game_gameobject_template;
-            if let Some(door) = object(ctx, instance, 170561).filter(|door| door.state == 0) {
+            if let Some(door) =
+                object(ctx, instance, 170561).filter(|_| !signalled(ctx, instance, 170561))
+            {
                 if let Some(tmpl) = ctx
                     .db
                     .game_gameobject_template()
@@ -301,13 +333,17 @@ pub(super) fn reached(ctx: &ReducerContext, unit: &WorldEntity, player: u64, poi
         None => {
             if unit.entry == REGINALD {
                 if let Some((door, _, line)) = cell(point) {
-                    if object(ctx, instance, door).is_none_or(|go| go.state == 0) {
+                    if !signalled(ctx, instance, door) {
                         say(line);
                     }
                 }
             }
         }
     }
+}
+
+fn start_cell(opened: bool, living: usize, total: usize) -> bool {
+    opened && living == total
 }
 
 fn cell(point: u8) -> Option<(u32, &'static [u32], u32)> {
@@ -331,6 +367,13 @@ fn waiting_for(entry: u32, next: u8) -> Option<u32> {
 pub(super) fn pause(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) -> Pause {
     let instance = unit.instance_id;
     if let Some(field) = waiting_for(unit.entry, row.next) {
+        if field == FIRST_ESCAPE
+            && conditions::data(ctx, MAP, instance, field) == Some(0)
+            && signalled(ctx, instance, 170562)
+        {
+            dialogue::say_by_guid(ctx, unit.guid, 5230);
+            consume(ctx, instance, 170562);
+        }
         if !matches!(
             conditions::data(ctx, MAP, instance, field),
             Some(STARTED | DONE)
@@ -348,9 +391,6 @@ pub(super) fn pause(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEs
         return Pause::Walking;
     };
     if row.summons.is_none() {
-        if object(ctx, instance, door).is_none_or(|go| go.state == 0) {
-            return Pause::Wait(500);
-        }
         let Some(actors) = entries
             .iter()
             .map(|&entry| local(ctx, instance, entry))
@@ -358,13 +398,20 @@ pub(super) fn pause(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEs
         else {
             return Pause::Wait(500);
         };
-        for npc in actors.iter().filter(|npc| !npc.dead) {
+        let living = actors.iter().filter(|npc| !npc.dead).count();
+        if living == 0 {
+            return Pause::Walking;
+        }
+        if !start_cell(signalled(ctx, instance, door), living, entries.len()) {
+            return Pause::Wait(500);
+        }
+        consume(ctx, instance, door);
+        for npc in &actors {
             let _ = apply_relay_faction(ctx, npc.guid, 54, false);
             crate::combat::arm_creature_engagement(ctx, npc.guid, unit.guid, false);
             match npc.entry {
                 9677 => dialogue::say_by_guid(ctx, npc.guid, 5199),
                 9678 => dialogue::say_by_guid(ctx, npc.guid, 5203),
-                9680 => dialogue::say_by_guid(ctx, npc.guid, 5258),
                 _ => {}
             }
         }
@@ -385,6 +432,17 @@ pub(super) fn pause(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEs
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_cell_waits_for_its_own_signal_and_all_its_prisoners() {
+        for (point, opened) in [(7, 170568), (11, 170569), (20, 170567)] {
+            let (door, prisoners, _) = cell(point).unwrap();
+            let total = prisoners.len();
+            assert!(!start_cell(false, total, total));
+            assert!(!start_cell(door == opened, total - 1, total));
+            assert!(start_cell(door == opened, total, total));
+        }
+    }
 
     #[test]
     fn accepting_jail_break_routes_windsor_through_the_supply_room_to_reginald() {

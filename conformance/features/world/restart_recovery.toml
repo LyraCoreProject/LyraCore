@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -19,44 +18,37 @@ symbol = "World::SetInitialWorldSettings"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "If saved Guild rank IDs have holes, LyraCore keeps those IDs after restart. If too few ranks remain, it keeps the shortened list. vmangos renumbers broken sequences and recreates default ranks when the count falls below the minimum."
-path = "module/src/guild/mod.rs"
-symbol = "ranks"
-evidence = "vmangos d9173eca src/game/Guild/Guild.cpp:353-428 Guild::LoadRanksFromDB, called by GuildMgr::LoadGuilds. ranks sorts the stored game_guild_rank rows by rank_id without repairing them."
-
-[[known_gaps]]
-description = "A saved membership pointing to a missing Group survives restart and causes an invariant error when checked. vmangos deletes the orphan membership when loading Groups."
-path = "module/src/group.rs"
-symbol = "checked_group_membership"
-evidence = "vmangos d9173eca src/game/ObjectMgr.cpp:5416-5443 ObjectMgr::LoadGroups deletes group_member rows whose group_id has no Group. checked_group_membership returns GroupOpError::Invariant and leaves the row in place."
-
-[[known_gaps]]
-description = "If a saved Group has only one member or more than 40, LyraCore can still return that Group and its roster after restart. vmangos disbands it during startup."
-path = "module/src/group.rs"
-symbol = "group_with_members"
-evidence = "vmangos d9173eca src/game/ObjectMgr.cpp:5450-5462 ObjectMgr::LoadGroups checks the loaded member count. group_with_members reads the stored Group and calls members_of without a size check."
-
-[[known_gaps]]
-description = "If a saved Auction names an unknown auction house but still has its item and listing receipt, LyraCore retains the listing and uses the recorded house policy at expiry. vmangos cancels the Auction on startup and mails the item back to its owner through house 7."
-path = "module/src/auction.rs"
-symbol = "listing_from_receipt"
-evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp:447-466 AuctionHouseMgr::LoadAuctions handles a failed house lookup. CtxExpiry::auction calls listing_from_receipt, which builds AuctionHousePolicy from the stored ID and rates without a house lookup."
-
-[[known_gaps]]
-description = "A mail timer firing at the exact expiry second on restart returns or deletes the letter immediately. The vmangos startup sweep leaves letters expiring in that second for a later sweep."
+[[tests]]
 path = "module/src/mail_timer.rs"
-symbol = "firing"
-evidence = "vmangos d9173eca src/game/ObjectMgr.cpp:7029-7044 ObjectMgr::ReturnOrDeleteOldMails(false) uses expire_time < basetime for both the direct deletion and the remaining selection. firing expires a letter when now >= expires."
+function = "mail_expires_only_after_the_entire_expiry_second"
+rung = "unit"
 
-[[known_gaps]]
-description = "A Character migrated with an item still awaiting restoration in character_deleted_items receives no recovery letter for it. With Progression.RestoreDeletedItems enabled, vmangos creates the item when its template is available, defaults a zero stack to one, mails it for 30 days and removes the pending row."
+[[tests]]
+path = "module/src/guild/mod.rs"
+function = "loading_ranks_closes_holes_and_replaces_short_lists"
+rung = "unit"
+
+[[tests]]
+path = "module/src/group.rs"
+function = "a_missing_group_invalidates_even_a_full_roster_of_saved_members"
+rung = "unit"
+
+[[tests]]
+path = "module/src/group.rs"
+function = "only_saved_groups_of_two_to_forty_members_survive_loading"
+rung = "unit"
+
+[[tests]]
+path = "module/src/auction/tests.rs"
+function = "missing_auction_house_returns_the_exact_item_through_house_seven"
+rung = "unit"
+
+[[tests]]
 path = "migrator/src/read.rs"
-symbol = "read_character"
-evidence = "vmangos d9173eca src/game/World.cpp:1103,1876-1880 World::SetInitialWorldSettings enables restoration by default and calls src/game/ObjectMgr.cpp:11840-11895 ObjectMgr::RestoreDeletedItems. At c16fa4b8f migrator/src/read.rs:859-995,1153-1267 imports existing mail and inventory but never reads character_deleted_items. This concerns migration before the source recovery pass."
+function = "pending_restorations_keep_the_source_row_and_default_empty_stacks_to_one"
+rung = "unit"
 
-[[known_gaps]]
-description = "After a restart, a Character saved inside a battleground with a valid entry point away from home should return to that entry point. LyraCore leaves the Character on the battleground map if a participant row survives and sends it home if that row is absent."
+[[tests]]
 path = "module/src/battleground/battle.rs"
-symbol = "restore_at_login"
-evidence = "vmangos d9173eca src/mangosd/Master.cpp:495-511 clears instance IDs while keeping entry coordinates. src/game/Objects/Player.cpp:14503-14524,14763-14787 loads the valid join position, relocates there and clears battleground membership. module/src/character.rs:553-555 calls restore_at_login, which checks only for a player row via participates (module/src/battleground/mod.rs:91-93) and never reads return_map or return coordinates."
+function = "battleground_login_recovers_a_valid_entry_with_or_without_a_seat"
+rung = "unit"

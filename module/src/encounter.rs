@@ -3,6 +3,7 @@ pub(crate) mod conditions;
 pub(crate) mod dungeons;
 pub(crate) mod foulweald;
 pub(crate) mod krug;
+pub(crate) mod ruins;
 pub(crate) mod script;
 pub(crate) mod sylvanas;
 
@@ -770,6 +771,7 @@ fn despawn_tracked(ctx: &ReducerContext, tracked: &[EncounterSpawn]) {
 // Delete tracked spawn rows too so Instance teardown cannot respawn them in the open world.
 pub(crate) fn sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) {
     dungeons::notifications::clear(ctx, instance_id);
+    blackrock_depths::thunderbrew::clear(ctx, instance_id);
     dungeons::blackfathom::clear(ctx, instance_id);
     dungeons::sunken_temple::hakkar::clear(ctx, instance_id);
     dungeons::dialogue::clear(ctx, instance_id);

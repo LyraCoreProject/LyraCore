@@ -861,22 +861,69 @@ pub(super) fn forget_character(ctx: &ReducerContext, character_guid: u64) {
     leave(ctx, character_guid, Departure::Removed);
 }
 
-/// A Character stored on a battleground map that no battleground admits goes home.
-pub(crate) fn restore_at_login(ctx: &ReducerContext, character: &mut crate::character::Character) {
-    if shared::kind_of_map(character.map_id).is_none() || super::participates(ctx, character.guid) {
-        return;
+fn login_exit(
+    player: Option<&BattlegroundPlayer>,
+    saved: Option<super::tables::BattlegroundEntryPoint>,
+    valid_map: impl Fn(u32) -> bool,
+) -> Option<(u32, [f32; 4])> {
+    let from_queue = saved.map(|p| (p.map_id, [p.x, p.y, p.z, p.orientation]));
+    let from_battle = player.map(|p| {
+        (
+            p.return_map,
+            [p.return_x, p.return_y, p.return_z, p.return_o],
+        )
+    });
+    [from_battle, from_queue]
+        .into_iter()
+        .flatten()
+        .find(|&(map, [x, y, z, o])| {
+            shared::kind_of_map(map).is_none()
+                && valid_map(map)
+                && lyracore_shared::movement_flags::valid_position(x, y, z, o)
+        })
+}
+
+/// Player::_LoadBGData and LoadFromDB restore the join point even when the old
+/// battleground is still present. World ports never take this login path.
+pub(crate) fn restore_at_login(
+    ctx: &ReducerContext,
+    character: &mut crate::character::Character,
+) -> bool {
+    use super::tables::game_battleground_entry_point;
+    use crate::game_map;
+    if shared::kind_of_map(character.map_id).is_none() {
+        return false;
     }
-    spacetimedb::log::warn!(
-        "{} was stored on battleground map {} without a battleground; it goes home",
-        character.guid,
-        character.map_id
-    );
-    character.map_id = character.home_map;
-    character.x = character.home_x;
-    character.y = character.home_y;
-    character.z = character.home_z;
-    character.zone_id = character.home_zone;
+    let guid = character.guid;
+    let player = super::player(ctx, guid);
+    let points = ctx.db.game_battleground_entry_point();
+    let exit = login_exit(player.as_ref(), points.character_guid().find(guid), |map| {
+        ctx.db
+            .game_map()
+            .id()
+            .find(map)
+            .is_some_and(|row| row.map_type != 3)
+    });
+    if player.is_some() {
+        depart(ctx, guid, Departure::Removed, false);
+    }
+    points.character_guid().delete(guid);
+    if let Some((map, [x, y, z, o])) = exit {
+        character.map_id = map;
+        character.x = x;
+        character.y = y;
+        character.z = z;
+        character.orientation = o;
+        character.zone_id = crate::terrain::zone_id_at(ctx, map, x, y).unwrap_or_default();
+    } else {
+        character.map_id = character.home_map;
+        character.x = character.home_x;
+        character.y = character.home_y;
+        character.z = character.home_z;
+        character.zone_id = character.home_zone;
+    }
     character.pending_instance_id = 0;
+    true
 }
 
 /// Sends every Character in the battleground one line of `game_battleground_text`.
@@ -1990,6 +2037,34 @@ mod tests {
             return_o: 0.0,
             spirit_heal_pet_id: 0,
         }
+    }
+
+    #[test]
+    fn battleground_login_recovers_a_valid_entry_with_or_without_a_seat() {
+        let mut player = seat();
+        player.return_x = 12.;
+        let saved = || super::super::tables::BattlegroundEntryPoint {
+            character_guid: 1,
+            map_id: 1,
+            x: 42.,
+            y: 9.,
+            z: 3.,
+            orientation: 2.,
+        };
+        assert_eq!(
+            login_exit(Some(&player), Some(saved()), |_| true),
+            Some((0, [12., 0., 0., 0.]))
+        );
+        assert_eq!(
+            login_exit(None, Some(saved()), |_| true),
+            Some((1, [42., 9., 3., 2.]))
+        );
+        player.return_map = shared::WARSONG_GULCH_MAP;
+        assert_eq!(login_exit(Some(&player), None, |_| true), None);
+        player.return_map = 0;
+        player.return_x = f32::NAN;
+        assert_eq!(login_exit(Some(&player), Some(saved()), |_| false), None);
+        assert_eq!(login_exit(Some(&player), None, |_| true), None);
     }
 
     #[test]

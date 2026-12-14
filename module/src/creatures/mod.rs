@@ -36,7 +36,7 @@ mod hostile_summon;
 pub(crate) mod hunter_pet;
 mod hunter_pet_aura;
 pub(crate) mod ignatz;
-mod jail_break;
+pub(crate) mod jail_break;
 pub(crate) mod kernobee;
 mod kwee;
 pub(crate) mod leg;

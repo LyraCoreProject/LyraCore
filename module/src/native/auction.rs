@@ -615,7 +615,8 @@ fn page_for(
     };
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     rows.retain(|row| {
-        if market_of(row.house) != market_of(house)
+        if !auctions::known_house(ctx, row.house)
+            || market_of(row.house) != market_of(house)
             || row.expires_at.to_micros_since_unix_epoch() <= now
         {
             return false;

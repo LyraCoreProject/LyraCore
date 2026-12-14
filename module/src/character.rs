@@ -686,6 +686,7 @@ pub(crate) fn apply_player_login(
     }
 
     if entry == WorldEntry::Login {
+        crate::group::restore_membership(ctx, character_guid);
         crate::spell::upgrade_action_buttons(ctx, character_guid);
         crate::skill::convert_old_riding(ctx, character_guid);
         crate::items::begin_buyback_session(ctx, character_guid);

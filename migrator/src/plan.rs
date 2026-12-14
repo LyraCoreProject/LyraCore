@@ -328,6 +328,8 @@ pub(crate) struct Plan {
     pub(crate) accounts: Vec<MigratedAccount>,
     pub(crate) characters: Vec<CharacterMigration>,
     pub(crate) letters: Vec<LetterMigration>,
+    #[serde(default)]
+    pub(crate) restorations: Vec<crate::read::Restoration>,
     pub(crate) contacts: Vec<ContactsMigration>,
     pub(crate) guilds: Vec<GuildMigration>,
     pub(crate) findings: Vec<Finding>,
@@ -488,7 +490,22 @@ pub(crate) fn build(
         })
         .collect();
     let mut letters = Vec::new();
+    let mut restorations = Vec::new();
     for character in recipients {
+        for pending in &character.restorations {
+            if catalogue.items.contains(&pending.entry) {
+                restorations.push(pending.clone());
+            } else {
+                report.add(
+                    &format!("Restoration {} for {}", pending.id, character.name),
+                    Outcome::Dropped,
+                    format!(
+                        "Item {} is unavailable and stays pending at the source",
+                        pending.entry
+                    ),
+                );
+            }
+        }
         for letter in &character.letters {
             let subject = format!("Letter {} to {}", letter.id, character.name);
             match migrated_letters(
@@ -513,6 +530,7 @@ pub(crate) fn build(
         accounts,
         characters: planned,
         letters,
+        restorations,
         contacts,
         guilds: guilds
             .iter()
@@ -1425,6 +1443,7 @@ mod tests {
             actions: Vec::new(),
             quests: Vec::new(),
             letters: Vec::new(),
+            restorations: Vec::new(),
             pets: Vec::new(),
             contacts: Vec::new(),
         }

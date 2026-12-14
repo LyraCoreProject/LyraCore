@@ -26,6 +26,7 @@ pub enum ObjectAction {
     ScarabGong(u8),
     Dreadsteed(dreadsteed::Ritual),
     RitualAura(u64),
+    Suppression,
 }
 
 #[table(accessor = game_gameobject_ai_timer, index(accessor = by_due, btree(columns = [due_micros])))]
@@ -42,6 +43,13 @@ fn initial(name: &str, entry: u32, draw: impl FnOnce() -> u32) -> Option<(Object
     use ObjectAction::*;
     // A strict timer < diff fires on the first tick *past* its deadline.
     Some(match name {
+        "go_suppression" => {
+            let ms = draw() % 5001;
+            if ms == 0 {
+                return None;
+            }
+            (Suppression, u64::from(ms) * 1000)
+        }
         "go_bells" => (BellCheck, 0),
         "go_containment_coffer" => (Despawn, 20_000_000),
         "go_firework_rocket" => (Despawn, 0),
@@ -81,11 +89,14 @@ pub(super) fn shown(ctx: &ReducerContext, object: &GameObject, respawning: bool)
         return;
     };
     let name = settings.script_name.as_str();
+    if name == "go_suppression" && (object.map_id != 469 || object.instance_id == 0) {
+        return;
+    }
     // Ordinary timed respawn keeps the same AI. Constructor events have already fired.
     if respawning
         && !matches!(
             name,
-            "go_bay_of_storms" | "go_darkmoon_faire_music" | "go_bells"
+            "go_bay_of_storms" | "go_darkmoon_faire_music" | "go_bells" | "go_suppression"
         )
     {
         return;
@@ -114,6 +125,101 @@ pub(super) fn schedule(ctx: &ReducerContext, guid: u64, action: ObjectAction, de
         due_micros,
         action,
     });
+}
+
+// go_ai_suppression::OnUse replaces the current fume timer. A repeated use
+// during the pause cannot extend it. The first firing only rearms the trap.
+fn suppression_delay(lashlayer_dead: bool, draw: impl FnOnce() -> u32) -> u64 {
+    if lashlayer_dead {
+        7 * 86400 * 1_000_000
+    } else {
+        u64::from(30 + draw() % 91) * 1_000_000
+    }
+}
+
+fn suppression_state(ctx: &ReducerContext, mut object: GameObject, paused: bool) {
+    let base = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+        .map_or(0, |t| t.flags);
+    let flags = script::flags(ctx, object.guid, base);
+    object.state = u8::from(paused);
+    let object = object.update(ctx);
+    script::set_flags(ctx, &object, if paused { flags | 1 } else { flags & !1 });
+}
+
+pub(super) fn suppress(ctx: &ReducerContext, object: GameObject) {
+    if object.state != 0 {
+        return;
+    }
+    let Some(state) = crate::instance::blackwing_lair::data(ctx, object.instance_id, 2) else {
+        return;
+    };
+    cancel(ctx, object.guid);
+    schedule(
+        ctx,
+        object.guid,
+        ObjectAction::Suppression,
+        suppression_delay(state == 3, || ctx.random()),
+    );
+    suppression_state(ctx, object, true);
+}
+
+fn pulse(ctx: &ReducerContext, object: GameObject) {
+    use crate::game_spell_effect;
+    schedule(ctx, object.guid, ObjectAction::Suppression, 5_000_000);
+    if object.state != 0 {
+        suppression_state(ctx, object, false);
+        return;
+    }
+    crate::native::object::custom_anim(ctx, object.guid, 0);
+    let Some(trap) = ctx
+        .db
+        .game_gameobject_trap()
+        .entry()
+        .find(object.template_entry)
+    else {
+        return;
+    };
+    let radius = ctx
+        .db
+        .game_spell_effect()
+        .by_spell()
+        .filter(trap.spell_id)
+        .map(|effect| effect.radius_yd)
+        .fold(0.0, f32::max);
+    let center = crate::world::Position {
+        x: object.x,
+        y: object.y,
+        z: object.z,
+        orientation: object.orientation,
+    };
+    // Environmental traps have no unit owner. Cast on each nearby player or pet
+    // with the device as the origin, preserving Suppression Aura's stealth check.
+    for unit in crate::helpers::area_candidates(
+        ctx,
+        object.map_id,
+        object.instance_id,
+        object.x,
+        object.y,
+        radius,
+    ) {
+        if !unit.dead
+            && (unit.is_player() || unit.has_character_owner())
+            && center.dist_sq(&crate::world::position(ctx, &unit)) <= radius * radius
+            && !crate::spell::is_stealthed(ctx, unit.guid)
+        {
+            cast_object_spell(
+                ctx,
+                &unit,
+                object.guid,
+                [object.x, object.y, object.z],
+                trap.spell_id,
+            );
+        }
+    }
 }
 
 pub(super) fn firecracker_used(ctx: &ReducerContext, guid: u64) {
@@ -291,6 +397,7 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
             ObjectAction::ScarabGong(stage) => scarab::advance(ctx, &object, stage),
             ObjectAction::Dreadsteed(ritual) => dreadsteed::advance(ctx, &object, ritual),
             ObjectAction::RitualAura(player) => dreadsteed::refresh(ctx, &object, player),
+            ObjectAction::Suppression => pulse(ctx, object),
             ObjectAction::BellCheck => check_bell(ctx, &object, now),
             ObjectAction::BellRing(BellStrike { sound, left }) => {
                 crate::native::object::sound(ctx, guid, sound);
@@ -343,6 +450,21 @@ mod tests {
         beacon_timer, bell_sound, cannon_delay, cannon_shots, faire_music, initial,
         lightning_after, rings, ObjectAction::*,
     };
+
+    #[test]
+    fn suppression_devices_pause_for_thirty_to_one_twenty_seconds_then_a_week() {
+        assert_eq!(initial("go_suppression", 179784, || 0), None);
+        assert_eq!(
+            initial("go_suppression", 179784, || 5000),
+            Some((Suppression, 5_000_000))
+        );
+        assert_eq!(super::suppression_delay(false, || 0), 30_000_000);
+        assert_eq!(super::suppression_delay(false, || 90), 120_000_000);
+        assert_eq!(
+            super::suppression_delay(true, || unreachable!()),
+            604_800_000_000
+        );
+    }
 
     #[test]
     fn bells_distinguish_the_two_theramore_sites_and_local_sounds() {
