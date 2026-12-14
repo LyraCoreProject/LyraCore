@@ -165,6 +165,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::instance::stratholme::residents::forget(ctx, guid);
     crate::creatures::u2_b::forget(ctx, guid);
     crate::creatures::demetria::forget(ctx, guid);
+    crate::creatures::gizelton::forget(ctx, guid);
     crate::creatures::darkshore_follow::forget(ctx, guid);
     crate::creatures::kernobee::forget(ctx, guid);
     crate::creatures::obsidion::forget(ctx, guid);

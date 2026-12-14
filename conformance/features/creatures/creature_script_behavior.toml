@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/gizelton.rs", function = "each_gizelton_leg_ambushes_only_its_escort_and_consumes_credit_once", rung = "unit" },
     { path = "module/src/creatures/spirit_shade.rs", function = "only_the_final_follow_leg_requests_the_offering_callback", rung = "unit" },
     { path = "module/src/spell/charm/possessed.rs", function = "dying_eyes_remove_only_the_players_creating_spell", rung = "unit" },
     { path = "module/src/encounter/foulweald.rs", function = "foulweald_runs_to_banner_contact_and_only_counts_idle_time_between_attempts", rung = "unit" },
@@ -774,12 +775,6 @@ description = "The spell script table has no Relay import or table dispatch. The
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "Scripts::compile"
 evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 by query. vmangos d9173eca ScriptMgr::LoadSpellScripts and Spell::EffectScriptEffect."
-
-[[known_gaps]]
-description = "Accepting Cork’s quest 5821 or Rigger’s quest 5943 does not resume Cork’s caravan for the player, trigger the route’s ambushes and award group credit within 100 yards at completion."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_cork_gizelton src/scripts/kalimdor/desolace/desolace.cpp:879-933,1022-1032, npc_rigger_gizelton src/scripts/kalimdor/desolace/desolace.cpp:1033-1045."
 
 [[known_gaps]]
 description = "Camp finders summon the trap helpers directly and check nearby minions by center distance. Spawner summons lack the one-yard wander override. Cultists apply the shard aura without the channel fields. Event 7166 handles the rune exchange but lacks the summoned boss dialogue and player spell visual."
