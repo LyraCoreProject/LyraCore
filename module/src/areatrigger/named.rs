@@ -318,6 +318,14 @@ pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameArea
         return accompanied;
     }
     match trigger.id {
+        4034 | 4036
+            if player.map_id == temple::TEMPLE
+                && player.instance_id != 0
+                && !player.dead
+                && !crate::auth::is_game_master(ctx, guid) =>
+        {
+            crate::encounter::dungeons::temple::stomach_trigger(ctx, player, trigger.id);
+        }
         4113 | 4115 | 4156 => naxxramas::enter(&entrant, trigger.id),
         962 => return entrant.zumrah(),
         4089 => {
@@ -332,6 +340,13 @@ pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameArea
                 && super::take_trigger_cooldown(ctx, player.instance_id, trigger.id, u32::MAX) =>
         {
             entrant.shadowforge_bridge()
+        }
+        2026 if player.map_id == blackrock::SPIRE
+            && player.instance_id != 0
+            && !player.dead
+            && !crate::auth::is_game_master(ctx, guid) =>
+        {
+            crate::encounter::dungeons::blackrock_spire::stadium::enter(ctx, player.instance_id)
         }
         blackrock::UBRS_TRIGGER
             if player.map_id == blackrock::SPIRE

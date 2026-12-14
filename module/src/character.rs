@@ -770,6 +770,9 @@ pub(crate) fn apply_player_login(
     crate::away::at_world_entry(ctx, &mut entity, entry);
     crate::pvp::enter_world(ctx, &character, &mut entity, entry == WorldEntry::WorldPort);
     let (entered_map, entered_run) = (entity.map_id, entity.instance_id);
+    if entered_run != 0 {
+        crate::instance::load_raid(ctx, entered_map, entered_run)?;
+    }
     entity.insert(ctx);
     // vmangos `DungeonMap::Add` binds at login too, and on the Shard a Transfer brought it to.
     if entered_run != 0 {

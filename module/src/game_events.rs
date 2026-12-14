@@ -764,7 +764,8 @@ fn advance(
                 status.next_pool_id = pool_id;
                 return;
             }
-            *budget -= usize::from(crate::gameobject::show_event_pool(ctx, pool_id, shows));
+            *budget =
+                budget.saturating_sub(crate::gameobject::show_event_pool(ctx, pool_id, shows));
         }
         status.next_pool_id = u32::MAX;
     }

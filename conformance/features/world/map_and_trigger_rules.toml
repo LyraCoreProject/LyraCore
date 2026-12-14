@@ -69,11 +69,10 @@ path = "module/src/instance.rs"
 symbol = "hand_runs_to_leader"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
-[[known_gaps]]
-description = "When the leader leaves the Group and the new leader holds its own run of a map, vmangos Group::_setLeader gives the Group's run to the leaver. The members still standing in that run stay in vmangos, because its countdown starts only for the leaver in Group::_homebindIfInstance. LyraCore checks its countdown from the run's owner, so those members stand in the leaver's run outside its Group and count down."
-path = "module/src/instance.rs"
-symbol = "hand_runs_to_leader"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
+[[tests]]
+path = "module/tests/dungeon_run_binding.rs"
+function = "members_standing_in_the_run_given_to_the_leaver_do_not_count_down"
+rung = "durable_module"
 
 # vmangos d9173eca Group.cpp:1739-1745, ObjectAccessor::FindPlayer.
 # Only an old leader in the world without a personal bind keeps the run.
@@ -82,11 +81,10 @@ path = "module/tests/dungeon_run_binding.rs"
 function = "a_new_leader_takes_the_group_to_its_own_run_and_the_old_leader_keeps_the_groups_run"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "When the leader leaves the Group while it stands in the Group's run and the new leader holds its own run of that map, the leaver keeps the run as in vmangos Group::_setLeader. vmangos Group::_homebindIfInstance then counts the leaver down, because its bind is not permanent. LyraCore lets the holder stay, so the leaver gets no countdown."
-path = "module/src/instance.rs"
-symbol = "instance_removal_standing"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
+[[tests]]
+path = "module/tests/dungeon_run_binding.rs"
+function = "the_leaver_counts_down_even_when_it_keeps_the_nonpermanent_run"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "On a split Realm a raid entry reaches the Instance Shard through its admission. Raid Lockouts travel with Transfer, but the admission runs before they arrive, so a lockout does not take the Character to its saved run there; the Character takes a lockout only when it enters the world in a saved run. A pending remote GM without a local Character row counts toward capacity and lacks the GM bypass until import. A lockout does not record its Shard, so with several Instance hosts for one raid map a lockout carried to another host names that host's run with the same id, and a summon there is refused when no live run has that id."
@@ -94,11 +92,10 @@ path = "module/src/native/instance_shard.rs"
 symbol = "admit"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
-[[known_gaps]]
-description = "vmangos DungeonMap::BindPlayerOrGroupOnEnter locks an entrant to a saved run only when its Group's bind to the run is permanent: PermBindAllPlayers makes it so only when the leader stands inside at the kill, and Player::ConvertInstancesToGroup copies the leader's permanent bind when the Group forms or the leader changes. LyraCore locks every entrant of a saved run. On a leader change LyraCore drops every saved run the new leader holds no lockout to, where vmangos Group::_setLeader drops only the Group's permanent binds."
-path = "module/src/raid_lockout.rs"
-symbol = "lock_on_entry"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
+[[tests]]
+path = "module/tests/raid_lockout.rs"
+function = "a_kill_without_the_leader_leaves_a_temporary_group_bind_until_a_locked_leader_takes_over"
+rung = "durable_module"
 
 # vmangos d9173eca Map.cpp:2123-2168 and Group.cpp:2127-2136. Capacity
 # includes unexpired leases and pending arrivals, deduplicated by Character.
@@ -137,23 +134,20 @@ path = "module/src/instance.rs"
 symbol = "resolve_or_create_instance"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
 
-[[known_gaps]]
-description = "An unsaved raid run is reaped 30 minutes after it empties, so its dead creatures return at once. vmangos keeps a raid's persistent state with the respawn times of its dead creatures until the map's reset while a Character keeps a bind to it, so they return on their own timers."
-path = "module/src/instance.rs"
-symbol = "reap_instances"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
+[[tests]]
+path = "module/tests/raid_lockout.rs"
+function = "a_bound_unsaved_raid_keeps_its_dead_creatures_respawn_deadline"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "A saved run stays loaded, with its whole population, until its map's Raid Reset, up to seven days, because the reaper skips it. vmangos unloads the map 30 minutes after it empties and keeps only the save."
-path = "module/src/instance.rs"
-symbol = "reap_instances"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
+[[tests]]
+path = "module/tests/raid_lockout.rs"
+function = "a_saved_raid_unloads_its_copies_and_rebuilds_them_on_the_next_visit"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "A Group never takes a run that another live Group owns, so a locked leader who leaves its Group and forms a new one does not bring its saved run to the new Group. vmangos binds both Groups to the save."
-path = "module/src/instance.rs"
-symbol = "adopt_instance_for_party"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+[[tests]]
+path = "module/tests/raid_lockout.rs"
+function = "two_live_groups_can_enter_the_same_save_through_their_locked_leaders"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "On a split Realm every Shard runs the leader change, and a Shard without the new leader's Character row sees none of its Raid Lockouts, so it drops the Group's saved run there even when the new leader holds a lockout to it."
@@ -221,17 +215,15 @@ path = "importer/src/world_import_creatures.rs"
 function = "a_raid_boss_template_carries_its_lockout_trait"
 rung = "unit"
 
-[[known_gaps]]
-description = "Crossing the stomach air trigger in the Temple of Ahn’Qiraj does not return a living non-GM player to C’Thun. The encounter also lacks the per-player flag that prevents the exit knockback from firing twice."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp:580-596 TeleportPlayerToCThun, 624-657 HandleStomachTriggers and 731-746 UpdateStomachOfCthun. LyraCore 9b976670f routes battleground, quest, tavern and portal triggers at lines 384-442 without a C’Thun handler."
+[[tests]]
+path = "module/src/encounter/dungeons/temple.rs"
+function = "stomach_air_returns_to_the_exit_with_independent_offsets_and_original_facing"
+rung = "unit"
 
-[[known_gaps]]
-description = "Crossing stadium trigger 2026 does not start the Upper Blackrock Spire arena event or respawn Nefarius and Rend if dead."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_blackrock_spire src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:902–919."
+[[tests]]
+path = "module/src/encounter/dungeons/blackrock_spire/stadium.rs"
+function = "stadium_allows_first_entry_and_retry_but_never_restarts_a_running_or_completed_arena"
+rung = "unit"
 
 # vmangos d9173eca instance_blackwing_lair.cpp:1133-1147. Trigger 3626
 # dispatches to creatures/blackwing.rs enter_vael_room, whose pack.fled
@@ -240,8 +232,6 @@ evidence = "vmangos d9173eca at_blackrock_spire src/scripts/eastern_kingdoms/bur
 # vmangos d9173eca instance_naxxramas.cpp:220-231,1391-1454 and naxxramas.h.
 # Build 5875 areatrigger_template 4113, 4115 and 4156 use at_naxxramas.
 # broadcast_text 13091 and 12852 give the greetings and sounds 8872 and 8799.
-# The immutable creature table has one spawn per boss on map 533, all with
-# spawntimesecsmin 604800. Check all sixteen, including all four Horsemen.
 [[tests]]
 path = "module/src/areatrigger/named/naxxramas.rs"
 function = "frostwyrm_requires_every_wing_boss_except_for_a_gm"
@@ -252,11 +242,10 @@ path = "module/src/areatrigger/named/naxxramas.rs"
 function = "each_naxxramas_greeting_has_its_own_speaker_and_sound"
 rung = "unit"
 
-[[known_gaps]]
-description = "The Frostwyrm teleporter infers encounter completion from boss deaths and active respawn timers. A missing spawn or a boss restored before the reset can block the portal even if the encounter was cleared."
-path = "module/src/areatrigger/named/naxxramas.rs"
-symbol = "defeated"
-evidence = "vmangos d9173eca instance_naxxramas.cpp:220-231 WingsAreCleared reads the thirteen encounter states before TYPE_SAPPHIRON."
+[[tests]]
+path = "module/src/encounter/dungeons.rs"
+function = "wing_deaths_cover_the_thirteen_frostwyrm_requirements"
+rung = "unit"
 
 [[known_gaps]]
 description = "Crossing trigger 4112 does not start the Kel’Thuzad encounter when its state is NOT_STARTED."
@@ -284,11 +273,10 @@ path = "module/src/encounter/dungeons/scarlet_monastery/ashbringer.rs"
 function = "kneeling_and_the_highlords_walk_have_independent_deadlines"
 rung = "unit"
 
-[[known_gaps]]
-description = "Trigger 1966 uses scheduled deadlines of 1, 30 and 30 seconds. The reference advances on the first AI update strictly past each deadline. If the entrant leaves the bonfire, the Module cancels at the wave deadline before spawning that wave. The reference briefly creates and despawns its members and can keep the hidden Murkdeep until the next AI update."
+[[tests]]
 path = "module/src/areatrigger/named/timed.rs"
-symbol = "advance_murloc_wave"
-evidence = "vmangos d9173eca src/scripts/kalimdor/darkshore/darkshore.cpp npc_murkdeepAI::JustSummoned and UpdateAI. The durable trigger test checks the scheduled deadlines and cancellation."
+function = "murkdeep_rearms_from_the_ai_update_and_defers_cancelled_wave_cleanup"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/conditions.rs"

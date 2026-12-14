@@ -62,6 +62,7 @@ const CELEBRAS: u32 = key(MARAUDON, 1);
 const KURINNAXX: u32 = key(509, 0);
 const SKERAM: u32 = key(AQ, 0);
 const HUHURAN: u32 = key(AQ, 3);
+const CTHUN: u32 = key(AQ, 5);
 
 fn entrance(map: u32, entry: u32) -> Option<u32> {
     match (map, entry) {
@@ -79,6 +80,9 @@ pub(crate) fn locked(ctx: &ReducerContext, go: &GameObject) -> bool {
 
 fn gate(map: u32, entry: u32) -> Option<u32> {
     match (map, entry) {
+        (blackrock_spire::MAP, blackrock_spire::stadium::EXIT) => {
+            Some(blackrock_spire::stadium::ID)
+        }
         (razorfen_kraul::MAP, razorfen_kraul::WARD) => Some(razorfen_kraul::AGATHELOS),
         (429, dire_maul::CRUMBLE_WALL | dire_maul::CORRUPT_VINE) => Some(dire_maul::ALZZIN),
         (531, 180635) => Some(key(531, 4)),
@@ -411,6 +415,15 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         // Skeram's images share his entry but have no authored spawn.
         15263 => authored().then_some((AQ, SKERAM)),
         15509 => Some((AQ, HUHURAN)),
+        15727 => Some((AQ, CTHUN)),
+        15956 => Some((naxxramas::MAP, key(naxxramas::MAP, 0))),
+        15953 => Some((naxxramas::MAP, key(naxxramas::MAP, 1))),
+        15952 => Some((naxxramas::MAP, key(naxxramas::MAP, 2))),
+        16011 => Some((naxxramas::MAP, key(naxxramas::MAP, 5))),
+        16061 => Some((naxxramas::MAP, key(naxxramas::MAP, 6))),
+        15931 => Some((naxxramas::MAP, key(naxxramas::MAP, 10))),
+        15932 => Some((naxxramas::MAP, key(naxxramas::MAP, 11))),
+        15928 => Some((naxxramas::MAP, key(naxxramas::MAP, 12))),
         15954 => Some((naxxramas::MAP, naxxramas::NOTH)),
         naxxramas::sapphiron::ENTRY => Some((naxxramas::MAP, naxxramas::sapphiron::ID)),
         naxxramas::gothik::ENTRY => Some((naxxramas::MAP, naxxramas::gothik::ID)),
@@ -451,6 +464,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         return;
     }
     progress::died(ctx, death);
+    blackrock_spire::stadium::died(ctx, death);
     if matches!(death.entry, 15263 | 15589) {
         temple::forget(ctx, death.creature_guid);
     }
@@ -552,6 +566,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
                 }
             }
         }
+        CTHUN => upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0),
         SKERAM | HUHURAN => {
             if id == SKERAM {
                 dialogue::say_by_guid(ctx, boss.guid, 11447);
@@ -621,6 +636,23 @@ mod tests {
         let mut result = Vec::new();
         fight_objects(id, state, |entry, active| result.push((entry, active)));
         result
+    }
+
+    #[test]
+    fn wing_deaths_cover_the_thirteen_frostwyrm_requirements() {
+        let entries = [
+            15956, 15953, 15952, 15954, 15936, 16011, 16061, 16060, 16062, 16028, 15931, 15932,
+            15928,
+        ];
+        for (field, entry) in (0..).zip(entries) {
+            assert_eq!(
+                death_event(entry, || true),
+                Some((naxxramas::MAP, key(naxxramas::MAP, field)))
+            );
+        }
+        for rider in 16063..=16065 {
+            assert_eq!(death_event(rider, || true), death_event(16062, || true));
+        }
     }
 
     #[test]

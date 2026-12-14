@@ -1,40 +1,12 @@
 //! instance_naxxramas::onNaxxramasAreaTrigger and WingsAreCleared.
 use super::Entrant;
-use crate::{game_creature_spawn, game_world_entity};
+use crate::encounter::{dungeons::naxxramas::wings_cleared, get_encounter_state};
 
 const MAP: u32 = 533;
 const HUB: u32 = 4156;
 
-// All thirteen pre-Sapphiron encounters, including all four Horsemen. Each
-// has one authored spawn with a seven-day respawn, at least as long as the raid.
-const WING_BOSSES: [u32; 16] = [
-    15956, 15953, 15952, 15954, 15936, 16011, 16061, 16060, 16062, 16063, 16064, 16065, 16028,
-    15931, 15932, 15928,
-];
-
-fn can_enter_wing(gm: bool, defeated: impl FnMut(u32) -> bool) -> bool {
-    gm || WING_BOSSES.into_iter().all(defeated)
-}
-
-fn defeated(entrant: &Entrant<'_>, entry: u32) -> bool {
-    let ctx = entrant.ctx;
-    let Some(spawn) = ctx
-        .db
-        .game_creature_spawn()
-        .by_entry_map()
-        .filter((entry, MAP))
-        .find(|spawn| spawn.instance_id == entrant.player.instance_id)
-    else {
-        return false;
-    };
-    if let Some(unit) = ctx.db.game_world_entity().guid().find(spawn.guid) {
-        return unit.dead;
-    }
-    // After corpse decay only the respawn timer remains. Hidden and
-    // never-spawned creatures must not count as kills.
-    let now = crate::time::now(ctx);
-    let delay = spacetimedb::TimeDuration::from_micros(i64::from(spawn.respawn_secs) * 1_000_000);
-    spawn.life_seq != 0 && spawn.respawn_at > now && spawn.respawn_at <= now + delay
+fn can_enter_wing(gm: bool, state: impl FnMut(u32) -> u8) -> bool {
+    gm || wings_cleared(state)
 }
 
 fn greeting(trigger: u32) -> Option<(u32, u32, &'static str)> {
@@ -54,7 +26,7 @@ pub(super) fn enter(entrant: &Entrant<'_>, trigger: u32) {
     }
     let gm = crate::auth::is_game_master(ctx, player.guid);
     if trigger == HUB {
-        if can_enter_wing(gm, |entry| defeated(entrant, entry)) {
+        if can_enter_wing(gm, |id| get_encounter_state(ctx, player.instance_id, id)) {
             let _ = crate::world::teleport(
                 ctx,
                 player.guid,
@@ -93,12 +65,19 @@ mod tests {
     #[test]
     fn frostwyrm_requires_every_wing_boss_except_for_a_gm() {
         assert!(can_enter_wing(true, |_| panic!("GM bypasses the check")));
-        assert!(can_enter_wing(false, |_| true));
-        for missing in [
-            15956, 15953, 15952, 15954, 15936, 16011, 16061, 16060, 16062, 16063, 16064, 16065,
-            16028, 15931, 15932, 15928,
-        ] {
-            assert!(!can_enter_wing(false, |entry| entry != missing));
+        use crate::encounter::{ENCOUNTER_DONE, ENCOUNTER_IN_PROGRESS};
+        let mut required = std::collections::BTreeSet::new();
+        assert!(can_enter_wing(false, |id| {
+            required.insert(id);
+            ENCOUNTER_DONE
+        }));
+        assert_eq!(required.len(), 13);
+        for missing in required {
+            assert!(!can_enter_wing(false, |id| if id == missing {
+                ENCOUNTER_IN_PROGRESS
+            } else {
+                ENCOUNTER_DONE
+            }));
         }
     }
 

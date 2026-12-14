@@ -2219,3 +2219,91 @@ fn a_stop_part_way_through_a_mailing_leaves_the_rest_of_its_letters_to_go() {
         "the rest of the Humans get their letter, once"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn restarting_a_pool_reserves_its_dead_member_until_the_original_respawn() {
+    let (shard, at) = realm("game-event-pool-saved-death");
+    festival(&shard, VIRTUAL_START_SECS - 30, 1, Kind::Scripted);
+    for low in [FIRST_POOL_WOLF, SECOND_POOL_WOLF] {
+        link(&shard, wolf_guid(low), false);
+    }
+    wolf_pool(
+        &shard,
+        &at,
+        &[(FIRST_POOL_WOLF, ALWAYS), (SECOND_POOL_WOLF, OTHERWISE)],
+    );
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    settle(&shard);
+    assert_eq!(pool_wolves(&shard), [true, false]);
+    shard.assert_call(
+        "debug_kill_creature",
+        &[
+            &CHARACTER.to_string(),
+            &wolf_guid(FIRST_POOL_WOLF).to_string(),
+        ],
+    );
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    favour_second_pool_wolf(&shard);
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    settle(&shard);
+    assert_eq!(pool_wolves(&shard), [false, false]);
+    shard.assert_call("debug_advance_roll_batch", &["1200"]);
+    assert_eq!(pool_wolves(&shard), [true, false]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_running_instance_rolls_event_creatures_and_replaces_an_excluded_member() {
+    let (shard, at) = realm("game-event-instance-creature-pool");
+    scripted_event(&shard, FESTIVAL);
+    let exclusion = FESTIVAL + 1;
+    scripted_event(&shard, exclusion);
+    let first = wolf_guid(FIRST_POOL_WOLF);
+    let second = wolf_guid(SECOND_POOL_WOLF);
+    link(&shard, first, false);
+    link(&shard, second, false);
+    shard.insert_row(
+        "game_event_link",
+        &[
+            ("link_id", &exclusion),
+            ("spawn_guid", &first),
+            ("event_entry", &exclusion),
+            ("while_inactive", &true),
+        ],
+    );
+    wolf_pool(
+        &shard,
+        &at,
+        &[(FIRST_POOL_WOLF, ALWAYS), (SECOND_POOL_WOLF, OTHERWISE)],
+    );
+    shard.assert_call("debug_create_fixture_instance", &[&CHARACTER.to_string()]);
+    let run: u64 = number(
+        &shard.query_rows(&format!(
+            "SELECT instance_id FROM game_world_entity WHERE guid = {CHARACTER}"
+        ))[0],
+        "instance_id",
+    );
+    assert_ne!(run, 0);
+    let wolves = || {
+        [first, second].map(|source| {
+        shard.query_rows(&format!(
+            "SELECT guid FROM game_creature_spawn WHERE source_guid = {source} AND instance_id = {run}"
+        )).iter().any(|row| in_world(&shard, number(row, "guid")))
+    })
+    };
+    assert_eq!(wolves(), [false, false]);
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    settle(&shard);
+    assert_eq!(wolves(), [true, false]);
+    shard.assert_call("debug_event_start", &[&exclusion.to_string()]);
+    settle(&shard);
+    assert_eq!(wolves(), [false, true]);
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    assert_eq!(wolves(), [false, false]);
+    shard.assert_call("debug_event_stop", &[&exclusion.to_string()]);
+    favour_second_pool_wolf(&shard);
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    settle(&shard);
+    assert_eq!(wolves(), [false, true]);
+}

@@ -493,9 +493,143 @@ fn eye_step(phase: TemplePhase, start: impl FnOnce() -> bool) -> (TemplePhase, u
     }
 }
 
+// instance_temple_of_ahnqiraj::HandleStomachTriggers and UpdateStomachOfCthun.
+const KNOCKBACK_TRIGGER: u32 = 4036;
+const DIGESTIVE_ACID: u32 = 26476;
+
+#[table(accessor = game_cthun_exit)]
+pub struct CthunExit {
+    #[primary_key]
+    pub character_guid: u64,
+    pub instance_id: u64,
+    pub outside_since_ms: Option<u64>,
+    pub did_knockback: bool,
+}
+crate::outside_table_catalog!(game_cthun_exit);
+crate::character_owned!(delete, fn sweep_delete_game_cthun_exit(ctx, character_guid) {
+    ctx.db.game_cthun_exit().character_guid().delete(character_guid);
+});
+// The brief exit window only applies to the original Temple run.
+crate::character_owned!(not_transported, fn sweep_transfer_game_cthun_exit());
+
+fn exit_center(ctx: &ReducerContext, fallback_height: f32) -> [f32; 3] {
+    use crate::game_area_trigger;
+    ctx.db
+        .game_area_trigger()
+        .id()
+        .find(KNOCKBACK_TRIGGER)
+        .map_or([-8578.0, 1986.8, fallback_height], |at| [at.x, at.y, at.z])
+}
+
+fn exit_pose([x, y, z]: [f32; 3], facing: f32, angles: [f32; 2]) -> [f32; 4] {
+    [
+        x + angles[0].cos() * 0.1,
+        y + angles[1].sin() * 0.1,
+        z,
+        facing,
+    ]
+}
+
+impl CthunExit {
+    // The area trigger and the delayed instance update share one opportunity.
+    fn take_knockback(&mut self) -> bool {
+        !std::mem::replace(&mut self.did_knockback, true)
+    }
+}
+
+fn knockback(ctx: &ReducerContext, player: &WorldEntity) {
+    if get_encounter_state(ctx, player.instance_id, CTHUN) == ENCOUNTER_DONE {
+        return;
+    }
+    let [x, y, z] = exit_center(ctx, 100.22);
+    let at = SummonLocation {
+        x,
+        y,
+        z,
+        orientation: 0.0,
+        lifetime_ms: 1000,
+        despawn: mobility::SummonDespawn::Timed,
+    };
+    // GetMap()->SummonCreature gives the knockback no player owner.
+    if let Ok(guid) = mobility::place_delayed_summon(ctx, 0, AQ, player.instance_id, 15800, at) {
+        if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+            let cast = spell::CastRequest::new(guid, 26230, unit.level as u8, guid);
+            let _ = spell::begin_cast(ctx, &cast, spell::CreatureSpellCasterAdmission::Living);
+        }
+    }
+}
+
+pub(crate) fn stomach_trigger(ctx: &ReducerContext, player: &WorldEntity, trigger: u32) {
+    let exits = ctx.db.game_cthun_exit();
+    if trigger == KNOCKBACK_TRIGGER {
+        if let Some(mut exit) = exits
+            .character_guid()
+            .find(player.guid)
+            .filter(|row| row.instance_id == player.instance_id)
+        {
+            if !exit.take_knockback() {
+                return;
+            }
+            exits.character_guid().update(exit);
+        }
+        knockback(ctx, player);
+        return;
+    }
+    let angle = || ctx.random::<u32>() as f32 / u32::MAX as f32 * std::f32::consts::TAU;
+    let pose = exit_pose(
+        exit_center(ctx, 100.4),
+        world::position(ctx, player).orientation,
+        [angle(), angle()],
+    );
+    if world::leap(ctx, player.guid, AQ, player.instance_id, pose).is_ok() {
+        exits.character_guid().delete(player.guid);
+        exits.insert(CthunExit {
+            character_guid: player.guid,
+            instance_id: player.instance_id,
+            outside_since_ms: None,
+            did_knockback: false,
+        });
+    }
+}
+
+fn update_exits(ctx: &ReducerContext, scope: &TickScope, now: u64) {
+    let exits = ctx.db.game_cthun_exit();
+    for mut exit in exits
+        .iter()
+        .filter(|row| scope.owns(row.character_guid, row.instance_id))
+        .collect::<Vec<_>>()
+    {
+        let guid = exit.character_guid;
+        let Some(player) = ctx.db.game_world_entity().guid().find(guid).filter(|unit| {
+            !unit.dead
+                && unit.map_id == AQ
+                && unit.instance_id == exit.instance_id
+                && world::position(ctx, unit).z > 0.0
+        }) else {
+            exits.character_guid().delete(guid);
+            continue;
+        };
+        if let Some(since) = exit.outside_since_ms {
+            if exit.take_knockback() {
+                knockback(ctx, &player);
+            } else if now.saturating_sub(since) > 1500 {
+                exits.character_guid().delete(guid);
+                continue;
+            } else {
+                continue;
+            }
+        } else {
+            spell::strip_spell_auras(ctx, guid, &[DIGESTIVE_ACID]);
+            exit.outside_since_ms = Some(now);
+        }
+        exits.character_guid().update(exit);
+    }
+}
+
 pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
     let now = time::now_ms(ctx);
     whispers(ctx, scope, now);
+    update_exits(ctx, scope, now);
     let rows = ctx.db.game_temple_fight();
     let due: Vec<_> = rows
         .by_due()
@@ -583,6 +717,26 @@ mod tests {
                 .collect::<Vec<_>>(),
             [11446, -1531004, -1531005]
         );
+    }
+
+    #[test]
+    fn stomach_air_returns_to_the_exit_with_independent_offsets_and_original_facing() {
+        let pose = exit_pose(
+            [10.0, 20.0, 100.4],
+            4.25,
+            [0.0, std::f32::consts::FRAC_PI_2],
+        );
+        assert_eq!(pose, [10.1, 20.1, 100.4, 4.25]);
+        assert_eq!(death_event(15727, || true), Some((AQ, CTHUN)));
+        let mut exit = CthunExit {
+            character_guid: 1,
+            instance_id: 7,
+            outside_since_ms: None,
+            did_knockback: false,
+        };
+        assert!(exit.take_knockback());
+        exit.outside_since_ms = Some(500);
+        assert!(!exit.take_knockback());
     }
 
     #[test]

@@ -1399,6 +1399,8 @@ fn murkdeep_joins_the_last_wave_only_while_the_entrant_stays_by_the_fire() {
     move_to("5100");
     tick("20");
     assert_eq!(count(2202), 0);
+    assert_eq!(count(10323), 1);
+    tick("20");
     assert_eq!(count(10323), 0);
     move_to("4989");
     enter();
@@ -1431,19 +1433,19 @@ fn murkdeep_joins_the_last_wave_only_while_the_entrant_stays_by_the_fire() {
     shard.assert_sql(
         "UPDATE game_world_entity SET health = 100000, max_health = 100000 WHERE guid = 1",
     );
-    tick("19");
+    tick("20");
     assert_eq!(count(2202), 0);
-    tick("1");
+    tick("10");
     assert_eq!(count(2202), 3);
     assert_eq!(count(2205), 0);
     assert_eq!(children(), 3);
     enter();
-    tick("600");
+    tick("610");
     assert_eq!(count(2205), 2);
     assert_eq!(children(), 5);
     assert!(shard.query_rows(&attack).is_empty());
     assert!(!visible());
-    tick("600");
+    tick("610");
     assert_eq!(count(2206), 1);
     assert_eq!(children(), 6);
     let revealed = bosses();

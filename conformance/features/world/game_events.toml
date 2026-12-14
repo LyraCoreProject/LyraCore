@@ -140,6 +140,11 @@ tests = [
     { path = "module/src/game_events/mail.rs", function = "a_character_minted_after_the_start_is_not_mailed_but_one_from_another_range_may_be", rung = "unit" },
     { path = "module/tests/game_events.rs", function = "an_event_start_mails_its_recipients_over_several_passes_each_once", rung = "durable_module" },
     { path = "module/tests/game_events.rs", function = "a_stop_part_way_through_a_mailing_leaves_the_rest_of_its_letters_to_go", rung = "durable_module" },
+    { path = "module/tests/gameobject_pools.rs", function = "an_event_ending_rotates_the_selected_empty_child_to_a_free_sibling", rung = "durable_module" },
+    { path = "module/tests/gameobject_pools.rs", function = "a_running_instance_gains_and_loses_its_own_event_pool", rung = "durable_module" },
+    { path = "module/src/creatures/event_data.rs", function = "corpse_event_casts_require_death_persistence_or_permission_to_target_the_dead", rung = "unit" },
+    { path = "module/tests/game_events.rs", function = "restarting_a_pool_reserves_its_dead_member_until_the_original_respawn", rung = "durable_module" },
+    { path = "module/tests/game_events.rs", function = "a_running_instance_rolls_event_creatures_and_replaces_an_excluded_member", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -223,12 +228,6 @@ symbol = "creature_data"
 evidence = "vmangos EquipmentTemplate::ChooseEquipmentEntry at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
-description = "A corpse takes its event template and equipment and triggers its event spells, but the triggered cast skips effects on the corpse itself even for a death-persistent aura or one allowed to target the dead."
-path = "module/src/creatures/event_data.rs"
-symbol = "follow_one"
-evidence = "vmangos d9173eca GameEventMgr.cpp:985-1000 GameEventUpdateCreatureDataInMapsWorker, Objects/Creature.cpp:4089-4101 ApplyGameEventSpells and Objects/Unit.cpp:3105-3116 AddSpellAuraHolder. module/src/spell/cast/resolve.rs triggered_target_admitted excludes dead targets for CastOrigin::Triggered."
-
-[[known_gaps]]
 description = "Outdoor Scourge victories follow the minute event pass. The reference requests a pass every 20 seconds. Capital attacks check for nearby guards periodically and lack additional Flameshocker waves near civilians who can summon guards. Elemental rifts advance by time or saved kills but do not summon invaders. The invasion loot delays count minute passes, so they can differ from the reference update cadence. War Effort lacks the gong interaction, configurable automatic contributions, supply pile updates and battle broadcasts."
 path = "module/src/game_events.rs"
 symbol = "resolved_state"
@@ -239,12 +238,6 @@ description = "A link or event quest whose event vmangos does not load (absent f
 path = "importer/src/world_import_game_events.rs"
 symbol = "plan"
 evidence = "vmangos GameEventMgr::LoadFromDB and GameEventMgr::IsValidEvent at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
-
-[[known_gaps]]
-description = "A running Instance's event pools keep the event state of the moment the Instance was created; its GameObject and creature copies follow their source."
-path = "module/src/instance.rs"
-symbol = "create_instance"
-evidence = "vmangos GameObject::SpawnInMaps and PoolManager::SpawnPoolInMaps at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
 description = "An Operator start or stop holds on the Shard that took it; other Shards of the Realm follow their own calendar or holds."
@@ -263,24 +256,6 @@ description = "Each Shard follows its own event starts, so a Character that chan
 path = "module/src/game_events/mail.rs"
 symbol = "held_characters"
 evidence = "vmangos GameEventMgr::ApplyNewEvent and MassMailMgr::AddMassMailTask at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
-
-[[known_gaps]]
-description = "A creature killed shortly before its pool's event stops does not keep its respawn time: the next start rolls the whole pool and brings it up at once. The Reference Server keeps the time, gives such a member its place again first and leaves it dead until then. 4 of the 5 creature pools tied to an event in the pinned World Source hold more positions than their limit."
-path = "module/src/creatures/population.rs"
-symbol = "follow_events"
-evidence = "vmangos PoolGroup::SpawnObject and MapPersistentState::GetCreatureRespawnTime at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
-
-[[known_gaps]]
-description = "A running Instance neither rolls its creature pools again when their event starts nor gives the place of a member an event hides to another one; a new Instance leaves hidden members out of its rolls. The pinned World Source ties no creature pool on an instance map to an event."
-path = "module/src/creatures/population.rs"
-symbol = "follow_events"
-evidence = "vmangos PoolManager::SpawnPoolInMaps and PoolManager::UpdatePoolInMaps at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
-
-[[known_gaps]]
-description = "When an event ends and a GameObject of a child pool becomes eligible again, the child pool only fills its empty places. The Reference Server's UpdatePool moves that child pool's place to a free sibling child pool. The pinned World Source ties no pooled GameObject to an event's absence."
-path = "module/src/gameobject.rs"
-symbol = "show_pool_point_for_events"
-evidence = "vmangos PoolManager::UpdatePool at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
 description = "An Operator start or stop of a scheduled Game Event survives restart and continues to override the calendar until cleared. vmangos reevaluates the configured schedule on startup, so a forced start outside the scheduled window can lapse at restart."

@@ -206,13 +206,12 @@ pub(crate) fn hidden_murkdeep(entity: &WorldEntity) -> bool {
         && entity.unit_flags & IMMUNE_TO_PLAYERS_AND_NPCS == IMMUNE_TO_PLAYERS_AND_NPCS
 }
 
-#[table(accessor = game_murloc_wave, scheduled(advance_murloc_wave))]
+#[table(accessor = game_murloc_wave, index(accessor = by_due, btree(columns = [due_ms])))]
 pub struct MurlocWave {
     #[primary_key]
-    #[auto_inc]
-    pub scheduled_id: u64,
-    pub scheduled_at: ScheduleAt,
     pub creature_guid: u64,
+    pub instance_id: u64,
+    pub due_ms: u64,
     pub life_seq: u64,
     pub player_guid: u64,
     pub go_guid: u64,
@@ -255,10 +254,12 @@ pub(super) fn murloc_camp(entrant: &Entrant<'_>) {
         })
         .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
         .map_or(0, |(_, guid)| guid);
+    // A reused summon guid supersedes any pending update from its previous life.
+    ctx.db.game_murloc_wave().creature_guid().delete(guid);
     ctx.db.game_murloc_wave().insert(MurlocWave {
-        scheduled_id: 0,
-        scheduled_at: after(ctx, 1000),
         creature_guid: guid,
+        instance_id: player.instance_id,
+        due_ms: time::now_ms(ctx) + 1000,
         life_seq: mobility::summon_life_seq(ctx, guid),
         player_guid: player.guid,
         go_guid,
@@ -288,11 +289,30 @@ fn player_at_fire(
     (distance_sq < range * range).then_some(player)
 }
 
-#[reducer]
-pub fn advance_murloc_wave(ctx: &ReducerContext, wave: MurlocWave) {
-    if !time::scheduler_authorized(ctx) {
-        return;
+// npc_murkdeepAI::UpdateAI uses timer < diff, so equality waits a tick.
+pub(crate) fn update_murlocs(ctx: &ReducerContext, scope: &crate::creatures::TickScope) {
+    let now = time::now_ms(ctx);
+    let rows = ctx.db.game_murloc_wave();
+    for wave in rows
+        .by_due()
+        .filter(..now)
+        .filter(|wave| scope.owns(wave.creature_guid, wave.instance_id))
+        .collect::<Vec<_>>()
+    {
+        rows.creature_guid().delete(wave.creature_guid);
+        advance_murloc_wave(ctx, wave, now);
     }
+}
+
+fn next_wave(phase: u8, cancelled: bool, now: u64) -> (u8, u64) {
+    if cancelled {
+        (0, now)
+    } else {
+        (phase + 1, now + 30_000)
+    }
+}
+
+fn advance_murloc_wave(ctx: &ReducerContext, wave: MurlocWave, now: u64) {
     let Some(mut boss) = ctx
         .db
         .game_world_entity()
@@ -305,14 +325,11 @@ pub fn advance_murloc_wave(ctx: &ReducerContext, wave: MurlocWave) {
     if wave.life_seq == 0 || mobility::summon_life_seq(ctx, boss.guid) != wave.life_seq {
         return;
     }
-    let Some(player) = player_at_fire(ctx, &wave, &boss) else {
+    if wave.phase == 0 {
         crate::creatures::despawn_creature_entity(ctx, boss.guid);
         return;
-    };
-    let entrant = Entrant {
-        ctx,
-        player: &player,
-    };
+    }
+    let mut cancelled = false;
     let (entry, points) = match wave.phase {
         1 => (2202, &POINTS[..]),
         2 => (2205, &POINTS[..2]),
@@ -321,17 +338,33 @@ pub fn advance_murloc_wave(ctx: &ReducerContext, wave: MurlocWave) {
     };
     let orientation = crate::world::position(ctx, &boss).orientation;
     for &[x, y, z] in points {
-        if let Some(guid) = entrant.summon_from(
+        if let Ok(guid) = crate::creatures::place_temporary_summon(
+            ctx,
             &boss,
             entry,
-            [x, y, z, orientation],
-            600_000,
-            SummonDespawn::TimedOrDead,
+            crate::creatures::SummonLocation {
+                x,
+                y,
+                z,
+                orientation,
+                lifetime_ms: 600_000,
+                despawn: SummonDespawn::TimedOrDead,
+            },
         ) {
-            crate::combat::arm_creature_engagement(ctx, guid, player.guid, true);
+            // JustSummoned resolves the entrant after creating each member.
+            if let Some(player) = player_at_fire(ctx, &wave, &boss) {
+                crate::combat::arm_creature_engagement(ctx, guid, player.guid, true);
+            } else {
+                crate::creatures::despawn_creature_entity(ctx, guid);
+                cancelled = true;
+            }
         }
     }
     if wave.phase == 3 {
+        let Some(player) = player_at_fire(ctx, &wave, &boss) else {
+            crate::creatures::despawn_creature_entity(ctx, boss.guid);
+            return;
+        };
         if mobility::set_react_state(ctx, boss.guid, CreatureReactState::Aggressive).is_err() {
             return;
         }
@@ -341,10 +374,19 @@ pub fn advance_murloc_wave(ctx: &ReducerContext, wave: MurlocWave) {
         crate::combat::arm_creature_engagement(ctx, boss.guid, player.guid, true);
         return;
     }
+    let (phase, due_ms) = next_wave(wave.phase, cancelled, now);
     ctx.db.game_murloc_wave().insert(MurlocWave {
-        scheduled_id: 0,
-        scheduled_at: after(ctx, 30_000),
-        phase: wave.phase + 1,
+        phase,
+        due_ms,
         ..wave
     });
+}
+
+#[test]
+fn murkdeep_rearms_from_the_ai_update_and_defers_cancelled_wave_cleanup() {
+    assert_eq!(next_wave(1, false, 1_500), (2, 31_500));
+    assert_eq!(next_wave(2, false, 32_000), (3, 62_000));
+    for phase in [1, 2] {
+        assert_eq!(next_wave(phase, true, 32_000), (0, 32_000));
+    }
 }

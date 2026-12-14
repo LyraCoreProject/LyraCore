@@ -537,6 +537,15 @@ pub(crate) fn load_creature(
     Ok(())
 }
 
+/// A dialogue actor can still have a corpse or have already decayed.
+pub(crate) fn restore_actor(ctx: &ReducerContext, guid: u64) {
+    if ctx.db.game_world_entity().guid().find(guid).is_some() {
+        respawn_corpse(ctx, guid);
+    } else {
+        let _ = start_new_life(ctx, guid, false);
+    }
+}
+
 /// Scripted immediate respawns share the same teardown and life counter as timed ones.
 pub(crate) fn respawn_corpse(ctx: &ReducerContext, guid: u64) {
     if ctx
@@ -650,10 +659,13 @@ pub(crate) fn show_spawn_for_events(ctx: &ReducerContext, source_guid: u64, show
         + arm_shown_spawn(ctx, source_guid)
 }
 
-/// A hidden spawn and its copies leave through `despawn_creature_entity` with both timers off.
+/// A stopped pool keeps its dead members' respawn times across event starts.
+/// Move a corpse's deadline onto the spawn before despawning clears its timer.
 pub(crate) fn hide_spawn_for_events(ctx: &ReducerContext, source_guid: u64) -> usize {
     let spawns = ctx.db.game_creature_spawn();
     let entities = ctx.db.game_world_entity();
+    let keep_respawn = crate::creatures::population::is_pool_member(ctx, source_guid)
+        && crate::game_events::pool_event_stopped(ctx, source_guid);
     let mut changed = 0;
     for mut spawn in spawn_and_copies(ctx, source_guid) {
         let in_world = entities.guid().find(spawn.guid).is_some();
@@ -662,10 +674,19 @@ pub(crate) fn hide_spawn_for_events(ctx: &ReducerContext, source_guid: u64) -> u
         if !in_world && timers_off {
             continue;
         }
+        let respawn_at = if keep_respawn {
+            ctx.db
+                .game_creature_corpse_timer()
+                .creature_guid()
+                .find(spawn.guid)
+                .map_or(spawn.respawn_at, |timer| timer.respawn_at)
+        } else {
+            crate::time::timer_never(ctx)
+        };
         if in_world {
             crate::creatures::despawn_creature_entity(ctx, spawn.guid);
         }
-        spawn.respawn_at = crate::time::timer_never(ctx);
+        spawn.respawn_at = respawn_at;
         spawn.despawn_at = crate::time::timer_never(ctx);
         spawns.guid().update(spawn);
         changed += 1;
@@ -688,19 +709,18 @@ fn arm_shown_spawn(ctx: &ReducerContext, source_guid: u64) -> usize {
     for mut spawn in rows {
         let instance_zero = spawn.instance_id == 0
             && lyracore_shared::instance::has_instance_population(spawn.map_id);
-        if entities.guid().find(spawn.guid).is_some()
-            || instance_zero
-            || !crate::time::is_never(ctx, spawn.respawn_at)
-        {
+        if entities.guid().find(spawn.guid).is_some() || instance_zero {
             continue;
         }
-        if spawn.instance_id == 0 {
-            let Some(entry) = crate::creatures::population::entry_for_spawn(ctx, &spawn) else {
-                continue;
-            };
-            if entry != spawn.entry && (spawn.source_guid != 0 || copied_entries.contains(&entry)) {
-                continue;
-            }
+        let Some(entry) = crate::creatures::population::entry_for_spawn(ctx, &spawn) else {
+            continue;
+        };
+        if entry != spawn.entry && (spawn.source_guid != 0 || copied_entries.contains(&entry)) {
+            continue;
+        }
+        // Even a pool with no living members must reserve its places now.
+        if !crate::time::is_never(ctx, spawn.respawn_at) {
+            continue;
         }
         spawn.respawn_at = crate::time::now(ctx);
         spawns.guid().update(spawn);

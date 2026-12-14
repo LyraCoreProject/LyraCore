@@ -472,9 +472,31 @@ fn root_population(ctx: &ReducerContext, id: u64) -> Option<CreaturePopulation> 
     Some(pool)
 }
 
+/// PoolGroup::SpawnObject restores members with a pending respawn before
+/// rolling the remaining slots. The copy, if any, owns the chosen entry.
+fn pending_place(ctx: &ReducerContext, source: u64, instance: u64) -> Option<PopulationAssignment> {
+    let spawns = ctx.db.game_creature_spawn();
+    let now = crate::time::now(ctx);
+    spawns
+        .guid()
+        .find(source)
+        .into_iter()
+        .chain(spawns.by_source_guid().filter(source))
+        .find(|spawn| {
+            spawn.instance_id == instance
+                && spawn.respawn_at > now
+                && !crate::time::is_never(ctx, spawn.respawn_at)
+        })
+        .map(|spawn| PopulationAssignment {
+            source_guid: source,
+            entry: spawn.entry,
+        })
+}
+
 fn select_tree(
     ctx: &ReducerContext,
     population: &CreaturePopulation,
+    restoring: Option<u64>,
     honour_event_ids: bool,
     draw: &mut impl FnMut() -> u64,
 ) -> Result<Vec<PopulationAssignment>, String> {
@@ -493,7 +515,23 @@ fn select_tree(
         .filter(population.population_id)
         .collect();
     if children.is_empty() {
-        return Ok(select_pool(population.max_count, &members, draw));
+        let limit = population.max_count;
+        let Some(instance) = restoring else {
+            return Ok(select_pool(limit, &members, draw));
+        };
+        let mut members = members;
+        let mut saved: Vec<_> = members
+            .iter()
+            .filter(|member| !member.kept_out)
+            .filter_map(|member| pending_place(ctx, member.guid, instance))
+            .take(limit as usize)
+            .collect();
+        let slots = limit - saved.len() as u32;
+        if slots > 0 {
+            keep_out_holders(&mut members, &saved);
+            saved.extend(select_pool_slots(limit, slots, &members, draw));
+        }
+        return Ok(saved);
     }
     children.sort_by_key(|child| child.population_id);
     let mut selected = Vec::new();
@@ -509,7 +547,7 @@ fn select_tree(
             break;
         };
         held.insert(child.population_id);
-        selected.extend(select_tree(ctx, child, honour_event_ids, draw)?);
+        selected.extend(select_tree(ctx, child, restoring, honour_event_ids, draw)?);
     }
     let remaining = population.max_count - held.len() as u32;
     if remaining > 0 {
@@ -548,7 +586,25 @@ pub(crate) fn entry_for_spawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> Op
             .find(|assignment| assignment.source_guid == source_guid)
             .map(|assignment| assignment.entry);
     }
-    let parsed = select_tree(ctx, &definition, !links_exist, &mut || ctx.random::<u64>());
+    use crate::game_events::game_event_link;
+    let gated = definition.is_pool
+        && links_exist
+        && ctx
+            .db
+            .game_event_link()
+            .by_spawn()
+            .filter(source_guid)
+            .any(|link| !link.while_inactive);
+    if gated && crate::game_events::pool_event_stopped(ctx, source_guid) {
+        return None;
+    }
+    let parsed = select_tree(
+        ctx,
+        &definition,
+        gated.then_some(spawn.instance_id),
+        !links_exist,
+        &mut || ctx.random::<u64>(),
+    );
     let assignments = match parsed {
         Ok(assignments) => assignments,
         Err(error) => {
@@ -635,29 +691,99 @@ fn arm_place(ctx: &ReducerContext, place: &PopulationAssignment, from: Timestamp
     spawns.guid().update(spawn);
 }
 
-/// Moves the open-world places of the spawn's pool after the Game Event pass shows or hides it;
-/// docs/schema.md#game-events. Returns the spawn rows it changed.
+/// Each loaded map has its own pool roll. A stopped pool has no selection,
+/// so find runs by map even when there is no copy of the linked spawn yet.
 pub(crate) fn follow_events(ctx: &ReducerContext, source_guid: u64, shows: bool) -> usize {
-    let Some((population, mut selection)) = rolled_world_pool(ctx, source_guid) else {
+    use crate::instance::game_instance;
+    let Some(member) = ctx
+        .db
+        .game_creature_population_member()
+        .source_guid()
+        .find(source_guid)
+    else {
+        return 0;
+    };
+    let Some(population) = root_population(ctx, member.population_id).filter(|pool| {
+        pool.is_pool && pool.world_state_condition == 0 && pool.world_state_expression == 0
+    }) else {
         return 0;
     };
     let selections = ctx.db.game_creature_population_selection();
     if !shows && crate::game_events::pool_event_stopped(ctx, source_guid) {
-        // The `events` import links every member of an event's pool to that event, so one member's
-        // stop is the whole pool's.
-        selections.id().delete(&selection.id);
-        let members: Vec<u64> = ctx
+        let ids: Vec<_> = selections
+            .by_population()
+            .filter(population.population_id)
+            .map(|row| row.id)
+            .collect();
+        if ids.is_empty() {
+            return 0;
+        }
+        for id in ids {
+            selections.id().delete(id);
+        }
+        return ctx
             .db
             .game_creature_population_member()
             .by_population()
             .filter(population.population_id)
-            .map(|member| member.source_guid)
-            .collect();
-        return members
-            .into_iter()
-            .map(|guid| crate::creatures::hide_spawn_for_events(ctx, guid))
+            .map(|member| crate::creatures::hide_spawn_for_events(ctx, member.source_guid))
             .sum();
     }
+    let mut changed = 0;
+    if let Some(selection) = selections
+        .id()
+        .find(selection_id(population.population_id, 0))
+    {
+        changed += refill_event_pool(ctx, &population, selection, source_guid, shows);
+    }
+    if !crate::instance::hosts_instance_populations(ctx) {
+        return changed;
+    }
+    let Some(mut source) = ctx.db.game_creature_spawn().guid().find(source_guid) else {
+        return changed;
+    };
+    for run in ctx.db.game_instance().by_map().filter(&source.map_id) {
+        if crate::instance::unloaded(ctx, run.instance_id) {
+            continue;
+        }
+        let id = selection_id(population.population_id, run.instance_id);
+        if let Some(selection) = selections.id().find(&id) {
+            changed += refill_event_pool(ctx, &population, selection, source_guid, shows);
+        } else if shows {
+            source.instance_id = run.instance_id;
+            source.source_guid = source_guid;
+            let _ = entry_for_spawn(ctx, &source);
+            if let Some(selection) = selections.id().find(&id) {
+                for place in selection.assignments {
+                    changed += usize::from(arm_copy(ctx, run.instance_id, &place));
+                }
+            }
+        }
+    }
+    changed
+}
+
+fn arm_copy(ctx: &ReducerContext, instance: u64, place: &PopulationAssignment) -> bool {
+    match crate::instance::arm_pool_copy(ctx, instance, place.source_guid, place.entry) {
+        Ok(armed) => armed,
+        Err(error) => {
+            log::error!(
+                "instance {instance} cannot arm pool member {}: {error}",
+                place.source_guid
+            );
+            false
+        }
+    }
+}
+
+fn refill_event_pool(
+    ctx: &ReducerContext,
+    population: &CreaturePopulation,
+    mut selection: CreaturePopulationSelection,
+    source_guid: u64,
+    shows: bool,
+) -> usize {
+    let selections = ctx.db.game_creature_population_selection();
     let held = selection.assignments.len();
     if !shows {
         selection
@@ -668,7 +794,7 @@ pub(crate) fn follow_events(ctx: &ReducerContext, source_guid: u64, shows: bool)
     if !released && held >= population.max_count as usize {
         return 0;
     }
-    let mut members = match rollable_members(ctx, &population, false) {
+    let mut members = match rollable_members(ctx, population, false) {
         Ok(members) => members,
         Err(error) => {
             log::error!(
@@ -686,11 +812,15 @@ pub(crate) fn follow_events(ctx: &ReducerContext, source_guid: u64, shows: bool)
             break;
         };
         let place = assignment(member, &mut draw);
-        arm_place(ctx, &place, crate::time::now(ctx));
+        if selection.instance_id == 0 {
+            arm_place(ctx, &place, crate::time::now(ctx));
+            taken += 1;
+        } else {
+            taken += usize::from(arm_copy(ctx, selection.instance_id, &place));
+        }
         selection.assignments.push(place);
-        taken += 1;
     }
-    if released || taken > 0 {
+    if released || selection.assignments.len() > held {
         selections.id().update(selection);
     }
     taken

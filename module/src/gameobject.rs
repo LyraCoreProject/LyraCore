@@ -1297,38 +1297,34 @@ pub(crate) fn pool_member_used_up(ctx: &ReducerContext, guid: u64) -> bool {
         return false;
     };
     despawn_point(ctx, scope, member.point_id);
-    let parent = ctx
+    update_pool(ctx, scope, member.pool_id, None);
+    true
+}
+
+/// PoolManager::UpdatePool rotates a selected child at its parent, even when the
+/// trigger is an event ending and the point itself has no live object.
+fn update_pool(
+    ctx: &ReducerContext,
+    scope: PoolScope,
+    pool_id: u32,
+    fence: Option<&MapFence>,
+) -> bool {
+    let timing = PoolTiming::AfterRespawnDelay;
+    let Some(parent) = ctx
         .db
         .game_gameobject_pool_link()
         .pool_id()
-        .find(member.pool_id)
+        .find(pool_id)
         .map(|link| link.parent_pool_id)
-        .filter(|&parent| parent != 0);
-    // vmangos UpdatePool: a nested pool hands its place to a free sibling.
-    let moved = parent.is_some_and(|parent| {
-        fill_children(
-            ctx,
-            scope,
-            parent,
-            PoolTiming::AfterRespawnDelay,
-            None,
-            Some(member.pool_id),
-            0,
-        )
-    });
+        .filter(|&parent| parent != 0)
+    else {
+        return fill_members(ctx, scope, pool_id, timing, fence, 0) > 0;
+    };
+    let moved = fill_children(ctx, scope, parent, timing, fence, Some(pool_id), 0);
     if moved {
-        despawn_pool(ctx, scope, member.pool_id, 0);
-    } else if parent.is_none() {
-        fill_members(
-            ctx,
-            scope,
-            member.pool_id,
-            PoolTiming::AfterRespawnDelay,
-            None,
-            0,
-        );
+        despawn_pool(ctx, scope, pool_id, 0);
     }
-    true
+    moved
 }
 
 /// Deletes `gathered_guid` and rolls the pool's members up again at once.
@@ -1352,25 +1348,50 @@ fn arm_world_root(ctx: &ReducerContext, pool_id: u32, fence: &MapFence) {
     }
 }
 
-/// Rolls a Game Event's top-level open-world pool, or takes it down, unless it is so already.
-/// Returns whether it changed.
-pub(crate) fn show_event_pool(ctx: &ReducerContext, pool_id: u32, shows: bool) -> bool {
-    if pool_is_active(ctx, PoolScope::World, pool_id, 0) == shows {
-        return false;
+/// PoolManager::SpawnPoolInMaps and UpdatePoolInMaps visit each loaded copy of the map.
+fn event_scopes(ctx: &ReducerContext, map: Option<u32>) -> Vec<PoolScope> {
+    use crate::instance::game_instance;
+    let mut scopes = Vec::new();
+    if map.is_none_or(|map| !crate::instance::is_instanceable(ctx, map)) {
+        scopes.push(PoolScope::World);
     }
-    if shows {
-        spawn_pool(
-            ctx,
-            PoolScope::World,
-            pool_id,
-            PoolTiming::Now,
-            Some(&MapFence::instanceable(ctx)),
-            0,
+    if let Some(map_id) = map.filter(|_| crate::instance::hosts_instance_populations(ctx)) {
+        scopes.extend(
+            ctx.db
+                .game_instance()
+                .by_map()
+                .filter(&map_id)
+                .filter(|run| !crate::instance::unloaded(ctx, run.instance_id))
+                .map(|run| PoolScope::Instance {
+                    instance_id: run.instance_id,
+                    map_id,
+                }),
         );
-    } else {
-        despawn_pool(ctx, PoolScope::World, pool_id, 0);
     }
-    true
+    scopes
+}
+
+pub(crate) fn show_event_pool(ctx: &ReducerContext, pool_id: u32, shows: bool) -> usize {
+    let map = ctx
+        .db
+        .game_gameobject_pool_link()
+        .pool_id()
+        .find(pool_id)
+        .map(|link| link.map_id);
+    let mut changed = 0;
+    for scope in event_scopes(ctx, map) {
+        if pool_is_active(ctx, scope, pool_id, 0) == shows {
+            continue;
+        }
+        if shows {
+            let fence = (scope == PoolScope::World).then(|| MapFence::instanceable(ctx));
+            spawn_pool(ctx, scope, pool_id, PoolTiming::Now, fence.as_ref(), 0);
+        } else {
+            despawn_pool(ctx, scope, pool_id, 0);
+        }
+        changed += 1;
+    }
+    changed
 }
 
 pub(crate) fn arm_pool(ctx: &ReducerContext, pool_id: u32) {
@@ -1914,10 +1935,6 @@ pub(crate) fn show_for_events(ctx: &ReducerContext, guid: u64, shows: bool) -> b
 /// A pool point linked to an event's absence: a hidden one that is up leaves and its pool rolls
 /// again, and a returned one can win an empty place (vmangos `PoolManager::UpdatePool`).
 fn show_pool_point_for_events(ctx: &ReducerContext, point_id: u64, shows: bool) -> bool {
-    if !shows {
-        return PoolScope::World.active_guid(ctx, point_id).is_some()
-            && pool_member_used_up(ctx, pool_point_guid(point_id));
-    }
     let Some(member) = ctx
         .db
         .game_gameobject_pool_member()
@@ -1926,14 +1943,31 @@ fn show_pool_point_for_events(ctx: &ReducerContext, point_id: u64, shows: bool) 
     else {
         return false;
     };
-    let scope = PoolScope::World;
-    let timing = PoolTiming::AfterRespawnDelay;
-    let fence = MapFence::instanceable(ctx);
-    if pool_is_active(ctx, scope, member.pool_id, 0) {
-        return fill_members(ctx, scope, member.pool_id, timing, Some(&fence), 0) > 0;
+    let mut changed = false;
+    for scope in event_scopes(ctx, Some(member.map_id)) {
+        if !shows {
+            if let Some(guid) = scope.active_guid(ctx, point_id) {
+                changed |= pool_member_used_up(ctx, guid);
+            }
+            continue;
+        }
+        let fence = (scope == PoolScope::World).then(|| MapFence::instanceable(ctx));
+        if pool_is_active(ctx, scope, member.pool_id, 0) {
+            changed |= update_pool(ctx, scope, member.pool_id, fence.as_ref());
+        } else {
+            let top = top_pool(ctx, member.pool_id);
+            changed |= crate::game_events::pool_shows(ctx, top)
+                && spawn_pool(
+                    ctx,
+                    scope,
+                    top,
+                    PoolTiming::AfterRespawnDelay,
+                    fence.as_ref(),
+                    0,
+                );
+        }
     }
-    let top = top_pool(ctx, member.pool_id);
-    crate::game_events::pool_shows(ctx, top) && spawn_pool(ctx, scope, top, timing, Some(&fence), 0)
+    changed
 }
 
 fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) {

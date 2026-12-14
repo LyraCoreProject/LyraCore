@@ -199,6 +199,57 @@ fn a_new_leader_takes_the_group_to_its_own_run_and_the_old_leader_keeps_the_grou
     );
 }
 
+fn leave_with_a_bound_heir(shard: &Standalone) -> (String, u64) {
+    shard.assert_call("set_gm_level", &["\"Tester\"", "0"]);
+    let heir = create_character(shard, "Heir");
+    let other = create_character(shard, "Other");
+    let heirs_run = enter(shard, heir);
+    join(shard, LEADER, heir);
+    join(shard, LEADER, other);
+    let run = enter(shard, LEADER);
+    assert_eq!(enter(shard, other), run);
+    for guid in [LEADER, other] {
+        shard.assert_sql(&format!(
+            "UPDATE game_character SET online = true WHERE guid = {guid}"
+        ));
+    }
+    group_op(shard, LEAVE, LEADER, 0, 0);
+    assert_eq!(holder_of(shard, &run), LEADER);
+    assert_eq!(owner_of(shard, &heirs_run), group_of(shard, heir));
+    (run, other)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn members_standing_in_the_run_given_to_the_leaver_do_not_count_down() {
+    let shard = realm("dungeon-run-retained-members");
+    let (_, other) = leave_with_a_bound_heir(&shard);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT instance_id FROM game_instance_removal WHERE character_guid = {other}"
+        ))
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_leaver_counts_down_even_when_it_keeps_the_nonpermanent_run() {
+    let shard = realm("dungeon-run-leaver-countdown");
+    let (run, _) = leave_with_a_bound_heir(&shard);
+    let timers = shard.query_rows(&format!(
+        "SELECT instance_id FROM game_instance_removal WHERE character_guid = {LEADER}"
+    ));
+    assert_eq!(timers[0]["instance_id"], run);
+    shard.assert_call("debug_expire_instance_removal", &[&LEADER.to_string()]);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT pending_instance_id FROM game_character WHERE guid = {LEADER}"
+        ))[0]["pending_instance_id"],
+        "0"
+    );
+    assert_eq!(holder_of(&shard, &run), LEADER);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_last_member_in_the_groups_run_keeps_it_when_the_group_disbands() {

@@ -772,6 +772,7 @@ fn despawn_tracked(ctx: &ReducerContext, tracked: &[EncounterSpawn]) {
 pub(crate) fn sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) {
     dungeons::notifications::clear(ctx, instance_id);
     blackrock_depths::thunderbrew::clear(ctx, instance_id);
+    dungeons::blackrock_spire::stadium::clear(ctx, instance_id);
     dungeons::blackfathom::clear(ctx, instance_id);
     dungeons::sunken_temple::hakkar::clear(ctx, instance_id);
     dungeons::dialogue::clear(ctx, instance_id);
@@ -792,9 +793,11 @@ pub(crate) fn sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) {
     despawn_tracked(ctx, &tracked);
     let states = ctx.db.game_encounter_state();
 
+    let unloading_raid = crate::instance::unloaded(ctx, instance_id);
     let stale: Vec<u64> = states
         .by_pair()
         .filter(&instance_id)
+        .filter(|row| !unloading_raid || row.state != ENCOUNTER_DONE)
         .map(|r| r.id)
         .collect();
     for id in stale {

@@ -53,6 +53,53 @@ pub struct InstanceSave {
     pub reset_at_micros: i64,
 }
 
+/// Permanent Group binds are independent of a run's temporary owner.
+/// Several Groups can share a save through their leaders' personal binds.
+#[table(
+    accessor = game_raid_group_bind,
+    index(accessor = by_group, btree(columns = [group_id])),
+    index(accessor = by_instance, btree(columns = [instance_id]))
+)]
+pub struct RaidGroupBind {
+    #[primary_key]
+    pub id: u128,
+    pub group_id: u64,
+    pub instance_id: u64,
+}
+
+crate::outside_table_catalog!(game_raid_group_bind);
+
+fn group_key(group: u64, map: u32) -> u128 {
+    (u128::from(group) << 32) | u128::from(map)
+}
+
+pub(crate) fn bind_group(ctx: &ReducerContext, group: u64, map: u32, instance: u64) {
+    let binds = ctx.db.game_raid_group_bind();
+    let id = group_key(group, map);
+    binds.id().delete(id);
+    binds.insert(RaidGroupBind {
+        id,
+        group_id: group,
+        instance_id: instance,
+    });
+}
+
+pub(crate) fn group_run(ctx: &ReducerContext, group: u64, map: u32) -> Option<u64> {
+    let bind = ctx
+        .db
+        .game_raid_group_bind()
+        .id()
+        .find(group_key(group, map))?;
+    save_of(ctx, map, bind.instance_id).map(|save| save.instance_id)
+}
+
+pub(crate) fn forget_group(ctx: &ReducerContext, group: u64) {
+    let binds = ctx.db.game_raid_group_bind();
+    for bind in binds.by_group().filter(group).collect::<Vec<_>>() {
+        binds.id().delete(bind.id);
+    }
+}
+
 /// One row per raid map; each firing rewrites its row with the wait to the next notice.
 #[table(accessor = game_raid_reset_schedule, scheduled(fire_raid_reset))]
 pub struct RaidResetSchedule {
@@ -154,6 +201,16 @@ fn ensure_schedule(ctx: &ReducerContext, map_id: u32, reset_days: u32) -> i64 {
     reset_at
 }
 
+/// An unsaved raid can also outlive its loaded map. Its reset must be
+/// armed even when no boss has yet called PermBindAllPlayers.
+pub(crate) fn ensure_raid_reset(ctx: &ReducerContext, map: u32) -> bool {
+    let Some(days) = reset_days(ctx, map) else {
+        return false;
+    };
+    ensure_schedule(ctx, map, days);
+    true
+}
+
 /// Arms the Raid Reset of every imported raid map; `init` and the post-publish repair call it.
 pub(crate) fn arm_reset_schedules(ctx: &ReducerContext) -> u64 {
     let maps: Vec<(u32, u32)> = ctx
@@ -214,7 +271,7 @@ fn reset_map(ctx: &ReducerContext, map_id: u32) {
     }
     let saves = ctx.db.game_instance_save();
     for save in saves.by_map().filter(&map_id).collect::<Vec<_>>() {
-        saves.instance_id().delete(save.instance_id);
+        forget_run(ctx, save.instance_id);
     }
     crate::instance::reset_runs_of_map(ctx, map_id);
     log::info!("Raid Reset of map {map_id}");
@@ -242,28 +299,28 @@ pub(crate) fn creature_died(
     {
         return;
     }
-    let by_player = killer.is_some_and(|killer| {
-        (killer == victim.guid && !tappers.is_empty()) || controlled_by_player(ctx, killer)
+    let player = killer.and_then(|killer| {
+        if killer == victim.guid {
+            return tappers.first().copied();
+        }
+        let entities = ctx.db.game_world_entity();
+        let unit = entities.guid().find(killer)?;
+        if unit.is_player() {
+            return Some(killer);
+        }
+        entities
+            .guid()
+            .find(unit.owner_guid)
+            .filter(|owner| owner.is_player())
+            .map(|owner| owner.guid)
     });
-    if by_player {
-        save_run(ctx, victim.map_id, victim.instance_id, days);
+    if let Some(player) = player {
+        save_run(ctx, victim.map_id, victim.instance_id, days, player);
     }
 }
 
-fn controlled_by_player(ctx: &ReducerContext, guid: u64) -> bool {
-    let entities = ctx.db.game_world_entity();
-    entities.guid().find(guid).is_some_and(|unit| {
-        unit.is_player()
-            || (unit.owner_guid != 0
-                && entities
-                    .guid()
-                    .find(unit.owner_guid)
-                    .is_some_and(|owner| owner.is_player()))
-    })
-}
-
-/// vmangos `DungeonMap::PermBindAllPlayers`: everyone inside the run takes a Raid Lockout to it.
-fn save_run(ctx: &ReducerContext, map_id: u32, instance_id: u64, reset_days: u32) {
+/// DungeonMap::PermBindAllPlayers binds the killer's Group only if its leader is inside.
+fn save_run(ctx: &ReducerContext, map_id: u32, instance_id: u64, reset_days: u32, player: u64) {
     // PermBindAllPlayers sends anyone still inside a resetting raid home.
     // A late kill must never recreate the save that the reset just removed.
     if !crate::instance::run_is_live(ctx, instance_id, map_id) {
@@ -275,7 +332,15 @@ fn save_run(ctx: &ReducerContext, map_id: u32, instance_id: u64, reset_days: u32
         return;
     }
     let reset_at = save_deadline(ctx, map_id, instance_id, reset_days);
-    for guid in crate::instance::players_in(ctx, map_id, instance_id) {
+    use crate::game_group;
+    let inside = crate::instance::players_in(ctx, map_id, instance_id);
+    if let Some(group) = crate::group::group_of(ctx, player)
+        .and_then(|member| ctx.db.game_group().group_id().find(member.group_id))
+        .filter(|group| inside.contains(&group.leader_guid))
+    {
+        bind_group(ctx, group.group_id, map_id, instance_id);
+    }
+    for guid in inside {
         lock(ctx, guid, map_id, instance_id, reset_at);
     }
 }
@@ -346,9 +411,14 @@ pub(crate) fn save_of(ctx: &ReducerContext, map_id: u32, instance_id: u64) -> Op
         .filter(|save| save.map_id == map_id && !lapsed(save.reset_at_micros, now_micros(ctx)))
 }
 
-/// vmangos `DungeonMap::BindPlayerOrGroupOnEnter`: entering a saved run locks the Character to it.
+/// DungeonMap::BindPlayerOrGroupOnEnter propagates only a permanent Group bind.
 pub(crate) fn lock_on_entry(ctx: &ReducerContext, guid: u64, map_id: u32, instance_id: u64) {
-    if let Some(save) = save_of(ctx, map_id, instance_id) {
+    let Some(save) = save_of(ctx, map_id, instance_id) else {
+        return;
+    };
+    if crate::group::group_of(ctx, guid)
+        .is_some_and(|member| group_run(ctx, member.group_id, map_id) == Some(instance_id))
+    {
         lock(ctx, guid, map_id, instance_id, save.reset_at_micros);
     }
 }
@@ -419,6 +489,10 @@ pub(crate) fn keeps_run(ctx: &ReducerContext, instance_id: u64) -> bool {
 }
 
 pub(crate) fn forget_run(ctx: &ReducerContext, instance_id: u64) {
+    let binds = ctx.db.game_raid_group_bind();
+    for bind in binds.by_instance().filter(instance_id).collect::<Vec<_>>() {
+        binds.id().delete(bind.id);
+    }
     ctx.db
         .game_instance_save()
         .instance_id()

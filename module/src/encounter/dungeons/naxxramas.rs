@@ -368,8 +368,16 @@ pub(super) fn combat(ctx: &ReducerContext, boss: &WorldEntity, engaged: bool) {
     dialogue::say_by_guid(ctx, boss.guid, 13041 + ctx.random::<u32>() % 3);
 }
 
+/// instance_naxxramas::WingsAreCleared checks every field before TYPE_SAPPHIRON.
+pub(crate) fn wings_cleared(mut state: impl FnMut(u32) -> u8) -> bool {
+    (0..13).all(|field| state(key(MAP, field)) == ENCOUNTER_DONE)
+}
+
 pub(super) fn died(ctx: &ReducerContext, boss: &WorldEntity, id: u32) {
     upsert_state_row(ctx, boss.instance_id, id, ENCOUNTER_DONE, 0);
+    if !matches!(id, NOTH | HEIGAN) {
+        return;
+    }
     set_object(ctx, boss, ENTRANCE, true);
     if id == NOTH {
         set_object(ctx, boss, 181201, true);

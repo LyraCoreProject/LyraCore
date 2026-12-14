@@ -156,6 +156,7 @@ pub fn sync_group_mirror(
     }
     if effective_members.is_empty() {
         groups.group_id().delete(group_id);
+        crate::raid_lockout::forget_group(ctx, group_id);
         store_group_revision(ctx, group_id, roster_revision, false);
         roster_changed(ctx, membership_changed, &effective_members);
         return Ok(());
