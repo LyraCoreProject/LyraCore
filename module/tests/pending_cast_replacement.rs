@@ -3,7 +3,9 @@ mod support;
 use std::collections::BTreeMap;
 
 use lyracore_package_delta::fixture_ids::{PROFESSION_TRAINER_ENTRY, TEST_WOLF_ENTRY};
+use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::guid;
+use lyracore_shared::spell::taxonomy::{A_FLAG, E_SANCTUARY, T_SELF};
 use support::Standalone;
 
 const PLAYER_GUID: u64 = 1;
@@ -74,6 +76,116 @@ fn a_new_timed_cast_replaces_only_the_casters_pending_rows() {
         ["101.5", "102.25", "103.75"],
     );
     assert_one_shot(player);
+}
+
+const PERMANENT_FEIGN_DEATH: u32 = 29266;
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn permanent_feign_death_interrupts_a_hostile_cast_at_the_creature() {
+    let mut standalone = Standalone::start("permanent-feign-death-interrupt");
+    standalone.publish_module();
+    standalone.assert_call("debug_spawn_player_entity", &["1"]);
+    standalone
+        .assert_sql("UPDATE game_spell SET cast_time_ms = 60000, gcd_ms = 0 WHERE spell_id = 8129");
+    // 29266 as the spell import shapes it: a self Dummy Aura (Spell.dbc aura 4).
+    standalone.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &PERMANENT_FEIGN_DEATH),
+            ("name", &"Permanent Feign Death"),
+            ("duration_ms", &600_000),
+            ("gcd_ms", &0),
+        ],
+    );
+    standalone.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(PERMANENT_FEIGN_DEATH, 0)),
+            ("spell_id", &PERMANENT_FEIGN_DEATH),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_1", &4),
+        ],
+    );
+
+    cast_at(&standalone, PLAYER_GUID, TEST_WOLF_GUID, [0.0, 0.0, 0.0]);
+    only_cast_for(&pending_casts(&standalone), PLAYER_GUID);
+
+    // vmangos Unit::SetFeignDeath calls InterruptSpellsCastedOnMe.
+    standalone.assert_call(
+        "debug_cast_spell_at",
+        &[
+            &TEST_WOLF_GUID.to_string(),
+            &PERMANENT_FEIGN_DEATH.to_string(),
+            &TEST_WOLF_GUID.to_string(),
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    assert!(
+        !standalone
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {TEST_WOLF_GUID} \
+                 AND spell_id = {PERMANENT_FEIGN_DEATH}"
+            ))
+            .is_empty(),
+        "the wolf feigns death"
+    );
+    assert!(
+        casts_for(&pending_casts(&standalone), PLAYER_GUID).is_empty(),
+        "the Character's Mana Burn at the feigning wolf is interrupted"
+    );
+}
+
+const SANCTUARY: u32 = 14093;
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_sanctuary_stops_the_hostile_cast_at_its_target() {
+    let mut standalone = Standalone::start("sanctuary-interrupt");
+    standalone.publish_module();
+    standalone.assert_call("debug_spawn_player_entity", &["1"]);
+    standalone
+        .assert_sql("UPDATE game_spell SET cast_time_ms = 60000, gcd_ms = 0 WHERE spell_id = 8129");
+    // Vanished (14093) as the spell import shapes it: one self sanctuary effect.
+    standalone.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &SANCTUARY),
+            ("name", &"Vanished"),
+            ("gcd_ms", &0),
+        ],
+    );
+    standalone.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SANCTUARY, 0)),
+            ("spell_id", &SANCTUARY),
+            ("kind", &E_SANCTUARY),
+            ("target", &T_SELF),
+        ],
+    );
+
+    cast_at(&standalone, TEST_WOLF_GUID, PLAYER_GUID, [0.0, 0.0, 0.0]);
+    only_cast_for(&pending_casts(&standalone), TEST_WOLF_GUID);
+
+    standalone.assert_call(
+        "debug_cast_spell_at",
+        &[
+            &PLAYER_GUID.to_string(),
+            &SANCTUARY.to_string(),
+            &PLAYER_GUID.to_string(),
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    assert!(
+        casts_for(&pending_casts(&standalone), TEST_WOLF_GUID).is_empty(),
+        "vmangos EffectSanctuary interrupts the wolf's Mana Burn at the Character"
+    );
 }
 
 fn pending_casts(standalone: &Standalone) -> Vec<SqlRow> {

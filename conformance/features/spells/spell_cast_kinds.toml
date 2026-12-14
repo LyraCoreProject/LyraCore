@@ -1,7 +1,7 @@
 schema_version = 1
 id = "spell_cast_kinds"
 system = "spells"
-scope = "Cheat Death checks the health crossing on each damaging tick. Direct mana drains cap at available mana and return the configured multiple to a different caster. Healing taken combines the strongest percentage of each sign. Shadowmeld links Elusiveness on players. Bestial Wrath maintains four caster-specific immunities. Improved Scorpid Sting links the Stamina penalty to the Strength reduction. Voodoo, Egg Explosion and Summon Blizzard retain the source of delegated casts. Ascendance excludes area spells and first-slot script effects. Spider Web and Magnetic Pull launch their victims toward the caster. Stoneform blocks disease and poison. Create Healthstone uses Improved Healthstone for storage and creation. Reindeer Transformation requires a mount. Dispel Mechanic checks active effects and the holder spell. Mortal Strike checks its current victim against the child range. Frost Blast deals 26 percent of maximum health under the original caster. Possession of an Understudy ends with Mind Exhaustion. Ashbringer forces Scarlet Crusade rank 7 while effect zero is active and stops attacks when the resulting rank is friendly. A cast applies its source effect and custom flag behavior. Ward talents set reflection chance on application. Anubisath reflects both listed schools. A reflected spell returns once to its caster and adds half the outbound travel time. Ignite shares one burn across mages and adds each fire crit’s contribution before mitigation up to five stacks. Silithus Flag Click makes the recipient cast Silithyst and sets contested PvP without refreshing the combat timer. Helpful school immunity spares flag Auras on charmed Characters. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect. Improved Drain Mana deals 15% or 30% of the mana drained as periodic damage. Mark of Kazzak ends at zero mana and makes its victim cast 21058."
+scope = "Cheat Death checks the health crossing on each damaging tick. Direct mana drains cap at available mana and return the configured multiple to a different caster. Healing taken combines the strongest percentage of each sign. Shadowmeld links Elusiveness on players. Bestial Wrath maintains four caster-specific immunities. Improved Scorpid Sting links the Stamina penalty to the Strength reduction. Voodoo, Egg Explosion and Summon Blizzard retain the source of delegated casts. Ascendance excludes area spells and first-slot script effects. Spider Web and Magnetic Pull launch their victims toward the caster. Stoneform blocks disease and poison. Create Healthstone uses Improved Healthstone for storage and creation. Reindeer Transformation requires a mount. Dispel Mechanic checks active effects and the holder spell. Mortal Strike checks its current victim against the child range. Frost Blast deals 26 percent of maximum health under the original caster. Possession of an Understudy ends with Mind Exhaustion. Ashbringer forces Scarlet Crusade rank 7 while effect zero is active and stops attacks when the resulting rank is friendly. A cast applies its source effect and custom flag behavior. Ward talents set reflection chance on application. Anubisath reflects both listed schools. A reflected spell returns once to its caster and adds half the outbound travel time. Ignite shares one burn across mages and adds each fire crit’s contribution before mitigation up to five stacks. Silithus Flag Click makes the recipient cast Silithyst and sets contested PvP without refreshing the combat timer. Helpful school immunity spares flag Auras on charmed Characters. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect. Improved Drain Mana deals 15% or 30% of the mana drained as periodic damage. Mark of Kazzak ends at zero mana and makes its victim cast 21058. A sanctuary effect stops the casts, missiles and attacks hostile units aim at its target; a Vanish also ends the target's combat and threat, and another sanctuary empties a creature target's own threat. A health leech effect damages its target and heals a living caster by the damage after spell bonuses, capped at the target's health, times its multiple. The melee and ranged damage-taken Auras (113, 114, 125 and 126), such as Elune's Grace, Stoneskin Totem and Shadowform, change swings, ranged attacks, weapon Spells and melee or ranged Spells by attack type. An Auto Shot, wand Shoot or cast ranged Weapon Strike that reaches a unit which became school-immune in flight deals nothing and logs an immune miss."
 requests = []
 replies = []
 dependencies = []
@@ -725,12 +725,6 @@ description = "spells.script: Selected source script names have no Module dispat
 path = "importer/src/vmangos_spell.rs"
 symbol = "read"
 evidence = "Compatibility Manifest spells.script; conformance/vmangos-port-census/spell.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "School immunity of a ranged shot is decided when it launches. A unit that becomes immune while an Auto Shot, wand Shoot or cast ranged Weapon Strike travels still takes its damage; vmangos checks a spell with travel time again on impact."
-path = "module/src/combat/swing.rs"
-symbol = "ranged_impact"
-evidence = "Source reading, not measured. At d9173eca, Spell::CheckAtDelay (Spell.cpp:983-1007) marks a unit immune to a delayed spell before DoAllEffectOnTarget; ranged_impact lands the damage frozen at launch. land_spell_impact rechecks a travelling spell's immunity."
 
 [[known_gaps]]
 description = "A missile with both launch damage and Power Burn logs one combined hit but mitigates the two amounts separately. With partial resistance or block the total can differ."
@@ -2165,16 +2159,10 @@ symbol = "summon_totem"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectSummonTotem and src/game/Objects/Totem.cpp Totem::Create, Totem::Update, Totem::Summon and Totem::UnSummon."
 
 [[known_gaps]]
-description = "Spell effect 9 (SPELL_EFFECT_HEALTH_LEECH) has no Module kind: the importer keeps it E_SCRIPTED, so Death Coil neither damages nor heals its caster."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:69 maps it to Spell::EffectHealthLeech (:1852)."
-
-[[known_gaps]]
-description = "Spell effect 79 (SPELL_EFFECT_SANCTUARY) has no Module kind: the importer keeps it E_SCRIPTED, so Vanish and Divine Intervention neither interrupt the casts and attacks on their target nor drop it from combat."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:139 maps it to Spell::EffectSanctuary (:4574)."
+description = "A Vanish (Spell.dbc effect 79 of a rogue spell) stops every attacker and drops every threat link. Under 1.12 vmangos spares contested guards (faction template flag 0x1000): they keep attacking the rogue and keep their threat. vmangos also gives a vanished Character one second in which creatures cannot detect it."
+path = "module/src/spell/sanctuary.rs"
+symbol = "apply"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectSanctuary (:4574) with guardCheck, Unit::InterruptAttacksOnMe and Player::SetCannotBeDetectedTimer."
 
 [[known_gaps]]
 description = "Spell effect 72 (SPELL_EFFECT_ADD_FARSIGHT) has no Module kind: the importer keeps it E_SCRIPTED, so Far Sight and Eagle Eye move no Character's view."
@@ -2193,22 +2181,6 @@ description = "Spell effect 73 (SPELL_EFFECT_SUMMON_POSSESSED) has no Module kin
 path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
 evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:133 maps it to Spell::EffectSummonPossessed (:2916)."
-
-[[known_gaps]]
-description = "Aura type 113 (SPELL_AURA_MOD_RANGED_DAMAGE_TAKEN) imports as A_INERT, so Elune's Grace does not reduce the ranged damage its target takes."
-path = "importer/src/spell_kind.rs"
-symbol = "aura_mod_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:178 (Aura::HandleNoImmediateEffect); src/game/Objects/Unit.cpp Unit::MeleeDamageBonusTaken reads it."
-
-[[tests]]
-path = "importer/src/spell.rs"
-function = "blessing_of_sacrifice_keeps_the_per_hit_amount_and_school_mask"
-rung = "unit"
-
-[[tests]]
-path = "module/tests/aura_charges.rs"
-function = "sacrifice_splits_each_hit_after_shields_and_stops_at_a_mutual_blessing"
-rung = "durable_module"
 
 [[known_gaps]]
 description = "Blessing of Sacrifice logs the transfer through SpellImpactEvent. Its non-melee damage packet omits SPELL_HIT_TYPE_SPLIT and the periodic marker for a transfer from a periodic tick."
@@ -2438,12 +2410,6 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:4763 Spell::EffectStuck uses m_lastSafePosition. importer/src/spell_kind.rs instant_effect_to_kind falls through to E_SCRIPTED and the Module has no built-in teleport for that effect."
 
 [[known_gaps]]
-description = "After a long delay in online sobering, a Character can lose several steps of drunkenness in one update. vmangos subtracts at most 256 and discards the excess time."
-path = "module/src/drunk.rs"
-symbol = "tick_sobering"
-evidence = "At d9173eca, Objects/Player.cpp:1277-1283 calls HandleSobering once if more than ten seconds have accumulated and :777-783 resets the counter to zero. At c16fa4b8f, drunk.rs tick_sobering subtracts 256 for every overdue interval, including intervals while a WorldPort has removed the online Character's entity. Player::Update at :1112-1117 returns outside the world."
-
-[[known_gaps]]
 description = "Muglash’s Brazier Trap (20863) sets Muglash to phase 2 but does not restore the no-interaction flag on the nearest Naga Brazier within 30 yards of the caster."
 path = "module/src/spell/cast/scripted_effect.rs"
 symbol = "apply"
@@ -2620,10 +2586,10 @@ symbol = "place_aura"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2065-2088. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. Core c16fa4b8f module/src/spell/tables.rs:883-936 deletes rows and updates channel, form and diminishing return state without this removal action."
 
 [[known_gaps]]
-description = "Permanent Feign Death 29266 now stops creature movement and combat, clears threat and toggles the feigned state and dead display. It does not interrupt incoming casts or explicitly restore movement when removed."
+description = "Permanent Feign Death 29266 stops creature movement and combat, interrupts the casts and channels that hostile units aim at the creature, clears threat and toggles the feigned state and dead display. It does not explicitly restore movement when removed."
 path = "module/src/spell/scripted_aura.rs"
 symbol = "permanent_feign"
-evidence = "vmangos d9173eca SpellAuras.cpp:2103 and Unit::SetFeignDeath interrupt spells cast at the target and call RestoreMovement on exit. scripted_aura.rs updates the target and its own cast."
+evidence = "vmangos d9173eca SpellAuras.cpp:2103 and Unit::SetFeignDeath call RestoreMovement on exit. scripted_aura.rs updates the target, its own cast and the casts aimed at it."
 
 [[known_gaps]]
 description = "Sentry Totem 6495 does not switch the player camera to the air totem on application or reset it on removal."

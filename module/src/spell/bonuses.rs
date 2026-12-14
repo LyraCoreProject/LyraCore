@@ -1,8 +1,9 @@
 use spacetimedb::ReducerContext;
 
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_DAMAGE_DONE_FLAT, A_MOD_DAMAGE_DONE_PCT, A_MOD_DAMAGE_TAKEN, A_MOD_DAMAGE_TAKEN_FLAT,
-    A_MOD_HEALING_TAKEN, A_MOD_SCHOOL_CRIT, CAST_FLAG_JUDGEMENT_OF_COMMAND,
+    A_MOD_ATTACK_DAMAGE_TAKEN, A_MOD_DAMAGE_DONE_FLAT, A_MOD_DAMAGE_DONE_PCT, A_MOD_DAMAGE_TAKEN,
+    A_MOD_DAMAGE_TAKEN_FLAT, A_MOD_HEALING_TAKEN, A_MOD_SCHOOL_CRIT,
+    CAST_FLAG_JUDGEMENT_OF_COMMAND,
 };
 
 use super::{auras_on, spell_mod, spell_power, SPELLMOD_OP_DAMAGE};
@@ -294,7 +295,64 @@ pub(crate) fn spell_damage_taken(
     if !matches!(hdr.damage_class, 2 | 3) || scripted_spell_bonus(hdr) {
         bonus = bonus.max(-(damage / 2.0));
     }
-    ((damage + bonus) * damage_taken_multiplier(ctx, target, hdr.school_mask)).max(0.0)
+    let multiplier = damage_taken_multiplier(ctx, target, hdr.school_mask);
+    if !matches!(hdr.damage_class, 2 | 3) {
+        return ((damage + bonus) * multiplier).max(0.0);
+    }
+    // MeleeDamageBonusTaken also reads the melee or ranged Auras, the flat one scaled as the
+    // school's.
+    let attack = AttackDamageTaken::of(ctx, target, hdr.damage_class == DAMAGE_CLASS_RANGED);
+    let coefficient = spell_coefficient(ctx, hdr, effect, caster, target, false);
+    bonus += attack.flat as f32 * coefficient * f32::from(stacks.max(1));
+    ((damage + bonus) * multiplier * attack.multiplier).max(0.0)
+}
+
+const DAMAGE_CLASS_RANGED: u8 = 3;
+
+/// vmangos `Unit::MeleeDamageBonusTaken` by attack type: SPELL_AURA_MOD_MELEE_DAMAGE_TAKEN and
+/// its percent for melee, SPELL_AURA_MOD_RANGED_DAMAGE_TAKEN and its percent for ranged.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct AttackDamageTaken {
+    flat: i32,
+    multiplier: f32,
+}
+
+impl AttackDamageTaken {
+    const NONE: Self = Self {
+        flat: 0,
+        multiplier: 1.0,
+    };
+
+    pub(crate) fn of(ctx: &ReducerContext, target: u64, ranged: bool) -> Self {
+        Self::from_auras(
+            auras_on(ctx, target).filter(|aura| aura.eff_kind == A_MOD_ATTACK_DAMAGE_TAKEN),
+            ranged,
+        )
+    }
+
+    fn from_auras(auras: impl Iterator<Item = Aura>, ranged: bool) -> Self {
+        auras
+            .filter(|aura| aura.eff_p0 == i32::from(ranged))
+            .fold(Self::NONE, |taken, aura| {
+                if aura.eff_p1 == 0 {
+                    Self {
+                        flat: taken.flat + amount(&aura),
+                        ..taken
+                    }
+                } else {
+                    Self {
+                        multiplier: taken.multiplier * (100 + amount(&aura)) as f32 / 100.0,
+                        ..taken
+                    }
+                }
+            })
+    }
+
+    /// The damage after a weapon hit's flat points and multipliers, the school's given; never
+    /// below 0.
+    pub(crate) fn scale(self, damage: f32, school_multiplier: f32) -> f32 {
+        ((damage + self.flat as f32) * school_multiplier * self.multiplier).max(0.0)
+    }
 }
 
 fn taken_flat_bonus(
@@ -329,6 +387,7 @@ pub(crate) struct WeaponDamageTaken {
     flat: i32,
     multiplier: f32,
     physical: bool,
+    attack: AttackDamageTaken,
 }
 
 impl WeaponDamageTaken {
@@ -337,9 +396,10 @@ impl WeaponDamageTaken {
         flat: 0,
         multiplier: 1.0,
         physical: true,
+        attack: AttackDamageTaken::NONE,
     };
 
-    pub(crate) fn of(ctx: &ReducerContext, target: u64, school_mask: u8) -> Self {
+    pub(crate) fn of(ctx: &ReducerContext, target: u64, school_mask: u8, ranged: bool) -> Self {
         Self {
             flat: auras_on(ctx, target)
                 .filter(|aura| {
@@ -350,6 +410,7 @@ impl WeaponDamageTaken {
                 .sum(),
             multiplier: damage_taken_multiplier(ctx, target, school_mask),
             physical: school_mask == crate::spell::SCHOOL_MASK_PHYSICAL,
+            attack: AttackDamageTaken::of(ctx, target, ranged),
         }
     }
 
@@ -357,18 +418,24 @@ impl WeaponDamageTaken {
         if damage == 0 {
             return 0;
         }
-        // vmangos: a flat reduction takes at most half of a magic melee hit.
+        // vmangos: a flat school reduction takes at most half of a magic melee hit.
         let flat = if self.physical {
             self.flat
         } else {
             self.flat.max(-(damage as i32 / 2))
         };
-        ((damage as f32 + flat as f32) * self.multiplier).max(0.0) as u32
+        self.attack
+            .scale(damage as f32 + flat as f32, self.multiplier) as u32
     }
 }
 
-pub(crate) fn weapon_damage_taken(ctx: &ReducerContext, target: u64, damage: u32) -> u32 {
-    WeaponDamageTaken::of(ctx, target, crate::spell::SCHOOL_MASK_PHYSICAL).apply(damage)
+pub(crate) fn weapon_damage_taken(
+    ctx: &ReducerContext,
+    target: u64,
+    damage: u32,
+    ranged: bool,
+) -> u32 {
+    WeaponDamageTaken::of(ctx, target, crate::spell::SCHOOL_MASK_PHYSICAL, ranged).apply(damage)
 }
 
 // SpellHealingBonusTaken multiplies the strongest reduction and increase,
@@ -453,8 +520,10 @@ pub(crate) fn weapon_spell_damage_taken(
         })
         .map(|aura| amount(&aura))
         .sum();
-    ((damage as f32 + flat as f32) * damage_taken_multiplier(ctx, target, spell.school_mask))
-        .max(0.0) as u32
+    AttackDamageTaken::of(ctx, target, spell.damage_class == DAMAGE_CLASS_RANGED).scale(
+        damage as f32 + flat as f32,
+        damage_taken_multiplier(ctx, target, spell.school_mask),
+    ) as u32
 }
 
 pub(crate) fn round_damage(ctx: &ReducerContext, target: u64, damage: f32) -> i32 {
@@ -514,6 +583,72 @@ mod tests {
         assert_eq!(healing_percent([-20, -50, 10, 25].into_iter()), 0.625);
         assert_eq!(healing_percent([-100, 50].into_iter()), 0.);
     }
+    fn attack_aura(eff_p0: i32, eff_p1: i32, amount: i32) -> Aura {
+        Aura {
+            id: 0,
+            target_guid: 1,
+            caster_guid: 2,
+            spell_id: 1,
+            slot: 0,
+            level: 60,
+            flags: 0,
+            applied_at: spacetimedb::Timestamp::UNIX_EPOCH,
+            expires_at: spacetimedb::Timestamp::UNIX_EPOCH,
+            effect_id: 0,
+            eff_kind: A_MOD_ATTACK_DAMAGE_TAKEN,
+            amount,
+            eff_p0,
+            eff_p0_kind: 0,
+            eff_p1,
+            period_ms: 0,
+            amount_remaining: 0,
+            stacks: 1,
+            next_tick_micros: 0,
+            channel_target: 0,
+            enters_combat: false,
+            proc_flags: 0,
+            proc_chance: 0,
+            proc_ppm: 0.0,
+            proc_ex: 0,
+            proc_school_mask: 0,
+            proc_family_name: 0,
+            proc_family_flags: 0,
+            proc_charges: 0,
+            proc_icd_ms: 0,
+            proc_ready_micros: 0,
+            modifier_mask_high: 0,
+        }
+    }
+
+    #[test]
+    fn attack_damage_taken_auras_apply_only_to_their_attack_type() {
+        // Stoneskin 10405 (melee flat -28), Elune's Grace 19293 (ranged flat -30) and
+        // Shadowform 15473 (melee percent -16).
+        let auras = || {
+            [
+                attack_aura(0, 0, -28),
+                attack_aura(1, 0, -30),
+                attack_aura(0, 1, -16),
+            ]
+            .into_iter()
+        };
+        let melee = AttackDamageTaken::from_auras(auras(), false);
+        let ranged = AttackDamageTaken::from_auras(auras(), true);
+        assert_eq!(melee.flat, -28);
+        assert!((melee.multiplier - 0.84).abs() < 1e-6);
+        assert_eq!(
+            ranged,
+            AttackDamageTaken {
+                flat: -30,
+                multiplier: 1.0
+            }
+        );
+        assert!((melee.scale(128.0, 1.0) - 84.0).abs() < 1e-3);
+        assert_eq!(ranged.scale(100.0, 0.5), 35.0);
+        assert_eq!(ranged.scale(20.0, 1.0), 0.0);
+        assert_eq!(AttackDamageTaken::NONE.scale(100.0, 1.0), 100.0);
+    }
+
     #[test]
     fn hammer_of_wrath_ranks_take_spell_bonuses_before_weapon_bonuses() {
         for id in [24239, 24274, 24275] {
