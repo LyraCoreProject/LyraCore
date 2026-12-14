@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/windsor.rs", function = "rowe_only_signals_for_a_completed_rendezvous_without_an_active_marshal", rung = "unit" },
+    { path = "module/src/creatures/windsor/scene.rs", function = "only_step_77_credits_incomplete_solo_or_group_members", rung = "unit" },
     { path = "module/src/encounter/sylvanas.rs", function = "fade_resets_shots_and_pauses_until_five_seconds_even_if_the_victim_leaves", rung = "unit" },
     { path = "module/src/creatures/artorius.rs", function = "artorius_roars_once_at_five_seconds_and_transforms_strictly_after_ten", rung = "unit" },
     { path = "module/src/creatures/simone.rs", function = "simone_shouts_once_at_five_seconds_and_reveals_strictly_after_ten", rung = "unit" },
@@ -780,18 +782,6 @@ description = "Blastmaster Emi Shortfuse's gossip does not start or restart the 
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_blastmaster_emi_shortfuse src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp:165-174,265-270,411-463,630-645. Patch 10 creature_template 7998. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Squire Rowe lacks the quest-gated readiness option that launches a flare and summons mounted Windsor for the requesting player."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stormwind_city/quest_stormwind_rendezvous.cpp:897-937,958-1003 npc_squire_rowe (17804). The menu checks quests 6402 and 6403 and whether Windsor is already present. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
-
-[[known_gaps]]
-description = "Windsor does not stage the confrontation with Onyxia and complete The Great Masquerade (6403) for eligible participants at scene step 77."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stormwind_city/quest_stormwind_rendezvous.cpp:83-100,595-655,733-741,801-846 npc_reginald_windsor (12580). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
 description = "Idle Enraged Foulweald (12921) do not approach Karang’s Banner to attack it or end the mound event when hit by 20783."

@@ -94,6 +94,7 @@ pub(crate) mod unbagwa;
 mod venture_co;
 pub(crate) mod volcor;
 mod willey;
+pub(crate) mod windsor;
 mod wing_buffet;
 
 pub(crate) mod alterac_command;
