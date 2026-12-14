@@ -15,6 +15,7 @@ mod item_property;
 mod load;
 mod m2_collision;
 mod map_catalogue;
+mod name_policy;
 mod nav;
 mod pack_client;
 mod package_delta;
@@ -100,6 +101,7 @@ fn main() -> Result<()> {
             dump,
             apply,
         } => go_model::run(&data_dir, &dump, apply, &shard),
+        Command::NamePolicy { dbc, dump, apply } => name_policy::run(&dbc, &dump, apply, &shard),
         Command::Talents { dbc, apply } => talent::run_talents(&dbc, apply, &shard),
         Command::DbcCatalogue {
             dbc,

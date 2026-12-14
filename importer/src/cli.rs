@@ -68,6 +68,11 @@ pub(crate) enum Command {
         dump: String,
         apply: bool,
     },
+    NamePolicy {
+        dbc: String,
+        dump: String,
+        apply: bool,
+    },
     Talents {
         dbc: String,
         apply: bool,
@@ -136,6 +141,7 @@ const FLAGS: &[(&str, Arity)] = &[
     ("--print-primary-map", Arity::Switch),
     ("--print-legacy-defaults", Arity::Switch),
     ("--spells", Arity::Switch),
+    ("--name-policy", Arity::Switch),
     ("--talents", Arity::Switch),
     ("--spell-snapshot", Arity::Value),
     ("--only", Arity::Value),
@@ -171,6 +177,7 @@ const MODES: &[&str] = &[
     "--vmap-prepare-coverage",
     "--discard-generation",
     "--go-models",
+    "--name-policy",
     "--talents",
     "--taxi-mounts",
     "--spell-snapshot",
@@ -496,6 +503,16 @@ fn command(mode: &'static str, flags: &mut Flags, shard: &Shard) -> Result<Comma
             dump: flags.required("--dump", mode)?,
             apply: flags.switch("--apply"),
         },
+        "--name-policy" => {
+            flags.switch(mode);
+            let apply = flags.switch("--apply");
+            flags.source_sha(apply)?;
+            Command::NamePolicy {
+                dbc: flags.required("--dbc", mode)?,
+                dump: flags.required("--dump", mode)?,
+                apply,
+            }
+        }
         "--talents" => {
             flags.switch(mode);
             Command::Talents {

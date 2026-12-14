@@ -67,6 +67,33 @@ pub fn native_set_player_name_policy(
     Ok(())
 }
 
+/// Install both DBC lists and the exact database names in one transaction.
+/// Keep the Shard's length, language settings and additional operator reservations.
+#[reducer]
+pub fn native_import_name_policy(
+    ctx: &ReducerContext,
+    profane: Vec<String>,
+    reserved: Vec<String>,
+    exact: Vec<String>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let current = ctx
+        .db
+        .game_player_name_policy()
+        .id()
+        .find(0)
+        .unwrap_or_default();
+    native_set_player_name_policy(
+        ctx,
+        current.minimum,
+        current.strict,
+        current.realm_zone,
+        profane,
+        reserved,
+    )?;
+    native_set_reserved_names(ctx, exact, true)
+}
+
 /// Exact reserved_name entries apply to ordinary players and all Hunter pet renames.
 #[reducer]
 pub fn native_set_reserved_names(

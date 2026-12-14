@@ -3887,6 +3887,14 @@
       },
       "locked_rows": 7
     },
+    "reserved_name": {
+      "columns": {
+        "text": [
+          "name"
+        ]
+      },
+      "locked_rows": 9
+    },
     "skill_line_ability": {
       "columns": {
         "integer": [
