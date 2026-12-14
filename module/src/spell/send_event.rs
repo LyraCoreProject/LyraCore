@@ -84,26 +84,69 @@ pub(crate) fn send(
         return;
     };
     let focus = focus_of(ctx, &caster, effect).ok().flatten();
-    if event_id == 5246 {
-        return crate::creatures::u2_d::draw_water_sample(ctx, &caster);
-    }
-    if event_id == 8502 && caster.map_id == 109 {
-        if focus.is_some() {
-            crate::encounter::dungeons::sunken_temple::hakkar::start(ctx, &caster);
-        }
-        return;
-    }
-    if event_id == 9104 && caster.map_id == crate::encounter::dungeons::zulgurub::MAP {
-        return crate::encounter::dungeons::zulgurub::fished(ctx, &caster);
-    }
     let unit = if targetless(effect) { 0 } else { target };
-    crate::creatures::start_script(
+    dispatch(
         ctx,
-        ScriptTable::Event,
+        &caster,
         event_id,
-        caster_guid,
         event_target(focus.map(|focus| focus.guid), cast, unit),
     );
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Handler {
+    Dreadsteed,
+    Foulweald,
+    Endurance,
+    WaterSample,
+    Hakkar,
+    Fishing,
+    Database,
+}
+
+fn handler(event: u32, map: u32) -> Handler {
+    match (event, map) {
+        (8420, _) => Handler::Dreadsteed,
+        (747, _) => Handler::Endurance,
+        (6721, _) => Handler::Foulweald,
+        (5246, _) => Handler::WaterSample,
+        (8502, 109) => Handler::Hakkar,
+        (9104, crate::encounter::dungeons::zulgurub::MAP) => Handler::Fishing,
+        _ => Handler::Database,
+    }
+}
+
+/// GameObject::Use and EffectSendEvent offer the event to OnProcessEvent first.
+pub(crate) fn dispatch(ctx: &ReducerContext, caster: &WorldEntity, event: u32, target: u64) {
+    match handler(event, caster.map_id) {
+        Handler::Dreadsteed => crate::gameobject::dreadsteed::start(ctx, caster.guid, target),
+        Handler::Endurance => crate::gameobject::endurance::start(ctx, caster, target),
+        Handler::Foulweald => crate::gameobject::foulweald::start(ctx, target),
+        Handler::WaterSample => crate::creatures::u2_d::draw_water_sample(ctx, caster),
+        Handler::Hakkar => {
+            if target != 0 {
+                crate::encounter::dungeons::sunken_temple::hakkar::start(ctx, caster);
+            }
+        }
+        Handler::Fishing => crate::encounter::dungeons::zulgurub::fished(ctx, caster),
+        Handler::Database => {
+            crate::creatures::start_script(ctx, ScriptTable::Event, event, caster.guid, target)
+        }
+    }
+}
+
+#[test]
+fn object_events_offer_each_slot_to_named_handlers_before_database_fallback() {
+    use Handler::*;
+    assert_eq!(
+        [5246, 8502, 9104, 5246, 123].map(|event| handler(event, 109)),
+        [WaterSample, Hakkar, Database, WaterSample, Database]
+    );
+    assert_eq!(
+        handler(9104, crate::encounter::dungeons::zulgurub::MAP),
+        Fishing
+    );
+    assert_eq!(handler(8502, 0), Database);
 }
 
 #[cfg(test)]

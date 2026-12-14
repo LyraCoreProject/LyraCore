@@ -33,6 +33,9 @@ pub struct AoiGrant {
     pub viewer_guid: u64,
     pub layer: u8,
     pub entity_guid: u64,
+    /// The last GO_DYNFLAG_LO_ACTIVATE sent for a chest in this viewer's sight.
+    #[default(None::<bool>)]
+    pub chest_active: Option<bool>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -76,6 +79,7 @@ impl Concealment {
     pub(crate) fn of(ctx: &ReducerContext, entity: &WorldEntity) -> Self {
         Self {
             stealthed: crate::encounter::dungeons::scholomance::hidden(entity)
+                || crate::gameobject::endurance::hidden(entity)
                 || crate::creatures::malfurion::hidden(ctx, entity)
                 || crate::creatures::renataki::hidden(entity)
                 || crate::creatures::stratholme_named::anastari::hidden(entity)
@@ -358,6 +362,7 @@ fn refresh_ghost_audience(ctx: &ReducerContext, entity: &WorldEntity) {
 }
 
 pub(crate) fn party_visibility_changed(ctx: &ReducerContext, guid: u64) {
+    crate::native::object::refresh_quest_chests(ctx, guid);
     if let Some(viewer) = ctx
         .db
         .game_aoi_viewer()
@@ -862,6 +867,7 @@ fn grant(
         viewer_guid,
         layer,
         entity_guid,
+        chest_active: None,
     });
     crate::native::visibility::grant_added(ctx, &grant, newly_added)
 }

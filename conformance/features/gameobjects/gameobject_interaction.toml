@@ -18,6 +18,16 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/gameobject/dreadsteed.rs", function = "repaired_nodes_refresh_the_ritual_player_from_their_actual_caster", rung = "unit" },
+    { path = "module/src/gameobject/dreadsteed.rs", function = "jeevee_sets_the_bell_wheel_and_candle_before_the_circle_opens", rung = "unit" },
+    { path = "module/src/native/object.rs", function = "binding_names_the_stone_and_servant_without_a_unit_caster", rung = "unit" },
+    { path = "module/src/gameobject/scarab.rs", function = "only_the_first_gong_opens_the_three_gates_before_the_war_clock_starts", rung = "unit" },
+    { path = "module/src/gameobject/ossirian.rs", function = "ossirian_replaces_the_used_crystal_without_repeating_the_hint_or_recent_positions", rung = "unit" },
+    { path = "module/src/gameobject/foulweald.rs", function = "only_current_foulweald_attackers_are_replaced_before_the_defense_expires", rung = "unit" },
+    { path = "module/src/gameobject/endurance.rs", function = "grenka_waits_through_two_waves_then_joins_the_fourth_harpy", rung = "unit" },
+    { path = "module/src/instance/blackwing_lair.rs", function = "the_orb_requires_a_free_fighting_boss_and_successful_exhaustion_before_possession", rung = "unit" },
+    { path = "module/src/gameobject/chest.rs", function = "group_chests_skip_absent_turns_and_leave_master_and_free_loot_alone", rung = "unit" },
+    { path = "module/src/spell/send_event.rs", function = "object_events_offer_each_slot_to_named_handlers_before_database_fallback", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "use_requirements_pack_creatures_and_objects_and_skip_disabled_placements", rung = "unit" },
     { path = "module/tests/world_scripts.rs", function = "a_button_checks_the_required_objects_pose_and_the_guard_life_before_use", rung = "durable_module" },
     { path = "module/src/creatures/silithus_summons.rs", function = "every_wind_stone_choice_stays_in_its_rank_and_uses_the_source_element_order", rung = "unit" },
@@ -121,70 +131,10 @@ symbol = "cast_object_spell"
 evidence = "vmangos d9173eca GameObject.cpp:1284-1319,1487-1514 selects the nearest trap and casts through the owner or object, counting uses against GetCharges(). GameObject.cpp:1798-1835,1987-2026 also casts from the object and checks the saved group. cast_object_spell sets the destination and uses the interacting unit as caster."
 
 [[known_gaps]]
-description = "Using the Orb of Domination does not apply Mind Exhaustion and grant possession of Razorgore during the egg phase. vmangos rejects an exhausted user and skips a possessed, evading or out-of-combat boss."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:937-971 GOHello_go_orb_of_domination. LyraCore 9b976670f dispatches object types and a generic use hook at lines 1791-1870 without a bundled orb handler."
-
-[[known_gaps]]
-description = "Camera and capture point events start their database scripts without first offering the event to a named handler."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1613-1634,1908-1975 GameObject::Use calls OnProcessEvent before ScriptsStart. Both arms dispatch ScriptTable::Event directly."
-
-[[known_gaps]]
-description = "Stone of Binding casts select the associated servant but attribute the spell to the player."
-path = "module/src/gameobject/named_use.rs"
-symbol = "stone_of_binding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/blasted_lands/blasted_lands.cpp:29-52 (go_stone_of_binding) casts through the GameObject. The triggered cast uses the stone position and the player GUID."
-
-[[known_gaps]]
-description = "The Foulweald Totem Mound does not replace each Enraged Foulweald killed during the first 170 seconds of the defense."
-path = "module/src/spell/send_event.rs"
-symbol = "send"
-evidence = "vmangos d9173eca src/scripts/kalimdor/ashenvale/ashenvale.cpp:479-573,684-692 go_foulweald_totem_mound. LyraCore daa2fe6e9 Spell 20737 dispatches event 6721 to database scripts. Their fixed summons include 3743, 3749, 3750 and 12918, without the death-driven replacements of 12921."
-
-[[known_gaps]]
-description = "Reactivating a Dreadsteed ritual wheel, candle or bell does not notify the pedestal and refresh its aura on the ritual player every five seconds while active."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/dreadsteed_ritual.cpp:729-798 go_ritual_wheel, go_ritual_candle, go_ritual_bell. LyraCore daa2fe6e9 The button path has no NodeUpped callback or repeating casts of 23120, 23226 and 23117 for 179672-179674."
-
-[[known_gaps]]
-description = "Releasing J'eevee at the pedestal does not register the ritual player, summon J'eevee and begin the staged Dreadsteed ritual."
-path = "module/src/spell/send_event.rs"
-symbol = "send"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/dreadsteed_ritual.cpp:129-143,719-727 go_pedestal_of_immol_thar and event_dreadsteed_ritual_start. In LyraCore daa2fe6e9 spell 23136 targets focus 1263 with event 8420. The database dispatch has no event_scripts rows for 8420 and no pedestal controller."
-
-[[known_gaps]]
-description = "Using an unused Ossirian Crystal does not spawn replacement crystals or summon an eight-second trigger to cast a random weakness on Ossirian when he is fighting within 300 yards."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ossirian.cpp:345-390 ossirian_crystal. LyraCore daa2fe6e9 has no trigger 15590 proximity guard or encounter action for goober 180619."
-
-[[known_gaps]]
 description = "Accepting A Pawn on the Eternal Board at the Crystalline Tear does not summon Anachronos the Ancient and start the scene for the accepting Character when no controller is within 180 yards."
 path = "module/src/quest.rs"
 symbol = "start_giver_script"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:2023-2045 go_crystalline_tear. LyraCore daa2fe6e9 skips GameObject givers and has no 8519 acceptance hook for 15381. The quest has no StartScript."
-
-[[known_gaps]]
-description = "Rewarding Bang a Gong! does not increment the persistent gong count or start the Ahn’Qiraj opening event for the first recipient."
-path = "module/src/quest.rs"
-symbol = "start_giver_script"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:2213-2233 go_scarab_gong. LyraCore daa2fe6e9 skips GameObject givers and has no 8743 reward hook. The quest has no CompleteScript."
-
-[[known_gaps]]
-description = "Using Harpy Foodstuffs (20447) for Test of Endurance does not start the harpy waves. vmangos summons Grenka Bloodscreech (4490) to direct the attacks at the player unless Grenka is already within 100 yards."
-path = "module/src/gameobject.rs"
-symbol = "use_script"
-evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:387–448,488–513 event_test_of_endurance. Event 747 has no event_scripts rows at patch 10."
-
-[[known_gaps]]
-description = "A grouped opener always rolls chest loot without a team or Group. For a chest with groupLootRules, vmangos sets the Group team, fills non-personal loot and advances the Group’s round-robin turn."
-path = "module/src/gameobject.rs"
-symbol = "roll_chest_loot"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:7679-7700 Player::SendLoot."
 
 [[known_gaps]]
 description = "The Scarlet Cannon creates and activates a temporary Cannonball. Its damage and targets with the imported Cannon Fire spell remain unverified."

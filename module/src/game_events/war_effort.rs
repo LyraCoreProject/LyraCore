@@ -95,6 +95,19 @@ fn ready(stage: u32, now: u32, changed: u32, gong: u32, stocked: impl FnOnce() -
     }
 }
 
+pub(crate) fn gong_opened(ctx: &ReducerContext) {
+    let now = crate::time::now_secs(ctx) as u32;
+    SavedVariable {
+        variable_id: GONG,
+        value: now,
+    }
+    .save(ctx);
+    if super::script_enabled(ctx, CAMPAIGN) {
+        progress(ctx, now);
+        super::reconcile(ctx);
+    }
+}
+
 pub(super) fn progress(ctx: &ReducerContext, now: u32) {
     let stage = get(ctx, STAGE);
     let gong = get(ctx, GONG);

@@ -9,6 +9,7 @@ mod execute;
 mod friend_or_foe;
 mod impact;
 mod judgement;
+pub(crate) mod object;
 pub(crate) mod resolve;
 mod scripted_effect;
 mod targeting;

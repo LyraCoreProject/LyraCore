@@ -1238,6 +1238,7 @@ fn place_summon_entity(
             creator_guid,
             created_by_spell,
         });
+    crate::gameobject::endurance::prepare(&mut entity);
     crate::creatures::insert_creature_entity(ctx, entity);
     if matches!(kind, SummonKind::Totem { .. }) {
         crate::native::object::spawn_anim(ctx, guid);

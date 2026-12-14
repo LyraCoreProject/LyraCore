@@ -237,7 +237,7 @@ impl Named {
             aq_trash::update(self, w, caster, &mut timers, now);
         } else if self.entry == crate::creatures::ahnqiraj::MOAM {
             self.update_moam(w, caster, &mut timers, now);
-        } else if matches!(self.entry, 10323 | 10418) {
+        } else if matches!(self.entry, 4490 | 10323 | 10418) {
             // The Crimson Guardsman flees once below 15 percent, as Murkdeep does.
             self.update_murkdeep(w, caster, &mut timers, now);
         } else if matches!(self.entry, 15516 | 15984) {

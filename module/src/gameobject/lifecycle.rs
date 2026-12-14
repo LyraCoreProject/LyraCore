@@ -20,6 +20,12 @@ pub enum ObjectAction {
     BellCheck,
     BellRing(BellStrike),
     AlteracFlyer(u32),
+    Foulweald(Vec<u64>),
+    FoulwealdWait,
+    FoulwealdEnd,
+    ScarabGong(u8),
+    Dreadsteed(dreadsteed::Ritual),
+    RitualAura(u64),
 }
 
 #[table(accessor = game_gameobject_ai_timer, index(accessor = by_due, btree(columns = [due_micros])))]
@@ -277,6 +283,14 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
                     action == ObjectAction::Firecracker,
                 );
             }
+            ObjectAction::Foulweald(_) => {
+                schedule(ctx, guid, ObjectAction::FoulwealdWait, 10_000_001);
+            }
+            ObjectAction::FoulwealdWait => foulweald::chief(ctx, &object),
+            ObjectAction::FoulwealdEnd => foulweald::end(ctx, &object),
+            ObjectAction::ScarabGong(stage) => scarab::advance(ctx, &object, stage),
+            ObjectAction::Dreadsteed(ritual) => dreadsteed::advance(ctx, &object, ritual),
+            ObjectAction::RitualAura(player) => dreadsteed::refresh(ctx, &object, player),
             ObjectAction::BellCheck => check_bell(ctx, &object, now),
             ObjectAction::BellRing(BellStrike { sound, left }) => {
                 crate::native::object::sound(ctx, guid, sound);

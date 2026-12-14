@@ -350,6 +350,7 @@ fn roll_corpse_loot(
     crate::loot::purge_corpse_residue(ctx, target_guid);
     let Some(entitlement) = entitlement
         .filter(|_| !crate::creatures::breen::unrewarded(ctx, target))
+        .filter(|_| !crate::gameobject::endurance::unrewarded(ctx, target))
         .filter(|_| !crate::encounter::dungeons::dire_maul::tribute::forfeits_loot(ctx, target))
     else {
         target.money = 0;

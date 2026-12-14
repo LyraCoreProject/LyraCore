@@ -847,6 +847,7 @@ fn refresh_states(ctx: &ReducerContext, guid: u64, quests: &[u32]) {
     if quests.is_empty() || !super::has_world_session(ctx, guid) {
         return;
     }
+    super::object::refresh_quest_chests(ctx, guid);
     let mut changes = UpdateMaskValues::new();
     for slot in super::view::quests(ctx, guid) {
         if quests.contains(&slot.quest_id) {
@@ -966,6 +967,7 @@ pub(crate) fn changed(
         .into_iter()
         .collect();
     send_log_changes(ctx, row.character_guid, &before, &after);
+    super::object::refresh_quest_chests(ctx, row.character_guid);
 }
 
 fn send_log_changes(

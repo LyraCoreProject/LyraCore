@@ -754,6 +754,7 @@ pub(crate) fn movement_inform(
         piznik::arrived(ctx, &creature, point);
         breen::arrived(ctx, &creature, point);
         crate::creatures::festival::arrived(ctx, &creature, point);
+        crate::gameobject::foulweald::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
     }
     let kind = EventKind::OnMovementInform(arrival);
@@ -790,6 +791,7 @@ pub(crate) fn eventai_on_spell_hit(
     crate::creatures::spirit_shade::hit(ctx, caster_guid, spell_id);
     crate::creatures::ouro::hit(ctx, caster_guid, target_guid, spell_id);
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
+        crate::gameobject::foulweald::hit(ctx, &target, spell_id);
         crate::creatures::wing_buffet::hit(ctx, caster_guid, &target, spell_id);
         crate::encounter::foulweald::spell_hit(ctx, &target, spell_id);
         crate::creatures::students::spell_hit(ctx, &target, spell_id);
@@ -1125,6 +1127,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::creatures::ahnqiraj::reset_moam(ctx, &creature);
     dungeons::scholomance::reset(ctx, &creature);
     crate::gameobject::named_use::boss_reset(ctx, &creature, false);
+    crate::gameobject::ossirian::reset(ctx, creature.instance_id, creature.entry);
     crate::creatures::onyxia::evade(ctx, &creature);
     crate::creatures::ouro::evade(ctx, &creature);
     if crate::creatures::blackwing::reset(ctx, &creature) {

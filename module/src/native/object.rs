@@ -28,6 +28,61 @@ pub(super) fn client_id(ctx: &ReducerContext, guid: u64) -> u64 {
         .map_or(guid, |go| crate::gameobject::script::client_id(ctx, &go))
 }
 
+// LootTemplate::HasQuestDropForPlayer checks ordinary and grouped items too.
+// World import resolves reference rows into the chest's loot table.
+pub(super) fn quest_chest(ctx: &ReducerContext, viewer: u64, entry: u32) -> bool {
+    use crate::game_gameobject_loot;
+    use crate::gameobject::game_gameobject_query;
+    let quest = ctx
+        .db
+        .game_gameobject_query()
+        .entry()
+        .find(entry)
+        .and_then(|q| q.data.get(8).copied())
+        .and_then(|id| u32::try_from(id).ok())
+        .unwrap_or(0);
+    if quest != 0 && crate::quest::quest_is_incomplete(ctx, viewer, quest) {
+        return true;
+    }
+    let Some(template) = ctx.db.game_gameobject_template().entry().find(entry) else {
+        return false;
+    };
+    template.data1 != 0
+        && ctx
+            .db
+            .game_gameobject_loot()
+            .by_loot()
+            .filter(template.data1)
+            .any(|drop| crate::loot::killer_needs_item(ctx, Some(viewer), drop.item_entry))
+}
+
+pub(crate) fn refresh_quest_chests(ctx: &ReducerContext, viewer: u64) {
+    use crate::{
+        aoi::{game_aoi_grant, GAME_OBJECT},
+        game_gameobject,
+    };
+    if !super::has_world_session(ctx, viewer) {
+        return;
+    }
+    let grants = ctx.db.game_aoi_grant();
+    for mut grant in grants.by_viewer().filter((viewer, GAME_OBJECT)) {
+        let Some(previous) = grant.chest_active else {
+            continue;
+        };
+        let Some(go) = ctx.db.game_gameobject().guid().find(grant.entity_guid) else {
+            continue;
+        };
+        let active = quest_chest(ctx, viewer, go.template_entry);
+        if previous != active {
+            grant.chest_active = Some(active);
+            grants.id().update(grant);
+            let (opcode, body) =
+                codec::build_gameobject_activation_values(go.guid, go.animation_progress, active);
+            super::send_raw_to_character(ctx, viewer, opcode, body);
+        }
+    }
+}
+
 pub(crate) fn page_text(ctx: &ReducerContext, player: u64, object: u64) {
     super::send_to_character(
         ctx,
@@ -232,6 +287,23 @@ pub(crate) fn self_cast(ctx: &ReducerContext, guid: u64, spell: u32) {
     );
 }
 
+// Spell::SendSpellGo leaves unitCasterGuid empty for a GameObject.
+fn object_launch(
+    guid: u64,
+    spell: u32,
+    target: u64,
+) -> lyracore_protocol::messages::vanilla::SMSG_SPELL_GO {
+    let mut go = codec::build_spell_go_area(guid, spell);
+    go.caster = Guid::new(0);
+    go.hits.push(Guid::new(target));
+    go
+}
+
+pub(crate) fn spell_go(ctx: &ReducerContext, guid: u64, spell: u32, target: u64) {
+    let go = object_launch(guid, spell, target);
+    broadcast_message(ctx, guid, ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go)));
+}
+
 pub(crate) fn sound(ctx: &ReducerContext, guid: u64, id: u32) {
     broadcast(ctx, guid, codec::build_play_sound(id));
 }
@@ -353,6 +425,16 @@ mod tests {
             assert_eq!(packet.opcode, 0x214);
             assert_eq!(packet.body, id.to_le_bytes());
         }
+    }
+
+    #[test]
+    fn binding_names_the_stone_and_servant_without_a_unit_caster() {
+        let stone = crate::gameobject::gameobject_guid(17);
+        let servant = lyracore_shared::guid::creature(7668, 41);
+        let go = object_launch(stone, 10805, servant);
+        assert_eq!(go.cast_item, Guid::new(stone));
+        assert_eq!(go.caster, Guid::new(0));
+        assert_eq!(go.hits, [Guid::new(servant)]);
     }
 
     #[test]

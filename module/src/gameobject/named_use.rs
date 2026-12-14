@@ -348,6 +348,38 @@ pub(super) fn landmark(
     Ok(())
 }
 
+pub(super) fn nearby_creature(
+    ctx: &ReducerContext,
+    go: &GameObject,
+    entry: u32,
+    radius: f32,
+) -> Option<u64> {
+    let center = crate::world::Position {
+        x: go.x,
+        y: go.y,
+        z: go.z,
+        orientation: go.orientation,
+    };
+    ctx.db
+        .game_world_entity()
+        .by_entry()
+        .filter(entry)
+        .filter(|unit| {
+            !unit.is_player()
+                && !unit.dead
+                && unit.health > 0
+                && unit.map_id == go.map_id
+                && unit.instance_id == go.instance_id
+        })
+        .filter_map(|unit| {
+            let distance = center.dist_sq(&crate::world::position(ctx, &unit));
+            let range = radius + 0.389 + crate::combat::reach::bounding_radius(ctx, &unit);
+            (distance < range * range).then_some((distance, unit.guid))
+        })
+        .min_by(|(a, left), (b, right)| a.total_cmp(b).then_with(|| left.cmp(right)))
+        .map(|(_, guid)| guid)
+}
+
 pub(super) fn panther_cage(
     ctx: &ReducerContext,
     user: &WorldEntity,
@@ -356,31 +388,7 @@ pub(super) fn panther_cage(
     if !quest::quest_is_incomplete(ctx, user.guid, 5151) {
         return Ok(());
     }
-    let center = crate::world::Position {
-        x: cage.x,
-        y: cage.y,
-        z: cage.z,
-        orientation: cage.orientation,
-    };
-    let nearest = ctx
-        .db
-        .game_world_entity()
-        .by_entry()
-        .filter(10992u32)
-        .filter(|unit| {
-            !unit.is_player()
-                && !unit.dead
-                && unit.health > 0
-                && unit.map_id == cage.map_id
-                && unit.instance_id == cage.instance_id
-        })
-        .filter_map(|unit| {
-            let distance = center.dist_sq(&crate::world::position(ctx, &unit));
-            let range = 5.0 + 0.389 + crate::combat::reach::bounding_radius(ctx, &unit);
-            (distance < range * range).then_some((distance, unit.guid))
-        })
-        .min_by(|(a, left), (b, right)| a.total_cmp(b).then_with(|| left.cmp(right)));
-    if let Some((_, guid)) = nearest {
+    if let Some(guid) = nearby_creature(ctx, cage, 10992, 5.0) {
         const SPAWNING: u32 = 0x2;
         const IMMUNE_TO_PLAYER: u32 = 0x100;
         crate::creatures::presentation::apply_relay_unit_flags(
@@ -569,12 +577,12 @@ fn binding(entry: u32) -> Option<(u32, u32)> {
 }
 
 // GOHello runs before the goober quest check. Resolve spell_script_target from
-// the stone rather than the user, then reuse the triggered object cast path.
-pub(super) fn stone_of_binding(ctx: &ReducerContext, user: &WorldEntity, go: &GameObject) {
+// the stone, which also casts the spell.
+pub(super) fn stone_of_binding(ctx: &ReducerContext, go: &GameObject) {
     let Some((id, entry)) = binding(go.template_entry) else {
         return;
     };
-    let Some(spell) = ctx.db.game_spell().spell_id().find(id) else {
+    let Ok(rank) = spell::LoadedSpell::load(ctx, id) else {
         return;
     };
     let origin = crate::world::Position {
@@ -593,16 +601,13 @@ pub(super) fn stone_of_binding(ctx: &ReducerContext, user: &WorldEntity, go: &Ga
         })
         .filter_map(|unit| {
             let distance = origin.dist_sq(&crate::world::position(ctx, &unit));
-            let range = spell.range_yd as f32 + crate::combat::reach::combat_reach(ctx, &unit);
-            (distance < range * range).then_some((distance.to_bits(), unit.guid))
+            let range =
+                rank.header.range_yd as f32 + crate::combat::reach::combat_reach(ctx, &unit);
+            (distance < range * range).then_some((distance.to_bits(), unit))
         })
-        .min();
-    if let Some((_, guid)) = target {
-        let mut request = spell::CastRequest::new(user.guid, id, user.level as u8, guid);
-        request.dest = Some(origin.point());
-        if let Err(error) = spell::cast_from_trap(ctx, &request) {
-            spacetimedb::log::info!("Stone of Binding spell {id}: {error}");
-        }
+        .min_by_key(|(distance, unit)| (*distance, unit.guid));
+    if let Some((_, unit)) = target {
+        spell::cast::object::on_unit(ctx, go, &rank, &unit);
     }
 }
 

@@ -85,6 +85,7 @@ enum Subject {
     Object {
         create: codec::ObjectCreate,
         always_known: bool,
+        chest_entry: Option<u32>,
         follow_up: Option<(u16, Vec<u8>)>,
     },
 }
@@ -160,6 +161,8 @@ impl Shown {
                     .ok_or("AOI Grant refers to missing GameObject")?;
                 let view = super::object::view(ctx, &object)?;
                 Subject::Object {
+                    chest_entry: (view.type_id == lyracore_shared::constants::go_type::CHEST)
+                        .then_some(view.template_entry),
                     always_known: matches!(
                         view.type_id,
                         lyracore_shared::constants::go_type::ELEVATOR
@@ -198,6 +201,7 @@ impl Shown {
             TRANSPORT => Subject::Object {
                 create: super::transport::create(ctx, guid)?,
                 always_known: true,
+                chest_entry: None,
                 follow_up: None,
             },
             _ => return Err("unknown AOI layer".into()),
@@ -236,13 +240,27 @@ impl Shown {
                 health: unit.health.to(viewer),
                 player_flags: unit.flags.to(viewer),
             },
-            Subject::Object { always_known, .. } => Variant {
+            Subject::Object {
+                always_known,
+                chest_entry,
+                ..
+            } => Variant {
                 freshness: if *always_known {
                     codec::CreateFreshness::Known
                 } else {
                     fresh
                 },
-                dynamic_flags: 0,
+                dynamic_flags: chest_entry.map_or(0, |entry| {
+                    use crate::aoi::game_aoi_grant;
+                    let active = super::object::quest_chest(ctx, viewer, entry);
+                    if grant.chest_active != Some(active) {
+                        ctx.db.game_aoi_grant().id().update(AoiGrant {
+                            chest_active: Some(active),
+                            ..*grant
+                        });
+                    }
+                    u32::from(active)
+                }),
                 player_flags: 0,
                 health: (0, 0),
             },
@@ -309,6 +327,7 @@ impl Subject {
         Self::Object {
             create,
             always_known: false,
+            chest_entry: None,
             follow_up: None,
         }
     }
@@ -334,7 +353,20 @@ impl Subject {
                 }
                 message
             }
-            Self::Object { create, .. } => create.clone(),
+            Self::Object {
+                create,
+                chest_entry,
+                ..
+            } => {
+                let mut message = create.clone();
+                if chest_entry.is_some() {
+                    codec::set_create_gameobject_activation(
+                        &mut message,
+                        variant.dynamic_flags != 0,
+                    );
+                }
+                message
+            }
         };
         message.set_freshness(variant.freshness);
         Ok(message.packet())

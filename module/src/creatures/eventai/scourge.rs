@@ -239,7 +239,7 @@ pub(super) fn hit(ctx: &ReducerContext, unit: &WorldEntity, caster: u64, id: u32
     }
 }
 
-// Spell 28344 has one summon effect. A circle has no Unit caster.
+// GoCircle casts on creation. Re-showing a camp must not duplicate a living shard.
 pub(crate) fn circle(ctx: &ReducerContext, object: &crate::GameObject, shown: bool) {
     let (x, y, z) = (object.x, object.y, object.z);
     for unit in crate::helpers::area_candidates(ctx, object.map_id, object.instance_id, x, y, 1.) {
@@ -255,19 +255,7 @@ pub(crate) fn circle(ctx: &ReducerContext, object: &crate::GameObject, shown: bo
         }
     }
     if shown {
-        let _ = mobility::place_object_summon(
-            ctx,
-            object,
-            SHARD,
-            SummonLocation {
-                x,
-                y,
-                z,
-                orientation: object.orientation,
-                lifetime_ms: 0,
-                despawn: mobility::SummonDespawn::WithCorpse,
-            },
-        );
+        spell::cast::object::summon(ctx, object, 28344);
     }
 }
 

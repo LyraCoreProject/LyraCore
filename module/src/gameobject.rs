@@ -1,10 +1,15 @@
 mod chest;
 pub(crate) mod deadmines;
+pub(crate) mod dreadsteed;
+pub(crate) mod endurance;
 mod environment;
 pub(crate) mod fishing;
+pub(crate) mod foulweald;
 pub(crate) mod lifecycle;
 pub(crate) mod named_use;
+pub(crate) mod ossirian;
 pub(crate) mod razorfen_downs;
+pub(crate) mod scarab;
 pub(crate) mod script;
 pub(crate) use script::{
     sweep_delete_game_world_object_mask, sweep_transfer_game_world_object_mask,
@@ -2981,6 +2986,9 @@ fn use_resolved_gameobject(
         blackfathom::light(ctx, go);
         return Ok(false);
     }
+    if name == "ossirian_crystal" && ossirian::used(ctx, &go) {
+        return Ok(false);
+    }
     if name == "go_anub_door" {
         named_use::anub_door(ctx, &go);
     }
@@ -3026,6 +3034,10 @@ fn use_resolved_gameobject(
     }
     if player {
         match name {
+            "go_orbe_domination" => {
+                crate::instance::blackwing_lair::use_orb(ctx, &go, &user);
+                return Ok(false);
+            }
             "go_defias_cannon" => deadmines::cannon(ctx, &go)?,
             "go_defias_gunpowder" if go.instance_id != 0 => {
                 deadmines::gunpowder(ctx, &go)?;
@@ -3118,7 +3130,7 @@ fn use_resolved_gameobject(
             }
             if player {
                 match name {
-                    "go_stone_of_binding" => named_use::stone_of_binding(ctx, &user, &go),
+                    "go_stone_of_binding" => named_use::stone_of_binding(ctx, &go),
                     "go_gong" if razorfen_downs::use_gong(ctx, &go)? => return Ok(false),
                     "go_scarlet_cannon" => named_use::scarlet_cannon(ctx, &user)?,
                     "go_gong_of_bethekk" if !named_use::begin_encounter(ctx, &go)? => {
@@ -3239,6 +3251,15 @@ fn use_resolved_gameobject(
             if crate::battleground::holds(ctx, &go) {
                 return Err("its battleground opens it".to_string());
             }
+            if player
+                && matches!(
+                    name,
+                    "go_ritual_wheel" | "go_ritual_candle" | "go_ritual_bell"
+                )
+            {
+                dreadsteed::repair(ctx, go);
+                return Ok(false);
+            }
             if name == "go_viewing_room_door" && go.instance_id != 0 {
                 crate::encounter::set_encounter_state(
                     ctx,
@@ -3293,13 +3314,7 @@ fn use_resolved_gameobject(
                 .find(tmpl.entry)
             {
                 for event in point.events() {
-                    crate::creatures::start_script(
-                        ctx,
-                        ScriptTable::Event,
-                        event,
-                        caster_guid,
-                        go.guid,
-                    );
+                    crate::spell::send_event::dispatch(ctx, &user, event, go.guid);
                 }
             }
         }
@@ -3313,8 +3328,14 @@ fn use_resolved_gameobject(
         }
         _ => {}
     }
-    if let Some((table, script_id)) = script {
-        crate::creatures::start_script(ctx, table, script_id, caster_guid, used_go_guid);
+    match script {
+        Some((ScriptTable::Event, event)) => {
+            crate::spell::send_event::dispatch(ctx, &user, event, used_go_guid);
+        }
+        Some((table, id)) => {
+            crate::creatures::start_script(ctx, table, id, caster_guid, used_go_guid)
+        }
+        None => {}
     }
     if linked_trap != 0 {
         trigger_linked_trap(ctx, &user, linked_trap, origin);
@@ -3506,6 +3527,8 @@ crate::game_hook!(on_creature_death, fn object_boss_died(ctx, payload) {
     {
         razorfen_downs::died(ctx, payload.instance_id, payload.entry);
     }
+    foulweald::died(ctx, payload.creature_guid, payload.entry);
+    ossirian::reset(ctx, payload.instance_id, payload.entry);
 });
 
 /// vmangos keys gameobject_scripts by the original spawn, including inside instances.
@@ -3572,7 +3595,7 @@ fn use_chest(
             if user.is_player() && settings.is_some_and(|s| s.script_name == "go_shallow_grave") {
                 named_use::shallow_grave(ctx, &chest)?;
             }
-            roll_chest_loot(ctx, chest.guid, template);
+            roll_chest_loot(ctx, &chest, template, user);
             // A summoned chest keeps its summon's end.
             if !summoned_only(ctx, &chest) {
                 chest.respawn_at_micros = now_micros(ctx) + PARTLY_LOOTED_CHEST_MICROS;
@@ -3594,7 +3617,13 @@ fn use_chest(
     Ok(true)
 }
 
-fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectTemplate) {
+fn roll_chest_loot(
+    ctx: &ReducerContext,
+    chest: &GameObject,
+    template: &GameObjectTemplate,
+    user: &crate::WorldEntity,
+) {
+    let chest_guid = chest.guid;
     crate::loot::reap_corpse_loot_family(ctx, chest_guid);
     let rows: Vec<crate::loot::LootRow> = if template.data1 != 0 {
         ctx.db
@@ -3606,13 +3635,9 @@ fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectT
     } else {
         Vec::new()
     };
-    // A chest has no owner, as vmangos `TEAM_CROSSFACTION`: it rolls every team's rows and checks
-    // each viewer after.
-    let mut conditions = crate::loot::LootConditions::new(
-        ctx,
-        Some(crate::condition::Party::Object(chest_guid)),
-        &[],
-    );
+    let (looters, owner) = chest::group_fill(ctx, chest, template, user);
+    let mut conditions =
+        crate::loot::LootConditions::for_group_chest(ctx, chest_guid, &looters, owner);
     let mut winners = crate::loot::roll_loot_rows(ctx, chest_guid, rows, &mut conditions);
     if winners.is_empty() && template.data0 != 0 {
         winners.push(crate::loot::LootDrop {
@@ -3626,10 +3651,20 @@ fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectT
         ctx,
         chest_guid,
         winners,
-        &[],
+        &looters,
         crate::loot::UnneededQuestDrop::KeepShared,
         &mut conditions,
     );
+    // FillPlayerDependentLoot has already built these members' quest slots.
+    for eligible_guid in looters {
+        ctx.db
+            .game_corpse_loot_eligible()
+            .insert(crate::CorpseLootEligible {
+                id: 0,
+                corpse_guid: chest_guid,
+                eligible_guid,
+            });
+    }
     crate::loot::stock_purse(ctx, chest_guid, 0, (template.money_min, template.money_max));
 }
 
