@@ -3702,17 +3702,15 @@ path = "module/src/creatures/population.rs"
 symbol = "select"
 evidence = "vmangos d9173eca src/game/CreatureGroups.cpp:314 CreatureGroup::ChooseCreatureId accounts for spawned siblings and remaining slots using limits loaded at line 484. The snapshot has eight creature_groups_entry_limit rows. importer/src/creature_population.rs:308 vmangos_entry_choices collects id through id5, importer/src/world_import_creatures.rs formations imports movement offsets, and module/src/creatures/population.rs:323 select draws direct choices independently."
 
-[[known_gaps]]
-description = "A creature that gains threat against a pet can leave its owner off the threat list. vmangos also adds the targetable owner at zero threat whenever the pet gains nonnegative threat, so the owner can remain a target after the pet dies."
+[[tests]]
 path = "module/src/threat.rs"
-symbol = "add_threat"
-evidence = "Core c16fa4b8f module/src/combat/damage.rs:575-581 passes the attacker alone. add_threat:128-156 writes only that source. vmangos d9173eca src/game/Threat/ThreatManager.cpp:101-123 HostileReference::addThreat and :427-446 ThreatManager::addThreatDirectly also cover new entries."
+function = "a_pets_owner_joins_the_threat_list_only_when_the_creature_can_target_it"
+rung = "unit"
 
-[[known_gaps]]
-description = "A player healing an ally gains the ordinary threat share even from a confused, fleeing or isolated enemy, or one stunned by a damage-breakable stun. vmangos divides the threat first and sets that enemy’s share to zero."
+[[tests]]
 path = "module/src/threat.rs"
-symbol = "add_assist_threat"
-evidence = "Core c16fa4b8f lines 609-644 pass the same amount to add_threat for each enemy without a control check. vmangos d9173eca src/game/Threat/HostileRefManager.cpp threatAssist passes the assist flag to src/game/Threat/ThreatManager.cpp:412-425 ThreatManager::addThreat."
+function = "a_fleeing_confused_or_sapped_creature_takes_no_share_of_heal_threat"
+rung = "unit"
 
 [[known_gaps]]
 description = "Repeated small heals can generate no threat. With one enemy and no modifiers, each point of effective direct healing by a non-Paladin produces 0.5 threat in vmangos. Core truncates each share to an integer before accumulating it."
