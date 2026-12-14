@@ -9,6 +9,42 @@ const FULL: u64 = 5 * 3600;
 const WARNING: u64 = 1800;
 const SMSG_PLAY_TIME_WARNING: u16 = 757;
 
+// CMSG_PLAYED_TIME reads the counters as of the last player update. Record
+// the crossed second once per shard instead of rewriting every Character.
+#[table(accessor = game_player_update_clock)]
+pub struct PlayerUpdateClock {
+    #[primary_key]
+    pub id: u8,
+    pub seconds: u64,
+}
+
+pub(super) fn last_update(ctx: &ReducerContext) -> u64 {
+    ctx.db
+        .game_player_update_clock()
+        .id()
+        .find(0)
+        .map_or(0, |row| row.seconds)
+}
+
+fn player_update(ctx: &ReducerContext, now: u64) {
+    let clocks = ctx.db.game_player_update_clock();
+    match clocks.id().find(0) {
+        Some(clock) if clock.seconds == now => {}
+        Some(_) => {
+            clocks.id().update(PlayerUpdateClock {
+                id: 0,
+                seconds: now,
+            });
+        }
+        None => {
+            clocks.insert(PlayerUpdateClock {
+                id: 0,
+                seconds: now,
+            });
+        }
+    }
+}
+
 #[table(accessor = game_account_play_time, index(accessor = by_warning, btree(columns = [next_secs])))]
 pub struct AccountPlayTime {
     #[primary_key]
@@ -121,6 +157,7 @@ pub(super) fn leave(ctx: &ReducerContext, account_id: u64) {
 
 pub(crate) fn due(ctx: &ReducerContext) -> usize {
     let now = crate::time::now_secs(ctx);
+    player_update(ctx, now);
     let rows = ctx.db.game_account_play_time();
     let due: Vec<_> = rows.by_warning().filter(..=now).collect();
     let count = due.len();

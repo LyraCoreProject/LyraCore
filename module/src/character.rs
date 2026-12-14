@@ -963,11 +963,15 @@ pub(crate) fn played_total_now(ctx: &ReducerContext, character: &Character) -> u
 }
 
 fn accrue_played_on_persist(now_micros: i64, session_start_micros: u64, pool: u32) -> u32 {
+    // Player::Update subtracts whole wall-clock readings, so a short session can cross a tick.
+    let now_secs = now_micros.max(0) as u64 / 1_000_000;
+    played_at_update(now_secs, session_start_micros, pool)
+}
+
+pub(crate) fn played_at_update(now_secs: u64, session_start_micros: u64, pool: u32) -> u32 {
     if session_start_micros == 0 {
         return pool;
     }
-    // Player::Update subtracts whole wall-clock readings, so a short session can cross a tick.
-    let now_secs = now_micros.max(0) as u64 / 1_000_000;
     let elapsed_secs = now_secs.saturating_sub(session_start_micros / 1_000_000);
     pool.saturating_add(u32::try_from(elapsed_secs).unwrap_or(u32::MAX))
 }
@@ -1192,7 +1196,7 @@ pub fn on_disconnect(ctx: &ReducerContext) {
 
 #[cfg(test)]
 mod tests {
-    use super::{accrue_played_on_persist, persisted_gm_playtest, RUN_SPEED_BP_1X};
+    use super::{accrue_played_on_persist, persisted_gm_playtest, played_at_update, RUN_SPEED_BP_1X};
 
     #[test]
     fn missing_race_class_start_refuses_creation_without_trying_human_warrior() {
@@ -1242,6 +1246,13 @@ mod tests {
         assert!(!valid_home(Some(0), 18_000.0, 0.0, 0.0));
         assert!(!valid_home(Some(0), 0.0, f32::NAN, 0.0));
         assert!(!valid_home(Some(0), 0.0, 0.0, f32::INFINITY));
+    }
+
+    #[test]
+    fn played_query_waits_for_the_first_player_update_in_the_new_second() {
+        assert_eq!(played_at_update(1, 1_999_999, 42), 42);
+        assert_eq!(played_at_update(2, 1_999_999, 42), 43);
+        assert_eq!(played_at_update(2, 0, 43), 43);
     }
 
     #[test]
