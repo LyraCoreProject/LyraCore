@@ -428,6 +428,15 @@ fn area_reach(ctx: &ReducerContext, unit: &WorldEntity, radius: f32) -> f32 {
     }
 }
 
+fn cannon_destination(
+    map: u32,
+    destination: Option<crate::spell::tables::SpellTargetPosition>,
+) -> Option<(f32, f32, f32)> {
+    destination
+        .filter(|at| at.map_id == map)
+        .map(|at| (at.x, at.y, at.z))
+}
+
 /// `sight_from_dest` checks an area's line of sight from `dest`, as vmangos does from the trap
 /// that casts a Hunter Trap's spell.
 pub(crate) fn select_targets(
@@ -469,7 +478,21 @@ pub(crate) fn select_targets(
             return Vec::new();
         };
         let mut center = crate::world::position(ctx, &caster);
-        if let Some(point) = dest.filter(|_| e.spell_id == 20863 && selection.sight_from_dest) {
+        if e.spell_id == 17278 {
+            // Cannon Fire uses TARGET_LOCATION_DATABASE with a scripted area (17, 8).
+            let Some(point) = cannon_destination(
+                caster.map_id,
+                ctx.db
+                    .game_spell_target_position()
+                    .spell_id()
+                    .find(e.spell_id),
+            ) else {
+                return Vec::new();
+            };
+            (center.x, center.y, center.z) = point;
+        } else if let Some(point) =
+            dest.filter(|_| e.spell_id == 20863 && selection.sight_from_dest)
+        {
             (center.x, center.y, center.z) = point;
         }
         let radius = modified_area(ctx, &caster, e, hdr).1;
@@ -4099,6 +4122,30 @@ fn pickpocket_copper(level: u32) -> u32 {
 
 #[cfg(test)]
 mod effect_handler_tests {
+    #[test]
+    fn cannon_fire_only_targets_crimson_riflemen_at_the_stratholme_destination() {
+        let at = || {
+            Some(crate::spell::tables::SpellTargetPosition {
+                spell_id: 17278,
+                map_id: 329,
+                x: 3538.09,
+                y: -2963.12,
+                z: 125.001,
+                orientation: 0.0,
+            })
+        };
+        assert_eq!(
+            super::cannon_destination(329, at()),
+            Some((3538.09, -2963.12, 125.001))
+        );
+        assert_eq!(super::cannon_destination(0, at()), None);
+        assert_eq!(super::cannon_destination(329, None), None);
+        assert_eq!(
+            super::super::scripted_effect::source_area(17278, 0),
+            Some([11054].as_slice())
+        );
+    }
+
     #[test]
     fn symbol_of_life_requires_a_creature_corpse_even_in_the_dead_pose() {
         for entry in [6172, 6177] {

@@ -487,6 +487,7 @@ pub(super) fn source_area(spell: u32, index: u8) -> Option<&'static [u32]> {
         (8913, 0 | 2) => Some(&[1200]),
         (24211, 0) => Some(&[15101]),
         (20544, 0..=2) | (26644 | 28404, 0) => Some(&[]),
+        (17278, 0) => Some(&[11054]),
         (10252, 0) => Some(&[7076]),
         (10258, 0) => Some(&[10120]),
         (28441, 0) => Some(crate::encounter::dungeons::scarlet_monastery::ashbringer::REACTORS),

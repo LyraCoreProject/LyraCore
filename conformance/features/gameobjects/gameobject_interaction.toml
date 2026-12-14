@@ -19,6 +19,8 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "use_requirements_include_disabled_placements_for_script_loads", rung = "unit" },
+    { path = "importer/src/spell.rs", function = "cannon_fire_imports_a_flat_five_hundred_damage_at_the_database_destination", rung = "unit" },
+    { path = "module/src/spell/cast/targeting.rs", function = "cannon_fire_only_targets_crimson_riflemen_at_the_stratholme_destination", rung = "unit" },
     { path = "module/src/summoning_ritual.rs", function = "a_portal_stops_short_of_the_wall_without_backtracking_through_its_owner", rung = "unit" },
     { path = "module/src/gameobject/casting.rs", function = "object_uses_start_normally_and_only_costed_traps_skip_their_windup", rung = "unit" },
     { path = "module/src/gameobject/script.rs", function = "party_spellcasters_consult_the_saved_group_only_after_the_owner_leaves", rung = "unit" },
@@ -123,9 +125,3 @@ description = "The recordings show a seated Character, a goober activation, a qu
 path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "wire-harness 46d6173 gameobject_chair, gameobject_goober, gameobject_questgiver and gameobject_chest. See also https://github.com/LyraCoreProject/wire-harness/pull/61"
-
-[[known_gaps]]
-description = "The Scarlet Cannon creates and activates a temporary Cannonball. Its damage and targets with the imported Cannon Fire spell remain unverified."
-path = "module/src/gameobject/named_use.rs"
-symbol = "scarlet_cannon"
-evidence = "vmangos d9173eca boss_cannon_master_willey.cpp:288-296 uses the summoned ball directly. The durable fixture substitutes a self aura for spell 17278."
