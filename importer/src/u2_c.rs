@@ -91,3 +91,74 @@ fn twilight_emissaries_assist_active_leaders_without_following_retired_ones() {
         Some(&Value::Bool(false))
     );
 }
+
+#[test]
+fn scarshield_addons_follow_both_random_spawns_and_leave_template_odds_alone() {
+    let source = tests::spawn_source(
+        "INSERT INTO creature (guid,id) VALUES (300451,9097),(300452,9097),(42878,9098);",
+        "INSERT INTO creature_addon (guid,equipment_id) VALUES (300451,918),(300452,918);",
+    );
+    source
+        .fixture_connection()
+        .execute_batch(
+            "INSERT INTO item_template (entry,inventory_type) VALUES (2711,13),(1900,13);
+         INSERT INTO creature_equip_template (entry,item1,item2) VALUES (918,2711,1900);",
+        )
+        .unwrap();
+    let mut findings = Findings::new();
+    let rests = spawn_rests(
+        &source,
+        &HashSet::from([300451, 300452, 42878]),
+        &mut findings,
+    )
+    .unwrap();
+    let spawns = [300451, 300452, 42878].map(|guid| {
+        let entry = if guid == 42878 { 9098 } else { 9097 };
+        (guid, entry, 0., 0., 0., 0., 0, 7200, 229)
+    });
+    let mut loads = [TableLoad::new(
+        "creatures",
+        "game_creature_equipment",
+        vec![],
+    )];
+    u2_c_equipment::scarshield(
+        &spawns,
+        &rests,
+        &equipment_choices(&source).unwrap(),
+        &mut loads,
+        &mut findings,
+    );
+    assert!(findings.is_empty());
+    assert_eq!(loads[0].rows.len(), 2);
+    for (row, guid) in loads[0].rows.iter().zip([300451, 300452]) {
+        assert_eq!(
+            row.get("id"),
+            Some(&Value::Int(world_guid(9097, guid).into()))
+        );
+        assert_eq!(row.get("weight"), Some(&Value::Int(0)));
+        assert_eq!(row.get("main_hand"), Some(&Value::Int(2711)));
+        assert_eq!(row.get("off_hand"), Some(&Value::Int(1900)));
+    }
+}
+
+#[test]
+fn scarshield_spellbinders_assist_their_group_without_formation_motion() {
+    let source = crate::world_source::fixture_sql(
+        "CREATE TABLE creature_groups (leader_guid INTEGER, member_guid INTEGER,
+            dist REAL, angle REAL, flags INTEGER);
+         INSERT INTO creature_groups VALUES (42875,42878,0,0,2),(43462,43462,0,0,14);",
+    );
+    let spawns = [42875, 42878, 43462].map(|guid| {
+        let entry = if guid == 42875 { 9097 } else { 9098 };
+        (guid, entry, 0., 0., 0., 0., 0, 7200, 229)
+    });
+    let load = formations(&source, &spawns, &mut Findings::new()).unwrap();
+    assert_eq!(load.rows.len(), 3);
+    let member = &load.rows[1];
+    assert_eq!(
+        member.get("leader_guid"),
+        Some(&Value::Int(world_guid(9097, 42875).into()))
+    );
+    assert_eq!(member.get("options"), Some(&Value::Int(2)));
+    assert_eq!(load.rows[2].get("options"), Some(&Value::Int(0)));
+}

@@ -1348,6 +1348,21 @@ function = "twilight_emissaries_assist_active_leaders_without_following_retired_
 rung = "unit"
 
 [[tests]]
+path = "importer/src/u2_c.rs"
+function = "scarshield_addons_follow_both_random_spawns_and_leave_template_odds_alone"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_c.rs"
+function = "scarshield_spellbinders_assist_their_group_without_formation_motion"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_c.rs"
+function = "either_scarshield_roll_uses_the_authored_spawns_weapons"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/u2_c.rs"
 function = "doomrel_resolves_vilerel_in_his_own_tomb"
 rung = "unit"
@@ -1936,18 +1951,6 @@ description = "Creature 8916 Arena Spectator: missing movement or combat control
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:82 `NPC_ARENA_SPECTATOR`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9097 Scarshield Legionnaire: missing presentation or state; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_addon display or equipment. Instance population 229, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_addon display or equipment: creature_addon 300451 display_id 0 equipment_id 918; creature_addon 300452 display_id 0 equipment_id 918. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9098 Scarshield Spellbinder: missing movement or combat controls, presentation or state; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_addon display or equipment; creature_groups. Instance population 229, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_addon display or equipment, creature_groups: creature_groups leader 43462 flags 0xe; creature_addon 300451 display_id 0 equipment_id 918; creature_addon 300452 display_id 0 equipment_id 918. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 9157 Bloodpetal Pest: missing movement or combat controls; No vmangos EventAI. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
