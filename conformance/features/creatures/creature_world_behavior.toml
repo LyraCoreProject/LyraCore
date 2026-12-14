@@ -1388,11 +1388,10 @@ path = "module/src/creatures/rest.rs"
 symbol = "rest_template"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadCreatureAddon sets m_mountId from the template the creature was created with and keeps it on a reload; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 game_event_creature_data joined to creature_template.mount_display_id, by query."
 
-[[known_gaps]]
-description = "A unit under two transform Auras shows the model and a creature the equipment of the newest. The Reference Server does not let a positive transform replace a negative one, prefers a negative one when the current transform ends, and changes nothing when an Aura that is not the current transform ends, where the Module chooses the creature's equipment again. 220 spells carry a transform Aura at build 5875 or below; 15 of them are negative by SPELL_ATTR_AURA_IS_DEBUFF, and those negative through their effects were not counted."
+[[tests]]
 path = "module/src/spell/presentation.rs"
-symbol = "transform_template"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 SpellAuras.cpp Aura::HandleAuraTransform and SpellEntry::IsPositiveSpell; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 spell_template at each spell's highest build up to 5875, aura 56 and attributes bit 0x04000000, by query."
+function = "the_newest_negative_transform_stays_current_over_any_newer_positive_one"
+rung = "unit"
 
 [[known_gaps]]
 description = "The Operator Content API cannot set a creature's rest state or the template columns behind it: SetCreatureTemplate keeps a template's mount, Auras, damage school, immunity flags, spawn spell and traits as they are and gives a new template none, and a spawn it places wanders 0 yards, respawns after its one delay, starts at full health and mana and has no rest state of its own. A Package Delta names every one of these columns."
