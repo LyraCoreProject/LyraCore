@@ -2,7 +2,7 @@
 use super::{
     ame, arathi_escorts, ashenvale_escorts, barrens_escorts, breen, daphne, erland,
     eventai::{self, RelayFlagOperation},
-    grark,
+    grark, jail_break,
     leg::ScriptedMove,
     melizza, miran,
     presentation::{apply_relay_faction, apply_relay_npc_flags, apply_relay_stand_state},
@@ -94,6 +94,7 @@ fn route(entry: u32, quest: u32) -> Option<(Route, Option<u32>)> {
     } else {
         ame::route(entry, quest)
             .or_else(|| arathi_escorts::route(entry, quest))
+            .or_else(|| jail_break::route(entry, quest))
             .or_else(|| erland::route(entry, quest))
             .or_else(|| rinji::route(entry, quest))
             .or_else(|| grark::route(entry, quest))
@@ -132,6 +133,9 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
     else {
         return;
     };
+    if quest == jail_break::QUEST && !jail_break::start(ctx, &unit) {
+        return;
+    }
     if let Some(faction) = faction {
         let _ = apply_relay_faction(ctx, actor, faction, false);
     }
@@ -334,7 +338,10 @@ fn reached(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) {
     let point = row.next;
     row.next += 1;
     row.elapsed_ms = 0;
-    if unit.entry == ENTRY {
+    if row.quest == jail_break::QUEST {
+        row.summons = None;
+        jail_break::reached(ctx, unit, row.player, point);
+    } else if unit.entry == ENTRY {
         ignatz_reached(ctx, unit, row.player, point);
     } else if matches!(
         unit.entry,
@@ -474,7 +481,8 @@ fn advance(
         }
         let movement = ScriptedMove {
             to,
-            run: unit.entry == torek::ENTRY
+            run: matches!(unit.entry, jail_break::DUGHAL | jail_break::TOBIAS)
+                || unit.entry == torek::ENTRY
                 || unit.entry == ashenvale_escorts::FEERO
                 || melizza::running(unit.entry, row.next)
                 || quest_escorts::running(unit.entry, row.next)
@@ -550,6 +558,7 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
     row.last_ms = now;
     let fighting = unit.in_combat() || eventai::movement::returning_home(ctx, row.actor);
     let check_range = !(fighting
+        || matches!(unit.entry, jail_break::DUGHAL | jail_break::TOBIAS)
         || unit.entry == breen::ENTRY
         || unit.entry == volcor::ENTRY && usize::from(row.next) == path.len());
     if check_range
@@ -562,6 +571,9 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
             delta,
         )
     {
+        if row.quest == jail_break::QUEST {
+            jail_break::failed(ctx, unit.instance_id);
+        }
         end_escort(ctx, &unit);
         return;
     }
@@ -570,6 +582,7 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
         daphne::shoot(ctx, &unit);
     }
     let pause = match unit.entry {
+        _ if row.quest == jail_break::QUEST => jail_break::pause(ctx, &unit, &mut row),
         breen::ENTRY => breen::update(ctx, &unit, &mut row, delta),
         melizza::ENTRY => melizza::pause(ctx, &unit, &mut row, delta),
         volcor::ENTRY => volcor::pause(ctx, &unit, &mut row, delta),

@@ -251,6 +251,7 @@ fn with_module_credit_quests(
     sources.extend([731, 945, 976, 994, 995, 1249, 1393, 1440, 1651, 6482]); // Native escort waypoint and surrender credit.
     sources.extend([1447, 1640]); // Dashel and Bartleby yield to their challengers.
     sources.extend([5321, 6132]); // Kerlonian and Melizza.
+    sources.insert(4322); // Marshal Reginald Windsor reaches waypoint 32.
     sources.insert(6544); // Torek reaches Splintertree.
                           // Triage awards credit after the fifteenth successful bandage.
     sources.insert(6622);

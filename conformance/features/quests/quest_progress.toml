@@ -39,6 +39,26 @@ source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52da
 
 # Player::CanCompleteQuest and Player::ReputationChanged in src/game/Objects/Player.cpp.
 [[tests]]
+path = "module/src/creatures/jail_break.rs"
+function = "accepting_jail_break_routes_windsor_through_the_supply_room_to_reginald"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/jail_break.rs"
+function = "dughal_and_tobias_release_only_their_own_windsor_at_the_escape_point"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/jail_break.rs"
+function = "reginald_clears_three_cells_before_credit_and_only_the_current_escort_fails_on_death"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_gossip_tests.rs"
+function = "jail_prisoners_keep_the_escape_script_before_windsor_enables_gossip"
+rung = "unit"
+
+[[tests]]
 path = "importer/src/spell.rs"
 function = "release_rageclaw_accepts_a_hostile_corpse_and_credits_the_caster"
 rung = "unit"
@@ -445,30 +465,6 @@ description = "Channel completion credits creatures with naturally expiring sing
 path = "module/src/spell/control.rs"
 symbol = "end_channel_that_lost_an_aura"
 evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:4210-4248 credits the channel targets at completion. LyraCore tracks the expiring Auras of non-area channels but does not retain the full lists of unit and GameObject targets."
-
-[[known_gaps]]
-description = "Dughal Stormwing does not signal his escape at waypoint 1 to release Marshal Windsor from the Jail Break! pause at waypoint 7."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_dughal_stormwing, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1785-1799, 2166-2179."
-
-[[known_gaps]]
-description = "Marshal Reginald Windsor’s second Jail Break! escort does not award group credit at waypoint 32 or fail the group quest on his death."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_marshal_reginald_windsor, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1855-1859, 1934-1939, 1968-1973."
-
-[[known_gaps]]
-description = "Accepting Jail Break! (4322) does not start Marshal Windsor’s escort through the supply room and hand it over to the summoned Marshal Reginald Windsor."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_marshal_windsor, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:2095-2135, 2186-2205."
-
-[[known_gaps]]
-description = "Tobias Seecher does not signal his escape at waypoint 2 to resume Marshal Reginald Windsor’s Jail Break! escort."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_tobias_seecher, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:2041-2043, 2226-2240."
 
 [[known_gaps]]
 description = "Placing Smokey’s Explosives at a Mark of Detonation does not credit and kill the nearest living Scourge Structure within eight yards, light its mapped fires for three minutes and remove the mark."

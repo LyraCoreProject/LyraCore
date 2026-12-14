@@ -615,7 +615,11 @@ fn plan_with_scripts(
                 .push(gossip_script_scope::ENTRY_GREETING, entry, text, script);
         }
         if let Some(options) = options.get(&menu).or_else(|| options.get(&0)) {
-            let npc_flags = creature.number::<u32>("npc_flags")?;
+            let mut npc_flags = creature.number::<u32>("npc_flags")?;
+            // Jail Break! grants the prisoner's gossip flag only at Windsor's pause.
+            if matches!(entry, 9022 | 9679) {
+                npc_flags |= lyracore_shared::constants::npc_flags::GOSSIP;
+            }
             for (index, option) in options
                 .iter()
                 .filter(|option| option.npc_flags & npc_flags != 0)
