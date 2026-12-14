@@ -207,7 +207,11 @@ pub(super) fn enter_character(
         .filter(guid)
         .map(|skill| skill.view(ctx))
         .collect::<Vec<_>>();
-    let reputations = crate::reputation::initial_factions(ctx, guid);
+    let reputations = crate::reputation::initial_factions(
+        ctx,
+        guid,
+        entry == crate::character::WorldEntry::Login,
+    );
     let actions =
         crate::action_bar::saved_actions(ctx, guid, entry == crate::character::WorldEntry::Login);
     let mut messages = codec::login_sequence_messages(

@@ -245,3 +245,28 @@ fn a_neutral_vendor_at_war_serves_and_an_unfriendly_one_refuses() {
     assert_eq!(inventory(&shard, guid).len(), 1);
     assert_eq!(money(&shard, guid), "49990");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_hostile_faction_can_stay_at_peace_until_a_standing_change() {
+    let (shard, guid, _) = fixture("hostile-peace");
+    set_race(&shard, guid, 1);
+    insert_faction(&shard, 5_120_813, 57, [0, VISIBLE]);
+    let mut connection = enter(&shard, guid);
+    grant_reputation(&shard, guid, 5_120_813, -4000);
+    let war = || {
+        shard.query_rows(&format!("SELECT at_war FROM game_player_reputation WHERE character_guid = {guid} AND faction_id = 5120813"))[0]["at_war"].clone()
+    };
+    let clear = |connection: &mut lyracore_test_support::ReducerConnection| {
+        request(connection, CMSG_SET_FACTION_ATWAR, vec![57, 0, 0, 0, 0]);
+    };
+    assert_eq!(war(), "true");
+    clear(&mut connection);
+    assert_eq!(war(), "false");
+    // A fresh lookup must see peace or this declaration is discarded as redundant.
+    set_at_war(&mut connection, 57);
+    assert_eq!(war(), "true");
+    clear(&mut connection);
+    grant_reputation(&shard, guid, 5_120_813, 1);
+    assert_eq!(war(), "true");
+}

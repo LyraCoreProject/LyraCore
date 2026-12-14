@@ -10,6 +10,7 @@ scenarios = ["faction_preferences"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/reputation.rs", function = "a_hostile_faction_can_stay_at_peace_until_a_standing_change", rung = "durable_module" },
     { path = "module/tests/conformance/reputation.rs", function = "a_peace_forced_faction_cannot_be_set_at_war", rung = "durable_module" },
     { path = "module/tests/client_preferences.rs", function = "a_faction_marked_inactive_stays_inactive_at_the_next_login_and_a_hidden_one_cannot_be", rung = "durable_module" },
     { path = "module/src/reputation.rs", function = "only_a_visible_faction_that_is_not_hidden_may_be_inactive", rung = "unit" },
@@ -23,12 +24,6 @@ symbol = "WorldSession::HandleSetFactionAtWarOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Clearing war out of combat on a visible Hostile faction leaves the Character effectively at war on the next faction lookup. vmangos keeps the cleared flag until a later event such as login or a standing change declares war again."
-path = "module/src/reputation.rs"
-symbol = "faction_flags"
-evidence = "vmangos d9173eca src/game/ReputationMgr.cpp:315-347 SetAtWar clears the live bit. LoadFromDB and SetOneFactionReputation reassert it for Hostile standing. Core c16fa4b8f apply_set_faction_at_war stores false but rank_and_war calls CharacterFaction::flags, which reapplies the Hostile rule on each read."
 
 [[known_gaps]]
 description = "When a creature enters combat against a Character, LyraCore omits temporary war with its reputation faction and SMSG_SET_FACTION_ATWAR. vmangos tracks only a successful change to war and clears it on combat exit only if the rank is above Hostile, notifying the Character again on change."

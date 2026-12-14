@@ -178,6 +178,17 @@ impl CharacterFaction {
         Self::new(faction, race, class)
     }
 
+    // A visible faction can be set at peace for this session even at Hostile.
+    // Only loading or changing the standing reapplies the automatic war flag.
+    fn live_flags(&self, row: Option<&PlayerReputation>) -> u32 {
+        let flags = self.flags(row);
+        if flags & VISIBLE != 0 && row.is_some_and(|row| !row.at_war) {
+            flags & !AT_WAR
+        } else {
+            flags
+        }
+    }
+
     fn flags(&self, row: Option<&PlayerReputation>) -> u32 {
         faction_flags(
             self.defaults,
@@ -205,10 +216,14 @@ fn stored_row(
 }
 
 /// vmangos `SendInitialReputations`: each reputation slot's index, earned standing and flags.
-pub(crate) fn initial_factions(ctx: &ReducerContext, character_guid: u64) -> Vec<(i32, i32, u8)> {
+pub(crate) fn initial_factions(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    login: bool,
+) -> Vec<(i32, i32, u8)> {
     let (race, class) = race_and_class(ctx, character_guid);
     let inactive = crate::client_state::inactive_factions(ctx, character_guid);
-    let rows = ctx
+    let mut rows = ctx
         .db
         .game_player_reputation()
         .by_character()
@@ -220,9 +235,27 @@ pub(crate) fn initial_factions(ctx: &ReducerContext, character_guid: u64) -> Vec
         .filter(|faction| (0..64).contains(&faction.reputation_index))
         .map(|faction| {
             let state = CharacterFaction::new(&faction, race, class);
-            let row = rows.iter().find(|row| row.faction_id == faction.faction_id);
-            let earned = row.map_or(0, |row| row.standing.saturating_sub(state.base));
-            let flags = with_inactive(state.flags(row), inactive.contains(&faction.faction_id));
+            let row = rows
+                .iter()
+                .position(|row| row.faction_id == faction.faction_id)
+                .map(|index| rows.swap_remove(index));
+            let earned = row
+                .as_ref()
+                .map_or(0, |row| row.standing.saturating_sub(state.base));
+            let flags = if login {
+                let loaded = state.flags(row.as_ref());
+                if let Some(mut row) = row {
+                    let war = loaded & AT_WAR != 0;
+                    if row.at_war != war {
+                        row.at_war = war;
+                        row.update(ctx);
+                    }
+                }
+                loaded
+            } else {
+                state.live_flags(row.as_ref())
+            };
+            let flags = with_inactive(flags, inactive.contains(&faction.faction_id));
             // The client's flag byte holds every vmangos FactionFlags bit.
             (faction.reputation_index, earned, flags as u8)
         })
@@ -277,7 +310,7 @@ pub(crate) fn rank_and_war(
     let standing = row.as_ref().map_or(state.base, |row| row.standing);
     Some((
         reputation_rank(standing),
-        state.flags(row.as_ref()) & AT_WAR != 0,
+        state.live_flags(row.as_ref()) & AT_WAR != 0,
     ))
 }
 
@@ -889,7 +922,7 @@ pub(crate) fn apply_set_faction_at_war(
     };
     let state = CharacterFaction::read(ctx, player.guid, &faction);
     let row = stored_row(ctx, player.guid, faction.faction_id);
-    let flags = state.flags(row.as_ref());
+    let flags = state.live_flags(row.as_ref());
     let mut declared = flags;
     let standing = row.as_ref().map_or(state.base, |row| row.standing);
     declare_war(&mut declared, standing.saturating_sub(state.base));
