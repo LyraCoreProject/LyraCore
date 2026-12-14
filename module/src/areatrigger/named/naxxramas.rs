@@ -25,6 +25,12 @@ pub(super) fn enter(entrant: &Entrant<'_>, trigger: u32) {
         return;
     }
     let gm = crate::auth::is_game_master(ctx, player.guid);
+    if trigger == 4112 && !gm {
+        if let Some(boss) = entrant.creature(15990, None) {
+            crate::encounter::dungeons::naxxramas::kel_thuzad::pull(ctx, boss);
+        }
+        return;
+    }
     if trigger == HUB {
         if can_enter_wing(gm, |id| get_encounter_state(ctx, player.instance_id, id)) {
             let _ = crate::world::teleport(

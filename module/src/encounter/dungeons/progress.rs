@@ -102,6 +102,9 @@ pub(super) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
     if previous == ENCOUNTER_DONE || (previous == ENCOUNTER_IN_PROGRESS) == engaged {
         return;
     }
+    if unit.entry == 15990 && !engaged {
+        return naxxramas::kel_thuzad::reset(ctx, unit);
+    }
     let state = if engaged {
         ENCOUNTER_IN_PROGRESS
     } else {
@@ -156,6 +159,10 @@ pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         }
     }
     upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0);
+    if death.entry == 15990 {
+        naxxramas::kel_thuzad::clear(ctx, instance);
+        set_object_in(ctx, map, instance, 181228, true);
+    }
     if map == AQ && field == 4 {
         for door in [180634, 180635] {
             set_object_in(ctx, map, instance, door, true);

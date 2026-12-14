@@ -685,13 +685,22 @@ pub(crate) fn accept(ctx: &ReducerContext, target_guid: u64) -> Result<(), Actio
     let orientation = crate::world::position(ctx, &target).orientation;
     crate::taxi::end_flight(ctx, target_guid);
     offers.target_guid().delete(target_guid);
-    crate::world::teleport(
-        ctx,
-        target_guid,
-        offer.map_id,
-        offer.instance_id,
-        [offer.x, offer.y, offer.z, orientation],
-    )
+    let pose = [offer.x, offer.y, offer.z, orientation];
+    if offer.instance_id != 0
+        && crate::raid_lockout::destination(ctx, target_guid, offer.map_id)
+            .is_some_and(|(_, host)| host != ctx.database_identity())
+    {
+        // Remote dungeon imports consume an admission lease. Trigger zero
+        // identifies a summon, whose authority is the spent offer above.
+        if crate::native::instance_shard::enter(ctx, target_guid, 0, offer.map_id, pose) {
+            return Ok(());
+        }
+        return Err(ActionRefusal::new(
+            ActionRefusalKind::CannotAct,
+            "the saved raid host is unavailable",
+        ));
+    }
+    crate::world::teleport(ctx, target_guid, offer.map_id, offer.instance_id, pose)
 }
 
 /// Drops the Character's ritual channel and Summon Offer when it leaves its map or Instance.

@@ -76,12 +76,6 @@ path = "module/src/encounter/blackrock_depths/arena.rs"
 function = "grimstone_calls_two_groups_of_four_before_the_boss"
 rung = "unit"
 
-[[known_gaps]]
-description = "On a split Realm a Shard hands over only the runs and bindings it holds, so the formation and leader-change handovers of vmangos Group::Create and Group::_setLeader need the run and the leader's binding on one Shard. A leader outside the dungeon holds its binding on a continent World Shard while its solo run is on the Instance Shard: the Group takes that run only when the leader enters it first, a new leader outside the dungeon does not take the Group to its own run, and an old leader on another Shard does not keep the Group's former run. With several Instance hosts for one map, a run the Group adopts on one host is not the Group's Instance Placement, so the Realm Shard can send a member to a fresh run on another host."
-path = "module/src/instance.rs"
-symbol = "hand_runs_to_leader"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
-
 [[tests]]
 path = "module/tests/dungeon_run_binding.rs"
 function = "members_standing_in_the_run_given_to_the_leaver_do_not_count_down"
@@ -98,12 +92,6 @@ rung = "durable_module"
 path = "module/tests/dungeon_run_binding.rs"
 function = "the_leaver_counts_down_even_when_it_keeps_the_nonpermanent_run"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "On a split Realm a raid entry reaches the Instance Shard through its admission. Raid Lockouts travel with Transfer, but the admission runs before they arrive, so a lockout does not take the Character to its saved run there; the Character takes a lockout only when it enters the world in a saved run. A pending remote GM without a local Character row counts toward capacity and lacks the GM bypass until import. A lockout does not record its Shard, so with several Instance hosts for one raid map a lockout carried to another host names that host's run with the same id, and a summon there is refused when no live run has that id."
-path = "module/src/native/instance_shard.rs"
-symbol = "admit"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
 [[tests]]
 path = "module/tests/raid_lockout.rs"
@@ -128,24 +116,12 @@ path = "module/src/native/instance_shard.rs"
 function = "remote_entry_preserves_gameplay_refusals_only"
 rung = "unit"
 
-[[known_gaps]]
-description = "Raid combat refusal requires a local living entrant and an encounter recorded as ENCOUNTER_IN_PROGRESS. Remote admissions before Character import and fights without that state can still enter during combat."
-path = "module/src/instance.rs"
-symbol = "check_entry"
-evidence = "vmangos d9173eca Map.cpp:2159-2166 DungeonMap::CanEnter checks IsEncounterInProgress and Group.cpp:2127-2136 InCombatToInstance."
-
 # vmangos d9173eca Player.cpp:2119,16002. native/teleport.rs saved_instances
 # sends ownership and the permanent maps immediately after the far teleport.
 [[tests]]
 path = "module/tests/battlegrounds.rs"
 function = "entering_and_leaving_cancel_combat_then_report_saved_instances_after_the_new_world"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "When a saved run is gone from its Shard, its Raid Lockouts route nowhere: an Area Trigger entry takes the holders to a fresh run with every boss alive, so they can kill those bosses again before the reset, and a summon into the map is refused. vmangos keeps the save and loads the map again from it."
-path = "module/src/instance.rs"
-symbol = "resolve_or_create_instance"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
 
 [[tests]]
 path = "module/tests/raid_lockout.rs"
@@ -161,12 +137,6 @@ rung = "durable_module"
 path = "module/tests/raid_lockout.rs"
 function = "two_live_groups_can_enter_the_same_save_through_their_locked_leaders"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "On a split Realm every Shard runs the leader change, and a Shard without the new leader's Character row sees none of its Raid Lockouts, so it drops the Group's saved run there even when the new leader holds a lockout to it."
-path = "module/src/instance.rs"
-symbol = "hand_runs_to_leader"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[tests]]
 path = "module/tests/raid_lockout.rs"
@@ -260,12 +230,6 @@ path = "module/src/encounter/dungeons.rs"
 function = "wing_deaths_cover_the_thirteen_frostwyrm_requirements"
 rung = "unit"
 
-[[known_gaps]]
-description = "Crossing trigger 4112 does not start the Kel’Thuzad encounter when its state is NOT_STARTED."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_naxxramas src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:1401–1403 and boss_kelthuzad.cpp:1109–1120."
-
 [[tests]]
 path = "module/tests/conditions.rs"
 function = "escorting_miran_prevents_the_excavation_ambush_but_keeps_credit"
@@ -310,12 +274,6 @@ rung = "unit"
 path = "importer/src/eventai_vmangos.rs"
 function = "antusul_aggro_evade_and_death_share_the_area_trigger_field"
 rung = "unit"
-
-[[known_gaps]]
-description = "The exploration objective for trigger 522 does not start the Affray challenge with Twiggy Flathead or assign the player to his event."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_twiggy_flathead src/scripts/kalimdor/the_barrens/the_barrens.cpp:417–431, 259–266."
 
 # vmangos d9173eca Spell::EffectSummonCritter, Pet::Create, Pet::Update, Player::RemoveFromWorld,
 # Player::SetDeathState and at_childrens_week_spot. Only the two orphan whistles are covered.
@@ -425,4 +383,39 @@ rung = "unit"
 [[tests]]
 path = "module/src/areatrigger/named/temple.rs"
 function = "the_twins_intro_follows_the_reference_dialogue_timings"
+rung = "unit"
+
+[[tests]]
+path = "module/src/areatrigger/named/affray.rs"
+function = "twiggy_accepts_one_living_quester_per_challenge_and_resets_on_respawn"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/kel_thuzad.rs"
+function = "kel_thuzad_starts_only_once_in_a_live_run_and_fills_seven_alcoves"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/conditions.rs"
+function = "raid_entry_counts_special_and_scripted_fights_but_not_clocks_or_the_scepter_run"
+rung = "unit"
+
+[[tests]]
+path = "module/src/raid_lockout.rs"
+function = "a_remote_leader_keeps_only_the_hosts_unexpired_saves"
+rung = "unit"
+
+[[tests]]
+path = "module/src/instance.rs"
+function = "a_saved_run_unloads_once_and_only_tears_down_after_reset"
+rung = "unit"
+
+[[tests]]
+path = "module/src/transfer/legacy_item_rows_tests.rs"
+function = "raid_lockouts_preserve_the_host_and_legacy_rows_use_the_default_owner"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/instance_allocation.rs"
+function = "a_handover_follows_the_current_leader_and_ignores_replayed_placements"
 rung = "unit"

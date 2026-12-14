@@ -20,6 +20,7 @@ const FORMATS: &[(&str, &str)] = &[
     ("game_hunter_pet", "game_hunter_pet@stable-slot-1"),
     ("game_pet_bar", "game_pet_bar@cooldowns-1"),
     ("game_aura", "game_aura@modifier-mask-1"),
+    ("game_raid_lockout", "game_raid_lockout@host-1"),
 ];
 const RANDOM_PROPERTY_ITEM_INSTANCE: &str = "game_item_instance@random-property-1";
 const RANDOM_PROPERTY_MAIL: &str = "game_mail@random-property-1";
@@ -73,6 +74,9 @@ pub(super) fn prepare(payload: &[TableRows]) -> Result<Vec<TableRows>, String> {
                 "game_mail_escrow" => upgrade::<RewardHeaderMailEscrow, MailEscrow>(&entry.rows),
                 "game_pet_bar" => upgrade::<LegacyPetBar, PetBar>(&entry.rows),
                 "game_hunter_pet" => upgrade::<LegacyHunterPet, HunterPet>(&entry.rows),
+                "game_raid_lockout" => {
+                    upgrade::<LegacyRaidLockout, crate::raid_lockout::RaidLockout>(&entry.rows)
+                }
                 "game_aura" => {
                     upgrade::<crate::spell::tables::LegacyAura, crate::Aura>(&entry.rows)
                 }
@@ -108,6 +112,28 @@ where
 }
 
 // These exact row shapes decode already persisted Escrow bytes.
+#[derive(SpacetimeType)]
+struct LegacyRaidLockout {
+    id: u64,
+    character_guid: u64,
+    map_id: u32,
+    instance_id: u64,
+    reset_at_micros: i64,
+}
+
+impl From<LegacyRaidLockout> for crate::raid_lockout::RaidLockout {
+    fn from(row: LegacyRaidLockout) -> Self {
+        Self {
+            id: row.id,
+            character_guid: row.character_guid,
+            map_id: row.map_id,
+            instance_id: row.instance_id,
+            reset_at_micros: row.reset_at_micros,
+            world: None,
+        }
+    }
+}
+
 #[derive(SpacetimeType)]
 struct LegacyItemInstance {
     guid: u64,

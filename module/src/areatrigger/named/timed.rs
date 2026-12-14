@@ -7,7 +7,7 @@ use crate::{
 use lyracore_protocol::messages::vanilla::Emote;
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
-fn after(ctx: &ReducerContext, millis: u32) -> ScheduleAt {
+pub(super) fn after(ctx: &ReducerContext, millis: u32) -> ScheduleAt {
     let now = time::now(ctx);
     time::schedule_time(
         ctx,

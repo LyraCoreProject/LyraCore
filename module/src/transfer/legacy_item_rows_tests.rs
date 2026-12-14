@@ -751,3 +751,32 @@ fn pre_bank_transfer_preserves_text_and_the_old_flat_address() {
     let rows: Vec<ItemInstance> = arrive(current);
     assert_eq!(rows[0].address().container(), Some((68, 35)));
 }
+
+#[test]
+fn raid_lockouts_preserve_the_host_and_legacy_rows_use_the_default_owner() {
+    use crate::raid_lockout::RaidLockout;
+    let mut expected = field_names::<LegacyRaidLockout>();
+    expected.push("world".into());
+    assert_eq!(field_names::<RaidLockout>(), expected);
+    let old = LegacyRaidLockout {
+        id: 3,
+        character_guid: 71,
+        map_id: 533,
+        instance_id: 42,
+        reset_at_micros: 123456,
+    };
+    let mut rows: Vec<RaidLockout> = arrive(entry("game_raid_lockout", vec![old]));
+    assert_eq!(rows[0].world, None);
+    assert_eq!((rows[0].map_id, rows[0].instance_id), (533, 42));
+    rows[0].world = Some(Identity::ZERO);
+    let mut payload = [entry("game_raid_lockout", rows)];
+    mark_current(&mut payload);
+    assert_eq!(payload[0].table, "game_raid_lockout@host-1");
+    let [tagged] = payload;
+    let current: Vec<RaidLockout> = arrive(tagged);
+    assert_eq!(current[0].world, Some(Identity::ZERO));
+    assert_eq!(
+        (current[0].character_guid, current[0].reset_at_micros),
+        (71, 123456)
+    );
+}

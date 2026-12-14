@@ -49,6 +49,26 @@ pub(super) const fn key(map: u32, field: u32) -> u32 {
     RESERVED_ENCOUNTER_ID_BIT | (1 << 24) | (map << 8) | field
 }
 
+/// DungeonMap::CanEnter asks the raid script, including its raw SetData fields.
+/// Onyxia and Blackwing Lair only count IN_PROGRESS. Blackwing Lair excludes
+/// the Vael intro and the scepter run. Zul'Gurub's death and rez times are clocks.
+pub(crate) fn raid_fight(map: u32, id: u32, state: u8, payload: u32) -> bool {
+    if map == 469 && (id == key(map, 8) || id == key(map, 9)) {
+        return false;
+    }
+    if state == super::ENCOUNTER_IN_PROGRESS {
+        return true;
+    }
+    if !matches!(map, 309 | 409 | 509 | 531 | 533) {
+        return false;
+    }
+    let field = id & 0xff;
+    state == 4
+        || (id == key(map, field)
+            && matches!((map, field), (309, 1..=6 | 10) | (509, 1..=2) | (409, 5))
+            && matches!(payload, 1 | 4))
+}
+
 pub(super) fn record(
     ctx: &ReducerContext,
     instance: u64,
@@ -265,5 +285,31 @@ mod tests {
                 assert!(keys.insert(key(b.map_id(), f)));
             }
         }
+    }
+
+    #[test]
+    fn raid_entry_counts_special_and_scripted_fights_but_not_clocks_or_the_scepter_run() {
+        for map in [309, 409, 509, 531, 533] {
+            assert!(raid_fight(map, key(map, 0), 4, 0));
+        }
+        for map in [249, 469] {
+            assert!(!raid_fight(map, 12435, 4, 0));
+            assert!(raid_fight(
+                map,
+                12435,
+                super::super::ENCOUNTER_IN_PROGRESS,
+                0
+            ));
+        }
+        assert!(raid_fight(309, key(309, 6), 0, 1));
+        assert!(raid_fight(509, key(509, 2), 0, 4));
+        assert!(!raid_fight(309, key(309, 7), 0, 1));
+        assert!(!raid_fight(533, key(533, 1), 0, 4));
+        assert!(!raid_fight(
+            469,
+            key(469, 9),
+            super::super::ENCOUNTER_IN_PROGRESS,
+            0
+        ));
     }
 }

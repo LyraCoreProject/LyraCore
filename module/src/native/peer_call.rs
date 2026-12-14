@@ -732,7 +732,7 @@ mod tests {
             (
                 CallKind::Instance,
                 layout::<instance_shard::Message>(),
-                "<Entry:(request:[U8])|Admit:(source:(__identity__:U256),request:[U8],party:[U8])|Answer:(request:[U8],admitted:<Instance:U64|Refused:String>)|Reset:(request:[U8],party:[U8])|ResetResult:(request:[U8],result:<some:[(map:U32,failure:<some:<Occupied:()|Offline:()>|none:()>)]|none:()>)>",
+                "<Entry:(request:[U8])|Admit:(source:(__identity__:U256),request:[U8],party:[U8])|Answer:(request:[U8],admitted:<Instance:U64|Refused:String>)|Reset:(request:[U8],party:[U8])|ResetResult:(request:[U8],result:<some:[(map:U32,failure:<some:<Occupied:()|Offline:()>|none:()>)]|none:()>)|EntryAs:(call:(request:[U8]),facts:(gm:Bool,locked:Bool))|AdmitAs:(call:(source:(__identity__:U256),request:[U8],party:[U8]),facts:(gm:Bool,locked:Bool))|Placement:(group:U64,leader:U64,previous:<some:U64|none:()>,map:U32,inherited:U64,revision:U64)|Displaced:(change:(group:U64,leader:U64,previous:<some:U64|none:()>,map:U32,inherited:U64,revision:U64),party:[U8])>",
             ),
             (
                 CallKind::Mail,

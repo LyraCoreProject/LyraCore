@@ -138,6 +138,11 @@ pub(crate) fn transfer_destination(
 ) -> Option<Identity> {
     use crate::instance::game_instance_binding;
     if crate::instance::is_dungeon_map(map) && instance != 0 {
+        if let Some((saved, host)) = crate::raid_lockout::destination(ctx, guid, map) {
+            if saved == instance {
+                return (host != ctx.database_identity()).then_some(host);
+            }
+        }
         if let Some(world) = ctx
             .db
             .game_instance_binding()
