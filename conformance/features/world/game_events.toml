@@ -31,6 +31,7 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/game_events.rs", function = "a_running_instances_copy_of_an_event_object_follows_the_event", rung = "durable_module" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "quest_hello_runs_the_greeting_for_gossip_and_lists_but_skips_a_single_quest", rung = "durable_module" },
     { path = "module/tests/conformance/quest_turn_in.rs", function = "a_collector_counts_only_paid_supplies_and_cheers_after_the_completion_popup", rung = "durable_module" },
     { path = "module/src/game_events/war_effort.rs", function = "only_shared_supplies_use_separate_team_counters", rung = "unit" },
@@ -240,7 +241,7 @@ symbol = "plan"
 evidence = "vmangos GameEventMgr::LoadFromDB and GameEventMgr::IsValidEvent at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
-description = "A running Instance's GameObject copies, and its event pools, keep the event state of the moment the Instance was created; its creature copies follow their source."
+description = "A running Instance's event pools keep the event state of the moment the Instance was created; its GameObject and creature copies follow their source."
 path = "module/src/instance.rs"
 symbol = "create_instance"
 evidence = "vmangos GameObject::SpawnInMaps and PoolManager::SpawnPoolInMaps at d9173eca3ea08dd985c52dabbcc826898d1d0b77."

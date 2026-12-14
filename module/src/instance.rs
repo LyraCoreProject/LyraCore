@@ -1119,7 +1119,6 @@ pub(crate) fn create_instance(
                         .find(g.template_entry)
                         .map(|t| GO_COPY_TYPES.contains(&t.type_id) || copies_every_object)
                         .unwrap_or(false))
-                && crate::game_events::spawn_shows(ctx, g.guid)
         })
         .collect();
     let mut copied = 0u32;
@@ -1146,8 +1145,10 @@ pub(crate) fn create_instance(
             animation_progress: src.animation_progress,
             respawn_min_secs: src.respawn_min_secs,
             respawn_max_secs: src.respawn_max_secs,
+            // A copy its Game Events hide waits hidden, so a later start shows it in this run.
             despawned: crate::gameobject::starts_hidden(ctx, src.guid)
-                || crate::areatrigger::darkmoon_chest(map_id, src.template_entry),
+                || crate::areatrigger::darkmoon_chest(map_id, src.template_entry)
+                || !crate::game_events::spawn_shows(ctx, src.guid),
         }
         .insert(ctx);
         crate::gameobject::link_copy(ctx, &copy, src.guid);
