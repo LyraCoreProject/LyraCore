@@ -68,7 +68,11 @@ def emit(family, key, body, members, priority=0, tags=""):
 
 def save(name, text, members, priority, tags):
     assert tomllib.loads(text)["id"] == name
-    (OUT / f"{name}.toml").write_text(text)
+    path = OUT / f"{name}.toml"
+    if (D / "traces" / f"{name}.json").exists():
+        text = path.read_text()
+    else:
+        path.write_text(text)
     rows.append((name, name.split("_")[1], str(members), priority, tags, hashlib.sha256(text.encode()).hexdigest()))
 
 

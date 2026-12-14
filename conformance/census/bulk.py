@@ -51,7 +51,8 @@ def combine(entries):
     body = head + "".join(spawn(entry, role=role) for entry, role in fixtures.items())
     body += "".join(actions) + "[[rules.data_fields]]" + text.split("[[rules.data_fields]]", 1)[1]
     assert len(tomllib.loads(body)["steps"]) == 3 * len(entries)
-    (OUT / f"{name}.toml").write_text(body)
+    if not (D / "traces" / f"{name}.json").exists():
+        (OUT / f"{name}.toml").write_text(body)
     return name
 
 

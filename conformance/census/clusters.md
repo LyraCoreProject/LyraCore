@@ -1,6 +1,6 @@
 # Ordinary quest transactions
 
-**Ordinary quest transactions 25/40 passed (62.5%) across 39 distinct quests.** This is the measured subset on LyraCore `44b43e9626e72bf2bece91e9c30a428b23245635`. It does not estimate all gameplay.
+**Ordinary quest transactions 27/44 passed (61.4%) across 43 distinct quests.** This is the measured subset on LyraCore `44b43e9626e72bf2bece91e9c30a428b23245635`. It does not estimate all gameplay.
 
 | Stage | Count |
 |---|---:|
@@ -10,9 +10,9 @@
 | Elite, PvP or dungeon, awaiting group review | 839 |
 | Generated collection cases | 318 |
 | Generated ordinary delivery and choice cases | 122 |
-| Rejected delivery recordings at the current scenario hash | 11 |
-| Verified ordinary transactions | 40 |
-| Replayed transactions | 40 |
+| Rejected delivery recordings at the current scenario hash | 24 |
+| Verified ordinary transactions | 44 |
+| Replayed transactions | 44 |
 | Failed replay setup | 0 |
 | Distinct failing signatures | 9 |
 

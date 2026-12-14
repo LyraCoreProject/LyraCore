@@ -1,6 +1,7 @@
 """Resume recording, replay verified quest transactions, or start a nightly run."""
 import argparse
 import hashlib
+import fcntl
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import os
@@ -16,6 +17,31 @@ from replay import BIN, CORE
 from report import digest, read, reference, report
 from capacity import invoke, lock, resources
 from bulk import combine, prepare_adapter
+
+
+def isolate(name):
+    # An interrupted Reference Server can retain aggressive spawns at the previous login.
+    path = D / "cases" / f"{name}.toml"
+    if (D / "traces" / f"{name}.json").exists():
+        return
+    with (D / "locations.tsv").open("a+") as registry:
+        fcntl.flock(registry, fcntl.LOCK_EX)
+        registry.seek(0)
+        slots = dict(line.split() for line in registry)
+        if name not in slots:
+            slots[name] = len(slots) + 4
+            registry.write(f"{name}\t{slots[name]}\n")
+        slot = int(slots[name])
+    if slot >= 900:
+        raise ValueError("No unused quest fixture locations")
+    x, y = 16000 - 300 * (slot % 30), 16500 - 300 * (slot // 30)
+    text = path.read_text()
+    moved, count = re.subn(r"at = \{ map = 1, x = [\d.]+, y = [\d.]+, z = 500.0,",
+                           f"at = {{ map = 1, x = {x}.0, y = {y}.0, z = 500.0,", text)
+    if count != 1:
+        raise ValueError(f"Missing quest player position in {name}")
+    if moved != text:
+        path.write_text(moved)
 
 
 def group_cases(todo, size):
@@ -77,6 +103,7 @@ def record(count, lanes, size, family):
                 continue
             if name in os.getenv("CENSUS_IN_FLIGHT", "").split():
                 continue
+            isolate(name)
             tag = digest(D / "cases" / f"{name}.toml")
             if (D / "traces" / f"{name}.json").exists():
                 reference(name)
@@ -86,6 +113,7 @@ def record(count, lanes, size, family):
         def worker(batch):
             retry = []
             for name in batch:
+                isolate(name)
                 shutil.copy2(D / "cases" / f"{name}.toml", D / "wire/scenarios")
             path = log / f"{time.time_ns()}.log"
             while True:

@@ -1,10 +1,24 @@
 import unittest
+from tempfile import TemporaryDirectory
+from pathlib import Path
 from unittest.mock import patch
 
-from run import group_cases, split_chain
+from run import group_cases, isolate, split_chain
 
 
 class Packs(unittest.TestCase):
+    def test_locations_are_distinct_and_resume_without_moving(self):
+        with TemporaryDirectory() as root, patch("run.D", Path(root)):
+            cases = Path(root) / "cases"
+            cases.mkdir()
+            for name in ("first", "second"):
+                (cases / f"{name}.toml").write_text("at = { map = 1, x = 16000.0, y = 16500.0, z = 500.0, orientation = 0.0 }")
+                isolate(name)
+            first = (cases / "first.toml").read_text()
+            self.assertNotEqual(first, (cases / "second.toml").read_text())
+            isolate("first")
+            self.assertEqual(first, (cases / "first.toml").read_text())
+
     def test_rejected_checkpoint_keeps_siblings(self):
         with patch("run.combine", return_value="survivors") as combine, patch("run.digest"), \
              patch("pathlib.Path.write_text") as mark:
