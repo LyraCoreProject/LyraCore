@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 
-from seed import statements
+from seed import session
 
 D = Path.home() / ".cache/lyracore-scratch/census"
 CORE = D / "core"
@@ -19,12 +19,18 @@ def original(path):
 def stage(ids):
     local = D / "bin"
     local.mkdir(exist_ok=True)
-    shutil.copy2(BIN / "argus-tier1", local)
+    client = (BIN / "argus-tier1").read_text()
+    client = client.replace("${id}_matches_its_golden_trace(", "census_matches_its_golden_trace(")
+    launcher = local / "argus-tier1"
+    launcher.write_text(client)
+    launcher.chmod(0o700)
     remote = (BIN / "argus-tier1.remote.sh").read_text()
     start = remote.index("    elif [[ $rc -le 1 ]]")
     end = remote.index("    fi", start)
     remote = remote[:start] + remote[end:]
     remote = remote[:remote.index("  cp conformance/tier1-baseline")] + remote[remote.index('  exit "$status"'):]
+    start = remote.index('  say "building the disposable Module"')
+    remote = remote[:start] + Path(__file__).with_name("build.sh").read_text() + remote[remote.index("  status=0", start):]
     assert "regenerate" not in remote
     (local / "argus-tier1.remote.sh").write_text(remote)
     fixture = CORE / "census-input"
@@ -56,21 +62,34 @@ fn seed_delivery_world(shard: &Standalone, scenario: &wire_client::scenario::Sce
     Ok(())
 }
 """
-    rust += "\ngolden_trace_tests! {\n"
+    rust = rust.replace("shard.publish_module();", 'shard.publish_module_bytes(&std::fs::read(std::env::var("CENSUS_WASM")?)?);', 1)
+    rust += """
+#[test]
+#[ignore = "Runs in the census lane"]
+fn census_matches_its_golden_trace() -> Result<()> {
+    let id = std::env::var("CENSUS_ID")?;
+    let seed = if id.ends_with("_delivery") || id.starts_with("census_chain_") {
+        seed_delivery_world
+    } else {
+        seed_quest_transaction_world
+    };
+    run_scenario(&id, seed, None)
+}
+"""
     for name in ids:
         assert name.startswith("census_") and name.isidentifier()
         shutil.copy2(D / "traces" / f"{name}.json", fixture)
         shutil.copy2(D / "cases" / f"{name}.toml", fixture)
-        seed = {"quest": "quest_transaction", "query": "quest", "cast": "spell_cast",
-                "loot": "world_loot", "object": "gameobject", "attack": "corpse",
-                "trainer": "trainer", "vendor": "transaction"}.get(name.split("_")[1], "gossip")
-        if name.endswith("_delivery"):
-            seed = "delivery"
-            queries = statements(fixture / f"{name}.toml")
+        if name.endswith("_delivery") or name.startswith("census_chain_"):
+            queries = session(fixture / f"{name}.toml")
             (fixture / f"{name}.sql").write_text("\n".join(queries))
-        rust += f'    fn {name}_matches_its_golden_trace() = run_scenario("{name}", seed_{seed}_world, None);\n'
-    (CORE / path).write_text(rust + "}\n")
+    (CORE / path).write_text(rust)
     run = original("conformance/run")
+    start = run.index('                ["cargo", "test"')
+    end = run.index("                cwd=root", start)
+    run = run[:start] + '''                [os.environ["CENSUS_TEST"], tier1_test("census"), "--ignored", "--exact", "--test-threads=1"],
+''' + run[end:]
+    run = run.replace("cwd=root, env=environment", 'cwd=root / "module", env=dict(environment, CENSUS_ID=args.scenario)')
     (CORE / "conformance/run").write_text(run[:run.index('        command = ["cargo"')] +
         '        return test.returncode\n\nif __name__ == "__main__":\n    sys.exit(main())\n')
 

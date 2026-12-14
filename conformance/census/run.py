@@ -1,54 +1,51 @@
 """Resume recording, replay verified quest transactions, or start a nightly run."""
 import argparse
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-import fcntl
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import time
+import tomllib
 
 from generate import D, HERE
 from replay import BIN, CORE
 from report import digest, read, reference, report
+from capacity import invoke, lock, resources
+from bulk import combine, prepare_adapter
 
 
-def resources():
-    info = Path("/proc/meminfo").read_text().split("MemAvailable:")[1]
-    if int(info.split()[0]) < 3 * 1024**2 or shutil.disk_usage("/home").free < 60 * 1024**3:
-        raise SystemExit("STOP. Available RAM below 3 GiB or /home below 60 GiB free.")
+def group_cases(todo, size):
+    groups = {}
+    for name in todo:
+        if not name.endswith("_delivery"):
+            yield name
+            continue
+        data = tomllib.loads((D / "cases" / f"{name}.toml").read_text())
+        group = (data["fixtures"][0]["level"] - 1) // 5
+        groups.setdefault(group, []).append(int(name.split("_")[2]))
+    for group in groups.values():
+        for i in range(0, len(group), size):
+            members = group[i:i+size]
+            if len(members) == 1:
+                yield f"census_quest_{members[0]}_delivery"
+            else:
+                yield combine(members)
 
 
-@contextmanager
-def lock(lane):
-    with (D / f"{lane}.lock").open("a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
-
-
-def invoke(command, log):
-    resources()
-    with log.open("w") as stream:
-        process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT, cwd=D)
-        try:
-            while process.poll() is None:
-                resources()
-                time.sleep(5)
-        finally:
-            if process.poll() is None:
-                process.terminate()
-            process.wait()
-    return process.returncode
-
-
-def record(count):
+def record(count, lanes, size):
     with lock("record"):
         log = D / "recordings"
         log.mkdir(exist_ok=True)
+        prepare_adapter()
+        seen = set()
+        for f in (D / "traces").glob("census_chain_*.json"):
+            entries = reference(f.stem)[-1]
+            if entries:
+                seen.update(entries.split(","))
         ids = ["census_quest_2158_choice_0", "census_quest_2158_choice_1"]
-        ids.extend(r["id"] for r in read("delivery.tsv"))
+        ids.extend(r["id"] for r in read("delivery.tsv") if r["members"] not in seen)
         todo = []
         for name in ids:
             if name in os.getenv("CENSUS_IN_FLIGHT", "").split():
@@ -58,12 +55,17 @@ def record(count):
                 reference(name)
             elif not (log / f"{name}.{tag}").exists():
                 todo.append(name)
-        for start in range(0, min(len(todo), count), 8):
-            batch = todo[start:min(start + 8, count)]
+
+        def worker(batch):
+            retry = []
             for name in batch:
                 shutil.copy2(D / "cases" / f"{name}.toml", D / "wire/scenarios")
             path = log / f"{time.time_ns()}.log"
-            rc = invoke([BIN / "argus-record", D / "wire", D / "traces", *batch], path)
+            while True:
+                rc = invoke([BIN / "argus-record", D / "wire", D / "traces", *batch], path)
+                if rc != 75:
+                    break
+                path = log / f"{time.time_ns()}.log"
             messages = path.read_text()
             verified = 0
             for name in batch:
@@ -71,11 +73,21 @@ def record(count):
                     reference(name)
                     verified += 1
                 elif f"FAIL scenarios/{name}.toml" in messages:
+                    if name.startswith("census_chain_"):
+                        retry.extend(f"census_quest_{q}_delivery" for q in name.split("_")[2:])
                     tag = digest(D / "cases" / f"{name}.toml")
                     (log / f"{name}.{tag}").write_text(path.name)
             print(path.name, verified, "verified of", len(batch), flush=True)
             if rc and not verified and "FAIL scenarios/" not in messages:
                 raise SystemExit("Argus transport failed. Check " + str(path))
+            return retry
+
+
+        with ThreadPoolExecutor(max_workers=lanes) as pool:
+            pending = list(group_cases(todo[:count], size))
+            while pending:
+                batches = [pending[i:i+8] for i in range(0, len(pending), 8)]
+                pending = [case for retry in pool.map(worker, batches) for case in retry]
 
 
 def replay(nightly):
@@ -88,12 +100,24 @@ def replay(nightly):
         run = D / "runs" / (datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + revision[:12])
         run.mkdir(exist_ok=True, parents=True)
         (run / "revision").write_text(revision)
-        ids = [f.stem for f in sorted((D / "traces").glob("census_quest_*.json"))
-               if reference(f.stem)[-1] and not (run / f.name).exists()]
+        ids = []
+        packed = set()
+        for f in sorted((D / "traces").glob("census_*.json")):
+            member = reference(f.stem)[-1]
+            if not member or str(member) in packed:
+                continue
+            if f.stem.startswith("census_chain_"):
+                packed.update(member.split(","))
+            if not (run / f.name).exists():
+                ids.append(f.stem)
         for start in range(0, len(ids), 24):
             batch = ids[start:start+24]
             log = run / f"replay-{time.time_ns()}.log"
-            rc = invoke([sys.executable, HERE / "replay.py", run, *batch], log)
+            while True:
+                rc = invoke([sys.executable, HERE / "replay.py", run, *batch], log)
+                if rc != 75:
+                    break
+                log = run / f"replay-{time.time_ns()}.log"
             report(run)
             if rc and not any((run / f"{name}.json").exists() for name in batch):
                 raise SystemExit("No completed comparisons. Check " + str(log))
@@ -104,9 +128,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["record", "replay", "nightly"])
     parser.add_argument("--count", type=int, default=8)
+    parser.add_argument("--lanes", type=int, choices=range(1, 7), default=1)
+    parser.add_argument("--pack", type=int, choices=range(1, 11), default=3)
     args = parser.parse_args()
     resources()
+    os.environ.setdefault("ARGUS_TIER1_JOBS", "1")
     if args.action == "record":
-        record(args.count)
+        record(args.count, args.lanes, args.pack)
     else:
         replay(args.action == "nightly")

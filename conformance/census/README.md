@@ -28,3 +28,11 @@ Use `record` to resume in batches of eight. It only calls the private `argus-rec
 The score ignores opening traffic, ambient movement, timing differences and offer prose. Gameplay fields, missing replies, extra replies, reward amounts, XP, inventory and quest log changes count. The first transactions have no random reward roll. Compare later random outcomes by legal alternatives before admitting them. Cluster membership is a lead for investigation. One underlying defect may produce several signatures.
 
 `generate.py` also writes an exploratory inventory to scratch. Its broad templates include incomplete attempts and unvalidated expectations. Keep these out of the rate until each family has a verified end-to-end transaction. The inventory lists missing paths separately in `blocked.tsv`.
+
+## Throughput
+
+Use `run.py record --count 120 --pack 3 --lanes 6` for the ordinary queue. Place the private Argus SSH destination in `CENSUS_REMOTE` or the local scratch file `remote-private`. Admission staggers launches by 75 seconds and requires 8 GiB available on Argus. Active work yields below 5 GiB to protect the 4 GiB reserve. Other builds can exhaust that reserve independently. The host build semaphore wraps both replay builds. The disposable Module is cached by revision and the fixed test executable by revision and adapter digest.
+
+The first three-quest session completed both recordings of 783, 40 and 85 in 116 seconds after admission, about 93 transactions per hour including startup. The first three single-quest batches verified 12 of 24 attempts in about 16 minutes, about 45 per hour. The control measured five seconds for a warm second replay. Queueing and cold builds are extra. These are short observations, not a sustained rate.
+
+Packed sessions use a shared level, one fixture per distinct NPC and separate accept, complete and turn-in checkpoints per quest. The disposable recording adapter shortens the wait before spawning each NPC. It keeps login, teleport, cleanup and repeat checks. Failed groups retry as individual sessions. A verified group replaces duplicate individual cases for the same quest. A failure that lacks a quest checkpoint, such as a session property violation, applies to every member. The first login can affect reputation and XP on the next quest.

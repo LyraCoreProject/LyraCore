@@ -39,7 +39,17 @@ def reference(name):
     entry = int(name.split("_")[2]) if re.fullmatch(r"census_quest_\d+_(delivery|choice_[01])", name) else None
     if entry and not transaction(packets, entry):
         entry = None
+    if name.startswith("census_chain_"):
+        ids = name.split("_")[2:]
+        if all(transaction(checkpoints(packets, q), int(q)) for q in ids):
+            entry = ",".join(ids)
     return (name, digest(case), digest(path), pins["source_commit"], pins["database_commit"], pins["binary_sha256"], entry)
+
+
+def checkpoints(records, q):
+    prefix = f"q{q}_"
+    return [dict(d, checkpoint=d["checkpoint"].removeprefix(prefix)) for d in records
+            if d["checkpoint"].startswith(prefix) or not re.match(r"q[0-9]+_", d["checkpoint"])]
 
 
 def transaction(packets, entry):
@@ -78,23 +88,32 @@ def report(run):
         raise ValueError("Reference pins changed. Refresh recordings before combining results.")
     clusters = defaultdict(set)
     results = []
+    candidates = {}
     for name, case_hash, trace_hash, *_, quest in traces:
         if not quest:
             continue
         output = run / f"{name}.json"
+        for entry in str(quest).split(","):
+            key = name if "_choice_" in name else entry
+            rank = (output.exists(), name.startswith("census_chain_"))
+            if key not in candidates or candidates[key][0] < rank:
+                candidates[key] = (rank, name, case_hash, entry)
+    for _, name, case_hash, entry in candidates.values():
+        output = run / f"{name}.json"
+        case_id = f"{name}/q{entry}" if name.startswith("census_chain_") else name
         if not output.exists():
-            results.append((name, quest, "setup_failed" if output.with_suffix(".log").exists() else "pending", 0, 0))
+            results.append((case_id, entry, "setup_failed" if output.with_suffix(".log").exists() else "pending", 0, 0))
             continue
         data = json.loads(output.read_bytes())
         row, = data["scenarios"]
         assert data["core_commit"] == revision and row["id"] == name and row["scenario_sha256"] == case_hash
-        diffs = row["comparison"]["differences"]
+        diffs = checkpoints(row["comparison"]["differences"], entry)
         keys = {sig for d in diffs if (sig := signature(d))}
         for violation in row.get("properties", []):
-            keys.add(("property", "-", str(violation["property"])))
+            keys.add(("property", "-", violation["property"]))
         for key in keys:
-            clusters[key].add(name)
-        results.append((name, quest, "fail" if keys else "pass", len(keys), len(diffs)))
+            clusters[key].add(case_id)
+        results.append((case_id, entry, "fail" if keys else "pass", len(keys), len(diffs)))
     table("results.tsv", "scenario quest verdict signatures raw_differences", results)
     queue = []
     for (rule, op, field), cases in sorted(clusters.items(), key=lambda item: (-len(item[1]), str(item[0]))):
