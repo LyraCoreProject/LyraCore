@@ -1227,3 +1227,30 @@ fn release_preserves_a_skinnable_body_until_the_skinning_window_closes() {
                 .is_empty()
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn opening_a_corpse_interrupts_casts_and_removes_looting_auras() {
+    let mut stage = stage("corpse-loot-interrupt");
+    let guid = stage.character.to_string();
+    stage.shard.assert_sql(
+        "UPDATE game_spell SET aura_interrupt = 16384, gcd_ms = 0 WHERE spell_id = 168",
+    );
+    stage
+        .shard
+        .assert_call("debug_force_cast_at", &[&guid, "168", &guid]);
+    stage
+        .shard
+        .assert_sql("UPDATE game_spell SET cast_time_ms = 60000 WHERE spell_id = 168");
+    stage
+        .shard
+        .assert_call("debug_begin_cast", &[&guid, "168", &guid]);
+    let aura = format!("SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = 168");
+    let cast = format!("SELECT scheduled_id FROM game_pending_cast WHERE caster_guid = {guid}");
+    assert!(!stage.shard.query_rows(&aura).is_empty());
+    assert_eq!(stage.shard.query_rows(&cast).len(), 1);
+    stage.connection.drain_packets();
+    assert_eq!(stage.open_corpse(), [0]);
+    assert!(stage.shard.query_rows(&aura).is_empty());
+    assert!(stage.shard.query_rows(&cast).is_empty());
+}

@@ -10,6 +10,10 @@ scenarios = ["corpse_loot", "loot_dig_rat"]
 deliberate_deviations = []
 prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
+    { path = "module/tests/conformance/loot_refusals.rs", function = "opening_a_corpse_interrupts_casts_and_removes_looting_auras", rung = "durable_module" },
+    { path = "module/src/native/loot.rs", function = "loot_checks_play_time_then_stand_state_then_stun", rung = "unit" },
+    { path = "module/src/loot/mod.rs", function = "loot_payments_clamp_at_the_normal_purse_limit", rung = "unit" },
+    { path = "module/src/loot/mod.rs", function = "play_time_restrictions_apply_to_each_share_after_division", rung = "unit" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "a_carried_removal_restores_quest_loot_eligibility_despite_a_banked_copy", rung = "durable_module" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "a_bank_bag_completes_only_its_owners_quest_drop_requirement", rung = "durable_module" },
     { path = "module/src/creatures/tick/lifecycle.rs", function = "a_looted_corpse_uses_the_base_delay_in_whole_milliseconds", rung = "unit" },
@@ -60,33 +64,3 @@ description = "Uncovered: the scenario never shows the LOOTABLE dynamic flag. vm
 path = "module/src/loot/mod.rs"
 symbol = "refresh_lootable"
 evidence = "https://github.com/LyraCoreProject/wire-harness/pull/58"
-
-[[known_gaps]]
-description = "A seated or stunned Character can open an otherwise eligible corpse. vmangos refuses CMSG_LOOT with LOOT_ERROR_NOTSTANDING or LOOT_ERROR_STUNNED before opening the window."
-path = "module/src/native/loot.rs"
-symbol = "receive"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:365-376 WorldSession::HandleLootOpcode. The Module checks death, reach and access in module/src/loot/mod.rs:960-1056."
-
-[[known_gaps]]
-description = "Opening a corpse leaves an ongoing non-melee cast and auras cancelled by looting in place. vmangos interrupts the cast and removes auras marked AURA_INTERRUPT_LOOTING_CANCELS."
-path = "module/src/native/loot.rs"
-symbol = "receive"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:377-380 WorldSession::HandleLootOpcode and src/game/Objects/Player.cpp:7638-7641 Player::SendLoot."
-
-[[known_gaps]]
-description = "A loot payment can raise a normal Character’s purse above 2,147,483,646 copper. The Module saturates at the u32 limit while vmangos clamps each payment to GetMaxMoney."
-path = "module/src/loot/mod.rs"
-symbol = "pay_money"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:21790-21807 Player::LootMoney, :14186-14206 Player::LogModifyMoney and Player::GetMaxMoney, src/game/Objects/Player.h:656 and :1025-1030 Player::ModifyMoney."
-
-[[known_gaps]]
-description = "Every nearby recipient gets the full calculated share of loot money. vmangos skips payment to a recipient flagged PLAYER_FLAGS_NO_PLAY_TIME and halves it for PLAYER_FLAGS_PARTIAL_PLAY_TIME."
-path = "module/src/loot/mod.rs"
-symbol = "pay_money"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:318-332 WorldSession::HandleLootMoneyOpcode and src/game/Objects/Player.cpp:21790-21807 Player::LootMoney."
-
-[[known_gaps]]
-description = "An otherwise eligible Character flagged PLAYER_FLAGS_NO_PLAY_TIME can open a corpse. vmangos refuses CMSG_LOOT with LOOT_ERROR_PLAY_TIME_EXCEEDED."
-path = "module/src/native/loot.rs"
-symbol = "receive"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:357-363 WorldSession::HandleLootOpcode. The Module checks death, reach and access in module/src/loot/mod.rs:960-1056."
