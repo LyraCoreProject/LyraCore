@@ -296,11 +296,13 @@ fn delayed_interrupt_cancels_only_the_spell_still_in_the_generic_slot() {
     shard.assert_sql("UPDATE game_character SET class = 8 WHERE guid = 1");
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     shard.assert_call("debug_learn_spell", &["1", "133"]);
-    // Every Fireball travels for at least 500 seconds.
-    shard.assert_sql(
+    // A miss schedules no impact. Give both casts a guaranteed hit and at least 500s of flight.
+    use lyracore_shared::spell::taxonomy::{CAST_FLAG_ALWAYS_HIT, CAST_FLAG_IGNORE_RESISTANCES};
+    let flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES;
+    shard.assert_sql(&format!(
         "UPDATE game_spell SET cast_time_ms = 0, gcd_ms = 0, cooldown_ms = 0, cost = 0, \
-         speed_yps = 0.01 WHERE spell_id = 133",
-    );
+         speed_yps = 0.01, cast_flags = {flags} WHERE spell_id = 133",
+    ));
     let in_flight = || {
         let mut ids: Vec<u64> = shard
             .query_rows("SELECT scheduled_id FROM game_pending_spell_impact WHERE caster_guid = 1")
