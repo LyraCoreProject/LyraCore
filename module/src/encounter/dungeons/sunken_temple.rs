@@ -4,12 +4,50 @@ pub(crate) mod hakkar;
 
 use super::*;
 use crate::creatures::presentation::apply_relay_stand_state;
+use crate::encounter::{EncounterSignal, ENCOUNTER_NOT_STARTED};
 use crate::game_creature_template;
 
 pub(super) const JAMMALAN: u32 = key(TEMPLE, 6);
 const ERANIKUS: u32 = key(TEMPLE, 9);
 const SLEEP: u8 = 3;
 const STAND: u8 = 0;
+
+const AVATAR: u32 = key(TEMPLE, 8);
+
+// instance_sunken_temple.cpp SetData(TYPE_AVATAR) only stores the field.
+// The ritual owns the waves, doors and cleanup. Conditions read the raw
+// script value, whose FAIL and DONE numbers differ from our encounter states.
+#[derive(Debug, PartialEq, Eq)]
+struct AvatarState(u8, u32);
+
+impl AvatarState {
+    const BEGIN: Self = Self(ENCOUNTER_IN_PROGRESS, 1);
+    const FAIL: Self = Self(ENCOUNTER_FAILED, 2);
+    const COMPLETE: Self = Self(ENCOUNTER_DONE, 3);
+
+    fn from_signal(signal: EncounterSignal) -> Result<Self, String> {
+        match signal {
+            EncounterSignal::Reset => Ok(Self(ENCOUNTER_NOT_STARTED, 0)),
+            EncounterSignal::Begin => Ok(Self::BEGIN),
+            EncounterSignal::Fail => Ok(Self::FAIL),
+            EncounterSignal::Complete => Ok(Self::COMPLETE),
+            _ => Err(format!("unsupported Avatar of Hakkar signal {signal:?}")),
+        }
+    }
+
+    fn save(self, ctx: &ReducerContext, instance: u64) {
+        upsert_state_row(ctx, instance, AVATAR, self.0, self.1);
+    }
+}
+
+pub(crate) fn notify(
+    ctx: &ReducerContext,
+    source: &WorldEntity,
+    signal: EncounterSignal,
+) -> Result<(), String> {
+    AvatarState::from_signal(signal)?.save(ctx, source.instance_id);
+    Ok(())
+}
 
 pub(super) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
     let done = |id| get_encounter_state(ctx, unit.instance_id, id) == ENCOUNTER_DONE;
@@ -200,4 +238,23 @@ fn temple_rallies_exclude_summons_corpses_and_other_runs() {
     assert!(!call.answers(8, &unit, || 0.0, || true));
     unit.dead = true;
     assert!(!call.answers(7, &unit, || 0.0, || true));
+}
+
+#[test]
+fn avatar_notifications_keep_ritual_state_and_script_data_in_sync() {
+    use EncounterSignal::*;
+    assert_eq!(AVATAR, key(109, 8));
+    for (signal, state, data) in [
+        (Reset, ENCOUNTER_NOT_STARTED, 0),
+        (Begin, ENCOUNTER_IN_PROGRESS, 1),
+        (Fail, ENCOUNTER_FAILED, 2),
+        (Complete, ENCOUNTER_DONE, 3),
+    ] {
+        assert_eq!(
+            AvatarState::from_signal(signal),
+            Ok(AvatarState(state, data))
+        );
+    }
+    assert!(AvatarState::from_signal(InterruptAvatarSuppression).is_err());
+    assert!(AvatarState::from_signal(RecordTime).is_err());
 }
