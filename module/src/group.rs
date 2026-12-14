@@ -1366,12 +1366,7 @@ fn decline_invite_on(ctx: &ReducerContext, decliner_guid: u64) -> Result<(), Gro
             None => return Ok(()),
         },
     };
-    let online = if crate::peer::world_shard(ctx).is_some() {
-        crate::native::realm_party::online(ctx, leader)
-    } else {
-        is_online(ctx, leader, Online::SessionOrBody)
-    };
-    if !online {
+    if !member_online(ctx, leader) {
         return Ok(());
     }
     push_event(
@@ -1507,6 +1502,10 @@ fn set_leader_on(
     if target.group_id != member.group_id {
         return Err(GroupRefusal::TargetNotInGroup.into());
     }
+    ctx.db
+        .game_group_leader_absence()
+        .group_id()
+        .delete(member.group_id);
     group.leader_guid = target_guid;
     ctx.db.game_group().group_id().update(group);
     crate::instance::hand_runs_to_leader(ctx, member.group_id, Some(actor_guid));
@@ -1679,6 +1678,7 @@ pub(crate) fn restore_membership(ctx: &ReducerContext, guid: u64) {
 }
 
 fn disband(ctx: &ReducerContext, group_id: u64, remaining: &[GroupMember], leaver: Option<u64>) {
+    ctx.db.game_group_leader_absence().group_id().delete(group_id);
     // Include the leaver in the former roster when resolving rolls after disband.
     let mut all_guids: Vec<u64> = remaining.iter().map(|r| r.character_guid).collect();
 
@@ -1753,11 +1753,12 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
     );
 
     let group = ctx.db.game_group().group_id().find(group_id);
-    match leader_after_removal(
+    match leader_after_removal_with_presence(
         group.as_ref().map_or(GroupKind::Party, group_kind_of),
         &remaining,
         character_guid,
         group.as_ref().map_or(0, |g| g.leader_guid),
+        |guid| member_online(ctx, guid),
     ) {
         None => {
             disband(ctx, group_id, &remaining, Some(character_guid));
@@ -1768,6 +1769,10 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
             if let Some(mut group) = group {
                 if group.leader_guid != new_leader {
                     let previous_leader = group.leader_guid;
+                    ctx.db
+                        .game_group_leader_absence()
+                        .group_id()
+                        .delete(group_id);
                     group.leader_guid = new_leader;
                     ctx.db.game_group().group_id().update(group);
                     crate::instance::hand_runs_to_leader(ctx, group_id, Some(previous_leader));
@@ -1797,11 +1802,48 @@ fn announce_leader(ctx: &ReducerContext, group_id: u64, leader_guid: u64) {
     );
 }
 
-pub(crate) fn leader_after_removal(
+fn member_online(ctx: &ReducerContext, guid: u64) -> bool {
+    if crate::peer::world_shard(ctx).is_some() {
+        crate::native::realm_party::online(ctx, guid)
+    } else {
+        is_online(ctx, guid, Online::SessionOrBody)
+    }
+}
+
+fn online_successor(
+    kind: GroupKind,
+    members: &[GroupMember],
+    leader: u64,
+    online: impl Fn(u64) -> bool,
+) -> Option<u64> {
+    members
+        .iter()
+        .filter(|m| m.character_guid != leader && online(m.character_guid))
+        .min_by_key(|m| {
+            (
+                kind == GroupKind::Raid && !raid_slot_of(m).is_assistant(),
+                m.id,
+            )
+        })
+        .map(|m| m.character_guid)
+}
+
+#[cfg(test)]
+fn leader_after_removal(
     kind: GroupKind,
     remaining: &[GroupMember],
     leaving_guid: u64,
     leader_guid: u64,
+) -> Option<u64> {
+    leader_after_removal_with_presence(kind, remaining, leaving_guid, leader_guid, |_| true)
+}
+
+fn leader_after_removal_with_presence(
+    kind: GroupKind,
+    remaining: &[GroupMember],
+    leaving_guid: u64,
+    leader_guid: u64,
+    online: impl Fn(u64) -> bool,
 ) -> Option<u64> {
     if remaining.len() < 2 {
         return None;
@@ -1809,14 +1851,12 @@ pub(crate) fn leader_after_removal(
     if leader_guid != leaving_guid {
         return Some(leader_guid);
     }
-    let first_assistant = remaining
-        .iter()
-        .filter(|member| kind == GroupKind::Raid && raid_slot_of(member).is_assistant())
-        .min_by_key(|member| member.id);
-    let first_member = remaining.iter().min_by_key(|member| member.id);
-    first_assistant
-        .or(first_member)
-        .map(|heir| heir.character_guid)
+    online_successor(kind, remaining, leader_guid, online).or_else(|| {
+        remaining
+            .iter()
+            .min_by_key(|m| m.id)
+            .map(|m| m.character_guid)
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2423,9 +2463,68 @@ fn random_roll_on(
     Ok(())
 }
 
+#[table(accessor=game_group_leader_absence)]
+pub struct LeaderAbsence {
+    #[primary_key]
+    pub group_id: u64,
+    pub leader: u64,
+    pub since: i64,
+}
+
+fn replacement_due(since: i64, now: i64) -> bool {
+    now.saturating_sub(since) >= 300_000_000
+}
+
+fn replace_absent_leaders(ctx: &ReducerContext) {
+    // A World mirror only applies the Realm's decision.
+    if crate::peer::realm_shard(ctx).is_some() {
+        return;
+    }
+    let absences = ctx.db.game_group_leader_absence();
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    let realm = crate::peer::world_shard(ctx).is_some();
+    for group in ctx.db.game_group().iter() {
+        let id = group.group_id;
+        let leader = group.leader_guid;
+        let old = absences.group_id().find(id);
+        if member_online(ctx, leader) {
+            if old.is_some() {
+                absences.group_id().delete(id);
+            }
+            continue;
+        }
+        let Some(old) = old.filter(|row| row.leader == leader) else {
+            absences.group_id().delete(id);
+            absences.insert(LeaderAbsence {
+                group_id: id,
+                leader,
+                since: now,
+            });
+            continue;
+        };
+        if !replacement_due(old.since, now)
+            || (realm && crate::native::realm_party::has_world_session_in_realm(ctx, leader))
+        {
+            continue;
+        }
+        let members = members_of(ctx, id);
+        let Some(target) = online_successor(group_kind_of(&group), &members, leader, |guid| {
+            member_online(ctx, guid)
+        }) else {
+            continue;
+        };
+        let mark = realm.then(|| crate::native::realm_party::event_mark(ctx));
+        if set_leader_on(ctx, leader, target).is_ok() {
+            if let Some(mark) = mark {
+                crate::native::realm_party::publish(ctx, [id].into(), &[], mark);
+            }
+        }
+    }
+}
+
 pub(crate) fn sweep_expired(ctx: &ReducerContext) {
     crate::gc::reap_expired!(ctx, game_group_event, crate::EVENT_TTL_MICROS);
-    // Only the notification expires. An unanswered invitation belongs to the session.
+    replace_absent_leaders(ctx);
 }
 
 #[cfg(test)]
@@ -2505,6 +2604,39 @@ mod tests {
             leader_after_removal(party, &[row(9, 20), row(5, 90)], 10, 10),
             Some(90)
         );
+    }
+
+    #[test]
+    fn an_absent_leader_keeps_the_party_for_five_minutes_and_until_someone_can_lead() {
+        let rows = [member_row(1, 10, false), member_row(2, 20, false)];
+        assert!(!replacement_due(100, 300_000_099));
+        assert!(replacement_due(100, 300_000_100));
+        assert_eq!(
+            online_successor(GroupKind::Party, &rows, 10, |_| false),
+            None
+        );
+        assert_eq!(
+            online_successor(GroupKind::Party, &rows, 10, |guid| guid == 20),
+            Some(20)
+        );
+    }
+
+    #[test]
+    fn an_online_member_precedes_offline_assistants_when_a_leader_leaves() {
+        let rows = [
+            member_row(1, 10, false),
+            member_row(2, 20, true),
+            member_row(3, 30, false),
+            member_row(4, 40, true),
+        ];
+        let choose = |min, max| {
+            leader_after_removal_with_presence(GroupKind::Raid, &rows, 5, 5, |guid| {
+                guid >= min && guid <= max
+            })
+        };
+        assert_eq!(choose(30, 30), Some(30));
+        assert_eq!(choose(30, 40), Some(40));
+        assert_eq!(choose(0, 0), Some(10));
     }
 
     #[test]
