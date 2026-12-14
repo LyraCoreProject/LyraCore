@@ -65,6 +65,7 @@ pub(crate) mod rest;
 mod rinji;
 pub(crate) mod ruins;
 pub(crate) mod scarlet_trainees;
+pub(crate) mod screecher_spirit;
 mod scripted_text;
 pub(crate) mod smite;
 pub(crate) mod spawn;
