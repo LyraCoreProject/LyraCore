@@ -501,28 +501,41 @@ impl ReputationSource {
         }
     }
 
-    /// The percent of a gain that the level difference leaves.
-    fn level_percent(self, level: u32) -> i64 {
+    fn level_rate(self, level: u32, grey_kill_rate: f32) -> f32 {
         match self {
-            Self::Kill { victim_level } if crate::xp::is_grey_kill(level, victim_level) => 20,
+            Self::Kill { victim_level } if crate::xp::is_grey_kill(level, victim_level) => {
+                grey_kill_rate
+            }
             Self::Quest { quest_level, .. } if quest_level != 0 => {
                 match level.saturating_sub(quest_level) {
-                    0..=5 => 100,
-                    6 => 80,
-                    7 => 60,
-                    8 => 40,
-                    _ => 20,
+                    0..=5 => 1.0,
+                    6 => 0.8,
+                    7 => 0.6,
+                    8 => 0.4,
+                    _ => 0.2,
                 }
             }
-            _ => 100,
+            _ => 1.0,
         }
     }
+}
+
+#[spacetimedb::reducer]
+pub fn set_low_level_kill_reputation_rate(ctx: &ReducerContext, rate: f32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    if !rate.is_finite() || rate < 0.0 {
+        return Err("reputation rate must be finite and nonnegative".into());
+    }
+    let mut config = crate::config::server_config(ctx);
+    config.low_level_kill_reputation_rate = rate;
+    crate::config::save_server_config(ctx, config);
+    Ok(())
 }
 
 /// What vmangos `CalculateReputationGain` reads of one Character.
 struct GainModifiers {
     source: ReputationSource,
-    level_percent: i64,
+    level_rate: f32,
     /// Aura percents, each for the one faction it names or for every faction.
     raises: Vec<(Option<u32>, i32)>,
 }
@@ -549,7 +562,10 @@ impl GainModifiers {
             .collect();
         Self {
             source,
-            level_percent: source.level_percent(level),
+            level_rate: source.level_rate(
+                level,
+                crate::config::server_config(ctx).low_level_kill_reputation_rate,
+            ),
             raises,
         }
     }
@@ -573,7 +589,7 @@ impl GainModifiers {
                 .filter(|(only, _)| only.is_none_or(|only| only == faction_id))
                 .map(|&(_, percent)| i64::from(percent))
                 .sum();
-            (100 + raise).max(0) as f32 * (self.level_percent as f32 / 100.0)
+            (100 + raise).max(0) as f32 * self.level_rate
         } else {
             100.0
         };
@@ -1082,16 +1098,16 @@ mod rep_tests {
             quest_level: 50,
             no_spillover_mask: 0,
         };
-        let percents: Vec<i64> = [40, 55, 56, 57, 58, 59, 60]
+        let rates: Vec<f32> = [40, 55, 56, 57, 58, 59, 60]
             .into_iter()
-            .map(|level| quest.level_percent(level))
+            .map(|level| quest.level_rate(level, 0.2))
             .collect();
-        assert_eq!(percents, [100, 100, 80, 60, 40, 20, 20]);
+        assert_eq!(rates, [1.0, 1.0, 0.8, 0.6, 0.4, 0.2, 0.2]);
         let unlevelled = ReputationSource::Quest {
             quest_level: 0,
             no_spillover_mask: 0,
         };
-        assert_eq!(unlevelled.level_percent(60), 100);
+        assert_eq!(unlevelled.level_rate(60, 0.2), 1.0);
     }
 
     #[test]
@@ -1119,9 +1135,11 @@ mod rep_tests {
     #[test]
     fn a_grey_kill_leaves_a_fifth_of_its_reputation() {
         // The grey level of a level 60 Character is 47.
-        let kill = |victim_level| ReputationSource::Kill { victim_level }.level_percent(60);
-        assert_eq!((kill(48), kill(47)), (100, 20));
-        assert_eq!(ReputationSource::Spell.level_percent(60), 100);
+        let kill =
+            |victim_level, rate| ReputationSource::Kill { victim_level }.level_rate(60, rate);
+        assert_eq!((kill(48, 0.2), kill(47, 0.2)), (1.0, 0.2));
+        assert_eq!((kill(48, 0.375), kill(47, 0.375)), (1.0, 0.375));
+        assert_eq!(ReputationSource::Spell.level_rate(60, 0.375), 1.0);
     }
 
     #[test]

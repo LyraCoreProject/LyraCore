@@ -56,6 +56,10 @@ pub struct ServerConfig {
     pub start_gm_level: u8,
     #[default(0u32)]
     pub start_player_money: u32,
+    #[default(0.2f32)]
+    pub low_level_kill_reputation_rate: f32,
+    #[default(75u32)]
+    pub skinning_skill_chance_steps: u32,
 }
 
 /// The stored row, or the column defaults when the Shard has none yet.
@@ -73,6 +77,8 @@ pub(crate) fn server_config(ctx: &ReducerContext) -> ServerConfig {
         start_player_level: 1,
         start_gm_level: 1,
         start_player_money: 0,
+        low_level_kill_reputation_rate: 0.2,
+        skinning_skill_chance_steps: 75,
     })
 }
 

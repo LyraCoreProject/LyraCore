@@ -211,6 +211,14 @@ fn rest_balance_updates_even_without_a_state_byte_change() {
 }
 
 #[test]
+fn talent_reset_combines_points_and_coinage() {
+    let update = sent_raw(&build_talent_reset_values(5, 51, 0));
+    assert_eq!(update.guid, 5);
+    assert_eq!(update.field(idx::PLAYER_CHARACTER_POINTS1), Some(51));
+    assert_eq!(update.field(idx::PLAYER_FIELD_COINAGE), Some(0));
+}
+
+#[test]
 fn coinage_values_is_player_mask_without_object_type() {
     let update = sent_raw(&build_coinage_values(1, 0x111));
     assert_eq!(update.guid, 1);

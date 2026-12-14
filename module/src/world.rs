@@ -1242,6 +1242,14 @@ pub(crate) fn sit_in_chair(ctx: &ReducerContext, actor: WorldEntity, height: u32
     set_stand_state(ctx, actor, SIT_LOW_CHAIR + height);
 }
 
+pub(crate) fn sit_for_aura(ctx: &ReducerContext, guid: u64) {
+    if let Some(actor) = ctx.db.game_world_entity().guid().find(guid) {
+        if !matches!(actor.unit_bytes_1 & STAND_STATE_MASK, 1 | 2 | 4..=6) {
+            set_stand_state(ctx, actor, 1);
+        }
+    }
+}
+
 fn set_stand_state(ctx: &ReducerContext, mut actor: WorldEntity, state: u32) {
     let packed = (actor.unit_bytes_1 & !STAND_STATE_MASK) | state;
     if packed == actor.unit_bytes_1 {

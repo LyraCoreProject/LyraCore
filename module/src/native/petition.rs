@@ -159,8 +159,8 @@ pub(super) fn receive(
             let Some(_) = local(ctx, guid)? else {
                 return forward(C::CMSG_PETITION_QUERY(request));
             };
-            if let Some(petition) = view(ctx, request.petition.guid()) {
-                super::send(ctx, id, query(&petition), false)?;
+            if let Some(packet) = query_response(ctx, &request) {
+                super::send(ctx, id, packet, false)?;
             }
         }
         C::CMSG_PETITION_SHOW_SIGNATURES(request) => {
@@ -428,9 +428,25 @@ pub(super) fn view(ctx: &ReducerContext, charter: u64) -> Option<codec::Petition
         .game_guild_petition()
         .charter_item_guid()
         .find(charter)?;
-    Some(codec::PetitionView {
+    Some(petition_view(ctx, petition))
+}
+
+pub(super) fn query_response(
+    ctx: &ReducerContext,
+    request: &lyracore_protocol::messages::vanilla::CMSG_PETITION_QUERY,
+) -> Option<ServerOpcodeMessage> {
+    let petition = ctx
+        .db
+        .game_guild_petition()
+        .petition_id()
+        .find(request.guild_id)?;
+    Some(query(&petition_view(ctx, petition)))
+}
+
+fn petition_view(ctx: &ReducerContext, petition: GuildPetition) -> codec::PetitionView {
+    codec::PetitionView {
         petition_id: petition.petition_id,
-        charter_item_guid: charter,
+        charter_item_guid: petition.charter_item_guid,
         owner_guid: petition.owner_guid,
         name: petition.name,
         signers: ctx
@@ -440,7 +456,7 @@ pub(super) fn view(ctx: &ReducerContext, charter: u64) -> Option<codec::Petition
             .filter(petition.petition_id)
             .map(|signature| signature.signer_guid)
             .collect(),
-    })
+    }
 }
 
 pub(crate) fn event(ctx: &ReducerContext, event: &GuildEvent) {

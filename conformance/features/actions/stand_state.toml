@@ -10,6 +10,8 @@ scenarios = ["stand_state"]
 deliberate_deviations = []
 prerequisites = []
 
+known_gaps = []
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/MiscHandler.cpp"
@@ -17,24 +19,6 @@ symbol = "WorldSession::HandleStandStateChangeOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "An Aura with SPELL_ATTR_EX_PREVENTS_ANIM does not set UNIT_FLAG_PREVENT_ANIM. The stand state handler checks the flag, but the affected Character can still change posture."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "aura_apply"
-evidence = "At b3de96a6a, world.rs:1135 reads the flag and the stand_state test sets it through SQL. vmangos d9173eca SpellAuras.cpp:6808–6809,6900–6901 sets it on application and clears it when the last such Aura ends."
-
-[[known_gaps]]
-description = "Applying a seated Aura to a standing Character leaves the Character standing. A repeated stand request then leaves the Aura active."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "aura_apply"
-evidence = "vmangos d9173eca SpellAuras.cpp:6805–6806 seats the target for AURA_INTERRUPT_STANDING_CANCELS. At b3de96a6a, aura_apply leaves posture unchanged and world.rs set_stand_state returns early for the same posture."
-
-[[known_gaps]]
-description = "Cancelling logout can stand a seated Character without removing Auras that end on standing."
-path = "module/src/native/logout.rs"
-symbol = "show_logging_out"
-evidence = "At b3de96a6a, logout.rs:141 writes the posture byte directly. vmangos d9173eca MiscHandler.cpp:360 calls Unit::SetStandState, which removes these Auras at Unit.cpp:9308–9309."
 
 [[tests]]
 path = "importer/src/spell.rs"
@@ -54,4 +38,9 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/stand_state.rs"
 function = "an_allowed_request_interrupts_animation_but_only_standing_ends_a_seated_aura"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/passives.rs"
+function = "cancelling_logout_breaks_the_seated_aura"
 rung = "durable_module"
