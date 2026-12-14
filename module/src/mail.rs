@@ -669,6 +669,14 @@ pub struct MailContact {
 }
 crate::outside_table_catalog!(game_mail_contact);
 
+// MailHandler takes the first 30 bytes. Keep valid UTF-8 and prevent a sender
+// from inserting client formatting or additional lines in a staff message.
+fn spam_excerpt(body: &str) -> String {
+    body[..body.floor_char_boundary(30)]
+        .replace(char::is_control, " ")
+        .replace('|', "||")
+}
+
 fn allow_send(
     ctx: &ReducerContext,
     sender_guid: u64,
@@ -708,12 +716,14 @@ fn allow_send(
         .count()
         == limit
     {
-        crate::native::mail::report_to_staff(
+        let report = format!(
+            "[ChatSpam] Mail limit reached for character {sender_guid} sending to character {}",
+            mail.recipient_guid
+        );
+        spacetimedb::log::warn!("{report}");
+        crate::native::mail::notify_staff(
             ctx,
-            format!(
-                "[ChatSpam] Mail limit reached for character {sender_guid} sending to character {}",
-                mail.recipient_guid
-            ),
+            format!("{report} (\"{}...\")", spam_excerpt(&mail.body)),
         );
         return Ok(false);
     }
@@ -1451,6 +1461,14 @@ mod tests {
             0,
             "a character letter arrives at once"
         );
+    }
+
+    #[test]
+    fn mail_spam_excerpt_stops_before_a_split_character_and_escapes_chat_controls() {
+        let prefix = "a".repeat(29);
+        assert_eq!(spam_excerpt(&format!("{prefix}øtail")), prefix);
+        assert_eq!(spam_excerpt("|Hitem:1\nend"), "||Hitem:1 end");
+        assert_eq!(spam_excerpt(&"a".repeat(31)), "a".repeat(30));
     }
 
     #[test]

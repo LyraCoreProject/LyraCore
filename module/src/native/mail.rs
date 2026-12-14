@@ -218,11 +218,11 @@ fn report_excessive_cod(ctx: &ReducerContext, guid: u64, cod: u32) {
     let report = format!(
         "[PassiveAnticheat] Character {guid} attempted to send more than 10000g COD mail ({cod} copper)"
     );
-    report_to_staff(ctx, report);
+    spacetimedb::log::warn!("{report}");
+    notify_staff(ctx, report);
 }
 
-pub(crate) fn report_to_staff(ctx: &ReducerContext, report: String) {
-    spacetimedb::log::warn!("{report}");
+pub(crate) fn notify_staff(ctx: &ReducerContext, report: String) {
     let packet = super::bounded(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
         codec::build_gm_system_message(report),
     )));
