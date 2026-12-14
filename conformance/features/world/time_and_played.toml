@@ -9,7 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["time_and_played"]
 deliberate_deviations = []
 prerequisites = []
+known_gaps = []
 tests = [
+    { path = "module/src/native/play_time.rs", function = "selection_and_world_handoff_count_toward_the_same_warning", rung = "unit" },
     { path = "module/src/character.rs", function = "played_query_waits_for_the_first_player_update_in_the_new_second", rung = "unit" },
     { path = "module/tests/xp_cap.rs", function = "play_warnings_change_the_next_xp_award_once_per_boundary", rung = "durable_module" },
     { path = "module/src/native/play_time.rs", function = "warnings_advance_to_the_next_boundary_and_five_hours_offline_resets_play", rung = "unit" },
@@ -23,9 +25,3 @@ symbol = "WorldSession::HandlePlayedTime"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Play-time warnings and flags now follow the Account’s native in-world sessions on one Shard. Time before world entry and play on another Shard do not count toward the next threshold."
-path = "module/src/native/play_time.rs"
-symbol = "enter"
-evidence = "vmangos d9173eca WorldSession.h GetConsecutivePlayTime starts at World Session creation. World.cpp AddSession_ restores the Account history on reconnect within five hours. LyraCore starts the clock during native world entry and stores the history on the current Shard."

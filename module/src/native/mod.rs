@@ -612,6 +612,11 @@ fn end_connection(ctx: &ReducerContext, connection_id: ConnectionId, end: Connec
     let open = connection.is_some();
     if let Some(connection) = connection {
         teleport::finish_on_close(ctx, &connection);
+        if !handoff::handed_off(ctx, connection_id) {
+            if let Some(account) = connection.state.account_id() {
+                play_time::leave(ctx, account);
+            }
+        }
     }
     preferences::forget_logout(ctx, connection_id);
     realm_shard::closing(ctx, connection_id);

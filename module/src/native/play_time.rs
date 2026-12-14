@@ -1,4 +1,5 @@
-//! Account play history for the optional WorldSession::CheckPlayedTimeLimit rules.
+//! The Realm tracks the full connection, including character selection. World Shards
+//! inherit the same elapsed time for WorldSession::CheckPlayedTimeLimit warnings.
 use super::{game_native_player, NativePlayer};
 use crate::game_world_entity;
 use lyracore_shared::constants::player_flags::{NO_PLAY_TIME, PARTIAL_PLAY_TIME};
@@ -127,6 +128,43 @@ fn advance(ctx: &ReducerContext, player: &NativePlayer, elapsed: u64, now: u64) 
     });
 }
 
+pub(super) fn session_started(ctx: &ReducerContext, account_id: u64) {
+    if !crate::config::server_config(ctx).limit_play_time {
+        return;
+    }
+    let now = crate::time::now_secs(ctx);
+    let elapsed = ctx
+        .db
+        .game_account_play_time()
+        .account_id()
+        .find(account_id)
+        .map_or(0, |history| history.elapsed(now));
+    inherit(ctx, account_id, elapsed, now);
+}
+
+pub(super) fn inherit(ctx: &ReducerContext, account_id: u64, played_secs: u64, since_secs: u64) {
+    let rows = ctx.db.game_account_play_time();
+    rows.account_id().delete(account_id);
+    rows.insert(AccountPlayTime {
+        account_id,
+        played_secs,
+        since_secs,
+        online: true,
+        next_secs: u64::MAX,
+    });
+}
+
+pub(super) fn history(ctx: &ReducerContext, account_id: u64) -> Option<(u64, u64)> {
+    let history = ctx
+        .db
+        .game_account_play_time()
+        .account_id()
+        .find(account_id)?;
+    history
+        .online
+        .then_some((history.played_secs, history.since_secs))
+}
+
 pub(super) fn enter(ctx: &ReducerContext, account_id: u64) {
     if !crate::config::server_config(ctx).limit_play_time {
         return;
@@ -161,7 +199,7 @@ pub(crate) fn due(ctx: &ReducerContext) -> usize {
     let rows = ctx.db.game_account_play_time();
     let due: Vec<_> = rows.by_warning().filter(..=now).collect();
     let count = due.len();
-    for row in due {
+    for mut row in due {
         rows.account_id().delete(row.account_id);
         if row.online {
             if let Some(player) = ctx
@@ -171,6 +209,10 @@ pub(crate) fn due(ctx: &ReducerContext) -> usize {
                 .find(row.account_id)
             {
                 advance(ctx, &player, row.elapsed(now), now);
+            } else {
+                // Character selection consumes time but has no player to warn.
+                row.next_secs = u64::MAX;
+                rows.insert(row);
             }
         }
     }
@@ -205,6 +247,21 @@ pub fn set_limit_play_time(ctx: &ReducerContext, enabled: bool) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selection_and_world_handoff_count_toward_the_same_warning() {
+        let mut history = AccountPlayTime {
+            account_id: 1,
+            played_secs: 8980,
+            since_secs: 100,
+            online: true,
+            next_secs: u64::MAX,
+        };
+        let transferred = history.elapsed(115);
+        history.played_secs = transferred;
+        history.since_secs = 115;
+        assert_eq!(stage(history.elapsed(120)).1, Some((0x1000, 1800)));
+    }
 
     #[test]
     fn warnings_advance_to_the_next_boundary_and_five_hours_offline_resets_play() {

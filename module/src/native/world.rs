@@ -577,7 +577,9 @@ pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: Cha
     super::charm::clear_camera(ctx, connection_id);
     super::member_stats::stop(ctx, connection_id);
     super::mail::close(ctx, connection_id);
-    super::play_time::leave(ctx, player.account_id);
+    if crate::peer::realm_shard(ctx).is_some() {
+        super::play_time::leave(ctx, player.account_id);
+    }
     super::logout::stop(ctx, connection_id);
     super::teleport::restore_origin(ctx, guid, player.teleport_origin);
     ctx.db
