@@ -236,6 +236,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     if creature.dead || !runs_eventai(ctx, &creature) {
         return;
     }
+    if dungeons::zulgurub::hide_unfished(ctx, &creature) {
+        return;
+    }
     if dungeons::zulfarrak::duplicate_gahzrilla(ctx, &creature) {
         crate::creatures::despawn_creature_entity(ctx, creature.guid);
         return;
@@ -686,6 +689,7 @@ pub(crate) fn movement_inform(
         }
         dungeons::thermaplugg::landed(ctx, &creature, point);
         dungeons::zulfarrak::arrived(ctx, &creature, point);
+        dungeons::zulgurub::arrived(ctx, &creature, point);
         if creature.entry == 8497 && point == 1 {
             dungeons::sunken_temple::hakkar::arrived(ctx, &creature);
         }
