@@ -4,6 +4,11 @@ Run this checklist when a native Realm first gets exact collision geometry (vmap
 generation. It is a maintenance operation with a human approval gate. Keep `game_config.vmap_enabled`
 false while importing and checking. A successful import is data, not permission to change gameplay.
 
+New Realms seed world-model checks on. Existing Realms keep their stored setting and a missing
+row still disables checks. Before the first import or a replacement, record the current setting,
+turn it off with `debug_set_vmap_enabled false` during maintenance and verify it is off before
+applying geometry. Leave it off through the probes and approval below.
+
 ## Before you start
 
 - The Realm has one Shard, `lyracore`. It holds terrain and nav chunks for maps 0 and 1 and has

@@ -157,7 +157,7 @@ fn seed_production_core(ctx: &ReducerContext) {
         timezone: 1,
     });
 
-    crate::config::save_server_config(ctx, crate::config::server_config(ctx));
+    crate::config::save_server_config(ctx, crate::config::initial_server_config());
 
     ctx.db
         .game_alpha_test_tools_enrollment()
