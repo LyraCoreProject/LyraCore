@@ -1822,6 +1822,28 @@ fn parse_script_target(value: &str, allow_swap: bool) -> Result<InstructionTarge
 }
 
 fn parse_target(value: &str) -> Result<InstructionTarget, String> {
+    use super::model::{ThreatOrder, ThreatSelection};
+    use lyracore_shared::creature_spell_list::select_flag;
+    if let Some(radius) = value.strip_prefix("nearest-hostile-player.") {
+        return Ok(InstructionTarget::NearestHostilePlayer(parse_u32(radius)?));
+    }
+    let (name, param) = value.split_once('.').unwrap_or((value, "0"));
+    let order = match name {
+        "second-threat" => Some(ThreatOrder::Second),
+        "last-threat" => Some(ThreatOrder::Last),
+        "random-threat" => Some(ThreatOrder::Random),
+        "random-threat-except-highest" => Some(ThreatOrder::RandomExceptHighest),
+        "nearest-threat" => Some(ThreatOrder::Nearest),
+        "farthest-hostile" => Some(ThreatOrder::Farthest),
+        _ => None,
+    };
+    if let Some(order) = order {
+        let flags = parse_u32(param)?;
+        if flags & !select_flag::ALL != 0 {
+            return Err(format!("invalid threat flags: {flags}"));
+        }
+        return Ok(InstructionTarget::Threat(ThreatSelection { order, flags }));
+    }
     if let Some(id) = value.strip_prefix("map-event-source.") {
         return Ok(InstructionTarget::MapEventSource(nonzero_u32(
             id,
@@ -1839,9 +1861,8 @@ fn parse_target(value: &str) -> Result<InstructionTarget, String> {
         "provided" => Ok(InstructionTarget::ProvidedTarget),
         "self" => Ok(InstructionTarget::SelfActor),
         "highest-threat" => Ok(InstructionTarget::HighestThreat),
-        "second-threat" => Ok(InstructionTarget::SecondThreat),
-        "random-threat" => Ok(InstructionTarget::RandomThreat),
-        "random-threat-except-highest" => Ok(InstructionTarget::RandomThreatExceptHighest),
+        "owner-or-self" => Ok(InstructionTarget::OwnerOrSelf),
+        "owner" => Ok(InstructionTarget::Owner),
         "invoker" => Ok(InstructionTarget::Invoker),
         "beneficiary" => Ok(InstructionTarget::Beneficiary),
         "ai-sender" => Ok(InstructionTarget::AiSender),
@@ -1855,7 +1876,6 @@ fn parse_target(value: &str) -> Result<InstructionTarget, String> {
         "no-explicit-spell-target" => Ok(InstructionTarget::NoExplicitSpellTarget),
         "random-hostile-mana-user" => Ok(InstructionTarget::RandomHostileManaUser),
         "eligible-caster-area" => Ok(InstructionTarget::EligibleCasterArea),
-        "farthest-hostile" => Ok(InstructionTarget::FarthestHostile),
         _ => Err(format!("unknown instruction target: {value}")),
     }
 }

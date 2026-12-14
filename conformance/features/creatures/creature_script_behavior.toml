@@ -365,6 +365,19 @@ tests = [
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_reveler_can_emote_from_the_original_relay_target", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "a_charge_condition_checks_the_selected_enemy_instead_of_the_current_victim", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "direct_cast_guards_keep_their_selected_unit_and_abort_bit", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "direct_hostile_and_owner_casts_preserve_the_selector_and_flags", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "second_threat_skips_the_raw_top_before_filtering", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "last_threat_scans_backwards_past_an_ineligible_attacker", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "explicit_threat_flags_replace_the_default_totem_exclusion", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "jammalan_hex_selects_a_visible_non_gm_player", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "flagged_random_threat_rolls_among_all_eligible_players", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "gandling_shadow_portal_skips_rank_one_even_when_it_cannot_see_it", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "nearest_threat_uses_center_distance_and_ignores_bystanders", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "farthest_hostile_accepts_melee_and_keeps_threat_order_on_a_tie", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "an_uncontrolled_emberseer_falls_back_to_itself", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "owner_or_self_prefers_the_charmer_while_owner_does_not", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "timbermaw_ancestor_healing_wave_requires_an_owner", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "nearest_hostile_player_searches_beyond_threat_within_the_authored_or_spell_radius", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "object_removal_uses_the_final_source_and_rejects_a_player", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "script_event_delivery_keeps_swapped_receivers_and_zero_ids", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_threat_selector_and_signed_x_percentage", rung = "unit" },
@@ -853,62 +866,6 @@ evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1736-1755 handles 
 
 
 [[known_gaps]]
-description = "EventAI can skip the wrong attacker when choosing second threat. If the highest threat is ineligible and the next attacker qualifies, that next attacker should receive the cast. LyraCore skips the first eligible attacker instead."
-path = "module/src/creatures/eventai/combat.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_HOSTILE_SECOND_AGGRO through src/game/ScriptMgr.cpp:2814-2817. LyraCore importer/src/eventai_vmangos.rs:1980 accepts selector 2. module/src/creatures/eventai/combat.rs:651-655,1099-1115 filters the list before taking index 1. World Source 46417908 has 0 creature_ai_scripts rows with target_type 2. This is an unused selector in the snapshot. src/game/Objects/Creature.cpp:3166-3173 advances past the first threat entry before testing eligibility."
-
-
-[[known_gaps]]
-description = "Direct EventAI cannot cast on the last eligible attacker in threat order. No current action uses this selector."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_HOSTILE_LAST_AGGRO through src/game/ScriptMgr.cpp:2818-2821. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 3. For a cast with selector 3 and zero parameters, src/game/Objects/Creature.cpp:3176-3184 walks threat in reverse."
-
-
-[[known_gaps]]
-description = "Jammal'an cannot select a random player for Hex through EventAI when the action specifies the player and line of sight filters."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_HOSTILE_RANDOM through src/game/ScriptMgr.cpp:2822-2825. LyraCore importer/src/eventai_vmangos.rs:1459-1469,1967-1984 rejects nonzero parameters before reaching random-threat. World Source 46417908 has 162 creature_ai_scripts rows with target_type 4. Action 571003 casts 12479 with target_param1 771. src/game/Objects/CreatureDefines.h:495-503 defines its line of sight, player, no totem and non-GM player bits."
-
-
-[[known_gaps]]
-description = "Darkmaster Gandling's Shadow Portal action cannot pick a random eligible player after skipping the top threat entry."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_HOSTILE_RANDOM_NOT_TOP through src/game/ScriptMgr.cpp:2826-2829. LyraCore importer/src/eventai_vmangos.rs:1967-1984 rejects 259. Even with no parameters, module/src/creatures/eventai/combat.rs:662-666,1099-1115 skips the first eligible attacker after filtering. World Source 46417908 has 20 creature_ai_scripts rows with target_type 5. Action 185304 casts 17950 with target_param1 259. src/game/Objects/CreatureDefines.h:495-503 defines the line of sight, player and no totem bits. src/game/Objects/Creature.cpp:3151-3163 skips rank one before filtering."
-
-
-[[known_gaps]]
-description = "Direct EventAI cannot cast on the nearest eligible attacker in the threat list. No current action uses this selector."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_HOSTILE_NEAREST through src/game/ScriptMgr.cpp:2830-2833. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 6. For selector 6 with zero parameters, src/game/Objects/Creature.cpp:3186-3204 compares distances to eligible attackers."
-
-
-[[known_gaps]]
-description = "Direct EventAI excludes all melee targets from farthest-hostile selection even if the spell permits them. A cast with only eligible melee attackers can lose its target."
-path = "module/src/creatures/eventai/combat.rs"
-symbol = "farthest_hostile"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_HOSTILE_FARTHEST through src/game/ScriptMgr.cpp:2834-2837. LyraCore importer/src/eventai_vmangos.rs:1459-1466 emits farthest-hostile. module/src/creatures/eventai/combat.rs:1138-1157 discards every candidate within MELEE_RANGE_SQ. World Source 46417908 has 2 creature_ai_scripts rows with target_type 7. Actions 1597601 and 1645301 use selector 7 and flag 1. src/game/Objects/Creature.cpp:3210-3232 compares combat distance without a separate melee cutoff. The discrepancy applies when the spell range admits melee."
-
-
-[[known_gaps]]
-description = "Direct EventAI casts cannot select the charmer, owner or the caster itself when neither exists. This blocks the self fallback for an uncontrolled Pyroguard Emberseer."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_OWNER_OR_SELF through src/game/ScriptMgr.cpp:2838-2841. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1977-1985 rejects selector 8. The owner-or-self arm at importer/src/eventai_vmangos_scripts.rs:358-373 requires a delayed script. World Source 46417908 has 4 creature_ai_scripts rows with target_type 8. Actions 981602 and 981604 use selector 8 for 16048, 16245 and 16047. Action 12458 uses it for 22458."
-
-
-[[known_gaps]]
-description = "Timbermaw Ancestor cannot cast Healing Wave on its owner through direct EventAI."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_OWNER through src/game/ScriptMgr.cpp:2842-2845. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1977-1985 routes this cast to Command::target, which rejects 9 before the cast arm. The owner branch at importer/src/eventai_vmangos_scripts.rs:358-373 belongs to a different resolver. World Source 46417908 has one creature_ai_scripts row with target_type 9. Action 1572001 casts 26097 on selector 9 with both parameters zero."
-
-
-[[known_gaps]]
 description = "The Blackhand Incarcerator cannot cast Encage Emberseer on the nearest living Pyroguard Emberseer through direct EventAI."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_command"
@@ -934,10 +891,3 @@ description = "Taelan's EventAI cannot swap Grand Inquisitor Isillien into the s
 path = "importer/src/eventai_vmangos.rs"
 symbol = "extra_creature_action"
 evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_MAP_EVENT_EXTRA_TARGET through src/game/ScriptMgr.cpp:2952-2959. LyraCore importer/src/eventai_vmangos.rs:1922-1934 accepts swapped flag changes only for field 147. Lines 1411-1417 reject the swap before the field 46 handler at line 1504. World Source 46417908 has 13 creature_ai_scripts rows with target_type 24. Action 184206 command 4 selects extra creature 1840 in event 5944 with flags 2, field 46 and mask 131584. src/game/Maps/ScriptCommands.cpp:223-251 acts on the final source."
-
-
-[[known_gaps]]
-description = "Direct EventAI cannot cast on the nearest hostile player. No current action uses this selector."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_NEAREST_HOSTILE_PLAYER through src/game/ScriptMgr.cpp:2966-2971. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 26. A cast with selector 26 and parameters 30 and 0 calls FindNearestHostilePlayer within 30 yards. The delayed lookup in importer/src/eventai_vmangos_scripts.rs:448-462 does not handle this direct cast."

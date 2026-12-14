@@ -6,6 +6,7 @@ use std::rc::Rc;
 use spacetimedb::ReducerContext;
 
 use super::engine::EventAiWorld;
+use super::model::{ThreatOrder, ThreatSelection};
 use super::{
     ActionResult, CastInstruction, CreatureInstruction, CycleActor, DefinitionRevision,
     EventAiDefinition, EventAiRule, EventAiSubject, EventAiUnit, EventCondition, EventContext,
@@ -602,6 +603,16 @@ pub(super) fn target<W: EventAiWorld>(
         .event_target_guid
         .or(context.invoker_guid)
         .or(context.current_target_guid);
+    // Fieldless policies remain readable in previously stored definitions.
+    let unflagged = |order| {
+        attacking_target(
+            world,
+            &creature,
+            ThreatSelection { order, flags: 0 },
+            cast,
+            choice,
+        )
+    };
     let target_guid = match target_policy {
         InstructionTarget::Friendly(selector) => {
             super::friendly::select(world, &creature, provided, selector, cast, choice)
@@ -647,28 +658,48 @@ pub(super) fn target<W: EventAiWorld>(
                 .first()
                 .copied()
         }
-        InstructionTarget::SecondThreat => {
-            ranked_threat(world, &creature, target_policy, cast, admission)
-                .get(1)
-                .copied()
-        }
         InstructionTarget::RandomThreat
         | InstructionTarget::RandomThreatCharacter
         | InstructionTarget::RandomHostileManaUser => pick(
             choice,
             &ranked_threat(world, &creature, target_policy, cast, admission),
         ),
-        InstructionTarget::RandomThreatExceptHighest
-        | InstructionTarget::RandomThreatCharacterExceptHighest => {
+        InstructionTarget::RandomThreatCharacterExceptHighest => {
             let candidates = ranked_threat(world, &creature, target_policy, cast, admission);
             pick(choice, candidates.get(1..).unwrap_or_default())
         }
         InstructionTarget::EligibleCasterArea | InstructionTarget::NoExplicitSpellTarget => {
             unreachable!("target shape handled before unit selection")
         }
-        InstructionTarget::FarthestHostile => {
-            farthest_hostile(world, &creature, target_policy, cast, admission)
+        InstructionTarget::OwnerOrSelf => {
+            let (charmer, owner) = world.eventai_charmer_and_owner(&creature);
+            let guid = if charmer != 0 { charmer } else { owner };
+            let controller = (guid != 0)
+                .then(|| world.eventai_unit(guid))
+                .flatten()
+                .filter(|unit| {
+                    unit.map_id == creature.map_id && unit.instance_id == creature.instance_id
+                });
+            Some(controller.map_or(creature.guid, |unit| unit.guid))
         }
+        InstructionTarget::Owner => {
+            let (_, owner) = world.eventai_charmer_and_owner(&creature);
+            (owner != 0).then_some(owner)
+        }
+        InstructionTarget::NearestHostilePlayer(radius) => {
+            let radius = if radius == 0 {
+                world.eventai_spell_range(cast?.spell_id)?
+            } else {
+                radius
+            };
+            nearest_hostile_player(world, &creature, radius as f32)
+        }
+        InstructionTarget::Threat(selection) => {
+            attacking_target(world, &creature, selection, cast, choice)
+        }
+        InstructionTarget::SecondThreat => unflagged(ThreatOrder::Second),
+        InstructionTarget::RandomThreatExceptHighest => unflagged(ThreatOrder::RandomExceptHighest),
+        InstructionTarget::FarthestHostile => unflagged(ThreatOrder::Farthest),
     }?;
     let candidate = world.eventai_unit(target_guid)?;
     if candidate.is_player
@@ -1109,26 +1140,82 @@ fn nearest_area<W: EventAiWorld>(
         .map(|(guid, _)| guid)
 }
 
-fn farthest_hostile<W: EventAiWorld>(
+fn nearest_hostile_player<W: EventAiWorld>(
     world: &W,
-    creature: &EventAiUnit,
-    target: InstructionTarget,
-    cast: Option<&CastInstruction>,
-    admission: SpellCasterAdmission,
+    actor: &EventAiUnit,
+    radius: f32,
 ) -> Option<u64> {
-    ranked_threat(world, creature, target, cast, admission)
+    let size = world.eventai_bounding_radius(actor.guid)?;
+    world
+        .eventai_units_near(
+            actor,
+            radius + size + lyracore_shared::spatial::GRID_CELL_SIZE,
+        )
         .into_iter()
-        .filter_map(|guid| {
-            let target = world.eventai_unit(guid)?;
-            let distance = distance_yd(creature, &target);
-            (distance * distance > crate::combat::MELEE_RANGE_SQ).then_some((guid, distance))
+        .filter(|unit| unit.is_player && world.eventai_hostile_player(actor, unit))
+        .filter_map(|unit| {
+            let distance =
+                (distance_yd(actor, &unit) - size - world.eventai_bounding_radius(unit.guid)?)
+                    .max(0.0);
+            (distance < radius).then_some((unit.guid, distance))
         })
-        .max_by(|a, b| {
-            a.1.partial_cmp(&b.1)
-                .unwrap_or(Ordering::Equal)
-                .then(b.0.cmp(&a.0))
-        })
+        .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
         .map(|(guid, _)| guid)
+}
+
+fn attacking_target<W: EventAiWorld>(
+    world: &W,
+    actor: &EventAiUnit,
+    selection: ThreatSelection,
+    cast: Option<&CastInstruction>,
+    choice: u64,
+) -> Option<u64> {
+    use lyracore_shared::creature_spell_list::select_flag;
+    use ThreatOrder::*;
+    let flags = if selection.flags == 0 {
+        select_flag::NO_TOTEM
+    } else {
+        selection.flags
+    };
+    let range = match cast {
+        Some(cast) => world.eventai_spell_range(cast.spell_id)?,
+        None => 0,
+    };
+    // Creature::SelectAttackingTarget advances the raw iterator before testing a unit.
+    let skipped = usize::from(matches!(selection.order, Second | RandomExceptHighest));
+    let mut candidates = world
+        .eventai_threat(actor.guid)
+        .into_iter()
+        .skip(skipped)
+        .filter_map(|(guid, _)| {
+            let unit = world.eventai_unit(guid)?;
+            if unit.dead || unit.map_id != actor.map_id || unit.instance_id != actor.instance_id {
+                return None;
+            }
+            let distance = world.eventai_attack_distance(actor, &unit, flags)?;
+            if (range != 0 && distance >= range as f32)
+                || (flags & select_flag::IN_LOS != 0 && !world.eventai_line_of_sight(actor, &unit))
+            {
+                return None;
+            }
+            Some((
+                guid,
+                if selection.order == Nearest {
+                    distance_sq(actor, &unit)
+                } else {
+                    distance
+                },
+            ))
+        });
+    match selection.order {
+        Second => candidates.next(),
+        Last => candidates.next_back(),
+        Random | RandomExceptHighest => pick(choice, &candidates.collect::<Vec<_>>()),
+        Nearest => candidates.min_by(|a, b| a.1.total_cmp(&b.1)),
+        // Keep the first threat entry on equal combat distances.
+        Farthest => candidates.rev().max_by(|a, b| a.1.total_cmp(&b.1)),
+    }
+    .map(|(guid, _)| guid)
 }
 
 fn candidate_eligible<W: EventAiWorld>(
@@ -1154,15 +1241,12 @@ fn candidate_eligible<W: EventAiWorld>(
         target,
         InstructionTarget::CurrentOpponent
             | InstructionTarget::HighestThreat
-            | InstructionTarget::SecondThreat
             | InstructionTarget::RandomThreat
-            | InstructionTarget::RandomThreatExceptHighest
             | InstructionTarget::HighestThreatCharacter
             | InstructionTarget::RandomThreatCharacter
             | InstructionTarget::RandomThreatCharacterExceptHighest
             | InstructionTarget::RandomHostileManaUser
             | InstructionTarget::EligibleCasterArea
-            | InstructionTarget::FarthestHostile
     );
     if hostile
         && !world.eventai_factions_hostile(actor.faction_template, candidate.faction_template)

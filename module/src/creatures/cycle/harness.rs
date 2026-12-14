@@ -236,6 +236,8 @@ struct Scenario {
     standings: RefCell<HashMap<u64, SourceStanding>>,
     taunts: RefCell<HashMap<u64, u64>>,
     pet_owners: RefCell<HashMap<u64, u64>>,
+    eventai_charmers: HashMap<u64, u64>,
+    eventai_totems: HashSet<u64>,
     pet_bars: RefCell<HashMap<u64, (PetOrder, PetReact, u64)>>,
     pet_autocasts: RefCell<HashMap<u64, ScenarioAutocast>>,
     pet_autocast_rolls: RefCell<VecDeque<u32>>,
@@ -1812,6 +1814,49 @@ impl EventAiWorld for Scenario {
             .filter(|fight| fight.victim == victim)
             .map(|fight| fight.attacker)
             .collect()
+    }
+
+    fn eventai_charmer_and_owner(&self, actor: &EventAiUnit) -> (u64, u64) {
+        (
+            self.eventai_charmers.get(&actor.guid).copied().unwrap_or(0),
+            actor.owner_guid,
+        )
+    }
+
+    fn eventai_hostile_player(&self, actor: &EventAiUnit, player: &EventAiUnit) -> bool {
+        self.eventai_factions_hostile(actor.faction_template, player.faction_template)
+    }
+
+    fn eventai_attack_distance(
+        &self,
+        actor: &EventAiUnit,
+        target: &EventAiUnit,
+        flags: u32,
+    ) -> Option<f32> {
+        if self.eventai_factions_friendly(actor.faction_template, target.faction_template) {
+            return None;
+        }
+        let a = self.melee_body(actor.guid)?;
+        let b = self.melee_body(target.guid)?;
+        let candidate = spell_list::AttackCandidate {
+            is_character: target.is_player,
+            is_game_master: self
+                .players
+                .borrow()
+                .iter()
+                .any(|player| player.guid == target.guid && player.godmode),
+            is_totem: self.eventai_totems.contains(&target.guid),
+            is_pet: target.owner_guid != 0,
+            power_type: target.power_type,
+            in_melee_reach: in_melee_reach(&a, &b),
+        };
+        let distance = ((actor.x - target.x).powi(2)
+            + (actor.y - target.y).powi(2)
+            + (actor.z - target.z).powi(2))
+        .sqrt();
+        candidate
+            .matches(flags)
+            .then_some((distance - a.combat_reach - b.combat_reach).max(0.0))
     }
 
     fn eventai_selectable(&self, _guid: u64) -> bool {

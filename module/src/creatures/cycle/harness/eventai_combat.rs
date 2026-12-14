@@ -636,7 +636,7 @@ fn friendly_cast(
     victim: Option<u64>,
     provided: Option<u64>,
 ) -> Vec<CastEffect> {
-    let action = parse_eventai_instruction(&format!(
+    let action = parse_instruction(&format!(
         "cast:42:friendly.{selector}:0:direct:actor:selected:0:0:0:0:0:0"
     ))
     .unwrap();
@@ -658,7 +658,7 @@ fn friendly_cast(
 #[test]
 fn friendly_cast_guard_sees_the_actor_after_the_final_swap() {
     let action =
-        parse_eventai_instruction("cast:42:friendly.21.30.0:0:direct:selected:actor:0:0:0:0:0:0")
+        parse_instruction("cast:42:friendly.21.30.0:0:direct:selected:actor:0:0:0:0:0:0")
             .unwrap();
     let mut definition = aggro_threat_definition(vec![action]);
     definition.rules[0].selection = InstructionSelection::GuardedLists(GuardedLists {
@@ -731,7 +731,7 @@ fn friendly_events_visit_the_standing_cell_before_lower_guids() {
 #[test]
 fn random_friendly_cast_excludes_the_supplied_unit_and_requires_combat_and_sight() {
     let action =
-        parse_eventai_instruction("cast:42:friendly.16.30.0:0:direct:actor:selected:0:0:0:0:0:0")
+        parse_instruction("cast:42:friendly.16.30.0:0:direct:actor:selected:0:0:0:0:0:0")
             .unwrap();
     for (roll, expected) in [(0, FRIEND), (1, CREATURE)] {
         let mut scenario = world()
@@ -1494,27 +1494,198 @@ fn switched_cast_filters_both_the_selected_unit_and_the_final_actor_target() {
     assert_eq!(scenario.casts(), vec![(SECOND_TARGET, spell_id, CREATURE)]);
 }
 
+fn direct_cast_targets(scenario: Scenario, spell: u32, selector: &str) -> Vec<CastEffect> {
+    let instruction = parse_instruction(&format!(
+        "cast:{spell}:{selector}:0:direct:actor:selected:0:0:0:0:0:0"
+    ))
+    .unwrap();
+    let mut scenario = scenario
+        .rolls([0])
+        .eventai_native_definition(aggro_threat_definition(vec![instruction]));
+    dispatch_aggro(&mut scenario, Some(TARGET));
+    scenario.casts()
+}
+
 #[test]
-fn farthest_hostile_skips_a_target_inside_melee_reach() {
-    let mut action = row(
-        509_0233,
-        509_0233,
-        0,
-        EVENT_CREATURE_HP,
-        ACTION_CAST,
-        REPEAT_ONCE,
-        [0, 100, 0, 0, 0, 0],
-        [233, 0, 0],
+fn second_threat_skips_the_raw_top_before_filtering() {
+    let scenario = world()
+        .player(SECOND_TARGET, point(50.0))
+        .spell_range(42, 30)
+        .threat(CREATURE, SECOND_TARGET, 100)
+        .threat(CREATURE, TARGET, 80);
+    assert_eq!(
+        direct_cast_targets(scenario, 42, "second-threat"),
+        vec![(CREATURE, 42, TARGET)]
     );
-    action.target_policy = TARGET_FARTHEST_HOSTILE;
-    let mut scenario = world().threat(CREATURE, TARGET, 100).eventai_row(action);
+}
 
-    fire(&mut scenario);
-
-    assert!(
-        scenario.casts().is_empty(),
-        "a cast at the farthest hostile skips the victim in melee reach"
+#[test]
+fn last_threat_scans_backwards_past_an_ineligible_attacker() {
+    let scenario = world()
+        .player(SECOND_TARGET, point(10.0))
+        .creature(FRIEND, point(6.0))
+        .threat(CREATURE, TARGET, 100)
+        .threat(CREATURE, SECOND_TARGET, 80)
+        .threat(CREATURE, FRIEND, 20);
+    assert_eq!(
+        direct_cast_targets(scenario, 42, "last-threat"),
+        vec![(CREATURE, 42, SECOND_TARGET)]
     );
+}
+
+#[test]
+fn explicit_threat_flags_replace_the_default_totem_exclusion() {
+    for (selector, expected) in [("nearest-threat", TARGET), ("nearest-threat.1", FRIEND)] {
+        let mut scenario = world()
+            .creature(FRIEND, point(1.0))
+            .faction(FRIEND, ALLIANCE)
+            .threat(CREATURE, FRIEND, 100)
+            .threat(CREATURE, TARGET, 80);
+        scenario.eventai_totems.insert(FRIEND);
+        assert_eq!(
+            direct_cast_targets(scenario, 42, selector),
+            vec![(CREATURE, 42, expected)]
+        );
+    }
+}
+
+#[test]
+fn jammalan_hex_selects_a_visible_non_gm_player() {
+    let gm = SECOND_TARGET + 1;
+    let scenario = world()
+        .player(SECOND_TARGET, point(8.0))
+        .player(gm, point(4.0))
+        .godmoded(gm)
+        .creature(FRIEND, point(5.0))
+        .faction(FRIEND, ALLIANCE)
+        .wall_between(CREATURE, TARGET)
+        .threat(CREATURE, FRIEND, 100)
+        .threat(CREATURE, gm, 90)
+        .threat(CREATURE, TARGET, 80)
+        .threat(CREATURE, SECOND_TARGET, 70);
+    assert_eq!(
+        direct_cast_targets(scenario, 12479, "random-threat.771"),
+        vec![(CREATURE, 12479, SECOND_TARGET)]
+    );
+}
+
+#[test]
+fn flagged_random_threat_rolls_among_all_eligible_players() {
+    let cast =
+        parse_instruction("cast:12479:random-threat.771:0:direct:actor:selected:0:0:0:0:0:0")
+            .unwrap();
+    for (roll, expected) in [(0, TARGET), (1, SECOND_TARGET)] {
+        let mut scenario = world()
+            .player(SECOND_TARGET, point(8.0))
+            .threat(CREATURE, TARGET, 100)
+            .threat(CREATURE, SECOND_TARGET, 80)
+            .rolls([roll])
+            .eventai_native_definition(aggro_threat_definition(vec![cast.clone()]));
+        dispatch_aggro(&mut scenario, Some(TARGET));
+        assert_eq!(scenario.casts(), vec![(CREATURE, 12479, expected)]);
+    }
+}
+
+#[test]
+fn gandling_shadow_portal_skips_rank_one_even_when_it_cannot_see_it() {
+    for visible in [false, true] {
+        let scenario = world()
+            .player(SECOND_TARGET, point(8.0))
+            .threat(CREATURE, TARGET, 100)
+            .threat(CREATURE, SECOND_TARGET, 80);
+        let scenario = if visible {
+            scenario
+        } else {
+            scenario.wall_between(CREATURE, TARGET)
+        };
+        assert_eq!(
+            direct_cast_targets(scenario, 17950, "random-threat-except-highest.259"),
+            vec![(CREATURE, 17950, SECOND_TARGET)]
+        );
+    }
+}
+
+#[test]
+fn nearest_threat_uses_center_distance_and_ignores_bystanders() {
+    let scenario = world()
+        .player(SECOND_TARGET, point(9.0))
+        .player(FRIEND, point(1.0))
+        .combat_reach(SECOND_TARGET, 10.0)
+        .threat(CREATURE, SECOND_TARGET, 100)
+        .threat(CREATURE, TARGET, 80);
+    assert_eq!(
+        direct_cast_targets(scenario, 42, "nearest-threat"),
+        vec![(CREATURE, 42, TARGET)]
+    );
+}
+
+#[test]
+fn farthest_hostile_accepts_melee_and_keeps_threat_order_on_a_tie() {
+    let scenario = world()
+        .player(SECOND_TARGET, point(2.0))
+        .threat(CREATURE, SECOND_TARGET, 100)
+        .threat(CREATURE, TARGET, 80);
+    assert_eq!(
+        direct_cast_targets(scenario, 28431, "farthest-hostile.1"),
+        vec![(CREATURE, 28431, SECOND_TARGET)]
+    );
+}
+
+#[test]
+fn an_uncontrolled_emberseer_falls_back_to_itself() {
+    assert_eq!(
+        direct_cast_targets(world(), 16048, "owner-or-self"),
+        vec![(CREATURE, 16048, CREATURE)]
+    );
+    let scenario = world();
+    scenario.pet_owners.borrow_mut().insert(CREATURE, TARGET);
+    assert_eq!(
+        direct_cast_targets(scenario, 16047, "owner-or-self"),
+        vec![(CREATURE, 16047, TARGET)]
+    );
+}
+
+#[test]
+fn owner_or_self_prefers_the_charmer_while_owner_does_not() {
+    for (selector, expected) in [
+        ("owner-or-self", vec![(CREATURE, 42, SECOND_TARGET)]),
+        ("owner", vec![]),
+    ] {
+        let mut scenario = world().player(SECOND_TARGET, point(9.0));
+        scenario.eventai_charmers.insert(CREATURE, SECOND_TARGET);
+        assert_eq!(direct_cast_targets(scenario, 42, selector), expected);
+    }
+}
+
+#[test]
+fn timbermaw_ancestor_healing_wave_requires_an_owner() {
+    let scenario = world().player(SECOND_TARGET, point(8.0));
+    scenario
+        .pet_owners
+        .borrow_mut()
+        .insert(CREATURE, SECOND_TARGET);
+    assert_eq!(
+        direct_cast_targets(scenario, 26097, "owner"),
+        vec![(CREATURE, 26097, SECOND_TARGET)]
+    );
+    assert!(direct_cast_targets(world(), 26097, "owner").is_empty());
+}
+
+#[test]
+fn nearest_hostile_player_searches_beyond_threat_within_the_authored_or_spell_radius() {
+    for selector in ["nearest-hostile-player.30", "nearest-hostile-player.0"] {
+        let scenario = world()
+            .spell_range(42, 30)
+            .player(SECOND_TARGET, point(2.0))
+            .player(FRIEND, point(1.0))
+            .tweak_player(FRIEND, |player| player.faction_template = BEASTS)
+            .threat(CREATURE, TARGET, 100);
+        assert_eq!(
+            direct_cast_targets(scenario, 42, selector),
+            vec![(CREATURE, 42, SECOND_TARGET)]
+        );
+    }
+    assert!(direct_cast_targets(world(), 42, "nearest-hostile-player.2").is_empty());
 }
 
 #[test]

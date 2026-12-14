@@ -1582,16 +1582,8 @@ impl Source {
             delayed::creature_selection(self, templates, c)?
         } else if matches!(c.kind, 0 | 15 | 26 | 61..=66 | 69) && matches!(c.target, 22 | 23) {
             c.map_event_unit()?
-        } else if c.kind == 15
-            && c.target == 7
-            && c.target_params == [1, 0]
-            && c.flags & 7 == 0
-            && b & 2 == 0
-        {
-            // SELECT_FLAG_IN_LOS is already part of direct spell candidate selection.
-            "farthest-hostile".to_owned()
         } else {
-            c.target()?.to_owned()
+            c.target()?
         };
         let actor = c.target == 0 && c.flags & 3 == 0;
         let no_extra = d == 0 && e == 0;
@@ -1878,13 +1870,15 @@ fn compile_summon(
     let [entry, duration, _, _] = command.longs;
     let unsupported = || format!("command:{}:parameters", command.kind);
     let attack = match command.ints[2] {
-        -1 => "self",
+        -1 => "self".to_owned(),
         0 => command.target()?,
-        1 => "opponent",
-        2 => "second-threat",
-        4 => "random-threat",
-        5 => "random-threat-except-highest",
-        7 => "farthest-hostile",
+        1 => "opponent".to_owned(),
+        2 => "second-threat".to_owned(),
+        3 => "last-threat".to_owned(),
+        4 => "random-threat".to_owned(),
+        5 => "random-threat-except-highest".to_owned(),
+        6 => "nearest-threat".to_owned(),
+        7 => "farthest-hostile".to_owned(),
         _ => return Err(unsupported()),
     };
     let despawn = delayed::despawn_rule(command.ints[3]).ok_or_else(unsupported)?;
@@ -2121,28 +2115,48 @@ impl Command {
         if matches!(self.target, 22 | 23) {
             return self.map_event_unit();
         }
-        self.target().map(str::to_owned)
+        self.target()
     }
 
-    fn target(&self) -> std::result::Result<&'static str, String> {
-        if self.target_params != [0, 0] {
+    fn target(&self) -> std::result::Result<String, String> {
+        use lyracore_shared::creature_spell_list::select_flag;
+        // CheckScriptTargets only warns about unused parameters on these selectors.
+        let param = match self.target {
+            2..=7 | 26 => self.target_params[0],
+            8 | 9 => 0,
+            _ if self.target_params == [0, 0] => 0,
+            _ => return Err(format!("target:{}:parameters", self.target)),
+        };
+        if matches!(self.target, 2..=7) && param & !select_flag::ALL != 0 {
             return Err(format!("target:{}:parameters", self.target));
         }
         if self.flags & 4 != 0 {
             if self.target != 0 {
                 return Err("target:self-with-selection".into());
             }
-            return Ok("self");
+            return Ok("self".into());
         }
-        match self.target {
-            0 => Ok("provided"),
-            1 => Ok("opponent"),
-            2 => Ok("second-threat"),
-            4 => Ok("random-threat"),
-            5 => Ok("random-threat-except-highest"),
-            7 => Ok("farthest-hostile"),
-            _ => Err(format!("target:{}", self.target)),
+        if self.target == 26 {
+            return Ok(format!("nearest-hostile-player.{param}"));
         }
+        let name = match self.target {
+            0 => "provided",
+            1 => "opponent",
+            2 => "second-threat",
+            3 => "last-threat",
+            4 => "random-threat",
+            5 => "random-threat-except-highest",
+            6 => "nearest-threat",
+            7 => "farthest-hostile",
+            8 => "owner-or-self",
+            9 => "owner",
+            _ => return Err(format!("target:{}", self.target)),
+        };
+        Ok(if param == 0 {
+            name.into()
+        } else {
+            format!("{name}.{param}")
+        })
     }
 }
 
@@ -2656,6 +2670,36 @@ mod tests {
     }
 
     #[test]
+    fn direct_hostile_and_owner_casts_preserve_the_selector_and_flags() {
+        let mut source = source();
+        for (target, param, spell, selector) in [
+            (2, 0, 42, "second-threat"),
+            (3, 0, 42, "last-threat"),
+            (4, 771, 12479, "random-threat.771"),
+            (5, 259, 17950, "random-threat-except-highest.259"),
+            (6, 0, 42, "nearest-threat"),
+            (7, 1, 28431, "farthest-hostile.1"),
+            (8, 0, 16048, "owner-or-self"),
+            (9, 0, 26097, "owner"),
+            (26, 30, 42, "nearest-hostile-player.30"),
+            (26, 0, 42, "nearest-hostile-player.0"),
+        ] {
+            source.spells.insert(spell);
+            let mut cast = step(15, [spell, 0, 0, 0]);
+            cast.target = target;
+            cast.target_params = [param, 0];
+            assert_eq!(
+                source
+                    .compile_command(&cast, &mut Compiled::default(), &HashSet::new())
+                    .unwrap(),
+                format!("cast:{spell}:{selector}:0:direct:actor:selected:0:0:0:0:0:0")
+            );
+            cast.target_params[1] = 1;
+            assert_eq!(cast.target().unwrap(), selector);
+        }
+    }
+
+    #[test]
     fn direct_cast_guards_keep_their_selected_unit_and_abort_bit() {
         let mut source = source();
         source.evaluable.extend([500, 12398]);
@@ -2677,8 +2721,8 @@ mod tests {
         };
         let (rule, _) = compile(&source).unwrap();
         assert!(rule.contains("lists:0:2:1:500.12398"));
-        assert!(rule.contains("cast:42:farthest-hostile:0:direct"));
-        source.scripts.get_mut(&10).unwrap()[0].target_params = [2, 0];
+        assert!(rule.contains("cast:42:farthest-hostile.1:0:direct"));
+        source.scripts.get_mut(&10).unwrap()[0].target_params = [32, 0];
         assert!(compile(&source).is_err());
     }
 
