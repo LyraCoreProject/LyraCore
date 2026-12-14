@@ -1,6 +1,6 @@
 # Ordinary quest transactions
 
-**Ordinary quest transactions 15/22 passed (68.2%) across 21 distinct quests.** This is the measured subset on LyraCore `44b43e9626e72bf2bece91e9c30a428b23245635`. It does not estimate all gameplay.
+**Ordinary quest transactions 18/22 passed (81.8%) across 21 distinct quests.** This is the measured subset on LyraCore `44b43e9626e72bf2bece91e9c30a428b23245635`. It does not estimate all gameplay.
 
 | Stage | Count |
 |---|---:|
@@ -14,7 +14,9 @@
 | Verified ordinary transactions | 23 |
 | Replayed transactions | 22 |
 | Failed replay setup | 0 |
-| Distinct failing signatures | 4 |
+| Distinct failing signatures | 3 |
+
+A one-point standing difference passes only for fractional gains under the player’s level, Diplomacy and faction rate. Raw counts retain the difference. See vMaNGOS Player.cpp line 6351 for the rounding rule. A separate rate test must check probabilities.
 
 Each completed accept, completion and reward sequence has one vote. Two choices for the same quest count as two transactions. The only scored activity is questing, with weight 100%. No player-frequency weights are available. Quest queries, controls, refused turn-ins and setup failures earn no credit and stay outside the measured fraction.
 

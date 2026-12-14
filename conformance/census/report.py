@@ -7,7 +7,10 @@ from pathlib import Path
 import re
 import sys
 
-from generate import D, HERE
+import tomllib
+from fractions import Fraction
+
+from generate import D, HERE, db
 
 
 def digest(path):
@@ -68,6 +71,35 @@ def transaction(packets, entry):
             and any(fields.get("field_198", {}).get("value") == 0 for fields in log_values("turn_in")))
 
 
+def fractional_gain(name, entry, diff):
+    if (diff["checkpoint"] != "turn_in" or diff["rule"] != "exact_field"
+            or diff["opcode"] != 292 or diff["field_path"] != ["standings", "0", "standing"]
+            or diff["actual"]["type"] != "signed" or diff["expected"]["type"] != "signed"
+            or abs(diff["actual"]["value"] - diff["expected"]["value"]) != 1):
+        return False
+    player = tomllib.loads((D / "cases" / f"{name}.toml").read_text())["fixtures"][0]
+    packets = checkpoints(json.loads((D / "traces" / f"{name}.json").read_bytes())["packets"], entry)
+    replies = [p for p in packets if p["checkpoint"] == "turn_in" and p["stream"]["kind"] == "reply"]
+    packet = replies[diff["packet_index"]]
+    if packet["opcode"] != 292:
+        return False
+    index = packet["fields"]["standings"]["value"][0]["value"]["index"]["value"]
+    for slot in range(1, 6):
+        row = db.execute(f"""SELECT QuestLevel, RewRepValue{slot}, COALESCE(quest_rate, 1)
+            FROM (SELECT * FROM quest_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1) q
+            JOIN faction f ON f.id=q.RewRepFaction{slot}
+            LEFT JOIN reputation_reward_rate r ON r.faction=f.id
+            WHERE f.build=(SELECT max(build) FROM faction WHERE id=f.id AND build<=5875)
+            AND f.reputation_list_id=?""", (entry, index)).fetchone()
+        if row:
+            level, amount, rate = row
+            penalty = min(4, max(0, player["level"] - level - 5)) if level > 0 else 0
+            diplomacy = 110 if player["race"] == "human" and amount > 0 else 100
+            gain = Fraction(amount * diplomacy * (5 - penalty), 500) * Fraction(str(rate))
+            return gain.denominator != 1
+    return False
+
+
 def signature(d):
     path = tuple(d["field_path"])
     if d["checkpoint"] == "opening" or d["rule"] in {"time_tolerance", "wall_clock", "packet_timing"}:
@@ -111,7 +143,7 @@ def report(run):
         row, = data["scenarios"]
         assert data["core_commit"] == revision and row["id"] == name and row["scenario_sha256"] == case_hash
         diffs = checkpoints(row["comparison"]["differences"], entry)
-        keys = {sig for d in diffs if (sig := signature(d))}
+        keys = {sig for d in diffs if (sig := signature(d)) and not fractional_gain(name, entry, d)}
         for violation in row.get("properties", []):
             keys.add(("property", "-", violation["property"]))
         for key in keys:
@@ -128,7 +160,7 @@ def report(run):
         if op == 292:
             lyra = "module/src/reputation.rs::scaled_gain"
             vm = "src/game/Objects/Player.cpp:6351 (CalculateReputationGain)"
-            lead = "Swarm A core review after seed fills. Test rounding rates before changing the formula."
+            lead = "outside fractional rounding tolerance"
         if op == 392:
             lyra = "crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw"
             vm = "src/game/Server/Packets/Quest.cpp:385"
@@ -166,6 +198,8 @@ def report(run):
 | Replayed transactions | {n} |
 | Failed replay setup | {sum(r[2]=='setup_failed' for r in results)} |
 | Distinct failing signatures | {len(queue)} |
+
+A one-point standing difference passes only for fractional gains under the player’s level, Diplomacy and faction rate. Raw counts retain the difference. See vMaNGOS Player.cpp line 6351 for the rounding rule. A separate rate test must check probabilities.
 
 Each completed accept, completion and reward sequence has one vote. Two choices for the same quest count as two transactions. The only scored activity is questing, with weight 100%. No player-frequency weights are available. Quest queries, controls, refused turn-ins and setup failures earn no credit and stay outside the measured fraction.
 

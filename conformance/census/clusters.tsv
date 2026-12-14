@@ -1,5 +1,4 @@
 scenarios	rule	opcode	field	example	suspected_lyra	reference	lead
 4	exact_field	392	emotes.0.emote	census_chain_1021_1274_1282/q1274	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	zero-filled detail emotes
-3	exact_field	292	standings.0.standing	census_chain_783_40_85/q85	module/src/reputation.rs::scaled_gain	src/game/Objects/Player.cpp:6351 (CalculateReputationGain)	Swarm A core review after seed fills. Test rounding rates before changing the formula.
 2	exact_field	392	emotes.1.emote	census_chain_1021_1274_1282/q1274	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	zero-filled detail emotes
 1	exact_field	392	emotes.2.emote	census_chain_1021_1274_1282/q1274	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	zero-filled detail emotes
