@@ -14,6 +14,9 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/operator_items.rs", function = "item_use_settings_survive_full_updates_and_reject_bad_references", rung = "durable_module" },
+    { path = "module/src/package_import/items.rs", function = "package_charges_and_use_requirements_reach_the_item_template", rung = "unit" },
+    { path = "module/src/items/spell_charges.rs", function = "the_most_negative_charge_count_keeps_its_sign", rung = "unit" },
     # Item::SetEnchantment and Player::SendEnchantmentLog. Rough Sharpening Stone 2862 casts 2828 for enchantment 40.
     { path = "module/src/native/inventory.rs", function = "sharpening_logs_the_enchant_to_owner_and_observers", rung = "unit" },
     { path = "module/src/native/inventory.rs", function = "replacing_an_enchant_first_reports_the_fade_only_to_the_owner", rung = "unit" },
@@ -136,12 +139,6 @@ id = "spent_charge_mail_and_auction"
 result = "Mail answers MAIL_ERR_INTERNAL_ERROR and the Auction House AUCTION_ERR_INVENTORY with ITEM_NOT_FOUND for an item that has spent a spell charge. The Reference Server moves the item and keeps its charges."
 reason = "game_mail, game_auction and their cross-Shard parcels cannot carry spent charges yet, and an item that arrived with its template charges would refill them. The refusal stays until those rows carry the charges."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp"
-
-[[known_gaps]]
-description = "The Operator Content API and Package Deltas cannot set spellcharges_1 to spellcharges_5, required_spell or required_honor_rank, so an Operator-made or Package-made consumable has no charge limit and is never used up, and no such item needs a spell or an honor rank."
-path = "module/src/operator_content/items.rs"
-symbol = "item_fields"
-evidence = "operator_content/items.rs keeps the spellcharges, required_spell and required_honor_rank columns and a create sets them to zero; the Package Delta item schema in crates/lyracore-package-delta/src/schema.rs has none of them."
 
 [[known_gaps]]
 description = "Not yet compared field by field with item_use; the implementer measures it with tier 1."
