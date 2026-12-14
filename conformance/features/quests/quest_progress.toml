@@ -375,12 +375,6 @@ symbol = "compile_script"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.complete-script confirms it. conformance/vmangos-port-census/quests.md holds the 252 before the change."
 
 [[known_gaps]]
-description = "The quests.condition gap covers seven of 76 quests in the full World Source. Quests 4463 and 4481 to 4484 require map event activity (36). Quests 5122 and 5125 require instance data (34)."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind"
-evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
-
-[[known_gaps]]
 description = "quests.event-credit-without-source full-world 108, alliance-single not measured: Grant sources are absent; quest 2608 has a documented accept-only exception. Kept quest and gossip scripts now credit 34 of the 175 quests the census lists, the taming rods' credit spells 12 more, quest complete spells an item's use casts 17 more and Arathi Basin 4 more; the count is 109 if an EventAI rule already credited one of the 34."
 path = "importer/src/world_import_quests.rs"
 symbol = "plan"

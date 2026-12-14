@@ -114,6 +114,27 @@ mod tests {
     }
 
     #[test]
+    fn quest_conditions_accept_map_events_and_both_aurius_states() {
+        let rows = read(&conditions(
+            "INSERT INTO conditions VALUES
+             (4463,36,4463,0,0,0,0),(4481,36,4481,0,0,0,0),(4482,36,4482,0,0,0,0),
+             (4483,36,4483,0,0,0,0),(4484,36,4484,0,0,0,0),
+             (3755,34,7,0,0,0,0),(3757,34,7,2,0,0,0);",
+        ))
+        .unwrap();
+        for id in [4463, 4481, 4482, 4483, 4484] {
+            assert_eq!(unavailable(id, &rows), None);
+            assert_eq!(rows[&id].kind, ConditionKind::MapEventActive);
+            assert_eq!(rows[&id].values[0], id);
+        }
+        for (id, state) in [(3755, 0), (3757, 2)] {
+            assert_eq!(unavailable(id, &rows), None);
+            assert_eq!(rows[&id].kind, ConditionKind::InstanceData);
+            assert_eq!(rows[&id].values, [7, state, 0, 0]);
+        }
+    }
+
+    #[test]
     fn compound_operands_and_reverse_flags_survive_import() {
         let rows = read(&conditions("INSERT INTO `conditions` (`condition_entry`, `type`, `value1`, `value2`, `value3`, `value4`, `flags`) VALUES (501,-2,502,503,504,505,1),(502,15,20,1,0,0,0),(503,6,469,0,0,0,0),(504,14,1,128,0,0,0),(505,8,777,0,0,0,0);")).unwrap();
         assert_eq!(
