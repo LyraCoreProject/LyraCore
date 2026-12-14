@@ -1487,6 +1487,10 @@ golden_trace_tests! {
         run_multi_scenario("who_search", seed_social_world);
     fn pvp_debug_controls_matches_its_golden_trace() =
         run_scenario("pvp_debug_controls", |_, _| Ok(()), None);
+    fn battleground_entry_matches_its_golden_trace() =
+        run_multi_scenario("battleground_entry", seed_battleground_world);
+    fn battleground_state_matches_its_golden_trace() =
+        run_multi_scenario("battleground_state", seed_battleground_world);
     fn battleground_queue_matches_its_golden_trace() =
         run_scenario("battleground_queue", seed_battleground_world, None);
     fn ammunition_matches_its_golden_trace() =
