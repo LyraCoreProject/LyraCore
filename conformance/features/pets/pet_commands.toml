@@ -7,6 +7,7 @@ replies = ["0x0138", "0x013C", "0x0179", "0x01DE", "0x02C6", "0x02FE", "0x0300",
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = ["pet_commands"]
+known_gaps = []
 prerequisites = ["Reimport spells for source dispel classification and health and power Aura types. Reimport dbc or gameobjects with the transport model tiles in VMANGOS_MMAPS or the client mmaps directory for deck routing.", "Reimport the spell family for Tainted Blood and Sacrifice to carry CAST_FLAG_PET_COMBAT_BUFF.", "Reimport pets for game_pet_create_spell and game_pet_level_stats. A Summon Pet entry without pet_levelstats uses its class stats at the owner’s level with the template multipliers.", "Training points, family passives and what a pet may learn need a `dbc` reimport for the creature family skill lines and the SkillLineAbility training point costs; owner pet Auras, the Stats of each level row and what a Hunter learns from its pet need a `pets` reimport; Beast Training needs a `spell` reimport that imports SPELL_EFFECT_LEARN_PET_SPELL aimed at the caster's pet."]
 
 [vmangos]
@@ -16,6 +17,12 @@ symbol = "WorldSession::HandlePetCastSpellOpcode"
 
 [real_client]
 status = "unverified"
+
+[[deliberate_deviations]]
+id = "pet_cooldowns_follow_the_client_reader"
+result = "SMSG_PET_SPELLS ends with a u8 count and records of u16 spell, u16 category and two u32 times. vmangos Unit::WritePetSpellsCooldown writes a u16 count and u32 spell."
+reason = "The 1.12.1 client handler 0x4bd990 reads 12 bytes per cooldown. The wider vmangos fields shift spell ids and timers out of alignment."
+source = "https://github.com/samwhosung/benilla-re/blob/1a97971/systems/ui/petbar.md#L106-L111"
 
 [[deliberate_deviations]]
 id = "pet_cancel_aura_spares_what_a_character_cannot_cancel"
@@ -113,11 +120,15 @@ path = "module/src/creatures/pet_training.rs"
 function = "migrated_training_debt_survives_level_gains_and_loyalty_loss"
 rung = "unit"
 
-[[known_gaps]]
-description = "SMSG_PET_SPELLS ends with the cooldown list as vmangos writes it: a u16 count and, for each cooldown, a u32 spell id, a u16 category and two u32 times. The stock 1.12.1 client handler 0x4bd990 reads a u8 count and, for each cooldown, a u16 spell id, a u16 category and two u32 times (benilla-re 1a97971, https://samwhosung.github.io/benilla-re/systems/ui/petbar.md), so a pet spell list with a running cooldown is misread. Write the u8 count and u16 spell id."
+[[tests]]
 path = "crates/lyracore-protocol/src/codec/pet.rs"
-symbol = "build_pet_spells"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::WritePetSpellsCooldown; https://github.com/cmangos/mangos-classic/blob/master/src/game/Entities/Unit.cpp Unit::CharmCooldownInitialize; wow_world_messages SMSG_PET_SPELLS"
+function = "an_empty_cooldown_list_ends_the_bar_with_one_zero_byte"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/pet.rs"
+function = "the_pet_cooldown_count_caps_the_records_at_255_encodable_spells"
+rung = "codec"
 
 [[tests]]
 path = "module/src/creatures/pet.rs"
@@ -381,7 +392,7 @@ rung = "unit"
 
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/pet.rs"
-function = "a_cooldown_of_a_spell_id_above_sixteen_bits_is_sent_whole"
+function = "pet_cooldowns_skip_unrepresentable_ids_without_aliasing_or_misaligning_the_next_spell"
 rung = "codec"
 
 [[tests]]
