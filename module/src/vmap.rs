@@ -1032,6 +1032,31 @@ pub(crate) fn probe_rays(
 const FLOOR_PROBE_UP_YD: f32 = 2.0;
 const FLOOR_PROBE_DOWN_YD: f32 = 200.0;
 
+/// TerrainInfo::GetHeightStatic prefers a model floor in a cave. When far below
+/// terrain, also check just overhead and near the outdoor surface before falling back.
+pub(crate) fn underground_height(
+    ctx: &ReducerContext,
+    map_id: u32,
+    x: f32,
+    y: f32,
+    z: f32,
+    surface: f32,
+) -> Option<f32> {
+    if !vmap_enabled(ctx, map_id) {
+        return None;
+    }
+    let mut fetch = fetcher(ctx, map_id);
+    let mut probe = |from, to| {
+        lyracore_shared::vmap::cast_ray(&mut fetch, [x, y, from], [x, y, to], RayFlavor::Collision)
+            .map(|hit| hit[2])
+    };
+    let start = z + FLOOR_PROBE_UP_YD;
+    let outside = surface + FLOOR_PROBE_UP_YD;
+    probe(start, start - 10_000.0)
+        .or_else(|| probe(start, start + 10.0))
+        .or_else(|| probe(outside, outside - 10.0))
+}
+
 pub(crate) fn floor_z(
     ctx: &ReducerContext,
     map_id: u32,
