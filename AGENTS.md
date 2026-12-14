@@ -9,7 +9,7 @@ We build complex things as simply as possible, and we look for ways to remove co
   everything else, even when it feels too big. That feeling reads high.
 - CI runs formatting checks, clippy and fast tests on every PR push. Durable and Native Host checks
   run once when a PR gets the `full-ci` label, subject to path filters, and later pushes skip them.
-  Each run uses scarce Boat starts: add the label once, after review and the last push. To rerun
+  Each run takes about half an hour: add the label once, after review and the last push. To rerun
   them after a fix, remove the label and add it again. Do not run them before you open or update a
   PR; push, then fix what CI reports. Run one test locally only to reproduce a CI failure, or to see
   a new test fail before your fix.
