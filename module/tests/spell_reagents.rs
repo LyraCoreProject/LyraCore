@@ -2,7 +2,9 @@ mod support;
 
 use std::io::Cursor;
 
-use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_package_delta::{
+    packed_class_level_id, packed_race_class_level_id, packed_spell_effect_id,
+};
 use lyracore_shared::spell::taxonomy::{
     A_PERIODIC_TRIGGER, E_CREATE_ITEM, E_HEAL, E_TRIGGER, T_SELF,
 };
@@ -35,25 +37,25 @@ const MISSING_REAGENT: &str = "34";
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_spell_short_of_its_reagents_is_refused_before_it_spends_power() {
-    let (shard, mage) = native_realm("reagents-missing");
+    let shard = native_mage("reagents-missing");
     mending(&shard, 0, MANA_COST);
-    let mut connection = enter(&shard, &mage);
-    shard.assert_call("debug_learn_spell", &[&mage, &MENDING.to_string()]);
-    grant(&shard, &mage, REAGENT, REAGENT_COUNT - 1);
-    shard.assert_call("debug_set_power", &[&mage, "100"]);
+    let mut connection = enter(&shard, PLAYER);
+    shard.assert_call("debug_learn_spell", &[PLAYER, &MENDING.to_string()]);
+    grant(&shard, PLAYER, REAGENT, REAGENT_COUNT - 1);
+    assert_eq!(power(&shard, PLAYER), 100);
 
     let refused = cast(&mut connection, MENDING).expect_err("one reagent short");
     assert!(
         refused.contains(&cast_result(MENDING, ITEM_NOT_READY)),
         "vmangos Spell::CheckItems: {refused}"
     );
-    assert_eq!(power(&shard, &mage), 100);
-    assert_eq!(stack(&shard, &mage, REAGENT), Some(REAGENT_COUNT - 1));
+    assert_eq!(power(&shard, PLAYER), 100);
+    assert_eq!(stack(&shard, PLAYER, REAGENT), Some(REAGENT_COUNT - 1));
 
-    grant(&shard, &mage, REAGENT, 1);
+    grant(&shard, PLAYER, REAGENT, 1);
     cast(&mut connection, MENDING).expect("the reagents are carried");
-    assert_eq!(power(&shard, &mage), 100 - MANA_COST);
-    assert_eq!(stack(&shard, &mage, REAGENT), None);
+    assert_eq!(power(&shard, PLAYER), 100 - MANA_COST);
+    assert_eq!(stack(&shard, PLAYER, REAGENT), None);
 }
 
 #[test]
@@ -228,28 +230,38 @@ fn stage(name: &str) -> Standalone {
     shard
 }
 
-fn native_realm(name: &str) -> (Standalone, String) {
+fn native_mage(name: &str) -> Standalone {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &["\"REAGENTS\"", &credentials, &credentials],
+    // Enter with a real 100-mana pool. Without both stats rows the mage's maximum is zero.
+    shard.assert_sql("UPDATE game_character SET race = 1, class = 8, level = 1 WHERE guid = 1");
+    shard.insert_row(
+        "game_class_level_stats",
+        &[
+            ("class_level", &(packed_class_level_id(8, 1) as u32)),
+            ("class", &8),
+            ("level", &1),
+            ("base_health", &100),
+            ("base_mana", &80),
+        ],
     );
-    let account = shard.query_rows("SELECT id FROM game_account WHERE username = 'REAGENTS'")[0]
-        ["id"]
-        .clone();
-    // Race 1 and class 8 make a Human Mage, who spends mana.
-    shard.assert_call(
-        "create_character",
-        &[&account, "\"Mage\"", "1", "8", "0", "0", "0", "0", "0", "0"],
+    shard.insert_row(
+        "game_level_stats",
+        &[
+            (
+                "race_class_level",
+                &(packed_race_class_level_id(1, 8, 1) as u32),
+            ),
+            ("race", &1),
+            ("class", &8),
+            ("level", &1),
+            ("intellect", &20),
+        ],
     );
-    let mage =
-        shard.query_rows("SELECT guid FROM game_character WHERE name = 'Mage'")[0]["guid"].clone();
-    (shard, mage)
+    shard
 }
 
 fn enter(shard: &Standalone, guid: &str) -> ReducerConnection {

@@ -300,9 +300,13 @@ pub(crate) fn spell_cost(ctx: &ReducerContext, caster: &WorldEntity, hdr: &Spell
     let (school_flat, school_pct) = school_cost_modifiers(ctx, caster.guid, hdr.school_mask);
     let base = unmodified_cost(ctx, caster, hdr) + i64::from(school_flat);
     let modified = signed_modified_value(ctx, caster.guid, SPELLMOD_OP_COST, hdr, base);
+    scaled_power_cost(hdr, caster.level, modified, school_pct)
+}
+
+fn scaled_power_cost(hdr: &Spell, caster_level: u32, modified: i64, school_pct: i32) -> u32 {
     // Truncate the level adjustment before the school multiplier.
     let scaled = if hdr.attributes & SPELL_ATTR_SCALES_WITH_CREATURE_LEVEL != 0 {
-        let scale = 1.117 * f32::from(hdr.spell_level) / caster.level as f32 - 0.1327;
+        let scale = 1.117 * f32::from(hdr.spell_level) / caster_level as f32 - 0.1327;
         (modified as f32 / scale) as i64
     } else {
         modified
@@ -686,6 +690,18 @@ mod tests {
         assert_eq!(base_cost(&hdr, 0, 109), -1);
         hdr.max_level = 0;
         assert_eq!(base_cost(&hdr, 80, 109), 47);
+    }
+
+    #[test]
+    fn level_scaling_truncates_before_the_school_multiplier() {
+        let mut hdr = spell(10, 0);
+        hdr.spell_level = 2;
+        assert_eq!(scaled_power_cost(&hdr, 4, 10, 0), 10);
+        hdr.attributes = SPELL_ATTR_SCALES_WITH_CREATURE_LEVEL;
+        assert_eq!(scaled_power_cost(&hdr, 4, 10, 0), 23);
+        // A creature can cast above its level. Truncate 4.76 before doubling.
+        assert_eq!(scaled_power_cost(&hdr, 1, 10, 0), 4);
+        assert_eq!(scaled_power_cost(&hdr, 1, 10, 100), 8);
     }
 
     #[test]
