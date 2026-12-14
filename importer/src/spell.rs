@@ -4326,6 +4326,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn hunters_mark_attacker_bonus_imports_as_a_flag_aura_the_ranged_swing_reads() {
+        let mut bytes = source_spell_fixture();
+        // Effect 0 applies SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS, as Hunter's Mark does.
+        for (column, value) in [(61, 6u32), (91, 127)] {
+            bytes[20 + column * 4..24 + column * 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let mut dbc = fixture_tables();
+        dbc.spells = read_spells(&bytes).unwrap();
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        assert_eq!((rows.effects[0].kind, rows.effects[0].p1), (A_FLAG, 127));
+    }
+
+    #[test]
     fn mechanic_resistance_keeps_the_mechanic_and_source_aura() {
         let mut bytes = source_spell_fixture();
         for (column, value) in [(61, 6u32), (91, 117), (106, 26)] {
