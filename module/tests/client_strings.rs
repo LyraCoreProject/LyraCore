@@ -468,3 +468,51 @@ fn repeated_mail_reads_decrement_the_session_count_until_the_list_refreshes() {
         .unwrap();
     check(&mut room.wire, true);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn trial_mail_rejects_the_sender_and_offline_receiver_but_allows_staff_delivery() {
+    let mut room = mailroom("trial-mail");
+    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
+    room.shard.assert_call(
+        "provision_account",
+        &[r#""RECEIVER""#, &credentials, &credentials],
+    );
+    let id = room
+        .shard
+        .query_rows("SELECT id FROM game_account WHERE username = 'RECEIVER'")[0]["id"]
+        .clone();
+    room.shard.assert_sql(&format!(
+        "UPDATE game_character SET account_id = {id} WHERE guid = {}",
+        room.recipient
+    ));
+    room.shard
+        .assert_call("set_gm_level", &[r#""Tester""#, "0"]);
+    room.shard
+        .assert_call("set_restrict_unverified_accounts", &["true"]);
+    let plain = Enclosure {
+        item_guid: 0,
+        money: 0,
+        cod: 0,
+    };
+    let refused = |error: String| {
+        let replies: Vec<(u16, Vec<u8>)> =
+            serde_json::from_str(error.strip_prefix("native_reply:").unwrap()).unwrap();
+        assert_eq!(
+            replies,
+            [(SEND_MAIL_RESULT, vec![0, 0, 0, 0, 0, 0, 0, 0, 14, 0, 0, 0])]
+        );
+    };
+    refused(
+        room.try_send_to("Missing", "trial", "", &plain)
+            .unwrap_err(),
+    );
+    room.shard
+        .assert_call("set_account_verified", &["1", "true"]);
+    refused(room.try_send("trial", "", &plain).unwrap_err());
+    assert_eq!(room.letters(), 0);
+    room.shard
+        .assert_call("set_gm_level", &[r#""Tester""#, "1"]);
+    room.send("staff", "", &plain);
+    assert_eq!(room.letters(), 1);
+}

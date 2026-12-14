@@ -14,6 +14,7 @@ pub(crate) enum MailRefusal {
     NotEnoughMoney,
     CodNotAffordable,
     RecipientMailboxFull,
+    TrialRestricted,
     ItemIsSoulbound,
     NotYourItem,
     Refused(crate::Refusal),
@@ -47,6 +48,7 @@ impl std::fmt::Display for MailRefusal {
             Self::InventoryFull => text::INVENTORY_FULL.fmt(f),
             Self::NotEnoughMoney => text::NOT_ENOUGH_MONEY.fmt(f),
             Self::CodNotAffordable => text::COD_NOT_AFFORDABLE.fmt(f),
+            Self::TrialRestricted => f.write_str("mail disabled for trial accounts"),
             Self::RecipientMailboxFull => text::RECIPIENT_MAILBOX_FULL.fmt(f),
             Self::ItemIsSoulbound => text::ITEM_IS_SOULBOUND.fmt(f),
             Self::NotYourItem => text::NOT_YOUR_ITEM.fmt(f),
@@ -792,6 +794,9 @@ pub(crate) fn apply_send(
     if mail.recipient_guid == sender_guid {
         return Err("mail: cannot send to self".to_string().into());
     }
+    if crate::auth::trial_restricted(ctx, sender_guid) {
+        return Err(MailRefusal::TrialRestricted);
+    }
     let cost = check_postage(ctx, sender_guid, mail.money)?;
     if mailbox_is_full(ctx, mail.recipient_guid) {
         return Err(MailRefusal::RecipientMailboxFull);
@@ -801,6 +806,12 @@ pub(crate) fn apply_send(
         return Err(lyracore_shared::mail::SENDER_IS_TRADING.to_string().into());
     }
     let item = validate_attachment(ctx, sender_guid, mail.item_guid)?;
+    // HandleSendMailCallback resolves an offline receiver after checking the attachment.
+    if crate::auth::trial_restricted(ctx, mail.recipient_guid)
+        && !crate::auth::is_game_master(ctx, sender_guid)
+    {
+        return Err(MailRefusal::TrialRestricted);
+    }
     // A rate-limited send acknowledges success and commits the staff report only.
     if !allow_send(ctx, sender_guid, &mail)? {
         return Ok(());

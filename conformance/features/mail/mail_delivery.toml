@@ -12,6 +12,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/client_strings.rs", function = "trial_mail_rejects_the_sender_and_offline_receiver_but_allows_staff_delivery", rung = "durable_module" },
     { path = "module/src/mail.rs", function = "mail_spam_excerpt_stops_before_a_split_character_and_escapes_chat_controls", rung = "unit" },
     { path = "module/tests/mail_delivery.rs", function = "mail_spam_counts_accounts_and_drops_a_new_recipient_before_charging", rung = "durable_module" },
     { path = "module/tests/mail_delivery.rs", function = "mail_logs_gifts_at_send_and_cod_at_collection_without_extending_expiry", rung = "durable_module" },
@@ -84,12 +85,6 @@ description = "The mail_delivery scenario does not cover collecting money or an 
 path = "module/src/native/mail.rs"
 symbol = "receive"
 evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:553 HandleMailTakeItem and :679 HandleMailTakeMoney"
-
-[[known_gaps]]
-description = "Ordinary Characters can send otherwise valid Mail without either Account passing a trial restriction check. vmangos returns MAIL_ERR_DISABLED_FOR_TRIAL_ACC for a restricted sender or recipient, including an offline recipient."
-path = "module/src/native/mail.rs"
-symbol = "send_letter"
-evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 201-261 selects by name and team and calls apply_send without trial status. Handlers/MailHandler.cpp:137-141,215-220,315-319 checks the sender, online receiver and offline receiver respectively. AccountMgr.cpp:216-225 checks unverified Accounts when configured."
 
 [[known_gaps]]
 description = "The mail package setting Mails.COD.ForceTag.MaxLevel compares the highest Character level on the sending Shard. A higher level Character on another Shard of a split Realm cannot suppress the tag."
