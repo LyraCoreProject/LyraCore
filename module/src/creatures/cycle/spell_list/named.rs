@@ -8,13 +8,17 @@ mod blackrock_spire;
 mod depths;
 mod dire_maul;
 mod eastern;
+mod emberstrife;
 pub(in crate::creatures) mod gargoyle;
+mod gordok_brute;
 mod kalimdor;
+mod moira;
 mod molten_core;
 mod nightmare;
 mod noxxion;
 mod phalanx;
 mod rotations;
+mod stratholme;
 mod thermaplugg;
 mod uldaman;
 
@@ -173,6 +177,7 @@ impl Named {
             .or_else(|| (entry == angerforge::ENTRY).then_some(angerforge::ACTIONS))
             .or_else(|| (entry == 7800).then_some(thermaplugg::ACTIONS))
             .or_else(|| (entry == 13282).then_some(noxxion::ACTIONS))
+            .or_else(|| (entry == gordok_brute::ENTRY).then_some(gordok_brute::ACTIONS))
             .or_else(|| uldaman::actions(entry))?;
         let victim_distance = if actions.iter().any(|a| a.within_yd.is_some()) {
             distance()
@@ -208,10 +213,19 @@ impl Named {
             aq_trash::update(self, w, caster, &mut timers, now);
         } else if self.entry == crate::creatures::ahnqiraj::MOAM {
             self.update_moam(w, caster, &mut timers, now);
-        } else if self.entry == 10323 {
+        } else if matches!(self.entry, 10323 | 10418) {
+            // The Crimson Guardsman flees once below 15 percent, as Murkdeep does.
             self.update_murkdeep(w, caster, &mut timers, now);
         } else if self.entry == 15984 {
             self.update_royal_guard(w, caster, &mut timers, now);
+        } else if self.entry == gordok_brute::ENTRY {
+            gordok_brute::update(self, w, caster, &mut timers, now);
+        } else if self.entry == moira::ENTRY {
+            moira::update(self, w, caster, &mut timers, now);
+        } else if self.entry == emberstrife::ENTRY {
+            emberstrife::update(self, w, caster, &mut timers, now);
+        } else if stratholme::handles(self.entry) {
+            stratholme::update(self, w, caster, &mut timers, now);
         } else if alterac::commander(self.entry) {
             alterac::update_commander(self, w, caster, &mut timers, now);
         } else if matches!(self.entry, 9568 | 9819 | 10430) {
@@ -426,6 +440,8 @@ impl Named {
                 }
                 // Krastinov resets Backhand on attempt and Frenzy only on success.
                 (11261, 18103) => w.scale_victim_threat(caster, -100),
+                // Ramstein's Knockout drops the victim's threat only when it starts.
+                (10439, 17307) => w.scale_victim_threat(caster, -100),
                 (11261, 8269) | (12464, 22428) => w.list_text(caster.guid, 7797),
                 _ => {}
             }

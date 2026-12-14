@@ -134,6 +134,20 @@ pub(crate) trait SpellListSink {
     fn scale_victim_threat(&mut self, _caster: &ListCaster, _percent: i32) {}
     /// ScriptedAI::DoResetThreat, then direct threat of 1000 to 2000 on a random attacker.
     fn assign_random_threat(&mut self, _caster: &ListCaster) {}
+    /// The caster's threat on its victim.
+    fn victim_threat(&self, _caster: &ListCaster) -> i64 {
+        0
+    }
+    /// vmangos `addThreatDirectly` on a player still in the caster's map.
+    fn restore_threat(&mut self, _caster: u64, _target: u64, _amount: i64) {}
+    /// The Gordok Brute puts its club away and emotes as it enrages.
+    fn gordok_brute_enrage(&mut self, _guid: u64) {}
+    /// A living unit below full health.
+    fn list_unit_hurt(&self, _guid: u64) -> bool {
+        false
+    }
+    /// Nerub'enkan's `DoSpawnCreature` scarabs, each sent after `target`.
+    fn raise_scarabs(&mut self, _caster: u64, _entry: u32, _count: u32, _target: u64) {}
     fn summon_attacker(
         &mut self,
         _caster: u64,
@@ -618,6 +632,11 @@ mod tests {
         sunder_stacks: u8,
         sunder_spell: u32,
         flees: Vec<u64>,
+        victim_threat: i64,
+        hurt: HashSet<u64>,
+        brute_enrages: Vec<u64>,
+        restored_threat: Vec<(u64, u64, i64)>,
+        scarabs: Vec<(u64, u32, u32, u64)>,
     }
 
     impl Fight {
@@ -708,7 +727,7 @@ mod tests {
                 .then_some(FRIEND)
         }
         fn list_instance_creature(&self, caster: u64, key: u32) -> Option<u64> {
-            (caster == CREATURE && key == 6).then_some(FRIEND)
+            (caster == CREATURE && matches!(key, 6 | 11)).then_some(FRIEND)
         }
         fn list_event_unit(&self, caster: u64, event: u32, role: Participant) -> Option<u64> {
             if caster != CREATURE || event != 42 {
@@ -778,6 +797,21 @@ mod tests {
         }
         fn assign_random_threat(&mut self, caster: &ListCaster) {
             self.random_threats.push(caster.guid);
+        }
+        fn victim_threat(&self, _caster: &ListCaster) -> i64 {
+            self.victim_threat
+        }
+        fn list_unit_hurt(&self, guid: u64) -> bool {
+            self.hurt.contains(&guid)
+        }
+        fn gordok_brute_enrage(&mut self, guid: u64) {
+            self.brute_enrages.push(guid);
+        }
+        fn restore_threat(&mut self, caster: u64, target: u64, amount: i64) {
+            self.restored_threat.push((caster, target, amount));
+        }
+        fn raise_scarabs(&mut self, caster: u64, entry: u32, count: u32, target: u64) {
+            self.scarabs.push((caster, entry, count, target));
         }
         fn jandice_split(&mut self, guid: u64, victim: u64) {
             self.splits.push((guid, victim));
