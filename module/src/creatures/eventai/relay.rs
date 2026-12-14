@@ -57,7 +57,7 @@ pub enum RelaySubject {
 pub struct RelayEntrySearch {
     nearby: RelayNearby,
     from_selected: bool,
-    random: bool,
+    pub(super) random: bool,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -541,6 +541,57 @@ pub struct DirectGroup {
     pub command: GroupCommand,
 }
 
+fn direct_run(
+    ctx: &ReducerContext,
+    source_guid: u64,
+    selected_guid: u64,
+) -> Result<RelayRun, String> {
+    let actor = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(source_guid)
+        .ok_or("missing script actor")?;
+    // Resolve the same final pair and guard as a scheduled step, without opening a run.
+    let now = crate::time::now(ctx);
+    Ok(RelayRun {
+        id: 0,
+        relay_id: 0,
+        definition_id: 0,
+        definition_version: 0,
+        catalogue_version: 0,
+        next_step: 0,
+        started_at: now,
+        due_at: now,
+        map_id: actor.map_id,
+        instance_id: actor.instance_id,
+        source_guid,
+        selected_guid,
+        saved_random_state: 0,
+        concurrency: RelayConcurrency::Parallel,
+        lifetime: RelayLifetime::MapOrInstance,
+        parent_run_id: 0,
+        source_life_seq: 0,
+        failure_policy: None,
+    })
+}
+
+pub(super) fn direct_subject(
+    ctx: &ReducerContext,
+    actor: u64,
+    selected: u64,
+    subject: RelaySubject,
+    choice: u64,
+) -> Option<u64> {
+    let mut run = direct_run(ctx, actor, selected).ok()?;
+    run.id = choice;
+    let guids = resolve_subject(ctx, &run, subject).ok()?;
+    match guids.as_slice() {
+        [guid] => Some(*guid),
+        _ => None,
+    }
+}
+
 impl DirectGroup {
     pub(super) fn parse(encoded: &str) -> Result<Self, String> {
         let (pair, command) = encoded.split_once('/').ok_or("missing group command")?;
@@ -557,34 +608,7 @@ impl DirectGroup {
         selected_guid: u64,
         condition: u32,
     ) -> Result<(), String> {
-        let actor = ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(source_guid)
-            .ok_or("missing group actor")?;
-        // Resolve the same final pair and guard as a scheduled step, without opening a run.
-        let now = crate::time::now(ctx);
-        let run = RelayRun {
-            id: 0,
-            relay_id: 0,
-            definition_id: 0,
-            definition_version: 0,
-            catalogue_version: 0,
-            next_step: 0,
-            started_at: now,
-            due_at: now,
-            map_id: actor.map_id,
-            instance_id: actor.instance_id,
-            source_guid,
-            selected_guid,
-            saved_random_state: 0,
-            concurrency: RelayConcurrency::Parallel,
-            lifetime: RelayLifetime::MapOrInstance,
-            parent_run_id: 0,
-            source_life_seq: 0,
-            failure_policy: None,
-        };
+        let run = direct_run(ctx, source_guid, selected_guid)?;
         if condition != 0 {
             let (source, target, holds) = check_condition(ctx, &run, self.participants, condition)?;
             if !holds {
@@ -1521,6 +1545,18 @@ fn validate_definition_dependencies(
 }
 
 impl RelayParticipants {
+    fn dynamic_object(self) -> bool {
+        [self.source, self.target].iter().any(|s| {
+            matches!(
+                s,
+                RelaySubject::MapEventSource(_)
+                    | RelaySubject::MapEventTarget(_)
+                    | RelaySubject::MapEventExtraCreature(_)
+                    | RelaySubject::InstanceGameObject(_)
+            )
+        })
+    }
+
     // The caller supplies both GUIDs. Only execution knows which one is a GameObject.
     fn inherited_pair(self) -> bool {
         use RelaySubject::{OptionalSelected, Selected, Source};
@@ -1536,7 +1572,7 @@ fn validate_activation_dependency(
     definition: &RelayDefinition,
     step: &RelayStep,
 ) -> Result<(), String> {
-    if step.participants.inherited_pair() {
+    if step.participants.inherited_pair() || step.participants.dynamic_object() {
         return Ok(());
     }
     let object = if step.participants.target.is_gameobject() {
@@ -1616,8 +1652,7 @@ fn validate_subject_dependency(
             nearby: RelayNearby { entry, .. },
             ..
         })
-        | RelaySubject::AllNearbyCreatures(RelayNearby { entry, .. })
-        | RelaySubject::MapEventExtraCreature(MapEventExtraCreature { entry, .. }) => (
+        | RelaySubject::AllNearbyCreatures(RelayNearby { entry, .. }) => (
             "creature_template",
             entry,
             ctx.db
@@ -1625,6 +1660,21 @@ fn validate_subject_dependency(
                 .entry()
                 .find(entry)
                 .is_some(),
+        ),
+        RelaySubject::MapEventExtraCreature(extra) => (
+            "map-event-entry",
+            extra.entry,
+            ctx.db
+                .game_creature_template()
+                .entry()
+                .find(extra.entry)
+                .is_some()
+                || ctx
+                    .db
+                    .game_gameobject_template()
+                    .entry()
+                    .find(extra.entry)
+                    .is_some(),
         ),
         RelaySubject::NearbyGameObject(nearby)
         | RelaySubject::ObjectSearch(RelayEntrySearch { nearby, .. }) => (
@@ -1768,12 +1818,13 @@ fn validate_step_capability(relay_id: u32, step: &RelayStep) -> Result<(), Strin
             step.source_order
         )),
         RelayInstruction::ActivateObject(_) | RelayInstruction::ResetDoorOrButton
-            if step.participants.inherited_pair() =>
+            if step.participants.inherited_pair() || step.participants.dynamic_object() =>
         {
             Ok(())
         }
         RelayInstruction::ActivateObject(_) | RelayInstruction::ResetDoorOrButton
-            if !step.participants.target.is_gameobject()
+            if !step.participants.dynamic_object()
+                && !step.participants.target.is_gameobject()
                 && !step.participants.source.is_gameobject() =>
         {
             Err(format!(
@@ -1904,7 +1955,7 @@ pub(super) fn parse_subject(encoded: &str) -> Result<RelaySubject, String> {
     parse_selector(encoded, false)
 }
 
-fn parse_selector(encoded: &str, delayed: bool) -> Result<RelaySubject, String> {
+pub(super) fn parse_selector(encoded: &str, delayed: bool) -> Result<RelaySubject, String> {
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
         ["source"] => Ok(RelaySubject::Source),
@@ -4180,9 +4231,9 @@ fn resolve_subject(
         }
     };
     let participant = |event, role| {
-        crate::map_event::unit(ctx, run.map_id, run.instance_id, event, role)
+        crate::map_event::participant(ctx, run.map_id, run.instance_id, event, role)
             .map(|guid| vec![guid])
-            .ok_or_else(|| format!("relay map event {event} has no matching unit"))
+            .ok_or_else(|| format!("relay map event {event} has no matching participant"))
     };
     match subject {
         RelaySubject::OptionalSelected => {
@@ -4476,26 +4527,25 @@ pub(super) fn creatures_in_range(
     nearby: RelayNearby,
 ) -> Vec<u64> {
     let radius = nearby.radius_yd as f32;
-    let at = &center.position;
+    // Search the entry index so a large creature whose center lies beyond
+    // the usual grid padding can still intersect the requested radius.
     nearest_first(
-        crate::helpers::area_candidates(
-            ctx,
-            map,
-            instance,
-            at.x,
-            at.y,
-            radius + center.radius + lyracore_shared::spatial::GRID_CELL_SIZE,
-        )
-        .into_iter()
-        .filter(|candidate| {
-            !candidate.is_player() && candidate.entry == nearby.entry && !candidate.dead
-        })
-        .filter_map(|candidate| {
-            let point = crate::world::position(ctx, &candidate).point();
-            let size = crate::combat::reach::bounding_radius(ctx, &candidate);
-            Some((center.distance(point, size, radius)?, candidate.guid))
-        })
-        .collect(),
+        ctx.db
+            .game_world_entity()
+            .by_entry()
+            .filter(nearby.entry)
+            .filter(|candidate| {
+                candidate.map_id == map
+                    && candidate.instance_id == instance
+                    && !candidate.is_player()
+                    && !candidate.dead
+            })
+            .filter_map(|candidate| {
+                let point = crate::world::position(ctx, &candidate).point();
+                let size = crate::combat::reach::bounding_radius(ctx, &candidate);
+                Some((center.distance(point, size, radius)?, candidate.guid))
+            })
+            .collect(),
     )
 }
 
@@ -4562,8 +4612,9 @@ pub(super) fn direct_object_command(
     command: super::ObjectCommand,
 ) -> Result<(), String> {
     use super::ObjectCommand;
-    let actor = crate::helpers::live_entity(ctx, source)?;
-    let scope = (actor.map_id, actor.instance_id);
+    let (map, instance, _) =
+        crate::map_event::locate(ctx, source).ok_or("missing object command source")?;
+    let scope = (map, instance);
     let resolve = |selector| -> Result<u64, String> {
         match selector {
             RelaySubject::Source => Ok(source),
@@ -4573,12 +4624,15 @@ pub(super) fn direct_object_command(
             RelaySubject::GameObjectGuid(spawn) => {
                 Ok(crate::gameobject::spawn_in(ctx, spawn, scope.1))
             }
-            RelaySubject::NearbyGameObject(nearby) => {
-                objects_in_range(ctx, scope, SearchCenter::unit(ctx, &actor), nearby)
-                    .into_iter()
-                    .next()
-                    .ok_or_else(|| "missing nearby gameobject".into())
-            }
+            RelaySubject::NearbyGameObject(nearby) => objects_in_range(
+                ctx,
+                scope,
+                SearchCenter::unit(ctx, &crate::helpers::live_entity(ctx, source)?),
+                nearby,
+            )
+            .into_iter()
+            .next()
+            .ok_or_else(|| "missing nearby gameobject".into()),
             _ => Err("expected gameobject selector".into()),
         }
     };
@@ -4621,7 +4675,24 @@ pub(super) fn direct_object_command(
         ObjectCommand::Selected(action) => {
             action.apply(ctx, scope, source, resolve(RelaySubject::Selected)?)
         }
+        ObjectCommand::Resolved(command) => command.apply(ctx, scope, source, selected),
+        ObjectCommand::Reset(RelaySubject::Selected) => {
+            let object = if crate::gameobject::is_gameobject_guid(selected) {
+                selected
+            } else {
+                source
+            };
+            crate::gameobject::reset_from_relay_in(ctx, scope, object)
+        }
+        ObjectCommand::Activate(RelaySubject::Selected)
+            if crate::gameobject::is_gameobject_guid(source) =>
+        {
+            crate::gameobject::activate_from_relay(ctx, selected, source)
+        }
         ObjectCommand::CloseDoor(timer) => close_door(ctx, scope, timer, source, selected),
+        ObjectCommand::CloseSelectedDoor(door) if door.selector == RelaySubject::Selected => {
+            close_door(ctx, scope, door.timer, source, selected)
+        }
         ObjectCommand::CloseSelectedDoor(door) => {
             close_door(ctx, scope, door.timer, source, resolve(door.selector)?)
         }

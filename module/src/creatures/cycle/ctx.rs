@@ -2117,7 +2117,8 @@ impl SpellListSink for CtxWorld<'_> {
         role: crate::map_event::Participant,
     ) -> Option<u64> {
         let unit = self.ctx.db.game_world_entity().guid().find(caster)?;
-        crate::map_event::unit(self.ctx, unit.map_id, unit.instance_id, event, role)
+        crate::map_event::participant(self.ctx, unit.map_id, unit.instance_id, event, role)
+            .filter(|&guid| !crate::gameobject::is_gameobject_guid(guid))
     }
     fn list_line_of_sight(&self, caster: u64, target: u64) -> bool {
         self.ctx

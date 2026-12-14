@@ -52,10 +52,10 @@ pub(crate) use edges::{
 #[cfg(test)]
 pub(crate) use engine::{evaluate, EventAiWorld};
 pub(crate) use fixtures::seed_on_aggro_fixtures;
-#[cfg(test)]
-pub(crate) use loader::parse_instruction;
 #[cfg(feature = "debug_reducers")]
 pub(crate) use loader::replace_definition_for_debug;
+#[cfg(test)]
+pub(crate) use loader::{parse_instruction, parse_rule};
 #[cfg(test)]
 pub(crate) use mobility::summon_lifetime_after;
 #[cfg(feature = "debug_reducers")]

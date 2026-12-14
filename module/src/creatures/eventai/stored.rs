@@ -1,5 +1,6 @@
 use spacetimedb::{ReducerContext, Table};
 
+use super::model::DirectSelector;
 use super::{
     CommandLists, CreatureInstruction, EventAiRule, EventCondition, ExecutionPolicy,
     InstructionSelection, PhaseSet, PostureAdmission, RecurrencePolicy, ScriptEventPolicy,
@@ -41,6 +42,8 @@ pub struct CreatureAiScriptPolicy {
     pub execution: ScriptEventPolicy,
     #[default(None::<Vec<u32>>)]
     pub conditions: Option<Vec<u32>>,
+    #[default(None::<Vec<Option<DirectSelector>>>)]
+    pub selectors: Option<Vec<Option<DirectSelector>>>,
 }
 
 crate::outside_table_catalog!(game_creature_ai_script_policy);
@@ -58,6 +61,7 @@ pub(super) fn store(ctx: &ReducerContext, revision: u64, rule: EventAiRule) -> S
             .insert(CreatureAiScriptPolicy {
                 id: policy_id(revision, rule.source_rule_id),
                 selection: selection.clone(),
+                selectors: rule.selection.selectors().map(<[_]>::to_vec),
                 conditions: (!conditions.is_empty()).then(|| conditions.to_vec()),
                 execution,
             });
@@ -71,9 +75,9 @@ pub(super) fn store(ctx: &ReducerContext, revision: u64, rule: EventAiRule) -> S
         selection: match rule.selection {
             InstructionSelection::All => StoredSelection::All,
             InstructionSelection::RandomOne => StoredSelection::RandomOne,
-            InstructionSelection::CommandLists(_) | InstructionSelection::GuardedLists(_) => {
-                StoredSelection::CommandLists
-            }
+            InstructionSelection::CommandLists(_)
+            | InstructionSelection::GuardedLists(_)
+            | InstructionSelection::ResolvedLists(_) => StoredSelection::CommandLists,
         },
         execution: match rule.execution {
             ExecutionPolicy::Ordinary => StoredExecution::Ordinary,
@@ -95,15 +99,26 @@ impl StoredEventAiRule {
                     .id()
                     .find(policy_id(revision, self.source_rule_id))?;
                 (
-                    match policy.conditions {
-                        None => InstructionSelection::CommandLists(policy.selection),
-                        Some(conditions) if conditions.len() == self.instructions.len() => {
-                            InstructionSelection::GuardedLists(super::model::GuardedLists {
+                    match (policy.conditions, policy.selectors) {
+                        (None, None) => InstructionSelection::CommandLists(policy.selection),
+                        (Some(conditions), selectors)
+                            if conditions.len() == self.instructions.len() =>
+                        {
+                            let guarded = super::model::GuardedLists {
                                 lists: policy.selection,
                                 conditions,
-                            })
+                            };
+                            match selectors {
+                                Some(selectors) if selectors.len() == self.instructions.len() => {
+                                    InstructionSelection::ResolvedLists(
+                                        super::model::ResolvedLists { guarded, selectors },
+                                    )
+                                }
+                                Some(_) => return None,
+                                None => InstructionSelection::GuardedLists(guarded),
+                            }
                         }
-                        Some(_) => return None,
+                        _ => return None,
                     },
                     ExecutionPolicy::ScriptEvent(policy.execution),
                 )

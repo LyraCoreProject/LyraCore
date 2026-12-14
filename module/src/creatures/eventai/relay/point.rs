@@ -65,7 +65,8 @@ fn lookup(ctx: &ReducerContext, actor: &WorldEntity, selector: RelaySubject) -> 
     use crate::map_event::Participant;
     let scope = (actor.map_id, actor.instance_id);
     let center = || SearchCenter::unit(ctx, actor);
-    let participant = |event, role| crate::map_event::unit(ctx, scope.0, scope.1, event, role);
+    let participant =
+        |event, role| crate::map_event::participant(ctx, scope.0, scope.1, event, role);
     match selector {
         RelaySubject::CreatureGuid(guid) => Some(super::local_creature(ctx, scope, guid)),
         RelaySubject::InstanceCreature(key) => super::instance_creature(ctx, actor, key),

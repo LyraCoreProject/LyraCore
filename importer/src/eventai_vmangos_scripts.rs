@@ -334,6 +334,69 @@ pub(super) fn direct_appearance(
         target.is_acted_on()
     ))
 }
+// Map events store WorldObjects. Object-only commands validate the actual
+// participant at execution, including entries shared by a creature and an object.
+fn map_event_kind(command: &Command, fallback: Kind) -> Kind {
+    match command.kind {
+        2 | 4 if command.longs[0] == 9 => Kind::GameObject,
+        9 | 12 | 13 | 80..=82 | 87 | 89 => Kind::GameObject,
+        _ => fallback,
+    }
+}
+
+pub(super) fn direct_selector(
+    source: &Source,
+    imported: &HashSet<u64>,
+    command: &Command,
+) -> Result<String, String> {
+    if command.flags & !31 != 0 {
+        return Err("command-flags".into());
+    }
+    // Keep the lookup even when TARGET_SELF discards it after the final swap.
+    let lookup = Command {
+        flags: command.flags & SWAP_INITIAL,
+        ..command.clone()
+    };
+    let subject = match command.target {
+        0 if command.target_params == [0; 2] => "provided".into(),
+        2..=7 => format!("unit:{}", lookup.target()?),
+        16..=21 => {
+            let [range, argument] = command.target_params;
+            format!("friendly:{}.{}.{argument}", command.target, range)
+        }
+        _ => {
+            let table = ScriptTable::Generic;
+            let (_, target) = parties(source, imported, Some((table, roles(table))), &lookup)?;
+            target.acts()
+        }
+    };
+    Ok(format!("pair:{}:{subject}/", command.flags & 7))
+}
+
+pub(super) fn resolved_object(source: &Source, command: &Command) -> Result<String, String> {
+    match command.kind {
+        12 => {
+            let [door, secs, ..] = command.longs;
+            if door == 0 {
+                Ok(format!("close-door:0:{}:selected", secs.max(3)))
+            } else if source.world.doors.contains(&door) {
+                Ok(format!(
+                    "close-door:{}:{}",
+                    crate::world_import::go_guid(door),
+                    secs.max(3)
+                ))
+            } else {
+                Err("command:12:door".into())
+            }
+        }
+        13 => Ok("activate-object:use:selected".into()),
+        87 => Ok("reset-door-or-button".into()),
+        _ => Ok(format!(
+            "resolved-object:{}",
+            gameobject_command(source, command)?
+        )),
+    }
+}
 
 /// Direct EventAI selects one creature before applying the final swap and self flag.
 pub(super) fn creature_selection(
@@ -457,7 +520,7 @@ fn parties(
                 kind: Kind::Creature,
             };
         }
-        12 if command.kind == 3 => {
+        12 => {
             unused(second)?;
             target = Party::Found {
                 subject: format!("instance-creature:{first}"),
@@ -504,16 +567,19 @@ fn parties(
             unused(second)?;
             target = Party::Found {
                 subject: format!("map-event-{role}:{first}"),
-                kind: Kind::Unit,
+                kind: map_event_kind(command, Kind::Unit),
             };
         }
         24 if first > 0 && second > 0 => {
-            if !imported.contains(&u64::from(second)) {
+            if !imported.contains(&u64::from(second))
+                && !source.world.object_types.contains_key(&second)
+                && !source.world.gameobject_templates.contains(&second)
+            {
                 return Err(format!("target:24:template:{second}"));
             }
             target = Party::Found {
                 subject: format!("map-event-extra-creature:{first}:{second}"),
-                kind: Kind::Creature,
+                kind: map_event_kind(command, Kind::Creature),
             };
         }
         25..=27
@@ -1145,7 +1211,9 @@ impl Compiling<'_> {
             | 80..=82
             | 87
             | 89 => {}
-            19 | 23 | 24 | 30 | 40 | 41 | 53 | 70 | 78 | 79 | 83 | 86 | 91 | 92 => {}
+            19 | 23 | 24 | 30 | 39 | 40 | 41 | 53 | 70 | 78 | 79 | 83 | 86 | 91 | 92 => {}
+            26 if matches!(self.actor, Party::Target(Kind::Unit))
+                || matches!(c.target, 22 | 23) => {}
             33 | 34 if self.target.kind() == Kind::Creature => {}
             20 if a == 7 && self.target.kind() == Kind::Creature => {}
             // Sethir's generic script swaps the original speaker back from the target slot.
@@ -1206,6 +1274,13 @@ impl Compiling<'_> {
         }
         if c.kind == 13 && c.target == 0 && self.actor != self.target && has_object {
             return Ok("activate-object:use".into());
+        }
+        if matches!(c.target, 15 | 22..=24) && has_object {
+            return match c.kind {
+                13 if self.actor != self.target => Ok("activate-object:use".into()),
+                87 => Ok("reset-door-or-button".into()),
+                _ => Err(self.refused("participants")),
+            };
         }
         let world = &self.source.world;
         let entry = match c.target {
@@ -4693,6 +4768,79 @@ mod tests {
                 .unwrap(),
             "as:source.map-event-extra-creature.5944.1840:modify-unit-flags:131584:add"
         );
+    }
+
+    #[test]
+    fn direct_starts_search_from_the_initial_actor_and_attacks_swap_instance_creatures() {
+        let mut source = placed();
+        let mut start = aimed(
+            39,
+            [20, 0, 0, 0],
+            (10, [100, 30]),
+            SWAP_INITIAL | SWAP_FINAL,
+        );
+        start.ints[0] = 100;
+        let mut attack = aimed(26, [0; 4], (12, [2, 0]), SWAP_FINAL | ABORT_ON_FAILURE);
+        attack.condition = 3756;
+        source.evaluable.insert(3756);
+        let mut cast = aimed(15, [42, 0, 0, 0], (0, [0; 2]), SWAP_FINAL);
+        cast.condition = 3756;
+        source.scripts.insert(10, vec![start, attack, cast]);
+        source.delayed.insert(
+            "generic_scripts",
+            BTreeMap::from([(20, vec![step(28, [3, 0, 0, 0])])]),
+        );
+        let imported = HashSet::from([100]);
+        let scripts = Scripts::compile(&source, &imported);
+        let (_, result) = source
+            .compile_event(&event([10, 0, 0]), &imported, &scripts)
+            .unwrap();
+        assert!(result.instructions[0]
+            .starts_with("pair:3:selected-nearby-creature:100:30/start-script:"));
+        assert_eq!(
+            result.instructions[1],
+            "pair:2:instance-creature:2/attack-start:provided"
+        );
+        assert!(result.instructions[2].starts_with("pair:2:provided/cast:42:provided:"));
+        assert_eq!(result.guards, [0, 3756, 3756]);
+        assert_eq!(result.aborts, [1]);
+        assert_eq!(result.relays, BTreeSet::from([20]));
+    }
+
+    #[test]
+    fn both_engines_accept_map_event_objects_in_either_slot() {
+        let mut source = placed();
+        let imported = HashSet::from([100]);
+        for (selector, params, subject) in [
+            (22, [44, 0], "map-event-source:44"),
+            (23, [44, 0], "map-event-target:44"),
+            (24, [44, 180], "map-event-extra-creature:44:180"),
+            (15, [9, 0], "instance-gameobject:9"),
+        ] {
+            for flags in [0, SWAP_FINAL] {
+                let activate = aimed(13, [0; 4], (selector, params), flags);
+                let pair = if flags == 0 {
+                    format!("source>{subject}")
+                } else {
+                    format!("{subject}>source")
+                };
+                assert_eq!(
+                    compiled(&source, std::slice::from_ref(&activate)).unwrap(),
+                    [format!("{pair},activate-object:use")]
+                );
+                source.scripts.insert(10, vec![activate]);
+                let scripts = Scripts::compile(&source, &imported);
+                let (_, result) = source
+                    .compile_event(&event([10, 0, 0]), &imported, &scripts)
+                    .unwrap();
+                assert_eq!(
+                    result.instructions,
+                    [format!(
+                        "pair:{flags}:{subject}/activate-object:use:selected"
+                    )]
+                );
+            }
+        }
     }
 
     #[test]

@@ -383,7 +383,7 @@ fn parse_definition(line: &str) -> Result<ParsedDefinition, String> {
     })
 }
 
-fn parse_rule(encoded: &str) -> Result<EventAiRule, String> {
+pub(crate) fn parse_rule(encoded: &str) -> Result<EventAiRule, String> {
     let fields: Vec<&str> = encoded.splitn(9, ',').collect();
     if !(8..=9).contains(&fields.len()) {
         return Err(format!(
@@ -418,14 +418,49 @@ fn parse_rule(encoded: &str) -> Result<EventAiRule, String> {
     } else {
         (PostureAdmission::Any, fields[7])
     };
+    let mut selectors = Vec::new();
     let instructions = encoded_instructions
         .split('+')
-        .map(parse_instruction)
+        .map(|encoded| {
+            let Some(pair) = encoded.strip_prefix("pair:") else {
+                selectors.push(None);
+                return parse_instruction(encoded);
+            };
+            let (selector, action) = pair.split_once('/').ok_or("missing paired action")?;
+            selectors.push(Some(parse_direct_selector(selector)?));
+            match action {
+                "reset-door-or-button" => Ok(CreatureInstruction::Object(
+                    super::ObjectCommand::Reset(super::relay::RelaySubject::Selected),
+                )),
+                _ if action.starts_with("resolved-object:") => {
+                    let command = super::relay::GameObjectCommand::parse(
+                        &action.split(':').skip(1).collect::<Vec<_>>(),
+                    )?;
+                    Ok(CreatureInstruction::Object(super::ObjectCommand::Resolved(
+                        command,
+                    )))
+                }
+                _ => parse_instruction(action),
+            }
+        })
         .collect::<Result<Vec<_>, _>>()?;
     if instructions.is_empty() {
         return Err("rule has no instructions".to_string());
     }
     let selection = parse_selection(fields[5], instructions.len())?;
+    let selection = if selectors.iter().any(Option::is_some) {
+        let guarded = match selection {
+            InstructionSelection::GuardedLists(guarded) => guarded,
+            InstructionSelection::CommandLists(lists) => super::model::GuardedLists {
+                lists,
+                conditions: vec![0; instructions.len()],
+            },
+            _ => return Err("paired commands need command lists".into()),
+        };
+        InstructionSelection::ResolvedLists(super::model::ResolvedLists { guarded, selectors })
+    } else {
+        selection
+    };
     let execution = parse_execution(fields[6])?;
     if selection.lists().is_some() != matches!(execution, ExecutionPolicy::ScriptEvent(_)) {
         return Err("command lists require a script event policy".to_string());
@@ -441,6 +476,24 @@ fn parse_rule(encoded: &str) -> Result<EventAiRule, String> {
         posture,
         instructions,
     })
+}
+
+fn parse_direct_selector(encoded: &str) -> Result<super::model::DirectSelector, String> {
+    use super::model::{DirectLookup, DirectSelector};
+    let (flags, subject) = encoded.split_once(':').ok_or("missing command selector")?;
+    let flags = parse_u8(flags)?;
+    if flags > 7 {
+        return Err("invalid command selector flags".into());
+    }
+    let lookup = match subject {
+        "provided" => DirectLookup::Provided,
+        _ if subject.starts_with("friendly:") => DirectLookup::Unit(InstructionTarget::Friendly(
+            super::friendly::parse(&subject[9..])?,
+        )),
+        _ if subject.starts_with("unit:") => DirectLookup::Unit(parse_target(&subject[5..])?),
+        _ => DirectLookup::Subject(super::relay::parse_selector(subject, true)?),
+    };
+    Ok(DirectSelector { flags, lookup })
 }
 
 fn parse_selection(
@@ -1405,6 +1458,12 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 target: parse_target(target)?,
             }))
         }
+        ["send-script-event", id, data] => Ok(CreatureInstruction::SendScriptEvent(
+            super::model::ScriptEventCondition {
+                id: parse_u32(id)?,
+                data: parse_u32(data)?,
+            },
+        )),
         ["send-nearby-event", entry, radius, id, data] => {
             Ok(CreatureInstruction::SendNearbyEvent(super::NearbyEvent {
                 search: super::relay::RelayNearby {
