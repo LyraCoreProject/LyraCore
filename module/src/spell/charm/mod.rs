@@ -547,7 +547,7 @@ fn clears_summon(hold: Hold, spell: u32) -> bool {
     hold != Hold::PetPossession && matches!(spell, 126 | 6272 | 11403)
 }
 
-fn set_walk(flags: &mut u32, walking: bool) -> bool {
+pub(crate) fn set_walk(flags: &mut u32, walking: bool) -> bool {
     let was_walking = *flags & WALK_MODE != 0;
     *flags = (*flags & !WALK_MODE) | if walking { WALK_MODE } else { 0 };
     walking != was_walking
@@ -607,17 +607,7 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
     }
     let mut walk_change = None;
     if hold.moves_the_unit() {
-        // Creature::UpdateEntry defaults to walk. An active spline carries the
-        // creature's actual gait, while clients supply WALK_MODE directly.
-        if !unit.is_player() {
-            use crate::creatures::tick::game_creature_spline;
-            let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
-            let walking = crate::world::moving_leg(&unit, leg.as_ref()).map_or(
-                hold == Hold::Possession || unit.movement_flags & WALK_MODE != 0,
-                |leg| !leg.run,
-            );
-            set_walk(&mut unit.movement_flags, walking);
-        }
+        // Spawn and MoveSplineInit::Launch retain the last gait, including while idle.
         let walking = charmer.movement_flags & WALK_MODE != 0;
         if set_walk(&mut unit.movement_flags, walking) {
             walk_change = Some(walking);

@@ -75,11 +75,10 @@ path = "module/src/spell/charm/mod.rs"
 symbol = "control_auras_changed"
 evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::IsMovedByPlayer; https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp WorldSession::HandleMovementOpcodes."
 
-[[known_gaps]]
-description = "An idle wild creature is assumed to walk when possession starts. The module lacks the template ALWAYS_RUN default and the last completed spline’s gait."
-path = "module/src/spell/charm/mod.rs"
-symbol = "land"
-evidence = "Source reading, not measured. vmangos d9173eca src/game/Objects/Creature.cpp:1355 and Objects/Unit.cpp:10683, Spells/SpellAuras.cpp:3064,3099,3183. Movement/MovementPacketSender.cpp:450 writes the packed GUID. Scenario charm step control previously lacked 0x030D."
+[[tests]]
+path = "module/tests/charm.rs"
+function = "a_walking_possessor_switches_an_idle_running_creature_to_walk"
+rung = "durable_module"
 
 [[tests]]
 path = "module/tests/charm.rs"
