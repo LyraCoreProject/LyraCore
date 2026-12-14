@@ -42,6 +42,8 @@ mod item_learn;
 mod item_loot;
 #[path = "conformance/loot_refusals.rs"]
 mod loot_refusals;
+#[path = "conformance/party_broadcasts.rs"]
+mod party_broadcasts;
 #[path = "conformance/passives.rs"]
 mod passives;
 #[path = "../../conformance/support/pet_world.rs"]
