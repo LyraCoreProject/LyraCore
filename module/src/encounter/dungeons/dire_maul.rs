@@ -13,6 +13,26 @@ pub(crate) const CORRUPT_VINE: u32 = 179502;
 const FELVINE_SHARD: u32 = 179559;
 const SPECIAL: u8 = 4;
 
+// TYPE_SPEAK_ECORCEFER uses GO_DOOR_ALZZIN_IN if present. The delayed
+// gossip command separately opens spawn 363231 (entry 176907).
+pub(crate) fn ironbark(ctx: &ReducerContext, instance: u64) {
+    use crate::game_gameobject_template;
+
+    const DOOR: u32 = 181496;
+    if let Some(door) = ctx
+        .db
+        .game_gameobject()
+        .by_template_scope()
+        .filter((DOOR, DIRE_MAUL, instance))
+        .find(|go| !go.despawned)
+    {
+        if let Some(template) = ctx.db.game_gameobject_template().entry().find(DOOR) {
+            crate::gameobject::use_door_or_button(ctx, door, &template);
+        }
+    }
+    upsert_state_row(ctx, instance, key(DIRE_MAUL, 5), ENCOUNTER_DONE, 0);
+}
+
 // instance_dire_maul::SetData(TYPE_ALZZIN). GetData returns the script value,
 // while the encounter state uses LyraCore's numbering for DONE and FAIL.
 fn alzzin_transition(previous: u8, signal: EncounterSignal) -> Option<(u8, u32)> {

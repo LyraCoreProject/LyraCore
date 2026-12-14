@@ -637,8 +637,8 @@ fn plan_with_scripts(
         }
         if let Some(options) = options.get(&menu).or_else(|| options.get(&0)) {
             let mut npc_flags = creature.number::<u32>("npc_flags")?;
-            // Jail Break! grants the prisoner's gossip flag only at Windsor's pause.
-            if matches!(entry, 9022 | 9679) {
+            // Windsor enables the prisoners at his pause. Victor enables gossip on reset.
+            if matches!(entry, 9022 | 9679 | 10162) {
                 npc_flags |= lyracore_shared::constants::npc_flags::GOSSIP;
             }
             for (index, option) in options

@@ -18,6 +18,10 @@ pub enum InstanceWrite {
     SpewLarva,
     Aquanis,
     TanninLooted,
+    Aurius,
+    Ribbly,
+    Ironbark,
+    Nefarius,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -39,6 +43,11 @@ impl InstanceWrite {
                 .map_err(|_| format!("invalid instance operand {s}"))
         };
         match fields {
+            ["instance-encounter", "aurius", "1"] => Ok(Self::Aurius),
+            ["instance-encounter", "ribbly", "3"] => Ok(Self::Ribbly),
+            ["instance-encounter", "ironbark", "3"] => Ok(Self::Ironbark),
+            // GOSSIP_OPTION_NEFARIUS is a callback, not a reset of field 6045.
+            ["instance-encounter", "nefarius", "0"] => Ok(Self::Nefarius),
             ["instance-encounter", name, state] => {
                 let (signal, native) = match *state {
                     "1" => (EncounterSignal::Begin, ENCOUNTER_IN_PROGRESS),
@@ -83,6 +92,10 @@ impl InstanceWrite {
             Self::SpewLarva => Some(349),
             Self::Aquanis => Some(dungeons::blackfathom::MAP),
             Self::TanninLooted => Some(429),
+            Self::Aurius => Some(329),
+            Self::Ribbly => Some(230),
+            Self::Ironbark => Some(429),
+            Self::Nefarius => Some(469),
             Self::Guid(_) => None,
         }
     }
@@ -102,6 +115,17 @@ impl InstanceWrite {
         }
         match self {
             Self::Darkreaver(state) => dungeons::scholomance::darkreaver(ctx, instance, state),
+            Self::Aurius => {
+                conditions::record(
+                    ctx,
+                    instance,
+                    EncounterBinding::StratholmeAurius,
+                    EncounterSignal::Begin,
+                );
+            }
+            Self::Ribbly => super::blackrock_depths::bar::ribbly(ctx, instance)?,
+            Self::Ironbark => dungeons::dire_maul::ironbark(ctx, instance),
+            Self::Nefarius => dungeons::notifications::start_nefarius(ctx, instance),
             Self::Emberseer => {
                 upsert_state_row(ctx, instance, conditions::key(map, 1), ENCOUNTER_DONE, 0)
             }
@@ -250,6 +274,20 @@ pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quest_and_gossip_writes_accept_only_their_own_state_and_map() {
+        for (name, state, map) in [
+            ("aurius", "1", 329),
+            ("ribbly", "3", 230),
+            ("ironbark", "3", 429),
+            ("nefarius", "0", 469),
+        ] {
+            let write = InstanceWrite::parse(&["instance-encounter", name, state]).unwrap();
+            assert_eq!(write.encounter_map(), Some(map));
+            assert!(InstanceWrite::parse(&["instance-encounter", name, "2"]).is_err());
+        }
+    }
 
     #[test]
     fn source_guid_is_full_width_and_raw_zero_is_a_write() {

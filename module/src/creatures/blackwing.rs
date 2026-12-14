@@ -151,7 +151,11 @@ pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
 
 /// Returns true when the Vael introduction has already removed this spawn.
 pub(crate) fn reset(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
-    if unit.entry != TECH || unit.map_id != MAP || unit.instance_id == 0 || unit.dead {
+    if unit.map_id != MAP || unit.instance_id == 0 || unit.dead {
+        return false;
+    }
+    if unit.entry != TECH {
+        victor::reset(ctx, unit);
         return false;
     }
     let rows = ctx.db.game_blackwing_technician();

@@ -404,7 +404,7 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
 }
 
 #[test]
-fn jail_prisoners_keep_the_escape_script_before_windsor_enables_gossip() {
+fn scripted_speakers_keep_options_before_their_ai_enables_gossip() {
     let args = crate::cli::world_import_args([
         "--dump",
         "fixture.sqlite",
@@ -413,7 +413,7 @@ fn jail_prisoners_keep_the_escape_script_before_windsor_enables_gossip() {
         "--world-profile",
         "full-world",
     ]);
-    for (entry, script) in [(9022, 2209), (9679, 2210)] {
+    for (entry, script) in [(9022, 2209), (9679, 2210), (10162, 604500)] {
         let source = source_with_scripts(&[([900, 2], script)], &[]);
         edit_source(
             &source,
