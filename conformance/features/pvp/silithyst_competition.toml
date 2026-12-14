@@ -28,3 +28,9 @@ symbol = "OutdoorPvPSI::HandleAreaTrigger"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Silithyst victory reaches both factions in Silithus using the default English text. A Realm with a different DBC locale cannot select the translated capture string."
+path = "module/src/pvp/silithyst.rs"
+symbol = "collect"
+evidence = "vmangos d9173eca OutdoorPvPSI.cpp HandleAreaTrigger selects mangos_string 10049 or 10050 with GetMangosStringForDBCLocale before calling SendZoneText."
