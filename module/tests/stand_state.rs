@@ -123,6 +123,31 @@ fn an_allowed_request_interrupts_animation_but_only_standing_ends_a_seated_aura(
     const CHANNEL: u32 = 5_143_703;
     let shard = spawned("stand-interrupt");
     set_stand_state(&shard, "1");
+    let blockers = [5_143_704u32, 5_143_705];
+    for spell in blockers {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &format!("Animation blocker {spell}")),
+                ("duration_ms", &60_000),
+                ("attributes_ex", &0x0004_0000u32),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
+                ("kind", &A_MOD_HEALTH_REGEN_PCT),
+                ("target", &T_SELF),
+            ],
+        );
+        shard.assert_call(
+            "debug_force_cast",
+            &[&CHARACTER.to_string(), &spell.to_string()],
+        );
+    }
     for (spell, aura_interrupt, channel_interrupt_flags, cast_flags) in [
         (ANIMATION, 0x1000u16, 0u32, 0),
         (SEATED, 0x2000, 0, 0),
@@ -172,24 +197,18 @@ fn an_allowed_request_interrupts_animation_but_only_standing_ends_a_seated_aura(
         ids
     };
     assert_eq!(held(), [ANIMATION, SEATED, CHANNEL]);
-    let flags: u32 = number(
-        &shard.query_rows(&format!(
-            "SELECT unit_flags FROM game_world_entity WHERE guid = {CHARACTER}"
-        ))[0],
-        "unit_flags",
-    );
-    let set_flags = |value: u32| {
-        shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET simulation_indexed = false, unit_flags = {value} \
-             WHERE guid = {CHARACTER}"
-        ));
+    let shed = |spell: u32| {
+        shard.assert_call(
+            "debug_shed_spell_auras",
+            &[&CHARACTER.to_string(), &spell.to_string()],
+        );
     };
-    set_flags(flags | 0x2000_0000);
+    shed(blockers[0]);
     set_stand_state(&shard, "0");
     assert_eq!(unit_bytes_1(&shard) & 0xff, 1);
     assert_eq!(held(), [ANIMATION, SEATED, CHANNEL]);
 
-    set_flags(flags);
+    shed(blockers[1]);
     set_stand_state(&shard, "1");
     assert_eq!(held(), [SEATED], "repeating sit interrupts animation");
     set_stand_state(&shard, "8");
@@ -197,11 +216,12 @@ fn an_allowed_request_interrupts_animation_but_only_standing_ends_a_seated_aura(
     set_stand_state(&shard, "0");
     assert!(held().is_empty());
 
-    set_stand_state(&shard, "1");
+    assert_eq!(unit_bytes_1(&shard) & 0xff, 0);
     shard.assert_call(
         "debug_force_cast",
         &[&CHARACTER.to_string(), &SEATED.to_string()],
     );
+    assert_eq!(unit_bytes_1(&shard) & 0xff, 1);
     assert_eq!(held(), [SEATED]);
     shard.assert_call("debug_apply_damage", &[&CHARACTER.to_string(), "10", "0"]);
     assert_eq!(unit_bytes_1(&shard) & 0xff, 0);

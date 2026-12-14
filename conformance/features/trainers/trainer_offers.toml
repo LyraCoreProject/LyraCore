@@ -72,12 +72,6 @@ symbol = "place_refuses_mount"
 evidence = "vmangos SpellMgr::GetSpellAllowedInLocationError and Spell::SendCastResult at d9173eca3ea08dd985c52dabbcc826898d1d0b77; spell_area and item_template in the pinned World Source."
 
 [[known_gaps]]
-description = "A mount cast through cast_triggered runs no cast Gate, so it mounts in Booty Bay and aboard a ship or zeppelin away from a mounting spot until the rider next moves. vmangos refuses a triggered mount there too. No imported spell effect triggers a mount spell (the 5 that name one are learn effects), so only Rust code reaches it."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "cast_triggered"
-evidence = "vmangos Spell::CheckCast SPELL_AURA_MOUNTED at d9173eca3ea08dd985c52dabbcc826898d1d0b77; Spell.dbc effects at build 5875."
-
-[[known_gaps]]
 description = "Forgetting a later rank leaves the earlier rank out of the client's book until the next login. The Module derives an earlier rank's activity from its known successor, so the earlier rank is active again at once on the server, but only the later rank's SMSG_REMOVED_SPELL is sent; vmangos RemoveSpell with learnLowRank sends SMSG_SUPERCEDED_SPELL back to the earlier rank. No Module path forgets a later rank alone: talents forget their lower ranks, and a skill unlearn forgets every rank. The earlier rank's passive Aura also waits for the next world entry, where vmangos RemoveSpell casts it again through AddSpell; 49 of the links retire a passive rank with an Aura effect, Pet Hardiness 6280 to 6281 among them. 405 forward links are imported."
 path = "module/src/spell/spellbook.rs"
 symbol = "forget_spell"

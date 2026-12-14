@@ -242,3 +242,46 @@ fn passive_area_and_totem_auras_keep_their_visible_slots() {
     apply(totem, totem, true);
     apply(character, character, false);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn cancelling_logout_breaks_the_seated_aura() {
+    let (shard, guid, _) = fixture("logout-seated-aura");
+    let mut connection = enter(&shard, guid);
+    const FOOD: u32 = 5_143_701;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &FOOD),
+            ("name", &"Seated food"),
+            ("duration_ms", &60_000),
+            ("aura_interrupt", &0x2000),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(FOOD, 0),
+            ),
+            ("spell_id", &FOOD),
+            ("kind", &A_MOD_STAT),
+            ("target", &lyracore_shared::spell::taxonomy::T_SELF),
+        ],
+    );
+    shard.assert_call("debug_force_cast", &[&guid.to_string(), &FOOD.to_string()]);
+    let held = || {
+        shard.query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = {FOOD}"
+        ))
+    };
+    assert_eq!(held().len(), 1);
+    super::buy_in_slot::request(&mut connection, 0x4b, Vec::new());
+    assert_eq!(
+        shard.query_rows("SELECT id FROM game_native_logout").len(),
+        1
+    );
+    super::buy_in_slot::request(&mut connection, 0x4e, Vec::new());
+    assert!(held().is_empty());
+}

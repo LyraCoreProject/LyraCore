@@ -6,6 +6,15 @@ use crate::game_item_template;
 use crate::game_skinning_loot;
 use crate::loot::LootRow;
 
+#[spacetimedb::reducer]
+pub fn set_skinning_skill_chance_steps(ctx: &ReducerContext, steps: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let mut config = crate::config::server_config(ctx);
+    config.skinning_skill_chance_steps = steps;
+    crate::config::save_server_config(ctx, config);
+    Ok(())
+}
+
 // Spell::CheckCast uses the skinner's effective skill to choose the level curve.
 fn required_skinning(creature_level: u32, skill: u32) -> u32 {
     if skill < 100 {
@@ -72,7 +81,13 @@ pub(crate) fn skin_corpse(
         crate::items::grant_item(ctx, looter_guid, drop.item_entry, drop.count)?;
     }
 
-    crate::skill::gain_profession_skill(ctx, looter_guid, crate::skill::skill_line::SKINNING, 1, 0);
+    let elite = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(corpse.entry)
+        .is_some_and(|template| !matches!(template.rank, 0 | 4));
+    crate::skill::gain_skinning_skill(ctx, looter_guid, corpse.level, elite);
 
     corpse.skinned = true;
     let corpse = corpse.update(ctx);

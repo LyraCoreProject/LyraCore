@@ -1,6 +1,6 @@
 use super::{
-    game_guild, game_guild_member, game_guild_rank, member, push_event, rank_rights, GuildMember,
-    GuildNoteEdit, GuildRank, GuildRankEdit,
+    game_guild, game_guild_rank, member, push_event, rank_rights, GuildMember, GuildNoteEdit,
+    GuildRank, GuildRankEdit,
 };
 use lyracore_shared::guild::{
     event_kind, fits_length, has_right, rights, GuildRefusal, LEADER_RANK, MAX_INFO, MAX_MOTD,
@@ -228,21 +228,7 @@ fn delete_lowest_rank(ctx: &ReducerContext, guild_id: u32) {
     let lowest = existing
         .last()
         .expect("more than MIN_RANKS ranks were just checked to exist");
-    let (deleted_row_id, deleted_rank_id) = (lowest.id, lowest.rank_id);
-    let new_lowest_rank_id = deleted_rank_id - 1;
-    for mut row in ctx
-        .db
-        .game_guild_member()
-        .by_guild()
-        .filter(guild_id)
-        .collect::<Vec<_>>()
-    {
-        if row.rank_id == deleted_rank_id {
-            row.rank_id = new_lowest_rank_id;
-            row.update(ctx);
-        }
-    }
-    ctx.db.game_guild_rank().id().delete(deleted_row_id);
+    ctx.db.game_guild_rank().id().delete(lowest.id);
 }
 
 // Even a missing rank or a deletion at the minimum refreshes the editor's query and every roster.

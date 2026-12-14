@@ -289,3 +289,66 @@ fn unlearning_a_skill_the_character_lacks_removes_nothing() {
     assert_eq!(stage.quests(), vec![ALCHEMY_QUEST, OTHER_QUEST]);
     assert!(removed_spells(&packets).is_empty());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn learning_a_profession_rank_directly_grants_its_cap_and_abilities() {
+    let stage = stage("skill-rank-direct");
+    stage.shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(EXPERT_SPELL, 0),
+            ),
+            ("spell_id", &EXPERT_SPELL),
+            ("kind", &lyracore_shared::spell::taxonomy::E_SKILL),
+            ("p_0", &ALCHEMY),
+            ("base_points", &3),
+        ],
+    );
+    stage.shard.assert_call(
+        "debug_learn_spell",
+        &[&stage.character.to_string(), &EXPERT_SPELL.to_string()],
+    );
+    let rows = stage.shard.query_rows(&format!(
+        "SELECT current, max_rank FROM game_player_skill WHERE character_guid = {} AND skill_line = {ALCHEMY}",
+        stage.character
+    ));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["current"], "1");
+    assert_eq!(rows[0]["max_rank"], "225");
+    let known = stage.known_spells();
+    for spell in [APPRENTICE_SPELL, JOURNEYMAN_SPELL, EXPERT_SPELL] {
+        assert!(known.contains(&spell));
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn unlearning_independent_abilities_sends_removals_in_dbc_order() {
+    let mut stage = stage("skill-unlearning-order");
+    availability(&stage.shard, 1, 0, UNLEARNABLE);
+    let spells = [901_002u32, 901_003, 901_001];
+    for index in [2usize, 0, 1] {
+        stage.shard.insert_row(
+            "game_skill_ability",
+            &[
+                ("id", &(100 + index as u32)),
+                ("spell_id", &spells[index]),
+                ("skill_line", &ALCHEMY),
+                ("acquire_method", &1),
+                ("min_skill", &1),
+            ],
+        );
+    }
+    stage.learn_alchemy();
+    let sent: Vec<_> = stage
+        .unlearn(ALCHEMY)
+        .into_iter()
+        .filter(|(opcode, _)| *opcode == SMSG_REMOVED_SPELL)
+        .map(|(_, body)| u16::from_le_bytes([body[0], body[1]]))
+        .filter(|id| spells.iter().any(|spell| *spell as u16 == *id))
+        .collect();
+    assert_eq!(sent, spells.map(|spell| spell as u16));
+}

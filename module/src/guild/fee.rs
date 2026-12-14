@@ -318,6 +318,7 @@ impl CtxPurse<'_> {
                 durability: template.max_durability,
                 ..crate::items::ItemSnapshot::default()
             },
+            crate::items::ItemPush::FROM_NPC,
         )
         .map_err(|_| FeeError::Refused(GuildRefusal::BagsFull))?;
         Ok(guid)

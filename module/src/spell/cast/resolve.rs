@@ -2412,6 +2412,9 @@ pub(in crate::spell) fn cast_triggered_with_origin(
         &spell.effects,
         request.target_guid,
     )?;
+    if spell.effects.iter().any(|effect| effect.kind == A_MOUNTED) {
+        crate::mount::check_mount_cast(ctx, &caster, &spell.header, true)?;
+    }
     take_triggered_reagents(ctx, &caster, request, origin)?;
     let launched = launch_cast(ctx, spell, request, origin);
     run_spell_effects(ctx, spell, request, origin, None, launched);

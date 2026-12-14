@@ -10,6 +10,8 @@ scenarios = ["skill_enchant_bracer"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/skill.rs", function = "skinning_scales_with_level_elite_rank_and_skill_steps", rung = "unit" },
+    { path = "module/src/skill.rs", function = "crafting_uses_inclusive_difficulty_bands", rung = "unit" },
     { path = "module/src/skill.rs", function = "defense_practice_scales_from_grey_level_to_five_levels_above", rung = "unit" },
     { path = "module/src/skill.rs", function = "defense_practice_uses_target_relative_level_only_for_world_bosses", rung = "unit" },
     { path = "module/src/skill.rs", function = "defense_practice_requires_a_learned_skill_below_the_level_cap", rung = "unit" },
@@ -26,18 +28,6 @@ symbol = "Player::UpdateCombatSkills"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Crafting skill gains use a linear chance between the recipe thresholds and a guaranteed gain when the upper threshold is no higher than the lower one. vmangos uses four difficulty bands with default chances of 100%, 75%, 25% and 0%."
-path = "module/src/skill.rs"
-symbol = "skillup_chance_bp"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:5203–5242 SkillGainChance and Player::UpdateCraftSkill, World.cpp:705–708. Of 1,133 build-5875 profession spells with CREATE_ITEM, 12 have equal skill thresholds and one has reversed thresholds in World Source 46417908."
-
-[[known_gaps]]
-description = "Skinning always grants a point below the cap. vmangos adjusts the chance by target level and skill, doubles it for elites and reduces it at configured skill intervals."
-path = "module/src/professions.rs"
-symbol = "skin_corpse"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:5384–5389 Spell::EffectSkinning, Objects/Player.cpp:5269–5273 Player::UpdateGatherSkill. The Module passes 1 and 0 to gain_profession_skill."
 
 [[known_gaps]]
 description = "A miss, dodge or parry gives no weapon or defense practice. vmangos lets these outcomes roll for skill gains against eligible opponents."

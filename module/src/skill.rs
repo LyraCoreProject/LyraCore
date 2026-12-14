@@ -152,6 +152,30 @@ fn weapon_skillup_chance_bp(current: u32, level: u32, intellect: u32) -> u32 {
     (percent.clamp(0.0, 100.0) * 100.0).round() as u32
 }
 
+pub(crate) fn gain_crafting_skill(
+    ctx: &ReducerContext,
+    guid: u64,
+    line: u32,
+    yellow: u32,
+    gray: u32,
+) {
+    roll_skill_point(ctx, guid, line, |current| {
+        crafting_chance_bp(current, yellow, gray)
+    });
+}
+
+fn crafting_chance_bp(current: u32, yellow: u32, gray: u32) -> u32 {
+    if current >= gray {
+        0
+    } else if current >= yellow.midpoint(gray) {
+        2_500
+    } else if current >= yellow {
+        7_500
+    } else {
+        10_000
+    }
+}
+
 pub(crate) fn skillup_chance_bp(current: u32, orange: u32, gray: u32) -> u32 {
     if gray <= orange {
         return 10_000;
@@ -743,6 +767,27 @@ pub(crate) fn gain_lock_skill(ctx: &ReducerContext, guid: u64, line: u32, requir
     roll_skill_point(ctx, guid, line, |current| {
         gathering_chance_bp(current, required)
     });
+}
+
+pub(crate) fn gain_skinning_skill(ctx: &ReducerContext, guid: u64, level: u32, elite: bool) {
+    let steps = crate::config::server_config(ctx).skinning_skill_chance_steps;
+    roll_skill_point(ctx, guid, skill_line::SKINNING, |current| {
+        skinning_chance_bp(current, level, elite, steps)
+    });
+}
+
+fn skinning_chance_bp(current: u32, level: u32, elite: bool, steps: u32) -> u32 {
+    let required = if level < 20 {
+        level.saturating_sub(10) * 10
+    } else {
+        level.saturating_mul(5)
+    };
+    // UpdateGatherSkill shifts the per-mille chance before UpdateSkillPro rolls.
+    let chance = gathering_chance_bp(current, required) / 10 * if elite { 2 } else { 1 };
+    chance
+        .checked_shr(current.checked_div(steps).unwrap_or(0))
+        .unwrap_or(0)
+        * 10
 }
 
 // vmangos SkillGainChance with its default orange, yellow, green and grey rates.
@@ -1425,6 +1470,25 @@ mod tests {
             "profession cap 75 must exceed the level-1 combat cap (5)"
         );
         assert_eq!(next_skill(5, cap), Some(6));
+    }
+
+    #[test]
+    fn skinning_scales_with_level_elite_rank_and_skill_steps() {
+        assert_eq!(skinning_chance_bp(75, 15, false, 75), 3_750);
+        assert_eq!(skinning_chance_bp(75, 15, true, 75), 7_500);
+        assert_eq!(skinning_chance_bp(150, 20, false, 75), 620);
+        assert_eq!(skinning_chance_bp(150, 20, false, 0), 2_500);
+        assert_eq!(skinning_chance_bp(200, 20, true, 0), 0);
+        assert_eq!(skinning_chance_bp(24, 9, false, 0), 10_000);
+    }
+
+    #[test]
+    fn crafting_uses_inclusive_difficulty_bands() {
+        for (skill, chance) in [(59, 10_000), (60, 7_500), (69, 7_500), (70, 2_500), (81, 0)] {
+            assert_eq!(crafting_chance_bp(skill, 60, 81), chance);
+        }
+        assert_eq!(crafting_chance_bp(60, 60, 60), 0);
+        assert_eq!(crafting_chance_bp(50, 60, 30), 0);
     }
 
     #[test]

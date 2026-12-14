@@ -669,9 +669,10 @@ pub(crate) fn do_reset_talents(
     }
 
     let mut entity = crate::helpers::live_entity(ctx, character_guid)?;
+    let old_money = entity.money;
     entity.money -= cost;
-    crate::native::book::talent_points(ctx, character_guid, entity.level);
-    entity.update(ctx);
+    let entity = entity.update_unshown(ctx);
+    crate::native::book::talent_reset(ctx, &entity, old_money);
     // Player::ResetTalents removes the pet after unlearning pet-affecting passives.
     crate::creatures::dismiss_live_pet(ctx, character_guid);
     Ok(outcome)
