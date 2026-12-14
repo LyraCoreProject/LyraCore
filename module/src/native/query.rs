@@ -1,3 +1,4 @@
+pub(crate) mod discovery;
 use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
@@ -167,12 +168,18 @@ fn gameobject_details(view: &mut codec::GameObjectTemplateView, details: Option<
     }
 }
 
-pub(super) fn item(ctx: &ReducerContext, entry: u32, locale: u8) -> ServerOpcodeMessage {
+pub(super) fn item(
+    ctx: &ReducerContext,
+    entry: u32,
+    locale: u8,
+    privileged: bool,
+) -> ServerOpcodeMessage {
     let view = ctx
         .db
         .game_item_template()
         .entry()
         .find(entry)
+        .filter(|t| discovery::visible(ctx, privileged, entry, t.extra_flags))
         .map(|template| {
             super::view::item_template(template, crate::items::item_set_of(ctx, entry))
         });
@@ -273,7 +280,7 @@ fn item_cooldowns(
 
 fn broadcast_query(
     ctx: &ReducerContext,
-    build: impl Fn(u8) -> Result<ServerOpcodeMessage, String>,
+    build: impl Fn(u8, bool) -> Result<ServerOpcodeMessage, String>,
 ) -> Result<(), String> {
     let mut packets = std::collections::BTreeMap::new();
     for connection in ctx.db.game_native_world_connection().iter() {
@@ -283,10 +290,11 @@ fn broadcast_query(
             _ => continue,
         };
         let locale = locale::session(ctx, account);
-        let packet = match packets.entry(locale) {
+        let privileged = crate::auth::gm_level(ctx, account) > 0;
+        let packet = match packets.entry((locale, privileged)) {
             std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::btree_map::Entry::Vacant(e) => e.insert(
-                lyracore_protocol::world::encode(&build(locale)?)
+                lyracore_protocol::world::encode(&build(locale, privileged)?)
                     .map_err(|error| error.to_string())?,
             ),
         };
@@ -302,11 +310,13 @@ fn broadcast_query(
 }
 
 pub(crate) fn broadcast_item_query(ctx: &ReducerContext, entry: u32) -> Result<(), String> {
-    broadcast_query(ctx, |locale| Ok(item(ctx, entry, locale)))
+    broadcast_query(ctx, |locale, privileged| {
+        Ok(item(ctx, entry, locale, privileged))
+    })
 }
 
 pub(crate) fn broadcast_creature_query(ctx: &ReducerContext, entry: u32) -> Result<(), String> {
-    broadcast_query(ctx, |locale| {
+    broadcast_query(ctx, |locale, _| {
         known_creature(ctx, entry, locale).ok_or_else(|| format!("creature {entry} does not exist"))
     })
 }

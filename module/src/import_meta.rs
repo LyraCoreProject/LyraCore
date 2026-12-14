@@ -80,6 +80,7 @@ pub fn complete_world_import(ctx: &ReducerContext, map_ids: Vec<u32>) -> Result<
         |_| true,
         |map| crate::vmap::active_generation_id(ctx, map).is_some(),
     )?;
+    crate::native::query::discovery::seed(ctx);
     let table = ctx.db.game_world_import();
     for map_id in map_ids {
         table.map_id().delete(map_id);

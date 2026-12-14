@@ -10,6 +10,7 @@ scenarios = ["world_queries"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/query/discovery.rs", function = "ordinary_item_queries_hide_only_undiscovered_non_stationery_when_restricted", rung = "unit" },
     { path = "module/src/native/locale.rs", function = "logon_locale_selects_the_matching_template_column_or_preserves_base_text", rung = "unit" },
     { path = "importer/src/world_import_locales.rs", function = "creature_names_and_titles_keep_independent_locale_slots", rung = "unit" },
     { path = "module/src/native/unavailable.rs", function = "obsolete_world_queries_are_discarded", rung = "unit" },
@@ -55,9 +56,3 @@ description = "Not yet compared field by field with world_queries; the implement
 path = "module/src/native/world.rs"
 symbol = "receive"
 evidence = "world_queries all steps; vmangos d9173eca src/game/Handlers/ItemHandler.cpp:269 HandleItemQuerySingleOpcode, :1022 HandleItemNameQueryOpcode; src/game/Handlers/QueryHandler.cpp:113 HandleCreatureQueryOpcode, :134 HandleGameObjectQueryOpcode, :301 SendQueryTimeResponse"
-
-[[known_gaps]]
-description = "Every stored item template can be queried by an ordinary Account. With item discovery restrictions enabled, vmangos marks an undiscovered item as missing for players and still returns it to privileged Accounts."
-path = "module/src/native/query.rs"
-symbol = "item"
-evidence = "vmangos d9173eca src/game/Handlers/ItemHandler.cpp:269-279 HandleItemQuerySingleOpcode and src/game/ObjectMgr.cpp:3938-3942 CONFIG_BOOL_PREVENT_ITEM_DATAMINING."
