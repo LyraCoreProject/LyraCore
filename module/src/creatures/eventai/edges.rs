@@ -107,6 +107,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
+    if victim.is_some() {
+        crate::creatures::scripted_text::aggro(ctx, &unit);
+    }
     match (unit.entry, victim) {
         (412 | crate::creatures::stitches::selkin::ENTRY, _) => {
             crate::creatures::stitches::combat(ctx, guid, victim.is_some())
@@ -369,6 +372,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         piznik::died(ctx, payload.creature_guid, payload.instance_id);
     }
     crate::creatures::felwood::died(ctx, payload.entry, payload.creature_guid);
+    crate::creatures::scripted_text::died(ctx, payload);
     if payload.entry == crate::creatures::remulos::ENTRY {
         crate::creatures::remulos::died(ctx, payload.creature_guid);
     }
@@ -503,6 +507,7 @@ fn group_death_informs_the_leader_and_surviving_peers_independently() {
 
 crate::game_hook!(on_death, fn creature_ai_on_unit_death(ctx, payload) {
     if lyracore_shared::guid::is_creature(payload.killer_guid) {
+        crate::creatures::scripted_text::slay(ctx, payload.killer_guid);
         dungeons::thermaplugg::slay(ctx, payload.killer_guid);
         aq_trash::slay(ctx, payload.killer_guid, payload.victim_guid);
     }

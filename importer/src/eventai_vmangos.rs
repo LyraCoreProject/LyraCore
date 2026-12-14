@@ -659,6 +659,13 @@ impl Source {
             (11261, &[7797][..]),
             (3695, &[1241]),
             (4971, &[5828]),
+            // ScriptedAI Aggro, KilledUnit, JustDied, health yells and QuestRewarded lines.
+            (3974, &[2655]),
+            (3983, &[6204, 6205, 6206, 6207]),
+            (3981, &[1376]),
+            (7168, &[3167, 3165]),
+            (9028, &[7797]),
+            (4967, &[1751]),
             (15362, &[11191, 11193, 11194, 11195, 11196]),
             (6575, &[2842]),
             (15117, &[10579]),
@@ -3266,6 +3273,34 @@ mod tests {
             (10440, 1),
             (16031, 3),
             (100, 0),
+        ] {
+            let (plan, _) = source.assemble(&entries, &HashSet::from([speaker]));
+            assert_eq!(plan.broadcast_rows.len(), count, "speaker {speaker}");
+        }
+    }
+
+    #[test]
+    fn scripted_ai_speech_imports_for_its_speaker_templates() {
+        let mut source = source();
+        for id in [
+            2655u32, 6204, 6205, 6206, 6207, 1376, 3165, 3167, 7797, 1751,
+        ] {
+            source.broadcasts.insert(
+                id,
+                Broadcast {
+                    row: crate::load::Row::new().with("id", id),
+                    supported: true,
+                },
+            );
+        }
+        let entries = HashSet::new();
+        for (speaker, count) in [
+            (3974, 1),
+            (3983, 4),
+            (3981, 1),
+            (7168, 2),
+            (9028, 1),
+            (4967, 1),
         ] {
             let (plan, _) = source.assemble(&entries, &HashSet::from([speaker]));
             assert_eq!(plan.broadcast_rows.len(), count, "speaker {speaker}");
