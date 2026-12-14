@@ -560,9 +560,8 @@ fn cast_event_messages(
         ));
     }
 
-    if let Some(packet) = cooldown_message(row.caster_guid, row.spell_id, row.cooldown_ms) {
-        out.push((EventAudience::Source, packet));
-    }
+    // Player::AddCooldown records ordinary recovery server-side. The client starts
+    // its timer from SPELL_GO. Explicit cooldowns and cooldown events have separate senders.
     out
 }
 
@@ -1000,25 +999,17 @@ mod tests {
     }
 
     #[test]
-    fn cast_cooldowns_go_to_the_caster_while_spell_go_reaches_observers() {
-        for (caster, client_initiated) in [(1, false), (1, true), (0xF130000001000001, false)] {
-            let mut row = event();
-            row.caster_guid = caster;
-            row.target_guid = caster;
-            row.client_initiated = client_initiated;
-            let packets = cast_event_messages(&row, None, Some(GoTargets::Unit));
-            let cooldowns: Vec<_> = packets
-                .iter()
-                .filter(|(_, packet)| packet.opcode == 0x0134)
-                .collect();
-            assert_eq!(cooldowns.len(), 1);
-            assert!(matches!(cooldowns[0].0, EventAudience::Source));
-            let go = packets
-                .iter()
-                .find(|(_, packet)| packet.opcode == 0x0132)
-                .unwrap();
-            assert!(matches!(go.0, EventAudience::Everyone));
-        }
+    fn sprint_starts_recovery_from_spell_go_without_a_cooldown_packet() {
+        let mut row = event();
+        row.spell_id = 2983;
+        row.cooldown_ms = 300_000;
+        row.client_initiated = true;
+        let packets = cast_event_messages(&row, None, Some(GoTargets::Unit));
+        assert!(packets.iter().any(|(audience, packet)| matches!(
+            audience,
+            EventAudience::Everyone
+        ) && packet.opcode == 0x0132));
+        assert!(packets.iter().all(|(_, packet)| packet.opcode != 0x0134));
     }
 
     #[test]
@@ -1079,7 +1070,7 @@ mod tests {
             .iter()
             .map(|(_, packet)| packet.opcode)
             .collect();
-        assert_eq!(opcodes, [0x0250, 0x0134], "the damage log and the cooldown");
+        assert_eq!(opcodes, [0x0250], "only the damage log");
     }
 
     #[test]
