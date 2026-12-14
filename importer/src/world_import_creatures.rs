@@ -4362,7 +4362,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut Findings::new(),
-            &BTreeMap::new(),
         )
         .unwrap();
         let row = &loads
@@ -4398,7 +4397,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut Findings::new(),
-            &BTreeMap::new(),
         )
         .unwrap();
         let row = &loads
