@@ -128,10 +128,7 @@ pub fn debug_nav_leg(ctx: &ReducerContext, map: u32, x0: f32, y0: f32, x1: f32, 
 
 #[reducer]
 pub fn debug_set_vmap_enabled(ctx: &ReducerContext, enabled: bool) -> Result<(), String> {
-    let mut c = crate::config::server_config(ctx);
-    c.vmap_enabled = enabled;
-    crate::config::save_server_config(ctx, c);
-    Ok(())
+    crate::vmap::set_vmap_enabled(ctx, enabled)
 }
 
 #[reducer]

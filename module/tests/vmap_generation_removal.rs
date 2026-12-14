@@ -274,7 +274,14 @@ fn indoor_checks_strip_outdoor_auras_and_restore_only_eligible_passives() {
         }]),
     };
     import_generation(&shard, FIRST, &[floor]);
-    shard.assert_call("debug_set_vmap_enabled", &["true"]);
+    refused(&shard, "set_vmap_enabled", &["true"], "approve the initial");
+    refused(
+        &shard,
+        "approve_initial_vmap_import",
+        &[&format!("[{SECOND}]")],
+        "complete active",
+    );
+    shard.assert_call("approve_initial_vmap_import", &[&format!("[{FIRST}]")]);
     let visit = |x| shard.assert_call("debug_teleport", &["1", "0", x, "5", "1", "0"]);
     visit("25");
     for spell in [KNOWN, BONUS, ACTIVE, LEARNED_INSIDE] {

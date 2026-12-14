@@ -222,6 +222,80 @@ fn same_stage_request(
         && row.state == STAGING
 }
 
+fn require_vmap_import(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    if rays_enabled(ctx) {
+        return Err("disable world-model checks before importing vmap geometry".into());
+    }
+    Ok(())
+}
+
+#[reducer]
+pub fn set_vmap_enabled(ctx: &ReducerContext, enabled: bool) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let mut config = crate::config::server_config(ctx);
+    if enabled && config.vmap_enable_on_first_approval {
+        return Err("approve the initial vmap import with its reviewed generation ids".into());
+    }
+    if enabled
+        && ctx
+            .db
+            .game_vmap_generation()
+            .iter()
+            .any(|g| matches!(g.state, STAGING | VERIFIED))
+    {
+        return Err("finish or discard pending vmap imports before enabling collision".into());
+    }
+    config.vmap_enabled = enabled;
+    crate::config::save_server_config(ctx, config);
+    Ok(())
+}
+
+fn check_approval(
+    generations: impl Iterator<Item = (u64, u8)>,
+    mut approved: Vec<u64>,
+) -> Result<(), String> {
+    let mut active = Vec::new();
+    for (id, state) in generations {
+        match state {
+            ACTIVE => active.push(id),
+            DISCARDED => {}
+            _ => return Err("finish or discard pending vmap imports before approval".into()),
+        }
+    }
+    active.sort_unstable();
+    approved.sort_unstable();
+    if active.is_empty() || active != approved {
+        return Err("approval must name the complete active vmap generation set".into());
+    }
+    Ok(())
+}
+
+/// The operator submits the generation ids reviewed during the first rollout.
+/// Import activation by itself never grants approval.
+#[reducer]
+pub fn approve_initial_vmap_import(
+    ctx: &ReducerContext,
+    generation_ids: Vec<u64>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let mut config = crate::config::server_config(ctx);
+    if !config.vmap_enable_on_first_approval {
+        return Err("this Realm has no pending initial vmap rollout".into());
+    }
+    check_approval(
+        ctx.db
+            .game_vmap_generation()
+            .iter()
+            .map(|g| (g.id, g.state)),
+        generation_ids,
+    )?;
+    config.vmap_enable_on_first_approval = false;
+    config.vmap_enabled = true;
+    crate::config::save_server_config(ctx, config);
+    Ok(())
+}
+
 #[reducer]
 #[allow(clippy::too_many_arguments)]
 pub fn stage_vmap_generation(
@@ -234,7 +308,7 @@ pub fn stage_vmap_generation(
     source_identity: String,
     selection_identity: String,
 ) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
+    require_vmap_import(ctx)?;
     if expected_chunks == 0 {
         return Err("vmap generation needs at least one expected chunk".to_string());
     }
@@ -292,7 +366,7 @@ pub fn append_vmap_generation_chunks(
     generation_id: u64,
     packed: String,
 ) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
+    require_vmap_import(ctx)?;
     let mut generation = generation(ctx, generation_id)?;
     require_staging(generation.state)?;
     let chunks = ctx.db.game_vmap_generation_chunk();
@@ -354,7 +428,7 @@ pub fn append_vmap_generation_chunks(
 
 #[reducer]
 pub fn verify_vmap_generation(ctx: &ReducerContext, generation_id: u64) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
+    require_vmap_import(ctx)?;
     let mut generation = generation(ctx, generation_id)?;
     require_staging(generation.state)?;
     require_complete(generation.expected_chunks, generation.accepted_chunks)?;
@@ -402,7 +476,7 @@ pub fn verify_vmap_generation(ctx: &ReducerContext, generation_id: u64) -> Resul
 
 #[reducer]
 pub fn activate_vmap_generation(ctx: &ReducerContext, generation_id: u64) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
+    require_vmap_import(ctx)?;
     let mut generation = generation(ctx, generation_id)?;
     require_verified(generation.state)?;
     let generations = ctx.db.game_vmap_generation();
@@ -1248,6 +1322,19 @@ pub(crate) fn is_indoor(ctx: &ReducerContext, map_id: u32, x: f32, y: f32, z: f3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn initial_vmap_approval_requires_the_reviewed_active_set_and_a_finished_import() {
+        let generations = [(1, DISCARDED), (2, ACTIVE), (3, ACTIVE)];
+        assert!(check_approval(generations.into_iter(), vec![3, 2]).is_ok());
+        for ids in [vec![], vec![2], vec![1, 2], vec![2, 2, 3]] {
+            assert!(check_approval(generations.into_iter(), ids).is_err());
+        }
+        assert!(check_approval(std::iter::empty(), vec![]).is_err());
+        for state in [STAGING, VERIFIED] {
+            assert!(check_approval([(2, ACTIVE), (3, state)].into_iter(), vec![2]).is_err());
+        }
+    }
 
     #[test]
     fn repeated_rays_decode_each_static_cell_once_and_generation_changes_reload_it() {

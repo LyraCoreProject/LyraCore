@@ -66,8 +66,9 @@ GPL-2.0 migrations from `vmangos/core` are applied on top of base data from
 lyracore import vmaps
 ```
 
-This imports the matching collision geometry. It does not turn on exact line-of-sight rays:
-`debug_set_vmap_enabled true` stays an Operator decision, after the checks in
+Keep collision checks off during import. After human review, the Operator calls
+`approve_initial_vmap_import` on a new Realm or restores the previous setting on an existing
+Realm. Follow the checks in
 [operations/vmap-rollout.md](./operations/vmap-rollout.md).
 
 To run one importer stage at a time, or to import another World Profile, see
