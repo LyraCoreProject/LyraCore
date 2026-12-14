@@ -9,7 +9,8 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["area_updates"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+
+known_gaps = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -19,8 +20,7 @@ symbol = "WorldSession::HandleAreaTriggerOpcode"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "A Mac client aboard a transport receives no camera reset on a zone update. vmangos sends SMSG_STANDSTATE_UPDATE with the current stand state to that passenger."
-path = "module/src/world.rs"
-symbol = "refresh_zone"
-evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:381-396 WorldSession::HandleZoneUpdateOpcode checks CLIENT_OS_MAC and MOVEFLAG_ONTRANSPORT after UpdateZone. module/src/native/world.rs receive returns directly from refresh_zone, which updates the zone and rest state without that packet."
+[[tests]]
+path = "module/src/native/world.rs"
+function = "mac_zone_update_resets_only_the_passenger_camera_with_the_current_pose"
+rung = "unit"
