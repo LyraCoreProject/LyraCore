@@ -1282,9 +1282,24 @@ fn update_fall(
     }
     let guid = mover.guid;
     let peaks = ctx.db.game_fall_peak();
+    // Compare deck heights in the ship's frame. A change of frame discards the old peak.
+    let changed_frame = (old_flags ^ mover.movement_flags) & ON_TRANSPORT != 0;
+    let z = if movement.carries(ON_TRANSPORT) {
+        let Some(tail) = movement.transport().filter(|tail| {
+            crate::transport::passenger(ctx, guid).is_some_and(|passenger| {
+                crate::transport::guid(passenger.transport_entry) == tail.guid.guid()
+            })
+        }) else {
+            clear_fall(ctx, guid);
+            return 0;
+        };
+        tail.position.z
+    } else {
+        mover.z
+    };
     if opcode == MSG_MOVE_FALL_LAND
         && old_flags & FALLING_FAR != 0
-        && (old_flags | mover.movement_flags) & ON_TRANSPORT == 0
+        && !changed_frame
         && movement.fall_time_ms() >= 1_229
     {
         let Some(peak) = peaks.character_guid().find(guid) else {
@@ -1295,14 +1310,14 @@ fn update_fall(
         if peak.z == 0.0 {
             return 0;
         }
-        return landing_damage(ctx, mover, peak.z - mover.z);
+        return landing_damage(ctx, mover, peak.z - z);
     }
 
     if matches!(
         opcode,
         MSG_MOVE_FALL_LAND | MSG_MOVE_START_SWIM | MSG_MOVE_KNOCK_BACK
     ) || !movement.carries(AIRBORNE)
-        || movement.carries(HOVER | SAFE_FALL | ON_TRANSPORT)
+        || movement.carries(HOVER | SAFE_FALL)
     {
         if old_flags & AIRBORNE != 0 {
             clear_fall(ctx, guid);
@@ -1312,13 +1327,13 @@ fn update_fall(
 
     let peak = FallPeak {
         character_guid: guid,
-        z: mover.z,
+        z,
     };
     match peaks.character_guid().find(guid) {
         None => {
             peaks.insert(peak);
         }
-        Some(old) if old.z == 0.0 || old.z < mover.z || old_flags & AIRBORNE == 0 => {
+        Some(old) if changed_frame || old.z == 0.0 || old.z < z || old_flags & AIRBORNE == 0 => {
             peaks.character_guid().update(peak);
         }
         Some(_) => {}
