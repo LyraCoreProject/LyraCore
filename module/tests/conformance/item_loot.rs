@@ -1490,7 +1490,11 @@ fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
         &spacetimedb::sats::bsatn::to_vec(&vec![query]).unwrap(),
     );
     shard.assert_sql(&format!("UPDATE game_character SET map_id = 0, zone_id = 139, x = 3181.08, y = -4379.36, z = 174.123 WHERE guid = {guid}"));
-    let _connection = enter(&shard, guid);
+    shard.insert_row(
+        "game_creature_ai_broadcast_text",
+        &[("id", &13630), ("male_text", &"Northpass")],
+    );
+    let mut connection = enter(&shard, guid);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET player_flags = 512 WHERE guid = {guid}"
     ));
@@ -1502,6 +1506,8 @@ fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
     let tick = || shard.assert_call("debug_advance_roll_batch", &["20"]);
     assert_eq!(objects(182106).len(), 2);
     tick();
+    let defense = (0x033b, b"\x8b\0\0\0\x0a\0\0\0Northpass\0".to_vec());
+    assert!(delivered_until(&mut connection, &defense).contains(&defense));
     let first = objects(181682);
     assert_eq!(first.len(), 1);
     assert!(objects(181852).is_empty());
@@ -1570,7 +1576,7 @@ fn a_new_runtime_resets_silithyst_control_and_scores_but_keeps_the_target() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_the_home_collector_consumes_silithyst_and_awards_victory_once() {
-    let stage = stage("silithyst-collector");
+    let mut stage = stage("silithyst-collector");
     let shard = &stage.shard;
     let guid = stage.character;
     shard.assert_sql(&format!(
@@ -1620,6 +1626,17 @@ fn only_the_home_collector_consumes_silithyst_and_awards_victory_once() {
         assert!(has(id), "missing reward {id}");
     }
     enter("4162");
+    let victory = b"The Alliance has collected 200 silithyst!";
+    let victories = |packets: &[(u16, Vec<u8>)]| {
+        packets
+            .iter()
+            .filter(|(opcode, body)| {
+                *opcode == 0x96 && body.windows(victory.len()).any(|text| text == victory)
+            })
+            .count()
+    };
+    let packets = delivered_while(&mut stage.connection, Vec::new(), |p| victories(p) == 0);
+    assert_eq!(victories(&packets), 1);
     for id in [2313, 2314] {
         assert_eq!(
             shard.query_rows(&format!(

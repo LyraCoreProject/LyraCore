@@ -60,6 +60,57 @@ pub(crate) fn credit(ctx: &ReducerContext, guid: u64, honor: i32, victim_guid: u
     super::send_raw_to_character(ctx, guid, opcode, body);
 }
 
+/// World::SendZoneText sends system chat to both factions in the named zone.
+pub(crate) fn zone_text(ctx: &ReducerContext, zone: u32, text: &str) {
+    use super::game_native_player;
+    use crate::game_world_entity;
+    use lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage;
+    let packet = super::bounded(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
+        codec::build_gm_system_message(text.into()),
+    )));
+    for session in ctx.db.game_native_player().by_zone().filter(zone) {
+        if ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(session.character_guid)
+            .is_some_and(|player| player.zone_id == zone)
+        {
+            super::send_raw(
+                ctx,
+                session.connection_id,
+                packet.opcode,
+                packet.body.clone(),
+                false,
+            );
+        }
+    }
+}
+
+/// Map::SendDefenseMessage reaches everyone on the Eastern Kingdoms map,
+/// including players outside the tower event zones.
+pub(crate) fn defense_message(ctx: &ReducerContext, zone: u32, text: u32) {
+    use crate::{game_creature_ai_broadcast_text, game_world_entity};
+    let Some(line) = ctx.db.game_creature_ai_broadcast_text().id().find(text) else {
+        return;
+    };
+    for player in ctx.db.game_world_entity().by_entry().filter(0u32) {
+        if player.is_player() && player.map_id == 0 && player.instance_id == 0 {
+            let text = line.text_for_gender((player.unit_bytes_0 >> 16) as u8);
+            super::send_raw_to_character(ctx, player.guid, 0x033B, defense_body(zone, text));
+        }
+    }
+}
+
+fn defense_body(zone: u32, text: &str) -> Vec<u8> {
+    let mut body = Vec::with_capacity(9 + text.len());
+    body.extend(zone.to_le_bytes());
+    body.extend((text.len() as u32 + 1).to_le_bytes());
+    body.extend(text.as_bytes());
+    body.push(0);
+    body
+}
+
 /// Map::SendToPlayers filters by the opposing team across the whole map instance.
 pub(crate) fn zone_under_attack(
     ctx: &ReducerContext,
@@ -88,6 +139,14 @@ fn receives_alert(victim: &crate::WorldEntity, tap_race: u8, player: &crate::Wor
 mod tests {
     use super::receives_alert;
     use crate::WorldEntity;
+
+    #[test]
+    fn defense_length_includes_the_terminator_and_counts_utf8_bytes() {
+        assert_eq!(
+            super::defense_body(139, "é!"),
+            [139, 0, 0, 0, 4, 0, 0, 0, 0xc3, 0xa9, 33, 0]
+        );
+    }
 
     #[test]
     fn the_opposing_team_receives_the_alert_across_the_same_map_instance() {

@@ -32,26 +32,31 @@ struct Tower {
     entry: u32,
     center: [f32; 3],
     icons: [u32; 7],
+    defense: [u32; 2],
 }
 
 const TOWERS: [Tower; 4] = [
     Tower {
         entry: 182097,
+        defense: [13631, 13636],
         center: [2574.51, -4794.89, 144.704],
         icons: [2354, 2356, 2357, 2358, 2359, 2360, 2361],
     },
     Tower {
         entry: 181899,
+        defense: [13630, 13635],
         center: [3181.08, -4379.36, 174.123],
         icons: [2372, 2373, 2364, 2365, 2362, 2363, 2352],
     },
     Tower {
         entry: 182098,
+        defense: [13629, 13634],
         center: [2962.71, -3042.31, 154.789],
         icons: [2370, 2371, 2368, 2369, 2366, 2367, 2353],
     },
     Tower {
         entry: 182096,
+        defense: [13632, 13633],
         center: [1860.85, -3731.23, 196.716],
         icons: [2378, 2379, 2376, 2377, 2374, 2375, 2355],
     },
@@ -412,6 +417,19 @@ fn observers(ctx: &ReducerContext, players: &[WorldEntity]) -> Vec<Observer> {
         .collect()
 }
 
+fn takeover(tower: &Tower, old: u8, icon: u8) -> Option<u32> {
+    (old >= CONTESTED && (PROGRESS..CONTESTED).contains(&icon))
+        .then(|| tower.defense[usize::from(icon - PROGRESS)])
+}
+
+fn all_towers(totals: [i32; 2]) -> Option<u32> {
+    match totals {
+        [4, _] => Some(13638),
+        [_, 4] => Some(13637),
+        _ => None,
+    }
+}
+
 fn update_point(
     ctx: &ReducerContext,
     tower: &Tower,
@@ -465,6 +483,9 @@ fn update_point(
     let sound = point.advance(capture, difference, elapsed_ms);
     if old_icon != point.icon {
         services::change(ctx, point, old_icon, sound);
+        if let Some(text) = takeover(tower, old_icon, point.icon) {
+            crate::native::pvp::defense_message(ctx, ZONES[0], text);
+        }
         for player in players {
             for (id, value) in icons(tower, point.icon) {
                 world_state(ctx, player.guid, id, value);
@@ -531,6 +552,9 @@ pub fn update_plaguelands(ctx: &ReducerContext, schedule: PlaguelandsSchedule) {
                     buff(ctx, player, totals);
                 }
             });
+        }
+        if let Some(text) = all_towers([row.alliance, row.horde]) {
+            crate::native::pvp::defense_message(ctx, ZONES[0], text);
         }
     }
     let audience = observers(ctx, &players);
@@ -638,6 +662,24 @@ mod tests {
         assert_eq!(cleared.len(), 33);
         assert!(cleared.iter().all(|&(_, value)| value == 0));
         assert_eq!(cleared[12], (2372, 0));
+    }
+
+    #[test]
+    fn only_a_takeover_from_grey_and_the_published_sweep_announce_control() {
+        for (tower, [alliance, horde]) in TOWERS.iter().zip([
+            [13631, 13636],
+            [13630, 13635],
+            [13629, 13634],
+            [13632, 13633],
+        ]) {
+            assert_eq!(takeover(tower, NEUTRAL, PROGRESS), Some(alliance));
+            assert_eq!(takeover(tower, CONTESTED, PROGRESS + 1), Some(horde));
+            assert_eq!(takeover(tower, 0, PROGRESS), None);
+            assert_eq!(takeover(tower, PROGRESS, 0), None);
+        }
+        assert_eq!(all_towers([3, 1]), None);
+        assert_eq!(all_towers([4, 0]), Some(13638));
+        assert_eq!(all_towers([0, 4]), Some(13637));
     }
 
     #[test]

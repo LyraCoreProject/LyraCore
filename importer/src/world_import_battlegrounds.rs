@@ -156,7 +156,8 @@ fn template_rows(
                 .with("alliance_start_loc", alliance_start)
                 .with("horde_start_loc", horde_start)
                 .with("alliance_start_o", facing_of(alliance_start))
-                .with("horde_start_o", facing_of(horde_start)),
+                .with("horde_start_o", facing_of(horde_start))
+                .with("player_loot_id", row.number::<u32>("player_loot_id")?),
         );
     }
     Ok((rows, unknown))
@@ -312,6 +313,50 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alterac_valley_keeps_the_selected_player_loot_template() {
+        use crate::world_source::{sqlite_fixture, FixtureTable};
+        use rusqlite::types::Value::Integer;
+
+        let columns = [
+            "id",
+            "patch",
+            "min_players_per_team",
+            "max_players_per_team",
+            "min_level",
+            "max_level",
+            "alliance_win_spell",
+            "alliance_lose_spell",
+            "horde_win_spell",
+            "horde_lose_spell",
+            "alliance_start_location",
+            "horde_start_location",
+            "player_loot_id",
+        ];
+        let template = |patch, loot| {
+            columns
+                .into_iter()
+                .zip(
+                    [
+                        1, patch, 20, 40, 51, 60, 24955, 24954, 24955, 24954, 611, 610, loot,
+                    ]
+                    .map(Integer),
+                )
+                .collect::<Vec<_>>()
+        };
+        let source = sqlite_fixture(&[FixtureTable {
+            name: "battleground_template",
+            columns: &columns.map(|name| (name, "INTEGER")),
+            key: &["id", "patch"],
+            rows: &[&template(0, 0), &template(6, 1), &template(11, 2)],
+        }])
+        .unwrap();
+        let (rows, unknown) = template_rows(&source, &BTreeMap::new()).unwrap();
+        assert!(unknown.is_empty());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].get("player_loot_id"), Some(&1u32.into()));
+    }
 
     fn link(db_guid: u32, event: u8, variant: u8, is_gameobject: bool) -> EventLink {
         EventLink {

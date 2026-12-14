@@ -107,6 +107,28 @@ fn only_the_operator_can_edit_creatures_even_in_an_empty_batch() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_operator_sets_and_clears_creature_honor_flags_independently() {
+    let shard = realm("operator-creature-honor");
+    let fields = fields(&shard);
+    apply(&shard, json!([{"createCreature": {"fields": fields}}]));
+    for (civilian, leader) in [(true, false), (false, true), (false, false)] {
+        apply(
+            &shard,
+            json!([
+                {"setCreatureHonorFlags": {
+                    "creature_entry": FIRST, "civilian": civilian, "racial_leader": leader
+                }},
+                {"updateCreature": {"entry": FIRST, "fields": fields}}
+            ]),
+        );
+        let row = template(&shard, FIRST).unwrap();
+        assert_eq!(row["civilian"], civilian.to_string());
+        assert_eq!(row["racial_leader"], leader.to_string());
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_operator_can_name_a_mount_race_and_a_profession_prerequisite() {
     let shard = realm("operator-trainer-fields");
     let mut mount = fields(&shard);

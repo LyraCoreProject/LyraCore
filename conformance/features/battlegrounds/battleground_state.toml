@@ -347,12 +347,6 @@ function = "spirit_heal_leaves_a_dismissed_hunter_pet_at_home"
 rung = "durable_module"
 
 [[known_gaps]]
-description = "A resisted Feign Death also prevents battleground object use while its Aura remains. The Module uses the Aura for this check because it does not retain the result of the resistance roll."
-path = "module/src/spell/control.rs"
-symbol = "battleground_object_blocked"
-evidence = "vmangos d9173eca Objects/Unit.cpp:9228-9260 sets UNIT_STATE_FEIGN_DEATH only on success. Objects/Player.cpp:20447-20465 checks unit state for battleground object use. break_auras_on_aura_landed checks resistance only when interrupting Auras."
-
-[[known_gaps]]
 description = "The spirit guide does not channel Spirit Heal. The battleground tick checks each event guide's 30-second deadline from event activation, before its next creature spawn pass. Starting guides without an event share the gate-opening clock. A Warlock's summoned pet has no recorded summon spell for checking and consuming reagents, so Spirit Heal leaves it unsummoned."
 path = "module/src/battleground/battle.rs"
 symbol = "resurrect_waiting"
@@ -389,12 +383,6 @@ symbol = "receive"
 evidence = "Harness 050b2854 scenarios/battleground_state.toml steps accept_a1 through back_h1."
 
 [[known_gaps]]
-description = "Both sides enter Warsong Gulch on map 489 with zone 12 in the fixture. The Golden Trace reports zone 3277."
-path = "module/tests/conformance/tier1.rs"
-symbol = "seed_battleground_world"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state arrive_a1 and arrive_h1, SMSG_INIT_WORLD_STATES (706) zone against vmangos d9173eca Player.cpp:8156."
-
-[[known_gaps]]
 description = "The initial Warsong Gulch world states omit the 55 Ahn'Qiraj War Effort entries that vmangos includes while the event is active."
 path = "module/src/native/environment.rs"
 symbol = "enter_zone"
@@ -405,12 +393,6 @@ description = "On return to the battlemaster, both Characters receive initial wo
 path = "module/src/native/environment.rs"
 symbol = "enter_zone"
 evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state back_a1 and back_h1, unexpected opcodes 706 and 756 against vmangos d9173eca."
-
-[[known_gaps]]
-description = "The battleground fixture shows the returning orc warrior with faction template 1, display 49 and weapon 25. vmangos shows template 2, display 51 and weapon 12282, with three additional visible clothing items."
-path = "module/tests/conformance/tier1.rs"
-symbol = "seed_battleground_world"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state back_h1, opcode 169 fields 35, 131, 132, 440 and missing fields 296, 332 and 344 against vmangos d9173eca."
 
 [[known_gaps]]
 description = "Alterac Valley mine layers and explosives experts do not lay mines with 22498 in combat, throw bombs at their victim or target players in weaponless shapeshift forms or pets within 35 yards with Flash Bomb."

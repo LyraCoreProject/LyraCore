@@ -237,12 +237,6 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "battleground_template.player_loot_id, the loot of a skinned Character in Alterac Valley, is not imported."
-path = "importer/src/world_import_battlegrounds.rs"
-symbol = "template_rows"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundMgr.cpp BattleGroundMgr::CreateInitialBattleGrounds"
-
-[[known_gaps]]
 description = "Not yet compared field by field with battleground_entry; the implementer measures it with tier 1."
 path = "module/src/native/battleground.rs"
 symbol = "receive"
@@ -253,12 +247,6 @@ description = "Nearby Characters see the player disappear on entry to Warsong Gu
 path = "module/src/native/visibility.rs"
 symbol = "grant_removed"
 evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry accept, departure stream missing 20 packets with opcode 170. vmangos d9173eca Player.cpp:4189 Player::DestroyForPlayer."
-
-[[known_gaps]]
-description = "The Warsong Gulch fixture places the Alliance start over four yards from the recorded start. The Horde start also differs in all three coordinates."
-path = "conformance/support/battleground_world.rs"
-symbol = "STATEMENTS"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry accept and battleground_state accept_h1, opcode 62. Fixture rows 769 and 770 give x = 1523.81 and 933.331. The vmangos d9173eca Golden Traces give 1519.530273 and 933.331482."
 
 [[known_gaps]]
 description = "On a world port the client gets Account data times and two proficiency packets that vmangos omits. The clock precedes the action buttons and factions, and the rest and bind packets follow them. vmangos sends rest and bind first and the clock after factions."
