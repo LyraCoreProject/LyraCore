@@ -200,7 +200,12 @@ fn a_feared_creature_under_judgement_of_justice_stands_until_the_judgement_ends(
         "debug_shed_spell_auras",
         &[&wolf.to_string(), &JUDGEMENT_OF_JUSTICE.to_string()],
     );
-    advance_seconds(&shard, 5);
+    advance_seconds(&shard, 2);
+    assert!(
+        wolf_distance(&shard, wolf) > MELEE_YD,
+        "the first flight starts as soon as Judgement releases the held fear"
+    );
+    advance_seconds(&shard, 3);
     assert!(
         wolf_distance(&shard, wolf) > MELEE_YD,
         "Aura::HandlePreventFleeing gives the fear back when the Judgement ends"
