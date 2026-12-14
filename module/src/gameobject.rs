@@ -2638,7 +2638,9 @@ pub(crate) fn use_picked_chest(
             .entry()
             .find(template.entry)
             .is_some_and(|s| s.script_name == "go_brazier_herald");
+    let entry = template.entry;
     let show = use_resolved_gameobject(ctx, guid, object, template, UseSource::Spell)?;
+    crate::encounter::dungeons::stratholme::opened(ctx, guid, entry);
     if brazier {
         let user = crate::helpers::live_entity(ctx, guid)?;
         if let Some(object) = ctx.db.game_gameobject().guid().find(target) {

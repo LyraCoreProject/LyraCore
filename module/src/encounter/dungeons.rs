@@ -12,6 +12,7 @@ mod razorfen_kraul;
 pub(crate) mod scarlet_monastery;
 pub(crate) mod scholomance;
 pub(crate) mod shadowfang;
+pub(crate) mod stratholme;
 pub(crate) mod sunken_temple;
 pub(crate) mod temple;
 pub(crate) mod thermaplugg;
