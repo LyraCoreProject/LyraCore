@@ -385,13 +385,30 @@ fn defence() -> DefenceView {
     }
 }
 
+// The generated 5875 packets describe a warrior with both combat tabs already
+// learned, in slots 1 and 2. Keep that input independent of new-character defaults.
+fn captured_warrior_skills(learned: &[SkillView]) -> Vec<SkillSlot> {
+    let mut slots = crate::codec::entity::skill_slot_layout(1, learned);
+    slots.splice(
+        1..1,
+        [256, 257].map(|line| SkillSlot {
+            line,
+            current: 1,
+            maximum: 1,
+            ..Default::default()
+        }),
+    );
+    slots
+}
+
 fn self_creates(cases: &mut Vec<(String, Packet)>) {
-    let mut full = build_self_create_object(
+    let mut full = crate::codec::entity::build_self_create_with_slots(
         &character(),
         &defence(),
         3,
         &inventory(),
         &skills(),
+        &captured_warrior_skills(&skills()),
         &quests(),
     )
     .unwrap();
@@ -403,12 +420,13 @@ fn self_creates(cases: &mut Vec<(String, Packet)>) {
     full.set_passenger_movement(&passenger_movement()).unwrap();
     cases.push(("self passenger".into(), full.packet()));
 
-    let mut minimal = build_self_create_object(
+    let mut minimal = crate::codec::entity::build_self_create_with_slots(
         &minimal_character(),
         &DefenceView::default(),
         0,
         &[],
         &[],
+        &captured_warrior_skills(&[]),
         &[],
     )
     .unwrap();
@@ -429,7 +447,16 @@ fn self_creates(cases: &mut Vec<(String, Packet)>) {
     };
     both_freshnesses(
         "self mounted",
-        build_self_create_object(&mounted, &defence(), 3, &[], &[], &[]).unwrap(),
+        crate::codec::entity::build_self_create_with_slots(
+            &mounted,
+            &defence(),
+            3,
+            &[],
+            &[],
+            &captured_warrior_skills(&[]),
+            &[],
+        )
+        .unwrap(),
         cases,
     );
 }
