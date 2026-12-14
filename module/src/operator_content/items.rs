@@ -320,29 +320,34 @@ fn replace_vendor(
     let table = ctx.db.game_npc_vendor();
     let mut old: Vec<_> = table.by_vendor().filter(entry).collect();
     old.sort_by_key(|row| (row.from_template, row.slot, row.id));
-    let template_items: BTreeSet<_> = old
-        .iter()
-        .filter(|row| row.from_template)
-        .map(|row| row.item_entry)
-        .collect();
-    let conditions =
-        super::kept_conditions(old.iter().map(|row| (row.item_entry, 0, row.condition_id)));
     // Allocate before deleting: imported explicit ids do not advance auto_inc.
     let rows: Vec<_> = vendor
         .offers
         .iter()
         .enumerate()
         .map(|(slot, offer)| {
+            let mut matches = old.iter().filter(|row| row.item_entry == offer.item_entry);
+            let previous = matches.next();
+            if let Some(first) = previous {
+                if matches.any(|row| row.condition_id != first.condition_id) {
+                    return Err(format!(
+                        "vendor item {} has multiple conditions",
+                        offer.item_entry
+                    ));
+                }
+            }
             Ok(NpcVendor {
                 id: ids.next_vendor(ctx)?,
                 creature_entry: entry,
                 item_entry: offer.item_entry,
                 slot: slot as u32,
                 max_count: offer.max_count,
-                restock_seconds: 0,
-                stock_flags: 0,
-                from_template: template_items.contains(&offer.item_entry),
-                condition_id: super::kept_condition(&conditions, offer.item_entry, 0),
+                restock_seconds: previous.map_or(0, |row| row.restock_seconds),
+                stock_flags: previous.map_or(0, |row| row.stock_flags),
+                from_template: old
+                    .iter()
+                    .any(|row| row.item_entry == offer.item_entry && row.from_template),
+                condition_id: previous.map_or(0, |row| row.condition_id),
             })
         })
         .collect::<Result<_, String>>()?;
