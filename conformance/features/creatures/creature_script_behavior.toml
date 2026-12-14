@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/gossip.rs", function = "explicit_generic_gossip_uses_profile_zero_without_restoring_the_entry_menu", rung = "unit" },
     { path = "module/src/creatures/u2_b.rs", function = "only_the_original_leader_disbands_the_whole_formation", rung = "unit" },
     { path = "module/src/creatures/u2_b.rs", function = "joining_a_member_shares_options_but_keeps_each_respawn_offset", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "group_join_keeps_the_final_pair_options_and_formation_offset", rung = "unit" },
@@ -776,12 +777,6 @@ description = "Both compilers support command 82 on imported placements. Disable
 path = "module/src/gameobject.rs"
 symbol = "load_from_script"
 evidence = "World Source 46417908, patch 10. Of 35 rows, eight generic_scripts commands name disabled goobers of entry 148998. The rest name ordinary placements. vmangos Map::LoadGameObjectSpawn returns resident objects unchanged, otherwise loads from spawn data in a loaded grid."
-
-[[known_gaps]]
-description = "Both compilers translate command 84 for a living creature and an existing nonzero gossip menu. Menu zero remains unsupported. A menu change alone does not add the new menu’s scripts to the imported gossip roots."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "set_gossip_menu"
-evidence = "World Source 46417908, patch 10. Six creature_ai_scripts, two creature_movement_scripts and five gossip_scripts rows all name nonzero gossip_menu entries. Other commands can still block a script. vmangos d9173eca Map::ScriptCommand_SetGossipMenu and ScriptMgr.cpp accept zero. See module/src/creatures/spawn.rs set_creature_gossip_menu and importer/src/world_import_gossip.rs creature_menus."
 
 [[known_gaps]]
 description = "Command 85 dispatches the six EventAI death sends to the nearest living receiver and passes the gossip target as invoker. Named escort and boss callbacks still require their own handlers."

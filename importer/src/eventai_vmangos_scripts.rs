@@ -2565,7 +2565,12 @@ mod tests {
                 Ok(format!("source>optional-selected,set-gossip-menu:{id}"))
             );
         }
-        for id in [0, 9999] {
+        assert_eq!(eventai(&menu(0)).unwrap(), "set-gossip-menu:0");
+        assert!(compiled_for(&source, ScriptTable::Gossip, menu(0))
+            .unwrap()
+            .ends_with("set-gossip-menu:0"));
+        {
+            let id = 9999;
             assert!(eventai(&menu(id)).is_err());
             assert!(compiled_for(&source, ScriptTable::Gossip, menu(id)).is_err());
         }

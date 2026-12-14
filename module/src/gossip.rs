@@ -340,7 +340,7 @@ pub(crate) fn select_gate(
             .game_gossip_menu_profile_option()
             .row_id()
             .find(option_row_id)
-            .filter(|option| option.menu_id == source_menu_id)
+            .filter(|option| option.menu_id == profile_key(source_menu_id))
             .map(|option| {
                 (
                     option.action,
@@ -430,6 +430,28 @@ pub(crate) fn amorous_changed(ctx: &ReducerContext, guid: u64, applied: bool) {
 
 pub(crate) const AMOROUS: u32 = 26869;
 
+// Selection reserves zero for a template menu. Keep an explicit command 84
+// assignment distinct so stale template selections fail after a switch.
+const GENERIC_ROOT: u32 = u32::MAX;
+pub(crate) fn profile_key(root: u32) -> u32 {
+    if root == GENERIC_ROOT {
+        0
+    } else {
+        root
+    }
+}
+
+#[test]
+fn explicit_generic_gossip_uses_profile_zero_without_restoring_the_entry_menu() {
+    assert_eq!(profile_key(GENERIC_ROOT), 0);
+    assert_eq!(profile_key(6931), 6931);
+    assert_eq!(
+        option_scope(1, GENERIC_ROOT),
+        gossip_script_scope::PROFILE_OPTION
+    );
+    assert_eq!(option_scope(1, 0), gossip_script_scope::ENTRY_OPTION);
+}
+
 pub(crate) fn active_menu(
     ctx: &ReducerContext,
     npc: &crate::WorldEntity,
@@ -440,6 +462,12 @@ pub(crate) fn active_menu(
         .find(npc.guid)
         .filter(|menu| menu.map_id == npc.map_id && menu.instance_id == npc.instance_id)
         .and_then(|menu| {
+            if menu.menu_id == 0 {
+                return Some(GossipMenuProfile {
+                    menu_id: GENERIC_ROOT,
+                    text_id: DEFAULT_GOSSIP_MESSAGE,
+                });
+            }
             ctx.db
                 .game_gossip_menu_profile()
                 .menu_id()
@@ -620,7 +648,7 @@ pub(crate) fn open_menu_greeting(
         .db
         .game_gossip_menu_profile_greeting()
         .by_menu()
-        .filter(menu.menu_id);
+        .filter(profile_key(menu.menu_id));
     let text_id = winning_greeting(
         crate::condition::Check::for_character(ctx, character).source(party),
         menu.text_id,
@@ -628,7 +656,11 @@ pub(crate) fn open_menu_greeting(
     );
     start_script(
         ctx,
-        (gossip_script_scope::PROFILE_GREETING, menu.menu_id, text_id),
+        (
+            gossip_script_scope::PROFILE_GREETING,
+            profile_key(menu.menu_id),
+            text_id,
+        ),
         source,
         character,
     );
@@ -651,7 +683,7 @@ fn synthesized_service_matches(
         ctx.db
             .game_gossip_menu_profile_option()
             .by_menu()
-            .filter(&menu_id)
+            .filter(profile_key(menu_id))
             .any(|option| option.action == selected_action)
     } else {
         ctx.db

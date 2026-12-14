@@ -1995,7 +1995,7 @@ impl Source {
     fn set_gossip_menu(&self, menu: u32) -> std::result::Result<String, String> {
         // Zero selects the generic menu in vmangos. Removing an override would
         // instead restore the creature template's menu.
-        if menu == 0 || !self.gossip_menus.contains(&menu) {
+        if menu != 0 && !self.gossip_menus.contains(&menu) {
             return Err("command:84:gossip-menu".into());
         }
         Ok(format!("set-gossip-menu:{menu}"))
