@@ -102,9 +102,32 @@ fn scaled_threat(amount: u32, multiplier: f32) -> f32 {
     amount as f32 * multiplier
 }
 
+fn modified_spell_threat(ctx: &ReducerContext, caster: u64, spell_id: u32, base: f32) -> f32 {
+    if spell_id == 0 {
+        return base;
+    }
+    ctx.db
+        .game_spell()
+        .spell_id()
+        .find(spell_id)
+        .map_or(base, |spell| {
+            crate::spell::modified_threat(ctx, caster, &spell, base)
+        })
+}
+
 /// `spell_id` zero is a white swing or a source with no spell.
-pub(crate) fn threat_from_damage(ctx: &ReducerContext, spell_id: u32, damage: u32) -> i64 {
-    scaled_threat(damage, threat_multiplier(ctx, spell_id)) as i64
+pub(crate) fn threat_from_damage(
+    ctx: &ReducerContext,
+    caster: u64,
+    spell_id: u32,
+    damage: u32,
+) -> i64 {
+    modified_spell_threat(
+        ctx,
+        caster,
+        spell_id,
+        scaled_threat(damage, threat_multiplier(ctx, spell_id)),
+    ) as i64
 }
 
 fn heal_threat_per_point(healer_class: u8, delivery: HealDelivery) -> f32 {
@@ -895,7 +918,12 @@ pub(crate) fn add_spell_heal_threat(
         effective_heal,
         heal_threat_per_point(healer.class(), delivery) * threat_multiplier(ctx, spell_id),
     );
-    add_assist_threat(ctx, healer_guid, healed_guid, threat);
+    add_assist_threat(
+        ctx,
+        healer_guid,
+        healed_guid,
+        modified_spell_threat(ctx, healer_guid, spell_id, threat),
+    );
 }
 
 /// vmangos `HostileRefManager::threatAssist`: the creatures fighting `helped_guid` share `threat`.
@@ -996,6 +1024,7 @@ pub(crate) fn add_table_threat(
         return;
     }
     let entities = ctx.db.game_world_entity();
+    let amount = crate::spell::modified_threat(ctx, caster_guid, &spell, f32::from(row.threat));
     for &(target_guid, effect_mask) in landed {
         if (effect_mask & !row.inverse_effect_mask) == 0 {
             continue;
@@ -1004,11 +1033,11 @@ pub(crate) fn add_table_threat(
             continue;
         };
         if harmful == 0 {
-            add_assist_threat(ctx, caster_guid, target_guid, f32::from(row.threat));
+            add_assist_threat(ctx, caster_guid, target_guid, amount);
         } else if !target.is_player()
             && crate::loot::tag::controlling_character(ctx, caster_guid).is_some()
         {
-            add_threat(ctx, target_guid, caster_guid, i64::from(row.threat));
+            add_threat(ctx, target_guid, caster_guid, amount as i64);
         }
     }
 }

@@ -1958,7 +1958,7 @@ fn place_aura_with_dr(
     } else if e.period_ms == 0 && hdr.cast_flags & CAST_FLAG_CHANNELED != 0 {
         100
     } else {
-        e.period_ms
+        crate::spell::spell_modifier::activation_time(ctx, caster_guid, hdr, e.period_ms)
     };
     let next_tick_micros =
         first_tick_micros(hdr.spell_id, now.to_micros_since_unix_epoch(), period_ms);
@@ -2910,11 +2910,7 @@ pub(in crate::spell) fn roll_spell_damage(
     let scaled = bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, scaled, 1);
     let scaled = bonuses::scripted_melee_bonuses(ctx, hdr, e, caster_guid, target_guid, scaled);
     let crit_scaled = if is_crit {
-        if matches!(hdr.damage_class, 2 | 3) {
-            ((scaled as i32) * 2) as f32
-        } else {
-            apply_spell_crit(scaled as i32, true) as f32
-        }
+        crate::spell::critical_damage(ctx, caster_guid, hdr, scaled as u32) as f32
     } else {
         scaled
     };
@@ -3308,7 +3304,7 @@ fn apply_threat_effect(
                     ctx,
                     target_guid,
                     caster_guid,
-                    i64::from(points),
+                    crate::spell::modified_threat(ctx, caster_guid, hdr, points as f32) as i64,
                     hdr.attributes_ex & crate::spell::tables::SPELL_ATTR_EX_NO_THREAT == 0,
                 );
                 return EffectHit::target(63, target_guid);

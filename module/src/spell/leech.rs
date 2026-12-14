@@ -97,7 +97,7 @@ pub(super) fn drain_power(
                 ctx,
                 target.guid,
                 caster.guid,
-                crate::threat::threat_from_damage(ctx, aura.spell_id, gain) / 2,
+                crate::threat::threat_from_damage(ctx, caster.guid, aura.spell_id, gain) / 2,
             );
         }
     }

@@ -1040,7 +1040,12 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                             ctx,
                             a.target_guid,
                             a.caster_guid,
-                            crate::threat::threat_from_damage(ctx, a.spell_id, amount),
+                            crate::threat::threat_from_damage(
+                                ctx,
+                                a.caster_guid,
+                                a.spell_id,
+                                amount,
+                            ),
                         );
                     }
                 } else if absorbed > 0 && !target.godmode {

@@ -162,12 +162,6 @@ path = "module/tests/conformance/item_equip.rs"
 function = "equip_review_9329_sends_ranged_ap_as_a_modifier_without_changing_its_base"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Equip still skips unaudited spell modifier operations or missing masks, entryless transforms other than Orb of Deception and triggers lacking required metadata. An equip scenario and real-client checks remain open."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "apply_item_auras"
-evidence = "Unsupported casts retain inert Aura holders and publish repair updates stale cast metadata automatically. Source-backed durable equip tests cover supported aura effects at ItemInstance writes and world entry. The 52-type source-to-consumer audit is in docs/schema.md#equip-aura-support; pinned vmangos Player::ApplyEquipSpell performs a triggered cast of the full spell."
-
 [[tests]]
 path = "module/tests/conformance/skills.rs"
 function = "fishing_equipment_can_turn_a_guaranteed_miss_into_a_catch"
@@ -410,7 +404,7 @@ rung = "unit"
 
 [[tests]]
 path = "importer/src/spell.rs"
-function = "equip_proc_and_spell_modifier_require_a_child_or_a_supported_family_mask"
+function = "equip_retains_unresolved_triggers_and_maskless_modifiers"
 rung = "unit"
 
 [[tests]]
@@ -678,7 +672,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/spell/spell_modifier.rs"
-function = "relic_modifiers_select_attack_power_and_movement_without_swing_haste"
+function = "relic_modifiers_separate_attack_power_movement_and_haste"
 rung = "unit"
 
 [[tests]]
@@ -693,5 +687,15 @@ rung = "unit"
 
 [[tests]]
 path = "importer/src/spell.rs"
-function = "equip_uses_the_scripted_orb_display_and_masked_jump_cooldown_and_resistance_modifiers"
+function = "equip_keeps_entryless_transforms_and_every_modifier_below_max_spellmod"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/spell_modifier.rs"
+function = "chain_and_threat_modifiers_preserve_fractional_bases"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/spell_modifier.rs"
+function = "critical_damage_modifies_only_the_bonus_after_halving_magic_damage"
 rung = "unit"

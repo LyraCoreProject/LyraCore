@@ -1581,20 +1581,17 @@ fn push_spell_effect_rows(
                 && s.implicit_target_b[i] == 0
                 && (equip_aura_supported(s.effect_aura[i], s.effect_misc_value[i], s.equipment)
                     || (period_ms > 0 && matches!(s.effect_aura[i], 3 | 8 | 64 | 89))
-                    || (kind == A_PROC_TRIGGER && (trigger_spell != 0 || matches!(s.id, 27522 | 31255)))
-                    || kind == A_PROC_DAMAGE
+                    // The holder exists even if no child fires or no family bit matches.
+                    // Proc and periodic handlers also resolve script-supplied children.
+                    || matches!(kind, A_PROC_TRIGGER | A_PROC_DAMAGE | A_PERIODIC_SELF_TRIGGER)
                     || (kind == A_FLAG && p1 == 112 && matches!(
                         (p0, s.family_name, s.effect_item_type[i]),
                         (4415, 7, 16) | (3736, 11, 128) | (4418, 11, 2_416_967_680)
                             | (4554, 11, 3) | (4555, 7, 2)
                     ))
-                    || (kind == A_FLAG && p1 == 109 && trigger_spell != 0
-                        && s.family_name != 0 && (p0 != 0 || modifier_mask_high != 0))
-                    || (matches!(kind, A_SPELLMOD_FLAT | A_SPELLMOD_PCT)
-                        && matches!(p0, 0 | 1 | 3..=12 | 14 | 16..=18 | 21 | 22 | 24 | 27 | 28)
-                        && s.family_name != 0 && (p1 != 0 || modifier_mask_high != 0))
-                    || (kind == A_TRANSFORM && s.id == 16739 && p0 == 0)
-                    || (kind == A_PERIODIC_SELF_TRIGGER && trigger_spell != 0 && period_ms > 0)
+                    || (kind == A_FLAG && p1 == 109)
+                    // Aura::HandleAddModifier accepts operations below MAX_SPELLMOD.
+                    || (matches!(kind, A_SPELLMOD_FLAT | A_SPELLMOD_PCT) && (0..29).contains(&p0))
                     // Preserve the audited dummy holders, including those tested by other spells.
                     || (matches!(s.id, 16372 | 17619 | 17670 | 22683 | 23701 | 24748 | 24782 | 27539 | 28847 | 28849 | 28851 | 28853) && s.effect_aura[i] == AuraMod::Dummy as u32)
                     // AshbringerAuraScript uses the holder even though faction 529 stays inert.
@@ -1972,7 +1969,8 @@ fn resolve_effect_kind(
     } else if period_ms == 0
         && aura == AuraMod::PeriodicTriggerSpell
         && effect_id == 6
-        && matches!(s.id, 21741 | 21922 | 21926 | 21928 | 26176 | 28756)
+        && (matches!(s.id, 21741 | 21922 | 21926 | 21928 | 26176 | 28756)
+            || (s.implicit_target_a[i] == 1 && s.implicit_target_b[i] == 0))
     {
         // Aura::Update ticks a zero-amplitude periodic holder once per map update.
         100
@@ -6109,11 +6107,11 @@ pub(crate) mod tests {
             (17, 12418, 17, 0, (6, 1, 0), true),
             (19, 17623, 999, 4, (6, 1, 0), true),
             (22, 12956, 9, 32, (6, 1, 0), true),
-            (23, 758, -1, 0, (6, 1, 0), false),
+            (23, 758, -1, 0, (6, 1, 0), true),
             (29, 7363, 3, 4, (35, 1, 0), true),
             (30, 7515, 2, 95, (6, 1, 0), true),
             (31, 17625, 7, 0, (6, 1, 0), true),
-            (42, 4070, 0, 0, (6, 1, 0), false),
+            (42, 4070, 0, 0, (6, 1, 0), true),
             (43, 16550, 59, 0, (6, 1, 0), true),
             (45, 4152, 0, 7, (6, 1, 0), true),
             (47, 13665, 0, 0, (6, 1, 0), true),
@@ -6133,9 +6131,9 @@ pub(crate) mod tests {
             (89, 28347, 9, 0, (6, 1, 0), false),
             (99, 9138, 5, 0, (6, 1, 0), true),
             (102, 14097, 44, 4, (6, 1, 0), true),
-            (107, 18388, -2001, 11, (6, 1, 0), false),
-            (108, 23043, 49, 9, (6, 1, 0), false),
-            (109, 17768, 99, 0, (6, 1, 0), false),
+            (107, 18388, -2001, 11, (6, 1, 0), true),
+            (108, 23043, 49, 9, (6, 1, 0), true),
+            (109, 17768, 99, 0, (6, 1, 0), true),
             (112, 27853, 49, 4415, (6, 1, 0), false),
             (117, 18985, 4, 9, (6, 1, 0), true),
             (123, 25717, -301, 4, (6, 1, 0), true),
@@ -6558,11 +6556,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn equip_uses_the_scripted_orb_display_and_masked_jump_cooldown_and_resistance_modifiers() {
+    fn equip_keeps_entryless_transforms_and_every_modifier_below_max_spellmod() {
         assert!(equip_review_effect(16739, 56, 0, 0, (6, 1, 0)).equip_supported);
-        assert!(!equip_review_effect(900001, 56, 0, 0, (6, 1, 0)).equip_supported);
+        assert!(equip_review_effect(900001, 56, 0, 0, (6, 1, 0)).equip_supported);
         let mut dbc = fixture_tables();
-        for op in [16, 17, 21, 28] {
+        for op in 0..=29 {
             for mask in [0, 1u64 << 42] {
                 dbc.spells = vec![Spell {
                     id: 900001,
@@ -6576,21 +6574,24 @@ pub(crate) mod tests {
                 }];
                 let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
                 let effect = first_effect(&rows, 900001);
-                assert_eq!(effect.equip_supported, mask != 0, "op {op}");
+                assert_eq!(effect.equip_supported, op < 29, "op {op}");
                 assert_eq!(effect.modifier_mask_high, (mask >> 32) as u32);
             }
         }
     }
 
     #[test]
-    fn equip_proc_and_spell_modifier_require_a_child_or_a_supported_family_mask() {
+    fn equip_retains_unresolved_triggers_and_maskless_modifiers() {
         let mut dbc = fixture_tables();
         for (aura, child, op, mask, accepted) in [
             (42, 42, 0, 0, true),
-            (42, 0, 0, 0, false),
+            (42, 0, 0, 0, true),
+            (109, 0, 0, 0, true),
+            (23, 0, 0, 0, true),
             (107, 0, 11, 1_u64 << 40, true),
-            (108, 0, 9, 0, false),
-            (108, 0, 2, 1, false),
+            (108, 0, 9, 0, true),
+            (108, 0, 2, 1, true),
+            (108, 0, 29, 1, false),
             (107, 0, 1, 64, true),
             (107, 0, 3, 512, true),
             (107, 0, 8, 32768, true),
@@ -6608,7 +6609,14 @@ pub(crate) mod tests {
                 ..Default::default()
             }];
             let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
-            assert_eq!(first_effect(&rows, 900001).equip_supported, accepted);
+            let effect = first_effect(&rows, 900001);
+            assert_eq!(effect.equip_supported, accepted, "aura {aura}, op {op}");
+            if aura == 23 {
+                assert_eq!(
+                    (effect.kind, effect.period_ms, effect.trigger_spell),
+                    (A_PERIODIC_SELF_TRIGGER, 100, 0)
+                );
+            }
         }
     }
 

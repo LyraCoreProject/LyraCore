@@ -1997,6 +1997,12 @@ fn run_spell_effects(
                     })
                 },
             );
+            let step = if matches!(e.target, T_CHAIN_ENEMY | T_CHAIN_ALLY) {
+                crate::spell::spell_modifier::chain_step(ctx, caster_guid, hdr, e.effect_index)
+            } else {
+                1.0
+            };
+            let mut multiplier = 1.0;
             for t in targets.settled(e) {
                 if !targets.may_reach(e, t) {
                     continue;
@@ -2050,6 +2056,12 @@ fn run_spell_effects(
                 let points = crate::combo::effect_points(ctx, hdr, e, caster_guid, t, points);
                 let points =
                     crate::spell::spell_modifier::effect_points(ctx, caster_guid, hdr, e, points);
+                let points = if multiplier == 1.0 {
+                    points
+                } else {
+                    (points as f32 * multiplier) as i32
+                };
+                multiplier *= step;
                 // Damage is rolled and combined at launch. Other deferred effects
                 // check the target's current resistance when the missile arrives.
                 if e.kind == E_DAMAGE && super::targeting::effect_resisted(ctx, t, hdr, e) {

@@ -131,8 +131,9 @@ pub(crate) use self_resurrect::{
     clear_resurrect_request_and_option, do_self_resurrect, record_self_resurrect_option,
 };
 pub(crate) use spell_modifier::{
-    crit_chance_under, modified_crit_chance, power_cost_fields, rolls_modified_crit, spell_cost,
-    spell_mod, spell_modified_value, weapon_reads_crit, ModifiedCast, ModifierCharges,
+    crit_chance_under, critical_damage, critical_damage_under, modified_crit_chance,
+    modified_threat, power_cost_fields, rolls_modified_crit, spell_cost, spell_mod,
+    spell_modified_value, weapon_reads_crit, ModifiedCast, ModifierCharges,
 };
 pub(crate) use spellbook::{
     active_spells, apply_known_passives, first_rank, forget_spell, knows_active_spell, knows_spell,
