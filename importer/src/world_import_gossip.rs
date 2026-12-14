@@ -762,3 +762,26 @@ fn greeting(row_id: usize, owner: &'static str, key: u64, text: u64, condition: 
         .with("text_id", text)
         .with("condition_id", condition)
 }
+
+#[test]
+#[ignore = "requires LYRACORE_VMANGOS_SQLITE"]
+fn full_world_option_and_greeting_condition_graphs_are_translatable() {
+    let path = std::env::var("LYRACORE_VMANGOS_SQLITE").unwrap();
+    let source = crate::world_source::WorldSource::open(std::path::Path::new(&path)).unwrap();
+    let conditions = conditions::read(&source).unwrap();
+    for (table, expected) in [("gossip_menu_option", 1152), ("gossip_menu", 1280)] {
+        let mut count = 0;
+        for row in source.rows(table).unwrap().iter() {
+            let id = row.number::<u32>("condition_id").unwrap();
+            if id != 0 {
+                count += 1;
+                assert_eq!(
+                    conditions::unavailable(id, &conditions),
+                    None,
+                    "{table} condition {id}"
+                );
+            }
+        }
+        assert_eq!(count, expected, "conditional rows in {table}");
+    }
+}
