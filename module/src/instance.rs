@@ -299,6 +299,7 @@ pub(crate) fn route_instance(
 pub(crate) enum EntryRefusal {
     /// vmangos `DungeonMap::CanEnter`: the run holds its map's player limit.
     Full,
+    TooManyInstances,
     InCombat,
     Other(String),
 }
@@ -306,6 +307,9 @@ pub(crate) enum EntryRefusal {
 impl std::fmt::Display for EntryRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::TooManyInstances => {
+                f.write_str("the Account has entered five Instances this hour")
+            }
             Self::Full => f.write_str("the Instance holds its map's player limit"),
             Self::InCombat => f.write_str("the Group is fighting a raid encounter in the Instance"),
             Self::Other(detail) => f.write_str(detail),
@@ -344,6 +348,77 @@ pub(crate) fn runs_of_map(ctx: &ReducerContext, map_id: u32) -> Vec<u64> {
         .collect()
 }
 
+#[table(accessor = game_instance_visit, index(accessor = by_account, btree(columns = [account_id])))]
+pub struct InstanceVisit {
+    #[primary_key]
+    pub id: u128,
+    pub account_id: u64,
+    pub instance_id: u64,
+    pub entered_secs: u64,
+}
+
+fn hourly_limit_reached(
+    visits: impl Iterator<Item = (u64, u64)>,
+    run: Option<u64>,
+    now: u64,
+) -> bool {
+    let mut count = 0;
+    for (id, entered) in visits {
+        if run == Some(id) {
+            return false;
+        }
+        if now.saturating_sub(entered) <= 3600 {
+            count += 1;
+        }
+    }
+    count >= 5
+}
+
+pub(crate) fn check_hourly_limit(
+    ctx: &ReducerContext,
+    account: u64,
+    run: Option<u64>,
+) -> Result<(), EntryRefusal> {
+    let visits = ctx.db.game_instance_visit();
+    if crate::auth::gm_level(ctx, account) == 0
+        && hourly_limit_reached(
+            visits
+                .by_account()
+                .filter(account)
+                .map(|v| (v.instance_id, v.entered_secs)),
+            run,
+            crate::time::now_secs(ctx),
+        )
+    {
+        return Err(EntryRefusal::TooManyInstances);
+    }
+    Ok(())
+}
+
+/// DungeonMap::Add records arrival, so failed transfers never spend an entry.
+pub(crate) fn record_visit(ctx: &ReducerContext, entity: &crate::WorldEntity) {
+    if entity.instance_id == 0 || !is_dungeon_map(entity.map_id) {
+        return;
+    }
+    let now = crate::time::now_secs(ctx);
+    let visits = ctx.db.game_instance_visit();
+    for old in visits
+        .by_account()
+        .filter(entity.account_id)
+        .collect::<Vec<_>>()
+    {
+        if old.instance_id == entity.instance_id || now.saturating_sub(old.entered_secs) > 3600 {
+            visits.id().delete(old.id);
+        }
+    }
+    visits.insert(InstanceVisit {
+        id: (u128::from(entity.account_id) << 64) | u128::from(entity.instance_id),
+        account_id: entity.account_id,
+        instance_id: entity.instance_id,
+        entered_secs: now,
+    });
+}
+
 fn instance_full(inside: usize, limit: u32) -> bool {
     inside >= limit as usize
 }
@@ -379,6 +454,9 @@ fn check_entry(
     map_id: u32,
     instance_id: Option<u64>,
 ) -> Result<(), EntryRefusal> {
+    if let Some(character) = crate::helpers::character_by_guid(ctx, character_guid) {
+        check_hourly_limit(ctx, character.account_id, instance_id)?;
+    }
     let alive = ctx
         .db
         .game_world_entity()
@@ -1810,6 +1888,15 @@ mod tests {
             2
         );
         assert!(instance_full(player_count(1, [2], [3], |_| false), 2));
+    }
+
+    #[test]
+    fn hourly_limit_allows_reentry_and_expires_after_the_full_hour() {
+        let visits = [(1, 100), (2, 120), (3, 140), (4, 160), (5, 180)];
+        assert!(hourly_limit_reached(visits.into_iter(), None, 3700));
+        assert!(hourly_limit_reached(visits.into_iter(), Some(6), 3700));
+        assert!(!hourly_limit_reached(visits.into_iter(), Some(5), 3700));
+        assert!(!hourly_limit_reached(visits.into_iter(), None, 3701));
     }
 
     #[test]

@@ -105,6 +105,13 @@ pub(crate) fn abort_entry(
 ) {
     use crate::instance::EntryRefusal;
     let reason = match refusal {
+        EntryRefusal::TooManyInstances => {
+            // MapManager refuses before TeleportTo touches duels, loot or casts.
+            let (opcode, body) =
+                codec::build_transfer_aborted(TransferAbortReason::TooManyInstances);
+            super::send_raw_to_character(ctx, guid, opcode, body);
+            return;
+        }
         EntryRefusal::Full => TransferAbortReason::IsFull,
         EntryRefusal::InCombat => TransferAbortReason::ZoneIsInCombat,
         EntryRefusal::Other(_) => return,
