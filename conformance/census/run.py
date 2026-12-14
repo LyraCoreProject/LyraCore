@@ -1,5 +1,6 @@
 """Resume recording, replay verified quest transactions, or start a nightly run."""
 import argparse
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import os
@@ -100,7 +101,8 @@ def replay(nightly):
             subprocess.run(["git", "restore", "conformance/run", "module/tests/conformance/tier1.rs"], cwd=CORE, check=True)
             subprocess.run(["git", "switch", "--detach", "origin/implementation/unified-gameplay"], cwd=CORE, check=True)
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=CORE, text=True).strip()
-        run = D / "runs" / (datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + revision[:12])
+        recipe = hashlib.sha256(b"".join((HERE / f).read_bytes() for f in ("seed.py", "replay.py", "build.sh"))).hexdigest()[:10]
+        run = D / "runs" / (datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + revision[:12] + "-" + recipe)
         run.mkdir(exist_ok=True, parents=True)
         (run / "revision").write_text(revision)
         ids = []

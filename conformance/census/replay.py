@@ -68,7 +68,7 @@ fn seed_delivery_world(shard: &Standalone, scenario: &wire_client::scenario::Sce
 #[ignore = "Runs in the census lane"]
 fn census_matches_its_golden_trace() -> Result<()> {
     let id = std::env::var("CENSUS_ID")?;
-    let seed = if id.ends_with("_delivery") || id.starts_with("census_chain_") {
+    let seed = if id.ends_with("_delivery") || id.ends_with("_collection") || id.starts_with("census_chain_") {
         seed_delivery_world
     } else {
         seed_quest_transaction_world
@@ -80,7 +80,7 @@ fn census_matches_its_golden_trace() -> Result<()> {
         assert name.startswith("census_") and name.isidentifier()
         shutil.copy2(D / "traces" / f"{name}.json", fixture)
         shutil.copy2(D / "cases" / f"{name}.toml", fixture)
-        if name.endswith("_delivery") or name.startswith("census_chain_"):
+        if name.endswith(("_delivery", "_collection")) or name.startswith("census_chain_"):
             queries = session(fixture / f"{name}.toml")
             (fixture / f"{name}.sql").write_text("\n".join(queries))
     (CORE / path).write_text(rust)

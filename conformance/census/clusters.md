@@ -1,6 +1,6 @@
 # Ordinary quest transactions
 
-**Ordinary quest transactions 4/17 passed (23.5%) across 16 distinct quests.** This is the measured subset on LyraCore `44b43e9626e72bf2bece91e9c30a428b23245635`. It does not estimate all gameplay.
+**Ordinary quest transactions 15/22 passed (68.2%) across 21 distinct quests.** This is the measured subset on LyraCore `44b43e9626e72bf2bece91e9c30a428b23245635`. It does not estimate all gameplay.
 
 | Stage | Count |
 |---|---:|
@@ -8,12 +8,13 @@
 | Ordinary candidates | 3286 |
 | Raid or coordinated, separate and unmeasured | 308 |
 | Elite, PvP or dungeon, awaiting group review | 839 |
+| Generated collection cases | 318 |
 | Generated ordinary delivery and choice cases | 122 |
 | Rejected delivery recordings at the current scenario hash | 14 |
-| Verified ordinary transactions | 21 |
-| Replayed transactions | 17 |
+| Verified ordinary transactions | 23 |
+| Replayed transactions | 22 |
 | Failed replay setup | 0 |
-| Distinct failing signatures | 8 |
+| Distinct failing signatures | 4 |
 
 Each completed accept, completion and reward sequence has one vote. Two choices for the same quest count as two transactions. The only scored activity is questing, with weight 100%. No player-frequency weights are available. Quest queries, controls, refused turn-ins and setup failures earn no credit and stay outside the measured fraction.
 

@@ -36,7 +36,7 @@ def reference(name):
         raise ValueError(f"stale or wrong trace for {name}")
     pins = origin["provenance"]
     packets = trace["packets"]
-    entry = int(name.split("_")[2]) if re.fullmatch(r"census_quest_\d+_(delivery|choice_[01])", name) else None
+    entry = int(name.split("_")[2]) if re.fullmatch(r"census_quest_\d+_(delivery|collection|choice_[01])", name) else None
     if entry and not transaction(packets, entry):
         entry = None
     if name.startswith("census_chain_"):
@@ -63,13 +63,16 @@ def transaction(packets, entry):
                    p["fields"]["entry"]["value"] == entry for p in packets)
 
     return (any(fields.get("field_198", {}).get("value") == entry for fields in log_values("accept"))
-            and received("complete", 397) and received("turn_in", 401)
+            and (received("complete", 397) or (received("complete", 395) and received("offer", 397)))
+            and received("turn_in", 401)
             and any(fields.get("field_198", {}).get("value") == 0 for fields in log_values("turn_in")))
 
 
 def signature(d):
     path = tuple(d["field_path"])
     if d["checkpoint"] == "opening" or d["rule"] in {"time_tolerance", "wall_clock", "packet_timing"}:
+        return None
+    if d["opcode"] == 395 and path in {("title",), ("text",)}:
         return None
     if d["opcode"] == 392 and path in {("title",), ("objectives",), ("details",)}:
         return None
@@ -123,9 +126,9 @@ def report(run):
         vm = "src/game/Handlers/QuestHandler.cpp"
         lead = "inspect"
         if op == 292:
-            lyra = "module/src/reputation.rs::gain_reputation"
-            vm = "src/game/Objects/Player.cpp::RewardReputation"
-            lead = "verify faction and Diplomacy fixtures"
+            lyra = "module/src/reputation.rs::scaled_gain"
+            vm = "src/game/Objects/Player.cpp:6351 (CalculateReputationGain)"
+            lead = "Swarm A core review after seed fills. Test rounding rates before changing the formula."
         if op == 392:
             lyra = "crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw"
             vm = "src/game/Server/Packets/Quest.cpp:385"
@@ -156,6 +159,7 @@ def report(run):
 | Ordinary candidates | {eligible} |
 | Raid or coordinated, separate and unmeasured | {coordinated} |
 | Elite, PvP or dungeon, awaiting group review | {len(scope)-eligible-coordinated} |
+| Generated collection cases | {len(read('collection.tsv'))} |
 | Generated ordinary delivery and choice cases | {len(read('delivery.tsv'))+2} |
 | Rejected delivery recordings at the current scenario hash | {rejected} |
 | Verified ordinary transactions | {len(results)} |
