@@ -737,6 +737,7 @@ pub(crate) fn eventai_on_spell_hit(
         crate::creatures::naxx_hazards::spell_hit(ctx, &target, caster_guid, spell_id);
         darkshore_follow::spell_hit(ctx, &target, spell_id);
         crate::creatures::quest_releases::spell_hit(ctx, &target, caster_guid, spell_id);
+        crate::creatures::u2_d::apply_salve(ctx, &target, caster_guid, spell_id);
         crate::creatures::plugger::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::faulk::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::triage::spell_hit(ctx, &target, caster_guid, spell_id);

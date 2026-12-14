@@ -240,6 +240,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::venoxis::update(ctx, &tick.scope);
     super::unbagwa::update(ctx, &tick.scope);
     super::quest_releases::update(ctx, &tick.scope);
+    super::u2_d::update(ctx, &tick.scope);
     super::faulk::update(ctx, &tick.scope);
     super::vaelastrasz::update(ctx, &tick.scope);
     critter::update(ctx, &tick.scope);

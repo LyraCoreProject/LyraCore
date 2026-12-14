@@ -2861,6 +2861,10 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/unbagwa.rs", "forget")],
         ),
         (
+            "game_salve_cure",
+            &[("module/src/creatures/u2_d.rs", "forget")],
+        ),
+        (
             "game_quest_release",
             &[("module/src/creatures/quest_releases.rs", "forget")],
         ),
