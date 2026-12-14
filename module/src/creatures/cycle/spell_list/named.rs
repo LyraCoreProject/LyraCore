@@ -8,6 +8,7 @@ mod blackrock_spire;
 mod depths;
 mod dire_maul;
 mod eastern;
+mod fairbanks;
 pub(in crate::creatures) mod gargoyle;
 mod kalimdor;
 pub(in crate::creatures) mod lorik;
@@ -184,6 +185,7 @@ impl Named {
             .or_else(|| (entry == 7800).then_some(thermaplugg::ACTIONS))
             .or_else(|| (entry == 13282).then_some(noxxion::ACTIONS))
             .or_else(|| (entry == lorik::ENTRY).then_some(lorik::ACTIONS))
+            .or_else(|| (entry == fairbanks::ENTRY).then_some(fairbanks::ACTIONS))
             .or_else(|| uldaman::actions(entry))?;
         let victim_distance = if actions.iter().any(|a| a.within_yd.is_some()) {
             distance()
@@ -215,6 +217,8 @@ impl Named {
             angerforge::update(self, w, caster, &mut timers, now);
         } else if self.entry == lorik::ENTRY {
             lorik::update(self, w, caster, &mut timers, now);
+        } else if self.entry == fairbanks::ENTRY {
+            fairbanks::update(self, w, caster, &mut timers, now);
         } else if self.entry == 7800 {
             thermaplugg::update(self, w, caster, &mut timers, now);
         } else if matches!(self.entry, 15324 | 15335) {

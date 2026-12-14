@@ -742,6 +742,7 @@ pub(crate) fn eventai_on_spell_hit(
         }
         if spell_id == 28441 {
             dungeons::scarlet_monastery::ashbringer::hit(ctx, &target, caster_guid);
+            crate::creatures::fairbanks::spell_hit(ctx, &target, caster_guid, spell_id);
         }
         super::scourge::hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::festival::spell_hit(ctx, &target, spell_id);
@@ -1287,6 +1288,7 @@ pub(crate) fn eventai_on_summoned(
     summon_entry: u32,
 ) {
     crate::creatures::silithus_summons::on_summoned(ctx, summoner_guid, summon_guid, summon_entry);
+    crate::creatures::sarilus::summoned(ctx, summoner_guid, summon_guid);
     if summon_entry == crate::creatures::ahnqiraj::MANA_FIEND {
         crate::creatures::ahnqiraj::fiend_summoned(ctx, summoner_guid, summon_guid);
     }
