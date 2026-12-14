@@ -1702,7 +1702,13 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
     ctx.db.game_group_member().id().delete(m.id);
     crate::hunter_trap::reaction_changed(ctx, character_guid);
     let remaining = members_of(ctx, group_id);
-    if departure == Departure::Kicked && remaining.len() >= 2 {
+    if remaining.len() < 2 {
+        for guid in std::iter::once(character_guid)
+            .chain(remaining.iter().map(|member| member.character_guid))
+        {
+            push_event(ctx, guid, group_event_kind::DISBANDED, 0, String::new());
+        }
+    } else if departure == Departure::Kicked {
         push_event(
             ctx,
             character_guid,

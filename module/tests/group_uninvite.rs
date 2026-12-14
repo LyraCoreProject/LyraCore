@@ -9,6 +9,7 @@ const STONE_AT: (f32, f32, f32) = (-8949.95, -132.493, 83.5312);
 
 const DESTROYED: u8 = 3;
 const UNINVITED: u8 = 31;
+const DISBANDED: u8 = 35;
 
 fn start(name: &str) -> Standalone {
     let mut realm = Standalone::start(name);
@@ -49,7 +50,7 @@ fn heard(realm: &Standalone, guid: u64) -> Vec<u8> {
     let mut rows: Vec<(u64, u8)> = realm
         .query_rows(&format!(
             "SELECT id, kind FROM game_group_event WHERE recipient_guid = {guid} \
-             AND (kind = {DESTROYED} OR kind = {UNINVITED})"
+             AND (kind = {DESTROYED} OR kind = {UNINVITED} OR kind = {DISBANDED})"
         ))
         .into_iter()
         .map(|row| (row["id"].parse().unwrap(), row["kind"].parse().unwrap()))
@@ -81,7 +82,7 @@ fn a_member_kicked_from_a_surviving_group_hears_uninvite_before_destroyed() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_kick_that_disbands_the_group_sends_only_destroyed() {
+fn disband_notifies_both_members_before_clearing_their_rosters() {
     let realm = start("group-uninvite-disbands");
     const LEADER: u64 = 509_6110;
     const KICKED: u64 = 509_6111;
@@ -95,8 +96,8 @@ fn a_kick_that_disbands_the_group_sends_only_destroyed() {
         &[&session(LEADER), &KICKED.to_string()],
     );
 
-    assert_eq!(heard(&realm, KICKED), [DESTROYED]);
-    assert_eq!(heard(&realm, LEADER), [DESTROYED]);
+    assert_eq!(heard(&realm, KICKED), [DISBANDED, DESTROYED]);
+    assert_eq!(heard(&realm, LEADER), [DISBANDED, DESTROYED]);
 }
 
 #[test]
