@@ -721,6 +721,104 @@ fn gossip_object(shard: &Standalone, entry: u32, kind: u8, word: usize) -> u64 {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn object_option_uses_the_object_for_range_and_the_player_for_conjured_items() {
+    use lyracore_package_delta::packed_spell_effect_id;
+    use lyracore_shared::eventai::ScriptTable;
+    use lyracore_shared::spell::taxonomy::{E_CREATE_ITEM, P_ITEM_ENTRY, T_TARGET_ALLY};
+    use support::{poll_until, POLL_TIMEOUT};
+
+    let (shard, mut wire, _) = stage("object-option-credit");
+    let object = gossip_object(&shard, 5_130_035, 2, 3);
+    // Outside the second quest's radius but still within interaction distance.
+    let x = shard.query_rows("SELECT x FROM game_world_entity WHERE guid = 1")[0]["x"]
+        .parse::<f32>()
+        .unwrap();
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {} WHERE guid = 1",
+        x + 3.5
+    ));
+    menu_with_option(&shard, MENU, "Examine", gossip_option::CLOSE_MENU);
+    for quest in [4285, 4287] {
+        shard.insert_row(
+            "game_quest_template",
+            &[
+                ("entry", &quest),
+                ("quest_level", &1),
+                ("title", &"Examine"),
+            ],
+        );
+        shard.insert_row(
+            "game_quest_event_requirement",
+            &[("id", &quest), ("quest_entry", &quest)],
+        );
+        shard.assert_call("debug_grant_quest", &["1", &quest.to_string()]);
+    }
+    for (spell, item) in [(9977, 7970), (9949, 5060)] {
+        shard.insert_row(
+            "game_item_template",
+            &[("entry", &item), ("name", &"Tools"), ("max_stack", &1)],
+        );
+        shard.insert_row("game_spell", &[("spell_id", &spell), ("name", &"Conjure")]);
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
+                ("kind", &E_CREATE_ITEM),
+                ("base_points", &1),
+                ("target", &T_TARGET_ALLY),
+                ("p_0", &item),
+                ("p_0_kind", &P_ITEM_ENTRY),
+            ],
+        );
+    }
+    shard.insert_row(
+        "game_gossip_script",
+        &[
+            ("id", &2177),
+            ("scope", &gossip_script_scope::PROFILE_OPTION),
+            ("owner", &PROFILE_OPTION),
+            ("script_id", &2177),
+        ],
+    );
+    let script = format!(
+        "{},2177;0,0,0,source>source,failure-policy:continue\
+         ~0,0,1,selected>source,creature-control:script-quest-event:4285:50:0\
+         ~0,0,3,selected>source,creature-control:script-quest-event:4287:1:0\
+         ~0,0,5,source>optional-selected,cast-options:9977:1:0:0:0:0\
+         ~0,0,7,source>optional-selected,cast-options:9949:1:0:0:0:0",
+        ScriptTable::Gossip as u8
+    );
+    shard.assert_call("debug_load_scripts", &[&format!("{script:?}")]);
+    assert_eq!(
+        first_label(&gossip_packets(
+            &mut wire,
+            0x0b1,
+            object.to_le_bytes().to_vec()
+        )),
+        "Examine"
+    );
+    assert_eq!(opcodes(&choose_first(&mut wire, object)), [GOSSIP_COMPLETE]);
+    let credit = "SELECT quest_entry FROM game_character_quest_event_credit \
+                  WHERE character_guid = 1 AND quest_entry = 4285";
+    assert!(poll_until(POLL_TIMEOUT, || shard.query_rows(credit).len() == 1));
+    let distant = "SELECT failed FROM game_character_quest \
+                   WHERE character_guid = 1 AND quest_entry = 4287";
+    assert_eq!(shard.query_rows(distant)[0]["failed"], "true");
+    for item in [7970, 5060] {
+        assert_eq!(
+            shard
+                .query_rows(&format!(
+                    "SELECT guid FROM game_item_instance WHERE owner_guid = 1 AND entry = {item}"
+                ))
+                .len(),
+            1
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn object_gossip_checks_directional_reactions_and_nearby_players() {
     let (shard, mut wire, _) = stage("object-reaction");
     let giver = gossip_object(&shard, 5_130_031, 2, 3);

@@ -2754,7 +2754,7 @@ pub(crate) fn apply_eventai_credit(
             return apply_script_event(
                 ctx,
                 request,
-                credit_context.source_creature_guid,
+                ScriptQuestOrigin::Unit(credit_context.source_creature_guid),
                 credit_context.selected_character,
             )
         }
@@ -2907,10 +2907,15 @@ pub(crate) fn script_group(ctx: &ReducerContext, player: u64) -> Option<Vec<u64>
     })
 }
 
+pub(crate) enum ScriptQuestOrigin<'a> {
+    Unit(u64),
+    Object(&'a crate::gameobject::GameObject),
+}
+
 pub(crate) fn apply_script_event(
     ctx: &ReducerContext,
     request: ScriptQuestEvent,
-    origin: u64,
+    origin: ScriptQuestOrigin<'_>,
     selected_character: Option<u64>,
 ) -> QuestCreditOutcome {
     let entities = ctx.db.game_world_entity();
@@ -2920,7 +2925,32 @@ pub(crate) fn apply_script_event(
     else {
         return QuestCreditOutcome::Refused;
     };
-    let source = crate::creatures::eventai::script_unit(ctx, origin);
+    // ScriptCommand_QuestExplored skips the range check for zero distance.
+    let source = match origin {
+        _ if request.distance_yd == 0 => None,
+        ScriptQuestOrigin::Unit(guid) => {
+            crate::creatures::eventai::script_unit(ctx, guid).map(|unit| {
+                (
+                    unit.map_id,
+                    unit.instance_id,
+                    crate::world::position(ctx, &unit),
+                    script_credit_radius(ctx, &unit),
+                )
+            })
+        }
+        ScriptQuestOrigin::Object(go) => Some((
+            go.map_id,
+            go.instance_id,
+            crate::world::Position {
+                x: go.x,
+                y: go.y,
+                z: go.z,
+                orientation: go.orientation,
+            },
+            // GameObject::GetObjectBoundingRadius returns DEFAULT_WORLD_OBJECT_SIZE.
+            0.388_888_9,
+        )),
+    };
     let recipients = if request.group {
         let Some(members) = script_group(ctx, selected.guid) else {
             return QuestCreditOutcome::Refused;
@@ -2938,15 +2968,12 @@ pub(crate) fn apply_script_event(
         else {
             continue;
         };
-        let in_range = request.distance_yd == 0
-            || source.as_ref().is_none_or(|source| {
-                crate::helpers::in_same_partition(&recipient, source.map_id, source.instance_id)
-                    && crate::world::distance_sq(ctx, &recipient, source)
-                        < (request.distance_yd as f32
-                            + script_credit_radius(ctx, source)
-                            + script_credit_radius(ctx, &recipient))
+        let in_range = source.is_none_or(|(map, instance, position, radius)| {
+            crate::helpers::in_same_partition(&recipient, map, instance)
+                && position.dist_sq(&crate::world::position(ctx, &recipient))
+                    < (request.distance_yd as f32 + radius + script_credit_radius(ctx, &recipient))
                         .powi(2)
-            });
+        });
         if in_range {
             let credits = ctx.db.game_character_quest_event_credit();
             if !credits
