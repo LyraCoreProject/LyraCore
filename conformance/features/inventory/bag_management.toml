@@ -376,7 +376,7 @@ symbol = "ItemInstance"
 evidence = "vmangos d9173eca Item.cpp Item::UpdateDuration and Player.cpp Player::UpdateItemDuration, including the login call at line 14998. World Source 46417908 item_template duration and flag 0x10000."
 
 [[known_gaps]]
-description = "The Module does not remove items outside their allowed zone or map. For a living Character, vmangos checks the location on zone change and inventory load. Patch 10 binds 27 item templates to a zone and one to a map."
+description = "A living Character loses carried items bound to another zone when its zone changes and loses carried and worn items bound to another zone or map at login, as vmangos Player::DestroyZoneLimitedItem does. A worn item bound to another zone (Andonisus, Reaper of Souls) stays worn after a zone change, and a ghost that revives outside an item's zone keeps it. Patch 10 binds 27 item templates to a zone and one to a map."
 path = "module/src/items/tables.rs"
 symbol = "ItemTemplate"
 evidence = "vmangos d9173eca Item.cpp Item::IsLimitedToAnotherMapOrZone and Player.cpp lines 6655 and 15525. World Source 46417908 item_template area_bound and map_bound."
@@ -511,3 +511,8 @@ rung = "durable_module"
 path = "module/tests/bag_families.rs"
 function = "a_swap_refused_on_the_return_move_names_the_displaced_item_first"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/items/inventory.rs"
+function = "an_item_bound_to_a_map_or_zone_is_limited_anywhere_else"
+rung = "unit"

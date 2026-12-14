@@ -674,6 +674,19 @@ pub(crate) fn apply_player_login(
         // Expiring worn equipment can change the saved Character before we build the entity.
         character = crate::helpers::character_by_guid(ctx, character_guid).unwrap_or(character);
     }
+    if entry == WorldEntry::Login
+        && character.health > 0
+        && !character.pending_ghost
+        && crate::items::destroy_zone_limited_items(
+            ctx,
+            character_guid,
+            character.map_id,
+            character.zone_id,
+            true,
+        )
+    {
+        character = crate::helpers::character_by_guid(ctx, character_guid).unwrap_or(character);
+    }
     if entry == WorldEntry::Login {
         crate::quest::recount_deliveries_at_login(ctx, character_guid);
         crate::battleground::restore_at_login(ctx, &mut character);

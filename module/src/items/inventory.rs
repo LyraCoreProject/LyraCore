@@ -15,7 +15,8 @@ use super::rules::{
     resolve_equip_slot, Proficiency,
 };
 use super::tables::{
-    game_item_instance, game_item_template, item_in_slot, slot_occupied, ItemInstance,
+    game_item_instance, game_item_query, game_item_template, item_in_slot, slot_occupied,
+    ItemInstance,
 };
 
 // The reference stores logout and login times in whole seconds.
@@ -49,6 +50,44 @@ pub(crate) fn expire_conjured_items(ctx: &ReducerContext, owner: u64, logout_mic
         .collect();
     let changed = !expired.is_empty();
     for (guid, text) in expired {
+        ItemInstance::delete(ctx, guid);
+        crate::mail_text::drop_letter_text(ctx, text);
+    }
+    changed
+}
+
+/// vmangos `Item::IsLimitedToAnotherMapOrZone`.
+fn limited_to_another_place(area_bound: u32, map_bound: u32, map_id: u32, zone_id: u32) -> bool {
+    (map_bound != 0 && map_bound != map_id) || (area_bound != 0 && area_bound != zone_id)
+}
+
+/// vmangos `Player::DestroyZoneLimitedItem`: a living Character loses the carried items bound to
+/// another map or zone, on a zone change and when it logs in. Worn items go only at login, because
+/// the callers of a zone change still hold the Character's entity row. Returns whether any went.
+pub(crate) fn destroy_zone_limited_items(
+    ctx: &ReducerContext,
+    owner: u64,
+    map_id: u32,
+    zone_id: u32,
+    include_worn: bool,
+) -> bool {
+    let queries = ctx.db.game_item_query();
+    let doomed: Vec<_> = ctx
+        .db
+        .game_item_instance()
+        .by_owner_guid()
+        .filter(owner)
+        .filter(|item| is_carried_slot(item.slot))
+        .filter(|item| include_worn || item.slot > BAG_SLOT_END_INCL)
+        .filter(|item| {
+            queries.entry().find(item.entry).is_some_and(|query| {
+                limited_to_another_place(query.area_bound, query.map_bound, map_id, zone_id)
+            })
+        })
+        .map(|item| (item.guid, item.item_text_id))
+        .collect();
+    let changed = !doomed.is_empty();
+    for (guid, text) in doomed {
         ItemInstance::delete(ctx, guid);
         crate::mail_text::drop_letter_text(ctx, text);
     }
@@ -1853,6 +1892,17 @@ mod tests {
         for slot in [0u8, 38, 69, 80, 119, 120, 191, 192, 255] {
             assert!(!is_bank_slot(slot), "slot {slot} is not a bank slot");
         }
+    }
+
+    #[test]
+    fn an_item_bound_to_a_map_or_zone_is_limited_anywhere_else() {
+        // Alterac Valley (zone 2597) quest items and the Gordok inner door key (map 429).
+        assert!(!limited_to_another_place(0, 0, 1, 14));
+        assert!(!limited_to_another_place(2597, 0, 30, 2597));
+        assert!(limited_to_another_place(2597, 0, 30, 2596));
+        assert!(!limited_to_another_place(0, 429, 429, 2557));
+        assert!(limited_to_another_place(0, 429, 0, 2557));
+        assert!(limited_to_another_place(2557, 429, 429, 2558));
     }
 
     #[test]
