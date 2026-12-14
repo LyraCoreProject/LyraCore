@@ -5,7 +5,8 @@ use std::io::Cursor;
 use lyracore_package_delta::{packed_race_class_id, packed_spell_effect_id};
 use lyracore_shared::constants::start_human_warrior as start;
 use lyracore_shared::spell::taxonomy::{
-    A_IMMUNITY, A_SELF_RESURRECT, P_MECHANIC, P_SPELL_ID, T_SELF, T_TARGET_ALLY,
+    A_IMMUNITY, A_MOD_STAT, A_SELF_RESURRECT, A_STEALTH, P_MECHANIC, P_SPELL_ID, T_SELF,
+    T_TARGET_ALLY,
 };
 use serde_json::json;
 use support::Standalone;
@@ -19,6 +20,12 @@ const HEARTHSTONE: u32 = 6948;
 const SOULSTONE_AURA: u32 = 20707;
 const SOULSTONE_SELF_RES: u32 = 3026;
 const RECENTLY_BANDAGED_FIXTURE: u32 = 5_091_130;
+const COSTLY_FIRST_SLOT: u32 = 5_091_131;
+const SECOND_SLOT_AURA: u32 = 5_091_132;
+const ITEM_USE_STEALTH: u32 = 5_091_133;
+// `game_spell.aura_interrupt` bit 15, vmangos AURA_INTERRUPT_ITEM_USE_CANCELS.
+const BREAKS_ON_ITEM_USE: u32 = 1 << 15;
+const DISPEL_STEALTH: u32 = 5;
 // vmangos SharedDefines.h MECHANIC_BANDAGE.
 const MECHANIC_BANDAGE: u8 = 16;
 
@@ -216,6 +223,106 @@ fn a_helpful_item_spell_on_an_ally_immune_to_its_mechanic_is_refused_and_keeps_t
         "without the immunity the item is used up"
     );
     assert!(has_aura(&shard, ally));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_refused_first_slot_still_ends_item_use_auras_and_runs_the_later_slot() {
+    let mut shard = Standalone::start("item-use-refused-first-slot");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
+    shard.assert_call(
+        "provision_account",
+        &["\"SLOTS\"", &credentials, &credentials],
+    );
+    let account =
+        shard.query_rows("SELECT id FROM game_account WHERE username = 'SLOTS'")[0]["id"].clone();
+    let warlock = create_warlock(&shard, &account, "Slotter");
+    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    connection.call("native_world_open", json!([42])).unwrap();
+    connection
+        .call("debug_native_enter_world", json!([warlock]))
+        .unwrap();
+    // Slot one costs more mana than any level 1 Warlock has; slot two applies an Aura.
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &COSTLY_FIRST_SLOT),
+            ("name", &"Unaffordable first slot"),
+            ("power_type", &0),
+            ("cost", &99_999),
+            ("spell_level", &1),
+        ],
+    );
+    for (spell, kind, aura_interrupt, dispel_type) in [
+        (SECOND_SLOT_AURA, A_MOD_STAT, 0, 0),
+        (
+            ITEM_USE_STEALTH,
+            A_STEALTH,
+            BREAKS_ON_ITEM_USE,
+            DISPEL_STEALTH,
+        ),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &"Item use fixture aura"),
+                ("duration_ms", &600_000),
+                ("spell_level", &1),
+                ("aura_interrupt", &aura_interrupt),
+                ("dispel_type", &dispel_type),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
+                ("kind", &kind),
+                ("target", &T_SELF),
+            ],
+        );
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET spellid_1 = {COSTLY_FIRST_SLOT}, spelltrigger_1 = 0, \
+         spellcharges_1 = -1, spellid_2 = {SECOND_SLOT_AURA}, spelltrigger_2 = 0, \
+         spellcharges_2 = -1 WHERE entry = {HEARTHSTONE}"
+    ));
+    shard.assert_call(
+        "debug_grant_item",
+        &[&warlock.to_string(), &HEARTHSTONE.to_string(), "1"],
+    );
+    shard.assert_call(
+        "debug_force_cast",
+        &[&warlock.to_string(), &ITEM_USE_STEALTH.to_string()],
+    );
+    let aura = |spell: u32| {
+        shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {warlock} AND spell_id = {spell}"
+            ))
+            .len()
+    };
+    assert_eq!(aura(ITEM_USE_STEALTH), 1, "the fixture stealth must land");
+    let slot: u8 = shard.query_rows(&format!(
+        "SELECT slot FROM game_item_instance WHERE owner_guid = {warlock} AND entry = {HEARTHSTONE} LIMIT 1"
+    ))[0]["slot"]
+        .parse()
+        .unwrap();
+
+    // CMSG_USE_ITEM in the backpack, spell index zero and an empty target mask.
+    connection
+        .call(
+            "native_world_receive",
+            json!([0x0abu32, [255, slot, 0, 0, 0]]),
+        )
+        .unwrap();
+
+    assert_eq!(aura(ITEM_USE_STEALTH), 0, "the refused use still ended it");
+    assert_eq!(aura(SECOND_SLOT_AURA), 1, "the second slot still cast");
 }
 
 fn create_warlock(shard: &Standalone, account: &str, name: &str) -> u64 {

@@ -2,7 +2,7 @@ mod support;
 
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::item::ItemRefusal;
-use lyracore_shared::spell::taxonomy::{E_CREATE_ITEM, E_HEAL, T_SELF};
+use lyracore_shared::spell::taxonomy::{A_STEALTH, E_CREATE_ITEM, E_HEAL, T_SELF};
 use support::{
     actor, event_rows, fence_subscription, number, subscribe_with_fence, Row, Standalone,
     TableSubscription,
@@ -16,7 +16,13 @@ const HEAL_SPELL: u32 = 5_098_304;
 const HEAL_ITEM: u32 = 5_098_305;
 const INSTANT_SPELL: u32 = 5_098_306;
 const CHARGED_ITEM: u32 = 5_098_307;
+const STEALTH_SPELL: u32 = 5_098_308;
 const CAST_TIME_MS: u32 = 5000;
+// `game_spell.aura_interrupt` bit 15, vmangos AURA_INTERRUPT_ITEM_USE_CANCELS.
+const BREAKS_ON_ITEM_USE: u32 = 1 << 15;
+// vmangos SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED.
+const ALLOW_WHILE_STEALTHED: u32 = 0x20;
+const DISPEL_STEALTH: u32 = 5;
 // `CastRefusalReason` codes in `game_spell_cast_event_live.failure_reason`.
 const INTERRUPTED: &str = "2";
 const UNREPORTED: &str = "3";
@@ -243,6 +249,59 @@ fn an_expendable_item_is_used_up_by_its_last_charge() {
     use_item(&shard, &slot);
     assert_eq!(stack(&shard, CHARGED_ITEM), None);
     assert!(spent_charges(&shard).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn using_an_item_ends_auras_that_cancel_on_item_use() {
+    let shard = stage("item-cast-ends-stealth");
+    let slot = charged_fixture(&shard, 5, -1);
+    stealth_fixture(&shard);
+    assert_eq!(stealth_auras(&shard), 1, "the fixture stealth must land");
+
+    use_item(&shard, &slot);
+    assert_eq!(stealth_auras(&shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_item_spell_that_allows_stealth_keeps_the_stealth_aura() {
+    let shard = stage("item-cast-keeps-stealth");
+    let slot = charged_fixture(&shard, 5, -1);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes_ex = {ALLOW_WHILE_STEALTHED} WHERE spell_id = {INSTANT_SPELL}"
+    ));
+    stealth_fixture(&shard);
+
+    use_item(&shard, &slot);
+    assert_eq!(stealth_auras(&shard), 1);
+}
+
+fn stealth_fixture(shard: &Standalone) {
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &STEALTH_SPELL),
+            ("name", &"Item use stealth fixture"),
+            ("duration_ms", &600_000),
+            ("spell_level", &1),
+            ("aura_interrupt", &BREAKS_ON_ITEM_USE),
+            ("dispel_type", &DISPEL_STEALTH),
+        ],
+    );
+    effect(shard, STEALTH_SPELL, 0, (A_STEALTH, 0), 0);
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[PLAYER, &STEALTH_SPELL.to_string(), PLAYER],
+    );
+}
+
+fn stealth_auras(shard: &Standalone) -> usize {
+    shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = 1 AND spell_id = {STEALTH_SPELL}"
+        ))
+        .len()
 }
 
 fn stage(name: &str) -> Standalone {

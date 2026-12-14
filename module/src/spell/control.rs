@@ -543,6 +543,31 @@ pub(crate) fn break_auras_on_gameobject_use(ctx: &ReducerContext, guid: u64) {
     });
 }
 
+/// Player::CastItemUseSpell runs RemoveAurasWithInterruptFlags(AURA_INTERRUPT_ITEM_USE_CANCELS)
+/// before each on-use slot, whether or not that slot's cast then succeeds. A spell with
+/// SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED spares the Auras of dispel type stealth.
+/// Returns whether an Aura ended.
+pub(crate) fn break_auras_on_item_use(
+    ctx: &ReducerContext,
+    guid: u64,
+    spell: &crate::Spell,
+) -> bool {
+    const BREAK_ON_ITEM_USE: u16 = 1 << 15;
+    let keeps_stealth = spell.attributes_ex & SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED != 0;
+    let spells = ctx.db.game_spell();
+    let to_break: Vec<_> = auras_on(ctx, guid)
+        .filter(|aura| {
+            spells.spell_id().find(aura.spell_id).is_some_and(|held| {
+                held.aura_interrupt & BREAK_ON_ITEM_USE != 0
+                    && !(keeps_stealth && held.dispel_type == DISPEL_STEALTH)
+            })
+        })
+        .collect();
+    let broke = !to_break.is_empty();
+    shed_auras(ctx, to_break);
+    broke
+}
+
 /// vmangos `AURA_INTERRUPT_INTERACTING_CANCELS`: using an NPC ends the unit's channel and the Auras
 /// that name the flag. A cast in progress runs on.
 pub(crate) fn interrupt_on_npc_interaction(ctx: &ReducerContext, unit_guid: u64) {

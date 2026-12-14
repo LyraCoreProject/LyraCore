@@ -24,6 +24,11 @@ tests = [
     { path = "module/tests/conformance/item_equip.rs", function = "a_later_ground_area_uses_the_point_ignored_by_the_first_spell", rung = "durable_module" },
     { path = "module/tests/raid_lockout.rs", function = "molten_core_item_and_button_uses_share_progress_and_summon_once", rung = "durable_module" },
     { path = "module/tests/item_use_target.rs", function = "a_helpful_item_spell_on_an_ally_immune_to_its_mechanic_is_refused_and_keeps_the_item", rung = "durable_module" },
+    { path = "module/tests/item_use_target.rs", function = "a_refused_first_slot_still_ends_item_use_auras_and_runs_the_later_slot", rung = "durable_module" },
+    { path = "module/tests/temporary_enchantment.rs", function = "an_enchantment_does_not_run_out_while_its_owner_is_logged_out", rung = "durable_module" },
+    { path = "module/tests/item_cast.rs", function = "using_an_item_ends_auras_that_cancel_on_item_use", rung = "durable_module" },
+    { path = "module/tests/item_cast.rs", function = "an_item_spell_that_allows_stealth_keeps_the_stealth_aura", rung = "durable_module" },
+    { path = "importer/src/spell.rs", function = "aura_interrupt_keeps_the_flags_the_module_acts_on", rung = "unit" },
     { path = "module/tests/conformance/item_equip.rs", function = "a_refused_cast_binds_the_item_without_spending_another_charge", rung = "durable_module" },
     { path = "module/tests/conformance/item_equip.rs", function = "two_on_use_spells_apply_both_auras_and_spend_one_item", rung = "durable_module" },
     { path = "module/src/items/ops.rs", function = "the_requested_slot_must_be_usable_but_template_order_decides_the_first_spell", rung = "unit" },
@@ -151,25 +156,7 @@ reason = "Spell::EffectOpenLock calls SendLoot for every item target, and DoLoot
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[known_gaps]]
-description = "A refusal of the first on-use cast prevents later slots from being attempted."
-path = "module/src/items/ops.rs"
-symbol = "cast_item_spells"
-evidence = "vmangos Player::CastItemUseSpell continues after Spell::prepare regardless of its result. The native item use returns on a refusal from begin_loaded_cast."
-
-[[known_gaps]]
 description = "Imported permanent enchant spells do not apply their enchantment."
 path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
 evidence = "vmangos d9173eca Spell::EffectEnchantItemPerm writes PERM_ENCHANTMENT_SLOT for effect 53. The importer maps 54 to E_ENCHANT_ITEM_TEMPORARY and leaves 53 on the scripted fallback, so the native permanent enchant route does not receive it."
-
-[[known_gaps]]
-description = "A temporary enchantment on a held item loses time while its owner is logged out and can expire before login. vmangos saves the remaining duration and decrements it during player updates."
-path = "module/src/items/temporary_enchantment.rs"
-symbol = "expire_temporary_enchantment"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:1304, :11619-11652 Player::UpdateEnchantTime and Player::AddEnchantmentDurations, :16698-16700. The Module schedules an absolute expiry in module/src/items/temporary_enchantment.rs:99-110."
-
-[[known_gaps]]
-description = "Using an item does not explicitly remove auras flagged to expire on item use. Other cast or action interruptions can still remove them."
-path = "module/src/items/ops.rs"
-symbol = "cast_item_spells"
-evidence = "vmangos d9173eca Player.cpp:7387 removes AURA_INTERRUPT_ITEM_USE_CANCELS before each spell, preserving stealth for allowed spells. importer/src/spell.rs AURA_INTERRUPT_FLAGS omits 0x2000. In World Source 46417908, 89 spells at their latest build through 5875 have this flag, including Stealth (1784)."

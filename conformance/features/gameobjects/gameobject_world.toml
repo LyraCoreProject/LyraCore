@@ -12,6 +12,7 @@ tests = [
     # GameObject.cpp:464-551 and GridNotifiers.h:1228-1236. The immutable dump has
     # 2,924 spell-bearing positive-radius placement/template pairs, with radii 2..20.
     { path = "module/src/gameobject/environment.rs", function = "environmental_traps_check_height_and_skip_zero_radius_links", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "only_the_second_lock_slot_naming_slow_open_marks_a_banner", rung = "unit" },
     { path = "module/src/gameobject/environment.rs", function = "proximity_waits_until_the_second_after_the_cooldown", rung = "unit" },
     # stranglethorn_vale.cpp:140-153 and arathi_highlands.cpp:454-463. Entries
     # 142172 and 142176 use spells 11362 and 11409. Entry 113529 vetoes use.
@@ -162,12 +163,6 @@ description = "A Scourge Invasion Circle summons its Necrotic Shard directly wit
 path = "module/src/creatures/eventai/scourge.rs"
 symbol = "circle"
 evidence = "vmangos d9173eca src/scripts/world/scourge_invasion.cpp:261-268 scourge_invasion_go_circle. World Source 46417908 spell_template 28344 has one summon effect for 16136."
-
-[[known_gaps]]
-description = "Observers miss SMSG_GAMEOBJECT_RESET_STATE when a default spawn with a slow-open lock returns."
-path = "module/src/gameobject.rs"
-symbol = "respawn"
-evidence = "Source reading at c16fa4b8f. respawn clears loot and unlock state and updates the object with no lock-specific packet. vmangos d9173eca src/game/Objects/GameObject.cpp GameObject::Update lines 448–453 adds the object with a temporary spawn animation delay and calls SendGameObjectReset when lock Index[1] is LOCKTYPE_SLOW_OPEN. SendGameObjectReset broadcasts the guid."
 
 [[known_gaps]]
 description = "A ready chest with a collision model cannot block a line of sight ray. vmangos enables the model while the chest is ready and disables it as its loot state changes."

@@ -1062,8 +1062,10 @@ fn locks(table: &DbcLock) -> (TableLoad, usize, std::collections::BTreeSet<u32>)
                     match locktype_skill_line(locktype_id) {
                         Some(skill) => (2, skill),
                         None => {
+                            // The lock type id stays, as the kind-3 `property`: a spell's
+                            // OPEN_LOCK misc value names it and the Module matches it.
                             unmapped_locktype_ids.insert(locktype_id);
-                            (2, 0)
+                            (3, locktype_id)
                         }
                     }
                 }
@@ -1970,7 +1972,7 @@ pub(crate) mod tests {
                 "id=1,lock_id=1,index=0,kind=1,property=12345,required_skill=0",
                 "id=2,lock_id=2,index=0,kind=2,property=633,required_skill=100",
                 "id=3,lock_id=2,index=1,kind=2,property=186,required_skill=1",
-                "id=4,lock_id=3,index=0,kind=2,property=0,required_skill=50",
+                "id=4,lock_id=3,index=0,kind=3,property=999,required_skill=50",
             ]
         );
         assert_eq!(

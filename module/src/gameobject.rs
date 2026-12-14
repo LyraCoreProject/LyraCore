@@ -220,6 +220,9 @@ pub struct GameLock {
 
 pub(crate) const LOCK_KIND_ITEM: u8 = 1;
 pub(crate) const LOCK_KIND_SKILL: u8 = 2;
+/// A Lock.dbc lock type the importer has no skill line for (Open, Disarm Trap, Slow Open and the
+/// rest): `property` keeps the lock type id, which a spell's OPEN_LOCK misc value names.
+pub(crate) const LOCK_KIND_LOCKTYPE: u8 = 3;
 
 pub(crate) fn is_real_lock_opener(kind: u8, property: u32) -> bool {
     (kind == LOCK_KIND_SKILL && property != 0) || kind == LOCK_KIND_ITEM
@@ -1893,13 +1896,12 @@ pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
         .game_gameobject_unlocked()
         .go_guid()
         .delete(object.guid);
-    let kind = ctx
+    let template = ctx
         .db
         .game_gameobject_template()
         .entry()
-        .find(object.template_entry)
-        .map(|t| t.type_id);
-    if let Some(kind @ (go_type::DOOR | go_type::BUTTON)) = kind {
+        .find(object.template_entry);
+    if let Some(kind @ (go_type::DOOR | go_type::BUTTON)) = template.as_ref().map(|t| t.type_id) {
         clear_activation(ctx, &mut object, kind);
     } else {
         object.state = 0;
@@ -1907,6 +1909,26 @@ pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
     object.despawned = false;
     object.respawn_at_micros = 0;
     object.update(ctx);
+    // vmangos Update adds a PvP banner with a Slow Open lock back with a reset packet to everyone.
+    if template.is_some_and(|t| has_slow_open_lock(ctx, t.lock_id)) {
+        crate::native::object::reset_state(ctx, object.guid);
+    }
+}
+
+/// vmangos tests `lock->Index[1] == LOCKTYPE_SLOW_OPEN`.
+fn has_slow_open_lock(ctx: &ReducerContext, lock_id: u32) -> bool {
+    lock_id != 0
+        && ctx
+            .db
+            .game_lock()
+            .by_lock()
+            .filter(&lock_id)
+            .any(|row| is_slow_open_slot(&row))
+}
+
+fn is_slow_open_slot(row: &GameLock) -> bool {
+    const LOCKTYPE_SLOW_OPEN: u32 = 17;
+    row.index == 1 && row.kind == LOCK_KIND_LOCKTYPE && row.property == LOCKTYPE_SLOW_OPEN
 }
 
 /// The world spawn `object` stands for: itself, or the spawn an Instance copied it from.
@@ -2354,14 +2376,21 @@ const SPELL_FOCUS: u8 = 8;
 fn lock_slot(locks: &[GameLock], slot: u8, lock_type: i32) -> Option<u32> {
     use crate::skill::skill_line::{HERBALISM, LOCKPICKING, MINING};
     let line = match lock_type {
-        1 => LOCKPICKING,
-        2 => HERBALISM,
-        3 => MINING,
-        _ => return None,
+        1 => Some(LOCKPICKING),
+        2 => Some(HERBALISM),
+        3 => Some(MINING),
+        _ => None,
     };
     locks
         .iter()
-        .find(|row| row.index == slot && row.kind == LOCK_KIND_SKILL && row.property == line)
+        .find(|row| {
+            row.index == slot
+                && match row.kind {
+                    LOCK_KIND_SKILL => line == Some(row.property),
+                    LOCK_KIND_LOCKTYPE => i64::from(row.property) == i64::from(lock_type),
+                    _ => false,
+                }
+        })
         .map(|row| row.required_skill)
 }
 
@@ -2387,7 +2416,7 @@ fn lock_spell_range(
     if locks
         .iter()
         .min_by_key(|row| row.index)
-        .is_none_or(|row| row.kind != LOCK_KIND_SKILL)
+        .is_none_or(|row| !matches!(row.kind, LOCK_KIND_SKILL | LOCK_KIND_LOCKTYPE))
     {
         return None;
     }
@@ -3608,6 +3637,50 @@ mod tests {
         assert_eq!(lock_slot(&locks, 1, 2), None);
         assert_eq!(lock_slot(&locks, 2, 1), None);
         assert_eq!(lock_slot(&locks, 0, 99), None);
+    }
+
+    #[test]
+    fn only_the_second_lock_slot_naming_slow_open_marks_a_banner() {
+        let slot = |index, kind, property| GameLock {
+            id: 1,
+            lock_id: 9,
+            index,
+            kind,
+            property,
+            required_skill: 0,
+        };
+        assert!(is_slow_open_slot(&slot(1, LOCK_KIND_LOCKTYPE, 17)));
+        assert!(!is_slow_open_slot(&slot(0, LOCK_KIND_LOCKTYPE, 17)));
+        assert!(!is_slow_open_slot(&slot(1, LOCK_KIND_LOCKTYPE, 5)));
+        assert!(!is_slow_open_slot(&slot(1, LOCK_KIND_ITEM, 17)));
+    }
+
+    #[test]
+    fn unlocking_effects_also_match_lock_types_without_a_skill_line() {
+        // Open (5) and Slow Open (17) keep their lock type id, as a spell's OPEN_LOCK misc value names it.
+        let locks = [
+            GameLock {
+                id: 1,
+                lock_id: 8,
+                index: 0,
+                kind: LOCK_KIND_LOCKTYPE,
+                property: 17,
+                required_skill: 1,
+            },
+            GameLock {
+                id: 2,
+                lock_id: 8,
+                index: 1,
+                kind: LOCK_KIND_LOCKTYPE,
+                property: 5,
+                required_skill: 0,
+            },
+        ];
+        assert_eq!(lock_slot(&locks, 0, 17), Some(1));
+        assert_eq!(lock_slot(&locks, 1, 5), Some(0));
+        assert_eq!(lock_slot(&locks, 0, 5), None);
+        assert_eq!(lock_slot(&locks, 1, 1), None);
+        assert!(!is_real_lock_opener(LOCK_KIND_LOCKTYPE, 17));
     }
 
     #[test]

@@ -2,7 +2,7 @@ use spacetimedb::{
     reducer, table, ReducerContext, ScheduleAt, SpacetimeType, Table, TimeDuration, Timestamp,
 };
 
-use crate::{game_item_instance, ItemInstance};
+use crate::{game_item_instance, game_world_entity, ItemInstance};
 
 // vmangos spell_enchant_charges: the charges a temporary enchantment spell puts on its item.
 #[table(accessor = game_spell_enchant_charges)]
@@ -173,9 +173,68 @@ fn forget_owner(ctx: &ReducerContext, item_guid: u64) {
     }
 }
 
+// vmangos Player::UpdateEnchantTime counts only online time, so an enchantment whose owner is
+// offline waits, parked this long, for the owner's next login.
+const OFFLINE_PARK_MICROS: i64 = 10 * 365 * 24 * 3600 * 1_000_000;
+
+fn owner_is_offline(ctx: &ReducerContext, item_guid: u64) -> bool {
+    ctx.db
+        .game_item_instance()
+        .guid()
+        .find(item_guid)
+        .is_some_and(|item| {
+            ctx.db
+                .game_world_entity()
+                .guid()
+                .find(item.owner_guid)
+                .is_none()
+        })
+}
+
+/// A login restarts the clock of each temporary enchantment on the Character's items with the
+/// time it had left at logout. An enchantment is only parked while its owner is offline, never
+/// dropped, so the time that passed offline is not spent.
+pub(crate) fn resume_after_offline(ctx: &ReducerContext, owner: u64, last_logout_micros: u64) {
+    if last_logout_micros == 0 {
+        return;
+    }
+    let now = crate::time::now(ctx);
+    let logout = i64::try_from(last_logout_micros).unwrap_or(i64::MAX);
+    let enchantments = ctx.db.game_temporary_enchantment();
+    for item in ctx.db.game_item_instance().by_owner_guid().filter(owner) {
+        let Some(mut row) = temporary_enchantment(ctx, item.guid) else {
+            continue;
+        };
+        let remaining = row
+            .expires_at
+            .to_micros_since_unix_epoch()
+            .saturating_sub(logout)
+            .max(0);
+        row.expires_at = now
+            .checked_add(TimeDuration::from_micros(remaining))
+            .unwrap_or(now);
+        row.scheduled_at = crate::time::schedule_time(ctx, row.expires_at);
+        enchantments.scheduled_id().update(row);
+    }
+}
+
 #[reducer]
 pub(crate) fn expire_temporary_enchantment(ctx: &ReducerContext, row: TemporaryEnchantment) {
     if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
+    if owner_is_offline(ctx, row.item_guid) {
+        let now = crate::time::now(ctx);
+        let parked = now
+            .checked_add(TimeDuration::from_micros(OFFLINE_PARK_MICROS))
+            .unwrap_or(now);
+        ctx.db
+            .game_temporary_enchantment()
+            .scheduled_id()
+            .update(TemporaryEnchantment {
+                scheduled_at: crate::time::schedule_time(ctx, parked),
+                ..row
+            });
         return;
     }
     ctx.db
