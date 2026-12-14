@@ -539,6 +539,11 @@ pub(super) fn eventai_gameobject(
 fn gameobject_command(source: &Source, command: &Command) -> Result<String, String> {
     let [value, seconds, ..] = command.longs;
     match command.kind {
+        9 if source.world.summoned_gameobjects.contains(&value) => Ok(format!(
+            "respawn-gameobject:{}:{}",
+            crate::world_import::go_guid(value),
+            seconds.max(5)
+        )),
         89 => command.custom_animation(),
         80 if value <= 2 => Ok(format!("set-go-state:{value}")),
         80 => Err("command:80:state".into()),
@@ -838,11 +843,11 @@ impl Compiling<'_> {
                 };
                 Ok(format!("creature-control:{kind}:{a}"))
             }
-            9 => self.respawn_gameobject(),
+            9 => gameobject_command(source, c),
             10 => self.summon(script),
             11 => self.open_door(),
             12 | 13 | 87 => self.object_command(),
-            14 if b == 0 && source.spells.contains(&a) => {
+            14 if b == 0 && (a == 0 || source.spells.contains(&a)) => {
                 Ok(format!("creature-control:remove-aura:{a}"))
             }
             15 if b & !CARRIED_CAST_FLAGS == 0 => {
@@ -1021,18 +1026,6 @@ impl Compiling<'_> {
 
     /// vmangos `Map::ScriptCommand_RespawnGameObject` naming a spawn: a summoned spawn shows for
     /// at least 5 seconds. Every such command in the World Source names its spawn.
-    fn respawn_gameobject(&self) -> Result<String, String> {
-        let [spawn, secs, ..] = self.command.longs;
-        if !self.source.world.summoned_gameobjects.contains(&spawn) {
-            return Err(self.refused("spawn"));
-        }
-        Ok(format!(
-            "respawn-gameobject:{}:{}",
-            crate::world_import::go_guid(spawn),
-            secs.max(5)
-        ))
-    }
-
     /// vmangos `Map::ScriptCommand_OpenDoor` naming a spawn: a closed door opens for at least 3
     /// seconds.
     fn open_door(&self) -> Result<String, String> {
@@ -1300,6 +1293,31 @@ mod tests {
         assert!(compiled_for(&source, ScriptTable::GameObject, flee.clone()).is_err());
         flee.longs[0] = 1;
         assert!(compiled(&source, &[flee]).is_err());
+    }
+
+    #[test]
+    fn regthar_respawns_each_smoke_emitter_for_sixty_seconds() {
+        let mut source = source();
+        for spawn in 56100..=56109 {
+            let cmd = step(9, [spawn, 60, 0, 0]);
+            let event =
+                |s: &Source| s.compile_command(&cmd, &mut Default::default(), &HashSet::new());
+            assert!(event(&source).is_err());
+            source.world.summoned_gameobjects.insert(spawn);
+            let guid = crate::world_import::go_guid(spawn);
+            assert_eq!(
+                event(&source).unwrap(),
+                format!("gameobject:source>respawn-gameobject:{guid}:60")
+            );
+        }
+    }
+
+    #[test]
+    fn thekal_can_clear_all_auras_without_a_spell_zero_template() {
+        let source = source();
+        let result = compiled_for(&source, ScriptTable::Generic, step(14, [0; 4])).unwrap();
+        assert!(result.ends_with(",creature-control:remove-aura:0"));
+        assert!(compiled(&source, &[step(14, [987654, 0, 0, 0])]).is_err());
     }
 
     #[test]
