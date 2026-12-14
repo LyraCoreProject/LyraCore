@@ -569,6 +569,8 @@ impl Source {
         let mut definitions: BTreeMap<u32, Vec<String>> = BTreeMap::new();
         let mut findings = Findings::new();
         let mut used_texts = BTreeSet::new();
+        // Eastern Plaguelands defense messages have no creature speaker.
+        used_texts.extend(self.broadcasts.range(13629..=13638).map(|(&id, _)| id));
         // Native scripts can summon these speakers without a local DB spawn
         // or a talk command in the EventAI and relay graph.
         for (speaker, lines) in [

@@ -206,6 +206,7 @@ fn arathi(name: &str) -> Standalone {
             ("horde_start_loc", &889),
             ("alliance_start_o", &0.0),
             ("horde_start_o", &0.0),
+            ("player_loot_id", &0),
         ],
     );
     graveyard(&shard, 890, ALLIANCE_START);

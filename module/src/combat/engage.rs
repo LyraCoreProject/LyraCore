@@ -564,7 +564,7 @@ pub(crate) fn script_combat_stop(ctx: &ReducerContext, unit: &WorldEntity) {
 }
 
 /// vmangos `Unit::CombatStop(true)`.
-fn stop_combat(ctx: &ReducerContext, guid: u64) {
+pub(crate) fn stop_combat(ctx: &ReducerContext, guid: u64) {
     crate::spell::break_channel(ctx, guid);
     let attackers: Vec<u64> = ctx
         .db

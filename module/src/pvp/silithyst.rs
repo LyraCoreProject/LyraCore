@@ -29,6 +29,7 @@ struct Side {
     credit: u32,
     flag: u32,
     announcer: u32,
+    victory: &'static str,
     lines: [u32; 4],
     bags: &'static [u64],
 }
@@ -40,6 +41,7 @@ const SIDES: [Side; 2] = [
         credit: 17090,
         flag: 29894,
         announcer: 17080,
+        victory: "The Alliance has collected 200 silithyst!", // mangos_string 10050
         lines: [13479, 13480, 13481, 13470],
         bags: &[
             9496, 9497, 9498, 9499, 9500, 9501, 9502, 9503, 9504, 9507, 9508,
@@ -51,6 +53,7 @@ const SIDES: [Side; 2] = [
         credit: 18199,
         flag: 29895,
         announcer: 17079,
+        victory: "The Horde has collected 200 silithyst!", // mangos_string 10049
         lines: [13476, 13477, 13478, 13469],
         bags: &[
             13566, 13567, 13568, 13582, 13583, 13584, 13585, 13587, 13588, 13589, 13590, 13591,
@@ -303,6 +306,8 @@ pub(crate) fn collect(ctx: &ReducerContext, player: &WorldEntity, trigger: u32) 
         }
     }
     if won {
+        // The DBC-locale string says 200 even with a custom resource target.
+        crate::native::pvp::zone_text(ctx, ZONES[0], faction.victory);
         let control = ctx.db.game_silithyst_control();
         control.map_id().delete(1);
         control.insert(SilithystControl {

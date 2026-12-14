@@ -1810,7 +1810,9 @@ The `battlegrounds` Import Family owns five of them and loads them through the R
   `kind`. `alliance_start_loc` and `horde_start_loc` are `game_graveyard` ids; `alliance_start_o`
   and `horde_start_o` are the facings vmangos keeps in `world_safe_locs_facing`. The four win and
   lose spells name the Marks of Honor a battle's end gives: the Module reads the item and count
-  from each spell's create-item effect instead of casting it.
+  from each spell's create-item effect instead of casting it. `player_loot_id` preserves the patch's
+  player corpse loot template for Alterac Valley. Existing rows default to zero until the next
+  `battlegrounds` import. Insignia removal remains unimplemented.
 - `game_battlemaster`: the battleground type a creature entry is a battlemaster of.
 - `game_battleground_spawn`: one authored spawn that a Battleground Event shows and hides. `spawn`
   is the instance-zero identity the `creatures` or `gameobjects` family gave the spawn, and

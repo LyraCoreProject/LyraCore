@@ -10,6 +10,8 @@ scenarios = ["plaguelands_towers"]
 deliberate_deviations = []
 prerequisites = ["The matching OutdoorPvP zone script is enabled at patch 1.12."]
 tests = [
+    { path = "module/src/pvp/plaguelands.rs", function = "only_a_takeover_from_grey_and_the_published_sweep_announce_control", rung = "unit" },
+    { path = "module/src/native/pvp.rs", function = "defense_length_includes_the_terminator_and_counts_utf8_bytes", rung = "unit" },
     { path = "module/src/spell/cast/scripted_effect.rs", function = "tower_capture_chains_credit_only_through_players", rung = "unit" },
     { path = "module/src/pvp/plaguelands/services.rs", function = "eastwall_formation_requires_its_commander_and_keeps_missing_slots", rung = "unit" },
     { path = "module/src/pvp/plaguelands.rs", function = "imported_timing_caps_both_directions_and_keeps_partial_seconds", rung = "unit" },
@@ -33,10 +35,10 @@ symbol = "OutdoorPvPEP::BuffTeams"
 status = "unverified"
 
 [[known_gaps]]
-description = "Players across the map miss the localized SMSG_DEFENSE_MESSAGE for each takeover and the extra announcement for controlling all four towers."
+description = "Tower defense announcements use the imported default text for all sessions. Players using another locale do not receive translated text."
 path = "module/src/pvp/plaguelands.rs"
 symbol = "update_plaguelands"
-evidence = "vmangos d9173eca OutdoorPvPEP.cpp ChangeState and Update call Maps/Map.cpp SendDefenseMessage. The Module updates zone participants without broadcasting those texts to the map."
+evidence = "vmangos d9173eca OutdoorPvPEP.cpp ChangeState and Update call Maps/Map.cpp SendDefenseMessage. Map::SendDefenseMessage selects the session database locale. The Module imports the default male and female broadcast strings."
 
 [[known_gaps]]
 description = "The Module assumes the event is enabled on map 0 and sets up the banners on first zone entry."

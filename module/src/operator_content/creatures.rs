@@ -192,6 +192,13 @@ pub struct CreatureCastEdit {
 }
 
 #[derive(SpacetimeType, Clone)]
+pub struct CreatureHonorFlags {
+    pub creature_entry: u32,
+    pub civilian: bool,
+    pub racial_leader: bool,
+}
+
+#[derive(SpacetimeType, Clone)]
 pub enum CreatureEdit {
     CreateCreature(CreatureCreate),
     UpdateCreature(CreatureUpdate),
@@ -201,6 +208,7 @@ pub enum CreatureEdit {
     SetSkinningLoot(SkinningLootRows),
     SetCreatureSpells(CreatureSpells),
     SetCreatureCast(CreatureCastEdit),
+    SetCreatureHonorFlags(CreatureHonorFlags),
 }
 
 /// Applies edits in order; a Refusal rolls back rows, despawns and queued packets.
@@ -407,6 +415,18 @@ fn apply(
         }
         CreatureEdit::SetCreatureSpells(edit) => {
             replace_spells(ctx, ids, edit).map(|log| (log, None))
+        }
+        CreatureEdit::SetCreatureHonorFlags(edit) => {
+            let entry = edit.creature_entry;
+            let mut row = editable_creature(ctx, entry)?;
+            let change = format!(
+                "creature {entry}: civilian {} -> {}, racial_leader {} -> {}",
+                row.civilian, edit.civilian, row.racial_leader, edit.racial_leader
+            );
+            row.civilian = edit.civilian;
+            row.racial_leader = edit.racial_leader;
+            ctx.db.game_creature_template().entry().update(row);
+            Ok((change, Some(entry)))
         }
         CreatureEdit::SetCreatureCast(edit) => {
             editable_creature(ctx, edit.creature_entry)?;
