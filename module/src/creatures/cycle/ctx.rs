@@ -3078,6 +3078,13 @@ impl ThreatSink for CtxWorld<'_> {
     fn taunted_onto(&self, guid: u64) -> Option<u64> {
         crate::threat::forced_target(self.ctx, guid, crate::time::now_ms(self.ctx))
     }
+    fn select_threat_victim(
+        &self,
+        fighter: &Fighter,
+        contenders: &[crate::threat::Contender],
+    ) -> Option<u64> {
+        crate::threat::select_current_victim(self.ctx, fighter.guid, fighter.victim, contenders)
+    }
     fn threat_sources(&self, guid: u64) -> Vec<super::ThreatSource> {
         let entities = self.ctx.db.game_world_entity();
         let Some(creature) = entities.guid().find(guid) else {

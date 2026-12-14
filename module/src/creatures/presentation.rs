@@ -912,6 +912,7 @@ pub(crate) fn model_extents(
             .game_display_combat_reach()
             .display_id()
             .find(unit.display_id)
+            .filter(|display| display.bounding_radius > 0.0)
             .map(|display| display.bounding_radius)
     } else {
         ctx.db

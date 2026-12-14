@@ -195,6 +195,9 @@ pub const KIND_AURA_BIT: u8 = 0x80;
 /// `p1` of an `A_PERIODIC_HEAL` or `A_PERIODIC_ENERGIZE` row whose tick restores this many percent
 /// of the unit's maximum health or mana: Spell.dbc aura 20 or 21, vmangos `SPELL_AURA_OBS_MOD_*`.
 pub const PERIODIC_PERCENT_OF_MAX: i32 = 1;
+/// A periodic power burn stores this offset plus its damage multiplier in hundredths.
+/// Ordinary energize rows keep zero, one, or the original aura number.
+pub const PERIODIC_POWER_BURN: i32 = 1 << 16;
 // Spell.dbc `attributes` bits are SPELL_ATTR_*; LyraCore `cast_flags` bits are CAST_FLAG_*.
 pub const SPELL_ATTR_PASSIVE: u32 = 0x40;
 pub const SPELL_ATTR_USES_RANGED_SLOT: u32 = 0x02;

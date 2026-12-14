@@ -38,7 +38,7 @@ fn deliver(ctx: &ReducerContext, caster: u64, audience: EventAudience, packet: P
 pub(crate) enum GoDelivery {
     /// The event itself.
     Pending,
-    /// [`cast_launch`], before the cast's effects ran.
+    /// The launch path delivered it separately.
     Sent,
 }
 
@@ -204,8 +204,30 @@ pub(crate) fn cast_launch(
     triggered: bool,
     reflect_result: u8,
 ) {
+    if let Some(go) = prepare_launch(ctx, launch, ground_point, units, triggered, reflect_result) {
+        go.send(ctx);
+    }
+}
+
+/// Keep the original target list and projectile even if an effect removes the victim or ammo.
+pub(crate) struct PreparedGo(u64, Packet);
+
+impl PreparedGo {
+    pub(crate) fn send(self, ctx: &ReducerContext) {
+        deliver(ctx, self.0, EventAudience::Everyone, self.1);
+    }
+}
+
+pub(crate) fn prepare_launch(
+    ctx: &ReducerContext,
+    launch: &SpellCastEvent,
+    ground_point: Option<(f32, f32, f32)>,
+    units: &[(u64, u8)],
+    triggered: bool,
+    reflect_result: u8,
+) -> Option<PreparedGo> {
     if ctx.db.game_native_player().count() == 0 {
-        return;
+        return None;
     }
     // A spell_scripts self-cast can place a persistent area at its unit target.
     // Spell::SetTargetMap adds the destination without dropping TARGET_FLAG_UNIT.
@@ -230,9 +252,13 @@ pub(crate) fn cast_launch(
         }
     };
     let ammo = projectile(ctx, launch);
-    for (audience, packet) in launch_messages(launch, ammo, go_targets, triggered) {
+    let mut packets = launch_messages(launch, ammo, go_targets, triggered);
+    // START and CAST_RESULT always precede effects. GO is the last launch packet.
+    let (_, go) = packets.pop()?;
+    for (audience, packet) in packets {
         deliver(ctx, launch.caster_guid, audience, packet);
     }
+    Some(PreparedGo(launch.caster_guid, go))
 }
 
 /// Spell::SendChannelStart uses the same ordered unit list as GO, including misses.
@@ -1158,6 +1184,28 @@ mod tests {
         assert!(packets[1..]
             .iter()
             .all(|(audience, _)| matches!(audience, EventAudience::Everyone)));
+    }
+
+    #[test]
+    fn an_immune_queued_strike_reports_the_victim_state_even_without_damage() {
+        let mut row = event();
+        row.spell_id = 78;
+        row.target_guid = 2;
+        row.is_completion = true;
+        row.cooldown_ms = 0;
+        row.swing_hit_info = 8;
+        for report in [
+            StrikeSwingReport::WithDamage,
+            StrikeSwingReport::WithoutDamage,
+        ] {
+            row.strike_swing_report = report as u8;
+            let packets = cast_event_messages(&row, None, Some(GoTargets::Unit));
+            let opcodes: Vec<_> = packets.iter().map(|(_, packet)| packet.opcode).collect();
+            assert_eq!(opcodes, [codec::SMSG_CAST_RESULT_OPCODE, 0x0132, 0x014a]);
+            // The four trailing words are victim state, attacker state, spell and block.
+            let body = &packets[2].1.body;
+            assert_eq!(&body[body.len() - 16..body.len() - 12], &7u32.to_le_bytes());
+        }
     }
 
     #[test]

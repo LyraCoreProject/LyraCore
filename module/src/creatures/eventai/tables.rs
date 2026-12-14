@@ -89,6 +89,10 @@ pub struct CreatureAiSpellMetadata {
     pub aura_2: u32,
     #[default(0u32)]
     pub aura_3: u32,
+    // SpellEntry metadata before effect normalization. 1 batches player casts, 2 also
+    // batches triggered and creature casts (Spirit Heal).
+    #[default(0u8)]
+    pub effect_delay: u8,
 }
 
 #[table(

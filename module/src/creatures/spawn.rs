@@ -684,6 +684,20 @@ pub(crate) fn try_insert_creature_entity(ctx: &ReducerContext, mut entity: World
     ) {
         entity.z = entity.z.max(floor);
     }
+    insert_at_chosen_height(ctx, entity);
+}
+
+// Totem::Create has already adjusted the ground position for a swimming owner.
+pub(super) fn insert_at_chosen_height(ctx: &spacetimedb::ReducerContext, mut entity: WorldEntity) {
+    let worn = super::event_data::wear_at_spawn(ctx, &mut entity);
+    if entity.owner_guid == 0 && !entity.has_trait(constants::creature_traits::ALWAYS_RUN) {
+        entity.movement_flags |= lyracore_shared::movement_flags::WALK_MODE;
+    }
+    // vmangos `Pet::InitStatsForLevel`: a 1.12 pet or guardian swings physical, whatever school its
+    // template names.
+    if entity.owner_guid != 0 {
+        entity.melee_school = 0;
+    }
     let payload = crate::hooks::CreatureSpawnPayload {
         guid: entity.guid,
         entry: entity.entry,

@@ -145,6 +145,66 @@ fn interrupt(ctx: &ReducerContext, unit: &WorldEntity) {
     );
 }
 
+// Spell::DoSpellHitOnUnit runs the knock back before DoAllEffectOnTarget deals damage.
+// Cleave's weapon and knock back effects can select different numbers of chain targets.
+pub(super) fn knock_back<'a>(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    victim: u64,
+    spell: &Spell,
+    hits: impl Iterator<Item = (&'a WorldEntity, super::AttackOutcome)> + Clone,
+) {
+    for effect in ctx
+        .db
+        .game_spell_effect()
+        .by_spell()
+        .filter(&spell.spell_id)
+        .filter(|e| e.kind == lyracore_shared::spell::taxonomy::E_KNOCK_BACK)
+    {
+        let selected = crate::spell::select_targets(
+            ctx,
+            attacker.guid,
+            victim,
+            &effect,
+            None,
+            spell,
+            crate::spell::Selection::default(),
+        );
+        for (unit, outcome) in hits.clone() {
+            if !knock_back_lands(unit.guid, outcome, &selected)
+                || crate::spell::is_immune_to_effect(ctx, attacker.guid, unit, spell, &effect)
+            {
+                continue;
+            }
+            let draw = crate::conformance_rolls::draw(
+                ctx,
+                crate::conformance_rolls::RollStream::Caster(attacker.guid),
+            );
+            let points = crate::spell::effect_amount(
+                effect.base_points,
+                effect.die_sides,
+                effect.per_level,
+                attacker.level,
+                spell.spell_level,
+                spell.max_level,
+                draw,
+            );
+            crate::spell::knock_back::knock_back(
+                ctx,
+                attacker.guid,
+                unit.guid,
+                &effect,
+                points,
+                None,
+            );
+        }
+    }
+}
+
+fn knock_back_lands(unit: u64, outcome: super::AttackOutcome, selected: &[u64]) -> bool {
+    !outcome.refuses_spell() && selected.contains(&unit)
+}
+
 fn bonus(ctx: &ReducerContext, attacker: &WorldEntity, strike: &Spell) -> u32 {
     let Some(effect) = ctx
         .db
@@ -174,6 +234,18 @@ fn bonus_points(effect: &SpellEffect, strike: &Spell, attacker_level: u32, roll:
 #[cfg(test)]
 mod tests {
     use super::bonus_points;
+
+    #[test]
+    fn cleave_knocks_back_only_selected_units_whose_swing_landed() {
+        use crate::combat::AttackOutcome::*;
+        let lands = |guid, hit| super::knock_back_lands(guid, hit, &[11, 12]);
+        assert!(lands(11, Normal));
+        assert!(lands(12, Crit));
+        assert!(!lands(13, Normal));
+        for avoided in [Miss, Resist, Dodge, Parry, Immune, Evade, Block] {
+            assert!(!lands(11, avoided));
+        }
+    }
     use crate::{Spell, SpellEffect};
 
     fn bonus(base_points: i32, die_sides: i32, per_level: f32) -> crate::SpellEffect {

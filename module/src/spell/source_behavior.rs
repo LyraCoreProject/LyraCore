@@ -2,12 +2,11 @@ use lyracore_shared::spell_custom as custom;
 use spacetimedb::ReducerContext;
 
 use super::{
-    apply_resistance, bonuses, shed_auras, CastGateRefusal, CastRefusalKind, CastRefusalReason,
-    A_FLAG, A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, A_PERIODIC_TRIGGER, CAST_FLAG_CHANNELED,
-    RESIST_ARMOR,
+    bonuses, shed_auras, CastGateRefusal, CastRefusalKind, CastRefusalReason, A_FLAG,
+    A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, A_PERIODIC_TRIGGER, CAST_FLAG_CHANNELED, RESIST_ARMOR,
 };
 use crate::game_world_entity;
-use crate::{game_aura, game_spell, Aura, Spell};
+use crate::{game_aura, game_spell, game_spell_effect, Aura, Spell};
 
 pub(crate) fn bonus_magnitude(points: i32, power: i32, coefficient: f32, flags: u32) -> i32 {
     if flags & custom::FIXED_DAMAGE != 0 {
@@ -16,6 +15,28 @@ pub(crate) fn bonus_magnitude(points: i32, power: i32, coefficient: f32, flags: 
         points.saturating_add((power as f32 * coefficient) as i32)
     } else {
         points
+    }
+}
+
+/// Snapshot the roll, since EffectPowerBurn can increase the amount after launch.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct MitigationRoll {
+    pub(crate) block_value: u32,
+    pub(crate) quarters: i8,
+    pub(crate) dither: u32,
+}
+
+impl MitigationRoll {
+    pub(crate) fn apply(self, damage: u32) -> SpellMitigation {
+        let blocked = self.block_value.min(damage);
+        let before_resist = damage.saturating_sub(blocked).min(i32::MAX as u32) as i32;
+        let after_resist =
+            super::rolls::damage_after_resistance(before_resist, self.quarters, self.dither);
+        SpellMitigation {
+            after_resist,
+            resisted: before_resist.saturating_sub(after_resist).max(0) as u32,
+            blocked,
+        }
     }
 }
 
@@ -33,7 +54,7 @@ pub(crate) fn mitigate_spell(
     caster: u64,
     target: u64,
     mut damage: f32,
-) -> SpellMitigation {
+) -> (u32, MitigationRoll) {
     let entities = ctx.db.game_world_entity();
     let units = entities
         .guid()
@@ -54,30 +75,43 @@ pub(crate) fn mitigate_spell(
     }
     let before_block = bonuses::round_damage(ctx, target, damage).max(0) as u32;
     // vmangos rolls every spell's partial block with the main-hand weapon skill (BASE_ATTACK).
+    let level = units.as_ref().map_or(0, |(caster, _)| caster.level);
     let blocks = units.filter(|_| caster != target);
-    let (before_resist, blocked) = blocks.map_or((before_block, 0), |(caster, target)| {
+    // Keep the entire block value even if the launch damage alone would cap it.
+    let block_value = blocks.map_or(0, |(caster, target)| {
         crate::combat::block_cast_spell(
             ctx,
             &caster,
             &target,
             hdr,
             crate::combat::AttackType::Melee,
-            before_block,
+            u32::MAX,
         )
+        .1
     });
-    let after_resist = apply_resistance(
-        ctx,
-        target,
-        caster,
-        hdr.school_mask,
-        before_resist as i32,
-        hdr.spell_id,
-    );
-    SpellMitigation {
-        after_resist,
-        resisted: (before_resist as i32).saturating_sub(after_resist).max(0) as u32,
-        blocked,
-    }
+    // A burn can exceed the shield even when it blocks the entire launch amount.
+    let (quarters, dither) = if before_block > block_value
+        || (before_block > 0
+            && hdr.speed_yps > 0.0
+            && ctx
+                .db
+                .game_spell_effect()
+                .by_spell()
+                .filter(&hdr.spell_id)
+                .any(|effect| effect.kind == super::E_POWER_BURN))
+    {
+        super::resist::resistance_roll(ctx, target, hdr.school_mask, level, hdr.spell_id, false)
+    } else {
+        (0, 0)
+    };
+    (
+        before_block,
+        MitigationRoll {
+            block_value,
+            quarters,
+            dither,
+        },
+    )
 }
 
 pub(crate) fn aura_casters_coexist(hdr: &Spell, kind: u8) -> bool {

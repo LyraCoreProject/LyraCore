@@ -57,12 +57,13 @@ pub(crate) const PROC_FLAG_SUCCESSFUL_OFFHAND_HIT: u32 = 0x0080_0000;
 pub(crate) const PROC_EX_NORMAL_HIT: u32 = 0x0000_0001;
 pub(crate) const PROC_EX_CRITICAL_HIT: u32 = 0x0000_0002;
 pub(crate) const PROC_EX_MISS: u32 = 0x0000_0004;
-const PROC_EX_RESIST: u32 = 0x0000_0008;
+pub(crate) const PROC_EX_RESIST: u32 = 0x0000_0008;
 pub(crate) const PROC_EX_DODGE: u32 = 0x0000_0010;
 pub(crate) const PROC_EX_PARRY: u32 = 0x0000_0020;
 pub(crate) const PROC_EX_BLOCK: u32 = 0x0000_0040;
 pub(crate) const PROC_EX_IMMUNE: u32 = 0x0000_0100;
 pub(crate) const PROC_EX_ABSORB: u32 = 0x0000_0400;
+const PROC_EX_PERIODIC_POSITIVE: u32 = 0x0004_0000;
 const PROC_EX_NO_PERIODIC: u32 = 0x0002_0000;
 const PROC_EX_CAST_END: u32 = 0x0008_0000;
 pub(crate) const PROC_EX_TRIGGER_ALWAYS: u32 = 0x0001_0000;
@@ -344,6 +345,9 @@ pub(crate) fn trap_cast_can_trigger(spell: &crate::Spell) -> bool {
 // Unit::CalculateMeleeDamage checks damage before absorbs, Aura::PeriodicTick after.
 // A direct spell also counts a landed hit whose block or resist removed all damage.
 fn taken_damage_bits(hit: &Hit, victim_bits: u32, (result, amount): (u32, u32)) -> u32 {
+    if result & PROC_EX_PERIODIC_POSITIVE != 0 {
+        return victim_bits;
+    }
     let landed = result & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) != 0;
     let damage = amount > 0
         || (!hit.periodic
@@ -483,7 +487,8 @@ fn event_matches(profile: &ProcProfile, side: ProcSide, hit: &ProcHit) -> bool {
         return false;
     }
     if profile.proc_ex == 0 {
-        return hit.result & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) != 0;
+        return hit.result & PROC_EX_PERIODIC_POSITIVE == 0
+            && hit.result & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) != 0;
     }
     if profile.proc_ex & PROC_EX_TRIGGER_ALWAYS != 0 {
         return true;
@@ -945,7 +950,7 @@ pub(crate) fn run_trap_activation_proc_pass(
     );
 }
 
-/// The periodic damage ticks of one Aura pass, whose procs fire once the pass has dealt them all.
+/// The periodic ticks of one Aura pass, whose procs fire once the pass has dealt them all.
 pub(crate) struct PeriodicHits(Vec<PeriodicHit>);
 
 enum Victim {
@@ -968,6 +973,7 @@ struct PeriodicHit {
     target_guid: u64,
     hit: Hit,
     damage: u32,
+    result: u32,
     crossing: bool,
 }
 
@@ -991,12 +997,42 @@ impl PeriodicHits {
             target_guid,
             hit,
             damage,
+            result: PROC_EX_NORMAL_HIT,
             crossing: crosses_fifth(health.saturating_sub(damage), maximum, damage.min(health)),
         });
     }
 
-    /// vmangos `Aura::PeriodicTick` raises PROC_EX_NORMAL_HIT, never PROC_EX_ABSORB. Each unit's
-    /// Auras are read once a pass to skip a tick no proc Aura on either side can match.
+    pub(super) fn note_heal(&mut self, aura: &Aura, hit: Hit, effective: u32, full: bool) {
+        self.0.push(PeriodicHit {
+            caster_guid: aura.caster_guid,
+            target_guid: aura.target_guid,
+            hit,
+            damage: if full { 1 } else { effective },
+            result: PROC_EX_NORMAL_HIT | PROC_EX_PERIODIC_POSITIVE,
+            crossing: false,
+        });
+    }
+
+    pub(super) fn note_burn(
+        &mut self,
+        aura: &Aura,
+        hit: Hit,
+        damage: u32,
+        absorbed: u32,
+        health: u32,
+        maximum: u32,
+    ) {
+        self.0.push(PeriodicHit {
+            caster_guid: aura.caster_guid,
+            target_guid: aura.target_guid,
+            hit,
+            damage,
+            result: landed_result(&hit, absorbed),
+            crossing: crosses_fifth(health.saturating_sub(damage), maximum, damage.min(health)),
+        });
+    }
+
+    /// Each unit's Auras are read once a pass to skip a tick no proc Aura can match.
     pub(crate) fn fire(self, ctx: &ReducerContext, killed: impl Fn(u64) -> bool) {
         let mut carried_flags: std::collections::HashMap<u64, u32> =
             std::collections::HashMap::new();
@@ -1007,7 +1043,7 @@ impl PeriodicHits {
         };
         for tick in self.0 {
             let (dealer_bits, victim_bits) = hit_bits(&tick.hit);
-            let outcome = (PROC_EX_NORMAL_HIT, tick.damage);
+            let outcome = (tick.result, tick.damage);
             let victim_bits = taken_damage_bits(&tick.hit, victim_bits, outcome);
             if proc_flags_on(tick.caster_guid) & dealer_bits == 0
                 && proc_flags_on(tick.target_guid) & victim_bits == 0
@@ -1496,6 +1532,35 @@ fn aura_proc(
             };
         }
     }
+    if let Some(script) = periodic_class_script(row) {
+        let Some(raising) = hit.spell else {
+            return AuraProc::Failed;
+        };
+        let Some(recipient) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(counterparty_guid)
+            .filter(|unit| !unit.dead)
+        else {
+            return AuraProc::Failed;
+        };
+        let Some(child) = periodic_child(
+            script,
+            row.amount,
+            raising.family_name,
+            raising.family_flags,
+            recipient.power_type(),
+            || ctx.random::<u32>() % 100,
+        ) else {
+            return AuraProc::Failed;
+        };
+        return if cast_proc(ctx, row, child, recipient.guid, raising_spell) {
+            AuraProc::Fired
+        } else {
+            AuraProc::Failed
+        };
+    }
     if let Some(script) = class_script(row) {
         let visual = || triggering_spell(ctx, raising_spell).map(|s| s.visual_id);
         let Some((trigger, target)) = script.cast(row.target_guid, counterparty_guid, visual)
@@ -1658,6 +1723,25 @@ fn dummy_proc(
     victim: u64,
     hit: &ProcHit,
 ) -> AuraProc {
+    if row.spell_id == 15286 {
+        if row.caster_guid != victim || !living(ctx, victim) {
+            return AuraProc::Failed;
+        }
+        let healing =
+            bonuses::round_damage(ctx, victim, row.amount as f32 * hit.amount as f32 / 100.0)
+                .max(1);
+        let request = CastRequest::new(victim, 15290, row.level, victim);
+        let origin = CastOrigin::AuraTriggered {
+            source_spell: row.spell_id,
+            raising_spell: hit.spell.map_or(0, |spell| spell.spell_id),
+            added_points: 0,
+        };
+        return if super::cast::resolve::custom_cast(ctx, request, origin, healing).is_ok() {
+            AuraProc::Fired
+        } else {
+            AuraProc::Failed
+        };
+    }
     if row.spell_id == crate::creatures::viscidus::FREEZE {
         let source = hit.spell.map(|spell| (spell.spell_id, spell.school_mask));
         return if crate::creatures::viscidus::frozen_hit(ctx, row, source) {
@@ -1922,6 +2006,8 @@ fn takes_part(holder: &[Aura]) -> bool {
         holder.iter().any(|row| {
             is_proc_kind(row.eff_kind)
                 || class_script(row).is_some()
+                || periodic_class_script(row).is_some()
+                || (row.eff_kind == A_FLAG && row.spell_id == 15286)
                 || set_bonus::handles(row)
                 || super::shaman::heal_proc(row)
                 || (row.eff_kind == A_FLAG
@@ -2019,6 +2105,34 @@ enum ClassScript {
     Nightfall,
     Blizzard(u32),
     CorruptedHealing,
+}
+
+// HandleOverrideClassScriptAuraProc, scripts on Improved Mend Pet and Dreamwalker Raiment.
+fn periodic_class_script(row: &Aura) -> Option<i32> {
+    (row.eff_kind == A_FLAG && row.eff_p1 == 112 && matches!(row.eff_p0, 4086 | 4087 | 4533 | 4537))
+        .then_some(row.eff_p0)
+}
+
+fn periodic_child(
+    script: i32,
+    chance: i32,
+    family: u8,
+    flags: u64,
+    power: u8,
+    roll: impl FnOnce() -> u32,
+) -> Option<u32> {
+    use lyracore_shared::{packing::power_type, spell::taxonomy::SPELL_FAMILY_DRUID};
+    match script {
+        4086 | 4087 if roll() < chance.max(0) as u32 => Some(24406),
+        4533 if family == SPELL_FAMILY_DRUID && flags & 0x10 != 0 => match power {
+            power_type::MANA => Some(28722),
+            power_type::RAGE => Some(28723),
+            power_type::ENERGY => Some(28724),
+            _ => None,
+        },
+        4537 if family == SPELL_FAMILY_DRUID && flags & 0x40 != 0 => Some(28750),
+        _ => None,
+    }
 }
 
 fn class_script(row: &Aura) -> Option<ClassScript> {
@@ -2741,6 +2855,41 @@ mod tests {
         assert_eq!(absorbed_fear_chance(5, 8, false, false, 25), 0.5);
         assert_eq!(absorbed_fear_chance(5, 60, true, false, 0), 0.0);
         assert_eq!(absorbed_fear_chance(7, 60, true, false, 5000), 0.0);
+    }
+
+    #[test]
+    fn periodic_heals_raise_positive_events_and_choose_the_recipients_power_bonus() {
+        use lyracore_shared::{packing::power_type, spell::taxonomy::SPELL_FAMILY_DRUID};
+        let mut ticks = PeriodicHits::new();
+        let aura = aura(774, A_PERIODIC_HEAL, 0);
+        ticks.note_heal(&aura, periodic_tick(), 0, true);
+        let tick = &ticks.0[0];
+        assert_eq!(tick.damage, 1);
+        assert_eq!(tick.result, PROC_EX_NORMAL_HIT | PROC_EX_PERIODIC_POSITIVE);
+        assert_eq!(
+            taken_damage_bits(
+                &tick.hit,
+                PROC_FLAG_TAKE_HARMFUL_PERIODIC,
+                (tick.result, tick.damage)
+            ),
+            PROC_FLAG_TAKE_HARMFUL_PERIODIC
+        );
+        for (pool, spell) in [
+            (power_type::MANA, 28722),
+            (power_type::RAGE, 28723),
+            (power_type::ENERGY, 28724),
+        ] {
+            assert_eq!(
+                periodic_child(4533, 0, SPELL_FAMILY_DRUID, 0x10, pool, || panic!()),
+                Some(spell)
+            );
+        }
+        assert_eq!(
+            periodic_child(4537, 0, SPELL_FAMILY_DRUID, 0x40, 0, || panic!()),
+            Some(28750)
+        );
+        assert_eq!(periodic_child(4086, 15, 9, 0, 0, || 14), Some(24406));
+        assert_eq!(periodic_child(4087, 50, 9, 0, 0, || 50), None);
     }
 
     #[test]

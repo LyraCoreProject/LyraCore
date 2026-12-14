@@ -877,59 +877,50 @@ path = "module/src/spell/death_triggers.rs"
 function = "death_marks_show_visible_self_casts_with_a_caster_guard_only_for_frost"
 rung = "unit"
 
-[[known_gaps]]
-description = "A missile with both launch damage and Power Burn logs one combined hit but mitigates the two amounts separately. With partial resistance or block the total can differ."
+[[tests]]
 path = "module/src/spell/cast/impact.rs"
-symbol = "apply_impact_effects"
-evidence = "Source reading, not measured. SpellEffects.cpp EffectPowerBurn adds to m_damage before Spell.cpp DoAllEffectOnTarget calls CalculateAbsorbResistBlock once. LyraCore stores launch mitigation before the target's mana at impact is known. Wail of Souls (17631) has both effects in the latest spell_template build through 5875."
+function = "power_burn_and_launch_damage_share_one_block_and_one_partial_resist"
+rung = "unit"
 
-[[known_gaps]]
-description = "A travelling spell adds its table threat, flags its caster for PvP and runs its weapon-roll reacts at launch. vmangos adds the threat when the spell first reaches a unit, flags for PvP when it hits, and runs the reacts and procs of an avoided hit at impact."
+[[tests]]
+path = "module/src/spell/cast/impact.rs"
+function = "the_first_arrival_carries_table_threat_once_even_when_it_missed"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "an_immune_queued_strike_reports_the_victim_state_even_without_damage"
+rung = "unit"
+
+[[tests]]
 path = "module/src/spell/cast/resolve.rs"
-symbol = "run_spell_effects"
-evidence = "Source reading, not measured. At d9173eca, Spell::handle_delayed calls _handle_immediate_phase, which calls HandleThreatSpells, on its first run; DoSpellHitOnUnit flags the caster through SetInCombatWithVictim and UpdatePvP; DoAllEffectOnTarget raises the avoided hit's procs. run_spell_effects calls add_table_threat, pvp::spell_targeted and CastTargets::answer in the cast."
+function = "follow_ups_visit_only_units_that_already_arrived"
+rung = "unit"
 
-[[known_gaps]]
-description = "A queued strike refused as immune, like one that misses or is dodged or parried, sends no SMSG_ATTACKERSTATEUPDATE. vmangos sends the next-swing spell's attack state with the victim state of its miss."
-path = "module/src/native/combat.rs"
-symbol = "combat_event"
-evidence = "Source reading, not measured. At d9173eca, Spell::DoAllEffectOnTarget calls SendMeleeAttackingStateUpdate for a next-melee-swing spell that deals no damage, with SpellMissInfoToVictimState of its miss; combat_event skips the attack state for a spell swing."
-
-[[known_gaps]]
-description = "A Follow-up Cast fires when its spell resolves, not when a spell with travel time reaches the unit; no current follow-up spell has travel time."
+[[tests]]
 path = "module/src/spell/cast/resolve.rs"
-symbol = "cast_follow_up"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp runs a spell script's OnAfterHit from DoAllEffectOnTarget, at impact for a spell with speed; run_spell_effects calls cast_follow_up for every hit target before a scheduled impact lands."
+function = "a_direct_tame_announces_its_channel_at_launch_without_a_periodic_aura"
+rung = "unit"
 
-[[known_gaps]]
-description = "A channel that carries a tame effect itself sends its SMSG_SPELL_START with the channel duration as a cast time, and sends its SMSG_SPELL_GO only when the channel completes. vmangos sends START, then the GO and MSG_CHANNEL_START when the channel begins. No World Source spell is such a channel: the two spells with effect 55, 2650 and 13481, are not channels, and Tame Beast (1515) tames through its periodic trigger, so it starts as any other channel does. Only the test fixture TEST_TAME_BEAST_SPELL takes this path."
+[[tests]]
 path = "module/src/spell/cast/resolve.rs"
-symbol = "begin_loaded_cast"
-evidence = "Source reading, not measured; the World Source count is a spell_template query at 464179081673cfd240f7ffe7f0daf96bca0b5a70. At d9173eca, Spell.cpp Spell::cast calls handle_immediate for a channeled spell, which sends SMSG_SPELL_GO and then SendChannelStart. LyraCore: begin_loaded_cast schedules a completed_channel cast and inserts a Start row with cast_time_ms set to the duration; launch_cast sends the GO at completion."
+function = "only_immediate_instakill_and_spawn_send_go_after_effects"
+rung = "unit"
 
-[[known_gaps]]
-description = "A cast with an instant-kill or spawn effect sends its SMSG_SPELL_GO before its effects. vmangos sends that GO after the effects."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "launch_cast"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp:3816-3822 Spell::handle_immediate sends SMSG_SPELL_GO before the effects unless the spell has SPELL_EFFECT_INSTAKILL or SPELL_EFFECT_SPAWN, and then sends it after them (Spell.cpp:3875-3876)."
+[[tests]]
+path = "module/src/trade.rs"
+function = "a_trade_enchant_resolves_only_the_open_partners_nontransferred_slot"
+rung = "unit"
 
-[[known_gaps]]
-description = "Triggered casts check reagents for a supplied foreign item, but trade-slot targets do not always reach the ownership check."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "reagents_are_paid_elsewhere"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp:7069-7076 Spell::IgnoreItemRequirements returns false for a triggered spell whose item target is not the caster's; every Triggered Cast request carries no item_target, and no shipped spell is known to reach it."
-
-[[known_gaps]]
-description = "Nightfall and Improved Blizzard now handle qualifying periodic events. Vampiric Embrace still lacks its periodic healing handler. Heal, energize and Power Burn ticks do not dispatch all qualifying procs, including Improved Mend Pet and the druid Tier 3 bonuses."
+[[tests]]
 path = "module/src/spell/proc.rs"
-symbol = "aura_proc"
-evidence = "Source reading, not measured. A damaging tick also raises PROC_FLAG_TAKEN_ANY_DAMAGE, which 18 more such Auras match: the 12 Engineering bomb and grenade stuns (4064 to 4069, 12421, 12543, 12562, 13808, 19769, 19784), Wyvern Sting (19386, 24132, 24133), Battlegear of Might (21838), Reactive Mana (21334) and Drowning Death (16563). At d9173eca, UnitAuraProcHandler.cpp HandleOverrideClassScriptAuraProc casts 17941 for script 4309 (Nightfall), 12484 to 12486 for Improved Blizzard and 24406 for Improved Mend Pet; HandleDummyAuraProc case 15286 heals the party; SpellAuras.cpp Aura::PeriodicTick raises the periodic flags for heal (6067-6084) and Power Burn (6348-6352) ticks. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry, with procFlags or a nonzero spell_proc_event override & 0xC0000; the 7 have Aura 42 or 43 or procCharges above zero."
+function = "periodic_heals_raise_positive_events_and_choose_the_recipients_power_bonus"
+rung = "unit"
 
-[[known_gaps]]
-description = "Furor's form-entry spell has no triggering spell, so it never carries reagents. No 1.12 spell data differs today."
+[[tests]]
 path = "module/src/form/mod.rs"
-symbol = "cast_entry_chance_spell"
-evidence = "At d9173eca, SpellAuras.cpp:2552 and :2558 cast 17099 and 17057 with the Furor Aura as triggeredByAura. cast_entry_chance_spell uses cast_triggered."
+function = "furor_uses_the_entering_form_aura_as_the_childs_reagent_source"
+rung = "unit"
 
 [[tests]]
 path = "importer/src/vmangos_spell.rs"
@@ -2131,22 +2122,20 @@ path = "module/tests/taming_rod_quests.rs"
 function = "a_quest_complete_effect_meets_no_event_without_the_quest_or_for_a_failed_quest"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Effect 114 uses the active melee victim as a proxy for the threat manager's current victim. Without a companion taunt Aura it does not immediately switch aggro or send DONT_REPORT for a redundant cast."
+[[tests]]
 path = "module/src/threat.rs"
-symbol = "taunt"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectTaunt; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleModTaunt; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::TauntApply and Unit::TauntFadeOut; ThreatManager.cpp ThreatManager::tauntApply; spell_template at build 5875 in the vmangos 4641790 snapshot, effect 114 counted by query."
+function = "taunt_checks_the_attack_but_takes_aggro_from_the_current_threat_reference"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/threat_victim_margin.rs"
 function = "direct_taunt_copies_the_victim_even_below_the_highest_contender"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "A queued on-next-swing strike runs only its weapon damage, so the knock back of Cleave 20666 (effects 58 and 98) throws nobody; vmangos casts the whole spell at the swing. It is the one physical on-next-swing spell with effect 98."
+[[tests]]
 path = "module/src/combat/queued_strike.rs"
-symbol = "damage"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectKnockBack; spell_template at build 5875 in the vmangos 4641790 snapshot, attributes & 0x404 with effect 98 and school 0 counted by query."
+function = "cleave_knocks_back_only_selected_units_whose_swing_landed"
+rung = "unit"
 
 [[tests]]
 path = "module/src/spell/knock_back.rs"
@@ -2253,11 +2242,10 @@ path = "module/src/native/spell.rs"
 function = "channel_targets_use_full_guids_in_cast_order_and_skip_an_empty_list"
 rung = "unit"
 
-[[known_gaps]]
-description = "Creature run speed uses the template rate even when a mount or alternate display has its own speed override. A zero template rate uses the NPC default without consulting the native display."
-path = "module/src/native/aura.rs"
-symbol = "movement"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_channel.toml"
+[[tests]]
+path = "module/src/modifiers/speed.rs"
+function = "creature_speed_prefers_mount_then_changed_display_then_template_then_native"
+rung = "unit"
 
 [[tests]]
 path = "importer/src/spell.rs"
@@ -2289,17 +2277,15 @@ path = "module/tests/totem_summon.rs"
 function = "a_passive_totem_pulses_and_replacement_starts_a_timed_attack"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Active totems search on the creature tick using center distance and reject stealth outright. They lack model-edge range and full visibility detection. With multiple attackers the owner's helper picks the lowest guid. Periodic totem spells use the ordinary Aura schedule and depend on support for each child effect."
+[[tests]]
 path = "module/src/creatures/totem.rs"
-symbol = "victim"
-evidence = "vmangos d9173eca Totem.cpp Totem::Summon and Totem::Update, TotemAI.cpp TotemAI::UpdateAI, GridNotifiers.h NearestAttackableUnitInObjectRangeCheck. World Source creature_template through patch 10 joined to spell_template through build 5875 gives 97 templates with a totem spell, including 8 timed attacks and 38 periodic self triggers."
+function = "totem_search_compares_model_edges_and_excludes_the_exact_boundary"
+rung = "unit"
 
-[[known_gaps]]
-description = "Elemental totems use the ordinary creature floor adjustment and the default visibility radius. Placement omits collision alternatives and the five-yard height correction. Owner loss is checked at most every 500 ms of scheduled summon time. Summons omit the created-by-spell field and spawn and despawn animations."
-path = "module/src/creatures/eventai/mobility.rs"
-symbol = "summon_totem"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectSummonTotem and src/game/Objects/Totem.cpp Totem::Create, Totem::Update, Totem::Summon and Totem::UnSummon."
+[[tests]]
+path = "module/src/creatures/totem.rs"
+function = "totems_avoid_occupied_or_occluded_points_and_correct_only_heights_over_five_yards"
+rung = "unit"
 
 
 [[tests]]
@@ -2557,11 +2543,10 @@ function = "feign_resist_precedes_cancel_combat_and_both_have_empty_bodies"
 rung = "unit"
 
 
-[[known_gaps]]
-description = "A Character's non-triggered spell with delayable effects lands on another unit within the cast. vmangos holds those effects until the next 400 ms batching boundary of the world timer, so effects cast in the same window land together, and effects that must be delayed always wait. The caster's own target and Sap-style spells on creatures are exempt."
+[[tests]]
 path = "module/src/spell/cast/impact.rs"
-symbol = "impact_toward"
-evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:829-863 CanDelaySpellDueToBatching and GetSpellBatchingEffectDelay, src/game/World.cpp:3236-3241 GetDelayUntilNextSpellBatchingInterval; World.cpp:997 and mangosd.conf.dist.in:1352 Spell.EffectDelay = 400. LyraCore module/src/spell/cast/impact.rs:118-127 returns None (lands in the cast) for a zero-speed spell."
+function = "player_effects_share_the_next_batch_except_self_and_peaceful_creatures"
+rung = "unit"
 
 [[tests]]
 path = "module/src/native/aura.rs"

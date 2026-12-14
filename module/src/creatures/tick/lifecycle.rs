@@ -169,6 +169,10 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     use crate::areatrigger::named::timed::game_murloc_wave;
     ctx.db.game_murloc_wave().creature_guid().delete(guid);
     crate::creatures::aq_actors::corpse_removed(ctx, guid);
+    // Timed expiry removes its schedule first and sends this packet itself.
+    if super::super::eventai::mobility::totem_slot(ctx, guid).is_some() {
+        crate::native::object::totem_despawn_anim(ctx, guid);
+    }
     crate::instance::stratholme::residents::forget(ctx, guid);
     crate::creatures::u2_b::forget(ctx, guid);
     crate::creatures::demetria::forget(ctx, guid);

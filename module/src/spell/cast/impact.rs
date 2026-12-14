@@ -2,10 +2,14 @@ use spacetimedb::{ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp};
 
 use super::depth::TriggerLink;
 
-use super::resolve::{engage_refusing_unit, CastRequest, LoadedSpell, UnitLogs};
+use super::resolve::{
+    engage_refusing_unit, CastRequest, FollowUpInProgress, LoadedSpell, UnitLogs,
+};
 use super::targeting::{apply_effect, roll_spell_damage, SpellDamageRoll};
 use crate::geometry::projectile_travel_ms;
 use crate::spell::proc;
+use crate::spell::source_behavior::MitigationRoll;
+use crate::spell::tables::ImpactThreatTarget;
 use crate::spell::{
     CAST_MISS_EVADE, E_DAMAGE, E_ENERGIZE, E_FINISHER_DAMAGE, E_HEAL, E_HEAL_MAX_HEALTH,
     E_JUDGEMENT, E_POWER_BURN, E_WEAPON_STRIKE, KIND_AURA_BIT,
@@ -18,12 +22,53 @@ use crate::{
 // `PendingSpellImpact` holds the points of effects 0 to 2, as many as vmangos `MAX_EFFECT_INDEX`.
 const IMPACT_EFFECTS: u8 = 3;
 
+// Spell::CanDelaySpellDueToBatching. The source effects used for classification
+// are retained at import, including cases where several DBC effects fold into one.
+pub(super) fn batches(
+    ctx: &ReducerContext,
+    spell: &LoadedSpell,
+    caster: u64,
+    triggered: bool,
+) -> bool {
+    use crate::game_creature_ai_spell_metadata;
+    use lyracore_shared::spell::taxonomy::E_INTERRUPT;
+    let hdr = &spell.header;
+    let mode = ctx
+        .db
+        .game_creature_ai_spell_metadata()
+        .spell_id()
+        .find(hdr.spell_id)
+        .map_or(0, |row| row.effect_delay);
+    let crowd_control = !hdr.channelled()
+        && !spell.effects.iter().any(|e| e.kind == E_INTERRUPT)
+        && crate::spell::stacking::dr_category(hdr, &spell.effects, false).is_some();
+    batch_cast(
+        mode,
+        crowd_control,
+        triggered,
+        lyracore_shared::guid::high(caster) == 0,
+    )
+}
+
+fn batch_cast(mode: u8, crowd_control: bool, triggered: bool, player: bool) -> bool {
+    mode == 2 || (player && !triggered && (mode == 1 || crowd_control))
+}
+
+fn batch_delay_micros(now: u64, own_target: bool, chain: bool, peaceful_creature: bool) -> u64 {
+    const INTERVAL: u64 = 400_000;
+    if (own_target && !chain) || peaceful_creature {
+        return 0;
+    }
+    INTERVAL - now % INTERVAL
+}
+
 /// Each unit a travelling spell reaches after its flight, with what lands there.
 pub(super) struct SpellFlights<'a> {
     hdr: &'a Spell,
     request: &'a CastRequest,
     triggered: bool,
     aura_triggered: bool,
+    batching: bool,
     // Each unit asked about, in first-asked order; `None` when the spell reaches it in the cast.
     flights: Vec<(u64, Option<PendingSpellImpact>)>,
 }
@@ -34,14 +79,34 @@ impl<'a> SpellFlights<'a> {
         request: &'a CastRequest,
         triggered: bool,
         aura_triggered: bool,
+        batching: bool,
     ) -> Self {
         Self {
             hdr,
             request,
             triggered,
             aura_triggered,
+            batching,
             flights: Vec::new(),
         }
+    }
+
+    // GO already contains the miss. Keep the flight for combat, reacts and procs only.
+    pub(super) fn defer_miss(
+        &mut self,
+        ctx: &ReducerContext,
+        unit: u64,
+        miss: u8,
+        chain: bool,
+    ) -> bool {
+        if miss == crate::spell::CAST_MISS_NONE || miss == crate::spell::CAST_MISS_REFLECT {
+            return false;
+        }
+        let Some(impact) = self.flight(ctx, unit, unit, chain) else {
+            return false;
+        };
+        impact.launch_miss = miss;
+        true
     }
 
     /// Whether the effect lands on the unit when the spell arrives, recording it for the impact.
@@ -56,16 +121,21 @@ impl<'a> SpellFlights<'a> {
         weapon_crit: Option<bool>,
     ) -> bool {
         let (hdr, caster_guid) = (self.hdr, self.request.caster_guid);
-        if e.effect_index >= IMPACT_EFFECTS || !lands_at_impact(e.kind) {
+        if e.effect_index >= IMPACT_EFFECTS || (!self.batching && !lands_at_impact(e.kind)) {
             return false;
         }
-        let Some(impact) = self.flight(ctx, selected, unit) else {
+        let Some(impact) = self.flight(ctx, selected, unit, e.chain_targets != 0) else {
             return false;
         };
+        impact.targeted_mask |= 1 << e.effect_index;
+        if matches!(e.kind, E_WEAPON_STRIKE | E_FINISHER_DAMAGE) {
+            impact.is_crit |= weapon_crit.unwrap_or(false);
+        }
         if e.kind == E_DAMAGE {
-            let roll = roll_spell_damage(ctx, e, hdr, caster_guid, unit, points, weapon_crit);
-            impact.add_damage(roll.after_resist, roll.resisted, roll.blocked);
-            impact.is_crit |= roll.is_crit;
+            let (crit, damage, roll) =
+                roll_spell_damage(ctx, e, hdr, caster_guid, unit, points, weapon_crit);
+            impact.store_launch_damage(damage, roll);
+            impact.is_crit |= crit;
             // A health leech also heals its caster when the spell lands.
             if e.p1 > 0 {
                 impact.effect_mask |= 1 << e.effect_index;
@@ -83,14 +153,31 @@ impl<'a> SpellFlights<'a> {
 
     /// Schedules each impact, and returns the units they fly to and the scheduled impacts.
     pub(super) fn launch(
-        self,
+        mut self,
         ctx: &ReducerContext,
         can_trigger: bool,
+        landed: &[(u64, u8)],
+        weapon_targets: &mut Vec<u64>,
         is_secondary: impl Fn(u64) -> bool,
     ) -> (Vec<u64>, Vec<u64>) {
         let (mut in_flight, mut scheduled) = (Vec::new(), Vec::new());
+        if !landed.is_empty()
+            && landed.iter().all(|(guid, _)| {
+                self.flights
+                    .iter()
+                    .any(|(_, flight)| flight.as_ref().is_some_and(|hit| hit.target_guid == *guid))
+            })
+        {
+            let flights = self
+                .flights
+                .iter_mut()
+                .filter_map(|(_, flight)| flight.as_mut());
+            assign_threat(flights, landed, |at| crate::time::scheduled_time(ctx, at));
+        }
         for mut impact in self.flights.into_iter().filter_map(|(_, impact)| impact) {
             impact.can_trigger = can_trigger;
+            impact.weapon_procs = weapon_targets.contains(&impact.target_guid);
+            weapon_targets.retain(|&target| target != impact.target_guid);
             impact.secondary_target = is_secondary(impact.target_guid);
             in_flight.push(impact.target_guid);
             scheduled.push(
@@ -108,11 +195,12 @@ impl<'a> SpellFlights<'a> {
         ctx: &ReducerContext,
         selected: u64,
         unit: u64,
+        chain: bool,
     ) -> Option<&mut PendingSpellImpact> {
         let at = match self.flights.iter().position(|(guid, _)| *guid == selected) {
             Some(at) => at,
             None => {
-                let impact = self.impact_toward(ctx, selected, unit);
+                let impact = self.impact_toward(ctx, selected, unit, chain);
                 self.flights.push((selected, impact));
                 self.flights.len() - 1
             }
@@ -126,9 +214,11 @@ impl<'a> SpellFlights<'a> {
         ctx: &ReducerContext,
         selected: u64,
         unit: u64,
+        chain: bool,
     ) -> Option<PendingSpellImpact> {
         let (hdr, request) = (self.hdr, self.request);
-        if hdr.speed_yps <= 0.0 || selected == request.caster_guid {
+        let projectile = hdr.speed_yps > 0.0 && selected != request.caster_guid;
+        if !projectile && !self.batching {
             return None;
         }
         let entities = ctx.db.game_world_entity();
@@ -137,18 +227,27 @@ impl<'a> SpellFlights<'a> {
         if !crate::helpers::in_same_partition(&target, caster.map_id, caster.instance_id) {
             return None;
         }
-        let distance = crate::world::distance_sq(ctx, &caster, &target).sqrt();
-        let mut travel_ms = projectile_travel_ms(distance, hdr.speed_yps);
-        // Spell::AddUnitTarget adds half the outbound delay on reflection.
-        if selected != unit {
-            travel_ms = travel_ms.saturating_add(travel_ms / 2);
-        }
-        if travel_ms == 0 {
+        let now = crate::time::now(ctx);
+        let mut delay = if projectile {
+            let distance = crate::world::distance_sq(ctx, &caster, &target).sqrt();
+            i64::from(projectile_travel_ms(distance, hdr.speed_yps)) * 1000
+        } else {
+            batch_delay_micros(
+                crate::time::now_micros(ctx),
+                selected == request.caster_guid,
+                chain,
+                !target.is_player() && hdr.attributes_ex & 0x100 != 0,
+            ) as i64
+        };
+        if delay == 0 {
             return None;
         }
-        let now = crate::time::now(ctx);
+        // Spell::AddUnitTarget adds half the outbound delay on reflection.
+        if selected != unit {
+            delay += delay / 2000 * 1000;
+        }
         let due = now
-            .checked_add(TimeDuration::from_micros(i64::from(travel_ms) * 1000))
+            .checked_add(TimeDuration::from_micros(delay))
             .unwrap_or(now);
         Some(self.scheduled_impact(ctx.timestamp, unit, crate::time::schedule_time(ctx, due)))
     }
@@ -187,9 +286,38 @@ impl<'a> SpellFlights<'a> {
             } else {
                 0
             },
+            suppress_follow_up: FollowUpInProgress::active(reducer),
+            launch_damage: 0,
+            block_value: 0,
+            resist_quarters: 0,
+            resist_dither: 0,
+            launch_miss: 0,
+            targeted_mask: 0,
+            weapon_procs: false,
+            threat_targets: None,
             raised_by_proc: self.triggered && TriggerLink::innermost_raised_by_proc(reducer),
             heal_crit: None,
         }
+    }
+}
+
+// Spell::handle_delayed runs HandleThreatSpells once, before the first target's hit checks.
+fn assign_threat<'a>(
+    flights: impl Iterator<Item = &'a mut PendingSpellImpact>,
+    landed: &[(u64, u8)],
+    due: impl Fn(Timestamp) -> Timestamp,
+) {
+    let first = flights.min_by_key(|impact| match impact.scheduled_at {
+        ScheduleAt::Time(at) => due(at).to_micros_since_unix_epoch(),
+        ScheduleAt::Interval(_) => i64::MAX,
+    });
+    if let Some(first) = first {
+        first.threat_targets = Some(
+            landed
+                .iter()
+                .map(|&(unit, mask)| ImpactThreatTarget { unit, mask })
+                .collect(),
+        );
     }
 }
 
@@ -219,11 +347,38 @@ impl PendingSpellImpact {
         e.effect_index < IMPACT_EFFECTS && self.effect_mask & (1 << e.effect_index) != 0
     }
 
-    fn add_damage(&mut self, after_resist: i32, resisted: u32, blocked: u32) {
+    fn store_launch_damage(&mut self, damage: u32, roll: MitigationRoll) {
+        if !self.carries_damage {
+            self.block_value = roll.block_value;
+            self.resist_quarters = roll.quarters;
+            self.resist_dither = roll.dither;
+        }
         self.carries_damage = true;
-        self.after_resist = self.after_resist.saturating_add(after_resist);
-        self.resisted = self.resisted.saturating_add(resisted);
-        self.blocked = self.blocked.saturating_add(blocked);
+        self.launch_damage = self.launch_damage.saturating_add(damage);
+        self.mitigate_combined_damage(0);
+    }
+
+    fn mitigate_combined_damage(&mut self, burn: u32) {
+        let roll = MitigationRoll {
+            block_value: self.block_value,
+            quarters: self.resist_quarters,
+            dither: self.resist_dither,
+        };
+        let hit = roll.apply(self.launch_damage.saturating_add(burn));
+        self.after_resist = hit.after_resist;
+        self.resisted = hit.resisted;
+        self.blocked = hit.blocked;
+    }
+
+    fn roll_weapon_procs(&self, ctx: &ReducerContext) {
+        if self.weapon_procs {
+            crate::spell::chance_on_hit::roll_chance_on_hit(
+                ctx,
+                self.caster_guid,
+                self.target_guid,
+                crate::items::equip_slot::MAINHAND,
+            );
+        }
     }
 
     fn raise_proc(&self, ctx: &ReducerContext, spell: &LoadedSpell, harmful: bool, result: u32) {
@@ -268,7 +423,18 @@ impl PendingSpellImpact {
 
 /// Lands a travelling spell on its unit, as vmangos `CheckAtDelay` and `DoAllEffectOnTarget` do.
 pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellImpact) {
+    // A child cast by an impact inherits the same follow-up guard as a synchronous child.
+    let _guard = impact
+        .suppress_follow_up
+        .then(|| FollowUpInProgress::enter(ctx.timestamp));
     crate::spell::control::generic_impact_landed(ctx, impact.caster_guid, impact.scheduled_id);
+    if let Some(targets) = impact.threat_targets.take() {
+        let landed: Vec<_> = targets
+            .into_iter()
+            .map(|hit| (hit.unit, hit.mask))
+            .collect();
+        crate::threat::add_table_threat(ctx, impact.caster_guid, impact.spell_id, &landed);
+    }
     let entities = ctx.db.game_world_entity();
     let Some(target) = entities.guid().find(impact.target_guid) else {
         return;
@@ -285,6 +451,13 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         || spell
             .as_ref()
             .is_some_and(|spell| crate::spell::spell_is_harmful(&spell.header, &spell.effects));
+    if impact.launch_miss != crate::spell::CAST_MISS_NONE {
+        if let Some(spell) = &spell {
+            super::resolve::answer_missed_impact(ctx, &impact, spell, harmful);
+            impact.roll_weapon_procs(ctx);
+        }
+        return;
+    }
     // CheckAtDelay overrides immunity with evade. The launch damage still reaches
     // DealDamageMods, which reports the remaining damage as absorbed.
     if crate::creatures::eventai::movement::evading(ctx, target.guid) {
@@ -328,10 +501,27 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         && impact.cast_target_guid == target.guid
         && caster
             .as_ref()
-            .is_some_and(|caster| crate::spell::control::hidden_at_impact(ctx, caster, &target))
+            .is_some_and(|caster| crate::spell::hidden_without_detection(ctx, caster, &target))
     {
         log_evade(ctx, &impact);
         return;
+    }
+    if !impact.aura_triggered && impact.caster_guid != target.guid {
+        if let Some(spell) = &spell {
+            for effect in &spell.effects {
+                if effect.effect_index < IMPACT_EFFECTS
+                    && impact.targeted_mask & (1 << effect.effect_index) != 0
+                {
+                    crate::pvp::spell_targeted(
+                        ctx,
+                        impact.caster_guid,
+                        target.guid,
+                        &spell.header,
+                        effect,
+                    );
+                }
+            }
+        }
     }
     let mut logs = UnitLogs::default();
     let landed = spell.as_ref().map_or(0, |spell| {
@@ -344,6 +534,7 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
     } else if impact.carries_damage {
         deal_impact_damage(ctx, &impact);
     }
+    impact.roll_weapon_procs(ctx);
     if let Some(spell) = spell
         .as_ref()
         .filter(|_| impact.carries_damage || landed != 0)
@@ -354,6 +545,13 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         let hdr = &spell.header;
         super::resolve::on_unit_hit(ctx, impact.caster_guid, impact.target_guid, spell);
         logs.log_each(ctx, impact.caster_guid, hdr);
+        super::resolve::follow_up_hits(
+            ctx,
+            impact.spell_id,
+            impact.caster_guid,
+            impact.level,
+            &[(impact.target_guid, landed)],
+        );
     }
 }
 
@@ -425,15 +623,15 @@ fn apply_impact_effects(
             None,
             impact.triggered,
             &mut dr,
+            matches!(e.kind, E_WEAPON_STRIKE | E_FINISHER_DAMAGE).then_some(impact.is_crit),
             if e.kind == E_HEAL {
                 impact.heal_crit
             } else {
                 None
             },
             None,
-            None,
-            false,
-            caster_guid == target_guid,
+            impact.secondary_target,
+            caster_guid == target_guid && impact.cast_target_guid != caster_guid,
         );
         // A positive flight speed makes even a triggered launch visible.
         super::resolve::record_execution(
@@ -453,14 +651,23 @@ fn apply_impact_effects(
 
     crate::native::spell::execute_log(ctx, impact.caster_guid, header.spell_id, &execute_entries);
     if burn_damage > 0 {
-        let burn = crate::spell::source_behavior::mitigate_spell(
-            ctx,
-            header,
-            impact.caster_guid,
-            target.guid,
-            burn_damage as f32,
-        );
-        impact.add_damage(burn.after_resist, burn.resisted, burn.blocked);
+        if impact.launch_damage > 0 {
+            impact.mitigate_combined_damage(burn_damage);
+        } else {
+            // A standalone burn has no launch roll. Preserve older flights' stored damage.
+            let (damage, roll) = crate::spell::source_behavior::mitigate_spell(
+                ctx,
+                header,
+                impact.caster_guid,
+                target.guid,
+                burn_damage as f32,
+            );
+            let hit = roll.apply(damage);
+            impact.carries_damage = true;
+            impact.after_resist = impact.after_resist.saturating_add(hit.after_resist);
+            impact.resisted = impact.resisted.saturating_add(hit.resisted);
+            impact.blocked = impact.blocked.saturating_add(hit.blocked);
+        }
     }
     landed
 }
@@ -572,11 +779,84 @@ mod tests {
     use super::*;
 
     #[test]
+    fn player_effects_share_the_next_batch_except_self_and_peaceful_creatures() {
+        assert!(batch_cast(1, false, false, true));
+        assert!(batch_cast(0, true, false, true));
+        assert!(!batch_cast(1, false, true, true));
+        assert!(!batch_cast(1, false, false, false));
+        assert!(batch_cast(2, false, true, false));
+        for now in [400_000, 400_001, 650_000, 799_999] {
+            assert_eq!(now + batch_delay_micros(now, false, false, false), 800_000);
+        }
+        assert_eq!(batch_delay_micros(0, true, false, false), 0);
+        assert_eq!(batch_delay_micros(0, true, true, false), 400_000);
+        assert_eq!(batch_delay_micros(0, false, true, true), 0);
+    }
+
+    #[test]
+    fn the_first_arrival_carries_table_threat_once_even_when_it_missed() {
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let spell = Spell::blank(133, "Fireball");
+        let request = CastRequest::new(1, spell.spell_id, 60, 2);
+        let flights = SpellFlights::new(&spell, &request, false, false, false);
+        let mut hits = [
+            flights.scheduled_impact(at(1), 2, ScheduleAt::Time(at(50))),
+            flights.scheduled_impact(at(1), 3, ScheduleAt::Time(at(20))),
+        ];
+        hits[1].launch_miss = crate::spell::CAST_MISS_DODGE;
+        assign_threat(hits.iter_mut(), &[(2, 5)], |at| at);
+        assert!(hits[0].threat_targets.is_none());
+        let threats = hits[1].threat_targets.as_ref().unwrap();
+        assert_eq!(threats.len(), 1);
+        assert_eq!((threats[0].unit, threats[0].mask), (2, 5));
+    }
+
+    #[test]
+    fn power_burn_and_launch_damage_share_one_block_and_one_partial_resist() {
+        let at = Timestamp::from_micros_since_unix_epoch(12);
+        let spell = Spell::blank(17631, "Wail of Souls");
+        let request = CastRequest::new(1, spell.spell_id, 60, 2);
+        let flights = SpellFlights::new(&spell, &request, false, false, false);
+        let mut missile = flights.scheduled_impact(at, 2, ScheduleAt::Time(at));
+        missile.store_launch_damage(
+            7,
+            MitigationRoll {
+                block_value: 10,
+                quarters: 1,
+                dither: 0,
+            },
+        );
+        assert_eq!((missile.after_resist, missile.blocked), (0, 7));
+        missile.mitigate_combined_damage(15);
+        assert_eq!(
+            (missile.after_resist, missile.blocked, missile.resisted),
+            (9, 10, 3)
+        );
+    }
+
+    #[test]
+    fn a_follow_up_missile_keeps_the_loop_guard_across_reducers() {
+        let at = Timestamp::from_micros_since_unix_epoch(12);
+        let spell = Spell::blank(16783, "Shadow Bolt");
+        let request = CastRequest::new(1, spell.spell_id, 60, 2);
+        let flights = SpellFlights::new(&spell, &request, true, false, false);
+        let launch = || flights.scheduled_impact(at, 2, ScheduleAt::Time(at));
+        assert!(!launch().suppress_follow_up);
+        let guard = FollowUpInProgress::enter(at).unwrap();
+        let missile = launch();
+        drop(guard);
+        assert!(missile.suppress_follow_up);
+        let later = Timestamp::from_micros_since_unix_epoch(24);
+        let _guard = FollowUpInProgress::enter(later).unwrap();
+        assert!(FollowUpInProgress::enter(later).is_none());
+    }
+
+    #[test]
     fn proc_missile_spares_the_raising_spell_after_the_cast_stack_unwinds() {
         let at = Timestamp::from_micros_since_unix_epoch(12);
         let spell = Spell::blank(16783, "Shadow Bolt");
         let request = CastRequest::new(1, spell.spell_id, 60, 2);
-        let flights = SpellFlights::new(&spell, &request, true, true);
+        let flights = SpellFlights::new(&spell, &request, true, true, false);
         let link = TriggerLink::enter(at, spell.spell_id, true, 122).unwrap();
         let missile = flights.scheduled_impact(at, 2, ScheduleAt::Time(at));
         drop(link);

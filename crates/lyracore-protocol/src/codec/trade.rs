@@ -60,6 +60,10 @@ fn trade_offer_extended(
     payload: &str,
 ) -> Option<wow_world_messages::vanilla::SMSG_TRADE_STATUS_EXTENDED> {
     use wow_world_messages::vanilla::{TradeSlot, SMSG_TRADE_STATUS_EXTENDED};
+    let (spell_on_lowest_slot, payload) = match payload.split_once('#') {
+        Some((spell, offer)) => (spell.parse().ok()?, offer),
+        None => (0, payload),
+    };
     let (gold, views) = lyracore_shared::trade::decode_offer(payload)?;
     let mut trade_slots = std::array::from_fn(|i| TradeSlot {
         trade_slot_number: i as u8,
@@ -87,7 +91,7 @@ fn trade_offer_extended(
         trade_slot_count1: 7,
         trade_slot_count2: 7,
         money_in_trade: wow_world_messages::vanilla::Gold::new(gold),
-        spell_on_lowest_slot: 0,
+        spell_on_lowest_slot,
         trade_slots,
     })
 }
@@ -96,6 +100,18 @@ fn trade_offer_extended(
 mod tests {
     use super::*;
     use lyracore_shared::trade::{encode_offer, event_kind, OfferSlot};
+
+    #[test]
+    fn a_trade_spell_is_visible_on_the_offer_before_acceptance() {
+        let offer = trade_offer_extended(true, "7418#0|").unwrap();
+        assert_eq!(offer.spell_on_lowest_slot, 7418);
+        assert_eq!(
+            trade_offer_extended(true, "0|")
+                .unwrap()
+                .spell_on_lowest_slot,
+            0
+        );
+    }
 
     #[test]
     fn retryable_trade_failures_notify_without_closing_the_window() {

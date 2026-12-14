@@ -1862,6 +1862,12 @@ impl PendingCast {
     }
 }
 
+#[derive(spacetimedb::SpacetimeType, Clone, Copy)]
+pub struct ImpactThreatTarget {
+    pub unit: u64,
+    pub mask: u8,
+}
+
 #[table(
     accessor = game_pending_spell_impact,
     scheduled(fire_spell_impact),
@@ -1915,6 +1921,27 @@ pub struct PendingSpellImpact {
     // A cast-end holder already observed this healing roll at launch.
     #[default(None::<bool>)]
     pub heal_crit: Option<bool>,
+    // Older flights already fired their follow-up on launch.
+    #[default(true)]
+    pub suppress_follow_up: bool,
+    // Power Burn joins this amount before the launch block and partial resist are applied.
+    #[default(0u32)]
+    pub launch_damage: u32,
+    #[default(0u32)]
+    pub block_value: u32,
+    #[default(0i8)]
+    pub resist_quarters: i8,
+    #[default(0u32)]
+    pub resist_dither: u32,
+    #[default(0u8)]
+    pub launch_miss: u8,
+    #[default(0u8)]
+    pub targeted_mask: u8,
+    #[default(false)]
+    pub weapon_procs: bool,
+    // Only the first arrival carries the cast's table threat.
+    #[default(None::<Vec<ImpactThreatTarget>>)]
+    pub threat_targets: Option<Vec<ImpactThreatTarget>>,
 }
 
 #[table(

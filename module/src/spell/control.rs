@@ -1068,8 +1068,8 @@ pub(crate) fn reveal_on_spell_hit(
     shed_auras(ctx, revealed);
 }
 
-/// IsVisibleForOrDetect with detection disabled, after the hit has removed breakable concealment.
-pub(super) fn hidden_at_impact(
+/// IsVisibleForOrDetect with detection disabled, as used by both TotemAI and spell impacts.
+pub(crate) fn hidden_without_detection(
     ctx: &ReducerContext,
     caster: &crate::WorldEntity,
     target: &crate::WorldEntity,

@@ -136,7 +136,7 @@ pub(crate) fn entered(ctx: &ReducerContext, guid: u64, spell_id: u32, form_id: u
         if (unit.unit_bytes_0, unit.power) != shown {
             unit = unit.update(ctx);
         }
-        cast_entry_chance_spell(ctx, &unit, &form);
+        cast_entry_chance_spell(ctx, &unit, &form, spell_id);
     }
 }
 
@@ -157,7 +157,7 @@ fn shed_shapeshift_cancelled(ctx: &ReducerContext, guid: u64, entering_spell: u3
 
 /// vmangos Furor: entering the Form casts its entry spell at the chance of the unit's
 /// `A_FORM_ENTRY_CHANCE` Aura whose spell's Form Set requires this Form.
-fn cast_entry_chance_spell(ctx: &ReducerContext, unit: &WorldEntity, form: &Form) {
+fn cast_entry_chance_spell(ctx: &ReducerContext, unit: &WorldEntity, form: &Form, shapeshift: u32) {
     if form.entry_chance_spell == 0 {
         return;
     }
@@ -169,15 +169,30 @@ fn cast_entry_chance_spell(ctx: &ReducerContext, unit: &WorldEntity, form: &Form
         .map(|aura| aura.amount.max(0) as u32)
         .max()
         .unwrap_or(0);
-    if ctx.random::<u32>() % 100 >= chance {
+    // HandleAuraModShapeshift passes the entering Aura as "this". Furor only supplies the chance.
+    let Some((source, spell)) = entry_trigger(
+        shapeshift,
+        form.entry_chance_spell,
+        chance,
+        ctx.random::<u32>() % 100,
+    ) else {
         return;
-    }
-    let spell = form.entry_chance_spell;
-    if let Err(error) =
-        crate::spell::cast_triggered(ctx, unit.guid, spell, unit.level as u8, unit.guid)
-    {
+    };
+    if let Err(error) = crate::spell::cast_aura_triggered(
+        ctx,
+        source,
+        unit.guid,
+        spell,
+        unit.level as u8,
+        unit.guid,
+        0,
+    ) {
         log::info!("Form {} entry spell {spell} failed: {error}", form.form_id);
     }
+}
+
+fn entry_trigger(shapeshift: u32, spell: u32, chance: u32, roll: u32) -> Option<(u32, u32)> {
+    (roll < chance).then_some((shapeshift, spell))
 }
 
 // vmangos SpellDefines.h MECHANIC_NOT_REMOVED_BY_SHAPESHIFT: charm, disoriented, fear, pacify, stun,
@@ -645,6 +660,13 @@ fn apply_form_spell(ctx: &ReducerContext, unit: &WorldEntity, form: &Form) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn furor_uses_the_entering_form_aura_as_the_childs_reagent_source() {
+        assert_eq!(entry_trigger(768, 17099, 20, 19), Some((768, 17099)));
+        assert_eq!(entry_trigger(5487, 17057, 20, 20), None);
+        assert_eq!(entry_trigger(9634, 17057, 100, 99), Some((9634, 17057)));
+    }
     use crate::world::power_pool::PowerPool;
     use lyracore_shared::packing::{power_type::*, unit_bytes_0};
 

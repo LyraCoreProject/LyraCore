@@ -160,6 +160,7 @@ pub(crate) fn cast_started(ctx: &ReducerContext, unit: &WorldEntity, spell: u32)
                 4000,
                 header.duration_ms,
                 None,
+                spell,
             ) {
                 spacetimedb::log::warn!("Brain Wash Totem: {error}");
             }

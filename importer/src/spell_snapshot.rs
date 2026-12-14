@@ -73,6 +73,7 @@ pub(crate) struct AiMetadataRow {
     pub aura_1: u32,
     pub aura_2: u32,
     pub aura_3: u32,
+    pub effect_delay: u8,
 }
 
 impl AiMetadataRow {
@@ -83,6 +84,7 @@ impl AiMetadataRow {
             .with("aura_1", self.aura_1)
             .with("aura_2", self.aura_2)
             .with("aura_3", self.aura_3)
+            .with("effect_delay", self.effect_delay)
     }
 }
 

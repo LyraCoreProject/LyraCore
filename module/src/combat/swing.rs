@@ -1152,6 +1152,11 @@ fn fire_melee_swing(
             hit_info,
             &chained,
         );
+        if let Some(header) = queued_header.as_ref() {
+            let hits = std::iter::once((target, hit_info))
+                .chain(chained.iter().map(|hit| (&hit.target, hit.hit_info)));
+            super::queued_strike::knock_back(ctx, attacker, target_guid, header, hits);
+        }
     } else {
         roll_daze(
             ctx,

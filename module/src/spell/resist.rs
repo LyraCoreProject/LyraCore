@@ -43,8 +43,21 @@ pub(crate) fn resist_magic_damage(
     if dmg <= 0 {
         return dmg;
     }
+    let (quarters, dither) =
+        resistance_roll(ctx, target_guid, school_mask, level, spell_id, periodic);
+    super::rolls::damage_after_resistance(dmg, quarters, dither)
+}
+
+pub(super) fn resistance_roll(
+    ctx: &ReducerContext,
+    target_guid: u64,
+    school_mask: u8,
+    level: u32,
+    spell_id: u32,
+    periodic: bool,
+) -> (i8, u32) {
     if school_mask == 0 || school_mask & RESIST_ARMOR != 0 {
-        return dmg;
+        return (0, 0);
     }
     let flags = ctx
         .db
@@ -53,7 +66,7 @@ pub(crate) fn resist_magic_damage(
         .find(spell_id)
         .map_or(0, |spell| spell.cast_flags);
     if flags & CAST_FLAG_IGNORE_RESISTANCES != 0 {
-        return dmg;
+        return (0, 0);
     }
     let target = ctx.db.game_world_entity().guid().find(target_guid);
     let chance = super::rolls::resistance_chance(
@@ -64,7 +77,7 @@ pub(crate) fn resist_magic_damage(
         true,
     );
     if flags & CAST_FLAG_BINARY != 0 && chance >= 0.0 {
-        return dmg;
+        return (0, 0);
     }
     let periodic = periodic && !matches!(spell_id, 23461 | 24818 | 25812 | 28531);
     let roll = super::rolls::integer_roll(ctx, target_guid, 99);
@@ -73,5 +86,5 @@ pub(crate) fn resist_magic_damage(
         ctx,
         crate::conformance_rolls::RollStream::Target(target_guid),
     );
-    super::rolls::damage_after_resistance(dmg, quarters, dither)
+    (quarters, dither)
 }

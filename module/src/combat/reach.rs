@@ -102,7 +102,11 @@ pub(crate) fn bounding_radius(ctx: &ReducerContext, unit: &WorldEntity) -> f32 {
 /// The display's reach scaled by the unit's scale over the display's (`Unit::UpdateModelData`).
 pub(crate) fn combat_reach(ctx: &ReducerContext, unit: &WorldEntity) -> f32 {
     let reaches = ctx.db.game_display_combat_reach();
-    let Some(display) = reaches.display_id().find(unit.display_id) else {
+    let Some(display) = reaches
+        .display_id()
+        .find(unit.display_id)
+        .filter(|row| row.bounding_radius > 0.0)
+    else {
         return DEFAULT_COMBAT_REACH_YD;
     };
     scaled_reach(&display, unit)
@@ -111,7 +115,11 @@ pub(crate) fn combat_reach(ctx: &ReducerContext, unit: &WorldEntity) -> f32 {
 /// A unit's combat reach, and its scale over its display's, from one read of the display row.
 pub(crate) fn unit_reach_and_scale(ctx: &ReducerContext, unit: &WorldEntity) -> (f32, f32) {
     let reaches = ctx.db.game_display_combat_reach();
-    let Some(display) = reaches.display_id().find(unit.display_id) else {
+    let Some(display) = reaches
+        .display_id()
+        .find(unit.display_id)
+        .filter(|row| row.bounding_radius > 0.0)
+    else {
         return (DEFAULT_COMBAT_REACH_YD, 1.0);
     };
     let reach = scaled_reach(&display, unit);
@@ -209,6 +217,7 @@ mod tests {
             display_scale,
             collision_height: 2.0,
             bounding_radius: 0.389,
+            run_speed_rate: 1.0,
         }
     }
 
