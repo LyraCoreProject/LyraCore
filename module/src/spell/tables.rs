@@ -817,6 +817,7 @@ impl Aura {
     pub(crate) fn insert_from_item(self, ctx: &ReducerContext, item_guid: u64) -> Self {
         let aura = ctx.db.game_aura().insert(self);
         crate::pass::forget_auras(aura.target_guid);
+        crate::encounter::blackrock_depths::exploding_heart::applied(ctx, &aura);
         super::periodic_tick::arm_for(ctx, &aura);
         if item_guid != 0 {
             ctx.db.game_item_aura().insert(ItemAura {
@@ -959,6 +960,7 @@ impl Aura {
         let previous = auras.id().find(id);
         auras.id().delete(id);
         if let Some(aura) = &previous {
+            crate::encounter::blackrock_depths::exploding_heart::removed(ctx, aura);
             crate::pass::forget_auras(aura.target_guid);
         }
         super::stacking::dr_window_on_removal(ctx, id);
@@ -1106,6 +1108,7 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
     let now = crate::time::now(ctx);
     let mut touched = std::collections::BTreeMap::<u64, AuraProjections>::new();
     let mut exited = Vec::new();
+    let mut tonks = Vec::new();
     let mut shed_spells =
         std::collections::BTreeMap::<(u64, u32), super::control::ChannelAuraLoss>::new();
     for aura in auras {
@@ -1117,6 +1120,14 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
         super::source_behavior::wyvern_sting_removed(ctx, &aura);
         super::death_triggers::removed(ctx, &aura, cause);
         super::scripted_aura::removed(ctx, &aura, cause);
+        if let Some(control) = super::tonk::Control::removed(
+            aura.spell_id,
+            aura.effect_id,
+            aura.caster_guid,
+            aura.target_guid,
+        ) {
+            tonks.push(control);
+        }
         if cause == Shed::Expiry {
             crate::combo::retain_aura_expired(ctx, &aura);
         }
@@ -1152,6 +1163,10 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
     for (unit_guid, mut projections) in touched {
         projections.form &= cause != Shed::BeforeProjection;
         projections.refresh(ctx, unit_guid);
+    }
+    // OnAfterApply runs after ModPossess has returned control to the player.
+    for control in tonks {
+        control.end(ctx);
     }
     for ((caster_guid, spell_id), loss) in shed_spells {
         super::control::end_channel_that_lost_an_aura(ctx, caster_guid, spell_id, loss);

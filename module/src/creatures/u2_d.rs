@@ -228,7 +228,11 @@ pub(super) fn alzzin_wave(ctx: &ReducerContext, guid: u64, victim: u64) {
     let Some(boss) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
-    if let Err(error) = crate::encounter::open_door(ctx, 177220, boss.instance_id) {
+    if let Err(error) = crate::encounter::dungeons::dire_maul::notify(
+        ctx,
+        &boss,
+        crate::encounter::EncounterSignal::BreakAlzzinCrumbleWall,
+    ) {
         spacetimedb::log::warn!("Alzzin's Crumble Wall: {error}");
     }
     super::call_for_help(ctx, guid, victim, Some(166.0));

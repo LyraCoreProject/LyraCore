@@ -547,6 +547,39 @@ fn cast_event_messages(
     out
 }
 
+fn instant_kill_packet(target: u64, spell: u32) -> Packet {
+    let mut body = target.to_le_bytes().to_vec();
+    body.extend_from_slice(&spell.to_le_bytes());
+    Packet {
+        opcode: 0x032f,
+        body,
+    }
+}
+
+pub(crate) fn instant_kill(ctx: &ReducerContext, caster: u64, target: u64, spell: u32) {
+    deliver(
+        ctx,
+        caster,
+        EventAudience::Everyone,
+        instant_kill_packet(target, spell),
+    );
+}
+
+pub(crate) fn fizzle(ctx: &ReducerContext, caster: u64, spell: u32) {
+    deliver(
+        ctx,
+        caster,
+        EventAudience::Source,
+        Packet {
+            opcode: codec::SMSG_CAST_RESULT_OPCODE,
+            body: codec::build_cast_result_failed(
+                spell,
+                super::cast::cast_result(CastRefusalReason::Fizzle),
+            ),
+        },
+    );
+}
+
 fn energize_packet(caster: u64, target: u64, spell: u32, power: u8, amount: u32) -> Packet {
     Packet {
         opcode: codec::SMSG_SPELLENERGIZELOG_OPCODE,
@@ -794,6 +827,16 @@ mod tests {
         let packet = school_cooldown_packet(caster, ids, 5000);
         assert_eq!(packet.opcode, 0x0134);
         assert_eq!(packet.body, body);
+    }
+
+    #[test]
+    fn demonic_sacrifice_logs_the_full_victim_guid_then_the_spell() {
+        let packet = instant_kill_packet(0xf140000012345678, 18788);
+        assert_eq!(packet.opcode, 815);
+        assert_eq!(
+            packet.body,
+            [0x78, 0x56, 0x34, 0x12, 0, 0, 0x40, 0xf1, 0x64, 0x49, 0, 0]
+        );
     }
 
     fn event() -> SpellCastEvent {

@@ -432,6 +432,9 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (3439, "npc_wizzlecranks_shredder")
             | (3465, "npc_gilthares")
             | (3678, "npc_disciple_of_naralex")
+            | (7998, "npc_blastmaster_emi_shortfuse")
+            | (11625, "npc_cork_gizelton")
+            | (11626, "npc_rigger_gizelton")
             | (4276, "npc_piznik")
             | (4880, "npc_stinky_ignatz")
             | (6626, "npc_plucky_johnson")
@@ -1327,6 +1330,35 @@ fn waypoints(
             }
         }
     }
+    // ScriptMgr::LoadScriptWaypoints uses a separate namespace from command 60.
+    let escorts = [7998u32, 11625].map(|entry| {
+        spawns
+            .iter()
+            .any(|spawn| spawn.1 == u64::from(entry))
+            .then_some(entry)
+    });
+    if escorts.iter().any(Option::is_some) {
+        for row in dump.rows("script_waypoint")?.iter() {
+            let entry = row.number::<u32>("entry")?;
+            if !escorts.contains(&Some(entry)) {
+                continue;
+            }
+            scripted.push(
+                crate::load::Row::new()
+                    .with("id", scripted.len() + 1)
+                    .with("origin", 4u8)
+                    .with("owner", entry)
+                    .with("point", row.number::<u32>("pointid")?)
+                    .with("x", row.number::<f32>("location_x")?)
+                    .with("y", row.number::<f32>("location_y")?)
+                    .with("z", row.number::<f32>("location_z")?)
+                    .with("wait_ms", row.number::<u32>("waittime")?)
+                    .with("orientation", 100.0f32)
+                    .with("wander_yd", 0.0f32)
+                    .with("script_id", 0u32),
+            );
+        }
+    }
     loads.push(TableLoad::new(
         lyracore_package_delta::CREATURE_FAMILY,
         "game_creature_script_waypoint",
@@ -1861,6 +1893,9 @@ fn formations(
 /// These summons have no local placement to bring them into a scoped import.
 pub(super) fn include_summoned_speakers(entries: &mut HashSet<u64>) {
     u2_b_creatures::include_route_summons(entries);
+    if entries.contains(&11625) {
+        entries.extend([11626, 11564, 4677, 4684, 4676, 12977, 12976]);
+    }
     if entries.contains(&10812) {
         entries.extend([10813, 10390, 10391]);
     }
@@ -2023,6 +2058,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&412) {
         entries.extend([1001, 1000, 1100, 1099, 1098, 1101, 1203, 1204]);
     }
+    if entries.contains(&7998) {
+        entries.extend([6206, 6207, 7361, 6215]);
+    }
     if entries.contains(&3678) {
         entries.extend([3636, 5755, 5762, 5763, 3654]);
     }
@@ -2124,7 +2162,9 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         let population = creature_population::collect(dump, &args.scope)?;
         immunities = eventai::vmangos::restorable_immunities(dump, &entries)?;
         // These escorts remove NPC immunity on acceptance or departure.
-        for entry in [10646, 10427, 2713, 2917, 3584, 3692, 4484, 5391, 5644] {
+        for entry in [
+            10646, 10427, 2713, 2917, 3584, 3692, 4484, 5391, 5644, 11564, 11625, 11626,
+        ] {
             if entries.contains(&entry) {
                 immunities.insert(entry, 0x40);
             }

@@ -674,6 +674,15 @@ pub(super) fn build_self_create_with_slots(
     Ok(create)
 }
 
+pub fn set_summon_creator(create: &mut ObjectCreate, creator: u64, spell: u32) {
+    create.fields_mut().set_u64(idx::UNIT_CREATEDBY, creator);
+    if spell != 0 {
+        create
+            .fields_mut()
+            .set_u32(idx::UNIT_CREATED_BY_SPELL, spell);
+    }
+}
+
 pub fn set_create_sheet_stats(create: &mut ObjectCreate, stats: &SheetStatsValues) {
     set_sheet_stats(create.fields_mut(), stats);
 }

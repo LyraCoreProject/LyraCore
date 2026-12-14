@@ -2,7 +2,10 @@
 pub(crate) mod escort;
 
 use super::{dialogue, get_encounter_state, key, living, upsert_state_row, ENCOUNTER_DONE};
-use crate::encounter::{get_encounter_data, ENCOUNTER_NOT_STARTED};
+use crate::encounter::{
+    get_encounter_data, EncounterSignal, ENCOUNTER_FAILED, ENCOUNTER_IN_PROGRESS,
+    ENCOUNTER_NOT_STARTED,
+};
 use crate::{game_creature_spawn, game_creature_template, game_world_entity, WorldEntity};
 use spacetimedb::{ReducerContext, TimeDuration};
 
@@ -20,6 +23,32 @@ pub(super) fn encounter(entry: u32) -> Option<u32> {
         .iter()
         .position(|&lord| lord == entry)
         .map(|i| key(MAP, i as u32))
+}
+
+fn notification(entry: u32, signal: EncounterSignal) -> Result<(u32, u8), String> {
+    let id = encounter(entry).ok_or_else(|| format!("invalid Wailing Caverns source {entry}"))?;
+    let state = match signal {
+        EncounterSignal::Reset => ENCOUNTER_NOT_STARTED,
+        EncounterSignal::Begin => ENCOUNTER_IN_PROGRESS,
+        EncounterSignal::Fail => ENCOUNTER_FAILED,
+        EncounterSignal::Complete => ENCOUNTER_DONE,
+        _ => return Err(format!("invalid Wailing Caverns signal {signal:?}")),
+    };
+    Ok((id, state))
+}
+
+pub(crate) fn notify(
+    ctx: &ReducerContext,
+    source: &WorldEntity,
+    signal: EncounterSignal,
+) -> Result<(), String> {
+    let (id, state) = notification(source.entry, signal)?;
+    if state == ENCOUNTER_DONE {
+        died(ctx, source, id);
+    } else {
+        upsert_state_row(ctx, source.instance_id, id, state, 0);
+    }
+    Ok(())
 }
 
 fn nightmare(entry: u32, kind: u8, faction: u32, dead: bool, empty: impl FnOnce() -> bool) -> bool {
@@ -108,7 +137,7 @@ pub(super) fn died(ctx: &ReducerContext, boss: &WorldEntity, id: u32) {
             dialogue::say(ctx, serpentis, 2102);
         }
     }
-    if ready {
+    if ready && get_encounter_data(ctx, instance, DISCIPLE) == 0 {
         // SPECIAL is raw instance data, outside the four package states.
         upsert_state_row(ctx, instance, DISCIPLE, ENCOUNTER_NOT_STARTED, SPECIAL);
         if let Some(disciple) = living(ctx, boss, 3678) {
@@ -147,4 +176,23 @@ fn serpentis_warns_once_and_the_disciple_waits_for_all_four_lords() {
         dead.push(id);
         assert_eq!(lord_events(id, |field| dead.contains(&field)), expected);
     }
+}
+
+#[test]
+fn eventai_tracks_each_boss_in_the_same_field_as_direct_death() {
+    use EncounterSignal::*;
+    for (entry, field) in [(3671, 0), (3669, 1), (3670, 2), (3673, 3), (3654, 5)] {
+        let id = key(MAP, field);
+        assert_eq!(super::death_event(entry, || false), Some((MAP, id)));
+        for (signal, state) in [
+            (Begin, ENCOUNTER_IN_PROGRESS),
+            (Fail, ENCOUNTER_FAILED),
+            (Reset, ENCOUNTER_NOT_STARTED),
+            (Complete, ENCOUNTER_DONE),
+        ] {
+            assert_eq!(notification(entry, signal), Ok((id, state)));
+        }
+    }
+    assert!(notification(3678, Complete).is_err());
+    assert!(notification(3671, RecordTime).is_err());
 }

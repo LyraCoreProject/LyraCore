@@ -467,23 +467,26 @@ path = "module/src/quest.rs"
 symbol = "RewardAftermath"
 evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:2477-2501,2541-2546,4993-4995 routes both stable masters to the reward callback and increments BG_AV_TAMED_CAVALRY_ASSAULT even without a required item. The World Source binds npc_ram_wolf_master to creature_template 13616,13617. module/src/quest.rs:2031-2094 runs creature reward callbacks without a stable master branch. The battleground state has no tamed mount counter."
 
+# vmangos d9173eca src/scripts/spells/spell_special.cpp:250-272
+[[tests]]
+path = "module/src/battleground/spells.rs"
+function = "only_opening_a_slow_banner_starts_the_visual"
+rung = "unit"
+
+# vmangos d9173eca src/scripts/battlegrounds/battleground.cpp:184-198 and src/game/Battlegrounds/BattleGroundAV.cpp:1288-1309
+[[tests]]
+path = "module/src/battleground/spells.rs"
+function = "snowfall_click_assaults_the_neutral_graveyard_only_during_play"
+rung = "unit"
+
+# vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:4878-4887
+[[tests]]
+path = "module/src/spell/cast/scripted_effect/summon/shredder.rs"
+function = "each_shredder_uses_its_factions_possession_spell"
+rung = "unit"
 
 [[known_gaps]]
-description = "Create Shredder in Alterac Valley lacks the creator GUID and possession spell on the summon. Spell 21544 should mark entry 13378 with 21556 and spell 21565 should mark entry 13416 with 21566."
-path = "importer/src/spell.rs"
-symbol = "resolve_effect_kind"
-evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:4878-4887 implements spell_av_create_shredder (registration at src/scripts/battlegrounds/battleground_alterac.cpp:5008). OnSummon copies the caster GUID and EffectTriggerSpell[1]. The two spell_template rows at build 5086 summon with effect 41. importer/src/spell.rs:1660-1691 handles selected summons without either Shredder mapping. module/src/spell/cast/scripted_effect/summon.rs:20-51 has no Shredder child."
-
-
-[[known_gaps]]
-description = "The Snowfall Banner trigger 24677 cannot send an Alterac Valley flag click to the node assault or defense rules."
+description = "Alterac Valley cannot start a playable match or resolve Snowfall's capture timer and subsequent defenses."
 path = "module/src/battleground/rules.rs"
 symbol = "of"
-evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground.cpp:184-198 implements spell_battleground_banner_trigger (registration at src/scripts/battlegrounds/battleground.cpp:226). GameObject 180418 at patch 4 names 24677 in data10. Effect zero forwards the casting object and player to src/game/Battlegrounds/BattleGroundAV.cpp:1288-1309. module/src/battleground/mod.rs:246-265 forwards object use only to registered rules. module/src/battleground/rules.rs:89-95 registers Warsong Gulch and Arathi Basin. The Arathi banners already reach module/src/battleground/arathi.rs:452-468."
-
-
-[[known_gaps]]
-description = "Opening a battleground banner with 21651 lacks visual spell 24390 on a successful start when the second lock slot specifies Slow Open."
-path = "module/src/battleground/opening.rs"
-symbol = "begin"
-evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:250-272 implements spell_opening_battleground_banner (registration at src/scripts/spells/spell_special.cpp:627). OnSuccessfulStart checks lock Index[1] and starts the visual. module/src/battleground/opening.rs:29-59 checks and records the cast without that visual. module/src/gameobject.rs:1912-1931 checks Slow Open for object reset."
+evidence = "vmangos d9173eca src/game/Battlegrounds/BattleGroundAV.cpp:1311-1386 distinguishes defense from another assault using the previous and permanent owners. module/src/battleground/spells.rs handles the initial neutral banner assault. Only Warsong Gulch and Arathi Basin have registered match rules."

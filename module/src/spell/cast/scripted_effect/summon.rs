@@ -1,4 +1,6 @@
 //! Child spells whose imported scripted effect has no template entry or directional target.
+mod shredder;
+
 use std::f32::consts::FRAC_PI_4;
 
 use spacetimedb::{log, ReducerContext};
@@ -22,6 +24,9 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
     Some(match spell {
         25003 => Wild(16121, Some(0)),
         28240 => Wild(16363, None),
+        28186 => Wild(16336, None),
+        27883 => Wild(16306, None),
+        28187 => Wild(16338, None),
         9998 => Wild(7168, None),
         11088 => Guardian(7786),
         11894 => Guardian(8156),
@@ -30,10 +35,12 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
         15092..=15094 => Guardian(8996),
         16710 => Wild(10776, Some(1)),
         20494 | 20495 => Object(177704),
+        21544 => Wild(13378, Some(0)),
+        21565 => Wild(13416, Some(0)),
         21968 => Guardian(13743),
         22392 => Wild(14101, None),
         23419 => Wild(14662, Some(1)),
-        23426 => Infernal,
+        1122 | 23426 | 24670 => Infernal,
         24101..=24108 => Object(
             [
                 180206, 180209, 180208, 180207, 180210, 180211, 180214, 180213,
@@ -100,6 +107,10 @@ fn offset(
     }
 }
 
+fn eranikus_line(spell: u32, roll: impl FnOnce() -> u32) -> Option<u32> {
+    (spell == 12766).then(|| 4438 + roll())
+}
+
 pub(super) fn place(
     ctx: &ReducerContext,
     caster: u64,
@@ -153,7 +164,28 @@ pub(super) fn place(
             } else {
                 None
             };
-            place_temporary_summon(ctx, credited.as_ref().unwrap_or(&unit), entry, at).map(|_| ())
+            let summon = if let Some(spell) = shredder::possession(effect.spell_id) {
+                crate::creatures::eventai::mobility::place_scripted_summon(
+                    ctx, &unit, entry, at, spell,
+                )
+            } else {
+                place_temporary_summon(ctx, credited.as_ref().unwrap_or(&unit), entry, at)
+            };
+            summon.map(|guid| {
+                if let Some(text) =
+                    eranikus_line(effect.spell_id, || super::caster_roll(ctx, caster, 7))
+                {
+                    if let Some(speaker) = ctx.db.game_world_entity().guid().find(guid) {
+                        crate::encounter::dungeons::dialogue::speak(
+                            ctx,
+                            speaker,
+                            text,
+                            caster,
+                            Some(lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER),
+                        );
+                    }
+                }
+            })
         }
         Summon::Guardian(entry) => {
             let count = ctx
@@ -197,9 +229,14 @@ pub(super) fn place(
                         );
                         spawn.orientation = facing;
                     }
-                    if let Err(err) =
-                        crate::creatures::eventai::place_guardian(ctx, &unit, entry, spawn, seed)
-                    {
+                    if let Err(err) = crate::creatures::eventai::mobility::place_spell_guardian(
+                        ctx,
+                        &unit,
+                        entry,
+                        spawn,
+                        seed,
+                        effect.spell_id,
+                    ) {
                         log::warn!("Celebras guardian: {err}");
                     }
                 }
@@ -208,24 +245,41 @@ pub(super) fn place(
             if entry == 8996 && dest.is_none() {
                 at.orientation = -at.orientation;
             }
-            crate::creatures::eventai::place_guardian(ctx, &unit, entry, at, ctx.random()).map(
-                |guid| {
-                    // boss_doomrelAI::JustSummoned draws independently for each guardian.
-                    if unit.entry == crate::encounter::blackrock_depths::DOOMREL && entry == 8996 {
-                        if let Some(target) = super::threat::random_attacker(ctx, caster, caster) {
-                            crate::combat::arm_creature_engagement(ctx, guid, target, true);
-                        }
-                    }
-                },
+            crate::creatures::eventai::mobility::place_spell_guardian(
+                ctx,
+                &unit,
+                entry,
+                at,
+                ctx.random(),
+                effect.spell_id,
             )
+            .map(|guid| {
+                // boss_doomrelAI::JustSummoned draws independently for each guardian.
+                if unit.entry == crate::encounter::blackrock_depths::DOOMREL && entry == 8996 {
+                    if let Some(target) = super::threat::random_attacker(ctx, caster, caster) {
+                        crate::combat::arm_creature_engagement(ctx, guid, target, true);
+                    }
+                }
+            })
         }
         Summon::Infernal => {
             let lifetime = if duration == 0 { 3_600_000 } else { duration };
-            let at = location(ctx, &unit, lifetime, SummonDespawn::TimedCombatOrDead);
-            place_temporary_summon(ctx, &unit, 14668, at).map(|guid| {
+            let mut at = location(ctx, &unit, lifetime, SummonDespawn::TimedCombatOrDead);
+            let inferno = matches!(effect.spell_id, 1122 | 24670);
+            let entry = if inferno {
+                let Some((x, y, z)) = dest else { return };
+                (at.x, at.y, at.z) = (x, y, z);
+                effect.p0 as u32
+            } else {
+                14668
+            };
+            place_temporary_summon(ctx, &unit, entry, at).map(|guid| {
                 if let Some(mut demon) = ctx.db.game_world_entity().guid().find(guid) {
                     demon.level = unit.level;
                     demon.update(ctx);
+                    if inferno {
+                        crate::spell::warlock::inferno(ctx, caster, guid, unit.level as u8);
+                    }
                 }
             })
         }
@@ -388,6 +442,20 @@ pub(super) fn merge_oozes(ctx: &ReducerContext, caster: u64, target: u64) {
 #[cfg(test)]
 mod tests {
     use super::{child, object_seconds, Summon::*};
+
+    #[test]
+    fn camp_traps_summon_the_matching_spawner_at_the_finder() {
+        assert_eq!(child(28186), Some(Wild(16336, None)));
+        assert_eq!(child(27883), Some(Wild(16306, None)));
+        assert_eq!(child(28187), Some(Wild(16338, None)));
+    }
+
+    #[test]
+    fn eranikus_whisper_draws_from_all_eight_lines_only_for_poison_cloud() {
+        assert_eq!(super::eranikus_line(12766, || 0), Some(4438));
+        assert_eq!(super::eranikus_line(12766, || 7), Some(4445));
+        assert_eq!(super::eranikus_line(28561, || unreachable!()), None);
+    }
 
     #[test]
     fn corrupt_forces_of_nature_summons_celebras_guardians() {

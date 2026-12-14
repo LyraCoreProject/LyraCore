@@ -58,6 +58,10 @@ pub(crate) mod character_owned_tripwire {
             "The guid identifies a summoned blizzard. Instance cleanup removes its steering timer.",
         ),
         (
+            &["game_sylvanas", "game_jeklik_timer", "game_anastari"],
+            "Per-encounter timers keyed by the boss creature's guid. The encounter tick reads the creature first and drops the row when it is gone.",
+        ),
+        (
             &["game_scourge_action"],
             "The scheduled action checks the creature's life sequence and rejects players.",
         ),

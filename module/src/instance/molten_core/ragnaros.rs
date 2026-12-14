@@ -38,6 +38,10 @@ pub struct RagnarosTimer {
     pub instance_id: u64,
     pub due_ms: u64,
     pub phase: RagnarosPhase,
+    #[default(2000u64)]
+    pub magma_remaining_ms: u64,
+    #[default(0u64)]
+    pub magma_checked_ms: u64,
 }
 crate::outside_table_catalog!(game_ragnaros_phase);
 
@@ -48,7 +52,27 @@ impl RagnarosTimer {
             instance_id,
             phase: RagnarosPhase::Surface(first),
             due_ms: now + 180_000,
+            magma_remaining_ms: if first { 2000 } else { 3000 },
+            magma_checked_ms: now,
         }
+    }
+
+    // CheckForMelee pauses the countdown. Zero records that the yell has
+    // already played and only a player back in reach can rearm it.
+    fn magma_yell(&mut self, now: u64, melee: bool) -> bool {
+        let elapsed = now.saturating_sub(self.magma_checked_ms);
+        self.magma_checked_ms = now;
+        if melee {
+            if self.magma_remaining_ms == 0 {
+                self.magma_remaining_ms = 3000;
+            }
+            return false;
+        }
+        if self.magma_remaining_ms == 0 {
+            return false;
+        }
+        self.magma_remaining_ms = self.magma_remaining_ms.saturating_sub(elapsed);
+        self.magma_remaining_ms == 0
     }
 
     fn submerge(&mut self, now: u64) {
@@ -166,12 +190,39 @@ fn active_son(ctx: &ReducerContext, boss: &WorldEntity) -> bool {
         })
 }
 
+fn player_in_reach(ctx: &ReducerContext, boss: &WorldEntity, ranked: &[(u64, i64)]) -> bool {
+    use crate::combat::reach::{in_melee_reach, MeleeBody};
+    let body = MeleeBody::of(ctx, boss);
+    ranked.iter().any(|&(guid, _)| {
+        let Some(player) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .filter(|p| p.is_player())
+        else {
+            return false;
+        };
+        let target = MeleeBody::of(ctx, &player);
+        in_melee_reach(&body, &target)
+            && !crate::auth::is_game_master(ctx, guid)
+            && crate::nav::has_los(
+                ctx,
+                MAP,
+                boss.instance_id,
+                (body.x, body.y, body.z),
+                (target.x, target.y, target.z),
+            )
+    })
+}
+
 pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
     let now = time::now_ms(ctx);
     let timers = ctx.db.game_ragnaros_phase();
     let due: Vec<_> = timers
         .by_due()
-        .filter(..=now)
+        .filter(..=now + 180_000)
+        .filter(|row| row.due_ms <= now || matches!(row.phase, RagnarosPhase::Surface(_)))
         .filter(|row| scope.owns(row.creature_guid, row.instance_id))
         .collect();
     for mut row in due {
@@ -191,7 +242,18 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
         }
         match row.phase {
             RagnarosPhase::Surface(first) => {
-                if crate::threat::ranked(ctx, boss.guid).is_empty() {
+                let ranked = crate::threat::ranked(ctx, boss.guid);
+                if now < row.due_ms {
+                    use crate::encounter::dungeons::dialogue;
+                    if ranked.is_empty() {
+                        row.magma_checked_ms = now;
+                    } else if row.magma_yell(now, player_in_reach(ctx, &boss, &ranked)) {
+                        dialogue::say_by_guid(ctx, boss.guid, dialogue::script(-1409018));
+                    }
+                    timers.creature_guid().update(row);
+                    continue;
+                }
+                if ranked.is_empty() {
                     continue;
                 }
                 if !SUBMERGE
@@ -237,6 +299,18 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn magma_burst_yells_once_until_a_player_returns_to_melee() {
+        let mut row = RagnarosTimer::surface(1, 2, 0, true);
+        assert!(!row.magma_yell(1000, false));
+        assert!(!row.magma_yell(5000, true));
+        assert!(row.magma_yell(6000, false));
+        assert!(!row.magma_yell(9000, false));
+        assert!(!row.magma_yell(9100, true));
+        assert!(!row.magma_yell(12000, false));
+        assert!(row.magma_yell(12100, false));
+    }
 
     #[test]
     fn each_surface_phase_gets_three_minutes_after_the_emerge_animation() {

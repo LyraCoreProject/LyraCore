@@ -5,6 +5,7 @@ pub(crate) mod andorhal;
 pub(crate) mod anubisath;
 mod arathi_escorts;
 pub(crate) mod argelmach;
+mod artorius;
 pub(crate) mod ashenvale_escorts;
 pub(crate) mod assistance;
 mod barrens_escorts;
@@ -27,8 +28,10 @@ pub(crate) mod eventai;
 mod fairbanks;
 pub(crate) mod felwood;
 pub(crate) mod festival;
+pub(crate) mod gizelton;
 pub(crate) mod grark;
 pub(crate) mod guardian;
+mod guardian_scripts;
 mod hostile_summon;
 pub(crate) mod hunter_pet;
 mod hunter_pet_aura;
@@ -93,6 +96,7 @@ pub(crate) mod unbagwa;
 mod venture_co;
 pub(crate) mod volcor;
 mod willey;
+pub(crate) mod windsor;
 mod wing_buffet;
 
 pub(crate) mod alterac_command;
@@ -118,8 +122,9 @@ pub(crate) mod riggle;
 pub(crate) mod silithus_summons;
 
 mod shahram;
+pub(crate) mod simone;
 pub(crate) mod spirit_shade;
-mod stratholme_named;
+pub(crate) mod stratholme_named;
 pub(crate) mod terenthis;
 pub(crate) mod tervosh;
 pub(crate) mod tick;
@@ -154,6 +159,7 @@ pub(crate) use eventai::{
 pub(crate) use eventai::{
     run_relay_arrival, stage_script_failure_policies_for_debug, start_imported_relay,
 };
+pub(crate) use simone::{precious_aggro, precious_damaged};
 pub(crate) use spell_list::melee_enabled;
 pub(crate) use tick::cadence::{
     sense_period_secs_for_interval, tick_secs_for_interval, TickCadence, TickScope, TickSlice,

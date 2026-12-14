@@ -5,10 +5,12 @@ pub(crate) mod blackrock_spire;
 mod deadmines;
 pub(crate) mod dialogue;
 pub(crate) mod dire_maul;
+pub(crate) mod grubbis;
 pub(crate) mod maraudon;
 pub(crate) mod naxxramas;
 pub(crate) mod razorfen;
-mod razorfen_kraul;
+pub(super) mod razorfen_kraul;
+pub(super) mod ruins;
 pub(crate) mod scarlet_monastery;
 pub(crate) mod scholomance;
 pub(crate) mod shadowfang;
@@ -55,6 +57,7 @@ const IMMOL_THAR: u32 = key(DIRE_MAUL, 2);
 const TENDRIS: u32 = key(DIRE_MAUL, 3);
 const KING_GORDOK: u32 = key(DIRE_MAUL, 0);
 const CELEBRAS: u32 = key(MARAUDON, 1);
+const KURINNAXX: u32 = key(509, 0);
 const SKERAM: u32 = key(AQ, 0);
 const HUHURAN: u32 = key(AQ, 3);
 
@@ -75,6 +78,7 @@ pub(crate) fn locked(ctx: &ReducerContext, go: &GameObject) -> bool {
 fn gate(map: u32, entry: u32) -> Option<u32> {
     match (map, entry) {
         (razorfen_kraul::MAP, razorfen_kraul::WARD) => Some(razorfen_kraul::AGATHELOS),
+        (429, dire_maul::CRUMBLE_WALL | dire_maul::CORRUPT_VINE) => Some(dire_maul::ALZZIN),
         (329, 175373 | 175374) => Some(key(329, 6)),
         (SHADOWFANG, 18895) => Some(shadowfang::COURTYARD),
         (SHADOWFANG, 18972) => Some(FENRUS),
@@ -312,6 +316,7 @@ pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
         return;
     }
     match unit.map_id {
+        AQ if unit.entry == temple::CTHUN => temple::start_whispers(ctx, unit),
         DIRE_MAUL if unit.entry == dire_maul::CHORUSH => {
             dire_maul::tribute::observer_created(ctx, unit)
         }
@@ -320,6 +325,7 @@ pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
             naxxramas::sapphiron::created(ctx, unit)
         }
         deadmines::MAP => deadmines::created(ctx, unit),
+        GNOMEREGAN if unit.entry == grubbis::EMI => grubbis::created(ctx, unit),
         ULDAMAN => uldaman::created(ctx, unit),
         scholomance::MAP => scholomance::reset(ctx, unit),
         razorfen_kraul::MAP if unit.entry == 4781 => razorfen::gopher::created(ctx, unit),
@@ -393,6 +399,7 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         11489 => Some((DIRE_MAUL, TENDRIS)),
         11496 => Some((DIRE_MAUL, IMMOL_THAR)),
         12225 => Some((MARAUDON, CELEBRAS)),
+        15348 => Some((509, KURINNAXX)),
         // Skeram's images share his entry but have no authored spawn.
         15263 => authored().then_some((AQ, SKERAM)),
         15509 => Some((AQ, HUHURAN)),
@@ -444,6 +451,9 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     if matches!(death.entry, 8440 | 8443) && crate::instance::run_is_live(ctx, instance, TEMPLE) {
         return sunken_temple::hakkar::open_doors(ctx, instance);
     }
+    if matches!(death.entry, grubbis::EMI | 7361) {
+        return grubbis::died(ctx, death);
+    }
     if death.entry == 3678 {
         return wailing_caverns::escort::died(ctx, death.creature_guid);
     }
@@ -490,7 +500,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         _ if map == blackrock_spire::MAP => blackrock_spire::halycon_died(ctx, boss),
         _ if map == wailing_caverns::MAP => wailing_caverns::died(ctx, &boss, id),
         _ if map == zulgurub::MAP => zulgurub::died(ctx, &boss, id),
-        blackfathom::AQUANIS => upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 3),
+        KURINNAXX | blackfathom::AQUANIS => upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 3),
         scarlet_monastery::PAIR => scarlet_monastery::died(ctx, &boss),
         razorfen_kraul::AGATHELOS => razorfen_kraul::died(ctx, &boss),
         _ if map == SHADOWFANG => shadowfang::died(ctx, &boss, id),
@@ -527,6 +537,9 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
             }
         }
         SKERAM | HUHURAN => {
+            if id == SKERAM {
+                dialogue::say_by_guid(ctx, boss.guid, 11447);
+            }
             upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0);
             set_object(ctx, &boss, if id == SKERAM { 180636 } else { 180634 }, true);
         }

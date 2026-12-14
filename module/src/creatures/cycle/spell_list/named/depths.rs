@@ -22,6 +22,11 @@ const ARGELMACH: &[Action] = &[
     retry(15605, Victim, (2000, 2000), (6000, 6000)),
 ];
 
+const DAGRAN: &[Action] = &[
+    retry(17492, Victim, (5000, 7500), (10000, 15000)),
+    fixed(15636, Caster, 18000, 18000),
+];
+
 const MAGMUS: &[Action] = &[
     fixed(13900, Victim, 5000, 6000),
     // Only time below 51% counts against War Stomp, which starts ready.
@@ -52,6 +57,7 @@ const PLUGGER: &[Action] = &[
 pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
     match entry {
         9018 => Some(GERSTAHN),
+        9019 => Some(DAGRAN),
         9499 => Some(PLUGGER),
         9938 => Some(MAGMUS),
         8983 => Some(ARGELMACH),

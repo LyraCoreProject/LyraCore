@@ -1,6 +1,5 @@
 //! Lethon's Draw Spirit summons (vmangos boss_lethon.cpp).
 use super::{
-    ai,
     cycle::{self, FollowTarget, Point},
     eventai::mobility::{self, game_creature_ai_summon_origin},
     TickScope,
@@ -104,20 +103,40 @@ pub(super) fn following(ctx: &ReducerContext, shade: &WorldEntity) -> Option<Fol
     )))
 }
 
-fn ready(shade: Position, boss: Position, radii: f32, revealing: bool) -> bool {
-    let distance_sq = shade.dist_sq(&boss);
-    if revealing {
-        return distance_sq < (5.0 + radii).powi(2);
+fn ready(shade: Position, boss: Position, radii: f32) -> bool {
+    shade.dist_sq(&boss) < (5.0 + radii).powi(2)
+}
+
+pub(super) const FOLLOW_END: u32 = 24804;
+
+fn final_leg(to: (f32, f32), aim: Point) -> bool {
+    // nav_step normalizes and rescales its final step, allowing float roundoff.
+    let same = |a: f32, b: f32| (a - b).abs() <= f32::EPSILON * b.abs().max(1.0);
+    same(to.0, aim.x) && same(to.1, aim.y)
+}
+
+pub(super) fn completes_follow(ctx: &ReducerContext, shade: &WorldEntity, to: (f32, f32)) -> bool {
+    shade.entry == ENTRY
+        && matches!(following(ctx,shade),Some(FollowTarget::Escort(aim)) if final_leg(to,aim))
+}
+
+pub(super) fn arrived(ctx: &ReducerContext, shade: &WorldEntity, point: u32) {
+    if shade.entry != ENTRY || shade.dead || point != FOLLOW_END {
+        return;
     }
-    // A native follow is split across short legs. Only the final landing
-    // (or the leader moving onto the follower) completes the follow.
-    let aim = destination(boss, radii);
-    let at = Point {
-        x: shade.x,
-        y: shade.y,
-        z: shade.z,
+    let Some(row) = ctx
+        .db
+        .game_spirit_shade()
+        .creature_guid()
+        .find(shade.guid)
+        .filter(|r| r.reveal_at == 0)
+    else {
+        return;
     };
-    distance_sq < radii * radii || cycle::dist_sq(at, aim) < 0.1 * 0.1
+    forget(ctx, shade.guid);
+    if let Some(boss) = leader(ctx, shade, row.lethon) {
+        super::ahnqiraj::cast(ctx, shade, DARK_OFFERING, boss.guid, Triggered);
+    }
 }
 
 pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
@@ -125,7 +144,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
     let rows = ctx.db.game_spirit_shade();
     let due: Vec<_> = rows
         .by_reveal()
-        .filter(..=now)
+        .filter(1u64..=now)
         .filter(|row| scope.owns(row.creature_guid, row.instance_id))
         .collect();
     for mut row in due {
@@ -140,18 +159,8 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
             forget(ctx, guid);
             continue;
         };
-        let revealing = row.reveal_at != 0;
-        if !revealing && ai::leg_in_flight(now as u32, shade.leg_ends_ms) {
-            continue;
-        }
         let Some(boss) = leader(ctx, &shade, row.lethon) else {
-            // Only the initial lookup explicitly despawns an orphan. A lost
-            // follow target leaves the original timed summon in place.
-            if revealing {
-                super::despawn_creature_entity(ctx, guid);
-            } else {
-                forget(ctx, guid);
-            }
+            super::despawn_creature_entity(ctx, guid);
             continue;
         };
         let radii = bounding_radius(ctx, &shade) + bounding_radius(ctx, &boss);
@@ -159,17 +168,14 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
             world::position(ctx, &shade),
             world::position(ctx, &boss),
             radii,
-            revealing,
         );
         if offer {
             forget(ctx, guid);
-        } else if revealing {
+        } else {
             row.reveal_at = 0;
             rows.creature_guid().update(row);
         }
-        if revealing {
-            crate::aoi::refresh_entity(ctx, guid);
-        }
+        crate::aoi::refresh_entity(ctx, guid);
         if offer {
             super::ahnqiraj::cast(ctx, &shade, DARK_OFFERING, boss.guid, Triggered);
         }
@@ -206,8 +212,8 @@ mod tests {
             z: 8.0,
             ..boss
         };
-        assert!(!ready(shade, boss, 5.0, true));
-        assert!(ready(shade, boss, 5.1, true));
+        assert!(!ready(shade, boss, 5.0));
+        assert!(ready(shade, boss, 5.1));
     }
 
     #[test]
@@ -219,20 +225,20 @@ mod tests {
             orientation: 0.0,
         };
         let shade = Position { x: 7.0, ..boss };
-        assert!(ready(shade, boss, 2.0, true));
-        assert!(!ready(shade, boss, 2.0, false));
-        let at = destination(boss, 2.0);
-        assert_eq!((at.x, at.y, at.z), (3.0, 2.0, 3.0));
-        assert!(ready(Position { x: at.x, ..boss }, boss, 2.0, false));
-        assert!(!ready(
-            Position {
-                x: at.x,
-                z: 20.0,
-                ..boss
-            },
-            boss,
-            2.0,
-            false
-        ));
+        assert!(ready(shade, boss, 2.0));
+        let aim = destination(boss, 2.0);
+        assert!(!final_leg((shade.x, shade.y), aim));
+    }
+
+    #[test]
+    fn only_the_final_follow_leg_requests_the_offering_callback() {
+        let aim = Point {
+            x: 3.,
+            y: 2.,
+            z: 3.,
+        };
+        assert!(!final_leg((3.05, 2.), aim));
+        assert!(!final_leg((3., 2.01), aim));
+        assert!(final_leg((3., 2.), aim));
     }
 }

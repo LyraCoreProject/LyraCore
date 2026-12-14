@@ -23,6 +23,8 @@ pub(crate) fn check(
     effect: &SpellEffect,
 ) -> Result<(), CastGateRefusal> {
     if (caster.is_player()
+        && !super::guardian_scripts::tentacle(effect.spell_id, effect.p0 as u32)
+        && effect.spell_id != 17166
         && lyracore_shared::spell::companion_entry(effect.spell_id) != Some(effect.p0 as u32)
         && super::target_dummy::summon_entry(effect.spell_id) != Some(effect.p0 as u32))
         || effect.p0_kind != P_ENTRY
@@ -96,7 +98,7 @@ pub(crate) fn summon(
         }
     }
     if let Some((x, y, z)) = placement {
-        super::eventai::place_guardian(
+        super::eventai::mobility::place_spell_guardian(
             ctx,
             &caster,
             entry,
@@ -109,6 +111,7 @@ pub(crate) fn summon(
                 despawn: super::eventai::mobility::SummonDespawn::TimedDeath,
             },
             ctx.random(),
+            spell.spell_id,
         )?;
         return Ok(());
     }
@@ -119,7 +122,7 @@ pub(crate) fn summon(
     let level_roll = ctx.random();
     let at = crate::world::position(ctx, &caster);
     for index in 0..summons {
-        super::eventai::place_guardian(
+        let guid = super::eventai::mobility::place_spell_guardian(
             ctx,
             &caster,
             entry,
@@ -136,7 +139,9 @@ pub(crate) fn summon(
                 despawn: super::eventai::mobility::SummonDespawn::TimedOrCorpse,
             },
             level_roll,
+            spell.spell_id,
         )?;
+        super::guardian_scripts::summoned(ctx, &caster, spell.spell_id, entry, guid);
     }
     Ok(())
 }

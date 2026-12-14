@@ -219,10 +219,16 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::u2_e::update(ctx, &tick.scope);
     super::scarlet_trainees::update(ctx, &tick.scope);
     super::willey::update(ctx, &tick.scope);
+    crate::encounter::foulweald::update(ctx, &tick.scope);
+    crate::encounter::krug::update(ctx, &tick.scope);
+    crate::encounter::sylvanas::update(ctx, &tick.scope);
     super::maleki::update(ctx, &tick.scope);
     super::bat_rider::update(ctx, &tick.scope);
     super::smite::update(ctx, &tick.scope);
     super::dathrohan::update(ctx, &tick.scope);
+    super::windsor::update(ctx, &tick.scope);
+    super::simone::update(ctx, &tick.scope);
+    super::artorius::update(ctx, &tick.scope);
     super::cleaner::update(ctx, &tick.scope);
     super::spirit_shade::update(ctx, &tick.scope);
     super::battle_standards::update(ctx, &tick.scope);
@@ -237,6 +243,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::triage::update(ctx, &tick.scope);
     super::wing_buffet::update(ctx, &tick.scope);
     super::renataki::update(ctx, &tick.scope);
+    super::stratholme_named::anastari::update(ctx, &tick.scope);
     super::mandokir::update(ctx, &tick.scope);
     super::arlokk::update(ctx, &tick.scope);
     super::venoxis::update(ctx, &tick.scope);

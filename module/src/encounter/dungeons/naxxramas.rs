@@ -4,6 +4,7 @@ pub(crate) mod gothik;
 pub(crate) mod horsemen;
 pub(crate) mod patchwerk;
 pub(crate) mod sapphiron;
+pub(crate) mod thaddius;
 
 use super::*;
 use crate::combat::reach::in_melee_reach;
@@ -373,6 +374,7 @@ pub(super) fn died(ctx: &ReducerContext, boss: &WorldEntity, id: u32) {
     if id == NOTH {
         set_object(ctx, boss, 181201, true);
     } else {
+        dialogue::say_by_guid(ctx, boss.guid, dialogue::script(-1533118));
         clear_heigan(ctx, boss.instance_id);
         set_object(ctx, boss, 181241, true);
         set_object(ctx, boss, 181496, true);

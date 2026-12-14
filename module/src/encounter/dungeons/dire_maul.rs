@@ -4,7 +4,118 @@ pub(crate) mod tribute;
 
 use super::*;
 use crate::creatures::{eventai::mobility::SummonDespawn, place_temporary_summon, SummonLocation};
+use crate::encounter::{EncounterSignal, ENCOUNTER_NOT_STARTED};
 use spacetimedb::table;
+
+pub(crate) const ALZZIN: u32 = key(DIRE_MAUL, 11);
+pub(crate) const CRUMBLE_WALL: u32 = 177220;
+pub(crate) const CORRUPT_VINE: u32 = 179502;
+const FELVINE_SHARD: u32 = 179559;
+const SPECIAL: u8 = 4;
+
+// instance_dire_maul::SetData(TYPE_ALZZIN). GetData returns the script value,
+// while the encounter state uses LyraCore's numbering for DONE and FAIL.
+fn alzzin_transition(previous: u8, signal: EncounterSignal) -> Option<(u8, u32)> {
+    use EncounterSignal::*;
+    let next = match signal {
+        Reset => (ENCOUNTER_NOT_STARTED, 0),
+        Begin => (ENCOUNTER_IN_PROGRESS, 1),
+        Fail => (ENCOUNTER_FAILED, 2),
+        Complete => (ENCOUNTER_DONE, 3),
+        BreakAlzzinCrumbleWall => (SPECIAL, 4),
+        _ => return None,
+    };
+    (previous != ENCOUNTER_DONE && previous != next.0).then_some(next)
+}
+
+pub(crate) fn notify(
+    ctx: &ReducerContext,
+    source: &crate::WorldEntity,
+    signal: EncounterSignal,
+) -> Result<(), String> {
+    if source.entry != 11492 {
+        return Err(format!(
+            "unexpected Alzzin notification from {}",
+            source.entry
+        ));
+    }
+    alzzin_event(ctx, source.instance_id, signal);
+    Ok(())
+}
+
+crate::game_hook!(on_creature_death, fn alzzin_died(ctx, payload) {
+    if payload.entry == 11492 && crate::instance::run_is_live(ctx, payload.instance_id, DIRE_MAUL) {
+        alzzin_event(ctx, payload.instance_id, EncounterSignal::Complete);
+    }
+});
+
+fn alzzin_event(ctx: &ReducerContext, instance: u64, signal: EncounterSignal) {
+    let previous = get_encounter_state(ctx, instance, ALZZIN);
+    let Some((state, data)) = alzzin_transition(previous, signal) else {
+        return;
+    };
+    upsert_state_row(ctx, instance, ALZZIN, state, data);
+    match state {
+        SPECIAL => set_object_in(ctx, DIRE_MAUL, instance, CRUMBLE_WALL, true),
+        ENCOUNTER_DONE => {
+            set_object_in(ctx, DIRE_MAUL, instance, CORRUPT_VINE, true);
+            for shard in ctx
+                .db
+                .game_gameobject()
+                .by_template_scope()
+                .filter((FELVINE_SHARD, DIRE_MAUL, instance))
+                .filter(|go| go.despawned)
+            {
+                let spawn = crate::gameobject::spawn_guid_of(ctx, &shard);
+                if let Err(error) =
+                    crate::gameobject::summon_from_relay(ctx, (DIRE_MAUL, instance), spawn, 60)
+                {
+                    spacetimedb::log::warn!("Felvine Shard {spawn}: {error}");
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn alzzin_breaks_the_wall_once_and_death_releases_shards_once() {
+    use EncounterSignal::*;
+    assert_eq!(
+        alzzin_transition(ENCOUNTER_NOT_STARTED, BreakAlzzinCrumbleWall),
+        Some((SPECIAL, 4))
+    );
+    assert_eq!(alzzin_transition(SPECIAL, BreakAlzzinCrumbleWall), None);
+    assert_eq!(
+        alzzin_transition(SPECIAL, Complete),
+        Some((ENCOUNTER_DONE, 3))
+    );
+    assert_eq!(
+        alzzin_transition(ENCOUNTER_NOT_STARTED, Complete),
+        Some((ENCOUNTER_DONE, 3))
+    );
+    for signal in [Complete, BreakAlzzinCrumbleWall, Reset] {
+        assert_eq!(alzzin_transition(ENCOUNTER_DONE, signal), None);
+    }
+}
+
+#[test]
+fn alzzin_preserves_script_values_across_failed_pulls() {
+    use EncounterSignal::*;
+    assert_eq!(
+        alzzin_transition(ENCOUNTER_NOT_STARTED, Begin),
+        Some((ENCOUNTER_IN_PROGRESS, 1))
+    );
+    assert_eq!(
+        alzzin_transition(ENCOUNTER_IN_PROGRESS, Fail),
+        Some((ENCOUNTER_FAILED, 2))
+    );
+    assert_eq!(
+        alzzin_transition(ENCOUNTER_FAILED, Reset),
+        Some((ENCOUNTER_NOT_STARTED, 0))
+    );
+    assert_eq!(alzzin_transition(ENCOUNTER_IN_PROGRESS, RecordTime), None);
+}
 
 pub(super) const MOLDAR: u32 = key(DIRE_MAUL, 10);
 pub(crate) fn trap_repaired(ctx: &ReducerContext, instance: u64) {

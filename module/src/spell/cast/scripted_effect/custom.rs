@@ -42,16 +42,7 @@ impl Effect {
                 let range = weapon_range(ctx, &unit);
                 (12721, target, wound_tick(rank, range))
             }
-            // DruidEnrageScript supplies bp0 even on builds with the armor aura at index 1.
-            Self::Enrage => (
-                25503,
-                caster,
-                if crate::spell::has_aura(ctx, caster, 9634) {
-                    -16
-                } else {
-                    -27
-                },
-            ),
+            Self::Enrage => (25503, caster, points),
             Self::Health(buff) => {
                 let (id, amount) = buff.child(unit.max_health);
                 (id, caster, amount)
@@ -99,8 +90,15 @@ impl Effect {
             log::warn!("missing custom child spell {id}");
             return;
         };
+        let dire_bear = self == Self::Enrage && crate::spell::has_aura(ctx, caster, 9634);
         for effect in &mut child.effects {
-            if effect.effect_index == 0 || self == Self::Berserking {
+            if self == Self::Enrage {
+                effect.base_points = super::super::druid::enrage_points(
+                    dire_bear,
+                    effect.effect_index,
+                    effect.base_points,
+                );
+            } else if effect.effect_index == 0 || self == Self::Berserking {
                 effect.base_points = amount;
             }
         }

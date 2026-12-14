@@ -184,7 +184,20 @@ fn check_shackles(ctx: &ReducerContext, unit: &WorldEntity) {
                 .map(|id| (g.guid, id))
         })
         .collect();
-    for &(guid, rank) in release_shackles(&shackled) {
+    let released = release_shackles(&shackled);
+    if !released.is_empty() {
+        use crate::encounter::dungeons::dialogue;
+        if let Some(boss) = ctx
+            .db
+            .game_world_entity()
+            .by_entry()
+            .filter(15990u32)
+            .find(|u| u.map_id == unit.map_id && u.instance_id == unit.instance_id)
+        {
+            dialogue::say(ctx, boss, dialogue::script(-1533108));
+        }
+    }
+    for &(guid, rank) in released {
         spell::strip_spell_auras(ctx, guid, &[rank]);
     }
 }

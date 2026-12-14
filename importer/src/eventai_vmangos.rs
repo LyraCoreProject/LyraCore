@@ -190,6 +190,47 @@ fn broadcast(row: &crate::world_source::Row) -> Result<(u32, Broadcast)> {
     Ok((id, broadcast))
 }
 
+// DoScriptText uses signed IDs. Preserve their bits in the existing u32 speech
+// key so a negative script entry never aliases its positive broadcast counterpart.
+fn script_text(row: &Row) -> Result<Option<(u32, Broadcast)>> {
+    let entry: i32 = row.number("entry")?;
+    if entry == -1000000 {
+        return Ok(None);
+    }
+    ensure!(entry < 0, "expected negative script_texts entry {entry}");
+    let id = entry as u32;
+    let kind = row.number("type")?;
+    let chat = match kind {
+        // Use the existing private channel for boss whispers as well.
+        5 => lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER,
+        _ => {
+            speech_mode(kind)
+                .with_context(|| format!("script_texts {entry}: unsupported chat type {kind}"))?
+                .1
+        }
+    };
+    let line = crate::load::Row::new()
+        .with("id", id)
+        .with("male_text", row.text("content_default")?)
+        .with("female_text", "")
+        .with("chat_type", chat)
+        .with("language_id", row.number::<u8>("language")?)
+        .with("emote_delay_1_ms", 0u32)
+        .with("emote_id_1", row.number::<u32>("emote")?)
+        .with("emote_delay_2_ms", 0u32)
+        .with("emote_id_2", 0u32)
+        .with("emote_delay_3_ms", 0u32)
+        .with("emote_id_3", 0u32)
+        .with("sound_id", row.number::<u32>("sound")?);
+    Ok(Some((
+        id,
+        Broadcast {
+            row: line,
+            supported: false,
+        },
+    )))
+}
+
 struct Broadcast {
     row: crate::load::Row,
     supported: bool,
@@ -467,6 +508,14 @@ impl Source {
             let (id, broadcast) = broadcast(row)?;
             broadcasts.insert(id, broadcast);
         }
+        for row in source.rows("script_texts")?.iter() {
+            if let Some((id, line)) = script_text(row)? {
+                ensure!(
+                    broadcasts.insert(id, line).is_none(),
+                    "duplicate speech key {id}"
+                );
+            }
+        }
         let (predicates, evaluable) = predicates(source)?;
         let ranges = source
             .columns("spell_template", &["entry", "rangeIndex"])?
@@ -569,6 +618,8 @@ impl Source {
         let mut definitions: BTreeMap<u32, Vec<String>> = BTreeMap::new();
         let mut findings = Findings::new();
         let mut used_texts = BTreeSet::new();
+        // Native scripts reference negative IDs outside the EventAI command graph.
+        used_texts.extend(self.broadcasts.range((1u32 << 31)..).map(|(&id, _)| id));
         // Eastern Plaguelands defense messages have no creature speaker.
         used_texts.extend(self.broadcasts.range(13629..=13638).map(|(&id, _)| id));
         // Native scripts can summon these speakers without a local DB spawn
@@ -700,6 +751,7 @@ impl Source {
             (3977, &[2973]),
             (10440, &[11812, 11813, 11814, 11815]),
             (16031, &[11816, 11817, 11931]),
+            (16143, &[12420, 12421, 12422, 12243]),
             (
                 16995,
                 &[
@@ -721,6 +773,14 @@ impl Source {
             (646, &[1148, 1149][..]),
             (1000, &[16]),
             (3673, &[2102]),
+            (7361, &[4328]),
+            (
+                7998,
+                &[
+                    4050, 4051, 4052, 4129, 4130, 4131, 4132, 5161, 4133, 4134, 4135, 4136, 4137,
+                    4206, 4207, 4208, 4209, 4325, 4326, 4327, 4329, 4446, 5164,
+                ],
+            ),
             (
                 3678,
                 &[
@@ -794,7 +854,7 @@ impl Source {
                 ],
             ), // Includes armed Arko’narin and Trey.
             (12435, &[9592]), // Razorgore orders the reinforcements to flee.
-            (15264, &[11692]),
+            (15263, &[11445, 11446, 11447]),
             (15299, &[11343, 11345, 11346, 11347, 11695]),
             (15340, &[11441, 11473, 11474]),
             (15355, &[10677]),
@@ -805,7 +865,7 @@ impl Source {
             (17080, &[13479, 13480, 13481, 13470]),
             (8891, &[5271]),   // at_shadowforge_bridge
             (15963, &[11700]), // TwinsIntroDialogue
-            (15276, &[11702, 11707, 11709]),
+            (15276, &[11453, 11702, 11707, 11709]),
             (15275, &[11706, 11708, 11710]),
         ] {
             if entries.contains(&speaker) {
@@ -2190,6 +2250,35 @@ mod tests {
     use crate::world_source::{sqlite_fixture, FixtureTable};
     use rusqlite::types::Value;
 
+    #[test]
+    fn native_script_texts_keep_signed_ids_and_speech_metadata() {
+        let db = crate::world_source::fixture_sql(
+            "CREATE TABLE script_texts (entry INTEGER PRIMARY KEY, content_default TEXT,
+                sound INTEGER, type INTEGER, language INTEGER, emote INTEGER);
+             INSERT INTO script_texts VALUES (-1000000,'placeholder',0,0,0,0),
+                 (-1531006,'split',8618,1,7,5),(-1531033,'secret',0,5,0,0);",
+        );
+        let mut source = source();
+        for row in db.rows("script_texts").unwrap().iter() {
+            if let Some((id, line)) = script_text(row).unwrap() {
+                source.broadcasts.insert(id, line);
+            }
+        }
+        let (plan, _) = source.assemble(&HashSet::new(), &HashSet::new());
+        assert_eq!(plan.broadcast_rows.len(), 2);
+        let split = &source.broadcasts[&(-1531006i32 as u32)].row;
+        assert_eq!(split.get("male_text"), Some(&"split".into()));
+        assert_eq!(split.get("sound_id"), Some(&8618u32.into()));
+        assert_eq!(split.get("emote_id_1"), Some(&5u32.into()));
+        assert_eq!(split.get("language_id"), Some(&7u8.into()));
+        assert_eq!(
+            source.broadcasts[&(-1531033i32 as u32)]
+                .row
+                .get("chat_type"),
+            Some(&lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER.into())
+        );
+    }
+
     fn condition_fixture() -> crate::world_source::WorldSource {
         let fields = [
             "condition_entry",
@@ -3472,9 +3561,9 @@ mod tests {
             16u32, 1148, 1149, 1255, 1256, 1257, 1258, 1259, 1263, 1264, 1265, 1267, 1268, 1269,
             1271, 1272, 1273, 1276, 2101, 2102, 2103, 5004, 5005, 5008, 5023, 5026, 5029, 5036,
             5474, 6433, 6456, 6457, 6458, 6460, 6461, 6463, 6466, 6468, 6801, 6802, 9592, 10677,
-            10755, 11313, 11343, 11345, 11346, 11347, 11441, 11473, 11474, 11692, 11695, 13004,
-            13005, 13006, 13007, 13008, 13009, 13469, 13470, 13476, 13477, 13478, 13479, 13480,
-            13481,
+            10755, 11313, 11343, 11345, 11346, 11347, 11441, 11473, 11474, 11445, 11446, 11447,
+            11695, 13004, 13005, 13006, 13007, 13008, 13009, 13469, 13470, 13476, 13477, 13478,
+            13479, 13480, 13481,
         ] {
             source.broadcasts.insert(
                 id,
@@ -3494,7 +3583,7 @@ mod tests {
             (11016, 11),
             (11832, 1),
             (12435, 1),
-            (15264, 1),
+            (15263, 3),
             (15299, 5),
             (15340, 3),
             (15355, 1),

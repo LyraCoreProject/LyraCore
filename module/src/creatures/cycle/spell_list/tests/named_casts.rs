@@ -1903,3 +1903,55 @@ fn thurloga_replaces_dead_earthbind_totems_and_shamans_refresh_missing_shields()
     f.pass(T0 + 9003);
     assert_eq!(f.cast_spells(), [12550, 21401, 12550]);
 }
+
+#[test]
+fn va_jashni_heals_the_first_friend_sharing_the_victim_missing_over_one_hp() {
+    let mut f = fight(16055, 100, 5.0);
+    let units = vec![
+        ListUnit {
+            fights_victim: false,
+            ..friend(1)
+        },
+        ListUnit {
+            selectable: false,
+            ..friend(2)
+        },
+        friend(3),
+        friend(4),
+        friend(5),
+    ];
+    assert_eq!(
+        named::arena::heal_target(units, |guid| match guid {
+            3 => 1,
+            4 => 2,
+            _ => 100,
+        }),
+        Some(4)
+    );
+    f.passes([T0, T0 + 30001]);
+    assert!(f.casts.is_empty());
+    assert_eq!(f.searched_radius.get(), 40);
+}
+
+#[test]
+fn dagran_checks_a_second_player_but_hits_the_victim_and_resets_failed_avatar() {
+    let mut f = fight(9019, 100, 5.0);
+    f.threat = vec![unit(VICTIM), friend(FRIEND)];
+    f.passes([T0, T0 + 5001]);
+    assert!(f.casts.is_empty());
+    f.threat.push(unit(HEALER));
+    f.refused.borrow_mut().insert(17492);
+    f.pass(T0 + 5002);
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 5003);
+    assert_eq!(f.casts, [(CREATURE, 17492, VICTIM)]);
+    assert_eq!(f.timers().ready_ms[0], T0 + 15003);
+    f.threat.truncate(1);
+    f.refused.borrow_mut().insert(15636);
+    f.pass(T0 + 18001);
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 36001);
+    assert_eq!(f.casts.len(), 1);
+    f.pass(T0 + 36002);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 15636, CREATURE)));
+}

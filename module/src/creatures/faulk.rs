@@ -41,7 +41,7 @@ impl Faulk {
     }
 
     fn hit(&mut self, unit: &mut WorldEntity, spell: u32) -> Option<u32> {
-        if spell != SYMBOL_OF_LIFE || self.revived || unit.dead {
+        if spell != SYMBOL_OF_LIFE || self.revived {
             return None;
         }
         let text = thanks(unit.entry)?;
@@ -112,14 +112,22 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
         .collect();
     for mut row in due {
         let guid = row.creature_guid;
-        let Some(unit) =
-            ctx.db.game_world_entity().guid().find(guid).filter(|u| {
-                !u.dead && u.instance_id == row.instance_id && thanks(u.entry).is_some()
-            })
+        let Some(unit) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .filter(|u| u.instance_id == row.instance_id && thanks(u.entry).is_some())
         else {
             forget(ctx, guid);
             continue;
         };
+        // Keep SpellHit state until corpse removal, but only run UpdateAI while alive.
+        if unit.dead {
+            row.last_ms = u64::MAX;
+            rows.creature_guid().update(row);
+            continue;
+        }
         if row.expired(&unit, now) {
             crate::combat::swing::evade_one(ctx, guid);
         } else {
@@ -153,6 +161,12 @@ mod tests {
             assert_eq!(row.hit(&mut unit, 8593), Some(text));
             let mut row = Faulk::reset(&mut unit, 240_002);
             unit.dead = true;
+            unit.health = 0;
+            assert_eq!(row.hit(&mut unit, 8593), Some(text));
+            assert_eq!(unit.unit_bytes_1, 0x0123_4500);
+            assert_eq!(unit.dynamic_flags, 0);
+            assert!(unit.dead);
+            assert_eq!(unit.health, 0);
             assert_eq!(row.hit(&mut unit, 8593), None);
         }
     }

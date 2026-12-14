@@ -1,10 +1,14 @@
 pub(crate) mod blackrock_depths;
 pub(crate) mod conditions;
 pub(crate) mod dungeons;
+pub(crate) mod foulweald;
+pub(crate) mod krug;
+pub(crate) mod sylvanas;
 
 pub(crate) use blackrock_depths::dark_keeper_portrait;
 pub(crate) use dungeons::dire_maul::{
-    leave_dire_maul, sweep_delete_game_dire_maul_visit, sweep_transfer_game_dire_maul_visit,
+    alzzin_died, leave_dire_maul, sweep_delete_game_dire_maul_visit,
+    sweep_transfer_game_dire_maul_visit,
 };
 pub(crate) use dungeons::scholomance::reanimated_corpse_falls;
 pub(crate) use dungeons::{dungeon_login, dungeon_relocation};
@@ -202,17 +206,35 @@ fn notify(
     if binding == EncounterBinding::ScarletMonasteryMograine {
         return dungeons::scarlet_monastery::apply(ctx, source, signal);
     }
-    if conditions::record(ctx, source.instance_id, binding, signal) {
-        if binding == EncounterBinding::BlackfathomDeepsKelris
-            && signal == EncounterSignal::Complete
-        {
+    use EncounterBinding::*;
+    match binding {
+        DireMaulAlzzin => return dungeons::dire_maul::notify(ctx, source, signal),
+        RazorfenKraulWardKeepers => return dungeons::razorfen_kraul::notify(ctx, source, signal),
+        SunkenTempleAvatar => return dungeons::sunken_temple::notify(ctx, source, signal),
+        WailingCavernsAnacondra
+        | WailingCavernsCobrahn
+        | WailingCavernsPythas
+        | WailingCavernsSerpentis
+        | WailingCavernsMutanus => {
+            return dungeons::wailing_caverns::notify(ctx, source, signal);
+        }
+        _ => {}
+    }
+    if !conditions::record(ctx, source.instance_id, binding, signal) {
+        return Err(format!(
+            "unsupported encounter signal {signal:?} for {binding:?}"
+        ));
+    }
+    match binding {
+        BlackfathomDeepsKelris if signal == EncounterSignal::Complete => {
             dungeons::blackfathom::open_if_ready(ctx, source.instance_id);
         }
-        return Ok(());
+        StratholmeBaron => dungeons::stratholme::baron(ctx, source, signal),
+        RuinsOfAhnQirajAndorov | RuinsOfAhnQirajRajaxx => {
+            dungeons::ruins::notify(ctx, source, binding, signal);
+        }
+        _ => {}
     }
-    spacetimedb::log::warn!(
-        "encounter binding {binding:?} has no installed package authority — {signal:?} not consumed"
-    );
     Ok(())
 }
 
@@ -687,6 +709,7 @@ pub(crate) fn sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) {
     dungeons::scarlet_monastery::ashbringer::clear(ctx, instance_id);
     dungeons::dire_maul::clear(ctx, instance_id);
     dungeons::razorfen::clear(ctx, instance_id);
+    dungeons::grubbis::clear(ctx, instance_id);
     dungeons::wailing_caverns::escort::clear(ctx, instance_id);
     dungeons::zulfarrak::clear(ctx, instance_id);
     let tracked: Vec<EncounterSpawn> = ctx

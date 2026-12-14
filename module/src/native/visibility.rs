@@ -89,6 +89,7 @@ enum Subject {
 }
 
 struct Unit {
+    creator: Option<(u64, u32)>,
     entity: WorldEntity,
     view: codec::EntityView,
     items: Vec<codec::ItemInstanceView>,
@@ -122,7 +123,19 @@ impl Shown {
                 } else {
                     Vec::new()
                 };
+                use crate::creatures::eventai::mobility::game_creature_ai_summon_origin;
+                let creator = if entity.is_player() {
+                    None
+                } else {
+                    ctx.db
+                        .game_creature_ai_summon_origin()
+                        .creature_guid()
+                        .find(guid)
+                        .filter(|o| o.creator_guid != 0)
+                        .map(|o| (o.creator_guid, o.created_by_spell))
+                };
                 Subject::Unit(Box::new(Unit {
+                    creator,
                     view,
                     items,
                     passenger_movement: super::transport::passenger_movement(ctx, &entity),
@@ -303,6 +316,9 @@ impl Subject {
                     .map_err(|error| error.to_string())?;
                 if let Some(attack) = &unit.attack {
                     message.set_melee_victim(attack.target_guid);
+                }
+                if let Some((creator, spell)) = unit.creator {
+                    codec::set_summon_creator(&mut message, creator, spell);
                 }
                 if let Some(movement) = &unit.passenger_movement {
                     message
@@ -901,6 +917,29 @@ mod tests {
             power_fields(&old, &new),
             [(24, 0), (30, 1000), (36, new.unit_bytes_0)],
             "mana stays as the client has it; rage starts at zero"
+        );
+    }
+
+    #[test]
+    fn summoned_guardian_create_includes_both_creator_words_and_the_spell() {
+        use lyracore_protocol::codec;
+        let view = codec::EntityView {
+            guid: lyracore_shared::guid::creature(15901, 1),
+            entry: 15901,
+            type_mask: 9,
+            scale_x: 1.,
+            level: 1,
+            health: 1,
+            max_health: 1,
+            run_speed: 7.,
+            ..Default::default()
+        };
+        let mut create = codec::build_peer_create_object(&view, &[]).unwrap();
+        codec::set_summon_creator(&mut create, 0xf130_0001_0000_0007, 26391);
+        let words: std::collections::BTreeMap<_, _> = create.sent_fields().into_iter().collect();
+        assert_eq!(
+            (words[&14], words[&15], words[&146]),
+            (7, 0xf130_0001, 26391)
         );
     }
 

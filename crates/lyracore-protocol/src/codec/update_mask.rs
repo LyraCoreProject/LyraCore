@@ -79,6 +79,7 @@ pub mod idx {
     pub const UNIT_DYNAMIC_FLAGS: u16 = 143;
     pub const UNIT_CHANNEL_SPELL: u16 = 144;
     pub const UNIT_MOD_CAST_SPEED: u16 = 145;
+    pub const UNIT_CREATED_BY_SPELL: u16 = 146;
     pub const UNIT_NPC_FLAGS: u16 = 147;
     /// The emote a unit holds until another replaces it.
     pub const UNIT_NPC_EMOTESTATE: u16 = 148;

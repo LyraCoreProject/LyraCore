@@ -673,6 +673,28 @@ pub(super) fn apply(
 ) -> bool {
     use Outcome::*;
     let caster = script_caster(e.spell_id, e.effect_index, immediate, original);
+    if matches!(e.spell_id, 126 | 6272 | 11403)
+        && e.kind == E_SCRIPTED
+        && e.p0_kind == lyracore_shared::spell::taxonomy::P_ENTRY
+        && e.p0 > 0
+    {
+        crate::spell::charm::possessed::create(ctx, caster, e, dest);
+        return true;
+    }
+    if e.spell_id == 13278 && e.effect_index == 1 {
+        trigger_self(ctx, caster, 13493);
+    }
+    if e.spell_id == 12766 && e.effect_index == 1 && e.p0 > 0 {
+        summon::place(
+            ctx,
+            caster,
+            original,
+            e,
+            summon::Summon::Wild(e.p0 as u32, None),
+            dest,
+        );
+        return true;
+    }
     if crate::spell::winter_veil::apply(ctx, e, caster) {
         return true;
     }
