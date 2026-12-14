@@ -43,6 +43,15 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "spewed_larva_arrival_only_binds_the_maraudon_waypoint", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "fathom_stone_guards_both_the_unique_summon_and_aquanis_start", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "ogre_tannin_sets_the_spawn_condition_before_the_delayed_bushwacker", rung = "unit" },
+    { path = "importer/src/nav/mmap.rs", function = "tile_preserves_world_axes_links_and_detail_but_filters_steep_ground", rung = "unit" },
+    { path = "importer/src/world_import_creatures.rs", function = "dungeon_chests_include_their_summons_without_static_spawns", rung = "unit" },
+    { path = "importer/src/world_import_creatures.rs", function = "vmangos_spawn_choices_and_dependencies_stop_at_the_first_zero", rung = "unit" },
+    { path = "module/src/encounter/dungeons/maraudon.rs", function = "only_a_ready_larva_spewer_triggers_the_four_second_return", rung = "unit" },
+    { path = "module/src/nav/random.rs", function = "ray_uses_the_tenth_visited_polygon_and_detail_height", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "muglash_waves_attack_the_summoner_or_controller_without_retargeting_the_child", rung = "unit" },
     { path = "module/src/nav/random.rs", function = "command_three_samples_reachable_polygons_and_clips_the_opposite_ray", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "thekal_revives_the_selected_zealot_instead_of_the_caster", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "direct_casts_accept_custom_spells_within_the_template_store", rung = "unit" },

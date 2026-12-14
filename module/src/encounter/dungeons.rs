@@ -722,7 +722,8 @@ mod tests {
     fn huhuran_opens_only_the_twin_entrance() {
         assert_eq!(death_event(15509, || false), Some((AQ, HUHURAN)));
         assert_eq!(gate(AQ, 180634), Some(HUHURAN));
-        assert_eq!(gate(AQ, 180635), None);
+        assert_eq!(gate(AQ, 180635), Some(key(AQ, 4)));
+        assert_ne!(gate(AQ, 180635), Some(HUHURAN));
         assert_eq!(gate(TEMPLE, 180634), None);
     }
 }
