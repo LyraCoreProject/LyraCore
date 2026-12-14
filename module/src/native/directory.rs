@@ -694,12 +694,13 @@ pub(super) fn reported_profiles(ctx: &ReducerContext, guids: &[u64]) -> Vec<Char
 pub(super) fn project_profiles(ctx: &ReducerContext, profiles: Vec<CharacterProfile>) {
     let table = ctx.db.game_character_profile();
     for profile in profiles {
-        if table
-            .guid()
-            .find(profile.guid)
-            .is_some_and(|old| old.revision >= profile.revision)
-        {
-            continue;
+        if let Some(old) = table.guid().find(profile.guid) {
+            if old.revision >= profile.revision {
+                continue;
+            }
+            if !profile.deleted && !old.deleted && old.name != profile.name {
+                super::invalidate_player_name(ctx, profile.guid);
+            }
         }
         observe_revision(ctx, profile.revision);
         if profile.deleted {

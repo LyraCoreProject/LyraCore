@@ -1329,6 +1329,7 @@ pub fn debug_name_character(ctx: &ReducerContext, guid: u64, name: String) -> Re
     let name = name.to_lowercase();
     ctx.db.game_character_name().name().delete(&name);
     ctx.db.game_character_name().insert(CharacterName {
+        rename_guid: 0,
         name,
         race: 1,
         account_id: guid,

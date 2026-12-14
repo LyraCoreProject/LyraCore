@@ -4,8 +4,9 @@
 
 use lyracore_protocol::codec::{
     CMSG_CHAR_CREATE_OPCODE, CMSG_CHAR_DELETE_OPCODE, CMSG_CHAR_ENUM_OPCODE,
-    CMSG_LOGOUT_REQUEST_OPCODE, CMSG_PLAYER_LOGIN_OPCODE, SMSG_CHAR_CREATE_OPCODE,
-    SMSG_CHAR_DELETE_OPCODE, SMSG_CHAR_ENUM_OPCODE,
+    CMSG_CHAR_RENAME_OPCODE, CMSG_LOGOUT_REQUEST_OPCODE, CMSG_PLAYER_LOGIN_OPCODE,
+    SMSG_CHAR_CREATE_OPCODE, SMSG_CHAR_DELETE_OPCODE, SMSG_CHAR_ENUM_OPCODE,
+    SMSG_CHAR_RENAME_OPCODE,
 };
 use spacetimedb::sats::bsatn;
 use spacetimedb::{
@@ -216,7 +217,10 @@ pub fn selection_answered(
         return;
     };
     // IDC retries Transport Loss; this callback carries the receiver's durable outcome.
-    if request.opcode == CMSG_CHAR_CREATE_OPCODE {
+    if matches!(
+        request.opcode,
+        CMSG_CHAR_CREATE_OPCODE | CMSG_CHAR_RENAME_OPCODE
+    ) {
         super::character_names::refused(ctx, request.selection_id, request.database.0);
     }
     super::realm_auction::finish_deletion(ctx, request.selection_id, request.database.0);
@@ -501,9 +505,33 @@ pub fn idc_selection_request(
     if let Some(message) = reply {
         let packet =
             lyracore_protocol::world::encode(&message).map_err(|error| error.to_string())?;
-        let changes = selection_directory_changes(opcode, &before, &listed(), |guid| {
-            crate::transfer::is_in_transit(ctx, guid)
-        });
+        let revision = directory::revision(ctx);
+        // Send the new profile with the reply so the Realm swaps reservations
+        // and publishes the spelling in the same transaction as the answer.
+        let directory_changes = if let Some(guid) = super::renamed_guid(&message) {
+            let character = crate::helpers::character_by_guid(ctx, guid)
+                .ok_or("renamed Character disappeared")?;
+            blob(&directory::CharacterProfile {
+                guid,
+                account_id: account.id,
+                world: ctx.database_identity(),
+                revision,
+                name: character.name,
+                race: character.race,
+                class: character.class,
+                gender: character.gender,
+                deleted: false,
+            })
+        } else if opcode == CMSG_CHAR_RENAME_OPCODE {
+            Vec::new()
+        } else {
+            blob(&selection_directory_changes(
+                opcode,
+                &before,
+                &listed(),
+                |guid| crate::transfer::is_in_transit(ctx, guid),
+            ))
+        };
         crate::peer::queue(
             ctx.db.game_selection_result(),
             SelectionResult {
@@ -514,8 +542,8 @@ pub fn idc_selection_request(
                 body: packet.body,
                 selection_id,
                 account_id: account.id,
-                directory_changes: blob(&changes),
-                revision: directory::revision(ctx),
+                directory_changes,
+                revision,
             },
         )?;
     }
@@ -759,7 +787,21 @@ pub fn idc_selection_result(
     revision: u64,
 ) -> Result<(), String> {
     directory::require_world(ctx)?;
-    directory::apply(ctx, account_id, &directory_changes, revision)?;
+    if opcode == SMSG_CHAR_RENAME_OPCODE {
+        if !directory_changes.is_empty() {
+            let profile: directory::CharacterProfile =
+                super::peer_call::decode(&directory_changes)?;
+            if profile.account_id != account_id || profile.deleted || profile.revision != revision {
+                return Err("invalid rename profile".into());
+            }
+            directory::apply_profiles(ctx, directory::ProfileReport::changes(vec![profile]))?;
+        }
+        // A refusal or a superseded profile still settles its reservation,
+        // even if the waiting connection has already gone away.
+        super::character_names::refused(ctx, selection_id, ctx.sender());
+    } else {
+        directory::apply(ctx, account_id, &directory_changes, revision)?;
+    }
     if opcode == SMSG_CHAR_CREATE_OPCODE && body == [0x2e] {
         super::character_names::created(ctx, selection_id, account_id, &directory_changes)?;
     }
@@ -1058,6 +1100,39 @@ pub(super) fn route_selection(
                 },
             )?
         }
+        ClientOpcodeMessage::CMSG_CHAR_RENAME(request) => {
+            let guid = request.character.guid();
+            let refusal = |reason| {
+                Rollback::reply(
+                    ServerOpcodeMessage::SMSG_CHAR_RENAME(Box::new(
+                        codec::build_char_rename_response(guid, Err(reason)),
+                    )),
+                    "Character rename refused",
+                )
+            };
+            let name = super::character::validate_rename(ctx, account_id, &request.new_name)
+                .map_err(refusal)?;
+            let world = ctx
+                .db
+                .game_character_directory()
+                .guid()
+                .find(guid)
+                .filter(|entry| entry.account_id == account_id)
+                .ok_or_else(|| refusal(codec::CharCreateOutcome::Failed))?
+                .world;
+            let pending = record_pending(ctx, connection_id, opcode, vec![world], SELECTION_MICROS);
+            super::character_names::reserve_rename(ctx, &name, account_id, world, pending.id, guid)
+                .map_err(|error| refusal(super::character::create_outcome(&error)))?;
+            return Ok(relay_selection(
+                ctx,
+                connection_id,
+                world,
+                account_id,
+                opcode,
+                body,
+                pending.id,
+            )?);
+        }
         ClientOpcodeMessage::CMSG_CHAR_DELETE(request) => {
             let Some(world) = directory::character_world(ctx, account_id, request.guid.guid())
             else {
@@ -1118,6 +1193,7 @@ fn selection_answer(
         let expected = match pending.request_opcode {
             CMSG_CHAR_CREATE_OPCODE => SMSG_CHAR_CREATE_OPCODE,
             CMSG_CHAR_DELETE_OPCODE => SMSG_CHAR_DELETE_OPCODE,
+            CMSG_CHAR_RENAME_OPCODE => SMSG_CHAR_RENAME_OPCODE,
             _ => 0,
         };
         if opcode != expected {

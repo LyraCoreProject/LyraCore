@@ -880,7 +880,10 @@ fn select(
             realm_shard::enter_world(ctx, connection, &body)
         }
         CMSG_PLAYER_LOGIN_OPCODE => world::login(ctx, connection, &body),
-        CMSG_CHAR_CREATE_OPCODE | CMSG_CHAR_ENUM_OPCODE | CMSG_CHAR_DELETE_OPCODE
+        CMSG_CHAR_CREATE_OPCODE
+        | CMSG_CHAR_ENUM_OPCODE
+        | CMSG_CHAR_DELETE_OPCODE
+        | CMSG_CHAR_RENAME_OPCODE
             if is_realm_shard =>
         {
             realm_shard::route_selection(ctx, connection.connection_id, account_id, opcode, body)
@@ -898,19 +901,23 @@ fn select(
             send(ctx, connection.connection_id, reply, false)?;
             if let Some(guid) = renamed {
                 // World::InvalidatePlayerDataToAllClient follows the successful response.
-                for player in ctx.db.game_native_player().iter() {
-                    send_raw(
-                        ctx,
-                        player.connection_id,
-                        0x031c,
-                        guid.to_le_bytes().to_vec(),
-                        false,
-                    );
-                }
+                invalidate_player_name(ctx, guid);
             }
             Ok(())
         }
         _ => Ok(()),
+    }
+}
+
+fn invalidate_player_name(ctx: &ReducerContext, guid: u64) {
+    for player in ctx.db.game_native_player().iter() {
+        send_raw(
+            ctx,
+            player.connection_id,
+            0x031c,
+            guid.to_le_bytes().to_vec(),
+            false,
+        );
     }
 }
 
