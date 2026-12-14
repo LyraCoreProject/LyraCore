@@ -881,6 +881,9 @@ pub(super) fn send_script_event(
             dungeons::wailing_caverns::escort::start(ctx, &creature, player);
         }
     }
+    if creature.entry == crate::creatures::artorius::AMIABLE && !creature.dead {
+        crate::creatures::artorius::begin(ctx, &creature, invoker);
+    }
     if creature.entry == 16230 && event == 7166 && data == 0 && !creature.dead {
         if let Some(player) = invoker {
             super::scourge::disrupt(ctx, &creature, player);
@@ -1518,6 +1521,7 @@ fn beneficiary_guid(ctx: &ReducerContext, guid: u64) -> Option<u64> {
 
 pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64) {
     crate::game_events::scourge::forget_capital(ctx, creature_guid);
+    crate::creatures::artorius::forget(ctx, creature_guid);
     crate::creatures::scarlet_trainees::forget(ctx, creature_guid);
     crate::creatures::anubisath::forget(ctx, creature_guid);
     crate::creatures::alterac_command::forget(ctx, creature_guid);
