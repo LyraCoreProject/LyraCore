@@ -568,8 +568,12 @@ fn answer_query(ctx: &ReducerContext, query_id: u64, request: Request) -> Result
                     target.away_kind = away.kind;
                     target.away_message = away.message;
                 }
-                target.ignores_speaker =
-                    crate::realm_chat::restricts_stranger(ctx, character.guid, request.actor.guid);
+                target.ignores_speaker = crate::realm_chat::restricts_stranger(
+                    ctx,
+                    character.guid,
+                    request.actor.guid,
+                    crate::auth::trial_account(ctx, request.actor.account_id),
+                );
                 Some(target)
             })
             .into_iter()
@@ -720,6 +724,7 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, tally: RealmQueryTally) {
             let ranks = crate::realm_chat::WhisperRanks {
                 speaker: crate::auth::gm_level(ctx, actor.account_id),
                 target: crate::auth::gm_level(ctx, target.participant.account_id),
+                trial: crate::auth::trial_account(ctx, actor.account_id),
             };
             match ranks.whisper_access(ctx, actor.guid, target.participant.guid, mute) {
                 super::chat::WhisperAccess::Hidden => {

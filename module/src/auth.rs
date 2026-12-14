@@ -338,17 +338,24 @@ pub fn set_account_verified(
     Ok(())
 }
 
+fn unverified_player(ctx: &ReducerContext, account_id: u64) -> bool {
+    gm_level(ctx, account_id) == 0
+        && ctx
+            .db
+            .game_verified_account()
+            .account_id()
+            .find(account_id)
+            .is_none()
+}
+
+pub(crate) fn trial_account(ctx: &ReducerContext, account_id: u64) -> bool {
+    crate::config::server_config(ctx).restrict_unverified_accounts
+        && unverified_player(ctx, account_id)
+}
+
 pub(crate) fn trial_restricted(ctx: &ReducerContext, guid: u64) -> bool {
     crate::config::server_config(ctx).restrict_unverified_accounts
-        && crate::helpers::character_account(ctx, guid).is_some_and(|account_id| {
-            gm_level(ctx, account_id) == 0
-                && ctx
-                    .db
-                    .game_verified_account()
-                    .account_id()
-                    .find(account_id)
-                    .is_none()
-        })
+        && crate::helpers::character_account(ctx, guid).is_some_and(|id| unverified_player(ctx, id))
 }
 
 pub(crate) fn gm_level(ctx: &ReducerContext, account_id: u64) -> u8 {

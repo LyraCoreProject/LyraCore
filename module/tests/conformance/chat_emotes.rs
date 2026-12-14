@@ -770,3 +770,50 @@ fn invalid_chat_links_disconnect_only_when_configured() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn trial_whispers_require_the_recipient_to_allow_the_sender() {
+    let (shard, guid, _) = fixture("chat-trial-whisper");
+    let observer = add_observer(&shard, 0, 0);
+    let mut listener = enter(&shard, observer);
+    let mut own = enter(&shard, guid);
+    shard.assert_call("set_restrict_unverified_accounts", &["true"]);
+    let mut body = 6u32.to_le_bytes().to_vec();
+    body.extend(7u32.to_le_bytes());
+    body.extend(b"Observer\0hello\0");
+    let reply = own
+        .call("native_world_receive", json!([0x95, body]))
+        .unwrap();
+    assert!(!reply.packets().iter().any(|p| p.opcode == Some(0x96)));
+    assert!(reply.packets().iter().any(|p| p.opcode == Some(0x1cb)
+        && p.body.as_slice()
+            == b"You may only whisper to players who have you on their friend list.\0"));
+    listener
+        .call(
+            "native_world_receive",
+            json!([0x69, b"Conformance\0".to_vec()]),
+        )
+        .unwrap();
+    assert!(named_chat(&mut own, 6, 7, "Observer")
+        .iter()
+        .any(|line| line[0] == 7));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn verification_unlocks_public_chat_without_changing_private_channels() {
+    let (shard, guid, account) = fixture("chat-trial-channel");
+    let mut own = enter(&shard, guid);
+    let general = "General - Elwynn Forest";
+    for name in [general, "Raiders"] {
+        let body = format!("{name}\0\0").into_bytes();
+        own.call("native_world_receive", json!([0x97, body]))
+            .unwrap();
+    }
+    shard.assert_call("set_restrict_unverified_accounts", &["true"]);
+    assert!(named_chat(&mut own, 14, 7, general).is_empty());
+    assert_eq!(named_chat(&mut own, 14, 7, "Raiders").len(), 1);
+    shard.assert_call("set_account_verified", &[&account, "true"]);
+    assert_eq!(named_chat(&mut own, 14, 7, general).len(), 1);
+}

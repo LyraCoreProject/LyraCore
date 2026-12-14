@@ -10,6 +10,8 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/chat_emotes.rs", function = "trial_whispers_require_the_recipient_to_allow_the_sender", rung = "durable_module" },
+    { path = "module/tests/conformance/chat_emotes.rs", function = "verification_unlocks_public_chat_without_changing_private_channels", rung = "durable_module" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "invalid_chat_links_disconnect_only_when_configured", rung = "durable_module" },
     { path = "module/src/native/chat.rs", function = "ordinary_chat_collapses_only_reference_invisible_characters_before_length_checks", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "link_checks_accept_escaped_pipes_and_distinguish_command_order", rung = "unit" },
@@ -70,18 +72,6 @@ description = "On a split Realm, a party, raid, guild or officer line spoken dur
 path = "module/src/native/realm_communication.rs"
 symbol = "fan_out"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
-
-[[known_gaps]]
-description = "A trial-restricted sender can whisper a same-faction player without being on the recipient’s allowed list. vmangos sends the friends-only notification and withholds the whisper for an ordinary trial sender and recipient."
-path = "module/src/native/chat.rs"
-symbol = "whisper"
-evidence = "Core Account has no verified email flag. vmangos d9173eca src/game/Server/WorldSession.cpp:372-375 checks verification and RestrictUnverifiedAccounts before src/game/Handlers/ChatHandler.cpp:444-458 applies the recipient allowed list."
-
-[[known_gaps]]
-description = "The public channel gate checks staff access but lacks trial restrictions for unverified accounts."
-path = "module/src/channel.rs"
-symbol = "chat_audience"
-evidence = "Core Account has no verified email flag. vmangos d9173eca src/game/Server/WorldSession.cpp HasTrialRestrictions and src/game/Handlers/ChatHandler.cpp:271-285 restrict unverified accounts when configured."
 
 [[known_gaps]]
 description = "Ordinary players still cannot see visible in-game GMs and their whisper status with .gm ingame or request revision, population and uptime with .server info. The .commands and .help lists include these and other unimplemented player commands in reference order."

@@ -751,8 +751,9 @@ pub(crate) fn chat_audience(
         return Err(ChatRefusal::ChannelLevel);
     }
     if channel.flags & channel_flag::CUSTOM == 0
-        && crate::helpers::account_rank(ctx, speaker_guid) > 0
-        && !crate::package_config::enabled(ctx, "chat", "GM.AllowPublicChannels")
+        && (crate::auth::trial_restricted(ctx, speaker_guid)
+            || (crate::helpers::account_rank(ctx, speaker_guid) > 0
+                && !crate::package_config::enabled(ctx, "chat", "GM.AllowPublicChannels")))
     {
         return Err(ChatRefusal::PublicChannelRestricted);
     }
