@@ -606,7 +606,11 @@ fn launch_messages(
         GoTargets::Units { reflect_result, .. } => *reflect_result,
         _ => crate::spell::CAST_MISS_NONE,
     };
-    let go = spell_go(row, ammo, go_targets);
+    // DuelHandler casts Beg on the loser with an explicit unit target.
+    let mut go = spell_go(row, ammo, go_targets);
+    if triggered && row.spell_id == crate::duel::BEG_SPELL && row.target_guid == row.caster_guid {
+        go.targets = codec::explicit_unit_targets(row.caster_guid);
+    }
     out.push((EventAudience::Everyone, go_packet(go, reflect_result)));
     out
 }
@@ -942,6 +946,22 @@ mod tests {
                 .unwrap();
             assert!(matches!(go.0, EventAudience::Everyone));
         }
+    }
+
+    #[test]
+    fn a_duel_loser_begs_without_start_and_names_itself_in_go() {
+        let mut row = event();
+        row.spell_id = crate::duel::BEG_SPELL;
+        let targets = GoTargets::Units {
+            results: vec![(row.caster_guid, None)],
+            reflect_result: crate::spell::CAST_MISS_NONE,
+            ground_point: None,
+        };
+        let packets = launch_messages(&row, None, targets, true);
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].1.opcode, 0x0132);
+        assert!(matches!(packets[0].0, EventAudience::Everyone));
+        assert_eq!(&packets[0].1.body[20..], &[2, 0, 1, 1]);
     }
 
     #[test]

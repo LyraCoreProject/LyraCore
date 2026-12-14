@@ -1,5 +1,20 @@
+use super::gameobject::{build_gameobject_create_object, GameObjectView};
 use super::update_mask;
+use super::update_object::ObjectCreate;
 use super::values::build_values_update_raw;
+
+/// Spell::EffectDuel creates the flag with the challenger's faction and one level higher.
+pub fn build_duel_flag(flag: &GameObjectView, faction: u32, level: u32) -> ObjectCreate {
+    let mut create = build_gameobject_create_object(flag);
+    let half = flag.orientation * 0.5;
+    create
+        .fields_mut()
+        .set_u32(update_mask::idx::GAMEOBJECT_FACTION, faction)
+        .set_u32(update_mask::idx::GAMEOBJECT_LEVEL, level + 1)
+        .set_f32(update_mask::idx::GAMEOBJECT_ROTATION + 2, half.sin())
+        .set_f32(update_mask::idx::GAMEOBJECT_ROTATION + 3, half.cos());
+    create
+}
 
 pub fn build_duel_player_values(
     guid: u64,
@@ -19,6 +34,28 @@ pub fn build_duel_player_values(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_flag_create_carries_its_creator_faction_level_and_rotation() {
+        let flag = GameObjectView {
+            guid: 0xf110_2000_0000_0063,
+            creator_guid: 0x1_0000_002a,
+            template_entry: 21680,
+            orientation: 1.0,
+            ..Default::default()
+        };
+        let fields = build_duel_flag(&flag, 72, 45).sent_fields();
+        for field in [
+            (6, 42),
+            (7, 1),
+            (12, 0.5f32.sin().to_bits()),
+            (13, 0.5f32.cos().to_bits()),
+            (20, 72),
+            (22, 46),
+        ] {
+            assert!(fields.contains(&field), "{field:?}");
+        }
+    }
 
     #[test]
     fn duel_values_are_sparse_and_each_transition_changes_the_wire() {

@@ -184,6 +184,7 @@ pub mod idx {
     pub const GAMEOBJECT_DYN_FLAGS: u16 = 19;
     pub const GAMEOBJECT_FACTION: u16 = 20;
     pub const GAMEOBJECT_TYPE_ID: u16 = 21;
+    pub const GAMEOBJECT_LEVEL: u16 = 22;
     pub const GAMEOBJECT_ARTKIT: u16 = 23;
     pub const GAMEOBJECT_ANIMPROGRESS: u16 = 24;
 

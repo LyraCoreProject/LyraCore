@@ -227,14 +227,18 @@ pub fn build_spell_go(
 pub fn build_login_effect_go(guid: u64) -> SMSG_SPELL_GO {
     SMSG_SPELL_GO {
         hits: vec![Guid::new(guid)],
-        targets: SpellCastTargets {
-            target_flags: SpellCastTargets_SpellCastTargetFlags::new_unit(
-                SpellCastTargets_SpellCastTargetFlags_Unit {
-                    unit_target: Guid::new(guid),
-                },
-            ),
-        },
+        targets: explicit_unit_targets(guid),
         ..build_spell_go_area(guid, 836)
+    }
+}
+
+pub fn explicit_unit_targets(guid: u64) -> SpellCastTargets {
+    SpellCastTargets {
+        target_flags: SpellCastTargets_SpellCastTargetFlags::new_unit(
+            SpellCastTargets_SpellCastTargetFlags_Unit {
+                unit_target: Guid::new(guid),
+            },
+        ),
     }
 }
 
@@ -325,13 +329,7 @@ pub fn build_spell_go_units(
     let targets = if is_self_cast {
         SpellCastTargets::default()
     } else {
-        SpellCastTargets {
-            target_flags: SpellCastTargets_SpellCastTargetFlags::new_unit(
-                SpellCastTargets_SpellCastTargetFlags_Unit {
-                    unit_target: Guid::new(selected),
-                },
-            ),
-        }
+        explicit_unit_targets(selected)
     };
     let hits = units
         .iter()
