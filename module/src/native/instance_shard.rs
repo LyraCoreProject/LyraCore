@@ -960,7 +960,7 @@ pub(super) fn return_from_reaped(
         orientation: character.orientation,
     };
     let mut character = character;
-    crate::character::restore_reaped_instance(ctx, &mut character)?;
+    crate::character::restore_reaped_instance(ctx, &mut character, entry)?;
     if entry == crate::character::WorldEntry::Login {
         let _ = crate::transport::restore(ctx, &mut character);
     }

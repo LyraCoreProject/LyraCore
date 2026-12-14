@@ -1640,6 +1640,64 @@ fn enter_request() -> Vec<u8> {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_port_into_a_battleground_and_back_plays_the_login_effect_without_a_raid_reminder() {
+    const SMSG_RAID_GROUP_ONLY: u16 = 0x0286;
+    const SMSG_SPELL_GO: u16 = 0x0132;
+    const LOGIN_EFFECT: u32 = 836;
+    let shard = warsong("battleground-no-raid-group-only", 1);
+    deserter_spell(&shard);
+    let (mut connection, guid) = world_session(&shard);
+    fill_at_level(&shard, 0, 1, 1);
+    connection
+        .call(
+            "debug_queue_for_battleground",
+            json!([guid, WARSONG_GULCH, false]),
+        )
+        .unwrap();
+    connection
+        .call(
+            "native_world_receive",
+            json!([CMSG_BATTLEFIELD_PORT, enter_request()]),
+        )
+        .unwrap();
+    let port = |connection: &mut ReducerConnection| {
+        connection
+            .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+            .unwrap()
+            .packets()
+            .iter()
+            .filter_map(|packet| match packet.opcode {
+                Some(SMSG_RAID_GROUP_ONLY) => Some(None),
+                // SMSG_SPELL_GO: packed caster, packed item, then the spell id.
+                Some(SMSG_SPELL_GO) => Some(Some(packet.body.clone())),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let login_effect = |packets: &[Option<Vec<u8>>]| {
+        packets.iter().flatten().any(|body| {
+            body.windows(4)
+                .any(|word| *word == LOGIN_EFFECT.to_le_bytes())
+        })
+    };
+    let arrival = port(&mut connection);
+    assert!(!arrival.contains(&None), "arrival starts no countdown");
+    assert!(login_effect(&arrival), "arrival plays the login effect");
+    assert_eq!(map_of(&shard, guid), WARSONG_GULCH);
+    connection
+        .call(
+            "native_world_receive",
+            json!([CMSG_LEAVE_BATTLEFIELD, WARSONG_GULCH.to_le_bytes()]),
+        )
+        .unwrap();
+    let back = port(&mut connection);
+    assert!(!back.contains(&None), "the return starts none either");
+    assert!(login_effect(&back), "the return plays it again");
+    assert_ne!(map_of(&shard, guid), WARSONG_GULCH);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_battleground_enforces_pvp_on_a_normal_realm() {
     let shard = warsong("battleground-pvp-flag", 1);
     shard.insert_row(
