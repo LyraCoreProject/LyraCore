@@ -89,15 +89,87 @@ fn adjacent(numbers: impl Iterator<Item = u64>, counter: u64, next: bool) -> Opt
     }
 }
 
-fn report(mut rows: Vec<GmTicket>) -> String {
-    rows.sort_unstable_by_key(|t| t.ticket_number);
-    if rows.is_empty() {
-        return "No tickets found.".into();
+// Substitute only the placeholders from the server template. A staff note can
+// itself contain a percent sign or a printf directive.
+fn render(template: &str, values: &[&str]) -> String {
+    let mut args = values.iter();
+    let mut chars = template.chars().peekable();
+    let mut out = String::new();
+    while let Some(ch) = chars.next() {
+        if ch == '%' {
+            match chars.peek() {
+                Some('%') => {
+                    chars.next();
+                }
+                Some('s' | 'u' | 'd' | 'i') => {
+                    chars.next();
+                    if let Some(value) = args.next() {
+                        out.push_str(value);
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        out.push(ch);
     }
-    rows.into_iter()
-        .map(|t| format!("#{} ({}) {}", t.ticket_number, t.character_guid, t.message))
-        .collect::<Vec<_>>()
-        .join("\n")
+    out
+}
+
+fn text(ctx: &ReducerContext, viewer: u64, id: u32, fallback: &str, values: &[&str]) -> String {
+    let template = super::super::locale::system(ctx, viewer, id);
+    render(
+        if template.is_empty() {
+            fallback
+        } else {
+            &template
+        },
+        values,
+    )
+}
+
+fn name(ctx: &ReducerContext, guid: u64) -> String {
+    crate::helpers::character_by_guid(ctx, guid).map_or_else(|| guid.to_string(), |c| c.name)
+}
+
+fn heading(ctx: &ReducerContext, gm: u64, ticket: &GmTicket) -> String {
+    let mut line = text(ctx, gm, 2017, "#%u ", &[&ticket.ticket_number.to_string()]);
+    line += &text(ctx, gm, 2018, "%s ", &[&name(ctx, ticket.character_guid)]);
+    line
+}
+
+fn report(ctx: &ReducerContext, gm: u64, header: u32, mut rows: Vec<GmTicket>) -> String {
+    rows.sort_unstable_by_key(|t| t.ticket_number);
+    let title = match header {
+        2010 => "Online tickets",
+        2011 => "Closed tickets",
+        2026 => "Escalated tickets",
+        _ => "Open tickets",
+    };
+    let mut result = text(ctx, gm, header, title, &[]);
+    for ticket in rows {
+        result.push('\n');
+        result += &heading(ctx, gm, &ticket);
+        result += &text(ctx, gm, 2022, "%s", &[&ticket.message]);
+    }
+    result
+}
+
+fn announce(ctx: &ReducerContext, gm: u64, ticket: &GmTicket, parts: &[(u32, &str, &[&str])]) {
+    let mut line = heading(ctx, gm, ticket);
+    for &(id, fallback, args) in parts {
+        line += &text(ctx, gm, id, fallback, args);
+    }
+    broadcast(ctx, |_| line.clone());
+}
+
+#[test]
+fn ticket_command_translations_do_not_reinterpret_staff_notes() {
+    assert_eq!(
+        render("Ticket %u (100%%) %s: %s", &["12", "Ada", "%s %d"]),
+        "Ticket 12 (100%) Ada: %s %d"
+    );
+    assert_eq!(render("Numéro %d", &["83"]), "Numéro 83");
 }
 
 #[test]
@@ -115,11 +187,39 @@ fn ticket_navigation_skips_gaps_and_never_wraps() {
     assert_eq!(category("account"), Some(9));
 }
 
+fn reconcile(queue: &mut GmTicketSystem, number: u32, changed: u64) -> bool {
+    let previous = (queue.next_number, queue.last_change_micros);
+    if queue.next_number != 0 {
+        queue.next_number = queue.next_number.max(u64::from(number) + 1);
+    }
+    queue.last_change_micros = queue.last_change_micros.max(changed);
+    previous != (queue.next_number, queue.last_change_micros)
+}
+
+#[test]
+fn reloading_a_ticket_never_rewinds_the_queue_or_reuses_an_imported_number() {
+    let mut queue = GmTicketSystem {
+        id: 0,
+        enabled: true,
+        min_level: 0,
+        admin_security: 7,
+        next_number: 0,
+        last_change_micros: 50,
+    };
+    assert!(!reconcile(&mut queue, 8, 20));
+    assert_eq!(queue.next_number, 0);
+    queue.next_number = 2;
+    assert!(reconcile(&mut queue, 8, 90));
+    assert!(!reconcile(&mut queue, 8, 90));
+    assert!(!reconcile(&mut queue, 3, 20));
+    assert_eq!((queue.take_number(), queue.last_change_micros), (9, 90));
+}
+
 pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args: &str) -> String {
     if level < 2 {
         return "This command is not available to you.".into();
     }
-    let message = |id, text: &str| localized(ctx, super::super::locale::viewer(ctx, gm), id, text);
+    let message = |id, fallback: &str| text(ctx, gm, id, fallback, &[]);
     let (cmd, args) = split(args);
     let lower = cmd.to_ascii_lowercase();
     let cursors = ctx.db.game_gm_ticket_cursor();
@@ -134,6 +234,26 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
     };
     let mut selected = None;
     match lower.as_str() {
+        "reload" => {
+            // The command normally queues a DB read to refresh the GM's in-memory
+            // copy. Here every lookup already reads the authoritative ticket row.
+            let Ok(number) = args.parse::<u32>() else {
+                return message(2005, "Ticket not found.");
+            };
+            // Refresh the derived queue metadata too, including numbers inserted
+            // outside the allocator after a queue reset.
+            if let Some(ticket) = tickets
+                .iter()
+                .find(|row| row.ticket_number == u64::from(number))
+            {
+                let mut queue = system(ctx);
+                let changed = ticket.created_at_micros.max(ticket.modified_at_micros);
+                if reconcile(&mut queue, number, changed) {
+                    save_system(ctx, queue);
+                }
+            }
+            return format!("Ticket #{number} added to reload list.");
+        }
         "notify" => {
             let Some(player) = crate::helpers::character_by_guid(ctx, gm) else {
                 return "No Character.".into();
@@ -141,7 +261,7 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
             let enabled = match args {
                 "on" => true,
                 "off" => false,
-                _ => return "Use on or off.".into(),
+                _ => return message(259, "Use on or off."),
             };
             let listeners = ctx.db.game_gm_ticket_listener();
             listeners.character_guid().delete(gm);
@@ -151,7 +271,11 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
                     account_id: player.account_id,
                 });
             }
-            return format!("Ticket notifications {args}.");
+            return if enabled {
+                message(2049, "Ticket notifications on.")
+            } else {
+                message(2050, "Ticket notifications off.")
+            };
         }
         "counter" => {
             let Ok(number) = args.parse::<u32>() else {
@@ -165,7 +289,13 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
                 .unwrap_or(0);
             let number = u64::from(number).min(last);
             store(number);
-            return format!("Ticket counter set to {number}.");
+            return text(
+                ctx,
+                gm,
+                2051,
+                "Ticket counter set to %u.",
+                &[&number.to_string()],
+            );
         }
         "next" | "previous" => {
             let counter = cursors.character_guid().find(gm).map_or(0, |c| c.number);
@@ -182,13 +312,20 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
             store(number);
             selected = Some(number.to_string());
         }
-        "closedlist" => return report(closed.iter().map(|c| c.ticket).collect()),
+        "closedlist" => return report(ctx, gm, 2011, closed.iter().map(|c| c.ticket).collect()),
         "list" | "onlinelist" | "escalatedlist" => {
             if lower == "escalatedlist" && level < SEC_GAMEMASTER {
                 return "This command is not available to you.".into();
             }
             let filter = category(args);
             return report(
+                ctx,
+                gm,
+                match lower.as_str() {
+                    "onlinelist" => 2010,
+                    "escalatedlist" => 2026,
+                    _ => 2009,
+                },
                 tickets
                     .iter()
                     .filter(|t| {
@@ -206,11 +343,24 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
                 .iter()
                 .find(|t| Some(t.ticket.ticket_number) == args.parse().ok())
             else {
-                return "No closed ticket found.".into();
+                return if tickets
+                    .iter()
+                    .any(|t| Some(t.ticket_number) == args.parse().ok())
+                {
+                    message(2006, "Close the ticket first.")
+                } else {
+                    message(2005, "Ticket not found.")
+                };
             };
+            announce(
+                ctx,
+                gm,
+                &row.ticket,
+                &[(2004, "Deleted by %s", &[&name(ctx, gm)])],
+            );
             closed.id().delete(row.id);
             record_change(ctx);
-            return format!("Deleted ticket {args}.");
+            return String::new();
         }
         "togglesystem" if level >= 6 => {
             let mut settings = system(ctx);
@@ -276,7 +426,10 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
     } else {
         None
     };
-    let Some(ticket) = ticket.filter(|t| t.answer.is_none()) else {
+    if ticket.as_ref().is_some_and(|t| t.answer.is_some()) {
+        return message(2043, "Ticket already archived.");
+    }
+    let Some(ticket) = ticket else {
         return message(2005, "Ticket not found.");
     };
     let guid = ticket.character_guid;
@@ -285,19 +438,58 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
     let other = review.assigned_to != 0 && review.assigned_to != gm;
     let viewing = matches!(action, "view" | "viewid" | "viewname");
     if other && !viewing && action != "unassign" && !(action == "complete" && body.is_empty()) {
-        return format!("Ticket {number} is assigned to another GM.");
+        return if action == "close" {
+            text(
+                ctx,
+                gm,
+                2016,
+                "Cannot close ticket %u.",
+                &[&number.to_string()],
+            )
+        } else {
+            text(
+                ctx,
+                gm,
+                2007,
+                "Ticket %u is assigned to another GM.",
+                &[&number.to_string(), body],
+            )
+        };
     }
     if action == "close" {
+        announce(
+            ctx,
+            gm,
+            &ticket,
+            &[(2003, "Closed by %s", &[&name(ctx, gm)])],
+        );
         archive(ctx, ticket, TicketCloser::Player(gm));
         record_change(ctx);
         let (opcode, body) = codec::build_gm_ticket_result(GmTicketResult::Deleted);
         super::super::send_raw_to_character(ctx, guid, opcode, body);
-        return format!("Closed ticket {number}.");
+        return String::new();
     }
     let result = match action {
         "view" | "viewid" | "viewname" => {
             review.viewed = true;
-            format!("#{number}: {}\n{}", ticket.message, review.comment)
+            let mut line = heading(ctx, gm, &ticket);
+            if review.assigned_to != 0 {
+                line += &text(
+                    ctx,
+                    gm,
+                    2020,
+                    "Assigned to %s ",
+                    &[&name(ctx, review.assigned_to)],
+                );
+            }
+            line += &text(ctx, gm, 2022, "%s", &[&ticket.message]);
+            if !review.comment.is_empty() {
+                line += &text(ctx, gm, 2023, "\n%s", &[&review.comment]);
+            }
+            if !review.response.is_empty() {
+                line += &text(ctx, gm, 2029, "\n%s", &[&review.response]);
+            }
+            line
         }
         "assign" => {
             let target = if body.is_empty() {
@@ -306,32 +498,74 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
                 crate::helpers::character_by_name(ctx, body)
             };
             let Some(target) = target else {
-                return "Unknown character.".into();
+                return message(330, "Unknown character.");
             };
             let security = crate::auth::gm_level(ctx, target.account_id);
             if security < 2 || review.assigned_to == target.guid {
-                return "Cannot assign this ticket.".into();
+                return text(
+                    ctx,
+                    gm,
+                    2013,
+                    "Cannot assign ticket %u.",
+                    &[&number.to_string()],
+                );
             }
             review.assign(target.guid, security == system(ctx).admin_security);
-            format!("Assigned ticket {number} to {}.", target.name)
+            announce(
+                ctx,
+                gm,
+                &ticket,
+                &[(2020, "Assigned to %s", &[&target.name])],
+            );
+            String::new()
         }
         "unassign" => {
-            if review.assigned_to == 0
-                || crate::helpers::character_by_guid(ctx, review.assigned_to)
-                    .is_some_and(|c| crate::auth::gm_level(ctx, c.account_id) > level)
-            {
-                return "Cannot unassign this ticket.".into();
+            if review.assigned_to == 0 {
+                return text(
+                    ctx,
+                    gm,
+                    2014,
+                    "Ticket %u is not assigned.",
+                    &[&number.to_string()],
+                );
             }
+            if crate::helpers::character_by_guid(ctx, review.assigned_to)
+                .is_some_and(|c| crate::auth::gm_level(ctx, c.account_id) > level)
+            {
+                return message(2015, "Cannot unassign this ticket.");
+            }
+            announce(
+                ctx,
+                gm,
+                &ticket,
+                &[
+                    (2020, "Assigned to %s ", &[&name(ctx, review.assigned_to)]),
+                    (2021, "Unassigned by %s", &[&name(ctx, gm)]),
+                ],
+            );
             review.unassign();
-            format!("Unassigned ticket {number}.")
+            String::new()
         }
         "escalate" if review.status == 0 => {
             review.status = 2;
-            format!("Escalated ticket {number}.")
+            text(
+                ctx,
+                gm,
+                2045,
+                "Escalated ticket %u.",
+                &[&number.to_string()],
+            )
         }
+        "escalate" => return message(2044, "Ticket already assigned."),
         "comment" if !body.is_empty() => {
             review.comment = body.into();
-            format!("Comment saved for ticket {number}.")
+            announce(
+                ctx,
+                gm,
+                &ticket,
+                &[(2024, "Comment by %s: %s", &[&name(ctx, gm), body])],
+            );
+            String::new()
         }
         "append" | "appendln" | "complete" => {
             let newline = action == "appendln";
@@ -346,11 +580,17 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
             if action == "complete" && review.assigned_to == 0 {
                 review.assign(gm, true);
             }
-            format!("Updated ticket {number}.")
+            String::new()
         }
         "reset" if level >= SEC_GAMEMASTER => {
             review.response.clear();
-            format!("Response cleared for ticket {number}.")
+            text(
+                ctx,
+                gm,
+                2042,
+                "Response cleared for %s",
+                &[&heading(ctx, gm, &ticket)],
+            )
         }
         _ => return "Invalid ticket command.".into(),
     };
@@ -358,6 +598,12 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
     reviews.character_guid().delete(guid);
     let review = reviews.insert(review);
     if action == "complete" {
+        announce(
+            ctx,
+            gm,
+            &ticket,
+            &[(2030, "Completed by %s", &[&name(ctx, gm)])],
+        );
         complete(ctx, ticket, review.response);
     } else if viewing || action == "escalate" {
         let (opcode, body) = ticket_packet(ctx, Some(&ticket));

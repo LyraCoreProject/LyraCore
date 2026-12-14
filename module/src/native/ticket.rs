@@ -660,6 +660,17 @@ fn notify_local(ctx: &ReducerContext, notice: &TicketNotice) {
         TicketEvent::Edited=>(2053,"|cff00ff00Character|r|cffff00ff %s |r|cff00ff00edited their ticket. Ticket entry:|r|cffff00ff %d.|r"),
         TicketEvent::Abandoned=>(2002,"|cff00ff00Character|r|cffff00ff %s |r|cff00ff00abandoned their ticket. Ticket entry:|r|cffff00ff %d.|r"),
     };
+    broadcast(ctx, |locale| {
+        let template = localized(ctx, locale, id, english);
+        let category = CATEGORIES
+            .get(usize::from(notice.category))
+            .copied()
+            .unwrap_or_default();
+        ticket_notice(&template, &notice.name, category, notice.number)
+    });
+}
+
+fn broadcast(ctx: &ReducerContext, text: impl Fn(u8) -> String) {
     for listener in ctx.db.game_gm_ticket_listener().iter() {
         let Some(player) = super::world_session(ctx, listener.character_guid) else {
             continue;
@@ -680,17 +691,7 @@ fn notify_local(ctx: &ReducerContext, notice: &TicketNotice) {
         if super::current_account(ctx, &connection, player.account_id)
             .is_ok_and(|account| account.gm_level >= SEC_GAMEMASTER)
         {
-            let template = localized(ctx, player.locale, id, english);
-            let category = CATEGORIES
-                .get(usize::from(notice.category))
-                .copied()
-                .unwrap_or_default();
-            let packet = super::bounded(system_message(ticket_notice(
-                &template,
-                &notice.name,
-                category,
-                notice.number,
-            )));
+            let packet = super::bounded(system_message(text(player.locale)));
             super::send_raw(ctx, player.connection_id, packet.opcode, packet.body, false);
         }
     }
