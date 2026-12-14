@@ -1,4 +1,6 @@
 //! vmangos boss_halycon.cpp and boss_the_beast.cpp.
+pub(crate) mod rookery;
+
 use crate::creatures::{
     eventai::{
         mobility::{game_creature_ai_summon_origin, SummonDespawn},

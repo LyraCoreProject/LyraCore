@@ -1473,6 +1473,15 @@ fn run_spell_effects(
             if selected_effect.is_some_and(|index| e.effect_index != index) {
                 continue;
             }
+            if crate::encounter::dungeons::blackrock_spire::rookery::freeze(
+                ctx,
+                caster_guid,
+                hdr.spell_id,
+                e.effect_index,
+                request.item_target,
+            ) {
+                continue;
+            }
             let draw = crate::conformance_rolls::draw(
                 ctx,
                 crate::conformance_rolls::RollStream::Caster(caster_guid),
