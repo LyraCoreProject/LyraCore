@@ -19,6 +19,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/skills.rs", function = "battle_shout_opens_only_the_fury_tab", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "a_wall_blocks_purchase_but_not_the_list_and_leaves_the_buyer_mounted", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "a_failed_learning_cast_dismounts_without_charging_or_teaching", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/trainer.rs", function = "a_trainer_list_marks_unmet_gates_red_and_sends_the_skill_requirement", rung = "codec" },
@@ -53,7 +54,7 @@ symbol = "WorldSession::HandleTrainerListOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "A new warrior has the Fury (256) and Protection (257) skill lines from creation here, so learning the first Fury spell changes no skill field. vmangos adds a class tab line when the Character learns the first spell in it: buying Battle Shout fills skill slot 13 with Fury."
+description = "Learning Battle Shout now adds Fury, but the skill layout still appends it after the Module’s starting lines. The reference trainer trace places Fury in slot 13."
 path = "crates/lyracore-protocol/src/codec/entity.rs"
-symbol = "class_static_skills"
+symbol = "skill_slot_layout"
 evidence = "https://github.com/LyraCoreProject/wire-harness/pull/60"

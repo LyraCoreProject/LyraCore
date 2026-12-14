@@ -651,11 +651,22 @@ fn warrior_create_carries_skills_and_serializes() {
             .packet(),
     );
     assert_eq!(create.field(idx::PLAYER_CHARACTER_POINTS1), Some(2));
-    let fury = idx::PLAYER_SKILL_INFO_1_1 + 3;
-    assert_eq!(
-        (create.field(fury), create.field(fury + 1)),
-        (Some(256), Some(1 << 16 | 1)),
-        "Fury (256) must anchor the Battle Shout spellbook tab"
+    let tabs = |slot: u16| idx::PLAYER_SKILL_INFO_1_1 + slot * 3;
+    assert!((0..128).all(|slot| !matches!(create.field(tabs(slot)), Some(256 | 257))));
+    let fury = SkillView {
+        line: 256,
+        current: 1,
+        maximum: 1,
+        temporary_bonus: 0,
+        permanent_bonus: 0,
+    };
+    let learned = self_sent(&entity, &[], &[fury]);
+    assert!(
+        (0..128).any(|slot| {
+            let field = tabs(slot);
+            (learned.field(field), learned.field(field + 1)) == (Some(256), Some(1 << 16 | 1))
+        }),
+        "learned Fury must anchor the Battle Shout spellbook tab"
     );
     for (offset, stat) in (0..).zip([23, 20, 22, 19, 21]) {
         assert_eq!(create.field(idx::UNIT_STAT0 + offset), Some(stat));

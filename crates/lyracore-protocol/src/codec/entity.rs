@@ -174,8 +174,7 @@ pub fn class_static_skills(class_b: u8) -> &'static [(Skill, u16, u16)] {
     match class_b {
         1 => &[
             (Skill::Arms, 1, 1),
-            (Skill::Fury, 1, 1),
-            (Skill::Protection, 1, 1),
+            // Fury and Protection arrive with their first learned spell.
             (Skill::Defense, 1, 5),
             (Skill::Unarmed, 1, 5),
             (Skill::Swords, 1, 5),
