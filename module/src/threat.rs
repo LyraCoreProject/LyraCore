@@ -1147,12 +1147,12 @@ mod tests {
         );
         let dead = WorldEntity {
             dead: true,
-            ..owner.clone()
+            ..crate::helpers::tests::entity(2, 0, 0, 0, 0)
         };
         assert!(!owner_listable(&creature, &dead, true, false), "dead");
         let elsewhere = WorldEntity {
             instance_id: 7,
-            ..owner.clone()
+            ..crate::helpers::tests::entity(2, 0, 0, 0, 0)
         };
         assert!(
             !owner_listable(&creature, &elsewhere, true, false),

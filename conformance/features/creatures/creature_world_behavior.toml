@@ -3767,11 +3767,15 @@ path = "module/src/creatures/linking.rs"
 symbol = "can_spawn"
 evidence = "vmangos d9173eca CreatureLinkingMgr.cpp:632-636,683-686 checks the persistent deadline and nested dependencies. The Core imports map-wide GUID and unique template links, including (88079,88100,1024), and checks each Instance on load and respawn. pass_decay currently arms the deadline after corpse removal. Nonzero search_range uses a nearby live master in vmangos and remains unsupported. None of the six spawn-gating template links in World Source 4641790 uses a nonzero range."
 
-[[known_gaps]]
-description = "Pulling one member of a linked pair does not propagate combat through the database link. In Shadowfang Keep, pulling spawn 16238 should engage 16239 and pulling 16239 should engage 16238, independently of ordinary assistance."
+[[tests]]
 path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "vmangos d9173eca creature_linking (16239,16238,3) sets both aggro directions in src/game/Group/CreatureLinkingMgr.h:57-58. src/game/Objects/Unit.cpp:5955 dispatches aggro. CreatureLinkingMgr.cpp:421,468-472,524-540 enters combat on the master or starts the idle follower attacking. Core c16fa4b8f plan:1336-1366 reports creature_groups formations but imports no creature_linking edges. No GUID-specific handling for either spawn appears in module/src."
+function = "aggro_links_carry_both_directions_of_same_map_guid_links"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/linking.rs"
+function = "a_linked_partner_attacks_when_idle_and_joins_the_fight_when_busy"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/cycle/spell_list/named/angerforge.rs"

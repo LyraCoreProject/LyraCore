@@ -138,6 +138,7 @@ pub(crate) fn resume_creature_engagement(
         return false;
     }
     assist_group(ctx, creature_guid, target_guid);
+    crate::creatures::linking::aggro_linked(ctx, creature_guid, target_guid);
     crate::creatures::call_assistance(ctx, creature_guid, target_guid);
     true
 }
@@ -150,6 +151,7 @@ pub(crate) fn answer_creature_assistance(
 ) {
     if start_creature_attack(ctx, creature_guid, target_guid) {
         assist_group(ctx, creature_guid, target_guid);
+        crate::creatures::linking::aggro_linked(ctx, creature_guid, target_guid);
         join_fight(ctx, creature_guid, target_guid);
     }
 }
@@ -295,6 +297,7 @@ pub(crate) fn engage_passive_creature(ctx: &ReducerContext, creature_guid: u64, 
     enter_combat(ctx, source_guid);
     if entering {
         assist_group(ctx, creature_guid, source_guid);
+        crate::creatures::linking::aggro_linked(ctx, creature_guid, source_guid);
         crate::hooks::fire_on_aggro(
             ctx,
             &crate::hooks::AggroPayload {

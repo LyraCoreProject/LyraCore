@@ -416,6 +416,7 @@ fn a_creatures_reimport_replaces_source_creatures_and_keeps_every_row_of_an_oper
             over("game_creature_waypoint", "id", 900_101),
             over("game_creature_population", "population_id", 900_101),
             over("game_creature_spawn_link", "source_guid", 900_101),
+            over("game_creature_aggro_link", "source_guid", 900_101),
             over("game_creature_formation", "source_guid", 900_101),
             over("game_creature_population_member", "source_guid", 900_101),
         ],
