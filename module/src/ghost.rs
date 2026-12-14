@@ -403,7 +403,7 @@ pub(crate) fn save_deferred_graveyard(ctx: &ReducerContext, guid: u64) -> bool {
     let Some(destination) = row.graveyard.take() else {
         return false;
     };
-    let Some(mut character) = ctx.db.game_character().guid().find(guid) else {
+    let Some(mut character) = crate::helpers::character_by_guid(ctx, guid) else {
         return false;
     };
     character.relocate(destination);
