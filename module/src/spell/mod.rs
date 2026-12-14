@@ -9,6 +9,7 @@ mod periodic_child;
 pub(crate) mod periodic_tick;
 mod presentation;
 mod priest;
+mod raid_scripts;
 mod repair;
 pub(crate) use repair::{repair_cast_auras, shed_absent_unit_auras, shed_stealth_remnants};
 mod rolls;

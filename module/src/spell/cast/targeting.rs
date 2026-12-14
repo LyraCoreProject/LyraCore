@@ -1856,6 +1856,9 @@ fn place_aura_with_dr(
     if e.effect_index == 0 {
         crate::spell::scripted_aura::linked_on_land(ctx, hdr, e, caster_guid, target_guid, points);
     }
+    if hdr.spell_id == 23603 && e.effect_index == 1 {
+        crate::spell::presentation::wild_polymorph(ctx, target_guid);
+    }
     // Discombobulate dismounts only after the transform has successfully landed.
     if hdr.spell_id == 4060 && e.effect_index == 0 {
         crate::mount::dismount(ctx, target_guid);
@@ -1921,6 +1924,13 @@ pub(crate) fn apply_effect(
 ) -> EffectHit {
     use lyracore_shared::spell::taxonomy::EffectKind;
 
+    crate::spell::raid_scripts::execute(
+        ctx,
+        e.spell_id,
+        e.effect_index,
+        immediate_caster,
+        target_guid,
+    );
     if e.effect_index == 0 && crate::spell::warlock::conflagrate(e.spell_id) {
         crate::spell::warlock::consume_immolate(ctx, caster_guid, target_guid);
     }
